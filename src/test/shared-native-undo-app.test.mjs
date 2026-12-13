@@ -236,30 +236,43 @@ test("Writer: a Markdown candidate waits for mouseup and is styled and rearmed a
   }
 });
 
-test("Writer: a joined Markdown candidate keeps the caret and warns once while unchanged", async t => {
-  const show = await enter(t, [{ id: "r1", audioText: "Intro" }, { id: "r2", audioText: "Body" }], joined);
+for (const [glue, at, title, tail] of [
+  [" ", 7, "Intro", " Body"],
+  [" / ", 8, "Intro", "/ Body"],
+  [" ", 10, "Intro Bo", "dy"],
+  ["", 11, "IntroBody", ""]
+]) test("Writer: a joined Markdown heading matches solo at " + at, async t => {
+  const original = "Intro" + glue + "Body";
+  const show = await enter(t, [{ id: "r1", audioText: "Intro" }, { id: "r2", audioText: "Body" }],
+    native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"));
   const view = writer(t);
   view.caret("r1", 0);
   typeMarkdown("# ");
-  view.caret("r1", 7);
-  for (let retry = 0; retry < 3; retry++) assert.equal(markdownEnter(), true);
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
-  assert.equal(app(), "# Intro Body");
-  assert.deepEqual(view.at(), ["r1", 7, 7]);
+  view.caret("r1", at);
+  assert.equal(markdownEnter(), true);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+  const converted = markdownSnapshot();
+  assert.equal(hook.read().app.sections?.[0]?.name, title);
+  assert.equal(app(), tail);
   await Promise.resolve();
-  const { app: local, peer: remote } = hook.read();
-  assert.deepEqual(local.sections ?? [], []);
-  assert.deepEqual(remote, local);
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.equal(press(root(), "z"), true);
+  assert.equal(app(), "# " + original);
+  assert.deepEqual(view.at(), ["r1", at, at]);
+  assert.deepEqual(hook.read().app.sections ?? [], []);
+  assert.equal(press(root(), "y"), true);
+  assert.deepEqual(markdownSnapshot(), converted);
+  await Promise.resolve();
+  assert.deepEqual(hook.read().peer, hook.read().app);
   writerControls().closeWriter();
   assert.deepEqual(hook.leave(), { ok: true });
-  adoptReplacement(migrateRows({ title: "Markdown", paragraphsDecided: true, rows: [{ id: "r1", audioText: "Intro Body" }] }));
+  adoptReplacement(migrateRows({ title: "Markdown", paragraphsDecided: true, rows: [{ id: "r1", audioText: original }] }));
   const standalone = writer(t);
   standalone.caret("r1", 0);
   typeMarkdown("# ");
-  standalone.caret("r1", 7);
+  standalone.caret("r1", at);
   assert.equal(markdownEnter(), true);
-  assert.equal(hook.read().app.sections?.[0]?.name, "Intro");
-  assert.equal(app(), " Body");
+  assert.deepEqual(markdownSnapshot(), converted);
 });
 
 test("Writer: typed Markdown and its conversion take two standalone undos and three native undos", async t => {

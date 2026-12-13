@@ -8,16 +8,19 @@ import { headingLine } from "../../../core/text/edits.ts";
 import { cellLength, projection } from "../../../core/text/runs.ts";
 import { copyNativeCompoundInput } from "./compound-input.ts";
 import { prepareNativeHeading, writeNativeHeading } from "./heading-commands.ts";
-import { nativeCellView, nativeStoredOffset, nativeTextAllowed } from "./inline.ts";
+import { nativeTextAllowed } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { nativeRankBetween, NativeRankError } from "./rank.ts";
-import { NATIVE_JOIN, nativeJoinOf, writeNativeSeparator } from "./join-separators.ts";
+import { NATIVE_JOIN, nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
 import type { NativeJoinValue } from "./join-separators.ts";
 import { nativeSegmentSpans } from "./reader.ts";
 import { transactNativeCommand, transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
-import { deleteNativePieces, nativeAvailability, nativeLiveRange, nativeRangeSnapshot, nativeWriteAvailability } from "./text-commands.ts";
-import type { NativeLiveRange, NativeRefusal, NativeTextRange } from "./text-commands.ts";
+import {
+  deleteNativePieces, nativeAvailability, nativeFlowPieces, nativeLiveRange, nativeRangeSnapshot,
+  nativeSeparatorWrites, nativeWriteAvailability, planNativeSeparatorEdit
+} from "./text-commands.ts";
+import type { NativeLiveRange, NativeRefusal, NativeSeparatorEdits, NativeTextRange } from "./text-commands.ts";
 import { mintNativeId, nativeWellFormed } from "./values.ts";
 
 export type NativeRowRefusal = NativeRefusal | GalleryJoinRefusal | "taken" | "above" | "stored";
@@ -284,19 +287,21 @@ function eraseCuts(cuts: ReturnType<typeof merged>): void {
   for (const [text, ranges] of cuts) for (const [from, to] of ranges.reverse()) text.delete(from, to - from);
 }
 
-function headingPrefix(script: NativeScript, beat: string, length: number): Cut[] | null {
-  const cuts: Cut[] = [], parsed = new Map<string, ParsedPlace>();
-  let remaining = length;
-  for (const place of script.reader.narrationSpans(beat)) {
-    const segment = parsedPlace(script, place.segment, parsed), span = segment?.spans[place.span];
-    if (!segment || !span) return null;
-    const view = nativeCellView(span.items), count = Math.min(remaining, view.length);
-    const to = span.start + nativeStoredOffset(view, count);
-    if (to > span.start) cuts.push({ text: segment.text, from: span.start, to });
-    remaining -= count;
-    if (!remaining) return cuts;
+function headingPrefix(script: NativeScript, beat: string, length: number) {
+  const pieces = nativeFlowPieces(script, beat, false, 0, length);
+  if (!pieces) return null;
+  const edits: NativeSeparatorEdits = new Map();
+  if (planNativeSeparatorEdit(script, edits, beat, false, 0, length, false) === null) return null;
+  const writes = nativeSeparatorWrites(edits);
+  if (!writes) return null;
+  // why: consuming the last word on the left must not hide a separator that belongs to the remaining narration
+  const seam = script.reader.projectedSeams(beat, false).find(item => item.start <= length && length < item.end);
+  if (seam) {
+    const record = script.roots.beats.get(seam.member), join = nativeJoinOf(record);
+    if (!record || !join) return null;
+    writes.push(() => retainNativeSeparator(record, join, false, "left"));
   }
-  return null;
+  return { cuts: pieces.map(({ text, from, until }) => ({ text, from, to: until })), writes };
 }
 
 function blankBeatAvailable(script: NativeScript, id: string): boolean {
@@ -318,7 +323,7 @@ type NativeMarkdownHeadingOutcome =
   | { readonly kind: "written"; readonly beat: string; readonly offset: number; readonly consumed: number;
       readonly heading?: string; readonly notice?: string }
   | { readonly kind: "unchanged" }
-  | { readonly kind: "refused"; readonly reason: NativeRowRefusal | "rank" | "joined" };
+  | { readonly kind: "refused"; readonly reason: NativeRowRefusal | "rank" };
 
 export function finalizeNativeHeading(script: NativeScript, beat: string, offset: number, enter: boolean): NativeMarkdownHeadingOutcome {
   const unavailable = nativeAvailability(script);
@@ -328,21 +333,25 @@ export function finalizeNativeHeading(script: NativeScript, beat: string, offset
     if (!shown) return refused("missing");
     const snapshot = reader.document(), index = snapshot.rows.findIndex(row => row.id === beat);
     if (!startsParagraph(snapshot, index) || !projection(shown.narration).startsWith(HEADING_MARKER)) return UNCHANGED;
-    if (shown.members.length !== 1) return { kind: "refused", reason: "joined" };
     if (!Number.isInteger(offset) || offset < 0 || offset > cellLength(shown.narration)) return refused("range");
     const follower = snapshot.rows[index + 1], runOn = !!follower && !startsParagraph(snapshot, index + 1);
     const { name, restStart, notice } = headingLine(shown.narration, HEADING_MARKER, SCENE_NAME_MAX, enter ? offset : null, runOn);
     const length = cellLength(shown.narration), count = restStart ?? HEADING_MARKER.length;
-    const cuts = headingPrefix(script, beat, count);
-    if (!cuts) return refused("range");
+    const prefix = headingPrefix(script, beat, count);
+    if (!prefix) return refused("range");
     if (restStart === undefined) {
-      eraseCuts(merged(cuts));
+      eraseCuts(merged(prefix.cuts));
+      for (const write of prefix.writes) write();
       return { kind: "written", beat, offset: Math.max(0, offset - count), consumed: count, ...(notice && { notice }) };
     }
     const remove = restStart === length && !cellLength(shown.visual) && !gallerySize(shown.fields)
-      && !script.galleryOwnership?.occupied(beat);
-    const removed = remove ? nativeRowRemoval(script, beat) : null;
-    if (remove && !removed) return refused("missing");
+      && !shown.members.some(id => script.galleryOwnership?.occupied(id));
+    const removed: ShownRow[] = [];
+    if (remove) for (const id of shown.members) {
+      const row = nativeRowRemoval(script, id);
+      if (!row) return refused("missing");
+      removed.push(row);
+    }
     const existing = sceneBeforeBeat(snapshot, beat);
     const next = follower && !sceneBeforeBeat(snapshot, follower.id) ? follower.id : null;
     const blank = remove && !next ? mintNativeId(doc, "r") : null;
@@ -358,13 +367,14 @@ export function finalizeNativeHeading(script: NativeScript, beat: string, offset
       if (error instanceof NativeRankError) return { kind: "refused", reason: "rank" };
       throw error;
     }
-    const ranges = merged(removed?.cuts ?? cuts);
+    const ranges = merged(remove ? removed.flatMap(row => row.cuts) : prefix.cuts);
     const at = heading.at;
     const shifted = at === null ? null : at - (ranges.get(heading.text) ?? [])
       .reduce((length, [start, end]) => length + Math.max(0, Math.min(at, end) - start), 0);
-    if (remove) script.galleryOwnership?.removal(beat)();
+    if (remove) for (const id of shown.members) script.galleryOwnership?.removal(id)();
     eraseCuts(ranges);
-    for (const segment of removed?.heads ?? []) segment.delete("head");
+    for (const row of removed) for (const segment of row.heads) segment.delete("head");
+    if (!remove) for (const write of prefix.writes) write();
     writeNativeHeading(script, { ...heading, at: shifted });
     if (blank && blankRank) writeBlankBeat(script, blank, blankRank);
     if (precedingBlank && precedingRank) writeBlankBeat(script, precedingBlank, precedingRank);

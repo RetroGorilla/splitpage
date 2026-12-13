@@ -694,7 +694,9 @@ function replayUndoEndpoint(script: NativeScript, { target, position, separator 
   if (offset === null) return null;
   if (!plain && !cells.some(part => part.items.length)) {
     const members = script.reader.rowMembers(beat);
-    if (members.length > 1 && (members[0]?.id !== beat ||
+    const head = members[0]?.id;
+    const leadingSeparator = cell === "narration" && head && script.reader.narrationCaret(head, 0)?.beat === beat;
+    if (members.length > 1 && !leadingSeparator && (members[0]?.id !== beat ||
       members.some(member => liveCells(script, { beat: member.id, cell }).some(part => part.items.length)))) return null;
   }
   let shown: NativeUndoPoint["separator"];

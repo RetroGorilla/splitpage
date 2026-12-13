@@ -1,0 +1,25 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;F.openFile(new File([JSON.stringify({schema:2,title:'Joined heading',paragraphsDecided:true,rows:[{id:'a',audioText:'Intro'},{id:'b',audioText:'Body',visualText:'Desk'}]})],'heading.splitpage'))
+wait F.state().title==='Joined heading'
+eval S.enter()
+wait S.read().peer!==null
+eval window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.row=()=>S.read().app.rows[0];window.heads=()=>S.read().app.sections??[];S.nativePeer.join('b','a',' / ')
+wait same()&&row().audioText==='Intro / Body'
+click #btn-write
+wait W.on()
+eval window.place=offset=>{const p={kind:'beat',rowId:'a',offset};W.place({anchor:p,head:p});return true};window.at=offset=>W.selection()?.head?.rowId==='a'&&W.selection().head.offset===offset&&W.selection().anchor.offset===offset;place(0)
+press #
+key Space
+wait same()&&row().audioText==='# Intro / Body'
+eval place(8)
+key Enter
+wait same()&&heads()[0]?.name==='Intro'&&row().audioText==='/ Body'
+expect at(0)&&row().visualText==='Desk'&&heads()[0].firstSceneId==='a'
+key ctrl KeyZ
+wait same()&&!heads().length&&row().audioText==='# Intro / Body'
+expect at(8)
+key ctrl KeyY
+wait same()&&heads()[0]?.name==='Intro'&&row().audioText==='/ Body'
+expect at(0)&&row().visualText==='Desk'
+eval S.leave()

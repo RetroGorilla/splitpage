@@ -647,6 +647,49 @@ test("finalizing a Markdown heading publishes once and replays its before and af
   assert.deepEqual(session.document().rows.map(row => [row.id, row.audioText]), [["B", "Body"]]);
 });
 
+test("a joined Markdown heading keeps a peer's body and a lower Visual through replay and reopening", t => {
+  const writer = open({ kind: "document", document: structureScript({ A: "# In", B: "tro", C: "Body" }, { C: "Desk" }), conversion });
+  t.after(writer.close);
+  assert.deepEqual(writer.commands.joinRow("B", "A", ""), WRITTEN);
+  assert.deepEqual(writer.commands.joinRow("C", "B", " / "), WRITTEN);
+  const peer = open({ kind: "state", state: writer.encodeState() }, "Peer");
+  t.after(peer.close);
+  type(peer, 4, "!", { beat: "C", cell: "narration" });
+  assert.equal(writer.commands.finalizeHeading("A", 7, true).kind, "written");
+  const check = (text: string, headings: string[]) => {
+    Y.applyUpdate(writer.ydoc, peer.encodeState(), "peer");
+    Y.applyUpdate(peer.ydoc, writer.encodeState(), "peer");
+    const doc = writer.document();
+    assert.deepEqual(peer.document(), doc);
+    assert.deepEqual(doc.rows.map(row => [row.audioText, row.visualText]), [[text, "Desk"]]);
+    assert.deepEqual((scenesInOrder(doc) ?? []).map(scene => scene.name), headings);
+    const reopened = open({ kind: "state", state: writer.encodeState() });
+    try { assert.deepEqual(reopened.document(), doc); } finally { reopened.close(); }
+  };
+  check(" / Body!", ["Intro"]);
+  assert.equal(writer.commands.undo().kind, "written");
+  check("# Intro / Body!", []);
+  assert.equal(writer.commands.redo().kind, "written");
+  check(" / Body!", ["Intro"]);
+});
+
+test("leaving a whole joined Markdown line puts its heading on the next beat", t => {
+  const session = fromDocument({ A: "# Wide", B: "shot", C: "Body" });
+  t.after(session.close);
+  assert.deepEqual(session.commands.joinRow("B", "A", " "), WRITTEN);
+  assert.deepEqual(session.commands.setField(beatField("C", "paragraphStart"), true), WRITTEN);
+  const before = session.document();
+  assert.equal(session.commands.finalizeHeading("A", 0, false).kind, "written");
+  const after = session.document();
+  assert.deepEqual(after.rows.map(row => row.id), ["C"]);
+  assert.equal(after.sections?.[0]?.name, "Wide shot");
+  assert.equal(after.sections?.[0]?.firstSceneId, "C");
+  assert.equal(session.commands.undo().kind, "written");
+  assert.deepEqual(session.document(), before);
+  assert.equal(session.commands.redo().kind, "written");
+  assert.deepEqual(session.document(), after);
+});
+
 test("a shared Markdown heading holding a mention or a link stays narration with the mention and the link", t => {
   for (const line of ['Kitchen with <span class="who-anchor" data-who="Ann" contenteditable="false">@Ann</span>', 'Visit <a href="https://example.com" target="_blank" rel="noopener">the site</a>']) {
     const session = fromDocument({ A: "# " + line, B: "Body" });
