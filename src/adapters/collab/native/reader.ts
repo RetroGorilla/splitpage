@@ -1477,6 +1477,13 @@ export class NativeScriptReader {
     const entries = this.outline();
     joinedNarration?.(new Map(this.seamsByRow));
     const document = { ...this.collect(null), ...this.fileLayout(entries) };
+    for (const comment of document.comments) {
+      if (comment.kind === "conflict" || comment.field === "title") continue;
+      const location = this.commentAnchor(comment.anchorId || comment.id);
+      if (!location) continue;
+      comment.rowId = location.rowId;
+      comment.field = location.field;
+    }
     if (this.registryCache) return deepFrozen({ ...document, ...this.registryCache.records });
     const snapshot = { ...document, ...this.storedRegistries(null, this.tagProjection?.stored) };
     let visible: readonly NativeReadRow[] | undefined;
