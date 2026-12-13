@@ -72,4 +72,20 @@ expect V('r1').textContent.replace(/​/g,'')==='Torch here'
 caret #rows .visual-cell .cell-editable[data-id=r1]
 key ctrl KeyZ
 wait same()&&V('r1').querySelector('.tag-anchor[data-tag-cat=prop][data-tag-name=Torch]')&&S.read().peer.productionTags.some(t=>t.cat==='gear'&&t.name==='Torch')
+eval if(Q('#production-panel').hidden)window.__desktopTest.runMenuCommand('panel-production');true
+wait !Q('#production-panel').hidden
+eval Q('#production-modes [data-group="cat"]').click();window.gearTorch=s=>Q('#production-list .tag-entity[data-key="gear torch"] '+s);true
+wait gearTorch('.tag-orphan-badge')?.textContent==='Not in script'
+eval gearTorch('[data-action=tag-expand][aria-expanded=false]')?.click();true
+wait !!gearTorch('.tag-more-btn')
+eval gearTorch('.tag-more-btn').click();gearTorch('[data-action=tag-delete]').focus();true
+key Enter
+wait gearTorch('[data-action=tag-delete]')?.textContent==='Confirm?'
+eval S.nativePeer.type('r2',0,'Now ');true
+wait same()&&S.read().app.rows[1].audioText==='Now Another beat'
+expect gearTorch('.tag-more-btn').getAttribute('aria-expanded')==='true'&&gearTorch('.tag-menu').checkVisibility()
+expect document.activeElement===gearTorch('[data-action=tag-delete]')&&document.activeElement.textContent==='Confirm?'
+key Enter
+wait same()&&!S.read().peer.productionTags.some(t=>t.cat==='gear'&&t.name==='Torch')
+expect V('r1').querySelector('.tag-anchor[data-tag-cat=prop][data-tag-name=Torch]')!==null
 eval S.leave().ok

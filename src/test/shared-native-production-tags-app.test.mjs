@@ -60,6 +60,120 @@ async function start(t, visualText, extra = {}) {
   return { native, peer };
 }
 
+function panelCard(t, panel, mode, key) {
+  if (panel === "production") openProductionPanel();
+  else openGearPanel();
+  t.after(() => document.getElementById(panel + "-close").click());
+  document.querySelector(`#${panel}-modes [data-group="${mode}"]`).click();
+  const cards = () => document.querySelectorAll(`#${panel}-list .tag-entity[data-key="${key}"]`);
+  if (!cards()[0].classList.contains("is-expanded")) cards()[0].querySelector(".tag-entity-head").click();
+  return (selector, index = 0) => cards()[index]?.querySelector(selector);
+}
+
+async function peerTypesInAudio(native, peer) {
+  const at = peer.commands.anchorText({ beat: "r1", cell: "narration" }, 0, 0);
+  assert.equal(at.kind, "anchored");
+  assert.equal(peer.commands.typeText(at.range, "Now ", {}).kind, "written");
+  await exchange(native, peer);
+}
+
+test("shared tag menu keeps Delete and keyboard focus through peer typing until confirmation", async t => {
+  const { native, peer } = await start(t, "", { productionTags: [{ id: "t_lamp", cat: "prop", name: "Lamp" }] });
+  const card = panelCard(t, "production", "cat", "prop lamp");
+  const remove = () => card('[data-action="tag-delete"]');
+  card(".tag-more-btn").click();
+  remove().focus();
+  remove().click();
+  await peerTypesInAudio(native, peer);
+  assert.equal(card(".tag-menu").hidden, false);
+  assert.equal(card(".tag-more-btn").getAttribute("aria-expanded"), "true");
+  assert.equal(remove().textContent, "Confirm?");
+  assert.equal(document.activeElement, remove());
+  remove().click();
+  await exchange(native, peer);
+  assert.deepEqual(currentDocument().productionTags, []);
+  assert.equal(currentDocument().rows[0].audioText, "Now Narration");
+});
+
+test("shared tag menu follows the second scene copy and respects Escape on later redraws", async t => {
+  const { native, peer } = await start(t, "", {
+    rows: ["r1", "r2"].map(id => ({ id, audioText: "Narration", visualText: lamp("Lamp") })),
+    sections: [{ id: "H1", name: "One", firstSceneId: "r1" }, { id: "H2", name: "Two", firstSceneId: "r2" }]
+  });
+  const card = panelCard(t, "production", "by-scene", "prop lamp");
+  card(".tag-more-btn", 1).click();
+  await peerTypesInAudio(native, peer);
+  assert.equal(card(".tag-menu", 0).hidden, true);
+  assert.equal(card(".tag-menu", 1).hidden, false);
+  const rename = card('[data-action="tag-rename"]', 1);
+  assert.equal(document.activeElement, rename);
+  rename.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  assert.equal(document.activeElement, card(".tag-more-btn", 1));
+  await peerTypesInAudio(native, peer);
+  assert.equal(card(".tag-menu", 1).hidden, true);
+  assert.equal(card(".tag-more-btn", 1).getAttribute("aria-expanded"), "false");
+});
+
+test("shared tag menu and confirmation stay with their scene when an earlier copy disappears", async t => {
+  const { native, peer } = await start(t, "", {
+    rows: ["r1", "r2"].map(id => ({ id, audioText: "Narration", visualText: lamp("Lamp") })),
+    sections: [{ id: "H1", name: "One", firstSceneId: "r1" }, { id: "H2", name: "Two", firstSceneId: "r2" }]
+  });
+  const card = panelCard(t, "production", "by-scene", "prop lamp");
+  card(".tag-more-btn", 1).click();
+  const remove = '[data-action="tag-remove"]';
+  card(remove, 1).focus();
+  card(remove, 1).click();
+  const range = peer.commands.anchorText(target, 0, 4);
+  assert.equal(range.kind, "anchored");
+  assert.equal(peer.commands.deleteText(range.range).kind, "written");
+  await exchange(native, peer);
+  assert.equal(card(".tag-more-btn", 1), undefined);
+  assert.equal(card(".tag-menu").hidden, false);
+  assert.equal(card(remove).textContent, "Confirm?");
+  assert.equal(document.activeElement, card(remove));
+  card(remove).click();
+  await exchange(native, peer);
+  assert.equal(currentDocument().rows[1].visualText, "Lamp");
+});
+
+test("shared tag menu keeps the Gear status choice and closes after a pick", async t => {
+  const { native, peer } = await start(t, "", { productionTags: [{ id: "t_lamp", cat: "gear", name: "Lamp" }] });
+  const card = panelCard(t, "gear", "flat", "gear lamp");
+  card(".tag-status-menu-btn").click();
+  const pick = () => card(".tag-menu-item[data-status]:not(.is-active)");
+  pick().focus();
+  const status = pick().dataset.status;
+  await peerTypesInAudio(native, peer);
+  assert.equal(card(".tag-status-seg").hidden, false);
+  assert.equal(card(".tag-more .tag-menu").hidden, true);
+  assert.equal(document.activeElement, pick());
+  pick().click();
+  assert.equal(document.activeElement, card(".tag-status-menu-btn"), "focus returns before the next peer update");
+  await exchange(native, peer);
+  assert.equal(card(".tag-status-seg").hidden, true);
+  assert.equal(currentDocument().productionTags[0].status, status);
+  assert.equal(document.activeElement, card(".tag-status-menu-btn"));
+});
+
+test("shared tag menu leaves outside focus alone and stays gone when the peer removes the tag", async t => {
+  const { native, peer } = await start(t, "", { productionTags: [{ id: "t_lamp", cat: "prop", name: "Lamp" }] });
+  const card = panelCard(t, "production", "cat", "prop lamp");
+  card(".tag-more-btn").click();
+  const outside = document.getElementById("production-close");
+  outside.focus();
+  await peerTypesInAudio(native, peer);
+  assert.equal(card(".tag-menu").hidden, false);
+  assert.equal(document.activeElement, outside);
+  assert.equal(peer.commands.changeRegistry({ kind: "remove", collection: "tags", ids: ["t_lamp"] }).kind, "written");
+  await exchange(native, peer);
+  assert.equal(card(".tag-menu"), undefined);
+  assert.equal(peer.commands.undo().kind, "written");
+  await exchange(native, peer);
+  assert.equal(card(".tag-menu").hidden, true);
+  assert.equal(document.activeElement, outside);
+});
+
 function select(from, to = from) {
   const node = visual();
   node.focus();
