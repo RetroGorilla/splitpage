@@ -1388,8 +1388,11 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       return false;
     }
     const planned = plan.rows[index];
-    // why: keep native splits available when standalone Enter also changes a paragraph flag
-    if (!caret.range && plan.rows.length === doc.rows.length - 1) return true;
+    if (!caret.range && plan.rows.length === doc.rows.length - 1) {
+      const range = { anchor: at(caret.offset), head: at(caret.endOffset) };
+      applyWriterFlow(range, (current, ports) => enterAt(current, range, ports));
+      return false;
+    }
     if (plan.rows.length !== doc.rows.length || planned?.id !== row.id || planned.paragraphStart !== true) {
       return refuse();
     }
