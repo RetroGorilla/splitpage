@@ -649,6 +649,34 @@ for (const afterSwitch of [false, true]) {
   });
 }
 
+test("Writer creates an inline B-roll shot when leaving Visual and shares the shot through Undo and Redo", async t => {
+  await enter(t, [["r1", "Hello", "Near Desk"], ["r2", "World"]]);
+  writer.openWriter();
+  writer.writerFlowControl().openVisual("r1");
+  const box = document.querySelector(".wr-flow-visual-text");
+  box.focus();
+  setCellSelection(box, 5);
+  assert.equal(input(box, "insertText", "B-roll: "), true);
+  document.getElementById("writer-title").focus();
+  await new Promise(setImmediate);
+  const { app, peer } = hook.read();
+  assert.deepEqual(app, peer);
+  assert.deepEqual(app.brollShots.map(shot => shot.name), ["Desk"]);
+  assert.match(app.rows[0].visualText, /^Near <span class="broll-key"/);
+  assert.equal(document.activeElement.id, "writer-title");
+  written(hook.nativePeer.step("undo"));
+  await Promise.resolve();
+  const undone = hook.read();
+  assert.deepEqual(undone.app, undone.peer);
+  assert.equal(undone.app.rows[0].visualText, "Near B-roll: Desk");
+  assert.deepEqual(undone.app.brollShots, []);
+  written(hook.nativePeer.step("redo"));
+  await Promise.resolve();
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.equal(hook.read().app.rows[0].visualText, app.rows[0].visualText);
+  assert.deepEqual(hook.read().app.brollShots, app.brollShots);
+});
+
 test("Split: leaving Visual keys each typed B-roll line and shares the shots in one undo step", async t => {
   await enter(t, [["r1", "Hello", "Desk<br>Desk"], ["r2", "World"]]);
   const target = cell("r1", "visualText");

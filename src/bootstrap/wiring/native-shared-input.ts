@@ -2887,7 +2887,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       || !!beat && target instanceof Element && target.matches(selector) && target.getAttribute("data-id") === beat
       && target.getAttribute("data-field") === field);
     const wrap = cell.closest(".field-wrap");
-    const visual = beat && field === "visualText" && cell.closest("#rows") ? scriptCellOf(cell.innerHTML) : null;
+    const visual = beat && field === "visualText" && visualTextSurface.cellAt(cell) === cell ? scriptCellOf(cell.innerHTML) : null;
     const closeBroll = visual && (brollMarkerLines(visual).some(({ marker }) => !marker.key || native.brollClaimState(marker.id) === "unnamed")
       || brollNameJoins(visual, () => true).size > 0);
     function finishBroll(): void {
