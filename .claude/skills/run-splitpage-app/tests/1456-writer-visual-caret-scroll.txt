@@ -1,0 +1,19 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:5,title:'Edge',paragraphsDecided:true,productionTags:[{id:'t1',cat:'prop',name:'Camera',owner:'',notes:'',status:'needed'}],rows:[{id:'r0',audioText:'Beat',visualText:'Line<br>'.repeat(40)+'Hello ['}]})],'edge.splitpage'))
+wait F.state().title==='Edge'
+click #btn-write
+wait W.on()
+eval W.openVisual('r0')
+wait Q('.wr-flow-visual-text') && !Q('.wr-flow-visual-box').hidden
+eval window.c=Q('.wr-flow-visual-text');window.list=Q('#tag-ghost');window.shown=()=>list.classList.contains('is-visible');window.caretBox=()=>getSelection().getRangeAt(0).getBoundingClientRect();window.painted=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))));c.focus();getSelection().collapse(c.lastChild,c.lastChild.length);c.scrollTop=c.scrollHeight;painted()
+eval c.scrollTop-=32;window.beforeTop=c.scrollTop;painted()
+expect caretBox().bottom > c.getBoundingClientRect().bottom
+press C
+eval painted()
+expect c.scrollTop > beforeTop && caretBox().bottom <= c.getBoundingClientRect().bottom+1
+expect shown() && list.textContent.includes('Camera')
+expect Math.abs(list.getBoundingClientRect().top - caretBox().bottom - 4) < 2 || Math.abs(list.getBoundingClientRect().bottom - caretBox().top + 4) < 2
+eval c.scrollTop=0;painted()
+expect !shown()
+quit

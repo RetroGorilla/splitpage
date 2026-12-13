@@ -251,6 +251,35 @@ test("a symbol followed by a space, or ^ and | glued to a word, never open the l
   } finally { h.dispose(); }
 });
 
+test("revealing a clipped caret moves the list with it and keeps the highlighted choice", () => {
+  const h = harness();
+  try {
+    h.cell.getBoundingClientRect = () => new window.DOMRect(0, 0, 300, 90);
+    h.type("Grab the [blu");
+    h.press("ArrowDown");
+    const range = window.getSelection()?.getRangeAt(0);
+    assert.ok(range);
+    range.getClientRects = () => [new window.DOMRect(40, 70, 0, 18)] as unknown as DOMRectList;
+    hideTagGhostForScroll(h.cell);
+    assert.equal(h.rows()[1], ">blue mug rack");
+    assert.equal(document.getElementById("tag-ghost")?.style.top, "92px");
+    hideTagGhostForScroll(h.cell);
+    assert.deepEqual(h.rows(), []);
+  } finally { h.dispose(); }
+});
+
+test("scrolling after the selection leaves the typed phrase dismisses the list", () => {
+  const h = harness();
+  try {
+    h.cell.getBoundingClientRect = () => new window.DOMRect(0, 0, 300, 90);
+    h.type("Grab the [blu");
+    assert.equal(h.rows()[0], ">blue mug");
+    window.getSelection()?.collapse(h.cell.firstChild, 1);
+    hideTagGhostForScroll(h.cell);
+    assert.deepEqual(h.rows(), []);
+  } finally { h.dispose(); }
+});
+
 test("a scroll that cannot carry the caret keeps the list open, and one that can closes it", () => {
   const h = harness();
   try {
