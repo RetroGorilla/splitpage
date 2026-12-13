@@ -409,8 +409,9 @@ export function applyNativeWriterEdit(script: NativeScript, edit: NativeWriterEd
   return transactPreparedNativeCommand(script, () => {
     try { return planFlow(script, copyNativeCompoundInput(edit) as NativeWriterEdit, stamp, body); }
     catch { return null; }
-  }, plan => {
-    if (!plan) return refuse("range");
+  }, (plan, transaction) => {
+    // why: a peer update in a transaction-entry callback invalidates the offsets prepared for this edit
+    if (!plan || transaction.changed.size || transaction.deleteSet.clients.size) return refuse("range");
     if (plan.caption && plan.pictures) {
       const issue = appendNativePictures(script, plan.caption.id, plan.pictures);
       if (issue) return refuse(issue);

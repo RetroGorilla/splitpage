@@ -184,6 +184,39 @@ for (const items of [false, true]) for (const setup of ["links-first", "links-la
   });
 }
 
+for (const items of [false, true]) for (const change of ["insert", "delete", "gallery", "duplicate"]) {
+  test("caption paste checks transaction entry, peer " + change + ", item galleries " + items, t => {
+    const script = convertedScript(structureScript({ A: "Hello" }));
+    const original = state(script.doc);
+    const bytes = items ? convertGalleryHead(original, []).state : original;
+    const writer = session(bytes), peer = session(bytes, 1103);
+    t.after(() => { writer.close(); peer.close(); script.close(); });
+    const selected = anchor(writer, 1, 3);
+    if (change === "gallery") {
+      assert.equal(peer.commands.setField({ kind: "gallery", id: "A" }, { imageRef: picture(2) }).kind, "written");
+    } else if (change !== "duplicate") {
+      const end = change === "delete" ? 1 : 0;
+      assert.equal(peer.commands.replaceText(anchor(peer, 0, end), end ? [] : [{ text: "Z", marks: {} }]).kind, "written");
+    }
+    const update = state(peer.ydoc);
+    writer.ydoc.once("beforeTransaction", () => { Y.applyUpdate(writer.ydoc, update, "remote"); });
+    const step = writer.commands.writerEdit.withSelection(selected, {
+      splices: [{ id: "A", name: false, from: 1, to: 3, insert: [{ runs: [{ text: "Desk", marks: {} }] }] }],
+      pastedPictures: [{ ref: picture(1), name: "desk" }],
+      marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: ["A"]
+    }, { by: "Sam", at: "2026-11-19T10:00:00.000Z" });
+    if (change === "duplicate") {
+      assert.equal(step.result.kind, "written");
+      assert.equal(writer.document().rows[0]?.audioText, "HDesklo");
+      assert.deepEqual(writer.document().rows[0]?.imageRef, picture(1));
+    } else {
+      assert.deepEqual(writer.document(), peer.document());
+      assert.deepEqual(state(writer.ydoc), update);
+      assert.deepEqual(step.result, { kind: "refused", reason: "range" });
+    }
+  });
+}
+
 test("the editor updates individual items and Undo restores the previous cover", t => {
   const script = convertedScript(structureScript({ A: "one" }));
   const peer = session(convertGalleryHead(state(script.doc), []).state);
