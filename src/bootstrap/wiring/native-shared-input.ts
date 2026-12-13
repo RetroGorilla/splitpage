@@ -2880,8 +2880,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       if (editableText && line) { inlineText(editableText, { kind: "line" }); return; }
       if (editableText && event.type === "copy") {
         const data = (event as ClipboardEvent).clipboardData;
-        const selected = structureCaret(editableText, true, true);
-        if (data && selected?.range) {
+        const selected = structureCaret(editableText, true, true, true);
+        if (data && (selected?.range || selected?.joined)) {
           if (!writeSharedTextCopy(data, sliceCell(scriptCellOf(selected.html ?? ""), selected.offset, selected.endOffset))) {
             refuseCommand(UNSUPPORTED);
           }

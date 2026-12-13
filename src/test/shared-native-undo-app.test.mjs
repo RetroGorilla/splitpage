@@ -1235,6 +1235,31 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
   });
 
+  for (const visual of name === "Split" ? [false, true] : [true]) {
+    test(name + ": copy across a join in " + (visual ? "Visual" : "Audio") + " keeps rich text and the separator", async t => {
+      const show = await enter(t, [
+        { id: "r1", audioText: "See <strong>Red</strong>", visualText: "See <strong>Red</strong>" },
+        { id: "r2", audioText: "Fox now", visualText: "Fox now" }
+      ], joined);
+      const view = kind.open(t);
+      if (name === "Writer") view.flow.openVisual("r1");
+      const target = visual ? document.querySelector(name === "Writer" ? ".wr-flow-visual-text"
+        : '#rows .cell-editable[data-id="r1"][data-field="visualText"]') : kind.surface();
+      target.focus();
+      setCellSelection(target, 4, 11);
+      const before = hook.read();
+      const data = new Map();
+      const event = new window.Event("copy", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: { setData: (type, value) => data.set(type, value) } });
+      assert.equal(target.dispatchEvent(event), false);
+      assert.equal(data.get("text/plain"), visual ? "Red\nFox" : "Red Fox");
+      assert.equal(data.get("text/html"), visual ? "<strong>Red</strong><br>Fox" : "<strong>Red</strong> Fox");
+      assert.deepEqual(cellSelection(target), { from: 4, to: 11 });
+      assert.deepEqual(hook.read(), before);
+      assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+    });
+  }
+
   test(name + ": a formatted Visual selection survives cut, paste over another selection, and undo on both peers", async t => {
     const show = await enter(t, [{ id: "r1", audioText: "Hello", visualText: "A<strong>bc</strong>D" }]);
     const view = kind.open(t);
