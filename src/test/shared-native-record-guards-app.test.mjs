@@ -629,6 +629,38 @@ for (const removal of ["join", "removeBeat"]) test(`stale controls refuse a beat
     expected.map(row => [row.id, row.status, row.lengthSeconds]));
 });
 
+for (const field of ["audioText", "visualText"]) for (const html of ["", "<img src='cid:picture'>"]) {
+  test("pasting just a picture into Split " + field + " leaves selected words alone, HTML " + !!html, async t => {
+    const show = await enter(t);
+    fakeImageDecoder(t);
+    const persist = t.mock.method(pictures, "persist", async () => []);
+    t.mock.method(pictures, "isDurable", () => true);
+    const target = cell(field);
+    target.focus();
+    setCellSelection(target, 1, 3);
+    const before = hook.read().app.rows[0];
+    assert.equal(transfer("paste", target, [file()], html).defaultPrevented, true);
+    await until(() => hook.read().peer.rows[0].imageRef);
+    assert.equal(persist.mock.callCount(), 1);
+    const pasted = hook.read().app;
+    assert.deepEqual(hook.read().peer, pasted);
+    assert.equal(pasted.rows[0].imageName, "picture.png");
+    assert.equal(pasted.rows[0].audioText, before.audioText);
+    assert.equal(pasted.rows[0].visualText, before.visualText);
+    assert.equal(document.activeElement, cell(field));
+    assert.deepEqual(cellSelection(cell(field)), { from: 1, to: 3 });
+    assert.equal(hook.nativePeer.step("undo").kind, "written");
+    await until(() => !hook.read().peer.rows[0].imageRef);
+    assert.equal(hook.read().app.rows[0][field], before[field]);
+    assert.deepEqual(hook.read().app, hook.read().peer);
+    assert.equal(hook.nativePeer.step("redo").kind, "written");
+    await until(() => hook.read().peer.rows[0].imageRef);
+    assert.deepEqual(hook.read().peer, pasted);
+    assert.deepEqual(hook.read().app, pasted);
+    assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
+  });
+}
+
 for (const field of ["audioText", "visualText"]) test("captioned picture paste replaces the " + field + " selection in one Undo", async t => {
   const show = await enter(t);
   fakeImageDecoder(t);

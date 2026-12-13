@@ -49,14 +49,16 @@ export function mountNativeRecordEvents(records: NativeEditorRecords): () => voi
       document.querySelectorAll("#rows .visual-cell.drag-over").forEach(cell => cell.classList.remove("drag-over"));
     }
     if (workspacePort.current() === "packaging") return;
-    const visual = event.target instanceof Element && event.target.closest("#rows .visual-cell");
-    if (!visual) return;
+    if (!(event.target instanceof Element)) return;
+    const cell = event.target.closest("#rows .visual-cell")?.querySelector(".cell-editable")
+      ?? (event.type === "paste" ? event.target.closest('#rows .audio-cell .cell-editable[data-field="audioText"]') : null);
+    if (!cell) return;
     const data = "clipboardData" in event ? event.clipboardData : event.dataTransfer;
     if (!data) return;
     const files = Array.from(data.files ?? []);
     if (!files.length || files.some(file => !file.type.startsWith("image/"))) return;
     if (data.getData("text/plain") || hasCaption(data.getData("text/html"))) return;
-    const rowId = visual.querySelector(".cell-editable")?.getAttribute("data-id");
+    const rowId = cell.getAttribute("data-id");
     if (!rowId) return;
     event.preventDefault();
     event.stopImmediatePropagation();

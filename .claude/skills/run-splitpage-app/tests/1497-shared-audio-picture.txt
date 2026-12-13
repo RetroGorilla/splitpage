@@ -1,0 +1,23 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Picture only',paragraphsDecided:true,rows:[{id:'a',audioText:'Hello',visualText:'Look'}]})],'picture.splitpage'))
+wait F.state().title==='Picture only'
+eval S.enter()
+wait S.read().peer!==null
+eval window.cell=()=>document.querySelector('#rows .cell-editable[data-id="a"][data-field="audioText"]');window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.row=()=>S.read().app.rows[0];window.words=()=>row().visualText==='Look'&&row().audioText==='Hello';window.paste=html=>{const canvas=document.createElement('canvas');canvas.width=40;canvas.height=25;canvas.getContext('2d').fillRect(0,0,40,25);canvas.toBlob(blob=>{const data=new DataTransfer();data.items.add(new File([blob],'desk.png',{type:'image/png'}));if(html)data.setData('text/html','<img src="cid:desk">');const target=cell();target.focus();getSelection().setBaseAndExtent(target.firstChild,3,target.firstChild,1);target.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));});return true}
+eval paste(false)
+wait same()&&row().imageRef&&words()
+expect window.__blobsTest.isDurableSync(row().imageRef.sha256)&&row().imageName==='desk.png'
+expect document.activeElement===cell()&&getSelection().anchorOffset===3&&getSelection().focusOffset===1
+key ctrl KeyZ
+wait same()&&!row().imageRef&&words()
+key ctrl KeyY
+wait same()&&row().imageRef&&words()
+key ctrl KeyZ
+wait same()&&!row().imageRef&&words()
+eval paste(true)
+wait same()&&row().imageRef&&words()
+expect document.activeElement===cell()&&getSelection().anchorOffset===3&&getSelection().focusOffset===1
+key ctrl KeyZ
+wait same()&&!row().imageRef&&words()
+eval S.leave()
