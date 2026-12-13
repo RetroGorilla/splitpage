@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
+import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import type { NativeTextRange } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { convertedScript } from "./helpers.ts";
@@ -23,6 +24,47 @@ function titleRange(copy: ReturnType<typeof openNativeSession>, from: number, to
   const anchored = copy.commands.anchorText(TITLE, from, to);
   assert.equal(anchored.kind, "anchored", JSON.stringify(anchored));
   return anchored.range;
+}
+
+for (const concurrent of [false, true]) {
+  for (const undoAlice of [false, true]) {
+    test(`literal shared titles survive peer Undo and reopening (concurrent: ${concurrent}, undo Alice: ${undoAlice})`, t => {
+      const personColors = { Crew: "#80BDFB" };
+      const seed = convertedScript(migrateRows({
+        ...structureScript({ A: "Alpha" }), title: "Lesson", titleOrigin: "file", titleVersion: "v2", personColors
+      }));
+      const bytes = Y.encodeStateAsUpdate(seed.doc);
+      const extra = seed.doc.getMap("meta").get("extra");
+      seed.doc.destroy();
+      const alice = noticeCopy(bytes, 2), bob = noticeCopy(bytes, 3);
+      t.after(() => { alice.close(); bob.close(); });
+      assert.equal(alice.commands.typeTitle(titleRange(alice, 6), " <div>").kind, "written");
+      if (!concurrent) noticeDeliver(alice, bob);
+      assert.equal(bob.commands.typeTitle(titleRange(bob, 0), "🦍 <em> ").kind, "written");
+      noticeDeliver(bob, alice);
+      noticeDeliver(alice, bob);
+      const [first, second] = undoAlice ? [alice, bob] : [bob, alice];
+      assert.equal(first.commands.undo().kind, "written");
+      noticeDeliver(first, second);
+      const reopened = noticeCopy(second.encodeState(), 4);
+      t.after(reopened.close);
+      for (const copy of [alice, bob, reopened]) {
+        const landed = migrateRows(structuredClone(copy.document()));
+        assert.equal(landed.title, undoAlice ? "🦍 <em> Lesson" : "Lesson <div>");
+        assert.equal(landed.titleOrigin, "user");
+        assert.deepEqual(landed.personColors, personColors);
+        assert.equal(landed.titleVersion, "v2");
+        assert.deepEqual(copy.ydoc.getMap("meta").get("extra"), extra);
+      }
+      assert.equal(second.commands.undo().kind, "written");
+      noticeDeliver(second, first);
+      assert.equal(first.document().title, "Lesson");
+      assert.equal(first.document().titleOrigin, "file");
+      assert.equal(first.commands.redo().kind, "written");
+      noticeDeliver(first, second);
+      assert.equal(migrateRows(structuredClone(second.document())).title, undoAlice ? "Lesson <div>" : "🦍 <em> Lesson");
+    });
+  }
 }
 
 test("title commands validate target, text, no-op edits, and replay undo and redo selections", t => {
