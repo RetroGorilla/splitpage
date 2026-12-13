@@ -694,6 +694,47 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
   });
 
+  test(name + ": spelling correction keeps the comment on the corrected word through sync, Undo and Redo", async t => {
+    const marked = 'Say <span class="cmt-anchor" data-cmt="c1">teh</span> now';
+    adoptReplacement(migrateRows({
+      schema: 2, title: "Spelling", rows: [{ id: "r1", audioText: marked }],
+      comments: [{ id: "c1", rowId: "r1", field: "audioText", anchorId: "c1", body: "Check", quotedText: "teh",
+        author: "Ann", createdAt: "2026-11-13T10:00:00.000Z", resolved: false, replies: [] }]
+    }));
+    assert.deepEqual(await hook.enter(), { ok: true });
+    t.after(cleanSession);
+    const view = kind.open(t);
+    kind.caret(view, "r1", 7);
+    const host = kind.host("r1"), start = posToDom(host, 4), end = posToDom(host, 7), range = document.createRange();
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    const event = new window.InputEvent("beforeinput", {
+      bubbles: true, cancelable: true, inputType: "insertReplacementText", data: "the"
+    });
+    Object.defineProperty(event, "getTargetRanges", { value: () => [range] });
+    assert.equal(kind.surface().dispatchEvent(event), false);
+    await flushed();
+    const corrected = marked.replace("teh", "the");
+    assert.deepEqual([app(), peer()], [corrected, corrected]);
+    assert.equal(press(kind.surface(), "z"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], [marked, marked]);
+    assert.equal(press(kind.surface(), "y"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], [corrected, corrected]);
+    assert.equal(hook.read().peer.comments[0].anchorId, "c1");
+    kind.caret(view, "r1", 4, 7);
+    assert.equal(beforeInput(kind.surface(), "insertReplacementText", "this"), true);
+    typeKeys(kind.surface(), "!");
+    await flushed();
+    const followed = marked.replace("teh", "this").replace(" now", "! now");
+    assert.deepEqual([app(), peer()], [followed, followed]);
+    kind.caret(view, "r1", 4, 8);
+    typeKeys(kind.surface(), "x");
+    await flushed();
+    assert.deepEqual([app(), peer()], ["Say x! now", "Say x! now"]);
+  });
+
   for (const payload of ["data", "dataTransfer"]) test(name + ": a spelling replacement via " + payload + " keeps typing marks, syncs and undoes", { timeout: 10000 }, async t => {
     const show = await enter(t), view = kind.open(t);
     kind.caret(view, "r1", 2);
