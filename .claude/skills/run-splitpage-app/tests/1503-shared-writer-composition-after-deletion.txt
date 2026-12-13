@@ -1,0 +1,24 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;F.openFile(new File([JSON.stringify({schema:2,title:'Writer composition',paragraphsDecided:true,rows:[{id:'a',audioText:'abcdef'}]})],'composition.splitpage'))
+wait F.state().title==='Writer composition'
+eval S.enter()
+wait S.read().peer
+click #btn-write
+wait W.on()
+eval window.words=text=>S.read().app.rows[0].audioText===text && JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.at=n=>W.selection().anchor.offset===n&&W.selection().head.offset===n;const p={kind:'beat',rowId:'a',offset:3};W.place({anchor:p,head:p});true
+expect at(3)
+eval (()=>{const root=document.querySelector('#writer-doc'),host=root.querySelector('.wr-beat[data-id="a"]'),range=document.createRange();range.setStart(host.firstChild,2);range.setEnd(host.firstChild,3);const e=new InputEvent('beforeinput',{inputType:'deleteContentBackward',bubbles:true,cancelable:true});Object.defineProperty(e,'getTargetRanges',{value:()=>[range]});window.deleted=!root.dispatchEvent(e)&&host.textContent==='abdef';window.prefix=S.nativePeer.type('a',0,'Pre ').kind;window.started=root.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,cancelable:true}));window.rebased=at(6);const r=getSelection().getRangeAt(0),t=document.createTextNode('Q');r.insertNode(t);getSelection().collapse(t,1);root.dispatchEvent(new CompositionEvent('compositionupdate',{bubbles:true,data:'Q'}));root.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertCompositionText',isComposing:true,data:'Q'}));root.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'Q'}));return true})()
+expect deleted && prefix==='written' && started && rebased
+wait words('Pre abQdef')
+expect at(7)
+key ctrl KeyZ
+wait words('Pre abdef')
+expect at(6)
+key ctrl KeyZ
+wait words('Pre abcdef')
+key ctrl KeyY
+wait words('Pre abdef')
+key ctrl KeyY
+wait words('Pre abQdef')
+expect at(7)

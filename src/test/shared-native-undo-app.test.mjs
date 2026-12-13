@@ -1847,6 +1847,66 @@ test("Writer: renaming and removing a heading replay the heading caret", async t
   assert.equal(show.mock.callCount(), 0);
 });
 
+test("Split: composition can restart at the rebased caret when a peer prefix replaces the editor", async t => {
+  const show = await enter(t, [{ id: "r1", audioText: "abcdef" }]);
+  const original = cell();
+  original.focus();
+  setCellSelection(original, 3, 3);
+  assert.equal(deleteIn(original, original, 2, 3), true);
+  assert.equal(hook.nativePeer.type("r1", 0, "Pre ").kind, "written");
+  assert.equal(compose(original, "start", ""), true);
+  assert.equal(original.isConnected, false);
+  await flushed();
+  assert.deepEqual([app(), peer()], ["Pre abdef", "Pre abdef"]);
+  assert.deepEqual(cellSelection(cell()), { from: 6, to: 6 });
+  assert.equal(show.mock.callCount(), 1);
+  assert.equal(compose(cell(), "start", ""), false);
+  cell().firstChild.insertData(6, "Q");
+  compose(cell(), "end", "Q");
+  await flushed();
+  assert.deepEqual([app(), peer()], ["Pre abQdef", "Pre abQdef"]);
+  assert.deepEqual(cellSelection(cell()), { from: 7, to: 7 });
+  assert.equal(show.mock.callCount(), 1);
+});
+
+for (const direction of ["Forward", "Backward"]) for (const selected of [false, true]) {
+  test("Writer: composition after a pending " + direction + " delete tracks a peer prefix, selection " + selected, async t => {
+    const show = await enter(t, [{ id: "r1", audioText: "abcdef" }]), view = writer(t);
+    view.caret("r1", direction === "Backward" ? 3 : 2);
+    assert.equal(deleteIn(root(), beat(), 2, 3, direction), true);
+    assert.equal(beat().textContent, "abdef");
+    if (selected) view.caret("r1", 4, 3);
+    assert.equal(hook.nativePeer.type("r1", 0, "Pre ").kind, "written");
+    assert.equal(compose(root(), "start", ""), false);
+    assert.deepEqual(view.at(), selected ? ["r1", 8, 7] : ["r1", 6, 6]);
+    const text = "\u5b57", range = document.getSelection().getRangeAt(0), inserted = document.createTextNode(text);
+    range.deleteContents();
+    range.insertNode(inserted);
+    document.getSelection().collapse(inserted, 1);
+    compose(root(), "update", text);
+    root().dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertCompositionText", isComposing: true, data: text }));
+    compose(root(), "end", text);
+    await flushed();
+    const expected = selected ? "Pre abd" + text + "f" : "Pre ab" + text + "def";
+    const caret = selected ? 8 : 7;
+    assert.deepEqual([app(), peer()], [expected, expected]);
+    assert.deepEqual(view.at(), ["r1", caret, caret]);
+    assert.equal(press(root(), "z"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], ["Pre abdef", "Pre abdef"]);
+    assert.deepEqual(view.at(), selected ? ["r1", 8, 7] : ["r1", 6, 6]);
+    assert.equal(press(root(), "z"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], ["Pre abcdef", "Pre abcdef"]);
+    assert.equal(press(root(), "y"), true);
+    assert.equal(press(root(), "y"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], [expected, expected]);
+    assert.deepEqual(view.at(), ["r1", caret, caret]);
+    assert.equal(show.mock.callCount(), 0);
+  });
+}
+
 test("Writer: heading composition commits once, survives peer typing, and cancels without an edit", async t => {
   const show = await enter(t, twoBeats, undefined, [{ id: "section", name: "Scene", firstSceneId: "r2" }]);
   const view = writer(t), at = offset => ({ kind: "heading", sceneId: "section", offset });
