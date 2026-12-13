@@ -273,6 +273,24 @@ test("grouped insertions remember the first and last gestures even when the care
   }
 });
 
+test("a whole styled run verifies the deletion offset only if the surrounding marks survive", () => {
+  for (const [after, expected] of [["ac", 1], ["a<strong>c</strong>", undefined], ["ad", undefined]] as const) {
+    const { owner, doc } = setup();
+    typeInto(doc(), "a<strong>b</strong>c");
+    owner.reset();
+    typeInto(doc(), after);
+    owner.noteEdit(undefined, { ...insertion, inverse: true, before: 1, after: 1, data: "b" });
+    const undo = owner.undo();
+    assert.ok(undo.ok);
+    assert.equal(undo.offset, expected);
+    assert.equal(doc().rows[0]?.audioText, "a<strong>b</strong>c");
+    const redo = owner.redo();
+    assert.ok(redo.ok);
+    assert.equal(redo.offset, expected);
+    assert.equal(doc().rows[0]?.audioText, after);
+  }
+});
+
 test("forward and backward deletion restore their own carets only for verified text", () => {
   for (const [before, data, expected] of [[1, "a", 1], [2, "a", 2], [3, "a", undefined], [1, "b", undefined]] as const) {
     const { owner, doc } = setup();
