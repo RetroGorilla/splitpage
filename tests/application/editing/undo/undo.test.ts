@@ -251,3 +251,91 @@ test("hold stops undo and redo until released, and reset leaves nothing to bring
   assert.deepEqual(row.imageLinks, [], "no redo or undo brings the bundled link back after reset");
 });
 
+
+const insertion = { rowId: "r1", field: "audioText", before: 1, after: 2, data: "a" };
+
+test("grouped insertions remember the first and last gestures even when the caret moves", () => {
+  for (const second of [0, 2]) {
+    const { owner, doc } = setup();
+    typeInto(doc(), "aa");
+    owner.noteEdit(undefined, insertion);
+    owner.flush();
+    typeInto(doc(), "aaa");
+    owner.noteEdit(undefined, { ...insertion, before: second, after: second + 1 });
+    owner.flush();
+    assert.deepEqual(owner.sizes(), { undo: 1, redo: 0 });
+    const undo = owner.undo();
+    assert.ok(undo.ok && undo.offset === 1);
+    assert.equal(doc().rows[0]?.audioText, "a");
+    const redo = owner.redo();
+    assert.ok(redo.ok && redo.offset === second + 1);
+    assert.equal(doc().rows[0]?.audioText, "aaa");
+  }
+});
+
+test("unverified or mixed insertions never supply a partial caret", () => {
+  for (const invalid of [undefined, { ...insertion, rowId: "other" }, { ...insertion, field: "visualText" },
+    { ...insertion, data: "b" }, { ...insertion, after: 3 }]) {
+    const { owner, doc } = setup();
+    typeInto(doc(), "aa");
+    owner.noteEdit(undefined, insertion);
+    owner.flush();
+    typeInto(doc(), "aaa");
+    owner.noteEdit(undefined, invalid);
+    owner.flush();
+    typeInto(doc(), "aaaa");
+    owner.noteEdit(undefined, insertion);
+    const undo = owner.undo();
+    assert.ok(undo.ok && undo.offset === undefined);
+    assert.equal(doc().rows[0]?.audioText, "a");
+  }
+});
+
+test("ambiguous batches, formatting changes and rebased replay fall back", () => {
+  for (const mode of ["batch", "marks", "rebase"]) {
+    const { owner, doc } = setup();
+    typeInto(doc(), "abc def");
+    owner.reset();
+    typeInto(doc(), mode === "marks" ? "<b>aa</b>bc def" : "aabc def");
+    owner.noteEdit(undefined, insertion);
+    if (mode === "batch") owner.noteEdit();
+    owner.flush();
+    if (mode === "rebase") typeInto(doc(), "aabc def!");
+    const undo = owner.undo();
+    assert.ok(undo.ok && undo.offset === undefined, mode);
+    const redo = owner.redo();
+    assert.ok(redo.ok && redo.offset === undefined, mode);
+  }
+});
+
+test("amending a typing entry discards its insertion endpoints", () => {
+  const { owner, doc } = setup();
+  typeInto(doc(), "aa");
+  owner.noteEdit(undefined, insertion);
+  const entry = owner.last();
+  assert.equal(entry?.insertionStart, 1);
+  assert.ok(owner.foldIntoEdit(entry, step => step.op === "rowField" && step.key === "audioText", draft => {
+    const row = draft.rows[0];
+    if (!row) return false;
+    row["audioText"] = "aaa";
+    return true;
+  }));
+  const undo = owner.undo();
+  assert.ok(undo.ok && undo.offset === undefined);
+  assert.equal(doc().rows[0]?.audioText, "a");
+  const redo = owner.redo();
+  assert.ok(redo.ok && redo.offset === undefined);
+  assert.equal(doc().rows[0]?.audioText, "aaa");
+});
+
+test("a reported insertion inside a protected name or a surrogate pair never overrides replay", () => {
+  const tag = (name: string) => '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug">' + name + '</span>';
+  for (const [from, to] of [[tag("Mug"), tag("Maug")], ["\u{1f600}", "\ud83da\ude00"]] as const) {
+    const { owner, doc } = setup();
+    typeInto(doc(), from);
+    owner.reset();
+    typeInto(doc(), to);
+    owner.noteEdit(undefined, insertion);
+    assert.equal(owner.last()?.insertionStart, undefined);
+  }
+});

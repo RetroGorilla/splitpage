@@ -4,6 +4,6 @@ import type { WholeFieldTextCommit } from "./ports.ts";
 
 export function createWholeFieldTextCommit(edits: Pick<DocumentEdits, "run" | "text">): WholeFieldTextCommit {
   return {
-    commit: (rowId, field, runs) => edits.run(cellTextCommand(rowId, field, cellRuns(runs), edits.text))
+    commit: (rowId, field, runs, insertion) => edits.run(cellTextCommand(rowId, field, cellRuns(runs, insertion), edits.text))
   };
 }

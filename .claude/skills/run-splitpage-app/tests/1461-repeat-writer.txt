@@ -1,0 +1,18 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;F.openFile(new File([JSON.stringify({schema:2,title:'Repeat',paragraphsDecided:true,rows:[{id:'r1',audioText:'Budget 10',visualText:'Budget 10'}]})],'repeat.splitpage'));true
+wait F.state().title==='Repeat'
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:"beat",rowId:"r1",offset:9},head:{kind:"beat",rowId:"r1",offset:9}})
+eval window.text=()=>document.querySelector("#writer-doc .wr-beat").textContent;window.caret=()=>W.selection()?.head.offset;true
+expect text()==="Budget 10" && caret()===9
+press 0
+wait text()==="Budget 100" && caret()===10
+sleep 160
+key ctrl KeyZ
+wait text()==="Budget 10"
+expect caret()===9
+key ctrl KeyY
+wait text()==="Budget 100"
+expect caret()===10

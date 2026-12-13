@@ -1,3 +1,6 @@
+import { beginInsertion } from "../common/insertion.ts";
+import type { InsertionSession, PendingInsertion } from "../common/insertion.ts";
+import type { TextInsertion } from "../../application/session/ports.ts";
 import {
   backspaceAt, beatPos, caretAt, comparePos, deleteForwardAt, enterAt, enterInHeading, finalizeHeading, flowOf, headingPos, inlineMarkdown,
   isCollapsed, isPendingHeading, joinWithPrevious, lineBreakAt, logicalText, orderedRange, pasteText, renameHeading, replaceRange,
@@ -30,6 +33,7 @@ export interface SurfacePorts {
     readonly copy: (range: FlowRange, data: DataTransfer, cut: boolean) => void;
     readonly paste: (range: FlowRange, data: Pick<DataTransfer, "getData">) => FlowOutcome | undefined;
   };
+  readonly insertionSession?: InsertionSession;
   readonly nativeHeadingCandidate?: (beat: string) => boolean;
   readonly lifetime: Pick<CommonDocumentSession, "epoch">;
   readonly heldSelection: Pick<EditorSelection<object, unknown, unknown>, "rememberFlow" | "resolveFlow" | "forget">;
@@ -40,7 +44,7 @@ export interface SurfacePorts {
   readonly storedHtml: (html: string) => string;
   readonly moveBeat: (range: FlowRange, direction: -1 | 1) => void;
   readonly editingBlocked: () => boolean;
-  readonly syncBeat: (rowId: string, runs: readonly Run[]) => void;
+  readonly syncBeat: (rowId: string, runs: readonly Run[], insertion?: TextInsertion) => void;
   readonly commit: (name: string, operation: (doc: FlowDoc) => FlowOutcome, before: FlowRange | null, structure?: DocumentStructureIntent) => FlowOutcome;
   readonly undo: (dir: "undo" | "redo") => void;
   readonly notice: (text: string, tone?: "warn") => void;
@@ -561,7 +565,7 @@ export function createSurface(ports: SurfacePorts): Surface {
     return found;
   }
 
-  function syncBeatEl(el: HTMLElement, typed = false, leaving = false): void {
+  function syncBeatEl(el: HTMLElement, typed = false, leaving = false, insertion?: TextInsertion): void {
     if (ports.editingBlocked()) return;
     const rowId = el.getAttribute("data-id");
     if (!rowId) return;
@@ -569,7 +573,7 @@ export function createSurface(ports: SurfacePorts): Surface {
     const runs = ports.decode(stored);
     // why: leaving a beat with nothing typed stores nothing, even if its markup is not yet the model's form
     if (!leaving || !storesSameText(ports.doc().rows.find(row => row.id === rowId)?.audioText, runs, ports.flow.cells)) {
-      ports.syncBeat(rowId, runs);
+      ports.syncBeat(rowId, runs, insertion);
     }
     rendered.set(el, beatHtml(runs));
     const doc = ports.doc();
@@ -625,7 +629,11 @@ export function createSurface(ports: SurfacePorts): Surface {
     if (/[*~]$/.test(text)) maybeInlineMarkdown();
   }
 
+  let insertion: PendingInsertion | undefined;
+
   function onInput(event: Event): void {
+    const take = insertion;
+    insertion = undefined;
     if (painting) return;
     if (composing) {
       const target = elementOf(event.target as Node | null)?.closest<HTMLElement>(".wr-beat, .wr-heading")
@@ -641,8 +649,10 @@ export function createSurface(ports: SurfacePorts): Surface {
     const repaired = repairOrphans(beat);
     if (beat) {
       ports.beatInput?.(input, beat);
-      const offset = selection()?.head.offset ?? 2;
-      syncBeatEl(beat, input.inputType === "insertText" && offset - (input.data?.length ?? 0) < 2);
+      const head = selection()?.head;
+      const edit = !repaired && head?.kind === "beat" && head.rowId === beat.getAttribute("data-id")
+        ? take?.(input, beat, head.offset) : undefined;
+      syncBeatEl(beat, input.inputType === "insertText" && (head?.offset ?? 2) - (input.data?.length ?? 0) < 2, false, edit);
       if (input.inputType === "insertText" && input.data && /[*~]$/.test(input.data)) maybeInlineMarkdown();
     } else if (heading) {
       const id = heading.getAttribute("data-scene") as string;
@@ -700,6 +710,7 @@ export function createSurface(ports: SurfacePorts): Surface {
   }
 
   function onBeforeInput(event: Event): void {
+    insertion = undefined;
     if (event.defaultPrevented) return;
     const input = event as InputEvent;
     if (composing) return;
@@ -784,6 +795,7 @@ export function createSurface(ports: SurfacePorts): Surface {
           ports.changed();
           return;
         }
+        if (beat && isCollapsed(range)) insertion = beginInsertion(input, beat, "audioText", ports.insertionSession, range.head.offset);
       }
       if (!isCollapsed(target) && !withinOneBeat(target)) {
         event.preventDefault();
@@ -1193,6 +1205,7 @@ export function createSurface(ports: SurfacePorts): Surface {
   }
 
   function onCompositionStart(): void {
+    insertion = undefined;
     leavePendingHeading();
     composing = true;
   }
