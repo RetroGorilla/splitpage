@@ -1,7 +1,7 @@
 import type { UndoDirection } from "../../application/editing/undo/undo.ts";
 
 export interface UndoRouteHooks {
-  readonly afterApply: (steps: readonly unknown[], dir: UndoDirection) => void;
+  readonly afterApply: (steps: readonly unknown[], dir: UndoDirection, offset?: number) => void;
   readonly onRefused: (reason: string | undefined, dir: UndoDirection) => void;
 }
 
@@ -12,7 +12,7 @@ export interface UndoRoutePorts {
   readonly scriptCell: (el: Element) => boolean;
   readonly latest: () => unknown;
   readonly warn: (message: string) => void;
-  readonly afterReplay: (steps: readonly unknown[], dir: UndoDirection) => void;
+  readonly afterReplay: (steps: readonly unknown[], dir: UndoDirection, offset?: number) => void;
   readonly install: (hooks: UndoRouteHooks) => () => void;
 }
 
