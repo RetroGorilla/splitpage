@@ -141,6 +141,49 @@ for (const items of [false, true]) for (const empty of [false, true]) {
   });
 }
 
+for (const items of [false, true]) for (const setup of ["links-first", "links-last", "only-links", "both-links"]) {
+  test("a joined caption fills the cover without moving links, " + setup + ", item galleries " + items, t => {
+    const script = convertedScript(structureScript({ A: "one", B: "two" }));
+    const link = (id: string) => ({ href: "https://example.test/" + id });
+    const album = { imageRef: picture(1) };
+    const links = (id: string) => ({ imageRef: null, imageLinks: [link(id)] });
+    script.roots.beats.get("A")?.set("gallery", encodeNativeGallery(setup === "links-last" ? album : links("a")));
+    if (setup !== "only-links") {
+      script.roots.beats.get("B")?.set("gallery", encodeNativeGallery(setup === "links-first" ? album : links("b")));
+    }
+    const bytes = state(script.doc);
+    const peer = session(items ? convertGalleryHead(bytes, []).state : bytes);
+    t.after(() => { peer.close(); script.close(); });
+    assert.equal(peer.commands.joinRow("B", "A", " / ").kind, "written");
+    const original = peer.document().rows[0];
+    const before = rowSlots(original);
+    const linksBefore = before[0]?.links;
+    assert.deepEqual(linksBefore, setup === "both-links" ? [link("a"), link("b")] : [link(setup === "links-last" ? "b" : "a")]);
+    let updates = 0;
+    peer.ydoc.on("update", () => { updates++; });
+    assert.equal(peer.commands.writerEdit({
+      splices: [{ id: "A", name: false, from: 2, to: 7, insert: [{ runs: [{ text: "Desk", marks: {} }] }] }],
+      pastedPictures: [2, 3].map(n => ({ ref: picture(n), name: "shot" + n })),
+      marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: ["A"]
+    }, { by: "Sam", at: "2026-11-19T10:00:00.000Z" }).kind, "written");
+    assert.equal(updates, 1);
+    const pasted = peer.document(), slots = rowSlots(pasted.rows[0]);
+    assert.equal(pasted.rows[0]?.audioText, "onDeskwo");
+    const ids = setup === "links-first" ? [2, 1, 3] : setup === "links-last" ? [1, 2, 3] : [2, 3];
+    assert.deepEqual(slots.map(slot => slot.ref), ids.map(n => picture(n)));
+    assert.deepEqual(slots[0]?.links, linksBefore);
+    assert.deepEqual(slots.slice(1).flatMap(slot => slot.links), []);
+    const fresh = session(state(peer.ydoc), 1103);
+    t.after(() => fresh.close());
+    assert.deepEqual(fresh.document(), pasted);
+    assert.equal(peer.commands.undo().kind, "written");
+    assert.deepEqual(rowSlots(peer.document().rows[0]), before);
+    assert.equal(peer.document().rows[0]?.audioText, original?.audioText);
+    assert.equal(peer.commands.redo().kind, "written");
+    assert.deepEqual(peer.document(), pasted);
+  });
+}
+
 test("the editor updates individual items and Undo restores the previous cover", t => {
   const script = convertedScript(structureScript({ A: "one" }));
   const peer = session(convertGalleryHead(state(script.doc), []).state);

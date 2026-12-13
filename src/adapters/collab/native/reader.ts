@@ -818,8 +818,8 @@ export class NativeScriptReader {
     return Object.fromEntries(entries);
   }
 
-  private rowFields(id: string, problems: Problems, replacement?: { beat: string; gallery: Readonly<Record<string, unknown>> }): Record<string, unknown> {
-    const root = this.beatFields(id, null, replacement?.beat === id ? replacement.gallery : undefined), group = this.groups.get(id);
+  private rowFields(id: string, problems: Problems, replacement?: ReadonlyMap<string, Readonly<Record<string, unknown>>>): Record<string, unknown> {
+    const root = this.beatFields(id, null, replacement?.get(id)), group = this.groups.get(id);
     if (this.roots.meta.get("format") === NATIVE_GALLERY_ITEM_FORMAT) {
       const row = group && group.length > 1 ? projectJoinedFields(root, group.map(member => ({
         id: member.id, fields: member.id === id ? root : this.beatFields(member.id, null)
@@ -828,7 +828,7 @@ export class NativeScriptReader {
     }
     if (!group || group.length < 2) return root;
     const members = group.map(member => ({
-      id: member.id, fields: member.id === id ? root : this.beatFields(member.id, null, replacement?.beat === member.id ? replacement.gallery : undefined)
+      id: member.id, fields: member.id === id ? root : this.beatFields(member.id, null, replacement?.get(member.id))
     }));
     const { row: projected, overflow, galleries } = projectJoinedFields(root, members);
     // why: previewing a write checks whether the assembled gallery would change on reload; reading keeps only what
@@ -1240,10 +1240,14 @@ export class NativeScriptReader {
   }
 
   previewJoinedGallery(beat: string, gallery: Readonly<Record<string, unknown>>): Record<string, unknown> | null {
+    return this.previewJoinedGalleries(beat, new Map([[beat, gallery]]));
+  }
+
+  previewJoinedGalleries(beat: string, galleries: ReadonlyMap<string, Readonly<Record<string, unknown>>>): Record<string, unknown> | null {
     this.sync();
     const head = this.groupHeads.get(beat);
     if (head === undefined || (this.groups.get(head)?.length ?? 0) < 2) return null;
-    return nativeGalleryOf(this.rowFields(head, null, { beat, gallery }));
+    return nativeGalleryOf(this.rowFields(head, null, galleries));
   }
 
   joinGalleryRefusal(upper: string, lower: string): GalleryJoinRefusal | null {

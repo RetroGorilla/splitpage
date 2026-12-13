@@ -1,4 +1,5 @@
 import type * as Y from "yjs";
+import type { StoredImageRef } from "../../../core/document/text-policy.ts";
 import { normalizeImageRef } from "../../../../shared/blob-policy.ts";
 import { addGalleryPicture, MAX_LINKS, MAX_MORE, galleryAtAddLimit, galleryLinkCount, rowSlots } from "../../../core/document/gallery.ts";
 import { normalizeBeatLength, rowStatusId } from "../../../core/document/timing.ts";
@@ -104,35 +105,60 @@ function replaceGallery(script: NativeScript, id: string, value: unknown): Nativ
   return RECORD_WRITTEN;
 }
 
+function appendJoinedPictures(script: NativeScript, beat: string, members: readonly string[],
+  gallery: Record<string, unknown>, added: readonly { ref: StoredImageRef; name: string; index: number }[]): string | null {
+  let cover: string | undefined, tail: string | undefined;
+  for (const id of members) {
+    const record = script.roots.beats.get(id);
+    const stored = record && storedGallery(record);
+    if (!stored) return "stored";
+    const first = rowSlots(stored)[0];
+    if (first) cover ??= id;
+    // why: later link-only covers fold into the first slot. Filling one would move its links onto the new picture.
+    if (id === cover || !first || first.ref || first.links.some(link => link.poster)) tail = id;
+  }
+  const changes = new Map<string, Record<string, unknown>>();
+  const writes: { record: Y.Map<unknown>; value: string }[] = [];
+  for (const image of added) {
+    const id = image.index === 0 && cover ? cover : tail;
+    if (!id) return "range";
+    let local = changes.get(id);
+    if (!local) {
+      const record = script.roots.beats.get(id);
+      const stored = record && storedGallery(record);
+      if (!stored) return "stored";
+      local = { ...stored };
+      changes.set(id, local);
+    }
+    if (addGalleryPicture(local, image.ref, image.name) === -1) return "gallery-full";
+  }
+  if (!sameNativeValue(script.reader.previewJoinedGalleries(beat, changes), gallery)) return "range";
+  for (const [id, local] of changes) {
+    const record = nativeLiveBeatRecord(script, id);
+    if (!record) return "stored";
+    writes.push({ record, value: encodeNativeGallery(local) });
+  }
+  for (const { record, value } of writes) record.set(NATIVE_GALLERY_KEY, value);
+  return null;
+}
+
 export function appendNativePictures(script: NativeScript, beat: string, images: readonly unknown[]): string | null {
   const row = script.reader.row(beat);
   if (!row || !Array.isArray(images) || !images.length) return "range";
   const gallery = nativeGalleryOf(row.fields);
-  const last = row.members.at(-1);
-  const legacyJoin = !script.galleryOwnership && row.members.length > 1;
-  const contributor = legacyJoin && last ? nativeLiveBeatRecord(script, last) : null;
-  const stored = contributor ? storedGallery(contributor) : null;
-  const local = stored && { ...stored };
-  if (legacyJoin && !local) return "stored";
-  const existing = rowSlots(gallery).filter(slot => !slot.links.some(link => link.poster));
-  const appended = new Set(existing.map(slot => slot.ref?.sha256));
-  const initial = appended.size;
+  const added = [];
   for (const image of images as readonly unknown[]) {
     if (!recordBag(image) || typeof image.name !== "string") return "text";
     const ref = normalizeImageRef(image.ref);
     if (!ref) return "text";
-    if (appended.has(ref.sha256)) continue;
-    if (addGalleryPicture(gallery, ref, image.name) === -1) return "gallery-full";
-    if (local && addGalleryPicture(local, ref, image.name) === -1) return "gallery-full";
-    appended.add(ref.sha256);
+    const before = rowSlots(gallery);
+    const index = addGalleryPicture(gallery, ref, image.name);
+    if (index === -1) return "gallery-full";
+    if (before[index]?.ref?.sha256 === ref.sha256) continue;
+    added.push({ ref, name: image.name, index });
   }
-  if (appended.size === initial) return null;
-  if (contributor && local && last) {
-    // why: legacy joins concatenate member albums, so only the last member can append without moving existing pictures
-    if (!sameNativeValue(script.reader.previewJoinedGallery(last, local), gallery)) return "range";
-    contributor.set(NATIVE_GALLERY_KEY, encodeNativeGallery(local));
-    return null;
-  }
+  if (!added.length) return null;
+  if (!script.galleryOwnership && row.members.length > 1) return appendJoinedPictures(script, beat, row.members, gallery, added);
   return replaceGallery(script, beat, gallery).kind === "refused" ? "range" : null;
 }
 
