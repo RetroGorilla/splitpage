@@ -811,8 +811,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const at = visual ? native.visualCaret : native.narrationCaret;
     const from = at(beat, selection.from, selection.from !== selection.to);
     const to = selection.from === selection.to ? from : at(beat, selection.to);
-    if (!from && !visual && selection.from === selection.to &&
-      paintedJoinSeams(beat)?.some(([start, end]) => start < selection.from && selection.from < end)) return UNSUPPORTED;
+    if (!from && !visual && selection.from === selection.to && crossesJoin(cell, selection, paintedJoinSeams(beat))) return UNSUPPORTED;
     if (!from || !to || from.beat !== to.beat) return visual ? UNSUPPORTED : STALE;
     const target = { beat: from.beat, cell: visual ? "visual" : "narration" } as const;
     const anchored = native.commands.anchorText(target, from.offset, to.offset,
@@ -1021,7 +1020,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   function crossesJoin(cell: Element, { from, to }: CellRange, seams: NativeNarrationSeams | null): boolean {
-    if (!seams?.length || from === to) return false;
+    if (!seams?.length) return false;
     const buffered = draft?.cell === cell ? draft : null;
     if (buffered) {
       const start = buffered.selection.from, end = start + buffered.text.length;
@@ -2451,6 +2450,12 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const directed = !isTitle && readSelection(cell, document.getSelection());
     const backward = !!directed && directed.anchor === selection.to && directed.head === selection.from && selection.from !== selection.to;
     const gesture = shown && shown.from === shown.to ? { direction: input.inputType.endsWith("Backward") ? -1 : 1, at: now() } as const : null;
+    // why: a separator has no text anchor, so the draft flush would mistake this caret for a stale edit.
+    if (buffered?.cell === cell && buffered.field === "audioText" && selection.from === selection.to &&
+      crossesJoin(cell, selection, paintedJoinSeams(buffered.beat))) {
+      if (!finish(undefined, false)) session.refuse(UNSUPPORTED);
+      return;
+    }
     const seams = isTitle || selection.from === selection.to ? null : joinSeams(cell);
     if (crossesJoin(cell, selection, seams)) { writeAcrossJoin(cell, selection, text, backward, gesture, input.inputType); return; }
     const joinedDeletion = deletion && seams !== null;

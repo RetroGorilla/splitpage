@@ -171,6 +171,26 @@ for (const name of ["Writer", "Split"]) {
     assert.deepEqual(hook.leave(), { ok: true });
   });
 
+  for (const [start, offset, expected] of [[1, 4, "aQb / cd"], [6, 3, "ab / cQd"]]) {
+    test(name + ": buffered typing survives refusal inside the separator from " + start, async t => {
+      const warn = await enterJoined(t, "ab", "cd", ["", ""], " / ");
+      const editor = openEditor(t, name);
+      editor.select(start);
+      type(editor, "Q");
+      editor.select(offset);
+      type(editor, "X");
+      await expectText(editor, expected);
+      assert.deepEqual(editor.selection(), [offset, offset]);
+      assert.equal(warn.mock.callCount(), 1);
+      editor.select(0);
+      type(editor, "Y");
+      await delay(55);
+      await expectText(editor, "Y" + expected);
+      assert.equal(warn.mock.callCount(), 1);
+      assert.deepEqual(hook.leave(), { ok: true });
+    });
+  }
+
   for (const onlySeparator of [true, false]) test(name + ": edits across the Visual separator and restores it on Undo " + onlySeparator, async t => {
     const warn = await enterJoined(t, "abcd", "ef", ["wide", "detail"]);
     let editor;
