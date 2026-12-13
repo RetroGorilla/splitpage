@@ -980,6 +980,12 @@ same occurrence, and a new join starts with fresh separators. Older edges withou
 target and original glue as their identity. The maintainer confirmed that collaborators will use the current client
 for this format.
 
+When Edit tag clears a mention next to a visible separator, the edge retains that separator even if a
+member becomes empty. The two sides record separate flags under the existing separator key prefix for
+that join occurrence. Both writers still see a single separator, and undoing a clear on one side leaves
+the other side's flag intact. Editing the separator itself still sets its text, including the empty string.
+Older readers ignore the flags and may hide a separator next to an empty member.
+
 **Formatting.** Plain keys `b`, `i`, `u`, `s`, `hl`, `dir`, `cue`, `c:<commentId>`, `l:<url>`. A production tag is
 `t:<tagId>`, U+001F, then the writer's client id and clock, fresh per application (E3b). Keys build up where a tag
 is reapplied, 301 on one letter after 300 rounds (E6); that growth is accepted.

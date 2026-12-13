@@ -11,7 +11,7 @@ import type { Run } from "../../../core/text/runs.ts";
 import { nativeCellView, nativeItemLength, nativeLeftAt, nativeMarkName, nativeRangeUnits, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
 import type { NativeScript } from "./script.ts";
-import { nativeJoinOf, writeNativeSeparator } from "./join-separators.ts";
+import { nativeJoinOf, retainNativeSeparator } from "./join-separators.ts";
 import { nativeBeatCells } from "./text-commands.ts";
 
 export interface NativeTagRenameText {
@@ -315,22 +315,16 @@ export function planNativeTagOccurrenceText(script: NativeScript, cat: string, n
   if (!found) return "range";
   const planned: Planned[] = [];
   const before = explode(field.runs);
-  let words = found.words;
   const separators: (() => void)[] = [];
-  if (!words.length) {
-    // why: an empty beat loses its generated separator. Keep the untouched space or line break in the text instead.
-    const seams = script.reader.projectedSeams(field.row, field.visual);
-    const left = seams.find(seam => seam.end === found.from);
-    const next = seams.find(seam => seam.start > found.from);
-    const lost = found.from === 0 ? seams.find(seam => seam.start === found.to)
-      : found.to >= (next?.start ?? before.length) ? left : undefined;
-    if (lost?.glue) {
-      const record = script.roots.beats.get(lost.member), join = nativeJoinOf(record);
+  if (!found.words.length) {
+    // why: two writers clearing adjacent mentions must keep the same separator, even when both beats become empty.
+    for (const seam of script.reader.projectedSeams(field.row, field.visual)) {
+      if (!seam.glue || seam.end !== found.from && seam.start !== found.to) continue;
+      const record = script.roots.beats.get(seam.member), join = nativeJoinOf(record);
       if (!record || !join) return "range";
-      words = explode([{ text: lost.glue, marks: {} }]);
-      separators.push(() => writeNativeSeparator(record, join, field.visual, ""));
+      separators.push(() => retainNativeSeparator(record, join, field.visual, seam.end === found.from ? "right" : "left"));
     }
   }
-  const refused = planRegion(script.doc, field, found, before.slice(found.from, found.to), words, planned);
+  const refused = planRegion(script.doc, field, found, before.slice(found.from, found.to), found.words, planned);
   return refused ?? [...ordered(planned), ...separators];
 }

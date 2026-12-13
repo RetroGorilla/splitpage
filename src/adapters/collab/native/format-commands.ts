@@ -446,7 +446,7 @@ function changedRow(script: NativeScript, beat: string, visual: boolean, pieces:
   for (const member of members.length ? members : [{ id: beat, glue: "", visualGlue: "" }]) {
     const own = nativeBeatCells(script, member.id, visual).flatMap(cell => changedCell(cell, pieces, key, completion));
     const glue = visual ? member.visualGlue : member.glue;
-    if (items.length && own.length && glue) items.push({ insert: glue });
+    if (glue && (items.length && own.length || (visual ? member.keepVisualGlue : member.keepGlue))) items.push({ insert: glue });
     items.push(...own);
   }
   return nativeRunsOf(items);

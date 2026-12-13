@@ -256,6 +256,47 @@ for (const ordinal of [0, 1, 2]) {
   });
 }
 
+for (const visual of [false, true]) {
+  test("concurrent clears in joined " + (visual ? "Visual" : "Audio") + " leave the original separator exactly once", TIMEOUT, () => {
+    for (const a of [0, 1]) for (const b of [0, 1]) for (const reverse of [false, true]) {
+      const hat = span("prop", "Hat", "Hat"), gap = visual ? "\n" : " / ";
+      const field = visual ? "visualText" : "audioText";
+      const rows = ["A", "B"].map(id => ({ id, audioText: hat, visualText: hat }));
+      registryCopies((left, right, settle) => {
+        const one = openNativeUndo(left), two = openNativeUndo(right);
+        const clear = (script: NativeScript, ordinal: number) => written(keep(script, "prop", "Hat", {
+          ...occurrence("A", field, ordinal, "Hat", []), original: script.reader.row("A")?.[field] ?? ""
+        }));
+        const result = (first: boolean, last: boolean) => {
+          settle();
+          assert.equal(words(right, "A", visual), (first ? "Hat" : "") + gap + (last ? "Hat" : ""));
+          const start = first ? 3 : 0, end = start + gap.length;
+          assert.deepEqual(right.reader.projectedSeams("A", visual), [{ member: "B", glue: gap, start, end }]);
+          assert.deepEqual(right.reader.projectedCaret("A", start, visual), { beat: "A", offset: start });
+          assert.deepEqual(right.reader.projectedCaret("A", end, visual), { beat: "B", offset: 0 });
+          assert.equal(words(right, "A", !visual), visual ? "Hat / Hat" : "Hat\nHat");
+        };
+        try {
+          clear(left, a);
+          clear(right, b);
+          result(a !== 0 && b !== 0, a !== 1 && b !== 1);
+          const [first, second, position] = reverse ? [two, one, b] as const : [one, two, a] as const;
+          written(first.undo());
+          result(a === b || position === 0, a === b || position === 1);
+          if (a !== b) {
+            written(second.undo());
+            result(true, true);
+            written(second.redo());
+            result(position === 0, position === 1);
+          }
+          written(first.redo());
+          result(a !== 0 && b !== 0, a !== 1 && b !== 1);
+        } finally { one.destroy(); two.destroy(); }
+      }, seed => written(joinNativeRow(seed, "B", "A", " / ")), source(rows), true);
+    }
+  });
+}
+
 test("in a row with joined beats a finish is refused and writes nothing, so it never changes a mention the author did not choose", TIMEOUT, () => {
   const hat = span("prop", "Hat", "Hat");
   for (const [glue, a, b, finishes] of [

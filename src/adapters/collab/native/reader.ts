@@ -15,7 +15,7 @@ import type { Run } from "../../../core/text/runs.ts";
 import { nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts } from "./inline.ts";
 import { NativeVisualSpans } from "./visual-spans.ts";
 import type { NativeDeltaItem } from "./inline.ts";
-import { isNativeSeparatorKey, NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf } from "./join-separators.ts";
+import { isNativeSeparatorKey, NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf, nativeSeparatorRetained } from "./join-separators.ts";
 import { readNativePackaging, readNativePackagingRecords } from "./packaging-records.ts";
 import { compareNativeRankedIds } from "./rank.ts";
 import { NativeRegistryLabels } from "./registry-labels.ts";
@@ -304,7 +304,13 @@ function frozenRuns(runs: Run[]): readonly Run[] {
   return Object.freeze(runs);
 }
 
-interface RowMember { readonly id: string; readonly glue: string; readonly visualGlue: string }
+interface RowMember {
+  readonly id: string;
+  readonly glue: string;
+  readonly visualGlue: string;
+  readonly keepGlue?: boolean;
+  readonly keepVisualGlue?: boolean;
+}
 
 export interface NativeProjectedSeam {
   readonly member: string;
@@ -707,7 +713,10 @@ export class NativeScriptReader {
       this.removedJoins.delete(id);
       const record = this.roots.beats.get(id), joined = nativeJoinOf(record), head = previous?.[0];
       if (head && previous && record instanceof Y.Map && joined && joined.into === previous.at(-1)?.id) {
-        previous.push({ id, glue: nativeSeparatorOf(record, joined, false), visualGlue: nativeSeparatorOf(record, joined, true) });
+        const glue = nativeSeparatorOf(record, joined, false), visualGlue = nativeSeparatorOf(record, joined, true);
+        previous.push({ id, glue, visualGlue,
+          ...(glue && nativeSeparatorRetained(record, joined, false) && { keepGlue: true }),
+          ...(visualGlue && nativeSeparatorRetained(record, joined, true) && { keepVisualGlue: true }) });
         heads.set(id, head.id);
       } else previous = start(id);
     }
@@ -721,7 +730,8 @@ export class NativeScriptReader {
       const before = this.groups.get(id);
       if (group.length === 1 && before && before.length > 1) this.dropSeams(id);
       if (group.length !== before?.length || group.some((member, index) => member.id !== before[index]?.id
-        || member.glue !== before[index]?.glue || member.visualGlue !== before[index]?.visualGlue)) {
+        || member.glue !== before[index]?.glue || member.visualGlue !== before[index]?.visualGlue
+        || member.keepGlue !== before[index]?.keepGlue || member.keepVisualGlue !== before[index]?.keepVisualGlue)) {
         if (before) for (const [index, member] of before.entries()) {
           const prior = before[index - 1];
           if (prior && !heads.has(member.id)) this.removedJoins.set(member.id, { row: id, previous: prior.id });
@@ -855,13 +865,13 @@ export class NativeScriptReader {
       const refs = this.narration.get(member.id) ?? EMPTY_SPANS;
       this.builtNarration.set(member.id, this.narrationContent(refs));
       const items = this.narrationItems(refs);
-      if (audio.length && items.length) {
+      if (member.keepGlue || audio.length && items.length) {
         audioSeams?.set(audio.length, { member: member.id, glue: member.glue });
         if (member.glue) audio.push({ insert: member.glue });
       }
       for (const item of items) audio.push(item);
       const delta = this.visualItems(member.id);
-      if (visual.length && delta.length) {
+      if (member.keepVisualGlue || visual.length && delta.length) {
         visualSeams?.set(visual.length, { member: member.id, glue: member.visualGlue });
         if (member.visualGlue) visual.push({ insert: member.visualGlue });
       }
@@ -972,13 +982,13 @@ export class NativeScriptReader {
     if (row === this.stray || !Number.isInteger(offset)) return null;
     const members = this.groups.get(row) ?? [];
     let length = 0, hasItems = false, seam: { beat: string; offset: number } | null = null;
-    for (const { id, glue } of members) {
+    for (const [index, { id, glue, keepGlue }] of members.entries()) {
       const spans = this.narration.get(id) ?? EMPTY_SPANS;
       const items = spans.flatMap(span => this.spanAt(span)?.items ?? []);
-      if (hasItems && items.length) length += glue.length;
+      if (keepGlue || hasItems && items.length) length += glue.length;
       if (offset < length) return seam;
       const width = nativeCellView(items).length;
-      if (width && offset <= length + width) {
+      if ((width || keepGlue || members[index + 1]?.keepGlue) && offset <= length + width) {
         const point = { beat: id, offset: offset - length };
         if (!right || offset < length + width) return point;
         seam = point;
@@ -994,10 +1004,10 @@ export class NativeScriptReader {
     this.sync();
     const members = this.groups.get(row) ?? [];
     let offset = 0, hasItems = false;
-    return members.map(({ id, visualGlue }) => {
+    return members.map(({ id, visualGlue, keepVisualGlue }, index) => {
       const items = this.visualItems(id);
-      if (hasItems && items.length) offset += visualGlue.length;
-      const part = { id, offset, length: nativeCellView(items).length, hasItems: items.length > 0 };
+      if (keepVisualGlue || hasItems && items.length) offset += visualGlue.length;
+      const part = { id, offset, length: nativeCellView(items).length, hasItems: !!(items.length || keepVisualGlue || members[index + 1]?.keepVisualGlue) };
       offset += part.length;
       hasItems ||= part.hasItems;
       return part;
@@ -1032,13 +1042,13 @@ export class NativeScriptReader {
     this.sync();
     let length = 0, hasItems = false;
     const shown: { text: Y.Text; span: ParsedSpan; offset: number; view: ReturnType<typeof nativeCellView> }[] = [];
-    for (const { id, glue } of this.groups.get(row) ?? []) {
+    for (const { id, glue, keepGlue } of this.groups.get(row) ?? []) {
       const spans = (this.narration.get(id) ?? EMPTY_SPANS).flatMap(ref => {
         const span = this.spanAt(ref), segment = this.roots.segments.get(ref.segment);
         return span ? [{ span, text: segment?.get("text") }] : [];
       });
       const hasMember = spans.some(({ span }) => span.items.length > 0);
-      if (hasItems && hasMember) length += glue.length;
+      if (keepGlue || hasItems && hasMember) length += glue.length;
       for (const { span, text } of spans) {
         const view = nativeCellView(span.items);
         if (text instanceof Y.Text) shown.push({ text, span, offset: length, view });
