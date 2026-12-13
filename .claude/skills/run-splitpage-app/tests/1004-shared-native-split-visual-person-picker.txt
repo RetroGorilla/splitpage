@@ -23,10 +23,13 @@ wait opts()==='*Alice|Alex|Al'
 eval P.hold('updates');tabEvents.length=0;true
 key Tab
 wait tabEvents.length===1
-expect !pickerVisible()&&opts()===''&&document.activeElement===Q('r1','visualText')&&json(selOf('r1','visualText'))==='[3,3]'&&cellText('r1','visualText')==='@Al'&&S.read().app.rows[0].visualText==='@Al'&&same()&&P.queuedUpdates().length===0&&refused()
+expect !pickerVisible()&&opts()===''&&document.activeElement===Q('r1','visualText')&&Q('r1','visualText').querySelector('.who-anchor')?.dataset.who==='Alice'&&cellText('r1','visualText')==='@Alice'&&S.read().peer.rows[0].visualText==='@Al'&&P.queuedUpdates().length===1&&warn().length===0
 expect tabEvents[0].isTrusted&&tabEvents[0].defaultPrevented&&!tabEvents[0].isComposing
-eval P.release('forward');document.querySelectorAll('#toast-host .toast').forEach(t=>t.dismiss());true
-wait warn().length===0
+eval P.release('forward');true
+wait same()&&S.read().peer.rows[0].visualText.includes('data-who="Alice"')
+key ctrl KeyZ
+wait same()&&S.read().app.rows[0].visualText==='@Al'
+expect document.activeElement===Q('r1','visualText')&&json(selOf('r1','visualText'))==='[3,3]'&&warn().length===0
 press (@A
 wait opts()==='*Alice|Alex|A'
 key Backspace

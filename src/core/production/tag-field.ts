@@ -67,7 +67,10 @@ export function typedTagList<T extends TagSuggestionStanding>(items: readonly T[
   if (!name) return { rows: [], hi: -1 };
   const rows: TypedTagRow<T>[] = rankTagSuggestions(items, name, limit).map(ranked => ({ kind: "item" as const, ...ranked }));
   const same = rows.findIndex(row => row.kind === "item" && row.group === "same");
-  if (same === -1) rows.push({ kind: "new", name });
+  if (same === -1) {
+    const near = rows.findIndex(row => row.kind === "item" && row.group === "near");
+    rows.splice(near === -1 ? rows.length : near, 0, { kind: "new", name });
+  }
   return { rows, hi: Math.max(same, 0) };
 }
 

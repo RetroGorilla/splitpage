@@ -23,7 +23,7 @@ export interface FlowVisualBoxPorts {
   readonly input: (event: InputEvent, cell: HTMLElement) => void;
   readonly beforeWrite?: (cell: Element) => ((selection?: CellRange | null) => void) | null;
   readonly drafting?: (cell: Element) => boolean;
-  readonly leave: (cell: HTMLElement) => void;
+  readonly leave: (cell: HTMLElement, reason: "close" | "history") => void;
   readonly keydown: (event: KeyboardEvent, cell: HTMLElement) => boolean;
   readonly notice: (text: string) => void;
   readonly undo: (dir: "undo" | "redo") => void;
@@ -102,16 +102,17 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     return true;
   }
 
-  function close(restore = true): void {
+  function close(restore = true, reason: "close" | "history" = "close"): void {
     if (box.hidden) return;
     composing = false;
     save();
-    if (!first && ports.current() && !ports.blocked()) ports.leave(cell);
+    if (!first && ports.current() && !ports.blocked()) ports.leave(cell, reason);
     const range = target;
     target = null;
     saveSelection = null;
     cell.removeAttribute("data-visual-selection");
     box.hidden = true;
+    if (doc.activeElement === cell) cell.blur();
     if (restore && range && ports.current()) ports.place(range);
   }
 
@@ -240,7 +241,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
       event.preventDefault();
       event.stopPropagation();
       const redo = event.key.toLowerCase() === "y" || event.shiftKey;
-      close();
+      close(true, "history");
       ports.undo(redo ? "redo" : "undo");
       return;
     }
@@ -260,7 +261,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     if (input.inputType === "historyUndo" || input.inputType === "historyRedo") {
       event.preventDefault();
       event.stopPropagation();
-      close();
+      close(true, "history");
       ports.undo(input.inputType === "historyUndo" ? "undo" : "redo");
     }
     if (input.inputType === "insertParagraph" || input.inputType === "insertLineBreak") {
@@ -293,7 +294,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
   function onClose(): void { close(); }
   function outside(event: Event): void {
     const element = event.target as Node;
-    if ((element as Element).closest?.("#tag-edit-action, .tag-field, #tag-open-hint, #tag-ghost")) return;
+    if ((element as Element).closest?.("#tag-edit-action, .tag-field, #tag-open-hint, #tag-ghost, .who-option")) return;
     if (!box.hidden && !box.contains(element) && !button.contains(element) && !note.contains(element)) close(false);
   }
   const listeners: [EventTarget, string, EventListener][] = [

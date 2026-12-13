@@ -5,7 +5,8 @@ wait F.state().title==='Native Writer Visual exits'
 click #btn-write
 wait W.on()
 eval window.json=JSON.stringify;window.writer=()=>document.getElementById('writer-doc');window.box=()=>document.querySelector('.wr-flow-visual-box');window.visual=()=>document.querySelector('.wr-flow-visual-text');window.visible=n=>n?.checkVisibility()&&n.getBoundingClientRect().width>0;window.text=n=>n?.textContent.replace(/\u200b/g,'');window.opened=(value)=>visible(box())&&document.activeElement===visual()&&visual().dataset.id==="r1"&&text(visual())===value;true
-eval window.check=(audio,visualText)=>{const {app,peer}=S.read();return json(app)===json(peer)&&json(app.rows.map(r=>[r.id,r.audioText,r.visualText]))===json([['r1',audio,visualText],['r2','Drink it',''],['r3','Wash up','']])&&json(app.brollShots)==='[]'};window.caret=(root,offset)=>{const s=getSelection();if(!s.isCollapsed||!root.contains(s.anchorNode)||!root.contains(s.focusNode))return false;const r=document.createRange();r.setStart(root,0);r.setEnd(s.focusNode,s.focusOffset);return r.toString().replace(/\u200b/g,'').length===offset};window.firstBeat=()=>writer().querySelector('.wr-beat[data-id="r1"]');window.narrationAt=(value,offset)=>box().hidden&&document.activeElement===writer()&&visible(firstBeat())&&text(firstBeat())===value&&caret(firstBeat(),offset)&&[W.selection().anchor,W.selection().head].every(p=>p.rowId==='r1'&&p.offset===offset);true
+eval window.keyed=name=>{const shot=S.read().app.brollShots.find(s=>s.name===name);return shot?.id?'<span class="broll-key" data-broll-id="'+shot.id+'" contenteditable="false">B-roll:</span> '+name:null};true
+eval window.check=(audio,visualText)=>{const {app,peer}=S.read();return json(app)===json(peer)&&json(app.rows.map(r=>[r.id,r.audioText,r.visualText]))===json([['r1',audio,visualText],['r2','Drink it',''],['r3','Wash up','']])&&app.brollShots.length===(visualText?.startsWith('<span')?1:0)};window.caret=(root,offset)=>{const s=getSelection();if(!s.isCollapsed||!root.contains(s.anchorNode)||!root.contains(s.focusNode))return false;const r=document.createRange();r.setStart(root,0);r.setEnd(s.focusNode,s.focusOffset);return r.toString().replace(/\u200b/g,'').length===offset};window.firstBeat=()=>writer().querySelector('.wr-beat[data-id="r1"]');window.narrationAt=(value,offset)=>box().hidden&&document.activeElement===writer()&&visible(firstBeat())&&text(firstBeat())===value&&caret(firstBeat(),offset)&&[W.selection().anchor,W.selection().head].every(p=>p.rowId==='r1'&&p.offset===offset);true
 eval window.originalId=F.state().docId;S.enter()
 wait S.read().peer!==null&&check('Pour the coffee','')
 eval W.openVisual('r1');true
@@ -13,8 +14,9 @@ wait opened('')
 type B-roll: Close up
 wait check('Pour the coffee','B-roll: Close up')&&opened('B-roll: Close up')&&caret(visual(),16)
 key Escape
+wait check('Pour the coffee',keyed('Close up'))&&narrationAt('Pour the coffee',0)
 press x
-wait check('xPour the coffee','B-roll: Close up')
+wait check('xPour the coffee',keyed('Close up'))
 expect narrationAt('xPour the coffee',1)
 expect document.querySelector('#toast-host .toast.warn')===null
 eval window.projection=S.read().app;window.left=S.leave();true
@@ -31,6 +33,9 @@ wait opened('')
 type B-roll: Close up
 wait check('Pour the coffee','B-roll: Close up')&&opened('B-roll: Close up')&&caret(visual(),16)
 key Escape
+wait check('Pour the coffee',keyed('Close up'))&&narrationAt('Pour the coffee',0)
+key ctrl KeyZ
+wait check('Pour the coffee','B-roll: Close up')&&narrationAt('Pour the coffee',0)
 key ctrl KeyZ
 wait check('Pour the coffee','')&&narrationAt('Pour the coffee',0)
 press x
@@ -56,6 +61,9 @@ wait opened('')
 type B-roll: Close up
 wait check('Pour the coffee','B-roll: Close up')&&opened('B-roll: Close up')&&caret(visual(),16)
 key Escape
+wait check('Pour the coffee',keyed('Close up'))&&narrationAt('Pour the coffee',0)
+key ctrl KeyZ
+wait check('Pour the coffee','B-roll: Close up')&&narrationAt('Pour the coffee',0)
 key ctrl KeyZ
 wait check('Pour the coffee','')&&narrationAt('Pour the coffee',0)
 eval W.openVisual('r1');true
@@ -80,6 +88,9 @@ wait opened('')
 type B-roll: Close up
 wait check('Pour the coffee','B-roll: Close up')&&opened('B-roll: Close up')&&caret(visual(),16)
 key Escape
+wait check('Pour the coffee',keyed('Close up'))&&narrationAt('Pour the coffee',0)
+key ctrl KeyZ
+wait check('Pour the coffee','B-roll: Close up')&&narrationAt('Pour the coffee',0)
 key ctrl KeyZ
 wait check('Pour the coffee','')&&narrationAt('Pour the coffee',0)
 key ctrl KeyY

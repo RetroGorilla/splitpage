@@ -29,7 +29,6 @@ const onError = event => { eventErrors.push(event.error); event.preventDefault()
 window.addEventListener("error", onError);
 after(() => { window.removeEventListener("error", onError); });
 
-const warning = ["This is not available in a shared session yet.", "warn"];
 const tick = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 const visualCell = (id = "r1") => document.querySelector(`#rows .cell-editable[data-id="${id}"][data-field="visualText"]`);
 const audioCell = (id = "r1") => document.querySelector(`#rows .cell-editable[data-id="${id}"][data-field="audioText"]`);
@@ -158,11 +157,12 @@ function landAndVerify(native, peer, baseline, errors) {
 }
 
 for (const order of ["forward", "reverse"]) {
-  test(`Split Visual typing opens, refreshes, navigates, deletes and refuses collapsed Tab once (${order})`, async t => {
+  test(`Split Visual typing opens, refreshes, navigates, deletes and accepts collapsed Tab once (${order})`, async t => {
     const show = t.mock.method(notices, "show", () => {});
     const baseline = inventory();
     const { native, peer, errors } = await openShared(order);
-    const node = visualCell(), who = currentWhoList();
+    let node = visualCell();
+    const who = currentWhoList();
     try {
       place(node, 0);
       await typeChars(native, peer, node, "@");
@@ -186,23 +186,31 @@ for (const order of ["forward", "reverse"]) {
       assert.deepEqual(options(), ["*Alice", "Alex", "Al"]);
       assert.equal(show.mock.calls.length, 0);
 
-      const bytesBeforeTab = native.encodeState(), peerBeforeTab = peer.encodeState();
-      const docBeforeTab = structuredClone(currentDocument()), selBeforeTab = selectionState();
+      const docBeforeTab = structuredClone(currentDocument());
       const tabPackets = [];
       const stopTab = native.subscribeLocalUpdates(bytes => tabPackets.push(bytes));
       const tab = keydown(node, "Tab");
       await tick();
       stopTab();
       assert.equal(tab.defaultPrevented, true);
-      assert.deepEqual(show.mock.calls.map(call => call.arguments), [warning]);
+      assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
       assert.equal(who.isOpen(node), false);
       assert.equal(listEl().hidden, true);
-      assert.deepEqual(tabPackets, []);
-      assert.deepEqual(native.encodeState(), bytesBeforeTab);
-      assert.deepEqual(peer.encodeState(), peerBeforeTab);
+      assert.equal(tabPackets.length, 1);
+      assert.equal(applyNativePeerUpdate(peer, tabPackets[0]), true);
+      assert.deepEqual(currentDocument(), peer.document());
+      node = visualCell();
+      assert.equal(document.activeElement, node);
+      assert.equal(node.querySelector(".who-anchor").dataset.who, "Alice");
+      assert.deepEqual(cellSelection(node), { from: 1, to: 1 });
+      assert.equal(native.commands.undo().kind, "written");
+      await tick();
+      assert.equal(applyNativePeerUpdate(peer, native.encodeState()), true);
+      assert.deepEqual(peer.document(), docBeforeTab);
       assert.deepEqual(currentDocument(), docBeforeTab);
+      node = visualCell();
       assert.equal(node.innerHTML, "@Al");
-      selectionState().forEach((value, index) => assert.equal(value, selBeforeTab[index]));
+      place(node, 3);
 
       show.mock.resetCalls();
       await typeChars(native, peer, node, " @");
@@ -379,7 +387,7 @@ for (const order of ["forward", "reverse"]) {
   });
 }
 
-test("outside shared Split Visual keeps existing behavior and standalone restores chip pick after Leave", async t => {
+test("shared Audio stays literal, Writer Visual accepts a person and standalone still works after Leave", async t => {
   const show = t.mock.method(notices, "show", () => {});
   const baseline = inventory();
   const { native, peer, errors } = await openShared("forward");
@@ -400,8 +408,19 @@ test("outside shared Split Visual keeps existing behavior and standalone restore
     place(writerVisual, 0);
     assert.equal(beforeInput(writerVisual, "insertText", "@").defaultPrevented, true);
     await tick();
+    assert.equal(who.isOpen(writerVisual), true);
+    assert.deepEqual(options(), ["*Alice", "Alex"]);
+    assert.equal(keydown(writerVisual, "ArrowDown").defaultPrevented, true);
+    assert.equal(keydown(writerVisual, "Enter").defaultPrevented, true);
+    await tick();
     assert.equal(who.isOpen(), false);
     assert.equal(listEl().hidden, true);
+    assert.equal(writerVisual.querySelector(".who-anchor").dataset.who, "Alex");
+    assert.equal(applyNativePeerUpdate(peer, native.encodeState()), true);
+    assert.deepEqual(peer.document(), currentDocument());
+    assert.equal(native.commands.undo().kind, "written");
+    await tick();
+    assert.equal(currentDocument().rows[0].visualText, "@");
     writer.closeWriter();
 
     landAndVerify(native, peer, baseline, errors);

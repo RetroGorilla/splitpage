@@ -649,6 +649,34 @@ for (const afterSwitch of [false, true]) {
   });
 }
 
+test("Writer creates an inline B-roll shot when leaving Visual and shares the shot through Undo and Redo", async t => {
+  await enter(t, [["r1", "Hello", "Near Desk"], ["r2", "World"]]);
+  writer.openWriter();
+  writer.writerFlowControl().openVisual("r1");
+  const box = document.querySelector(".wr-flow-visual-text");
+  box.focus();
+  setCellSelection(box, 5);
+  assert.equal(input(box, "insertText", "B-roll: "), true);
+  document.getElementById("writer-title").focus();
+  await new Promise(setImmediate);
+  const { app, peer } = hook.read();
+  assert.deepEqual(app, peer);
+  assert.deepEqual(app.brollShots.map(shot => shot.name), ["Desk"]);
+  assert.match(app.rows[0].visualText, /^Near <span class="broll-key"/);
+  assert.equal(document.activeElement.id, "writer-title");
+  written(hook.nativePeer.step("undo"));
+  await Promise.resolve();
+  const undone = hook.read();
+  assert.deepEqual(undone.app, undone.peer);
+  assert.equal(undone.app.rows[0].visualText, "Near B-roll: Desk");
+  assert.deepEqual(undone.app.brollShots, []);
+  written(hook.nativePeer.step("redo"));
+  await Promise.resolve();
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.equal(hook.read().app.rows[0].visualText, app.rows[0].visualText);
+  assert.deepEqual(hook.read().app.brollShots, app.brollShots);
+});
+
 test("Split: leaving Visual keys each typed B-roll line and shares the shots in one undo step", async t => {
   await enter(t, [["r1", "Hello", "Desk<br>Desk"], ["r2", "World"]]);
   const target = cell("r1", "visualText");
@@ -995,35 +1023,30 @@ for (const remove of [false, true]) {
   });
 }
 
-for (const view of ["Writer"]) {
-  test(`${view}: leaving a Visual edit keeps the typed B-roll line unkeyed`, async t => {
-    await enter(t, [["r1", "Hello", "Close up"], ["r2", "World"]]);
-    if (view === "Writer") {
-      writer.openWriter();
-      writer.writerFlowControl().openVisual("r1");
-    }
-    const box = document.querySelector(".wr-flow-visual-box");
-    if (view === "Writer") assert.equal(box.hidden, false);
-    const target = view === "Writer" ? box.querySelector(".wr-flow-visual-text") : cell("r1", "visualText");
-    target.focus();
-    setCellSelection(target, 0);
-    for (const letter of "B-roll: ") assert.equal(input(target, "insertText", letter), true);
-    assert.equal(target.textContent, "B-roll: Close up");
-    assert.equal(hook.read().app.rows[0].visualText, "B-roll: Close up");
-    await Promise.resolve();
-    assert.equal(hook.read().peer.rows[0].visualText, "B-roll: Close up");
-    if (view === "Writer") {
-      press(target, "Escape");
-      assert.equal(box.hidden, true);
-    } else cell("r2").focus();
-    await Promise.resolve();
-    for (const copy of Object.values(hook.read())) {
-      assert.equal(copy.rows[0].visualText, "B-roll: Close up");
-      assert.deepEqual(copy.rows.map(row => row.audioText), ["Hello", "World"]);
-    }
-    assert.equal(target.querySelector(".broll-key"), null);
-  });
-}
+test("Writer: Escape keys a typed B-roll prefix after the last buffered letter", async t => {
+  await enter(t, [["r1", "Hello", "Close up"], ["r2", "World"]]);
+  writer.openWriter();
+  writer.writerFlowControl().openVisual("r1");
+  const box = document.querySelector(".wr-flow-visual-box");
+  assert.equal(box.hidden, false);
+  const target = box.querySelector(".wr-flow-visual-text");
+  target.focus();
+  setCellSelection(target, 0);
+  for (const letter of "B-roll: ") assert.equal(input(target, "insertText", letter), true);
+  assert.equal(target.textContent, "B-roll: Close up");
+  assert.equal(hook.read().app.rows[0].visualText, "B-roll: Close up");
+  await Promise.resolve();
+  assert.equal(hook.read().peer.rows[0].visualText, "B-roll: Close up");
+  assert.equal(target.querySelector(".broll-key"), null);
+  press(target, "Escape");
+  assert.equal(box.hidden, true);
+  await new Promise(setImmediate);
+  const { app, peer } = hook.read();
+  assert.deepEqual(app, peer);
+  assert.deepEqual(app.brollShots.map(shot => shot.name), ["Close up"]);
+  assert.equal(app.rows[0].visualText, `<span class="broll-key" data-broll-id="${app.brollShots[0].id}" contenteditable="false">B-roll:</span> Close up`);
+  assert.deepEqual(app.rows.map(row => row.audioText), ["Hello", "World"]);
+});
 
 test("native stored entry refuses empty, partial, truncated or unreadable bytes", async t => {
   const native = source(t);

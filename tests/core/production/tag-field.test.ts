@@ -83,6 +83,15 @@ test("the typed list ranks like the field, highlights the first item and ends wi
   assert.deepEqual(shown(typedTagList(items, "blu", 6)), [">blue mug", "new blu"]);
 });
 
+test("the typed list offers the whole phrase before matches for just one word", () => {
+  const coffee = item("prop", "coffee", 30);
+  assert.deepEqual(shown(typedTagList([coffee], "coffee grinder", 6)), [">new coffee grinder", "coffee"]);
+  assert.deepEqual(shown(typedTagList([coffee, item("prop", "coffee grinder brush")], "coffee grinder", 6)),
+    [">coffee grinder brush", "new coffee grinder", "coffee"]);
+  assert.deepEqual(shown(typedTagList([coffee, item("prop", "Coffee Grinder")], "coffee grinder", 6)),
+    [">Coffee Grinder", "coffee"]);
+});
+
 test("the typed list highlights an exact name, letter case aside, and then has no New row", () => {
   const items = [item("prop", "Blue mug rack", 3), item("prop", "Blue Mug")];
   assert.deepEqual(shown(typedTagList(items, "blue  mug", 6)), [">Blue Mug", "Blue mug rack"]);
