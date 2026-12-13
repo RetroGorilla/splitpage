@@ -27,6 +27,7 @@ export interface FlowVisualBoxPorts {
   readonly keydown: (event: KeyboardEvent, cell: HTMLElement) => boolean;
   readonly notice: (text: string) => void;
   readonly undo: (dir: "undo" | "redo") => void;
+  readonly breakTyping: () => void;
   readonly paste: (cell: HTMLElement, data: Pick<DataTransfer, "getData">) => void;
 }
 
@@ -224,7 +225,10 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     if (rejected()) return;
     dirty = true;
     if (composing || (event as InputEvent).isComposing) return;
+    const correction = (event as InputEvent).inputType === "insertReplacementText";
+    if (correction) ports.breakTyping();
     save();
+    if (correction) ports.breakTyping();
     if (!target) return;
     saving = true;
     try { ports.input(event as InputEvent, cell); }

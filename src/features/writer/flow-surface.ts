@@ -47,6 +47,7 @@ export interface SurfacePorts {
   readonly syncBeat: (rowId: string, runs: readonly Run[], insertion?: TextInsertion) => void;
   readonly commit: (name: string, operation: (doc: FlowDoc) => FlowOutcome, before: FlowRange | null, structure?: DocumentStructureIntent) => FlowOutcome;
   readonly undo: (dir: "undo" | "redo") => void;
+  readonly breakTyping: () => void;
   readonly notice: (text: string, tone?: "warn") => void;
   readonly changed: () => void;
   readonly selectionPlaced?: () => void;
@@ -648,11 +649,14 @@ export function createSurface(ports: SurfacePorts): Surface {
     const heading = el?.closest<HTMLElement>(".wr-heading") ?? null;
     const repaired = repairOrphans(beat);
     if (beat) {
+      const correction = input.inputType === "insertReplacementText" && !input.isComposing;
+      if (correction) ports.breakTyping();
       ports.beatInput?.(input, beat);
       const head = selection()?.head;
       const edit = !repaired && head?.kind === "beat" && head.rowId === beat.getAttribute("data-id")
         ? take?.(input, beat, head.offset) : undefined;
       syncBeatEl(beat, input.inputType === "insertText" && (head?.offset ?? 2) - (input.data?.length ?? 0) < 2, false, edit);
+      if (correction) ports.breakTyping();
       if (input.inputType === "insertText" && input.data && /[*~]$/.test(input.data)) maybeInlineMarkdown();
     } else if (heading) {
       const id = heading.getAttribute("data-scene") as string;

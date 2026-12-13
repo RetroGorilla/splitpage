@@ -70,6 +70,10 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     return applied || outcome.kind === "noop" ? result : null;
   }
 
+  function breakTyping(): void {
+    if (isCurrent() && ports.insertionSession?.()) ports.undo.breakCoalescing();
+  }
+
   const surface = createSurface({
     ...(ports.clipboard ? { clipboard: ports.clipboard } : {}),
     ...(ports.insertionSession ? { insertionSession: ports.insertionSession } : {}),
@@ -101,6 +105,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     },
     commit,
     undo: dir => { if (isCurrent()) ports.undo.step(dir); },
+    breakTyping,
     notice: (text, tone) => { ports.notice(text, tone ?? "ok"); },
     changed: ports.changed,
     ...(ports.selectionPlaced ? { selectionPlaced: ports.selectionPlaced } : {}),
@@ -154,6 +159,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     keydown: (event, cell) => isCurrent() && !!ports.visualKeydown?.(event, cell),
     notice: message => { ports.notice(message, "warn"); },
     undo: dir => { if (isCurrent()) ports.undo.step(dir); },
+    breakTyping,
     paste: (cell, data) => {
       const selection = cellSelection(cell);
       if (!selection) return;

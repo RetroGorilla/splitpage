@@ -146,7 +146,14 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
     previous = undefined;
     if (!open || e.defaultPrevented) return;
     const input = e as InputEvent;
-    const cell = (take || before || last) && targetOf(e)?.closest(".cell-editable");
+    const correction = input.inputType === "insertReplacementText" && !input.isComposing;
+    const cell = (take || before || last || correction) && targetOf(e)?.closest(".cell-editable");
+    if (correction && cell && ports.scriptCell(cell) && ports.insertionSession?.()) {
+      ports.undo.breakCoalescing();
+      ports.input(e);
+      ports.undo.breakCoalescing();
+      return;
+    }
     const owner = cell && (before || last) && !input.isComposing && ports.insertionSession?.();
     if (owner && cell) {
       const type = input.inputType;
