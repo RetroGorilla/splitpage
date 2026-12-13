@@ -150,7 +150,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     input: (event, cell) => { if (isCurrent()) ports.visualInput?.(event, cell); },
     beforeWrite: cell => ports.visualBeforeWrite?.(cell) ?? null,
     drafting: cell => ports.visualDrafting?.(cell) ?? false,
-    leave: cell => { if (isCurrent()) { ports.visualLeave?.(cell); if (cell.dataset.id) surface.refreshBeat(cell.dataset.id); } },
+    leave: (cell, reason) => { if (isCurrent()) { ports.visualLeave?.(cell, reason); if (cell.dataset.id) surface.refreshBeat(cell.dataset.id); } },
     keydown: (event, cell) => isCurrent() && !!ports.visualKeydown?.(event, cell),
     notice: message => { ports.notice(message, "warn"); },
     undo: dir => { if (isCurrent()) ports.undo.step(dir); },
@@ -210,12 +210,8 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     return state;
   }
 
-  function closeVisualAside(): void {
-    visual?.close(false);
-  }
-
   function beforeReplay(dir: UndoDirection): void {
-    closeVisualAside();
+    visual?.close(false, "history");
     const entry = dir === "undo" ? ports.undo.last() : ports.undo.nextRedo();
     replaying = entry?.selection ?? null;
     replayDir = dir;
@@ -338,7 +334,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       }
     },
     isCurrent,
-    finish: () => { closeVisualAside(); return isCurrent() ? surface.finish() : null; },
+    finish: () => { visual?.close(false); return isCurrent() ? surface.finish() : null; },
     repaint: restore => { if (isCurrent()) { surface.repaint(restore); visual?.refresh(restore); } },
     placeVisualAside: () => { if (isCurrent()) visual?.refresh(); },
     caret,

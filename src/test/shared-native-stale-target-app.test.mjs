@@ -813,6 +813,26 @@ for (const field of ["narration", "visual"]) {
   });
 }
 
+for (const modifier of ["altKey", "ctrlKey", "metaKey"]) {
+  test("Writer Visual keeps " + modifier + " Enter in the open beat as a line break", async t => {
+    const f = await enter(t, "Writer", "visual");
+    const before = shape(currentDocument());
+    assert.equal(key(f.target, "Enter", { [modifier]: true }), true);
+    const after = [before[0], ["r2", "World", "Sc<br>ene"], before[2]];
+    assert.deepEqual(shape(currentDocument()), after);
+    assert.equal(document.activeElement, f.editor());
+    send(f.native, f.peer);
+    assert.deepEqual(shape(f.peer.document()), after);
+    written(f.native.commands.undo());
+    send(f.native, f.peer);
+    assert.deepEqual(shape(f.peer.document()), before);
+    written(f.native.commands.redo());
+    send(f.native, f.peer);
+    assert.deepEqual(shape(f.peer.document()), after);
+    assert.deepEqual(reasons(f), []);
+  });
+}
+
 test("Split Visual: Alt+Enter moves the suffix and a peer's unrelated edits survive Undo and Redo", async t => {
   const f = await enter(t, "Split", "visual");
   assert.equal(key(f.target, "Enter", { altKey: true }), true);

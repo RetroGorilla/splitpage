@@ -1363,46 +1363,61 @@ test("Split: Narration and Visual keep focus and local history around peer typin
   assert.equal(text(f.cell("r2", "visualText")), "ZWide");
 });
 
-test("Writer: leaving Visual by Escape, Close or view switch keeps B-roll text without minting keys", async t => {
+test("Writer: leaving Visual by Escape, Close or view switch keys B-roll on all copies", async t => {
   const f = await enter(t, { view: "Writer", rows: source.map(row => ({ ...row, visualText: "" })) });
   const visual = id => {
     f.writer.writerFlowControl().openVisual(id);
     return f.place(id, 0, 0, "visualText");
   };
-  const visualText = expected => {
+  const visualText = (expected, names = []) => {
     agree(f, ["abcdef", "Other", "Third"]);
+    assert.deepEqual(app().brollShots.map(shot => shot.name).sort(), [...names].sort());
     assert.deepEqual(app().rows.map(row => row.visualText), expected);
-    assert.deepEqual(app().brollShots, []);
+  };
+  const keyed = name => {
+    const shot = app().brollShots.find(shot => shot.name === name);
+    assert.ok(shot?.id);
+    return `<span class="broll-key" data-broll-id="${shot.id}" contenteditable="false">B-roll:</span> ${name}`;
   };
   const first = visual("r1");
   assert.equal(input(first, "insertText", "B-roll: Close up"), true);
   visualText(["B-roll: Close up", "", ""]);
   key(first, "Escape");
   assert.equal(document.querySelector(".wr-flow-visual-box").hidden, true);
-  visualText(["B-roll: Close up", "", ""]);
+  await new Promise(setImmediate);
+  const firstKey = keyed("Close up");
+  visualText([firstKey, "", ""], ["Close up"]);
   const late = openCopy(t, f.native.encodeState(), "Reader");
   assert.deepEqual(late.document(), app());
+  history(f.root());
+  visualText(["B-roll: Close up", "", ""]);
   history(f.root());
   visualText(["", "", ""]);
   history(document.activeElement, true);
   visualText(["B-roll: Close up", "", ""]);
+  history(document.activeElement, true);
+  visualText([firstKey, "", ""], ["Close up"]);
 
   assert.equal(input(visual("r2"), "insertText", "B-roll: Mug"), true);
   document.getElementById("wr-close").click();
   assert.equal(document.getElementById("writer").hidden, true);
-  visualText(["B-roll: Close up", "B-roll: Mug", ""]);
+  await new Promise(setImmediate);
+  const secondKey = keyed("Mug");
+  visualText([firstKey, secondKey, ""], ["Close up", "Mug"]);
   f.writer.openWriter();
   assert.equal(input(visual("r3"), "insertText", "B-roll: Pour"), true);
   f.writer.closeWriter();
   assert.equal(document.getElementById("writer").hidden, true);
-  visualText(["B-roll: Close up", "B-roll: Mug", "B-roll: Pour"]);
+  await new Promise(setImmediate);
+  const expected = [firstKey, secondKey, keyed("Pour")];
+  visualText(expected, ["Close up", "Mug", "Pour"]);
   assert.deepEqual(f.notices(), []);
   land(f, ["abcdef", "Other", "Third"]);
-  assert.deepEqual(app().rows.map(row => row.visualText), ["B-roll: Close up", "B-roll: Mug", "B-roll: Pour"]);
+  assert.deepEqual(app().rows.map(row => row.visualText), expected);
 });
 
 for (const order of orders) {
-  test(`Split Visual: Tab refuses a person suggestion once, ${order}`, async t => {
+  test(`Split Visual: Tab accepts a person at the caret without consuming following words, ${order}`, async t => {
     const f = await enter(t, {
       rows: [{ ...source[0], visualText: "@Presenter" }, ...source.slice(1)],
       people: [{ id: "p1", name: "Presenter" }]
@@ -1424,12 +1439,18 @@ for (const order of orders) {
     assert.equal(document.querySelector("#who-list .who-option").textContent, "Presenter");
     assert.equal(text(node), "@Presenter");
     caret(f, "r1", 1, 1, "visualText");
-    const before = selectionSnapshot(node), bytes = f.native.encodeState(), projected = JSON.stringify(app());
+    const before = app();
     assert.equal(key(node, "Tab"), true);
-    assert.deepEqual(selectionSnapshot(node), before);
-    assert.deepEqual(f.native.encodeState(), bytes);
-    assert.equal(JSON.stringify(app()), projected);
-    assert.deepEqual(f.notices(), [warning]);
+    assert.equal(who.isOpen(), false);
+    const marked = '<span class="who-anchor" data-who="Presenter" contenteditable="false">@Presenter</span>Presenter';
+    agree(f, audio(before));
+    assert.deepEqual(app(), { ...before, rows: [{ ...before.rows[0], visualText: marked }, ...before.rows.slice(1)] });
+    caret(f, "r1", 1, 1, "visualText");
+    history(document.activeElement);
+    agree(f, audio(before));
+    assert.deepEqual(app(), before);
+    caret(f, "r1", 1, 1, "visualText");
+    assert.deepEqual(f.notices(), []);
   });
 }
 

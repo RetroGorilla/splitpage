@@ -25,7 +25,7 @@ import { randomIds } from "../../adapters/identity/ids.ts";
 import { gallerySize } from "../../core/document/gallery.ts";
 import type { FlowDoc, FlowPorts, FlowRow } from "../../core/flow/flow.ts";
 import { pastedTagWords } from "../../core/production/tag-rename.ts";
-import { projection } from "../../core/text/runs.ts";
+import { OBJ, projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { paintGuard, sceneView, undoGuard } from "./editor-owners.ts";
 import { screenIsStale } from "../../features/rows/render.ts";
@@ -73,7 +73,8 @@ function flowCell(html: string | null | undefined): Run[] {
 }
 
 function plainVisual(row: FlowRow): string {
-  const words = projection(flowCell(row.visualText)).replace(/\s+/g, " ").trim();
+  const label = flowCell(row.visualText).map(run => run.atom && run.atom !== "broll" ? OBJ : run.text).join("");
+  const words = label.replace(/\s+/g, " ").trim();
   if (words) return words.length > 70 ? words.slice(0, 69) + "…" : words;
   return gallerySize(row) ? "Picture" : "";
 }
@@ -154,11 +155,15 @@ export function mountWriterRuntimeFeature() {
               currentWhoList()?.maybeOpen(event, cell);
               updateTagGhost(cell);
             },
-            visualLeave: cell => {
+            visualLeave: (cell, reason) => {
               if (currentPlainTags()?.finishEditing(cell)) return;
-              if (nativeEditorActive()) return;
+              if (nativeEditorActive()) { nativePaint.binding?.leaveVisual(cell); return; }
               currentWhoList()?.cancel();
-              if (currentPlainTags()?.isOpen(cell)) currentPlainTags()?.close();
+              const plain = currentPlainTags();
+              if (plain?.isOpen(cell)) {
+                if (reason === "history") plain.cancel();
+                else plain.close();
+              }
               cell.innerHTML = text.sanitizeHtml(cell.innerHTML);
               writerEditing.cells().leave(cell);
               anchorBrollInLeftCell(cell);
