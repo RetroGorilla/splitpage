@@ -981,8 +981,8 @@ same occurrence, and a new join starts with fresh separators. Older edges withou
 target and original glue as their identity. The maintainer confirmed that collaborators will use the current client
 for this format.
 
-When Edit tag clears a mention next to a visible separator, the edge retains that separator even if a
-member becomes empty. The two sides record separate flags under the existing separator key prefix for
+When a deletion, Cut, Find replacement with empty text or Edit tag clears a member, the joined edge
+retains the unselected part of each visible separator. The two sides record separate flags under the existing separator key prefix for
 that join occurrence. Both writers still see a single separator, and undoing a clear on one side leaves
 the other side's flag intact. Editing the separator itself still sets its text, including the empty string.
 Older readers ignore the flags and may hide a separator next to an empty member.

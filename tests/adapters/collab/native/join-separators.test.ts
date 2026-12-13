@@ -20,6 +20,45 @@ const record = (copy: Replica) => {
   return lower;
 };
 
+for (const cell of ["narration", "visual"] as const) for (const reverse of [true, false]) {
+  test("opposite whole-member deletions share one retained separator through Undo " + cell + " " + reverse, t => {
+    const original = noticeCopy(seed, 2);
+    t.after(original.close);
+    assert.equal(original.commands.joinRow("B", "A", " / ").kind, "written");
+    const a = noticeCopy(original.encodeState(), 3), b = noticeCopy(original.encodeState(), 4);
+    t.after(a.close);
+    t.after(b.close);
+    const [first, second] = reverse ? [b, a] : [a, b];
+    const visual = cell === "visual", left = visual ? "wide" : "abcd", right = visual ? "detail" : "efgh";
+    const glue = visual ? "<br>" : " / ";
+    const check = (expected: string) => {
+      noticeDeliver(first, second);
+      noticeDeliver(second, first);
+      const reopened = noticeCopy(a.encodeState(), 5);
+      t.after(reopened.close);
+      for (const copy of [a, b, reopened]) {
+        assert.deepEqual(text(copy), [["A", visual ? "abcd / efgh" : expected, visual ? expected : "wide<br>detail"]]);
+      }
+    };
+    assert.equal(a.commands.deleteText(noticeRange(a, "A", cell, 0, left.length)).kind, "written");
+    assert.equal(b.commands.deleteText(noticeRange(b, "B", cell, 0, right.length)).kind, "written");
+    check(glue);
+    assert.equal(first.commands.undo().kind, "written");
+    check(reverse ? glue + right : left + glue);
+    assert.equal(second.commands.undo().kind, "written");
+    check(left + glue + right);
+    assert.equal(second.commands.redo().kind, "written");
+    check(reverse ? glue + right : left + glue);
+    assert.equal(first.commands.redo().kind, "written");
+    check(glue);
+    assert.equal(first.commands.unjoinRow("B").kind, "written");
+    noticeDeliver(first, second);
+    for (const copy of [a, b]) assert.deepEqual(text(copy), visual
+      ? [["A", "abcd", ""], ["B", "efgh", ""]]
+      : [["A", "", "wide"], ["B", "", "detail"]]);
+  });
+}
+
 test("a restored legacy join accepts edits to both separators in one transaction and reloads with undo and redo retained locally", t => {
   const old = noticeCopy(seed, 2);
   t.after(old.close);

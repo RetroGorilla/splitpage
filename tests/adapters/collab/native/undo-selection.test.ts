@@ -494,15 +494,15 @@ test("a caret replayed at the right join edge can type directly into its member"
   assert.equal(a.document().rows[0]?.audioText, "abc--xdefg");
 });
 
-test("an empty leading member replays at the start of its next visible member", t => {
+for (const glue of ["", " "]) test("an empty leading member replays beside the next visible content with glue " + JSON.stringify(glue), t => {
   const [writer, peer] = copies(t);
   statusWithSelection(writer, aText, 1);
-  written(peer.commands.joinRow("B", "A", " "));
+  written(peer.commands.joinRow("B", "A", glue));
   written(peer.commands.deleteText(anchor(peer, aText, 0, 3)));
   send(peer, writer);
-  assert.equal(writer.document().rows[0]?.audioText, "defg");
-  selection(writer.commands.undo(), bText, 0);
-  selection(writer.commands.redo(), bText, 0);
+  assert.equal(writer.document().rows[0]?.audioText, glue + "defg");
+  selection(writer.commands.undo(), glue ? aText : bText, 0);
+  selection(writer.commands.redo(), glue ? aText : bText, 0);
 });
 
 test("a concurrently removed joined member replays at its surviving predecessor", t => {
