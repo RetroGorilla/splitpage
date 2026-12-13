@@ -554,6 +554,7 @@ const rowsEditor = owned<ReturnType<typeof mountRowsEditor>>();
 const rowsEditorPorts: RowsEditorPorts = {
   click: onRootClick,
   mousedown: onRootMouseDown,
+  undo: undoControl,
   insertionSession: () => sharedUndoRoute() || composition.owner()?.composing() ? null : liveSession(),
   input: onRootInput,
   keydown: onRootKeydown,

@@ -1,3 +1,5 @@
+import { domToPos, readSelection } from "../common/cell-dom.ts";
+import type { UndoControl } from "../../application/editing/undo-control.ts";
 import { beginInsertion } from "../common/insertion.ts";
 import type { InsertionSession, PendingInsertion } from "../common/insertion.ts";
 import type { TextInsertion } from "../../application/session/ports.ts";
@@ -8,6 +10,7 @@ export interface RowsEditorPorts {
   readonly click: (e: MouseEvent) => void;
   readonly mousedown: (e: MouseEvent) => void;
   readonly insertionSession?: InsertionSession;
+  readonly undo: Pick<UndoControl, "breakCoalescing" | "flush">;
   readonly input: (e: Event, insertion?: TextInsertion) => void;
   readonly keydown: (e: KeyboardEvent) => void;
   readonly rowDragging: () => boolean;
@@ -97,22 +100,78 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
   }
 
   let pending: PendingInsertion | undefined;
+  let deletion: { event: InputEvent; epoch: number; generation: number; start: number; selected: boolean; text: string } | undefined;
+  let previous: { epoch: number; generation: number; type: string; at: number } | undefined;
 
   function onBeforeInput(e: Event): void {
     const cell = targetOf(e)?.closest(".cell-editable");
-    pending = cell && ports.scriptCell(cell) ? beginInsertion(e as InputEvent, cell, cell.getAttribute("data-field") ?? "", ports.insertionSession) : undefined;
+    pending = undefined;
+    deletion = undefined;
+    if (!cell || !ports.scriptCell(cell)) return;
+    const input = e as InputEvent;
+    pending = beginInsertion(input, cell, cell.getAttribute("data-field") ?? "", ports.insertionSession);
+    if (input.defaultPrevented || input.isComposing ||
+        input.inputType !== "deleteContentBackward" && input.inputType !== "deleteContentForward") return;
+    const owner = ports.insertionSession?.();
+    const range = owner && readSelection(cell, realm.getSelection());
+    if (!owner || !range) return;
+    const selected = range.anchor !== range.head;
+    const text = selected ? "" : deletedText(input, cell, range.head);
+    const capture = { event: input, epoch: owner.epoch(), generation: owner.generation(), start: range.head, selected, text };
+    deletion = capture;
+    setTimeout(() => { if (deletion === capture) deletion = undefined; }, 0);
+  }
+
+  function deletedText(input: InputEvent, cell: Element, caret: number): string {
+    const targets = input.getTargetRanges?.(), target = targets?.[0];
+    if (!target || targets?.length !== 1 || !cell.contains(target.startContainer) || !cell.contains(target.endContainer)) return "";
+    const at = input.inputType === "deleteContentForward"
+      ? domToPos(cell, target.startContainer, target.startOffset) : domToPos(cell, target.endContainer, target.endOffset);
+    if (at !== caret) return "";
+    const removed = cell.ownerDocument.createRange();
+    removed.setStart(target.startContainer, target.startOffset);
+    removed.setEnd(target.endContainer, target.endOffset);
+    return removed.toString();
   }
 
   function onInput(e: Event): void {
-    const take = pending;
+    const take = pending, before = deletion, last = previous;
     pending = undefined;
+    deletion = undefined;
+    previous = undefined;
     if (!open || e.defaultPrevented) return;
-    const cell = take && targetOf(e)?.closest(".cell-editable");
-    ports.input(e, cell && take ? take(e as InputEvent, cell) : undefined);
+    const input = e as InputEvent;
+    const cell = (take || before || last) && targetOf(e)?.closest(".cell-editable");
+    const owner = cell && (before || last) && !input.isComposing && ports.insertionSession?.();
+    if (owner && cell) {
+      const type = input.inputType;
+      const follows = last && last.epoch === owner.epoch() && last.generation === owner.generation();
+      if (before && !before.event.defaultPrevented && before.event.target === input.target && before.event.inputType === type &&
+          before.epoch === owner.epoch() && before.generation === owner.generation()) {
+        const continues = !before.selected && follows && last.type === type && before.start === last.at;
+        // why: Backspacing a letter just typed can cancel that insertion without leaving an Undo step.
+        if (continues) ports.undo.flush();
+        else if (before.selected || follows || type === "deleteContentForward") ports.undo.breakCoalescing();
+        const end = !before.selected && readSelection(cell, realm.getSelection());
+        const at = end && end.anchor === end.head ? end.head : null;
+        const rowId = cell.getAttribute("data-id"), field = cell.getAttribute("data-field");
+        const expected = type === "deleteContentForward" ? before.start : before.start - before.text.length;
+        ports.input(e, rowId && field && before.text && at === expected
+          ? { rowId, field, inverse: true, data: before.text, before: before.start, after: at } : undefined);
+        if (before.selected) ports.undo.breakCoalescing();
+        else if (at !== null) previous = { type, at, epoch: owner.epoch(), generation: owner.generation() };
+        return;
+      }
+      if (follows && type === "insertText" && ports.scriptCell(cell)) ports.undo.breakCoalescing();
+    }
+    ports.input(e, cell && take ? take(input, cell) : undefined);
   }
 
   function onKeyDown(e: Event): void {
-    if (open && !e.defaultPrevented) ports.keydown(e as KeyboardEvent);
+    if (!open || e.defaultPrevented) return;
+    const key = e as KeyboardEvent;
+    if (previous && /^(Arrow(Left|Right|Up|Down)|Home|End|PageUp|PageDown)$/.test(key.key)) previous.at = -1;
+    ports.keydown(key);
   }
 
   function onDragOver(ev: Event): void {
@@ -194,6 +253,7 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
     dispose(): void {
       if (!open) return;
       open = false;
+      pending = deletion = previous = undefined;
       rows.removeEventListener("click", onClick);
       rows.removeEventListener("mousedown", onMouseDown);
       rows.removeEventListener("beforeinput", onBeforeInput);

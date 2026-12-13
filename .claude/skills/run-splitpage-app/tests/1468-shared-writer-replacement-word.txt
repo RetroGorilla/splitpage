@@ -1,0 +1,25 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:2,title:'Replace a word',paragraphsDecided:true,rows:[{id:'r1',audioText:'Look',visualText:'Near door'}]})],'word.splitpage'));true
+wait F.state().title==='Replace a word'
+eval S.enter()
+wait S.read().peer!==null
+click #btn-write
+wait W.on()
+eval W.openVisual('r1')
+wait Q('.wr-flow-visual-text') && !Q('.wr-flow-visual-box').hidden
+caret .wr-flow-visual-text
+eval window.read=()=>S.read().app.rows[0].visualText;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);true
+eval window.box=()=>Q('.wr-flow-visual-text');getSelection().setBaseAndExtent(box().firstChild,5,box().firstChild,9);true
+expect getSelection().toString()==='door'
+press w
+wait read()==='Near w' && agree()
+press all
+wait read()==='Near wall' && agree()
+key ctrl KeyZ
+wait read()==='Near door' && agree()
+expect document.activeElement===box() && getSelection().toString()==='door'
+key ctrl KeyY
+wait read()==='Near wall' && agree()
+expect document.activeElement===box() && getSelection().isCollapsed && getSelection().focusOffset===9
+quit
