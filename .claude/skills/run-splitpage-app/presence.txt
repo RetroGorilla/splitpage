@@ -1,3 +1,5 @@
+eval P.document.querySelector('#newtab-page:not([hidden]) [data-newtab-action=dismiss]')?.click();true
+wait P.document.getElementById('newtab-page').hidden
 wait document.querySelector('.shared-avatar-jump .person-avatar')?.textContent === 'PE'
 expect P.document.querySelector('.shared-avatar-jump .person-avatar') !== null
 eval Q(P,'r1','audioText').focus();true
@@ -156,6 +158,10 @@ expect document.querySelector('#shared-popover').matches(':popover-open') && doc
 click [data-sharing="close"]
 eval P.document.querySelector('#pp-close').click();true
 wait P.document.getElementById('prompter').hidden
+eval P.localStorage.removeItem('splitpage-comment-author');P.localStorage.removeItem('splitpage-person-color');true
+sleep 250
+eval P.__appDataTest.importText(JSON.stringify({format:'splitpage-app-data',version:1,history:{docs:[],older:[]},prefs:{commentAuthor:'Imported Peer',personColor:'#73D4AC'}})).then(result=>result.prefs)
+wait document.querySelector('.shared-avatar-jump .person-avatar')?.textContent === 'IP' && document.querySelector('.shared-avatar-jump .person-avatar')?.style.getPropertyValue('--presence') === '#73D4AC'
 eval P.document.querySelector('#btn-file').click();P.document.querySelector('#menu-settings').click();true
 wait P.document.querySelector('#settings-name')?.checkVisibility()
 eval window.nameInput=P.document.querySelector('#settings-name');nameInput.value='Renamed Peer';nameInput.dispatchEvent(new P.Event('change',{bubbles:true}));window.swatch=P.document.querySelector('[name="settings-person-color"][value="#EF958E"]');swatch.click();true

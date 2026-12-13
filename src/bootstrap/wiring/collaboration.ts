@@ -18,8 +18,7 @@ import { openDesktopJoin } from "./collaboration-join.ts";
 import { relayOriginAllowed } from "./relay-address.ts";
 import { retainedSharedScriptActive, retainedSharingControls } from "./retained-shared-script.ts";
 import { screen } from "./ports/screen.ts";
-import { getEditorName, preferences } from "./preferences-owner.ts";
-import { changes } from "./ports/preferences.ts";
+import { getEditorName, onPreferenceChange, preferences } from "./preferences-owner.ts";
 import { hashedPersonColor } from "../../core/document/person-colors.ts";
 import { presenceName } from "../../../shared/collaboration-presence.ts";
 import { mountPresenceView } from "../../features/collaboration/presence.ts";
@@ -201,7 +200,8 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
       const name = presenceName(getEditorName());
       return { name, color: preferences().myColor() || hashedPersonColor(name) };
     },
-    onIdentityChange: listener => changes.onChange(({ name }) => {
+    onIdentityChange: listener => onPreferenceChange(({ key }) => {
+      const name = preferences().nameOf(key);
       if (name === "commentAuthor" || name === "personColor") listener();
     }),
     setLocal: presence.setLocal,
