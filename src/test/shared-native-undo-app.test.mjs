@@ -1242,6 +1242,36 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
   });
 
+  for (const field of ["audioText", "visualText"]) test(name + ": undo the whole replacement word in " + field, async t => {
+    await enter(t, [{ id: "r1", audioText: "Near door", visualText: "Near door" }]);
+    const view = kind.open(t);
+    const visual = field === "visualText";
+    if (visual && view) view.flow.openVisual("r1");
+    const host = () => !visual ? kind.surface() : document.querySelector(view ? ".wr-flow-visual-text"
+      : '#rows .cell-editable[data-id="r1"][data-field="visualText"]');
+    if (visual) {
+      host().focus();
+      setCellSelection(host(), 5, 9);
+    } else kind.caret(view, "r1", 5, 9);
+    const check = async (text, from, to) => {
+      await flushed();
+      const { app, peer } = hook.read();
+      assert.deepEqual(app, peer);
+      assert.equal(app.rows[0][field], text);
+      assert.equal(document.activeElement, host());
+      if (visual) assert.deepEqual(cellSelection(host()), { from, to });
+      else assert.deepEqual(kind.at(view), ["r1", from, to]);
+    };
+    typeKeys(host(), "w");
+    await check("Near w", 6, 6);
+    for (const key of "all") typeKeys(host(), key);
+    await check("Near wall", 9, 9);
+    assert.equal(press(host(), "z"), true);
+    await check("Near door", 5, 9);
+    assert.equal(press(host(), "y"), true);
+    await check("Near wall", 9, 9);
+  });
+
   test(name + ": replacing a selection across inline formatting keeps its opening marks", async t => {
     await enter(t, [{ id: "r1", audioText: "<strong>Hel</strong>lo" }]);
     const view = kind.open(t);

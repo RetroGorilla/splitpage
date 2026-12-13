@@ -122,6 +122,7 @@ interface Draft {
   readonly marks: Marks;
   composing: boolean;
   readonly composition: boolean;
+  readonly startsWord?: boolean;
   compositionIdentity?: (() => boolean) | null;
   compositionCaret?: ReturnType<NativeInputPorts["native"]["captureCompositionCaret"]>;
   readonly joinedComposition?: NonNullable<ReturnType<NativeInputPorts["native"]["captureJoinedRange"]>>;
@@ -768,6 +769,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         || marksForTyping(cell, scriptCellOf(cell.innerHTML), from);
     return { beat, cell, surface: visual ? visualTextSurface : narrationSurfaceOf(cell), field: visual ? "visualText" : "audioText",
       selection, composing, composition: composing, text,
+      startsWord: inputType === "insertText" && from !== to,
       units: Math.max(text.length, selection.to - selection.from), previewCaret: selection.from + text.length, range: null, deletion,
       before: null, after: null, endsGroup: false, paint: null, html: cell.innerHTML, marks };
   }
@@ -820,7 +822,9 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   function commit(buffered: Draft, target: NativeInputPorts["native"], places?: NativeTextPlacement, recorded = false, visualCaret?: number) {
     const { range, text, selection, composition, marks, field } = buffered;
     if (!range) return null;
-    const typing = !composition && selection.from === selection.to;
+    const startsWord = recorded && buffered.startsWord && text.length > 0 && !composition;
+    if (startsWord) target.endTypingGroup();
+    const typing = startsWord || !composition && selection.from === selection.to;
     if (field === "title") {
       if (!recorded) {
         if (typing) return target.commands.typeTitle(range, text, places);
