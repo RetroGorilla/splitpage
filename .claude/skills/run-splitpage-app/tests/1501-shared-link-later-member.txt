@@ -1,0 +1,45 @@
+open
+viewport 1280 720
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.S=window.__sharedTest;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);F.openFile(new File([JSON.stringify({schema:2,title:'Link in joined narration',paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha words here',visualText:'Wide'},{id:'b',audioText:'Bravo words.',visualText:'Close view'}]})],'shared-writer-comment.splitpage'))
+wait F.state().title === 'Link in joined narration'
+eval S.enter()
+wait S.read().peer && agree()
+eval S.nativePeer.join('b','a',' ')
+wait S.read().app.rows.length===1 && agree()
+eval window.row=()=>S.read().app.rows[0];window.audio=()=>document.querySelector('#rows .row[data-id="a"] .audio-cell .cell-editable');window.linked=()=>row().audioText==='Alpha words here <a href="https://example.org/script" target="_blank" rel="noopener">Bravo</a> words.';window.pos=()=>{const sel=getSelection(),r=sel.getRangeAt(0).cloneRange();r.setStart(audio(),0);return sel.isCollapsed?r.toString().length:-1};audio().focus();getSelection().setBaseAndExtent(audio().firstChild,22,audio().firstChild,17);true
+jsclick #rows .row[data-id="a"] .audio-cell button[data-cmd="link"]
+wait document.activeElement.matches('.link-popover input')
+type example.org/script
+key Enter
+wait linked() && agree()
+expect document.activeElement===audio() && pos()===22
+key ctrl KeyZ
+wait row().audioText==='Alpha words here Bravo words.' && agree()
+expect getSelection().toString()==='Bravo'
+key ctrl KeyY
+wait linked() && agree()
+expect document.activeElement===audio() && pos()===22
+key ctrl KeyZ
+wait row().audioText==='Alpha words here Bravo words.' && agree()
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'a',offset:22},head:{kind:'beat',rowId:'a',offset:17}});document.dispatchEvent(new Event('selectionchange'));true
+click .writer-bar [data-cmd="link"]
+wait document.activeElement.matches('.writer-bar .link-popover input')
+key Escape
+wait W.selection().anchor.offset===22 && W.selection().head.offset===17
+click .writer-bar [data-cmd="link"]
+wait document.activeElement.matches('.writer-bar .link-popover input')
+type example.org/script
+eval S.nativePeer.type('a',0,'Hey ')
+wait row().audioText==='Hey Alpha words here Bravo words.' && agree()
+key Enter
+wait row().audioText==='Hey Alpha words here <a href="https://example.org/script" target="_blank" rel="noopener">Bravo</a> words.' && agree()
+expect W.selection().anchor.offset===26 && W.selection().head.offset===26
+key ctrl KeyZ
+wait row().audioText==='Hey Alpha words here Bravo words.' && agree()
+expect W.selection().anchor.offset===26 && W.selection().head.offset===21
+key ctrl KeyY
+wait row().audioText==='Hey Alpha words here <a href="https://example.org/script" target="_blank" rel="noopener">Bravo</a> words.' && agree()
+expect W.selection().anchor.offset===26 && W.selection().head.offset===26

@@ -1523,18 +1523,21 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (!range) return;
       const live = native.resolveTextSelection(range);
       if (!live || !unchanged?.()) { session.refuse(STALE); return; }
-      const { anchor, head } = live;
+      const offsets = range.target.cell === "visual" ? shownVisualSelection(live, beat) : {
+        from: native.narrationOffset(beat, range),
+        to: native.narrationOffset(beat, { from: range.to }, -1)
+      };
+      if (!offsets || offsets.from === null || offsets.to === null) { session.refuse(STALE); return; }
       if (href) {
         const step = native.commands.formatText.withSelection(backward ?? range, range, { kind: "link", href });
         if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
         if (step.result.kind === "written") {
-          step.recordAfter({ target: range.target, from: range.to, to: range.to });
+          step.recordAfter(native.anchorProjectedCaret(beat, range.target.cell === "visual", offsets.to));
           publish();
         }
       }
-      const offsets = range.target.cell === "visual" ? shownVisualSelection(live, selected.beat) : { from: anchor.offset, to: head.offset };
-      const fresh = surface.cell(selected.beat);
-      if (fresh && offsets) surface.place(fresh, selected.beat, href || backward ? offsets.to : offsets.from,
+      const fresh = surface.cell(beat);
+      if (fresh) surface.place(fresh, beat, href || backward ? offsets.to : offsets.from,
         !href && backward ? offsets.from : offsets.to, false);
     });
   }
