@@ -153,11 +153,15 @@ export function mountWriterRuntimeFeature() {
               currentWhoList()?.maybeOpen(event, cell);
               updateTagGhost(cell);
             },
-            visualLeave: cell => {
+            visualLeave: (cell, reason) => {
               if (currentPlainTags()?.finishEditing(cell)) return;
               if (nativeEditorActive()) { nativePaint.binding?.leaveVisual(cell); return; }
               currentWhoList()?.cancel();
-              if (currentPlainTags()?.isOpen(cell)) currentPlainTags()?.close();
+              const plain = currentPlainTags();
+              if (plain?.isOpen(cell)) {
+                if (reason === "history") plain.cancel();
+                else plain.close();
+              }
               cell.innerHTML = text.sanitizeHtml(cell.innerHTML);
               writerEditing.cells().leave(cell);
               anchorBrollInLeftCell(cell);
