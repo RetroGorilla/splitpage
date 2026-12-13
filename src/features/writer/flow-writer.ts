@@ -162,7 +162,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     breakTyping,
     paste: (cell, data) => {
       const selection = cellSelection(cell);
-      if (!selection) return;
+      if (!selection) return false;
       const holder = document.createElement("div");
       holder.innerHTML = data.getData("text/html");
       holder.querySelectorAll("img, .video-embed-card").forEach(element => element.remove());
@@ -171,6 +171,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       const endsInBlock = clipboardEndsInBlock(holder);
       const html = holder.innerHTML;
       const pasted = clipboardContent(html ? ports.decode(html) : [], endsInBlock, () => data.getData("text/plain"));
+      if (!cellLength(pasted.cell)) return false;
       const named = ports.visualPasteTags?.(pasted.cell) ?? pasted.cell;
       const piece = inheritOpenedTags(cell, selection, named);
       const old = ports.decode(ports.storedHtml(cell.innerHTML));
@@ -183,6 +184,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       const at = line?.pos ?? placed?.end ?? selection.from + cellLength(named);
       setCellSelection(cell, at, at);
       restore?.({ from: at, to: at });
+      return true;
     }
   });
 

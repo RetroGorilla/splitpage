@@ -3723,3 +3723,53 @@ test("Split: a standalone delete notice's Undo clicked after sharing warns and l
   await Promise.resolve();
   assert.deepEqual([app(), peer()], ["XHello", "XHello"]);
 });
+
+for (const shared of [false, true]) test("Writer Visual ignores unusable paste over selected words, shared=" + shared, async t => {
+  const rows = [{ id: "r1", audioText: "Hello", visualText: "Look" }];
+  if (shared) await enter(t, rows);
+  else adoptReplacement(migrateRows({ title: "Keep visual", rows, paragraphsDecided: true }));
+  const { flow } = writer(t);
+  flow.openVisual("r1");
+  const target = document.querySelector(".wr-flow-visual-text");
+  target.focus();
+  const selection = document.getSelection();
+  selection.setBaseAndExtent(target.firstChild, 3, target.firstChild, 1);
+  function paste(html, plain) {
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      files: [], types: html ? ["text/html", "text/plain"] : ["text/plain"],
+      getData: type => type === "text/html" ? html : type === "text/plain" ? plain : ""
+    } });
+    assert.equal(target.dispatchEvent(event), false);
+  }
+  const image = '<img src="cid:desk">';
+  const video = '<a class="video-embed-card" href="https://youtu.be/abc">Watch</a>';
+  for (const [html, text] of [["", ""], ["", "\u0001\u200b"], [image, ""], [video, ""]]) {
+    paste(html, text);
+    await flushed();
+    assert.equal(documentReader.current().rows[0].visualText, "Look");
+    assert.equal(target.innerHTML, "Look");
+    assert.equal(document.activeElement, target);
+    assert.equal(selection.toString(), "oo");
+    assert.deepEqual([selection.anchorOffset, selection.focusOffset], [3, 1]);
+    if (shared) assert.deepEqual(hook.read().peer, hook.read().app);
+  }
+  for (const [html, plain, expected, at] of [
+    [image, "Desk", "LDeskk", 5],
+    [video + "<strong>Desk</strong>", "Watch Desk", "L<strong>Desk</strong>k", 5],
+    ["", "\n", "L<br>k", 2]
+  ]) {
+    flow.openVisual("r1");
+    target.focus();
+    setCellSelection(target, 1, 3);
+    paste(html, plain);
+    await flushed();
+    assert.equal(documentReader.current().rows[0].visualText, expected);
+    assert.deepEqual(cellSelection(target), { from: at, to: at });
+    if (shared) assert.deepEqual(hook.read().peer, hook.read().app);
+    assert.equal(press(target, "z"), true);
+    await flushed();
+    assert.equal(documentReader.current().rows[0].visualText, "Look");
+    if (shared) assert.deepEqual(hook.read().peer, hook.read().app);
+  }
+});

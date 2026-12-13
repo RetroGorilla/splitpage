@@ -70,9 +70,10 @@ export function writeSharedTextCopy(data: DataTransfer, piece: readonly Run[]): 
 
 export function readSharedCellPaste(html: string, plain: string, cell: Element, from: number, to: number, rest: readonly Run[],
   field: "visualText" | "audioText", beat: string, live: () => DocumentShape, nonce: string | null, hasPictureFiles = false) {
-  if (hasPictureFiles && /<img\b/i.test(html)) {
+  const writerVisual = field === "visualText" && !!cell.closest("#writer");
+  if (writerVisual ? /<img\b|video-embed-card/i.test(html) : hasPictureFiles && /<img\b/i.test(html)) {
     const body = inertBody(html);
-    body.querySelectorAll("img").forEach(image => image.remove());
+    body.querySelectorAll(writerVisual ? "img, .video-embed-card" : "img").forEach(image => image.remove());
     html = body.innerHTML;
   }
   const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }));
@@ -83,7 +84,7 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element, 
     const taken = takenBrollIds(live(), beat, field, rest, pasted.fromCut, scriptCellOf);
     runs = freshBrollIds(runs, taken, () => randomIds.id("bs")).cell;
   }
-  if (field === "visualText" && !cell.closest("#writer")) runs = flattenCues(flattenDirections(runs));
+  if (field === "visualText" && !writerVisual) runs = flattenCues(flattenDirections(runs));
   if (pasted.lines) {
     const placed = insertOnOwnLines(rest, from, runs, pasted.lines);
     const added = cellLength(placed.cell) - cellLength(rest);

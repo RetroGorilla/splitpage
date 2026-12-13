@@ -28,7 +28,7 @@ export interface FlowVisualBoxPorts {
   readonly notice: (text: string) => void;
   readonly undo: (dir: "undo" | "redo") => void;
   readonly breakTyping: () => void;
-  readonly paste: (cell: HTMLElement, data: Pick<DataTransfer, "getData">) => void;
+  readonly paste: (cell: HTMLElement, data: Pick<DataTransfer, "getData">) => boolean;
 }
 
 export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
@@ -283,7 +283,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     event.preventDefault();
     event.stopPropagation();
     if (rejected()) return;
-    if (event.clipboardData) ports.paste(cell, event.clipboardData);
+    if (!event.clipboardData || !ports.paste(cell, event.clipboardData)) return;
     dirty = true;
     save();
   }

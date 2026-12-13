@@ -1,0 +1,34 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Keep selected words',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello',visualText:'Look'}]})],'words.splitpage'))
+wait F.state().title==='Keep selected words'
+eval window.box=()=>document.querySelector('.wr-flow-visual-text');window.selectWords=()=>{box().focus();getSelection().setBaseAndExtent(box().firstChild,3,box().firstChild,1);return true};window.intact=()=>document.activeElement===box()&&box().innerHTML==='Look'&&getSelection().anchorOffset===3&&getSelection().focusOffset===1&&getSelection().toString()==='oo';window.pasteWords=(text='')=>{const data=new DataTransfer();data.setData('text/html','<img src="cid:desk">');if(text)data.setData('text/plain',text);return !box().dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}))}
+click #btn-write
+wait W.on()
+eval W.openVisual('r1')
+wait box()&&!box().closest('.wr-flow-visual-box').hidden
+eval selectWords()
+eval window.prevented=pasteWords()
+expect prevented&&intact()&&F.state().rows[0].visualText==='Look'
+eval window.prevented=pasteWords('in')
+expect prevented
+wait F.state().rows[0].visualText==='Link'
+key ctrl KeyZ
+wait F.state().rows[0].visualText==='Look'
+jsclick #wr-close
+wait !W.on()
+eval S.enter()
+wait S.read().peer!==null
+click #btn-write
+wait W.on()
+eval W.openVisual('r1')
+wait box()&&!box().closest('.wr-flow-visual-box').hidden
+eval window.both=text=>['app','peer'].every(copy=>S.read()[copy].rows[0].visualText===text);selectWords()
+eval window.prevented=pasteWords()
+expect prevented&&intact()&&both('Look')
+eval window.prevented=pasteWords('in')
+expect prevented
+wait both('Link')
+key ctrl KeyZ
+wait both('Look')
+eval S.leave()
