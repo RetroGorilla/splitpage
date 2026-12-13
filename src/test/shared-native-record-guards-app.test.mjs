@@ -661,6 +661,41 @@ for (const field of ["audioText", "visualText"]) for (const html of ["", "<img s
   });
 }
 
+for (const field of ["audioText", "visualText"]) test("picture-only paste appends after both joined albums in " + field, async t => {
+  const show = await enter(t, [], [
+    { id: "r1", audioText: "Hello", visualText: "Look", imageRef: ref("a") },
+    { id: "r2", audioText: "there", visualText: "here", imageRef: ref("b") }
+  ]);
+  assert.equal(hook.nativePeer.join("r2", "r1", " ").kind, "written");
+  await until(() => hook.read().app.rows.length === 1);
+  fakeImageDecoder(t);
+  t.mock.method(pictures, "persist", async () => []);
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell(field);
+  target.focus();
+  setCellSelection(target, 2, 7);
+  const before = hook.read().app.rows[0];
+  assert.equal(transfer("paste", target, [file()]).defaultPrevented, true);
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 3);
+  const pasted = hook.read().app;
+  assert.deepEqual(hook.read().peer, pasted);
+  assert.deepEqual(rowSlots(pasted.rows[0]).slice(0, 2), rowSlots(before));
+  assert.equal(rowSlots(pasted.rows[0])[2].name, "picture.png");
+  assert.equal(pasted.rows[0].audioText, before.audioText);
+  assert.equal(pasted.rows[0].visualText, before.visualText);
+  assert.equal(document.activeElement, cell(field));
+  assert.deepEqual(cellSelection(cell(field)), { from: 2, to: 7 });
+  assert.equal(hook.nativePeer.step("undo").kind, "written");
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 2);
+  assert.deepEqual(rowSlots(hook.read().app.rows[0]), rowSlots(before));
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.equal(hook.nativePeer.step("redo").kind, "written");
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 3);
+  assert.deepEqual(hook.read().peer, pasted);
+  assert.deepEqual(hook.read().app, pasted);
+  assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
+});
+
 for (const field of ["audioText", "visualText"]) test("captioned picture paste replaces the " + field + " selection in one Undo", async t => {
   const show = await enter(t);
   fakeImageDecoder(t);

@@ -89,15 +89,29 @@ function addsGalleryContent(script: NativeScript, id: string, after: unknown): b
 
 function replaceGallery(script: NativeScript, id: string, value: unknown): NativeRecordOutcome {
   const record = nativeLiveBeatRecord(script, id);
-  if (!record || !script.reader.row(id)) return refuseRecord("missing");
-  const before = script.galleryOwnership ? nativeGalleryOf(script.reader.row(id)?.fields ?? {}) : storedGallery(record);
+  const row = script.reader.row(id);
+  if (!record || !row) return refuseRecord("missing");
+  const before = script.galleryOwnership ? nativeGalleryOf(row.fields) : storedGallery(record);
   if (!before) return refuseRecord("stored");
   if (!recordBag(value) || Object.keys(value).some(key => !NATIVE_GALLERY_FIELDS.has(key))) return refuseRecord("value");
   const after = normalizeNativeGallery(value);
   if (!sameNativeValue(value, after) || growsPastGalleryLimit(before, after)) return refuseRecord("value");
   if (script.galleryOwnership) return writeNativeGalleryEdit(script, id, after);
   const projected = script.reader.previewJoinedGallery(id, before);
-  if (projected && !sameNativeValue(projected, before)) return refuseRecord("value");
+  if (projected && !sameNativeValue(projected, before)) {
+    const assembled = { ...projected };
+    const existing = new Set(rowSlots(projected).filter(slot => !slot.links.some(link => link.poster)).map(slot => slot.ref?.sha256));
+    const added = [];
+    for (const { ref, name, links } of rowSlots(after)) {
+      if (!ref || existing.has(ref.sha256) || links.some(link => link.poster)) continue;
+      const index = addGalleryPicture(assembled, ref, name);
+      if (index === -1) return refuseRecord("value");
+      added.push({ ref, name, index });
+    }
+    if (!added.length || !sameNativeValue(assembled, after)) return refuseRecord("value");
+    const issue = appendJoinedPictures(script, id, row.members, after, added);
+    return issue ? refuseRecord("value") : RECORD_WRITTEN;
+  }
   const next = script.reader.previewJoinedGallery(id, after);
   if (next && !sameNativeValue(next, after)) return refuseRecord("value");
   if (sameNativeValue(before, after)) return RECORD_UNCHANGED;

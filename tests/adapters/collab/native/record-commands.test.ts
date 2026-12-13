@@ -90,6 +90,35 @@ for (const stage of ["before", "after"]) test(`whole gallery checks the joined p
   } finally { script.doc.destroy(); }
 });
 
+test("a joined gallery accepts only the added pictures and leaves the original members intact", () => {
+  const { scripts: [script] } = recordCopies([7]);
+  assert.ok(script);
+  try {
+    const target = { kind: "gallery", id: "A" } as const;
+    const other = { ...IMAGE, sha256: "b".repeat(64) };
+    const extra = { ...IMAGE, sha256: "c".repeat(64) };
+    const links = [{ href: "https://example.test/shot" }];
+    assert.deepEqual(setNativeField(script, target, { imageRef: IMAGE, imageLinks: links }), WRITTEN);
+    assert.deepEqual(setNativeField(script, { kind: "gallery", id: "B" }, { imageRef: other }), WRITTEN);
+    assert.deepEqual(joinNativeRow(script, "B", "A", " "), WRITTEN);
+    const album = { imageRef: IMAGE, imageLinks: links, moreImages: [{ imageRef: other }, { imageRef: extra }] };
+    for (const invalid of [
+      { ...album, imageName: "renamed" },
+      { imageRef: IMAGE, moreImages: album.moreImages },
+      { ...album, moreImages: [{ imageRef: extra }] },
+      { ...album, moreImages: [...album.moreImages].reverse() }
+    ]) unchangedRecord(script, () => setNativeField(script, target, invalid), "value");
+    assert.deepEqual(setNativeField(script, target, album), WRITTEN);
+    assert.deepEqual(unjoinNativeRow(script, "B"), WRITTEN);
+    const [a, b] = script.reader.document().rows;
+    assert.deepEqual(a?.imageRef, IMAGE);
+    assert.deepEqual(a?.imageLinks, links);
+    assert.equal(a?.moreImages, undefined);
+    assert.deepEqual(b?.imageRef, other);
+    assert.deepEqual(b?.moreImages, [{ imageRef: extra }]);
+  } finally { script.doc.destroy(); }
+});
+
 test("a comment range must name the same beat and cell as the comment", () => {
   const { scripts: [script] } = recordCopies([7]);
   assert.ok(script);
