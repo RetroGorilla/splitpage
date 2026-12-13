@@ -1310,7 +1310,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const backward = directed.anchor > directed.head;
     const selection = { from: Math.min(directed.anchor, directed.head), to: Math.max(directed.anchor, directed.head) };
     if (!tag && touchesProtectedText(cell, selection)) { session.refuse(UNSUPPORTED); return null; }
-    const current = flushForInput(cell, selection, false);
+    const current = flushForInput(cell, selection, false, directed.anchor === directed.head);
     if (!current) return null;
     const beat = current.cell.getAttribute("data-id") ?? "";
     const row = documentReader.read(doc => doc?.rows.find(item => item.id === beat));

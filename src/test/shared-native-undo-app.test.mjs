@@ -463,6 +463,38 @@ const views = {
   }
 };
 
+for (const backward of [true, false]) for (const across of [true, false]) {
+  test("Split Audio copy while typing preserves selection " + JSON.stringify({ backward, across }), async t => {
+    const rows = across ? [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }]
+      : [{ id: "r1", audioText: "See Red Fox now" }];
+    const show = await enter(t, rows, across ? joined : undefined);
+    views.Split.caret(null, "r1", 0);
+    typeKeys(cell(), "X");
+    const start = posToDom(cell(), 5), end = posToDom(cell(), 12);
+    const [anchor, head] = backward ? [end, start] : [start, end];
+    document.getSelection().setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
+    if (across) assert.equal(hook.nativePeer.type("r1", 3, " more").kind, "written");
+    const data = new Map();
+    const event = new window.Event("copy", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: { setData: (type, value) => data.set(type, value) } });
+    assert.equal(cell().dispatchEvent(event), false);
+    assert.equal(data.get("text/plain"), "Red Fox");
+    assert.equal(data.get("text/html"), "Red Fox");
+    await flushed();
+    const offset = across ? 10 : 5;
+    const taken = readSelection(cell(), document.getSelection());
+    assert.deepEqual([taken.anchor, taken.head], backward ? [offset + 7, offset] : [offset, offset + 7]);
+    assert.equal(document.activeElement === cell(), true);
+    assert.equal(app(), across ? "XSee more Red Fox now" : "XSee Red Fox now");
+    assert.equal(peer(), app());
+    assert.equal(press(cell(), "z"), true);
+    await flushed();
+    assert.equal(app(), across ? "See more Red Fox now" : "See Red Fox now");
+    assert.equal(peer(), app());
+    assert.deepEqual(show.mock.calls, []);
+  });
+}
+
 async function replayDeletion(kind, view, key, text, caret) {
   assert.equal(press(kind.surface(), key), true);
   assert.equal(app(), text);

@@ -1,0 +1,15 @@
+open
+viewport 1280 720
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.S=window.__sharedTest;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);F.openFile(new File([JSON.stringify({schema:2,title:'Copy immediately after typing',paragraphsDecided:true,rows:[{id:'a',audioText:'See <strong>Red</strong>',visualText:'<strong>Wide</strong>'},{id:'b',audioText:'Fox now',visualText:'Close view'}]})],'copy-joined-words.splitpage'))
+wait F.state().title === 'Copy immediately after typing'
+eval S.enter()
+wait S.read().peer && agree()
+eval S.nativePeer.join('b','a',' ')
+wait S.read().app.rows.length===1 && agree()
+eval window.audio=()=>document.querySelector('#rows .row[data-id="a"] .audio-cell .cell-editable');window.data=new DataTransfer();window.sel=getSelection();const a=audio();a.focus();sel.collapse(a.firstChild,0);a.dispatchEvent(new InputEvent('beforeinput',{bubbles:true,cancelable:true,inputType:'insertText',data:'X'}));sel.setBaseAndExtent(a.lastChild,4,a.querySelector('strong').firstChild,0);a.dispatchEvent(new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:data}));true
+wait S.read().app.rows[0].audioText==='XSee <strong>Red</strong> Fox now' && agree()
+expect data.getData('text/plain')==='Red Fox' && data.getData('text/html')==='<strong>Red</strong> Fox'
+expect sel.anchorNode===audio().lastChild && sel.anchorOffset===4 && sel.focusNode===audio().querySelector('strong').firstChild && sel.focusOffset===0
+key ctrl KeyZ
+wait S.read().app.rows[0].audioText==='See <strong>Red</strong> Fox now' && agree()
