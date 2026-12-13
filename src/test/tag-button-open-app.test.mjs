@@ -12,6 +12,7 @@ const { loadTestDocument } = await import("./_document.mjs");
 const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 const { currentPlainTags } = await import("../bootstrap/wiring/plain-tags.ts");
 const { tagPickMemory } = await import("../features/tags/plain-tags.ts");
+const { notices } = await import("../bootstrap/wiring/ports/effects.ts");
 const { openWriter, closeWriter, writerFlowControl } = await import("../features/writer/writer.ts");
 
 after(closeApp);
@@ -607,6 +608,25 @@ test("an unchanged input in an open silent tag preserves the earlier typing grou
 });
 
 for (const editor of ["split", "writer"]) {
+  test(`${editor} reports a refused Visual tag without moving the caret out of the link`, t => {
+    const h = fixture('<a href="https://example.com">Link</a>');
+    try {
+      if (editor === "writer") {
+        openWriter();
+        writerFlowControl().openVisual("r1");
+      }
+      const cell = editor === "writer" ? document.querySelector(".wr-flow-visual-text") : h.cell;
+      const node = cell.querySelector("a").firstChild;
+      caret(cell, node, 2);
+      const show = t.mock.method(notices, "show", () => {});
+      cell.closest(".field-wrap, .wr-flow-visual-box").querySelector(".tb-tag").click();
+      assert.deepEqual(show.mock.calls.map(call => call.arguments), [["A tag can't start inside a link. Move the cursor outside the link first.", "warn"]]);
+      assert.equal(document.activeElement, cell);
+      assert.equal(window.getSelection().anchorNode, node);
+      assert.equal(window.getSelection().anchorOffset, 2);
+    } finally { closeWriter(); }
+  });
+
   for (const wrapper of ["p", "div"]) {
     test(`${editor} tag keeps the newline from an empty ${wrapper}-wrapped paste`, () => {
       const h = fixture("");

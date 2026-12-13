@@ -1,7 +1,7 @@
 import { tagCategory } from "../../core/production/looks.ts";
 import { domToPos, posToDom } from "../common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
-import { isInsideProtectedTagOrLink as isInsideTagOrLink } from "../common/dom.ts";
+import { cssAttr, isInsideProtectedTagOrLink as isInsideTagOrLink } from "../common/dom.ts";
 import { deleteRange, insertText, marksAt, replaceText, setMark, sliceCell, typingMarks } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { holdsMedia, namedTagId, projection, tagNameOf, tagStack, withTagStack } from "../../core/text/runs.ts";
@@ -119,11 +119,11 @@ function fieldToolbar(cellEl: Element): HTMLElement | null {
   return cellEl.closest(".field-wrap, .wr-flow-visual-box")?.querySelector<HTMLElement>(".mini-toolbar") ?? null;
 }
 
-export function showTagFieldOpen(cellEl: Element, range: Range | null): void {
+export function showTagFieldOpen(cellEl: Element, range: Range | null, open = !!range): void {
   const toolbar = fieldToolbar(cellEl);
-  cellEl.closest(".field-wrap")?.classList.toggle("is-tagging", !!range);
-  toolbar?.setAttribute("data-tags-open", range ? "true" : "false");
-  toolbar?.querySelector(".tb-tag")?.setAttribute("aria-expanded", range ? "true" : "false");
+  cellEl.closest(".field-wrap")?.classList.toggle("is-tagging", open);
+  toolbar?.setAttribute("data-tags-open", String(open));
+  toolbar?.querySelector(".tb-tag")?.setAttribute("aria-expanded", String(open));
   if (!highlightApiOk()) return;
   try {
     if (range) CSS.highlights.set(TAGGING_HL, new Highlight(range));
@@ -135,12 +135,24 @@ function editableHost(cellEl: HTMLElement): HTMLElement {
   return cellEl.getAttribute("contenteditable") === "true" ? cellEl : cellEl.closest<HTMLElement>('[contenteditable="true"]') ?? cellEl;
 }
 
+function currentFieldCell(cell: HTMLElement): HTMLElement {
+  if (cell.isConnected || !cell.closest(".field-wrap") || !cell.dataset.id || !cell.dataset.field) return cell;
+  return document.querySelector<HTMLElement>('#rows .cell-editable[data-id="' + cssAttr(cell.dataset.id) +
+    '"][data-field="' + cssAttr(cell.dataset.field) + '"]') ?? cell;
+}
+
+export function repaintTagFieldTrigger(): void {
+  if (!tagField) return;
+  const fresh = currentFieldCell(tagField.cellEl);
+  if (fresh !== tagField.cellEl) showTagFieldOpen(fresh, null, true);
+}
+
 function closeTagField(restore: boolean): void {
   const open = tagField;
   if (!open) return;
   tagField = null;
   open.handle.close(false);
-  showTagFieldOpen(open.cellEl, null);
+  showTagFieldOpen(currentFieldCell(open.cellEl), null);
   if (!restore || !open.cellEl.isConnected || open.cellEl.innerHTML !== open.html) return;
   editableHost(open.cellEl).focus({ preventScroll: true });
   const sel = window.getSelection();
@@ -965,15 +977,11 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
       occurrence?.dispose();
       const editor = createTagOccurrenceEditor({
         choose: cell => {
-          if (window.getSelection()?.isCollapsed === false) {
-            const refusal = openTagFieldAt(cell);
-            if (refusal) given.occurrence.notices.show(TAG_REFUSAL_NOTICE[refusal], "warn");
-            return;
-          }
-          const selection = cellSelection(cell);
-          const model = given.text.fromHtml(given.text.storedHtmlFromDom(cell.innerHTML));
-          const refusal = openAtCaret(cell, selection ? marksAt(model, selection.from) : {});
-          if (refusal === "word" || refusal === "tag-editing") given.occurrence.notices.show(TAG_REFUSAL_NOTICE[refusal], "warn");
+          const selected = window.getSelection()?.isCollapsed === false;
+          const selection = selected ? null : cellSelection(cell);
+          const marks = selection ? marksAt(given.text.fromHtml(given.text.storedHtmlFromDom(cell.innerHTML)), selection.from) : {};
+          const refusal = selected ? openTagFieldAt(cell) : openAtCaret(cell, marks);
+          if (refusal) given.occurrence.notices.show(TAG_REFUSAL_NOTICE[refusal], "warn");
         },
         settle: cell => { if (plainTagOpen(cell)) closePlainTag(); given.undo.breakCoalescing(); },
         prepare: () => {

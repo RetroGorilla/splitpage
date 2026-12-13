@@ -95,6 +95,8 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
   let typing: string | null = null;
   let hidden: Element | null = null;
   let frame = 0;
+  let watched: Element | null = null;
+  const resize = win.ResizeObserver ? new win.ResizeObserver(onViewChange) : null;
   let keyFrame = false;
   let keyPlaced: readonly [Node | null, number, Node | null, number] | null = null;
 
@@ -152,6 +154,11 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     const bar = cell && toolbarOf(cell);
     const wrap = cell?.parentElement;
     if (!cell || !bar || !wrap || bar.getAttribute("data-tags-open") === "true") return false;
+    if (resize && watched !== wrap) {
+      resize.disconnect();
+      resize.observe(wrap);
+      watched = wrap;
+    }
     if (ports.narrow()) { bar.removeAttribute("data-caret-below"); return false; }
     const selection = win.getSelection();
     const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
@@ -222,10 +229,13 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     [win, "resize", onViewChange, undefined]
   ];
   bindings.forEach(([target, type, fn, options]) => { target.addEventListener(type, fn, options); });
+  doc.fonts?.addEventListener("loadingdone", onViewChange);
   let open = true;
   return () => {
     if (!open) return;
     open = false;
+    resize?.disconnect();
+    doc.fonts?.removeEventListener("loadingdone", onViewChange);
     bindings.forEach(([target, type, fn, options]) => { target.removeEventListener(type, fn, options); });
     if (frame && typeof win.cancelAnimationFrame === "function") win.cancelAnimationFrame(frame);
     frame = 0;

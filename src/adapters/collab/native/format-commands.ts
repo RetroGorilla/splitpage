@@ -187,6 +187,14 @@ export function formatNativeCue(script: NativeScript, beat: string, offset: numb
 }
 
 export function labelNativeVisual(script: NativeScript, range: NativeTextRange, label: NativeVisualLabel): NativeRecordOutcome {
+  return labelNativeText(script, range, label, "visual");
+}
+
+export function completeNativeNarrationTag(script: NativeScript, range: NativeTextRange, label: NativeVisualLabel): NativeRecordOutcome {
+  return labelNativeText(script, range, label, "narration");
+}
+
+function labelNativeText(script: NativeScript, range: NativeTextRange, label: NativeVisualLabel, cell: "visual" | "narration"): NativeRecordOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
@@ -194,9 +202,10 @@ export function labelNativeVisual(script: NativeScript, range: NativeTextRange, 
     const size = script.sizeRefusal?.(true);
     if (size) return refuseRecord(size);
     if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
-    if (!snapshot || snapshot.target.cell !== "visual") return refuseRecord("range");
+    if (!snapshot || snapshot.target.cell !== cell) return refuseRecord("range");
     if (!input) return refuseRecord("value");
     const { cat, name, words, prefix = "", completion = null } = input.value;
+    if (cell === "narration" && (completion !== name || prefix)) return refuseRecord("value");
     if (!tagCategoryId(cat) || typeof name !== "string" || typeof words !== "string" || !words || typeof prefix !== "string" ||
       completion !== null && (typeof completion !== "string" || !completion)) return refuseRecord("value");
     const checked = tagChange(namedTagId(cat, name), true);

@@ -35,9 +35,10 @@ import { cellSelection, setCellSelection } from "../../features/common/cell-sele
 import { placeDropCaret } from "../../features/rows/editor.ts";
 import { cueShortcutHint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
 import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
-import { showTagFieldOpen, TAG_REFUSAL_NOTICE, tagPickMemory } from "../../features/tags/plain-tags.ts";
-import { tagEveryMention, tagOneOccurrence } from "../../features/tags/production-tags.ts";
-import type { SharedTagChange, SharedTagChangeResult } from "../../features/tags/ports.ts";
+import { repaintTagFieldTrigger, showTagFieldOpen, TAG_REFUSAL_NOTICE, tagPickMemory } from "../../features/tags/plain-tags.ts";
+import { tagEveryMention, tagGhost, tagGhostKeys, tagOneOccurrence } from "../../features/tags/production-tags.ts";
+import type { SharedTagChange, SharedTagChangeResult, TypedTagPick } from "../../features/tags/ports.ts";
+import { typedTagListKeydown } from "../../features/common/tag-completion-keys.ts";
 import { startSharedTagDraft } from "../../features/tags/shared-tag-draft.ts";
 import { openTagField } from "../../features/tags/tag-field.ts";
 import type { TagFieldHandle, TagFieldPick } from "../../features/tags/tag-field.ts";
@@ -1655,10 +1656,36 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (!handle) return;
     tagField = { beat, cell, handle, restore, repaint: () => {
       const fresh = visualTextSurface.cell(beat);
-      if (fresh) showTagFieldOpen(fresh, marked());
+      if (fresh) showTagFieldOpen(fresh, marked(), true);
       handle.refresh();
     } };
     showTagFieldOpen(cell, saved);
+  }
+
+  function completeBeatTag(cell: Element, pick: TypedTagPick): boolean {
+    if (stopped || draft?.composing) { beforePress(); return false; }
+    if (writerNarration.cellAt(cell) !== cell || document.activeElement?.id !== "writer-doc") return false;
+    const caret = structureCaret(cell);
+    if (!caret) return false;
+    const { beat, offset, before } = caret;
+    const from = offset - pick.typed.length;
+    const start = from >= 0 && native.narrationCaret(beat, from, true);
+    const end = native.narrationCaret(beat, offset);
+    if (!start || !end || start.beat !== end.beat) { refuseCommand(UNSUPPORTED); return false; }
+    const range = native.commands.anchorText({ beat: start.beat, cell: "narration" }, start.offset, end.offset);
+    if (range.kind === "refused") { refuseCommand(range.reason); return false; }
+    const step = native.commands.completeNarrationTag.withSelection(before, range.range,
+      { cat: pick.cat, name: pick.name, words: pick.typed, completion: pick.name });
+    if (step.result.kind === "refused") { refuseCommand(step.result.reason); return false; }
+    if (step.result.kind !== "written") return false;
+    const landing = from + pick.name.length;
+    const point = native.narrationCaret(beat, landing);
+    const after = point && native.commands.anchorText({ beat: point.beat, cell: "narration" }, point.offset);
+    if (after?.kind === "anchored") step.recordAfter(after.range);
+    publish();
+    const fresh = writerNarration.cell(beat);
+    if (fresh) writerNarration.place(fresh, beat, landing, landing, false);
+    return true;
   }
 
   function changeTag(cell: HTMLElement, change: SharedTagChange): SharedTagChangeResult {
@@ -1698,9 +1725,9 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
 
   function beforePeerTagPaint() {
     const field = tagField, opened = typedTag.capturePeerDraft();
-    if (!field && !opened) return null;
     const active = document.activeElement;
     return (doc: ReturnType<typeof native.document>) => {
+      repaintTagFieldTrigger();
       if (field && tagField === field) field.repaint();
       if (opened) typedTag.restorePeerPaint(opened, active, doc);
     };
@@ -2563,6 +2590,10 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         }
         return;
       }
+      if (writer && (key.key === "Enter" || key.key === "Tab") && typedTagListKeydown(key, tagGhost?.cellEl === narration, tagGhostKeys)) {
+        event.stopImmediatePropagation();
+        return;
+      }
       if (undoing && (visual?.closest("#writer") || titleInput)) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -3072,6 +3103,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   return {
     finish,
     beforePeerTagPaint,
+    completeBeatTag,
     tagVisual: (cell: Element): boolean => {
       if (!(cell instanceof HTMLElement) || visualTextSurface.cellAt(cell) !== cell) return false;
       pickVisualTag(cell);

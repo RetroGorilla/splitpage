@@ -43,6 +43,7 @@ press  [Cam
 # why: the Writer rebuilds the list on the selectionchange that typing queues; Down must land after it
 wait !window.__caretOwed && document.querySelector('#tag-ghost .tag-field-new .tag-field-name').textContent.indexOf('Cam') !== -1
 key ArrowDown
+eval document.dispatchEvent(new Event('selectionchange'))
 expect document.querySelector('#tag-ghost .tag-field-row.is-on').classList.contains('tag-field-new')
 key Enter
 expect F.state().rows.length === 2 && F.state().productionTags.some(function(t){return t.cat==='prop'&&t.name==='Cam';})

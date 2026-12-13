@@ -72,7 +72,7 @@ let breakUndoCoalescing: ProductionTagPorts["undo"]["breakCoalescing"] | null;
 let viewFlags: ProductionTagPorts["view"] | null;
 let showToast: ProductionTagPorts["notices"]["show"] | null;
 let randomIds: ProductionTagPorts["ids"] | null;
-let recordEdits: Pick<ProductionTagPorts, "edits" | "shared"> | null;
+let recordEdits: Pick<ProductionTagPorts, "edits" | "shared" | "completeSharedBeat"> | null;
 
 function editRecords(build: SharedRecordBuild) {
   const use = recordEdits as NonNullable<typeof recordEdits>;
@@ -405,6 +405,7 @@ function placeTypedList(el: HTMLElement, caret: DOMRect) {
 }
 
 export function updateTagGhost(cellEl: Element) {
+  const previous = tagGhost;
   hideTagGhost();
   const sel = (window.getSelection() as Selection);
   if (!sel.rangeCount || !sel.isCollapsed) return;
@@ -432,7 +433,16 @@ export function updateTagGhost(cellEl: Element) {
   const rect = range.getClientRects()[0];
   const el = tagGhostEl();
   if (!list.rows.length || !rect || !el) return;
-  tagGhost = { cellEl: cellEl, node: node, openAt: openAt, offset: offset, phrase: phrase, cat: rule.cat, rows: list.rows, hi: list.hi, caret: rect };
+  let hi = list.hi;
+  if (previous?.cellEl === cellEl && previous.cat === rule.cat && previous.phrase === phrase &&
+    (previous.node === node ? previous.offset === offset : !cellEl.contains(previous.node))) {
+    const chosen = previous.rows[previous.hi];
+    const kept = list.rows.findIndex(row => row.kind === "item"
+      ? chosen?.kind === "item" && row.item.name === chosen.item.name
+      : chosen?.kind === "new" && row.name === chosen.name);
+    if (kept >= 0) hi = kept;
+  }
+  tagGhost = { cellEl: cellEl, node: node, openAt: openAt, offset: offset, phrase: phrase, cat: rule.cat, rows: list.rows, hi, caret: rect };
   el.innerHTML = typedListHtml(tagGhost);
   el.classList.add("is-visible");
   placeTypedList(el, rect);
@@ -452,13 +462,17 @@ export function acceptTagGhost(index?: number) {
   const sel = (window.getSelection() as Selection);
   if (!sel.rangeCount || !sel.isCollapsed) { hideTagGhost(); return false; }
   const r = sel.getRangeAt(0);
-  if (r.startContainer !== g.node || r.startOffset !== g.offset) { hideTagGhost(); return false; }
+  const typed = g.node.data.slice(g.openAt, g.offset);
+  if (r.startContainer !== g.node || r.startOffset !== g.offset || typed.slice(1) !== g.phrase ||
+    TAG_SHORTCUT_BY_OPEN.get(typed.charAt(0))?.cat !== g.cat) { hideTagGhost(); return false; }
   const row = g.rows[index ?? g.hi];
   if (!row) return false;
 
   hideTagGhost();
   const name = row.kind === "item" ? row.item.name : row.name;
-  tagTextRange(g.cellEl, g.node, g.openAt, g.offset, name, g.cat, name);
+  if (g.cellEl.matches("#writer-doc .wr-beat") && recordEdits?.shared.native?.()) {
+    if (!recordEdits.completeSharedBeat?.(g.cellEl, { cat: g.cat, name, typed })) return true;
+  } else tagTextRange(g.cellEl, g.node, g.openAt, g.offset, name, g.cat, name);
   const memory = tagPickMemory();
   memory.lastCat = g.cat;
   memory.recent.set(registryKey(g.cat, name), Date.now());

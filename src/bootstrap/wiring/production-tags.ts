@@ -14,12 +14,14 @@ import type { ProjectFileServices } from "../../application/formats/project-file
 import { currentPlainTags } from "./plain-tags.ts";
 import { sharedCommandGuard } from "./ports/shared-command-notices.ts";
 import { sharedSession } from "./session-owner.ts";
+import { completeSharedBeat } from "./shared-session.ts";
 
 const production = owned<ReturnType<typeof productionTags.startProductionTags>>();
 
 export function mountProductionTagsFeature() {
   return production.replace(() => {
     const ports: ProductionTagPorts = {
+      completeSharedBeat,
       sharedCommands: sharedCommandGuard(sharedSession, notices),
       document: documentReader, edits, shared: sharedRecordCommands, refresh, stamping, text, production: productionOwner,
       editing: tagEditing, undo: undoControl, view: tagView, notices, ids
