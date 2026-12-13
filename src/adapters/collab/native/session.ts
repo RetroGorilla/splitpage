@@ -30,7 +30,7 @@ import type { NativeScript } from "./script.ts";
 import { createNativeSizeTracker, resolveNativeSizeOptions } from "./size.ts";
 import type { NativeSessionSize, NativeSizeOptions } from "./size.ts";
 import { deleteAndSplitNativeRow, finalizeNativeHeading, joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from "./structure-commands.ts";
-import { anchorNativeProjectedCaret, anchorNativeText, captureNativeCompositionCaret, captureNativeJoinedRange, captureNativeTextIdentity, deleteNativeText, editNativeTitle, replaceAllNativeText, replaceNativeText, resolveNativeTextPoint, resolveNativeUndoSelection, snapshotNativeUndoAnchor, typeNativeText } from "./text-commands.ts";
+import { anchorNativeProjectedCaret, anchorNativeText, captureNativeCommentRanges, captureNativeCompositionCaret, captureNativeJoinedRange, captureNativeTextIdentity, deleteNativeText, editNativeTitle, replaceAllNativeText, replaceNativeText, resolveNativeTextPoint, resolveNativeUndoSelection, snapshotNativeUndoAnchor, typeNativeText } from "./text-commands.ts";
 import type { NativeEditStamp, NativeLiveRange, NativeTextPlacement, NativeTextRange, NativeTextTarget, NativeUndoSelectionInput } from "./text-commands.ts";
 import { openNativeUndo } from "./undo-commands.ts";
 import type { NativeUndoOutcome } from "./undo-commands.ts";
@@ -529,6 +529,8 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
       refusal() ? null : captureNativeTagOccurrence(script, target),
     captureTagRanges: (targets: Parameters<typeof captureNativeTagRanges>[1], check: Parameters<typeof captureNativeTagRanges>[2]) =>
       refusal() ? null : captureNativeTagRanges(script, targets, check),
+    captureCommentRanges: (row: string, visual: boolean, from: number, to: number) =>
+      refusal() ? null : captureNativeCommentRanges(script, row, visual, from, to),
     captureJoinedRange: (row: string, visual: boolean, from: number, to: number) => refusal() ? null : captureNativeJoinedRange(script, row, visual, from, to),
     anchorProjectedCaret: (row: string, visual: boolean, offset: number) => refusal() ? null : anchorNativeProjectedCaret(script, row, visual, offset)?.range ?? null,
     captureCompositionCaret: (range: NativeTextRange) => refusal() ? null : captureNativeCompositionCaret(script, range, observe => {

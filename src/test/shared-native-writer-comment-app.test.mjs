@@ -112,20 +112,85 @@ test("a Writer selection that crosses beats is refused in a shared script with s
   assert.deepEqual(show.mock.calls.map(call => call.arguments), soloNotices);
 });
 
-test("in a beat a co-writer joined, the first part's words take a comment and the joined part's words are refused without a write", async t => {
+for (const [from, to, quote] of [[6, 12, "bright"], [19, 25, "Second"], [13, 25, "world Second"]]) {
+  test("Writer comments on " + quote + " in a joined beat follow the selected words through peer typing and Undo", async t => {
+    const show = await enter(t);
+    assert.equal(hook.nativePeer.join("r2", "r1").kind, "written");
+    await until(() => agreed() && hook.read().app.rows.length === 1);
+    const before = hook.read();
+    openWriter(t)(["r1", from], ["r1", to]).comment();
+    assert.equal(find("#comment-modal")?.hidden, false);
+    assert.deepEqual(hook.read(), before);
+    assert.equal(hook.nativePeer.type("r1", 0, "Oh ").kind, "written");
+    await until(() => agreed() && hook.read().app.rows[0].audioText.startsWith("Oh "));
+    const unmarked = hook.read().app;
+    post("Brighter?");
+    await until(() => hook.read().peer.comments.length === 1 && agreed());
+    const app = hook.read().app;
+    assert.deepEqual(threads(app), [{ rowId: "r1", field: "audioText", quotedText: quote, body: "Brighter?", anchored: true }]);
+    const box = document.createElement("div");
+    box.innerHTML = app.rows[0].audioText;
+    assert.equal([...box.querySelectorAll(".cmt-anchor")].map(node => node.textContent).join(" "), quote);
+    assert.equal(box.textContent, "Oh Hello bright world Second beat");
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+    assert.equal(hook.nativePeer.step("undo").kind, "written");
+    await until(() => agreed() && hook.read().app.comments.length === 0);
+    assert.deepEqual(hook.read().app, unmarked);
+    assert.equal(hook.nativePeer.step("redo").kind, "written");
+    await until(() => agreed() && hook.read().app.comments.length === 1);
+    assert.deepEqual(hook.read().app, app);
+  });
+}
+
+for (const visual of [false, true]) {
+  test("Split " + (visual ? "Visual" : "Audio") + " marks words on both sides of a join with the same thread", async t => {
+    const show = await enter(t);
+    if (visual) assert.equal(hook.nativePeer.type("r2", 0, "Closer", "visualText").kind, "written");
+    assert.equal(hook.nativePeer.join("r2", "r1", " / ").kind, "written");
+    await until(() => agreed() && hook.read().app.rows.length === 1);
+    const before = hook.read().app;
+    const field = visual ? "visualText" : "audioText";
+    const wrap = find('#rows .row[data-id="r1"] .' + (visual ? "visual" : "audio") + '-cell');
+    const cell = wrap.querySelector(".cell-editable");
+    cell.focus();
+    const selection = window.getSelection();
+    selection.selectAllChildren(cell);
+    wrap.querySelector('button[data-cmd="comment"]').click();
+    assert.equal(find("#comment-modal")?.hidden, false);
+    post("Check both parts");
+    await until(() => agreed() && hook.read().app.comments.length === 1);
+    const app = hook.read().app;
+    const [comment] = app.comments;
+    assert.equal(comment.rowId, "r1");
+    assert.equal(comment.field, field);
+    const box = document.createElement("div");
+    box.innerHTML = app.rows[0][field];
+    const marked = [...box.querySelectorAll(".cmt-anchor")];
+    assert.equal(marked.every(node => node.dataset.cmt === comment.id), true);
+    assert.equal(marked.map(node => node.textContent).join(""), visual ? "LookCloser" : "Hello bright worldSecond beat");
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+    assert.equal(hook.nativePeer.step("undo").kind, "written");
+    await until(() => agreed() && hook.read().app.comments.length === 0);
+    assert.deepEqual(hook.read().app, before);
+    assert.equal(hook.nativePeer.step("redo").kind, "written");
+    await until(() => agreed() && hook.read().app.comments.length === 1);
+    assert.deepEqual(hook.read().app, app);
+  });
+}
+
+test("a peer unjoining the selected words before posting leaves both beats untouched", async t => {
   const show = await enter(t);
   assert.equal(hook.nativePeer.join("r2", "r1").kind, "written");
   await until(() => agreed() && hook.read().app.rows.length === 1);
-  const select = openWriter(t);
+  openWriter(t)(["r1", 13], ["r1", 25]).comment();
+  assert.equal(find("#comment-modal")?.hidden, false);
+  assert.equal(hook.nativePeer.unjoin("r2").kind, "written");
+  await until(() => agreed() && hook.read().app.rows.length === 2);
   const before = hook.read();
-  select(["r1", 19], ["r1", 25]).comment();
-  assert.equal(find("#comment-modal")?.hidden ?? true, true);
-  assert.deepEqual(hook.read(), before);
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["This is not available in a shared session yet.", "warn"]]);
-  select(["r1", 6], ["r1", 12]).comment();
   post("Brighter?");
-  await until(() => hook.read().peer.comments.length === 1 && agreed());
-  assert.deepEqual(threads(hook.read().app).map(thread => thread.quotedText), ["bright"]);
+  await settle();
+  assert.deepEqual(hook.read(), before);
+  assert.equal(show.mock.calls.at(-1)?.arguments[1], "warn");
 });
 
 test("a co-writer typing in the beat while the Writer comment is open keeps every letter, and the comment lands on the chosen words", async t => {

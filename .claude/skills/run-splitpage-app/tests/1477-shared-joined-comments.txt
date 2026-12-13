@@ -1,0 +1,36 @@
+open
+viewport 1280 720
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.S=window.__sharedTest;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);F.openFile(new File([JSON.stringify({schema:2,title:'Shared writer comment',paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha words here',visualText:'Wide'},{id:'b',audioText:'Bravo words.',visualText:'Close view'}]})],'shared-writer-comment.splitpage'))
+wait F.state().title === 'Shared writer comment'
+eval S.enter()
+wait S.read().peer && agree()
+eval S.nativePeer.join('b','a',' ')
+wait S.read().app.rows.length===1 && agree()
+eval window.cell=()=>document.querySelector('#rows .row[data-id="a"] .visual-cell .cell-editable');cell().focus();getSelection().setBaseAndExtent(cell().lastChild,0,cell().lastChild,5);true
+jsclick #rows .row[data-id="a"] .visual-cell button[data-cmd="comment"]
+wait !document.getElementById('comment-modal').hidden
+click #comment-body-editable
+type Visual note
+click #comment-post
+wait S.read().app.comments.length===1 && agree()
+expect S.read().peer.comments[0].quotedText==='Close' && S.read().peer.comments[0].rowId==='a' && cell().querySelector('.cmt-anchor')?.textContent==='Close'
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'a',offset:12},head:{kind:'beat',rowId:'a',offset:22}});document.dispatchEvent(new Event('selectionchange'));true
+wait !document.querySelector('.writer-bar [data-cmd="comment"]').disabled
+click .writer-bar [data-cmd="comment"]
+wait !document.getElementById('comment-modal').hidden
+click #comment-body-editable
+type Joined note
+eval S.nativePeer.type('a',0,'Hey ')
+wait S.read().app.rows[0].audioText.startsWith('Hey ') && agree()
+click #comment-post
+wait S.read().app.comments.length===2 && agree()
+expect S.read().peer.comments.some(c=>c.quotedText==='here Bravo' && c.body.includes('Joined note') && c.rowId==='a')
+wait Array.from(document.querySelectorAll('#writer-doc .wr-beat[data-id="a"] .cmt-anchor'),n=>n.textContent).join(' ')==='here Bravo'
+eval document.activeElement.blur();true
+key ctrl KeyZ
+wait S.read().app.comments.length===1 && S.read().app.rows[0].audioText==='Hey Alpha words here Bravo words.' && agree()
+key ctrl KeyY
+wait S.read().app.comments.length===2 && S.read().app.rows[0].audioText.includes('cmt-anchor') && agree()
