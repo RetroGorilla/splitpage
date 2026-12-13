@@ -228,8 +228,8 @@ function orderKeys(stretches: ReadonlyMap<string, Stretch>): string[] {
     // why: design appendix I: of two crossing applications the second shows only on its letters outside the first
     if (kept.some(outer => stretch.end > outer.end)) continue;
     // why: Undo can restore another spelling of one application while a peer's rename remains on those letters.
-    const previous = keys.at(-1), suffix = key.indexOf(APPLICATION);
-    if (previous && suffix >= 0 && previous.endsWith(key.slice(suffix)) && previous.toLowerCase() === key.toLowerCase()) continue;
+    const suffix = key.indexOf(APPLICATION);
+    if (suffix >= 0 && keys.some(previous => previous.endsWith(key.slice(suffix)) && previous.toLowerCase() === key.toLowerCase())) continue;
     kept.push(stretch);
     keys.push(key);
   }
