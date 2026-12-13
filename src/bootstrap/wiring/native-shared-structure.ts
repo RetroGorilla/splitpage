@@ -1,4 +1,5 @@
 import { archivedBeats } from "../../core/document/archive.ts";
+import { cloneState } from "../../core/document/clone.ts";
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativeMoveBlock } from "../../adapters/collab/native/move-commands.ts";
 import type { NativeUndoSelectionInput } from "../../adapters/collab/native/text-commands.ts";
@@ -9,7 +10,7 @@ import type { SharedDocumentSession } from "../../application/session/shared-ses
 import { sceneBeforeBeat, sceneFirstBeatId, sceneGroups, scenesInOrder, storedSceneName } from "../../core/document/scenes.ts";
 import type { SceneDocument } from "../../core/document/scenes.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
-import { joinWithPrevious } from "../../core/flow/flow.ts";
+import { beatPos, joinWithPrevious } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { cellLength, projection } from "../../core/text/runs.ts";
 import { scriptCellOf } from "../richtext.ts";
@@ -18,6 +19,7 @@ import { notices } from "./ports/effects.ts";
 import { editAllowed, sessionStamps } from "./session-owner.ts";
 import { sameNativeInsertPlacement } from "./native-shared-input.ts";
 import type { mountNativeSharedInput } from "./native-shared-input.ts";
+import { writerEditPlan } from "./native-writer-edit.ts";
 import { writerFlowPorts } from "./writer.ts";
 
 interface NativeStructurePorts {
@@ -108,13 +110,19 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
       const shownUpper = intent.kind === "join-beats" ? documentReader.read(doc => doc && upperOf(doc.rows, intent.id)?.id) : null;
       const shownInsert = inserting ? documentReader.current() : null;
       const menu = inserting && !intent.focus && intent.id !== null ? typing.takeInsertMenuSelection() : null;
-      const captured = moving || inserting ? menu?.narration ?? typing.captureMoveSelection() : null;
+      const pasting = intent.kind === "paste-beats";
+      const pasteVisual = pasting ? typing.visualSelection(intent.id) : null;
+      const captured = moving || inserting || pasting ? menu?.narration ?? typing.captureMoveSelection() : null;
       const selected = intent.kind === "remove-beats"
         ? new Map(intent.ids.map(id => [id, paintedMembers(id)])) : null;
+      const pasteRevision = pasting ? native.revision() : null;
       const admission = owner.admit();
       if (admission?.kind === "failed") throw admission.error;
       if (admission) return admission.notified ? admission : owner.refuse(admission.reason);
       if (!editAllowed()) return owner.refuse(UNAVAILABLE);
+      if (pasteRevision !== null && (!typing.canPasteBeats() || native.revision() !== pasteRevision)) {
+        return owner.refuse("native-selection-stale");
+      }
       const movedSelection = captured ? typing.settleMoveSelection(captured) : null;
       const pending = movedSelection ? movedSelection.kind === "refused" && movedSelection.reason : typing.beforePress();
       if (pending) return { kind: "rejected", reason: pending, notified: true };
@@ -146,6 +154,29 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
             landing = step.result.created;
             after = anchor(landing, 0, intent.focus);
           }
+          break;
+        }
+        case "paste-beats": {
+          const doc = documentReader.current();
+          if (!doc || native.revision() !== pasteRevision || !doc.rows.some(row => row.id === intent.id)) {
+            return owner.refuse("native-selection-stale");
+          }
+          const plan = intent.plan(doc);
+          if (!plan) return { kind: "noop" };
+          const next = cloneState(doc);
+          plan.apply(next);
+          for (const field of ["comments", "people", "productionTags", "brollShots"] as const) {
+            if (JSON.stringify(next[field]) !== JSON.stringify(doc[field])) return owner.refuse(UNAVAILABLE);
+          }
+          const at = beatPos(intent.id, 0), range = { anchor: at, head: at };
+          const edit = writerEditPlan(doc, {
+            rows: next.rows, sections: scenesInOrder(next), removedComments: [], selection: range, ops: []
+          }, range, writerFlowPorts);
+          const first = plan.changes.rowsInserted[0];
+          if (!edit || !first || !edit.create.some(row => row.id === first)) return owner.refuse(UNAVAILABLE);
+          const attribution = { by: sessionStamps.editor.name(), at: sessionStamps.clock.nowIso() };
+          step = native.commands.writerEdit.withSelection(pasteVisual ?? after ?? anchor(intent.id, 0), edit, attribution);
+          if (step.result.kind === "written") after = anchor(first, 0);
           break;
         }
         case "archive-beat": {
@@ -267,7 +298,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
         const cell = intent.kind === "insert-beat" ? intent.focus ?? "narration" : "narration";
         const point = { target: { beat: landing, cell }, offset: 0 } as const;
         typing.show({ anchor: point, head: point });
-      } else if (!inserting && movedSelection?.kind === "ready") {
+      } else if (!inserting && !pasting && movedSelection?.kind === "ready") {
         typing.show(movedSelection.selection);
       }
       return { kind: "applied", generation: owner.generation(), changes };

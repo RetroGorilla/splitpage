@@ -26,51 +26,53 @@ function present(doc: DocumentView, rowId: string): boolean {
   return doc.rows.some(function (r) { return r.id === rowId; });
 }
 
-export function pasteBeatsCommand(paste: BeatPaste): Command {
+export function pasteBeatsCommand(paste: BeatPaste, target?: string | null): Command {
+  const plan = (doc: DocumentView): Plan | null => {
+    const planned = paste.plan(doc);
+    if (!planned || !planned.inserted.length) return null;
+    const replaced = planned.replaced !== null && present(doc, planned.replaced) ? [planned.replaced] : [];
+    const scenes = scenesInOrder(doc);
+    const nextScenes = replaced.length ? scenes?.map(scene => sceneFirstBeatId(scene) === planned.replaced
+      ? withSceneFirstBeat(scene, planned.inserted[0] as string) : scene) : scenes;
+    const after = doc.rows.findIndex(row => row.id === planned.afterRowId);
+    const at = replaced.length ? doc.rows.findIndex(row => row.id === planned.replaced)
+      : after === -1 ? doc.rows.length : after + 1;
+    const following = doc.rows[at + replaced.length];
+    const boundary = at === 0 || !following || startsParagraph(doc, following.id) ||
+      (replaced.length > 0 && startsParagraph(doc, replaced[0] as string));
+    const flags = following && boundary && !startsParagraph(doc, following.id)
+      ? [{ rowId: following.id, start: true }] : [];
+    return {
+      changes: changeSet({
+        cells: paragraphCells(flags),
+        rowsInserted: planned.inserted,
+        rowsRemoved: replaced,
+        docFields: BEAT_PASTE_FIELDS.concat(planned.title ? ["title"] : [], scenes || planned.sections?.length ? ["sections"] : []),
+        derive: CELL_TEXT_DERIVES,
+        saveNow: planned.saveNow
+      }),
+      apply: function (live) {
+        paste.apply(live);
+        const combined = [...(nextScenes ?? []), ...(planned.sections ?? [])];
+        if (scenes || planned.sections?.length) {
+          const positions = new Map(live.rows.map((row, index) => [row.id, index]));
+          combined.sort((a, b) => (positions.get(a.firstSceneId) ?? 0) - (positions.get(b.firstSceneId) ?? 0));
+          writeScenes(live, combined);
+        }
+        planned.inserted.forEach(function (id) {
+          if (!live.rows.some(function (r) { return r.id === id; })) throw new Error("pasted scene " + id + " is not in the document");
+        });
+        const first = planned.inserted[0] as string;
+        applyParagraphFlags(live.rows, [{ rowId: first, start: boundary &&
+          live.rows[0]?.id !== first && !combined.some(scene => sceneFirstBeatId(scene) === first) }, ...flags]);
+      }
+    };
+  };
   return {
     name: "paste-scenes",
     needs: "edit",
-    plan: function (doc): Plan | null {
-      const planned = paste.plan(doc);
-      if (!planned || !planned.inserted.length) return null;
-      const replaced = planned.replaced !== null && present(doc, planned.replaced) ? [planned.replaced] : [];
-      const scenes = scenesInOrder(doc);
-      const nextScenes = replaced.length ? scenes?.map(scene => sceneFirstBeatId(scene) === planned.replaced
-        ? withSceneFirstBeat(scene, planned.inserted[0] as string) : scene) : scenes;
-      const after = doc.rows.findIndex(row => row.id === planned.afterRowId);
-      const at = replaced.length ? doc.rows.findIndex(row => row.id === planned.replaced)
-        : after === -1 ? doc.rows.length : after + 1;
-      const following = doc.rows[at + replaced.length];
-      const boundary = at === 0 || !following || startsParagraph(doc, following.id) ||
-        (replaced.length > 0 && startsParagraph(doc, replaced[0] as string));
-      const flags = following && boundary && !startsParagraph(doc, following.id)
-        ? [{ rowId: following.id, start: true }] : [];
-      return {
-        changes: changeSet({
-          cells: paragraphCells(flags),
-          rowsInserted: planned.inserted,
-          rowsRemoved: replaced,
-          docFields: BEAT_PASTE_FIELDS.concat(planned.title ? ["title"] : [], scenes || planned.sections?.length ? ["sections"] : []),
-          derive: CELL_TEXT_DERIVES,
-          saveNow: planned.saveNow
-        }),
-        apply: function (live) {
-          paste.apply(live);
-          const combined = [...(nextScenes ?? []), ...(planned.sections ?? [])];
-          if (scenes || planned.sections?.length) {
-            const positions = new Map(live.rows.map((row, index) => [row.id, index]));
-            combined.sort((a, b) => (positions.get(a.firstSceneId) ?? 0) - (positions.get(b.firstSceneId) ?? 0));
-            writeScenes(live, combined);
-          }
-          planned.inserted.forEach(function (id) {
-            if (!live.rows.some(function (r) { return r.id === id; })) throw new Error("pasted scene " + id + " is not in the document");
-          });
-          const first = planned.inserted[0] as string;
-          applyParagraphFlags(live.rows, [{ rowId: first, start: boundary &&
-            live.rows[0]?.id !== first && !combined.some(scene => sceneFirstBeatId(scene) === first) }, ...flags]);
-        }
-      };
-    }
+    ...(target ? { structure: { kind: "paste-beats" as const, id: target, plan } } : {}),
+    plan
   };
 }
 
