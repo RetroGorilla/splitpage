@@ -273,6 +273,24 @@ test("grouped insertions remember the first and last gestures even when the care
   }
 });
 
+test("a whole styled run verifies the deletion offset only if the surrounding marks survive", () => {
+  for (const [after, expected] of [["ac", 1], ["a<strong>c</strong>", undefined], ["ad", undefined]] as const) {
+    const { owner, doc } = setup();
+    typeInto(doc(), "a<strong>b</strong>c");
+    owner.reset();
+    typeInto(doc(), after);
+    owner.noteEdit(undefined, { ...insertion, inverse: true, before: 1, after: 1, data: "b" });
+    const undo = owner.undo();
+    assert.ok(undo.ok);
+    assert.equal(undo.offset, expected);
+    assert.equal(doc().rows[0]?.audioText, "a<strong>b</strong>c");
+    const redo = owner.redo();
+    assert.ok(redo.ok);
+    assert.equal(redo.offset, expected);
+    assert.equal(doc().rows[0]?.audioText, after);
+  }
+});
+
 test("forward and backward deletion restore their own carets only for verified text", () => {
   for (const [before, data, expected] of [[1, "a", 1], [2, "a", 2], [3, "a", undefined], [1, "b", undefined]] as const) {
     const { owner, doc } = setup();
@@ -344,6 +362,18 @@ test("amending a typing entry discards its insertion endpoints", () => {
   const redo = owner.redo();
   assert.ok(redo.ok && redo.offset === undefined);
   assert.equal(doc().rows[0]?.audioText, "aaa");
+});
+
+test("a tag elsewhere leaves the verified Delete caret intact, and a deletion inside a protected name falls back", () => {
+  const tag = (name: string) => '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug">' + name + '</span>';
+  for (const [from, to, expected] of [["a<strong>b</strong>" + tag("Mug"), "a" + tag("Mug"), 1], [tag("Mbug"), tag("Mug"), undefined]] as const) {
+    const { owner, doc } = setup();
+    typeInto(doc(), from);
+    owner.reset();
+    typeInto(doc(), to);
+    owner.noteEdit(undefined, { ...insertion, inverse: true, before: 1, after: 1, data: "b" });
+    assert.equal(owner.last()?.insertionStart, expected);
+  }
 });
 
 test("a reported insertion inside a protected name or a surrogate pair never overrides replay", () => {

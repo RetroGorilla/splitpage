@@ -540,6 +540,30 @@ test("Split: typing and erasing a letter leaves no undo step", () => {
   assert.equal(app(), "abcdefg");
 });
 
+for (const html of ["a<strong>b</strong>c", "a<br>c"]) {
+  test("Split: forward Delete restores the caret before " + html + " in both modes", async t => {
+    const rows = [{ id: "r1", audioText: html }];
+    for (const native of [false, true]) {
+      if (native) await enter(t, rows);
+      else adoptReplacement(migrateRows({ title: "Delete", rows: structuredClone(rows) }));
+      views.Split.caret(null, "r1", 1);
+      if (!deleteIn(cell(), cell(), 1, 2, "Forward")) {
+        cell().children[0].remove();
+        setCellSelection(cell(), 1);
+        cell().dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentForward" }));
+      }
+      if (native) await flushed();
+      assert.equal(app(), "ac");
+      assert.equal(press(cell(), "z"), true);
+      assert.equal(app(), html);
+      assert.deepEqual(cellSelection(cell()), { from: 1, to: 1 });
+      assert.equal(press(cell(), "y"), true);
+      assert.equal(app(), "ac");
+      assert.deepEqual(cellSelection(cell()), { from: 1, to: 1 });
+    }
+  });
+}
+
 const splitDeletionHistories = [
   ["Backspace then Delete", 3, ["abdefg", "abefg"], [
     () => editSplitText(2, 3, ""), () => editSplitText(2, 3, "", "Forward")
@@ -557,6 +581,15 @@ const splitDeletionHistories = [
       setCellSelection(cell(), 2);
       press(cell(), "ArrowRight", { ctrlKey: false });
       setCellSelection(cell(), 3);
+      editSplitText(2, 3, "");
+    }
+  ]],
+  ["clicking away and back between deletions", 4, ["abcefg", "abefg"], [
+    () => editSplitText(3, 4, ""), () => {
+      for (const at of [2, 3]) {
+        for (const type of ["pointerdown", "mousedown"]) cell().dispatchEvent(new window.MouseEvent(type, { bubbles: true, button: 0 }));
+        setCellSelection(cell(), at);
+      }
       editSplitText(2, 3, "");
     }
   ]],
