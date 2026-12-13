@@ -209,14 +209,18 @@ export function createNativeEditorFind({ native, session, input, editAttribution
           if (step.result.kind === "refused" || step.result.kind === "recovery") { typing.refuseCommand(step.result.reason); return null; }
           if (step.result.kind === "unchanged") return 0;
           const landing = start + length;
-          const point = target.cell === "narration" || edit.projected ? native.projectedCaret(target.beat, landing, target.cell === "visual")
-            : target.cell === "visual" ? { beat: edit.row, offset: edit.start + length }
-            : { beat: target.beat, offset: landing };
-          const after = point && native.commands.anchorText({ ...target, beat: point.beat }, point.offset);
-          if (after?.kind === "anchored") step.recordAfter(after.range);
+          let after: NativeTextRange | null = null;
+          if (target.cell === "narration" || edit.projected) {
+            after = native.anchorProjectedCaret(target.beat, target.cell === "visual", landing);
+          } else {
+            const anchor = target.cell === "visual" ? native.commands.anchorText({ ...target, beat: edit.row }, edit.start + length)
+              : native.commands.anchorText(target, landing);
+            if (anchor.kind === "anchored") after = anchor.range;
+          }
+          if (after) step.recordAfter(after);
           publish();
-          if (after?.kind === "anchored") {
-            const selection = native.resolveTextSelection(after.range);
+          if (after) {
+            const selection = native.resolveTextSelection(after);
             const active = document.activeElement;
             if (selection) typing.show(selection);
             if (active instanceof HTMLElement && active.closest("#findbar")) active.focus({ preventScroll: true });

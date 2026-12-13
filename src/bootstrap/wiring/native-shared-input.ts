@@ -811,6 +811,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const at = visual ? native.visualCaret : native.narrationCaret;
     const from = at(beat, selection.from, selection.from !== selection.to);
     const to = selection.from === selection.to ? from : at(beat, selection.to);
+    if (!from && !visual && selection.from === selection.to &&
+      paintedJoinSeams(beat)?.some(([start, end]) => start < selection.from && selection.from < end)) return UNSUPPORTED;
     if (!from || !to || from.beat !== to.beat) return visual ? UNSUPPORTED : STALE;
     const target = { beat: from.beat, cell: visual ? "visual" : "narration" } as const;
     const anchored = native.commands.anchorText(target, from.offset, to.offset,
@@ -2401,9 +2403,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (fresh) next.surface.place(fresh, beat, media.reverse ? to : from, media.reverse ? from : to, false);
       return true;
     }
-    const landing = native.projectedCaret(beat, offset, visual);
-    const after = landing && native.commands.anchorText({ beat: landing.beat, cell: visual ? "visual" : "narration" }, landing.offset);
-    step.recordAfter(after && after.kind === "anchored" ? after.range : null);
+    step.recordAfter(native.anchorProjectedCaret(beat, visual, offset));
     publish();
     const fresh = next.surface.cell(beat);
     if (fresh) next.surface.place(fresh, beat, offset, offset, false);
