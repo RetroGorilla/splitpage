@@ -8,7 +8,7 @@ import { WHOLE_DOCUMENT, changeSet, combined, isEmpty, needsReconciliation } fro
 import type { ChangeSet, SessionChange, TransactionKind } from "./change-set.ts";
 import { attempt, createEffectScheduler } from "./effects.ts";
 import type { RefreshTiming } from "./effects.ts";
-import type { CapabilityPort, DocumentEntry, EffectPort, ReconcilePort, RecordsPlan, ReportPort, TimerPort, UndoPort } from "./ports.ts";
+import type { CapabilityPort, DocumentEntry, EffectPort, ReconcilePort, RecordsPlan, ReportPort, TextInsertion, TimerPort, UndoPort } from "./ports.ts";
 
 export type DeepReadonly<T> =
   T extends (infer U)[] ? readonly DeepReadonly<U>[]
@@ -27,6 +27,7 @@ export interface SharedPlan {
 
 export interface Plan {
   readonly selection?: FlowSelectionPair;
+  readonly insertion?: TextInsertion;
   readonly changes: ChangeSet;
   readonly apply: (doc: ValidatedDocument) => void;
   readonly shared?: SharedPlan;
@@ -264,11 +265,11 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
     reported(errors);
   }
 
-  function commit(kind: "edit" | "replay" | "amend", changes: ChangeSet, selection?: FlowSelectionPair): { generation: number; errors: unknown[] } {
+  function commit(kind: "edit" | "replay" | "amend", changes: ChangeSet, selection?: FlowSelectionPair, insertion?: TextInsertion): { generation: number; errors: unknown[] } {
     generation++;
     const at = generation;
     const errors: unknown[] = [];
-    if (kind === "edit") attempt(errors, function () { ports.undo.record(changes, selection); });
+    if (kind === "edit") attempt(errors, function () { ports.undo.record(changes, selection, insertion); });
     const change = changeOf(kind, changes);
     scheduler.pass(change).forEach(function (error) { errors.push(error); });
     publish(change, errors);
@@ -346,7 +347,7 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
     if (!plan) return { kind: "noop" };
     if ("refused" in plan) return { kind: "rejected", reason: plan.refused };
     if (isEmpty(plan.changes)) return { kind: "noop" };
-    return transact("edit", doc, plan.changes, plan.apply, null, plan.selection);
+    return transact("edit", doc, plan.changes, plan.apply, null, plan.selection, plan.insertion);
   }
 
   function replay(task: Replay): CommandOutcome {
@@ -369,7 +370,7 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
     return transact(kind, doc, plan.changes, plan.apply, plan.settle);
   }
 
-  function transact(kind: "edit" | "replay" | "amend", doc: ValidatedDocument, planned: ChangeSet, apply: (doc: ValidatedDocument) => void, settle: (() => void) | null, selection?: FlowSelectionPair): CommandOutcome {
+  function transact(kind: "edit" | "replay" | "amend", doc: ValidatedDocument, planned: ChangeSet, apply: (doc: ValidatedDocument) => void, settle: (() => void) | null, selection?: FlowSelectionPair, insertion?: TextInsertion): CommandOutcome {
     let signed: Plan | null;
     try {
       signed = ports.attribution.attribute(doc);
@@ -401,7 +402,7 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
       restore();
       return { kind: "failed", error: error };
     }
-    const done = commit(kind, changes, selection);
+    const done = commit(kind, changes, selection, insertion);
     if (done.errors.length) return { kind: "committed", generation: done.generation, changes: changes, errors: done.errors.slice() };
     return { kind: "applied", generation: done.generation, changes: changes };
   }

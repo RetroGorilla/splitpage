@@ -256,9 +256,9 @@ export function connectFlowUndo(step: ((dir: UndoDirection) => void) | null) {
   flowUndoStep = step;
 }
 
-export function writerReplayed(steps: readonly unknown[]) {
+export function writerReplayed(steps: readonly unknown[], offset?: number) {
   if (!flowWriter || !(viewFlags as WriterFeaturePorts["view"])().writerOpen()) return false;
-  flowWriter.afterReplay(steps);
+  flowWriter.afterReplay(steps, undefined, offset);
   return true;
 }
 

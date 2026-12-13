@@ -1,9 +1,14 @@
+import { beginInsertion } from "../common/insertion.ts";
+import type { InsertionSession, PendingInsertion } from "../common/insertion.ts";
+import type { TextInsertion } from "../../application/session/ports.ts";
+
 type Files = FileList | readonly File[] | null | undefined;
 
 export interface RowsEditorPorts {
   readonly click: (e: MouseEvent) => void;
   readonly mousedown: (e: MouseEvent) => void;
-  readonly input: (e: Event) => void;
+  readonly insertionSession?: InsertionSession;
+  readonly input: (e: Event, insertion?: TextInsertion) => void;
   readonly keydown: (e: KeyboardEvent) => void;
   readonly rowDragging: () => boolean;
   readonly rowDragOver: (e: DragEvent) => boolean;
@@ -91,8 +96,19 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
     press.preventDefault();
   }
 
+  let pending: PendingInsertion | undefined;
+
+  function onBeforeInput(e: Event): void {
+    const cell = targetOf(e)?.closest(".cell-editable");
+    pending = cell && ports.scriptCell(cell) ? beginInsertion(e as InputEvent, cell, cell.getAttribute("data-field") ?? "", ports.insertionSession) : undefined;
+  }
+
   function onInput(e: Event): void {
-    if (open && !e.defaultPrevented) ports.input(e);
+    const take = pending;
+    pending = undefined;
+    if (!open || e.defaultPrevented) return;
+    const cell = take && targetOf(e)?.closest(".cell-editable");
+    ports.input(e, cell && take ? take(e as InputEvent, cell) : undefined);
   }
 
   function onKeyDown(e: Event): void {
@@ -166,6 +182,7 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
 
   rows.addEventListener("click", onClick);
   rows.addEventListener("mousedown", onMouseDown);
+  rows.addEventListener("beforeinput", onBeforeInput);
   rows.addEventListener("input", onInput);
   rows.addEventListener("keydown", onKeyDown);
   rows.addEventListener("dragover", onDragOver);
@@ -179,6 +196,7 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
       open = false;
       rows.removeEventListener("click", onClick);
       rows.removeEventListener("mousedown", onMouseDown);
+      rows.removeEventListener("beforeinput", onBeforeInput);
       rows.removeEventListener("input", onInput);
       rows.removeEventListener("keydown", onKeyDown);
       rows.removeEventListener("dragover", onDragOver);
