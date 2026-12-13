@@ -1,0 +1,44 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);window.choice=()=>Q('#tag-ghost.is-visible .is-on .tag-sample')?.textContent;F.openFile(new File([JSON.stringify({schema:2,title:'Joined choice',paragraphsDecided:true,rows:[{id:'r1',audioText:'Near [Ca',visualText:''},{id:'r2',audioText:'m',visualText:''}],productionTags:[{id:'t_camera',cat:'prop',name:'Camera',owner:'',notes:'',status:'needed'}]})],'joined.splitpage'));true
+wait F.state().title==='Joined choice'
+eval S.enter()
+wait S.read().peer!==null
+eval S.nativePeer.join('r2','r1','')
+wait S.read().app.rows[0].audioText==='Near [Cam'
+click #btn-write
+wait W.on()
+eval window.place=()=>W.place({anchor:{kind:'beat',rowId:'r1',offset:9},head:{kind:'beat',rowId:'r1',offset:9}});place()
+wait choice()==='Camera'
+key Enter
+wait S.read().app.rows[0].audioText.includes('data-tag-name="Camera"') && JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+expect S.read().app.rows.length===1 && Q('#writer-doc .wr-beat').textContent.replaceAll('\u200b','')==='Near Camera'
+eval window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.caret=n=>getSelection().isCollapsed && W.selection().head.rowId==='r1' && W.selection().head.offset===n;true
+expect caret(11)
+key ctrl KeyZ
+wait S.read().app.rows[0].audioText==='Near [Cam' && agree()
+expect caret(9)
+key ctrl KeyY
+wait S.read().app.rows[0].audioText.includes('data-tag-name="Camera"') && agree()
+expect caret(11)
+key ctrl KeyZ
+wait S.read().app.rows[0].audioText==='Near [Cam' && agree()
+eval place()
+wait choice()==='Camera'
+key Tab
+wait S.read().app.rows[0].audioText.includes('data-tag-name="Camera"') && agree()
+expect S.read().app.rows.length===1 && caret(11)
+key ctrl KeyZ
+wait S.read().app.rows[0].audioText==='Near [Cam' && agree()
+eval place()
+press el
+wait Q('#tag-ghost.is-visible .tag-field-new.is-on')
+key Enter
+wait S.read().app.rows[0].audioText.includes('data-tag-name="Camel"') && agree()
+expect S.read().app.rows.length===1 && caret(10) && S.read().app.productionTags.filter(t=>t.name==='Camel').length===1
+key ctrl KeyZ
+wait S.read().app.rows[0].audioText==='Near [Camel' && agree()
+expect caret(11) && S.read().app.productionTags.some(t=>t.name==='Camel')
+key ctrl KeyY
+wait S.read().app.rows[0].audioText.includes('data-tag-name="Camel"') && agree()
+expect caret(10)
