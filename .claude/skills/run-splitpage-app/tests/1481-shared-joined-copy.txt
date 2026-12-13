@@ -1,0 +1,22 @@
+open
+viewport 1280 720
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.S=window.__sharedTest;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);F.openFile(new File([JSON.stringify({schema:2,title:'Copy joined words',paragraphsDecided:true,rows:[{id:'a',audioText:'See <strong>Red</strong>',visualText:'<strong>Wide</strong>'},{id:'b',audioText:'Fox now',visualText:'Close view'}]})],'copy-joined-words.splitpage'))
+wait F.state().title === 'Copy joined words'
+eval S.enter()
+wait S.read().peer && agree()
+eval S.nativePeer.join('b','a',' ')
+wait S.read().app.rows.length===1 && agree()
+eval window.before=JSON.stringify(S.read());window.copyJoined=(cell)=>{const data=new DataTransfer();cell.focus();const start=cell.querySelector('strong').firstChild;getSelection().setBaseAndExtent(cell.lastChild,4,start,0);cell.dispatchEvent(new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:data}));return [data.getData('text/plain'),data.getData('text/html')]};window.A=copyJoined(document.querySelector('#rows .row[data-id="a"] .audio-cell .cell-editable'));true
+expect A[0]==='Red Fox' && A[1]==='<strong>Red</strong> Fox'
+expect JSON.stringify(S.read())===before && agree()
+eval window.V=copyJoined(document.querySelector('#rows .row[data-id="a"] .visual-cell .cell-editable'));true
+expect V[0]==='Wide\nClos' && V[1]==='<strong>Wide</strong><br>Clos'
+expect JSON.stringify(S.read())===before && agree()
+click #btn-write
+wait W.on()
+eval W.openVisual('a');true
+wait document.querySelector('.wr-flow-visual-text')
+eval window.V2=copyJoined(document.querySelector('.wr-flow-visual-text'));true
+expect V2[0]===V[0] && V2[1]===V[1]
+expect JSON.stringify(S.read())===before && agree()
