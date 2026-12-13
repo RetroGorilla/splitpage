@@ -621,6 +621,36 @@ for (const reply of [false, true]) for (const order of orders) {
   });
 }
 
+test("dismissing a filtered rename lets a new rename use the peer's latest line", async t => {
+  const f = await enter(t);
+  openShot("script-shot");
+  filter("all");
+  const rename = () => {
+    click(shotAction("menu", "script-shot"));
+    click(shotAction("rename", "script-shot"));
+  };
+  rename();
+  const selector = '#broll-panel .broll-rename-input[data-id="script-shot"]';
+  type(selector, "Jetty");
+  filter("shot");
+  const point = f.peer.commands.anchorText({ beat: "r1", cell: "visual" }, 6);
+  assert.equal(point.kind, "anchored");
+  assert.equal(f.peer.commands.typeText(point.range, " at dusk", {}).kind, "written");
+  await exchange(f, "peer-first");
+  runBrollRefresh();
+  assert.deepEqual(strip("#broll-panel"), ["Jetty"]);
+  dismiss("#broll-panel");
+  filter("all");
+  assert.equal(find(selector), null);
+  rename();
+  assert.equal(need(selector).value, "Pier at dusk");
+  type(selector, "Promenade");
+  click(shotAction("rename-save", "script-shot"));
+  await exchange(f, "local-first");
+  copies(f, doc => doc.rows[0].visualText, visualText.replace("Pier", "Promenade"));
+  assert.deepEqual(warnings(f.show), []);
+});
+
 for (const surface of ["panel", "inspector"]) test(`a retained ${surface} rename checks the line from when the draft began`, async t => {
   const f = await enter(t);
   const inspector = surface === "inspector";

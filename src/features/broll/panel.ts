@@ -1255,7 +1255,10 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
       for (const box of draftBoxes(root, draft, true)) { box.value = box.defaultValue; box.removeAttribute("data-unsaved"); }
     }
     typed().dismiss(draft.box, draft.record);
-    if (draft.box === "broll-rename-input") renameDrafts.delete(draft.record);
+    if (draft.box === "broll-rename-input") {
+      renameDrafts.delete(draft.record);
+      if (renameTarget?.id === draft.record) renameTarget = null;
+    }
     renderBrollViews();
   } else {
     onBrollPageAction(action, btn, exportAs);
