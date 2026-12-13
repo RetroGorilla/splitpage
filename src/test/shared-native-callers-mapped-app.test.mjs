@@ -1402,7 +1402,7 @@ test("Writer: leaving Visual by Escape, Close or view switch keeps B-roll text w
 });
 
 for (const order of orders) {
-  test(`Split Visual: Tab refuses a person suggestion once, ${order}`, async t => {
+  test(`Split Visual: Tab accepts a person at the caret without consuming following words, ${order}`, async t => {
     const f = await enter(t, {
       rows: [{ ...source[0], visualText: "@Presenter" }, ...source.slice(1)],
       people: [{ id: "p1", name: "Presenter" }]
@@ -1424,12 +1424,18 @@ for (const order of orders) {
     assert.equal(document.querySelector("#who-list .who-option").textContent, "Presenter");
     assert.equal(text(node), "@Presenter");
     caret(f, "r1", 1, 1, "visualText");
-    const before = selectionSnapshot(node), bytes = f.native.encodeState(), projected = JSON.stringify(app());
+    const before = app();
     assert.equal(key(node, "Tab"), true);
-    assert.deepEqual(selectionSnapshot(node), before);
-    assert.deepEqual(f.native.encodeState(), bytes);
-    assert.equal(JSON.stringify(app()), projected);
-    assert.deepEqual(f.notices(), [warning]);
+    assert.equal(who.isOpen(), false);
+    const marked = '<span class="who-anchor" data-who="Presenter" contenteditable="false">@Presenter</span>Presenter';
+    agree(f, audio(before));
+    assert.deepEqual(app(), { ...before, rows: [{ ...before.rows[0], visualText: marked }, ...before.rows.slice(1)] });
+    caret(f, "r1", 1, 1, "visualText");
+    history(document.activeElement);
+    agree(f, audio(before));
+    assert.deepEqual(app(), before);
+    caret(f, "r1", 1, 1, "visualText");
+    assert.deepEqual(f.notices(), []);
   });
 }
 

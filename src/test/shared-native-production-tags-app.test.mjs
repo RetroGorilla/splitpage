@@ -225,11 +225,11 @@ function toolbar(from, to, cat) {
   assert.equal(document.querySelector(".tag-field"), null);
 }
 
-function type(text) {
+function type(text, cell = visual) {
   for (const char of text) {
     const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: char });
     Object.defineProperty(event, "getTargetRanges", { value: () => [document.getSelection().getRangeAt(0).cloneRange()] });
-    assert.equal(visual().dispatchEvent(event), false);
+    assert.equal(cell().dispatchEvent(event), false);
   }
 }
 
@@ -1729,6 +1729,33 @@ test("shared Visual wrap suggestions leave Shift+Tab unconfirmed and accept a ne
   await exchange(native, peer);
   assert.deepEqual(tags(), [["prop", "Camel", "Camel"]]);
   assert.equal(shownVisual(), "Near Camel");
+});
+
+test("a Writer Visual keyword follows a peer prefix during an in-place repaint", async t => {
+  const { native, peer } = await start(t, "Bring ", { productionTags: [{ id: "t_camera", cat: "prop", name: "Camera" }] });
+  const writer = writerControls();
+  writer.openWriter();
+  t.after(() => writer.closeWriter());
+  writer.writerFlowControl().openVisual("r1");
+  const box = document.querySelector(".wr-flow-visual-text");
+  box.focus();
+  setCellSelection(box, 6, 6);
+  type("prop: Cam", () => box);
+  await exchange(native, peer);
+  assert.equal(document.getElementById("tag-open-hint").dataset.name, "Camera");
+  const at = peer.commands.anchorText(target, 0);
+  assert.equal(peer.commands.typeText(at.range, "Now ", {}).kind, "written");
+  await exchange(native, peer);
+  assert.equal(document.activeElement, box);
+  assert.deepEqual(cellSelection(box), { from: 19, to: 19 });
+  assert.equal(document.getElementById("tag-open-hint").dataset.name, "Camera");
+  assert.equal(box.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Tab" })), false);
+  await exchange(native, peer);
+  assert.equal(box.textContent.replaceAll(String.fromCharCode(0x200b), ""), "Now Bring Camera");
+  assert.equal(box.querySelector(".tag-anchor").dataset.tagName, "Camera");
+  assert.equal(native.commands.undo().kind, "written");
+  await exchange(native, peer);
+  assert.equal(currentDocument().rows[0].visualText, "Now Bring prop: Cam");
 });
 
 test("a typed tag and its caret follow peer typing before the keyword", async t => {
