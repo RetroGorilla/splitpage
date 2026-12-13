@@ -866,7 +866,8 @@ function applyChange(script: NativeScript, change: Fields, entries: Write[]): Re
   if (kind === "untag") return untag(script, change.tags, change.ids, change.attribution);
   if (kind === "occurrence") {
     const occurrence = occurrenceOf(change.occurrence), { cat, name } = change;
-    if (!occurrence || !isRuledTagCategory(cat) || !trimmed(name, 80)) return refuseRecord("value");
+    if (!occurrence || !trimmed(name, 80)) return refuseRecord("value");
+    if (!isRuledTagCategory(cat) && ((cat !== "sound" && cat !== "vfx") || occurrence.original === undefined)) return refuseRecord("value");
     const writes = planNativeTagOccurrenceText(script, String(cat), name, occurrence);
     return typeof writes === "string" ? refuseRecord(writes) : planWrites(writes);
   }

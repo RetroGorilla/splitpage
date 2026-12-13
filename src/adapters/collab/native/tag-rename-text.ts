@@ -50,12 +50,12 @@ function heldTags(runs: readonly Run[]): boolean {
   return runs.some(run => !run.atom && tagStack(run.marks).some(id => isRuledTagCategory(tagNameOf(id)?.cat)));
 }
 
-function rowField(script: NativeScript, row: string, visual: boolean): Field | null {
+function rowField(script: NativeScript, row: string, visual: boolean, ruledOnly = true): Field | null {
   const shown = script.reader.row(row);
   if (!shown) return null;
   // why: the reader orders nested labels over the whole row. A split can leave them tied on one piece alone.
   const runs = visual ? shown.visual : shown.narration;
-  if (!heldTags(runs)) return null;
+  if (ruledOnly && !heldTags(runs)) return null;
   const places: Place[] = [];
   const seams = new Map(script.reader.projectedSeams(row, visual).map(seam => [seam.member, seam]));
   let offset = 0;
@@ -76,7 +76,7 @@ function currentOccurrence(script: NativeScript, field: Field, cat: string, name
   if (!row) return false;
   if (occurrence.original === undefined) return row.members.length === 1;
   if (row[occurrence.field] !== occurrence.original) return false;
-  if (row.members.length === 1) return true;
+  if (row.members.length === 1 && isRuledTagCategory(cat)) return true;
   const found = editedOccurrence(field.runs, cat, name, occurrence.ordinal, occurrence.before);
   return !!found && projection(field.runs).slice(found.from, found.to) === projection(occurrence.before);
 }
@@ -309,7 +309,7 @@ export function planNativeTagRenameText(script: NativeScript, registry: Registry
 export function planNativeTagOccurrenceText(script: NativeScript, cat: string, name: string, occurrence: TagRenameOccurrence):
   readonly (() => void)[] | Refusal {
   if (addsLabels(occurrence)) return "text";
-  const field = rowField(script, occurrence.rowId, occurrence.field === "visualText");
+  const field = rowField(script, occurrence.rowId, occurrence.field === "visualText", false);
   if (!field || !currentOccurrence(script, field, cat, name, occurrence)) return "range";
   const found = editedOccurrence(field.runs, cat, name, occurrence.ordinal, occurrence.edited);
   if (!found) return "range";

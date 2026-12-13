@@ -988,6 +988,7 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
           given.undo.breakCoalescing();
           given.panels.closeIfOverlayingScript("production-panel");
         },
+        shared: given.shared,
         draft: (cell, tag) => openOccurrenceDraft(given, cell, tag),
         clipboard: (cell, data, cut) => editOccurrenceClipboard(given, cell, data, cut)
       });
