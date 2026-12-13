@@ -678,6 +678,39 @@ for (const earlier of [true, false]) test("Split: whole beat paste reuses a cut 
   assert.equal(app().comments[0].rowId, app().rows[2].id);
 });
 
+for (const earlier of [true, false]) test("Split: whole beat paste copies the thread again " + (earlier ? "above" : "below") + " a joined move", async t => {
+  const words = '<span class="cmt-anchor" data-cmt="c1">Other</span>';
+  const f = await enter(t, { rows: [source[0], { ...source[1], audioText: words }, source[2]],
+    comments: [{ id: "c1", body: "Note", rowId: "r2", field: "audioText", author: "Pat" }] });
+  const clipboard = captureCopy(t);
+  document.activeElement?.blur();
+  selectBeats("r2");
+  cutBeats(f, "keyboard");
+  const payload = { json: clipboard.get(BEATS_MIME), text: clipboard.get("text/plain"), html: clipboard.get("text/html") };
+  pasteClippedBeats(f.place("r3", 0), payload);
+  agree(f, ["abcdef", "Third", words]);
+  const movedId = app().rows[2].id;
+  written(f.peer.commands.joinRow(movedId, "r3", " "));
+  send(f.peer, f.native);
+  await Promise.resolve();
+  agree(f, ["abcdef", "Third " + words]);
+  const joined = structuredClone(app());
+  pasteClippedBeats(f.place(earlier ? "r1" : "r3", 0), payload);
+  const copied = structuredClone(app());
+  assert.equal(copied.rows.length, 3);
+  assert.equal(copied.comments.length, 2);
+  const other = copied.comments[1];
+  assert.notEqual(other.id, "c1");
+  assert.deepEqual(copied.comments[0], joined.comments[0]);
+  assert.equal(other.rowId, copied.rows[earlier ? 1 : 2].id);
+  const duplicate = words.replace("c1", other.id);
+  agree(f, earlier ? ["abcdef", duplicate, "Third " + words] : ["abcdef", "Third " + words, duplicate]);
+  history(document.body);
+  assert.deepEqual(app(), joined);
+  history(document.body, true);
+  assert.deepEqual(app(), copied);
+});
+
 test("Split: whole beat paste reconnects a thread that moved with a split before Cut", async t => {
   const words = '<span class="cmt-anchor" data-cmt="c1">Other</span>';
   const f = await enter(t, { rows: [source[0], { ...source[1], audioText: "ab" + words }, source[2]],

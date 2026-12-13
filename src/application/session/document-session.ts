@@ -48,7 +48,7 @@ export type BeatRemovalStage = (live: DeepReadonly<DocumentShape>, ids: readonly
 
 export type DocumentStructureIntent =
   | { readonly kind: "insert-beat"; readonly id: string | null; readonly focus?: "narration" | "visual" }
-  | { readonly kind: "paste-beats"; readonly id: string; readonly plan: (doc: DocumentView) => Plan | null }
+  | { readonly kind: "paste-beats"; readonly id: string; readonly plan: (doc: DocumentView, hasBeat: (id: string) => boolean) => Plan | null }
   | { readonly kind: "archive-beat"; readonly id: string; readonly restore: boolean }
   | { readonly kind: "remove-beat"; readonly id: string }
   | { readonly kind: "remove-beats"; readonly ids: readonly string[]; readonly stage?: BeatRemovalStage }

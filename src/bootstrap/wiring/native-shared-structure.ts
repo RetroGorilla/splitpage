@@ -161,7 +161,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           if (!doc || native.revision() !== pasteRevision || !doc.rows.some(row => row.id === intent.id)) {
             return owner.refuse("native-selection-stale");
           }
-          const plan = intent.plan(doc);
+          const plan = intent.plan(doc, id => native.hasBeatMarker(id));
           if (!plan) return { kind: "noop" };
           const next = cloneState(doc);
           plan.apply(next);

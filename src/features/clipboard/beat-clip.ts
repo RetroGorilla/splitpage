@@ -66,9 +66,10 @@ let liveCut: { nonce: string; docId: string | null; moved?: ReadonlySet<string> 
 
 export function setLiveCut(nonce: string | null, docId: string | null) { liveCut = nonce ? { nonce: String(nonce), docId: docId || null } : null; }
 
-export function isMove(clip: BeatClip | null, state: DocumentView | null) {
+export function isMove(clip: BeatClip | null, state: DocumentView | null, hasBeat?: (id: string) => boolean) {
   if (!liveCut || !clip || clip.cut !== liveCut.nonce || !state || state.docId !== liveCut.docId) return false;
   const moved = liveCut.moved;
+  if (hasBeat && (clip.rows.some(row => hasBeat(row.id)) || moved && [...moved].some(hasBeat))) return false;
   if (moved && (state.rows.some(row => moved.has(row.id)) || archivedBeats(state).some(row => moved.has(row.id)))) return false;
   return beatsAway(clip, state);
 }
@@ -319,10 +320,10 @@ export function beatPaste(clip: BeatClip, opts?: BeatPasteOptions) {
   let planned: { move: boolean; rowMap: Record<string, string>; replaceRowId: string | null; clip: BeatClip } | null = null;
   let result: ReturnType<typeof insertBeats> | null = null;
   return {
-    plan: function (doc: Parameters<BeatPaste["plan"]>[0]): BeatPastePlan | null {
+    plan: function (doc: Parameters<BeatPaste["plan"]>[0], hasBeat?: (id: string) => boolean): BeatPastePlan | null {
       if (!clip || (!clip.rows.length && !clip.headers?.length)) return null;
       const row = doc.rows.filter(function (r) { return r.id === opts.afterRowId; })[0];
-      const move = isMove(clip, doc);
+      const move = isMove(clip, doc, hasBeat);
       const replaceRowId = row && isBlankBeat(doc, row, (ports as BeatClipPorts).text) ? row.id : null;
       const prefix = !!replaceRowId && clip.headers?.[0]?.index === 0 && !!scenesInOrder(doc)?.some(scene => scene.firstSceneId === replaceRowId);
       const rows = clip.rows.slice();
