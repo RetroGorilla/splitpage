@@ -63,6 +63,7 @@ function fixture(top) {
   for (const at of [view, inner]) { at.scrollTop = 0; at.scrollLeft = 0; }
   loadTestDocument(migrateRows({
     schema: 5, title: "Caret scroll",
+    people: [{ id: "pSam", name: "Sam" }],
     productionTags: [{ id: "t_alice", cat: "cast", name: "Alice", owner: "", notes: "", status: "needed" }],
     rows: [{ id: "r1", visualText: "Hello ", audioText: "" }, { id: "r2", visualText: CAST + " waves", audioText: "" }]
   }));
@@ -88,6 +89,16 @@ function type(cell, text) {
 const list = () => document.getElementById("tag-ghost");
 const listOpen = () => list().classList.contains("is-visible");
 const pageScrolled = () => { document.dispatchEvent(new window.Event("scroll", { bubbles: true })); };
+
+test("typing @ places the name list at the scrolled caret before selectionchange", () => {
+  const cell = fixture(400);
+  view.scrollTop = 390;
+  type(cell, "@");
+  const names = document.getElementById("who-list");
+  assert.equal(caretRect().top, TOPBAR + 32);
+  assert.equal(names.hidden, false);
+  assert.equal(names.style.top, (caretRect().bottom + 4) + "px");
+});
 
 test("typing inside the margins scrolls nothing", () => {
   const cell = fixture(400);

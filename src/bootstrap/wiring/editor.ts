@@ -629,9 +629,9 @@ export function onRootInput(e: RootInput): void {
   maybeCaptureBroll(e, cellEl);
   plain?.maybeOpen(e as InputEvent, cellEl);
   cellEditing().sync(cellEl);
-  currentWhoList()?.maybeOpen(e as InputEvent, cellEl);
   settleEndedComposition(e);
   afterScriptCellChange(cellEl);
+  currentWhoList()?.maybeOpen(e as InputEvent, cellEl);
 }
 
 function afterScriptCellChange(cellEl: Element): void {
