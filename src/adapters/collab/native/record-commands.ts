@@ -153,7 +153,7 @@ function appendJoinedMedia(script: NativeScript, beat: string, members: readonly
   const preview = script.reader.previewJoinedGalleries(beat, changes);
   if (!preview) return "range";
   const slots = rowSlots(preview), first = slots[0], video = added[0];
-  // why: later members' loose links follow the cover's new poster in storage. Compare the poster after all existing links.
+  // why: the cover stores its new poster before later members' links, but the combined gallery appends it.
   if (first && video && "href" in video && video.index === 0) {
     const poster = first.links.find(link => link.poster && link.href === video.href);
     if (poster) first.links = first.links.filter(link => link !== poster).concat(poster);
