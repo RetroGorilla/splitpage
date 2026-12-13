@@ -73,7 +73,7 @@ export interface NativeRangeData {
   readonly seen: ReadonlyMap<number, number>;
 }
 
-export type NativeRefusal = "gallery-full" | "missing" | "range" | "text" | "busy" | "closed" | "full";
+export type NativeRefusal = "missing" | "range" | "text" | "busy" | "closed" | "full";
 
 export type NativeAnchoring =
   | { readonly kind: "anchored"; readonly range: NativeTextRange }
@@ -776,8 +776,7 @@ function dormantCuePieces(script: NativeScript, beat: string, live: NativeLiveRa
 // why: a command called while another transaction is open refuses, since that transaction's changes are not yet
 // observed
 export function replaceNativeText(script: NativeScript, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp,
-  beforeWrite?: ((target: NativeTextTarget, live: NativeLiveRange) => void) | { readonly attach: (target: NativeTextTarget) => NativeRefusal | undefined },
-  adds?: boolean, afterWrite?: (anchor: NativeUndoAnchor) => void,
+  beforeWrite?: (target: NativeTextTarget, live: NativeLiveRange) => void, adds?: boolean, afterWrite?: (anchor: NativeUndoAnchor) => void,
   placement?: NativeTextPlacement, typing = false): NativeCommitOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuse(unavailable, runs);
@@ -792,12 +791,7 @@ export function replaceNativeText(script: NativeScript, range: NativeTextRange, 
     if (typeof live === "string") return refuse(live, runs);
     if (!prepared.length && !live.pieces.some(piece => piece.until > piece.from)) return UNCHANGED;
     const updateStamp = encoded && script.reader.beatBoundary(checked.target.beat);
-    if (typeof beforeWrite === "function") beforeWrite(checked.target, live);
-    else if (beforeWrite) {
-      if (!prepared.length) return refuse("text", runs);
-      const issue = beforeWrite.attach(checked.target);
-      if (issue) return refuse(issue, runs);
-    }
+    beforeWrite?.(checked.target, live);
     const view = nativeCellView(live.items);
     const dormant = points?.[2] && points[1] !== null && !stray && checked.target.cell === "narration"
       ? dormantCuePieces(script, checked.target.beat, live, prepared, points[1]) : null;

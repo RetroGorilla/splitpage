@@ -47,6 +47,7 @@ import type { TagFieldHandle, TagFieldPick } from "../../features/tags/tag-field
 import { undoGesture } from "../../features/undo/routes.ts";
 import { migrateRows } from "../document-ports.ts";
 import { scriptCellOf } from "../richtext.ts";
+import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { readSharedCellPaste, readSharedWriterPaste, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
@@ -1875,7 +1876,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   function inlineText(cell: Element, edit: { kind: "line" } | { kind: "cut"; data: DataTransfer } |
-    { kind: "paste"; text: string; html: string; pictures?: Parameters<typeof native.commands.pasteCaption>[2]; revision?: number }): void {
+    { kind: "paste"; text: string; html: string; pictures?: NativeWriterEdit["pastedPictures"]; revision?: number }): void {
     const line = edit.kind === "line";
     const text = line ? "\n" : edit.kind === "paste" ? edit.text : "";
     if (stopped || draft?.composing) { beforePress(); return; }
@@ -1884,8 +1885,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const selected = structureCaret(cell, true, !line, true);
     if (!selected) return;
     const { beat, offset, endOffset, range, before, backward, surface, html } = selected;
-    const pictures = edit.kind === "paste" && edit.pictures;
-    if (pictures && (selected.joined || native.revision() !== edit.revision || before.target.beat !== beat)) {
+    const pictures = edit.kind === "paste" ? edit.pictures : undefined;
+    if (edit.kind === "paste" && pictures && native.revision() !== edit.revision) {
       refuseCommand(STALE);
       return;
     }
@@ -1919,25 +1920,19 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       insert = sliceCell(next, offset, offset + added);
       landing = broken?.pos ?? offset + added;
     }
-    if (selected.joined) {
-      const visual = before.target.cell === "visual";
-      if (commitAcrossJoin({ beat, field: visual ? "visualText" : "audioText", surface }, { from: offset, to: endOffset }, selected.joined, insert, landing)) {
+    if (selected.joined || pictures) {
+      const field = before.target.cell === "visual" ? "visualText" : "audioText";
+      const original = selected.joined ?? backward ?? range ?? before;
+      if (commitRowSplice({ beat, field, surface }, { from: offset, to: endOffset }, original, insert, landing, pictures)) {
         if (arm) cutNonce = arm.nonce;
         if (consume) cutNonce = null;
       }
       return;
     }
     const nativeStart = native.resolveTextSelection(range ?? before)?.anchor.offset ?? offset;
-    const step = pictures
-      ? native.commands.pasteCaption.withSelection(backward ?? range ?? before, range ?? before, insert, pictures, editAttribution())
-      : native.commands.replaceText.withSelection(backward ?? range ?? before, range ?? before, insert, editAttribution());
-    if (step.result.kind === "recovery") {
-      if (step.result.reason === "gallery-full") {
-        const number = documentReader.numbering().beats[beat]?.full ?? "";
-        notices.show(galleryFullText(number, documentReader.current()?.rows.find(row => row.id === beat)), "warn");
-      } else refuseCommand(step.result.reason);
-      return;
-    }
+    const step = native.commands.replaceText.withSelection(backward ?? range ?? before, range ?? before,
+      insert, editAttribution());
+    if (step.result.kind === "recovery") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
     if (arm) cutNonce = arm.nonce;
     if (consume) cutNonce = null;
@@ -2367,17 +2362,24 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const { anchor: left, head: right } = range.before;
     const before = gesture ? gesture.direction === -1 ? right : left
       : backward ? { anchor: right, head: left } : range.before;
-    commitAcrossJoin(next, { from, to }, before, text ? [{ text, marks: next.marks }] : [], from + text.length);
+    commitRowSplice(next, { from, to }, before, text ? [{ text, marks: next.marks }] : [], from + text.length);
   }
 
-  function commitAcrossJoin(next: Pick<Draft, "beat" | "field" | "surface">, { from, to }: CellRange, before: NativeUndoSelectionInput,
-    runs: readonly Run[], offset: number): boolean {
+  function commitRowSplice(next: Pick<Draft, "beat" | "field" | "surface">, { from, to }: CellRange, before: NativeUndoSelectionInput,
+    runs: readonly Run[], offset: number, pictures?: NativeWriterEdit["pastedPictures"]): boolean {
     const { beat } = next, visual = next.field === "visualText";
     const step = native.commands.writerEdit.withSelection(before, {
+      ...(pictures && { pastedPictures: pictures }),
       splices: [{ id: beat, name: false, visual, from, to, insert: runs.length ? [{ runs }] : [] }],
       marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: [beat]
     }, editAttribution());
-    if (step.result.kind === "refused") { refuseCommand(step.result.reason); return false; }
+    if (step.result.kind === "refused") {
+      if (step.result.reason === "gallery-full") {
+        const number = documentReader.numbering().beats[beat]?.full ?? "";
+        notices.show(galleryFullText(number, documentReader.current()?.rows.find(row => row.id === beat)), "warn");
+      } else refuseCommand(step.result.reason);
+      return false;
+    }
     if (step.result.kind === "unchanged") return false;
     const landing = native.projectedCaret(beat, offset, visual);
     const after = landing && native.commands.anchorText({ beat: landing.beat, cell: visual ? "visual" : "narration" }, landing.offset);
@@ -2588,7 +2590,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       restore(buffered);
       const current = buffered.joinedComposition.locate();
       if (!current) { refuseJoinedEdit(cell); return; }
-      commitAcrossJoin(buffered, { from: current.start, to: current.end }, buffered.before, [{ text, marks: buffered.marks }], current.start + text.length);
+      commitRowSplice(buffered, { from: current.start, to: current.end }, buffered.before, [{ text, marks: buffered.marks }], current.start + text.length);
       return;
     }
     buffered.text = text;

@@ -71,17 +71,21 @@ for (const items of [false, true]) test("a caption and pictures commit together 
   const peer = session(items ? convertGalleryHead(bytes, []).state : bytes);
   t.after(() => { peer.close(); script.close(); });
   const stamp = { by: "Sam", at: "2026-11-19T10:00:00.000Z" };
-  const paste = (images: { ref: ReturnType<typeof picture>; name: string }[]) =>
-    peer.commands.pasteCaption(anchor(peer, 1, 2), [{ text: "Desk", marks: {} }], images, stamp);
+  const paste = (images: { ref: ReturnType<typeof picture>; name: string }[], runs = [{ text: "Desk", marks: {} }]) =>
+    peer.commands.writerEdit({
+      splices: [{ id: "A", name: false, from: 1, to: 2, insert: [{ runs }] }], pastedPictures: images,
+      marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: ["A"]
+    }, stamp);
   const original = peer.document();
   const before = state(peer.ydoc);
   let updates = 0;
   peer.ydoc.on("update", () => { updates++; });
   const good = { ref: picture(1), name: "one" };
-  assert.equal(peer.commands.pasteCaption(anchor(peer, 1, 2), [], [good], stamp).kind, "recovery");
+  assert.equal(paste([good], []).kind, "refused");
+  assert.equal(paste([good], [{ text: "", marks: {} }]).kind, "refused");
   for (const bad of [[], [good, { ref: { ...picture(2), sha256: "" }, name: "two" }],
     Array.from({ length: 62 }, (_, i) => ({ ref: picture(i), name: "full" }))]) {
-    assert.equal(paste(bad).kind, "recovery");
+    assert.equal(paste(bad).kind, "refused");
     assert.deepEqual(state(peer.ydoc), before);
     assert.equal(updates, 0);
   }
@@ -100,6 +104,42 @@ for (const items of [false, true]) test("a caption and pictures commit together 
   assert.equal(peer.commands.redo().kind, "written");
   assert.deepEqual(peer.document(), pasted);
 });
+
+for (const items of [false, true]) for (const empty of [false, true]) {
+  test("a joined caption appends after both albums, empty " + empty + ", item galleries " + items, t => {
+    const script = convertedScript(structureScript({ A: "one", B: "two" }));
+    if (!empty) for (const [id, n] of [["A", 1], ["B", 2]] as const) {
+      script.roots.beats.get(id)?.set("gallery", encodeNativeGallery({ imageRef: picture(n) }));
+    }
+    const bytes = state(script.doc);
+    const peer = session(items ? convertGalleryHead(bytes, []).state : bytes);
+    t.after(() => { peer.close(); script.close(); });
+    assert.equal(peer.commands.joinRow("B", "A", " / ").kind, "written");
+    const refs = () => rowSlots(peer.document().rows[0]).map(slot => slot.ref);
+    const initial = refs();
+    const paste = (from: number, to: number, extra = 0) => peer.commands.writerEdit({
+      splices: [{ id: "A", name: false, from, to, insert: [{ runs: [{ text: "Desk", marks: {} }] }] }],
+      pastedPictures: [{ ref: picture(1), name: "existing" }, { ref: picture(3), name: "three" },
+        ...Array.from({ length: extra }, (_, i) => ({ ref: picture(4 + i), name: "full" }))],
+      marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: ["A"]
+    }, { by: "Sam", at: "2026-11-19T10:00:00.000Z" });
+    const old = state(peer.ydoc);
+    assert.equal(paste(1, 99).kind, "refused");
+    assert.deepEqual(paste(2, 7, 60), { kind: "refused", reason: "gallery-full" });
+    assert.deepEqual(state(peer.ydoc), old);
+    assert.equal(paste(2, 7).kind, "written");
+    assert.deepEqual(refs(), empty ? [picture(1), picture(3)] : [picture(1), picture(2), picture(3)]);
+    assert.equal(peer.document().rows[0]?.audioText, "onDeskwo");
+    const fresh = session(state(peer.ydoc), 1103);
+    t.after(() => fresh.close());
+    assert.deepEqual(fresh.document(), peer.document());
+    assert.equal(peer.commands.undo().kind, "written");
+    assert.deepEqual(refs(), initial);
+    assert.equal(peer.document().rows[0]?.audioText, "one / two");
+    assert.equal(peer.commands.redo().kind, "written");
+    assert.deepEqual(fresh.document(), peer.document());
+  });
+}
 
 test("the editor updates individual items and Undo restores the previous cover", t => {
   const script = convertedScript(structureScript({ A: "one" }));

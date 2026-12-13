@@ -685,6 +685,43 @@ for (const change of ["peer", "caret", "direction", "focus", "storage", "held"])
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
 
+for (const field of ["audioText", "visualText"]) for (const across of [true, false]) {
+  test("captioned picture paste on joined " + field + ", crossing the join " + across, async t => {
+    const show = await enter(t, [], [
+      { id: "r1", audioText: "One", visualText: "One", imageRef: ref("a") },
+      { id: "r2", audioText: "Two", visualText: "Two", imageRef: ref("b") },
+      { id: "r3", audioText: "Next" }
+    ]);
+    assert.equal(hook.nativePeer.join("r2", "r1", " ").kind, "written");
+    await until(() => hook.read().app.rows.length === 2);
+    fakeImageDecoder(t);
+    t.mock.method(pictures, "persist", async () => []);
+    t.mock.method(pictures, "isDurable", () => true);
+    const old = hook.read().app.rows[0];
+    const target = cell(field), from = across ? 2 : 5;
+    target.focus();
+    setCellSelection(target, from, 6);
+    transfer("paste", target, [file()], "<strong>Desk</strong>");
+    await until(() => rowSlots(hook.read().peer.rows[0]).length === 3);
+    const pasted = hook.read().app;
+    assert.deepEqual(hook.read().peer, pasted);
+    assert.equal(pasted.rows[0][field], (across ? "On" : field === "audioText" ? "One T" : "One<br>T") + "<strong>Desk</strong>o");
+    assert.deepEqual(rowSlots(pasted.rows[0]).slice(0, 2), rowSlots(old));
+    assert.equal(rowSlots(pasted.rows[0])[2].name, "picture.png");
+    assert.deepEqual(cellSelection(cell(field)), { from: from + 4, to: from + 4 });
+    assert.equal(hook.nativePeer.step("undo").kind, "written");
+    await until(() => rowSlots(hook.read().app.rows[0]).length === 2);
+    assert.equal(hook.read().app.rows[0][field], old[field]);
+    assert.deepEqual(rowSlots(hook.read().app.rows[0]), rowSlots(old));
+    assert.deepEqual(hook.read().peer, hook.read().app);
+    assert.equal(hook.nativePeer.step("redo").kind, "written");
+    await until(() => rowSlots(hook.read().app.rows[0]).length === 3);
+    assert.deepEqual(hook.read().app, pasted);
+    assert.deepEqual(hook.read().peer, pasted);
+    assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
+  });
+}
+
 test("captioned picture paste accepts the original selection after returning to an unchanged beat", async t => {
   const show = await enter(t);
   fakeImageDecoder(t);

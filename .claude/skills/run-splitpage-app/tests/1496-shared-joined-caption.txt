@@ -1,0 +1,24 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Picture with caption',paragraphsDecided:true,rows:[{id:'a',audioText:'Hello',visualText:'Look'},{id:'b',audioText:'there',visualText:'here'}]})],'caption.splitpage'))
+wait F.state().title==='Picture with caption'
+eval S.enter()
+wait S.read().peer!==null
+eval window.cell=field=>document.querySelector('#rows .cell-editable[data-id="a"][data-field="'+field+'"]');window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.row=()=>S.read().app.rows[0];window.paste=(field,rich)=>{const canvas=document.createElement('canvas');canvas.width=40;canvas.height=25;canvas.getContext('2d').fillRect(0,0,40,25);canvas.toBlob(blob=>{const data=new DataTransfer();data.items.add(new File([blob],'desk.png',{type:'image/png'}));data.setData(rich?'text/html':'text/plain',rich?'<strong>Desk</strong>':'Desk');const target=cell(field);target.focus();getSelection().setBaseAndExtent(target.lastChild,field==='audioText'?8:2,target.firstChild,2);target.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));});return true}
+eval S.nativePeer.join('b','a',' ')
+wait same()&&row().visualText==='Look<br>here'&&row().audioText==='Hello there'
+eval paste('visualText',true)
+wait same()&&row().imageRef&&row().visualText==='Lo<strong>Desk</strong>re'
+key ctrl KeyZ
+wait same()&&!row().imageRef&&row().visualText==='Look<br>here'
+expect document.activeElement===cell('visualText')&&getSelection().toString()==='ok\nhe'
+key ctrl KeyY
+wait same()&&row().imageRef&&row().visualText==='Lo<strong>Desk</strong>re'
+key ctrl KeyZ
+wait same()&&!row().imageRef&&row().visualText==='Look<br>here'
+eval paste('audioText',false)
+wait same()&&row().imageRef&&row().audioText==='HeDeskere'
+key ctrl KeyZ
+wait same()&&!row().imageRef&&row().audioText==='Hello there'
+expect document.activeElement===cell('audioText')&&getSelection().toString()==='llo th'
+eval S.leave()

@@ -1,9 +1,5 @@
 import type * as Y from "yjs";
 import { normalizeImageRef } from "../../../../shared/blob-policy.ts";
-import type { StoredImageRef } from "../../../core/document/text-policy.ts";
-import type { Run } from "../../../core/text/runs.ts";
-import { replaceNativeText } from "./text-commands.ts";
-import type { NativeEditStamp, NativeTextRange } from "./text-commands.ts";
 import { addGalleryPicture, MAX_LINKS, MAX_MORE, galleryAtAddLimit, galleryLinkCount, rowSlots } from "../../../core/document/gallery.ts";
 import { normalizeBeatLength, rowStatusId } from "../../../core/document/timing.ts";
 import { encodeNativeGallery, normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
@@ -108,22 +104,36 @@ function replaceGallery(script: NativeScript, id: string, value: unknown): Nativ
   return RECORD_WRITTEN;
 }
 
-export function pasteNativeCaption(script: NativeScript, range: NativeTextRange, runs: readonly Run[],
-  pictures: readonly { readonly ref: StoredImageRef; readonly name: string }[], stamp: NativeEditStamp) {
-  const images = copyArgument(() => copyRecordValue(pictures))?.value;
-  return replaceNativeText(script, range, runs, stamp, { attach(target) {
-    if (!Array.isArray(images) || !images.length || target.cell !== "visual" && target.cell !== "narration") return "text";
-    const row = script.reader.row(target.beat);
-    if (!row || row.members.length !== 1) return "range";
-    const gallery = nativeGalleryOf(row.fields);
-    for (const image of images as unknown[]) {
-      if (!recordBag(image) || typeof image.name !== "string") return "text";
-      const ref = normalizeImageRef(image.ref);
-      if (!ref) return "text";
-      if (addGalleryPicture(gallery, ref, image.name) === -1) return "gallery-full";
-    }
-    return replaceGallery(script, target.beat, gallery).kind === "refused" ? "range" : undefined;
-  } });
+export function appendNativePictures(script: NativeScript, beat: string, images: readonly unknown[]): string | null {
+  const row = script.reader.row(beat);
+  if (!row || !Array.isArray(images) || !images.length) return "range";
+  const gallery = nativeGalleryOf(row.fields);
+  const last = row.members.at(-1);
+  const legacyJoin = !script.galleryOwnership && row.members.length > 1;
+  const contributor = legacyJoin && last ? nativeLiveBeatRecord(script, last) : null;
+  const stored = contributor ? storedGallery(contributor) : null;
+  const local = stored && { ...stored };
+  if (legacyJoin && !local) return "stored";
+  const existing = rowSlots(gallery).filter(slot => !slot.links.some(link => link.poster));
+  const appended = new Set(existing.map(slot => slot.ref?.sha256));
+  const initial = appended.size;
+  for (const image of images as readonly unknown[]) {
+    if (!recordBag(image) || typeof image.name !== "string") return "text";
+    const ref = normalizeImageRef(image.ref);
+    if (!ref) return "text";
+    if (appended.has(ref.sha256)) continue;
+    if (addGalleryPicture(gallery, ref, image.name) === -1) return "gallery-full";
+    if (local && addGalleryPicture(local, ref, image.name) === -1) return "gallery-full";
+    appended.add(ref.sha256);
+  }
+  if (appended.size === initial) return null;
+  if (contributor && local && last) {
+    // why: legacy joins concatenate member albums, so only the last member can append without moving existing pictures
+    if (!sameNativeValue(script.reader.previewJoinedGallery(last, local), gallery)) return "range";
+    contributor.set(NATIVE_GALLERY_KEY, encodeNativeGallery(local));
+    return null;
+  }
+  return replaceGallery(script, beat, gallery).kind === "refused" ? "range" : null;
 }
 
 function changeField(script: NativeScript, target: NativeFieldTarget, value: unknown, clear: boolean): NativeRecordOutcome {
