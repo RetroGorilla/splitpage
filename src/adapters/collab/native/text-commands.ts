@@ -776,7 +776,7 @@ function dormantCuePieces(script: NativeScript, beat: string, live: NativeLiveRa
 // why: a command called while another transaction is open refuses, since that transaction's changes are not yet
 // observed
 export function replaceNativeText(script: NativeScript, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp,
-  beforeWrite?: ((target: NativeTextTarget, live: NativeLiveRange) => void) | { attach(target: NativeTextTarget): NativeRefusal | undefined },
+  beforeWrite?: ((target: NativeTextTarget, live: NativeLiveRange) => void) | { readonly attach: (target: NativeTextTarget) => NativeRefusal | undefined },
   adds?: boolean, afterWrite?: (anchor: NativeUndoAnchor) => void,
   placement?: NativeTextPlacement, typing = false): NativeCommitOutcome {
   const unavailable = nativeAvailability(script);
