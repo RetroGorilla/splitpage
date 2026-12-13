@@ -516,6 +516,39 @@
       "shotNumber": "A.4.1",
       "shortShotNumber": "4.1",
       "rec": {
+        "fresh": {
+          "status": "unshot",
+          "props": [],
+          "origin": "script",
+          "id": "bs_mid",
+          "name": "mid-line key",
+          "desc": "",
+          "audioRef": "",
+          "location": ""
+        }
+      },
+      "id": "bs_mid",
+      "name": "mid-line key",
+      "desc": "",
+      "rowId": "r4",
+      "rowIndex": 3,
+      "ordinal": 0,
+      "markerless": false,
+      "orphaned": false,
+      "status": "unshot",
+      "reshoot": false,
+      "notes": "",
+      "owner": "",
+      "audioRef": "",
+      "location": "",
+      "props": [],
+      "origin": "script"
+    },
+    {
+      "beatNumber": "A.4",
+      "shotNumber": "A.4.2",
+      "shortShotNumber": "4.2",
+      "rec": {
         "stored": 3
       },
       "id": "bs_renamed",
@@ -523,7 +556,7 @@
       "desc": "with the tripod",
       "rowId": "r4",
       "rowIndex": 3,
-      "ordinal": 0,
+      "ordinal": 1,
       "markerless": false,
       "orphaned": false,
       "status": "unshot",
@@ -619,12 +652,12 @@
   "shotsByProp": {
     "prop kettle": [
       "A.1.3 kettle steam rising",
-      "A.4.1 fresh name",
+      "A.4.2 fresh name",
       "pickup from the list"
     ],
     "prop tripod": [
       "A.2.2 The Harbour",
-      "A.4.1 fresh name"
+      "A.4.2 fresh name"
     ],
     "prop boat hook": [
       "A.2.2 The Harbour"
@@ -841,6 +874,30 @@
       "shotNumber": "A.4.1",
       "shortShotNumber": "4.1",
       "rec": {
+        "stored": 10
+      },
+      "id": "bs_mid",
+      "name": "mid-line key",
+      "desc": "",
+      "rowId": "r4",
+      "rowIndex": 3,
+      "ordinal": 0,
+      "markerless": false,
+      "orphaned": false,
+      "status": "unshot",
+      "reshoot": false,
+      "notes": "",
+      "owner": "",
+      "audioRef": "",
+      "location": "",
+      "props": [],
+      "origin": "script"
+    },
+    {
+      "beatNumber": "A.4",
+      "shotNumber": "A.4.2",
+      "shortShotNumber": "4.2",
+      "rec": {
         "stored": 3
       },
       "id": "bs_renamed",
@@ -848,7 +905,7 @@
       "desc": "with the tripod",
       "rowId": "r4",
       "rowIndex": 3,
-      "ordinal": 0,
+      "ordinal": 1,
       "markerless": false,
       "orphaned": false,
       "status": "unshot",
@@ -1090,6 +1147,19 @@
       "location": "Quay",
       "props": [],
       "origin": "script"
+    },
+    {
+      "id": "bs_mid",
+      "name": "mid-line key",
+      "desc": "",
+      "status": "unshot",
+      "reshoot": false,
+      "notes": "",
+      "owner": "",
+      "audioRef": "",
+      "location": "",
+      "props": [],
+      "origin": "script"
     }
   ],
   "anchored": 5,
@@ -1305,6 +1375,30 @@
       "shotNumber": "A.4.1",
       "shortShotNumber": "4.1",
       "rec": {
+        "stored": 10
+      },
+      "id": "bs_mid",
+      "name": "mid-line key",
+      "desc": "",
+      "rowId": "r4",
+      "rowIndex": 3,
+      "ordinal": 0,
+      "markerless": false,
+      "orphaned": false,
+      "status": "unshot",
+      "reshoot": false,
+      "notes": "",
+      "owner": "",
+      "audioRef": "",
+      "location": "",
+      "props": [],
+      "origin": "script"
+    },
+    {
+      "beatNumber": "A.4",
+      "shotNumber": "A.4.2",
+      "shortShotNumber": "4.2",
+      "rec": {
         "stored": 3
       },
       "id": "bs_renamed",
@@ -1312,7 +1406,7 @@
       "desc": "with the tripod",
       "rowId": "r4",
       "rowIndex": 3,
-      "ordinal": 0,
+      "ordinal": 1,
       "markerless": false,
       "orphaned": false,
       "status": "unshot",

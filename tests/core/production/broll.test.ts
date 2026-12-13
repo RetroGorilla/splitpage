@@ -72,13 +72,29 @@ test("brollCellLines splits a cell into lines of positioned items, a key countin
   ]);
 });
 
-test("brollInCell reads a key or a typed marker at a line's start, and the lines under it as the description", () => {
+test("brollInCell reads a key or a typed marker anywhere on a line, and the lines under it as the description", () => {
   assert.deepEqual(read([T("  "), B("b1"), T(" gulls\ndesc\n\n")]), [{ id: "b1", name: "gulls", desc: "desc" }]);
   assert.deepEqual(read([T("B-roll:", { b: true }), T(" the gulls\nlow")]), [{ id: "", name: "the gulls", desc: "low" }]);
   assert.deepEqual(read([T("b roll - drone\nB-Roll — boat")]), [{ id: "", name: "drone", desc: "" }, { id: "", name: "boat", desc: "" }]);
-  assert.deepEqual(read([T("Intro "), B("b1"), T(" mid-line")]), []);
+  assert.deepEqual(read([T("Intro "), B("b1"), T(" mid-line")]), [{ id: "b1", name: "mid-line", desc: "" }]);
   assert.deepEqual(read([T("B-roll: " + "n".repeat(205) + "\n" + "d".repeat(2005))]),
     [{ id: "", name: "n".repeat(200), desc: "d".repeat(2000) }]);
+});
+
+test("inline shots keep the prefix outside their name, auto props and anchor range", () => {
+  const prefix = [tag("vfx", "Glow", "Glow"), T(" on "), tag("prop", "Lamp", "lamp"), T(" / ")];
+  const cell = normalizeCell([...prefix, T("B-ro", { b: true }), T("ll: "), tag("prop", "Mug", "mug"), T("\nlow angle")]);
+  assert.deepEqual(brollInCell(cell), [{ id: "", name: "mug", desc: "low angle" }]);
+  assert.deepEqual(brollPropsInCell(cell), [["Mug"]]);
+  const anchored = anchorBrollCell(cell, brollAnchorTodo(cell, "r", { [brollLineKey("r", 0)]: "b1" }));
+  assert.deepEqual(anchored.cell, normalizeCell([...prefix, B("b1"), T(" "), tag("prop", "Mug", "mug"), T("\nlow angle")]));
+  assert.deepEqual(brollInCell(anchored.cell), [{ id: "b1", name: "mug", desc: "low angle" }]);
+  assert.deepEqual(brollPropsInCell(anchored.cell), [["Mug"]]);
+});
+
+test("inline markers need a word boundary and a closer, and the first marker owns the line", () => {
+  assert.deepEqual(read([T("Use B-roll here\nclubroll: no\n\u00e9B-roll: no\nx_B-roll: no")]), []);
+  assert.deepEqual(read([T("VFX (b roll \u2014 street B-roll: rain")]), [{ id: "", name: "street B-roll: rain", desc: "" }]);
 });
 
 test("a key carrying a comment still reads as a key, with its id", () => {

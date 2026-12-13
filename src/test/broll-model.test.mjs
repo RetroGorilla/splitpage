@@ -15,7 +15,7 @@ import { recordPastedBroll } from "../application/production/broll-records.ts";
 import { htmlToPlainText as brollPlainText } from "../bootstrap/plain-text.ts";
 import { broll } from "./_broll-mounted.mjs";
 const { addBrollProp, renameBrollInScript } = broll;
-import { anchorBrollInRows } from "../adapters/production/broll-anchors.ts";
+import { anchorBrollInRows, brollHtmlLines } from "../adapters/production/broll-anchors.ts";
 import { productionReaders } from "../bootstrap/document-ports.ts";
 import { randomIds } from "../adapters/identity/ids.ts";
 import { removeBrollProp, renameTag } from "../application/commands/production-actions.ts";
@@ -31,39 +31,6 @@ import { beatFacts } from "../adapters/formats/export-projections.ts";
 import { STORED, rng, tagSpan } from "./_stored-cells.mjs";
 import { loadTestDocument } from "./_document.mjs";
 
-function brollFieldLines(body) {
-  hoistNestedBrs(body);
-  var kids = Array.prototype.slice.call(body.childNodes);
-  var lines = [], start = 0;
-  kids.forEach(function (n, i) {
-    if (n.nodeType === 1 && n.tagName === "BR") {
-      lines.push({ nodes: kids.slice(start, i), br: n });
-      start = i + 1;
-    }
-  });
-  lines.push({ nodes: kids.slice(start), br: null });
-  return lines;
-}
-function hoistNestedBrs(body) {
-  var guard = 0;
-  while (guard++ < 1000) {
-    var brs = body.getElementsByTagName("br");
-    var br = null;
-    for (var i = 0; i < brs.length; i++) {
-      if (brs[i].parentNode !== body) { br = brs[i]; break; }
-    }
-    if (!br) return;
-    var parent = br.parentNode;
-    var grand = parent.parentNode;
-    if (!grand) return;
-    var tail = parent.cloneNode(false);
-    while (br.nextSibling) tail.appendChild(br.nextSibling);
-    parent.removeChild(br);
-    var ref = parent.nextSibling;
-    grand.insertBefore(br, ref);
-    if (tail.childNodes.length) grand.insertBefore(tail, ref);
-  }
-}
 function brollLineText(nodes) {
   return nodes.map(function (n) { return n.textContent || ""; }).join("");
 }
@@ -81,7 +48,7 @@ function brollLineMarker(nodes) {
 }
 function oldBrollInField(html) {
   var out = [], open = null;
-  brollFieldLines(inertBody(html)).forEach(function (line) {
+  brollHtmlLines(inertBody(html)).forEach(function (line) {
     var marker = brollLineMarker(line.nodes);
     if (marker) {
       var name = marker.rest
@@ -149,7 +116,7 @@ function brollWrapLineMarker(body, line, id) {
 function oldAnchor(html, idFor) {
   var body = inertBody(html);
   var ordinal = -1, n = 0;
-  brollFieldLines(body).forEach(function (line) {
+  brollHtmlLines(body).forEach(function (line) {
     var marker = brollLineMarker(line.nodes);
     if (!marker) return;
     ordinal++;
@@ -161,7 +128,7 @@ function oldAnchor(html, idFor) {
 }
 function oldRename(html, ordinalWanted, id, newName) {
   var body = inertBody(html);
-  var lines = brollFieldLines(body);
+  var lines = brollHtmlLines(body);
   var ordinal = -1, target = null;
   for (var i = 0; i < lines.length && !target; i++) {
     if (!brollLineMarker(lines[i].nodes)) continue;
@@ -234,7 +201,7 @@ function withoutComments(html) {
   return body.innerHTML;
 }
 
-test("reading: every stored cell and every b-roll cell reads exactly as the HTML reader read it", () => {
+test("reading: every stored cell and every b-roll cell reads exactly as the HTML reader reads it from the marker", () => {
   let markers = 0, keyed = 0, plain = 0, covered = 0;
   for (const html of STORED.concat(BROLL_CELLS)) {
     const before = oldBrollInField(html);
@@ -259,7 +226,7 @@ test("reading: where the model reads differently, by design", () => {
   const read = (h) => brollInCell(cellOf(sanitizeHtml(h)));
   assert.deepEqual(oldBrollInField("B-roll: a\nb"), [{ id: "", name: "a\nb", desc: "" }]);
   assert.deepEqual(read("B-roll: a\nb"), [{ id: "", name: "a b", desc: "" }]);
-  assert.deepEqual(oldBrollInField("​B-roll: a"), []);
+  assert.deepEqual(oldBrollInField("​B-roll: a"), [{ id: "", name: "a", desc: "" }]);
   assert.deepEqual(read("​B-roll: a"), [{ id: "", name: "a", desc: "" }]);
   const empty = sanitizeHtml("<strong></strong>" + KEY("b1") + " gulls");
   assert.deepEqual(oldBrollInField(empty), [{ id: "", name: "gulls", desc: "" }]);
@@ -311,7 +278,7 @@ function withRow(html, fn) {
   return fn(currentDocument().rows[0], currentDocument());
 }
 
-test("anchoring: every unanchored line gets its key where the old pass put it", () => {
+test("anchoring: every unanchored line gets its key where the HTML pass puts it", () => {
   let anchored = 0;
   for (const html of STORED.concat(BROLL_CELLS)) {
     const before = brollInCell(cellOf(html));
@@ -423,7 +390,7 @@ test("anchoring: an unanchored line never takes the record a keyed line further 
   assert.equal(currentDocument().rows[1].visualText, KEY("bsA") + " the gulls");
 });
 
-test("renaming: the line becomes the key and the new name, as the old rename wrote it", () => {
+test("renaming: the line becomes the key and the new name, as the HTML rename writes it", () => {
   let renamed = 0;
   for (const html of STORED.concat(BROLL_CELLS)) {
     const before = brollInCell(cellOf(html));
@@ -445,6 +412,39 @@ test("renaming: the line becomes the key and the new name, as the old rename wro
   withRow("no markers", () => {
     assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal: 0, id: "x" }, "n"), { changed: false, held: false });
     assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal: -1, id: "x" }, "n"), { changed: false, held: false });
+  });
+});
+
+for (const kind of ["person", "person with media", "video"]) test("anchoring and renaming preserve a nested " + kind + " before the marker", () => {
+  const card = '<a class="video-embed-card" href="https://youtu.be/x">x</a>';
+  const person = '<span class="who-anchor" data-who="Sam" contenteditable="false">@Sam</span>';
+  const atom = kind === "video" ? card : person;
+  const trailer = kind === "person with media" ? "<br>" + card : "";
+  const html = sanitizeHtml("<strong>" + atom + " B-roll:</strong> gulls" + trailer);
+  withRow(html, (row, doc) => {
+    assert.equal(anchorBrollInRows(doc, [row], { readers: productionReaders, ids: randomIds, cellOf, scriptCellOf, inertBody, sanitize: sanitizeHtml, declined: () => false }), 1);
+    const [{ id, name }] = brollInCell(cellOf(row.visualText));
+    assert.ok(id);
+    assert.equal(name, "gulls");
+    const expected = shot => sanitizeHtml("<strong>" + atom + " </strong>" + KEY(id) + " " + shot + trailer);
+    assert.equal(row.visualText, expected("gulls"));
+    assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal: 0, id }, "drone"), { changed: true, held: false });
+    assert.equal(row.visualText, expected("drone"));
+  });
+});
+
+test("inline anchoring and rename keep media and formatted text before the marker", () => {
+  const card = '<a class="video-embed-card" href="https://youtu.be/x">x</a>';
+  const html = sanitizeHtml(card + "<strong>VFX flash / B-roll:</strong> the gulls");
+  withRow(html, (row, doc) => {
+    assert.equal(anchorBrollInRows(doc, [row], { readers: productionReaders, ids: randomIds, cellOf, scriptCellOf, inertBody, sanitize: sanitizeHtml, declined: () => false }), 1);
+    const [{ id, name }] = brollInCell(cellOf(row.visualText));
+    assert.ok(id);
+    assert.equal(name, "the gulls");
+    const prefix = sanitizeHtml(card + "<strong>VFX flash / </strong>");
+    assert.equal(row.visualText, prefix + KEY(id) + " the gulls");
+    assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal: 0, id }, "drone"), { changed: true, held: false });
+    assert.equal(row.visualText, prefix + KEY(id) + " drone");
   });
 });
 
@@ -476,7 +476,8 @@ test("a pasted key's record is a new shot seeded from its scene; a moved one kee
   };
   loadTestDocument(doc);
   recordPastedBroll(doc, "r0", cellOf(doc.rows[0].visualText), ["bsNew", "bsMoved", "bsLoose"], { htmlToPlainText: brollPlainText, productionReaders: productionReaders }, randomIds);
-  assert.deepEqual(currentDocument().brollShots.map((r) => r.id), ["bsMoved", "bsNew"]);
+  assert.deepEqual(currentDocument().brollShots.map((r) => r.id), ["bsMoved", "bsNew", "bsLoose"]);
+  assert.equal(currentDocument().brollShots[2].name, "");
   assert.equal(currentDocument().brollShots[0], moved);
   assert.equal(moved.status, "shot");
   assert.equal(moved.notes, "got it");

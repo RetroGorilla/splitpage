@@ -200,6 +200,22 @@ function offlineBroll(t: TestContext, line: string) {
   return { first, second, sync };
 }
 
+test("closing an inline B-roll marker preserves the prefix across shared Undo and Redo", t => {
+  const { first, second, sync } = offlineBroll(t, "VFX rain / B-roll:Desk");
+  written(first.commands.closeBroll("A"));
+  sync();
+  const closed = first.document();
+  assert.deepEqual(second.document(), closed);
+  assert.deepEqual(closed.brollShots.map(shot => shot.name), ["Desk"]);
+  assert.match(closed.rows[0]?.visualText ?? "", /^VFX rain \/ <span class="broll-key"[^>]*>B-roll:<\/span> Desk$/);
+  written(first.commands.undo());
+  assert.equal(first.document().rows[0]?.visualText, "VFX rain / B-roll:Desk");
+  written(first.commands.redo());
+  sync();
+  assert.deepEqual(first.document(), closed);
+  assert.deepEqual(second.document(), closed);
+});
+
 test("closing shared B-roll publishes the marker, label and shot in one update", t => {
   const { first, second } = offlineBroll(t, "B-roll:Desk\nB-roll: ");
   const updates: Uint8Array[] = [];

@@ -4,6 +4,7 @@ import {
   BROLL_PROP_NAME_MAX,
   BROLL_STATUS_IDS,
   BROLL_TEXT_MAX,
+  brollMarkerOffset,
   brollPropKey,
   brollStatusId,
   normalizeBrollProps
@@ -165,6 +166,31 @@ function brollLineText(items: readonly BrollLineItem[]): string {
   return items.map(function (it) { return it.text; }).join("");
 }
 
+function brollShotLines(cell: readonly Run[]): BrollLine[] {
+  return brollCellLines(cell).map(line => {
+    const key = line.items.findIndex(item => item.atom);
+    const beforeKey = key < 0 ? -1 : brollLineText(line.items.slice(0, key)).length;
+    const text = brollLineText(line.items);
+    let offset = brollMarkerOffset(text, beforeKey);
+    if (offset < 0) return line;
+    if (offset === 0) {
+      const indent = text.search(/\S/);
+      const first = line.items.find(item => item.text.trim());
+      if (first && first.pos + first.text.search(/\S/) > line.start + indent) offset = indent;
+    }
+    for (const [i, item] of line.items.entries()) {
+      if (offset < item.text.length) {
+        const start = item.pos + offset;
+        if (start === line.start) return line;
+        const first = offset ? { ...item, text: item.text.slice(offset), pos: start } : item;
+        return { start, end: line.end, items: [first, ...line.items.slice(i + 1)] };
+      }
+      offset -= item.text.length;
+    }
+    return line;
+  });
+}
+
 function carriesOnlyComments(marks: Marks | null | undefined): boolean {
   return !marks || Object.keys(marks).every(function (name) { return name === "cmt"; });
 }
@@ -196,7 +222,7 @@ export function brollNameJoins(cell: readonly Run[], accept: (id: string) => boo
   restoredKey?: (id: string) => boolean): ReadonlyMap<number, BrollNameJoin> {
   const joins = new Map<number, BrollNameJoin>();
   if (!cell.some(run => !run.atom && run.text.includes("\n"))) return joins;
-  const lines = brollCellLines(cell);
+  const lines = brollShotLines(cell);
   let text: string | undefined;
   for (const [index, line] of lines.entries()) {
     const marker = brollLineMarker(line.items, restoredKey);
@@ -239,7 +265,7 @@ export function brollInCell(cell: readonly Run[], storedName?: (id: string) => s
   restoredKey = storedName && ((id: string) => !!storedName(id))): BrollItem[] {
   const out: BrollDraft[] = [];
   let open: BrollDraft | null = null;
-  brollCellLines(cell).forEach(function (line) {
+  brollShotLines(cell).forEach(function (line) {
     const marker = brollLineMarker(line.items, restoredKey);
     if (marker) {
       open = { id: marker.id, name: cappedName(brollMarkerText(line, marker), BROLL_NAME_MAX), desc: [] };
@@ -270,7 +296,7 @@ export function brollInCell(cell: readonly Run[], storedName?: (id: string) => s
 export function brollPropsInCell(cell: readonly Run[]): string[][] {
   const out: string[][] = [];
   let open: string[] | null = null, seen: Record<string, boolean> = Object.create(null);
-  brollCellLines(cell).forEach(function (line) {
+  brollShotLines(cell).forEach(function (line) {
     if (brollLineMarker(line.items)) {
       open = [];
       seen = Object.create(null);
@@ -296,7 +322,7 @@ export function brollPropsInCell(cell: readonly Run[]): string[][] {
 
 export function brollMarkerLines(cell: readonly Run[], restoredKey?: (id: string) => boolean): BrollMarkerLine[] {
   const out: BrollMarkerLine[] = [];
-  brollCellLines(cell).forEach(function (line, index) {
+  brollShotLines(cell).forEach(function (line, index) {
     const marker = brollLineMarker(line.items, restoredKey);
     if (marker) out.push({ line: line, index: index, marker: marker });
   });

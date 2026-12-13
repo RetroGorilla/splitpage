@@ -24,7 +24,17 @@ export function brollStatusId(id: unknown): BrollStatusId | null {
   return null;
 }
 
-export const BROLL_MARKER_RE = /^[ \t]*(b[ \t]?-?[ \t]?roll)[ \t]*([:—–-])[ \t]*/i;
+const BROLL_LABEL = /(b[ \t]?-?[ \t]?roll)[ \t]*([:—–-])[ \t]*/;
+export const BROLL_MARKER_RE = new RegExp("^[ \\t]*" + BROLL_LABEL.source, "i");
+const INLINE_MARKER_RE = new RegExp("(?<![\\p{L}\\p{M}\\p{N}_])" + BROLL_LABEL.source, "iu");
+
+export function brollMarkerOffset(text: string, firstKey = -1): number {
+  if (firstKey > 0 && !text.slice(0, firstKey).trim()) return firstKey;
+  if (BROLL_MARKER_RE.test(text)) return 0;
+  const typed = text.search(INLINE_MARKER_RE);
+  return firstKey < 0 || (typed >= 0 && typed < firstKey) ? typed : firstKey;
+}
+
 export const BROLL_CLOSERS = ":—–-";
 
 export const BROLL_EDIT_FIELDS = Object.freeze({ name: "Name", desc: "Description", status: "Status", reshoot: "Reshoot",
