@@ -346,3 +346,39 @@ test("chained joins put the original gallery back with its birth beat", t => {
   assert.deepEqual(restored?.imageRef, picture(3));
   assert.deepEqual(restored?.imageLinks, imageLinks);
 });
+
+for (const items of [false, true]) for (const joined of [false, true]) {
+  test("pasted video links and caption are atomic, item galleries " + items + ", joined " + joined, t => {
+    const script = convertedScript(structureScript({ A: "one", B: "two" }));
+    script.roots.beats.get("B")?.set("gallery", encodeNativeGallery({ imageRef: picture(2) }));
+    const bytes = state(script.doc);
+    const peer = session(items ? convertGalleryHead(bytes, []).state : bytes);
+    t.after(() => { peer.close(); script.close(); });
+    if (joined) assert.equal(peer.commands.joinRow("B", "A", " / ").kind, "written");
+    const before = peer.document(), original = state(peer.ydoc);
+    const urls = ["https://example.org/desk.mp4", "https://vimeo.com/123"];
+    const paste = (links: string[], caption = true) => peer.commands.writerEdit({
+      splices: caption ? [{ id: "A", name: false, from: 1, to: joined ? 7 : 2, insert: [{ runs: [{ text: "Desk", marks: {} }] }] }] : [],
+      pastedVideos: links,
+      marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: ["A"]
+    }, { by: "Sam", at: "2026-11-19T10:00:00.000Z" });
+    for (const invalid of [[], [...urls, "not-a-link"], ["file:///desk.mp4"]]) assert.equal(paste(invalid).kind, "refused");
+    assert.deepEqual(paste(Array.from({ length: 62 }, (_, i) => "https://vimeo.com/" + i)), { kind: "refused", reason: "gallery-full" });
+    assert.deepEqual(state(peer.ydoc), original);
+    assert.equal(paste([...urls, ...urls]).kind, "written");
+    const after = peer.document();
+    assert.equal(after.rows[0]?.audioText, joined ? "oDeskwo" : "oDeske");
+    assert.deepEqual(rowSlots(after.rows[0]).flatMap(slot => slot.links), urls.map(href => ({ href, poster: true })));
+    const saved = state(peer.ydoc);
+    assert.equal(paste(urls, false).kind, "unchanged");
+    assert.deepEqual(state(peer.ydoc), saved);
+    const fresh = session(saved, 1103);
+    t.after(() => fresh.close());
+    assert.deepEqual(fresh.document(), after);
+    assert.equal(peer.commands.undo().kind, "written");
+    assert.deepEqual(peer.document(), { ...before, rows: before.rows.map(row => row.id === "A"
+      ? { ...row, updatedAt: "2026-11-19T10:00:00.000Z", updatedBy: "Sam" } : row) });
+    assert.equal(peer.commands.redo().kind, "written");
+    assert.deepEqual(peer.document(), after);
+  });
+}

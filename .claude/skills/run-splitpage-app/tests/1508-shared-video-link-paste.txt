@@ -1,0 +1,26 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Paste video links',paragraphsDecided:true,rows:[{id:'a',audioText:'Hello',visualText:'Look'}]})],'video.splitpage'))
+wait F.state().title==='Paste video links'
+eval S.enter()
+wait S.read().peer!==null
+eval window.href='https://example.org/desk.mp4';window.box=field=>document.querySelector('#rows .cell-editable[data-id="a"][data-field="'+field+'"]');window.clip=(cell,text,html)=>{cell.focus();getSelection().setBaseAndExtent(cell.firstChild,3,cell.firstChild,1);const data=new DataTransfer();data.setData('text/plain',text);if(html)data.setData('text/html',html);return !cell.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}))};window.agree=(video,visual='Look')=>['app','peer'].every(copy=>{const r=S.read()[copy].rows[0];return r.audioText==='Hello'&&r.visualText===visual&&(video?r.imageLinks?.length===1&&r.imageLinks[0].href===href&&r.imageLinks[0].poster:!r.imageLinks?.length)});true
+expect clip(box('audioText'),href)
+wait agree(true)
+expect getSelection().toString()==='el'&&getSelection().anchorOffset===3&&getSelection().focusOffset===1
+key ctrl KeyZ
+wait agree(false)
+expect getSelection().toString()==='el'
+key ctrl KeyY
+wait agree(true)
+expect getSelection().toString()==='el'
+key ctrl KeyZ
+wait agree(false)
+eval window.nameLink='<a href="'+href+'">Desk</a>';window.result='L<a href="'+href+'" target="_blank" rel="noopener">Desk</a>k';true
+expect clip(box('visualText'),'Desk',nameLink)
+wait agree(true,result)
+key ctrl KeyZ
+wait agree(false)
+expect getSelection().toString()==='oo'
+key ctrl KeyY
+wait agree(true,result)

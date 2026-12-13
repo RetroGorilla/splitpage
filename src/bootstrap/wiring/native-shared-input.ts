@@ -7,6 +7,7 @@ import type { ReportPort } from "../../application/session/ports.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { addBeatCommand, isBlankBeat, swapBeatsCommand } from "../../application/commands/rows.ts";
+import { videoLinksInText } from "../../features/clipboard/cell-clipboard.ts";
 import { galleryFullText } from "../../core/document/gallery.ts";
 import { sceneBeforeBeat, sceneForBeat, scenesInOrder, storedSceneName } from "../../core/document/scenes.ts";
 import type { SceneDocument } from "../../core/document/scenes.ts";
@@ -1880,9 +1881,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   function inlineText(cell: Element, edit: { kind: "line" } | { kind: "cut"; data: DataTransfer } |
-    { kind: "paste"; text: string; html: string; pictures?: NativeWriterEdit["pastedPictures"]; revision?: number }): void {
+    { kind: "paste"; text: string; html: string; pictures?: NativeWriterEdit["pastedPictures"]; revision?: number; videoLinks?: boolean }): void {
     const line = edit.kind === "line";
-    const text = line ? "\n" : edit.kind === "paste" ? edit.text : "";
+    const plain = edit.kind === "paste" && edit.videoLinks && !edit.html ? videoLinksInText(edit.text) : null;
+    const text = line ? "\n" : edit.kind === "paste" ? plain?.text ?? edit.text : "";
+    let videos = plain?.links.length ? plain.links : undefined;
     if (stopped || draft?.composing) { beforePress(); return; }
     if (edit.kind === "cut" && document.getSelection()?.isCollapsed) return;
     if (!line && cleanText(text) !== text) { refuseCommand(UNSUPPORTED); return; }
@@ -1912,11 +1915,13 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     let landing = offset + text.length;
     if (edit.kind === "paste" && edit.html && surface !== writerNarration) {
       const got = readSharedCellPaste(edit.html, text, cell, offset, endOffset, deleteRange(model, offset, endOffset),
-        before.target.cell === "visual" ? "visualText" : "audioText", beat, native.document, cutNonce, !!pictures);
+        before.target.cell === "visual" ? "visualText" : "audioText", beat, native.document, cutNonce,
+        { pictures: !!pictures, videoLinks: !!edit.videoLinks });
       if (!got) { refuseCommand(UNSUPPORTED); return; }
       insert = got.runs;
       landing = got.end;
       consume = got.fromCut;
+      if (got.videos.length) videos = got.videos;
     } else if (edit.kind !== "cut" && (line ? surface !== writerNarration || !(range || selected.joined) : !cell.closest("#writer"))) {
       const broken = line ? breakLine(model, offset, endOffset) : null;
       const next = broken?.cell ?? replaceText(model, offset, endOffset, text);
@@ -1924,10 +1929,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       insert = sliceCell(next, offset, offset + added);
       landing = broken?.pos ?? offset + added;
     }
-    if (selected.joined || pictures) {
+    if (selected.joined || pictures || videos) {
       const field = before.target.cell === "visual" ? "visualText" : "audioText";
       const original = selected.joined ?? backward ?? range ?? before;
-      if (commitRowSplice({ beat, field, surface }, { from: offset, to: endOffset }, original, insert, landing, pictures)) {
+      const reverse = selected.joined ? selected.joined.anchor !== before : !!backward;
+      if (commitRowSplice({ beat, field, surface }, { from: offset, to: endOffset }, original, insert, landing, { pictures, videos, reverse })) {
         if (arm) cutNonce = arm.nonce;
         if (consume) cutNonce = null;
       }
@@ -2369,11 +2375,15 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   function commitRowSplice(next: Pick<Draft, "beat" | "field" | "surface">, { from, to }: CellRange, before: NativeUndoSelectionInput,
-    runs: readonly Run[], offset: number, pictures?: NativeWriterEdit["pastedPictures"]): boolean {
+    runs: readonly Run[], offset: number, media?: {
+      pictures: NativeWriterEdit["pastedPictures"]; videos: NativeWriterEdit["pastedVideos"]; reverse: boolean
+    }): boolean {
     const { beat } = next, visual = next.field === "visualText";
+    const keepSelection = !!media?.videos && !runs.length;
     const step = native.commands.writerEdit.withSelection(before, {
-      ...(pictures && { pastedPictures: pictures }),
-      splices: [{ id: beat, name: false, visual, from, to, insert: runs.length ? [{ runs }] : [] }],
+      ...(media?.pictures && { pastedPictures: media.pictures }),
+      ...(media?.videos && { pastedVideos: media.videos }),
+      splices: keepSelection ? [] : [{ id: beat, name: false, visual, from, to, insert: runs.length ? [{ runs }] : [] }],
       marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: [beat]
     }, editAttribution());
     if (step.result.kind === "refused") {
@@ -2384,6 +2394,13 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return false;
     }
     if (step.result.kind === "unchanged") return false;
+    if (keepSelection) {
+      step.recordAfter(before);
+      publish();
+      const fresh = next.surface.cell(beat);
+      if (fresh) next.surface.place(fresh, beat, media.reverse ? to : from, media.reverse ? from : to, false);
+      return true;
+    }
     const landing = native.projectedCaret(beat, offset, visual);
     const after = landing && native.commands.anchorText({ beat: landing.beat, cell: visual ? "visual" : "narration" }, landing.offset);
     step.recordAfter(after && after.kind === "anchored" ? after.range : null);
@@ -3008,7 +3025,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         const rich = textTransfer(data) && data.types.includes("text/html");
         if ((text || rich && !writer) && !(draft?.composing && rich)) {
           const html = rich && !writer ? data.getData("text/html") : "";
-          inlineText(target, { kind: "paste", text, html });
+          const videoLinks = !drop && !writer && !data?.files?.length && !!target.closest("#rows");
+          inlineText(target, { kind: "paste", text, html, videoLinks });
           return;
         }
       }

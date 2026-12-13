@@ -4063,3 +4063,68 @@ for (const shared of [false, true]) for (const field of ["audioText", "visualTex
     if (shared) assert.deepEqual(hook.read().app, hook.read().peer);
   });
 }
+
+for (const field of ["audioText", "visualText"]) for (const caption of [false, true]) {
+  test("Split video URL paste in " + field + " keeps the selected words unless a caption replaces them, caption=" + caption, async t => {
+    await enter(t);
+    const href = "https://example.org/film.mp4";
+    const plain = (caption ? "Desk " : "") + href;
+    const target = () => document.querySelector('#rows .cell-editable[data-id="r1"][data-field="' + field + '"]');
+    const row = () => hook.read().app.rows[0];
+    const old = row()[field];
+    target().focus();
+    document.getSelection().setBaseAndExtent(target().firstChild, 3, target().firstChild, 1);
+    assert.equal(pastePlain(target(), plain), true);
+    await flushed();
+    const expected = caption ? old.slice(0, 1) + plain + old.slice(3) : old;
+    const selection = () => {
+      const range = readSelection(target(), document.getSelection());
+      return [range?.anchor, range?.head];
+    };
+    const after = caption ? [plain.length + 1, plain.length + 1] : [3, 1];
+    assert.equal(row()[field], expected);
+    assert.deepEqual(row().imageLinks, [{ href, poster: true }]);
+    assert.deepEqual(selection(), after);
+    assert.deepEqual(hook.read().peer, hook.read().app);
+    if (!caption) {
+      assert.equal(pastePlain(target(), plain), true);
+      await flushed();
+      assert.deepEqual(selection(), after);
+    }
+    assert.equal(press(target(), "z"), true);
+    await flushed();
+    assert.equal(row()[field], old);
+    assert.equal(row().imageLinks?.length ?? 0, 0);
+    assert.deepEqual(selection(), [3, 1]);
+    assert.deepEqual(hook.read().peer, hook.read().app);
+    assert.equal(press(target(), "y"), true);
+    await flushed();
+    assert.equal(row()[field], expected);
+    assert.deepEqual(row().imageLinks, [{ href, poster: true }]);
+    assert.deepEqual(selection(), after);
+    assert.deepEqual(hook.read().peer, hook.read().app);
+  });
+}
+
+for (const caption of [false, true]) test("Split pastes a video hyperlink with a named caption=" + caption, async t => {
+  await enter(t);
+  const href = "https://example.org/clip.mp4", label = caption ? "Desk" : href;
+  const html = '<a href="' + href + '">' + label + '</a>';
+  const target = cell();
+  target.focus();
+  setCellSelection(target, 1, 4);
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { types: ["text/html", "text/plain"],
+    getData: type => type === "text/html" ? html : type === "text/plain" ? label : "" } });
+  assert.equal(target.dispatchEvent(event), false);
+  await flushed();
+  const expected = caption ? 'H<a href="' + href + '" target="_blank" rel="noopener">Desk</a>o' : "Hello";
+  assert.equal(app(), expected);
+  assert.deepEqual(hook.read().app.rows[0].imageLinks, [{ href, poster: true }]);
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.equal(press(cell(), "z"), true);
+  await flushed();
+  assert.equal(app(), "Hello");
+  assert.equal(hook.read().app.rows[0].imageLinks?.length ?? 0, 0);
+  assert.deepEqual(hook.read().peer, hook.read().app);
+});
