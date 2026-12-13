@@ -23,4 +23,14 @@ wait same()&&words()==='Alpha|<strong>Beta</strong>|Gamma|<strong>Beta</strong>|
 expect rows()[1].visualText==='Close'&&rows()[2].visualText==='Wide'
 key ctrl KeyZ
 wait same()&&JSON.stringify(S.read().app)===before
+expect document.activeElement.dataset.field==='audioText'&&getSelection().toString()==='lp'&&getSelection().anchorOffset===1&&getSelection().focusOffset===3
+eval T.clear();window.visual=document.querySelector('#rows .cell-editable[data-id="b"][data-field="visualText"]');visual.focus();getSelection().setBaseAndExtent(visual.firstChild,3,visual.firstChild,1);true
+expect clip('paste',visual,data)
+wait same()&&words()==='Alpha|<strong>Beta</strong>|<strong>Beta</strong>|Gamma|Gamma'
+key ctrl KeyZ
+wait same()&&JSON.stringify(S.read().app)===before
+expect document.activeElement.dataset.field==='visualText'&&getSelection().toString()==='lo'&&getSelection().anchorOffset===3&&getSelection().focusOffset===1
+key ctrl KeyY
+wait same()&&rows().length===5
+expect document.activeElement.dataset.id===rows()[2].id&&document.activeElement.dataset.field==='audioText'&&getSelection().isCollapsed&&getSelection().focusOffset===0
 eval S.leave()

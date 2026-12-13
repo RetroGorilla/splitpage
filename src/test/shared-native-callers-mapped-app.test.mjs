@@ -503,6 +503,26 @@ for (const route of ["Audio", "Visual", "selection", "HTML"]) test("Split: whole
   assert.deepEqual(app(), pasted);
 });
 
+for (const field of ["audioText", "visualText"]) for (const backward of [false, true]) {
+  test("Split: whole beat paste restores " + field + (backward ? " backward" : " forward") + " selection on Undo", async t => {
+    const f = await enter(t);
+    const cell = f.place("r1", 1, 3, field);
+    const [anchor, head] = backward ? [3, 1] : [1, 3];
+    document.getSelection().setBaseAndExtent(cell.firstChild, anchor, cell.firstChild, head);
+    pasteClippedBeats(cell, buildBeatPayload(app(), ["r2"], {}));
+    agree(f, ["abcdef", "Other", "Other", "Third"]);
+    const inserted = app().rows[1].id;
+    history(document.body);
+    agree(f, ["abcdef", "Other", "Third"]);
+    caret(f, "r1", 1, 3, field);
+    const selection = document.getSelection();
+    assert.deepEqual([selection.anchorOffset, selection.focusOffset], [anchor, head]);
+    history(document.activeElement, true);
+    agree(f, ["abcdef", "Other", "Other", "Third"]);
+    caret(f, inserted, 0);
+  });
+}
+
 test("Split: whole beat paste replaces an empty destination and preserves the scene on Undo", async t => {
   const f = await enter(t, { rows: [source[0], { id: "r2", audioText: "", visualText: "" }, source[2]],
     sections: [{ id: "s1", name: "Here", firstSceneId: "r2" }] });

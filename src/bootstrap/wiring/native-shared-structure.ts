@@ -110,10 +110,12 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
       const shownUpper = intent.kind === "join-beats" ? documentReader.read(doc => doc && upperOf(doc.rows, intent.id)?.id) : null;
       const shownInsert = inserting ? documentReader.current() : null;
       const menu = inserting && !intent.focus && intent.id !== null ? typing.takeInsertMenuSelection() : null;
-      const captured = moving || inserting ? menu?.narration ?? typing.captureMoveSelection() : null;
+      const pasting = intent.kind === "paste-beats";
+      const pasteVisual = pasting ? typing.visualSelection(intent.id) : null;
+      const captured = moving || inserting || pasting ? menu?.narration ?? typing.captureMoveSelection() : null;
       const selected = intent.kind === "remove-beats"
         ? new Map(intent.ids.map(id => [id, paintedMembers(id)])) : null;
-      const pasteRevision = intent.kind === "paste-beats" ? native.revision() : null;
+      const pasteRevision = pasting ? native.revision() : null;
       const admission = owner.admit();
       if (admission?.kind === "failed") throw admission.error;
       if (admission) return admission.notified ? admission : owner.refuse(admission.reason);
@@ -173,7 +175,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           const first = plan.changes.rowsInserted[0];
           if (!edit || !first || !edit.create.some(row => row.id === first)) return owner.refuse(UNAVAILABLE);
           const attribution = { by: sessionStamps.editor.name(), at: sessionStamps.clock.nowIso() };
-          step = native.commands.writerEdit.withSelection(after ?? anchor(intent.id, 0), edit, attribution);
+          step = native.commands.writerEdit.withSelection(pasteVisual ?? after ?? anchor(intent.id, 0), edit, attribution);
           if (step.result.kind === "written") after = anchor(first, 0);
           break;
         }
@@ -296,7 +298,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
         const cell = intent.kind === "insert-beat" ? intent.focus ?? "narration" : "narration";
         const point = { target: { beat: landing, cell }, offset: 0 } as const;
         typing.show({ anchor: point, head: point });
-      } else if (!inserting && movedSelection?.kind === "ready") {
+      } else if (!inserting && !pasting && movedSelection?.kind === "ready") {
         typing.show(movedSelection.selection);
       }
       return { kind: "applied", generation: owner.generation(), changes };
