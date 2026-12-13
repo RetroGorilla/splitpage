@@ -598,6 +598,13 @@ function matchesInsertion(edit: TextInsertion, before: readonly Run[], after: re
   return at === before.length;
 }
 
+function matchesEdit(edit: TextInsertion, before: readonly Run[], after: readonly Run[], from: string, to: string): boolean {
+  if (!edit.inverse) return matchesInsertion(edit, before, after, from, to);
+  const end = edit.after + edit.data.length;
+  if (edit.before !== edit.after && edit.before !== end) return false;
+  return matchesInsertion({ ...edit, before: edit.after, after: end }, after, before, to, from);
+}
+
 function clearInsertion(entry: UndoEntry): void {
   delete entry.insertionStart;
   delete entry.insertionEnd;
@@ -652,7 +659,7 @@ export function createUndoHistory(runs: HtmlRunDecoder): UndoHistory {
     const from = before ? runText(before) : title ? plainTitle(first.before) : "";
     const to = after ? runText(after) : title ? plainTitle(first.after) : "";
     const verified = !selection && insertion && before && after && insertion.rowId === first.rowId &&
-      insertion.field === first.key && matchesInsertion(insertion, before, after, from, to);
+      insertion.field === first.key && matchesEdit(insertion, before, after, from, to);
     const ins = cell ? insertedText(from, to) : "";
     if (!selection && !last?.selection && cell && last && last.cell === cell && now - last.at < COALESCE_MS && (!title || steps.length === 1)) {
       const startsWord = /\S/.test(ins) && last.endsInSpace;

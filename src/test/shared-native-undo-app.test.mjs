@@ -481,6 +481,33 @@ function editSplitText(from, to, text, direction = "Backward") {
   target.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType, data: text || null }));
 }
 
+for (const direction of ["Backward", "Forward"]) {
+  test("Split: standalone keeps held " + direction + " deletions together", () => {
+    adoptReplacement(migrateRows({ title: "Hold", rows: [{ id: "r1", audioText: "abcdefg" }] }));
+    views.Split.caret(null, "r1", direction === "Backward" ? 4 : 2);
+    for (const from of direction === "Backward" ? [3, 2] : [2, 2]) editSplitText(from, from + 1, "", direction);
+    assert.equal(app(), "abefg");
+    assert.equal(press(cell(), "z"), true);
+    assert.equal(app(), "abcdefg");
+    const start = direction === "Backward" ? 4 : 2;
+    assert.deepEqual(cellSelection(cell()), { from: start, to: start });
+    assert.equal(press(cell(), "y"), true);
+    assert.equal(app(), "abefg");
+    assert.deepEqual(cellSelection(cell()), { from: 2, to: 2 });
+  });
+}
+
+test("Split: typing and erasing a letter leaves no undo step", () => {
+  adoptReplacement(migrateRows({ title: "Correction", rows: [{ id: "r1", audioText: "abcdefg" }] }));
+  views.Split.caret(null, "r1", 2);
+  editSplitText(2, 2, "x");
+  assert.equal(app(), "abxcdefg");
+  editSplitText(2, 3, "");
+  assert.equal(app(), "abcdefg");
+  assert.equal(press(cell(), "z"), true);
+  assert.equal(app(), "abcdefg");
+});
+
 const splitDeletionHistories = [
   ["Backspace then Delete", 3, ["abdefg", "abefg"], [
     () => editSplitText(2, 3, ""), () => editSplitText(2, 3, "", "Forward")
@@ -490,6 +517,15 @@ const splitDeletionHistories = [
       press(cell(), "ArrowLeft", { ctrlKey: false });
       setCellSelection(cell(), 2);
       editSplitText(1, 2, "");
+    }
+  ]],
+  ["moving away and back between deletions", 4, ["abcefg", "abefg"], [
+    () => editSplitText(3, 4, ""), () => {
+      press(cell(), "ArrowLeft", { ctrlKey: false });
+      setCellSelection(cell(), 2);
+      press(cell(), "ArrowRight", { ctrlKey: false });
+      setCellSelection(cell(), 3);
+      editSplitText(2, 3, "");
     }
   ]],
   ["deleting a selection then pressing Backspace", 2, ["abefg", "aefg"], [
@@ -503,11 +539,11 @@ const splitDeletionHistories = [
       search(t, "ef", "XY");
       document.getElementById("find-replace").click();
     }, () => { views.Split.caret(null, "r1", 3); editSplitText(2, 3, ""); }
-  ], 3]
+  ]]
 ];
 
-for (const [name, offset, states, edits, soloSteps = 1] of splitDeletionHistories) {
-  test(`Split: ${name} takes ${soloSteps} standalone and ${states.length} native Undo steps`, async t => {
+for (const [name, offset, states, edits] of splitDeletionHistories) {
+  test(`Split: ${name} undoes each action separately in both modes`, async t => {
     const initial = "abcdefg", rows = [{ id: "r1", audioText: initial }];
     for (const native of [false, true]) {
       if (native) await enter(t, rows);
@@ -518,12 +554,12 @@ for (const [name, offset, states, edits, soloSteps = 1] of splitDeletionHistorie
         if (native) await flushed();
         assert.equal(app(), states[index]);
       }
-      const history = native || soloSteps === states.length ? [initial, ...states.slice(0, -1)].reverse() : [initial];
+      const history = [initial, ...states.slice(0, -1)].reverse();
       for (const expected of history) {
         assert.equal(press(cell(), "z"), true);
         assert.equal(app(), expected);
       }
-      if (soloSteps === states.length) for (const expected of states) {
+      for (const expected of states) {
         assert.equal(press(cell(), "y"), true);
         assert.equal(app(), expected);
       }
