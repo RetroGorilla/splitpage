@@ -285,7 +285,7 @@ export function scheduleProductionRefresh() {
 
 const AUTO_TAG_MAX_LEN = 60;
 
-export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | null }, cellEl: Element) {
+export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | null }, cellEl: Element): true | undefined {
   if (e.inputType !== "insertText" || !e.data) return;
   const rule = TAG_SHORTCUT_BY_CLOSE.get(e.data.charAt(e.data.length - 1));
   if (!rule) return;
@@ -306,6 +306,11 @@ export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | nu
   const trimmed = phrase.trim();
   if (isBlankTagName(trimmed) || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase)) return;
 
+  if (sharedTypingCell(cellEl)) {
+    hideTagGhost();
+    if (recordEdits?.completeSharedBeat?.(cellEl, { cat: rule.cat, name: trimmed, typed: node.data.slice(openAt, offset) })) announceTagged();
+    return true;
+  }
   tagTextRange(cellEl, node, openAt, offset, trimmed, rule.cat, trimmed);
   const opened = cellEl.querySelector<HTMLElement>("[data-tag-editing]");
   if (!isRuledTagCategory(opened?.dataset.tagCat)) announceTagged();
@@ -470,6 +475,10 @@ export function moveTagGhost(step: number) {
   placeTypedList(el, g.caret);
 }
 
+function sharedTypingCell(cell: Element) {
+  return recordEdits?.shared.native?.() && cell.matches("#writer-doc .wr-beat, .wr-flow-visual-text, #rows [data-field=visualText], #rows [data-field=audioText]");
+}
+
 export function acceptTagGhost(index?: number) {
   const g = tagGhost;
   if (!g) return false;
@@ -484,8 +493,8 @@ export function acceptTagGhost(index?: number) {
 
   hideTagGhost();
   const name = row.kind === "item" ? row.item.name : row.name;
-  if (recordEdits?.shared.native?.() && g.cellEl.matches("#writer-doc .wr-beat, .wr-flow-visual-text, #rows [data-field=visualText]")) {
-    if (!recordEdits.completeSharedBeat?.(g.cellEl, { cat: g.cat, name, typed })) return true;
+  if (sharedTypingCell(g.cellEl)) {
+    if (!recordEdits?.completeSharedBeat?.(g.cellEl, { cat: g.cat, name, typed })) return true;
   } else tagTextRange(g.cellEl, g.node, g.openAt, g.offset, name, g.cat, name);
   const memory = tagPickMemory();
   memory.lastCat = g.cat;
