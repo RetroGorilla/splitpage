@@ -69,7 +69,12 @@ export function writeSharedTextCopy(data: DataTransfer, piece: readonly Run[]): 
 }
 
 export function readSharedCellPaste(html: string, plain: string, cell: Element, from: number, to: number, rest: readonly Run[],
-  field: "visualText" | "audioText", beat: string, live: () => DocumentShape, nonce: string | null) {
+  field: "visualText" | "audioText", beat: string, live: () => DocumentShape, nonce: string | null, hasPictureFiles = false) {
+  if (hasPictureFiles && /<img\b/i.test(html)) {
+    const body = inertBody(html);
+    body.querySelectorAll("img").forEach(image => image.remove());
+    html = body.innerHTML;
+  }
   const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }));
   if (pasted.media || pasted.attach.length || !cellLength(pasted.cell)) return null;
   const named = pasted.cell.some(run => run.marks.tag) ? pastedTagWords(pasted.cell, live().productionTags) : pasted.cell;

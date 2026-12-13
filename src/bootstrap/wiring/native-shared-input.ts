@@ -1908,7 +1908,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     let landing = offset + text.length;
     if (edit.kind === "paste" && edit.html && surface !== writerNarration) {
       const got = readSharedCellPaste(edit.html, text, cell, offset, endOffset, deleteRange(model, offset, endOffset),
-        before.target.cell === "visual" ? "visualText" : "audioText", beat, native.document, cutNonce);
+        before.target.cell === "visual" ? "visualText" : "audioText", beat, native.document, cutNonce, !!pictures);
       if (!got) { refuseCommand(UNSUPPORTED); return; }
       insert = got.runs;
       landing = got.end;
