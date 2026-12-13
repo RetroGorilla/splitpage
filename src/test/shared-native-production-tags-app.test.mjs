@@ -467,14 +467,17 @@ async function sharedWrapOutcome(t, open, close) {
   return { ...typed, undone: currentDocument().rows[0].visualText };
 }
 
-for (const [open, close] of [["[", "]"], ["{", "}"], ["<", ">"], ["^", "^"], ["|", "|"]]) {
+for (const [open, close, cat] of [["[", "]", "prop"], ["{", "}", "location"], ["<", ">", "gear"], ["^", "^", "cast"], ["|", "|", "sound"]]) {
   test(`typing ${open}Lamp${close} in a shared Visual cell does what ~Lamp~ does there`, async t => {
     let control, got;
     await t.test("~Lamp~", async st => { control = await sharedWrapOutcome(st, "~", "~"); });
     await t.test(`${open}Lamp${close}`, async st => { got = await sharedWrapOutcome(st, open, close); });
-    const escaped = s => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">");
-    assert.deepEqual(JSON.parse(escaped(JSON.stringify(got))),
-      JSON.parse(JSON.stringify(control).split("~Lamp~").join(`${open}Lamp${close}`)));
+    const expected = category => {
+      const lamp = `<span class="tag-anchor" data-tag-cat="${category}" data-tag-name="Lamp" contenteditable="false">Lamp</span>`;
+      return { text: "Grab " + lamp + " now", undone: "Grab " + lamp + " ", tags: [[category, "Lamp", "Lamp"]], records: 1 };
+    };
+    assert.deepEqual(control, expected("vfx"));
+    assert.deepEqual(got, expected(cat));
   });
 }
 
@@ -1623,6 +1626,36 @@ test("an item a co-writer adds while the field is open is listed, and the highli
   await exchange(native, peer);
   assert.deepEqual(tags(), [["gear", "Lamp", "Lamp"]]);
   assert.deepEqual(currentDocument().productionTags.map(tag => [tag.cat, tag.name]), [["gear", "Lamp"]]);
+});
+
+for (const [input, category] of [["[Lamp]", "prop"], ["{Lamp}", "location"], ["^Lamp^", "cast"],
+  ["~Lamp~", "vfx"], ["|Lamp|", "sound"], ["<Lamp>", "gear"]]) {
+  test("typing the closing " + category + " shortcut converts only the wrapped words in shared Visual", async t => {
+    const { native, peer } = await start(t, "Near  here");
+    select(5);
+    type(input);
+    await exchange(native, peer);
+    assert.equal(shownVisual(), "Near Lamp here");
+    assert.deepEqual(tags(), [[category, "Lamp", "Lamp"]]);
+    assert.deepEqual(cellSelection(visual()), { from: 9, to: 9 });
+    assert.equal(native.commands.undo().kind, "written");
+    await exchange(native, peer);
+    assert.equal(shownVisual(), "Near " + input + " here");
+    assert.deepEqual(tags(), []);
+    assert.equal(native.commands.redo().kind, "written");
+    await exchange(native, peer);
+    assert.deepEqual(tags(), [[category, "Lamp", "Lamp"]]);
+  });
+}
+
+test("blank, mismatched and embedded shared shortcuts stay literal", async t => {
+  const { native, peer } = await start(t, "Near ");
+  select(5);
+  const input = "[ ] [Lamp} a^Lamp^";
+  type(input);
+  await exchange(native, peer);
+  assert.equal(shownVisual(), "Near " + input);
+  assert.deepEqual(tags(), []);
 });
 
 test("shared Visual wrap suggestions keep the chosen item over a peer repaint and undo the completion alone", async t => {

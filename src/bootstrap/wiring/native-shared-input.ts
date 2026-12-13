@@ -36,7 +36,7 @@ import { placeDropCaret } from "../../features/rows/editor.ts";
 import { cueShortcutHint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
 import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
 import { repaintTagFieldTrigger, showTagFieldOpen, TAG_REFUSAL_NOTICE, tagPickMemory } from "../../features/tags/plain-tags.ts";
-import { hideTagGhost, tagEveryMention, tagGhost, tagGhostKeys, tagOneOccurrence, updateTagGhost } from "../../features/tags/production-tags.ts";
+import { hideTagGhost, maybeAutoTagShortcut, tagEveryMention, tagGhost, tagGhostKeys, tagOneOccurrence, updateTagGhost } from "../../features/tags/production-tags.ts";
 import type { SharedTagChange, SharedTagChangeResult, TypedTagPick } from "../../features/tags/ports.ts";
 import { typedTagListKeydown } from "../../features/common/tag-completion-keys.ts";
 import { startSharedTagDraft } from "../../features/tags/shared-tag-draft.ts";
@@ -47,7 +47,7 @@ import { migrateRows } from "../document-ports.ts";
 import { scriptCellOf } from "../richtext.ts";
 import { readSharedCellPaste, readSharedWriterPaste, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
-import { narrationAt, narrationSurfaceOf, shownNarrationSurface, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
+import { narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { rowDrag } from "./editor-owners.ts";
 import type { NativeTextSurface } from "./native-narration-surfaces.ts";
 import { documentReader } from "./ports/document.ts";
@@ -434,6 +434,10 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       : native.narrationOffset(beat, { from: placed.caret }, -1);
     if (offset === null) return;
     surface.place(fresh, beat, offset, offset, false);
+    if (field === "audioText" && tagGhost?.cellEl === cell) {
+      updateTagGhost(fresh, { ...tagGhost, cellEl: fresh });
+      if (surface === splitNarration) audioListCaret = typeof placed.caret === "number" ? null : placed.caret;
+    }
   });
 
   function updateSplitVisualWhoList(beat: string, input?: Pick<InputEvent, "inputType" | "data">): void {
@@ -1677,7 +1681,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   function completeBeatTag(cell: Element, pick: TypedTagPick): boolean {
     if (stopped || draft?.composing) { beforePress(); return false; }
     const visual = visualTextSurface.cellAt(cell) === cell;
-    if (visual ? document.activeElement !== cell : writerNarration.cellAt(cell) !== cell || document.activeElement?.id !== "writer-doc") return false;
+    const surface = visual ? visualTextSurface : narrationSurfaceOf(cell);
+    if (surface.cellAt(cell) !== cell || (surface === writerNarration ? document.activeElement?.id !== "writer-doc" : document.activeElement !== cell)) return false;
     const caret = structureCaret(cell);
     if (!caret) return false;
     const { beat, offset, before } = caret;
@@ -1692,7 +1697,6 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const after = point && native.commands.anchorText({ beat: point.beat, cell: field }, point.offset);
     if (after?.kind === "anchored") step.recordAfter(after.range);
     publish();
-    const surface = visual ? visualTextSurface : writerNarration;
     const fresh = surface.cell(beat);
     if (fresh) surface.place(fresh, beat, landing, landing, false);
     return true;
@@ -1734,11 +1738,23 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   }
 
   let visualListCaret: NativeTextRange | null = null;
+  let audioListCaret: RelativePoint | null = null;
 
-  function refreshVisualList(beat: string, previous?: typeof tagGhost): void {
+  function previewNarrationTags(input: InputEvent, cell: Element): boolean {
+    audioListCaret = null;
+    if (maybeAutoTagShortcut(input, cell)) {
+      if (draft) finish();
+      return true;
+    }
+    updateTagGhost(cell);
+    return false;
+  }
+
+  function refreshVisualList(beat: string, previous?: typeof tagGhost, input?: InputEvent): void {
     visualListCaret = null;
     const cell = visualTextSurface.cell(beat);
     if (cell && cell === document.activeElement && !typedTag.isOpen() && !currentWhoList()?.isOpen(cell)) {
+      if (input && maybeAutoTagShortcut(input, cell)) return;
       updateTagGhost(cell, previous && { ...previous, cellEl: cell });
       const caret = tagGhost?.cellEl === cell && readCellSelection(cell);
       if (caret) visualListCaret = visualRange(beat, caret.to);
@@ -1748,19 +1764,23 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   function beforePeerTagPaint() {
     const field = tagField, opened = typedTag.capturePeerDraft();
     const list = tagGhost, selection = list && document.getSelection();
-    const beat = list && selection?.isCollapsed && selection.anchorNode === list.node && selection.anchorOffset === list.offset
-      && visualTextSurface.cellAt(list.cellEl)?.getAttribute("data-id");
-    const caret = beat && visualListCaret && shownVisualSelection(native.resolveTextSelection(visualListCaret), beat);
+    const surface = list && splitNarration.cellAt(list.cellEl) ? splitNarration : visualTextSurface;
+    const beat = !placement && list && selection?.isCollapsed && selection.anchorNode === list.node && selection.anchorOffset === list.offset
+      && surface.cellAt(list.cellEl)?.getAttribute("data-id");
+    const caret = beat ? surface === splitNarration
+      ? audioListCaret && native.narrationOffset(beat, { from: audioListCaret }, -1)
+      : visualListCaret && shownVisualSelection(native.resolveTextSelection(visualListCaret), beat)?.to : null;
     const active = document.activeElement;
     return (doc: ReturnType<typeof native.document>) => {
       repaintTagFieldTrigger();
       if (field && tagField === field) field.repaint();
       if (opened) typedTag.restorePeerPaint(opened, active, doc);
       if (beat && list?.cellEl === active) {
-        const cell = visualTextSurface.cell(beat);
-        if (caret && cell && visualTextSurface.mayRestore(active, cell)) {
-          visualTextSurface.place(cell, beat, caret.from, caret.to, false);
-          refreshVisualList(beat, list);
+        const cell = surface.cell(beat);
+        if (caret != null && cell && surface.mayRestore(active, cell)) {
+          surface.place(cell, beat, caret, caret, false);
+          if (surface === splitNarration) updateTagGhost(cell, { ...list, cellEl: cell });
+          else refreshVisualList(beat, list);
         } else hideTagGhost();
       }
     };
@@ -2298,6 +2318,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       reviseDraft(buffered, selection, text);
       preview(cell, selection, text);
       if (finishWriterMarkdown(buffered, text)) return;
+      if (buffered.field === "audioText" && previewNarrationTags(input, cell)) return;
       if (text.endsWith(":") && buffered.field === "audioText") finishTypedCue(buffered);
       else if (atBatchBoundary(buffered)) finish();
       return;
@@ -2322,6 +2343,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     preview(current.cell, current.selection, text);
     if (typeof anchored === "string") { stop(anchored); return; }
     if (finishWriterMarkdown(anchored, text)) return;
+    if (anchored.field === "audioText" && previewNarrationTags(input, current.cell)) return;
     if (text.endsWith(":") && anchored.field === "audioText") { finishTypedCue(anchored); return; }
     if (anchored.field === "visualText" || anchored.marks.cmt?.length || atBatchBoundary(anchored)) {
       const reason = finish();
@@ -2330,7 +2352,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         if (input.data?.endsWith(":")) typedTag.start(anchored.beat);
         typedTag.refresh(anchored.beat);
       }
-      if (!reason && anchored.field === "visualText") refreshVisualList(anchored.beat);
+      if (!reason && anchored.field === "visualText") refreshVisualList(anchored.beat, undefined, input);
     }
     else timer = setTimeout(() => {
       const shown = readCellSelection(anchored.cell);
@@ -2625,8 +2647,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         }
         return;
       }
-      if ((visual || writer && (key.key === "Enter" || key.key === "Tab")) &&
-        typedTagListKeydown(key, tagGhost?.cellEl === (visual || narration), tagGhostKeys)) {
+      if (editableText && typedTagListKeydown(key, tagGhost?.cellEl === editableText, tagGhostKeys)) {
         event.stopImmediatePropagation();
         return;
       }
