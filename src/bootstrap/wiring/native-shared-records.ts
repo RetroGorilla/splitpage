@@ -38,7 +38,7 @@ export function createNativeEditorRecords(
   native: NativeRecordsSession, session: () => Admission | null, actor: string, now: () => number, report: ReportPort,
   settle: () => string | null = () => null
 ) {
-  const selections = new Map<string, NativeTextRange>();
+  const selections = new Map<string, readonly NativeTextRange[]>();
   const localAppends = new Map<string, { before: ReturnType<typeof nativeGalleryOf>; after: ReturnType<typeof nativeGalleryOf> }>();
 
   function refuse(reason: string, owner: Admission | null, beat = false): RecordCommandRun {
@@ -360,10 +360,10 @@ export function createNativeEditorRecords(
     anchor: (id: string, rowId: string, field: "audioText" | "visualText", from: number, to: number, html: string) => run("comment", () => {
       if (native.isClosingOrClosed()) return { kind: "refused", reason: "closed" };
       if (native.document().rows.find(row => row.id === rowId)?.[field] !== html) return { kind: "refused", reason: "anchor" };
-      const result = commands.anchorText({ beat: rowId, cell: field === "audioText" ? "narration" : "visual" }, from, to);
-      if (result.kind === "refused") return result;
+      const ranges = native.captureCommentRanges(rowId, field === "visualText", from, to);
+      if (!ranges) return { kind: "refused", reason: "anchor" };
       selections.clear();
-      selections.set(id, result.range);
+      selections.set(id, ranges);
       return { kind: "written" };
     }).changed,
     comments: {

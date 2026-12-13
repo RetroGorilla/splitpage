@@ -27,7 +27,7 @@ export interface NativeNewComment extends NativeNewReply {
   readonly rowId: string | null;
   readonly anchorId: string | null;
   readonly quotedText: string;
-  readonly range?: NativeTextRange;
+  readonly range?: NativeTextRange | readonly NativeTextRange[];
 }
 
 export interface NativeCommentResolution {
@@ -105,7 +105,9 @@ function replyKey(comment: string, reply: string): string {
 export function createNativeComment(script: NativeScript, comment: NativeNewComment, ports: NativeCommentBodyPorts): NativeThreadCreation {
   return transactRecord(script, () => copyBodyArguments(() => {
     const base = fieldsOf(comment), { field, rowId, anchorId, quotedText, range } = comment;
-    return { ...base, field, rowId, anchorId, quotedText, selection: range === undefined ? undefined : nativeRangeSnapshot(range) };
+    const ranges = range === undefined ? undefined : "target" in range ? [range] : range;
+    const selection = ranges === undefined ? undefined : Array.isArray(ranges) ? Array.from(ranges, nativeRangeSnapshot) : [];
+    return { ...base, field, rowId, anchorId, quotedText, selection };
   }, ports), ({ input, sanitize }) => {
     const id = mintNativeId(script.doc, "c"), { field, rowId, anchorId, quotedText, selection, ...base } = input;
     if (!validNew(input) || !keptBody(base.body, sanitize) || !nativeWellFormed(quotedText) || plainText(quotedText) !== quotedText) return refuseRecord("value");
@@ -118,15 +120,27 @@ export function createNativeComment(script: NativeScript, comment: NativeNewComm
       if (anchor && (anchor.rowId !== rowId || anchor.field !== field)) return refuseRecord("anchor");
     }
     const cell = field === "audioText" ? "narration" : field === "visualText" ? "visual" : null;
-    const mark = selection && selection.target.beat === rowId && selection.target.cell === cell
-      ? planNativeCommentMark(script, selection, id) : null;
-    if (selection !== undefined && !mark) return refuseRecord("anchor");
+    const marks = [];
+    if (selection !== undefined) {
+      if (!cell || !rowId || !selection.length) return refuseRecord("anchor");
+      const members = script.reader.rowMembers(rowId);
+      const start = members.findIndex(member => member.id === selection[0]?.target.beat);
+      if (members[0]?.id !== rowId || start < 0) return refuseRecord("anchor");
+      for (const [index, range] of selection.entries()) {
+        if (!range || range.target.cell !== cell || range.target.beat !== members[start + index]?.id) return refuseRecord("anchor");
+        if (!range.to) continue;
+        const mark = planNativeCommentMark(script, range, id);
+        if (!mark) return refuseRecord("anchor");
+        marks.push(mark);
+      }
+      if (!marks.length) return refuseRecord("anchor");
+    }
     const refused = insertRecord(script.roots.comments, id, {
-      ...base, field, rowId, anchorId: mark ? id : anchorId, quotedText, kind: "anchor", assignee: "", updatedAt: base.createdAt,
+      ...base, field, rowId, anchorId: marks.length ? id : anchorId, quotedText, kind: "anchor", assignee: "", updatedAt: base.createdAt,
       resolved: false, resolvedAt: null, resolvedBy: null
     });
     if (refused) return refused;
-    mark?.();
+    for (const mark of marks) mark();
     return Object.freeze({ kind: "written", created: id });
   });
 }

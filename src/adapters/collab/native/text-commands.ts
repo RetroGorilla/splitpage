@@ -278,6 +278,26 @@ export function anchorNativeText(script: NativeScript, target: NativeTextTarget,
   return { kind: "anchored", range };
 }
 
+export function captureNativeCommentRanges(script: NativeScript, row: string, visual: boolean, from: number, to: number): readonly NativeTextRange[] | null {
+  if (nativeAvailability(script) || !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || from >= to) return null;
+  const first = script.reader.projectedCaret(row, from, visual, true), last = script.reader.projectedCaret(row, to, visual);
+  const members = script.reader.rowMembers(row);
+  if (!first || !last || members[0]?.id !== row) return null;
+  const start = members.findIndex(member => member.id === first.beat), end = members.findIndex(member => member.id === last.beat);
+  if (start < 0 || end < start) return null;
+  const ranges: NativeTextRange[] = [];
+  for (const { id } of members.slice(start, end + 1)) {
+    const cell = visual ? "visual" : "narration";
+    const left = id === first.beat ? first.offset : 0;
+    const right = id === last.beat ? last.offset : nativeBeatCells(script, id, visual)
+      .reduce((sum, part) => sum + nativeCellView(part.items).length, 0);
+    const result = anchorNativeText(script, { beat: id, cell }, left, right);
+    if (result.kind === "refused") return null;
+    ranges.push(result.range);
+  }
+  return ranges.some(range => range.from !== range.to) ? ranges : null;
+}
+
 export function anchorNativeCell(script: NativeScript, target: NativeTextTarget): NativeAnchoring {
   const checked = readTarget(target);
   if (!checked) return { kind: "refused", reason: "range" };
