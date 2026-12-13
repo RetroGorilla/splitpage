@@ -656,7 +656,7 @@ for (const field of ["audioText", "visualText"]) test("captioned picture paste r
   assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
 });
 
-for (const change of ["peer", "caret", "storage", "held"]) test("captioned picture paste refuses both parts after " + change, async t => {
+for (const change of ["peer", "caret", "direction", "focus", "storage", "held"]) test("captioned picture paste refuses both parts after " + change, async t => {
   const show = await enter(t);
   fakeImageDecoder(t);
   const stored = Promise.withResolvers();
@@ -673,6 +673,8 @@ for (const change of ["peer", "caret", "storage", "held"]) test("captioned pictu
     await until(() => hook.read().app.rows[0].audioText === "ZHello");
   }
   if (change === "caret") setCellSelection(target, 4);
+  if (change === "direction") window.getSelection().setBaseAndExtent(target.firstChild, 3, target.firstChild, 1);
+  if (change === "focus") cell("visualText").focus();
   const release = change === "held" ? sharedRecoverySession().hold("record-edit-held") : null;
   const before = hook.read();
   stored.resolve(change === "storage" ? persist.mock.calls[0].arguments[0] : []);
@@ -681,6 +683,32 @@ for (const change of ["peer", "caret", "storage", "held"]) test("captioned pictu
   assert.deepEqual(hook.read(), before);
   if (change === "caret") assert.deepEqual(cellSelection(target), { from: 4, to: 4 });
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
+});
+
+test("captioned picture paste accepts the original selection after returning to an unchanged beat", async t => {
+  const show = await enter(t);
+  fakeImageDecoder(t);
+  const stored = Promise.withResolvers();
+  t.after(() => stored.resolve([]));
+  const persist = t.mock.method(pictures, "persist", () => stored.promise);
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell("audioText");
+  target.focus();
+  setCellSelection(target, 1, 3);
+  transfer("paste", target, [file()], "<strong>Desk</strong>");
+  await until(() => persist.mock.callCount() === 1);
+  setCellSelection(target, 4);
+  cell("visualText").focus();
+  const release = sharedRecoverySession().hold("record-edit-held");
+  try {
+    target.focus();
+    setCellSelection(target, 1, 3);
+  } finally { release(); }
+  stored.resolve([]);
+  await until(() => hook.read().peer.rows[0].imageRef);
+  assert.equal(hook.read().app.rows[0].audioText, "H<strong>Desk</strong>lo");
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
 });
 
 test("captioned picture paste into a full beat explains the gallery limit without changing text", async t => {
