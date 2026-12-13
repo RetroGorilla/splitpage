@@ -56,6 +56,7 @@ function isTag<K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el i
 export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollShotWriters, hooks: BrollShotInspectorHooks): BrollShotInspector {
   const liveNotes = new Map<string, string>();
   let renameTarget: BrollEntry | null = null;
+  const renameDrafts = new Map<string, BrollEntry>();
   let confirmingId: string | null = null;
   let life: ReturnType<typeof createViewLifetime> | null = null;
   const drafts = createTypedDrafts(INSPECTOR_BOXES, goneDraft);
@@ -279,13 +280,15 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       const ref = target.getAttribute("data-ref") ?? "";
       if (!writers.removeProp(id, ref).held) hooks.changed();
     } else if (action === "rename") {
-      renameTarget = e;
+      renameTarget = drafts.draft(RENAME_BOX, id) === null ? e : renameDrafts.get(id) ?? e;
+      renameDrafts.set(id, renameTarget);
       confirmingId = null;
       redraw(root, e, "name");
       redraw(root, e, "foot");
       root.querySelector<HTMLInputElement>(".broll-insp-rename-input")?.focus();
     } else if (action === "rename-cancel") {
       renameTarget = null;
+      renameDrafts.delete(id);
       drafts.drop(RENAME_BOX, id);
       redraw(root, e, "name");
       root.querySelector<HTMLElement>('[data-act="rename"]')?.focus();
@@ -301,6 +304,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       const run = writers.remove(id);
       if (run.held) return;
       confirmingId = null;
+      renameDrafts.delete(id);
       drafts.drop(NOTES_BOX, id);
       drafts.drop(RENAME_BOX, id);
       drafts.drop(PROP_BOX, id);
@@ -316,6 +320,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     const wrote = drafts.submit("broll-insp-rename-input", id, input.value, renameSave(id));
     if (isHeld(wrote)) { input.setAttribute("data-unsaved", "true"); return; }
     renameTarget = null;
+    renameDrafts.delete(id);
     const e = writers.entry(id);
     if (e) redraw(root, e, "name");
     root.querySelector<HTMLElement>('[data-act="rename"]')?.focus();
@@ -471,6 +476,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       renameTarget = null;
       confirmingId = null;
       liveNotes.clear();
+      renameDrafts.clear();
       drafts.clear();
     }
   };
