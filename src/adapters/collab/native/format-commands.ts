@@ -172,15 +172,19 @@ export function formatNativeText(script: NativeScript, range: NativeTextRange, c
   }, refused);
 }
 
-export function linkNativeJoinedText(script: NativeScript, row: string, visual: boolean, from: number, to: number, href: string): NativeFormatOutcome {
+export function formatNativeJoinedText(script: NativeScript, row: string, visual: boolean, from: number, to: number,
+  mark: NativePlainMark | "link", href?: string): NativeFormatOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refused(unavailable);
-  return transactPreparedNativeCommand(script, () => linkChange(href), checked => {
-    if (!checked || !href) return refused("mark");
+  return transactPreparedNativeCommand(script, () => mark === "link" ? linkChange(href) : plainChange(mark, true), checked => {
+    if (!checked || mark === "link" && !href) return refused("mark");
     if (!nativeWellFormed(row) || typeof visual !== "boolean" || from >= to || !script.reader.row(row)) return refused("range");
     const pieces = nativeFlowPieces(script, row, false, from, to, visual);
     if (!pieces) return refused("range");
-    return planMark(script, pieces, checked)?.() ?? UNCHANGED;
+    // why: A join can display an unformatted separator even when every selected word already carries the mark.
+    const on = mark === "link" || pieces.some(piece => nativeRangeUnits(piece.items, piece.from - piece.start,
+      piece.until - piece.start, checked.key, checked.carry).lacking > 0);
+    return planMark(script, pieces, on ? checked : { ...checked, on: false })?.() ?? UNCHANGED;
   }, refused);
 }
 

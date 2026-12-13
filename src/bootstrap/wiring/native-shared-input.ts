@@ -1451,8 +1451,19 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         return;
       }
     }
-    const selected = structureCaret(cell, true);
+    const selected = structureCaret(cell, true, false, true);
     if (!selected) return;
+    if (selected.joined) {
+      const { surface, beat, offset, endOffset, joined } = selected;
+      const step = native.commands.formatJoinedText.withSelection(joined, beat, surface === visualTextSurface, offset, endOffset, mark);
+      if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
+      if (step.result.kind === "unchanged") return;
+      step.recordAfter(joined);
+      publish();
+      const updated = surface.cell(beat), reverse = joined.anchor !== selected.before;
+      if (updated) surface.place(updated, beat, reverse ? endOffset : offset, reverse ? offset : endOffset, false);
+      return;
+    }
     if (!selected.range) {
       const fresh = selected.surface.cell(selected.beat);
       if (selected.surface === writerNarration) writerControls()?.writerFlowControl()?.formatAtCaret(mark);
@@ -1494,7 +1505,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         if (!span) { session.refuse(STALE); return; }
         const { start, end } = span;
         if (href) {
-          const step = native.commands.linkJoinedText.withSelection(joined, beat, surface === visualTextSurface, start, end, href);
+          const step = native.commands.formatJoinedText.withSelection(joined, beat, surface === visualTextSurface, start, end, "link", href);
           if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
           if (step.result.kind === "written") {
             step.recordAfter(captured.before.head);
