@@ -1,3 +1,5 @@
+eval P.document.querySelector('#newtab-page:not([hidden]) [data-newtab-action=dismiss]')?.click();true
+wait P.document.getElementById('newtab-page').hidden
 wait document.querySelector('.shared-avatar-jump .person-avatar')?.textContent === 'PE'
 expect P.document.querySelector('.shared-avatar-jump .person-avatar') !== null
 eval Q(P,'r1','audioText').focus();true
