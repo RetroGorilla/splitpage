@@ -10,6 +10,9 @@ export interface NativeDeltaItem {
   readonly insert: string | Readonly<Record<string, unknown>>;
   readonly attributes?: Readonly<Record<string, unknown>>;
   readonly folded?: true;
+  readonly beatStart?: string;
+  readonly separator?: string;
+  readonly separatorBeat?: string;
 }
 
 export const NATIVE_BROLL_GAP = "brollGap";
@@ -38,6 +41,7 @@ export interface NativeCellView {
   readonly unknown: number;
   readonly ends: readonly number[];
   readonly lefts: readonly NativeLeft[];
+  readonly startSlot?: number;
   readonly foldedUnits?: readonly number[] | undefined;
 }
 
@@ -344,22 +348,25 @@ export function nativeRunsOf(items: readonly NativeDeltaItem[], visitWidth?: (in
 export function nativeCellView(items: readonly NativeDeltaItem[]): NativeCellView {
   const views = itemViews(items, true), ends: number[] = [], lefts: NativeLeft[] = [];
   let text = "", hidden = 0, unknown = 0;
-  let foldedUnits: number[] | undefined;
+  let foldedUnits: number[] | undefined, startSlot = 0;
   for (const [index, view] of views.entries()) {
     const stored = items[index], length = stored ? nativeItemLength(stored) : 0;
     hidden += length - view.shownCount;
     if (view.unknown) unknown++;
-    if (view.folded) for (let at = 0; at < length; at++) (foldedUnits ??= []).push(view.start + at);
+    if (view.folded) {
+      if (view.start === startSlot && (stored?.beatStart || stored?.separator)) startSlot += length;
+      for (let at = 0; at < length; at++) (foldedUnits ??= []).push(view.start + at);
+    }
     if (!view.run) continue;
     const left: NativeLeft = { marks: view.run.marks, keys: view.keys, atom: !!view.run.atom };
     for (const at of view.shown ?? []) { ends.push(view.start + at + 1); lefts.push(left); }
     text += view.run.atom ? OBJ : view.run.text;
   }
-  return { runs: merged(views), text, length: ends.length, hidden, unknown, ends, lefts, foldedUnits };
+  return { ...(startSlot && { startSlot }), runs: merged(views), text, length: ends.length, hidden, unknown, ends, lefts, foldedUnits };
 }
 
 export function nativeStoredOffset(view: NativeCellView, shown: number): number {
-  return shown > 0 ? view.ends[shown - 1] ?? 0 : 0;
+  return shown > 0 ? view.ends[shown - 1] ?? 0 : view.startSlot ?? 0;
 }
 
 function shownUpTo(view: NativeCellView, stored: number): number {

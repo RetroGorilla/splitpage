@@ -8,7 +8,7 @@ import { nativeCellView, nativeLeftAt, nativeStoredOffset, nativeTextAllowed, pr
 import type { NativeCellView, NativeDeltaItem, NativeLeft, NativePreparedRun } from "./inline.ts";
 import { nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
 import type { NativeJoinValue } from "./join-separators.ts";
-import { nativeSegmentSpans } from "./reader.ts";
+import type { nativeSegmentSpans } from "./reader.ts";
 import { throwNativeFailures, transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import { decodeNativeValue, encodeNativeValue, nativeWellFormed, plainRecordArgument, recordBag, sameNativeValue } from "./values.ts";
@@ -150,7 +150,7 @@ function liveCells(script: NativeScript, target: NativeTextTarget, segments: Par
   for (const place of places) {
     let segment = segments.get(place.segment);
     if (!segment) {
-      const record = script.roots.segments.get(place.segment), text = record?.get("text"), spans = nativeSegmentSpans(record);
+      const record = script.roots.segments.get(place.segment), text = record?.get("text"), spans = script.reader.liveSegmentSpans(record);
       if (!(text instanceof Y.Text) || !spans) return [];
       segment = { text, spans };
       segments.set(place.segment, segment);
@@ -211,7 +211,7 @@ export function nativeFlowPieces(script: NativeScript, row: string, name: boolea
     const last = shownPosition(cells, length, name);
     if (!first || !last) return null;
     const selected = livePieces(cells, first.part, last.part, first.index, last.index);
-    pieces.push(...(visual ? selected.flatMap(visibleVisualPieces) : selected));
+    pieces.push(...(visual || selected.some(piece => piece.items.some(item => item.beatStart)) ? selected.flatMap(visiblePieces) : selected));
   }
   return pieces;
 }
@@ -223,7 +223,7 @@ function livePieces(cells: readonly LiveCell[], first: number, last: number, fro
   }));
 }
 
-function visibleVisualPieces(piece: NativeLivePiece): NativeLivePiece[] {
+function visiblePieces(piece: NativeLivePiece): NativeLivePiece[] {
   const folded = nativeCellView(piece.items).foldedUnits;
   if (!folded) return [piece];
   const split: NativeLivePiece[] = [];
@@ -832,7 +832,7 @@ export function replaceNativeText(script: NativeScript, range: NativeTextRange, 
     if (dormant) for (const piece of dormant.pieces) piece.text.format(piece.from, piece.until - piece.from, { cue: null });
     const end = writeNativeRuns(script.doc, live.text, live.from, prepared, nativeLeftAt(view, live.from - live.start));
     const added = end - live.from;
-    deleteNativePieces(live, added, checked.target.cell === "visual" ? view.foldedUnits : undefined);
+    deleteNativePieces(live, added, view.foldedUnits);
     for (const write of edges) write();
     if (dormant?.markedInsertion) live.text.format(live.from, added, { cue: null });
     if (encoded && updateStamp) writeNativeEditStamp(script, checked.target.beat, encoded);

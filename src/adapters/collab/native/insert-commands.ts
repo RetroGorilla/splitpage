@@ -4,6 +4,7 @@ import { cellLength } from "../../../core/text/runs.ts";
 import { nativeGalleryEncoder } from "./gallery-items.ts";
 import { nativeBeatEntries } from "./convert.ts";
 import { NATIVE_BROLL_SOURCE } from "./broll-claims.ts";
+import { writeBeatStart } from "./joined-text.ts";
 import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import type { NativeSavedBeat } from "./pending-edits.ts";
@@ -87,7 +88,7 @@ function insertBeat(script: NativeScript, plan: Pick<InsertPlan, "id" | "audio" 
   roots.segments.set(key, segment);
   segment.set("head", { b: created });
   segment.set("text", audio);
-  writeNativeRuns(doc, audio, 0, plan.audio, null);
+  writeNativeRuns(doc, audio, writeBeatStart(audio, 0, created), plan.audio, null);
   roots.order.push([key]);
   roots.beats.set(created, record);
   record.set("rank", place.rank);

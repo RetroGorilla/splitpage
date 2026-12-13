@@ -12,11 +12,11 @@ import { nativeGalleryEncoder } from "./gallery-items.ts";
 import { nativeBeatEntries } from "./convert.ts";
 import { planNativeFlowMark } from "./format-commands.ts";
 import type { NativePlainMark } from "./format-commands.ts";
+import { writeBeatStart } from "./joined-text.ts";
 import { nativeCellView, nativeLeftAt, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativePreparedRun } from "./inline.ts";
 import { nativeAdjacentPlacement } from "./insert-commands.ts";
 import { NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf } from "./join-separators.ts";
-import { nativeSegmentSpans } from "./reader.ts";
 import type { NativeNarrationPiece } from "./reader.ts";
 import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { transactPreparedNativeCommand } from "./script.ts";
@@ -183,7 +183,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
       if (!runs) return null;
       splice(piece.text, piece.from, piece.from, () => {
         piece.text.insertEmbed(piece.from, { b: id }, {});
-        writeNativeRuns(script.doc, piece.text, piece.from + 1, runs, null);
+        writeNativeRuns(script.doc, piece.text, writeBeatStart(piece.text, piece.from + 1, id), runs, null);
       });
     }
     additions.set(key, { id, parent, narration: [], visual: [], fields: {} });
@@ -225,7 +225,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
         if (grouped && !chunk.before) rankedBoundaries.add(key);
         if (chunk.before) {
           const place = reader.beatBoundary(change.id), segment = place && roots.segments.get(place.segment);
-          const span = segment && place && nativeSegmentSpans(segment)?.[place.span];
+          const span = segment && place && reader.liveSegmentSpans(segment)?.[place.span];
           if (!span || !segment || chunk.heading || span.key !== blockKey("beat", change.id)
             || segment.get("text") !== first.text || span.start + 1 > first.from || first.from > span.end) return null;
           const marker = { b: chunk.boundary };
@@ -271,6 +271,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
       let at = first.from;
       for (const chunk of chunks) {
         if (chunk.boundary) first.text.insertEmbed(at++, { [chunk.heading ? "h" : "b"]: chunk.boundary }, {});
+        if (chunk.boundary && !chunk.heading) at = writeBeatStart(first.text, at, chunk.boundary);
         at = writeNativeRuns(script.doc, first.text, at, chunk.runs, chunk === chunks[0] && !chunk.boundary ? left : null);
       }
       writeNativeRuns(script.doc, first.text, at, trailing, null);
@@ -377,7 +378,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
         roots.segments.set(key, segment);
         segment.set("head", heading ? { h: row.id } : { b: row.id });
         segment.set("text", cell);
-        if (!heading) writeNativeRuns(script.doc, cell, 0, audio, null);
+        if (!heading) writeNativeRuns(script.doc, cell, writeBeatStart(cell, 0, row.id), audio, null);
         roots.order.push([key]);
       }
     });

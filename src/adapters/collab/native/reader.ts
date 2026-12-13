@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { refsIn } from "../../../../shared/blob-policy.ts";
 import { projectSharedGalleryFields } from "../../../core/collab/projection/fields.ts";
 import { nativeGalleryGroups } from "./gallery-inventory.ts";
-import { NATIVE_GALLERY_ITEM_FORMAT, retainedGalleryPictures } from "./gallery-items.ts";
+import { usesNativeGalleryItems, retainedGalleryPictures } from "./gallery-items.ts";
 import { nativeGalleryView } from "./gallery-view.ts";
 import { normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
 import { projectSharedJoinedFields } from "../../../core/collab/projection/joins.ts";
@@ -15,13 +15,14 @@ import type { Run } from "../../../core/text/runs.ts";
 import { nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts } from "./inline.ts";
 import { NativeVisualSpans } from "./visual-spans.ts";
 import type { NativeDeltaItem } from "./inline.ts";
-import { isNativeSeparatorKey, NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf, nativeSeparatorRetained } from "./join-separators.ts";
+import { isNativeSeparatorKey, NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf, nativeSeparatorRetained, storedNativeSeparator } from "./join-separators.ts";
 import { readNativePackaging, readNativePackagingRecords } from "./packaging-records.ts";
 import { compareNativeRankedIds } from "./rank.ts";
 import { NativeRegistryLabels } from "./registry-labels.ts";
 import { foldNativeBrollRecords, nativeShotLinePlan, nativeShotLinesChanged, projectNativeRegistries, projectNativeTags } from "./registry-projection.ts";
 import { nativeBrollClaims, nativeBrollClaimField, projectNativeBrollCell, readNativeBrollLayout } from "./broll-claims.ts";
 import type { NativeBrollCellLayout } from "./broll-claims.ts";
+import { hasInlineJoins, readJoinedItem } from "./joined-text.ts";
 import type { NativeRoots } from "./roots.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, nativeShotPropEntries } from "./shot-props.ts";
 import {
@@ -179,10 +180,11 @@ function gallerySlotShown(source: Readonly<Record<string, unknown>>, output: Rea
   });
 }
 
-export function nativeSegmentSpans(segment: unknown): NativeSpanContent[] | null {
+export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string, string>): NativeSpanContent[] | null {
   if (!(segment instanceof Y.Map)) return null;
   const text = segment.get("text");
   if (!(text instanceof Y.Text)) return null;
+  const inline = hasInlineJoins(text.doc);
   const spans: { key: string | null; start: number; end: number; items: NativeDeltaItem[] }[] = [];
   let current = { key: nativeBlockOf(segment.get("head")), start: 0, end: 0, items: [] as NativeDeltaItem[] }, index = 0;
   spans.push(current);
@@ -190,13 +192,17 @@ export function nativeSegmentSpans(segment: unknown): NativeSpanContent[] | null
     const boundary = typeof item.insert === "string" ? null : nativeBlockOf(item.insert);
     index += nativeItemLength(item);
     if (boundary) { current = { key: boundary, start: index, end: index, items: [] }; spans.push(current); }
-    else { current.items.push(item); current.end = index; }
+    else {
+      if (inline && text.doc) readJoinedItem(current.items, item, text.doc, active);
+      else current.items.push(item);
+      current.end = index;
+    }
   }
   return spans;
 }
 
-function parseSegment(segment: unknown): ParsedSegment {
-  const spans = nativeSegmentSpans(segment);
+function parseSegment(segment: unknown, active: ReadonlyMap<string, string>): ParsedSegment {
+  const spans = nativeSegmentSpans(segment, active);
   if (!spans) return { hasText: false, spans: [] };
   return { hasText: true, spans: spans.map(span => ({ ...span, content: JSON.stringify(span.items) })) };
 }
@@ -389,6 +395,7 @@ export class NativeScriptReader {
   private readonly pendingHeadings = new Set<string>();
   private pendingOutline = false;
   private readonly detach: (() => void)[] = [];
+  private inlineJoins = new Map<string, string>();
   private parses = 0;
   private rowsBuilt = 0;
   private structures = 0;
@@ -486,7 +493,7 @@ export class NativeScriptReader {
     const saved = new Map<string, Record<string, unknown>>();
     this.invalidGalleries.clear();
     this.itemPictures.clear();
-    if (this.roots.meta.get("format") === NATIVE_GALLERY_ITEM_FORMAT) {
+    if (usesNativeGalleryItems(this.roots.meta)) {
       for (const record of this.roots.beats.values()) {
         if (record instanceof Y.Map) for (const hash of retainedGalleryPictures(record)) this.itemPictures.add(hash);
       }
@@ -567,7 +574,7 @@ export class NativeScriptReader {
         if (this.parsed.delete(key)) this.structural = true;
         continue;
       }
-      const next = parseSegment(record);
+      const next = parseSegment(record, this.inlineJoins);
       this.parses++;
       this.parsed.set(key, next);
       if (!old || !samePlacement(old, next)) {
@@ -591,7 +598,7 @@ export class NativeScriptReader {
     if (cached) return cached;
     const record = this.roots.segments.get(key);
     if (record === undefined) return null;
-    const parsed = parseSegment(record);
+    const parsed = parseSegment(record, this.inlineJoins);
     this.parses++;
     this.parsed.set(key, parsed);
     return parsed;
@@ -696,6 +703,21 @@ export class NativeScriptReader {
     this.structural = false;
   }
 
+  private refreshInlineJoins(groups: ReadonlyMap<string, RowMember[]>): void {
+    const next = new Map<string, string>();
+    for (const group of groups.values()) for (const member of group.slice(1)) {
+      const join = nativeJoinOf(this.roots.beats.get(member.id));
+      if (join?.inline && join.occurrence) next.set(member.id, join.occurrence);
+    }
+    if (this.inlineJoins.size === next.size && [...next].every(([key, value]) => this.inlineJoins.get(key) === value)) return;
+    this.inlineJoins = next;
+    for (const [key, segment] of this.parsed) {
+      if (!segment.spans.some(span => span.items.some(item => item.separator))) continue;
+      this.parsed.set(key, parseSegment(this.roots.segments.get(key), next));
+      for (const id of this.spanOwners.get(key) ?? []) if (id) this.dirtyBeats.add(id);
+    }
+  }
+
   private updateOutline(ranked: readonly RankedBlock[], stored: readonly StoredBlock[]): void {
     const outline: NativeOutlineEntry[] = [], groups = new Map<string, RowMember[]>(), heads = new Map<string, string>();
     const start = (id: string): RowMember[] => {
@@ -748,6 +770,7 @@ export class NativeScriptReader {
       this.noticeLayout = true;
       for (const [id, head] of this.groupHeads) if (heads.get(id) !== head) this.noticeBeats.add(id);
     }
+    if (hasInlineJoins(this.roots.meta.doc)) this.refreshInlineJoins(groups);
     this.groups = groups;
     this.groupHeads = heads;
     this.removedHeadings = stored.flatMap(block => block.kind === "h" && !block.shown
@@ -801,7 +824,7 @@ export class NativeScriptReader {
         const value = decoded(record, name, where, problems);
         if (value) entries.push([name, value.value]);
       }
-      const items = this.roots.meta.get("format") === NATIVE_GALLERY_ITEM_FORMAT;
+      const items = usesNativeGalleryItems(this.roots.meta);
       if (this.invalidGalleries.has(id)) problems?.push({ kind: "bad-value", where: where + "/gallery" });
       for (const entry of beatExtraEntries(record, where, problems, gallery, items)) entries.push(entry);
       if (problems && record.has("joined") && this.groupHeads.get(id) === id) problems.push({ kind: "join-not-read", where });
@@ -820,7 +843,7 @@ export class NativeScriptReader {
 
   private rowFields(id: string, problems: Problems, replacement?: ReadonlyMap<string, Readonly<Record<string, unknown>>>): Record<string, unknown> {
     const root = this.beatFields(id, null, replacement?.get(id)), group = this.groups.get(id);
-    if (this.roots.meta.get("format") === NATIVE_GALLERY_ITEM_FORMAT) {
+    if (usesNativeGalleryItems(this.roots.meta)) {
       const row = group && group.length > 1 ? projectJoinedFields(root, group.map(member => ({
         id: member.id, fields: member.id === id ? root : this.beatFields(member.id, null)
       }))).row : root;
@@ -911,6 +934,26 @@ export class NativeScriptReader {
 
   private narrationItems(refs: readonly NativeSpanPlace[]): readonly NativeDeltaItem[] {
     return refs.length === 1 && refs[0] ? this.spanAt(refs[0])?.items ?? [] : refs.flatMap(ref => this.spanAt(ref)?.items ?? []);
+  }
+
+  liveSegmentSpans(segment: unknown) {
+    this.sync();
+    return nativeSegmentSpans(segment, this.inlineJoins);
+  }
+
+  historyBeat(id: string): NativeReadBeat | null {
+    const beat = this.noticeBeat(id);
+    if (!beat?.joined || !hasInlineJoins(this.roots.meta.doc)) return beat;
+    const record = this.roots.beats.get(id), join = nativeJoinOf(record);
+    if (!record || !join?.inline) return beat;
+    const items = this.narrationItems(this.narration.get(id) ?? EMPTY_SPANS), first = items[0];
+    // why: history compares beat wording and its separator separately across the format change.
+    if (!this.inlineJoins.has(id) || join.suppressed && first?.beatStart === id) {
+      return deepFrozen({ ...beat, joined: { ...beat.joined, glue: storedNativeSeparator(record, join, false) } });
+    }
+    if (!first?.separator || first.separator !== this.inlineJoins.get(id) || typeof first.insert !== "string" ||
+        first.attributes || !items.some(item => item.beatStart === id)) return beat;
+    return deepFrozen({ ...beat, joined: { ...beat.joined, glue: first.insert }, narration: frozenRuns(nativeRunsOf(items.slice(1))) });
   }
 
   noticeBeat(id: string): NativeReadBeat | null {

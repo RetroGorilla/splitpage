@@ -8,12 +8,13 @@ import { headingLine } from "../../../core/text/edits.ts";
 import { cellLength, projection } from "../../../core/text/runs.ts";
 import { copyNativeCompoundInput } from "./compound-input.ts";
 import { prepareNativeHeading, writeNativeHeading } from "./heading-commands.ts";
-import { nativeTextAllowed } from "./inline.ts";
+import { nativeCellView, nativeTextAllowed } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { nativeRankBetween, NativeRankError } from "./rank.ts";
 import { NATIVE_JOIN, nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
 import type { NativeJoinValue } from "./join-separators.ts";
-import { nativeSegmentSpans } from "./reader.ts";
+import { hasInlineJoins, writeBeatStart, writeInlineJoin } from "./joined-text.ts";
+import type { nativeSegmentSpans } from "./reader.ts";
 import { transactNativeCommand, transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import {
@@ -58,7 +59,7 @@ interface ParsedPlace { readonly segment: Y.Map<unknown>; readonly text: Y.Text;
 function parsedPlace(script: NativeScript, key: string, parsed: Map<string, ParsedPlace>): ParsedPlace | null {
   const known = parsed.get(key);
   if (known) return known;
-  const segment = script.roots.segments.get(key), text = segment?.get("text"), spans = nativeSegmentSpans(segment);
+  const segment = script.roots.segments.get(key), text = segment?.get("text"), spans = script.reader.liveSegmentSpans(segment);
   if (!segment || !(text instanceof Y.Text) || !spans) return null;
   const place = { segment, text, spans };
   parsed.set(key, place);
@@ -144,11 +145,13 @@ function writeSplit(script: NativeScript, beat: string, live: NativeLiveRange, d
     for (const piece of live.pieces) {
       if (piece.text === at.text) index -= Math.max(0, Math.min(at.index, piece.until) - piece.from);
     }
-    deleteNativePieces(live);
+    deleteNativePieces(live, 0, nativeCellView(live.items).foldedUnits);
   }
   // why: given the formatting in force at its place, the boundary writes no formatting change of its own that a
   // later undo of that formatting could leave behind
-  at.text.insertEmbed(index, { b: created }, index > 0 ? attributesBefore(at.text, index) : {});
+  const attributes = index > 0 ? attributesBefore(at.text, index) : {};
+  at.text.insertEmbed(index, { b: created }, attributes);
+  writeBeatStart(at.text, index + 1, created, attributes);
   writeBeatRecord(script, created, ranked ? rank : undefined);
   return Object.freeze({ kind: "written", created });
 }
@@ -217,18 +220,38 @@ export function joinNativeRow(script: NativeScript, beat: string, into: string, 
     const placement = rowAbove(script, checked.beat);
     if (placement?.above !== checked.value.into) { outcome = refused("above"); return; }
     if (sameJoin(nativeJoinOf(lower.record), checked.value)) { outcome = UNCHANGED; return; }
+    const inline = hasInlineJoins(script.doc);
+    const boundary = inline && script.reader.beatBoundary(checked.beat);
+    const segment = boundary && script.roots.segments.get(boundary.segment);
+    const start = segment && boundary && script.reader.liveSegmentSpans(segment)?.[boundary.span];
+    const storage = segment && segment.get("text");
+    if (inline && (!start || !(storage instanceof Y.Text) || !(start.items[0]?.beatStart === checked.beat ||
+        (nativeJoinOf(lower.record)?.inline || start.items[0]?.separatorBeat === checked.beat) &&
+        start.items.some(item => item.beatStart === checked.beat)))) {
+      outcome = refused("stored");
+      return;
+    }
     const gallery = script.galleryOwnership?.join(checked.value.into, checked.beat)
       ?? script.reader.joinGalleryRefusal(checked.value.into, checked.beat);
     if (typeof gallery === "string") { outcome = refused(gallery); return; }
     const spoken = (id: string) => !!script.reader.noticeBeat(id)?.narration.some(run => run.atom || run.text);
     const carrier = spoken(checked.beat) ? null : script.reader.row(checked.beat)?.members.slice(1).find(spoken);
     const record = carrier ? script.roots.beats.get(carrier) : null, carried = nativeJoinOf(record);
+    const upper = inline && script.reader.noticeBeat(checked.value.into);
+    const showGlue = upper && script.reader.row(upper.row)?.narration.length && (carrier || spoken(checked.beat));
     if (placement.firstArchived && moveBeforeArchived(script, checked.beat, placement.firstArchived).kind !== "written") {
       outcome = refused("above");
       return;
     }
     gallery?.();
-    lower.record.set(NATIVE_JOIN, { ...checked.value, occurrence: mintNativeId(script.doc, "j") });
+    const occurrence = mintNativeId(script.doc, "j");
+    if (start && storage instanceof Y.Text) {
+      writeInlineJoin(lower.record, storage, start.start, checked.beat, checked.value.into, checked.value.glue, occurrence,
+        showGlue ? checked.value.glue : "");
+      outcome = WRITTEN;
+      return;
+    }
+    lower.record.set(NATIVE_JOIN, { ...checked.value, occurrence });
     // why: the reader puts a member's separator only before text, so an empty lower beat passes the glue to the
     // first member of its row that has text, as standalone glues the joined row's text
     if (record instanceof Y.Map && carried) writeNativeSeparator(record, carried, false, checked.value.glue);
@@ -246,6 +269,7 @@ export function unjoinNativeRow(script: NativeScript, beat: string): NativeRowOu
     const row = nativeRowRemoval(script, id);
     if (!row) return;
     if (!row.record.has(NATIVE_JOIN)) { outcome = UNCHANGED; return; }
+    // why: Unjoin hides the old occurrence. Concurrent Undo can then reveal its original units only once.
     row.record.delete(NATIVE_JOIN);
     outcome = WRITTEN;
   });
@@ -314,7 +338,9 @@ function writeBlankBeat(script: NativeScript, id: string, rank: string): void {
   const { roots } = script, key = "b:" + id, segment = new Y.Map<unknown>();
   roots.segments.set(key, segment);
   segment.set("head", { b: id });
-  segment.set("text", new Y.Text());
+  const text = new Y.Text();
+  segment.set("text", text);
+  writeBeatStart(text, 0, id);
   roots.order.push([key]);
   writeBeatRecord(script, id, rank);
 }

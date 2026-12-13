@@ -1,5 +1,5 @@
 import { foldGallerySources, galleryJoinRefusal } from "../../../core/document/gallery.ts";
-import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryRank } from "./gallery-items.ts";
+import { usesNativeGalleryItems, nativeGalleryRank } from "./gallery-items.ts";
 import type { NativeGallerySource } from "./gallery-items.ts";
 import { nativeGalleryView } from "./gallery-view.ts";
 import { nativeGalleryInventory, ownedGalleryFields } from "./gallery-inventory.ts";
@@ -82,7 +82,7 @@ export function withNativeGalleryOwnership(script: NativeScript): NativeScript {
   return {
     ...script,
     get galleryOwnership() {
-      if (script.roots.meta.get("format") !== NATIVE_GALLERY_ITEM_FORMAT) return undefined;
+      if (!usesNativeGalleryItems(script.roots.meta)) return undefined;
       return {
         join: (upper: string, lower: string) => joinPlan(script, upper, lower),
         removal: (beat: string) => removalPlan(script, beat),

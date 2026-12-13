@@ -2,8 +2,10 @@ import type * as Y from "yjs";
 
 export const NATIVE_FORMAT_VERSION = 1;
 
+export const NATIVE_JOIN_FORMAT = 3;
+
 export function readableNativeFormat(format: unknown) {
-  return format === NATIVE_FORMAT_VERSION || format === 2;
+  return format === NATIVE_FORMAT_VERSION || format === 2 || format === NATIVE_JOIN_FORMAT;
 }
 
 export interface NativeRoots {

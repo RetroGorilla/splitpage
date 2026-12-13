@@ -3,6 +3,7 @@ import {
 } from "../../../application/collaboration/state.ts";
 import { WebSocketStatus } from "@hocuspocus/provider";
 import { nativeStoreSession } from "./local-store.ts";
+import { NATIVE_JOIN_FORMAT } from "./roots.ts";
 import { galleryReturnStatus } from "./convert-gallery.ts";
 import { applyNativePeerUpdate } from "./peer-update.ts";
 import { openNativeSession } from "./session.ts";
@@ -68,6 +69,7 @@ const TEMPORARY_REFUSALS = new Set([
 export function openNativeRelay(session: Session, { url, name, token, readOnly = false, sessionOptions, onEvent, reopen, onPresence,
   pictureEvidence, now = () => performance.now() }: NativeRelayOptions) {
   if (session.isClosingOrClosed()) throw new Error("Cannot open a relay for a closing or closed session.");
+  if (session.ydoc.getMap("meta").get("format") === NATIVE_JOIN_FORMAT) throw new Error("Upgraded join copies are offline only.");
   const replica = nativeStoreSession(session);
   if (replica && reopen !== replica.reopen) throw new Error("A store-backed relay requires its store's reopen function.");
   const initialStatus: NativeRelayStatus = Object.freeze({ connected: false, firstSyncDone: false, pendingChangeCount: 0, serverSaved: false });
@@ -329,6 +331,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       onPeerUpdate: retryAfterPeerSync
     };
     const format = target.ydoc.getMap("meta").get("format");
+    if (format === NATIVE_JOIN_FORMAT) throw new Error("Upgraded join copies are offline only.");
     providerUrl.searchParams.set("gallery", format === 2 ? "2" : format === 1 ? "1" : "empty");
     async function upgrade() {
       const generation = credentialGeneration;

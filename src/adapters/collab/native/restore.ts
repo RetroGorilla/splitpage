@@ -3,7 +3,8 @@ import { NATIVE_RESTORE_CLIENT_ID_MAX } from "./client-id.ts";
 import { readNativeOnce } from "./reader.ts";
 import { upgradeNativeGalleries } from "./convert-gallery.ts";
 import { NATIVE_GALLERY_ITEM_FORMAT } from "./gallery-items.ts";
-import { declareNativeRoots, readableNativeFormat } from "./roots.ts";
+import { upgradeNativeJoins } from "./convert-joins.ts";
+import { declareNativeRoots, NATIVE_JOIN_FORMAT, readableNativeFormat } from "./roots.ts";
 import type { NativeRoots } from "./roots.ts";
 import { sameNativeValue } from "./values.ts";
 
@@ -107,6 +108,7 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
     requireCompleteState(temporary, liveSnapshot, liveVector);
 
     const format = roots.meta.get("format"), baseline = roots.meta.get("galleryBaseline");
+    const joinBaseline = roots.meta.get("joinBaseline"), sourceFormat = roots.meta.get("joinSourceFormat");
     const liveProjection = projection(roots);
     if (sameNativeValue(liveProjection, oldProjection)) return null;
     // why: concurrent map writes break ties by client ID, so a reserved low ID gives the collaborator priority
@@ -129,9 +131,15 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
       }
     });
 
-    if (format === NATIVE_GALLERY_ITEM_FORMAT && priorFormat === 1) {
+    if ((format === NATIVE_GALLERY_ITEM_FORMAT || format === NATIVE_JOIN_FORMAT && sourceFormat === 2) && priorFormat === 1) {
       if (!(baseline instanceof Uint8Array)) throw new Error("Missing original gallery snapshot");
       upgradeNativeGalleries(temporary, { retained, baseline });
+    }
+    if (format === NATIVE_JOIN_FORMAT && priorFormat !== format) {
+      if (!(joinBaseline instanceof Uint8Array) || roots.meta.get("format") !== sourceFormat) {
+        throw new Error("Missing original join snapshot");
+      }
+      upgradeNativeJoins(temporary, joinBaseline);
     }
     if (roots.meta.get("format") !== format) throw new Error("Restore changed the script format");
     if (sameNativeValue(liveProjection, projection(roots))) return null;
