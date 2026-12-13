@@ -168,6 +168,19 @@ test("Tab tags with the highlighted name, and Enter on the New row tags exactly 
   } finally { h.dispose(); }
 });
 
+test("Enter keeps a longer typed name and the shorter suggestion stays reachable", () => {
+  for (const existing of [false, true]) {
+    const h = harness();
+    try {
+      h.type("Grab the [blue mug handle");
+      assert.deepEqual(h.rows(), [">+New “blue mug handle”", "blue mug", "blue mug rack"]);
+      if (existing) h.press("ArrowDown");
+      assert.equal(h.press("Enter").defaultPrevented, true);
+      assert.equal(h.stored(), "Grab the " + tag("prop", existing ? "blue mug" : "blue mug handle"));
+    } finally { h.dispose(); }
+  }
+});
+
 test("Tab on the New row adds no item, leaves the text, closes the list and is the editor's, as it was before the list", () => {
   for (const reach of ["no match", "arrowed to it"]) {
     const h = harness();
