@@ -406,7 +406,7 @@ export function mountTags(mount: { window: Window; ports: TagsPorts }): TagsRout
       if (!life.active()) return;
       const e = event as TagEvent;
       const tagEl = e.target.closest(".tag-anchor");
-      if (tagEl) {
+      if (tagEl && doc.getElementById("comments-panel")?.hidden !== false) {
         const key = ports.tagKey(tagEl.getAttribute("data-tag-cat"), tagEl.getAttribute("data-tag-name"));
         if (ports.productionGroup() === "scene") ports.setProductionGroup("cat");
         ports.setExpanded(key);

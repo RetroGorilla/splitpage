@@ -90,6 +90,27 @@ function harness() {
   return { win, doc, el, anchor, card, calls, state, pending, held, cleared, tick, ports, mount, fire, click };
 }
 
+test("clicking a placed tag keeps Comments open without changing Production grouping or selection", () => {
+  const h = harness(), owner = h.mount();
+  try {
+    const comments = h.doc.createElement("aside");
+    comments.id = "comments-panel";
+    h.doc.body.append(comments);
+    h.state.group = "scene";
+    h.anchor.addEventListener("mousedown", e => owner.anchorMouseDown(e));
+    h.calls.length = 0;
+    h.fire(h.anchor, "mousedown");
+    assert.deepEqual(h.calls, []);
+    assert.equal(h.state.group, "scene");
+    assert.equal(h.state.expanded, null);
+    assert.equal(h.pending.size, 0);
+    comments.hidden = true;
+    h.fire(h.anchor, "mousedown");
+    assert.deepEqual(h.calls, ["group:cat", "expanded:prop:Hat", "open-production"]);
+    assert.equal(h.pending.size, 1);
+  } finally { owner.dispose(); h.win.close(); }
+});
+
 test("tags: all 33 listeners behind the 54 ledger rows, less the Production button the flow segment now owns and the retired tag composer, are removed and remounted once, with phase and multiplicity", () => {
   const h = harness();
   const records = Object.entries(targets).map(([id, expected]) => {

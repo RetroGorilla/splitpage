@@ -1,0 +1,23 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.shown=id=>!document.getElementById(id).hidden;window.line='Cut to <span class="tag-anchor" data-tag-cat="sound" data-tag-name="Weather" contenteditable="false">rain on glass</span>';F.openFile(new File([JSON.stringify({schema:5,title:'Comments and tags',paragraphsDecided:true,productionTags:[{id:'t_weather',cat:'sound',name:'Weather'}],rows:[{id:'r1',audioText:'Narration',visualText:line}]})],'comments.splitpage'))
+wait F.state().title === 'Comments and tags'
+jsclick #btn-comments
+wait shown('comments-panel')
+click #rows [data-tag-cat="sound"]
+wait shown('tag-edit-action')
+expect shown('comments-panel') && !shown('production-panel')
+expect F.state().rows[0].visualText === line
+jsclick #comments-panel-close
+wait !shown('comments-panel')
+click #rows [data-tag-cat="sound"]
+expect shown('production-panel')
+eval S.enter()
+wait S.read().peer !== null
+jsclick #btn-comments
+wait shown('comments-panel')
+click #rows [data-tag-cat="sound"]
+wait shown('tag-edit-action')
+expect shown('comments-panel') && !shown('production-panel')
+expect S.read().app.rows[0].visualText === line && S.read().peer.rows[0].visualText === line
+quit
