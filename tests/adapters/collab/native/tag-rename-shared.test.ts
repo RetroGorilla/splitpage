@@ -3,9 +3,11 @@ import { test } from "node:test";
 import * as Y from "yjs";
 import { bulkTagNativeVisual, captureNativeBulkTags } from "../../../../src/adapters/collab/native/bulk-tags.ts";
 import { formatNativeText, labelNativeVisual } from "../../../../src/adapters/collab/native/format-commands.ts";
+import { moveNativeBlocks } from "../../../../src/adapters/collab/native/move-commands.ts";
 import { changeNativeRegistry } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import type { NativeRegistryChange } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
+import { joinNativeRow, splitNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { renameRewrites } from "../../../../src/application/commands/tag-rewrites.ts";
@@ -71,6 +73,50 @@ function stored(script: NativeScript, id: string): Readonly<Record<string, unkno
 
 function removedMark(script: NativeScript, id: string): boolean {
   return script.roots.tags.get(id)?.get("removed") === true;
+}
+
+for (const mode of ["rejoined", "reordered", "separated"] as const) {
+  test("renaming counts visible narration mentions across " + mode + " beats", TIMEOUT, () => {
+    const rope = (part: string) => span("prop", "Rope", part);
+    const rows = mode === "reordered" ? [
+      { id: "R2", audioText: rope("pe") + " tight", visualText: "" },
+      { id: "R1", audioText: "Hold " + rope("Ro"), visualText: "" }
+    ] : [{ id: "R1", audioText: "Hold " + rope("Rope") + " tight", visualText: "" }];
+    registryCopies((left, right, settle) => {
+      const undo = openNativeUndo(left);
+      const separated = mode === "separated";
+      const before = separated ? "Hold Ro pe tight" : "Hold Rope tight";
+      const after = separated ? "Hold Blue cord Blue cord tight" : "Hold Blue cord tight";
+      try {
+        assert.equal(words(left, "R1", false), before);
+        const result = rename(left, "t_rope", "Blue cord");
+        written(result);
+        settle();
+        assert.equal(words(right, "R1", false), after);
+        assert.deepEqual("renamed" in result && result.renamed, { updated: separated ? 2 : 1, steps: [] });
+        assert.deepEqual(labels(right, "R1", false), Array(separated ? 2 : 1).fill(["Blue cord", "t:prop:Blue cord"]));
+        assert.equal(undo.undo().kind, "written");
+        settle();
+        assert.equal(words(right, "R1", false), before);
+        assert.equal(undo.redo().kind, "written");
+        settle();
+        const reopened = joinedScript(right, 19);
+        try { assert.equal(words(reopened, "R1", false), after); } finally { reopened.doc.destroy(); }
+      } finally { undo.destroy(); }
+    }, seed => {
+      let lower = "R2";
+      if (mode === "reordered") {
+        assert.equal(moveNativeBlocks(seed, [{ kind: "beat", id: "R1" }], { kind: "beat", id: lower }).kind, "written");
+      } else {
+        const at = anchorNativeText(seed, { beat: "R1", cell: "narration" }, 7);
+        assert.equal(at.kind, "anchored");
+        const split = splitNativeRow(seed, at.range);
+        assert.equal(split.kind, "written");
+        lower = split.created;
+      }
+      assert.equal(joinNativeRow(seed, lower, "R1", mode === "separated" ? " " : "").kind, "written");
+    }, scriptSource(rows), true);
+  });
 }
 
 test("a rename of a ruled tag in use rewrites every mention in both columns as one change on every copy", TIMEOUT, () => {
