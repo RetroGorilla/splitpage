@@ -22,6 +22,7 @@ import type { SharedTagChange, SharedTagChangeResult, TypedTagPick } from "../..
 import type { createNativePresenceCarets } from "./native-presence-carets.ts";
 
 interface NativeWriterPaintBinding {
+  readonly leaveVisual: (cell: HTMLElement) => void;
   readonly captureVisualSelection: NonNullable<FlowWriterPorts["captureVisualSelection"]>;
   readonly headingCandidate: (beat: string) => boolean;
   readonly settle: () => boolean;

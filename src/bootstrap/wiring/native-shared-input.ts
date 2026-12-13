@@ -686,6 +686,11 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     return {
       headingCandidate: (beat: string) => headingCandidates.has(beat),
       captureVisualSelection,
+      leaveVisual: (cell: HTMLElement) => {
+        if (typedTag.capturePeerDraft()?.cell !== cell) return;
+        if (!stopped && !draft?.composing && document.activeElement === cell) typedTag.accept(cell);
+        typedTag.cancel();
+      },
       settle: () => !headingComposition && !empty.composing() && (!empty.hasText() || !empty.commit()) && (!draft?.cell.closest("#writer") || !finish()),
       finish: () => {
         if (!empty.commit(true) && !finish(undefined, true, true)) leaveHeadingLine(true);
@@ -2610,7 +2615,9 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         event.stopImmediatePropagation();
         return;
       }
-      typedTag.cancel();
+      const opened = typedTag.capturePeerDraft();
+      if (!opened?.cell.matches(".wr-flow-visual-text") || opened.cell !== document.activeElement ||
+        target?.closest(".wr-flow-visual-box")) typedTag.cancel();
       imeTarget = null;
       lastWriterEnterRefusal = null;
       if (!draft?.composing && !stopped) {
