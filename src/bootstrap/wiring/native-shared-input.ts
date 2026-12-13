@@ -789,8 +789,10 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (anchored.kind === "refused") return anchored.reason;
       const end = next.composition || selection.from !== selection.to ? native.commands.anchorText(target, selection.to) : null;
       const after = end?.kind === "anchored" ? end.range : null, { range } = anchored;
+      const start = backward && after ? native.commands.anchorText(target, selection.from) : null;
       const before = next.deletion?.direction === -1 ? after
-        : next.deletion?.direction === 1 ? { target: range.target, from: range.from, to: range.from } : range;
+        : next.deletion?.direction === 1 ? { target: range.target, from: range.from, to: range.from }
+        : start?.kind === "anchored" && after ? { anchor: after, head: start.range } : range;
       return { ...next, range, before, after, paint: native.trackTitlePaint() };
     }
     const shown = documentReader.read(doc => doc?.rows.find(row => row.id === beat));
@@ -2533,16 +2535,16 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         draft.composing = true;
         return;
       }
-      const buffered = draft?.cell === cell && draft.field === "audioText" ? draft : null;
+      const buffered = draft?.cell === cell && draft.field !== "visualText" ? draft : null;
       const directed = !isTitle && readSelection(cell, document.getSelection());
-      const backward = !!directed && directed.anchor > directed.head;
+      const backward = isTitle ? cell.selectionDirection === "backward" : !!directed && directed.anchor > directed.head;
       let current = selection;
       if (buffered) {
         const settled = flushForInput(cell, selection, false, false);
         native.endDeletionGroup();
         if (!settled) { event.preventDefault(); return; }
         if (settled.stale || settled.cell !== cell || !(cell instanceof HTMLElement) || !cell.isConnected ||
-          !buffered.surface.mayRestore(cell, cell) || touchesProtectedText(cell, settled.selection)) { session.refuse(STALE); event.preventDefault(); return; }
+          !buffered.surface.mayRestore(cell, cell) || !isTitle && touchesProtectedText(cell, settled.selection)) { session.refuse(STALE); event.preventDefault(); return; }
         current = settled.selection;
         buffered.surface.place(cell, buffered.beat, backward ? current.to : current.from, backward ? current.from : current.to, false);
       } else {
