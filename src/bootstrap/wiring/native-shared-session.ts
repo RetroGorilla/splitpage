@@ -1,6 +1,6 @@
 import { writerControls } from "./writer.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
-import type { NativeNarrationSeams } from "../../adapters/collab/native/reader.ts";
+import type { NativeJoinedRowPaint } from "../../adapters/collab/native/reader.ts";
 import type { ReplicaOrigin, ReplicaPort } from "../../application/session/shared-session.ts";
 import { WHOLE_PROJECTION } from "../../application/session/shared-session.ts";
 import { enterSharedDocument } from "../../core/migrate.ts";
@@ -69,9 +69,9 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     () => input?.finish(undefined, false, true) ?? null);
   let initial: ValidatedDocument | null = null;
   let published = native.revision();
-  let paintedSeams: ReadonlyMap<string, NativeNarrationSeams> = new Map();
+  let paintedJoins: ReadonlyMap<string, NativeJoinedRowPaint> = new Map();
   let shotAlternatives: ReturnType<typeof native.shotAlternatives>;
-  const readPaint = () => native.document(seams => { paintedSeams = seams; });
+  const readPaint = () => native.document(joins => { paintedJoins = joins; });
   function publish(buffered?: Parameters<typeof keepNativeFieldPaint>[0]): void {
     const revision = native.revision();
     if (published === revision) return;
@@ -154,7 +154,8 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     changeTag: (cell, change) => input?.changeTag(cell, change) ?? "refused",
     completeBeatTag: (cell, pick) => input?.completeBeatTag(cell, pick) ?? false,
     bindWriterPaint: root => input?.bindWriterPaint(root),
-    structure: createNativeEditorStructure({ native, session: () => commandSession, input: () => input, publish, report: ports.report }),
+    structure: createNativeEditorStructure({ native, session: () => commandSession, input: () => input,
+      paintedMembers: id => paintedJoins.get(id)?.members ?? [id], publish, report: ports.report }),
     presenceCarets: createNativePresenceCarets(native, (beat, side) => input?.bufferedIn(beat, side) ?? false),
     undo: admission => nativeUndoRoute({
       native, admission, input: () => input, publish: () => { publish(); }, warn: message => { notices.show(message, "warn"); }
@@ -171,7 +172,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       input ??= mountNativeSharedInput({
         native, session, editAttribution, now: ports.now, report: ports.report,
         publish, paintIsCurrent: () => published === native.revision(),
-        paintedJoinSeams: beat => paintedSeams.get(beat) ?? null
+        paintedJoinSeams: beat => paintedJoins.get(beat)?.seams ?? null
       });
     },
     unbind: () => {

@@ -44,7 +44,7 @@ export interface Command {
   readonly plan: (doc: DocumentView, capability: CapabilityPort) => Plan | CommandRefusal | null;
 }
 
-export type BeatRemovalStage = (live: DeepReadonly<DocumentShape>, ids: readonly string[]) => boolean;
+export type BeatRemovalStage = (live: DeepReadonly<DocumentShape>, ids: readonly string[], members: readonly string[]) => boolean;
 
 export type DocumentStructureIntent =
   | { readonly kind: "insert-beat"; readonly id: string | null; readonly focus?: "narration" | "visual" }

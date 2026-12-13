@@ -1,0 +1,27 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.T=window.__sceneSelectTest;F.openFile(new File([JSON.stringify({schema:2,title:'Joined selection',paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha'},{id:'b',audioText:'Beta',visualText:'Wide'},{id:'c',audioText:'Gamma',visualText:'Close'}]})],'joined.splitpage'))
+wait F.state().title==='Joined selection'
+eval S.enter()
+wait S.read().peer!==null
+eval window.both=list=>[S.read().app,S.read().peer].every(doc=>JSON.stringify(doc.rows.map(r=>r.audioText))===JSON.stringify(list));window.pick=()=>{document.activeElement?.blur();T.select('b','b');return T.ids().join()};S.nativePeer.join('c','b',' ')
+wait both(['Alpha','Beta Gamma'])
+eval window.joined=JSON.stringify(S.read().app);window.copied=[];document.execCommand=()=>false;Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:text=>{copied.push(text);return Promise.resolve()}}});pick()
+expect T.ids().join()==='b'
+key ctrl KeyX
+wait both(['Alpha'])
+expect copied.length===1 && copied[0].includes('Beta Gamma') && copied[0].includes('Wide') && copied[0].includes('Close')
+key ctrl KeyZ
+wait both(['Alpha','Beta Gamma'])
+expect [S.read().app,S.read().peer].every(doc=>JSON.stringify(doc)===joined)
+key ctrl KeyY
+wait both(['Alpha'])
+key ctrl KeyZ
+wait both(['Alpha','Beta Gamma'])
+eval pick()
+key Delete
+wait both(['Alpha'])
+key ctrl KeyZ
+wait both(['Alpha','Beta Gamma'])
+expect [S.read().app,S.read().peer].every(doc=>JSON.stringify(doc)===joined)
+eval S.leave()

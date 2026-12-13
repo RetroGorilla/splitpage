@@ -460,9 +460,11 @@ function writeClipboard(out: BeatPayload["out"]) {
 function sharedClipboardCut(ids: string[]) {
   const nonce = (ports as BeatSelectPorts).nonce();
   let staged: BeatPayload | null = null;
+  let copied: readonly string[] = [];
   // why: the async clipboard cannot be written inside the removal, so a declined removal reads what it would take out,
   // and the removal after the write goes ahead only if that is still exactly what was copied
-  const read = (ports as BeatSelectPorts).edits.run(removeBeatsCommand(ids, function (live, taken) {
+  const read = (ports as BeatSelectPorts).edits.run(removeBeatsCommand(ids, function (live, taken, members) {
+    copied = members;
     staged = { ids: taken, nonce: nonce, out: buildBeatPayload(live, taken, { cut: nonce }) };
     return false;
   }));
@@ -475,8 +477,9 @@ function sharedClipboardCut(ids: string[]) {
     const now = (ports as BeatSelectPorts).document.current();
     if (!now || now.docId !== startedId || (ports as BeatSelectPorts).lifetime.epoch() !== epoch || !(ports as BeatSelectPorts).sharing()) return;
     let changed = false;
-    const entry = takeOut(w.ids.slice(), function (live, taken) {
-      changed = buildBeatPayload(live, taken, { cut: nonce }).json !== w.out.json;
+    const entry = takeOut(w.ids.slice(), function (live, taken, members) {
+      changed = members.length !== copied.length || members.some((id, i) => id !== copied[i])
+        || buildBeatPayload(live, taken, { cut: nonce }).json !== w.out.json;
       return !changed;
     });
     if (entry === REFUSED) {
@@ -512,17 +515,22 @@ function runBeatCommand(command: Command) {
 }
 
 function takeOut(ids: string[], stage?: BeatRemovalStage) {
-  (ports as BeatSelectPorts).undo.breakCoalescing();
-  const before = (ports as BeatSelectPorts).undo.last();
-  const outcome = (ports as BeatSelectPorts).edits.run(removeBeatsCommand(ids, stage));
+  const given = ports as BeatSelectPorts;
+  given.undo.breakCoalescing();
+  // why: reading shared Undo flushes typing and can publish a peer join before removal captures the visible members
+  let before = given.sharing() ? null : given.undo.last();
+  const outcome = given.edits.run(removeBeatsCommand(ids, (live, taken, members) => {
+    before = given.undo.last();
+    return stage?.(live, taken, members) ?? true;
+  }));
   if (outcome.kind === "failed") throw outcome.error;
   if (outcome.kind !== "applied" && outcome.kind !== "committed") return REFUSED;
   sel = null;
   paint();
-  (ports as BeatSelectPorts).undo.flush();
-  (ports as BeatSelectPorts).undo.breakCoalescing();
-  (ports as BeatSelectPorts).production.scheduleRefresh();
-  const entry = (ports as BeatSelectPorts).undo.last();
+  given.undo.flush();
+  given.undo.breakCoalescing();
+  given.production.scheduleRefresh();
+  const entry = given.undo.last();
   return entry === before ? null : entry;
 }
 

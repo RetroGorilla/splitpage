@@ -34,6 +34,11 @@ export type NativeNarrationSeams = readonly (readonly [start: number, end: numbe
 
 export type NativeOutlineEntry = { readonly kind: "heading"; readonly id: string; readonly name: string } | { readonly kind: "row"; readonly id: string };
 
+export interface NativeJoinedRowPaint {
+  readonly members: readonly string[];
+  readonly seams: NativeNarrationSeams;
+}
+
 export interface NativeReadRow {
   readonly id: string;
   readonly members: readonly string[];
@@ -347,7 +352,7 @@ export class NativeScriptReader {
   private archiveLayout: { entries: readonly NativeOutlineEntry[]; visible: string[]; archivedBeats: unknown; sections?: unknown } | undefined;
   private readonly rowCache = new Map<string, NativeReadRow>();
   private pictureRefsByRow?: WeakMap<NativeReadRow, readonly string[]>;
-  private readonly seamsByRow = new Map<string, NativeNarrationSeams>();
+  private readonly joinedPaint = new Map<string, NativeJoinedRowPaint>();
   private readonly narrationSeamsByRow = new Map<string, readonly NativeProjectedSeam[]>();
   private readonly visualSeamsByRow = new Map<string, readonly NativeProjectedSeam[]>();
   private registryCache: { readonly records: Registries;
@@ -851,7 +856,7 @@ export class NativeScriptReader {
   }
 
   private dropSeams(id: string): void {
-    this.seamsByRow.delete(id);
+    this.joinedPaint.delete(id);
     this.narrationSeamsByRow.delete(id);
     this.visualSeamsByRow.delete(id);
   }
@@ -879,10 +884,13 @@ export class NativeScriptReader {
     }
     const narration = this.projectCell(id, audio, audioSeams, this.narrationSeamsByRow);
     const visualRuns = this.projectCell(id, visual, visualSeams, this.visualSeamsByRow);
-    if (audioSeams) this.seamsByRow.set(id, Object.freeze((this.narrationSeamsByRow.get(id) ?? [])
-      .map(({ start, end }) => Object.freeze([start, end] as const))));
+    const members = Object.freeze(id === this.stray ? [] : group.map(member => member.id));
+    if (audioSeams) {
+      const seams = Object.freeze((this.narrationSeamsByRow.get(id) ?? []).map(({ start, end }) => Object.freeze([start, end] as const)));
+      this.joinedPaint.set(id, Object.freeze({ members, seams }));
+    }
     return Object.freeze({
-      id, members: Object.freeze(id === this.stray ? [] : group.map(member => member.id)),
+      id, members,
       narration: frozenRuns(narration), visual: frozenRuns(visualRuns), audioText: toHtml(narration), visualText: toHtml(visualRuns),
       fields: deepFrozen(this.rowFields(id, null))
     });
@@ -1476,9 +1484,9 @@ export class NativeScriptReader {
   }
 
   // why: the file holds one heading per row, so only a heading directly above a row is saved; problems() lists the rest
-  document(joinedNarration?: (seams: ReadonlyMap<string, NativeNarrationSeams>) => void): DocumentShape {
+  document(joinedNarration?: (joins: ReadonlyMap<string, NativeJoinedRowPaint>) => void): DocumentShape {
     const entries = this.outline();
-    joinedNarration?.(new Map(this.seamsByRow));
+    joinedNarration?.(new Map(this.joinedPaint));
     const document = { ...this.collect(null), ...this.fileLayout(entries) };
     for (const comment of document.comments) {
       if (comment.kind === "conflict" || comment.field === "title") continue;

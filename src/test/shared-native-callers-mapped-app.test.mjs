@@ -613,7 +613,7 @@ function captureCopy(t) {
 const clipCells = clipboard => parseBeatPayload(clipboard.get(BEATS_MIME)).rows.map(({ audioText, visualText }) => [audioText, visualText]);
 const selectedIds = () => window.__sceneSelectTest.ids();
 
-test("Split: cutting a selected joined row copies and removes only its head", async t => {
+test("Split: cutting a selected joined row copies and removes the whole visible beat", async t => {
   const f = await enter(t);
   written(f.peer.commands.joinRow("r3", "r2", " "));
   send(f.peer, f.native);
@@ -624,18 +624,21 @@ test("Split: cutting a selected joined row copies and removes only its head", as
   document.activeElement?.blur();
   selectBeats("r2");
   assert.equal(key(document.body, "x", { ctrlKey: true }), true);
-  assert.deepEqual(clipCells(clipboard), [["Other", "Scene"]]);
-  assert.doesNotMatch(clipboard.get("text/plain"), /Third/);
-  assert.doesNotMatch(clipboard.get("text/html"), /Third|Final/);
-  agree(f, ["abcdef", "Third"]);
+  assert.deepEqual(clipCells(clipboard), [["Other Third", "Scene<br>Final"]]);
+  assert.match(clipboard.get("text/plain"), /Other Third/);
+  assert.match(clipboard.get("text/html"), /Other Third/);
+  assert.match(clipboard.get("text/html"), /Final/);
+  agree(f, ["abcdef"]);
   assert.deepEqual(f.notices(), []);
   assert.deepEqual(f.actions(), [["1 beat cut.", "ok", "Undo"]]);
   history(document.body);
   agree(f, ["abcdef", "Other Third"]);
   assert.deepEqual(app(), joined);
+  history(document.body, true);
+  agree(f, ["abcdef"]);
 });
 
-test("Split: cutting a selected joined row leaves its member's picture with the member", async t => {
+test("Split: cutting a selected joined row carries both members' pictures", async t => {
   const own = { sha256: "d".repeat(64), width: 1, height: 1, mime: "image/png" };
   const picture = { sha256: "e".repeat(64), width: 1, height: 1, mime: "image/png" };
   const f = await enter(t, { rows: [source[0], { ...source[1], imageRef: own }, { ...source[2], imageRef: picture }] });
@@ -648,11 +651,75 @@ test("Split: cutting a selected joined row leaves its member's picture with the 
   selectBeats("r2");
   assert.equal(key(document.body, "x", { ctrlKey: true }), true);
   const clip = parseBeatPayload(clipboard.get(BEATS_MIME));
-  assert.deepEqual(clip.rows.map(row => [row.audioText, row.visualText, row.imageRef?.sha256]), [["Other", "Scene", own.sha256]]);
-  assert.doesNotMatch(clipboard.get(BEATS_MIME), /e{64}/);
-  agree(f, ["abcdef", "Third"]);
-  assert.deepEqual(app().rows[1].imageRef, picture);
+  assert.deepEqual(clip.rows.map(row => [row.audioText, row.visualText, row.imageRef?.sha256, row.moreImages?.[0]?.imageRef?.sha256]),
+    [["Other Third", "Scene<br>Final", own.sha256, picture.sha256]]);
+  agree(f, ["abcdef"]);
+  history(document.body);
+  agree(f, ["abcdef", "Other Third"]);
+  assert.deepEqual(app().rows[1].imageRef, own);
+  assert.deepEqual(app().rows[1].moreImages[0].imageRef, picture);
 });
+
+test("Split: deleting a selected joined row removes the chain in one step", async t => {
+  const f = await enter(t, { rows: [...source, { id: "r4", audioText: "Fourth" }] });
+  written(f.peer.commands.joinRow("r4", "r3", " / "));
+  written(f.peer.commands.joinRow("r3", "r2", " "));
+  send(f.peer, f.native);
+  await Promise.resolve();
+  const joined = structuredClone(app());
+  assert.deepEqual(audio(joined), ["abcdef", "Other Third / Fourth"]);
+  document.activeElement?.blur();
+  selectBeats("r2");
+  assert.equal(key(document.body, "Delete"), true);
+  agree(f, ["abcdef"]);
+  history(document.body);
+  agree(f, ["abcdef", "Other Third / Fourth"]);
+  assert.deepEqual(app(), joined);
+  history(document.body, true);
+  agree(f, ["abcdef"]);
+});
+
+for (const cut of [false, true]) test("Split: a peer join during selected beat " + (cut ? "Cut" : "Delete") + " preserves both beats", async t => {
+  const f = await enter(t);
+  const clipboard = captureCopy(t);
+  document.activeElement?.blur();
+  selectBeats("r2");
+  const update = packets(f.peer, () => written(f.peer.commands.joinRow("r3", "r2", " ")));
+  const stop = f.beforeCommand(() => {
+    delivery(f.native, "forward", ...update);
+    return true;
+  });
+  try {
+    assert.equal(key(document.body, cut ? "x" : "Delete", cut ? { ctrlKey: true } : {}), true);
+  } finally { stop(); }
+  await Promise.resolve();
+  assert.equal(clipboard.size, 0);
+  agree(f, ["abcdef", "Other Third"]);
+  assert.deepEqual(selectedIds(), ["r2"]);
+  assert.deepEqual(f.actions(), []);
+  assert.equal(f.notices().length, 1);
+});
+
+for (const cut of [false, true]) for (const pending of [false, true]) {
+  test("Split: an unseen join before selected beat " + (cut ? "Cut" : "Delete") + " keeps the unselected beat, pending typing " + pending, async t => {
+    const f = await enter(t);
+    const clipboard = captureCopy(t);
+    if (pending) assert.equal(input(f.place("r1", 6), "insertText", "!"), true);
+    if (!pending) document.activeElement?.blur();
+    selectBeats("r2");
+    written(f.peer.commands.joinRow("r3", "r2", " "));
+    send(f.peer, f.native);
+    if (pending) { await Promise.resolve(); document.activeElement?.blur(); }
+    assert.deepEqual(audio(app()).slice(1), ["Other", "Third"]);
+    assert.equal(key(document.body, cut ? "x" : "Delete", cut ? { ctrlKey: true } : {}), true);
+    await Promise.resolve();
+    assert.equal(clipboard.size, 0);
+    agree(f, [pending ? "abcdef!" : "abcdef", "Other Third"]);
+    assert.deepEqual(selectedIds(), ["r2"]);
+    assert.deepEqual(f.actions(), []);
+    assert.equal(f.notices().length, 1);
+  });
+}
 
 test("Split: a selected beat cut copies in the live order a peer move gives at admission", async t => {
   const f = await enter(t);
@@ -947,6 +1014,26 @@ for (const route of ["keyboard", "menu"]) {
     assert.deepEqual(f.notices(), []);
   });
 }
+
+test("Split: async Cut keeps a peer's newly joined empty beat even when the clipboard text is unchanged", async t => {
+  const f = await enter(t, { rows: [...source, { id: "r4", audioText: "", visualText: "" }] });
+  written(f.peer.commands.joinRow("r3", "r2", " "));
+  send(f.peer, f.native);
+  await Promise.resolve();
+  const clip = asyncClipboard(t);
+  document.activeElement?.blur();
+  selectBeats("r2");
+  cutBeats(f, "keyboard");
+  delivery(f.native, "forward", ...packets(f.peer, () => written(f.peer.commands.joinRow("r4", "r3", ""))));
+  await clip.finish();
+  assert.match(clip.texts[0], /Other/);
+  assert.deepEqual(f.notices(), [["1 beat copied but not cut, because someone changed them meanwhile.", "warn"]]);
+  assert.deepEqual(f.actions(), []);
+  assert.deepEqual(selectedIds(), ["r2"]);
+  agree(f, ["abcdef", "Other Third"]);
+  assert.deepEqual(f.native.readRow("r2").members, ["r2", "r3", "r4"]);
+  assert.deepEqual(f.native.commands.undo(), { kind: "unchanged" });
+});
 
 test("Split: an async clipboard cut leaves the beats when a peer changes one before the write finishes", async t => {
   const f = await enter(t);
