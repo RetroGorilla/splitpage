@@ -20,9 +20,7 @@ function finder() {
     edits: { edit: () => true, stamps: { clock: { nowIso: () => "2026-12-09T00:00:00.000Z" }, editor: { name: () => "Test" } } },
     text: {
       cellOf: (html) => [{ text: String(html || ""), marks: {} }],
-      scriptCellOf: (html) => [{ text: String(html || ""), marks: {} }],
-      inertBody: () => document.body,
-      sanitizeHtml: (html) => String(html)
+      scriptCellOf: (html) => [{ text: String(html || ""), marks: {} }]
     },
     shotHiding: () => ({ reveal: () => {} }), undo: { breakCoalescing: () => {} }, notices: fakeNotices().notices,
     flags: { setFindOpen: () => {} }, options: { matchesCase: () => false }, bulkTag: () => ({ hits: 0, inTags: 0, skipped: 0 }),

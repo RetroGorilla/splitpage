@@ -8,7 +8,7 @@ import { inertBody, sanitizeHtml } from "../bootstrap/richtext.ts";
 import { findInRows, noMatchLabel, replaceInHtml } from "../features/find/find.ts";
 import { domProjection, domRangeFor } from "../features/common/find-dom.ts";
 import { startFind } from "../features/find/find.ts";
-startFind({ text: { cellOf, scriptCellOf, inertBody, sanitizeHtml } });
+startFind({ text: { cellOf, scriptCellOf } });
 import { STORED, rng, tagSpan } from "./_stored-cells.mjs";
 
 const find = (html, needle, matchCase) => findInCell(cellOf(html), needle, !!matchCase);
@@ -143,7 +143,7 @@ test("replace: the nth match only, or every one", () => {
   assert.equal(replace("one two", "one ", "").html, "two");
 });
 
-test("replace: a cell holding a pasted picture keeps it (the model has no place for one)", () => {
+test("replace: a cell holding a pasted picture keeps it and the first matched character's marks", () => {
   const img = `<img class="comment-img" data-blob="${"a".repeat(64)}">`;
   const html = sanitizeHtml("hello " + img + " <strong>world</strong> world");
   const res = replace(html, "world", "earth");
@@ -153,7 +153,20 @@ test("replace: a cell holding a pasted picture keeps it (the model has no place 
   const res2 = replace(sanitizeHtml(img + "bo<strong>ld</strong>!"), "bold", "X");
   assert.equal(res2.html, sanitizeHtml(img + "X!"));
   const startsBold = replace(sanitizeHtml(img + " <strong>bo</strong>ld!"), "bold", "X");
-  assert.equal(startsBold.html, sanitizeHtml(img + " X!"));
+  assert.equal(startsBold.html, sanitizeHtml(img + " <strong>X</strong>!"));
+});
+
+test("replace one or all keeps media, comments and links when a match crosses formatting", () => {
+  const img = '<img class="comment-img" data-blob="' + "a".repeat(64) + '" data-w="50" data-h="40" data-mime="image/png">';
+  const card = sanitizeHtml('<a class="video-embed-card" href="https://youtu.be/abc">Watch</a>');
+  const link = text => '<a href="https://e.x/" target="_blank" rel="noopener">' + text + "</a>";
+  const first = cmt("c1", "<strong>cu</strong>") + "p";
+  const second = link("c") + "up";
+  const html = first + img + second + card + "cup";
+  const marked = cmt("c1", "<strong>mug</strong>");
+  assert.deepEqual(replace(html, "cup", "mug", 1), { html: first + img + link("mug") + card + "cup", changed: 1 });
+  assert.deepEqual(replace(html, "cup", "mug"), { html: marked + img + link("mug") + card + "mug", changed: 3 });
+  assert.deepEqual(replace(html, "cup", ""), { html: img + card, changed: 3 });
 });
 
 test("replace: every stored cell, every match, comes out as the model says", () => {
