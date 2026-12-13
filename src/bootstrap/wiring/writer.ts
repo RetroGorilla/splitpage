@@ -1,3 +1,4 @@
+import type { TextInsertion } from "../../application/session/ports.ts";
 import { dismissesTagGhost, plainTagKeydown, typedTagListKeydown } from "../../features/common/tag-completion-keys.ts";
 import { startWriter } from "../../features/writer/writer.ts";
 import { writerActions as definitions } from "../../features/writer/actions.ts";
@@ -30,7 +31,7 @@ import { paintGuard, sceneView, undoGuard } from "./editor-owners.ts";
 import { screenIsStale } from "../../features/rows/render.ts";
 import { breakUndoGroup, undoOwner } from "./undo.ts";
 import { initializeFlowParagraphs } from "../../application/commands/flow.ts";
-import { sharedSession, standaloneSession } from "./session-owner.ts";
+import { liveSession, sharedSession, standaloneSession } from "./session-owner.ts";
 import { bindNativeWriterPaint, hasNativeWriterPreview, nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
 import { stopNativeCaretWait } from "./native-switch-caret.ts";
 import type { WholeFieldTextCommit } from "../../application/editing/ports.ts";
@@ -52,11 +53,11 @@ const UNCHANGED: CommandOutcome = Object.freeze({ kind: "noop" });
 
 // why: the native session refuses every command before planning, so an unchanged beat sync must not reach it
 const writerFieldText: WholeFieldTextCommit = Object.freeze({
-  commit: (rowId: string, field: string, runs: readonly Run[]): CommandOutcome => {
+  commit: (rowId: string, field: string, runs: readonly Run[], insertion?: TextInsertion): CommandOutcome => {
     // why: leaving a beat during selection changes can sync its preview while native input still owns the write
     if (field === "audioText" && hasNativeWriterPreview(rowId)) return UNCHANGED;
     const row = nativeEditorActive() ? documentReader.current()?.rows.find(candidate => candidate.id === rowId) : undefined;
-    return row?.[field] === toHtml(runs) ? UNCHANGED : wholeFieldText.commit(rowId, field, runs);
+    return row?.[field] === toHtml(runs) ? UNCHANGED : wholeFieldText.commit(rowId, field, runs, insertion);
   }
 });
 
@@ -122,6 +123,7 @@ export function mountWriterRuntimeFeature() {
           }
           const nativePaint: { binding?: ReturnType<typeof bindNativeWriterPaint> } = {};
           const flow = createFlowWriter({
+            insertionSession: () => sharedSession() ? null : liveSession(),
             ...(nativeEditorActive() ? {
               nativeHeadingCandidate: (beat: string) => nativePaint.binding?.headingCandidate(beat) ?? false,
               captureVisualSelection: range => nativePaint.binding?.captureVisualSelection(range) ?? null,

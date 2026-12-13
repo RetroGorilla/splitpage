@@ -1,3 +1,5 @@
+import { hasLoneSurrogate } from "../../../core/document/text-policy.ts";
+import type { TextInsertion } from "../../session/ports.ts";
 import { changeSet } from "../../session/change-set.ts";
 import type { ChangeSet } from "../../session/change-set.ts";
 import { NO_UNDO_KEYS, STATE_FIELDS } from "../../../core/document/fields.ts";
@@ -7,7 +9,7 @@ import { personIdRemap, personSurvives, repointOwners } from "../../../core/merg
 import type { ListMerger, PersonList, PersonSurvives } from "../../../core/merge/lists.ts";
 import { FIELD_LIST_MERGERS } from "../../../core/merge/state-fields.ts";
 import { toHtml } from "../../../core/text/html.ts";
-import { commentIds, normalizeCell } from "../../../core/text/runs.ts";
+import { commentIds, normalizeCell, sameMarks } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import type { FlowSelectionPair } from "../../../core/flow/flow.ts";
 import { invertSteps } from "../../../core/text/steps.ts";
@@ -37,6 +39,8 @@ interface Watched {
 }
 
 export interface UndoEntry {
+  insertionStart?: number;
+  insertionEnd?: number;
   readonly selection?: FlowSelectionPair;
   n: number;
   steps: Step[];
@@ -94,7 +98,7 @@ export interface WriteReport {
 
 export type Applied = { ok: true; cleared?: number };
 
-export type ReplayResult = { ok: true; steps: Step[]; cleared?: number };
+export type ReplayResult = { ok: true; offset?: number; steps: Step[]; cleared?: number };
 
 export type StepResult = ReplayResult | { ok: false; empty: true } | { ok: false; reason: string; steps: Step[] };
 
@@ -122,7 +126,7 @@ export interface Standing {
 }
 
 export interface UndoHistory {
-  readonly record: (steps: Step[], now: number, selection?: FlowSelectionPair) => void;
+  readonly record: (steps: Step[], now: number, selection?: FlowSelectionPair, insertion?: TextInsertion) => void;
   readonly undo: (state: UndoState) => StepResult;
   readonly redo: (state: UndoState) => StepResult;
   readonly prepare: (dir: "undo" | "redo", state: UndoState) => PreparedReplay | null;
@@ -560,9 +564,43 @@ function insertedText(a: string, b: string): string {
 }
 
 function projectionOf(runs: HtmlRunDecoder, html: unknown): string {
+  return runText(normalizeCell(runs(html)));
+}
+
+function runText(cell: readonly Run[]): string {
   let out = "";
-  normalizeCell(runs(html)).forEach(function (r) { out += r.atom ? "￼" : r.text; });
+  cell.forEach(function (r) { out += r.atom ? "￼" : r.text; });
   return out;
+}
+
+function matchesInsertion(edit: TextInsertion, before: readonly Run[], after: readonly Run[], from: string, to: string): boolean {
+  const { before: start, after: end, data } = edit;
+  if (!data || !Number.isInteger(start) || start < 0 || start > from.length || end !== start + data.length ||
+      hasLoneSurrogate(data) || to.length !== from.length + data.length || !to.startsWith(data, start) ||
+      /[\uD800-\uDBFF]/.test(from.charAt(start - 1)) && /[\uDC00-\uDFFF]/.test(from.charAt(start))) return false;
+  let at = 0, offset = 0;
+  for (const run of after) {
+    const old = before[at];
+    const next = offset + (run.atom ? 1 : run.text.length);
+    if (offset <= start && start < next) {
+      if (run.atom || run.marks.tag || end > next) return false;
+      const rest = run.text.slice(0, start - offset) + run.text.slice(end - offset);
+      if (rest) {
+        if (!old || old.atom || old.text !== rest || !sameMarks(old.marks, run.marks)) return false;
+        at++;
+      } else if (Object.keys(run.marks).length) return false;
+    } else {
+      if (!same(old, run)) return false;
+      at++;
+    }
+    offset = next;
+  }
+  return at === before.length;
+}
+
+function clearInsertion(entry: UndoEntry): void {
+  delete entry.insertionStart;
+  delete entry.insertionEnd;
 }
 
 export function cosmetic(runs: HtmlRunDecoder, step: { readonly op: string; readonly key?: string; readonly before?: unknown; readonly after?: unknown }): boolean {
@@ -602,20 +640,28 @@ export function createUndoHistory(runs: HtmlRunDecoder): UndoHistory {
     parked = null;
   }
 
-  function record(steps: Step[], now: number, selection?: FlowSelectionPair): void {
+  function record(steps: Step[], now: number, selection?: FlowSelectionPair, insertion?: TextInsertion): void {
     if (!steps.length) return;
     const cell = typingGroup(steps);
     const title = cell === TITLE_GROUP;
     const last = done[done.length - 1];
     if (undone.length) park(last);
     const first = steps[0] as RowFieldStep;
-    const from = !cell ? "" : title ? plainTitle(first.before) : projectionOf(runs, first.before);
-    const to = !cell ? "" : title ? plainTitle(first.after) : projectionOf(runs, first.after);
+    const before = cell && !title ? normalizeCell(runs(first.before)) : null;
+    const after = cell && !title ? normalizeCell(runs(first.after)) : null;
+    const from = before ? runText(before) : title ? plainTitle(first.before) : "";
+    const to = after ? runText(after) : title ? plainTitle(first.after) : "";
+    const verified = !selection && insertion && before && after && insertion.rowId === first.rowId &&
+      insertion.field === first.key && matchesInsertion(insertion, before, after, from, to);
     const ins = cell ? insertedText(from, to) : "";
     if (!selection && !last?.selection && cell && last && last.cell === cell && now - last.at < COALESCE_MS && (!title || steps.length === 1)) {
       const startsWord = /\S/.test(ins) && last.endsInSpace;
       if (!startsWord) {
         const lastStep = last.steps[0] as RowFieldStep;
+        if (last.insertionStart !== undefined) {
+          if (verified && lastStep.after === first.before) last.insertionEnd = insertion.after;
+          else clearInsertion(last);
+        }
         lastStep.after = first.after;
         last.at = now;
         if (ins) last.endsInSpace = /\s$/.test(ins);
@@ -630,6 +676,7 @@ export function createUndoHistory(runs: HtmlRunDecoder): UndoHistory {
       }
     }
     push({ n: ++serial, steps: steps, at: now, cell: cell, endsInSpace: /\s$/.test(ins), from: from, evicted: null,
+      ...(verified ? { insertionStart: insertion.before, insertionEnd: insertion.after } : {}),
       ...(selection ? { selection: JSON.parse(JSON.stringify(selection)) as FlowSelectionPair } : {}) });
   }
 
@@ -681,6 +728,7 @@ export function createUndoHistory(runs: HtmlRunDecoder): UndoHistory {
   function putBack(mark: CellMark): void {
     const top = mark.top as UndoEntry;
     (top.steps[0] as RowFieldStep).after = mark.after;
+    clearInsertion(top);
     top.at = mark.at as number;
     top.endsInSpace = mark.endsInSpace as boolean;
   }
@@ -762,6 +810,9 @@ export function createUndoHistory(runs: HtmlRunDecoder): UndoHistory {
         }
       };
     }
+    const step = steps[0], write = planned.plan[0];
+    const exact = entry.insertionStart !== undefined && steps.length === 1 && step?.op === "rowField" &&
+      write?.op === "set" && write.row[step.key] === step.before && write.value === step.after;
     const watch = entry.unassigned || [];
     const had = watch.map(function (w) {
       const owner = ownerAt(state, w);
@@ -784,6 +835,10 @@ export function createUndoHistory(runs: HtmlRunDecoder): UndoHistory {
         from.pop();
         if (entry.steps.length) to.push(entry);
         marked(true);
+        if (exact && write.row[step.key] === step.after) {
+          const offset = invert ? entry.insertionStart : entry.insertionEnd;
+          if (offset !== undefined) return { ok: true, steps, offset };
+        } else if (entry.insertionStart !== undefined) clearInsertion(entry);
         const count = Object.keys(ids).length;
         return count ? { ok: true, steps: steps, cleared: count } : { ok: true, steps: steps };
       }
@@ -834,6 +889,7 @@ export function createUndoHistory(runs: HtmlRunDecoder): UndoHistory {
   }
 
   function amend(entry: UndoEntry, steps: Step[]): void {
+    clearInsertion(entry);
     steps.forEach(function (s) {
       const mine = s.op === "rowField" && entry.steps.filter(function (e): e is RowFieldStep {
         return e.op === "rowField" && e.rowId === s.rowId && e.key === s.key;

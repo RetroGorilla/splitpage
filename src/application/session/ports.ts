@@ -22,9 +22,17 @@ export interface CellTextPorts extends StampPorts {
 
 export type DocumentEntry = (raw: unknown) => ValidatedDocument;
 
+export interface TextInsertion {
+  readonly rowId: string;
+  readonly field: string;
+  readonly before: number;
+  readonly after: number;
+  readonly data: string;
+}
+
 export interface UndoPort {
   adopt: (doc: ValidatedDocument | null) => void;
-  record: (changes: ChangeSet, selection?: FlowSelectionPair) => void;
+  record: (changes: ChangeSet, selection?: FlowSelectionPair, insertion?: TextInsertion) => void;
   absorbDisk: (doc: ValidatedDocument | null) => void;
   absorbReload: () => void;
 }

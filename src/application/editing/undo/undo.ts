@@ -1,5 +1,5 @@
 import type { CommandRefusal, CommonDocumentSession, Replay, ReplayPlan, StandaloneDocumentSession } from "../../session/document-session.ts";
-import type { StampPorts } from "../../session/ports.ts";
+import type { StampPorts, TextInsertion } from "../../session/ports.ts";
 import { applySteps } from "../../../core/text/steps.ts";
 import type { Step, StepRow } from "../../../core/text/steps.ts";
 import type { ValidatedDocument } from "../../../core/document/validated.ts";
@@ -17,7 +17,7 @@ export type ReplayOutcome =
 export type ReplayRunner = (...args: Parameters<StandaloneDocumentSession["replay"]>) => ReplayOutcome;
 
 export interface UndoHooks {
-  readonly afterApply?: (steps: readonly Step[], dir: UndoDirection) => void;
+  readonly afterApply?: (steps: readonly Step[], dir: UndoDirection, offset?: number) => void;
   readonly onRefused?: (reason: string, dir: UndoDirection) => void;
 }
 
@@ -43,7 +43,7 @@ export interface Undo {
   readonly adopt: (doc: UndoState | null | undefined) => void;
   readonly track: () => void;
   readonly flush: () => void;
-  readonly noteEdit: (selection?: FlowSelectionPair) => void;
+  readonly noteEdit: (selection?: FlowSelectionPair, insertion?: TextInsertion) => void;
   readonly noteRemote: (next: UndoState | null | undefined) => void;
   readonly absorbRemote: () => void;
   readonly reset: () => void;
@@ -81,6 +81,7 @@ export function createUndo(ports: UndoPorts): Undo {
   let base: UndoState | null = null;
   let tracked: UndoState | null = null;
   let flushQueued = false;
+  let queuedInsertion: TextInsertion | undefined;
   let queuedSelection: FlowSelectionPair | undefined;
   let applying = false;
   const holds = new Map<number, number>();
@@ -123,6 +124,7 @@ export function createUndo(ports: UndoPorts): Undo {
   }
 
   function restart(doc: UndoState | null | undefined): void {
+    queuedInsertion = undefined;
     queuedSelection = undefined;
     history.clear();
     lifetime++;
@@ -143,6 +145,8 @@ export function createUndo(ports: UndoPorts): Undo {
   function flush(): void {
     const reported = flushQueued;
     const selection = queuedSelection;
+    const insertion = queuedInsertion;
+    queuedInsertion = undefined;
     queuedSelection = undefined;
     flushQueued = false;
     if (applying) return;
@@ -150,12 +154,14 @@ export function createUndo(ports: UndoPorts): Undo {
     if (!live || live !== tracked || !base) { restart(live); return; }
     const steps = diffStates(base, live);
     const content = steps.filter(function (s) { return !cosmetic(s); });
-    if (reported && content.length) history.record(content, ports.now(), selection);
+    if (reported && content.length) history.record(content, ports.now(), selection, insertion);
     try { base = applySteps(base, steps); } catch (e) { base = clone(live); }
   }
 
-  function noteEdit(selection?: FlowSelectionPair): void {
-    if (applying || flushQueued) return;
+  function noteEdit(selection?: FlowSelectionPair, insertion?: TextInsertion): void {
+    if (applying) return;
+    if (flushQueued) { queuedInsertion = undefined; return; }
+    queuedInsertion = insertion;
     queuedSelection = selection;
     flushQueued = true;
     if (selection) { flush(); return; }
@@ -231,7 +237,7 @@ export function createUndo(ports: UndoPorts): Undo {
     if (outcome.kind === "failed") throw outcome.error;
     if (outcome.kind === "applied" || outcome.kind === "committed") {
       const r = seen.result as ReplayResult;
-      if (hooks.afterApply) hooks.afterApply(r.steps, dir);
+      if (hooks.afterApply) hooks.afterApply(r.steps, dir, r.offset);
       if (r.cleared) ports.cleared(r.cleared);
       return r;
     }

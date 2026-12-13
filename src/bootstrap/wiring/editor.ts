@@ -1,3 +1,5 @@
+import type { TextInsertion } from "../../application/session/ports.ts";
+import { setCellSelection } from "../../features/common/cell-selection.ts";
 import { screen as rowScreen } from "./ports/screen.ts";
 import { galleryFullText } from "../../core/document/gallery.ts";
 import { dismissesTagGhost, plainTagKeydown, typedTagListKeydown } from "../../features/common/tag-completion-keys.ts";
@@ -312,7 +314,7 @@ function refreshFormatState(cellEl: Element): void {
 }
 
 const noWriterReplay = (): boolean => false;
-let writerReplayed: (steps: readonly unknown[]) => boolean = noWriterReplay;
+let writerReplayed: (steps: readonly unknown[], offset?: number) => boolean = noWriterReplay;
 
 const editorToolbar = owned<ReturnType<typeof mountEditorToolbar>>();
 
@@ -552,6 +554,7 @@ const rowsEditor = owned<ReturnType<typeof mountRowsEditor>>();
 const rowsEditorPorts: RowsEditorPorts = {
   click: onRootClick,
   mousedown: onRootMouseDown,
+  insertionSession: () => sharedUndoRoute() || composition.owner()?.composing() ? null : liveSession(),
   input: onRootInput,
   keydown: onRootKeydown,
   rowDragging: function () { return !!rowDrag().dragging(); },
@@ -593,25 +596,26 @@ export function cellCaretAfterStep(step: { readonly before?: unknown; readonly a
   return caretAfterStep(decodeCell, step);
 }
 
-function placeCellCaret(cellStep: PlacedReplayStep | null): boolean {
+function placeCellCaret(cellStep: PlacedReplayStep | null, offset?: number): boolean {
   if (!cellStep) return false;
   const sel = '.cell-editable[data-id="' + cssAttr(cellStep.rowId) + '"][data-field="' + cellStep.key + '"]';
   const cell = document.querySelector<HTMLElement>((viewFlags().writerOpen() ? "#writer-doc " : "#rows ") + sel) || document.querySelector<HTMLElement>(sel);
   if (!cell) return false;
   cell.focus();
-  placeCaretAtTextOffset(cell, cellCaretAfterStep(cellStep));
+  if (offset !== undefined) setCellSelection(cell, offset);
+  else placeCaretAtTextOffset(cell, cellCaretAfterStep(cellStep));
   return true;
 }
 
-function afterUndoApplied(steps: readonly unknown[]): void {
+function afterUndoApplied(steps: readonly unknown[], _dir: "undo" | "redo", offset?: number): void {
   const cellStep = undoCellStep(steps);
   undoGuard().whileApplying(renderProduction);
   undoOwner().settleAfterApply();
-  if (writerReplayed(steps)) return;
-  placeCellCaret(cellStep);
+  if (writerReplayed(steps, offset)) return;
+  placeCellCaret(cellStep, offset);
 }
 
-export function onRootInput(e: RootInput): void {
+export function onRootInput(e: RootInput, insertion?: TextInsertion): void {
   const target = e.target as Element | null;
   const cellEl = target?.closest(".cell-editable");
   if (!cellEl) return;
@@ -628,7 +632,7 @@ export function onRootInput(e: RootInput): void {
   maybeCueShortcut(e as InputEvent, cellEl);
   maybeCaptureBroll(e, cellEl);
   plain?.maybeOpen(e as InputEvent, cellEl);
-  cellEditing().sync(cellEl);
+  cellEditing().sync(cellEl, insertion);
   settleEndedComposition(e);
   afterScriptCellChange(cellEl);
   currentWhoList()?.maybeOpen(e as InputEvent, cellEl);

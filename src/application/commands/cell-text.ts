@@ -8,10 +8,11 @@ import type { CellDecoder } from "../../core/text/ports.ts";
 import { changeSet } from "../session/change-set.ts";
 import type { ChangeSet } from "../session/change-set.ts";
 import type { Command, DocumentView } from "../session/document-session.ts";
-import type { CellTextPorts } from "../session/ports.ts";
+import type { CellTextPorts, TextInsertion } from "../session/ports.ts";
 
 export interface CellRuns {
   readonly kind: "runs";
+  readonly insertion?: TextInsertion;
   readonly runs: readonly Run[];
 }
 
@@ -39,8 +40,8 @@ export const CELL_TEXT_DERIVES: readonly string[] = Object.freeze(["production",
 
 const ANCHOR = "cmt-anchor";
 
-export function cellRuns(runs: readonly Run[]): CellRuns {
-  return Object.freeze({ kind: "runs", runs: runs });
+export function cellRuns(runs: readonly Run[], insertion?: TextInsertion): CellRuns {
+  return Object.freeze({ kind: "runs", runs: runs, ...(insertion ? { insertion } : {}) });
 }
 
 function storedForm(text: CellText): string {
@@ -137,6 +138,7 @@ export function cellTextCommand(rowId: string, field: string, text: CellText, po
       if (tags.length) docFields.push("productionTags");
       if (shots.length) docFields.push("brollShots");
       return {
+        ...(text.insertion ? { insertion: text.insertion } : {}),
         changes: textChanges(rowId, field, moved, docFields),
         apply: function (live) {
           const target = live.rows.find(function (r) { return r.id === rowId; });
