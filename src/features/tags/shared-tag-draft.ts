@@ -140,7 +140,8 @@ export function startSharedTagDraft<Anchor, Before>(ports: SharedTagDraftPorts<A
     if (!cell || !selection || active !== opened.cell ||
       !surface.mayRestore(opened.cell, cell)) { draft.end(); return; }
     const repainted = cell !== opened.cell;
-    if (repainted) surface.place(cell, beat, selection.anchor, selection.head, false);
+    const live = repainted ? null : readSelection(cell, document.getSelection());
+    if (live?.anchor !== selection.anchor || live.head !== selection.head) surface.place(cell, beat, selection.anchor, selection.head, false);
     const proposal = selection.anchor === selection.head && typeof html === "string" && proposalAt(cell, selection.head, html);
     if (!proposal) { draft.end(); return; }
     opened.candidates = candidatesFor(doc, opened.cat);

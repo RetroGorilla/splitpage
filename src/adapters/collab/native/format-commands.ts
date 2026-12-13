@@ -234,7 +234,7 @@ export function completeNativeTypedTag(script: NativeScript, beat: string, cell:
     const cuts = nativeSeparatorWrites(edits);
     if (!cuts) return refuseRecord("range");
     const replacement = prepareNativeRuns(tag ? [{ text: name, marks: { ...firstReplacementMarks(selected[0]), tag } }]
-      : [{ atom: "who", name, text: "@" + name, marks: typingMarks(selected, 1) }]);
+      : [{ atom: "who", name, text: "@" + name, marks: cleanMarks(typingMarks(selected, 1), true) }]);
     if (!replacement) return refuseRecord("range");
     const write = () => {
       // why: moved members can share one text in a different order from the visible row

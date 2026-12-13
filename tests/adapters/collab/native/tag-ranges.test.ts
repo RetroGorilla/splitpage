@@ -363,6 +363,21 @@ for (const cell of ["visual", "narration"] as const) {
   });
 }
 
+test("a shared person inside a direction keeps bold without putting the direction on the atom", t => {
+  const visualText = '<span class="stage-dir"><strong>x @Sa tail</strong></span>';
+  const [writer, peer] = pair([{ id: "A", audioText: "", visualText }]);
+  t.after(() => { writer.close(); peer.close(); });
+  const before = writer.document().rows[0]?.visualText;
+  assert.equal(writer.commands.completeTypedTag("A", "visual", 2, 5, { cat: "who", name: "Sam", words: "@Sa" }).kind, "written");
+  noticeDeliver(writer, peer);
+  assert.deepEqual(peer.document(), writer.document());
+  const runs = cellOf(String(peer.document().rows[0]?.visualText));
+  assert.deepEqual(runs.map(run => run.marks), [{ dir: true, b: true }, { b: true }, { dir: true, b: true }]);
+  assert.equal(runs[1]?.atom, "who");
+  assert.equal(writer.commands.undo().kind, "written");
+  assert.equal(writer.document().rows[0]?.visualText, before);
+});
+
 test("a shared person across joined Visuals stays a single atom through peer edits, Undo and reopen", t => {
   const rows = ["Near @S", "a tail"].map((words, i) => ({ id: "J" + i, audioText: words, visualText: words }));
   const [writer, peer] = joinedCopies(rows, "", "");
