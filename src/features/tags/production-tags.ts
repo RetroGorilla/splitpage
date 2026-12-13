@@ -352,7 +352,22 @@ function scrollMovesCell(scrolled: EventTarget | null, cellEl: Element) {
 export function hideTagGhostForScroll(scrolled: EventTarget | null) {
   const g = tagGhost;
   // why: a scroll that cannot carry the caret, like the table behind the fixed Writer, leaves the list where it belongs
-  if (g && scrollMovesCell(scrolled, g.cellEl)) hideTagGhost();
+  if (!g || !scrollMovesCell(scrolled, g.cellEl)) return;
+  if (scrolled === g.cellEl && document.activeElement === g.cellEl && revealTypedCaret(g)) return;
+  hideTagGhost();
+}
+
+function revealTypedCaret(g: TagGhostState): boolean {
+  // why: after input the browser can scroll a newly wrapped caret into the Visual box before the next paint
+  const box = g.cellEl.getBoundingClientRect();
+  if (g.caret.top >= box.top && g.caret.bottom <= box.bottom) return false;
+  const selection = window.getSelection(), el = tagGhostEl();
+  if (!el || !selection?.isCollapsed || selection.anchorNode !== g.node || selection.anchorOffset !== g.offset) return false;
+  const caret = selection.getRangeAt(0).getClientRects()[0];
+  if (!caret || caret.top < box.top || caret.bottom > box.bottom) return false;
+  g.caret = caret;
+  placeTypedList(el, caret);
+  return true;
 }
 
 export function dismissTagGhost() {
