@@ -1847,6 +1847,23 @@ test("Writer: renaming and removing a heading replay the heading caret", async t
   assert.equal(show.mock.callCount(), 0);
 });
 
+test("Writer: a peer insertion inside the selected words stops composition after a pending deletion", async t => {
+  const show = await enter(t, [{ id: "r1", audioText: "abcdef" }]), view = writer(t);
+  view.caret("r1", 3);
+  assert.equal(deleteIn(root(), beat(), 2, 3), true);
+  view.caret("r1", 4, 2);
+  assert.equal(hook.nativePeer.type("r1", 4, "X").kind, "written");
+  const refused = compose(root(), "start", "");
+  if (!refused) compose(root(), "end", "Q");
+  await flushed();
+  assert.deepEqual([app(), peer()], ["abdXef", "abdXef"]);
+  assert.equal(refused, true);
+  assert.equal(show.mock.callCount(), 1);
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  assert.deepEqual([app(), peer()], ["abcdXef", "abcdXef"]);
+});
+
 test("Split: composition can restart at the rebased caret when a peer prefix replaces the editor", async t => {
   const show = await enter(t, [{ id: "r1", audioText: "abcdef" }]);
   const original = cell();

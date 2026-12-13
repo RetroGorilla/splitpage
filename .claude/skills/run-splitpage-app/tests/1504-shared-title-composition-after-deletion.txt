@@ -19,3 +19,12 @@ wait titleIs('Pre abdef')
 key ctrl KeyY
 wait titleIs('Pre abdQf')
 expect input.selectionStart===8 && input.selectionEnd===8
+key ctrl KeyZ
+wait titleIs('Pre abdef')
+key ctrl KeyZ
+wait titleIs('Pre abcdef')
+eval (()=>{input.setSelectionRange(7,7);window.removed=!input.dispatchEvent(new InputEvent('beforeinput',{inputType:'deleteContentBackward',bubbles:true,cancelable:true}))&&input.value==='Pre abdef';input.setSelectionRange(6,8,'backward');window.replaced=S.nativePeer.titleReplace(8,9,'X').kind;window.stopped=!input.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,cancelable:true}));return true})()
+expect removed && replaced==='written' && stopped
+wait titleIs('Pre abdXf')
+key ctrl KeyZ
+wait titleIs('Pre abcdXf')

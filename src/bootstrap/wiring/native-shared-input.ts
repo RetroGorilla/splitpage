@@ -18,7 +18,7 @@ import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
 import { breakLine, deleteRange, firstReplacementMarks, markThroughout, replaceText, sliceCell, typingMarks } from "../../core/text/edits.ts";
-import { cellLength, cleanText, holdsMedia, projection, tagNameOf, tagStack } from "../../core/text/runs.ts";
+import { cellLength, cleanText, holdsMedia, projection, sameCell, tagNameOf, tagStack } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
@@ -256,6 +256,12 @@ function inputRange(input: InputEvent, cell: Element): CellRange | null {
   if (from === null || to === null) return null;
   if (input.inputType === "insertText" && (from !== selection.from || to !== selection.to)) return null;
   return { from, to };
+}
+
+function compositionSelection(cell: Element, { from, to }: CellRange): Run[] {
+  if (from === to) return [];
+  return cell instanceof HTMLInputElement ? [{ text: cell.value.slice(from, to), marks: {} }]
+    : sliceCell(scriptCellOf(cell.innerHTML), from, to);
 }
 
 function touchesProtectedText(cell: Element, { from, to }: CellRange): boolean {
@@ -2540,11 +2546,17 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const backward = isTitle ? cell.selectionDirection === "backward" : !!directed && directed.anchor > directed.head;
       let current = selection;
       if (buffered) {
+        const selected = compositionSelection(cell, selection);
         const settled = flushForInput(cell, selection, false, false);
         native.endDeletionGroup();
         if (!settled) { event.preventDefault(); return; }
         if (settled.stale || settled.cell !== cell || !(cell instanceof HTMLElement) || !cell.isConnected ||
-          !buffered.surface.mayRestore(cell, cell) || !isTitle && touchesProtectedText(cell, settled.selection)) { session.refuse(STALE); event.preventDefault(); return; }
+          !buffered.surface.mayRestore(cell, cell) || !isTitle && touchesProtectedText(cell, settled.selection) ||
+          !sameCell(selected, compositionSelection(cell, settled.selection))) {
+          session.refuse(STALE);
+          event.preventDefault();
+          return;
+        }
         current = settled.selection;
         buffered.surface.place(cell, buffered.beat, backward ? current.to : current.from, backward ? current.from : current.to, false);
       } else {
