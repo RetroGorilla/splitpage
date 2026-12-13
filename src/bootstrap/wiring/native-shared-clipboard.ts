@@ -9,6 +9,7 @@ import { migrateRows } from "../document-ports.ts";
 import { pastedTagWords } from "../../core/production/tag-rename.ts";
 import { flattenCues } from "../../core/text/cues.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
+import { insertOnOwnLines, sliceCell } from "../../core/text/edits.ts";
 import { cellLength, commentIds, holdsMedia } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { clipboardOfCell, readCellPaste } from "../../features/clipboard/cell-clipboard.ts";
@@ -78,5 +79,10 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element, 
     runs = freshBrollIds(runs, taken, () => randomIds.id("bs")).cell;
   }
   if (field === "visualText" && !cell.closest("#writer")) runs = flattenCues(flattenDirections(runs));
-  return { runs, fromCut: pasted.fromCut };
+  if (pasted.lines) {
+    const placed = insertOnOwnLines(rest, from, runs, pasted.lines);
+    const added = cellLength(placed.cell) - cellLength(rest);
+    return { runs: sliceCell(placed.cell, from, from + added), end: placed.end, fromCut: pasted.fromCut };
+  }
+  return { runs, end: from + cellLength(runs), fromCut: pasted.fromCut };
 }

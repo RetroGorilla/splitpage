@@ -468,6 +468,15 @@ test("Split: a peer cannot invoke recovery for a removed beat during or after sh
   check();
 });
 
+function pasteHtml(node, html, plain) {
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: {
+    types: ["text/plain", "text/html"], getData: type => type === "text/html" ? html : type === "text/plain" ? plain : ""
+  } });
+  node.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+}
+
 for (const [view, field] of [["Split", "audioText"], ["Split", "visualText"], ["Writer", "visualText"]]) {
   test(view + ": pasted tag words follow the Production item without changing a sound cue in " + field, async t => {
     const f = await enter(t, { view });
@@ -475,12 +484,7 @@ for (const [view, field] of [["Split", "audioText"], ["Split", "visualText"], ["
     const node = f.place("r1", 1, 3, field);
     const tag = (cat, name, words) => '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + words + '</span>';
     const html = tag("prop", "blue mug", "cup") + " " + tag("sound", "rain", "drizzle");
-    const event = new window.Event("paste", { bubbles: true, cancelable: true });
-    Object.defineProperty(event, "clipboardData", { value: {
-      types: ["text/plain", "text/html"], getData: type => type === "text/html" ? html : type === "text/plain" ? "cup drizzle" : ""
-    } });
-    node.dispatchEvent(event);
-    assert.equal(event.defaultPrevented, true);
+    pasteHtml(node, html, "cup drizzle");
     const before = source[0][field];
     const expected = before.slice(0, 1) + html.replace(">cup<", ">blue mug<") + before.slice(3);
     assert.equal(app().rows[0][field], expected);
@@ -498,7 +502,49 @@ for (const [view, field] of [["Split", "audioText"], ["Split", "visualText"], ["
     caret(f, "r1", 17, 17, field);
     assert.deepEqual(f.notices(), []);
   });
+
+  for (const [label, html, plain, at, to, content, end] of [
+    ["heading", "<h2>Scene</h2>", "Scene", 1, 3, "<br>Scene<br>", 7],
+    ["list", "<ul><li>a</li><li>b</li></ul>", "a\nb", 0, 0, "\u2022 a<br>\u2022 b<br>", 7],
+    ["table", "<table><tr><td>A</td><td>B</td></tr></table>", "A\tB", 4, 4, field === "audioText" ? "<br>A\tB<br>" : "<br>A\tB", 8]
+  ]) test(view + ": pasted " + label + " gets its own line in " + field, async t => {
+    const f = await enter(t, { view });
+    if (view === "Writer") f.writer.writerFlowControl().openVisual("r1");
+    const before = source[0][field];
+    const expected = before.slice(0, at) + content + before.slice(to);
+    const words = [field === "audioText" ? expected : "abcdef", "Other", "Third"];
+    pasteHtml(f.place("r1", at, to, field), html, plain);
+    assert.equal(app().rows[0][field], expected);
+    agree(f, words);
+    caret(f, "r1", end, end, field);
+    history(document.activeElement);
+    agree(f, ["abcdef", "Other", "Third"]);
+    assert.equal(app().rows[0][field], before);
+    caret(f, "r1", at, to, field);
+    history(document.activeElement, true);
+    agree(f, words);
+    assert.equal(app().rows[0][field], expected);
+    caret(f, "r1", end, end, field);
+    assert.deepEqual(f.notices(), []);
+  });
 }
+
+test("Split: a heading pasted across joined words gets its own line with the caret before the trailing break", async t => {
+  const f = await enter(t);
+  written(f.peer.commands.joinRow("r2", "r1", " "));
+  send(f.peer, f.native);
+  await Promise.resolve();
+  pasteHtml(f.place("r1", 5, 8), "<h2>Scene</h2>", "Scene");
+  agree(f, ["abcde<br>Scene<br>ther", "Third"]);
+  caret(f, "r1", 11);
+  history(document.activeElement);
+  agree(f, ["abcdef Other", "Third"]);
+  caret(f, "r1", 5, 8);
+  history(document.activeElement, true);
+  agree(f, ["abcde<br>Scene<br>ther", "Third"]);
+  caret(f, "r1", 11);
+  assert.deepEqual(f.notices(), []);
+});
 
 function pasteClippedBeats(target, payload, htmlOnly = false) {
   const event = new window.Event("paste", { bubbles: true, cancelable: true });

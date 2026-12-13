@@ -1885,7 +1885,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         before.target.cell === "visual" ? "visualText" : "audioText", beat, native.document, cutNonce);
       if (!got) { refuseCommand(UNSUPPORTED); return; }
       insert = got.runs;
-      landing = offset + cellLength(insert);
+      landing = got.end;
       consume = got.fromCut;
     } else if (edit.kind !== "cut" && (line ? surface !== writerNarration || !(range || selected.joined) : !cell.closest("#writer"))) {
       const broken = line ? breakLine(model, offset, endOffset) : null;
