@@ -382,6 +382,10 @@ test("restoring a conflict value writes it back, stamps the scene and drops the 
   h = opened();
   applied(h, restoreConflictCommand("c1", { kind: "title", title: "Old title" }, stamps()));
   assert.equal(read(h, function (doc) { return doc.title; }), "Old title");
+  h = opened();
+  applied(h, restoreConflictCommand("c1", { kind: "title", title: "Lesson <div>" }, stamps()));
+  assert.equal(read(h, doc => doc.title), "Lesson <div>");
+  assert.equal(read(h, doc => doc.titleOrigin), "user");
   noop(opened(), restoreConflictCommand("c9", { kind: "text", html: "x" }, stamps()));
   refused(restoreConflictCommand("c1", { kind: "text", html: "x" }, stamps()));
 });

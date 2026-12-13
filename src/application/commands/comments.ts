@@ -173,9 +173,10 @@ export function restoreConflictCommand(commentId: string, value: ConflictValue, 
       if (!c) return null;
       if (value.kind === "title") {
         return {
-          changes: changeSet({ docFields: ["title", "comments"], saveNow: true }),
+          changes: changeSet({ docFields: ["title", "titleOrigin", "comments"], saveNow: true }),
           apply: function (live) {
             live.title = value.title;
+            live.titleOrigin = "user";
             live.comments.splice(commentAt(live, commentId), 1);
           }
         };

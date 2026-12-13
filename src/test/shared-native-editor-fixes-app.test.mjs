@@ -4,6 +4,8 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { adoptReplacement, currentCapabilities, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
+import { buildExportDocument } from "../core/document/export-document.ts";
+import { buildSplitpageFile, parseProjectFileState } from "../adapters/formats/project-file.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
@@ -49,6 +51,22 @@ async function enter(t, { title = "Draft", rows = [{ id: "r1", audioText: "Alpha
   });
   return { show, notices: () => show.mock.calls.map(call => call.arguments) };
 }
+
+test("a shared title with literal brackets survives leaving and reopening the saved file", async t => {
+  await enter(t, { title: "Lesson" });
+  const input = docTitle(), title = "Understanding <div> tags";
+  input.focus();
+  input.setSelectionRange(0, input.value.length);
+  assert.equal(beforeInput(input, "insertText", title), true);
+  await wait();
+  assert.equal(hook.read().peer.title, title);
+  assert.deepEqual(hook.leave(), { ok: true });
+  assert.equal(currentDocument().title, title);
+  const doc = buildExportDocument(currentDocument(), "2026-12-12T12:00:00Z", { production: [], commentNumbers: {}, broll: [] });
+  const saved = buildSplitpageFile(doc);
+  const reopened = await parseProjectFileState({ name: "Lesson.splitpage", text: async () => saved }, null);
+  assert.equal(reopened.state.title, title);
+});
 
 test("shared Split and Writer title editing supports buffered typing, deletes, paste, cut, IME, and undo/redo", async t => {
   const f = await enter(t, { title: "Hello" });

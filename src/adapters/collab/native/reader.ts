@@ -1388,8 +1388,13 @@ export class NativeScriptReader {
   }
 
   private collect(problems: Problems): Pick<DocumentShape, "title" | "docId" | "rev" | "schema" | "comments"> & Record<string, unknown> {
-    const meta = this.roots.meta, title = meta.get("title");
+    const meta = this.roots.meta, storedTitle = meta.get("title");
+    const title = storedTitle instanceof Y.Text ? storedTitle.toString() : "";
     const fields = metaFields(meta, problems);
+    // why: shared titles are plain text. Protect literal brackets from file-title cleanup without putting
+    // unrelated metadata in the title edit's Undo transaction.
+    const opening = title.indexOf("<");
+    if (opening >= 0 && title.includes(">", opening + 1)) fields.titleOrigin = "user";
     // why: packaging lives only in its root; a meta.extra copy from a pre-root conversion is never surfaced
     const packaging = readNativePackaging(this.roots.packaging, problems);
     if (packaging) fields.packaging = packaging;
@@ -1408,7 +1413,7 @@ export class NativeScriptReader {
     }
     return {
       ...fields,
-      title: title instanceof Y.Text ? title.toString() : "",
+      title,
       docId: typeof fields.docId === "string" ? fields.docId : "",
       rev: typeof fields.rev === "number" ? fields.rev : 0,
       schema: typeof fields.schema === "number" ? fields.schema : 0,
