@@ -369,13 +369,52 @@ test("a shared mention edit onto another item's name is refused with the single-
   assert.deepEqual(show.mock.calls.at(-1).arguments, ["Not renamed: Torch is already a tag in this category.", "warn"]);
 });
 
-test("finishing a shared Music/SFX mention edit takes the same path it took before ruled mentions were shared", { timeout: 10000 }, async t => {
-  const { native } = await start(t, 'Hear <span class="tag-anchor" data-tag-cat="sound" data-tag-name="Weather">rain</span>');
+for (const cat of ["sound", "vfx"]) {
+  test("Edit tag changes only the chosen shared " + cat + " cue's words and preserves the item", { timeout: 10000 }, async t => {
+    const cue = words => '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="Weather">' + words + '</span>';
+    const { native, peer } = await start(t, "Hear " + cue("rain") + " over " + cue("wind"));
+    const show = t.mock.method(notices, "show", () => {});
+    const before = native.document();
+    editMention(0, "<b>storm</b>").click();
+    await exchange(native, peer);
+    assert.deepEqual(tags(), [[cat, "Weather", "storm"], [cat, "Weather", "wind"]]);
+    assert.equal(visual().querySelector(".tag-anchor b, .tag-anchor strong")?.textContent, "storm");
+    assert.deepEqual(peer.document().productionTags, before.productionTags);
+    assert.deepEqual(show.mock.calls, []);
+    const after = native.document();
+    assert.equal(native.commands.undo().kind, "written");
+    await exchange(native, peer);
+    assert.deepEqual(native.document(), before);
+    assert.equal(native.commands.redo().kind, "written");
+    await exchange(native, peer);
+    assert.deepEqual(native.document(), after);
+  });
+}
+
+test("editing a shared VFX cue keeps its nested prop and accepts descriptions longer than an item name", async t => {
+  const { native, peer } = await start(t, '<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="Glow">Light the ' + lamp("Lamp") + '</span>');
+  const before = native.document();
+  const description = "Light the " + "distant ".repeat(12);
+  editMention(0, description + lamp("Lamp")).click();
+  await exchange(native, peer);
+  assert.deepEqual(tags(), [["vfx", "Glow", description + "Lamp"], ["prop", "Lamp", "Lamp"]]);
+  assert.deepEqual(peer.document().productionTags, before.productionTags);
+  assert.equal(native.commands.undo().kind, "written");
+  await exchange(native, peer);
+  assert.deepEqual(native.document(), before);
+});
+
+test("a peer edit during a shared sound cue draft keeps the original words and the peer change", async t => {
+  const { native, peer } = await start(t, 'Hear <span class="tag-anchor" data-tag-cat="sound" data-tag-name="Weather">rain</span>');
   const show = t.mock.method(notices, "show", () => {});
-  const before = JSON.stringify(native.document());
-  editMention(0, "storm").click();
-  assert.equal(JSON.stringify(native.document()), before);
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["This is not available in a shared session yet.", "warn"]]);
+  editMention(0, "thunder");
+  const at = peer.commands.anchorText(target, 0, 0);
+  assert.equal(at.kind, "anchored");
+  assert.equal(peer.commands.typeText(at.range, "Now ", {}).kind, "written");
+  await exchange(native, peer);
+  assert.equal(visual().textContent.replaceAll(String.fromCharCode(0x200b), ""), "Now Hear rain");
+  assert.equal(visual().querySelector("[data-tag-editing]"), null);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Tag edit wasn't applied because the text changed.", "warn"]]);
 });
 
 test("a peer's same-cell edit keeps the peer text and reports the discarded tag draft", { timeout: 10000 }, async t => {
