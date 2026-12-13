@@ -503,11 +503,11 @@ const splitDeletionHistories = [
       search(t, "ef", "XY");
       document.getElementById("find-replace").click();
     }, () => { views.Split.caret(null, "r1", 3); editSplitText(2, 3, ""); }
-  ]]
+  ], 3]
 ];
 
-for (const [name, offset, states, edits] of splitDeletionHistories) {
-  test(`Split: ${name} takes one standalone undo and ${states.length} native undos`, async t => {
+for (const [name, offset, states, edits, soloSteps = 1] of splitDeletionHistories) {
+  test(`Split: ${name} takes ${soloSteps} standalone and ${states.length} native Undo steps`, async t => {
     const initial = "abcdefg", rows = [{ id: "r1", audioText: initial }];
     for (const native of [false, true]) {
       if (native) await enter(t, rows);
@@ -518,9 +518,13 @@ for (const [name, offset, states, edits] of splitDeletionHistories) {
         if (native) await flushed();
         assert.equal(app(), states[index]);
       }
-      const history = native ? [initial, ...states.slice(0, -1)].reverse() : [initial];
+      const history = native || soloSteps === states.length ? [initial, ...states.slice(0, -1)].reverse() : [initial];
       for (const expected of history) {
         assert.equal(press(cell(), "z"), true);
+        assert.equal(app(), expected);
+      }
+      if (soloSteps === states.length) for (const expected of states) {
+        assert.equal(press(cell(), "y"), true);
         assert.equal(app(), expected);
       }
     }

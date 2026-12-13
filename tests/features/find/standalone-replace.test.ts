@@ -1,7 +1,7 @@
 import "../../../src/test/_dom.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cellOf, inertBody, sanitizeHtml, scriptCellOf } from "../../../src/bootstrap/richtext.ts";
+import { cellOf, sanitizeHtml, scriptCellOf } from "../../../src/bootstrap/richtext.ts";
 import { rewriteCellsCommand } from "../../../src/application/commands/document-edit.ts";
 import { findQueryChanged, mountFindEvents, startFind } from "../../../src/features/find/find.ts";
 import type { CommonDocumentSession } from "../../../src/application/session/document-session.ts";
@@ -32,7 +32,7 @@ function finder(session: Reading, notices: Notices, matchCase = false, read: typ
     document: { current: () => session.read(doc => doc), read: session.read, onChange: session.subscribe, onRefresh: () => () => {} },
     requestRefresh: () => {},
     edits: { edit: command => session.run(command).kind === "applied", stamps: bufferStamps("Alice", () => FIND_AT) },
-    text: { cellOf, scriptCellOf: read, inertBody, sanitizeHtml },
+    text: { cellOf, scriptCellOf: read },
     shotHiding: () => ({ reveal: () => {} }), undo: { breakCoalescing: () => {} }, notices: notices.notices,
     flags: { setFindOpen: () => {} }, options: { matchesCase: () => matchCase }, bulkTag: () => ({ hits: 0, inTags: 0, skipped: 0 }),
     present: { isOpen: () => false, setSearching: () => {}, jump: () => {}, onViewChange: () => () => {} },
