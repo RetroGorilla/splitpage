@@ -1,4 +1,5 @@
 import { archivedBeats } from "../../core/document/archive.ts";
+import { cloneState } from "../../core/document/clone.ts";
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativeMoveBlock } from "../../adapters/collab/native/move-commands.ts";
 import type { NativeUndoSelectionInput } from "../../adapters/collab/native/text-commands.ts";
@@ -15,7 +16,7 @@ import { cellLength, projection } from "../../core/text/runs.ts";
 import { scriptCellOf } from "../richtext.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
-import { currentDocument, editAllowed, sessionStamps } from "./session-owner.ts";
+import { editAllowed, sessionStamps } from "./session-owner.ts";
 import { sameNativeInsertPlacement } from "./native-shared-input.ts";
 import type { mountNativeSharedInput } from "./native-shared-input.ts";
 import { writerEditPlan } from "./native-writer-edit.ts";
@@ -154,13 +155,13 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           break;
         }
         case "paste-beats": {
-          const doc = currentDocument();
+          const doc = documentReader.current();
           if (!doc || native.revision() !== pasteRevision || !doc.rows.some(row => row.id === intent.id)) {
             return owner.refuse("native-selection-stale");
           }
           const plan = intent.plan(doc);
           if (!plan) return { kind: "noop" };
-          const next = structuredClone(doc);
+          const next = cloneState(doc);
           plan.apply(next);
           for (const field of ["comments", "people", "productionTags", "brollShots"] as const) {
             if (JSON.stringify(next[field]) !== JSON.stringify(doc[field])) return owner.refuse(UNAVAILABLE);
@@ -169,10 +170,11 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           const edit = writerEditPlan(doc, {
             rows: next.rows, sections: scenesInOrder(next), removedComments: [], selection: range, ops: []
           }, range, writerFlowPorts);
-          if (!edit || !edit.create.length) return owner.refuse(UNAVAILABLE);
+          const first = plan.changes.rowsInserted[0];
+          if (!edit || !first || !edit.create.some(row => row.id === first)) return owner.refuse(UNAVAILABLE);
           const attribution = { by: sessionStamps.editor.name(), at: sessionStamps.clock.nowIso() };
           step = native.commands.writerEdit.withSelection(after ?? anchor(intent.id, 0), edit, attribution);
-          if (step.result.kind === "written") after = anchor(plan.changes.rowsInserted[0] as string, 0);
+          if (step.result.kind === "written") after = anchor(first, 0);
           break;
         }
         case "archive-beat": {

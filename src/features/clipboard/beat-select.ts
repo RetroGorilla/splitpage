@@ -575,8 +575,9 @@ function pasteClip(clip: NonNullable<ReturnType<typeof parseBeatPayload>>, after
   offerUndo(overflow || msg + ".", entry === before ? null : entry, overflow ? "warn" : "ok");
   const want = clip.refs.filter(function (sha: string) { return clip.carried.indexOf(sha) === -1; });
   if (want.length) {
-    (ports as BeatSelectPorts).pictures.ensureBytes(want).then(function (missing) {
-      if (!missing.length) return;
+    const given = ports as BeatSelectPorts, epoch = given.lifetime.epoch();
+    given.pictures.ensureBytes(want).then(function (missing) {
+      if (!missing.length || ports !== given || given.lifetime.epoch() !== epoch) return;
       (ports as BeatSelectPorts).notices.show((missing.length === 1 ? "A picture" : missing.length + " pictures") +
         " in the pasted beats could not be found here — the beats show where each one was.", "warn");
     });

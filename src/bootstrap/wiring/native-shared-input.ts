@@ -1799,6 +1799,10 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     };
   }
 
+  function canPasteBeats(): boolean {
+    return !draft && !stopped && paintIsCurrent();
+  }
+
   function inlineText(cell: Element, edit: { kind: "line" } | { kind: "cut"; data: DataTransfer } |
     { kind: "paste"; text: string; html: string }): void {
     const line = edit.kind === "line";
@@ -2877,7 +2881,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         }
         const data = drop ? (event as DragEvent).dataTransfer : (event as ClipboardEvent).clipboardData;
         if (!drop && !writer && data && !data.files?.length && hasFlowClipboardData(data)) {
-          if (draft || stopped || !paintIsCurrent()) { session.refuse(UNSUPPORTED); return; }
+          if (!canPasteBeats()) { session.refuse(UNSUPPORTED); return; }
           if (pasteBeatsAt(data, editableText)) return;
         }
         const text = clipboardText(data);
@@ -3192,7 +3196,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       if (!refusal) leaveEmptiedHeadings(true);
       return refusal;
     },
-    canPasteBeats: () => !draft && !stopped && paintIsCurrent(),
+    canPasteBeats,
     beforePress: (): string | null => {
       const refusal = beforePress();
       if (!refusal) dropEmptiedHeadings();
