@@ -550,12 +550,16 @@ function offerUndo(msg: string, entry: ReturnType<BeatSelectPorts["undo"]["last"
   });
 }
 
-function pasteClip(clip: NonNullable<ReturnType<typeof parseBeatPayload>>, afterRowId: string | null | undefined, opts?: Pick<NonNullable<Parameters<typeof beatPaste>[1]>, "title" | "nameMentions"> & { message?: string }) {
+function pasteClip(clip: NonNullable<ReturnType<typeof parseBeatPayload>>, afterRowId: string | null | undefined, opts?: Pick<NonNullable<Parameters<typeof beatPaste>[1]>, "title" | "nameMentions"> & { message?: string; pictures?: readonly (() => void)[] }) {
   opts = opts || {};
   (ports as BeatSelectPorts).undo.breakCoalescing();
   const before = (ports as BeatSelectPorts).undo.last();
-  const paste = beatPaste(clip, { afterRowId: afterRowId, title: opts.title, stamp: (ports as BeatSelectPorts).stampRow, nameMentions: opts.nameMentions });
-  if (!runBeatCommand(pasteBeatsCommand(paste))) return null;
+  const shared = (ports as BeatSelectPorts).sharing();
+  // why: shared Undo retains the removed beat records, so even a cut needs fresh row IDs on paste
+  const paste = beatPaste(clip, { afterRowId, title: opts.title, freshRows: shared,
+    stamp: (ports as BeatSelectPorts).stampRow, nameMentions: opts.nameMentions });
+  if (!runBeatCommand(pasteBeatsCommand(paste, shared ? afterRowId : null))) return null;
+  opts.pictures?.forEach(save => save());
   const res = paste.result();
   (ports as BeatSelectPorts).undo.flush();
   (ports as BeatSelectPorts).undo.breakCoalescing();
@@ -580,24 +584,31 @@ function pasteClip(clip: NonNullable<ReturnType<typeof parseBeatPayload>>, after
   return res;
 }
 
+function readBeatPaste(cd: DataTransfer) {
+  const pictures: (() => void)[] = [];
+  const parse = (ports as BeatSelectPorts).sharing()
+    ? (json: unknown) => parseBeatPayload(json, save => { pictures.push(save); }) : parseBeatPayload;
+  return { clip: beatsOnClipboard(type => cd.getData(type), parse), pictures };
+}
+
 export function pasteBeatsAt(cd: DataTransfer | null, cellEl: Element) {
   if (!cd || !(ports as BeatSelectPorts).document.current()) return false;
-  const clip = beatsOnClipboard(function (t: string) { return cd.getData(t); });
+  const { clip, pictures } = readBeatPaste(cd);
   if (!clip) return false;
-  (ports as BeatSelectPorts).cells.sync(cellEl);
-  pasteClip(clip, cellEl.getAttribute("data-id"), { nameMentions: true });
+  if (!(ports as BeatSelectPorts).sharing()) (ports as BeatSelectPorts).cells.sync(cellEl);
+  pasteClip(clip, cellEl.getAttribute("data-id"), { nameMentions: true, pictures });
   return true;
 }
 
 function onPasteEvent(e: ClipboardEvent) {
   if (!hasBeatSelection() || inEditable() || !e.clipboardData || outsideSplit(e.target)) return;
   if ((ports as BeatSelectPorts).pasteElsewhere()) return;
-  const clip = beatsOnClipboard(function (t: string) { return (e.clipboardData as DataTransfer).getData(t); });
+  const { clip, pictures } = readBeatPaste(e.clipboardData);
   if (!clip) return;
   e.preventDefault();
   e.stopImmediatePropagation();
   const ids = selectedBeatIds();
-  pasteClip(clip, ids[ids.length - 1], { nameMentions: true });
+  pasteClip(clip, ids[ids.length - 1], { nameMentions: true, pictures });
 }
 
 export function newScriptFromSelection() {

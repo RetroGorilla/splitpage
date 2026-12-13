@@ -28,6 +28,7 @@ import { isBlankTagName, tagOccurrences } from "../../core/production/tags.ts";
 import { tagPickOutcome } from "../../core/production/tag-field.ts";
 import { nameRunAround, taggedSpanCovering, tagWordAtCaret } from "../../core/production/tag-word.ts";
 import type { NativePlainMark, NativeVisualLabel } from "../../adapters/collab/native/format-commands.ts";
+import { pasteBeatsAt } from "../../features/clipboard/beat-select.ts";
 import { copyFlowClipboard, hasFlowClipboardData } from "../../features/clipboard/flow-clip.ts";
 import { domToPos, posToDom, readSelection } from "../../features/common/cell-dom.ts";
 import { openLinkPopover } from "../../features/common/link-popover.ts";
@@ -2875,6 +2876,10 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
           }
         }
         const data = drop ? (event as DragEvent).dataTransfer : (event as ClipboardEvent).clipboardData;
+        if (!drop && !writer && data && !data.files?.length && hasFlowClipboardData(data)) {
+          if (draft || stopped || !paintIsCurrent()) { session.refuse(UNSUPPORTED); return; }
+          if (pasteBeatsAt(data, editableText)) return;
+        }
         const text = clipboardText(data);
         const rich = textTransfer(data) && data.types.includes("text/html");
         if ((text || rich && !writer) && !(draft?.composing && rich)) {
@@ -3187,6 +3192,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       if (!refusal) leaveEmptiedHeadings(true);
       return refusal;
     },
+    canPasteBeats: () => !draft && !stopped && paintIsCurrent(),
     beforePress: (): string | null => {
       const refusal = beforePress();
       if (!refusal) dropEmptiedHeadings();

@@ -32,7 +32,7 @@ interface BeatInsertOptions {
   stamp?: ((row: DocumentRow) => void) | undefined;
   nameMentions?: boolean | undefined;
 }
-type BeatPasteOptions = Pick<BeatInsertOptions, "afterRowId" | "mint" | "stamp" | "nameMentions"> & { title?: string | undefined };
+type BeatPasteOptions = Pick<BeatInsertOptions, "afterRowId" | "mint" | "stamp" | "nameMentions"> & { title?: string | undefined; freshRows?: boolean | undefined };
 import type { BeatClipPorts } from "./ports.ts";
 import type { DeepReadonly, DocumentView } from "../../application/session/document-session.ts";
 import type { DocumentShape, DocumentComment, DocumentTag, DocumentShot, ValidatedDocument, DocumentRow } from "../../core/document/validated.ts";
@@ -329,7 +329,7 @@ export function beatPaste(clip: BeatClip, opts?: BeatPasteOptions) {
       if (prefix) rows.unshift(blank());
       if (clip.headers?.some(header => header.index === clip.rows.length)) rows.push(blank());
       const expanded = { ...clip, rows };
-      const rowMap = beatRowIds(expanded, doc, move, mint);
+      const rowMap = beatRowIds(expanded, doc, move && !opts.freshRows, mint);
       const sceneTaken = Object.create(null) as Record<string, boolean>;
       scenesInOrder(doc)?.forEach(scene => { sceneTaken[scene.id] = true; });
       const sections = clip.headers?.map(header => ({ id: mintFree("s", sceneTaken, mint), name: header.scene.name,

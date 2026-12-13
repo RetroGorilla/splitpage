@@ -468,6 +468,110 @@ test("Split: a peer cannot invoke recovery for a removed beat during or after sh
   check();
 });
 
+function pasteClippedBeats(target, payload, htmlOnly = false) {
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  const parts = new Map([["text/plain", payload.text], ["text/html", payload.html]]);
+  if (!htmlOnly) parts.set(BEATS_MIME, payload.json);
+  Object.defineProperty(event, "clipboardData", { value: { types: Array.from(parts.keys()), getData: type => parts.get(type) || "" } });
+  target.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+}
+
+for (const route of ["Audio", "Visual", "selection", "HTML"]) test("Split: whole beat paste after " + route + " copies both columns in one step", async t => {
+  const f = await enter(t);
+  const before = structuredClone(app());
+  const payload = buildBeatPayload(app(), ["r2", "r3"], {});
+  if (route === "selection") {
+    document.activeElement?.blur();
+    selectBeats("r1");
+    pasteClippedBeats(document.body, payload);
+  } else {
+    pasteClippedBeats(f.place("r1", 1, 2, route === "Visual" ? "visualText" : "audioText"), payload, route === "HTML");
+  }
+  agree(f, ["abcdef", "Other", "Third", "Other", "Third"]);
+  const pasted = structuredClone(app());
+  assert.deepEqual(pasted.rows.map(r => r.visualText), ["Wide", "Scene", "Final", "Scene", "Final"]);
+  assert.equal(new Set(pasted.rows.map(r => r.id)).size, 5);
+  assert.deepEqual(selectedIds(), pasted.rows.slice(1, 3).map(r => r.id));
+  assert.deepEqual(f.notices(), []);
+  assert.deepEqual(f.actions(), [["2 beats pasted.", "ok", "Undo"]]);
+  history(document.body);
+  agree(f, ["abcdef", "Other", "Third"]);
+  assert.deepEqual(app(), before);
+  history(document.body, true);
+  agree(f, ["abcdef", "Other", "Third", "Other", "Third"]);
+  assert.deepEqual(app(), pasted);
+});
+
+test("Split: whole beat paste replaces an empty destination and preserves the scene on Undo", async t => {
+  const f = await enter(t, { rows: [source[0], { id: "r2", audioText: "", visualText: "" }, source[2]],
+    sections: [{ id: "s1", name: "Here", firstSceneId: "r2" }] });
+  const before = structuredClone(app());
+  pasteClippedBeats(f.place("r2", 0), buildBeatPayload(app(), ["r3"], {}));
+  agree(f, ["abcdef", "Third", "Third"]);
+  assert.equal(app().sections[0].firstSceneId, app().rows[1].id);
+  assert.notEqual(app().rows[1].id, "r2");
+  history(document.body);
+  agree(f, ["abcdef", "", "Third"]);
+  assert.deepEqual(app(), before);
+});
+
+test("Split: whole beat paste after Cut uses a new record and both steps undo independently", async t => {
+  const f = await enter(t);
+  const before = structuredClone(app());
+  const clipboard = captureCopy(t);
+  document.activeElement?.blur();
+  selectBeats("r2");
+  cutBeats(f, "keyboard");
+  agree(f, ["abcdef", "Third"]);
+  pasteClippedBeats(f.place("r3", 0), { json: clipboard.get(BEATS_MIME), text: clipboard.get("text/plain"), html: clipboard.get("text/html") });
+  agree(f, ["abcdef", "Third", "Other"]);
+  assert.notEqual(app().rows[2].id, "r2");
+  assert.equal(app().rows[2].visualText, "Scene");
+  assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), app());
+  history(document.body);
+  agree(f, ["abcdef", "Third"]);
+  history(document.body);
+  agree(f, ["abcdef", "Other", "Third"]);
+  assert.deepEqual(app(), before);
+});
+
+test("Split: whole beat paste after a join preserves both pictures, text styling and the next scene", async t => {
+  const picture = { sha256: "d".repeat(64), width: 1, height: 1, mime: "image/png" };
+  const f = await enter(t, { rows: [source[0], source[1], { ...source[2], imageRef: picture, audioText: "<strong>Third</strong>" }],
+    sections: [{ id: "s3", name: "Cut", firstSceneId: "r3" }] });
+  written(f.peer.commands.joinRow("r2", "r1", " "));
+  send(f.peer, f.native);
+  await Promise.resolve();
+  const before = structuredClone(app());
+  pasteClippedBeats(f.place("r1", 3), buildBeatPayload(app(), ["r3"], {}));
+  agree(f, ["abcdef Other", "<strong>Third</strong>", "<strong>Third</strong>"]);
+  assert.deepEqual(app().sections, before.sections);
+  assert.deepEqual(app().rows.map(r => r.imageRef?.sha256), [undefined, picture.sha256, picture.sha256]);
+  history(document.body);
+  assert.deepEqual(app(), before);
+});
+
+for (const mode of ["hold", "capability", "changed", "comment"]) test("Split: whole beat paste refuses atomically on " + mode, async t => {
+  const f = await enter(t);
+  const payload = buildBeatPayload(app(), ["r3"], {});
+  if (mode === "comment") {
+    const raw = JSON.parse(payload.json);
+    raw.comments = [{ id: "c1", body: "Note", rowId: "r3", field: "audioText", author: "Pat", createdAt: "2026-12-01T00:00:00.000Z" }];
+    payload.json = JSON.stringify(raw);
+  }
+  const before = f.native.encodeState();
+  const release = mode === "hold" ? f.hold() : mode === "capability" ? f.refuseEdit() : mode === "changed"
+    ? f.beforeCommand(() => { edit(f.peer, "r1", 0, 0, "!"); send(f.peer, f.native); return true; }) : () => {};
+  try { pasteClippedBeats(f.place("r1", 1), payload); } finally { release(); }
+  await Promise.resolve();
+  if (mode !== "changed") assert.deepEqual(f.native.encodeState(), before);
+  agree(f, [mode === "changed" ? "!abcdef" : "abcdef", "Other", "Third"]);
+  assert.equal(f.notices().length, 1, JSON.stringify(f.notices()));
+  assert.deepEqual(f.actions(), []);
+  assert.deepEqual(f.native.commands.undo(), { kind: "unchanged" });
+});
+
 test("Split: script beat paste refuses without consuming pending text", async t => {
   const f = await enter(t);
   const { json, text: payload } = buildBeatPayload(app(), ["r2"], {});
