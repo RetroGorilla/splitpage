@@ -49,24 +49,29 @@ function heldTags(runs: readonly Run[]): boolean {
   return runs.some(run => !run.atom && tagStack(run.marks).some(id => isRuledTagCategory(tagNameOf(id)?.cat)));
 }
 
-function fieldOf(script: NativeScript, row: string, beat: string, visual: boolean): Field | null {
-  const places: Place[] = [], runs: Run[] = [];
-  let offset = 0;
-  for (const cell of nativeBeatCells(script, beat, visual)) {
-    const view = nativeCellView(cell.items);
-    places.push({ text: cell.text, start: cell.start, items: cell.items, view, offset });
-    runs.push(...view.runs);
-    offset += view.length;
-  }
-  return heldTags(runs) ? { places, runs, row, visual } : null;
-}
-
 function joinedRow(script: NativeScript, occurrence: TagRenameOccurrence): boolean {
   return script.reader.rowMembers(occurrence.rowId).length !== 1;
 }
 
-function rowFields(script: NativeScript, row: string, visual: boolean): Field[] {
-  return script.reader.rowMembers(row).flatMap(member => fieldOf(script, row, member.id, visual) ?? []);
+function rowField(script: NativeScript, row: string, visual: boolean): Field | null {
+  const shown = script.reader.row(row);
+  if (!shown) return null;
+  // why: the reader orders nested labels over the whole row. A split can leave them tied on one piece alone.
+  const runs = visual ? shown.visual : shown.narration;
+  if (!heldTags(runs)) return null;
+  const places: Place[] = [];
+  const seams = new Map(script.reader.projectedSeams(row, visual).map(seam => [seam.member, seam]));
+  let offset = 0;
+  for (const member of shown.members) {
+    const seam = seams.get(member);
+    if (seam) offset = seam.end;
+    for (const cell of nativeBeatCells(script, member, visual)) {
+      const view = nativeCellView(cell.items);
+      places.push({ text: cell.text, start: cell.start, items: cell.items, view, offset });
+      offset += view.length;
+    }
+  }
+  return { places, runs, row, visual };
 }
 
 function occurring(field: Field, occurrence: TagRenameOccurrence): boolean {
@@ -106,12 +111,11 @@ function pairedRegions(before: readonly Char[], after: readonly Char[], moved: (
   return a.map((span, index) => [span, b[index] as Span]);
 }
 
-function placed(field: Field, span: Span): { place: Place; from: number; until: number } | null {
-  const place = field.places.find(p => p.offset <= span.from && span.to <= p.offset + p.view.length);
-  if (!place) return null;
+function placed(place: Place, span: Span): { from: number; until: number } | null {
+  if (span.from < place.offset) return null;
   const first = span.from - place.offset, last = span.to - place.offset;
   const from = (place.view.ends[first] ?? 0) - 1, until = place.view.ends[last - 1] ?? 0;
-  return until - from === last - first ? { place, from: place.start + from, until: place.start + until } : null;
+  return until - from === last - first ? { from: place.start + from, until: place.start + until } : null;
 }
 
 function stretches(count: number, holds: (k: number) => boolean): Span[] {
@@ -207,21 +211,32 @@ function relettered(a: Char, b: Char | undefined): boolean {
 
 function planRegion(doc: Y.Doc, field: Field, old: Span, was: readonly Char[], now: readonly Char[], out: Planned[]): Refusal | null {
   if (was.length === now.length && was.every((c, k) => sameChar(c, now[k]))) return null;
-  const at = placed(field, old);
-  if (!at) return "range";
-  const { place, from, until } = at;
-  if (was.length === now.length && was.every((c, k) => relettered(c, now[k]))) {
-    out.push({ text: place.text, at: from, write: relabel(doc, place, from, was, now) });
-    return null;
+  const labelsOnly = was.length === now.length && was.every((c, k) => relettered(c, now[k]));
+  let cursor = old.from;
+  for (const place of field.places) {
+    const to = Math.min(old.to, place.offset + place.view.length);
+    if (to <= cursor) continue;
+    const at = placed(place, { from: cursor, to });
+    if (!at) return "range";
+    const { from, until } = at;
+    if (labelsOnly) {
+      const first = cursor - old.from, end = to - old.from;
+      out.push({ text: place.text, at: from, write: relabel(doc, place, from, was.slice(first, end), now.slice(first, end)) });
+    } else if (cursor === old.from) {
+      const runs = prepareNativeRuns(implode(now));
+      if (!runs) return "text";
+      const left = nativeLeftAt(place.view, from - place.start);
+      out.push({ text: place.text, at: from, write: () => {
+        const end = writeNativeRuns(doc, place.text, from, runs, left);
+        place.text.delete(end, until - from);
+      } });
+    } else {
+      out.push({ text: place.text, at: from, write: () => place.text.delete(from, until - from) });
+    }
+    cursor = to;
+    if (cursor === old.to) return null;
   }
-  const runs = prepareNativeRuns(implode(now));
-  if (!runs) return "text";
-  const left = nativeLeftAt(place.view, from - place.start);
-  out.push({ text: place.text, at: from, write: () => {
-    const end = writeNativeRuns(doc, place.text, from, runs, left);
-    place.text.delete(end, until - from);
-  } });
-  return null;
+  return "range";
 }
 
 function planField(doc: Y.Doc, field: Field, cell: readonly Run[], moved: (id: string) => boolean, out: Planned[]): Refusal | null {
@@ -270,11 +285,9 @@ export function planNativeTagRenameText(script: NativeScript, registry: Registry
   if (occurrence && joinedRow(script, occurrence)) return "range";
   const fields: Field[] = [];
   for (const row of script.reader.rows()) {
-    for (const member of script.reader.rowMembers(row.id)) {
-      for (const visual of [true, false]) {
-        const field = fieldOf(script, row.id, member.id, visual);
-        if (field) fields.push(field);
-      }
+    for (const visual of [true, false]) {
+      const field = rowField(script, row.id, visual);
+      if (field) fields.push(field);
     }
   }
   const done = renameTagCascade(fields.map(field => field.runs), registry, cat, oldName, name);
@@ -303,18 +316,11 @@ export function planNativeTagOccurrenceText(script: NativeScript, cat: string, n
   readonly (() => void)[] | Refusal {
   if (addsLabels(occurrence)) return "text";
   if (joinedRow(script, occurrence)) return "range";
-  const fields = rowFields(script, occurrence.rowId, occurrence.field === "visualText");
-  const found = editedOccurrence(fields.flatMap(field => field.runs), cat, name, occurrence.ordinal, occurrence.edited);
+  const field = rowField(script, occurrence.rowId, occurrence.field === "visualText");
+  if (!field) return "range";
+  const found = editedOccurrence(field.runs, cat, name, occurrence.ordinal, occurrence.edited);
   if (!found) return "range";
-  let offset = 0;
-  for (const field of fields) {
-    const before = explode(field.runs);
-    if (found.from >= offset && found.to <= offset + before.length) {
-      const planned: Planned[] = [], old = { from: found.from - offset, to: found.to - offset };
-      const refused = planRegion(script.doc, field, old, before.slice(old.from, old.to), found.words, planned);
-      return refused ?? ordered(planned);
-    }
-    offset += before.length;
-  }
-  return "range";
+  const planned: Planned[] = [];
+  const refused = planRegion(script.doc, field, found, explode(field.runs).slice(found.from, found.to), found.words, planned);
+  return refused ?? ordered(planned);
 }
