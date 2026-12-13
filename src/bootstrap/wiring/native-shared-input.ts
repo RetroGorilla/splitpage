@@ -824,7 +824,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (!range) return null;
     const startsWord = recorded && buffered.startsWord && text.length > 0 && !composition;
     if (startsWord) target.endTypingGroup();
-    const typing = startsWord || !composition && selection.from === selection.to;
+    const typing = !composition && selection.from === selection.to;
     if (field === "title") {
       if (!recorded) {
         if (typing) return target.commands.typeTitle(range, text, places);
@@ -846,7 +846,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       return target.commands.replaceText(range, [{ text, marks }], attribution, places);
     }
     const { before, deletion } = buffered;
-    const step = typing ? target.commands.typeText.withSelection(before, range, text, marks, attribution, places)
+    const step = typing || startsWord ? target.commands.typeText.withSelection(before, range, text, marks, attribution, places)
       : deletion ? target.commands.deleteTextInRun.withSelection(before, range, deletion.direction, deletion.at, attribution, places)
       : !text ? target.commands.deleteText.withSelection(before, range, attribution, places)
       : target.commands.replaceText.withSelection(before, range, [{ text, marks }], attribution, places);
