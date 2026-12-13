@@ -112,6 +112,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     saveSelection = null;
     cell.removeAttribute("data-visual-selection");
     box.hidden = true;
+    if (doc.activeElement === cell) cell.blur();
     if (restore && range && ports.current()) ports.place(range);
   }
 

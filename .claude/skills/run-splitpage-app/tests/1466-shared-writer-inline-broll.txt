@@ -1,0 +1,22 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);window.choice=()=>Q('#tag-ghost.is-visible .is-on .tag-sample')?.textContent;F.openFile(new File([JSON.stringify({schema:2,title:'Typed choice',paragraphsDecided:true,rows:[{id:'r1',audioText:'Near ',visualText:''}],productionTags:['Camera','Camper'].map((name,i)=>({id:'t_'+i,cat:'prop',name,owner:'',notes:'',status:'needed'}))})],'choice.splitpage'));true
+wait F.state().title==='Typed choice'
+eval S.enter()
+wait S.read().peer!==null
+click #btn-write
+wait W.on()
+eval W.openVisual('r1')
+wait Q('.wr-flow-visual-text') && !Q('.wr-flow-visual-box').hidden
+caret .wr-flow-visual-text
+eval window.read=()=>S.read().app.rows[0].visualText;window.shots=()=>S.read().app.brollShots;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);true
+press Near B-roll: doorway
+wait read()==='Near B-roll: doorway' && agree()
+click #writer-title
+wait shots().length===1 && shots()[0].name==='doorway' && agree()
+expect document.activeElement===Q('#writer-title') && read().startsWith('Near <span class="broll-key"')
+eval window.keyed=read();window.shotId=shots()[0].id;S.nativePeer.step('undo')
+wait read()==='Near B-roll: doorway' && shots().length===0 && agree()
+eval S.nativePeer.step('redo')
+wait read()===keyed && shots()[0]?.id===shotId && agree()
+quit
