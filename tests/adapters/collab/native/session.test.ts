@@ -682,8 +682,7 @@ test("leaving a whole joined Markdown line puts its heading on the next beat", t
   assert.equal(session.commands.finalizeHeading("A", 0, false).kind, "written");
   const after = session.document();
   assert.deepEqual(after.rows.map(row => row.id), ["C"]);
-  assert.equal(after.sections?.[0]?.name, "Wide shot");
-  assert.equal(after.sections?.[0]?.firstSceneId, "C");
+  assert.deepEqual(scenesInOrder(after)?.map(scene => [scene.name, scene.firstSceneId]), [["Wide shot", "C"]]);
   assert.equal(session.commands.undo().kind, "written");
   assert.deepEqual(session.document(), before);
   assert.equal(session.commands.redo().kind, "written");
