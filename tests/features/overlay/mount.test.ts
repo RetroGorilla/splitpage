@@ -40,6 +40,7 @@ function harness() {
     renderProduction: log("render"), closeCommentComposer: (cancelled) => { calls.push("composer:" + cancelled); },
     closeSidePanel: (id) => { calls.push("close:" + id); el(id).hidden = true; },
     findOpen: () => state.find, writerOpen: () => state.writer,
+    closeFind: () => { state.find = false; },
     paintingScreen: () => state.painting, hasTagGhost: () => state.ghost,
     hideTagGhost: () => { calls.push("ghost"); state.ghost = false; }, closeWriter: log("writer"),
     focus: (target) => { calls.push("focus:" + target.id); target.focus(); }
@@ -399,6 +400,8 @@ test("overlay: whatever is nearer keeps Escape and the panel closes on the next 
         h.fire(h.el("cell"), "keydown", "Escape");
         assert.deepEqual(h.calls, [], id + " under " + name);
         assert.equal(h.el(id).hidden, false, id + " under " + name);
+        if (name === "the Find bar") assert.equal(h.state.find, false);
+        if (name === "the tagging reference") assert.equal(h.el("tagging-help").hidden, false);
         close();
         h.fire(h.el("cell"), "keydown", "Escape");
         assert.deepEqual(h.calls, ["close:" + id], id + " after " + name);
@@ -462,6 +465,29 @@ test("overlay: beside the Writer one Escape closes the panel and the next closes
     h.calls.length = 0;
     h.fire(h.el("writer-doc"), "keydown", "Escape");
     assert.deepEqual(h.calls, ["writer"]);
+  } finally { owner.dispose(); h.win.close(); }
+});
+
+test("overlay: first Escape leaves a filled panel field intact, second closes the panel", () => {
+  const h = harness();
+  const owner = h.mount();
+  try {
+    const panel = h.el("gear-panel");
+    panel.hidden = false;
+    const field = h.doc.createElement("textarea");
+    field.id = "gear-quickadd-input";
+    panel.append(field);
+    h.el("cell").focus();
+    field.focus();
+    field.value = "Drone";
+    assert.equal(h.fire(field, "keydown", "Escape").defaultPrevented, true);
+    assert.equal(field.value, "Drone");
+    assert.equal(panel.hidden, false);
+    assert.equal(h.doc.activeElement, h.el("cell"));
+    assert.deepEqual(h.calls, ["focus:cell"]);
+    h.fire(h.el("cell"), "keydown", "Escape");
+    assert.equal(panel.hidden, true);
+    assert.deepEqual(h.calls, ["focus:cell", "close:gear-panel"]);
   } finally { owner.dispose(); h.win.close(); }
 });
 

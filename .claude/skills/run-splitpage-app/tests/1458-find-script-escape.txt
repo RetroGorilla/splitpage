@@ -1,0 +1,51 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;F.openFile(new File([JSON.stringify({schema:2,title:'Keys',paragraphsDecided:true,rows:[{id:'a',audioText:'Start here'},{id:'b',audioText:'Another'}]})],'keys.splitpage'))
+wait F.state().title === 'Keys'
+eval window.i=document.getElementById('find-input');window.bar=document.getElementById('findbar');window.box=document.getElementById('comments-panel');window.here=el=>document.activeElement===el&&getSelection().isCollapsed&&getSelection().anchorOffset===1;window.a=()=>document.querySelector('#rows [data-id="a"][data-field="audioText"]');true
+caret #rows .row[data-id="a"] .cell-editable[data-field="audioText"]
+key Home
+press test
+wait F.state().rows[0].audioText === 'testStart here'
+jsclick #btn-comments
+wait !box.hidden
+key ctrl KeyF
+wait document.activeElement === i
+press here
+expect i.value === 'here'
+key ctrl KeyZ
+expect i.value !== 'here' && F.state().rows[0].audioText === 'testStart here'
+key ctrl KeyY
+expect i.value === 'here' && F.state().rows[0].audioText === 'testStart here'
+caret #rows .row[data-id="a"] .cell-editable[data-field="audioText"]
+key Home
+key ArrowRight
+expect here(a())
+key Escape
+expect bar.hidden && !box.hidden && here(a())
+key Escape
+expect box.hidden && here(a())
+jsclick #btn-broll
+wait !document.getElementById('broll-panel').hidden
+click #broll-add-input
+press Park
+key Escape
+expect !document.getElementById('broll-panel').hidden && document.getElementById('broll-add-input').value === 'Park' && document.activeElement.id !== 'broll-add-input'
+key Escape
+expect document.getElementById('broll-panel').hidden
+eval S.enter()
+wait S.read().peer !== null
+click #btn-write
+wait W.on()
+eval window.place=()=>W.place({anchor:{kind:'beat',rowId:'a',offset:1},head:{kind:'beat',rowId:'a',offset:1}});place()
+key ctrl KeyF
+wait document.activeElement === i
+key ctrl KeyA
+press here
+wait i.value === 'here'
+eval place()
+expect here(document.getElementById('writer-doc'))
+key Escape
+expect bar.hidden && W.on() && here(document.getElementById('writer-doc'))
+expect S.read().peer.rows[0].audioText === 'testStart here'
+quit

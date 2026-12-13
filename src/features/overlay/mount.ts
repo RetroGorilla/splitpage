@@ -17,6 +17,7 @@ export interface OverlayPorts {
   readonly closeCommentComposer: (cancelled: boolean) => void;
   readonly closeSidePanel: (id: string) => void;
   readonly findOpen: () => boolean;
+  readonly closeFind: () => void;
   readonly writerOpen: () => boolean;
   readonly paintingScreen: () => boolean;
   readonly hasTagGhost: () => boolean;
@@ -90,14 +91,29 @@ export function mountOverlay(mount: { window: Window; ports: OverlayPorts }): Ov
         }
         if (doc.getElementById("comment-modal")?.hidden === false) { ports.closeCommentComposer(true); return; }
         const panel = openSidePanel();
-        if (!panel || !escapeClosesSidePanel({
+        const find = ports.findOpen();
+        if ((!panel && !find) || !escapeClosesSidePanel({
           screen: ports.screen(),
           used: e.defaultPrevented,
           composing: e.isComposing,
-          nearerOpen: ports.findOpen() || doc.getElementById("tagging-help")?.hidden === false || !!e.target?.closest?.(".toast") ||
-            holdsTypedText(panel, e.target)
+          nearerOpen: !!e.target?.closest?.(".toast") || ports.hasTagGhost() ||
+            (!find && doc.getElementById("tagging-help")?.hidden === false)
         })) return;
+        if (find) {
+          if (!e.target?.closest?.(SCRIPT_SURFACE) && !panel?.contains(e.target)) return;
+          e.preventDefault();
+          ports.closeFind();
+          return;
+        }
+        if (!panel) return;
         e.preventDefault();
+        if (holdsTypedText(panel, e.target)) {
+          // why: other panel editors can submit or discard drafts on blur
+          if (!e.target.matches("#gear-quickadd-input, #broll-add-input")) return;
+          backToScript();
+          if (doc.activeElement === e.target) e.target.blur();
+          return;
+        }
         const fromPanel = panel.contains(doc.activeElement);
         ports.closeSidePanel(panel.id);
         if (fromPanel) backToScript();
