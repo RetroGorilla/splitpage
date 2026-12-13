@@ -6,6 +6,7 @@ import type { FlowEdit, FlowPorts, FlowRange } from "../../core/flow/flow.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import { copyFlowClipboard, pasteFlowClipboard } from "../../features/clipboard/flow-clip.ts";
 import { migrateRows } from "../document-ports.ts";
+import { pastedTagWords } from "../../core/production/tag-rename.ts";
 import { flattenCues } from "../../core/text/cues.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
 import { cellLength, commentIds, holdsMedia } from "../../core/text/runs.ts";
@@ -70,7 +71,8 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element, 
   field: "visualText" | "audioText", beat: string, live: () => DocumentShape, nonce: string | null) {
   const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }));
   if (pasted.media || pasted.attach.length || !cellLength(pasted.cell)) return null;
-  let runs = inheritOpenedTags(cell, { from, to }, pasted.cell);
+  const named = pasted.cell.some(run => run.marks.tag) ? pastedTagWords(pasted.cell, live().productionTags) : pasted.cell;
+  let runs = inheritOpenedTags(cell, { from, to }, named);
   if (runs.some(run => run.atom === "broll")) {
     const taken = takenBrollIds(live(), beat, field, rest, pasted.fromCut, scriptCellOf);
     runs = freshBrollIds(runs, taken, () => randomIds.id("bs")).cell;

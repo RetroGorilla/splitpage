@@ -468,6 +468,38 @@ test("Split: a peer cannot invoke recovery for a removed beat during or after sh
   check();
 });
 
+for (const [view, field] of [["Split", "audioText"], ["Split", "visualText"], ["Writer", "visualText"]]) {
+  test(view + ": pasted tag words follow the Production item without changing a sound cue in " + field, async t => {
+    const f = await enter(t, { view });
+    if (view === "Writer") f.writer.writerFlowControl().openVisual("r1");
+    const node = f.place("r1", 1, 3, field);
+    const tag = (cat, name, words) => '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + words + '</span>';
+    const html = tag("prop", "blue mug", "cup") + " " + tag("sound", "rain", "drizzle");
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      types: ["text/plain", "text/html"], getData: type => type === "text/html" ? html : type === "text/plain" ? "cup drizzle" : ""
+    } });
+    node.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true);
+    const before = source[0][field];
+    const expected = before.slice(0, 1) + html.replace(">cup<", ">blue mug<") + before.slice(3);
+    assert.equal(app().rows[0][field], expected);
+    const words = [field === "audioText" ? expected : "abcdef", "Other", "Third"];
+    agree(f, words);
+    assert.deepEqual(app().productionTags.map(tag => tag.name).sort(), ["blue mug", "rain"]);
+    caret(f, "r1", 17, 17, field);
+    history(document.activeElement);
+    agree(f, ["abcdef", "Other", "Third"]);
+    assert.equal(app().rows[0][field], before);
+    caret(f, "r1", 1, 3, field);
+    history(document.activeElement, true);
+    agree(f, words);
+    assert.equal(app().rows[0][field], expected);
+    caret(f, "r1", 17, 17, field);
+    assert.deepEqual(f.notices(), []);
+  });
+}
+
 function pasteClippedBeats(target, payload, htmlOnly = false) {
   const event = new window.Event("paste", { bubbles: true, cancelable: true });
   const parts = new Map([["text/plain", payload.text], ["text/html", payload.html]]);

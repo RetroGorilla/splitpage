@@ -1,0 +1,23 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:2,title:'Pasted labels',paragraphsDecided:true,rows:[{id:'a',audioText:'abcdef',visualText:'Wide'}],productionTags:[{id:'t_mug',cat:'prop',name:'Blue Mug',owner:'',notes:'Enamel',status:'needed'}]})],'labels.splitpage'))
+wait F.state().title==='Pasted labels'
+eval S.enter()
+wait S.read().peer!==null
+eval window.tag=(cat,name,words)=>'<span class="tag-anchor" data-tag-cat="'+cat+'" data-tag-name="'+name+'" contenteditable="false">'+words+'</span>';window.long='x'.repeat(81);window.clip=new DataTransfer();clip.setData('text/html',tag('prop','blue mug','cup')+' '+tag('vfx','flare','glow')+' '+tag('prop','blue mug',long));clip.setData('text/plain','cup glow '+long);window.named=tag('prop','Blue Mug','Blue Mug')+' '+tag('vfx','flare','glow')+' '+long;window.paste=cell=>{cell.focus();getSelection().setBaseAndExtent(cell.firstChild,1,cell.firstChild,3);return !cell.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:clip}))};window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.row=()=>S.read().app.rows[0];true
+expect paste(Q('#rows .row .audio-cell .cell-editable'))
+wait same()&&row().audioText==='a'+named+'def'
+expect S.read().app.productionTags.some(t=>t.id==='t_mug'&&t.name==='Blue Mug'&&t.notes==='Enamel')
+key ctrl KeyZ
+wait same()&&row().audioText==='abcdef'
+click #btn-write
+wait W.on()
+eval W.openVisual('a')
+wait Q('.wr-flow-visual-text')&&!Q('.wr-flow-visual-box').hidden
+expect paste(Q('.wr-flow-visual-text'))
+wait same()&&row().visualText==='W'+named+'e'
+key ctrl KeyZ
+wait same()&&row().visualText==='Wide'
+key ctrl KeyY
+wait same()&&row().visualText==='W'+named+'e'
+eval S.leave()
