@@ -1140,11 +1140,14 @@ export class NativeScriptReader {
     if (anchors.size) this.anchorsByRow.set(row.id, anchors);
   }
 
-  commentAnchor(id: string): { readonly rowId: string; readonly field: CommentCell } | null {
+  commentAnchor(id: string, visibleOnly = false): { readonly rowId: string; readonly field: CommentCell } | null {
     this.sync();
     const rows = this.rowsByAnchor.get(id);
     if (!rows) return null;
-    const first = rows.size === 1 ? rows.keys().next().value : this.outlineEntries.find(entry => entry.kind === "row" && rows.has(entry.id))?.id;
+    const visible = (row: string) => !visibleOnly || this.rowCache.get(row)?.fields.beatArchived !== true;
+    const first = rows.size === 1 ? rows.keys().next().value :
+      this.outlineEntries.find(entry => entry.kind === "row" && rows.has(entry.id) && visible(entry.id))?.id;
+    if (first !== undefined && !visible(first)) return null;
     const field = first === undefined ? undefined : rows.get(first);
     return first !== undefined && field !== undefined ? Object.freeze({ rowId: first, field }) : null;
   }
@@ -1479,10 +1482,13 @@ export class NativeScriptReader {
     const document = { ...this.collect(null), ...this.fileLayout(entries) };
     for (const comment of document.comments) {
       if (comment.kind === "conflict" || comment.field === "title") continue;
-      const location = this.commentAnchor(comment.anchorId || comment.id);
-      if (!location) continue;
-      comment.rowId = location.rowId;
-      comment.field = location.field;
+      const location = this.commentAnchor(comment.anchorId || comment.id, true);
+      if (location) {
+        comment.rowId = location.rowId;
+        comment.field = location.field;
+      } else if (comment.rowId) {
+        comment.rowId = this.groupHeads.get(comment.rowId) ?? comment.rowId;
+      }
     }
     if (this.registryCache) return deepFrozen({ ...document, ...this.registryCache.records });
     const snapshot = { ...document, ...this.storedRegistries(null, this.tagProjection?.stored) };
