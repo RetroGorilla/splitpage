@@ -119,7 +119,7 @@ function history(seed: number, options: Options = {}): Counts {
     const before = view(actor), rows = before.filter(entry => !entry.heading && entry.own >= 0 && actor.roots.beats.get(entry.id) instanceof Y.Map), stored = storedLetters(actor);
     if (!rows.length) continue;
     const row = pick(rows), at = before.indexOf(row), command = counts.commands++;
-    let deletion: { id: string; narration: string } | undefined;
+    let deletion: { id: string; narration: string; retained: string[] } | undefined;
     let want = before, wantStored = stored, expected = "written", act: () => { kind: string; created?: string };
     if (roll < 0.38) {
       const visual = chance() < 0.3, cell = visual ? row.visual : row.narration, offset = Math.floor(chance() * (cell.length + 1));
@@ -135,7 +135,10 @@ function history(seed: number, options: Options = {}): Counts {
         const shown = actor.reader.row(head)?.narration.map(run => run.text).join("") ?? "";
         const start = shown.indexOf(row.narration);
         assert.ok(start >= 0);
-        deletion = { id: head, narration: shown.slice(0, start + from) + shown.slice(start + to) };
+        const retained = actor.reader.projectedSeams(head, false)
+          .filter(edge => edge.glue && (edge.end === start + from || edge.start === start + to))
+          .map(edge => edge.member);
+        deletion = { id: head, narration: shown.slice(0, start + from) + shown.slice(start + to), retained };
       }
       for (const value of gone) deleting(value, command);
       wantStored = stored.filter(value => !gone.includes(value));
@@ -173,8 +176,12 @@ function history(seed: number, options: Options = {}): Counts {
     }
     const outcome = run(command, actor, act, options);
     leftovers.push(...check(seed, command, actor, { want, wantStored, kind: outcome.kind, expected }, options, counts));
-    if (deletion && options.immediate !== false && actor.reader.row(deletion.id)?.narration.map(run => run.text).join("") !== deletion.narration) {
-      throw new LocalCheck(`seed ${seed}, command ${command}: deletion changed surrounding text`);
+    if (deletion && options.immediate !== false) {
+      const members = actor.reader.rowMembers(deletion.id);
+      if (actor.reader.row(deletion.id)?.narration.map(run => run.text).join("") !== deletion.narration
+        || deletion.retained.some(id => !members.find(member => member.id === id)?.keepGlue)) {
+        throw new LocalCheck(`seed ${seed}, command ${command}: deletion failed to preserve surrounding text`);
+      }
     }
   }
   net.settle(); net.settle();

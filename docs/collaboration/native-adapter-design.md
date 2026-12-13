@@ -982,9 +982,11 @@ target and original glue as their identity. The maintainer confirmed that collab
 for this format.
 
 When a deletion, Cut, Find replacement with empty text or Edit tag clears a member, the joined edge
-retains the unselected part of each visible separator. The two sides record separate flags under the existing separator key prefix for
-that join occurrence. Both writers still see a single separator, and undoing a clear on one side leaves
-the other side's flag intact. Editing the separator itself still sets its text, including the empty string.
+retains the unselected part of each visible separator. A partial deletion touching a separator also
+retains it because a peer can delete the remaining words offline. The two sides record separate flags
+under the existing separator key prefix for that join occurrence. Both writers still see a single
+separator, and undoing a clear on one side leaves the other side's flag intact.
+Editing the separator itself still sets its text, including the empty string.
 Older readers ignore the flags and may hide a separator next to an empty member.
 
 **Formatting.** Plain keys `b`, `i`, `u`, `s`, `hl`, `dir`, `cue`, `c:<commentId>`, `l:<url>`. A production tag is

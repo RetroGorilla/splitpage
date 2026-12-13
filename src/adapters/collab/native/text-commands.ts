@@ -469,6 +469,7 @@ export function planNativeDeletionEdges(script: NativeScript, row: string, visua
   const writes: (() => void)[] = [];
   if (from >= to) return writes;
   for (const { member, start, end } of script.reader.projectedSeams(row, visual)) {
+    // why: two partial deletions can leave a member empty when the writers reconnect.
     const side = start < from && from <= end ? "right" : start <= to && to < end ? "left" : null;
     if (!side) continue;
     const record = script.roots.beats.get(member), join = nativeJoinOf(record);
@@ -477,13 +478,12 @@ export function planNativeDeletionEdges(script: NativeScript, row: string, visua
   return writes;
 }
 
-function memberDeletionEdges(script: NativeScript, target: NativeTextTarget, pieces: readonly NativeLivePiece[], whole = false) {
+function memberDeletionEdges(script: NativeScript, target: NativeTextTarget, pieces: readonly NativeLivePiece[]) {
   const members = script.reader.rowMembers(target.beat), row = members[0]?.id;
   const first = pieces[0], last = pieces.at(-1);
   if (!row || members.length < 2 || !first || !last) return [];
   const visual = target.cell === "visual";
-  const cells = visual || whole ? liveCells(script, target) : [];
-  if (whole && (first.from !== cells[0]?.start || last.until !== cells.at(-1)?.end || pieces.length !== cells.length)) return [];
+  const cells = visual ? liveCells(script, target) : [];
   const shown = (at: Y.AbsolutePosition) => {
     if (!visual) return script.reader.narrationOffset(row, at);
     const offset = memberOffset(cells, at, false);
@@ -823,7 +823,7 @@ export function replaceNativeText(script: NativeScript, range: NativeTextRange, 
     if (typeof live === "string") return refuse(live, runs);
     if (!prepared.length && !live.pieces.some(piece => piece.until > piece.from)) return UNCHANGED;
     const updateStamp = encoded && script.reader.beatBoundary(checked.target.beat);
-    const edges = prepared.length ? [] : memberDeletionEdges(script, checked.target, live.pieces, true);
+    const edges = prepared.length ? [] : memberDeletionEdges(script, checked.target, live.pieces);
     beforeWrite?.(checked.target, live);
     const view = nativeCellView(live.items);
     const dormant = points?.[2] && points[1] !== null && !stray && checked.target.cell === "narration"

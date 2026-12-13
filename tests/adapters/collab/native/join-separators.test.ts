@@ -59,6 +59,37 @@ for (const cell of ["narration", "visual"] as const) for (const reverse of [true
   });
 }
 
+for (const cell of ["narration", "visual"] as const) for (const beat of ["A", "B"] as const) for (const reverse of [true, false]) {
+  test("concurrent partial deletions keep the separator when their member empties " + JSON.stringify({ cell, beat, reverse }), t => {
+    const original = noticeCopy(seed, 2);
+    t.after(original.close);
+    assert.equal(original.commands.joinRow("B", "A", " / ").kind, "written");
+    const a = noticeCopy(original.encodeState(), 3), b = noticeCopy(original.encodeState(), 4);
+    t.after(a.close);
+    t.after(b.close);
+    const [first, second] = reverse ? [b, a] : [a, b];
+    const visual = cell === "visual", left = visual ? "wide" : "abcd", right = visual ? "detail" : "efgh";
+    const glue = visual ? "<br>" : " / ", word = beat === "A" ? left : right;
+    const check = (remaining: string) => {
+      noticeDeliver(first, second);
+      noticeDeliver(second, first);
+      const expected = beat === "A" ? remaining + glue + right : left + glue + remaining;
+      const reopened = noticeCopy(a.encodeState(), 5);
+      t.after(reopened.close);
+      for (const copy of [a, b, reopened]) {
+        assert.deepEqual(text(copy), [["A", visual ? "abcd / efgh" : expected, visual ? expected : "wide<br>detail"]]);
+      }
+    };
+    assert.equal(a.commands.deleteText(noticeRange(a, beat, cell, 0, 2)).kind, "written");
+    assert.equal(b.commands.deleteText(noticeRange(b, beat, cell, 2, word.length)).kind, "written");
+    check("");
+    assert.equal(first.commands.undo().kind, "written");
+    check(reverse ? word.slice(2) : word.slice(0, 2));
+    assert.equal(first.commands.redo().kind, "written");
+    check("");
+  });
+}
+
 test("a restored legacy join accepts edits to both separators in one transaction and reloads with undo and redo retained locally", t => {
   const old = noticeCopy(seed, 2);
   t.after(old.close);
