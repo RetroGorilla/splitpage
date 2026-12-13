@@ -18,6 +18,10 @@ export const documentEntry: DocumentEntryAdmission = { before: () => {
       const warn = () => { notices.show("Could not clear the shared script from this tab.", "warn"); };
       void desktopPort()?.sharedReference?.([null]).then(cleared => { if (cleared !== true) warn(); }, warn);
     }
+    if (result.recovered) {
+      notices.show("The shared session stopped. Review your writing in the standalone copy before switching scripts.", "warn");
+      return { refused: "shared-session-recovered" };
+    }
     return null;
   }
   notices.show("This is not available in a shared session yet.", "warn");

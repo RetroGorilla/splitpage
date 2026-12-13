@@ -10,6 +10,7 @@ import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/n
 import { bindNativeEditor } from "../../../../src/bootstrap/wiring/native-shared-session.ts";
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
 import { sharedEntry } from "../../../../src/bootstrap/wiring/shared-entry.ts";
+import { documentTransitions } from "../../../../src/bootstrap/wiring/transition-owners.ts";
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { notices } from "../../../../src/bootstrap/wiring/ports/effects.ts";
 import { currentDocument, sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
@@ -122,6 +123,32 @@ for (const reason of ["stopped", "failed"] as const) {
     assert.equal(currentDocument()?.rows[0]?.audioText, "ZKept Shared narration");
   });
 }
+
+test("an immediate Open keeps an interrupted retained edit in the standalone copy", async t => {
+  const source = seedSession({ A: "Retained narration" });
+  const state = source.encodeState();
+  source.close();
+  let replica: OpenReplica | undefined;
+  t.mock.method(notices, "show", () => {});
+  assert.deepEqual(await hook().enterRetained({
+    deployment: "local-fixture", script: "interrupted-open", invitation: { token: randomBytes(32).toString("base64url"), state },
+    connect: copy => { replica = copy; return () => {}; }
+  }), { ok: true });
+  t.after(async () => { if (collaborationSnapshot().active) await hook().leave(); });
+  assert.ok(replica);
+  assert.equal((await replica.flush()).kind, "stored");
+  const native = replica.session;
+  const at = native.commands.anchorText({ beat: "A", cell: "narration" }, 0);
+  assert.equal(at.kind, "anchored");
+  native.ydoc.once("afterTransactionCleanup", () => { throw new Error("interrupted cleanup"); });
+  assert.throws(() => native.commands.typeText(at.range, "!", {}), /interrupted cleanup/);
+  assert.throws(() => documentTransitions().open({
+    from: { raw: { title: "Replacement script", rows: [{ id: "R2", audioText: "Replacement words" }] } }, reason: "open"
+  }), /shared-copy-unsaved/);
+  await replica.closed;
+  assert.equal(sharedSession(), false);
+  assert.equal(currentDocument()?.rows[0]?.audioText, "!Retained narration");
+});
 
 for (const trigger of ["close", "versionchange"] as const) {
   test(`a retained copy whose browser storage stops by ${trigger} lands standalone with a notice and keeps buffered typing`, { timeout: 20_000 }, async t => {
