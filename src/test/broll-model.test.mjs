@@ -38,8 +38,9 @@ function brollLineMarker(nodes) {
   for (var i = 0; i < nodes.length; i++) {
     var n = nodes[i];
     if (n.nodeType === 3 && !(n.nodeValue || "").trim()) continue;
-    if (n.nodeType === 1 && n.classList && n.classList.contains("broll-key")) {
-      return { id: n.getAttribute("data-broll-id") || "", el: n, rest: nodes.slice(i + 1) };
+    const key = n.nodeType === 1 && (n.matches(".broll-key") ? n : n.querySelector(".broll-key"));
+    if (key && n.textContent.startsWith(key.textContent)) {
+      return { id: key.getAttribute("data-broll-id") || "", el: key, rest: [{ textContent: n.textContent.slice(key.textContent.length) }, ...nodes.slice(i + 1)] };
     }
     break;
   }
@@ -137,7 +138,17 @@ function oldRename(html, ordinalWanted, id, newName) {
   }
   if (!target) return null;
   var marker = brollLineMarker(target.nodes);
-  var keyText = marker.el ? (marker.el.textContent || "B-roll:") : "B-roll:";
+  if (marker.el) {
+    let key = marker.el;
+    while (key.parentNode !== body) {
+      while (key.nextSibling) key.nextSibling.remove();
+      key = key.parentNode;
+    }
+    target.nodes.slice(target.nodes.indexOf(key) + 1).forEach(node => node.remove());
+    key.after(body.ownerDocument.createTextNode(" " + newName));
+    return sanitizeHtml(body.innerHTML);
+  }
+  var keyText = "B-roll:";
   var holder = document.createElement("div");
   holder.innerHTML = brollKeyHtml(id, keyText) + " " + escapeHtml(newName);
   var anchor = target.br;
@@ -232,10 +243,10 @@ test("reading: where the model reads differently, by design", () => {
   assert.deepEqual(oldBrollInField(empty), [{ id: "", name: "gulls", desc: "" }]);
   assert.deepEqual(read(empty), [{ id: "b1", name: "gulls", desc: "" }]);
   const inTag = sanitizeHtml(tagSpan("prop", "It", KEY("b1") + " gulls"));
-  assert.deepEqual(oldBrollInField(inTag), [{ id: "", name: "gulls", desc: "" }]);
+  assert.deepEqual(oldBrollInField(inTag), [{ id: "b1", name: "gulls", desc: "" }]);
   assert.deepEqual(read(inTag), [{ id: "b1", name: "gulls", desc: "" }]);
   const commented = '<span class="cmt-anchor" data-cmt="c1">' + KEY("b1") + " gulls</span>";
-  assert.deepEqual(oldBrollInField(sanitizeHtml(commented)), [{ id: "", name: "gulls", desc: "" }]);
+  assert.deepEqual(oldBrollInField(sanitizeHtml(commented)), [{ id: "b1", name: "gulls", desc: "" }]);
   assert.deepEqual(read(commented), [{ id: "b1", name: "gulls", desc: "" }]);
 });
 
@@ -622,4 +633,21 @@ test("the shot list CSV: one row per shot in script order, with a Props column, 
   assert.equal(lines[1], "A.1,A.1.1 the red mug on the sill,To film,,,Red mug,,,,,00:00");
   assert.equal(lines[2], 'A.2,A.2.1 drone over the pier,To film,yes,,Kettle,,,"wide, then ""tight""",,' + at(1));
   assert.equal(lines[3], "A.3,A.3.1 an unanchored line,To film,,,,,,,," + at(2));
+});
+
+test("renaming an inline shot leaves a video on the same line and the following description intact", () => {
+  const card = '<a class="video-embed-card" href="https://youtu.be/x">x</a>';
+  const html = sanitizeHtml("<em>FX / </em>B-roll: " + KEY("bs1") + " gulls" + card + "<br>at dawn");
+  withRow(html, row => {
+    assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal: 0, id: "bs1" }, "terns"), { changed: true, held: false });
+    assert.equal(row.visualText, html.replace("gulls", "terns"));
+  });
+});
+
+test("a capped shot name cannot overwrite the unseen end of its line", () => {
+  const name = "g".repeat(199), html = KEY("bs1") + " " + name + " beyond the panel";
+  withRow(html, row => {
+    assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal: 0, id: "bs1", name }, "terns", true), { changed: false, held: true });
+    assert.equal(row.visualText, html);
+  });
 });

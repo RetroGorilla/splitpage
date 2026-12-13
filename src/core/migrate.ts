@@ -414,7 +414,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     const html = row.visualText;
     if (!html?.includes("data-broll-id=") || !html.includes("<br>")) continue;
     const cell = readers.cellOf(html);
-    const joins = brollNameJoins(cell, knownShot, knownShot);
+    const joins = brollNameJoins(cell, knownShot);
     if (joins.size) row.visualText = toHtml(inlineBrollNames(cell, joins));
   }
   const shotIds: IdSource = { docId: ids.docId, id: loadIds.id };

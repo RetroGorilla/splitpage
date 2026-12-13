@@ -55,7 +55,8 @@ function isTag<K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el i
 
 export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollShotWriters, hooks: BrollShotInspectorHooks): BrollShotInspector {
   const liveNotes = new Map<string, string>();
-  let renamingId: string | null = null;
+  let renameTarget: BrollEntry | null = null;
+  const renameDrafts = new Map<string, BrollEntry>();
   let confirmingId: string | null = null;
   let life: ReturnType<typeof createViewLifetime> | null = null;
   const drafts = createTypedDrafts(INSPECTOR_BOXES, goneDraft);
@@ -110,7 +111,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
           (e.rowId ? '<button type="button" class="broll-insp-jump" data-act="jump">' + escapeHtml("Jump to " + e.beatNumber + " →") + '</button>' : '') +
           (e.orphaned ? '<p class="broll-insp-orphan" role="note">No longer in script</p>' : '');
       case "name":
-        return renamingId === e.id
+        return renameTarget?.id === e.id
           ? '<form class="broll-insp-rename" data-act="rename-form">' +
               '<input type="text" class="broll-insp-rename-input" data-id="' + id + '" maxlength="200" aria-label="Shot name" value="' +
                 escapeHtml(drafts.draft(RENAME_BOX, e.id) ?? e.name ?? "") + '">' +
@@ -248,7 +249,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
 
   function renameSave(id: string): TypedSave {
     return (text, quiet) => {
-      const run = writers.rename(id, text, quiet);
+      const run = writers.rename(id, text, quiet, renameTarget);
       if (run === "gone") return plainText(text).trim() ? "gone" : "saved";
       return heldWrite(run);
     };
@@ -279,13 +280,15 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       const ref = target.getAttribute("data-ref") ?? "";
       if (!writers.removeProp(id, ref).held) hooks.changed();
     } else if (action === "rename") {
-      renamingId = id;
+      renameTarget = drafts.draft(RENAME_BOX, id) === null ? e : renameDrafts.get(id) ?? e;
+      renameDrafts.set(id, renameTarget);
       confirmingId = null;
       redraw(root, e, "name");
       redraw(root, e, "foot");
       root.querySelector<HTMLInputElement>(".broll-insp-rename-input")?.focus();
     } else if (action === "rename-cancel") {
-      renamingId = null;
+      renameTarget = null;
+      renameDrafts.delete(id);
       drafts.drop(RENAME_BOX, id);
       redraw(root, e, "name");
       root.querySelector<HTMLElement>('[data-act="rename"]')?.focus();
@@ -301,6 +304,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       const run = writers.remove(id);
       if (run.held) return;
       confirmingId = null;
+      renameDrafts.delete(id);
       drafts.drop(NOTES_BOX, id);
       drafts.drop(RENAME_BOX, id);
       drafts.drop(PROP_BOX, id);
@@ -315,7 +319,8 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     const id = rootId(root);
     const wrote = drafts.submit("broll-insp-rename-input", id, input.value, renameSave(id));
     if (isHeld(wrote)) { input.setAttribute("data-unsaved", "true"); return; }
-    renamingId = null;
+    renameTarget = null;
+    renameDrafts.delete(id);
     const e = writers.entry(id);
     if (e) redraw(root, e, "name");
     root.querySelector<HTMLElement>('[data-act="rename"]')?.focus();
@@ -439,7 +444,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   function inspect(host: HTMLElement, id: string): void {
     release();
     const e = writers.entry(id);
-    if (renamingId !== id) renamingId = null;
+    if (renameTarget?.id !== id) renameTarget = null;
     if (confirmingId !== id) confirmingId = null;
     if (!e) {
       host.replaceChildren();
@@ -468,9 +473,10 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     liveNote: id => liveNotes.get(id) ?? null,
     reset() {
       release();
-      renamingId = null;
+      renameTarget = null;
       confirmingId = null;
       liveNotes.clear();
+      renameDrafts.clear();
       drafts.clear();
     }
   };

@@ -108,3 +108,18 @@ for (const breaks of [1, 2]) test(`standalone leave: a name below an empty key w
     names: reopened.brollShots.map(shot => shot.name)
   }, { editor: expected, saved: expected, reopened: expected, names: ["Desk"] });
 });
+
+for (const [label, marker] of [["bold", "<strong>" + KEY("B-roll:", "bs1") + "</strong>"], ["typed prefix", "B-roll: " + KEY("B-roll:", "bs1")]]) {
+  test("standalone script edit keeps the filmed shot with " + label + " markup", () => {
+    adoptReplacement(migrateRows({ schema: 2, title: "Gulls", paragraphsDecided: true, rows: [
+      { id: "r1", audioText: "Sea", visualText: marker + " gulls" }, { id: "r2", audioText: "Other" }
+    ], brollShots: [{ id: "bs1", name: "gulls", status: "shot", notes: "Dawn", origin: "script" }] }));
+    const visual = cellOf("visualText");
+    type(visual, visual.textContent.length - "B-roll:".length + 1, "!");
+    cellOf("audioText", "r2").focus();
+    undoOwner().flush();
+    assert.deepEqual(currentDocument().brollShots.map(({ id, name, status, notes }) => [id, name, status, notes]),
+      [["bs1", "gulls!", "shot", "Dawn"]]);
+    assert.equal(currentDocument().rows[0].visualText, marker + " gulls!");
+  });
+}

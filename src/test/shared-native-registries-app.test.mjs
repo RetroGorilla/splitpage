@@ -487,7 +487,7 @@ test("a native shot can be added, edited, assigned, unpropped, deleted and resto
   assert.ok(shotRow(id));
 });
 
-test("a removed keyed shot is projected again, and renaming its visual line stays refused", async t => {
+test("a renamed keyed shot is projected again with its new name after removal", async t => {
   await enter(t, { rows: [{ id: "r1", audioText: "Hello",
     visualText: '<span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> Wide' }] });
   const show = t.mock.method(notices, "show", () => {});
@@ -500,16 +500,15 @@ test("a removed keyed shot is projected again, and renaming its visual line stay
   rename.value = "Close-up";
   key(rename, "Enter");
   await Promise.resolve();
-  assert.equal(shotBox("bs1", "rename").value, "Close-up");
-  copies(doc => shot(doc, "bs1").name, "Wide");
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["This is not available in a shared session yet.", "warn"]]);
-  shotButton("bs1", "rename-cancel").click();
+  assert.equal(shotBox("bs1", "rename"), null);
+  copies(doc => shot(doc, "bs1").name, "Close-up");
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
   shotButton("bs1", "status-toggle").click();
   await Promise.resolve();
   copies(doc => shot(doc, "bs1").status, "shot");
   assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "shots", ids: ["bs1"] }).kind, "written");
   await Promise.resolve();
-  copies(doc => [shot(doc, "bs1").name, shot(doc, "bs1").status], ["Wide", "unshot"]);
+  copies(doc => [shot(doc, "bs1").name, shot(doc, "bs1").status], ["Close-up", "unshot"]);
   assert.equal(shotButton("bs1", "status-toggle").getAttribute("aria-checked"), "false");
 });
 
@@ -744,3 +743,47 @@ for (const choice of prepChoices) for (const order of ["forward", "reverse"]) {
     assert.deepEqual(undoOwner().sizes(), standalone);
   });
 }
+
+for (const label of ["bold", "typed prefix"]) test("a " + label + " key keeps its filmed record through shared edits", async t => {
+  const marker = '<span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span>';
+  const prefix = "<em>FX / </em>" + (label === "bold" ? "<strong>" + marker + "</strong>" : "B-roll: " + marker);
+  await enter(t, { rows: [{ id: "r1", audioText: "Sea", visualText: prefix + " gulls<br>at dawn" }],
+    brollShots: [{ id: "bs1", name: "gulls", status: "shot", notes: "Keep", origin: "script" }] });
+  const before = hook.read().app.rows[0].visualText;
+  assert.equal(before, prefix + " gulls<br>at dawn");
+  const end = "FX / ".length + (label === "bold" ? 0 : "B-roll: ".length) + 1 + " gulls".length;
+  assert.equal(hook.nativePeer.type("r1", end, "!", "visualText").kind, "written");
+  await Promise.resolve();
+  const entries = () => currentBrollRecords().brollEntries().map(({ id, name, status, notes }) => [id, name, status, notes]);
+  assert.deepEqual(entries(), [["bs1", "gulls!", "shot", "Keep"]]);
+  openBrollPanel();
+  if (!shotCard("bs1")) shotButton("bs1", "expand").click();
+  shotButton("bs1", "menu").click();
+  shotButton("bs1", "rename").click();
+  const input = shotBox("bs1", "rename");
+  input.value = "terns";
+  key(input, "Enter");
+  await Promise.resolve();
+  const read = doc => [doc.rows[0].visualText, doc.brollShots.map(({ id, name, status, notes }) => [id, name, status, notes])];
+  const expected = [before.replace("gulls", "terns"), [["bs1", "terns", "shot", "Keep"]]];
+  copies(read, expected);
+  assert.deepEqual(read(migrateRows(structuredClone(hook.read().app))), expected);
+  assert.equal(hook.nativePeer.step("undo").kind, "written");
+  await Promise.resolve();
+  copies(doc => doc.rows[0].visualText, before.replace("gulls", "gulls!"));
+  assert.deepEqual(entries(), [["bs1", "gulls!", "shot", "Keep"]]);
+});
+
+test("a stored shot linked by a typed inline marker is renamed with its record", async t => {
+  await enter(t, { rows: [{ id: "r1", audioText: "Sea", visualText: "Rain / B-roll: gulls" }],
+    brollShots: [{ id: "bs1", name: "gulls", status: "shot", notes: "Keep", origin: "script" }] });
+  const entry = currentBrollRecords().brollEntries()[0];
+  assert.equal(entry.id, "bs1");
+  assert.deepEqual(currentBrollRecords().renameBrollInScript(entry, "terns"), { changed: true, held: false });
+  await Promise.resolve();
+  copies(doc => [doc.rows[0].visualText, doc.brollShots.map(({ id, name, status, notes }) => [id, name, status, notes])],
+    ['Rain / <span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> terns', [["bs1", "terns", "shot", "Keep"]]]);
+  assert.equal(hook.nativePeer.step("undo").kind, "written");
+  await Promise.resolve();
+  copies(doc => [doc.rows[0].visualText, doc.brollShots.map(({ id, name }) => [id, name])], ["Rain / B-roll: gulls", [["bs1", "gulls"]]]);
+});

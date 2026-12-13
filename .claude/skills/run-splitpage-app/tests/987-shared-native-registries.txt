@@ -1,6 +1,6 @@
 open
 wait document.querySelectorAll('#rows .row').length > 0
-eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=function(s){return document.querySelector(s)};F.openFile(new File([JSON.stringify({schema:2,title:'Native registries',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello',visualText:'<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">Mug</span><br><span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> Wide'}],people:[{id:'p1',name:'Cam'}],productionTags:[{id:'t_drone',cat:'gear',name:'Drone'}]})],'registries.splitpage'))
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=function(s){return document.querySelector(s)};F.openFile(new File([JSON.stringify({schema:2,title:'Native registries',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello',visualText:'<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">Mug</span><br><strong>VFX / </strong><span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> Wide'}],people:[{id:'p1',name:'Cam'}],productionTags:[{id:'t_drone',cat:'gear',name:'Drone'}]})],'registries.splitpage'))
 wait F.state().title === 'Native registries'
 eval S.enter()
 eval window.same=function(read,want){return [S.read().app,S.read().peer].every(function(doc){return JSON.stringify(read(doc))===JSON.stringify(want)})};window.tag=function(cat,name){return Q('#production-list .tag-entity[data-key="'+cat+' '+name+'"]')};window.shot=function(d){return d.brollShots.find(function(s){return s.id==='bs1'})};window.notes=function(){return Q('.broll-card[data-id="bs1"] .broll-notes-input')};window.cell=function(){return Q('#rows .cell-editable[data-id="r1"][data-field="audioText"]')};window.__desktopTest.runMenuCommand('panel-production');Q('#production-modes [data-group="cat"]').click()
@@ -38,4 +38,15 @@ expect !Q('.broll-card[data-id="bs1"] [data-action="broll-prop-remove"]') && doc
 key ctrl KeyY
 wait same(function(d){return shot(d).props.map(function(p){return p.name})},['Lens'])
 expect !!Q('.broll-card[data-id="bs1"] [data-action="broll-prop-remove"]')
+eval window.shotBefore=S.read().app.rows[0].visualText;Q('#broll-list [data-action="broll-menu"][data-id="bs1"]').click();Q('#broll-list [data-action="broll-rename"][data-id="bs1"]').click()
+press Close up
+key Enter
+eval window.renamed=function(name){return same(d=>[d.rows[0].visualText,shot(d).name,shot(d).status,shot(d).notes,shot(d).props.map(p=>p.name)],[shotBefore.replace('Wide',name),name,'shot','A draft',['Lens']])}
+wait renamed('Close up')
+expect Q('#rows .cell-editable[data-field="visualText"] strong').textContent==='VFX / ' && !Q('#broll-list .broll-rename-input')
+eval cell().focus()
+key ctrl KeyZ
+wait renamed('Wide')
+key ctrl KeyY
+wait renamed('Close up')
 eval S.leave()

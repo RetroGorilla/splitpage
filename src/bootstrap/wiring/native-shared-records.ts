@@ -187,6 +187,11 @@ export function createNativeEditorRecords(
       return changeRegistry({ kind: "gear", names: [...names.values()] });
     },
     addShot: name => createRegistry({ kind: "create", collection: "shots", fields: { name, origin: "list" } }),
+    renameScriptShot: ({ id, rowId, name: previous, markerless, ordinal }, name) => run("edit", () => {
+      if (!rowId || previous === undefined) return { kind: "refused", reason: REWRITE_CELL_CHANGED };
+      const result = commands.changeRegistry({ kind: "renameScriptShot", id, rowId, previous, name, ...(markerless ? { unkeyed: ordinal } : {}) });
+      return result.kind === "refused" && result.reason === "anchor" ? { kind: "refused", reason: REWRITE_CELL_CHANGED } : result;
+    }, undefined, false, settle),
     setShots: (ids, fields, owner) => {
       const ownerName = owner && "name" in owner ? cappedText(owner.name, PERSON_NAME_MAX) : undefined;
       if (ownerName === "") return NOTHING_RAN;

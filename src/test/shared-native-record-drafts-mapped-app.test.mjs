@@ -8,6 +8,7 @@ import { fromHtml, sanitizeHtml } from "../bootstrap/richtext.ts";
 import { adoptReplacement, currentCapabilities, currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { enterSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
+import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { ids } from "../bootstrap/wiring/ports/identity.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
@@ -388,8 +389,8 @@ for (const order of orders) {
 }
 
 for (const held of [false, true]) {
-  const admission = held ? " with admission held" : "";
-  test(`clicking Save on an unsupported script-shot rename${admission} keeps the draft until Escape`, async t => {
+  const admission = held ? "keeps the draft when held" : "updates both replicas in one undo step";
+  test(`clicking Save on a script-shot rename ${admission}`, async t => {
     const f = await enter(t);
     openShot("script-shot");
     filter("all");
@@ -399,6 +400,20 @@ for (const held of [false, true]) {
     const release = held ? hold(t) : () => {};
     type(selector, "Jetty");
     click(shotAction("rename-save", "script-shot"));
+    if (!held) {
+      await exchange(f, "local-first");
+      const read = doc => [shot(doc, "script-shot").name, doc.rows[0].visualText];
+      copies(f, read, ["Jetty", visualText.replace("Pier", "Jetty")]);
+      assert.deepEqual(warnings(f.show), []);
+      assert.equal(find(selector), null);
+      assert.equal(f.local.commands.undo().kind, "written");
+      await exchange(f, "local-first");
+      copies(f, read, ["Pier", visualText]);
+      assert.equal(f.local.commands.redo().kind, "written");
+      await exchange(f, "local-first");
+      copies(f, read, ["Jetty", visualText.replace("Pier", "Jetty")]);
+      return;
+    }
     for (const redraw of [() => {}, runBrollRefresh, () => { release(); runBrollRefresh(); }]) {
       redraw();
       assert.deepEqual(warnings(f.show), [refused]);
@@ -605,3 +620,113 @@ for (const reply of [false, true]) for (const order of orders) {
     assert.equal(currentDocument().rows[1].audioText, "Second");
   });
 }
+
+test("dismissing a filtered rename lets a new rename use the peer's latest line", async t => {
+  const f = await enter(t);
+  openShot("script-shot");
+  filter("all");
+  const rename = () => {
+    click(shotAction("menu", "script-shot"));
+    click(shotAction("rename", "script-shot"));
+  };
+  rename();
+  const selector = '#broll-panel .broll-rename-input[data-id="script-shot"]';
+  type(selector, "Jetty");
+  filter("shot");
+  const point = f.peer.commands.anchorText({ beat: "r1", cell: "visual" }, 6);
+  assert.equal(point.kind, "anchored");
+  assert.equal(f.peer.commands.typeText(point.range, " at dusk", {}).kind, "written");
+  await exchange(f, "peer-first");
+  runBrollRefresh();
+  assert.deepEqual(strip("#broll-panel"), ["Jetty"]);
+  dismiss("#broll-panel");
+  filter("all");
+  assert.equal(find(selector), null);
+  rename();
+  assert.equal(need(selector).value, "Pier at dusk");
+  type(selector, "Promenade");
+  click(shotAction("rename-save", "script-shot"));
+  await exchange(f, "local-first");
+  copies(f, doc => doc.rows[0].visualText, visualText.replace("Pier", "Promenade"));
+  assert.deepEqual(warnings(f.show), []);
+});
+
+for (const surface of ["panel", "inspector"]) test(`a retained ${surface} rename checks the line from when the draft began`, async t => {
+  const f = await enter(t);
+  const inspector = surface === "inspector";
+  const selector = inspector ? "#workspace .broll-insp-rename-input" : '#broll-panel .broll-rename-input[data-id="script-shot"]';
+  const choose = id => inspector ? openWorkspaceInspector(id) : click(shotAction("expand", id));
+  const rename = () => {
+    if (inspector) click('#workspace [data-act="rename"]');
+    else {
+      click(shotAction("menu", "script-shot"));
+      click(shotAction("rename", "script-shot"));
+    }
+  };
+  if (inspector) {
+    openWorkspace("production", "broll");
+    t.after(() => closeWorkspace());
+    choose("script-shot");
+  } else {
+    openShot("script-shot");
+    filter("all");
+  }
+  rename();
+  type(selector, "Jetty");
+  choose("b1");
+  assert.equal(find(selector), null);
+  const point = f.peer.commands.anchorText({ beat: "r1", cell: "visual" }, 6);
+  assert.equal(point.kind, "anchored");
+  assert.equal(f.peer.commands.typeText(point.range, " at dusk", {}).kind, "written");
+  await exchange(f, "peer-first");
+  runBrollRefresh();
+  choose("script-shot");
+  rename();
+  assert.equal(need(selector).value, "Jetty");
+  const save = () => click(inspector ? '#workspace .broll-insp-rename button[type="submit"]' : shotAction("rename-save", "script-shot"));
+  save();
+  await exchange(f, "local-first");
+  copies(f, doc => doc.rows[0].visualText, visualText + " at dusk");
+  assert.equal(need(selector).value, "Jetty");
+  assert.equal(f.local.commands.undo().kind, "unchanged");
+  assert.deepEqual(warnings(f.show), ["This line changed. Try replacing again."]);
+  if (inspector) click('#workspace [data-act="rename-cancel"]');
+  else key(need(selector), "Escape");
+  rename();
+  assert.equal(need(selector).value, "Pier at dusk");
+  type(selector, "Promenade");
+  save();
+  await exchange(f, "local-first");
+  copies(f, doc => doc.rows[0].visualText, visualText.replace("Pier", "Promenade"));
+});
+
+for (const where of ["prefix", "name"]) test("a peer edits the " + where + " during a script-shot rename", async t => {
+  const f = await enter(t);
+  openShot("script-shot");
+  filter("all");
+  click(shotAction("menu", "script-shot"));
+  click(shotAction("rename", "script-shot"));
+  const selector = '#broll-panel .broll-rename-input[data-id="script-shot"]';
+  type(selector, "Jetty");
+  const point = f.peer.commands.anchorText({ beat: "r1", cell: "visual" }, where === "prefix" ? 0 : 6);
+  assert.equal(point.kind, "anchored");
+  assert.equal(f.peer.commands.typeText(point.range, where === "prefix" ? "VFX / " : " at dusk", {}).kind, "written");
+  changeShot(f, "script-shot", "shot");
+  await exchange(f, "peer-first");
+  runBrollRefresh();
+  assert.equal(need(selector).value, "Jetty");
+  click(shotAction("rename-save", "script-shot"));
+  await exchange(f, "local-first");
+  const read = doc => [doc.rows[0].visualText, shot(doc, "script-shot").status];
+  if (where === "name") {
+    copies(f, read, [visualText + " at dusk", "shot"]);
+    assert.equal(need(selector).value, "Jetty");
+    assert.equal(f.local.commands.undo().kind, "unchanged");
+    assert.deepEqual(warnings(f.show), ["This line changed. Try replacing again."]);
+  } else {
+    copies(f, read, ["VFX / " + visualText.replace("Pier", "Jetty"), "shot"]);
+    assert.equal(f.local.commands.undo().kind, "written");
+    await exchange(f, "local-first");
+    copies(f, read, ["VFX / " + visualText, "shot"]);
+  }
+});

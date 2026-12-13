@@ -106,7 +106,8 @@ function setFilter(id: unknown) {
 }
 
 let openId: string | null = null;
-let renamingId: string | null = null;
+let renameTarget: BrollEntry | null = null;
+const renameDrafts = new Map<string, BrollEntry>();
 let addingPersonFor: string | null = null;
 let editingLocFor: string | null = null;
 let editingRefFor: string | null = null;
@@ -415,7 +416,7 @@ function checkHtml(e: PanelShot) {
 
 function rowHtml(e: PanelShot, starts: Record<string, number>) {
   const id = escapeHtml(e.id);
-  const open = openId === e.id || renamingId === e.id;
+  const open = openId === e.id || renameTarget?.id === e.id;
   return '<div class="broll-row' + (e.status === "shot" ? ' is-shot' : '') + (e.reshoot ? ' is-flagged' : '') +
       (selection[e.id] ? ' is-selected' : '') + (open ? ' is-open' : '') + (e.orphaned ? ' is-orphaned' : '') +
       '" data-id="' + id + '" aria-selected="' + (selection[e.id] ? 'true' : 'false') + '">' +
@@ -463,7 +464,7 @@ function statusFieldHtml(e: PanelShot) {
 
 function cardHtml(e: PanelShot, starts: Record<string, number>) {
   const id = escapeHtml(e.id);
-  const renaming = renamingId === e.id;
+  const renaming = renameTarget?.id === e.id;
 
   const when = startOf(e, starts);
   const beat = e.rowId
@@ -682,7 +683,10 @@ function sameSharedLife(): boolean {
   const shared = sharedRegistryLife(), epoch = shared ? (ports as PanelPortUse).lifetime.epoch() : 0;
   const same = shared !== null && typedLife !== null && typedLife.ports === ports && typedLife.shared === shared && typedLife.epoch === epoch;
   typedLife = shared ? { ports, shared, epoch } : null;
-  if (!same) typed().clear();
+  if (!same) {
+    typed().clear();
+    renameDrafts.clear();
+  }
   return same;
 }
 
@@ -1055,21 +1059,22 @@ function commitLocation(input: PanelInput) {
 
 function renameSave(id: string): TypedSave {
   return (text, quiet) => {
-    const e = entryById(id);
+    const e = renameTarget?.id === id ? renameTarget : entryById(id);
     if (!e) return plainText(text).trim() ? "gone" : "saved";
     const next = cappedText(text, BROLL_NAME_MAX);
     const run = next && next !== e.name ? (ports as PanelPortUse).records.renameBrollInScript(e, next, quiet) : null;
     if (run?.held) return heldWrite(run);
-    if (renamingId === id) renamingId = null;
+    if (renameTarget?.id === id) renameTarget = null;
     return "saved";
   };
 }
 
 function renameShot(id: string | null, box: PanelInput | null, groupKey: string | null = groupKeyOf(box)) {
-  if (!sharedRegistryLife()) renamingId = null;
+  if (!sharedRegistryLife()) renameTarget = null;
   (ports as PanelPortUse).undo.breakCoalescing();
   const wrote = box && id !== null ? typed().submit("broll-rename-input", id, box.value, renameSave(id)) : "saved";
-  if (!isHeld(wrote)) renamingId = null;
+  if (wrote === "saved") clearRename(id);
+  else if (!isHeld(wrote)) renameTarget = null;
   renderBrollViews();
   if (!isHeld(wrote)) return;
   const panel = document.getElementById("broll-panel");
@@ -1087,10 +1092,13 @@ function personSave(id: string): TypedSave {
   };
 }
 
-function cancelRename(id: string | null) {
+function clearRename(id: string | null) {
   for (const box of document.querySelectorAll<PanelInput>('.broll-rename-input[data-id="' + cssAttr(id) + '"]')) box.value = box.defaultValue;
-  if (id !== null) typed().drop("broll-rename-input", id);
-  renamingId = null;
+  if (id !== null) {
+    typed().drop("broll-rename-input", id);
+    renameDrafts.delete(id);
+  }
+  renameTarget = null;
 }
 
 function deletable(e: PanelShot): boolean {
@@ -1135,7 +1143,7 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
       return;
     }
     openId = openId === id ? null : id;
-    renamingId = null; editingLocFor = null; editingRefFor = null; addingPersonFor = null;
+    renameTarget = null; editingLocFor = null; editingRefFor = null; addingPersonFor = null;
     renderBrollViews();
   } else if (action === "broll-reshoot-toggle") {
     const rec = brollRecord(id);
@@ -1173,7 +1181,9 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
   } else if (action === "broll-rename") {
     const groupKey = groupKeyOf(btn);
     menuFor = null;
-    renamingId = id;
+    const retained = id && typed().draft("broll-rename-input", id) !== null ? renameDrafts.get(id) : null;
+    renameTarget = retained ?? entryById(id) ?? null;
+    if (renameTarget) renameDrafts.set(renameTarget.id, renameTarget);
     openId = id;
     renderBrollViews();
     const input = queryInGroup(root, groupKey, '.broll-rename-input[data-id="' + cssAttr(id) + '"]');
@@ -1183,7 +1193,7 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
     renameShot(id, scope.querySelector<HTMLInputElement>('.broll-rename-input[data-id="' + cssAttr(id) + '"]') ||
       root.querySelector<HTMLInputElement>('.broll-rename-input[data-id="' + cssAttr(id) + '"]'));
   } else if (action === "broll-rename-cancel") {
-    cancelRename(renamingId);
+    clearRename(renameTarget?.id ?? null);
     renderBrollViews();
   } else if (action === "broll-delete") {
     deleteShot(id);
@@ -1245,6 +1255,10 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
       for (const box of draftBoxes(root, draft, true)) { box.value = box.defaultValue; box.removeAttribute("data-unsaved"); }
     }
     typed().dismiss(draft.box, draft.record);
+    if (draft.box === "broll-rename-input") {
+      renameDrafts.delete(draft.record);
+      if (renameTarget?.id === draft.record) renameTarget = null;
+    }
     renderBrollViews();
   } else {
     onBrollPageAction(action, btn, exportAs);
@@ -1308,7 +1322,7 @@ function onBrollKeydown(e: PanelEvent, root: HTMLElement) {
       else if (menuFor) { refocus = '[data-action="broll-menu"][data-id="' + cssAttr(menuFor) + '"]'; menuFor = null; }
       else if (t.classList.contains("broll-loc-input")) editingLocFor = null;
       else if (t.classList.contains("broll-ref-input")) editingRefFor = null;
-      else if (t.classList.contains("broll-rename-input")) cancelRename(t.getAttribute("data-id"));
+      else if (t.classList.contains("broll-rename-input")) clearRename(t.getAttribute("data-id"));
       else if (t.classList.contains("broll-person-input")) { t.value = t.defaultValue; typed().drop("broll-person-input", t.getAttribute("data-id") ?? ""); addingPersonFor = null; }
       else if (t.id === "broll-bulk-input") closeBulkInput();
       else if (!onPage && Object.keys(selection).length) clearSelection();
@@ -1422,7 +1436,7 @@ export function mountBrollPanel(exportPort: BrollPanelEventsPorts) {
       render: renderBrollViews,
       refresh: runBrollRefresh,
       reset: function () {
-        openId = null; renamingId = null; addingPersonFor = null;
+        openId = null; renameTarget = null; addingPersonFor = null;
         editingLocFor = null; editingRefFor = null;
         groupMenuOpen = false; menuFor = null;
         clearSelection();
@@ -1578,13 +1592,14 @@ function onBrollPageAction(action: string | null, btn: HTMLElement, exportAs: Br
 
 function resetPanelDocumentState(): void {
   openId = null;
-  renamingId = null;
+  renameTarget = null;
   addingPersonFor = null;
   editingLocFor = null;
   editingRefFor = null;
   brollPanelClosed();
   clearSelection();
   typed().clear();
+  renameDrafts.clear();
   typedLife = null;
   const add = document.querySelector<HTMLInputElement>("#broll-add-input");
   if (add) {
