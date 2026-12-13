@@ -13,6 +13,7 @@ const ATTR = "data-splitpage-flow";
 
 export function hasFlowClipboardData(data: Pick<DataTransfer, "types" | "getData">): boolean {
   if (data.types.includes(MIME) || data.types.includes(BEATS_MIME)) return true;
+  if (!data.types.includes("text/html")) return false;
   const html = data.getData("text/html");
   return html.includes(ATTR) || html.includes(BEATS_ATTR);
 }
