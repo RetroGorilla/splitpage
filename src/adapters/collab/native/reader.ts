@@ -13,6 +13,7 @@ import type { DocumentShape } from "../../../core/document/validated.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts } from "./inline.ts";
+import { NativeVisualSpans } from "./visual-spans.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { isNativeSeparatorKey, NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf } from "./join-separators.ts";
 import { readNativePackaging, readNativePackagingRecords } from "./packaging-records.ts";
@@ -351,7 +352,8 @@ export class NativeScriptReader {
   private shotLines: { readonly plan: ReturnType<typeof nativeShotLinePlan>; readonly seeded: ReadonlySet<string> } | undefined;
   private closeClaims: ReturnType<typeof nativeBrollClaims> | undefined;
   private shotFold?: ReturnType<typeof foldNativeBrollRecords> | undefined;
-  private visualDeltas = new WeakMap<Y.Text, readonly NativeDeltaItem[]>();
+  private readonly visualSpans = new NativeVisualSpans();
+  private readonly dirtyVisuals: Set<string>;
   private readonly visualLayouts = new WeakMap<Y.Text, NativeBrollCellLayout>();
   private readonly visualClaimRows = new Set<string>();
   private readonly anchorsByRow = new Map<string, Set<string>>();
@@ -382,6 +384,7 @@ export class NativeScriptReader {
 
   constructor(roots: NativeRoots, watch: NativeWatch) {
     this.roots = roots;
+    this.dirtyVisuals = new Set(roots.visuals.keys());
     const observe = <Event>(type: Y.AbstractType<Event>, listener: DeepListener): void => { this.detach.push(watch(type, listener)); };
     observe(roots.segments, events => {
       for (const event of events) {
@@ -407,16 +410,10 @@ export class NativeScriptReader {
     observe(roots.visuals, events => {
       for (const event of events) {
         const [beat] = event.path;
-        if (typeof beat === "string") {
-          this.dirtyBeats.add(beat);
-          const visual = roots.visuals.get(beat);
-          if (visual instanceof Y.Text) this.visualDeltas.delete(visual);
-        } else {
+        if (typeof beat === "string") this.dirtyVisuals.add(beat);
+        else {
           this.structural = true;
-          for (const key of event.keys.keys()) {
-            this.dirtyBeats.add(key);
-            this.visualClaimRows.delete(key);
-          }
+          for (const key of event.keys.keys()) this.dirtyVisuals.add(key);
         }
       }
     });
@@ -437,8 +434,7 @@ export class NativeScriptReader {
       this.shotLines = undefined;
       if (!events.some(event => event.path.length === 0 || event.path.length === 1 && [...event.keys.keys()].some(nativeBrollClaimField))) return;
       this.closeClaims = undefined;
-      this.visualDeltas = new WeakMap();
-      for (const beat of this.visualClaimRows) this.dirtyBeats.add(beat);
+      for (const beat of this.visualClaimRows) this.dirtyVisuals.add(beat);
     });
   }
 
@@ -508,6 +504,10 @@ export class NativeScriptReader {
 
   private sync(): void {
     if (this.closed) throw new Error("The script reader is closed");
+    if (this.dirtyVisuals.size) {
+      for (const beat of this.dirtyVisuals) this.parseVisual(beat);
+      this.dirtyVisuals.clear();
+    }
     if (!this.structural && !this.dirtySegments.size && !this.dirtyBeats.size && !this.dirtyHeadings.size) return;
     this.reparse();
     const refresh = this.structural || this.galleriesChanged;
@@ -757,7 +757,7 @@ export class NativeScriptReader {
       return { block, rank: previous ?? "", bound, index };
     });
     keyed.sort((left, right) => left.rank < right.rank ? -1 : left.rank > right.rank ? 1 : left.index - right.index);
-    return keyed.filter(({ block }) => block.shown);
+    return this.visualSpans.orderTies(keyed).filter(({ block }) => block.shown);
   }
 
   private nameOf(id: string): string {
@@ -920,19 +920,35 @@ export class NativeScriptReader {
 
   brollClaims() { return this.closeClaims ??= nativeBrollClaims(this.roots.shots); }
 
-  visualItems(beat: string): readonly NativeDeltaItem[] {
+  private parseVisual(beat: string): void {
     const text = this.roots.visuals.get(beat);
-    if (!(text instanceof Y.Text)) return [];
-    const cached = this.visualDeltas.get(text);
-    if (cached) return cached;
+    if (!(text instanceof Y.Text)) {
+      this.visualClaimRows.delete(beat);
+      this.visualSpans.update(beat, undefined, [], this.dirtyBeats);
+      return;
+    }
     const stored = text.toDelta() as NativeDeltaItem[];
     const layout = readNativeBrollLayout(stored, this.visualLayouts.get(text));
     this.visualLayouts.set(text, layout);
     const items = projectNativeBrollCell(stored, this.brollClaims(), layout);
-    this.visualDeltas.set(text, items);
     if (layout.embeds.length) this.visualClaimRows.add(beat);
     else this.visualClaimRows.delete(beat);
-    return items;
+    if (this.visualSpans.update(beat, text, items, this.dirtyBeats)) this.structural = true;
+  }
+
+  visualCells(beat: string) {
+    this.sync();
+    return this.visualSpans.cells(beat);
+  }
+
+  visualOwner(text: Y.AbsolutePosition["type"], index: number, assoc: number) {
+    this.sync();
+    return this.visualSpans.owner(text, index, assoc);
+  }
+
+  visualItems(beat: string): readonly NativeDeltaItem[] {
+    const cells = this.visualSpans.cells(beat);
+    return cells.length === 1 && cells[0] ? cells[0].items : cells.flatMap(cell => cell.items);
   }
 
   projectedSeams(row: string, visual: boolean): readonly NativeProjectedSeam[] {

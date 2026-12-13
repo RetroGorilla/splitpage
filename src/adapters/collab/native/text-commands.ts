@@ -144,9 +144,7 @@ function liveCells(script: NativeScript, target: NativeTextTarget, segments: Par
   const places = script.reader.narrationSpans(target.beat);
   if (!places.length) return [];
   if (target.cell === "visual") {
-    const visual = script.roots.visuals.get(target.beat);
-    return script.reader.beatBoundary(target.beat) && visual instanceof Y.Text
-      ? [{ text: visual, start: 0, end: visual.length, items: script.reader.visualItems(target.beat) }] : [];
+    return script.reader.beatBoundary(target.beat) ? [...script.reader.visualCells(target.beat)] : [];
   }
   const cells: LiveCell[] = [], own = script.reader.beatBoundary(target.beat);
   for (const place of places) {
@@ -185,7 +183,10 @@ function shownPosition(cells: readonly LiveCell[], offset: number, name: boolean
     const view = name ? null : views?.get(cell.items) ?? nativeCellView(cell.items);
     if (view) views?.set(cell.items, view);
     const size = view?.length ?? cell.end - cell.start;
-    if (offset > size) { offset -= size; continue; }
+    if (offset > size || offset === size && part + 1 < cells.length && cell.items.at(-1)?.attributes?.visualJoin) {
+      offset -= size;
+      continue;
+    }
     if (splitsPair(view?.text ?? storedText(cell.items), offset)) return null;
     return { text: cell.text, index: cell.start + (view ? nativeStoredOffset(view, offset) : offset), part, offset, cell, view };
   }
@@ -223,7 +224,7 @@ function livePieces(cells: readonly LiveCell[], first: number, last: number, fro
 }
 
 function visibleVisualPieces(piece: NativeLivePiece): NativeLivePiece[] {
-  const folded = nativeCellView(piece.items).foldedBroll;
+  const folded = nativeCellView(piece.items).foldedUnits;
   if (!folded) return [piece];
   const split: NativeLivePiece[] = [];
   let from = piece.from;
@@ -660,8 +661,9 @@ function replayUndoEndpoint(script: NativeScript, { target, position, separator 
   if (!at) return null;
   const { cell } = target;
   let { beat } = target;
-  if (cell === "narration") {
-    const owner = script.reader.narrationOwner(at.type, at.index, position.assoc);
+  if (cell === "narration" || cell === "visual") {
+    const owner = cell === "visual" ? script.reader.visualOwner(at.type, at.index, position.assoc)
+      : script.reader.narrationOwner(at.type, at.index, position.assoc);
     // why: a boundary or deleted unit alone cannot establish that the anchor followed text into a different beat
     if (!owner || (owner.beat !== beat && (!owner.inside || unitGone(position, script.doc)))) return null;
     beat = owner.beat;
@@ -702,13 +704,14 @@ export function resolveNativeUndoSelection(script: NativeScript, recorded: Nativ
   return Object.freeze({ anchor, head: samePoint ? anchor : head });
 }
 
-export function deleteNativePieces(live: NativeLiveRange, added = 0, foldedBroll?: readonly number[]): void {
+export function deleteNativePieces(live: NativeLiveRange, added = 0, foldedUnits?: readonly number[]): void {
   for (const piece of live.pieces.toReversed()) {
     if (piece.until <= piece.from) continue;
     const shift = piece.text === live.text && piece.from >= live.from ? added : 0;
     let until = piece.until;
     // why: editing beside the visible label must keep the other writer's label available for Undo
-    if (foldedBroll) for (const offset of foldedBroll.toReversed()) {
+    const folded = piece === live.pieces[0] ? foldedUnits : nativeCellView(piece.items).foldedUnits;
+    if (folded) for (const offset of folded.toReversed()) {
       const at = piece.start + offset;
       if (at < piece.from || at >= until) continue;
       if (at + 1 < until) piece.text.delete(at + 1 + shift, until - at - 1);
@@ -776,7 +779,7 @@ export function replaceNativeText(script: NativeScript, range: NativeTextRange, 
     if (dormant) for (const piece of dormant.pieces) piece.text.format(piece.from, piece.until - piece.from, { cue: null });
     const end = writeNativeRuns(script.doc, live.text, live.from, prepared, nativeLeftAt(view, live.from - live.start));
     const added = end - live.from;
-    deleteNativePieces(live, added, checked.target.cell === "visual" ? view.foldedBroll : undefined);
+    deleteNativePieces(live, added, checked.target.cell === "visual" ? view.foldedUnits : undefined);
     if (dormant?.markedInsertion) live.text.format(live.from, added, { cue: null });
     if (encoded && updateStamp) writeNativeEditStamp(script, checked.target.beat, encoded);
     if (afterWrite) {

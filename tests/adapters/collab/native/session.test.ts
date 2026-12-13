@@ -304,6 +304,50 @@ test("a deleted shared close cannot hide a stored surviving shot behind a derive
   assert.equal(second.document().brollShots[0]?.notes, "Keep this note");
 });
 
+for (const line of ["B-roll: Desk", "B-roll:Desk"]) for (const offset of [0, 1, 2]) {
+  test(`Visual split at ${offset} keeps one label after concurrent closes of ${line}`, t => {
+    const { first, second, sync } = offlineBroll(t, line);
+    for (const copy of [first, second]) written(copy.commands.closeBroll("A"));
+    sync();
+    const before = first.document(), visual = before.rows[0]?.visualText;
+    assert.ok(visual);
+    const key = visual.slice(0, visual.indexOf("</span>") + 7);
+    assert.equal(visual, key + " Desk");
+    written(first.commands.splitVisual("A", visual, offset, offset));
+    sync();
+    const after = first.document();
+    assert.deepEqual(after.rows.slice(0, 2).map(row => row.visualText),
+      offset === 0 ? ["", visual] : offset === 1 ? [key, " Desk"] : [key + " ", "Desk"]);
+    assert.deepEqual(after.brollShots, before.brollShots);
+    written(first.commands.undo());
+    sync();
+    assert.deepEqual(first.document(), before);
+    written(first.commands.redo());
+    sync();
+    assert.deepEqual(first.document(), after);
+  });
+}
+
+for (const line of ["B-roll: Desk", "B-roll:Desk"]) for (const end of [1, 2]) {
+  test(`a Visual split deleting the folded label of ${line} through ${end} does not expose the peer label`, t => {
+    const { first, second, sync } = offlineBroll(t, line);
+    for (const copy of [first, second]) written(copy.commands.closeBroll("A"));
+    sync();
+    const before = first.document(), visual = before.rows[0]?.visualText;
+    assert.ok(visual);
+    written(first.commands.splitVisual("A", visual, 0, end));
+    sync();
+    const after = first.document();
+    assert.deepEqual(after.rows.slice(0, 2).map(row => row.visualText), ["", end === 1 ? " Desk" : "Desk"]);
+    written(first.commands.undo());
+    sync();
+    assert.deepEqual(first.document(), before);
+    written(first.commands.redo());
+    sync();
+    assert.deepEqual(first.document(), after);
+  });
+}
+
 test("a named close wins over an empty close and keeps a same-name list shot separate", t => {
   const { first, second, sync } = offlineBroll(t, "B-roll: ");
   const list = first.commands.changeRegistry({ kind: "create", collection: "shots", fields: { name: "Desk" } });

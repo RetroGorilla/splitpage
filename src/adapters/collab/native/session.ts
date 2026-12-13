@@ -16,7 +16,7 @@ import { convertToNativeScript } from "./convert.ts";
 import type { NativeConversionPorts } from "./convert.ts";
 import { changeNativeTag, completeNativeNarrationTag, formatNativeCue, formatNativeText, labelNativeVisual } from "./format-commands.ts";
 import { createNativeHeading, removeNativeHeading, renameNativeHeading, restoreNativeHeading } from "./heading-commands.ts";
-import { createFirstNativeBeat, insertNativeBeatAdjacent, putBackNativeBeat } from "./insert-commands.ts";
+import { createFirstNativeBeat, insertNativeBeatAdjacent, putBackNativeBeat, splitNativeVisual } from "./insert-commands.ts";
 import { compareNativeOfflineNotice } from "./offline-notice.ts";
 import { nativeHistoryOutline, openNativePendingEdits } from "./pending-edits.ts";
 import type { NativePendingEditsData } from "./pending-edits.ts";
@@ -398,14 +398,36 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   }
 
   function presenceVisual(row: string) {
-    const text = script.roots.visuals.get(row);
-    if (!script.reader.beatBoundary(row) || !(text instanceof Y.Text)) return null;
-    return { text, view: nativeCellView(script.reader.visualItems(row)) };
+    if (!script.reader.beatBoundary(row)) return null;
+    const parts = script.reader.visualCells(row).map(cell => ({ ...cell, view: nativeCellView(cell.items) }));
+    const length = parts.reduce((total, part) => total + part.view.length, 0);
+    function point(offset: number, assoc: 0 | -1) {
+      for (const [index, { text, start, items, view }] of parts.entries()) {
+        const next = index + 1 < parts.length && items.at(-1)?.attributes?.visualJoin;
+        if (offset < view.length || offset === view.length && !next) {
+          return Y.createRelativePositionFromTypeIndex(text, start + nativeStoredOffset(view, offset), assoc);
+        }
+        offset -= view.length;
+      }
+      return null;
+    }
+    function offset(at: Pick<Y.AbsolutePosition, "type" | "index">) {
+      let shown = 0;
+      for (const { text, start, end, view } of parts) {
+        if (at.type === text && at.index >= start && at.index <= end) {
+          return shown + view.ends.filter(unit => unit <= at.index - start).length;
+        }
+        shown += view.length;
+      }
+      return null;
+    }
+    return { point, offset, length };
   }
 
   const commands = Object.freeze({
     createFirstBeat: bindCompound(createFirstNativeBeat),
     insertAdjacentBeat: bindCompound(insertNativeBeatAdjacent),
+    splitVisual: bindCompound(splitNativeVisual),
     anchorText: bindCommand((script: NativeScript, target: NativeTextTarget, from: number, to?: number, purpose?: "buffered-typing") =>
       anchorNativeText(script, target, from, to, purpose), script, false, "none").run,
     typeText: bind((script: NativeScript, range: NativeTextRange, text: string, marks: Marks, stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
@@ -553,12 +575,11 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
         script.guardSharedCallback(() => {
           retained = null;
           const selection = read(), visual = selection && presenceVisual(row);
-          if (!selection || !visual || Math.max(selection.anchor, selection.head) > visual.view.length) return;
-          const at = (offset: number, assoc: 0 | -1) =>
-            Y.createRelativePositionFromTypeIndex(visual.text, nativeStoredOffset(visual.view, offset), assoc);
+          if (!selection || !visual || Math.max(selection.anchor, selection.head) > visual.length) return;
+          const at = visual.point;
           const anchor = at(selection.anchor, selection.anchor < selection.head ? 0 : -1);
           const head = selection.anchor === selection.head ? anchor : at(selection.head, selection.head < selection.anchor ? 0 : -1);
-          retained = [anchor, head];
+          if (anchor && head) retained = [anchor, head];
         });
       };
       doc.on("beforeTransaction", capture);
@@ -571,7 +592,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
           if (!positions || !visual) return null;
           const offset = (point: Y.RelativePosition) => {
             const at = Y.createAbsolutePositionFromRelativePosition(point, doc);
-            return at?.type === visual.text ? visual.view.ends.filter(end => end <= at.index).length : null;
+            return at ? visual.offset(at) : null;
           };
           const anchor = offset(positions[0]), head = offset(positions[1]);
           return anchor === null || head === null ? null : { anchor, head };
@@ -596,8 +617,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
         try {
           if (side === "audioText") return presencePointOf(script.reader.narrationPaint(row, false)(offset, assoc));
           const visual = presenceVisual(row);
-          if (!visual || offset > visual.view.length) return null;
-          return presencePointOf(Y.createRelativePositionFromTypeIndex(visual.text, nativeStoredOffset(visual.view, offset), assoc));
+          return presencePointOf(visual?.point(offset, assoc) ?? null);
         } catch { return null; }
       });
     },
@@ -609,7 +629,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
           if (!position) return null;
           if (side === "audioText") return script.reader.narrationOffset(row, position);
           const visual = presenceVisual(row);
-          return visual && position.type === visual.text ? visual.view.ends.filter(unit => unit <= position.index).length : null;
+          return visual?.offset(position) ?? null;
         } catch { return null; }
       });
     },

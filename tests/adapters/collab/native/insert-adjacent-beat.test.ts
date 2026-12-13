@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
+import { splitBeatCommand, textCut } from "../../../../src/application/commands/split-join.ts";
+import { scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
 import { addBeatCommand } from "../../../../src/application/commands/rows.ts";
 import { createSessionCapabilities } from "../../../../src/application/session/capabilities.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
@@ -25,6 +27,60 @@ seed.doc.destroy();
 const ids = (copy: ReturnType<typeof noticeCopy>) => copy.document().rows.map(row => row.id);
 const allowed = () => ({ allowed: true } as const);
 const capability = createSessionCapabilities("standalone", { edit: allowed, comment: allowed });
+
+for (const [left, right, from, to] of [
+  ["", "", 0, 0], ["Wide", "", 0, 0], ["Wide", "", 4, 4], ["Wide", "", 1, 3],
+  ["<strong>Wide</strong><br>shot", "", 2, 2],
+  ['A <span class="broll-key" data-broll-id="S1" contenteditable="false">B-roll:</span> lamp', "", 2, 2],
+  ['A <span class="tag-anchor" data-tag-cat="prop" data-tag-name="lamp" contenteditable="false">lamp</span>', "", 4, 4],
+  ['Go <a class="video-embed-card" href="https://youtu.be/abc" contenteditable="false">Watch</a>', "", 2, 2],
+  ["Wide", "shot", 2, 2], ["Wide", "shot", 4, 4], ["Wide", "shot", 5, 5],
+  ["Wide", "shot", 6, 6], ["Wide", "shot", 1, 7]
+] as const) {
+  test(`Visual split matches standalone at ${from}..${to} in ${left} / ${right}`, t => {
+    const source = structureScript({ A: "Alpha", B: "Beta", C: "Gamma" }, { B: right });
+    assert.ok(source.rows[0]);
+    source.rows[0].visualText = left;
+    const script = convertedScript(source);
+    const writer = noticeCopy(Y.encodeStateAsUpdate(script.doc), 2);
+    script.doc.destroy();
+    t.after(writer.close);
+    if (right) assert.equal(writer.commands.joinRow("B", "A", " ").kind, "written");
+    const before = writer.document(), visual = before.rows[0]?.visualText ?? "";
+    if (left.includes("video-embed-card")) assert.match(visual, /video-embed-card/);
+    else assert.equal(visual, right ? left + "<br>" + right : left);
+    const result = writer.commands.splitVisual("A", visual, from, to, stamp);
+    assert.equal(result.kind, "written");
+    const standalone = migrateRows(structuredClone({ ...before, rows: before.rows.map(row => ({ ...row, visualText: "" })) }));
+    assert.ok(standalone.rows[0]);
+    standalone.rows[0].visualText = visual;
+    const command = splitBeatCommand("A", "visualText", textCut(from, to), result.created, {
+      cells: scriptCellOf, editor: { name: () => stamp.by }, clock: { nowIso: () => stamp.at }
+    });
+    const plan = command.plan(standalone, capability);
+    assert.ok(plan && "apply" in plan && plan.apply);
+    plan.apply(standalone);
+    const after = writer.document();
+    assert.deepEqual(after.rows.map(row => row.visualText), standalone.rows.map(row => row.visualText));
+    assert.deepEqual(after.rows.map(row => [row.id, row.audioText, row.status, row.updatedBy, row.updatedAt]),
+      standalone.rows.map(row => [row.id, row.audioText, row.status, row.updatedBy, row.updatedAt]));
+    assert.equal(writer.commands.undo().kind, "written");
+    assert.deepEqual(writer.document(), { ...before, rows: before.rows.map(row => row.id === "A"
+      ? { ...row, updatedBy: stamp.by, updatedAt: stamp.at } : row) });
+    assert.equal(writer.commands.redo().kind, "written");
+    assert.deepEqual(writer.document(), after);
+  });
+}
+
+test("Visual split refuses stale or invalid text without a partial beat", t => {
+  const writer = noticeCopy(bytes, 2);
+  t.after(writer.close);
+  const original = writer.encodeState();
+  for (const [expected, from, to] of [["Lost", 2, 2], ["Look", 3, 2], ["Look", -1, 0], ["Look", 1, 6]] as const) {
+    assert.equal(writer.commands.splitVisual("B", expected, from, to).kind, "refused");
+    assert.deepEqual(writer.encodeState(), original);
+  }
+});
 
 for (const [anchor, side, left, right, index] of [
   ["A", "above", "first", "A", 0],
