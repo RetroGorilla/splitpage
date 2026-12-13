@@ -932,6 +932,51 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
   });
 
+  for (const shared of [false, true]) for (const delayed of [false, true]) for (const visual of [false, true]) {
+    test(name + ": Undo restores the typed word after autocorrection " + JSON.stringify({ shared, delayed, visual }), async t => {
+      const field = visual ? "visualText" : "audioText";
+      adoptReplacement(migrateRows({ title: "Correction", rows: [{ id: "r1", audioText: "Line", [field]: "Say " }] }));
+      if (shared) {
+        assert.deepEqual(await hook.enter(), { ok: true });
+        t.after(cleanSession);
+      }
+      const view = kind.open(t);
+      if (visual && name === "Writer") view.flow.openVisual("r1");
+      const host = () => visual ? document.querySelector(name === "Writer" ? ".wr-flow-visual-text"
+        : '#rows .cell-editable[data-id="r1"][data-field="visualText"]') : kind.host("r1");
+      const target = () => visual ? host() : kind.surface();
+      const caret = at => {
+        if (!visual) kind.caret(view, "r1", at);
+        else { host().focus(); setCellSelection(host(), at); }
+      };
+      function input(inputType, data, from, to) {
+        const start = posToDom(host(), from), end = posToDom(host(), to), range = document.createRange();
+        range.setStart(start.node, start.offset);
+        range.setEnd(end.node, end.offset);
+        const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType, data });
+        Object.defineProperty(event, "getTargetRanges", { value: () => [range] });
+        if (!target().dispatchEvent(event)) return;
+        assert.equal(shared, false);
+        const text = host().textContent;
+        host().textContent = text.slice(0, from) + data + text.slice(to);
+        caret(from + data.length);
+        host().dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType, data }));
+      }
+      caret(4);
+      for (const [index, letter] of [..."teh"].entries()) input("insertText", letter, 4 + index, 4 + index);
+      if (delayed) await flushed();
+      assert.equal(host().textContent, "Say teh");
+      input("insertReplacementText", "the", 4, 7);
+      input("insertText", "!", 7, 7);
+      for (const [key, expected] of [["", "Say the!"], ["z", "Say the"], ["z", "Say teh"], ["y", "Say the"], ["y", "Say the!"]]) {
+        if (key) assert.equal(press(target(), key), true);
+        await flushed();
+        assert.equal(hook.read().app.rows[0][field], expected);
+        if (shared) assert.equal(hook.read().peer.rows[0][field], expected);
+      }
+    });
+  }
+
   test(name + ": spelling correction keeps the comment on the corrected word through sync, Undo and Redo", async t => {
     const marked = 'Say <span class="cmt-anchor" data-cmt="c1">teh</span> now';
     adoptReplacement(migrateRows({

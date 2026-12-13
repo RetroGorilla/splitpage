@@ -2355,7 +2355,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       if (!text) return;
     }
     const buffered = draft;
-    if (buffered && !buffered.deletion && insideDraft(buffered, cell, selection)) {
+    const correction = !isTitle && input.inputType === "insertReplacementText" && selection.from !== selection.to;
+    if (!correction && buffered && !buffered.deletion && insideDraft(buffered, cell, selection)) {
       reviseDraft(buffered, selection, text);
       preview(cell, selection, text);
       if (finishWriterMarkdown(buffered, text)) return;
@@ -2386,7 +2387,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (finishWriterMarkdown(anchored, text)) return;
     if (anchored.field === "audioText" && previewNarrationTags(input, current.cell)) return;
     if (text.endsWith(":") && anchored.field === "audioText") { finishTypedCue(anchored); return; }
-    if (anchored.field === "visualText" || anchored.marks.cmt?.length || atBatchBoundary(anchored)) {
+    if (correction || anchored.field === "visualText" || anchored.marks.cmt?.length || atBatchBoundary(anchored)) {
       const reason = finish();
       if (!reason && anchored.field === "visualText") {
         updateVisualWhoList(anchored.beat, input);
