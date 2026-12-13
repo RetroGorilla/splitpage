@@ -118,17 +118,23 @@ function threadList<T>(value: readonly T[] | null | undefined): value is readonl
   return Array.isArray(value);
 }
 
-export function planNativePastedComments(script: NativeScript, { copies, moves }: NativePastedComments, created: ReadonlySet<string>,
+export function planNativePastedComments(script: NativeScript, { copies, moves }: NativePastedComments,
+  created: ReadonlyMap<string, { narration: readonly Run[]; visual: readonly Run[] }>,
   ports: NativeCommentBodyPorts) {
   if (!threadList(copies) || !threadList(moves)) return null;
   const { roots, reader } = script;
   const writes: (() => void)[] = [], ids = new Set<string>();
   const location = nativeFieldKey("rowId");
   for (const { id, from, to } of moves) {
-    const record = roots.comments.get(id);
-    if (!nativeRecordId(id) || ids.has(id) || !nativeRecordId(from) || !created.has(to)
-      || !(record instanceof Y.Map) || record.get("removed") === true || reader.hasBeatMarker(from)
+    const record = roots.comments.get(id), row = created.get(to);
+    if (!nativeRecordId(id) || ids.has(id) || !nativeRecordId(from) || !row
+      || !(record instanceof Y.Map) || record.get("removed") === true
       || decodeNativeValue(record.get(location))?.value !== from) return null;
+    if (reader.hasBeatMarker(from)) {
+      const anchor = decodeNativeValue(record.get(nativeFieldKey("anchorId")))?.value ?? id;
+      if (!nativeRecordId(anchor) || reader.commentAnchor(anchor) ||
+        ![row.narration, row.visual].some(cell => cell.some(run => run.marks.cmt?.includes(anchor)))) return null;
+    }
     ids.add(id);
     const encoded = encodeNativeValue(to);
     writes.push(() => record.set(location, encoded));

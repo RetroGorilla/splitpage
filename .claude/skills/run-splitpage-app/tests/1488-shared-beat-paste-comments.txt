@@ -23,6 +23,12 @@ eval select('a')
 expect clip('paste',cut)
 wait same()&&rows().length===3&&notes().length===2
 expect rows()[1].id!=='b'&&notes()[0].rowId===rows()[1].id&&notes()[0].id==='c1'&&notes()[0].replies[0].id==='r1'
+eval window.moved=JSON.stringify(S.read().app);select('a')
+expect clip('paste',cut)
+wait same()&&rows().length===4&&notes().length===3
+expect notes()[2].id!=='c1'&&notes()[2].rowId===rows()[1].id&&rows()[1].visualText.includes(notes()[2].id)&&notes()[0].rowId===rows()[2].id
+key ctrl KeyZ
+wait same()&&JSON.stringify(S.read().app)===moved
 key ctrl KeyZ
 wait same()&&rows().length===2
 key ctrl KeyZ

@@ -641,6 +641,71 @@ for (const marked of [true, false]) test("Split: whole beat paste after Cut keep
   assert.deepEqual(app(), moved);
 });
 
+for (const earlier of [true, false]) test("Split: whole beat paste reuses a cut thread once then copies it " + (earlier ? "above" : "below"), async t => {
+  const words = '<span class="cmt-anchor" data-cmt="c1">Other</span>';
+  const f = await enter(t, { rows: [source[0], { ...source[1], audioText: words }, source[2]],
+    comments: [{ id: "c1", body: "Note", rowId: "r2", field: "audioText", author: "Pat" }] });
+  const clipboard = captureCopy(t);
+  document.activeElement?.blur();
+  selectBeats("r2");
+  cutBeats(f, "keyboard");
+  agree(f, ["abcdef", "Third"]);
+  const payload = { json: clipboard.get(BEATS_MIME), text: clipboard.get("text/plain"), html: clipboard.get("text/html") };
+  const release = f.hold();
+  try { pasteClippedBeats(f.place("r3", 0), payload); } finally { release(); }
+  agree(f, ["abcdef", "Third"]);
+  pasteClippedBeats(f.place("r3", 0), payload);
+  agree(f, ["abcdef", "Third", words]);
+  const moved = structuredClone(app());
+  assert.equal(moved.comments[0].id, "c1");
+  pasteClippedBeats(f.place(earlier ? "r1" : moved.rows[2].id, 0), payload);
+  const copied = structuredClone(app());
+  assert.equal(copied.rows.length, 4);
+  assert.equal(copied.comments.length, 2);
+  const other = copied.comments[1];
+  assert.notEqual(other.id, "c1");
+  assert.equal(other.rowId, copied.rows[earlier ? 1 : 3].id);
+  assert.deepEqual(copied.comments[0], moved.comments[0]);
+  const duplicate = words.replace("c1", other.id);
+  agree(f, earlier ? ["abcdef", duplicate, "Third", words] : ["abcdef", "Third", words, duplicate]);
+  history(document.body);
+  assert.deepEqual(app(), moved);
+  history(document.body);
+  agree(f, ["abcdef", "Third"]);
+  pasteClippedBeats(f.place("r3", 0), payload);
+  agree(f, ["abcdef", "Third", words]);
+  assert.equal(app().comments.length, 1);
+  assert.equal(app().comments[0].rowId, app().rows[2].id);
+});
+
+test("Split: whole beat paste reconnects a thread that moved with a split before Cut", async t => {
+  const words = '<span class="cmt-anchor" data-cmt="c1">Other</span>';
+  const f = await enter(t, { rows: [source[0], { ...source[1], audioText: "ab" + words }, source[2]],
+    comments: [{ id: "c1", body: "Note", rowId: "r2", field: "audioText", author: "Pat" }] });
+  const child = splitPeer(f.peer, "r2", 2);
+  send(f.peer, f.native);
+  await Promise.resolve();
+  agree(f, ["abcdef", "ab", words, "Third"]);
+  assert.equal(app().comments[0].rowId, child);
+  const clipboard = captureCopy(t);
+  document.activeElement?.blur();
+  selectBeats(child);
+  cutBeats(f, "keyboard");
+  agree(f, ["abcdef", "ab", "Third"]);
+  const cut = structuredClone(app());
+  assert.equal(cut.comments[0].rowId, "r2");
+  pasteClippedBeats(f.place("r3", 0), { json: clipboard.get(BEATS_MIME), text: clipboard.get("text/plain"), html: clipboard.get("text/html") });
+  agree(f, ["abcdef", "ab", "Third", words]);
+  const moved = structuredClone(app());
+  assert.deepEqual(moved.comments, [{ ...cut.comments[0], rowId: moved.rows[3].id }]);
+  assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), moved);
+  history(document.body);
+  assert.deepEqual(app(), cut);
+  history(document.body, true);
+  agree(f, ["abcdef", "ab", "Third", words]);
+  assert.deepEqual(app(), moved);
+});
+
 for (const mode of ["hold", "capability", "changed", "conflict"]) test("Split: whole beat paste refuses atomically on " + mode, async t => {
   const f = await enter(t);
   const payload = buildBeatPayload(app(), ["r3"], {});

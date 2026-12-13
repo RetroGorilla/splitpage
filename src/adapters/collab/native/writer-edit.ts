@@ -85,7 +85,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
   }
   if (edit.pastedComments !== undefined) {
     if (!body) return null;
-    const created = new Set(edit.create.filter(row => row.name === undefined).map(row => row.id));
+    const created = new Map(edit.create.filter(row => row.name === undefined).map(row => [row.id, row]));
     const threads = planNativePastedComments(script, edit.pastedComments, created, body);
     if (!threads) return null;
     writes.push(...threads);

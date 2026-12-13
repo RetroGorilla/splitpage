@@ -1,3 +1,4 @@
+import { archivedBeats } from "../../core/document/archive.ts";
 import type { BeatPaste, BeatPastePlan } from "../../application/commands/beats.ts";
 import { paragraphMembership } from "../../application/commands/paragraphs.ts";
 
@@ -61,13 +62,15 @@ const VERSION = 1;
 const BEAT_BLOB_CAP = 16 * 1024 * 1024;
 
 let ports: BeatClipPorts | null = null;
-let liveCut: { nonce: string; docId: string | null } | null = null;
+let liveCut: { nonce: string; docId: string | null; moved?: ReadonlySet<string> } | null = null;
 
 export function setLiveCut(nonce: string | null, docId: string | null) { liveCut = nonce ? { nonce: String(nonce), docId: docId || null } : null; }
 
 export function isMove(clip: BeatClip | null, state: DocumentView | null) {
-  return !!(liveCut && clip && clip.cut && clip.cut === liveCut.nonce && state && state.docId === liveCut.docId) &&
-    beatsAway(clip, state);
+  if (!liveCut || !clip || clip.cut !== liveCut.nonce || !state || state.docId !== liveCut.docId) return false;
+  const moved = liveCut.moved;
+  if (moved && (state.rows.some(row => moved.has(row.id)) || archivedBeats(state).some(row => moved.has(row.id)))) return false;
+  return beatsAway(clip, state);
 }
 
 function beatsAway(clip: BeatClip, state: DocumentView | null) {
@@ -357,6 +360,9 @@ export function beatPaste(clip: BeatClip, opts?: BeatPasteOptions) {
         nameMentions: opts.nameMentions
       });
       if (opts.title) live.title = opts.title;
+    },
+    rememberMove: function () {
+      if (planned?.move && result && liveCut && liveCut.nonce === clip.cut) liveCut.moved = new Set(result.rowIds);
     },
     result: function () { return result; }
   };

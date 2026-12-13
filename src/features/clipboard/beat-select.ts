@@ -559,6 +559,7 @@ function pasteClip(clip: NonNullable<ReturnType<typeof parseBeatPayload>>, after
   const paste = beatPaste(clip, { afterRowId, title: opts.title, freshRows: shared,
     stamp: (ports as BeatSelectPorts).stampRow, nameMentions: opts.nameMentions });
   if (!runBeatCommand(pasteBeatsCommand(paste, shared ? afterRowId : null))) return null;
+  if (shared) paste.rememberMove();
   opts.pictures?.forEach(save => save());
   const res = paste.result();
   (ports as BeatSelectPorts).undo.flush();
