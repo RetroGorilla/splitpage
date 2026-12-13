@@ -126,14 +126,14 @@ export function videoLinksInText(text: unknown) {
   return { text: /\S/.test(rest) ? t : "", links: links };
 }
 
-function prepareHtml(html: string, opts?: ClipboardOptions) {
+function prepareHtml(html: string, plain: unknown, opts?: ClipboardOptions) {
   opts = opts || {};
   const body = (ports as CellClipboardPorts).text.inertBody(html);
   if (opts.extractMedia === false) body.querySelectorAll("img, .video-embed-card").forEach(element => element.remove());
   const attachments = opts.extractMedia === false ? { media: 0, lost: 0, attach: [] } : collectClipboardMedia(body, opts);
   tidyClipboardHtml(body);
   const lines = layoutClipboardBlocks(body);
-  const endsInBlock = clipboardEndsInBlock(body);
+  const endsInBlock = clipboardEndsInBlock(body, () => String(plain ?? ""));
   return { html: body.innerHTML, ...attachments, endsInBlock, lines };
 }
 
@@ -195,7 +195,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
   if (html) {
     const raw = String(html);
     fromCut = !!(opts.nonce && cutNonceIn(raw) === opts.nonce);
-    const prep = prepareHtml(raw, opts);
+    const prep = prepareHtml(raw, text, opts);
     media = prep.media;
     lost = prep.lost;
     attach = prep.attach;

@@ -399,3 +399,12 @@ for (const [source, html, expected] of CELL_LINE_BREAKS) {
     assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
   });
 }
+
+test("inline spacing follows the plain selection while block and image padding stay out", () => {
+  const paste = (html, plain) => toHtml(cellFromClipboard(html, plain).cell);
+  assert.equal(paste("<strong>Desk</strong> ", "Desk "), "<strong>Desk</strong> ");
+  assert.equal(paste("<em>Desk</em>  <!--EndFragment-->", "Desk  "), "<em>Desk</em>  ");
+  assert.equal(paste("<strong>Desk</strong> ", "Desk"), "<strong>Desk</strong>");
+  assert.equal(paste("<p>Desk</p> ", "Desk "), "Desk");
+  assert.equal(paste('<img src="cid:desk"> ', "Desk "), "Desk ");
+});

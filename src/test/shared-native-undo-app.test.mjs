@@ -4006,6 +4006,7 @@ for (const shared of [false, true]) test("Writer Visual ignores unusable paste o
     ["<strong>Desk</strong>", "\u0001Desk", "L<strong>Desk</strong>k", 5],
     [image, "Desk", "LDeskk", 5],
     [image + " ", "Desk", "LDeskk", 5],
+    ["<strong>Desk</strong> ", "Desk ", "L<strong>Desk</strong> k", 6],
     [image, "Desk https://youtu.be/abc", "LDesk https://youtu.be/abck", 26],
     [image + '<a href="https://youtu.be/abc">Desk</a>', "Desk",
       'L<a href="https://youtu.be/abc" target="_blank" rel="noopener">Desk</a>k', 5],
@@ -4026,3 +4027,37 @@ for (const shared of [false, true]) test("Writer Visual ignores unusable paste o
     if (shared) assert.deepEqual(hook.read().peer, hook.read().app);
   }
 });
+
+for (const shared of [false, true]) for (const field of ["audioText", "visualText"]) for (const mode of ["copy", "cut"]) {
+  test("Split keeps the space after a formatted word on " + mode + " in " + field + ", shared=" + shared, async t => {
+    const rows = [{ id: "r1", [field]: "<strong>Desk</strong> work" }, { id: "r2", [field]: "work" }];
+    if (shared) await enter(t, rows);
+    else adoptReplacement(migrateRows({ title: "Spacing", rows, paragraphsDecided: true }));
+    const target = id => document.querySelector('#rows .cell-editable[data-id="' + id + '"][data-field="' + field + '"]');
+    const parts = new Map();
+    const data = {
+      files: [], get types() { return [...parts.keys()]; },
+      getData: type => parts.get(type) ?? "", setData: (type, value) => parts.set(type, value)
+    };
+    function transfer(type, id, to) {
+      const cell = target(id);
+      cell.focus();
+      setCellSelection(cell, 0, to);
+      const event = new window.Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: data });
+      assert.equal(cell.dispatchEvent(event), false);
+    }
+    transfer(mode, "r1", 5);
+    await flushed();
+    assert.equal(data.getData("text/plain"), "Desk ");
+    transfer("paste", "r2", 0);
+    await flushed();
+    assert.equal(documentReader.current().rows[1][field], "<strong>Desk</strong> work");
+    assert.deepEqual(cellSelection(target("r2")), { from: 5, to: 5 });
+    if (shared) assert.deepEqual(hook.read().app, hook.read().peer);
+    assert.equal(press(target("r2"), "z"), true);
+    await flushed();
+    assert.equal(documentReader.current().rows[1][field], "work");
+    if (shared) assert.deepEqual(hook.read().app, hook.read().peer);
+  });
+}

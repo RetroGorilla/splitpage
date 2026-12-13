@@ -168,7 +168,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       holder.querySelectorAll("img, .video-embed-card").forEach(element => element.remove());
       tidyClipboardHtml(holder);
       const lines = layoutClipboardBlocks(holder);
-      const endsInBlock = clipboardEndsInBlock(holder);
+      const endsInBlock = clipboardEndsInBlock(holder, () => data.getData("text/plain"));
       const html = holder.innerHTML;
       const pasted = clipboardContent(html ? ports.decode(html) : [], endsInBlock, () => data.getData("text/plain"));
       if (!cellLength(pasted.cell)) return false;

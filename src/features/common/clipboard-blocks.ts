@@ -33,7 +33,7 @@ function endsInLine(element: Element): boolean {
   return !!last && (layoutBreaks.has(last) || (last.nodeType === 1 && endsInLine(last as Element)));
 }
 
-export function clipboardEndsInBlock(body: Element): boolean {
+export function clipboardEndsInBlock(body: Element, plain?: () => string): boolean {
   const wrapper = beforeTrailingBreaks(body.lastChild);
   if (wrapper?.matches('b[id^="docs-internal-guid-"]')) {
     const lastParagraph = beforeTrailingBreaks(wrapper.lastChild);
@@ -45,6 +45,11 @@ export function clipboardEndsInBlock(body: Element): boolean {
   }
   let last = body.lastChild;
   while (last && (last.nodeType === 8 || (last.nodeType === 3 && !/\S/.test(last.nodeValue as string)))) {
+    const spaces = last.nodeType === 3 ? last.nodeValue : null;
+    const inline = last.previousSibling;
+    // why: a selected space after a formatted word is its own text node, just like clipboard padding.
+    if (spaces && /^ +$/.test(spaces) && inline?.nodeType === 1 && !isBlock(inline)
+      && /\S/.test(inline.textContent ?? "") && plain?.().endsWith(spaces)) return false;
     body.removeChild(last);
     last = body.lastChild;
   }
