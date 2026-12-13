@@ -2541,7 +2541,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     }
     const modified = key && (key.ctrlKey || key.metaKey);
     const enter = key?.key === "Enter" && (writer || !modified);
-    const line = key ? enter && !modified && !key.altKey && (key.shiftKey || !writer)
+    const line = key ? key.key === "Enter" && (visual?.matches(".wr-flow-visual-text") || !modified && !key.altKey && (key.shiftKey || !writer))
       : commandInput && (inputType === "insertLineBreak" || inputType === "insertParagraph" && !writer);
     const moving = key && moveDirection(key);
     const splitting = key ? enter && (writer ? !key.altKey && (!key.shiftKey || modified) : key.altKey) : writer && commandInput && inputType === "insertParagraph";
