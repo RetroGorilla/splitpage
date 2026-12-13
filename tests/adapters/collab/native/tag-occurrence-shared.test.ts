@@ -13,7 +13,7 @@ import type { DocumentShape, ValidatedDocument } from "../../../../src/core/docu
 import { toHtml } from "../../../../src/core/text/html.ts";
 import { namedTagId, projection, tagStack } from "../../../../src/core/text/runs.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
-import { cells, edit } from "./helpers.ts";
+import { cells, edit, joinedScript } from "./helpers.ts";
 import { registryCopies, registryReload, registrySource } from "./registry-harness.ts";
 
 const TIMEOUT = { timeout: 20000 };
@@ -296,6 +296,41 @@ for (const visual of [false, true]) {
     }
   });
 }
+
+test("Audio caret positions include a retained separator before a later join", TIMEOUT, () => {
+  const hat = span("prop", "Hat", "Hat");
+  registryCopies((left, right, settle) => {
+    const clear = (copy: NativeScript, ordinal: number) => written(keep(copy, "prop", "Hat", {
+      ...occurrence("A", "audioText", ordinal, "Hat", []), original: copy.reader.row("A")?.audioText ?? ""
+    }));
+    clear(left, 0);
+    clear(right, 1);
+    settle();
+    written(joinNativeRow(left, "C", "B", " + "));
+    settle();
+    const reopened = joinedScript(right, 18);
+    try {
+      for (const copy of [left, right, reopened]) {
+        assert.equal(words(copy, "A", false), " /  + Cat");
+        for (let offset = 0; offset <= 3; offset++) {
+          assert.deepEqual(copy.reader.narrationCaret("A", 6 + offset), { beat: "C", offset });
+        }
+        for (const retain of [false, true]) {
+          const paint = copy.reader.narrationPaint("A", retain);
+          for (const at of [0, 3, 6, 7, 8, 9]) {
+            const relative = paint(at, 0);
+            assert.ok(relative, "offset " + at);
+            const position = Y.createAbsolutePositionFromRelativePosition(relative, copy.doc);
+            assert.ok(position);
+            assert.equal(copy.reader.narrationOffset("A", position), at);
+          }
+        }
+      }
+    } finally { reopened.doc.destroy(); }
+  }, seed => written(joinNativeRow(seed, "B", "A", " / ")), source([
+    { id: "A", audioText: hat, visualText: "" }, { id: "B", audioText: hat, visualText: "" }, { id: "C", audioText: "Cat", visualText: "" }
+  ]));
+});
 
 test("in a row with joined beats a finish is refused and writes nothing, so it never changes a mention the author did not choose", TIMEOUT, () => {
   const hat = span("prop", "Hat", "Hat");

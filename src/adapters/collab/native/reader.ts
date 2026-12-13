@@ -994,7 +994,7 @@ export class NativeScriptReader {
         seam = point;
       }
       length += width;
-      hasItems ||= items.length > 0;
+      hasItems ||= !!keepGlue || items.length > 0;
     }
     const first = members[0];
     return seam ?? (first && !length && offset === 0 ? { beat: first.id, offset: 0 } : null);
@@ -1041,20 +1041,22 @@ export class NativeScriptReader {
   private narrationSpansOnScreen(row: string) {
     this.sync();
     let length = 0, hasItems = false;
-    const shown: { text: Y.Text; span: ParsedSpan; offset: number; view: ReturnType<typeof nativeCellView> }[] = [];
-    for (const { id, glue, keepGlue } of this.groups.get(row) ?? []) {
+    const shown: { text: Y.Text; span: ParsedSpan; offset: number; view: ReturnType<typeof nativeCellView>; retained: boolean }[] = [];
+    const members = this.groups.get(row) ?? [];
+    for (const [index, { id, glue, keepGlue }] of members.entries()) {
       const spans = (this.narration.get(id) ?? EMPTY_SPANS).flatMap(ref => {
         const span = this.spanAt(ref), segment = this.roots.segments.get(ref.segment);
         return span ? [{ span, text: segment?.get("text") }] : [];
       });
       const hasMember = spans.some(({ span }) => span.items.length > 0);
+      const retained = !hasMember && !!(keepGlue || members[index + 1]?.keepGlue);
       if (keepGlue || hasItems && hasMember) length += glue.length;
       for (const { span, text } of spans) {
         const view = nativeCellView(span.items);
-        if (text instanceof Y.Text) shown.push({ text, span, offset: length, view });
+        if (text instanceof Y.Text) shown.push({ text, span, offset: length, view, retained });
         length += view.length;
       }
-      hasItems ||= hasMember;
+      hasItems ||= !!keepGlue || hasMember;
     }
     return shown;
   }
@@ -1087,7 +1089,7 @@ export class NativeScriptReader {
   }
 
   narrationPaint(row: string, retain: boolean) {
-    const shown = this.narrationSpansOnScreen(row), visible = shown.filter(part => part.view.length);
+    const shown = this.narrationSpansOnScreen(row), visible = shown.filter(part => part.view.length || part.retained);
     const spans = visible.length ? visible : shown.slice(0, 1);
     const reverse = spans.toReversed();
     const point = (part: (typeof spans)[number], offset: number, assoc: 0 | -1) =>
