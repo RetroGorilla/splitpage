@@ -1,0 +1,20 @@
+open
+wait document.querySelectorAll('#rows .row').length>0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.T=window.__sceneSelectTest;F.openFile(new File([JSON.stringify({schema:2,title:'Paste right after typing',paragraphsDecided:true,rows:[{id:'a',audioText:'abcdef'},{id:'b',audioText:'Beta',visualText:'Desk'}]})],'beat-typing.splitpage'))
+wait F.state().title==='Paste right after typing'
+eval S.enter()
+wait S.read().peer!==null
+eval window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.rows=()=>S.read().app.rows;window.data=new DataTransfer();T.select('b','b')
+expect !document.body.dispatchEvent(new ClipboardEvent('copy',{clipboardData:data,bubbles:true,cancelable:true}))&&data.getData('application/x-splitpage-scenes').length>0
+eval window.audio=()=>document.querySelector('#rows .row[data-id="a"] .audio-cell .cell-editable');window.sel=getSelection();const a=audio();a.focus();sel.collapse(a.firstChild,2);a.dispatchEvent(new InputEvent('beforeinput',{bubbles:true,cancelable:true,inputType:'insertText',data:'X'}));sel.setBaseAndExtent(a.firstChild,4,a.firstChild,1);a.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));true
+wait same()&&rows().length===3&&rows()[0].audioText==='abXcdef'&&rows()[1].audioText==='Beta'&&rows()[1].visualText==='Desk'
+key ctrl KeyZ
+wait same()&&rows().length===2&&rows()[0].audioText==='abXcdef'
+expect document.activeElement===audio()&&sel.anchorOffset===4&&sel.focusOffset===1
+key ctrl KeyZ
+wait same()&&rows().length===2&&rows()[0].audioText==='abcdef'
+key ctrl KeyY
+wait same()&&rows().length===2&&rows()[0].audioText==='abXcdef'
+key ctrl KeyY
+wait same()&&rows().length===3&&rows()[1].visualText==='Desk'
+eval S.leave()

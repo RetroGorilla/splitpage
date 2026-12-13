@@ -1029,6 +1029,59 @@ for (const mode of ["hold", "capability", "changed", "conflict"]) test("Split: w
   assert.deepEqual(f.native.commands.undo(), { kind: "unchanged" });
 });
 
+for (const field of ["audioText", "visualText"]) for (const backward of [false, true]) {
+  test("Split: script beat paste immediately after typing in " + field + (backward ? " with a backward selection" : ""), async t => {
+    const f = await enter(t);
+    const payload = buildBeatPayload(app(), ["r2"], {});
+    const node = f.place("r1", 2, 2, field);
+    assert.equal(input(node, "insertText", "X"), true);
+    assert.equal(node.textContent, field === "audioText" ? "abXcdef" : "WiXde");
+    if (backward) document.getSelection().setBaseAndExtent(node.firstChild, 4, node.firstChild, 1);
+    const expected = field === "audioText" ? "abXcdef" : "abcdef";
+    pasteClippedBeats(node, payload);
+    agree(f, [expected, "Other", "Other", "Third"]);
+    assert.equal(app().rows[0].visualText, field === "visualText" ? "WiXde" : "Wide");
+    assert.equal(app().rows[1].visualText, "Scene");
+    assert.deepEqual(f.notices(), []);
+    history(document.body);
+    agree(f, [expected, "Other", "Third"]);
+    caret(f, "r1", backward ? 1 : 3, backward ? 4 : 3, field);
+    const selection = document.getSelection();
+    assert.deepEqual([selection.anchorOffset, selection.focusOffset], backward ? [4, 1] : [3, 3]);
+    history(document.activeElement);
+    agree(f, ["abcdef", "Other", "Third"]);
+    assert.equal(app().rows[0].visualText, "Wide");
+    history(document.activeElement, true);
+    history(document.activeElement, true);
+    agree(f, [expected, "Other", "Other", "Third"]);
+    assert.equal(app().rows[0].visualText, field === "visualText" ? "WiXde" : "Wide");
+  });
+}
+
+for (const mode of ["hold", "capability", "at admission", "composition"]) {
+  test("Split: script beat paste keeps pending input, " + mode, async t => {
+    const f = await enter(t);
+    const payload = buildBeatPayload(app(), ["r2"], {});
+    const node = f.place("r1", 2);
+    if (mode === "composition") {
+      compose(node, "start");
+      composePreview(node, "X");
+    } else assert.equal(input(node, "insertText", "X"), true);
+    const before = selectionSnapshot(node), bytes = f.native.encodeState();
+    const release = mode === "hold" ? f.hold() : mode === "capability" ? f.refuseEdit() : mode === "at admission"
+      ? f.beforeCommand(() => { edit(f.peer, "r1", 4, 4, "Z"); send(f.peer, f.native); return true; }) : () => {};
+    try { pasteClippedBeats(node, payload); } finally { release(); }
+    assert.deepEqual(selectionSnapshot(node), before);
+    if (mode !== "at admission") assert.deepEqual(f.native.encodeState(), bytes);
+    assert.deepEqual(audio(app()), ["abcdef", "Other", "Third"]);
+    assert.equal(f.notices().length, 1);
+    assert.deepEqual(f.actions(), []);
+    if (mode === "composition") compose(node, "end", "X");
+    flush();
+    agree(f, [mode === "at admission" ? "abXcdZef" : "abXcdef", "Other", "Third"]);
+  });
+}
+
 test("Split: script beat paste refuses without consuming pending text", async t => {
   const f = await enter(t);
   const { json, text: payload } = buildBeatPayload(app(), ["r2"], {});

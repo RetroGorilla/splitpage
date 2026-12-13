@@ -1830,6 +1830,23 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     };
   }
 
+  function beatPasteTarget(cell: Element): Element | null {
+    if (!draft) return canPasteBeats() ? cell : null;
+    const buffered = draft;
+    if (buffered.cell !== cell || buffered.composing || stopped || !paintIsCurrent()) return null;
+    const { surface, beat } = buffered, revision = native.revision();
+    if (admissionRefusal() || draft !== buffered || native.revision() !== revision) return null;
+    const directed = readSelection(cell, document.getSelection());
+    if (!directed) return null;
+    const backward = directed.anchor > directed.head;
+    const range = { from: Math.min(directed.anchor, directed.head), to: Math.max(directed.anchor, directed.head) };
+    const settled = flushForInput(cell, range, false, false);
+    if (!settled || settled.stale || !canPasteBeats()) return null;
+    const { from, to } = settled.selection;
+    surface.place(settled.cell, beat, backward ? to : from, backward ? from : to, false);
+    return settled.cell;
+  }
+
   function canPasteBeats(): boolean {
     return !draft && !stopped && paintIsCurrent();
   }
@@ -2912,15 +2929,18 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
           }
         }
         const data = drop ? (event as DragEvent).dataTransfer : (event as ClipboardEvent).clipboardData;
+        let target = editableText;
         if (!drop && !writer && data && !data.files?.length && hasFlowClipboardData(data)) {
-          if (!canPasteBeats()) { session.refuse(UNSUPPORTED); return; }
-          if (pasteBeatsAt(data, editableText)) return;
+          const settled = beatPasteTarget(editableText);
+          if (!settled) { session.refuse(UNSUPPORTED); return; }
+          target = settled;
+          if (pasteBeatsAt(data, target)) return;
         }
         const text = clipboardText(data);
         const rich = textTransfer(data) && data.types.includes("text/html");
         if ((text || rich && !writer) && !(draft?.composing && rich)) {
           const html = rich && !writer ? data.getData("text/html") : "";
-          inlineText(editableText, { kind: "paste", text, html });
+          inlineText(target, { kind: "paste", text, html });
           return;
         }
       }
