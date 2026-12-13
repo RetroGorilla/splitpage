@@ -1,4 +1,4 @@
-import { domToPos, readSelection } from "../common/cell-dom.ts";
+import { domKeys, domToPos, readSelection } from "../common/cell-dom.ts";
 import type { UndoControl } from "../../application/editing/undo-control.ts";
 import { beginInsertion } from "../common/insertion.ts";
 import type { InsertionSession, PendingInsertion } from "../common/insertion.ts";
@@ -90,6 +90,7 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
 
   function onMouseDown(e: Event): void {
     if (!open) return;
+    if (previous) previous.at = -1;
     const press = e as MouseEvent;
     ports.mousedown(press);
     if (press.defaultPrevented || press.button !== 0) return;
@@ -131,7 +132,11 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
     const removed = cell.ownerDocument.createRange();
     removed.setStart(target.startContainer, target.startOffset);
     removed.setEnd(target.endContainer, target.endOffset);
-    return removed.toString();
+    const text = removed.toString();
+    if (text) return text;
+    const start = domToPos(cell, target.startContainer, target.startOffset);
+    const end = domToPos(cell, target.endContainer, target.endOffset);
+    return start !== null && end === start + 1 && domKeys(cell)[start] === "\n" ? "\n" : "";
   }
 
   function onInput(e: Event): void {
