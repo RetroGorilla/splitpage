@@ -3,7 +3,7 @@ import { BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_PROPS_MAX, BROLL_PROP_NAME_MAX, 
 import type { BrollProp } from "../../../core/document/broll.ts";
 import { isRuledTagCategory, isTagId, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagStatusId, tagStatusRank } from "../../../core/document/tags.ts";
 import { PATH_MAX, cappedLongText, cappedText, plainText } from "../../../core/document/text-policy.ts";
-import type { DocumentShape, DocumentTag } from "../../../core/document/validated.ts";
+import type { DocumentShape, DocumentShot, DocumentTag } from "../../../core/document/validated.ts";
 import { mergedTagNotes, PERSON_NAME_MAX } from "../../../core/production/records.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
 import { brollFullName, brollInCell, brollLineKey, brollMarkerLines, brollNameJoins, brollPropsRenamed, brollRenameRanges, brollSeedLocation, brollSeedRef, inlineBrollNames, planBrollAnchorsInState } from "../../../core/production/broll.ts";
@@ -393,6 +393,24 @@ function allowed(script: NativeScript, collection: Collection, fields: Fields, d
     return false;
   }
   return true;
+}
+
+export function planNativePastedShots(script: NativeScript, shots: readonly DocumentShot[], writes: Write[]) {
+  const root = script.roots.shots, order = slots(root, true);
+  if (!order) return null;
+  const document = script.reader.document(), ids = new Map<string, string>();
+  let rank = order.at(-1)?.rank ?? null;
+  const prefix = mintNativeId(script.doc, "bs");
+  for (const { id, ...fields } of shots) {
+    if (!nativeRecordId(id) || ids.has(id) || root.has(id) || fields.origin !== "script" ||
+      !fields.name || !allowed(script, "shots", fields, document, true)) return null;
+    const fresh = prefix + "-" + ids.size.toString(36);
+    if (root.has(fresh)) return null;
+    ids.set(id, fresh);
+    rank = nativeRankBetween(rank, null);
+    appendShot(writes, root, fresh, fields, rank);
+  }
+  return ids;
 }
 
 function ownerFields(script: NativeScript, writes: Write[], fields: Fields, name: unknown, document: DocumentShape): Fields | Refused {

@@ -123,9 +123,9 @@ function selectionSnapshot(node) {
   return [node.innerHTML, document.activeElement, anchorNode, anchorOffset, focusNode, focusOffset];
 }
 
-async function enter(t, { rows = source, people = [], sections = [], comments = [], wordsPerMinute, targetSeconds, view = "Split", renderNotices = false } = {}) {
+async function enter(t, { rows = source, people = [], sections = [], comments = [], brollShots = [], wordsPerMinute, targetSeconds, view = "Split", renderNotices = false } = {}) {
   const fixture = entrySwitchFixture();
-  const doc = migrateRows({ schema: 2, title: "Shared callers", paragraphsDecided: true, people, sections, comments, wordsPerMinute, targetSeconds, rows });
+  const doc = migrateRows({ schema: 2, title: "Shared callers", paragraphsDecided: true, people, sections, comments, brollShots, wordsPerMinute, targetSeconds, rows });
   adoptReplacement(doc);
   const toastHost = document.getElementById("toast-host");
   if (renderNotices) toastHost.replaceChildren();
@@ -737,6 +737,76 @@ test("Split: whole beat paste reconnects a thread that moved with a split before
   history(document.body, true);
   agree(f, ["abcdef", "ab", "Third", words]);
   assert.deepEqual(app(), moved);
+});
+
+for (const cut of [false, true]) test("Split: whole beat paste " + (cut ? "moves" : "copies") + " a B-roll shot without aliasing copies", async t => {
+  const line = '<span class="broll-key" data-broll-id="bsA" contenteditable="false">B-roll:</span> gulls';
+  const f = await enter(t, { rows: [source[0], { ...source[1], visualText: line }, source[2]],
+    brollShots: [{ id: "bsA", name: "gulls", origin: "script", notes: "Dusk", status: "shot" }] });
+  const original = structuredClone(app().brollShots);
+  const clipboard = captureCopy(t);
+  document.activeElement?.blur();
+  selectBeats("r2");
+  if (cut) cutBeats(f, "keyboard");
+  const payload = cut ? { json: clipboard.get(BEATS_MIME), text: clipboard.get("text/plain"), html: clipboard.get("text/html") }
+    : buildBeatPayload(app(), ["r2"], {});
+  const before = structuredClone(app());
+  pasteClippedBeats(f.place("r3", 0), payload);
+  agree(f, cut ? ["abcdef", "Third", "Other"] : ["abcdef", "Other", "Third", "Other"]);
+  const pasted = structuredClone(app());
+  assert.deepEqual(pasted.brollShots[0], original[0]);
+  if (cut) {
+    assert.equal(pasted.rows.at(-1).visualText, line);
+    assert.equal(pasted.brollShots.length, 1);
+  } else {
+    assert.equal(pasted.brollShots.length, 2);
+    const shot = pasted.brollShots[1];
+    assert.notEqual(shot.id, "bsA");
+    assert.equal(pasted.rows.at(-1).visualText, line.replace("bsA", shot.id));
+    assert.equal(shot.name, "gulls");
+    assert.equal(shot.audioRef, "Other");
+  }
+  history(document.body);
+  assert.deepEqual(app(), before);
+  history(document.body, true);
+  assert.deepEqual(app(), pasted);
+  pasteClippedBeats(f.place("r3", 0), payload);
+  assert.equal(app().brollShots.length, pasted.brollShots.length + 1);
+  assert.equal(new Set(app().brollShots.map(shot => shot.id)).size, app().brollShots.length);
+  assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), app());
+});
+
+test("Split: whole beat paste brings an outside B-roll shot and its details into the shared list", async t => {
+  const f = await enter(t);
+  const payload = buildBeatPayload(app(), ["r3"], {});
+  const raw = JSON.parse(payload.json);
+  const line = '<span class="broll-key" data-broll-id="bsA" contenteditable="false">B-roll:</span> gulls';
+  raw.rows[0].visualText = line;
+  raw.brollShots = [{ id: "bsA", name: "gulls", origin: "script", notes: "Dusk", location: "Pier",
+    status: "shot", reshoot: true, audioRef: "Sky", props: [] }];
+  payload.json = JSON.stringify(raw);
+  const before = structuredClone(app());
+  pasteClippedBeats(f.place("r1", 1), payload);
+  agree(f, ["abcdef", "Third", "Other", "Third"]);
+  const pasted = structuredClone(app());
+  assert.equal(pasted.brollShots.length, 1);
+  const shot = pasted.brollShots[0];
+  assert.notEqual(shot.id, "bsA");
+  assert.equal(pasted.rows[1].visualText, line.replace("bsA", shot.id));
+  assert.equal(shot.name, "gulls");
+  assert.equal(shot.origin, "script");
+  assert.equal(shot.notes, "Dusk");
+  assert.equal(shot.location, "Pier");
+  assert.equal(shot.status, "shot");
+  assert.equal(shot.reshoot, true);
+  assert.equal(shot.audioRef, "Sky");
+  assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), pasted);
+  history(document.body);
+  agree(f, ["abcdef", "Other", "Third"]);
+  assert.deepEqual(app(), before);
+  history(document.body, true);
+  agree(f, ["abcdef", "Third", "Other", "Third"]);
+  assert.deepEqual(app(), pasted);
 });
 
 for (const mode of ["hold", "capability", "changed", "conflict"]) test("Split: whole beat paste refuses atomically on " + mode, async t => {

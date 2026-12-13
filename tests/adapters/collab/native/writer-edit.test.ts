@@ -48,6 +48,48 @@ test("a shared paste validates every comment and reply before inserting any beat
   assert.deepEqual(session.document().rows.map(r => r.id), ["A"]);
 });
 
+test("concurrent pastes of one B-roll beat own distinct shots through Undo and Redo", t => {
+  const seed = convertedScript(structureScript({ A: "Original" }));
+  const state = Y.encodeStateAsUpdate(seed.doc);
+  seed.close();
+  const a = noticeCopy(state, 2), b = noticeCopy(state, 3);
+  t.after(a.close);
+  t.after(b.close);
+  const shot = { id: "original", name: "gulls", origin: "script", notes: "Dusk", props: [] };
+  const plan = (id: string): NativeWriterEdit => ({
+    order: [{ kind: "beat", id: "A" }, { kind: "beat", id }],
+    create: [{ id, narration: [], visual: [{ atom: "broll", id: shot.id, text: "B-roll:", marks: {} },
+      { text: " gulls", marks: {} }], fields: {} }],
+    marks: [], paragraphs: [], splices: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: [],
+    pastedShots: [shot]
+  });
+  const before = a.encodeState();
+  for (const pastedShots of [[shot, shot], [{ ...shot, id: "missing" }], [{ ...shot, owner: "absent" }], [{ ...shot, props: [null] }]]) {
+    assert.equal(a.commands.writerEdit({ ...plan("B"), pastedShots }, stamp).kind, "refused");
+    assert.deepEqual(a.encodeState(), before);
+  }
+  assert.equal(a.commands.writerEdit(plan("B"), stamp).kind, "written");
+  assert.equal(b.commands.writerEdit(plan("C"), stamp).kind, "written");
+  const left = a.document().brollShots[0]?.id, right = b.document().brollShots[0]?.id;
+  assert.ok(left && right && left !== right);
+  noticeDeliver(b, a);
+  noticeDeliver(a, b);
+  const both = a.document();
+  assert.deepEqual(both, b.document());
+  assert.equal(both.brollShots.length, 2);
+  for (const [id, key] of [["B", left], ["C", right]]) {
+    assert.ok(both.rows.find(row => row.id === id)?.visualText?.includes('data-broll-id="' + key + '"'));
+  }
+  assert.equal(a.commands.undo().kind, "written");
+  noticeDeliver(a, b);
+  assert.deepEqual(a.document(), b.document());
+  assert.deepEqual(a.document().brollShots.map(item => item.id), [right]);
+  assert.equal(a.commands.redo().kind, "written");
+  noticeDeliver(a, b);
+  assert.deepEqual(a.document(), both);
+  assert.deepEqual(b.document(), both);
+});
+
 function content(doc: { readonly rows: FlowDoc["rows"]; readonly sections?: unknown }) {
   return {
     rows: doc.rows.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => key !== "updatedAt" && key !== "updatedBy"))),
