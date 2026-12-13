@@ -440,11 +440,11 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     }
   });
 
-  function updateSplitVisualWhoList(beat: string, input?: Pick<InputEvent, "inputType" | "data">): void {
+  function updateVisualWhoList(beat: string, input?: Pick<InputEvent, "inputType" | "data">): void {
     const who = currentWhoList();
     if (!who) return;
     const live = visualTextSurface.cell(beat);
-    if (!live?.closest("#rows")) {
+    if (!live) {
       if (who.isOpen()) who.refresh();
       return;
     }
@@ -1692,7 +1692,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       { cat: pick.cat, name: pick.name, words: pick.typed });
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return false; }
     if (step.result.kind !== "written") return false;
-    const landing = from + pick.name.length;
+    const landing = from + (pick.cat === "who" ? 1 : pick.name.length);
     const point = native.projectedCaret(beat, landing, visual);
     const after = point && native.commands.anchorText({ beat: point.beat, cell: field }, point.offset);
     if (after?.kind === "anchored") step.recordAfter(after.range);
@@ -1854,8 +1854,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     publish();
     const fresh = surface.cell(beat);
     if (fresh) surface.place(fresh, beat, landing, landing, false);
-    if (before.target.cell === "visual" && fresh?.closest("#rows") && currentWhoList()?.isOpen()) {
-      updateSplitVisualWhoList(beat);
+    if (before.target.cell === "visual" && fresh && currentWhoList()?.isOpen()) {
+      updateVisualWhoList(beat);
     }
   }
 
@@ -2347,8 +2347,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (text.endsWith(":") && anchored.field === "audioText") { finishTypedCue(anchored); return; }
     if (anchored.field === "visualText" || anchored.marks.cmt?.length || atBatchBoundary(anchored)) {
       const reason = finish();
-      if (!reason && anchored.field === "visualText" && anchored.cell.closest("#rows")) {
-        updateSplitVisualWhoList(anchored.beat, input);
+      if (!reason && anchored.field === "visualText") {
+        updateVisualWhoList(anchored.beat, input);
         if (input.data?.endsWith(":")) typedTag.start(anchored.beat);
         typedTag.refresh(anchored.beat);
       }
@@ -2479,7 +2479,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       draft = null;
       clearMovePaint();
       publish();
-      if (buffered.field === "visualText" && buffered.cell.closest("#rows")) updateSplitVisualWhoList(buffered.beat);
+      if (buffered.field === "visualText") updateVisualWhoList(buffered.beat);
       return;
     }
     if (buffered.joinedComposition && buffered.before) {
@@ -2495,8 +2495,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     preview(cell, buffered.selection, text);
     const reason = finish();
     if (draft !== buffered) buffered.compositionCaret?.dispose();
-    if (!reason && buffered.field === "visualText" && buffered.cell.closest("#rows")) {
-      updateSplitVisualWhoList(buffered.beat);
+    if (!reason && buffered.field === "visualText") {
+      updateVisualWhoList(buffered.beat);
       typedTag.refresh(buffered.beat);
     }
     if (!reason && buffered.field === "visualText") refreshVisualList(buffered.beat);
@@ -2665,7 +2665,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         }
         return;
       }
-      if (typedTag.isOpen() && visual?.closest("#rows")) {
+      if (typedTag.isOpen() && visual) {
         if (key.key === "Tab" && !modified && !key.altKey && !key.shiftKey && typedTag.accept(visual)) {
           event.preventDefault();
           event.stopImmediatePropagation();
@@ -2679,8 +2679,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         }
         if (enter || key.key.startsWith("Arrow") || key.key === "Home" || key.key === "End") typedTag.cancel();
       }
-      if (key.key === "Tab" && visual?.closest("#rows")
-        && currentWhoList()?.keydown(key, visual, () => refuseCommand(UNSUPPORTED))) {
+      if (visual && currentWhoList()?.keydown(key, visual)) {
         event.stopImmediatePropagation();
         return;
       }
@@ -2722,7 +2721,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         if (event.type === "input" && (change.isComposing || change.inputType.includes("Composition"))) {
           if (change.data !== null) composingText = change.data;
           else if (change.inputType === "deleteCompositionText") composingText = "";
-          if (visual?.closest("#rows") && currentWhoList()?.isOpen(visual)) currentWhoList()?.refresh();
+          if (visual && currentWhoList()?.isOpen(visual)) currentWhoList()?.refresh();
         }
         event.stopImmediatePropagation();
         return;

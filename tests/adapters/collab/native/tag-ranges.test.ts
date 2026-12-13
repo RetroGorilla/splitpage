@@ -363,6 +363,35 @@ for (const cell of ["visual", "narration"] as const) {
   });
 }
 
+test("a shared person across joined Visuals stays a single atom through peer edits, Undo and reopen", t => {
+  const rows = ["Near @S", "a tail"].map((words, i) => ({ id: "J" + i, audioText: words, visualText: words }));
+  const [writer, peer] = joinedCopies(rows, "", "");
+  t.after(() => { writer.close(); peer.close(); });
+  const before = writer.encodeState();
+  const complete = (words: string, name = "Sam", cell: Cell = "visual") =>
+    writer.commands.completeTypedTag("J0", cell, 5, 8, { cat: "who", words, name });
+  assert.equal(complete("@So").kind, "refused");
+  assert.equal(complete("@Sa", "@Sam").kind, "refused");
+  assert.equal(complete("@Sa", "Sam", "narration").kind, "refused");
+  assert.deepEqual(writer.encodeState(), before);
+  assert.equal(complete("@Sa").kind, "written");
+  assert.equal(peer.commands.typeText(noticeRange(peer, "J1", "visual", 6), "!", {}).kind, "written");
+  const check = (text: string) => {
+    noticeDeliver(peer, writer);
+    noticeDeliver(writer, peer);
+    assert.equal(peer.document().rows[0]?.visualText, text);
+    assert.deepEqual(peer.document(), writer.document());
+    const reopened = noticeCopy(writer.encodeState(), 77);
+    try { assert.deepEqual(reopened.document(), writer.document()); } finally { reopened.close(); }
+  };
+  const tagged = 'Near <span class="who-anchor" data-who="Sam" contenteditable="false">@Sam</span> tail!';
+  check(tagged);
+  assert.equal(writer.commands.undo().kind, "written");
+  check("Near @Sa tail!");
+  assert.equal(writer.commands.redo().kind, "written");
+  check(tagged);
+});
+
 function offeredCount(copy: Copy, phrase: string, cells: readonly Cell[] = ["visual", "narration"]): number {
   return copy.document().rows.reduce((sum, row) => sum + cells.reduce((count, cell) =>
     count + tagOccurrences(cellOf(String((cell === "visual" ? row.visualText : row.audioText) ?? "")), phrase).length, 0), 0);

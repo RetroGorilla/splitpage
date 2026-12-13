@@ -102,7 +102,7 @@ export interface TagSelectionLabels {
 }
 
 export interface TypedTagPick {
-  readonly cat: TagCategoryId;
+  readonly cat: TagCategoryId | "who";
   readonly name: string;
   readonly typed: string;
 }
@@ -197,6 +197,7 @@ export interface PlainTagMount extends PlainTagControl {
 }
 
 export interface WhoListPorts {
+  readonly pickShared: (cell: Element, name: string, typed: string) => boolean | null;
   readonly document: Pick<DocumentReader, "current">;
   readonly cells: Pick<CellEditing<Element>, "edit">;
   readonly text: Pick<TextServices<HTMLElement>, "fromHtml" | "storedHtmlFromDom">;
@@ -205,7 +206,7 @@ export interface WhoListPorts {
 export interface WhoListControl {
   readonly maybeOpen: (e: { inputType?: string; data?: string | null }, cellEl: Element) => void;
   readonly refresh: () => void;
-  readonly keydown: (e: KeyboardEvent, cellEl: Element, refusePick?: () => void) => boolean;
+  readonly keydown: (e: KeyboardEvent, cellEl: Element) => boolean;
   readonly cancel: () => void;
   readonly isOpen: (cellEl?: Element | null) => boolean;
   readonly onPicked: (listener: () => void) => () => void;

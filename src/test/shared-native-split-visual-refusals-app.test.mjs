@@ -148,6 +148,10 @@ const breaks = new Set(["Enter", "insertParagraph", "insertLineBreak"]);
 
 function expectedEdit(route, state) {
   if (state === "composition") return null;
+  if (route.name === "Tab" && state !== "selection") {
+    const name = state === "typed" ? "AlX" : "Alice";
+    return { html: `<span class="who-anchor" data-who="${name}" contenteditable="false">@${name}</span>ice`, from: 1, to: 1 };
+  }
   if (route.name === "cut" && state === "selection") return { html: "abef", from: 2, to: 2 };
   const mark = state === "selection" && marks.get(route.name);
   if (mark) return { html: `ab<${mark}>cd</${mark}>ef`, from: 2, to: 4 };
@@ -224,7 +228,12 @@ async function verifyHistory(native, peer, route, state, edit, before) {
     }
   } else {
     const previous = cells(before);
-    if (!edit) previous[0][2] = mention ? (state === "typed" ? "@Alice" : "Alice") : "abcdef";
+    if (edit && mention) {
+      assert.deepEqual(cells(currentDocument()), previous);
+      assert.equal(native.commands.undo().kind, "written");
+      await tick();
+    }
+    if (!edit || mention) previous[0][2] = mention ? (state === "typed" ? "@Alice" : "Alice") : "abcdef";
     assert.deepEqual(cells(currentDocument()), previous);
     if (state === "typed" && (edit || mention)) {
       assert.equal(native.commands.undo().kind, "written");
@@ -238,6 +247,11 @@ async function verifyHistory(native, peer, route, state, edit, before) {
     } else assert.equal(native.commands.undo().kind, "unchanged");
     assert.equal(native.commands.redo().kind, "written");
     await tick();
+    if (edit && mention) {
+      assert.deepEqual(cells(currentDocument()), cells(before));
+      assert.equal(native.commands.redo().kind, "written");
+      await tick();
+    }
   }
   assert.deepEqual(cells(currentDocument()), cells(after));
   coherent(native, peer);

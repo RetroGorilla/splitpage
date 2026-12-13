@@ -121,7 +121,7 @@ export function startSharedTagDraft<Anchor, Before>(ports: SharedTagDraftPorts<A
   function acceptHint(): void {
     const opened = draft.current();
     const cell = opened && surface.cell(opened.beat);
-    if (cell?.closest("#rows")) accept(cell);
+    if (cell) accept(cell);
   }
 
   function dismiss(): void {
@@ -137,7 +137,7 @@ export function startSharedTagDraft<Anchor, Before>(ports: SharedTagDraftPorts<A
     const { beat } = opened;
     const cell = surface.cell(beat), html = doc.rows.find(row => row.id === beat)?.visualText;
     const selection = opened.peerSelection.take();
-    if (!cell || !selection || !cell.closest("#rows") || active !== opened.cell ||
+    if (!cell || !selection || active !== opened.cell ||
       !surface.mayRestore(opened.cell, cell)) { draft.end(); return; }
     const repainted = cell !== opened.cell;
     if (repainted) surface.place(cell, beat, selection.anchor, selection.head, false);

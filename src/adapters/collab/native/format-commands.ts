@@ -1,7 +1,7 @@
 import { cueShortcutRange } from "../../../core/text/cues.ts";
-import { cleanMarks, namedTagId, normalizeCell, projection, tagNameOf, tagStack, withTagStack } from "../../../core/text/runs.ts";
+import { cleanMarks, namedTagId, normalizeCell, projection, tagNameOf, tagStack, whoName, withTagStack } from "../../../core/text/runs.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
-import { firstReplacementMarks, marksAt, setMark, sliceCell } from "../../../core/text/edits.ts";
+import { firstReplacementMarks, marksAt, setMark, sliceCell, typingMarks } from "../../../core/text/edits.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import { tagCategoryId } from "../../../core/document/tags.ts";
 import type { TagCategoryId } from "../../../core/document/tags.ts";
@@ -196,7 +196,7 @@ function writeLabel(script: NativeScript, cat: TagCategoryId, name: string, writ
 }
 
 export function completeNativeTypedTag(script: NativeScript, beat: string, cell: "narration" | "visual", from: number, to: number,
-  label: Pick<NativeVisualLabel, "cat" | "name" | "words">): NativeRecordOutcome {
+  label: { readonly cat: TagCategoryId | "who"; readonly name: string; readonly words: string }): NativeRecordOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
@@ -206,9 +206,10 @@ export function completeNativeTypedTag(script: NativeScript, beat: string, cell:
     if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
     if (!input) return refuseRecord("value");
     const { cat, name, words } = input.value;
-    if (!tagCategoryId(cat) || typeof name !== "string" || !name || typeof words !== "string" || !words) return refuseRecord("value");
-    const checked = tagChange(namedTagId(cat, name), true);
-    if (!checked?.tag) return refuseRecord("value");
+    if (typeof name !== "string" || !name || typeof words !== "string" || !words) return refuseRecord("value");
+    if (cat === "who" ? cell !== "visual" || !words.startsWith("@") || whoName(name) !== name : !tagCategoryId(cat)) return refuseRecord("value");
+    const tag = cat === "who" ? null : tagChange(namedTagId(cat, name), true)?.tag;
+    if (cat !== "who" && !tag) return refuseRecord("value");
     if (!nativeWellFormed(beat) || cell !== "visual" && cell !== "narration") return refuseRecord("range");
     const visual = cell === "visual";
     const pieces = nativeFlowPieces(script, beat, false, from, to, visual)?.filter(piece => piece.until > piece.from);
@@ -232,16 +233,21 @@ export function completeNativeTypedTag(script: NativeScript, beat: string, cell:
     if (projection(selected) !== stored || planNativeSeparatorEdit(script, edits, beat, visual, from, to, true) !== "") return refuseRecord("range");
     const cuts = nativeSeparatorWrites(edits);
     if (!cuts) return refuseRecord("range");
-    const replacement = prepareNativeRuns([{ text: name, marks: { ...firstReplacementMarks(selected[0]), tag: checked.tag } }]);
+    const replacement = prepareNativeRuns(tag ? [{ text: name, marks: { ...firstReplacementMarks(selected[0]), tag } }]
+      : [{ atom: "who", name, text: "@" + name, marks: typingMarks(selected, 1) }]);
     if (!replacement) return refuseRecord("range");
-    return writeLabel(script, cat, name, () => {
+    const write = () => {
       // why: moved members can share one text in a different order from the visible row
       for (const piece of pieces.toSorted((a, b) => b.from - a.from)) {
         const at = piece === first ? writeNativeRuns(script.doc, piece.text, piece.from, replacement, null) : piece.from;
         piece.text.delete(at, piece.until - piece.from);
       }
       for (const cut of cuts) cut();
-    });
+    };
+    if (cat !== "who") return writeLabel(script, cat, name, write);
+    script.prepareWrite?.();
+    script.doc.transact(write, script.origin);
+    return RECORD_WRITTEN;
   });
 }
 
