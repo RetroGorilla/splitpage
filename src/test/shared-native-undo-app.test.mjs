@@ -1962,8 +1962,32 @@ for (const [from, to] of [[0, 2], [3, 5]]) {
   });
 }
 
+test("Writer: a co-writer's text in the next beat survives starting and undoing a paragraph", async t => {
+  const show = await enter(t, twoBeats), native = writer(t);
+  native.caret("r1", 5);
+  assert.equal(markdownEnter(), true);
+  const blank = hook.read().app.rows[1].id;
+  await Promise.resolve();
+  assert.equal(hook.nativePeer.type("r2", 0, "New ").kind, "written");
+  await Promise.resolve();
+  native.caret(blank, 0);
+  assert.equal(markdownEnter(), true);
+  await Promise.resolve();
+  assert.deepEqual(hook.read().app.rows.map(row => [row.id, row.audioText, !!row.paragraphStart]),
+    [["r1", "Hello", false], ["r2", "New World", true]]);
+  assert.deepEqual(native.at(), ["r2", 0, 0]);
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.equal(press(root(), "z"), true);
+  await Promise.resolve();
+  assert.deepEqual(rowOrder(), ["r1", blank, "r2"]);
+  assert.equal(hook.read().app.rows[2].audioText, "New World");
+  assert.deepEqual(native.at(), [blank, 0, 0]);
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.equal(show.mock.callCount(), 0);
+});
+
 for (const repeatEnter of [true, false]) {
-  test("Writer: " + (repeatEnter ? "second Enter on a blank splits it as on native main" : "Enter over Wo deletes and starts a paragraph as in standalone"), async t => {
+  test("Writer: " + (repeatEnter ? "second Enter between beats starts the following paragraph as in standalone" : "Enter over Wo deletes and starts a paragraph as in standalone"), async t => {
     adoptReplacement(migrateRows({ title: "Standalone paragraph", rows: twoBeats, paragraphsDecided: true }));
     const local = writer(t);
     const enterKey = () => assert.equal(press(root(), "Enter", { ctrlKey: false }), true);
@@ -1988,13 +2012,10 @@ for (const repeatEnter of [true, false]) {
       assert.deepEqual(snapshot(), [["r1", "Hello", false], [first, "", false], ["r2", "World", false]]);
       assert.deepEqual(native.at(), [first, 0, 0]);
     } else native.caret("r2", 0, 2);
-    const before = hook.read().app, selection = native.at(), first = before.rows[1].id;
+    const before = hook.read().app, selection = native.at();
     enterKey();
-    const created = repeatEnter ? hook.read().app.rows[2].id : "r2";
-    assert.deepEqual(snapshot(), repeatEnter
-      ? [["r1", "Hello", false], [first, "", false], [created, "", false], ["r2", "World", false]]
-      : [["r1", "Hello", false], ["r2", "rld", true]]);
-    assert.deepEqual(native.at(), [created, 0, 0]);
+    assert.deepEqual(snapshot(), [["r1", "Hello", false], ["r2", repeatEnter ? "World" : "rld", true]]);
+    assert.deepEqual(native.at(), ["r2", 0, 0]);
     assert.equal(document.activeElement, root());
     const after = hook.read().app;
     await Promise.resolve();
@@ -2010,7 +2031,9 @@ for (const repeatEnter of [true, false]) {
     assert.equal(document.getSelection().toString(), repeatEnter ? "" : "Wo");
     assert.equal(press(root(), "y"), true);
     assert.deepEqual(hook.read().app, after);
-    assert.deepEqual(native.at(), [created, 0, 0]);
+    assert.deepEqual(native.at(), ["r2", 0, 0]);
+    await Promise.resolve();
+    assert.deepEqual(hook.read().peer, after);
     assert.equal(show.mock.callCount(), 0);
   });
 }
