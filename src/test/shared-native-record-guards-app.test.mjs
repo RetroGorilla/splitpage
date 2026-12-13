@@ -838,6 +838,50 @@ test("captioned picture paste into a full beat explains the gallery limit withou
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
 
+for (const caption of [false, true]) test("picture paste with a PDF from a joined beat, caption " + caption, async t => {
+  const links = [{ name: "notes.pdf", size: 1 }];
+  const show = await enter(t, [], [
+    { id: "r1", audioText: "Hello", imageRef: ref("b") },
+    { id: "r2", audioText: "there", imageRef: ref("a"), imageLinks: links }
+  ]);
+  assert.equal(hook.nativePeer.join("r2", "r1", " ").kind, "written");
+  await until(() => hook.read().app.rows.length === 1);
+  fakeImageDecoder(t);
+  t.mock.method(pictures, "persist", async () => []);
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell("audioText");
+  target.focus();
+  setCellSelection(target, 1, 3);
+  const before = hook.read().app.rows[0];
+  assert.deepEqual(before.imageLinks, links);
+  transfer("paste", target, [file()], caption ? "<strong>Desk</strong>" : "");
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 3);
+  const pasted = hook.read().app;
+  assert.deepEqual(hook.read().peer, pasted);
+  const slots = rowSlots(pasted.rows[0]);
+  assert.deepEqual(slots.slice(0, 2), rowSlots(before));
+  assert.equal(slots[2].name, "picture.png");
+  assert.equal(pasted.rows[0].audioText, caption ? "H<strong>Desk</strong>lo there" : "Hello there");
+  assert.equal(hook.nativePeer.step("undo").kind, "written");
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 2);
+  assert.deepEqual(rowSlots(hook.read().app.rows[0]), rowSlots(before));
+  assert.equal(hook.read().app.rows[0].audioText, "Hello there");
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.equal(hook.nativePeer.step("redo").kind, "written");
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 3);
+  assert.deepEqual(hook.read().peer, pasted);
+  assert.equal(hook.nativePeer.unjoin("r2").kind, "written");
+  await until(() => hook.read().app.rows.length === 2);
+  const [top, lower] = hook.read().app.rows;
+  assert.deepEqual(top.imageRef, ref("b"));
+  assert.equal(top.imageLinks, undefined);
+  assert.deepEqual(lower.imageLinks, links);
+  assert.deepEqual(lower.imageRef, ref("a"));
+  assert.deepEqual(rowSlots(lower)[1], slots[2]);
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
+});
+
 test("a captioned picture paste with an HTML image still refuses an unsupported video without replacing the selection", async t => {
   const show = await enter(t);
   fakeImageDecoder(t);

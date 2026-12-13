@@ -1,6 +1,6 @@
 open
 wait document.querySelector('#rows .row')
-eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Picture only',paragraphsDecided:true,rows:[{id:'a',audioText:'Hello',visualText:'Look'},{id:'b',audioText:'there',imageRef:{sha256:'a'.repeat(64),mime:'image/png',width:1,height:1}}]})],'picture.splitpage'))
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Picture only',paragraphsDecided:true,rows:[{id:'a',audioText:'Hello',visualText:'Look'},{id:'b',audioText:'there',imageLinks:[{name:'notes.pdf',size:1}],imageRef:{sha256:'a'.repeat(64),mime:'image/png',width:1,height:1}}]})],'picture.splitpage'))
 wait F.state().title==='Picture only'
 eval S.enter()
 wait S.read().peer!==null
@@ -24,6 +24,7 @@ eval paste(false)
 wait same()&&row().imageRef&&words()
 eval window.cover=row().imageRef.sha256;S.nativePeer.join('b','a',' ')
 wait same()&&row().audioText==='Hello there'&&row().moreImages?.length===1
+expect row().imageLinks?.[0]?.name==='notes.pdf'
 eval paste(false,50)
 wait same()&&row().moreImages?.length===2
 expect row().imageRef.sha256===cover&&row().moreImages[0].imageRef.sha256==='a'.repeat(64)&&row().moreImages[1].imageRef.width===50
@@ -32,4 +33,8 @@ key ctrl KeyZ
 wait same()&&row().moreImages?.length===1&&row().audioText==='Hello there'
 key ctrl KeyY
 wait same()&&row().moreImages?.length===2&&row().audioText==='Hello there'
+expect row().imageLinks?.[0]?.name==='notes.pdf'
+eval S.nativePeer.unjoin('b')
+wait same()&&S.read().app.rows.length===2
+expect !row().imageLinks?.length&&S.read().app.rows[1].imageLinks?.[0]?.name==='notes.pdf'&&S.read().app.rows[1].moreImages?.[0]?.imageRef.width===50
 eval S.leave()

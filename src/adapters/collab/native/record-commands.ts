@@ -1,7 +1,7 @@
 import type * as Y from "yjs";
 import type { StoredImageRef } from "../../../core/document/text-policy.ts";
 import { normalizeImageRef } from "../../../../shared/blob-policy.ts";
-import { addGalleryPicture, MAX_LINKS, MAX_MORE, galleryAtAddLimit, galleryLinkCount, rowSlots } from "../../../core/document/gallery.ts";
+import { addGalleryPicture, MAX_LINKS, MAX_MORE, galleryAtAddLimit, galleryLinkCount, rowSlots, setRowSlots } from "../../../core/document/gallery.ts";
 import { normalizeBeatLength, rowStatusId } from "../../../core/document/timing.ts";
 import { encodeNativeGallery, normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
 import { nativeLiveBeatRecord } from "./live-beat.ts";
@@ -146,7 +146,11 @@ function appendJoinedPictures(script: NativeScript, beat: string, members: reado
     }
     if (addGalleryPicture(local, image.ref, image.name) === -1) return "gallery-full";
   }
-  if (!sameNativeValue(script.reader.previewJoinedGalleries(beat, changes), gallery)) return "range";
+  // why: a joined beat displays file attachments on the cover even when another member stores them
+  const preview = script.reader.previewJoinedGalleries(beat, changes);
+  if (!preview) return "range";
+  setRowSlots(preview, rowSlots(preview));
+  if (!sameNativeValue(preview, gallery)) return "range";
   for (const [id, local] of changes) {
     const record = nativeLiveBeatRecord(script, id);
     if (!record) return "stored";
