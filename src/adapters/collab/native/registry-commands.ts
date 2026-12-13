@@ -56,7 +56,7 @@ const atomicTagEntries = new WeakMap<Y.Doc, Map<number, Set<number>>>();
 export type NativeRegistryChange =
   | { readonly kind: "create"; readonly collection: Collection; readonly fields: Fields; readonly ownerName?: string }
   | { readonly kind: "set"; readonly collection: Collection; readonly ids: readonly string[]; readonly fields: Fields; readonly ownerName?: string;
-      readonly occurrence?: TagRenameOccurrence }
+      readonly occurrence?: TagRenameOccurrence; readonly attribution?: NativeEditStamp }
   | { readonly kind: "occurrence"; readonly cat: string; readonly name: string; readonly occurrence: TagRenameOccurrence }
   | { readonly kind: "updateTags"; readonly tags: readonly { readonly cat: string; readonly name: string }[]; readonly fields: Fields;
       readonly ownerName?: string; readonly cycle?: true }
@@ -448,7 +448,7 @@ function occurrenceOf(value: unknown): TagRenameOccurrence | null {
 }
 
 function planRuledRename(script: NativeScript, id: string, fields: Fields, document: DocumentShape, writes: Write[], entries: Write[],
-  occurrence: TagRenameOccurrence | null): Refused | NativeTagRenameRefusal | { readonly merged: boolean; readonly renamed: NativeTagRenameDone } | null {
+  occurrence: TagRenameOccurrence | null, attribution: unknown): Refused | NativeTagRenameRefusal | { readonly merged: boolean; readonly renamed: NativeTagRenameDone } | null {
   if (!Object.hasOwn(fields, "name")) return null;
   const group = script.reader.tagGroup(id) ?? [id], canonical = group[0] ?? id;
   const map = target(script.roots.tags, canonical);
@@ -479,7 +479,10 @@ function planRuledRename(script: NativeScript, id: string, fields: Fields, docum
     const refusal = planMergedFields(script, document.productionTags.find(tag => tag?.id === canonical) ?? undefined, into, group, document, writes, entries);
     if (refusal) return refusal;
   }
+  const stamp = encodeNativeEditStamp(attribution as NativeEditStamp | undefined);
+  if (stamp === null) return refuseRecord("value");
   writes.push(...text.writes);
+  if (stamp) for (const row of text.rows) writes.push(() => writeNativeEditStamp(script, row, stamp));
   return { merged, renamed: Object.freeze({ updated: text.updated, steps: text.steps }) };
 }
 
@@ -554,7 +557,7 @@ function planTagFields(script: NativeScript, id: string, fields: Fields, cycle: 
 }
 
 function set(script: NativeScript, collection: Collection, ids: readonly string[], request: Fields, entries: Write[], ownerName?: unknown, cycle = false,
-  occurrence: TagRenameOccurrence | null = null): RegistryPlan {
+  occurrence: TagRenameOccurrence | null = null, attribution?: unknown): RegistryPlan {
   const document = script.reader.document(), writes: Write[] = [];
   if (!allowed(script, collection, request, document, false) || collection === "people" && ownerName !== undefined) return refuseRecord("value");
   if (occurrence && (collection !== "tags" || ids.length !== 1 || ownerName !== undefined || Object.keys(request).join() !== "name")) return refuseRecord("value");
@@ -571,7 +574,7 @@ function set(script: NativeScript, collection: Collection, ids: readonly string[
     const targets = new Set(ids.map(id => script.reader.tagGroup(id)?.[0] ?? id));
     let renamed: NativeTagRenameDone | null = null;
     for (const id of targets) {
-      const rename = planRuledRename(script, id, owned, document, writes, entries, occurrence);
+      const rename = planRuledRename(script, id, owned, document, writes, entries, occurrence, attribution);
       if (rename && "kind" in rename) return rename;
       if (rename) renamed = rename.renamed;
       if (rename?.merged) continue;
@@ -878,7 +881,7 @@ function applyChange(script: NativeScript, change: Fields, entries: Write[]): Re
   if (kind === "set") {
     const occurrence = change.occurrence === undefined ? null : occurrenceOf(change.occurrence);
     if (change.occurrence !== undefined && !occurrence) return refuseRecord("value");
-    return recordBag(fields) ? set(script, collection, ids, fields, entries, ownerName, false, occurrence) : refuseRecord("value");
+    return recordBag(fields) ? set(script, collection, ids, fields, entries, ownerName, false, occurrence, change.attribution) : refuseRecord("value");
   }
   if (kind === "remove" || kind === "restore") return removeOrRestore(script, collection, ids, kind === "restore");
   return refuseRecord("value");

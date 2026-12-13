@@ -159,7 +159,7 @@ export function createNativeEditorRecords(
       let detail: Omit<SharedTagRenameRun, keyof RecordCommandRun> = {};
       const run = writeRegistry(() => {
         if (!id) return { kind: "refused", reason: "missing" };
-        const outcome = commands.changeRegistry({ kind: "set", collection: "tags", ids: [id], fields: { name }, ...(occurrence ? { occurrence } : {}) });
+        const outcome = commands.changeRegistry({ kind: "set", collection: "tags", ids: [id], fields: { name }, attribution: editAttribution(), ...(occurrence ? { occurrence } : {}) });
         if ("blocked" in outcome) {
           detail = { blocked: outcome.blocked };
           return { kind: "unchanged" };

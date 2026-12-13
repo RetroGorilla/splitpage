@@ -15,6 +15,7 @@ import { nativeBeatCells } from "./text-commands.ts";
 
 export interface NativeTagRenameText {
   readonly writes: readonly (() => void)[];
+  readonly rows: readonly string[];
   readonly updated: number;
   readonly steps: readonly TagRenameStep[];
 }
@@ -156,7 +157,24 @@ function relabel(doc: Y.Doc, place: Place, from: number, before: readonly Char[]
     for (const id of old) if (!next.includes(id)) dropped.add(id);
     next.forEach((id, depth) => { if (!old.includes(id)) added.set(id, Math.max(depth, added.get(id) ?? 0)); });
   }
-  const local = from - place.start, extents = keyExtents(place.items), keyings: Keying[] = [], rekeyed = new Set<string>();
+  const local = from - place.start, extents = keyExtents(place.items);
+  const spellings = new Map([...added.keys()].map(id => [id.toLowerCase(), id]));
+  const sameApplications = stacks.every(([old, next]) => old.length === next.length &&
+    old.every((id, k) => (spellings.get(id.toLowerCase()) ?? id) === next[k]));
+  if (sameApplications) {
+    // why: a spelling change keeps the application's order. Reapplying its neighbours could resurrect a peer's old label.
+    return () => {
+      for (const [key, extent] of extents) {
+        const mark = nativeMarkName(key), name = spellings.get(mark.slice(2).toLowerCase());
+        if (!name || mark === "t:" + name) continue;
+        for (const part of extent.parts) {
+          const start = Math.max(local, part.from), end = Math.min(local + stacks.length, part.to);
+          if (start < end) place.text.format(place.start + start, end - start, { [key]: null, ["t:" + name + key.slice(mark.length)]: true });
+        }
+      }
+    };
+  }
+  const keyings: Keying[] = [], rekeyed = new Set<string>();
   for (const [id, depth] of added) {
     const parts = stretches(stacks.length, k => stacks[k]?.[1].includes(id) === true && !stacks[k]?.[0].includes(id));
     const start = local + (parts[0]?.from ?? 0), end = local + (parts.at(-1)?.to ?? 0);
@@ -269,14 +287,16 @@ export function planNativeTagRenameText(script: NativeScript, registry: Registry
     const tag = tagNameOf(id), at = tag ? normalizeTagName(tag.name) : null;
     return !!tag && steps.some(step => step.cat === tag.cat && (at === normalizeTagName(step.from) || at === normalizeTagName(step.to)));
   };
-  const planned: Planned[] = [];
+  const planned: Planned[] = [], rows = new Set<string>();
   for (const [index, field] of fields.entries()) {
     const cell = cells[index] as readonly Run[];
     if (cell === field.runs) continue;
+    const count = planned.length;
     const refused = planField(script.doc, field, cell, moved, planned);
     if (refused) return refused;
+    if (planned.length > count) rows.add(field.row);
   }
-  return { writes: ordered(planned), updated: done.updated, steps: done.steps };
+  return { writes: ordered(planned), rows: [...rows], updated: done.updated, steps: done.steps };
 }
 
 export function planNativeTagOccurrenceText(script: NativeScript, cat: string, name: string, occurrence: TagRenameOccurrence):

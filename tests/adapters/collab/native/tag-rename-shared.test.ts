@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import { bulkTagNativeVisual, captureNativeBulkTags } from "../../../../src/adapters/collab/native/bulk-tags.ts";
-import { labelNativeVisual } from "../../../../src/adapters/collab/native/format-commands.ts";
+import { formatNativeText, labelNativeVisual } from "../../../../src/adapters/collab/native/format-commands.ts";
 import { changeNativeRegistry } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import type { NativeRegistryChange } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
-import { anchorNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
+import { anchorNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { renameRewrites } from "../../../../src/application/commands/tag-rewrites.ts";
 import { text } from "../../../../src/bootstrap/wiring/ports/text.ts";
@@ -534,4 +534,82 @@ test("a merge's own Undo never deletes a Production item even after a peer edits
       }
     } finally { undo.destroy(); }
   }, undefined, scriptSource(ROPE_ROWS), true);
+});
+
+test("a shared rename stamps only the changed beats in the same edit", TIMEOUT, () => {
+  const attribution = { by: "Renamer", at: "2026-12-12T10:00:00.000Z" };
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(left);
+    try {
+      const before = left.reader.document().rows;
+      written(changeNativeRegistry(left, { kind: "set", collection: "tags", ids: ["t_rope"], fields: { name: "Cord" }, attribution }));
+      settle();
+      const rows = right.reader.document().rows;
+      assert.deepEqual(rows.slice(0, 2).map(row => ({ by: row.updatedBy, at: row.updatedAt })), [attribution, attribution]);
+      assert.deepEqual(rows[2], before[2]);
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      assert.deepEqual(labels(right, "R2"), [["rope", "t:prop:Rope"], ["case", "t:prop:Case"]]);
+    } finally { undo.destroy(); }
+  }, undefined, scriptSource([...ROPE_ROWS, { id: "R3", visualText: "Rope" }]), true);
+});
+
+function nestedCaseSource(): ValidatedDocument {
+  return registrySource({
+    rows: [{ id: "R1", visualText: "In " + span("location", "case", span("cast", "case", "Case")) + " today" }],
+    productionTags: [{ id: "t_actor", cat: "cast", name: "case" }, { id: "t_place", cat: "location", name: "case" }]
+  });
+}
+
+test("concurrent case renames keep one label per item on the same letters", TIMEOUT, () => {
+  const source = nestedCaseSource();
+  for (const first of ["cast", "location"]) registryCopies((left, right, settle) => {
+    const cast = openNativeUndo(left), location = openNativeUndo(right);
+    try {
+      written(rename(left, "t_actor", "Case"));
+      written(rename(right, "t_place", "Case"));
+      settle();
+      const expected = [["Case", "t:location:Case > t:cast:Case"]];
+      assert.deepEqual(labels(left, "R1"), expected);
+      const reopened = convertedScript(registryReload(right.reader.document()));
+      try { assert.deepEqual(labels(reopened, "R1"), expected); } finally { reopened.doc.destroy(); }
+      assert.equal((first === "cast" ? cast : location).undo().kind, "written");
+      settle();
+      assert.deepEqual(labels(left, "R1"), first === "cast" ? [["Case", "t:location:Case > t:cast:case"]] : expected);
+      assert.equal((first === "cast" ? location : cast).undo().kind, "written");
+      settle();
+      assert.deepEqual(labels(left, "R1"), [["Case", "t:location:case > t:cast:case"]]);
+      assert.equal((first === "cast" ? location : cast).redo().kind, "written");
+      settle();
+      assert.equal((first === "cast" ? cast : location).redo().kind, "written");
+      settle();
+      assert.deepEqual(labels(left, "R1"), expected);
+    } finally { cast.destroy(); location.destroy(); }
+  }, undefined, source, true);
+});
+
+test("an intervening tag cannot reveal a shorter spelling of the same application after Undo", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(right);
+    try {
+      written(rename(left, "t_actor", "Case"));
+      written(rename(right, "t_place", "Case"));
+      settle();
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      const target = { beat: "R1", cell: "visual" } as const;
+      const caret = anchorNativeText(left, target, 7, 7);
+      assert.equal(caret.kind, "anchored");
+      assert.equal(typeNativeText(left, caret.range, "xy", { tag: "t:location:Case" }).kind, "written");
+      const range = anchorNativeText(left, target, 3, 8);
+      assert.equal(range.kind, "anchored");
+      assert.equal(formatNativeText(left, range.range, { kind: "tag", id: "t:gear:Camera", on: true }).kind, "written");
+      settle();
+      assert.deepEqual(labels(right, "R1"), [
+        ["Case", "t:location:Case > t:gear:Camera > t:cast:Case"],
+        ["x", "t:location:Case > t:gear:Camera"],
+        ["y", "t:location:Case"]
+      ]);
+    } finally { undo.destroy(); }
+  }, undefined, nestedCaseSource(), true);
 });

@@ -299,7 +299,7 @@ test("finishing an edited ruled mention in a shared script renames the item and 
   assert.deepEqual(show.mock.calls.at(-1).arguments, ["Renamed to Torch and updated 2 mentions", "ok"]);
   assert.equal(native.commands.undo().kind, "written");
   await exchange(native, peer);
-  assert.deepEqual(native.document(), before);
+  assert.deepEqual(native.document(), { ...before, rows: [{ ...before.rows[0], updatedAt: new Date(0).toISOString(), updatedBy: "Editor" }] });
   assert.equal(native.commands.redo().kind, "written");
   await exchange(native, peer);
   assert.deepEqual(tags(), [["prop", "Torch", "Torch"], ["prop", "Torch", "Torch"]]);
