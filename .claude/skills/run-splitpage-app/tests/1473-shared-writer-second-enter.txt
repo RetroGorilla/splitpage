@@ -1,0 +1,22 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;F.openFile(new File([JSON.stringify({schema:2,title:'New paragraph',paragraphsDecided:true,rows:[{id:'a',audioText:'Hello'},{id:'b',audioText:'World'}]})],'paragraph.splitpage'))
+wait F.state().title==='New paragraph'
+eval S.enter()
+click #btn-write
+wait W.on()
+eval window.rows=()=>S.read().app.rows;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.at=id=>{const s=getSelection();const beat=s.focusNode?.parentElement?.closest('.wr-beat');if(!s.isCollapsed||beat?.dataset.id!==id||document.activeElement.id!=='writer-doc')return false;const r=document.createRange();r.setStart(beat,0);r.setEnd(s.focusNode,s.focusOffset);return r.toString().replace(/\u200b/g,'').length===0};window.p={kind:'beat',rowId:'a',offset:5};W.place({anchor:p,head:p});true
+key Enter
+wait rows().length===3&&rows()[1].audioText===''&&agree()
+eval window.blank=rows()[1].id;true
+expect at(blank)
+key Enter
+wait rows().length===2&&rows()[1].paragraphStart&&agree()
+expect rows()[0].audioText==='Hello'&&rows()[1].audioText==='World'&&at('b')
+key ctrl KeyZ
+wait rows().length===3&&rows()[1].id===blank&&!rows()[2].paragraphStart&&agree()
+expect at(blank)
+key ctrl KeyY
+wait rows().length===2&&rows()[1].paragraphStart&&agree()
+expect at('b')
+quit

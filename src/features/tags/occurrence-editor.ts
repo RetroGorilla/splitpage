@@ -15,6 +15,7 @@ export function createTagOccurrenceEditor(ports: {
   readonly choose: (cell: HTMLElement) => void;
   readonly settle: (cell?: Element) => void;
   readonly prepare?: () => void;
+  readonly shared?: () => boolean;
   readonly draft?: (cell: HTMLElement, tag: HTMLElement) => OccurrenceDraft | null;
   readonly clipboard?: DraftClipboard;
 }) {
@@ -70,6 +71,7 @@ export function createTagOccurrenceEditor(ports: {
     const walker = tag.ownerDocument.createTreeWalker(tag, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) texts.push(node as Text);
     for (const text of texts) if (text.data.includes(ZWSP)) text.data = text.data.replace(ZWSP_RE, "");
+    if (!isRuledTagCategory(tag.dataset.tagCat)) return;
     if (!texts.some(text => text.data.trim())) return;
     for (const text of texts) { text.data = text.data.trimStart(); if (text.data) break; }
     for (const text of texts.slice().reverse()) { text.data = text.data.trimEnd(); if (text.data) break; }
@@ -168,9 +170,9 @@ export function createTagOccurrenceEditor(ports: {
     const tag = selected;
     const cell = tag && cellOf(tag);
     if (!tag?.isConnected || !cell) return;
-    const ruled = isRuledTagCategory(tag.dataset.tagCat);
-    const draft = ruled ? ports.draft?.(cell, tag) ?? null : null;
-    if (ruled && ports.draft && !draft) return;
+    const needsDraft = isRuledTagCategory(tag.dataset.tagCat) || ports.shared?.();
+    const draft = needsDraft ? ports.draft?.(cell, tag) ?? null : null;
+    if (needsDraft && ports.draft && !draft) return;
     ports.prepare?.();
     editing = { cell, tag, draft, initial: draft ? cell.innerHTML : "", removed: false, at: domToPos(cell, tag, 0) };
     if (draft) {

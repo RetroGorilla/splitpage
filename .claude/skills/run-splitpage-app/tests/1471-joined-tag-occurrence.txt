@@ -1,0 +1,22 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.lamp='<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Lamp">Lamp</span>';F.openFile(new File([JSON.stringify({schema:5,title:'Joined mentions',paragraphsDecided:true,productionTags:[{cat:'prop',name:'Lamp'}],rows:[{id:'r1',visualText:lamp,audioText:'One'},{id:'r2',visualText:lamp,audioText:'Two'}]})],'joined.splitpage'))
+wait F.state().title==='Joined mentions'
+eval window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.mentions=()=>[...document.querySelectorAll('#rows .visual-cell .tag-anchor')].map(t=>t.textContent).join('|');S.enter()
+wait S.read().peer!==null&&same()
+eval S.nativePeer.join('r2','r1',' ');true
+wait S.read().app.rows.length===1&&mentions()==='Lamp|Lamp'&&same()
+click #rows .row[data-id=r1] .visual-cell .tag-anchor:last-of-type
+wait !document.getElementById('tag-edit-action').hidden
+click #tag-edit-action
+wait document.querySelectorAll('#rows .visual-cell .tag-anchor')[1].getAttribute('contenteditable')==='true'
+press LAMP
+expect mentions()==='Lamp|LAMP'
+click #tag-edit-action
+wait mentions()==='Lamp|LAMP'&&S.read().app.rows[0].visualText.includes('>LAMP<')&&same()
+expect S.read().app.productionTags[0].name==='Lamp'
+key ctrl KeyZ
+wait mentions()==='Lamp|Lamp'&&same()
+key ctrl KeyY
+wait mentions()==='Lamp|LAMP'&&same()
+quit

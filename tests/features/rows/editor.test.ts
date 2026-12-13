@@ -59,6 +59,7 @@ function harness(p: ReturnType<typeof page>) {
     ports: {
       click: (e) => { calls.push("click:" + name(e.target)); },
       mousedown: (e) => { calls.push("mousedown:" + name(e.target)); },
+      undo: { breakCoalescing: () => {}, flush: () => {} },
       input: (e) => { calls.push("input:" + name(e.target)); },
       keydown: (e) => { calls.push("keydown:" + name(e.target)); },
       rowDragging: () => state.dragging,

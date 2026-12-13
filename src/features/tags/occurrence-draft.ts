@@ -85,21 +85,22 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
       return;
     }
     const entry = registryEntryOf(current, cat, name);
-    const edit = occurrenceNameEdit(projection(before), words, entry?.name ?? name);
+    const edit = isRuledTagCategory(cat) ? occurrenceNameEdit(projection(before), words, entry?.name ?? name) : { name: null };
     if ("refused" in edit) {
       notices.show(edit.refused === "long" ? "That is too long to be a tag's name." : "Give the label a name first.", "warn");
       return;
     }
+    const occurrence = { rowId, field, ordinal, before, edited: inner, original: original ?? "" } as const;
     if (edit.name) {
       const taken = registryEntryOf(current, cat, edit.name);
       if (taken && taken !== entry) {
         notices.show("Not renamed: " + taken.name + " is already a tag in this category.", "warn");
         return;
       }
-      if (rename(key, edit.name, { rowId, field, ordinal, before, edited: inner })) repaint();
+      if (rename(key, edit.name, occurrence)) repaint();
       return;
     }
-    const kept = isRuledTagCategory(cat) ? keepShared({ cat, name }, { rowId, field, ordinal, before, edited: inner }) : null;
+    const kept = keepShared({ cat, name }, occurrence);
     if (kept) {
       if (kept.changed) {
         ports.undo.breakCoalescing();

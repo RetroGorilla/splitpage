@@ -2,7 +2,7 @@ import { countInPieces, countInTags, findInCell, matchesInPieces, searchablePiec
 import type { FindControls, FindNativeAccess, FindNativeBulkTag, FindNativeReplace, FindPorts } from "./ports.ts";
 import type { FindOptions } from "../../application/find-options.ts";
 import type { BulkTagTotals } from "../../application/commands/bulk-tags.ts";
-import type { CellRewrite } from "../../application/commands/document-edit.ts";
+import type { CellRewrite, RewritePlanner } from "../../application/commands/document-edit.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { DocumentRow, DocumentTag } from "../../core/document/validated.ts";
 
@@ -83,21 +83,6 @@ function cellReader(): (html: string) => readonly Run[] {
   return html => MEDIA_HTML.test(html || "") ? text.scriptCellOf(html) : text.cellOf(html);
 }
 
-function domOffsets(model: readonly Run[], hits: readonly { from: number; to: number }[]) {
-  const out: { from: number; to: number }[] = [];
-  let index = 0, pos = 0, media = 0;
-  const at = (offset: number) => {
-    while (index < model.length && pos < offset) {
-      const run = model[index++] as Run;
-      if (isMediaRun(run)) media++;
-      pos += run.atom ? 1 : run.text.length;
-    }
-    return offset - media;
-  };
-  for (const hit of hits) out.push({ from: at(hit.from), to: at(hit.to) });
-  return out;
-}
-
 function domOffset(model: readonly Run[], at: number) {
   let pos = 0, media = 0;
   for (const run of model) {
@@ -133,30 +118,12 @@ export function noMatchLabel(inTags: number) {
 }
 
 export function replaceInHtml(html: string, needle: string, replacement: unknown, nth: number, matchCase: boolean, hooks?: Parameters<typeof toHtml>[1]) {
-  let cell = (ports as FindRuntimePorts).text.cellOf(html);
-  const shown = cellReader()(html);
-  let hits = findInCell(shown, needle, matchCase);
-  if (nth !== -1) hits = hits[nth] ? [hits[nth]] : [];
-  if (!hits.length) return { html: html, changed: 0 };
-  const matches = domOffsets(shown, hits);
+  let cell = cellReader()(html);
+  let matches = findInCell(cell, needle, matchCase);
+  if (nth !== -1) matches = matches[nth] ? [matches[nth]] : [];
+  if (!matches.length) return { html: html, changed: 0 };
   const text = replacement == null ? "" : String(replacement);
-  const todo = matches.slice().reverse();
-  if (MEDIA_HTML.test(html || "")) {
-    const body = (ports as FindRuntimePorts).text.inertBody(html);
-    let expect = projection(cell);
-    for (let i = 0; i < todo.length; i++) {
-      const range = domRangeFor(body, (todo[i] as { from: number; to: number; }).from, (todo[i] as { from: number; to: number; }).to, expect);
-      if (!range) return { html: html, changed: 0 };
-      range.deleteContents();
-      if (text) range.insertNode(body.ownerDocument.createTextNode(text));
-      expect = expect.slice(0, (todo[i] as { from: number; to: number; }).from) + text + expect.slice((todo[i] as { from: number; to: number; }).to);
-    }
-    Array.prototype.forEach.call(body.querySelectorAll("strong, em, u, s, mark, a, span.cmt-anchor, span.stage-dir"), function (el: Element) {
-      if (el.parentNode && !el.textContent && !el.querySelector("img, br")) el.parentNode.removeChild(el);
-    });
-    return { html: (ports as FindRuntimePorts).text.sanitizeHtml(body.innerHTML), changed: matches.length };
-  }
-  todo.forEach(function (m) { cell = replaceText(cell, m.from, m.to, text); });
+  for (const hit of matches.slice().reverse()) cell = replaceText(cell, hit.from, hit.to, text);
   return { html: toHtml(cell, hooks), changed: matches.length };
 }
 
@@ -332,6 +299,14 @@ function advanceSplitAfterReplace(match: FindMatch, replacement: string) {
   updateFindCount();
 }
 
+function applySplitReplacement(name: "replace-match" | "replace-all", plan: RewritePlanner) {
+  const { edits, undo } = ports as FindRuntimePorts;
+  undo.breakCoalescing();
+  const changed = edits.edit(rewriteCellsCommand(name, plan, edits.stamps, { needs: "edit", stamped: true }));
+  if (changed) undo.breakCoalescing();
+  return changed;
+}
+
 function replaceCurrent() {
   if (findingInPresent()) return;
   if ((ports as FindRuntimePorts).native?.()) { replaceNativeMatches(false); return; }
@@ -351,7 +326,7 @@ function replaceCurrent() {
     const res = replaceInHtml(row[m.field] as string, needle, replacement, m.nth, matchCase, registryTagHooks(doc.productionTags));
     return res.changed ? [{ rowId: m.rowId, field: m.field, html: res.html }] : [];
   }
-  if (!(ports as FindRuntimePorts).edits.edit(rewriteCellsCommand("replace-match", replaced, (ports as FindRuntimePorts).edits.stamps, { needs: "edit", stamped: true }))) return;
+  if (!applySplitReplacement("replace-match", replaced)) return;
   refreshFindMatches(true);
   advanceSplitAfterReplace(m, replacement);
   revealFindMatch();
@@ -388,7 +363,7 @@ export function replaceAll() {
   const tagNote = inTags
     ? " · " + inTags + " left inside tag" + (inTags === 1 ? "" : "s") + " — rename those in Production"
     : "";
-  if (!total || !(ports as FindRuntimePorts).edits.edit(rewriteCellsCommand("replace-all", function (doc) { return replacedAll(doc).rewrites; }, (ports as FindRuntimePorts).edits.stamps, { needs: "edit", stamped: true }))) {
+  if (!total || !applySplitReplacement("replace-all", doc => replacedAll(doc).rewrites)) {
     (ports as FindRuntimePorts).notices.show(inTags
       ? "Only found inside tags — rename it in Production instead."
       : "Nothing to replace.", "warn");

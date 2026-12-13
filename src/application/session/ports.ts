@@ -23,6 +23,7 @@ export interface CellTextPorts extends StampPorts {
 export type DocumentEntry = (raw: unknown) => ValidatedDocument;
 
 export interface TextInsertion {
+  readonly inverse?: true;
   readonly rowId: string;
   readonly field: string;
   readonly before: number;

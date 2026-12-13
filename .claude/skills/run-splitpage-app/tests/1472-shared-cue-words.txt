@@ -1,0 +1,29 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.cue=(cat,words)=>'<span class="tag-anchor" data-tag-cat="'+cat+'" data-tag-name="Weather">'+words+'</span>';F.openFile(new File([JSON.stringify({schema:5,title:'Cue words',paragraphsDecided:true,productionTags:[{cat:'sound',name:'Weather'},{cat:'vfx',name:'Weather'}],rows:[{id:'r1',visualText:'Show '+cue('vfx','rain'),audioText:'Hear '+cue('sound','rain')},{id:'r2',visualText:cue('vfx','fog'),audioText:cue('sound','wind')}]})],'cue-words.splitpage'))
+wait F.state().title==='Cue words'
+eval window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.row=()=>S.read().app.rows[0];window.names=()=>S.read().app.productionTags.map(t=>t.name).join('|');S.enter()
+wait S.read().peer!==null&&same()
+click #rows .row[data-id=r1] .tag-anchor[data-tag-cat=sound]
+wait !document.getElementById('tag-edit-action').hidden
+click #tag-edit-action
+press thunder
+click #tag-edit-action
+wait row().audioText.includes('>thunder<')&&same()
+expect names()==='Weather|Weather'&&S.read().app.rows[1].audioText.includes('>wind<')
+key ctrl KeyZ
+wait row().audioText.includes('>rain<')&&same()
+key ctrl KeyY
+wait row().audioText.includes('>thunder<')&&same()
+click #rows .row[data-id=r1] .tag-anchor[data-tag-cat=vfx]
+wait !document.getElementById('tag-edit-action').hidden
+click #tag-edit-action
+press lightning
+click #tag-edit-action
+wait row().visualText.includes('>lightning<')&&same()
+expect names()==='Weather|Weather'&&S.read().app.rows[1].visualText.includes('>fog<')
+key ctrl KeyZ
+wait row().visualText.includes('>rain<')&&row().audioText.includes('>thunder<')&&same()
+key ctrl KeyY
+wait row().visualText.includes('>lightning<')&&same()
+quit

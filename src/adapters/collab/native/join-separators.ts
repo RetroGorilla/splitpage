@@ -30,6 +30,19 @@ function occurrence(join: NativeJoinValue): string {
   return join.occurrence ?? JSON.stringify([join.into, join.glue]);
 }
 
+function retainedKey(join: NativeJoinValue, visual: boolean, side: "left" | "right"): string {
+  return (visual ? VISUAL_SEPARATOR : NARRATION_SEPARATOR) + ":retained:" + side + ":" + occurrence(join);
+}
+
+export function retainNativeSeparator(record: Y.Map<unknown>, join: NativeJoinValue, visual: boolean, side: "left" | "right"): void {
+  // why: undoing a clear on one side must not remove a concurrent clear's claim on the other side.
+  record.set(retainedKey(join, visual, side), true);
+}
+
+export function nativeSeparatorRetained(record: Y.Map<unknown>, join: NativeJoinValue, visual: boolean): boolean {
+  return record.get(retainedKey(join, visual, "left")) === true || record.get(retainedKey(join, visual, "right")) === true;
+}
+
 export function nativeSeparatorOf(record: Y.Map<unknown>, join: NativeJoinValue, visual: boolean): string {
   const field = visual ? VISUAL_SEPARATOR : NARRATION_SEPARATOR, id = occurrence(join);
   const current: unknown = record.get(field + ":" + id);

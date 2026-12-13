@@ -440,11 +440,12 @@ function checkRename(script: NativeScript, collection: Collection, map: RecordMa
 
 function occurrenceOf(value: unknown): TagRenameOccurrence | null {
   if (!recordBag(value)) return null;
-  const { rowId, field, ordinal, before, edited } = value;
+  const { rowId, field, ordinal, before, edited, original } = value;
+  if (original !== undefined && typeof original !== "string") return null;
   if (!nativeRecordId(rowId) || field !== "visualText" && field !== "audioText" || typeof ordinal !== "number" ||
     !Number.isSafeInteger(ordinal) || ordinal < 0) return null;
   if (!Array.isArray(before) || !Array.isArray(edited) || !prepareNativeRuns(before) || !prepareNativeRuns(edited)) return null;
-  return { rowId, field, ordinal, before, edited };
+  return { rowId, field, ordinal, before, edited, ...(original !== undefined && { original }) };
 }
 
 function planRuledRename(script: NativeScript, id: string, fields: Fields, document: DocumentShape, writes: Write[], entries: Write[],
@@ -865,7 +866,8 @@ function applyChange(script: NativeScript, change: Fields, entries: Write[]): Re
   if (kind === "untag") return untag(script, change.tags, change.ids, change.attribution);
   if (kind === "occurrence") {
     const occurrence = occurrenceOf(change.occurrence), { cat, name } = change;
-    if (!occurrence || !isRuledTagCategory(cat) || !trimmed(name, 80)) return refuseRecord("value");
+    if (!occurrence || !trimmed(name, 80)) return refuseRecord("value");
+    if (!isRuledTagCategory(cat) && ((cat !== "sound" && cat !== "vfx") || occurrence.original === undefined)) return refuseRecord("value");
     const writes = planNativeTagOccurrenceText(script, String(cat), name, occurrence);
     return typeof writes === "string" ? refuseRecord(writes) : planWrites(writes);
   }
