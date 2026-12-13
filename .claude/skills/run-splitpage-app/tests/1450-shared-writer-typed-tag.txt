@@ -1,0 +1,28 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);window.choice=()=>Q('#tag-ghost.is-visible .is-on .tag-sample')?.textContent;F.openFile(new File([JSON.stringify({schema:2,title:'Typed choice',paragraphsDecided:true,rows:[{id:'r1',audioText:'Near ',visualText:''}],productionTags:['Camera','Camper'].map((name,i)=>({id:'t_'+i,cat:'prop',name,owner:'',notes:'',status:'needed'}))})],'choice.splitpage'));true
+wait F.state().title==='Typed choice'
+eval S.enter()
+wait S.read().peer!==null
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'r1',offset:5},head:{kind:'beat',rowId:'r1',offset:5}})
+press [Cam
+wait choice()==='Camera'
+key ArrowDown
+expect choice()==='Camper'
+eval S.nativePeer.type('r1',0,'Look ')
+wait Q('#writer-doc .wr-beat').textContent==='Look Near [Cam'
+expect document.activeElement===Q('#writer-doc') && getSelection().isCollapsed && getSelection().anchorOffset===14
+expect choice()==='Camper'
+key Enter
+wait S.read().app.rows[0].audioText.includes('data-tag-name="Camper"') && JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+expect S.read().app.rows.length===1 && Q('#writer-doc .wr-beat').textContent.replaceAll('\u200b','')==='Look Near Camper'
+key ctrl KeyZ
+wait S.read().app.rows[0].audioText==='Look Near [Cam' && JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+eval W.place({anchor:{kind:'beat',rowId:'r1',offset:14},head:{kind:'beat',rowId:'r1',offset:14}})
+press el
+wait Q('#tag-ghost.is-visible .tag-field-new.is-on')
+key Enter
+wait S.read().app.productionTags.some(t=>t.cat==='prop'&&t.name==='Camel') && JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+expect S.read().app.rows.length===1 && S.read().app.rows[0].audioText.includes('data-tag-name="Camel"')

@@ -101,6 +101,12 @@ export interface TagSelectionLabels {
   readonly change: (change: TagOccurrenceChange) => boolean;
 }
 
+export interface TypedTagPick {
+  readonly cat: TagCategoryId;
+  readonly name: string;
+  readonly typed: string;
+}
+
 export interface SharedTagChange {
   readonly text: string;
   readonly span: TaggedSpan;
@@ -235,6 +241,7 @@ export interface TagPanelPorts {
 }
 
 export interface ProductionTagPorts {
+  readonly completeSharedBeat?: (beat: Element, pick: TypedTagPick) => boolean;
   readonly sharedCommands: SharedCommandGuard;
   readonly document: Pick<DocumentReader, "current" | "read" | "numbering">;
   readonly edits: Pick<DocumentEdits, "edit" | "run" | "stamps">;

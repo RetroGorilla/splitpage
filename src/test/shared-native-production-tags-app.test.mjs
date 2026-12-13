@@ -538,6 +538,26 @@ test("a typed keyword can label existing text, and Escape keeps a later draft li
   assert.match(currentDocument().rows[0].visualText, /next prop: work$/);
 });
 
+test("a shared Writer Visual tag refusal in a link matches Split and leaves the caret in place", async t => {
+  const { native } = await start(t, 'red <a href="https://example.com">lamp</a>');
+  const show = t.mock.method(notices, "show", () => {});
+  const before = native.encodeState();
+  writerControls().openWriter();
+  try {
+    writerControls().writerFlowControl().openVisual("r1");
+    const box = document.querySelector(".wr-flow-visual-text");
+    box.focus();
+    setCellSelection(box, 6, 6);
+    document.querySelector(".wr-flow-visual-tag").click();
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [["A tag can't start inside a link. Move the cursor outside the link first.", "warn"]]);
+    assert.equal(document.activeElement, box);
+    assert.deepEqual(cellSelection(box), { from: 6, to: 6 });
+    assert.deepEqual(native.encodeState(), before);
+  } finally {
+    writerControls().closeWriter();
+  }
+});
+
 test("the toolbar still refuses a caret outside a word, linked words and a caret in a link, without a write", async t => {
   const { native, peer } = await start(t, 'red <a href="https://example.com">lamp</a>  ' + hat);
   t.mock.method(notices, "show", () => {});
@@ -774,7 +794,10 @@ test("a shared change field is greyed out where the local one is, and a co-write
   const updates = [];
   const stop = native.subscribeLocalUpdates(bytes => updates.push(bytes));
   const field = document.querySelector(".tag-field");
+  const trigger = visual().closest(".field-wrap").querySelector(".tb-tag");
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
   if (field) pickKind("vfx");
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
   stop();
   assert.equal(updates.length, 0);
   assert.deepEqual(show.mock.calls.at(-1)?.arguments, ["That tag changed. Click in it and press Tag again.", "warn"]);
@@ -1545,6 +1568,21 @@ for (const [notes, reverse] of [["Bulb packed", false], ["Bulb packed", true], [
     assert.deepEqual(currentDocument().productionTags.map(tag => [tag.id, tag.notes, tag.unmergedEdits]), [[id, notes, undefined]]);
   });
 }
+
+test("Tag stays expanded while a peer changes the selected words under the open field", async t => {
+  const { native, peer } = await start(t, "Lamp on desk");
+  select(0, 4);
+  tagButton();
+  const input = fieldInput();
+  const at = peer.commands.anchorText(target, 2);
+  assert.equal(peer.commands.typeText(at.range, "X", {}).kind, "written");
+  await exchange(native, peer);
+  assert.equal(document.activeElement, input);
+  const trigger = visual().closest(".field-wrap").querySelector(".tb-tag");
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  fieldKey("Escape");
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+});
 
 test("the tag field follows its untouched selection when peer typing repaints the cell", async t => {
   const { native, peer } = await start(t, "Lamp on desk");

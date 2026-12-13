@@ -8,6 +8,12 @@ wait !document.querySelector('.topbar').classList.contains('is-condensing')
 wait !document.getAnimations().some(function(a){return a.playState==='running'&&a.effect&&a.effect.target&&a.effect.target.contains(tt(2));})
 eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 eval window.buttonBefore=tr(tt(2))
+eval window.reflow=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));window.resizeField=w=>{tc(2).parentElement.style.width=w;return reflow()};resizeField('120px')
+expect Math.abs(tr(bar(2)).x - lineEnd(2).right + 6) < 1.5 && document.activeElement===tc(2)
+eval resizeField('')
+eval tc(2).style.letterSpacing='1px';document.fonts.dispatchEvent(new Event('loadingdone'));reflow()
+expect Math.abs(tr(bar(2)).x - lineEnd(2).right + 6) < 1.5 && document.activeElement===tc(2)
+eval tc(2).style.letterSpacing='';document.fonts.dispatchEvent(new Event('loadingdone'));reflow()
 expect Math.abs(tr(bar(2)).y + tr(bar(2)).h + 8 - lineEnd(2).top) < 1.5
 expect Math.abs(tr(bar(2)).x - Math.min(lineEnd(2).right - 6, document.documentElement.clientWidth - tr(bar(2)).w - 8)) < 1.5
 click #rows .row:nth-of-type(3) .visual-cell .tb-tag
