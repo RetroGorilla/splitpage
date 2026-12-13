@@ -6,6 +6,7 @@ import { createDecoder, readVarString, readVarUint, readVarUint8Array } from "li
 import { createEncoder, toUint8Array, writeVarString, writeVarUint } from "lib0/encoding";
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
+import { scriptAccess } from "../../../../collab-server/access.ts";
 import { openWriter } from "../../../../collab-server/storage.ts";
 import { DURABILITY_BARRIER, DURABLE_ACK, DURABLE_ACKS, STORAGE_UNAVAILABLE } from "../../../../shared/collaboration-durability.ts";
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
@@ -20,6 +21,7 @@ import { createCollaborationState } from "../../../../src/application/collaborat
 import { RelayBridge, RelaySignals, relayFrameType } from "./relay-harness.ts";
 import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
 import { journalProbe } from "./server-journal-probe.ts";
+import { seedSession, STORE_OPTIONS, typeAt } from "./local-store-fixture.ts";
 
 function frameType(frame: Buffer) {
   if (frame.length <= 1) return;
@@ -76,7 +78,7 @@ async function fixture(t: TestContext, prepare?: (directory: string) => void) {
     t.after(relay.close);
     return { session, relay, events };
   }
-  return { kit, run, port, token, signals, bridge, copy };
+  return { kit, run, port, token, signals, bridge, copy, url };
 }
 
 test("a document-level reset clears the adapter and collaboration owner receipt on the open socket", { timeout: 4000 }, async t => {
@@ -348,6 +350,155 @@ test("a storage refusal keeps the socket open and requires a fresh connection an
   assert.equal(relay.status().serverSaved, false);
   finish();
   await signals.until(() => relay.status().serverSaved || undefined);
+});
+
+for (const mode of ["live", "reopened"] as const) {
+  test(`a refused ${mode} write resyncs before a later confirmation can retire pending edits`, { timeout: 15_000 }, async t => {
+    const seed = seedSession({ A: "alpha", B: "beta", C: "gamma" });
+    const state = seed.encodeState();
+    seed.close();
+    const { kit, token, signals, bridge, copy, url } = await fixture(t, directory => {
+      using db = openWriter(directory);
+      db.prepare("UPDATE documents SET state = ? WHERE name = ?").run(state, NAME);
+    });
+    const peer = copy();
+    await signals.until(() => peer.relay.status().serverSaved || undefined);
+    const sessionOptions = { ...STORE_OPTIONS, noticeJournal: true as const };
+    let writer = openNativeSession({ kind: "state", state }, sessionOptions);
+    if (mode === "reopened") {
+      typeAt(writer, 0, "first ");
+      const journal = writer.pendingEdits?.data();
+      assert.ok(journal);
+      const saved = writer.encodeState();
+      writer.close();
+      writer = openNativeSession({ kind: "state", state: saved }, { ...STORE_OPTIONS, noticeJournal: journal });
+    }
+    const pending = () => writer.pendingEdits?.data().entries.map(entry => entry.id);
+    const reviews: string[][] = [];
+    const beforeRelease: (string[] | undefined)[] = [];
+    const held: (() => void)[] = [];
+    const replies: number[] = [];
+    let holding = false;
+    bridge.configure = link => {
+      link.download = (frame, forward) => {
+        if (stateless(frame) === STORAGE_UNAVAILABLE) holding = true;
+        if (holding && frameType(frame) === MessageType.SyncStatus) {
+          const decoder = createDecoder(frame);
+          readVarString(decoder);
+          readVarUint(decoder);
+          replies.push(readVarUint(decoder));
+        }
+        if (holding) held.push(forward);
+        else forward();
+      };
+    };
+    using db = openWriter(kit.directory);
+    const fail = () => db.exec("CREATE TRIGGER refuse BEFORE INSERT ON update_journal BEGIN SELECT RAISE(ABORT, 'test'); END");
+    if (mode === "reopened") fail();
+    const relay = openNativeRelay(writer, {
+      url, name: NAME, token, sessionOptions,
+      onEvent(event) {
+        if (event.kind === "synced") {
+          beforeRelease.push(pending());
+          reviews.push(writer.offlineNotice("returning").map(clash => clash.id));
+          relay.releaseOfflineGate();
+        }
+        signals.notify();
+      }
+    });
+    t.after(relay.close);
+    if (mode === "live") {
+      await signals.until(() => relay.status().serverSaved || undefined);
+      fail();
+      typeAt(writer, 0, "first ");
+    }
+    await signals.until(() => replies.length === 1 || undefined);
+    db.exec("DROP TRIGGER refuse");
+    typeAt(writer, 0, "later ", "B");
+    await signals.until(() => replies.length === 2 || undefined);
+    assert.deepEqual(replies, [0, 1]);
+    assert.equal(peer.session.document().rows[0]?.audioText, "alpha");
+    if (mode === "reopened") {
+      await signals.until(() => peer.session.document().rows[1]?.audioText === "later beta" || undefined);
+    } else {
+      assert.equal(peer.session.document().rows[1]?.audioText, "beta");
+    }
+    holding = false;
+    for (const forward of held) forward();
+    await signals.until(() => relay.status().pendingChangeCount === 1 && reviews.length === 1 || undefined);
+    assert.equal(relay.status().serverSaved, false);
+    assert.deepEqual(pending(), ["A", "B"]);
+    const retryReplies: (() => void)[] = [];
+    bridge.configure = link => {
+      link.download = (frame, forward) => {
+        if (frameType(frame) === MessageType.SyncStatus) retryReplies.push(forward);
+        else forward();
+      };
+    };
+    const acceptRetry = await signals.until(() => retryReplies[0]);
+    typeAt(writer, 0, "during ", "C");
+    acceptRetry();
+    const acceptLater = await signals.until(() => reviews.length === 2 ? retryReplies[1] : undefined);
+    assert.deepEqual(beforeRelease[1], ["A", "B", "C"]);
+    assert.deepEqual(pending(), ["C"]);
+    assert.equal(relay.status().serverSaved, false);
+    bridge.configure = () => {};
+    acceptLater();
+    await signals.until(() => relay.status().serverSaved && peer.session.document().rows[0]?.audioText === "first alpha" || undefined);
+    assert.equal(relay.session(), writer);
+    assert.equal(relay.status().pendingChangeCount, 0);
+    assert.deepEqual(pending(), []);
+    assert.equal(peer.session.document().rows[1]?.audioText, "later beta");
+    await signals.until(() => peer.session.document().rows[2]?.audioText === "during gamma" || undefined);
+    assert.deepEqual(peer.session.document().rows, writer.document().rows);
+    assert.equal(peer.session.commands.removeRows(["B"]).kind, "written");
+    await signals.until(() => peer.relay.status().serverSaved || undefined);
+    bridge.links[2]?.cut();
+    await signals.until(() => reviews.length === 3 && relay.status().serverSaved || undefined);
+    assert.deepEqual(reviews, [[], [], []]);
+    assert.deepEqual(peer.session.document().rows, writer.document().rows);
+  });
+}
+
+test("persistent append failures back off across providers until a fresh barrier succeeds", { timeout: 15_000 }, async t => {
+  const { kit, signals, bridge, copy } = await fixture(t);
+  const failures: number[] = [];
+  const { session, relay } = copy(undefined, event => {
+    if (event.kind === "temporary-refusal" && event.reason === STORAGE_UNAVAILABLE) failures.push(performance.now());
+  });
+  await signals.until(() => relay.status().serverSaved || undefined);
+  using db = openWriter(kit.directory);
+  db.exec("CREATE TRIGGER refuse BEFORE INSERT ON update_journal BEGIN SELECT RAISE(ABORT, 'test'); END");
+  session.ydoc.getText("receipt-fixture").insert(0, "retry");
+  await signals.until(() => failures.length === 3 || undefined);
+  const [first, second, third] = failures;
+  assert.ok(first !== undefined && second !== undefined && third !== undefined);
+  assert.ok(second - first >= 450 && third - second >= 950);
+  assert.equal(bridge.links.length, 3);
+  assert.equal(relay.status().serverSaved, false);
+  db.exec("DROP TRIGGER refuse");
+  await signals.until(() => relay.status().serverSaved || undefined);
+  assert.equal(bridge.links.length, 4);
+  assert.equal(relay.status().pendingChangeCount, 0);
+});
+
+test("a pending storage retry cannot replace a new viewer credential", { timeout: 10_000 }, async t => {
+  const { kit, signals, bridge, copy } = await fixture(t);
+  const { session, relay, events } = copy();
+  await signals.until(() => relay.status().serverSaved || undefined);
+  using db = openWriter(kit.directory);
+  const viewer = scriptAccess(db).issue(NAME, "viewer", "viewer");
+  db.exec("CREATE TRIGGER refuse BEFORE INSERT ON update_journal BEGIN SELECT RAISE(ABORT, 'test'); END");
+  session.ydoc.getText("receipt-fixture").insert(0, "local");
+  await signals.until(() => events.some(event => event.kind === "temporary-refusal" && event.reason === STORAGE_UNAVAILABLE) || undefined);
+  db.exec("DROP TRIGGER refuse");
+  relay.reconnectWithToken(viewer.token, true);
+  await signals.until(() => relay.status().firstSyncDone || undefined);
+  await new Promise(resolve => setTimeout(resolve, 750));
+  assert.equal(bridge.links.length, 2);
+  assert.equal(bridge.links[1]?.sent.includes(messageYjsSyncStep2), false);
+  assert.equal(relay.status().serverSaved, false);
+  assert.equal(session.ydoc.getText("receipt-fixture").toString(), "local");
 });
 
 test("a client on a quarantined script can sync without a durability receipt", { timeout: 15_000 }, async t => {

@@ -57,6 +57,8 @@ const MESSAGE_TOO_BIG = 1009;
 const FIRST_LOAD_RESTARTS = 1;
 const FIRST_LOAD_MARGIN_MS = 100;
 const BARRIER_RETRY_DELAY_MS = 100;
+const STORAGE_RETRY_MS = 500;
+const MAX_STORAGE_RETRY_MS = 30_000;
 const PERMANENT_REFUSALS = new Set<string>(PERMANENT_COLLABORATION_REFUSALS);
 const TEMPORARY_REFUSALS = new Set([
   "too-many-connections",
@@ -85,6 +87,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
   let stopSession: (() => void) | undefined;
   let credentialGeneration = 0;
   let lastRequestId = 0;
+  let storageRetryDelay = STORAGE_RETRY_MS;
   let refreshPictures = () => {};
   let releaseGate: () => void = () => {};
   let presenceProfile: PresenceProfile | undefined;
@@ -117,7 +120,6 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     let reportedTemporaryClose = false;
     let returning = hasDownloaded;
     type PendingSend =
-      | { readonly kind: "reconnect" }
       | { readonly kind: "noop" }
       | { readonly kind: "pending-update"; readonly beforeThrough: number }
       | { readonly kind: "update"; readonly through: number };
@@ -131,6 +133,17 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     let confirmedGeneration = -1;
     let firstRequestId: number | undefined;
     let barrierRetry: ReturnType<typeof setTimeout> | undefined;
+    let storageRetry: ReturnType<typeof setTimeout> | undefined;
+
+    function retryStorage(): void {
+      if (storageRetry !== undefined || readOnly) return;
+      storageRetry = setTimeout(() => {
+        storageRetry = undefined;
+        if (closing || publicationStopped || target.isClosingOrClosed() || provider !== attached || !attached.socketOpen()) return;
+        storageRetryDelay = Math.min(storageRetryDelay * 2, MAX_STORAGE_RETRY_MS);
+        reconnectWithToken(token);
+      }, storageRetryDelay);
+    }
 
     const readyForBarrier = () => durableAcks && !refusedWrite && syncedOnConnection &&
       !unsent && pendingSends.length === 0 && status.connected && status.firstSyncDone &&
@@ -185,15 +198,15 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       if (!Number.isSafeInteger(requestId) || String(requestId) !== reply.requestId ||
           requestId < firstRequestId || requestId > lastRequestId) return;
       confirmedGeneration = sentGeneration;
+      storageRetryDelay = STORAGE_RETRY_MS;
       clearBarrier();
       refreshPictures();
     }
 
     let offlineThrough = journal?.hasPending() ? journal.through() : 0;
     let maxBlockedConfirmation = 0;
-    let refusedReconnect = false;
     releaseGate = () => {
-      if (refusedReconnect) return;
+      if (refusedWrite) return;
       const gate = Math.max(offlineThrough, maxBlockedConfirmation);
       if (gate <= 0) return;
       offlineThrough = 0;
@@ -244,6 +257,8 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     }
     const confirmations = {
       onReset() {
+        clearTimeout(storageRetry);
+        storageRetry = undefined;
         pendingSends.length = 0;
         durableAcks = false;
         syncedOnConnection = false;
@@ -261,8 +276,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         unsent = false;
         sent();
         if (journal?.hasPending()) offlineThrough = Math.max(offlineThrough, journal.through());
-        refusedReconnect = false;
-        pendingSends.push({ kind: "reconnect" });
+        pendingSends.push({ kind: "noop" });
       },
       onConnectedUpdateSent() {
         unsent = false;
@@ -283,12 +297,13 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       onSyncStatus(applied: boolean) {
         const entry = pendingSends.shift();
         if (!applied) {
-          if (entry?.kind === "reconnect") refusedReconnect = true;
           refusedWrite = true;
           clearBarrier();
           setServerSaved(false);
           return;
         }
+        // why: a later accepted update can still depend on the refused one. Only a fresh sync covers that gap.
+        if (refusedWrite) return;
         requestBarrier();
         if (!journal || entry?.kind !== "update") return;
         if (offlineThrough > 0) {
@@ -410,6 +425,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
           refusedWrite = true;
           clearBarrier();
           setServerSaved(false);
+          retryStorage();
           emit({ kind: "temporary-refusal", reason: STORAGE_UNAVAILABLE });
           return;
         }
