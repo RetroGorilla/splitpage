@@ -1,6 +1,7 @@
 import { copyFlowRange, pasteFlowRange } from "../../core/flow/flow.ts";
 import type { FlowClipboardSlice } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowRange } from "../../core/flow/flow.ts";
+import { cleanText } from "../../core/text/runs.ts";
 import type { DocumentScene } from "../../core/document/scenes.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
@@ -72,7 +73,7 @@ export function pasteFlowClipboard(doc: DocumentView, range: FlowRange, data: Pi
       headers.push({ index: header.index, scene: { id: ports.newId(), name: header.scene.name, firstSceneId: "" } });
     }
   }
-  if (!input.text && !wholeIds.length && !headers.length) return undefined;
+  if (!wholeIds.length && !headers.length && !cleanText(input.text)) return undefined;
   const state = migrate(JSON.parse(JSON.stringify(doc)) as unknown);
   const count = state.rows.length;
   const result = clip ? insertBeats(clip, { state, move: isMove(clip, doc), preserveBrollDetails: true, nameMentions }) : null;

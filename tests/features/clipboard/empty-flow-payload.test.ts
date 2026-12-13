@@ -11,6 +11,7 @@ import type { FlowPorts } from "../../../src/core/flow/flow.ts";
 for (const backward of [false, true]) {
   for (const [name, payload] of [
     ["missing structure", { format: "splitpage-flow", version: 1, text: "" }],
+    ["invisible controls", { format: "splitpage-flow", version: 1, text: "\u0001\u200b", beats: null, wholeIds: [], headers: [] }],
     ["empty structure", { format: "splitpage-flow", version: 1, text: "", beats: null, wholeIds: [], headers: [] }],
     ["invalid header list", { format: "splitpage-flow", version: 1, text: "", beats: null, wholeIds: [], headers: {} }],
     ["missing whole beats", { format: "splitpage-flow", version: 1, text: "", beats: null, wholeIds: ["missing"], headers: [] }]

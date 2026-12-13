@@ -10,7 +10,7 @@ import { removeEmptyHeading as emptyHeadingEdit } from "../../core/flow/remove-e
 import type { FlowDoc, FlowEdit, FlowOutcome, FlowPorts, FlowPos, FlowRange, FlowRow } from "../../core/flow/flow.ts";
 import { typingMarks } from "../../core/text/edits.ts";
 import { storesSameText, toHtml } from "../../core/text/html.ts";
-import { cellLength, projection } from "../../core/text/runs.ts";
+import { cellLength, cleanText, projection } from "../../core/text/runs.ts";
 import { editorKeys, resolveSelection, takeSnapshot } from "../../core/text/selection.ts";
 import { deriveDocumentNumbering } from "../../core/document/numbering.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
@@ -1077,7 +1077,8 @@ export function createSurface(ports: SurfacePorts): Surface {
     }
     const result = apply("paste", doc => {
       const structural = ports.clipboard?.paste(target, data);
-      return structural === undefined ? text ? pasteText(doc, target, paragraphs, ports.flow) : null : structural;
+      if (structural !== undefined) return structural;
+      return cleanText(text) ? pasteText(doc, target, paragraphs, ports.flow) : null;
     }, range);
     if (from.kind === "heading" && empty !== undefined && (!result || !("selection" in result))) emptyHeadings.set(from.sceneId, empty);
   }
