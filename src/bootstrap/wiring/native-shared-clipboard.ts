@@ -2,7 +2,7 @@ import { randomHexBytes, randomIds } from "../../adapters/identity/ids.ts";
 import { freshBrollIds, takenBrollIds } from "../../application/commands/clipboard.ts";
 import type { DocumentShape } from "../../core/document/validated.ts";
 import { beatPos } from "../../core/flow/flow.ts";
-import type { FlowPorts, FlowRange } from "../../core/flow/flow.ts";
+import type { FlowEdit, FlowPorts, FlowRange } from "../../core/flow/flow.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import { copyFlowClipboard, pasteFlowClipboard } from "../../features/clipboard/flow-clip.ts";
 import { migrateRows } from "../document-ports.ts";
@@ -14,17 +14,34 @@ import { clipboardOfCell, readCellPaste } from "../../features/clipboard/cell-cl
 import { inheritOpenedTags } from "../../features/common/clipboard-tags.ts";
 import { inertBody, scriptCellOf } from "../richtext.ts";
 
-export function readSharedWriterPaste(doc: DocumentView, range: FlowRange, data: DataTransfer, ports: FlowPorts,
-  stagePictures: (save: () => void) => void) {
-  const pictures: (() => void)[] = [];
-  const stage = (save: () => void) => { pictures.push(save); };
-  const pasted = pasteFlowClipboard(doc, range, data, ports, inertBody, raw => migrateRows(raw, undefined, undefined, stage), stage);
-  if (pasted && "rows" in pasted && pasted.clipboard) {
-    for (const field of ["comments", "people", "productionTags", "brollShots"] as const) {
-      if (JSON.stringify(pasted.clipboard[field]) !== JSON.stringify(doc[field])) return { refused: "native-input-unavailable" };
-    }
-    stagePictures(() => { for (const save of pictures) save(); });
+export function sharedPastedRecords(doc: DocumentView, next: NonNullable<FlowEdit["clipboard"]>) {
+  const copies = next.comments.slice(doc.comments.length);
+  const moves: { id: string; from: string; to: string }[] = [];
+  for (const [index, original] of doc.comments.entries()) {
+    const pasted = next.comments[index];
+    if (!pasted || pasted.id !== original.id) return null;
+    if (pasted.rowId === original.rowId) continue;
+    if (!original.rowId || !pasted.rowId || original.kind === "conflict") return null;
+    moves.push({ id: original.id, from: original.rowId, to: pasted.rowId });
   }
+  for (const field of ["people", "productionTags", "brollShots"] as const) {
+    if (JSON.stringify(next[field].slice(0, doc[field].length)) !== JSON.stringify(doc[field])) return null;
+  }
+  const people = next.people.slice(doc.people.length), tags = next.productionTags.slice(doc.productionTags.length);
+  const shots = next.brollShots.slice(doc.brollShots.length);
+  return {
+    ...(copies.length || moves.length ? { pastedComments: { copies, moves } } : {}),
+    ...(people.length || tags.length || shots.length ? { pastedProduction: { people, tags, shots } } : {})
+  };
+}
+
+export function readSharedWriterPaste(doc: DocumentView, range: FlowRange, data: DataTransfer, ports: FlowPorts,
+  stageRecords: (save: () => void) => void, hasBeat: (id: string) => boolean) {
+  const pending: (() => void)[] = [];
+  const stage = (save: () => void) => { pending.push(save); };
+  const pasted = pasteFlowClipboard(doc, range, data, ports, inertBody, raw => migrateRows(raw, undefined, undefined, stage),
+    stage, true, { hasBeat, stageMove: stage });
+  if (pasted && "rows" in pasted && pasted.clipboard) stageRecords(() => { for (const save of pending) save(); });
   return pasted;
 }
 

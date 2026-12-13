@@ -46,7 +46,7 @@ import type { TagFieldHandle, TagFieldPick } from "../../features/tags/tag-field
 import { undoGesture } from "../../features/undo/routes.ts";
 import { migrateRows } from "../document-ports.ts";
 import { scriptCellOf } from "../richtext.ts";
-import { readSharedCellPaste, readSharedWriterPaste, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
+import { readSharedCellPaste, readSharedWriterPaste, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
 import { narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { rowDrag } from "./editor-owners.ts";
@@ -1236,8 +1236,10 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const plan = writerEditPlan(beforeDoc, outcome, range, ports);
     if (!start) { session.refuse(STALE); return; }
     if (!plan) { session.refuse(UNSUPPORTED); return; }
+    const records = outcome.clipboard ? sharedPastedRecords(shown, outcome.clipboard) : undefined;
+    if (records === null) { session.refuse(UNSUPPORTED); return; }
     beforeWrite?.(shown);
-    const step = native.commands.writerEdit.withSelection(start, plan, attribution);
+    const step = native.commands.writerEdit.withSelection(start, records ? { ...plan, ...records } : plan, attribution);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
     step.recordAfter(writerSelection(outcome.selection));
@@ -1995,15 +1997,15 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       const structured = hasFlowClipboardData(data);
       if (structured && !paintIsCurrent()) { session.refuse(STALE); return true; }
       if (!structured && !spansBlocks && !text.includes("\n")) return false;
-      let savePictures: (() => void) | undefined;
+      let commitPaste: (() => void) | undefined;
       const applied = applyWriterFlow(range, (doc, ports, shown) => {
         if (structured) {
-          const pasted = readSharedWriterPaste(shown, range, data, ports, save => { savePictures = save; });
+          const pasted = readSharedWriterPaste(shown, range, data, ports, save => { commitPaste = save; }, id => native.hasBeatMarker(id));
           if (pasted !== undefined) return pasted;
         }
         return text && cleanText(text) === text ? pasteText(doc, range, text.split(/\n+/), ports) : { refused: UNSUPPORTED };
       });
-      if (applied) savePictures?.();
+      if (applied) commitPaste?.();
       return true;
     }
     if (!spansBlocks) return false;

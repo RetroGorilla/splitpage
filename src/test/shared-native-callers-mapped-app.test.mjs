@@ -477,6 +477,100 @@ function pasteClippedBeats(target, payload, htmlOnly = false) {
   assert.equal(event.defaultPrevented, true);
 }
 
+for (const mode of ["beats", "flow"]) test("Writer: whole beat paste copies threads, owner, Production items and B-roll in one step via " + mode, async t => {
+  const f = await enter(t, { view: "Writer" });
+  const payload = buildBeatPayload(app(), ["r3"], {});
+  const raw = JSON.parse(payload.json);
+  raw.rows[0].audioText = '<span class="cmt-anchor" data-cmt="c1">Third</span>';
+  raw.comments = [{ id: "c1", anchorId: "c1", body: "Check", rowId: "r3", field: "audioText", author: "Pat",
+    replies: [{ id: "rp1", body: "Ready", author: "Chris" }] }];
+  raw.rows[0].visualText = '<span class="broll-key" data-broll-id="bsA" contenteditable="false">B-roll:</span> gulls';
+  raw.people = [{ id: "person", name: "Pat" }];
+  raw.productionTags = [{ id: "t_mug", cat: "prop", name: "Mug", owner: "person", notes: "On shelf", status: "have" }];
+  raw.brollShots = [{ id: "bsA", name: "gulls", origin: "script", notes: "Dusk", owner: "person", props: [{ id: "t_mug", name: "Mug" }] }];
+  const target = f.place("r2", 0);
+  if (mode === "flow") {
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    const wire = { format: "splitpage-flow", version: 1, text: "Third", beats: raw, wholeIds: ["r3"], headers: [] };
+    const mime = "application/x-splitpage-flow";
+    Object.defineProperty(event, "clipboardData", { value: {
+      types: [mime, "text/plain"], getData: type => type === mime ? JSON.stringify(wire) : type === "text/plain" ? wire.text : ""
+    } });
+    target.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true);
+  } else pasteClippedBeats(target, { ...payload, json: JSON.stringify(raw) });
+  const pasted = structuredClone(app());
+  assert.equal(pasted.rows.length, 4);
+  const comment = pasted.comments[0], shot = pasted.brollShots[0], tag = pasted.productionTags[0];
+  const expected = ["abcdef", '<span class="cmt-anchor" data-cmt="' + comment.id + '">Third</span>', "Other", "Third"];
+  agree(f, expected);
+  assert.notEqual(comment.id, "c1");
+  assert.equal(comment.rowId, pasted.rows[1].id);
+  assert.equal(comment.replies[0].body, "Ready");
+  assert.equal(pasted.rows[1].visualText, raw.rows[0].visualText.replace("bsA", shot.id));
+  assert.equal(shot.notes, "Dusk");
+  assert.equal(shot.owner, pasted.people[0].id);
+  assert.equal(tag.owner, shot.owner);
+  assert.equal(tag.notes, "On shelf");
+  assert.deepEqual(shot.props, [{ id: tag.id, name: "Mug" }]);
+  assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), pasted);
+  history(f.root());
+  agree(f, ["abcdef", "Other", "Third"]);
+  assert.equal(app().comments.length + app().people.length + app().brollShots.length, 0);
+  assert.equal(app().productionTags[0].id, tag.id);
+  history(f.root(), true);
+  agree(f, expected);
+  assert.deepEqual(app(), pasted);
+  pasteClippedBeats(f.place("r2", 0), { ...payload, json: JSON.stringify(raw) });
+  assert.equal(app().rows.length, 5);
+  assert.equal(app().brollShots.length, 2);
+  assert.equal(app().comments.length, 2);
+  assert.deepEqual(app().people, pasted.people);
+  assert.deepEqual(app().productionTags, pasted.productionTags);
+  assert.deepEqual(app().brollShots[1].props, shot.props);
+  assert.notEqual(app().comments[1].id, comment.id);
+  assert.equal(app().rows[2].id, app().comments[1].rowId);
+  agree(f, ["abcdef", expected[1], expected[1].replace(comment.id, app().comments[1].id), "Other", "Third"]);
+  assert.deepEqual(f.notices(), []);
+});
+
+test("Writer: whole beat paste after Split Cut moves the live thread once", async t => {
+  const words = '<span class="cmt-anchor" data-cmt="c1">Other</span>';
+  const f = await enter(t, { rows: [source[0], { ...source[1], audioText: words }, source[2]],
+    comments: [{ id: "c1", anchorId: "c1", body: "Note", rowId: "r2", field: "audioText", author: "Pat" }] });
+  const clipboard = captureCopy(t);
+  document.activeElement?.blur();
+  selectBeats("r2");
+  cutBeats(f, "keyboard");
+  agree(f, ["abcdef", "Third"]);
+  written(f.peer.commands.createReply("c1", { body: "After cut", author: "Chris", createdAt: "2026-12-02T00:00:00.000Z" }));
+  send(f.peer, f.native);
+  await Promise.resolve();
+  const payload = { json: clipboard.get(BEATS_MIME), text: clipboard.get("text/plain"), html: clipboard.get("text/html") };
+  f.writer.openWriter();
+  const paste = () => {
+    f.root().focus();
+    setCellSelection(f.root().querySelector('.wr-beat[data-id="r3"]'), 0, 0);
+    document.dispatchEvent(new window.Event("selectionchange"));
+    pasteClippedBeats(f.root(), payload);
+  };
+  paste();
+  agree(f, ["abcdef", words, "Third"]);
+  assert.notEqual(app().rows[1].id, "r2");
+  assert.equal(app().comments[0].rowId, app().rows[1].id);
+  assert.equal(app().comments[0].replies[0].body, "After cut");
+  paste();
+  assert.equal(app().comments.length, 2);
+  const second = app().comments[1];
+  assert.notEqual(second.id, "c1");
+  assert.equal(second.rowId, app().rows[2].id);
+  agree(f, ["abcdef", words, words.replace("c1", second.id), "Third"]);
+  history(f.root());
+  agree(f, ["abcdef", words, "Third"]);
+  history(f.root());
+  agree(f, ["abcdef", "Third"]);
+});
+
 for (const route of ["Audio", "Visual", "selection", "HTML"]) test("Split: whole beat paste after " + route + " copies both columns in one step", async t => {
   const f = await enter(t);
   const before = structuredClone(app());

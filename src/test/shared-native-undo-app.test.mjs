@@ -3532,7 +3532,7 @@ test("Writer: a cross-beat cut leaves the selection and both replicas intact whe
   assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
 });
 
-for (const legacy of [false, true]) test("Writer: refusing a commented beat preserves both copies and stages its " +
+for (const legacy of [false, true]) test("Writer: refusing a beat with a conflict preserves both copies and stages its " +
   (legacy ? "legacy picture" : "picture bytes") + " until paste succeeds", async t => {
   const show = await enter(t, twoBeats), view = writer(t);
   const before = hook.read();
@@ -3545,7 +3545,7 @@ for (const legacy of [false, true]) test("Writer: refusing a commented beat pres
   const payload = { format: "splitpage-flow", version: 1, text: "New", wholeIds: ["r"], headers: [],
     beats: { format: "splitpage-scenes", version: 1, rows: [{ id: "r", audioText: "New", ...(legacy ? { visualImage: url } : { imageRef }) }],
       blobs: legacy ? {} : { [sha]: url },
-      comments: [{ id: "note", rowId: "r", body: "Keep this note", author: "Anne" }] } };
+      comments: [{ id: "note", rowId: "r", kind: "conflict", body: "Keep this note", author: "Anne" }] } };
   Object.defineProperty(event, "clipboardData", { value: { types: ["application/x-splitpage-flow", "text/plain"],
     getData: type => type === "application/x-splitpage-flow" ? JSON.stringify(payload) : type === "text/plain" ? "New" : "" } });
   assert.equal(bytesForSync(sha), null);
@@ -3554,12 +3554,15 @@ for (const legacy of [false, true]) test("Writer: refusing a commented beat pres
   assert.deepEqual(hook.read(), before);
   assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
   assert.equal(bytesForSync(sha), null);
-  payload.beats.comments = [];
+  delete payload.beats.comments[0].kind;
   view.caret("r1", 0);
   assert.equal(root().dispatchEvent(event), false);
   await Promise.resolve();
   assert.deepEqual(hook.read().app.rows[0].imageRef, imageRef);
   assert.deepEqual(hook.read().peer.rows[0].imageRef, imageRef);
+  assert.equal(hook.read().app.comments[0].rowId, hook.read().app.rows[0].id);
+  assert.equal(hook.read().app.comments[0].body, "Keep this note");
+  assert.deepEqual(hook.read().peer.comments, hook.read().app.comments);
   assert.deepEqual(bytesForSync(sha), new Uint8Array(bytes));
 });
 
