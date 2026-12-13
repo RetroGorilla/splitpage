@@ -273,6 +273,7 @@ const FIELDS: readonly Site[] = [
 ];
 
 const RECORDS: readonly Site[] = [
+  ["adapters/collab/native/registry-commands.ts#planNativePastedProduction", "people 1, productionTags 1", "record-with-text"],
   ["adapters/collab/native/registry-projection.ts#projectNativeRegistries", "brollShots 2, people 2, productionTags 1", "stored-read", "tag-from-text", "shot-from-line"],
   ["adapters/collab/native/registry-projection.ts#propNormalizer", "productionTags 1", "stored-read"],
   ["adapters/formats/csv.ts#scriptTable", "comments 2", "no-document"],

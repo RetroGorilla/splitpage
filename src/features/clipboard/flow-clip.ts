@@ -6,7 +6,7 @@ import type { DocumentScene } from "../../core/document/scenes.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { galleryOverflowNotice } from "../../application/effects/gallery-overflow.ts";
-import { BEATS_ATTR, BEATS_MIME, beatsOnClipboard, buildBeatPayload, insertBeats, isMove, parseBeatPayload, setLiveCut } from "./beat-clip.ts";
+import { BEATS_ATTR, BEATS_MIME, beatsOnClipboard, buildBeatPayload, insertBeats, isMove, parseBeatPayload, rememberBeatMove, setLiveCut } from "./beat-clip.ts";
 
 const MIME = "application/x-splitpage-flow";
 const ATTR = "data-splitpage-flow";
@@ -50,7 +50,8 @@ export function copyFlowClipboard(doc: DocumentView, range: FlowRange, data: Pic
 
 export function pasteFlowClipboard(doc: DocumentView, range: FlowRange, data: Pick<DataTransfer, "getData">, ports: FlowPorts,
   inertBody: (html: string) => ParentNode, migrate: (input: unknown) => ValidatedDocument,
-  stagePictures?: (save: () => void) => void, nameMentions = false): FlowOutcome | undefined {
+  stagePictures?: (save: () => void) => void, nameMentions = false,
+  shared?: { hasBeat: (id: string) => boolean; stageMove: (save: () => void) => void }): FlowOutcome | undefined {
   let wire: unknown;
   const json = data.getData(MIME) || inertBody(data.getData("text/html")).querySelector("[" + ATTR + "]")?.getAttribute(ATTR);
   try { wire = json ? JSON.parse(json) as unknown : null; } catch { return undefined; }
@@ -77,11 +78,13 @@ export function pasteFlowClipboard(doc: DocumentView, range: FlowRange, data: Pi
   if (!wholeIds.length && !headers.length && !cleanText(input.text)) return undefined;
   const state = migrate(JSON.parse(JSON.stringify(doc)) as unknown);
   const count = state.rows.length;
-  const result = clip ? insertBeats(clip, { state, move: isMove(clip, doc), preserveBrollDetails: true, nameMentions }) : null;
+  const move = isMove(clip, doc, shared?.hasBeat);
+  const result = clip ? insertBeats(clip, { state, move, freshRows: !!shared, preserveBrollDetails: true, nameMentions }) : null;
   const rows = state.rows.slice(count);
   const slice: FlowClipboardSlice = { text: input.text, rows, headers, wholeIds: Array.isArray(input.wholeIds) && input.wholeIds.length ? result?.rowIds ?? [] : [] };
   const pasted = pasteFlowRange(doc as FlowDoc, range, slice, ports);
   if (!pasted || !("rows" in pasted) || !slice.wholeIds.length && !headers.length) return pasted;
+  if (clip && result && move) shared?.stageMove(() => rememberBeatMove(clip, result.rowIds));
   const overflow = galleryOverflowNotice(pasted, result?.galleryOverflow ?? []);
   return { ...pasted, ...(overflow ? { notice: overflow, noticeTone: "warn" as const } : {}),
     clipboard: { comments: state.comments, people: state.people, productionTags: state.productionTags, brollShots: state.brollShots } };

@@ -1,0 +1,43 @@
+open
+wait document.querySelectorAll('#rows .row').length>0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.T=window.__sceneSelectTest;F.openFile(new File([JSON.stringify({schema:2,title:'B-roll clipboard',paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha'},{id:'b',audioText:'Beta',visualText:'<span class="broll-key" data-broll-id="bsA" contenteditable="false">B-roll:</span> gulls'}],brollShots:[{id:'bsA',name:'gulls',origin:'script',notes:'Dusk',status:'shot',location:'Pier'}]})],'gulls.splitpage'))
+wait F.state().title==='B-roll clipboard'
+eval S.enter()
+wait S.read().peer!==null
+eval window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.rows=()=>S.read().app.rows;window.shots=()=>S.read().app.brollShots;window.select=id=>{document.activeElement?.blur();T.select(id,id);return T.ids().join()};window.clip=(event,dt)=>!document.body.dispatchEvent(new ClipboardEvent(event,{clipboardData:dt,bubbles:true,cancelable:true}));window.data=new DataTransfer();window.before=JSON.stringify(S.read().app);select('b')
+expect clip('copy',data)&&data.getData('application/x-splitpage-scenes').length>0
+eval select('a')
+expect clip('paste',data)
+wait same()&&rows().length===3&&shots().length===2
+expect shots()[0].notes==='Dusk'&&shots()[0].status==='shot'&&shots()[1].id!==shots()[0].id
+expect rows()[1].visualText.includes(shots()[1].id)&&shots()[1].name==='gulls'&&shots()[1].audioRef==='Beta'
+eval window.pasted=JSON.stringify(S.read().app)
+key ctrl KeyZ
+wait same()&&JSON.stringify(S.read().app)===before
+key ctrl KeyY
+wait same()&&JSON.stringify(S.read().app)===pasted
+eval window.cut=new DataTransfer();select('b')
+expect clip('cut',cut)
+wait same()&&rows().length===2
+eval select('a')
+expect clip('paste',cut)
+wait same()&&rows().length===3&&shots().length===2
+expect rows()[1].id!=='b'&&rows()[1].visualText.includes('bsA')&&shots()[0].notes==='Dusk'&&shots()[0].location==='Pier'
+eval select('a')
+expect clip('paste',cut)
+wait same()&&rows().length===4&&shots().length===3
+expect new Set(shots().map(shot=>shot.id)).size===3&&rows()[1].visualText.includes(shots()[2].id)
+eval S.nativePeer.removeBeat(rows().find(row=>row.visualText.includes('bsA')).id)
+wait same()&&rows().length===3
+eval S.nativePeer.registry({kind:'remove',collection:'shots',ids:['bsA']})
+wait same()&&shots().length===2&&!shots().some(shot=>shot.id==='bsA')
+eval window.retired=JSON.stringify(S.read().app);select('a')
+expect clip('paste',data)
+wait same()&&rows().length===4&&shots().length===3
+expect new Set(shots().map(shot=>shot.id)).size===3&&shots()[2].id!=='bsA'&&shots()[2].notes==='Dusk'&&rows()[1].visualText.includes(shots()[2].id)
+eval window.restored=JSON.stringify(S.read().app)
+key ctrl KeyZ
+wait same()&&JSON.stringify(S.read().app)===retired
+key ctrl KeyY
+wait same()&&JSON.stringify(S.read().app)===restored
+eval S.leave()

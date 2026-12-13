@@ -23,6 +23,7 @@ interface ParsedBeatClipboard extends BeatWireData {
 }
 type BeatPayloadInput = { [K in keyof BeatWirePayload]?: unknown };
 interface BeatInsertOptions {
+  freshRows?: boolean | undefined;
   preserveBrollDetails?: boolean | undefined;
   state: ValidatedDocument;
   rowMap?: Record<string, string> | undefined;
@@ -363,10 +364,14 @@ export function beatPaste(clip: BeatClip, opts?: BeatPasteOptions) {
       if (opts.title) live.title = opts.title;
     },
     rememberMove: function () {
-      if (planned?.move && result && liveCut && liveCut.nonce === clip.cut) liveCut.moved = new Set(result.rowIds);
+      if (planned?.move && result) rememberBeatMove(clip, result.rowIds);
     },
     result: function () { return result; }
   };
+}
+
+export function rememberBeatMove(clip: BeatClip, rowIds: readonly string[]): void {
+  if (liveCut && liveCut.nonce === clip.cut) liveCut.moved = new Set(rowIds);
 }
 
 export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
@@ -375,7 +380,7 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
   const move = !!opts.move && beatsAway(clip, state);
   const list = function <K extends keyof BeatWireData>(k: K): ValidatedDocument[K] { if (!Array.isArray((state as ValidatedDocument)[k])) (state as ValidatedDocument)[k] = []; return (state as ValidatedDocument)[k]; };
 
-  const rowMap = opts.rowMap || beatRowIds(clip, state, move, mint);
+  const rowMap = opts.rowMap || beatRowIds(clip, state, move && !opts.freshRows, mint);
   const firstRowId = rowMap[(clip.rows[0] as DocumentRow).id];
 
   const comments = list("comments");

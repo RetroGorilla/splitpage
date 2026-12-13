@@ -46,7 +46,7 @@ import type { TagFieldHandle, TagFieldPick } from "../../features/tags/tag-field
 import { undoGesture } from "../../features/undo/routes.ts";
 import { migrateRows } from "../document-ports.ts";
 import { scriptCellOf } from "../richtext.ts";
-import { readSharedCellPaste, readSharedWriterPaste, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
+import { readSharedCellPaste, readSharedWriterPaste, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
 import { narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { rowDrag } from "./editor-owners.ts";
@@ -94,6 +94,7 @@ type RelativePoint = NativeTextRange["from"];
 type TrackedPaint = ReturnType<NativeInputPorts["native"]["trackNarrationPaint"]>;
 
 interface SelectionCapture {
+  readonly pasteRevision?: number | undefined;
   readonly indices: NativeTextPlacement;
   inserted?: readonly [RelativePoint | null, RelativePoint | null];
   removed?: "written" | "discarded";
@@ -878,9 +879,11 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   }
 
   function finish(selection?: SelectionCapture, moveCaret = true, quiet = false, composed = false): string | null {
+    const buffered = draft, revision = selection?.pasteRevision;
+    // why: a late peer edit must leave the pending draft and its normal flush timer intact
+    if (revision !== undefined && (admissionRefusal() || draft !== buffered || native.revision() !== revision)) return STALE;
     clearTimeout(timer);
     timer = undefined;
-    const buffered = draft;
     if (stopped) return stopped;
     if (!buffered) {
       if (headingComposition || emptyWriter?.composing()) {
@@ -891,7 +894,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       return null;
     }
     if (buffered.composing) return PENDING;
-    const refusal = admissionRefusal();
+    const refusal = revision === undefined ? admissionRefusal() : null;
     if (refusal) return stop(refusal, quiet);
     let result;
     buffered.paint?.dispose();
@@ -1059,7 +1062,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     return assoc === 0 ? Math.min(original, edge) : Math.max(original, edge);
   }
 
-  function flushForInput(cell: Element, selection: CellRange, keepPreview = true, moveCaret = true): { cell: Element; selection: CellRange; stale?: true } | null {
+  function flushForInput(cell: Element, selection: CellRange, keepPreview = true, moveCaret = true, pasteRevision?: number): { cell: Element; selection: CellRange; stale?: true } | null {
     const buffered = draft;
     if (!buffered) return { cell, selection };
     const oldHtml = cell instanceof HTMLInputElement ? cell.value : cell.innerHTML;
@@ -1089,7 +1092,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     }
     const start = draftEndpoint(buffered, selection.from, 0, selection.to >= buffered.selection.from);
     const end = draftEndpoint(buffered, selection.to, -1, selection.from <= buffered.selection.from + buffered.text.length);
-    const capture: SelectionCapture = { indices: [start.index, end.index] };
+    const capture: SelectionCapture = { indices: [start.index, end.index], pasteRevision };
     if (finish(capture, moveCaret) || capture.removed) return null;
     const fresh = buffered.surface.cell(buffered.beat);
     if (!fresh) { session.refuse(STALE); return null; }
@@ -1236,8 +1239,10 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const plan = writerEditPlan(beforeDoc, outcome, range, ports);
     if (!start) { session.refuse(STALE); return; }
     if (!plan) { session.refuse(UNSUPPORTED); return; }
+    const records = outcome.clipboard ? sharedPastedRecords(shown, outcome.clipboard) : undefined;
+    if (records === null) { session.refuse(UNSUPPORTED); return; }
     beforeWrite?.(shown);
-    const step = native.commands.writerEdit.withSelection(start, plan, attribution);
+    const step = native.commands.writerEdit.withSelection(start, records ? { ...plan, ...records } : plan, attribution);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
     step.recordAfter(writerSelection(outcome.selection));
@@ -1828,6 +1833,23 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     };
   }
 
+  function beatPasteTarget(cell: Element): Element | null {
+    if (!draft) return canPasteBeats() ? cell : null;
+    const buffered = draft;
+    if (buffered.cell !== cell || buffered.composing || stopped || !paintIsCurrent()) return null;
+    const { surface, beat } = buffered, revision = native.revision();
+    if (admissionRefusal() || draft !== buffered || native.revision() !== revision) return null;
+    const directed = readSelection(cell, document.getSelection());
+    if (!directed) return null;
+    const backward = directed.anchor > directed.head;
+    const range = { from: Math.min(directed.anchor, directed.head), to: Math.max(directed.anchor, directed.head) };
+    const settled = flushForInput(cell, range, false, false, revision);
+    if (!settled || settled.stale || !(settled.cell instanceof HTMLElement) || !canPasteBeats()) return null;
+    const { from, to } = settled.selection;
+    surface.place(settled.cell, beat, backward ? to : from, backward ? from : to, false);
+    return settled.cell;
+  }
+
   function canPasteBeats(): boolean {
     return !draft && !stopped && paintIsCurrent();
   }
@@ -1995,15 +2017,15 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       const structured = hasFlowClipboardData(data);
       if (structured && !paintIsCurrent()) { session.refuse(STALE); return true; }
       if (!structured && !spansBlocks && !text.includes("\n")) return false;
-      let savePictures: (() => void) | undefined;
+      let commitPaste: (() => void) | undefined;
       const applied = applyWriterFlow(range, (doc, ports, shown) => {
         if (structured) {
-          const pasted = readSharedWriterPaste(shown, range, data, ports, save => { savePictures = save; });
+          const pasted = readSharedWriterPaste(shown, range, data, ports, save => { commitPaste = save; }, id => native.hasBeatMarker(id));
           if (pasted !== undefined) return pasted;
         }
         return text && cleanText(text) === text ? pasteText(doc, range, text.split(/\n+/), ports) : { refused: UNSUPPORTED };
       });
-      if (applied) savePictures?.();
+      if (applied) commitPaste?.();
       return true;
     }
     if (!spansBlocks) return false;
@@ -2910,15 +2932,18 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
           }
         }
         const data = drop ? (event as DragEvent).dataTransfer : (event as ClipboardEvent).clipboardData;
+        let target = editableText;
         if (!drop && !writer && data && !data.files?.length && hasFlowClipboardData(data)) {
-          if (!canPasteBeats()) { session.refuse(UNSUPPORTED); return; }
-          if (pasteBeatsAt(data, editableText)) return;
+          const settled = beatPasteTarget(editableText);
+          if (!settled) { session.refuse(UNSUPPORTED); return; }
+          target = settled;
+          if (pasteBeatsAt(data, target)) return;
         }
         const text = clipboardText(data);
         const rich = textTransfer(data) && data.types.includes("text/html");
         if ((text || rich && !writer) && !(draft?.composing && rich)) {
           const html = rich && !writer ? data.getData("text/html") : "";
-          inlineText(editableText, { kind: "paste", text, html });
+          inlineText(target, { kind: "paste", text, html });
           return;
         }
       }

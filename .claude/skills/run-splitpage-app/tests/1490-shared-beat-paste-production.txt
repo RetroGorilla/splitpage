@@ -1,0 +1,27 @@
+open
+wait document.querySelectorAll('#rows .row').length>0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.T=window.__sceneSelectTest;F.openFile(new File([JSON.stringify({schema:2,title:'Production clipboard',paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha'},{id:'b',audioText:'Beta',visualText:'<span class="broll-key" data-broll-id="bsA" contenteditable="false">B-roll:</span> gulls'}],people:[{id:'p1',name:'Pat'}],productionTags:[{id:'t_mug',cat:'prop',name:'Mug',owner:'p1',notes:'Blue',status:'have'}],brollShots:[{id:'bsA',name:'gulls',origin:'script',notes:'Dusk',owner:'p1',props:[{id:'t_mug',name:'Mug'}]}]})],'gulls.splitpage'))
+wait F.state().title==='Production clipboard'
+eval window.clip=(event,dt)=>!document.body.dispatchEvent(new ClipboardEvent(event,{clipboardData:dt,bubbles:true,cancelable:true}));window.data=new DataTransfer();T.select('b','b')
+expect clip('copy',data)&&data.getData('application/x-splitpage-scenes').length>0
+eval F.openFile(new File([JSON.stringify({schema:2,title:'Destination',paragraphsDecided:true,rows:[{id:'c',audioText:'Target'}]})],'destination.splitpage'))
+wait F.state().title==='Destination'
+eval S.enter()
+wait S.read().peer!==null
+eval window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.doc=()=>S.read().app;window.paste=()=>{document.activeElement?.blur();T.select('c','c');return clip('paste',data)}
+expect paste()
+wait same()&&doc().rows.length===2&&doc().brollShots.length===1
+expect doc().people.length===1&&doc().people[0].name==='Pat'
+expect doc().productionTags.length===1&&doc().productionTags[0].name==='Mug'&&doc().productionTags[0].notes==='Blue'&&doc().productionTags[0].status==='have'
+expect doc().productionTags[0].owner===doc().people[0].id&&doc().brollShots[0].owner===doc().people[0].id
+expect doc().brollShots[0].props[0].id===doc().productionTags[0].id&&doc().brollShots[0].notes==='Dusk'
+eval window.pasted=JSON.stringify(doc());window.prop=doc().productionTags[0].id
+key ctrl KeyZ
+wait same()&&doc().rows.length===1&&doc().people.length===0&&doc().brollShots.length===0
+expect doc().productionTags.length===1&&doc().productionTags[0].id===prop&&doc().productionTags[0].owner===''&&doc().productionTags[0].notes===''
+key ctrl KeyY
+wait same()&&JSON.stringify(doc())===pasted
+expect paste()
+wait same()&&doc().rows.length===3&&doc().brollShots.length===2
+expect doc().productionTags.length===1&&doc().people.length===1&&doc().brollShots.every(shot=>shot.owner===doc().people[0].id&&shot.props[0].id===prop)
+eval S.leave()
