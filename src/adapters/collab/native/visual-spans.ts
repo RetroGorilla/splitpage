@@ -50,7 +50,7 @@ function sections(source: string, text: Y.Text, stored: readonly NativeDeltaItem
   // why: cuts in earlier joined members can all claim the same tail. It follows the last cut in reading order.
   for (let i = 1; i < spans.length; i++) {
     const previous = spans[i - 1], current = spans[i];
-    if (!previous || !current || previous.items.length || previous.group !== current.group || previous.parent !== current.parent
+    if (!previous || !current || previous.group !== current.group || previous.parent !== current.parent
       || !previous.part && !current.part || previous.cut <= current.cut) continue;
     spans[i - 1] = { ...previous, beat: current.beat, part: current.part, cut: current.cut };
     spans[i] = { ...current, beat: previous.beat, part: previous.part, cut: previous.cut };

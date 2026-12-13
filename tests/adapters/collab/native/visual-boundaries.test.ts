@@ -98,6 +98,44 @@ for (const [a, b] of [[2, 3], [3, 2]] as const) {
     reopens(writer);
   });
 
+  test(`a peer insertion after the moved break stays on the right through Undo (${a}, ${b})`, t => {
+    const writer = noticeCopy(seed("Wide", "shot"), a);
+    t.after(writer.close);
+    assert.equal(writer.commands.joinRow("B", "A", " ").kind, "written");
+    const child = split(writer, 2);
+    const peer = noticeCopy(writer.encodeState(), b);
+    t.after(peer.close);
+    assert.equal(peer.commands.typeText(noticeRange(peer, child, "visual", 3), "X", {}).kind, "written");
+    sync(peer, writer);
+    assert.deepEqual(text(writer), ["Wi", "de<br>Xshot", ""]);
+    assert.equal(writer.commands.undo().kind, "written");
+    sync(writer, peer);
+    assert.deepEqual(text(writer), ["Wide<br>Xshot", ""]);
+    assert.equal(writer.commands.redo().kind, "written");
+    sync(writer, peer);
+    assert.deepEqual(text(writer), ["Wi", "de<br>Xshot", ""]);
+  });
+
+  test(`consecutive joined cuts remain ordered beside an independent cut (${a}, ${b})`, t => {
+    const writer = noticeCopy(seed("Wide", "shot"), a);
+    t.after(writer.close);
+    assert.equal(writer.commands.joinRow("B", "A", " ").kind, "written");
+    const peer = noticeCopy(writer.encodeState(), b);
+    t.after(peer.close);
+    const child = split(writer, 2);
+    split(writer, 2, child);
+    split(peer, 6);
+    sync(peer, writer);
+    assert.deepEqual(text(writer), ["Wi", "de", "<br>s", "hot", ""]);
+    reopens(peer);
+    assert.equal(writer.commands.undo().kind, "written");
+    sync(writer, peer);
+    assert.deepEqual(text(peer), ["Wi", "de<br>s", "hot", ""]);
+    assert.equal(writer.commands.redo().kind, "written");
+    sync(writer, peer);
+    assert.deepEqual(text(writer), ["Wi", "de", "<br>s", "hot", ""]);
+  });
+
   test(`two writers cut a joined Visual across three fields (${a}, ${b})`, t => {
     const first = noticeCopy(seed("Wide", "shot", "now"), 4);
     t.after(first.close);

@@ -183,7 +183,10 @@ function shownPosition(cells: readonly LiveCell[], offset: number, name: boolean
     const view = name ? null : views?.get(cell.items) ?? nativeCellView(cell.items);
     if (view) views?.set(cell.items, view);
     const size = view?.length ?? cell.end - cell.start;
-    if (offset > size) { offset -= size; continue; }
+    if (offset > size || offset === size && part + 1 < cells.length && cell.items.at(-1)?.attributes?.visualJoin) {
+      offset -= size;
+      continue;
+    }
     if (splitsPair(view?.text ?? storedText(cell.items), offset)) return null;
     return { text: cell.text, index: cell.start + (view ? nativeStoredOffset(view, offset) : offset), part, offset, cell, view };
   }

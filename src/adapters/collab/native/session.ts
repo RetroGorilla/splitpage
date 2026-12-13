@@ -402,8 +402,11 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     const parts = script.reader.visualCells(row).map(cell => ({ ...cell, view: nativeCellView(cell.items) }));
     const length = parts.reduce((total, part) => total + part.view.length, 0);
     function point(offset: number, assoc: 0 | -1) {
-      for (const { text, start, view } of parts) {
-        if (offset <= view.length) return Y.createRelativePositionFromTypeIndex(text, start + nativeStoredOffset(view, offset), assoc);
+      for (const [index, { text, start, items, view }] of parts.entries()) {
+        const next = index + 1 < parts.length && items.at(-1)?.attributes?.visualJoin;
+        if (offset < view.length || offset === view.length && !next) {
+          return Y.createRelativePositionFromTypeIndex(text, start + nativeStoredOffset(view, offset), assoc);
+        }
         offset -= view.length;
       }
       return null;

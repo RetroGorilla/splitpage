@@ -146,15 +146,16 @@ function adjacent(script: NativeScript, beat: string, side: "above" | "below", v
   if (visual) {
     const cells = script.reader.visualCells(beat), cell = cells[0];
     // why: another offline cut can fall between two successive cuts. Keep consecutive sections on one rank.
-    if (cell && cells.length === 1 && order[at - 1]?.id === beat && cell.group === cell.source) {
+    if (cell && (cell.start || cell.source === beat)) {
       const rank = cell.start ? order[at - 1]?.rank : order[at]?.rank;
       const siblings = order.filter(entry => entry.rank === rank);
-      let prior = cell.start ? -1 : cell.end;
+      let prior = -1;
       if (rank && siblings.length && siblings.every(entry => {
         const parts = script.reader.visualCells(entry.id), part = parts[0];
-        if (!part || parts.length !== 1 || part.text !== cell.text || !part.start || part.group !== cell.group
-          || entry.head !== entry.id || part.start <= prior) return false;
-        prior = part.end;
+        if (!part || !part.start || part.group !== cell.group || entry.head !== entry.id) return false;
+        const position = part.source === cell.group && !part.cut ? part.start : part.cut;
+        if (position < prior) return false;
+        prior = position;
         return true;
       })) return () => ({ rank });
     }
@@ -221,10 +222,12 @@ function planVisualCut(script: NativeScript, beat: string, from: number, to: num
     if (nativeCellView(items).unknown) return null;
     if (until > at) changes.push({ at, apply: () => text.delete(at, until - at) });
   }
-  const joined = seams.length || script.reader.visualCells(beat).length > 1 ? { group: beat, cut: to } : null;
+  const cells = script.reader.visualCells(beat), first = cells[0];
+  const continuation = !seams.length && first?.start && (cells.length > 1 || first.cut || first.group !== first.source);
+  const joined = continuation ? { group: first.group, cut: first.cut + to } : seams.length ? { group: beat, cut: to } : null;
   const owners = new Map<readonly NativeDeltaItem[], string>();
   if (joined) for (const { id } of script.reader.rowMembers(beat)) {
-    for (const cell of script.reader.visualCells(id)) owners.set(cell.items, id);
+    for (const cell of script.reader.visualCells(id)) owners.set(cell.items, continuation ? cell.parent : id);
   }
   let part = 0;
   const seen = new Set<readonly NativeDeltaItem[]>();
