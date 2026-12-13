@@ -4007,6 +4007,8 @@ for (const shared of [false, true]) test("Writer Visual ignores unusable paste o
     [image, "Desk", "LDeskk", 5],
     [image + " ", "Desk", "LDeskk", 5],
     ["<strong>Desk</strong> ", "Desk ", "L<strong>Desk</strong> k", 6],
+    ["<span>\u200b</span> ", "Desk ", "LDesk k", 6],
+    ["<span>\u0001</span> ", "Desk ", "LDesk k", 6],
     [image, "Desk https://youtu.be/abc", "LDesk https://youtu.be/abck", 26],
     [image + '<a href="https://youtu.be/abc">Desk</a>', "Desk",
       'L<a href="https://youtu.be/abc" target="_blank" rel="noopener">Desk</a>k', 5],

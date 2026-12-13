@@ -38,7 +38,7 @@ import { rowIndexOf } from "../../core/document/rows.ts";
 import { cellLength, commentIds, normalizeCell } from "../../core/text/runs.ts";
 import { sliceCell } from "../../core/text/edits.ts";
 import type { PasteLines } from "../../core/text/edits.ts";
-import { clipboardContent, clipboardEndsInBlock, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
+import { clipboardContent, clipboardEndsInBlock, clipboardInlineSpaces, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
 import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
 import { pastedTagWords } from "../../core/production/tag-rename.ts";
@@ -133,8 +133,9 @@ function prepareHtml(html: string, plain: unknown, opts?: ClipboardOptions) {
   const attachments = opts.extractMedia === false ? { media: 0, lost: 0, attach: [] } : collectClipboardMedia(body, opts);
   tidyClipboardHtml(body);
   const lines = layoutClipboardBlocks(body);
-  const endsInBlock = clipboardEndsInBlock(body, () => String(plain ?? ""));
-  return { html: body.innerHTML, ...attachments, endsInBlock, lines };
+  const spaces = clipboardInlineSpaces(body, () => String(plain ?? ""));
+  const endsInBlock = clipboardEndsInBlock(body);
+  return { html: body.innerHTML, ...attachments, endsInBlock, lines, spaces };
 }
 
 function collectClipboardMedia(body: Element, opts: ClipboardOptions) {
@@ -189,7 +190,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
   let media = 0, lost = 0;
   let attach: Attachment[] = [];
   let cell: Run[] = [];
-  let endsInBlock = false;
+  let endsInBlock = false, spaces = "";
   let lines: PasteLines | null = null;
   let fromCut = false;
   if (html) {
@@ -203,6 +204,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
     cell = textPort.fromHtml(prep.html, { hasComment: fromCut ? (opts.hasComment || always) : never });
     if (opts.cleanLinks !== false) cell = textPort.cleanPastedCell(cell);
     endsInBlock = prep.endsInBlock;
+    spaces = prep.spaces;
     lines = prep.lines;
   }
   const content = clipboardContent(cell, endsInBlock, function () {
@@ -210,7 +212,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
     const vt = videoLinksInText(text);
     vt.links.forEach(function (href) { addAttachment(attach, { kind: "video", href: href }); });
     return vt.text;
-  });
+  }, spaces);
   const keptCut = content.text === null && fromCut;
   return { ...content, lines: content.text === null ? lines : null, media: media, lost: lost, attach: attach, fromCut: keptCut, comments: keptCut ? commentIds(content.cell) : [] };
 }

@@ -406,5 +406,6 @@ test("inline spacing follows the plain selection while block and image padding s
   assert.equal(paste("<em>Desk</em>  <!--EndFragment-->", "Desk  "), "<em>Desk</em>  ");
   assert.equal(paste("<strong>Desk</strong> ", "Desk"), "<strong>Desk</strong>");
   assert.equal(paste("<p>Desk</p> ", "Desk "), "Desk");
+  for (const control of ["\u200b", "\u0001"]) assert.equal(paste("<span>" + control + "</span> ", "Desk "), "Desk ");
   assert.equal(paste('<img src="cid:desk"> ', "Desk "), "Desk ");
 });

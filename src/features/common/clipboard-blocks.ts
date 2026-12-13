@@ -33,7 +33,15 @@ function endsInLine(element: Element): boolean {
   return !!last && (layoutBreaks.has(last) || (last.nodeType === 1 && endsInLine(last as Element)));
 }
 
-export function clipboardEndsInBlock(body: Element, plain?: () => string): boolean {
+export function clipboardInlineSpaces(body: Element, plain: () => string): string {
+  let last = body.lastChild;
+  while (last?.nodeType === 8) last = last.previousSibling;
+  const spaces = last?.nodeType === 3 ? last.nodeValue : null;
+  const inline = last?.previousSibling;
+  return spaces && /^ +$/.test(spaces) && inline?.nodeType === 1 && !isBlock(inline) && plain().endsWith(spaces) ? spaces : "";
+}
+
+export function clipboardEndsInBlock(body: Element): boolean {
   const wrapper = beforeTrailingBreaks(body.lastChild);
   if (wrapper?.matches('b[id^="docs-internal-guid-"]')) {
     const lastParagraph = beforeTrailingBreaks(wrapper.lastChild);
@@ -45,11 +53,6 @@ export function clipboardEndsInBlock(body: Element, plain?: () => string): boole
   }
   let last = body.lastChild;
   while (last && (last.nodeType === 8 || (last.nodeType === 3 && !/\S/.test(last.nodeValue as string)))) {
-    const spaces = last.nodeType === 3 ? last.nodeValue : null;
-    const inline = last.previousSibling;
-    // why: a selected space after a formatted word is its own text node, just like clipboard padding.
-    if (spaces && /^ +$/.test(spaces) && inline?.nodeType === 1 && !isBlock(inline)
-      && /\S/.test(inline.textContent ?? "") && plain?.().endsWith(spaces)) return false;
     body.removeChild(last);
     last = body.lastChild;
   }
@@ -348,8 +351,12 @@ export function withoutBlockEnd(cell: Run[], endsInBlock: boolean): Run[] {
   return endsInBlock && projection(cell).slice(-1) === "\n" ? sliceCell(cell, 0, cellLength(cell) - 1) : cell;
 }
 
-export function clipboardContent(cell: Run[], endsInBlock: boolean, fallback: () => string): { cell: Run[]; text: string | null } {
+export function clipboardContent(cell: Run[], endsInBlock: boolean, fallback: () => string, spaces = ""): { cell: Run[]; text: string | null } {
   const trimmed = withoutBlockEnd(cell, endsInBlock);
+  // why: clipboard padding must not mask the plain fallback when decoding removes all the inline text.
+  if (spaces && !endsInBlock && /\S/.test(projection(trimmed))) {
+    return { cell: normalizeCell([...trimmed, { text: spaces, marks: {} }]), text: null };
+  }
   if (cellLength(trimmed)) return { cell: trimmed, text: null };
   const text = fallback();
   return { cell: normalizeCell([{ text: text, marks: {} }]), text: text };

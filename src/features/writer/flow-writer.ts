@@ -18,7 +18,7 @@ import { cellLength } from "../../core/text/runs.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { createFlowVisualBox } from "./flow-visual-box.ts";
 import { ensureTrailingCaretSpot } from "../common/dom.ts";
-import { clipboardContent, clipboardEndsInBlock, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
+import { clipboardContent, clipboardEndsInBlock, clipboardInlineSpaces, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
 import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
 
@@ -168,9 +168,11 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       holder.querySelectorAll("img, .video-embed-card").forEach(element => element.remove());
       tidyClipboardHtml(holder);
       const lines = layoutClipboardBlocks(holder);
-      const endsInBlock = clipboardEndsInBlock(holder, () => data.getData("text/plain"));
+      const plain = () => data.getData("text/plain");
+      const spaces = clipboardInlineSpaces(holder, plain);
+      const endsInBlock = clipboardEndsInBlock(holder);
       const html = holder.innerHTML;
-      const pasted = clipboardContent(html ? ports.decode(html) : [], endsInBlock, () => data.getData("text/plain"));
+      const pasted = clipboardContent(html ? ports.decode(html) : [], endsInBlock, plain, spaces);
       if (!cellLength(pasted.cell)) return false;
       const named = ports.visualPasteTags?.(pasted.cell) ?? pasted.cell;
       const piece = inheritOpenedTags(cell, selection, named);
