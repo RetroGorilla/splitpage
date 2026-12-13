@@ -364,6 +364,18 @@ test("amending a typing entry discards its insertion endpoints", () => {
   assert.equal(doc().rows[0]?.audioText, "aaa");
 });
 
+test("a tag elsewhere leaves the verified Delete caret intact, and a deletion inside a protected name falls back", () => {
+  const tag = (name: string) => '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug">' + name + '</span>';
+  for (const [from, to, expected] of [["a<strong>b</strong>" + tag("Mug"), "a" + tag("Mug"), 1], [tag("Mbug"), tag("Mug"), undefined]] as const) {
+    const { owner, doc } = setup();
+    typeInto(doc(), from);
+    owner.reset();
+    typeInto(doc(), to);
+    owner.noteEdit(undefined, { ...insertion, inverse: true, before: 1, after: 1, data: "b" });
+    assert.equal(owner.last()?.insertionStart, expected);
+  }
+});
+
 test("a reported insertion inside a protected name or a surrogate pair never overrides replay", () => {
   const tag = (name: string) => '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug">' + name + '</span>';
   for (const [from, to] of [[tag("Mug"), tag("Maug")], ["\u{1f600}", "\ud83da\ude00"]] as const) {

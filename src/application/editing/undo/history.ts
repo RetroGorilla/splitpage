@@ -8,7 +8,7 @@ import { mergeCells } from "../../../core/merge/cells.ts";
 import { personIdRemap, personSurvives, repointOwners } from "../../../core/merge/lists.ts";
 import type { ListMerger, PersonList, PersonSurvives } from "../../../core/merge/lists.ts";
 import { FIELD_LIST_MERGERS } from "../../../core/merge/state-fields.ts";
-import { deleteRange } from "../../../core/text/edits.ts";
+import { deleteRange, sliceCell } from "../../../core/text/edits.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import { commentIds, normalizeCell, sameMarks } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
@@ -607,7 +607,7 @@ function matchesEdit(edit: TextInsertion, before: readonly Run[], after: readonl
   // why: Removing a whole styled run can join its neighbors, so inserting plain text cannot reconstruct the original.
   return Number.isSafeInteger(edit.after) && edit.after >= 0 && !!edit.data && !hasLoneSurrogate(edit.data) &&
     !edit.data.includes("\uFFFC") && from.startsWith(edit.data, edit.after) && from.length === to.length + edit.data.length &&
-    !before.some(run => run.marks.tag) && same(deleteRange(before, edit.after, end), after);
+    !sliceCell(before, edit.after, end).some(run => run.marks.tag) && same(deleteRange(before, edit.after, end), after);
 }
 
 function clearInsertion(entry: UndoEntry): void {
