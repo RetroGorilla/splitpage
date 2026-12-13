@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
+import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
+import type { NativeWriterEdit } from "../../../../src/adapters/collab/native/writer-edit.ts";
 import { writerEditPlan } from "../../../../src/bootstrap/wiring/native-writer-edit.ts";
 import { storedSceneName } from "../../../../src/core/document/scenes.ts";
 import { setVisualForRange } from "../../../../src/core/flow/visual.ts";
@@ -13,6 +15,38 @@ import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
 import { structureScript } from "./structure-harness.ts";
 
 const stamp = { by: "writer", at: "2026-12-02T00:00:00.000Z" };
+
+test("a shared paste validates every comment and reply before inserting any beats", t => {
+  const seed = convertedScript(structureScript({ A: "Original" }));
+  const state = Y.encodeStateAsUpdate(seed.doc);
+  seed.close();
+  const session = openNativeSession({ kind: "state", state }, { actor: "writer", sanitize: html => String(html).replace("unsafe", "") });
+  t.after(session.close);
+  const plan: NativeWriterEdit = {
+    order: [{ kind: "beat", id: "A" }, { kind: "beat", id: "B" }],
+    create: [{ id: "B", narration: [{ text: "Pasted", marks: {} }], visual: [], fields: {} }],
+    marks: [], paragraphs: [], splices: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: []
+  };
+  const reply = { id: "rp", author: "Sam", body: "Ready" };
+  const note = { id: "c", anchorId: "c", rowId: "B", kind: "anchor", field: "audioText", author: "Pat", body: "Note", replies: [reply] };
+  const first = { ...note, id: "first", anchorId: "first" };
+  const before = session.encodeState();
+  for (const invalid of [
+    { id: "first", anchorId: "first" }, { anchorId: "other" }, { rowId: "A" }, { field: "title" }, { kind: "conflict" },
+    { body: "unsafe" }, { replies: [{ ...reply, body: "unsafe" }] }, { replies: [reply, reply] }
+  ]) {
+    const pastedComments = { copies: [first, { ...note, ...invalid }], moves: [] };
+    assert.equal(session.commands.writerEdit({ ...plan, pastedComments }, stamp).kind, "refused");
+    assert.deepEqual(session.encodeState(), before);
+    assert.equal(session.commands.undo().kind, "unchanged");
+  }
+  const pastedComments = { copies: [first, note], moves: [] };
+  assert.equal(session.commands.writerEdit({ ...plan, pastedComments }, stamp).kind, "written");
+  assert.deepEqual(session.document().comments, [first, note]);
+  assert.equal(session.commands.undo().kind, "written");
+  assert.deepEqual(session.document().comments, []);
+  assert.deepEqual(session.document().rows.map(r => r.id), ["A"]);
+});
 
 function content(doc: { readonly rows: FlowDoc["rows"]; readonly sections?: unknown }) {
   return {

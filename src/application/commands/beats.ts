@@ -18,7 +18,7 @@ export interface BeatPastePlan {
 }
 
 export interface BeatPaste {
-  readonly plan: (doc: DocumentView) => BeatPastePlan | null;
+  readonly plan: (doc: DocumentView, hasBeat?: (id: string) => boolean) => BeatPastePlan | null;
   readonly apply: (live: ValidatedDocument) => void;
 }
 
@@ -27,8 +27,8 @@ function present(doc: DocumentView, rowId: string): boolean {
 }
 
 export function pasteBeatsCommand(paste: BeatPaste, target?: string | null): Command {
-  const plan = (doc: DocumentView): Plan | null => {
-    const planned = paste.plan(doc);
+  const plan = (doc: DocumentView, hasBeat?: (id: string) => boolean): Plan | null => {
+    const planned = paste.plan(doc, hasBeat);
     if (!planned || !planned.inserted.length) return null;
     const replaced = planned.replaced !== null && present(doc, planned.replaced) ? [planned.replaced] : [];
     const scenes = scenesInOrder(doc);
@@ -72,7 +72,7 @@ export function pasteBeatsCommand(paste: BeatPaste, target?: string | null): Com
     name: "paste-scenes",
     needs: "edit",
     ...(target ? { structure: { kind: "paste-beats" as const, id: target, plan } } : {}),
-    plan
+    plan: doc => plan(doc)
   };
 }
 

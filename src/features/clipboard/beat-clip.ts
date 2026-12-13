@@ -1,3 +1,4 @@
+import { archivedBeats } from "../../core/document/archive.ts";
 import type { BeatPaste, BeatPastePlan } from "../../application/commands/beats.ts";
 import { paragraphMembership } from "../../application/commands/paragraphs.ts";
 
@@ -61,13 +62,16 @@ const VERSION = 1;
 const BEAT_BLOB_CAP = 16 * 1024 * 1024;
 
 let ports: BeatClipPorts | null = null;
-let liveCut: { nonce: string; docId: string | null } | null = null;
+let liveCut: { nonce: string; docId: string | null; moved?: ReadonlySet<string> } | null = null;
 
 export function setLiveCut(nonce: string | null, docId: string | null) { liveCut = nonce ? { nonce: String(nonce), docId: docId || null } : null; }
 
-export function isMove(clip: BeatClip | null, state: DocumentView | null) {
-  return !!(liveCut && clip && clip.cut && clip.cut === liveCut.nonce && state && state.docId === liveCut.docId) &&
-    beatsAway(clip, state);
+export function isMove(clip: BeatClip | null, state: DocumentView | null, hasBeat?: (id: string) => boolean) {
+  if (!liveCut || !clip || clip.cut !== liveCut.nonce || !state || state.docId !== liveCut.docId) return false;
+  const moved = liveCut.moved;
+  if (hasBeat && (clip.rows.some(row => hasBeat(row.id)) || moved && [...moved].some(hasBeat))) return false;
+  if (moved && (state.rows.some(row => moved.has(row.id)) || archivedBeats(state).some(row => moved.has(row.id)))) return false;
+  return beatsAway(clip, state);
 }
 
 function beatsAway(clip: BeatClip, state: DocumentView | null) {
@@ -316,10 +320,10 @@ export function beatPaste(clip: BeatClip, opts?: BeatPasteOptions) {
   let planned: { move: boolean; rowMap: Record<string, string>; replaceRowId: string | null; clip: BeatClip } | null = null;
   let result: ReturnType<typeof insertBeats> | null = null;
   return {
-    plan: function (doc: Parameters<BeatPaste["plan"]>[0]): BeatPastePlan | null {
+    plan: function (doc: Parameters<BeatPaste["plan"]>[0], hasBeat?: (id: string) => boolean): BeatPastePlan | null {
       if (!clip || (!clip.rows.length && !clip.headers?.length)) return null;
       const row = doc.rows.filter(function (r) { return r.id === opts.afterRowId; })[0];
-      const move = isMove(clip, doc);
+      const move = isMove(clip, doc, hasBeat);
       const replaceRowId = row && isBlankBeat(doc, row, (ports as BeatClipPorts).text) ? row.id : null;
       const prefix = !!replaceRowId && clip.headers?.[0]?.index === 0 && !!scenesInOrder(doc)?.some(scene => scene.firstSceneId === replaceRowId);
       const rows = clip.rows.slice();
@@ -357,6 +361,9 @@ export function beatPaste(clip: BeatClip, opts?: BeatPasteOptions) {
         nameMentions: opts.nameMentions
       });
       if (opts.title) live.title = opts.title;
+    },
+    rememberMove: function () {
+      if (planned?.move && result && liveCut && liveCut.nonce === clip.cut) liveCut.moved = new Set(result.rowIds);
     },
     result: function () { return result; }
   };
