@@ -29,7 +29,8 @@ import {
   acceptUntaggedMention,
   hideTagGhost,
   hideTagGhostForScroll,
-  hideUntaggedPrompt
+  hideUntaggedPrompt,
+  hideUntaggedPromptForScroll
 } from "../../features/tags/production-tags.ts";
 import { tagKey } from "../../core/document/tags.ts";
 import { currentPlainTags } from "./plain-tags.ts";
@@ -128,6 +129,7 @@ export function mountTagsFeature(): ReturnType<typeof mountTags> {
       hideTagGhost: hideTagGhost,
       hideTagGhostForScroll: function (scrolled) { if (!scrolledToCaret(scrolled)) hideTagGhostForScroll(scrolled); },
       hideUntaggedPrompt: hideUntaggedPrompt,
+      hideUntaggedPromptForScroll: hideUntaggedPromptForScroll,
       renderProduction: renderProduction,
       bulkDeleteSelected: bulkDeleteSelected,
       bulkAddPerson: bulkAddPerson,

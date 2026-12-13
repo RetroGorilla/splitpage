@@ -86,7 +86,7 @@ test("the typed list's arrows move the highlight, Escape dismisses, and other ke
 
 test("the typed list leaves modified keys and composition to the editor", () => {
   for (const mods of [{ shiftKey: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }, { isComposing: true }]) {
-    for (const key of ["Enter", "ArrowDown"]) {
+    for (const key of ["Tab", "Enter", "ArrowDown"]) {
       const { calls, event } = setup(key);
       Object.assign(event, mods);
       assert.equal(typedTagListKeydown(event, true, listKeys(calls, true)), false, key + " " + JSON.stringify(mods));

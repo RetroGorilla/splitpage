@@ -31,6 +31,15 @@ expect !window.CSS.highlights || window.CSS.highlights.get('splitpage-untagged')
 
 shot 07-untagged
 
+eval window.panel=document.createElement('textarea');panel.rows=1;panel.value='line\n'.repeat(40);panel.style.position='fixed';document.body.append(panel);panel.onscroll=()=>window.panelScrolled=true;panel.scrollTop=50
+wait window.panelScrolled
+expect document.getElementById('tag-suggest').classList.contains('is-visible')
+eval panel.remove()
+eval document.dispatchEvent(new Event('scroll'))
+expect !document.getElementById('tag-suggest').classList.contains('is-visible')
+press  Cut.
+wait document.getElementById('tag-suggest').classList.contains('is-visible')
+
 # --- Escape puts it away for this cell --------------------------------------
 key Escape
 sleep 300
