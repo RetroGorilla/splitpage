@@ -382,3 +382,45 @@ for (const items of [false, true]) for (const joined of [false, true]) {
     assert.deepEqual(peer.document(), after);
   });
 }
+
+for (const items of [false, true]) for (const caption of [false, true]) {
+  test("pasting a video keeps both joined link contributors, items " + items + ", caption " + caption, t => {
+    const script = convertedScript(structureScript({ A: "one", B: "two" }));
+    const links = [{ href: "https://example.org/first" }, { href: "https://example.org/second" }];
+    for (const [i, id] of ["A", "B"].entries()) {
+      script.roots.beats.get(id)?.set("gallery", encodeNativeGallery({ imageLinks: [links[i]] }));
+    }
+    const bytes = state(script.doc);
+    const peer = session(items ? convertGalleryHead(bytes, []).state : bytes);
+    t.after(() => { peer.close(); script.close(); });
+    assert.equal(peer.commands.joinRow("B", "A", " / ").kind, "written");
+    const before = peer.document().rows[0], video = { href: "https://example.org/desk.mp4", poster: true };
+    const other = session(state(peer.ydoc), 1103);
+    t.after(() => other.close());
+    assert.equal(peer.commands.writerEdit({
+      splices: caption ? [{ id: "A", name: false, from: 0, to: 3, insert: [{ runs: [{ text: "Desk", marks: {} }] }] }] : [],
+      pastedVideos: [video.href],
+      marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: ["A"]
+    }, { by: "Sam", at: "2026-11-19T10:00:00.000Z" }).kind, "written");
+    const after = peer.document(), slots = rowSlots(after.rows[0]);
+    assert.equal(after.rows[0]?.audioText, caption ? "Desk / two" : "one / two");
+    assert.equal(slots.length, 1);
+    assert.deepEqual(slots[0]?.links.filter(link => !link.poster), links);
+    assert.deepEqual(slots[0]?.links.filter(link => link.poster), [video]);
+    Y.applyUpdate(other.ydoc, state(peer.ydoc));
+    assert.deepEqual(other.document(), after);
+    const fresh = session(state(peer.ydoc), 1104);
+    t.after(() => fresh.close());
+    assert.deepEqual(fresh.document(), after);
+    assert.equal(peer.commands.undo().kind, "written");
+    assert.deepEqual(rowSlots(peer.document().rows[0]), rowSlots(before));
+    assert.equal(peer.document().rows[0]?.audioText, before?.audioText);
+    assert.equal(peer.commands.redo().kind, "written");
+    assert.deepEqual(peer.document(), after);
+    assert.deepEqual(peer.historyOutline().flatMap(entry => "beat" in entry
+      ? [rowSlots(entry.beat.fields).flatMap(slot => slot.links.filter(link => !link.poster))] : []), links.map(link => [link]));
+    assert.equal(peer.commands.unjoinRow("B").kind, "written");
+    assert.deepEqual(peer.document().rows.map(row => rowSlots(row).flatMap(slot => slot.links.filter(link => !link.poster))),
+      items ? [links, []] : links.map(link => [link]));
+  });
+}
