@@ -114,9 +114,13 @@ export interface NativePastedComments {
   readonly moves: readonly { id: string; from: string; to: string }[];
 }
 
+function threadList<T>(value: readonly T[] | null | undefined): value is readonly T[] {
+  return Array.isArray(value);
+}
+
 export function planNativePastedComments(script: NativeScript, { copies, moves }: NativePastedComments, created: ReadonlySet<string>,
   ports: NativeCommentBodyPorts) {
-  if (!Array.isArray(copies) || !Array.isArray(moves)) return null;
+  if (!threadList(copies) || !threadList(moves)) return null;
   const { roots, reader } = script;
   const writes: (() => void)[] = [], ids = new Set<string>();
   const location = nativeFieldKey("rowId");
@@ -144,7 +148,7 @@ export function planNativePastedComments(script: NativeScript, { copies, moves }
     if (!nativeRecordId(id) || ids.has(id) || roots.comments.has(id) || reader.commentAnchor(id)
       || fields.anchorId !== id || fields.kind !== "anchor" || !fields.rowId || !created.has(fields.rowId)
       || fields.field !== "audioText" && fields.field !== "visualText" && fields.field !== "visualImage"
-      || !clean(fields) || !Array.isArray(replies)) return null;
+      || !clean(fields) || !threadList(replies)) return null;
     ids.add(id);
     rank = nativeRankBetween(rank, null);
     writes.push(prepareThreadRecord(roots.comments, id, fields, rank));
