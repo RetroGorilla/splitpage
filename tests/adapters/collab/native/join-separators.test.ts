@@ -90,6 +90,31 @@ for (const cell of ["narration", "visual"] as const) for (const beat of ["A", "B
   });
 }
 
+test("deleting recovered words beside an empty original span keeps the next joined separator", t => {
+  const state = compoundSeed({ A: "abc", B: "", C: "def" });
+  const writer = noticeCopy(state, 2), peer = noticeCopy(state, 3);
+  t.after(writer.close);
+  t.after(peer.close);
+  assert.equal(writer.commands.removeRows(["A"]).kind, "written");
+  assert.equal(peer.commands.typeText(noticeRange(peer, "A", "narration", 1), "X", {}).kind, "written");
+  noticeDeliver(peer, writer);
+  noticeDeliver(writer, peer);
+  assert.equal(writer.commands.joinRow("C", "B", " / ").kind, "written");
+  const check = (expected: string) => {
+    noticeDeliver(writer, peer);
+    const reopened = noticeCopy(writer.encodeState(), 4);
+    t.after(reopened.close);
+    for (const copy of [writer, peer, reopened]) assert.deepEqual(text(copy), [["B", expected, ""]]);
+  };
+  check("X / def");
+  assert.equal(writer.commands.deleteText(noticeRange(writer, "B", "narration", 0, 1)).kind, "written");
+  check(" / def");
+  assert.equal(writer.commands.undo().kind, "written");
+  check("X / def");
+  assert.equal(writer.commands.redo().kind, "written");
+  check(" / def");
+});
+
 test("a restored legacy join accepts edits to both separators in one transaction and reloads with undo and redo retained locally", t => {
   const old = noticeCopy(seed, 2);
   t.after(old.close);
