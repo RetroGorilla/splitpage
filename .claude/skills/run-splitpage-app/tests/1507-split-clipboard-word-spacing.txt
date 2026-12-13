@@ -1,0 +1,23 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.box=(id,field)=>document.querySelector('#rows .cell-editable[data-id="'+id+'"][data-field="'+field+'"]');window.rich='<strong>Desk</strong> work';F.openFile(new File([JSON.stringify({schema:2,title:'Word spacing',paragraphsDecided:true,rows:[{id:'a',audioText:rich,visualText:rich},{id:'b',audioText:'work',visualText:'work'}]})],'spacing.splitpage'))
+wait F.state().title==='Word spacing'
+eval window.clip=(type,field)=>{const source=box('a',field),dest=box('b',field),data=new DataTransfer(),send=(cell,action)=>!cell.dispatchEvent(new ClipboardEvent(action,{bubbles:true,cancelable:true,clipboardData:data}));source.focus();getSelection().setBaseAndExtent(source.firstChild.firstChild,0,source.lastChild,1);if(!send(source,type)||data.getData('text/plain')!=='Desk ')return false;dest.focus();getSelection().collapse(dest.firstChild,0);return send(dest,'paste')};window.atSpace=()=>getSelection().isCollapsed&&getSelection().focusOffset===1&&getSelection().focusNode.textContent===' work';true
+expect clip('copy','audioText')
+wait F.state().rows[1].audioText===rich
+expect atSpace()
+key ctrl KeyZ
+wait F.state().rows[1].audioText==='work'
+eval S.enter()
+wait S.read().peer!==null
+eval window.agree=(field,value)=>['app','peer'].every(copy=>S.read()[copy].rows[1][field]===value);true
+expect clip('copy','audioText')
+wait agree('audioText',rich)
+expect atSpace()
+key ctrl KeyZ
+wait agree('audioText','work')
+expect clip('cut','visualText')
+wait agree('visualText',rich)
+expect atSpace()
+key ctrl KeyZ
+wait agree('visualText','work')

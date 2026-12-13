@@ -69,15 +69,20 @@ export function writeSharedTextCopy(data: DataTransfer, piece: readonly Run[]): 
 }
 
 export function readSharedCellPaste(html: string, plain: string, cell: Element, from: number, to: number, rest: readonly Run[],
-  field: "visualText" | "audioText", beat: string, live: () => DocumentShape, nonce: string | null, hasPictureFiles = false) {
+  field: "visualText" | "audioText", beat: string, live: () => DocumentShape, nonce: string | null, options: { pictures: boolean; videoLinks: boolean }) {
   const writerVisual = field === "visualText" && !!cell.closest("#writer");
-  if (writerVisual ? /<img\b|video-embed-card/i.test(html) : hasPictureFiles && /<img\b/i.test(html)) {
+  if (!writerVisual && options.pictures && /<img\b/i.test(html)) {
     const body = inertBody(html);
-    body.querySelectorAll(writerVisual ? "img, .video-embed-card" : "img").forEach(image => image.remove());
+    body.querySelectorAll("img").forEach(image => image.remove());
     html = body.innerHTML;
   }
-  const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }), { keepVideoLinks: writerVisual });
-  if (pasted.media || pasted.attach.length || !cellLength(pasted.cell)) return null;
+  const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }), { extractMedia: !writerVisual });
+  const videos = pasted.attach.flatMap(item => item.kind === "video" ? [item.href] : []);
+  if (pasted.media || pasted.attach.length) {
+    if (!options.videoLinks || !videos.length || videos.length !== pasted.attach.length || pasted.lost
+      || inertBody(html).querySelector("img, video, picture")) return null;
+  }
+  if (!cellLength(pasted.cell)) return videos.length ? { runs: [], end: from, fromCut: false, videos } : null;
   const named = pasted.cell.some(run => run.marks.tag) ? pastedTagWords(pasted.cell, live().productionTags) : pasted.cell;
   let runs = inheritOpenedTags(cell, { from, to }, named);
   if (runs.some(run => run.atom === "broll")) {
@@ -88,7 +93,7 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element, 
   if (pasted.lines) {
     const placed = insertOnOwnLines(rest, from, runs, pasted.lines);
     const added = cellLength(placed.cell) - cellLength(rest);
-    return { runs: sliceCell(placed.cell, from, from + added), end: placed.end, fromCut: pasted.fromCut };
+    return { runs: sliceCell(placed.cell, from, from + added), end: placed.end, fromCut: pasted.fromCut, videos };
   }
-  return { runs, end: from + cellLength(runs), fromCut: pasted.fromCut };
+  return { runs, end: from + cellLength(runs), fromCut: pasted.fromCut, videos };
 }

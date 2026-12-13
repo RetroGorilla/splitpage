@@ -1,0 +1,29 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:2,title:'Paste clean text',paragraphsDecided:true,rows:[{id:'a',audioText:'Hello',visualText:'Look'}]})],'clean.splitpage'))
+wait F.state().title==='Paste clean text'
+eval S.enter()
+wait S.read().peer!==null
+eval window.both=(words,visual='Look')=>['app','peer'].every(copy=>S.read()[copy].rows.map(r=>r.audioText).join('|')===words&&S.read()[copy].rows[0].visualText===visual);window.pasteClean=(cell,plain)=>{const data=new DataTransfer();data.setData('text/plain',plain);return !cell.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}))};window.box=field=>Q('#rows .cell-editable[data-field="'+field+'"]');window.mark=(cell,to)=>{cell.focus();getSelection().setBaseAndExtent(cell.firstChild,to,cell.firstChild,1);return cell}
+expect pasteClean(mark(box('audioText'),4),'ab\u200bc')
+wait both('Habco')
+key ctrl KeyZ
+wait both('Hello')
+expect getSelection().toString()==='ell'
+expect pasteClean(mark(box('visualText'),3),'De\u200bsk')
+wait both('Hello','LDeskk')
+key ctrl KeyZ
+wait both('Hello')
+expect getSelection().toString()==='oo'
+click #btn-write
+wait W.on()
+eval window.pt=offset=>({kind:'beat',rowId:'a',offset});W.place({anchor:pt(1),head:pt(4)})
+expect pasteClean(Q('#writer-doc'),'ab\u200b\nc')
+wait both('Hab|co')
+expect W.selection().head.offset===1
+key ctrl KeyZ
+wait both('Hello')
+expect W.selection().anchor.offset===1&&W.selection().head.offset===4
+key ctrl KeyY
+wait both('Hab|co')
+eval S.leave()

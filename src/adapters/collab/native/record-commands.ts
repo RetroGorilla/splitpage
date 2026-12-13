@@ -1,7 +1,7 @@
 import type * as Y from "yjs";
 import type { StoredImageRef } from "../../../core/document/text-policy.ts";
 import { normalizeImageRef } from "../../../../shared/blob-policy.ts";
-import { addGalleryPicture, MAX_LINKS, MAX_MORE, galleryAtAddLimit, galleryLinkCount, rowSlots, setRowSlots } from "../../../core/document/gallery.ts";
+import { addGalleryPicture, addGalleryVideo, normalizeVideoLink, MAX_LINKS, MAX_MORE, galleryAtAddLimit, galleryLinkCount, rowSlots, setRowSlots } from "../../../core/document/gallery.ts";
 import { normalizeBeatLength, rowStatusId } from "../../../core/document/timing.ts";
 import { encodeNativeGallery, normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
 import { nativeLiveBeatRecord } from "./live-beat.ts";
@@ -109,7 +109,7 @@ function replaceGallery(script: NativeScript, id: string, value: unknown): Nativ
       added.push({ ref, name, index });
     }
     if (!added.length || !sameNativeValue(assembled, after)) return refuseRecord("value");
-    const issue = appendJoinedPictures(script, id, row.members, after, added);
+    const issue = appendJoinedMedia(script, id, row.members, after, added);
     return issue ? refuseRecord("value") : RECORD_WRITTEN;
   }
   const next = script.reader.previewJoinedGallery(id, after);
@@ -119,8 +119,10 @@ function replaceGallery(script: NativeScript, id: string, value: unknown): Nativ
   return RECORD_WRITTEN;
 }
 
-function appendJoinedPictures(script: NativeScript, beat: string, members: readonly string[],
-  gallery: Record<string, unknown>, added: readonly { ref: StoredImageRef; name: string; index: number }[]): string | null {
+type GalleryAddition = { ref: StoredImageRef; name: string; index: number } | { href: string; index: number };
+
+function appendJoinedMedia(script: NativeScript, beat: string, members: readonly string[],
+  gallery: Record<string, unknown>, added: readonly GalleryAddition[]): string | null {
   let cover: string | undefined, tail: string | undefined;
   for (const id of members) {
     const record = script.roots.beats.get(id);
@@ -144,12 +146,19 @@ function appendJoinedPictures(script: NativeScript, beat: string, members: reado
       local = { ...stored };
       changes.set(id, local);
     }
-    if (addGalleryPicture(local, image.ref, image.name) === -1) return "gallery-full";
+    const index = "href" in image ? addGalleryVideo(local, { href: image.href }) : addGalleryPicture(local, image.ref, image.name);
+    if (index === -1) return "gallery-full";
   }
   // why: a joined beat displays file attachments on the cover even when another member stores them
   const preview = script.reader.previewJoinedGalleries(beat, changes);
   if (!preview) return "range";
-  setRowSlots(preview, rowSlots(preview));
+  const slots = rowSlots(preview), first = slots[0], video = added[0];
+  // why: the cover stores its new poster before later members' links, but the combined gallery appends it.
+  if (first && video && "href" in video && video.index === 0) {
+    const poster = first.links.find(link => link.poster && link.href === video.href);
+    if (poster) first.links = first.links.filter(link => link !== poster).concat(poster);
+  }
+  setRowSlots(preview, slots);
   if (!sameNativeValue(preview, gallery)) return "range";
   for (const [id, local] of changes) {
     const record = nativeLiveBeatRecord(script, id);
@@ -160,11 +169,11 @@ function appendJoinedPictures(script: NativeScript, beat: string, members: reado
   return null;
 }
 
-export function appendNativePictures(script: NativeScript, beat: string, images: readonly unknown[]): string | null {
+export function appendNativeMedia(script: NativeScript, beat: string, images: readonly unknown[], videos: readonly unknown[]): string | null {
   const row = script.reader.row(beat);
-  if (!row || !Array.isArray(images) || !images.length) return "range";
+  if (!row || !images.length && !videos.length) return "range";
   const gallery = nativeGalleryOf(row.fields);
-  const added = [];
+  const added: GalleryAddition[] = [];
   for (const image of images as readonly unknown[]) {
     if (!recordBag(image) || typeof image.name !== "string") return "text";
     const ref = normalizeImageRef(image.ref);
@@ -175,8 +184,16 @@ export function appendNativePictures(script: NativeScript, beat: string, images:
     if (before[index]?.ref?.sha256 === ref.sha256) continue;
     added.push({ ref, name: image.name, index });
   }
+  for (const href of videos) {
+    if (typeof href !== "string" || normalizeVideoLink({ href })?.href !== href) return "text";
+    const before = rowSlots(gallery);
+    const index = addGalleryVideo(gallery, { href });
+    if (index === -1) return "gallery-full";
+    if (before[index]?.links.some(link => link.poster)) continue;
+    added.push({ href, index });
+  }
   if (!added.length) return null;
-  if (!script.galleryOwnership && row.members.length > 1) return appendJoinedPictures(script, beat, row.members, gallery, added);
+  if (!script.galleryOwnership && row.members.length > 1) return appendJoinedMedia(script, beat, row.members, gallery, added);
   return replaceGallery(script, beat, gallery).kind === "refused" ? "range" : null;
 }
 

@@ -2,7 +2,7 @@ open
 wait document.querySelector('#rows .row')
 eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Keep selected words',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello',visualText:'Look'}]})],'words.splitpage'))
 wait F.state().title==='Keep selected words'
-eval window.box=()=>document.querySelector('.wr-flow-visual-text');window.selectWords=()=>{box().focus();getSelection().setBaseAndExtent(box().firstChild,3,box().firstChild,1);return true};window.intact=()=>document.activeElement===box()&&box().innerHTML==='Look'&&getSelection().anchorOffset===3&&getSelection().focusOffset===1&&getSelection().toString()==='oo';window.pasteWords=(text='')=>{const data=new DataTransfer();data.setData('text/html','<img src="cid:desk">');if(text)data.setData('text/plain',text);return !box().dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}))}
+eval window.box=()=>document.querySelector('.wr-flow-visual-text');window.selectWords=()=>{box().focus();getSelection().setBaseAndExtent(box().firstChild,3,box().firstChild,1);return true};window.intact=()=>document.activeElement===box()&&box().innerHTML==='Look'&&getSelection().anchorOffset===3&&getSelection().focusOffset===1&&getSelection().toString()==='oo';window.pasteWords=(text='',html='<img src="cid:desk">')=>{const data=new DataTransfer();data.setData('text/html',html);if(text)data.setData('text/plain',text);return !box().dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}))}
 click #btn-write
 wait W.on()
 eval W.openVisual('r1')
@@ -37,6 +37,21 @@ eval selectWords();window.prevented=pasteWords('Desk https://youtu.be/abc')
 expect prevented
 wait both('LDesk https://youtu.be/abck')
 expect !S.read().app.rows[0].imageLinks?.length
+key ctrl KeyZ
+wait both('Look')
+eval W.openVisual('r1')
+wait box()&&!box().closest('.wr-flow-visual-box').hidden
+eval selectWords();window.prevented=pasteWords('Desk','<video src="https://example.org/a.mp4"></video><strong>Desk</strong>')
+expect prevented
+wait both('L<strong>Desk</strong>k')
+expect !S.read().app.rows[0].imageLinks?.length
+key ctrl KeyZ
+wait both('Look')
+eval W.openVisual('r1')
+wait box()&&!box().closest('.wr-flow-visual-box').hidden
+eval selectWords();window.prevented=pasteWords('pic','<picture><img src="cid:desk">Desk</picture>')
+expect prevented
+wait both('LDeskk')
 key ctrl KeyZ
 wait both('Look')
 eval S.leave()

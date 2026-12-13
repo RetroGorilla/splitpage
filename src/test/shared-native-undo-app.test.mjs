@@ -1143,6 +1143,29 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
   });
 
+  for (const multiline of [false, true]) test(name + ": paste keeps usable letters around controls, multiline=" + multiline, async t => {
+    const show = await enter(t), view = kind.open(t);
+    kind.caret(view, "r1", 1, 4);
+    const text = multiline ? "ab\u200b\r\nc\u0001" : "ab\u200bc\u0001";
+    const expected = multiline ? name === "Writer" ? ["Hab", "co"] : ["Hab<br>co"] : ["Habco"];
+    assert.equal(pastePlain(kind.surface(), text), true);
+    await flushed();
+    const { app: pasted, peer: received } = hook.read();
+    assert.deepEqual(pasted.rows.map(row => row.audioText), expected);
+    assert.deepEqual(pasted, received);
+    const at = multiline ? name === "Writer" ? 1 : 5 : 4;
+    assert.deepEqual(kind.at(view), [pasted.rows.at(-1).id, at, at]);
+    assert.equal(press(kind.surface(pasted.rows.at(-1).id), "z"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], ["Hello", "Hello"]);
+    assert.deepEqual(kind.at(view), ["r1", 1, 4]);
+    assert.equal(press(kind.surface(), "y"), true);
+    await flushed();
+    assert.deepEqual(hook.read().app.rows.map(row => row.audioText), expected);
+    assert.deepEqual(hook.read().app, hook.read().peer);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+  });
+
   test(name + ": control-only paste and typing leave the selection intact", async t => {
     adoptReplacement(migrateRows({ title: "Inline", rows: [{ id: "r1", audioText: "Hello" }] }));
     const standalone = kind.open(t);
@@ -3521,6 +3544,22 @@ function crossBeatSelection(backward) {
   document.dispatchEvent(new window.Event("selectionchange"));
 }
 
+test("Writer: paste keeps usable letters around controls across a backward beat selection", async t => {
+  const show = await enter(t, twoBeats);
+  const view = writer(t);
+  crossBeatSelection(true);
+  const before = view.flow.selection();
+  assert.equal(pastePlain(root(), "\u200bMap\u0001"), true);
+  await flushed();
+  for (const copy of [hook.read().app, hook.read().peer]) assert.deepEqual(copy.rows.map(row => row.audioText), ["HeMap", "rld"]);
+  assert.deepEqual(view.at(), ["r1", 5, 5]);
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  assert.deepEqual(view.flow.selection(), before);
+  for (const copy of [hook.read().app, hook.read().peer]) assert.deepEqual(copy.rows.map(row => row.audioText), ["Hello", "World"]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+});
+
 for (const wire of [false, true]) {
   test("Writer: paste with no usable text keeps a backward selection across beats " + wire, t => {
     adoptReplacement(migrateRows({ title: "Keep both", rows: twoBeats, paragraphsDecided: true }));
@@ -3903,6 +3942,31 @@ test("Split: a standalone delete notice's Undo clicked after sharing warns and l
   assert.deepEqual([app(), peer()], ["XHello", "XHello"]);
 });
 
+test("Split Visual: paste keeps usable letters around controls in plain and rich text", async t => {
+  const show = await enter(t);
+  const target = () => document.querySelector('#rows .cell-editable[data-id="r1"][data-field="visualText"]');
+  for (const html of ["", "<strong>Desk</strong>"]) {
+    target().focus();
+    setCellSelection(target(), 1, 3);
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      files: [], types: html ? ["text/html", "text/plain"] : ["text/plain"],
+      getData: type => type === "text/html" ? html : type === "text/plain" ? "\u0001De\u200bsk" : ""
+    } });
+    assert.equal(target().dispatchEvent(event), false);
+    await flushed();
+    assert.equal(hook.read().app.rows[0].visualText, html ? "L<strong>Desk</strong>k" : "LDeskk");
+    assert.deepEqual(hook.read().app, hook.read().peer);
+    assert.deepEqual(cellSelection(target()), { from: 5, to: 5 });
+    assert.equal(press(target(), "z"), true);
+    await flushed();
+    assert.equal(hook.read().app.rows[0].visualText, "Look");
+    assert.deepEqual(hook.read().app, hook.read().peer);
+    assert.deepEqual(cellSelection(target()), { from: 1, to: 3 });
+  }
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+});
+
 for (const shared of [false, true]) test("Writer Visual ignores unusable paste over selected words, shared=" + shared, async t => {
   const rows = [{ id: "r1", audioText: "Hello", visualText: "Look" }];
   if (shared) await enter(t, rows);
@@ -3923,7 +3987,7 @@ for (const shared of [false, true]) test("Writer Visual ignores unusable paste o
   }
   const image = '<img src="cid:desk">';
   const video = '<a class="video-embed-card" href="https://youtu.be/abc">Watch</a>';
-  for (const [html, text] of [["", ""], ["", "\u0001\u200b"], [image, ""], [video, ""]]) {
+  for (const [html, text] of [["", ""], ["", "\u0001\u200b"], [image, ""], [image + " ", ""], [video, ""], ['<video src="https://example.org/a.mp4"></video>', ""]]) {
     paste(html, text);
     await flushed();
     assert.equal(documentReader.current().rows[0].visualText, "Look");
@@ -3934,7 +3998,17 @@ for (const shared of [false, true]) test("Writer Visual ignores unusable paste o
     if (shared) assert.deepEqual(hook.read().peer, hook.read().app);
   }
   for (const [html, plain, expected, at] of [
+    ['<video src="https://example.org/a.mp4"></video><strong>Desk</strong>', "Desk", "L<strong>Desk</strong>k", 5],
+    ['<video src="https://example.org/a.mp4"></video>', "Desk", "LDeskk", 5],
+    ['<video><source src="clip.mp4">Desk</video>', "movie", "LDeskk", 5],
+    ['<picture><img src="cid:desk">Desk</picture>', "pic", "LDeskk", 5],
+    ["", "\u0001Desk", "LDeskk", 5],
+    ["<strong>Desk</strong>", "\u0001Desk", "L<strong>Desk</strong>k", 5],
     [image, "Desk", "LDeskk", 5],
+    [image + " ", "Desk", "LDeskk", 5],
+    ["<strong>Desk</strong> ", "Desk ", "L<strong>Desk</strong> k", 6],
+    ["<span>\u200b</span> ", "Desk ", "LDesk k", 6],
+    ["<span>\u0001</span> ", "Desk ", "LDesk k", 6],
     [image, "Desk https://youtu.be/abc", "LDesk https://youtu.be/abck", 26],
     [image + '<a href="https://youtu.be/abc">Desk</a>', "Desk",
       'L<a href="https://youtu.be/abc" target="_blank" rel="noopener">Desk</a>k', 5],
@@ -3954,4 +4028,103 @@ for (const shared of [false, true]) test("Writer Visual ignores unusable paste o
     assert.equal(documentReader.current().rows[0].visualText, "Look");
     if (shared) assert.deepEqual(hook.read().peer, hook.read().app);
   }
+});
+
+for (const shared of [false, true]) for (const field of ["audioText", "visualText"]) for (const mode of ["copy", "cut"]) {
+  test("Split keeps the space after a formatted word on " + mode + " in " + field + ", shared=" + shared, async t => {
+    const rows = [{ id: "r1", [field]: "<strong>Desk</strong> work" }, { id: "r2", [field]: "work" }];
+    if (shared) await enter(t, rows);
+    else adoptReplacement(migrateRows({ title: "Spacing", rows, paragraphsDecided: true }));
+    const target = id => document.querySelector('#rows .cell-editable[data-id="' + id + '"][data-field="' + field + '"]');
+    const parts = new Map();
+    const data = {
+      files: [], get types() { return [...parts.keys()]; },
+      getData: type => parts.get(type) ?? "", setData: (type, value) => parts.set(type, value)
+    };
+    function transfer(type, id, to) {
+      const cell = target(id);
+      cell.focus();
+      setCellSelection(cell, 0, to);
+      const event = new window.Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: data });
+      assert.equal(cell.dispatchEvent(event), false);
+    }
+    transfer(mode, "r1", 5);
+    await flushed();
+    assert.equal(data.getData("text/plain"), "Desk ");
+    transfer("paste", "r2", 0);
+    await flushed();
+    assert.equal(documentReader.current().rows[1][field], "<strong>Desk</strong> work");
+    assert.deepEqual(cellSelection(target("r2")), { from: 5, to: 5 });
+    if (shared) assert.deepEqual(hook.read().app, hook.read().peer);
+    assert.equal(press(target("r2"), "z"), true);
+    await flushed();
+    assert.equal(documentReader.current().rows[1][field], "work");
+    if (shared) assert.deepEqual(hook.read().app, hook.read().peer);
+  });
+}
+
+for (const field of ["audioText", "visualText"]) for (const caption of [false, true]) {
+  test("Split video URL paste in " + field + " keeps the selected words unless a caption replaces them, caption=" + caption, async t => {
+    await enter(t);
+    const href = "https://example.org/film.mp4";
+    const plain = (caption ? "Desk " : "") + href;
+    const target = () => document.querySelector('#rows .cell-editable[data-id="r1"][data-field="' + field + '"]');
+    const row = () => hook.read().app.rows[0];
+    const old = row()[field];
+    target().focus();
+    document.getSelection().setBaseAndExtent(target().firstChild, 3, target().firstChild, 1);
+    assert.equal(pastePlain(target(), plain), true);
+    await flushed();
+    const expected = caption ? old.slice(0, 1) + plain + old.slice(3) : old;
+    const selection = () => {
+      const range = readSelection(target(), document.getSelection());
+      return [range?.anchor, range?.head];
+    };
+    const after = caption ? [plain.length + 1, plain.length + 1] : [3, 1];
+    assert.equal(row()[field], expected);
+    assert.deepEqual(row().imageLinks, [{ href, poster: true }]);
+    assert.deepEqual(selection(), after);
+    assert.deepEqual(hook.read().peer, hook.read().app);
+    if (!caption) {
+      assert.equal(pastePlain(target(), plain), true);
+      await flushed();
+      assert.deepEqual(selection(), after);
+    }
+    assert.equal(press(target(), "z"), true);
+    await flushed();
+    assert.equal(row()[field], old);
+    assert.equal(row().imageLinks?.length ?? 0, 0);
+    assert.deepEqual(selection(), [3, 1]);
+    assert.deepEqual(hook.read().peer, hook.read().app);
+    assert.equal(press(target(), "y"), true);
+    await flushed();
+    assert.equal(row()[field], expected);
+    assert.deepEqual(row().imageLinks, [{ href, poster: true }]);
+    assert.deepEqual(selection(), after);
+    assert.deepEqual(hook.read().peer, hook.read().app);
+  });
+}
+
+for (const caption of [false, true]) test("Split pastes a video hyperlink with a named caption=" + caption, async t => {
+  await enter(t);
+  const href = "https://example.org/clip.mp4", label = caption ? "Desk" : href;
+  const html = '<a href="' + href + '">' + label + '</a>';
+  const target = cell();
+  target.focus();
+  setCellSelection(target, 1, 4);
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { types: ["text/html", "text/plain"],
+    getData: type => type === "text/html" ? html : type === "text/plain" ? label : "" } });
+  assert.equal(target.dispatchEvent(event), false);
+  await flushed();
+  const expected = caption ? 'H<a href="' + href + '" target="_blank" rel="noopener">Desk</a>o' : "Hello";
+  assert.equal(app(), expected);
+  assert.deepEqual(hook.read().app.rows[0].imageLinks, [{ href, poster: true }]);
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.equal(press(cell(), "z"), true);
+  await flushed();
+  assert.equal(app(), "Hello");
+  assert.equal(hook.read().app.rows[0].imageLinks?.length ?? 0, 0);
+  assert.deepEqual(hook.read().peer, hook.read().app);
 });
