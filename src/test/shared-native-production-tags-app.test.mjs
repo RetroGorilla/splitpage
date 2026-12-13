@@ -1988,6 +1988,33 @@ async function joinedScript(t, field, glue, members) {
   return { native, peer };
 }
 
+for (const [glue, members] of [["", ["Near [C", "a tail"]], ["", ["Near [", "C", "a tail"]], [" ", ["Near [Red", "Ca tail"]]]) {
+  test("a typed Visual shortcut completes across " + members.length + " joined beats with " + JSON.stringify(glue), async t => {
+    const { native, peer } = await joinedScript(t, "visualText", glue, members);
+    t.mock.method(window.Range.prototype, "getClientRects", () => [new window.DOMRect(10, 10, 0, 16)]);
+    const before = members.join(glue);
+    select(before.indexOf(" tail"));
+    type("m");
+    await exchange(native, peer);
+    const literal = shownVisual(), name = glue ? "Red Cam" : "Cam";
+    assert.equal(literal, "Near [" + name + " tail");
+    assert.ok(document.querySelector("#tag-ghost.is-visible .tag-field-new.is-on"));
+    assert.equal(keydown("Enter"), false);
+    await exchange(native, peer);
+    assert.equal(shownVisual(), "Near " + name + " tail");
+    assert.deepEqual(tags(), [["prop", name, name]]);
+    const end = 5 + name.length;
+    assert.deepEqual(cellSelection(visual()), { from: end, to: end });
+    assert.equal(native.commands.undo().kind, "written");
+    await exchange(native, peer);
+    assert.equal(shownVisual(), literal);
+    assert.equal(native.commands.redo().kind, "written");
+    await exchange(native, peer);
+    assert.deepEqual(tags(), [["prop", name, name]]);
+    assert.equal(shownVisual(), "Near " + name + " tail");
+  });
+}
+
 function tagJoined(place, phrase, cat) {
   tagPickMemory().lastCat = "prop";
   tagPickMemory().recent.clear();

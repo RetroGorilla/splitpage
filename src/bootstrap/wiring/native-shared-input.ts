@@ -1682,19 +1682,19 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (!caret) return false;
     const { beat, offset, before } = caret;
     const from = offset - pick.typed.length;
-    if (visual) return labelVisual(beat, from, offset, { cat: pick.cat, name: pick.name, words: pick.typed, completion: pick.name },
-      from + pick.name.length, before);
-    const step = native.commands.completeNarrationTag.withSelection(before, beat, from, offset,
+    const field = visual ? "visual" : "narration";
+    const step = native.commands.completeTypedTag.withSelection(before, beat, field, from, offset,
       { cat: pick.cat, name: pick.name, words: pick.typed });
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return false; }
     if (step.result.kind !== "written") return false;
     const landing = from + pick.name.length;
-    const point = native.narrationCaret(beat, landing);
-    const after = point && native.commands.anchorText({ beat: point.beat, cell: "narration" }, point.offset);
+    const point = native.projectedCaret(beat, landing, visual);
+    const after = point && native.commands.anchorText({ beat: point.beat, cell: field }, point.offset);
     if (after?.kind === "anchored") step.recordAfter(after.range);
     publish();
-    const fresh = writerNarration.cell(beat);
-    if (fresh) writerNarration.place(fresh, beat, landing, landing, false);
+    const surface = visual ? visualTextSurface : writerNarration;
+    const fresh = surface.cell(beat);
+    if (fresh) surface.place(fresh, beat, landing, landing, false);
     return true;
   }
 

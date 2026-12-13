@@ -13,8 +13,8 @@ import { copyArgument, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
 import { transactPreparedNativeCommand, withNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
-import { nativeAvailability, nativeBeatCells, nativeFlowPieces, nativeLiveRange, nativeRangeSnapshot } from "./text-commands.ts";
-import type { NativeLivePiece, NativeRefusal, NativeTextRange, NativeTextTarget } from "./text-commands.ts";
+import { nativeAvailability, nativeBeatCells, nativeFlowPieces, nativeLiveRange, nativeRangeSnapshot, nativeSeparatorWrites, planNativeSeparatorEdit } from "./text-commands.ts";
+import type { NativeLivePiece, NativeRefusal, NativeSeparatorEdits, NativeTextRange, NativeTextTarget } from "./text-commands.ts";
 import { nativeWellFormed } from "./values.ts";
 
 export type NativePlainMark = "b" | "i" | "u" | "s" | "hl" | "dir" | "cue";
@@ -195,7 +195,7 @@ function writeLabel(script: NativeScript, cat: TagCategoryId, name: string, writ
   return RECORD_WRITTEN;
 }
 
-export function completeNativeNarrationTag(script: NativeScript, beat: string, from: number, to: number,
+export function completeNativeTypedTag(script: NativeScript, beat: string, cell: "narration" | "visual", from: number, to: number,
   label: Pick<NativeVisualLabel, "cat" | "name" | "words">): NativeRecordOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
@@ -209,8 +209,9 @@ export function completeNativeNarrationTag(script: NativeScript, beat: string, f
     if (!tagCategoryId(cat) || typeof name !== "string" || !name || typeof words !== "string" || !words) return refuseRecord("value");
     const checked = tagChange(namedTagId(cat, name), true);
     if (!checked?.tag) return refuseRecord("value");
-    if (!nativeWellFormed(beat)) return refuseRecord("range");
-    const pieces = nativeFlowPieces(script, beat, false, from, to)?.filter(piece => piece.until > piece.from);
+    if (!nativeWellFormed(beat) || cell !== "visual" && cell !== "narration") return refuseRecord("range");
+    const visual = cell === "visual";
+    const pieces = nativeFlowPieces(script, beat, false, from, to, visual)?.filter(piece => piece.until > piece.from);
     const first = pieces?.[0];
     if (!pieces || !first || to - from !== words.length) return refuseRecord("range");
     const selected: Run[] = [];
@@ -219,7 +220,18 @@ export function completeNativeNarrationTag(script: NativeScript, beat: string, f
       if (!span || view.unknown) return refuseRecord("range");
       selected.push(...sliceCell(view.runs, span[0], span[1]));
     }
-    if (selected.some(run => run.atom || run.marks.href || run.marks.tag) || projection(selected) !== words) return refuseRecord("range");
+    if (selected.some(run => run.atom || run.marks.href || run.marks.tag)) return refuseRecord("range");
+    if (/[\r\n]/.test(words)) return refuseRecord("range");
+    const edits: NativeSeparatorEdits = new Map();
+    let stored = words;
+    for (const seam of script.reader.projectedSeams(beat, visual).toReversed()) {
+      if (!seam.glue || seam.end <= from || seam.start >= to) continue;
+      if (seam.start <= from || seam.end > to || words.slice(seam.start - from, seam.end - from) !== seam.glue) return refuseRecord("range");
+      stored = stored.slice(0, seam.start - from) + stored.slice(seam.end - from);
+    }
+    if (projection(selected) !== stored || planNativeSeparatorEdit(script, edits, beat, visual, from, to, true) !== "") return refuseRecord("range");
+    const cuts = nativeSeparatorWrites(edits);
+    if (!cuts) return refuseRecord("range");
     const replacement = prepareNativeRuns([{ text: name, marks: { ...firstReplacementMarks(selected[0]), tag: checked.tag } }]);
     if (!replacement) return refuseRecord("range");
     return writeLabel(script, cat, name, () => {
@@ -228,6 +240,7 @@ export function completeNativeNarrationTag(script: NativeScript, beat: string, f
         const at = piece === first ? writeNativeRuns(script.doc, piece.text, piece.from, replacement, null) : piece.from;
         piece.text.delete(at, piece.until - piece.from);
       }
+      for (const cut of cuts) cut();
     });
   });
 }

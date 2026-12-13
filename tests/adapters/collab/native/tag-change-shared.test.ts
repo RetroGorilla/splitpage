@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
-import { changeNativeTag, completeNativeNarrationTag, formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
+import { changeNativeTag, completeNativeTypedTag, formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeTagChange } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { insertNativeBeatAdjacent } from "../../../../src/adapters/collab/native/insert-commands.ts";
@@ -295,7 +295,7 @@ for (const layout of ["two", "three", "mixed"]) {
       const mine = openNativeUndo(left);
       const before = left.reader.row("R1")?.members;
       assert.equal(shown(left, "narration"), "Near [Cam tail");
-      assert.equal(completeNativeNarrationTag(left, "R1", 5, 9, { cat: "prop", name: "Camera", words: "[Cam" }).kind, "written");
+      assert.equal(completeNativeTypedTag(left, "R1", "narration", 5, 9, { cat: "prop", name: "Camera", words: "[Cam" }).kind, "written");
       const check = (html: string) => {
         settle();
         for (const copy of [left, right]) {
@@ -335,7 +335,7 @@ test("Writer refuses a stale typed tag across a join before adding a Production 
     settle();
     assert.equal(shown(left, "narration"), "Near [Cat");
     const before = Y.encodeStateAsUpdate(left.doc);
-    assert.deepEqual(completeNativeNarrationTag(left, "R1", 5, 9, { cat: "prop", name: "Camera", words: "[Cam" }),
+    assert.deepEqual(completeNativeTypedTag(left, "R1", "narration", 5, 9, { cat: "prop", name: "Camera", words: "[Cam" }),
       { kind: "refused", reason: "range" });
     assert.deepEqual(Y.encodeStateAsUpdate(left.doc), before);
     settle();
