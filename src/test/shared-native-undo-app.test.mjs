@@ -275,7 +275,7 @@ for (const [glue, at, title, tail] of [
   assert.deepEqual(markdownSnapshot(), converted);
 });
 
-test("Writer: typed Markdown and its conversion take two standalone undos and three native undos", async t => {
+test("Writer: synchronous Markdown input and its conversion take two standalone undos and three native undos", async t => {
   const rows = [{ id: "r1", audioText: "Body" }];
   for (const native of [false, true]) {
     if (native) await enter(t, rows);

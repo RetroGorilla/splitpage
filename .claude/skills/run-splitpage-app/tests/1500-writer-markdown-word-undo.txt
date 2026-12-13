@@ -1,0 +1,37 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;F.openFile(new File([JSON.stringify({schema:2,title:'Heading steps',paragraphsDecided:true,rows:[{id:'a',audioText:'Body'}]})],'steps.splitpage'))
+wait F.state().title==='Heading steps'
+eval window.place=()=>{const p={kind:'beat',rowId:'a',offset:0};W.place({anchor:p,head:p});return true};window.matches=(doc,words,heading='')=>doc.rows.length===1&&doc.rows[0].audioText===words&&(doc.sections?.[0]?.name??'')===heading;window.shown=(words,heading)=>matches(F.state(),words,heading)
+click #btn-write
+wait W.on()
+eval place()
+press # Intro
+wait shown('# IntroBody')
+key Enter
+wait shown('Body','Intro')
+key ctrl KeyZ
+wait shown('# IntroBody')
+key ctrl KeyZ
+expect shown('# Body')
+key ctrl KeyZ
+expect shown('Body')
+jsclick #wr-close
+wait !W.on()
+eval S.enter()
+wait S.read().peer!==null
+eval window.shown=(words,heading)=>['app','peer'].every(copy=>matches(S.read()[copy],words,heading))
+click #btn-write
+wait W.on()
+eval place()
+press # Intro
+wait shown('# IntroBody')
+key Enter
+wait shown('Body','Intro')
+key ctrl KeyZ
+wait shown('# IntroBody')
+key ctrl KeyZ
+wait shown('# Body')
+key ctrl KeyZ
+wait shown('Body')
+eval S.leave()
