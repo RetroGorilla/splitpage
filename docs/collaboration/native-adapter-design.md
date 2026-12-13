@@ -256,7 +256,7 @@ waits for a new caret. App stop and entry rollback release any active wait.
 | Undo after typing and forward Deletes | In Writer and Split, start with `a\|bcd`, type `Z`, then forward-delete `b` and `c`. The first undo restores `aZ\|bcd` and the second restores `a\|bcd`. The legacy shared editor restored `abc\|d` in one undo. | [Native app tests](../../src/test/shared-native-measure-undo-mapped-app.test.mjs) |
 | Cross-beat text | In Writer, selections can span beats and headings for cut, paste, typing, deletion, formatting, and Enter. | [Writer edit comparisons](../../tests/adapters/collab/native/writer-edit.test.ts) |
 | Joined text | Split and Writer can edit inherited Visual text and ranges that cross a joined Narration or Visual separator. A local gesture is one undo step and concurrent unjoin stays effective. | [Mounted joined input tests](../../src/test/shared-native-join-delete-app.test.mjs), [separator tests](../../tests/adapters/collab/native/join-separators.test.ts) |
-| Visual split | In Split, Alt+Enter removes selected text and moves the Visual suffix to a new beat. Narration and the gallery stay on the original beat. Ctrl+Enter adds a blank beat. | [Split Visual tests](../../src/test/shared-native-split-visual-refusals-app.test.mjs), [browser suite 990](../../.claude/skills/run-splitpage-app/tests/990-shared-native-refusals.txt) |
+| Visual split | In Split, Alt+Enter removes selected text and starts a new beat at a Visual boundary. Concurrent cuts share the original text. Identical cuts can leave an empty beat. Narration and the gallery stay on the original beat. Ctrl+Enter adds a blank beat. | [Split Visual tests](../../src/test/shared-native-split-visual-refusals-app.test.mjs), [browser suite 990](../../.claude/skills/run-splitpage-app/tests/990-shared-native-refusals.txt) |
 | Person suggestions in Split Visual | Ordinary shared Split Visual typing opens and refreshes `@` person suggestions as in standalone. Collapsed-caret Tab cancels, closes the picker and warns once without writing. Selected Tab before `selectionchange` cancels silently, closes the picker and keeps Visual focus and selection; after `selectionchange` naturally closes the picker, Tab is uncanceled and moves focus. During CDP preedit, the picker stays refreshed until uncanceled composing Tab moves focus, closes the picker on blur and commits the preview once without warnings. Physical OS IME behavior remains unverified. | [Native picker app tests](../../src/test/shared-native-split-visual-person-picker-app.test.mjs), [native Visual refusal matrix](../../src/test/shared-native-split-visual-refusals-app.test.mjs), [native suite 1004](../../.claude/skills/run-splitpage-app/tests/1004-shared-native-split-visual-person-picker.txt), [Slice 8 test mapping](slice-8-test-mapping.md#split-visual-refusal-matrix) |
 | Formatting at a caret | A collapsed format toggle warns once and settles any buffered unformatted text immediately across shortcut (`Ctrl+B/I/U`) and input (`formatBold`/`formatItalic`/`formatUnderline`) forms. Plain inline formatting can be applied to an addressable selection (see [Slice 8 editor decisions](#slice-8-editor-decisions)). | [#1684](https://github.com/RetroGorilla/splitpage/pull/1684), [native Audio refusal matrix](../../src/test/shared-native-split-audio-refusals-app.test.mjs), [native suite 1005](../../.claude/skills/run-splitpage-app/tests/1005-shared-native-split-audio-refusals.txt), [Slice 8 test mapping](slice-8-test-mapping.md#split-audio-refusal-audit) |
 | Concurrent full-beat bold and typing | When one copy bolds a whole beat and another concurrently appends plain text before exchange, standard Yjs ordering decides whether the suffix inherits bold (`<strong>Hello!</strong>`) or stays plain (`<strong>Hello</strong>!`) across the two client ID orders. Every copy converges, peer Undo removes bold while keeping the typed suffix plain, and buffered delivery after the bold arrives keeps the suffix plain. | [Native hook app tests](../../src/test/shared-native-hook-mapped-app.test.mjs), [native formatting tests](../../tests/adapters/collab/native/format-commands.test.ts) |
@@ -956,6 +956,22 @@ One `Y.Doc` per script. Segment text (`Y.Text`) holds narration and one-unit bou
 other field is a plain value at its own key, with the beat's gallery fields together in one value. Simultaneous
 writes to different keys both survive. Of two writes to one key Yjs keeps one. A removed beat's record and visual cell stay
 with no boundary; the outline ignores them. Roots are listed in [appendix G](#g-roots).
+
+Each Visual sequence starts with the section for its original beat. A one-unit `{v: beatId}` embed
+starts another section in that sequence. Its text ends at the next marker or the end of the sequence.
+The new beat has an empty Visual field of its own. The reader indexes the sections before projecting
+rows, including sections in the retained field of a removed beat. Moving a row changes its display rank
+and leaves the sequence in place. Cuts at a tied rank follow the order of the markers. A joined suffix
+can continue in other sequences. These markers carry a part number, the source row and its cut offset
+so simultaneous cuts can assign a shared tail once. Generated separators become editable text with
+the joined member's identity so replicas can fold duplicate breaks. Undo removes the local markers
+and rejoins surviving characters. See the [concurrency and restore cases](../../tests/adapters/collab/native/visual-boundaries.test.ts).
+
+The relay and clients require WebSocket schema 2, including invitation snapshots. Upgrade them together.
+Schema 1 clients would read across a Visual boundary. Mixed versions refuse before synchronization.
+The gallery format, standalone file schema and existing shared data need no conversion for this change.
+Keep the updated reader on devices with local edits. Rolling back to an older editor or relay after
+writing a boundary would expose the document to readers that cannot interpret those sections.
 
 Joined Narration starts with the edge's `glue` and joined Visual starts with a line break between nonempty members.
 An edit of either separator writes an override for its field and occurrence in the same transaction as its text
@@ -1787,7 +1803,7 @@ E5's checks are the template.
 | `order` | Segment keys in stored order |
 | `segments` | Per segment: `head` (`{b: beatId}` or `{h: headingId}`) and `text` (narration and boundaries) |
 | `beats` | Per beat: `rank`, `status`, `lengthSeconds`, `paragraphStart`; `joined = {into, glue, occurrence}` when set. Edits write the separator under `narrationSeparator:<occurrence>` or `visualSeparator:<occurrence>` so a concurrent edit of an earlier join cannot overwrite it. `gallery` holds the primary image, name, annotation, links and secondary pictures together. Each other extra field has its own `f:` key followed by its JSON-encoded name. Kept after the beat is removed |
-| `visuals` | One visual cell (`Y.Text`) per beat, kept after the beat is removed |
+| `visuals` | One retained `Y.Text` per beat. Visual boundaries can assign sections to other beats |
 | `headings` | Per heading: `rank`, other fields; `removed` when set |
 | `names` | One name cell (`Y.Text`) per heading, written at conversion |
 | `comments`, `replies`, `people`, `tags` | The file's fields; bodies are whole strings. Tags keep field counters and per-field alternatives |

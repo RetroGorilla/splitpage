@@ -4,7 +4,7 @@ import { cellLength } from "../../../core/text/runs.ts";
 import { nativeGalleryEncoder } from "./gallery-items.ts";
 import { nativeBeatEntries } from "./convert.ts";
 import { nativeCellView, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
-import type { NativePreparedRun } from "./inline.ts";
+import type { NativeDeltaItem } from "./inline.ts";
 import type { NativeSavedBeat } from "./pending-edits.ts";
 import { isValidNativeRank, nativeRankBetween, NativeRankError } from "./rank.ts";
 import type { NativeRankedBlock } from "./reader.ts";
@@ -135,12 +135,28 @@ export function nativeAdjacentPlacement(script: NativeScript, order: readonly Na
   return { rank, writes, overrides };
 }
 
-function adjacent(script: NativeScript, beat: string, side: "above" | "below") {
+function adjacent(script: NativeScript, beat: string, side: "above" | "below", visual = false) {
   const order = script.reader.rankedOrder();
   let at = order.findIndex(block => block.kind === "beat" && block.id === beat && block.head === beat);
   if (at < 0 || !script.reader.beatBoundary(beat)) return null;
   if (side === "below") {
     do at++; while (order[at]?.head === beat);
+  }
+  if (visual) {
+    const cells = script.reader.visualCells(beat), cell = cells[0];
+    // why: another offline cut can fall between two successive cuts. Keep consecutive sections on one rank.
+    if (cell && cells.length === 1 && order[at - 1]?.id === beat && cell.group === cell.source) {
+      const rank = cell.start ? order[at - 1]?.rank : order[at]?.rank;
+      const siblings = order.filter(entry => entry.rank === rank);
+      let prior = cell.start ? -1 : cell.end;
+      if (rank && siblings.length && siblings.every(entry => {
+        const parts = script.reader.visualCells(entry.id), part = parts[0];
+        if (!part || parts.length !== 1 || part.text !== cell.text || !part.start || part.group !== cell.group
+          || entry.head !== entry.id || part.start <= prior) return false;
+        prior = part.end;
+        return true;
+      })) return () => ({ rank });
+    }
   }
   return () => nativeAdjacentPlacement(script, order, at);
 }
@@ -161,6 +177,7 @@ function planVisualCut(script: NativeScript, beat: string, from: number, to: num
     if (nativeCellView(items).unknown) return null;
     if (until > at) changes.push({ at, apply: () => text.delete(at, until - at) });
   }
+  const joined = seams.length || script.reader.visualCells(beat).length > 1 ? { group: beat, cut: to } : null;
   let part = 0;
   const seen = new Set<readonly NativeDeltaItem[]>();
   for (const { text, items, from: at } of suffix) {
@@ -168,16 +185,16 @@ function planVisualCut(script: NativeScript, beat: string, from: number, to: num
     seen.add(items);
     if (nativeCellView(items).unknown) return null;
     const index = part++;
-    changes.push({ at, apply: v => text.insertEmbed(at, index ? { v, part: index } : { v }, {}) });
+    changes.push({ at, apply: v => text.insertEmbed(at, index ? { v, ...joined, part: index } : { v, ...joined }, {}) });
   }
   // why: a generated join separator disappears when its right member empties
-  for (const { start, end, glue } of seams) {
+  for (const { start, end, glue, member } of seams) {
     const keep = end > to ? glue.slice(Math.max(0, to - start)) : start === before?.start ? glue.slice(0, from - start) : "";
     if (!keep) continue;
     const left = nativeFlowPieces(script, beat, false, start, start, true)?.[0];
     if (!left) return null;
     const { text, from: at } = left;
-    const write = { at, apply: () => text.insert(at, keep, {}) };
+    const write = { at, apply: (id: string) => text.insert(at, keep, { visualJoin: { member, id } }) };
     if (end > to) changes.unshift(write);
     else changes.push(write);
   }
@@ -198,7 +215,7 @@ export function splitNativeVisual(script: NativeScript, beat: string, expected: 
     const end = cellLength(row.visual);
     if (encoded === null || row.visualText !== expected || !Number.isSafeInteger(from) || !Number.isSafeInteger(to)
       || from < 0 || from > to || to > end) return refused("range");
-    const place = adjacent(script, beat, "below");
+    const place = adjacent(script, beat, "below", true);
     if (!place) return refused("missing");
     const apply = planVisualCut(script, beat, from, to, end);
     if (!apply) return refused("range");

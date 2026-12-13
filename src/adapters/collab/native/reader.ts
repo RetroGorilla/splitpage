@@ -757,8 +757,7 @@ export class NativeScriptReader {
       return { block, rank: previous ?? "", bound, index };
     });
     keyed.sort((left, right) => left.rank < right.rank ? -1 : left.rank > right.rank ? 1 : left.index - right.index);
-    this.visualSpans.orderTies(keyed);
-    return keyed.filter(({ block }) => block.shown);
+    return this.visualSpans.orderTies(keyed).filter(({ block }) => block.shown);
   }
 
   private nameOf(id: string): string {

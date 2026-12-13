@@ -9,7 +9,7 @@ export type NativeAttributes = Record<string, true>;
 export interface NativeDeltaItem {
   readonly insert: string | Readonly<Record<string, unknown>>;
   readonly attributes?: Readonly<Record<string, unknown>>;
-  readonly brollFolded?: true;
+  readonly folded?: true;
 }
 
 export const NATIVE_BROLL_GAP = "brollGap";
@@ -38,7 +38,7 @@ export interface NativeCellView {
   readonly unknown: number;
   readonly ends: readonly number[];
   readonly lefts: readonly NativeLeft[];
-  readonly foldedBroll?: readonly number[] | undefined;
+  readonly foldedUnits?: readonly number[] | undefined;
 }
 
 const PLAIN_MARKS = ["b", "i", "u", "s", "hl", "dir", "cue"] as const;
@@ -302,7 +302,7 @@ function itemViews(items: readonly NativeDeltaItem[], positions: boolean): ItemV
   return items.map((item, index) => {
     const stretches = perItem[index] ?? NO_STRETCHES, keys = stretches.size ? orderKeys(stretches) : NO_KEYS, start = offset;
     offset += nativeItemLength(item);
-    if (item.brollFolded) return { run: null, keys: NO_KEYS, start, shownCount: 0, shown: null, unknown: false, unshown: false, folded: true };
+    if (item.folded) return { run: null, keys: NO_KEYS, start, shownCount: 0, shown: null, unknown: false, unshown: false, folded: true };
     if (typeof item.insert === "string") {
       const value = item.insert;
       let kept = value, shown: number[] | null = null;
@@ -341,18 +341,18 @@ export function nativeRunsOf(items: readonly NativeDeltaItem[], visitWidth?: (in
 export function nativeCellView(items: readonly NativeDeltaItem[]): NativeCellView {
   const views = itemViews(items, true), ends: number[] = [], lefts: NativeLeft[] = [];
   let text = "", hidden = 0, unknown = 0;
-  let foldedBroll: number[] | undefined;
+  let foldedUnits: number[] | undefined;
   for (const [index, view] of views.entries()) {
     const stored = items[index], length = stored ? nativeItemLength(stored) : 0;
     hidden += length - view.shownCount;
     if (view.unknown) unknown++;
-    if (view.folded) for (let at = 0; at < length; at++) (foldedBroll ??= []).push(view.start + at);
+    if (view.folded) for (let at = 0; at < length; at++) (foldedUnits ??= []).push(view.start + at);
     if (!view.run) continue;
     const left: NativeLeft = { marks: view.run.marks, keys: view.keys, atom: !!view.run.atom };
     for (const at of view.shown ?? []) { ends.push(view.start + at + 1); lefts.push(left); }
     text += view.run.atom ? OBJ : view.run.text;
   }
-  return { runs: merged(views), text, length: ends.length, hidden, unknown, ends, lefts, foldedBroll };
+  return { runs: merged(views), text, length: ends.length, hidden, unknown, ends, lefts, foldedUnits };
 }
 
 export function nativeStoredOffset(view: NativeCellView, shown: number): number {

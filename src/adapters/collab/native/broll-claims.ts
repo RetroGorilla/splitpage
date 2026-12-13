@@ -122,6 +122,6 @@ export function projectNativeBrollCell(items: readonly NativeDeltaItem[], claims
   return items.map(item => {
     const gap = item.attributes?.[NATIVE_BROLL_GAP];
     const folded = typeof item.insert === "string" ? typeof gap === "string" && gaps.has(gap) : embeds.has(item.insert);
-    return folded ? { ...item, brollFolded: true } : item;
+    return folded ? { ...item, folded: true } : item;
   });
 }
