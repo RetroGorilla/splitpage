@@ -152,6 +152,10 @@ function expectedEdit(route, state) {
   const mark = state === "selection" && marks.get(route.name);
   if (mark) return { html: `ab<${mark}>cd</${mark}>ef`, from: 2, to: 4 };
   if (route.name === "historyUndo" && state === "typed") return { html: "abcdef", from: 3, to: 3 };
+  if (route.name === "Alt+Enter") return {
+    added: true, from: 0, to: 0, left: state === "selection" ? "ab" : state === "typed" ? "abcX" : "abc",
+    right: state === "selection" ? "ef" : "def"
+  };
   if (route.name === "Ctrl+Enter") return { added: true, from: 0, to: 0 };
   if (route.name !== "paste" && !breaks.has(route.name)) return null;
   const insert = route.name === "paste" ? "pasted" : "<br>";
@@ -184,8 +188,10 @@ function editedDocument(before, edit, route, focusId) {
   if (edit.added) {
     const { updatedAt } = currentDocument().rows[1];
     assert.equal(new Date(updatedAt).toISOString(), updatedAt);
+    const updatedBy = edit.left ? "Editor" : "Anonymous";
+    if (edit.left) rows[0] = { ...rows[0], visualText: edit.left, updatedAt, updatedBy };
     rows.splice(1, 0, {
-      id: focusId, audioText: "", visualText: "", status: "todo", updatedAt, updatedBy: "Anonymous"
+      id: focusId, audioText: "", visualText: edit.right ?? "", status: "todo", updatedAt, updatedBy
     });
   } else {
     const writesText = route.name === "cut" || route.name === "paste" || breaks.has(route.name);

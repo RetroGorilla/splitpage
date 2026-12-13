@@ -16,7 +16,7 @@ import { convertToNativeScript } from "./convert.ts";
 import type { NativeConversionPorts } from "./convert.ts";
 import { changeNativeTag, formatNativeCue, formatNativeText, labelNativeVisual } from "./format-commands.ts";
 import { createNativeHeading, removeNativeHeading, renameNativeHeading, restoreNativeHeading } from "./heading-commands.ts";
-import { createFirstNativeBeat, insertNativeBeatAdjacent, putBackNativeBeat } from "./insert-commands.ts";
+import { createFirstNativeBeat, insertNativeBeatAdjacent, putBackNativeBeat, splitNativeVisual } from "./insert-commands.ts";
 import { compareNativeOfflineNotice } from "./offline-notice.ts";
 import { nativeHistoryOutline, openNativePendingEdits } from "./pending-edits.ts";
 import type { NativePendingEditsData } from "./pending-edits.ts";
@@ -406,6 +406,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   const commands = Object.freeze({
     createFirstBeat: bindCompound(createFirstNativeBeat),
     insertAdjacentBeat: bindCompound(insertNativeBeatAdjacent),
+    splitVisual: bindCompound(splitNativeVisual),
     anchorText: bindCommand((script: NativeScript, target: NativeTextTarget, from: number, to?: number, purpose?: "buffered-typing") =>
       anchorNativeText(script, target, from, to, purpose), script, false, "none").run,
     typeText: bind((script: NativeScript, range: NativeTextRange, text: string, marks: Marks, stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>

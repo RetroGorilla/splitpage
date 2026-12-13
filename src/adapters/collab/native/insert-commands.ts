@@ -1,16 +1,18 @@
 import * as Y from "yjs";
 import { normalizeBeatLength, rowStatusId } from "../../../core/document/timing.ts";
+import { sliceCell } from "../../../core/text/edits.ts";
+import { cellLength } from "../../../core/text/runs.ts";
 import { nativeGalleryEncoder } from "./gallery-items.ts";
 import { nativeBeatEntries } from "./convert.ts";
-import { prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import { nativeCellView, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeSavedBeat } from "./pending-edits.ts";
 import { isValidNativeRank, nativeRankBetween, NativeRankError } from "./rank.ts";
 import type { NativeRankedBlock } from "./reader.ts";
 import { copyRecordValue } from "./record-values.ts";
 import { transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
-import { encodeNativeEditStamp, nativeAvailability } from "./text-commands.ts";
-import type { NativeEditStamp, NativeRefusal } from "./text-commands.ts";
+import { encodeNativeEditStamp, nativeAvailability, nativeFlowPieces, nativeSeparatorWrites, planNativeSeparatorEdit, writeNativeEditStamp } from "./text-commands.ts";
+import type { NativeEditStamp, NativeRefusal, NativeSeparatorEdits } from "./text-commands.ts";
 import { decodeNativeValue, mintNativeId, nativeWellFormed, recordBag } from "./values.ts";
 
 export type NativePutBackBeat = Pick<NativeSavedBeat, "id" | "placement" | "narration" | "visual" | "fields">;
@@ -133,6 +135,52 @@ export function nativeAdjacentPlacement(script: NativeScript, order: readonly Na
   return { rank, writes, overrides };
 }
 
+function adjacent(script: NativeScript, beat: string, side: "above" | "below") {
+  const order = script.reader.rankedOrder();
+  let at = order.findIndex(block => block.kind === "beat" && block.id === beat && block.head === beat);
+  if (at < 0 || !script.reader.beatBoundary(beat)) return null;
+  if (side === "below") {
+    do at++; while (order[at]?.head === beat);
+  }
+  return () => nativeAdjacentPlacement(script, order, at);
+}
+
+export function splitNativeVisual(script: NativeScript, beat: string, expected: string, from: number, to: number,
+  stamp?: NativeEditStamp): NativePutBackOutcome {
+  const unavailable = nativeAvailability(script);
+  if (unavailable) return refused(unavailable);
+  return transactPreparedNativeCommand(script, () => encodeNativeEditStamp(stamp), encoded => {
+    const row = script.reader.row(beat);
+    if (!row || row.fields.beatArchived === true) return refused("missing");
+    const end = cellLength(row.visual);
+    if (encoded === null || row.visualText !== expected || !Number.isSafeInteger(from) || !Number.isSafeInteger(to)
+      || from < 0 || from > to || to > end) return refused("range");
+    const place = adjacent(script, beat, "below");
+    if (!place) return refused("missing");
+    const picture = prepareNativeRuns(sliceCell(row.visual, to));
+    if (!picture) return refused("text");
+    // why: a join separator disappears when its right member empties, so keep the part before the cut as text
+    const seam = script.reader.projectedSeams(beat, true).find(item => item.start < from && from <= item.end);
+    const start = seam?.start ?? from, pieces = nativeFlowPieces(script, beat, false, start, end, true);
+    const first = pieces?.[0];
+    if (!first || pieces.some(piece => {
+      const view = nativeCellView(piece.items);
+      return view.unknown || view.foldedBroll?.some(at => at >= piece.from - piece.start);
+    })) return refused("range");
+    const edits: NativeSeparatorEdits = new Map();
+    if (planNativeSeparatorEdit(script, edits, beat, true, start, end, false) === null) return refused("range");
+    const writes = nativeSeparatorWrites(edits);
+    if (!writes) return refused("range");
+    const result = insertBeat(script, { ...blankBeat(), picture }, place, encoded);
+    if (result.kind === "refused") return result;
+    for (const { text, from, until } of pieces.reverse()) if (until > from) text.delete(from, until - from);
+    for (const write of writes) write();
+    if (seam) first.text.insert(first.from, seam.glue.slice(0, from - start), {});
+    if (encoded) writeNativeEditStamp(script, beat, encoded);
+    return result;
+  }, refused, () => true, true);
+}
+
 export function insertNativeBeatAdjacent(script: NativeScript, beat: string, side: "above" | "below", stamp?: NativeEditStamp,
   transferParagraphStart = false, narration = ""): NativePutBackOutcome {
   const unavailable = nativeAvailability(script);
@@ -143,16 +191,11 @@ export function insertNativeBeatAdjacent(script: NativeScript, beat: string, sid
     audio: typeof narration === "string" ? prepareNativeRuns(narration ? [{ text: narration, marks: {} }] : []) : null
   }), ({ encoded, audio }) => {
     if (encoded === null || !audio) return refused("text");
-    const order = script.reader.rankedOrder();
-    const at = order.findIndex(block => block.kind === "beat" && block.id === beat && block.head === beat);
-    if (at < 0 || !script.reader.beatBoundary(beat)) return refused("missing");
-    let insertAt = at;
-    if (side === "below") {
-      do insertAt++; while (order[insertAt]?.head === beat);
-    }
+    const place = adjacent(script, beat, side);
+    if (!place) return refused("missing");
     const record = script.roots.beats.get(beat);
     const paragraphStart = side === "above" && transferParagraphStart && decodeNativeValue(record?.get("paragraphStart"))?.value === true;
-    const outcome = insertBeat(script, blankBeat(audio, paragraphStart ? true : undefined), () => nativeAdjacentPlacement(script, order, insertAt), encoded);
+    const outcome = insertBeat(script, blankBeat(audio, paragraphStart ? true : undefined), place, encoded);
     if (outcome.kind === "written" && paragraphStart) record?.delete("paragraphStart");
     return outcome;
   }, refused, () => true, true);

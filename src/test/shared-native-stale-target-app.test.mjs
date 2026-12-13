@@ -812,18 +812,50 @@ for (const field of ["narration", "visual"]) {
   });
 }
 
-test("Split Visual: Alt+Enter refuses while Ctrl+Enter inserts a blank at the live anchor", async t => {
+test("Split Visual: Alt+Enter moves the suffix and a peer's unrelated edits survive Undo and Redo", async t => {
   const f = await enter(t, "Split", "visual");
   assert.equal(key(f.target, "Enter", { altKey: true }), true);
-  assert.deepEqual(shape(currentDocument()), shape(f.peer.document()));
-  assert.deepEqual(reasons(f), [unavailable]);
+  const created = currentDocument().rows[2].id;
+  const split = [["r1", "Lead", "First"], ["r2", "World", "Sc"], [created, "", "ene"], ["r3", "Tail", "Final"]];
+  assert.deepEqual(shape(currentDocument()), split);
+  assert.equal(document.activeElement.dataset.id, created);
+  assert.equal(document.activeElement.dataset.field, "visualText");
+  const at = f.peer.commands.anchorText({ beat: "r2", cell: "narration" }, 5);
+  written(f.peer.commands.typeText(at.range, "!", {}));
+  send(f.peer, f.native);
+  send(f.native, f.peer);
+  split[1][1] = "World!";
+  assert.deepEqual(shape(f.peer.document()), split);
+  written(f.native.commands.undo());
+  send(f.native, f.peer);
+  assert.deepEqual(shape(f.peer.document()), [split[0], ["r2", "World!", "Scene"], split[3]]);
+  written(f.native.commands.redo());
+  send(f.native, f.peer);
+  assert.deepEqual(shape(f.peer.document()), split);
+  assert.deepEqual(reasons(f), []);
+});
+
+for (const state of ["removed", "replaced", "hidden"]) {
+  test(`Split Visual: Alt+Enter refuses a ${state} target without inserting a beat`, async t => {
+    const f = await enter(t, "Split", "visual", state);
+    peerChange(t, f, state);
+    const before = f.native.encodeState();
+    assert.equal(key(f.target, "Enter", { altKey: true }), true);
+    assert.deepEqual(f.native.encodeState(), before);
+    assert.deepEqual(reasons(f), ["native-selection-stale"]);
+  });
+}
+
+test("Split Visual: Ctrl+Enter inserts a blank at the live anchor", async t => {
+  const f = await enter(t, "Split", "visual");
   assert.equal(key(f.target, "Enter", { ctrlKey: true }), true);
   const created = currentDocument().rows[2];
   assert.notEqual(created.id, "r3");
   assert.deepEqual([created.audioText, created.visualText], ["", ""]);
   assert.equal(document.activeElement.dataset.id, created.id);
   assert.equal(document.activeElement.dataset.field, "visualText");
-  assert.deepEqual(reasons(f), [unavailable]);
+  assert.equal(currentDocument().rows[1].visualText, "Scene");
+  assert.deepEqual(reasons(f), []);
 });
 
 for (const view of ["Split", "Writer"]) {

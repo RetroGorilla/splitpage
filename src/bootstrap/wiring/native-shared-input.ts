@@ -1384,7 +1384,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   function split(cell: Element, writer = false): void {
     if (draft?.composing) { refuseCommand(PENDING); return; }
     const shown = writer ? documentReader.current() : null;
-    const caret = structureCaret(cell, true);
+    const visual = visualTextSurface.cellAt(cell) === cell;
+    const caret = structureCaret(cell, true, false, visual);
     if (!caret) return;
     if (caret.surface === writerNarration && !caret.range && headingCandidates.has(caret.beat)) {
       if (!paintIsCurrent()) { refuseCommand(STALE); return; }
@@ -1402,12 +1403,14 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       }
     }
     if (writer && !writerSplit(caret, shown)) return;
-    const step = caret.range ? native.commands.deleteAndSplit.withSelection(caret.backward ?? caret.range, caret.range)
+    const step = visual ? native.commands.splitVisual.withSelection(caret.joined ?? caret.backward ?? caret.range ?? caret.before,
+      caret.beat, caret.html ?? "", caret.offset, caret.endOffset, editAttribution())
+      : caret.range ? native.commands.deleteAndSplit.withSelection(caret.backward ?? caret.range, caret.range)
       : native.commands.splitRow.withSelection(caret.before, caret.before);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
     const beat = step.result.created;
-    step.recordAfter(caretAnchor(beat, 0));
+    step.recordAfter(native.anchorProjectedCaret(beat, visual, 0));
     publish();
     const fresh = caret.surface.cell(beat);
     if (fresh) caret.surface.place(fresh, beat, 0, 0, true);
@@ -2737,8 +2740,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         headingInput(event, heading, !!removeHeading);
         return;
       }
-      if (narration && splitting) {
-        split(narration, writer);
+      if (splitting && (narration || visual?.closest("#rows")) && editableText) {
+        split(editableText, writer);
         return;
       }
       if (button?.getAttribute("data-cmd") === "tag" && visual instanceof HTMLElement && visual.closest("#rows")) {

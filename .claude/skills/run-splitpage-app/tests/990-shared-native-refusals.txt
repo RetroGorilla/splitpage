@@ -45,7 +45,18 @@ eval clear();true
 wait noToast()
 eval window.before=snap();true
 key alt Enter
-expect one(NOT) && snap() === window.before && document.querySelectorAll('#rows .row').length === 5
+wait S.read().app.rows.length === 6 && same()
+eval window.splitId=S.read().app.rows[1].id;true
+expect noToast() && A('r1','visualText') === 'abc<strong>q</strong>' && A('r1','audioText') === 'abcqdef' && A(splitId,'visualText') === 'def' && A(splitId,'audioText') === ''
+expect document.activeElement === Q(splitId,'visualText') && C(splitId,'visualText') === 0
+key ctrl KeyZ
+wait snap() === window.before && document.querySelectorAll('#rows .row').length === 5
+expect document.activeElement === Q('r1','visualText') && C('r1','visualText') === 4
+key ctrl+shift KeyZ
+wait A(splitId,'visualText') === 'def' && same()
+expect document.activeElement === Q(splitId,'visualText') && C(splitId,'visualText') === 0
+key ctrl KeyZ
+wait snap() === window.before
 expect document.activeElement === Q('r1','visualText') && C('r1','visualText') === 4
 eval at('r1','audioText',4);clear();true
 wait noToast()
