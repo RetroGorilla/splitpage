@@ -1023,35 +1023,30 @@ for (const remove of [false, true]) {
   });
 }
 
-for (const view of ["Writer"]) {
-  test(`${view}: leaving a Visual edit keeps the typed B-roll line unkeyed`, async t => {
-    await enter(t, [["r1", "Hello", "Close up"], ["r2", "World"]]);
-    if (view === "Writer") {
-      writer.openWriter();
-      writer.writerFlowControl().openVisual("r1");
-    }
-    const box = document.querySelector(".wr-flow-visual-box");
-    if (view === "Writer") assert.equal(box.hidden, false);
-    const target = view === "Writer" ? box.querySelector(".wr-flow-visual-text") : cell("r1", "visualText");
-    target.focus();
-    setCellSelection(target, 0);
-    for (const letter of "B-roll: ") assert.equal(input(target, "insertText", letter), true);
-    assert.equal(target.textContent, "B-roll: Close up");
-    assert.equal(hook.read().app.rows[0].visualText, "B-roll: Close up");
-    await Promise.resolve();
-    assert.equal(hook.read().peer.rows[0].visualText, "B-roll: Close up");
-    if (view === "Writer") {
-      press(target, "Escape");
-      assert.equal(box.hidden, true);
-    } else cell("r2").focus();
-    await Promise.resolve();
-    for (const copy of Object.values(hook.read())) {
-      assert.equal(copy.rows[0].visualText, "B-roll: Close up");
-      assert.deepEqual(copy.rows.map(row => row.audioText), ["Hello", "World"]);
-    }
-    assert.equal(target.querySelector(".broll-key"), null);
-  });
-}
+test("Writer: Escape keys a typed B-roll prefix after the last buffered letter", async t => {
+  await enter(t, [["r1", "Hello", "Close up"], ["r2", "World"]]);
+  writer.openWriter();
+  writer.writerFlowControl().openVisual("r1");
+  const box = document.querySelector(".wr-flow-visual-box");
+  assert.equal(box.hidden, false);
+  const target = box.querySelector(".wr-flow-visual-text");
+  target.focus();
+  setCellSelection(target, 0);
+  for (const letter of "B-roll: ") assert.equal(input(target, "insertText", letter), true);
+  assert.equal(target.textContent, "B-roll: Close up");
+  assert.equal(hook.read().app.rows[0].visualText, "B-roll: Close up");
+  await Promise.resolve();
+  assert.equal(hook.read().peer.rows[0].visualText, "B-roll: Close up");
+  assert.equal(target.querySelector(".broll-key"), null);
+  press(target, "Escape");
+  assert.equal(box.hidden, true);
+  await new Promise(setImmediate);
+  const { app, peer } = hook.read();
+  assert.deepEqual(app, peer);
+  assert.deepEqual(app.brollShots.map(shot => shot.name), ["Close up"]);
+  assert.equal(app.rows[0].visualText, `<span class="broll-key" data-broll-id="${app.brollShots[0].id}" contenteditable="false">B-roll:</span> Close up`);
+  assert.deepEqual(app.rows.map(row => row.audioText), ["Hello", "World"]);
+});
 
 test("native stored entry refuses empty, partial, truncated or unreadable bytes", async t => {
   const native = source(t);
