@@ -4,6 +4,7 @@ import * as Y from "yjs";
 import { changeNativeRegistry } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
+import { joinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { renameRewrites } from "../../../../src/application/commands/tag-rewrites.ts";
 import type { TagRenameOccurrence } from "../../../../src/application/commands/tag-rewrites.ts";
@@ -189,6 +190,71 @@ test("a case-only or formatting-only finish keeps the comment, link or direction
     }
   }
 });
+
+test("a joined edit without a current field and the same selected words refuses before renaming or changing text", TIMEOUT, () => {
+  const hat = span("prop", "Hat", "Hat");
+  registryCopies(left => {
+    const original = left.reader.row("A")?.audioText ?? "";
+    written(joinNativeRow(left, "B", "A", " "));
+    const joined = left.reader.row("A")?.audioText ?? "";
+    for (const draft of [
+      { ...occurrence("A", "audioText", 0, "Hat", plain("Cap")), original },
+      { ...occurrence("A", "audioText", 1, "hat", plain("Cap")), original: joined },
+      { ...occurrence("A", "audioText", 2, "Hat", plain("Cap")), original: joined }
+    ]) {
+      const before = Y.encodeStateAsUpdate(left.doc);
+      assert.deepEqual(finish(left, "t_hat", "Cap", draft), { kind: "refused", reason: "range" });
+      assert.deepEqual(keep(left, "prop", "Hat", draft), { kind: "refused", reason: "range" });
+      assert.deepEqual(Y.encodeStateAsUpdate(left.doc), before);
+    }
+  }, undefined, source([{ id: "A", audioText: hat, visualText: "" }, { id: "B", audioText: hat, visualText: "" }]));
+});
+
+test("finishing a mention across joined narration edits its own styling and matches the standalone rename", TIMEOUT, () => {
+  const hat = (words: string) => span("prop", "Hat", words);
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(left);
+    try {
+      const before = left.reader.document();
+      const draft = { ...occurrence("A", "audioText", 1, "Hat", [{ text: "Cap", marks: { i: true } }]),
+        original: left.reader.row("A")?.audioText ?? "" };
+      const expected = singleUser(before, "prop", "Hat", "Cap", draft);
+      written(finish(left, "t_hat", "Cap", draft));
+      settle();
+      assert.deepEqual(fieldsHtml(right.reader.document()), expected);
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      assert.deepEqual(right.reader.document(), before);
+      assert.equal(undo.redo().kind, "written");
+      settle();
+      assert.deepEqual(fieldsHtml(right.reader.document()), expected);
+    } finally { undo.destroy(); }
+  }, seed => written(joinNativeRow(seed, "B", "A", "")), source([
+    { id: "A", audioText: hat("Hat") + " and " + hat("Ha"), visualText: "" },
+    { id: "B", audioText: hat("t") + " here", visualText: "" }
+  ]), true);
+});
+
+for (const ordinal of [0, 1, 2]) {
+  test("clearing joined mention " + ordinal + " retains its surrounding separators", TIMEOUT, () => {
+    const hat = span("prop", "Hat", "Hat");
+    registryCopies((left, right, settle) => {
+      const undo = openNativeUndo(left);
+      try {
+        const original = left.reader.row("A")?.audioText ?? "";
+        written(keep(left, "prop", "Hat", { ...occurrence("A", "audioText", ordinal, "Hat", []), original }));
+        settle();
+        assert.equal(words(right, "A", false), [" / Hat + Hat", "Hat /  + Hat", "Hat / Hat + "][ordinal]);
+        assert.equal(undo.undo().kind, "written");
+        settle();
+        assert.equal(right.reader.row("A")?.audioText, original);
+      } finally { undo.destroy(); }
+    }, seed => {
+      written(joinNativeRow(seed, "B", "A", " / "));
+      written(joinNativeRow(seed, "C", "B", " + "));
+    }, source(["A", "B", "C"].map(id => ({ id, audioText: hat, visualText: "" }))), true);
+  });
+}
 
 test("in a row with joined beats a finish is refused and writes nothing, so it never changes a mention the author did not choose", TIMEOUT, () => {
   const hat = span("prop", "Hat", "Hat");
