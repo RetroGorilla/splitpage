@@ -136,6 +136,29 @@ for (const [a, b] of [[2, 3], [3, 2]] as const) {
     assert.deepEqual(text(writer), ["Wi", "de", "<br>s", "hot", ""]);
   });
 
+  test(`rejoining a whole Visual after a zero cut preserves concurrent suffix ownership (${a}, ${b})`, t => {
+    const seedCopy = noticeCopy(seed("Wide", "shot"), 4);
+    t.after(seedCopy.close);
+    assert.equal(seedCopy.commands.joinRow("B", "A", " ").kind, "written");
+    const child = split(seedCopy, 0);
+    assert.equal(seedCopy.commands.joinRow(child, "B", " ").kind, "written");
+    assert.deepEqual(text(seedCopy), ["Wide<br>shot", ""]);
+    const bytes = seedCopy.encodeState(), left = noticeCopy(bytes, a), right = noticeCopy(bytes, b);
+    t.after(left.close);
+    t.after(right.close);
+    split(left, 2);
+    split(right, 1);
+    sync(left, right);
+    assert.deepEqual(text(left), ["W", "i", "de<br>shot", ""]);
+    reopens(right);
+    assert.equal(left.commands.undo().kind, "written");
+    sync(left, right);
+    assert.deepEqual(text(left), ["W", "ide<br>shot", ""]);
+    assert.equal(left.commands.redo().kind, "written");
+    sync(left, right);
+    assert.deepEqual(text(left), ["W", "i", "de<br>shot", ""]);
+  });
+
   test(`two writers cut a joined Visual across three fields (${a}, ${b})`, t => {
     const first = noticeCopy(seed("Wide", "shot", "now"), 4);
     t.after(first.close);

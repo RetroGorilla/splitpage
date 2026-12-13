@@ -222,11 +222,11 @@ function planVisualCut(script: NativeScript, beat: string, from: number, to: num
     if (nativeCellView(items).unknown) return null;
     if (until > at) changes.push({ at, apply: () => text.delete(at, until - at) });
   }
-  const cells = script.reader.visualCells(beat), first = cells[0];
-  const continuation = !seams.length && first?.start && (cells.length > 1 || first.cut || first.group !== first.source);
-  const joined = continuation ? { group: first.group, cut: first.cut + to } : seams.length ? { group: beat, cut: to } : null;
+  const cells = script.reader.visualCells(beat), first = cells[0], members = script.reader.rowMembers(beat);
+  const continuation = members.length === 1 && first?.start && (cells.length > 1 || first.cut || first.group !== first.source);
+  const joined = continuation ? { group: first.group, cut: first.cut + to } : members.length > 1 ? { group: beat, cut: to } : null;
   const owners = new Map<readonly NativeDeltaItem[], string>();
-  if (joined) for (const { id } of script.reader.rowMembers(beat)) {
+  if (joined) for (const { id } of members) {
     for (const cell of script.reader.visualCells(id)) owners.set(cell.items, continuation ? cell.parent : id);
   }
   let part = 0;
