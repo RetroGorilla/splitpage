@@ -31,4 +31,12 @@ expect prevented
 wait both('Link')
 key ctrl KeyZ
 wait both('Look')
+eval W.openVisual('r1')
+wait box()&&!box().closest('.wr-flow-visual-box').hidden
+eval selectWords();window.prevented=pasteWords('Desk https://youtu.be/abc')
+expect prevented
+wait both('LDesk https://youtu.be/abck')
+expect !S.read().app.rows[0].imageLinks?.length
+key ctrl KeyZ
+wait both('Look')
 eval S.leave()

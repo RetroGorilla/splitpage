@@ -5,7 +5,13 @@ import type { CellInput, NormalizeOptions, Run } from "../../core/text/runs.ts";
 import type { VideoFiles, VideoPosterFrame } from "../../application/media/video-files.ts";
 import type { StoredImageRef } from "../../core/document/text-policy.ts";
 
-type ClipboardOptions = NormalizeOptions & { keepComments?: boolean | undefined; nonce?: string | null | undefined; skipImages?: boolean | undefined; cleanLinks?: boolean | undefined };
+type ClipboardOptions = NormalizeOptions & {
+  keepVideoLinks?: boolean;
+  keepComments?: boolean | undefined;
+  nonce?: string | null | undefined;
+  skipImages?: boolean | undefined;
+  cleanLinks?: boolean | undefined;
+};
 export interface ClipboardMediaInput {
   attach?: Attachment[] | undefined;
   skipImages?: boolean | undefined;
@@ -147,6 +153,7 @@ function prepareHtml(html: string, opts?: ClipboardOptions) {
   Array.prototype.forEach.call(body.querySelectorAll("a[href]"), function (el: HTMLAnchorElement) {
     if (!el.parentNode) return;
     const card = el.classList.contains("video-embed-card");
+    if (!card && opts?.keepVideoLinks) return;
     let href = card ? safeHref(el.getAttribute("href") || "") : videoLink(el.getAttribute("href"));
     if (href && !/^https?:/i.test(href)) href = null;
     if (!href && !card) return;
@@ -194,6 +201,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
     lines = prep.lines;
   }
   const content = clipboardContent(cell, endsInBlock, function () {
+    if (opts.keepVideoLinks) return String(text ?? "");
     const vt = videoLinksInText(text);
     vt.links.forEach(function (href) { addAttachment(attach, { kind: "video", href: href }); });
     return vt.text;
@@ -249,10 +257,11 @@ function anchoredInText(id: string, target: PasteTarget) {
   });
 }
 
-export function readCellPaste(html: unknown, text: unknown, nonce: string | null, outside: () => PasteTarget, skipImages = false, cleanLinks = true) {
+export function readCellPaste(html: unknown, text: unknown, nonce: string | null, outside: () => PasteTarget,
+  options: Pick<ClipboardOptions, "skipImages" | "cleanLinks" | "keepVideoLinks"> = {}) {
   let target: PasteTarget | null = null;
   const hasComment = (id: string) => commentAnchoredAs(id) && !anchoredInText(id, target ??= outside());
-  return cellFromClipboard(html, text, { nonce, hasComment, skipImages, cleanLinks });
+  return cellFromClipboard(html, text, { ...options, nonce, hasComment });
 }
 
 function liveCellHtml(cellEl: Element) {
@@ -325,7 +334,7 @@ export function pasteIntoCell(cellEl: Element, html: unknown, text: unknown, ext
 function pasteShown(cellEl: Element, html: unknown, text: unknown, extra?: ClipboardMediaInput | null, cleanLinks = true) {
   extra = extra || {};
   const got = readCellPaste(html, text, cutNonce, () => ({ rowId: cellEl.getAttribute("data-id"),
-    field: cellEl.getAttribute("data-field"), rest: outsideSelection(cellEl) }), !!extra.skipImages, cleanLinks);
+    field: cellEl.getAttribute("data-field"), rest: outsideSelection(cellEl) }), { skipImages: !!extra.skipImages, cleanLinks });
   const attach = (extra.attach || []).slice();
   got.attach.forEach(function (item) { addAttachment(attach, item); });
   const rowId = cellEl.getAttribute("data-id");

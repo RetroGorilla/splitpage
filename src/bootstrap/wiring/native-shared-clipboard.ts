@@ -76,7 +76,7 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element, 
     body.querySelectorAll(writerVisual ? "img, .video-embed-card" : "img").forEach(image => image.remove());
     html = body.innerHTML;
   }
-  const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }));
+  const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }), { keepVideoLinks: writerVisual });
   if (pasted.media || pasted.attach.length || !cellLength(pasted.cell)) return null;
   const named = pasted.cell.some(run => run.marks.tag) ? pastedTagWords(pasted.cell, live().productionTags) : pasted.cell;
   let runs = inheritOpenedTags(cell, { from, to }, named);
