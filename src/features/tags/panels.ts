@@ -531,15 +531,15 @@ function renderProductionByScene(entries: readonly PresentedProductionEntry[], g
   const mentions = entries.flatMap(item => item.mentions.map(mention => ({ item, rowId: mention.rowId })));
   const result = groupItemsByScene(doc ?? { rows: [] }, mentions, mention => mention.rowId, numbering);
   const assigned = new Set(result.groups.flatMap(group => group.items.map(mention => mention.item.key)));
-  const section = (title: string, items: readonly PresentedProductionEntry[], suffix: string) =>
-    '<section class="tag-scene-group" data-scene-group="' + escapeHtml(suffix) + '"><h3 class="tag-scene-group-head">' + escapeHtml(title) + '</h3>' +
+  const section = (title: string, items: readonly PresentedProductionEntry[], suffix: string, scene: string) =>
+    '<section class="tag-scene-group" data-scene-group="' + escapeHtml(suffix) + '" data-tag-scene="' + escapeHtml(scene) + '"><h3 class="tag-scene-group-head">' + escapeHtml(title) + '</h3>' +
     '<ul class="tag-list">' + items.map(item => tagEntityHtml(item, { gear, idSuffix: suffix })).join("") + '</ul></section>';
   const groups = result.groups.map((group, index) => {
     const items = Array.from(new Map(group.items.map(mention => [mention.item.key, mention.item])).values());
-    return section('Scene ' + group.scene.letter + (group.scene.name ? ' · ' + group.scene.name : ''), items, ':scene:' + index);
+    return section('Scene ' + group.scene.letter + (group.scene.name ? ' · ' + group.scene.name : ''), items, ':scene:' + index, prepSceneKey(group.scene.id));
   });
   const unassigned = entries.filter(item => !assigned.has(item.key));
-  if (unassigned.length) groups.push(section('No scene', unassigned, ':unassigned'));
+  if (unassigned.length) groups.push(section('No scene', unassigned, ':unassigned', 'unassigned'));
   return groups.join("");
 }
 
@@ -843,7 +843,9 @@ function keepingTyped(shared: object, rootIds: readonly string[], draw: () => vo
       start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection }] : [];
   });
   for (const el of boxes) reviseTagBox(el);
+  const restoreMenu = rememberTagMenu(active);
   draw();
+  restoreMenu?.();
   showTagOrphans(rootIds);
   for (const draft of typed().held()) for (const box of draftBoxes(roots, draft)) { box.value = draft.text; box.setAttribute("data-unsaved", "true"); }
   for (const box of kept) {
@@ -1178,7 +1180,6 @@ interface ArmedTagLook {
   readonly btn: Element;
   readonly undo: () => void;
   readonly list: string | null;
-  readonly scene: string | null;
 }
 
 let armedTagLook: ArmedTagLook | null = null;
@@ -1186,8 +1187,7 @@ let armedTagLook: ArmedTagLook | null = null;
 function showArmedTag(btn: Element): void {
   unarmTagLook();
   armedTagLook = {
-    btn, undo: armButton(btn), list: btn.closest("#production-list, #gear-list")?.id ?? null,
-    scene: btn.closest("[data-scene-group]")?.getAttribute("data-scene-group") ?? null
+    btn, undo: armButton(btn), list: btn.closest("#production-list, #gear-list")?.id ?? null
   };
 }
 
@@ -1205,7 +1205,7 @@ function drawnTagButton(key: string, look: ArmedTagLook): Element | null {
     : look.list === "production-list" ? ["#production-panel:not([hidden]) #production-list"]
     : ["#production-panel:not([hidden]) #production-list", "#gear-panel:not([hidden]) #gear-list"];
   const copies = Array.from(document.querySelectorAll(lists.map(list => targets.map(target => list + " " + target).join(", ")).join(", ")))
-    .filter(btn => (btn.closest("[data-scene-group]")?.getAttribute("data-scene-group") ?? null) === look.scene);
+    .filter(btn => btn.getAttribute("data-action") === look.btn.getAttribute("data-action") && sameTagCopy(look.btn, btn));
   return copies.length === 1 ? copies[0] as Element : null;
 }
 
@@ -1675,6 +1675,39 @@ function runTagRename(
 
 let openTagMenu: HTMLElement | null = null;
 
+function sameTagCopy(before: Element, after: Element): boolean {
+  const a = before.closest(".tag-entity"), b = after.closest(".tag-entity");
+  return a?.getAttribute("data-key") === b?.getAttribute("data-key") &&
+    a?.getAttribute("data-prep-context") === b?.getAttribute("data-prep-context") &&
+    a?.closest("[data-tag-scene]")?.getAttribute("data-tag-scene") === b?.closest("[data-tag-scene]")?.getAttribute("data-tag-scene") &&
+    a?.querySelector(".tag-notes-input")?.getAttribute("data-registry-id") === b?.querySelector(".tag-notes-input")?.getAttribute("data-registry-id");
+}
+
+function rememberTagMenu(active: Element | null): (() => void) | null {
+  const menu = openTagMenu;
+  const trigger = menu ? menu.parentElement?.querySelector(".tag-menu-btn") : active?.closest(".tag-menu-btn");
+  if (!trigger?.isConnected || trigger.closest("[hidden]")) return null;
+  const list = trigger.closest("#production-list, #gear-list");
+  if (!list) return null;
+  const selector = trigger.classList.contains("tag-status-menu-btn") ? ".tag-status-menu-btn" : ".tag-more-btn";
+  const focused = active && menu?.contains(active) ? active.closest(".tag-menu-item") : null;
+  return () => {
+    if (menu !== openTagMenu || trigger.isConnected) return;
+    closeTagMenu(false);
+    if (!list.isConnected || list.closest("[hidden]")) return;
+    const btn = Array.from(list.querySelectorAll<HTMLElement>(selector)).find(el => sameTagCopy(trigger, el));
+    if (!btn) return;
+    if (menu) openTagMenuFor(btn, false);
+    if (document.activeElement && document.activeElement !== document.body) return;
+    if (trigger === active) btn.focus({ preventScroll: true });
+    if (!focused) return;
+    const items = btn.parentElement?.querySelectorAll<HTMLElement>(".tag-menu-item:not(:disabled)") ?? [];
+    const next = Array.from(items).find(el => el.dataset.action === focused.getAttribute("data-action") &&
+      el.getAttribute("data-status") === focused.getAttribute("data-status"));
+    (next ?? btn).focus({ preventScroll: true });
+  };
+}
+
 function closeTagMenu(refocus: boolean) {
   const menu = openTagMenu;
   openTagMenu = null;
@@ -1755,15 +1788,15 @@ function onTagMenuClick(e: MouseEvent) {
     else openTagMenuFor(btn, e.detail === 0);
     return;
   }
-  if (!openTagMenu) {
-    const picked = t.closest('.tag-status-seg [data-action="tag-status-set"]');
-    if (picked && !picked.isConnected) {
-      refocusIn(panel, picked, picked.classList.contains("tag-status-choice")
-        ? '.tag-status-choice[data-status="' + cssAttr(picked.getAttribute("data-status")) + '"]'
-        : ".tag-status-menu-btn");
-    }
+  const picked = t.closest('.tag-status-seg [data-action="tag-status-set"]');
+  if (picked && !picked.isConnected) {
+    closeTagMenu(!!openTagMenu?.contains(document.activeElement));
+    refocusIn(panel, picked, picked.classList.contains("tag-status-choice")
+      ? '.tag-status-choice[data-status="' + cssAttr(picked.getAttribute("data-status")) + '"]'
+      : ".tag-status-menu-btn");
     return;
   }
+  if (!openTagMenu) return;
   const item = t.closest(".tag-menu-item");
   if (item && openTagMenu.contains(item)) {
     if (item.classList.contains("armed")) return;
