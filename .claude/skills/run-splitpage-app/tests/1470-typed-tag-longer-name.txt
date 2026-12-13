@@ -1,0 +1,18 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);window.choice=()=>Q('#tag-ghost.is-visible .is-on .tag-sample')?.textContent;F.openFile(new File([JSON.stringify({schema:2,title:'Typed choice',paragraphsDecided:true,rows:[{id:'r1',audioText:'Near ',visualText:''}],productionTags:['coffee'].map((name,i)=>({id:'t_'+i,cat:'prop',name,owner:'',notes:'',status:'needed'}))})],'choice.splitpage'));true
+wait F.state().title==='Typed choice'
+eval S.enter()
+wait S.read().peer!==null
+caret #rows .row .visual-cell .cell-editable
+eval window.read=()=>S.read().app.rows[0].visualText;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);true
+press [coffee grinder
+wait read()==='[coffee grinder' && agree()
+key Enter
+wait read()==='<span class="tag-anchor" data-tag-cat="prop" data-tag-name="coffee grinder" contenteditable="false">coffee grinder</span>' && agree()
+expect S.read().app.rows.length===1 && S.read().app.productionTags.some(t=>t.name==='coffee')
+key ctrl KeyZ
+wait read()==='[coffee grinder' && agree()
+key ctrl KeyY
+wait read().includes('data-tag-name="coffee grinder"') && agree()
+quit
