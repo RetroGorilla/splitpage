@@ -481,6 +481,33 @@ function editSplitText(from, to, text, direction = "Backward") {
   target.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType, data: text || null }));
 }
 
+for (const direction of ["Backward", "Forward"]) {
+  test("Split: standalone keeps held " + direction + " deletions together", () => {
+    adoptReplacement(migrateRows({ title: "Hold", rows: [{ id: "r1", audioText: "abcdefg" }] }));
+    views.Split.caret(null, "r1", direction === "Backward" ? 4 : 2);
+    for (const from of direction === "Backward" ? [3, 2] : [2, 2]) editSplitText(from, from + 1, "", direction);
+    assert.equal(app(), "abefg");
+    assert.equal(press(cell(), "z"), true);
+    assert.equal(app(), "abcdefg");
+    const start = direction === "Backward" ? 4 : 2;
+    assert.deepEqual(cellSelection(cell()), { from: start, to: start });
+    assert.equal(press(cell(), "y"), true);
+    assert.equal(app(), "abefg");
+    assert.deepEqual(cellSelection(cell()), { from: 2, to: 2 });
+  });
+}
+
+test("Split: typing and erasing a letter leaves no undo step", () => {
+  adoptReplacement(migrateRows({ title: "Correction", rows: [{ id: "r1", audioText: "abcdefg" }] }));
+  views.Split.caret(null, "r1", 2);
+  editSplitText(2, 2, "x");
+  assert.equal(app(), "abxcdefg");
+  editSplitText(2, 3, "");
+  assert.equal(app(), "abcdefg");
+  assert.equal(press(cell(), "z"), true);
+  assert.equal(app(), "abcdefg");
+});
+
 const splitDeletionHistories = [
   ["Backspace then Delete", 3, ["abdefg", "abefg"], [
     () => editSplitText(2, 3, ""), () => editSplitText(2, 3, "", "Forward")
@@ -490,6 +517,15 @@ const splitDeletionHistories = [
       press(cell(), "ArrowLeft", { ctrlKey: false });
       setCellSelection(cell(), 2);
       editSplitText(1, 2, "");
+    }
+  ]],
+  ["moving away and back between deletions", 4, ["abcefg", "abefg"], [
+    () => editSplitText(3, 4, ""), () => {
+      press(cell(), "ArrowLeft", { ctrlKey: false });
+      setCellSelection(cell(), 2);
+      press(cell(), "ArrowRight", { ctrlKey: false });
+      setCellSelection(cell(), 3);
+      editSplitText(2, 3, "");
     }
   ]],
   ["deleting a selection then pressing Backspace", 2, ["abefg", "aefg"], [
@@ -507,7 +543,7 @@ const splitDeletionHistories = [
 ];
 
 for (const [name, offset, states, edits] of splitDeletionHistories) {
-  test(`Split: ${name} takes one standalone undo and ${states.length} native undos`, async t => {
+  test(`Split: ${name} undoes each action separately in both modes`, async t => {
     const initial = "abcdefg", rows = [{ id: "r1", audioText: initial }];
     for (const native of [false, true]) {
       if (native) await enter(t, rows);
@@ -518,9 +554,13 @@ for (const [name, offset, states, edits] of splitDeletionHistories) {
         if (native) await flushed();
         assert.equal(app(), states[index]);
       }
-      const history = native ? [initial, ...states.slice(0, -1)].reverse() : [initial];
+      const history = [initial, ...states.slice(0, -1)].reverse();
       for (const expected of history) {
         assert.equal(press(cell(), "z"), true);
+        assert.equal(app(), expected);
+      }
+      for (const expected of states) {
+        assert.equal(press(cell(), "y"), true);
         assert.equal(app(), expected);
       }
     }
@@ -763,7 +803,8 @@ for (const [name, kind] of Object.entries(views)) {
     const standalone = kind.open(t);
     kind.caret(standalone, "r1", 1, 4);
     assert.equal(pastePlain(kind.surface(), "\u0001"), true);
-    assert.equal(app(), name === "Split" ? "Hello" : "Ho");
+    assert.equal(app(), "Hello");
+    assert.deepEqual(kind.at(standalone), ["r1", 1, 4]);
     writerControls().closeWriter();
     const show = await enter(t), view = kind.open(t);
     kind.caret(view, "r1", 1, 4);
@@ -1240,6 +1281,36 @@ for (const [name, kind] of Object.entries(views)) {
     await Promise.resolve();
     assert.deepEqual(hook.read().peer, hook.read().app);
     assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+  });
+
+  for (const field of ["audioText", "visualText"]) test(name + ": undo the whole replacement word in " + field, async t => {
+    await enter(t, [{ id: "r1", audioText: "Near door", visualText: "Near door" }]);
+    const view = kind.open(t);
+    const visual = field === "visualText";
+    if (visual && view) view.flow.openVisual("r1");
+    const host = () => !visual ? kind.surface() : document.querySelector(view ? ".wr-flow-visual-text"
+      : '#rows .cell-editable[data-id="r1"][data-field="visualText"]');
+    if (visual) {
+      host().focus();
+      setCellSelection(host(), 5, 9);
+    } else kind.caret(view, "r1", 5, 9);
+    const check = async (text, from, to) => {
+      await flushed();
+      const { app, peer } = hook.read();
+      assert.deepEqual(app, peer);
+      assert.equal(app.rows[0][field], text);
+      assert.equal(document.activeElement, host());
+      if (visual) assert.deepEqual(cellSelection(host()), { from, to });
+      else assert.deepEqual(kind.at(view), ["r1", from, to]);
+    };
+    typeKeys(host(), "w");
+    await check("Near w", 6, 6);
+    for (const key of "all") typeKeys(host(), key);
+    await check("Near wall", 9, 9);
+    assert.equal(press(host(), "z"), true);
+    await check("Near door", 5, 9);
+    assert.equal(press(host(), "y"), true);
+    await check("Near wall", 9, 9);
   });
 
   test(name + ": replacing a selection across inline formatting keeps its opening marks", async t => {
@@ -1932,8 +2003,32 @@ for (const [from, to] of [[0, 2], [3, 5]]) {
   });
 }
 
+test("Writer: a co-writer's text in the next beat survives starting and undoing a paragraph", async t => {
+  const show = await enter(t, twoBeats), native = writer(t);
+  native.caret("r1", 5);
+  assert.equal(markdownEnter(), true);
+  const blank = hook.read().app.rows[1].id;
+  await Promise.resolve();
+  assert.equal(hook.nativePeer.type("r2", 0, "New ").kind, "written");
+  await Promise.resolve();
+  native.caret(blank, 0);
+  assert.equal(markdownEnter(), true);
+  await Promise.resolve();
+  assert.deepEqual(hook.read().app.rows.map(row => [row.id, row.audioText, !!row.paragraphStart]),
+    [["r1", "Hello", false], ["r2", "New World", true]]);
+  assert.deepEqual(native.at(), ["r2", 0, 0]);
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.equal(press(root(), "z"), true);
+  await Promise.resolve();
+  assert.deepEqual(rowOrder(), ["r1", blank, "r2"]);
+  assert.equal(hook.read().app.rows[2].audioText, "New World");
+  assert.deepEqual(native.at(), [blank, 0, 0]);
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.equal(show.mock.callCount(), 0);
+});
+
 for (const repeatEnter of [true, false]) {
-  test("Writer: " + (repeatEnter ? "second Enter on a blank splits it as on native main" : "Enter over Wo deletes and starts a paragraph as in standalone"), async t => {
+  test("Writer: " + (repeatEnter ? "second Enter between beats starts the following paragraph as in standalone" : "Enter over Wo deletes and starts a paragraph as in standalone"), async t => {
     adoptReplacement(migrateRows({ title: "Standalone paragraph", rows: twoBeats, paragraphsDecided: true }));
     const local = writer(t);
     const enterKey = () => assert.equal(press(root(), "Enter", { ctrlKey: false }), true);
@@ -1958,13 +2053,10 @@ for (const repeatEnter of [true, false]) {
       assert.deepEqual(snapshot(), [["r1", "Hello", false], [first, "", false], ["r2", "World", false]]);
       assert.deepEqual(native.at(), [first, 0, 0]);
     } else native.caret("r2", 0, 2);
-    const before = hook.read().app, selection = native.at(), first = before.rows[1].id;
+    const before = hook.read().app, selection = native.at();
     enterKey();
-    const created = repeatEnter ? hook.read().app.rows[2].id : "r2";
-    assert.deepEqual(snapshot(), repeatEnter
-      ? [["r1", "Hello", false], [first, "", false], [created, "", false], ["r2", "World", false]]
-      : [["r1", "Hello", false], ["r2", "rld", true]]);
-    assert.deepEqual(native.at(), [created, 0, 0]);
+    assert.deepEqual(snapshot(), [["r1", "Hello", false], ["r2", repeatEnter ? "World" : "rld", true]]);
+    assert.deepEqual(native.at(), ["r2", 0, 0]);
     assert.equal(document.activeElement, root());
     const after = hook.read().app;
     await Promise.resolve();
@@ -1980,7 +2072,9 @@ for (const repeatEnter of [true, false]) {
     assert.equal(document.getSelection().toString(), repeatEnter ? "" : "Wo");
     assert.equal(press(root(), "y"), true);
     assert.deepEqual(hook.read().app, after);
-    assert.deepEqual(native.at(), [created, 0, 0]);
+    assert.deepEqual(native.at(), ["r2", 0, 0]);
+    await Promise.resolve();
+    assert.deepEqual(hook.read().peer, after);
     assert.equal(show.mock.callCount(), 0);
   });
 }
@@ -2978,6 +3072,25 @@ function crossBeatSelection(backward) {
   const [anchor, head] = backward ? [end, start] : [start, end];
   document.getSelection().setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
   document.dispatchEvent(new window.Event("selectionchange"));
+}
+
+for (const wire of [false, true]) {
+  test("Writer: paste with no usable text keeps a backward selection across beats " + wire, t => {
+    adoptReplacement(migrateRows({ title: "Keep both", rows: twoBeats, paragraphsDecided: true }));
+    const view = writer(t);
+    crossBeatSelection(true);
+    const before = view.flow.selection();
+    const text = "\u0001\u200b\ufffc";
+    if (wire) {
+      const type = "application/x-splitpage-flow";
+      const event = new window.Event("paste", { bubbles: true, cancelable: true });
+      const clip = { format: "splitpage-flow", version: 1, text, wholeIds: [], headers: [], beats: null };
+      Object.defineProperty(event, "clipboardData", { value: { types: [type], getData: () => JSON.stringify(clip) } });
+      assert.equal(root().dispatchEvent(event), false);
+    } else assert.equal(pastePlain(root(), text), true);
+    assert.deepEqual(documentReader.current().rows.map(row => row.audioText), ["Hello", "World"]);
+    assert.deepEqual(view.flow.selection(), before);
+  });
 }
 
 function crossBeatInput(inputType, data) {

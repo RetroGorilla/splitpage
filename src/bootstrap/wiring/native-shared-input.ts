@@ -122,6 +122,7 @@ interface Draft {
   readonly marks: Marks;
   composing: boolean;
   readonly composition: boolean;
+  readonly startsWord?: boolean;
   compositionIdentity?: (() => boolean) | null;
   compositionCaret?: ReturnType<NativeInputPorts["native"]["captureCompositionCaret"]>;
   readonly joinedComposition?: NonNullable<ReturnType<NativeInputPorts["native"]["captureJoinedRange"]>>;
@@ -768,6 +769,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         || marksForTyping(cell, scriptCellOf(cell.innerHTML), from);
     return { beat, cell, surface: visual ? visualTextSurface : narrationSurfaceOf(cell), field: visual ? "visualText" : "audioText",
       selection, composing, composition: composing, text,
+      startsWord: inputType === "insertText" && from !== to,
       units: Math.max(text.length, selection.to - selection.from), previewCaret: selection.from + text.length, range: null, deletion,
       before: null, after: null, endsGroup: false, paint: null, html: cell.innerHTML, marks };
   }
@@ -820,6 +822,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   function commit(buffered: Draft, target: NativeInputPorts["native"], places?: NativeTextPlacement, recorded = false, visualCaret?: number) {
     const { range, text, selection, composition, marks, field } = buffered;
     if (!range) return null;
+    const startsWord = recorded && buffered.startsWord && text.length > 0 && !composition;
+    if (startsWord) target.endTypingGroup();
     const typing = !composition && selection.from === selection.to;
     if (field === "title") {
       if (!recorded) {
@@ -842,7 +846,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       return target.commands.replaceText(range, [{ text, marks }], attribution, places);
     }
     const { before, deletion } = buffered;
-    const step = typing ? target.commands.typeText.withSelection(before, range, text, marks, attribution, places)
+    const step = typing || startsWord ? target.commands.typeText.withSelection(before, range, text, marks, attribution, places)
       : deletion ? target.commands.deleteTextInRun.withSelection(before, range, deletion.direction, deletion.at, attribution, places)
       : !text ? target.commands.deleteText.withSelection(before, range, attribution, places)
       : target.commands.replaceText.withSelection(before, range, [{ text, marks }], attribution, places);
@@ -1384,8 +1388,11 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       return false;
     }
     const planned = plan.rows[index];
-    // why: keep native splits available when standalone Enter also changes a paragraph flag
-    if (!caret.range && plan.rows.length === doc.rows.length - 1) return true;
+    if (!caret.range && plan.rows.length === doc.rows.length - 1) {
+      const range = { anchor: at(caret.offset), head: at(caret.endOffset) };
+      applyWriterFlow(range, (current, ports) => enterAt(current, range, ports));
+      return false;
+    }
     if (plan.rows.length !== doc.rows.length || planned?.id !== row.id || planned.paragraphStart !== true) {
       return refuse();
     }

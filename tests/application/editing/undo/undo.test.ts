@@ -273,6 +273,24 @@ test("grouped insertions remember the first and last gestures even when the care
   }
 });
 
+test("forward and backward deletion restore their own carets only for verified text", () => {
+  for (const [before, data, expected] of [[1, "a", 1], [2, "a", 2], [3, "a", undefined], [1, "b", undefined]] as const) {
+    const { owner, doc } = setup();
+    typeInto(doc(), "aaa");
+    owner.reset();
+    typeInto(doc(), "aa");
+    owner.noteEdit(undefined, { ...insertion, inverse: true, before, after: 1, data });
+    const undo = owner.undo();
+    assert.ok(undo.ok);
+    assert.equal(undo.offset, expected);
+    assert.equal(doc().rows[0]?.audioText, "aaa");
+    const redo = owner.redo();
+    assert.ok(redo.ok);
+    assert.equal(redo.offset, expected === undefined ? undefined : 1);
+    assert.equal(doc().rows[0]?.audioText, "aa");
+  }
+});
+
 test("unverified or mixed insertions never supply a partial caret", () => {
   for (const invalid of [undefined, { ...insertion, rowId: "other" }, { ...insertion, field: "visualText" },
     { ...insertion, data: "b" }, { ...insertion, after: 3 }]) {

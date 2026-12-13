@@ -1,0 +1,40 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;F.openFile(new File([JSON.stringify({schema:2,title:'Eraser',paragraphsDecided:true,rows:[{id:'r1',audioText:'abcdefg',visualText:'abcdefg'}]})],'erase.splitpage'));true
+wait F.state().title==='Eraser'
+eval window.cell=()=>document.querySelector('#rows .row .audio-cell .cell-editable');window.text=()=>F.state().rows[0].audioText;window.at=(a,b=a)=>{cell().focus();getSelection().setBaseAndExtent(cell().firstChild,a,cell().firstChild,b);return true};window.pos=()=>{const sel=getSelection(),r=sel.getRangeAt(0).cloneRange();r.setStart(cell(),0);return sel.isCollapsed?r.toString().length:-1};at(3)
+key Backspace
+key Delete
+expect text()==='abefg'
+key ctrl KeyZ
+expect text()==='abdefg'
+expect pos()===2
+key ctrl KeyZ
+expect text()==='abcdefg'
+eval at(4)
+key Backspace
+key Backspace
+expect text()==='abefg'
+key ctrl KeyZ
+expect text()==='abcdefg'
+expect pos()===4
+eval at(4,2)
+key Backspace
+key Backspace
+expect text()==='aefg'
+key ctrl KeyZ
+expect text()==='abefg'
+key ctrl KeyZ
+expect text()==='abcdefg'
+eval at(3)
+key Backspace
+press x
+key Delete
+expect text()==='abxefg'
+key ctrl KeyZ
+expect text()==='abxdefg'
+key ctrl KeyZ
+expect text()==='abdefg'
+key ctrl KeyZ
+expect text()==='abcdefg'
+quit
