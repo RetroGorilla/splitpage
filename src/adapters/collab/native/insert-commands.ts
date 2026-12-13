@@ -1,11 +1,9 @@
 import * as Y from "yjs";
 import { normalizeBeatLength, rowStatusId } from "../../../core/document/timing.ts";
-import { sliceCell } from "../../../core/text/edits.ts";
 import { cellLength } from "../../../core/text/runs.ts";
 import { nativeGalleryEncoder } from "./gallery-items.ts";
 import { nativeBeatEntries } from "./convert.ts";
-import { NATIVE_BROLL_SOURCE } from "./broll-claims.ts";
-import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import { nativeCellView, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativePreparedRun } from "./inline.ts";
 import type { NativeSavedBeat } from "./pending-edits.ts";
 import { isValidNativeRank, nativeRankBetween, NativeRankError } from "./rank.ts";
@@ -14,7 +12,7 @@ import { copyRecordValue } from "./record-values.ts";
 import { transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import { encodeNativeEditStamp, nativeAvailability, nativeFlowPieces, nativeSeparatorWrites, planNativeSeparatorEdit, writeNativeEditStamp } from "./text-commands.ts";
-import type { NativeEditStamp, NativeLivePiece, NativeRefusal, NativeSeparatorEdits } from "./text-commands.ts";
+import type { NativeEditStamp, NativeRefusal, NativeSeparatorEdits } from "./text-commands.ts";
 import { decodeNativeValue, mintNativeId, nativeWellFormed, recordBag } from "./values.ts";
 
 export type NativePutBackBeat = Pick<NativeSavedBeat, "id" | "placement" | "narration" | "visual" | "fields">;
@@ -147,49 +145,47 @@ function adjacent(script: NativeScript, beat: string, side: "above" | "below") {
   return () => nativeAdjacentPlacement(script, order, at);
 }
 
-// why: concurrent closes project one label. Moving just the winning embed would uncover another label in the old beat.
-function splitVisualClaims(pieces: readonly NativeLivePiece[], picture: readonly NativePreparedRun[]) {
-  const cuts = pieces.slice(), labels = new Map<string, Record<string, string>[]>();
-  const seen = new Set<Y.Text>();
-  for (const piece of pieces) {
-    if (seen.has(piece.text)) continue;
-    seen.add(piece.text);
-    const view = nativeCellView(piece.items);
-    if (view.unknown) return null;
-    const winners = new Map<string, string>();
-    let offset = piece.start;
-    for (const item of piece.items) {
-      const embed = item.insert, source = typeof embed === "string" ? null : embed[NATIVE_BROLL_SOURCE];
-      if (!item.brollFolded && offset >= piece.from && typeof embed !== "string" && typeof source === "string"
-        && typeof embed.k === "string") winners.set(source, embed.k);
-      offset += nativeItemLength(item);
-    }
-    if (!winners.size) continue;
-    const moved = new Set<string>();
-    for (const { insert } of piece.items) {
-      if (typeof insert === "string") continue;
-      const source = insert[NATIVE_BROLL_SOURCE], { k, label } = insert;
-      if (typeof source !== "string" || typeof k !== "string" || typeof label !== "string") continue;
-      const winner = winners.get(source);
-      if (!winner) continue;
-      moved.add(k);
-      const group = labels.get(winner) ?? [];
-      group.push({ k, label, [NATIVE_BROLL_SOURCE]: source });
-      labels.set(winner, group);
-    }
-    offset = piece.start;
-    for (const item of piece.items) {
-      const id = typeof item.insert === "string" ? item.attributes?.[NATIVE_BROLL_GAP] : item.insert.k;
-      const until = offset + nativeItemLength(item);
-      if (item.brollFolded && typeof id === "string" && moved.has(id)) cuts.push({ ...piece, from: offset, until });
-      offset = until;
-    }
+function planVisualCut(script: NativeScript, beat: string, from: number, to: number, end: number) {
+  const seams = script.reader.projectedSeams(beat, true);
+  const before = seams.find(item => item.start < from && from <= item.end);
+  const start = before?.start ?? from;
+  const selected = nativeFlowPieces(script, beat, false, start, to, true);
+  const suffix = nativeFlowPieces(script, beat, false, to, end, true);
+  if (!selected?.length || !suffix?.length) return null;
+  const edits: NativeSeparatorEdits = new Map();
+  if (planNativeSeparatorEdit(script, edits, beat, true, start, end, false) === null) return null;
+  const writes = nativeSeparatorWrites(edits);
+  if (!writes) return null;
+  const changes: { at: number; apply: (id: string) => void }[] = [];
+  for (const { text, from: at, until, items } of selected) {
+    if (nativeCellView(items).unknown) return null;
+    if (until > at) changes.push({ at, apply: () => text.delete(at, until - at) });
   }
-  const runs = picture.flatMap(run => {
-    const group = typeof run.insert === "string" ? null : labels.get(run.insert.k ?? "");
-    return group ? group.map(insert => ({ ...run, insert })) : [run];
-  });
-  return { cuts: cuts.sort((a, b) => b.from - a.from), runs };
+  let part = 0;
+  const seen = new Set<readonly NativeDeltaItem[]>();
+  for (const { text, items, from: at } of suffix) {
+    if (seen.has(items)) continue;
+    seen.add(items);
+    if (nativeCellView(items).unknown) return null;
+    const index = part++;
+    changes.push({ at, apply: v => text.insertEmbed(at, index ? { v, part: index } : { v }, {}) });
+  }
+  // why: a generated join separator disappears when its right member empties
+  for (const { start, end, glue } of seams) {
+    const keep = end > to ? glue.slice(Math.max(0, to - start)) : start === before?.start ? glue.slice(0, from - start) : "";
+    if (!keep) continue;
+    const left = nativeFlowPieces(script, beat, false, start, start, true)?.[0];
+    if (!left) return null;
+    const { text, from: at } = left;
+    const write = { at, apply: () => text.insert(at, keep, {}) };
+    if (end > to) changes.unshift(write);
+    else changes.push(write);
+  }
+  changes.sort((a, b) => b.at - a.at);
+  return (created: string) => {
+    for (const change of changes) change.apply(created);
+    for (const write of writes) write();
+  };
 }
 
 export function splitNativeVisual(script: NativeScript, beat: string, expected: string, from: number, to: number,
@@ -204,24 +200,11 @@ export function splitNativeVisual(script: NativeScript, beat: string, expected: 
       || from < 0 || from > to || to > end) return refused("range");
     const place = adjacent(script, beat, "below");
     if (!place) return refused("missing");
-    const picture = prepareNativeRuns(sliceCell(row.visual, to));
-    if (!picture) return refused("text");
-    // why: a join separator disappears when its right member empties, so keep the part before the cut as text
-    const seam = script.reader.projectedSeams(beat, true).find(item => item.start < from && from <= item.end);
-    const start = seam?.start ?? from, pieces = nativeFlowPieces(script, beat, false, start, end, true);
-    const first = pieces?.[0];
-    if (!first) return refused("range");
-    const plan = splitVisualClaims(pieces, picture);
-    if (!plan) return refused("range");
-    const edits: NativeSeparatorEdits = new Map();
-    if (planNativeSeparatorEdit(script, edits, beat, true, start, end, false) === null) return refused("range");
-    const writes = nativeSeparatorWrites(edits);
-    if (!writes) return refused("range");
-    const result = insertBeat(script, { ...blankBeat(), picture: plan.runs }, place, encoded);
+    const apply = planVisualCut(script, beat, from, to, end);
+    if (!apply) return refused("range");
+    const result = insertBeat(script, blankBeat(), place, encoded);
     if (result.kind === "refused") return result;
-    for (const { text, from, until } of plan.cuts) if (until > from) text.delete(from, until - from);
-    for (const write of writes) write();
-    if (seam) first.text.insert(first.from, seam.glue.slice(0, from - start), {});
+    apply(result.created);
     if (encoded) writeNativeEditStamp(script, beat, encoded);
     return result;
   }, refused, () => true, true);

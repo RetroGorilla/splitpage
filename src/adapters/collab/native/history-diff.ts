@@ -11,7 +11,7 @@ import type { AtomRun, Run } from "../../../core/text/runs.ts";
 import { nativeBlockOf, nativeItemLength, nativeRunsOf } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { readNativeOnce } from "./reader.ts";
-import type { NativeOutlineEntry, NativeReadRow, NativeSpanPlace } from "./reader.ts";
+import type { NativeOutlineEntry, NativeReadRow, NativeScriptReader, NativeSpanPlace } from "./reader.ts";
 import { declareNativeRoots, readableNativeFormat } from "./roots.ts";
 
 export interface NativePairedSnapshots {
@@ -28,7 +28,10 @@ interface PairedDelta {
   spans: number;
 }
 
+type VisualSections = ReadonlyMap<string, ReturnType<NativeScriptReader["visualCells"]>>;
+
 interface ProjectedCut {
+  readonly visuals: VisualSections;
   readonly title: string;
   readonly outline: readonly NativeOutlineEntry[];
   readonly rows: ReadonlyMap<string, NativeReadRow>;
@@ -194,6 +197,7 @@ function projectCut(doc: Y.Doc): ProjectedCut {
     const rows = new Map<string, NativeReadRow>();
     const headings = new Map<string, string>();
     const ranks = new Map<string, string>();
+    const visuals = new Map<string, ReturnType<typeof reader.visualCells>>();
     const spans = new Map<string, readonly NativeSpanPlace[]>();
     for (const block of reader.rankedOrder()) {
       if (block.kind === "heading") ranks.set("h:" + block.id, block.rank);
@@ -207,6 +211,7 @@ function projectCut(doc: Y.Doc): ProjectedCut {
       const row = reader.row(entry.id);
       if (row) {
         rows.set(row.id, row);
+        for (const member of row.members) visuals.set(member, reader.visualCells(member));
         spans.set(row.id, reader.narrationSpans(row.id));
       }
     }
@@ -223,6 +228,7 @@ function projectCut(doc: Y.Doc): ProjectedCut {
       headings,
       ranks,
       spans,
+      visuals,
       tags,
       packaging: JSON.stringify(document.packaging ?? null),
       hashes: reader.pictureReferences().required
@@ -445,27 +451,30 @@ function diffRichRuns(
   return { richParts: finalizeRichParts(parts), formattingChanged };
 }
 
-function visualItemsWithIdentity(visuals: Y.Map<Y.Text>, members: readonly string[], units: readonly RichUnit[]) {
+function visualItemsWithIdentity(visuals: VisualSections, members: readonly string[], units: readonly RichUnit[]) {
   const items: NativeDeltaItem[] = [];
   const embedIds = new Map<number, string>(), typesByMember = new Map<string, string>();
   for (const member of members) {
-    const text = visuals.get(member);
-    if (!(text instanceof Y.Text)) return undefined;
-    const type = Y.createRelativePositionFromTypeIndex(text, text.length).type;
-    if (!type) return undefined;
-    typesByMember.set(member, type.client + ":" + type.clock);
-    const delta = text.toDelta() as NativeDeltaItem[];
-    if (items.length && delta.length) items.push({ insert: "\n" });
-    let offset = 0;
-    for (const item of delta) {
-      if (typeof item.insert !== "string") {
-        const id = Y.createRelativePositionFromTypeIndex(text, offset).item;
-        if (!id) return undefined;
-        embedIds.set(items.length, "a:" + id.client + ":" + id.clock);
+    const cells = visuals.get(member);
+    if (!cells?.length) return undefined;
+    if (items.length && cells.some(cell => cell.items.length)) items.push({ insert: "\n" });
+    const types: string[] = [];
+    for (const { text, start, items: delta } of cells) {
+      const type = Y.createRelativePositionFromTypeIndex(text, text.length).type;
+      if (!type) return undefined;
+      types.push(type.client + ":" + type.clock);
+      let offset = start;
+      for (const item of delta) {
+        if (typeof item.insert !== "string") {
+          const id = Y.createRelativePositionFromTypeIndex(text, offset).item;
+          if (!id) return undefined;
+          embedIds.set(items.length, "a:" + id.client + ":" + id.clock);
+        }
+        items.push(item);
+        offset += nativeItemLength(item);
       }
-      items.push(item);
-      offset += nativeItemLength(item);
     }
+    typesByMember.set(member, types.join(","));
   }
   const visibleIds: string[] = [];
   const decoded = nativeRunsOf(items, (index, width) => {
@@ -478,7 +487,7 @@ function visualItemsWithIdentity(visuals: Y.Map<Y.Text>, members: readonly strin
 }
 
 function alignedVisualDiff(
-  left: readonly RichUnit[], right: readonly RichUnit[], beforeVisuals: Y.Map<Y.Text>, afterVisuals: Y.Map<Y.Text>,
+  left: readonly RichUnit[], right: readonly RichUnit[], beforeVisuals: VisualSections, afterVisuals: VisualSections,
   beforeMembers: readonly string[], afterMembers: readonly string[],
   beforeTagOf: (id: string) => TagName | null, afterTagOf: (id: string) => TagName | null
 ) {
@@ -579,7 +588,7 @@ export function diffNativeSnapshots(
 ): { readonly diff: SharedHistoryDiff; readonly hashes: readonly string[] } {
   const before = projectCut(beforeDoc);
   const after = projectCut(afterDoc);
-  const beforeVisuals = declareNativeRoots(beforeDoc).visuals, afterVisuals = declareNativeRoots(afterDoc).visuals;
+  const beforeVisuals = before.visuals, afterVisuals = after.visuals;
   const beforeTagOf = (id: string): TagName | null => before.tags[id] ?? defaultTagOf(id);
   const afterTagOf = (id: string): TagName | null => after.tags[id] ?? defaultTagOf(id);
   const sourceSegments = paired ? declareNativeRoots(paired.source).segments : null;
