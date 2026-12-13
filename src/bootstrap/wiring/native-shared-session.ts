@@ -170,7 +170,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
         stopRecords = () => { try { stopEvents(); } finally { stopTimes(); } };
       }
       input ??= mountNativeSharedInput({
-        native, session, editAttribution, now: ports.now, report: ports.report,
+        native, session, editAttribution, preparePictures: records.preparePictures, now: ports.now, report: ports.report,
         publish, paintIsCurrent: () => published === native.revision(),
         paintedJoinSeams: beat => paintedJoins.get(beat)?.seams ?? null
       });

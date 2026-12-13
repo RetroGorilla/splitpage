@@ -64,6 +64,42 @@ test("an edit on a transferred component refreshes the owner's cached picture an
   assert.equal(reader.document().rows[1]?.imageRef, null);
 });
 
+for (const items of [false, true]) test("a caption and pictures commit together with item galleries " + items, t => {
+  const script = convertedScript(structureScript({ A: "one" }));
+  const bytes = state(script.doc);
+  const peer = session(items ? convertGalleryHead(bytes, []).state : bytes);
+  t.after(() => { peer.close(); script.close(); });
+  const stamp = { by: "Sam", at: "2026-11-19T10:00:00.000Z" };
+  const paste = (images: { ref: ReturnType<typeof picture>; name: string }[]) =>
+    peer.commands.pasteCaption(anchor(peer, 1, 2), [{ text: "Desk", marks: {} }], images, stamp);
+  const original = peer.document();
+  const before = state(peer.ydoc);
+  let updates = 0;
+  peer.ydoc.on("update", () => { updates++; });
+  const good = { ref: picture(1), name: "one" };
+  assert.equal(peer.commands.pasteCaption(anchor(peer, 1, 2), [], [good], stamp).kind, "recovery");
+  for (const bad of [[], [good, { ref: { ...picture(2), sha256: "" }, name: "two" }],
+    Array.from({ length: 62 }, (_, i) => ({ ref: picture(i), name: "full" }))]) {
+    assert.equal(paste(bad).kind, "recovery");
+    assert.deepEqual(state(peer.ydoc), before);
+    assert.equal(updates, 0);
+  }
+  assert.equal(peer.commands.undo().kind, "unchanged");
+  assert.equal(paste([good, { ref: picture(2), name: "two" }]).kind, "written");
+  assert.equal(updates, 1);
+  const pasted = peer.document();
+  assert.equal(pasted.rows[0]?.audioText, "oDeske");
+  assert.deepEqual(pasted.rows[0]?.imageRef, picture(1));
+  assert.deepEqual(pasted.rows[0]?.moreImages?.[0]?.imageRef, picture(2));
+  const fresh = session(state(peer.ydoc), 1103);
+  t.after(() => fresh.close());
+  assert.deepEqual(fresh.document(), pasted);
+  assert.equal(peer.commands.undo().kind, "written");
+  assert.deepEqual(peer.document(), { ...original, rows: original.rows.map(row => ({ ...row, updatedAt: stamp.at, updatedBy: stamp.by })) });
+  assert.equal(peer.commands.redo().kind, "written");
+  assert.deepEqual(peer.document(), pasted);
+});
+
 test("the editor updates individual items and Undo restores the previous cover", t => {
   const script = convertedScript(structureScript({ A: "one" }));
   const peer = session(convertGalleryHead(state(script.doc), []).state);

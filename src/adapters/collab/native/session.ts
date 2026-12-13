@@ -23,7 +23,7 @@ import { nativeHistoryOutline, openNativePendingEdits } from "./pending-edits.ts
 import type { NativePendingEditsData } from "./pending-edits.ts";
 import { moveNativeBlocks, moveNativeHeading } from "./move-commands.ts";
 import { changeNativePackaging } from "./packaging.ts";
-import { clearNativeField, setNativeField } from "./record-commands.ts";
+import { clearNativeField, pasteNativeCaption, setNativeField } from "./record-commands.ts";
 import { setNativeMeta } from "./meta-commands.ts";
 import { changeNativeRegistry, closeNativeBroll } from "./registry-commands.ts";
 import { beforeNativeWrite, openNativeScript, withNativeCommand } from "./script.ts";
@@ -433,6 +433,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
       anchorNativeText(script, target, from, to, purpose), script, false, "none").run,
     typeText: bind((script: NativeScript, range: NativeTextRange, text: string, marks: Marks, stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
       typeNativeText(script, range, text, marks, stamp, target => beforeTyping(target, text), undo.typingRecorder, placement), writing, false),
+    pasteCaption: bind(pasteNativeCaption, writing),
     replaceText: bind((script: NativeScript, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
       replaceNativeText(script, range, runs, stamp, undefined, undefined, undefined, placement), writing),
     writerEdit: bindCompound((script, edit: NativeWriterEdit, stamp: NativeEditStamp) => applyNativeWriterEdit(script, edit, stamp, body)),

@@ -629,7 +629,61 @@ for (const removal of ["join", "removeBeat"]) test(`stale controls refuse a beat
     expected.map(row => [row.id, row.status, row.lengthSeconds]));
 });
 
-test("HTML-only mixed paste refuses the caption and image together", async t => {
+for (const field of ["audioText", "visualText"]) test("captioned picture paste replaces the " + field + " selection in one Undo", async t => {
+  const show = await enter(t);
+  fakeImageDecoder(t);
+  const persist = t.mock.method(pictures, "persist", async () => []);
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell(field);
+  target.focus();
+  setCellSelection(target, 1, 3);
+  const before = hook.read().app.rows[0][field];
+  assert.equal(transfer("paste", target, [file()], "<strong>Desk</strong>").defaultPrevented, true);
+  await until(() => hook.read().peer.rows[0].imageRef);
+  assert.equal(persist.mock.callCount(), 1);
+  const pasted = hook.read().app;
+  assert.deepEqual(hook.read().peer, pasted);
+  assert.equal(pasted.rows[0][field], before.slice(0, 1) + "<strong>Desk</strong>" + before.slice(3));
+  assert.deepEqual(cellSelection(cell(field)), { from: 5, to: 5 });
+  assert.equal(hook.nativePeer.step("undo").kind, "written");
+  await until(() => !hook.read().app.rows[0].imageRef);
+  assert.equal(hook.read().app.rows[0][field], before);
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.equal(hook.nativePeer.step("redo").kind, "written");
+  await until(() => hook.read().app.rows[0].imageRef);
+  assert.deepEqual(hook.read().app, pasted);
+  assert.deepEqual(hook.read().peer, pasted);
+  assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
+});
+
+for (const change of ["peer", "caret", "storage", "held"]) test("captioned picture paste refuses both parts after " + change, async t => {
+  const show = await enter(t);
+  fakeImageDecoder(t);
+  const stored = Promise.withResolvers();
+  t.after(() => stored.resolve([]));
+  const persist = t.mock.method(pictures, "persist", () => stored.promise);
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell("audioText");
+  target.focus();
+  setCellSelection(target, 1, 3);
+  transfer("paste", target, [file()], "<strong>Desk</strong>");
+  await until(() => persist.mock.callCount() === 1);
+  if (change === "peer") {
+    assert.equal(hook.nativePeer.type("r1", 0, "Z").kind, "written");
+    await until(() => hook.read().app.rows[0].audioText === "ZHello");
+  }
+  if (change === "caret") setCellSelection(target, 4);
+  const release = change === "held" ? sharedRecoverySession().hold("record-edit-held") : null;
+  const before = hook.read();
+  stored.resolve(change === "storage" ? persist.mock.calls[0].arguments[0] : []);
+  try { await until(() => show.mock.calls.some(call => call.arguments[1] === "warn")); }
+  finally { release?.(); }
+  assert.deepEqual(hook.read(), before);
+  if (change === "caret") assert.deepEqual(cellSelection(target), { from: 4, to: 4 });
+  assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
+});
+
+test("without a selection, HTML-only mixed paste refuses the caption and image together", async t => {
   const show = await enter(t);
   const readImage = t.mock.method(pictures, "internDataUrl", () => null);
   const before = hook.read();
