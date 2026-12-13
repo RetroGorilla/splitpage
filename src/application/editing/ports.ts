@@ -1,10 +1,11 @@
+import type { TextInsertion } from "../session/ports.ts";
 import type { SharedContentRef } from "../../core/collab/operations.ts";
 import type { Run } from "../../core/text/runs.ts";
 import type { CommandOutcome } from "../session/document-session.ts";
 import type { FlowRange } from "../../core/flow/flow.ts";
 
 export interface WholeFieldTextCommit {
-  readonly commit: (rowId: string, field: string, runs: readonly Run[]) => CommandOutcome;
+  readonly commit: (rowId: string, field: string, runs: readonly Run[], insertion?: TextInsertion) => CommandOutcome;
 }
 
 export interface PaintedText {

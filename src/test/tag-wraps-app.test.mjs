@@ -244,6 +244,26 @@ async function typedListBox(where, column) {
   return document.querySelector('.wr-flow-visual-text[data-id="r1"]');
 }
 
+for (const route of ["keyboard", "beforeinput"]) {
+  test(`Writer Visual: Undo via ${route} never accepts a pending keyword on Redo`, async () => {
+    const el = await typedListBox("writer", "visualText");
+    withCaretRects(() => type(el, "VFX: "));
+    undoOwner().breakCoalescing();
+    withCaretRects(() => type(el, "rain"));
+    assert.ok(el.querySelector(".plain-tag-keyword"));
+    assert.deepEqual(records(), []);
+    if (route === "keyboard") assert.ok(key(el, "z", { ctrlKey: true }).defaultPrevented);
+    else assert.equal(el.dispatchEvent(new window.InputEvent("beforeinput", {
+      bubbles: true, cancelable: true, inputType: "historyUndo"
+    })), false);
+    assert.equal(field("r1", "visualText").replaceAll("&nbsp;", " "), "VFX: ");
+    assert.deepEqual(records(), []);
+    undoOwner().redo();
+    assert.equal(field("r1", "visualText"), "VFX: rain");
+    assert.deepEqual(records(), []);
+  });
+}
+
 function withCaretRects(fn) {
   const proto = window.Range.prototype;
   const rects = proto.getClientRects;

@@ -1,3 +1,4 @@
+import type { TextInsertion } from "../session/ports.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { storesSameText, toHtml } from "../../core/text/html.ts";
 import { holdsMedia } from "../../core/text/runs.ts";
@@ -80,7 +81,7 @@ export interface CellEditing<E, Html = never> {
   readonly open: (cell: E, separate?: boolean) => OpenCell | null;
   readonly close: (cell: E, html: string | Html, sel: CellRange | null | undefined) => E;
   readonly edit: (cell: E, change: CellEdit) => E | null;
-  readonly sync: (cell: E) => void;
+  readonly sync: (cell: E, insertion?: TextInsertion) => void;
   readonly leave: (cell: E) => void;
   readonly editGallery: (rowId: string, message: string, edit: GalleryEdit) => RecordCommandRun;
   readonly moveRow: (rowId: string, targetId: string, after: boolean) => void;
@@ -98,15 +99,15 @@ function took(outcome: CommandOutcome): boolean {
 export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Html>): CellEditing<E, Html> {
   const page = ports.page;
 
-  function sync(cell: E): void {
-    ports.shown(function () { syncShown(cell); });
+  function sync(cell: E, insertion?: TextInsertion): void {
+    ports.shown(function () { syncShown(cell, false, insertion); });
   }
 
   function leave(cell: E): void {
     ports.shown(function () { syncShown(cell, true); });
   }
 
-  function syncShown(cell: E, leaving = false): void {
+  function syncShown(cell: E, leaving = false, insertion?: TextInsertion): void {
     // why: an occurrence draft and its rename must reach the document in one undoable edit
     if (ports.drafting?.(cell)) return;
     if (!page.attached(cell) || ports.undo.applying() || ports.stale()) return;
@@ -118,7 +119,7 @@ export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Ht
     const runs = ports.decode.withMedia(page.html(cell));
     // why: leaving a cell with nothing typed stores nothing, even if its markup is not yet the model's form
     if (!leaving || !isTextField(field) || !storesSameText(ports.document()?.rows[idx]?.[field], runs, ports.decode.withMedia)) {
-      took(ports.wholeFieldText.commit(rowId, field, runs));
+      took(ports.wholeFieldText.commit(rowId, field, runs, insertion));
     }
     const doc = ports.document();
     if (doc) ports.painted(cell, field, doc.rows[idx] as ShownRow);

@@ -47,7 +47,7 @@ export interface FlowWriter {
   readonly heldEmptyHeadings: () => ReadonlyMap<string, string>;
   readonly marks: () => Record<string, boolean>;
   readonly beforeReplay: (dir: UndoDirection) => void;
-  readonly afterReplay: (steps: readonly unknown[], shared?: SharedReplay) => void;
+  readonly afterReplay: (steps: readonly unknown[], shared?: SharedReplay, offset?: number) => void;
   readonly comment: () => void;
   readonly jumpComment: (id: string, rowId?: string | null, field?: string | null) => void;
   readonly selection: () => FlowRange | null;
@@ -69,10 +69,11 @@ export interface FlowWriterPorts {
   readonly visualInput?: (event: InputEvent, cell: HTMLElement) => void;
   readonly visualBeforeWrite?: (cell: Element) => ((selection?: CellRange | null) => void) | null;
   readonly visualDrafting?: (cell: Element) => boolean;
-  readonly visualLeave?: (cell: HTMLElement) => void;
+  readonly visualLeave?: (cell: HTMLElement, reason: "close" | "history") => void;
   readonly visualKeydown?: (event: KeyboardEvent, cell: HTMLElement) => boolean;
   readonly visualPasteTags?: (runs: readonly Run[]) => readonly Run[];
   readonly clipboard?: SurfacePorts["clipboard"];
+  readonly insertionSession?: SurfacePorts["insertionSession"];
   readonly nativeHeadingCandidate?: (beat: string) => boolean;
   readonly captureVisualSelection?: (range: FlowRange) => ((html: string) => FlowRange | null) | null;
   readonly anchorComment?: (id: string, rowId: string, from: number, to: number) => boolean;
