@@ -40,7 +40,7 @@ export function typedTagListKeydown(event: KeyboardEvent, ownsList: boolean, lis
   }
   // why: on the New row Tab keeps its job without a completion, such as finishing an open VFX: tag around the wrap
   if (event.key === "Tab" && !list.highlightsItem()) { list.close(); return false; }
-  if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
+  if ((event.key === "Tab" || event.key === "Enter") && !event.shiftKey) {
     if (!list.accept()) return false;
     event.preventDefault();
     return true;
