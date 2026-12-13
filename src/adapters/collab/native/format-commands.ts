@@ -223,9 +223,11 @@ export function completeNativeNarrationTag(script: NativeScript, beat: string, f
     const replacement = prepareNativeRuns([{ text: name, marks: { ...firstReplacementMarks(selected[0]), tag: checked.tag } }]);
     if (!replacement) return refuseRecord("range");
     return writeLabel(script, cat, name, () => {
-      for (const piece of pieces.slice(1).reverse()) piece.text.delete(piece.from, piece.until - piece.from);
-      const end = writeNativeRuns(script.doc, first.text, first.from, replacement, null);
-      first.text.delete(end, first.until - first.from);
+      // why: moved members can share one text in a different order from the visible row
+      for (const piece of pieces.toSorted((a, b) => b.from - a.from)) {
+        const at = piece === first ? writeNativeRuns(script.doc, piece.text, piece.from, replacement, null) : piece.from;
+        piece.text.delete(at, piece.until - piece.from);
+      }
     });
   });
 }

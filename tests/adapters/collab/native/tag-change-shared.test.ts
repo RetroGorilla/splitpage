@@ -4,6 +4,8 @@ import * as Y from "yjs";
 import { changeNativeTag, completeNativeNarrationTag, formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeTagChange } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
+import { insertNativeBeatAdjacent } from "../../../../src/adapters/collab/native/insert-commands.ts";
+import { moveNativeBlocks } from "../../../../src/adapters/collab/native/move-commands.ts";
 import { joinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText, deleteNativeText, replaceNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
@@ -282,6 +284,49 @@ test("race: one copy changes the outer and the other the inner of two tags on th
     assert.deepEqual(sortedLabels(left), [["Lamp", "t:gear:Lamp > t:sound:red lamp"]]);
   }, undefined, source("see " + VFX_LAMP + " now"));
 });
+
+for (const layout of ["two", "three", "mixed"]) {
+  test(`Writer completes a tag in reordered joined narration without deleting a boundary (${layout})`, TIMEOUT, () => {
+    const first = { id: "R1", audioText: layout === "two" ? "Near [Ca" : "Near [C", visualText: "" };
+    const last = { id: "R3", audioText: "m tail", visualText: "" };
+    const middle = { id: "R2", audioText: "a", visualText: "" };
+    const rows = layout === "three" ? [last, middle, first] : [last, first];
+    registryCopies((left, right, settle) => {
+      const mine = openNativeUndo(left);
+      const before = left.reader.row("R1")?.members;
+      assert.equal(shown(left, "narration"), "Near [Cam tail");
+      assert.equal(completeNativeNarrationTag(left, "R1", 5, 9, { cat: "prop", name: "Camera", words: "[Cam" }).kind, "written");
+      const check = (html: string) => {
+        settle();
+        for (const copy of [left, right]) {
+          assert.equal(shown(copy, "narration"), html);
+          assert.deepEqual(copy.reader.row("R1")?.members, before);
+          assert.ok(!copy.reader.problems().some(problem => problem.kind === "join-not-read"));
+        }
+      };
+      const completed = 'Near <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Camera" contenteditable="false">Camera</span> tail';
+      check(completed);
+      assert.equal(mine.undo().kind, "written");
+      check("Near [Cam tail");
+      assert.equal(mine.redo().kind, "written");
+      check(completed);
+    }, seed => {
+      const move = (id: string) => moveNativeBlocks(seed, [{ kind: "beat", id }], { kind: "beat", id: "R3" });
+      assert.equal(move("R1").kind, "written");
+      let into = "R1";
+      if (layout === "three") {
+        assert.equal(move("R2").kind, "written");
+        into = "R2";
+      } else if (layout === "mixed") {
+        const result = insertNativeBeatAdjacent(seed, "R1", "below", undefined, false, "a");
+        assert.equal(result.kind, "written");
+        into = result.created;
+      }
+      assert.equal(joinNativeRow(seed, "R3", into, "").kind, "written");
+      if (into !== "R1") assert.equal(joinNativeRow(seed, into, "R1", "").kind, "written");
+    }, registrySource({ rows }), true);
+  });
+}
 
 test("Writer refuses a stale typed tag across a join before adding a Production entry", TIMEOUT, () => {
   registryCopies((left, right, settle) => {
