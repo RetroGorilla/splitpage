@@ -23,7 +23,12 @@ wait S.read().app.rows[0].visualText === 'Look' && S.read().peer.rows[0].visualT
 expect document.activeElement === Q('visualText') && getSelection().focusOffset === 2
 eval window.before=JSON.stringify(S.read());clear();at('visualText',2)
 key alt Enter
-expect warn() && JSON.stringify(S.read()) === window.before && Q('visualText').textContent === 'Look'
+wait S.read().app.rows.length === 3 && JSON.stringify(S.read().app) === JSON.stringify(S.read().peer)
+expect !warn() && Q('visualText').textContent === 'Lo' && text() === 'Hexllo' && S.read().app.rows[1].visualText === 'ok' && S.read().app.rows[1].audioText === ''
+expect document.activeElement.dataset.id === S.read().app.rows[1].id && document.activeElement.dataset.field === 'visualText' && getSelection().focusOffset === 0
+key ctrl KeyZ
+wait JSON.stringify(S.read()) === window.before && Q('visualText').textContent === 'Look'
+expect !warn() && document.activeElement === Q('visualText') && getSelection().focusOffset === 2
 eval at('audioText',3)
 eval clear()
 key Backspace
