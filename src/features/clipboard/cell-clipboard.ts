@@ -133,7 +133,8 @@ function prepareHtml(html: string, opts?: ClipboardOptions) {
   const attachments = opts.extractMedia === false ? { media: 0, lost: 0, attach: [] } : collectClipboardMedia(body, opts);
   tidyClipboardHtml(body);
   const lines = layoutClipboardBlocks(body);
-  return { html: body.innerHTML, ...attachments, endsInBlock: clipboardEndsInBlock(body), lines };
+  const endsInBlock = clipboardEndsInBlock(body);
+  return { html: body.innerHTML, ...attachments, endsInBlock, lines };
 }
 
 function collectClipboardMedia(body: Element, opts: ClipboardOptions) {
