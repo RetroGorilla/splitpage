@@ -1669,13 +1669,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (!caret) return false;
     const { beat, offset, before } = caret;
     const from = offset - pick.typed.length;
-    const start = from >= 0 && native.narrationCaret(beat, from, true);
-    const end = native.narrationCaret(beat, offset);
-    if (!start || !end || start.beat !== end.beat) { refuseCommand(UNSUPPORTED); return false; }
-    const range = native.commands.anchorText({ beat: start.beat, cell: "narration" }, start.offset, end.offset);
-    if (range.kind === "refused") { refuseCommand(range.reason); return false; }
-    const step = native.commands.completeNarrationTag.withSelection(before, range.range,
-      { cat: pick.cat, name: pick.name, words: pick.typed, completion: pick.name });
+    const step = native.commands.completeNarrationTag.withSelection(before, beat, from, offset,
+      { cat: pick.cat, name: pick.name, words: pick.typed });
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return false; }
     if (step.result.kind !== "written") return false;
     const landing = from + pick.name.length;

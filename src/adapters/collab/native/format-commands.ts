@@ -186,15 +186,51 @@ export function formatNativeCue(script: NativeScript, beat: string, offset: numb
   }, refused);
 }
 
+function writeLabel(script: NativeScript, cat: TagCategoryId, name: string, write: () => void): NativeRecordOutcome {
+  const record = planNativeProductionTag(script, cat, name);
+  if (record && typeof record !== "function") return record;
+  script.prepareWrite?.();
+  if (record) writeNativeTagEntries(script, record);
+  script.doc.transact(write, script.origin);
+  return RECORD_WRITTEN;
+}
+
+export function completeNativeNarrationTag(script: NativeScript, beat: string, from: number, to: number,
+  label: Pick<NativeVisualLabel, "cat" | "name" | "words">): NativeRecordOutcome {
+  const unavailable = nativeAvailability(script);
+  if (unavailable) return refuseRecord(unavailable);
+  return withNativeCommand(script, () => {
+    const input = copyArgument(() => ({ ...label }));
+    const size = script.sizeRefusal?.(true);
+    if (size) return refuseRecord(size);
+    if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
+    if (!input) return refuseRecord("value");
+    const { cat, name, words } = input.value;
+    if (!tagCategoryId(cat) || typeof name !== "string" || !name || typeof words !== "string" || !words) return refuseRecord("value");
+    const checked = tagChange(namedTagId(cat, name), true);
+    if (!checked?.tag) return refuseRecord("value");
+    if (!nativeWellFormed(beat)) return refuseRecord("range");
+    const pieces = nativeFlowPieces(script, beat, false, from, to)?.filter(piece => piece.until > piece.from);
+    const first = pieces?.[0];
+    if (!pieces || !first || to - from !== words.length) return refuseRecord("range");
+    const selected: Run[] = [];
+    for (const piece of pieces) {
+      const view = nativeCellView(piece.items), span = nativeShownSpan(view, piece.from - piece.start, piece.until - piece.start);
+      if (!span || view.unknown) return refuseRecord("range");
+      selected.push(...sliceCell(view.runs, span[0], span[1]));
+    }
+    if (selected.some(run => run.atom || run.marks.href || run.marks.tag) || projection(selected) !== words) return refuseRecord("range");
+    const replacement = prepareNativeRuns([{ text: name, marks: { ...firstReplacementMarks(selected[0]), tag: checked.tag } }]);
+    if (!replacement) return refuseRecord("range");
+    return writeLabel(script, cat, name, () => {
+      for (const piece of pieces.slice(1).reverse()) piece.text.delete(piece.from, piece.until - piece.from);
+      const end = writeNativeRuns(script.doc, first.text, first.from, replacement, null);
+      first.text.delete(end, first.until - first.from);
+    });
+  });
+}
+
 export function labelNativeVisual(script: NativeScript, range: NativeTextRange, label: NativeVisualLabel): NativeRecordOutcome {
-  return labelNativeText(script, range, label, "visual");
-}
-
-export function completeNativeNarrationTag(script: NativeScript, range: NativeTextRange, label: NativeVisualLabel): NativeRecordOutcome {
-  return labelNativeText(script, range, label, "narration");
-}
-
-function labelNativeText(script: NativeScript, range: NativeTextRange, label: NativeVisualLabel, cell: "visual" | "narration"): NativeRecordOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
@@ -202,10 +238,9 @@ function labelNativeText(script: NativeScript, range: NativeTextRange, label: Na
     const size = script.sizeRefusal?.(true);
     if (size) return refuseRecord(size);
     if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
-    if (!snapshot || snapshot.target.cell !== cell) return refuseRecord("range");
+    if (!snapshot || snapshot.target.cell !== "visual") return refuseRecord("range");
     if (!input) return refuseRecord("value");
     const { cat, name, words, prefix = "", completion = null } = input.value;
-    if (cell === "narration" && (completion !== name || prefix)) return refuseRecord("value");
     if (!tagCategoryId(cat) || typeof name !== "string" || typeof words !== "string" || !words || typeof prefix !== "string" ||
       completion !== null && (typeof completion !== "string" || !completion)) return refuseRecord("value");
     const checked = tagChange(namedTagId(cat, name), true);
@@ -227,18 +262,13 @@ function labelNativeText(script: NativeScript, range: NativeTextRange, label: Na
     const replacement = completion && !selected.some(run => run.marks.tag)
       ? prepareNativeRuns([{ text: completion, marks: { ...carried, tag: checked.tag } }]) : null;
     if (!plan && !replacement) return refuseRecord("range");
-    const record = planNativeProductionTag(script, cat, name);
-    if (record && typeof record !== "function") return record;
-    script.prepareWrite?.();
-    if (record) writeNativeTagEntries(script, record);
-    script.doc.transact(() => {
+    return writeLabel(script, cat, name, () => {
       if (replacement) {
         const end = writeNativeRuns(script.doc, live.text, stored, replacement, null);
         live.text.delete(end, words.length);
       } else if (plan) plan();
       if (prefix) live.text.delete(live.from, prefix.length);
-    }, script.origin);
-    return RECORD_WRITTEN;
+    });
   });
 }
 

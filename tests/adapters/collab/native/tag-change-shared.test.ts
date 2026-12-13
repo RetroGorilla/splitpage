@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
-import { changeNativeTag, formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
+import { changeNativeTag, completeNativeNarrationTag, formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeTagChange } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { joinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
@@ -281,6 +281,23 @@ test("race: one copy changes the outer and the other the inner of two tags on th
     settle();
     assert.deepEqual(sortedLabels(left), [["Lamp", "t:gear:Lamp > t:sound:red lamp"]]);
   }, undefined, source("see " + VFX_LAMP + " now"));
+});
+
+test("Writer refuses a stale typed tag across a join before adding a Production entry", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const range = anchorNativeText(right, { beat: "R2", cell: "narration" }, 0, 1);
+    assert.equal(range.kind === "anchored" && typeNativeText(right, range.range, "t", {}).kind, "written");
+    settle();
+    assert.equal(shown(left, "narration"), "Near [Cat");
+    const before = Y.encodeStateAsUpdate(left.doc);
+    assert.deepEqual(completeNativeNarrationTag(left, "R1", 5, 9, { cat: "prop", name: "Camera", words: "[Cam" }),
+      { kind: "refused", reason: "range" });
+    assert.deepEqual(Y.encodeStateAsUpdate(left.doc), before);
+    settle();
+  }, seed => { assert.equal(joinNativeRow(seed, "R2", "R1", "").kind, "written"); }, registrySource({ rows: [
+    { id: "R1", audioText: "Near [Ca", visualText: "A" },
+    { id: "R2", audioText: "m", visualText: "B" }
+  ] }));
 });
 
 test("a joined Audio tag with another tag inside only its second piece changes, keeping its words and the inner tag", TIMEOUT, () => {
