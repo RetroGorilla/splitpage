@@ -152,6 +152,45 @@ for (const name of ["Writer", "Split"]) {
     assert.deepEqual(hook.leave(), { ok: true });
   });
 
+  for (const offset of [3, 4]) test(name + ": typing inside a generated separator leaves no blocked preview at " + offset, async t => {
+    const warn = await enterJoined(t, "ab", "cd", ["", ""], " / ");
+    const editor = openEditor(t, name);
+    editor.select(offset);
+    type(editor, "X");
+    await expectText(editor, "ab / cd");
+    assert.deepEqual(editor.selection(), [offset, offset]);
+    assert.equal(warn.mock.callCount(), 1);
+    editor.select(5);
+    type(editor, "Y");
+    await delay(55);
+    await expectText(editor, "ab / Ycd");
+    assert.deepEqual(editor.selection(), [6, 6]);
+    assert.equal(press(editor, "z", true), true);
+    await expectText(editor, "ab / cd");
+    assert.equal(warn.mock.callCount(), 1);
+    assert.deepEqual(hook.leave(), { ok: true });
+  });
+
+  for (const [start, offset, expected] of [[1, 4, "aQb / cd"], [6, 3, "ab / cQd"]]) {
+    test(name + ": buffered typing survives refusal inside the separator from " + start, async t => {
+      const warn = await enterJoined(t, "ab", "cd", ["", ""], " / ");
+      const editor = openEditor(t, name);
+      editor.select(start);
+      type(editor, "Q");
+      editor.select(offset);
+      type(editor, "X");
+      await expectText(editor, expected);
+      assert.deepEqual(editor.selection(), [offset, offset]);
+      assert.equal(warn.mock.callCount(), 1);
+      editor.select(0);
+      type(editor, "Y");
+      await delay(55);
+      await expectText(editor, "Y" + expected);
+      assert.equal(warn.mock.callCount(), 1);
+      assert.deepEqual(hook.leave(), { ok: true });
+    });
+  }
+
   for (const onlySeparator of [true, false]) test(name + ": edits across the Visual separator and restores it on Undo " + onlySeparator, async t => {
     const warn = await enterJoined(t, "abcd", "ef", ["wide", "detail"]);
     let editor;
@@ -242,15 +281,16 @@ for (const name of ["Writer", "Split"]) {
     assert.deepEqual(hook.leave(), { ok: true });
   });
 
-  for (const from of [0, 6]) for (const gesture of ["Delete", "Cut", "Replace", "Replace All"]) {
-    test(name + ": " + gesture + " keeps the separator outside a whole member at " + from, async t => {
+  for (const from of [0, 4, 6]) for (const gesture of ["Delete", "Cut", "Replace", "Replace All"]) {
+    test(name + ": " + gesture + " keeps the rest of the joined text at " + from, async t => {
       const warn = await enterJoined(t, "abc", "def", ["", ""], " / ");
-      const editor = openEditor(t, name), to = from + 3;
-      const expected = from ? "abc / " : " / def";
+      const editor = openEditor(t, name), to = from + (from === 4 ? 1 : 3);
+      const original = "abc / def", selected = original.slice(from, to);
+      const expected = original.slice(0, from) + original.slice(to);
       if (gesture.startsWith("Replace")) {
         assert.equal(appActions.invoke("find", "menu").kind, "ran");
         const field = document.getElementById("find-input");
-        field.value = from ? "def" : "abc";
+        field.value = selected;
         field.dispatchEvent(new window.Event("input", { bubbles: true }));
         document.getElementById("replace-input").value = "";
         document.getElementById(gesture === "Replace All" ? "find-replace-all" : "find-replace").click();
@@ -261,7 +301,7 @@ for (const name of ["Writer", "Split"]) {
         const cut = new window.Event("cut", { bubbles: true, cancelable: true }), data = new Map();
         Object.defineProperty(cut, "clipboardData", { value: { setData: (kind, value) => data.set(kind, value) } });
         assert.equal(editor.surface().dispatchEvent(cut), false);
-        assert.equal(data.get("text/plain"), from ? "def" : "abc");
+        assert.equal(data.get("text/plain"), selected);
       } else {
         erase(editor, from, to);
         await delay(55);
