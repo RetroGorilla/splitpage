@@ -1,0 +1,30 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'abcdef',paragraphsDecided:true,rows:[{id:'a',audioText:'Body'}]})],'abcdef.splitpage'))
+wait F.state().title==='abcdef'
+eval S.enter()
+wait S.read().peer
+eval window.input=document.getElementById('doc-title');window.titleIs=value=>input.value===value&&S.read().app.title===value&&S.read().peer.title===value;window.selected=()=>input.selectionStart===7&&input.selectionEnd===8&&input.selectionDirection==='backward';input.focus();input.setSelectionRange(3,3);true
+eval (()=>{window.deleted=!input.dispatchEvent(new InputEvent('beforeinput',{inputType:'deleteContentBackward',bubbles:true,cancelable:true}))&&input.value==='abdef';input.setSelectionRange(3,4,'backward');window.prefix=S.nativePeer.titleType(0,'Pre ').kind;window.started=input.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,cancelable:true}));window.rebased=selected();input.setRangeText('Q',input.selectionStart,input.selectionEnd,'end');input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertCompositionText',isComposing:true,data:'Q'}));input.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'Q'}));return true})()
+expect deleted && prefix==='written' && started && rebased
+wait titleIs('Pre abdQf')
+expect input.selectionStart===8 && input.selectionEnd===8
+key ctrl KeyZ
+wait titleIs('Pre abdef')
+expect selected()
+key ctrl KeyZ
+wait titleIs('Pre abcdef')
+key ctrl KeyY
+wait titleIs('Pre abdef')
+key ctrl KeyY
+wait titleIs('Pre abdQf')
+expect input.selectionStart===8 && input.selectionEnd===8
+key ctrl KeyZ
+wait titleIs('Pre abdef')
+key ctrl KeyZ
+wait titleIs('Pre abcdef')
+eval (()=>{input.setSelectionRange(7,7);window.removed=!input.dispatchEvent(new InputEvent('beforeinput',{inputType:'deleteContentBackward',bubbles:true,cancelable:true}))&&input.value==='Pre abdef';input.setSelectionRange(6,8,'backward');window.replaced=S.nativePeer.titleReplace(8,9,'X').kind;window.stopped=!input.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,cancelable:true}));return true})()
+expect removed && replaced==='written' && stopped
+wait titleIs('Pre abdXf')
+key ctrl KeyZ
+wait titleIs('Pre abcdXf')

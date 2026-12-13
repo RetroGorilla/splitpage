@@ -238,6 +238,66 @@ for (const buffered of [false, true]) {
   });
 }
 
+for (const writer of [false, true]) for (const selected of [false, true]) {
+  test(`shared title composition tracks a peer prefix after deletion, Writer ${writer}, selection ${selected}`, async t => {
+    const f = await enter(t, { title: "abcdef", writer });
+    const input = writer ? writerTitle() : docTitle();
+    input.focus();
+    input.setSelectionRange(3, 3);
+    assert.equal(beforeInput(input, "deleteContentBackward"), true);
+    assert.equal(input.value, "abdef");
+    if (selected) input.setSelectionRange(3, 4, "backward");
+    assert.equal(peer.titleType(0, "Pre ").kind, "written");
+    assert.equal(input.dispatchEvent(new window.CompositionEvent("compositionstart", { bubbles: true, cancelable: true })), true);
+    const position = () => [input.selectionStart, input.selectionEnd];
+    const start = position(), direction = input.selectionDirection;
+    input.setRangeText("Q", input.selectionStart, input.selectionEnd, "end");
+    input.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertCompositionText", isComposing: true, data: "Q" }));
+    input.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true, data: "Q" }));
+    const check = async expected => {
+      await tick();
+      assert.deepEqual([input.value, hook.read().app.title, hook.read().peer.title], [expected, expected, expected]);
+    };
+    assert.deepEqual(start, selected ? [7, 8] : [6, 6]);
+    if (selected) assert.equal(direction, "backward");
+    const result = selected ? "Pre abdQf" : "Pre abQdef";
+    await check(result);
+    assert.deepEqual(position(), selected ? [8, 8] : [7, 7]);
+    assert.equal(pressKey(input, "z", { ctrlKey: true }), true);
+    await check("Pre abdef");
+    assert.deepEqual(position(), selected ? [7, 8] : [6, 6]);
+    if (selected) assert.equal(input.selectionDirection, "backward");
+    assert.equal(pressKey(input, "z", { ctrlKey: true }), true);
+    await check("Pre abcdef");
+    assert.equal(pressKey(input, "y", { ctrlKey: true }), true);
+    assert.equal(pressKey(input, "y", { ctrlKey: true }), true);
+    await check(result);
+    assert.deepEqual(position(), selected ? [8, 8] : [7, 7]);
+    assert.deepEqual(f.notices(), []);
+  });
+}
+
+for (const writer of [false, true]) {
+  test(`shared title composition refuses changed selected letters after a pending deletion, Writer ${writer}`, async t => {
+    const f = await enter(t, { title: "abcdef", writer });
+    const input = writer ? writerTitle() : docTitle();
+    input.focus();
+    input.setSelectionRange(3, 3);
+    assert.equal(beforeInput(input, "deleteContentBackward"), true);
+    input.setSelectionRange(2, 4, "backward");
+    assert.equal(peer.titleReplace(4, 5, "X").kind, "written");
+    const started = input.dispatchEvent(new window.CompositionEvent("compositionstart", { bubbles: true, cancelable: true }));
+    if (started) input.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true, data: "Q" }));
+    await tick();
+    assert.deepEqual([input.value, hook.read().app.title, hook.read().peer.title], ["abdXf", "abdXf", "abdXf"]);
+    assert.equal(started, false);
+    assert.equal(f.notices().length, 1);
+    assert.equal(pressKey(input, "z", { ctrlKey: true }), true);
+    await tick();
+    assert.deepEqual([input.value, hook.read().app.title, hook.read().peer.title], ["abcdXf", "abcdXf", "abcdXf"]);
+  });
+}
+
 test("a shared composition that does not fit leaves the selected title text intact", async t => {
   const full = "a".repeat(300);
   const f = await enter(t, { title: full });

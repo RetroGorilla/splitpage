@@ -18,7 +18,7 @@ import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
 import { breakLine, deleteRange, firstReplacementMarks, markThroughout, replaceText, sliceCell, typingMarks } from "../../core/text/edits.ts";
-import { cellLength, cleanText, holdsMedia, projection, tagNameOf, tagStack } from "../../core/text/runs.ts";
+import { cellLength, cleanText, holdsMedia, projection, sameCell, tagNameOf, tagStack } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
@@ -256,6 +256,12 @@ function inputRange(input: InputEvent, cell: Element): CellRange | null {
   if (from === null || to === null) return null;
   if (input.inputType === "insertText" && (from !== selection.from || to !== selection.to)) return null;
   return { from, to };
+}
+
+function compositionSelection(cell: Element, { from, to }: CellRange): Run[] {
+  if (from === to) return [];
+  return cell instanceof HTMLInputElement ? [{ text: cell.value.slice(from, to), marks: {} }]
+    : sliceCell(scriptCellOf(cell.innerHTML), from, to);
 }
 
 function touchesProtectedText(cell: Element, { from, to }: CellRange): boolean {
@@ -789,8 +795,10 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (anchored.kind === "refused") return anchored.reason;
       const end = next.composition || selection.from !== selection.to ? native.commands.anchorText(target, selection.to) : null;
       const after = end?.kind === "anchored" ? end.range : null, { range } = anchored;
+      const start = backward && after ? native.commands.anchorText(target, selection.from) : null;
       const before = next.deletion?.direction === -1 ? after
-        : next.deletion?.direction === 1 ? { target: range.target, from: range.from, to: range.from } : range;
+        : next.deletion?.direction === 1 ? { target: range.target, from: range.from, to: range.from }
+        : start?.kind === "anchored" && after ? { anchor: after, head: start.range } : range;
       return { ...next, range, before, after, paint: native.trackTitlePaint() };
     }
     const shown = documentReader.read(doc => doc?.rows.find(row => row.id === beat));
@@ -2533,14 +2541,33 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         draft.composing = true;
         return;
       }
-      const reason = finish();
-      native.endDeletionGroup();
-      if (reason || !cell.isConnected) { session.refuse(STALE); event.preventDefault(); return; }
+      const buffered = draft?.cell === cell && draft.field !== "visualText" ? draft : null;
       const directed = !isTitle && readSelection(cell, document.getSelection());
-      const anchored = anchor(begin(cell, selection, true, ""), !!directed && directed.anchor > directed.head);
+      const backward = isTitle ? cell.selectionDirection === "backward" : !!directed && directed.anchor > directed.head;
+      let current = selection;
+      if (buffered) {
+        const selected = compositionSelection(cell, selection);
+        const settled = flushForInput(cell, selection, false, false);
+        native.endDeletionGroup();
+        if (!settled) { event.preventDefault(); return; }
+        if (settled.stale || settled.cell !== cell || !(cell instanceof HTMLElement) || !cell.isConnected ||
+          !buffered.surface.mayRestore(cell, cell) || !isTitle && touchesProtectedText(cell, settled.selection) ||
+          !sameCell(selected, compositionSelection(cell, settled.selection))) {
+          session.refuse(STALE);
+          event.preventDefault();
+          return;
+        }
+        current = settled.selection;
+        buffered.surface.place(cell, buffered.beat, backward ? current.to : current.from, backward ? current.from : current.to, false);
+      } else {
+        const reason = finish();
+        native.endDeletionGroup();
+        if (reason || !cell.isConnected) { session.refuse(STALE); event.preventDefault(); return; }
+      }
+      const anchored = anchor(begin(cell, current, true, ""), backward);
       if (typeof anchored === "string") { session.refuse(anchored); event.preventDefault(); return; }
       if (anchored.range) {
-        if (selection.from === selection.to) {
+        if (current.from === current.to) {
           if (!isTitle) anchored.compositionCaret = native.captureCompositionCaret(anchored.range);
         } else anchored.compositionIdentity = native.captureTextIdentity(anchored.range);
       }
