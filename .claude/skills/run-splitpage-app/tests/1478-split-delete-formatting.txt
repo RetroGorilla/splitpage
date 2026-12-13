@@ -1,0 +1,30 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;F.openFile(new File([JSON.stringify({schema:2,title:'Rich deletions',paragraphsDecided:true,rows:[{id:'r1',audioText:'a<strong>b</strong>c',visualText:'a<br>c'},{id:'r2',audioText:'abcdefg'}]})],'delete-rich.splitpage'));true
+wait F.state().title==='Rich deletions'
+eval window.at=(row,kind,p)=>{window.cell=document.querySelector('#rows .row[data-id="'+row+'"] .'+kind+'-cell .cell-editable');cell.focus();getSelection().setBaseAndExtent(cell.firstChild,p,cell.firstChild,p);return true};window.pos=()=>{const s=getSelection(),r=s.getRangeAt(0).cloneRange();r.setStart(document.activeElement,0);return s.isCollapsed?r.toString().length+r.cloneContents().querySelectorAll('br').length:-1};at('r1','audio',1)
+key Delete
+expect F.state().rows[0].audioText==='ac'
+key ctrl KeyZ
+expect F.state().rows[0].audioText==='a<strong>b</strong>c'
+expect pos()===1
+key ctrl KeyY
+expect F.state().rows[0].audioText==='ac' && pos()===1
+eval at('r1','visual',1)
+key Delete
+expect F.state().rows[0].visualText==='ac'
+key ctrl KeyZ
+expect F.state().rows[0].visualText==='a<br>c'
+expect pos()===1
+key ctrl KeyY
+expect F.state().rows[0].visualText==='ac' && pos()===1
+eval at('r2','audio',4)
+key Backspace
+click #rows .row[data-id="r2"] .audio-cell .cell-editable
+eval at('r2','audio',3)
+key Backspace
+expect F.state().rows[1].audioText==='abefg'
+key ctrl KeyZ
+expect F.state().rows[1].audioText==='abcefg' && pos()===3
+key ctrl KeyZ
+expect F.state().rows[1].audioText==='abcdefg' && pos()===4
