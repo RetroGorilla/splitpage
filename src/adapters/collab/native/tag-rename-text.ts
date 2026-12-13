@@ -157,7 +157,24 @@ function relabel(doc: Y.Doc, place: Place, from: number, before: readonly Char[]
     for (const id of old) if (!next.includes(id)) dropped.add(id);
     next.forEach((id, depth) => { if (!old.includes(id)) added.set(id, Math.max(depth, added.get(id) ?? 0)); });
   }
-  const local = from - place.start, extents = keyExtents(place.items), keyings: Keying[] = [], rekeyed = new Set<string>();
+  const local = from - place.start, extents = keyExtents(place.items);
+  const spellings = new Map([...added.keys()].map(id => [id.toLowerCase(), id]));
+  const sameApplications = stacks.every(([old, next]) => old.length === next.length &&
+    old.every((id, k) => (spellings.get(id.toLowerCase()) ?? id) === next[k]));
+  if (sameApplications) {
+    // why: a spelling change keeps the application's order. Reapplying its neighbours could resurrect a peer's old label.
+    return () => {
+      for (const [key, extent] of extents) {
+        const mark = nativeMarkName(key), name = spellings.get(mark.slice(2).toLowerCase());
+        if (!name || mark === "t:" + name) continue;
+        for (const part of extent.parts) {
+          const start = Math.max(local, part.from), end = Math.min(local + stacks.length, part.to);
+          if (start < end) place.text.format(place.start + start, end - start, { [key]: null, ["t:" + name + key.slice(mark.length)]: true });
+        }
+      }
+    };
+  }
+  const keyings: Keying[] = [], rekeyed = new Set<string>();
   for (const [id, depth] of added) {
     const parts = stretches(stacks.length, k => stacks[k]?.[1].includes(id) === true && !stacks[k]?.[0].includes(id));
     const start = local + (parts[0]?.from ?? 0), end = local + (parts.at(-1)?.to ?? 0);

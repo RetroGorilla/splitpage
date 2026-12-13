@@ -553,3 +553,33 @@ test("a shared rename stamps only the changed beats in the same edit", TIMEOUT, 
     } finally { undo.destroy(); }
   }, undefined, scriptSource([...ROPE_ROWS, { id: "R3", visualText: "Rope" }]), true);
 });
+
+test("concurrent case renames keep one label per item on the same letters", TIMEOUT, () => {
+  const source = registrySource({
+    rows: [{ id: "R1", visualText: "In " + span("location", "case", span("cast", "case", "Case")) + " today" }],
+    productionTags: [{ id: "t_actor", cat: "cast", name: "case" }, { id: "t_place", cat: "location", name: "case" }]
+  });
+  for (const first of ["cast", "location"]) registryCopies((left, right, settle) => {
+    const cast = openNativeUndo(left), location = openNativeUndo(right);
+    try {
+      written(rename(left, "t_actor", "Case"));
+      written(rename(right, "t_place", "Case"));
+      settle();
+      const expected = [["Case", "t:location:Case > t:cast:Case"]];
+      assert.deepEqual(labels(left, "R1"), expected);
+      const reopened = convertedScript(registryReload(right.reader.document()));
+      try { assert.deepEqual(labels(reopened, "R1"), expected); } finally { reopened.doc.destroy(); }
+      assert.equal((first === "cast" ? cast : location).undo().kind, "written");
+      settle();
+      assert.deepEqual(labels(left, "R1"), first === "cast" ? [["Case", "t:location:Case > t:cast:case"]] : expected);
+      assert.equal((first === "cast" ? location : cast).undo().kind, "written");
+      settle();
+      assert.deepEqual(labels(left, "R1"), [["Case", "t:location:case > t:cast:case"]]);
+      assert.equal((first === "cast" ? location : cast).redo().kind, "written");
+      settle();
+      assert.equal((first === "cast" ? cast : location).redo().kind, "written");
+      settle();
+      assert.deepEqual(labels(left, "R1"), expected);
+    } finally { cast.destroy(); location.destroy(); }
+  }, undefined, source, true);
+});
