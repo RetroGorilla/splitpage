@@ -255,6 +255,12 @@ const KEY = (id) => `<span class="broll-key" data-broll-id="${id}" contenteditab
 const keyIds = (cell) => cell.filter((r) => r.atom).map((r) => r.id);
 const counter = () => { let n = 0; return () => "bsNew" + (++n); };
 
+test("moving a cut label cannot reuse a key held by an archived beat", () => {
+  const state = { rows: [], archivedBeats: [{ id: "a", visualText: KEY("bsA"), audioText: KEY("bsB") }] };
+  const taken = brollIdsTaken(state, "r1", "visualText", [], true);
+  assert.deepEqual(Object.keys(taken).sort(), ["bsA", "bsB"]);
+});
+
 test("brollIdsTaken: every key in the script, and the list's records unless a cut is moving it", () => {
   const state = {
     rows: [

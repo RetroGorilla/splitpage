@@ -16,6 +16,7 @@ import {
   beatsOnClipboard, setLiveCut
 } from "../features/clipboard/beat-clip.ts";
 import { loadTestDocument } from "./_document.mjs";
+import { archiveAt, restoreArchived } from "../core/document/archive.ts";
 import { removeBeatsCommand } from "../application/commands/beats.ts";
 import { currentDocument, runCommand } from "../bootstrap/wiring/session-owner.ts";
 
@@ -306,6 +307,46 @@ test("a cut then its paste in the same document is a move: ids kept, comments no
   assert.equal(currentDocument().brollShots.find((b) => b.id === "bs1").status, "shot");
   setLiveCut(null);
   assert.equal(isMove(c, currentDocument()), false);
+});
+
+test("a cut that was undone and archived pastes as an independent copy", () => {
+  loadTestDocument(source());
+  const state = currentDocument(), history = createUndoHistory(cellRuns);
+  const c = clip(buildBeatPayload(state, ["r2"], { cut: "bc87" }));
+  setLiveCut("bc87", state.docId);
+  try {
+    const before = structuredClone(state);
+    assert.equal(removeBeats(["r2"]), 1);
+    history.record(diffStates(before, state), Date.now());
+    assert.equal(isMove(c, state), true);
+    assert.equal(history.undo(state).ok, true);
+    archiveAt(state, 1);
+    assert.equal(isMove(c, state), false);
+    const pasted = insertBeats(c, { state, afterRowId: "r4", move: true, mint });
+    assert.notEqual(pasted.rowIds[0], "r2");
+    assert.equal(pasted.comments, 1);
+    restoreArchived(state, "r2");
+    assert.equal(new Set(state.rows.map(row => row.id)).size, 5);
+    const copy = state.rows.at(-1);
+    assert.equal(copy.id, pasted.rowIds[0]);
+    assert.notEqual(commentIds(fromHtml(copy.audioText))[0], "c1");
+    assert.equal(state.comments.find(c => c.id === "c1").rowId, "r2");
+    assert.match(state.rows[1].visualText, /data-broll-id="bs1"/);
+    assert.doesNotMatch(copy.visualText, /data-broll-id="bs1"/);
+    assert.equal(pasted.broll.minted.length, 1);
+  } finally {
+    setLiveCut(null);
+  }
+});
+
+test("pasting an unrelated beat skips a minted row ID still in the archive", () => {
+  const state = source(), c = clip(buildBeatPayload(state, ["r1"], {}));
+  archiveAt(state, 1);
+  const ids = ["r2", "fresh"];
+  const pasted = insertBeats(c, { state, afterRowId: "r4", mint: () => ids.shift() });
+  assert.deepEqual(pasted.rowIds, ["fresh"]);
+  restoreArchived(state, "r2");
+  assert.equal(new Set(state.rows.map(row => row.id)).size, 5);
 });
 
 test("a move whose rows came back meanwhile (the cut undone) is a copy where it has to be", () => {

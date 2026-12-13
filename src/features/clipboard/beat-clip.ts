@@ -75,9 +75,15 @@ export function isMove(clip: BeatClip | null, state: DocumentView | null, hasBea
   return beatsAway(clip, state);
 }
 
-function beatsAway(clip: BeatClip, state: DocumentView | null) {
-  const here = Object.create(null) as Record<string, boolean>;
-  ((state as DocumentView).rows || []).forEach(function (r) { if (r) here[r.id] = true; });
+function takenBeatIds(state: DocumentView) {
+  const taken = Object.create(null) as Record<string, boolean>;
+  for (const row of state.rows || []) if (row) taken[row.id] = true;
+  for (const row of archivedBeats(state)) taken[row.id] = true;
+  return taken;
+}
+
+function beatsAway(clip: BeatClip, state: DocumentView) {
+  const here = takenBeatIds(state);
   return !clip.rows.some(function (r) { return here[r.id]; });
 }
 
@@ -302,9 +308,8 @@ function mintFree(prefix: string, taken: Record<string, boolean>, mint: (prefix:
   return id;
 }
 
-function beatRowIds(clip: BeatClip, state: DocumentView | null, move: boolean, mint: (prefix: string) => string) {
-  const rowTaken = Object.create(null) as Record<string, boolean>;
-  (state as DocumentView).rows.forEach(function (r) { rowTaken[r.id] = true; });
+function beatRowIds(clip: BeatClip, state: DocumentView, move: boolean, mint: (prefix: string) => string) {
+  const rowTaken = takenBeatIds(state);
   const rowMap = Object.create(null) as Record<string, string>;
   clip.rows.forEach(function (r) {
     if (move && !rowTaken[r.id]) { rowTaken[r.id] = true; rowMap[r.id] = r.id; }
@@ -328,8 +333,8 @@ export function beatPaste(clip: BeatClip, opts?: BeatPasteOptions) {
       const replaceRowId = row && isBlankBeat(doc, row, (ports as BeatClipPorts).text) ? row.id : null;
       const prefix = !!replaceRowId && clip.headers?.[0]?.index === 0 && !!scenesInOrder(doc)?.some(scene => scene.firstSceneId === replaceRowId);
       const rows = clip.rows.slice();
-      const taken = Object.create(null) as Record<string, boolean>;
-      doc.rows.concat(clip.rows).forEach(r => { taken[r.id] = true; });
+      const taken = takenBeatIds(doc);
+      clip.rows.forEach(r => { taken[r.id] = true; });
       const blank = (): DocumentRow => ({ id: mintFree("r", taken, mint), audioText: "", visualText: "", status: "todo" });
       if (prefix) rows.unshift(blank());
       if (clip.headers?.some(header => header.index === clip.rows.length)) rows.push(blank());

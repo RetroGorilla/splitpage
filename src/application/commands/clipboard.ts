@@ -1,3 +1,4 @@
+import { archivedBeats } from "../../core/document/archive.ts";
 import { newBrollShot } from "../../core/document/broll.ts";
 import { addGalleryFile, addGalleryPicture, addGalleryVideo, galleryAtAddLimit, rowSlots, rowVideoLinks } from "../../core/document/gallery.ts";
 import type { GalleryRow } from "../../core/document/gallery.ts";
@@ -108,6 +109,7 @@ interface ScopeRow {
 }
 
 export interface BrollScope {
+  readonly archivedBeats?: unknown;
   readonly rows?: readonly (ScopeRow | null | undefined)[] | null | undefined;
   readonly brollShots?: readonly ({ readonly id?: unknown } | null | undefined)[] | null | undefined;
 }
@@ -179,7 +181,12 @@ export function takenBrollIds(
   function keysOf(cell: readonly Run[]): void {
     cell.forEach(function (r) { if (r.atom === "broll" && r.id) taken[r.id] = true; });
   }
-  ((scope as BrollScope).rows || []).forEach(function (row) {
+  for (const row of archivedBeats({ archivedBeats: scope?.archivedBeats })) {
+    for (const html of [row.visualText, row.audioText]) {
+      if (typeof html === "string" && /data-broll-id/i.test(html)) keysOf(cells(html));
+    }
+  }
+  (scope?.rows || []).forEach(function (row) {
     if (!row) return;
     (["visualText", "audioText"] as const).forEach(function (f) {
       if (row.id === rowId && f === field && rest) keysOf(rest);
@@ -187,7 +194,7 @@ export function takenBrollIds(
     });
   });
   if (!fromCut) {
-    ((scope as BrollScope).brollShots || []).forEach(function (rec) {
+    (scope?.brollShots || []).forEach(function (rec) {
       if (rec && typeof rec.id === "string" && rec.id) taken[rec.id] = true;
     });
   }

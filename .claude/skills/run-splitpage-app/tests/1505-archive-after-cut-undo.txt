@@ -1,0 +1,22 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.T=window.__sceneSelectTest;F.openFile(new File([JSON.stringify({schema:2,title:'Archive after Cut',paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha'},{id:'b',audioText:'Beta',visualText:'<span class="broll-key" data-broll-id="bsA" contenteditable="false">B-roll:</span> gulls'}],brollShots:[{id:'bsA',name:'gulls',origin:'script',notes:'Dusk',status:'shot'}]})],'archive-cut.splitpage'))
+wait F.state().title==='Archive after Cut'
+eval window.rows=()=>F.state().rows;window.stored=()=>F.state().archivedBeats;window.select=id=>{document.activeElement?.blur();T.select(id,id)};window.data=new DataTransfer();window.clip=event=>!document.body.dispatchEvent(new ClipboardEvent(event,{clipboardData:data,bubbles:true,cancelable:true}));window.clickOne=sel=>document.querySelector(sel).click();select('b')
+expect clip('cut')&&data.getData('application/x-splitpage-scenes').length>0
+wait rows().length===1
+key ctrl KeyZ
+wait rows().length===2&&rows()[1].id==='b'
+eval clickOne('#rows .row-more[data-id="b"]');clickOne('#rows [data-action="archive-row"][data-id="b"]')
+wait rows().length===1&&stored()[0].id==='b'
+eval select('a')
+expect clip('paste')
+wait rows().length===2
+expect rows()[1].id!=='b'&&stored()[0].id==='b'
+expect stored()[0].visualText.includes('bsA')&&!rows()[1].visualText.includes('bsA')&&rows()[1].visualText.includes('data-broll-id')
+eval window.copyId=rows()[1].id;clickOne('#btn-file');clickOne('[data-file-action="archived-beats"]')
+wait document.querySelector('.beat-archive[open]')
+eval clickOne('.beat-archive p button')
+wait rows().length===3&&!stored()
+expect new Set(rows().map(row=>row.id)).size===3&&rows().some(row=>row.id===copyId)
+expect rows().find(row=>row.id==='b').visualText.includes('bsA')&&F.state().brollShots.find(shot=>shot.id==='bsA').notes==='Dusk'

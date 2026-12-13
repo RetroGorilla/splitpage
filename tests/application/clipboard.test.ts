@@ -410,6 +410,19 @@ test("E9: a cut and the paste of it are one generation and one undo record each"
   assert.equal(rowOf(h, "r4")?.audioText, "Four " + cmt("c2", "words") + "." + cmt("c1", "bravo charlie"));
 });
 
+test("paste reads archived fields only when they can contain a shot key", () => {
+  const archivedBeats = Array.from({ length: 3000 }, (_, i) => ({
+    id: "r" + i, visualText: i % 100 === 0 ? KEY("bs" + i) : "Shot " + i, audioText: "Sentence " + i
+  }));
+  let reads = 0;
+  const taken = takenBrollIds({ archivedBeats }, null, null, null, true, html => {
+    reads++;
+    return cells(html);
+  });
+  assert.deepEqual(Object.keys(taken), Array.from({ length: 30 }, (_, i) => "bs" + (100 * i)));
+  assert.equal(reads, 30);
+});
+
 test("takenBrollIds counts every key in the script and the records unless a cut is moving them; freshBrollIds spends a taken id only once", () => {
   const scope = {
     rows: [
