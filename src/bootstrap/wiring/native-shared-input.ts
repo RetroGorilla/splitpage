@@ -1841,7 +1841,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const backward = directed.anchor > directed.head;
     const range = { from: Math.min(directed.anchor, directed.head), to: Math.max(directed.anchor, directed.head) };
     const settled = flushForInput(cell, range, false, false);
-    if (!settled || settled.stale || !canPasteBeats()) return null;
+    if (!settled || settled.stale || !(settled.cell instanceof HTMLElement) || !canPasteBeats()) return null;
     const { from, to } = settled.selection;
     surface.place(settled.cell, beat, backward ? to : from, backward ? from : to, false);
     return settled.cell;
