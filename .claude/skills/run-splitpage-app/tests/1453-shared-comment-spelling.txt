@@ -1,0 +1,16 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.S=window.__sharedTest;window.marked='Say <span class="cmt-anchor" data-cmt="c1">teh</span> now';F.openFile(new File([JSON.stringify({schema:2,title:'Spelling',rows:[{id:'r1',audioText:marked}],comments:[{id:'c1',rowId:'r1',field:'audioText',anchorId:'c1',body:'Check',quotedText:'teh',author:'Ann',createdAt:'2026-11-13T10:00:00.000Z',resolved:false,replies:[]}]})],'spelling.splitpage'))
+wait F.state().title === 'Spelling'
+eval S.enter()
+wait S.read().peer !== null
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'r1',offset:7},head:{kind:'beat',rowId:'r1',offset:7}})
+eval window.corrected=marked.replace('teh','the');window.both=html=>['app','peer'].every(copy=>S.read()[copy].rows[0].audioText===html);window.node=document.querySelector('#writer-doc .cmt-anchor').firstChild;window.eventRange=new StaticRange({startContainer:node,startOffset:0,endContainer:node,endOffset:3});document.querySelector('#writer-doc').dispatchEvent(new InputEvent('beforeinput',{bubbles:true,cancelable:true,inputType:'insertReplacementText',data:'the',targetRanges:[eventRange]}));true
+wait both(corrected)
+expect document.querySelector('#writer-doc .cmt-anchor').textContent === 'the'
+key ctrl KeyZ
+wait both(marked)
+key ctrl KeyY
+wait both(corrected)

@@ -16,7 +16,7 @@ import { beatPos, enterAt, enterInHeading, HEADING_MARKER, headingPos, inlineMar
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
-import { breakLine, deleteRange, markThroughout, replaceText, sliceCell, typingMarks } from "../../core/text/edits.ts";
+import { breakLine, deleteRange, firstReplacementMarks, markThroughout, replaceText, sliceCell, typingMarks } from "../../core/text/edits.ts";
 import { cellLength, cleanText, holdsMedia, projection, tagNameOf, tagStack } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
@@ -736,7 +736,16 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     return reason;
   }
 
-  function begin(cell: Element, selection: CellRange, composing: boolean, text: string, deletion: Draft["deletion"] = null): Draft {
+  function selectionMarks(cell: Element, from: number, inputType: string): Marks {
+    const runs = scriptCellOf(cell.innerHTML), marks = typingMarks(runs, from + 1);
+    if (inputType === "insertReplacementText") {
+      const comments = firstReplacementMarks(sliceCell(runs, from, from + 1)[0])?.cmt;
+      if (comments?.length) marks.cmt = comments;
+    }
+    return marks;
+  }
+
+  function begin(cell: Element, selection: CellRange, composing: boolean, text: string, deletion: Draft["deletion"] = null, inputType = ""): Draft {
     if (cell instanceof HTMLInputElement) {
       return { beat: "", cell, surface: titleTextSurface, field: "title", selection, composing, composition: composing, text,
         units: Math.max(text.length, selection.to - selection.from), previewCaret: selection.from + text.length, range: null, deletion,
@@ -745,7 +754,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const beat = cell.getAttribute("data-id") ?? "";
     const { from, to } = selection;
     const visual = visualTextSurface.cellAt(cell) === cell;
-    const marks = !text && !composing ? {} : from !== to ? typingMarks(scriptCellOf(cell.innerHTML), from + 1)
+    const marks = !text && !composing ? {} : from !== to ? selectionMarks(cell, from, inputType)
       : (!visual && cell.closest("#writer-doc") && writerControls()?.writerFlowControl()?.takeTypingMarks(beat, from))
         || marksForTyping(cell, scriptCellOf(cell.innerHTML), from);
     return { beat, cell, surface: visual ? visualTextSurface : narrationSurfaceOf(cell), field: visual ? "visualText" : "audioText",
@@ -2198,11 +2207,11 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     writerControls()?.writerFlowControl()?.place({ anchor: at, head: at });
   }
 
-  function writeAcrossJoin(cell: Element, selection: CellRange, text: string, backward: boolean, gesture: Draft["deletion"]): void {
+  function writeAcrossJoin(cell: Element, selection: CellRange, text: string, backward: boolean, gesture: Draft["deletion"], inputType: string): void {
     const current = flushForInput(cell, selection, false, false);
     if (!current || current.stale) { if (current) refuseJoinedEdit(current.cell); return; }
     const { from, to } = current.selection, beat = current.cell.getAttribute("data-id") ?? "";
-    const next = begin(current.cell, current.selection, false, text, gesture);
+    const next = begin(current.cell, current.selection, false, text, gesture, inputType);
     const visual = next.field === "visualText";
     const row = documentReader.read(doc => doc?.rows.find(row => row.id === beat));
     const live = visual ? native.document().rows.find(row => row.id === beat)?.visualText : native.narrationHtml(beat);
@@ -2273,11 +2282,11 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const backward = !!directed && directed.anchor === selection.to && directed.head === selection.from && selection.from !== selection.to;
     const gesture = shown && shown.from === shown.to ? { direction: input.inputType.endsWith("Backward") ? -1 : 1, at: now() } as const : null;
     const seams = isTitle || selection.from === selection.to ? null : joinSeams(cell);
-    if (crossesJoin(cell, selection, seams)) { writeAcrossJoin(cell, selection, text, backward, gesture); return; }
+    if (crossesJoin(cell, selection, seams)) { writeAcrossJoin(cell, selection, text, backward, gesture, input.inputType); return; }
     const joinedDeletion = deletion && seams !== null;
     const current = flushForInput(cell, selection, !joinedDeletion);
     if (!current) return;
-    const next = begin(current.cell, current.selection, false, text, gesture);
+    const next = begin(current.cell, current.selection, false, text, gesture, input.inputType);
     let anchored: Draft | string;
     try { anchored = current.stale ? STALE : anchor(next, backward); }
     catch (error) { report(error); anchored = PENDING; }
@@ -2288,7 +2297,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (typeof anchored === "string") { stop(anchored); return; }
     if (finishWriterMarkdown(anchored, text)) return;
     if (text.endsWith(":") && anchored.field === "audioText") { finishTypedCue(anchored); return; }
-    if (anchored.field === "visualText" || atBatchBoundary(anchored)) {
+    if (anchored.field === "visualText" || anchored.marks.cmt?.length || atBatchBoundary(anchored)) {
       const reason = finish();
       if (!reason && anchored.field === "visualText" && anchored.cell.closest("#rows")) {
         updateSplitVisualWhoList(anchored.beat, input);

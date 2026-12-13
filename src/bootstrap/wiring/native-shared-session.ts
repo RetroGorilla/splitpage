@@ -198,6 +198,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       return JSON.stringify(initial) === JSON.stringify(recovered) ? null : recovered;
     },
     stopIngress: native.holdIngress,
+    isClosingOrClosed: native.isClosingOrClosed,
     landing,
     live: () => {},
     dispose: attempt => { attempt(stop); attempt(native.close); }

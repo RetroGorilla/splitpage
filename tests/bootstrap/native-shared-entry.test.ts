@@ -109,6 +109,39 @@ test("failed close lands the committed bytes when no changed event was emitted",
   assert.match(String(notice.mock.calls[0]?.arguments[0]), /shared session stopped/);
 });
 
+for (const kind of ["open", "startNew"] as const) {
+  for (const timing of ["immediate", "retry"] as const) {
+    test(`${kind} leaves failed-close writing open for review on ${timing} landing`, async t => {
+      const fixture = entrySwitchFixture();
+      t.after(fixture.close);
+      const notice = t.mock.method(notices, "show", () => {});
+      const native = await nativeEntry(fixture);
+      const at = native.commands.anchorText({ beat: "R1", cell: "narration" }, 0);
+      assert.equal(at.kind, "anchored");
+      const seen: unknown[] = [];
+      t.after(onDocumentReplaced(() => { seen.push(currentDocument()?.rows[0]?.audioText); }));
+      native.ydoc.once("afterTransactionCleanup", () => { throw new Error("interrupted cleanup"); });
+      assert.throws(() => native.commands.typeText(at.range, "!", {}), /interrupted cleanup/);
+      if (timing === "retry") {
+        const failure = t.mock.method(fixture.ports, "migrate", () => { throw new Error("landing failed"); });
+        await Promise.resolve();
+        assert.deepEqual(attemptNativeSwitchEntry(kind), { refused: "leave-failed" });
+        assert.equal(sharedSession(), true);
+        assert.deepEqual(seen, []);
+        failure.mock.restore();
+      }
+      const result = attemptNativeSwitchEntry(kind);
+      await Promise.resolve();
+      assert.deepEqual(result, { refused: "shared-session-recovered" });
+      assert.deepEqual(seen, ["!Captured words"]);
+      assert.equal(sharedSession(), false);
+      assert.equal(currentDocument()?.rows[0]?.audioText, "!Captured words");
+      assert.match(String(notice.mock.calls.at(-1)?.arguments[0]), /standalone copy/);
+      assert.deepEqual(attemptNativeSwitchEntry(kind), { accepted: "Replacement script" });
+    });
+  }
+}
+
 test("a field interrupted after writing is recovered from the failed close bytes", async t => {
   const fixture = entrySwitchFixture();
   t.after(() => { if (sharedSession()) leaveRunningSharedSession(); });

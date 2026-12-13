@@ -49,7 +49,7 @@ export interface SharedSwitchPorts {
   readonly opening: Pick<DocumentOpeningActivity, "openingPending">;
 }
 
-export type SharedSwitchOutcome = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+export type SharedSwitchOutcome = { readonly ok: true; readonly recovered?: true } | { readonly ok: false; readonly reason: string };
 
 export const SHARED_ALREADY = "already-shared";
 export const SHARED_NOT_RUNNING = "not-shared";
@@ -82,6 +82,7 @@ export interface SharedEditorBackend {
   readonly finishEntry?: () => Promise<void>;
   readonly failedEntry?: () => ValidatedDocument | null;
   readonly stopIngress?: () => () => void;
+  readonly isClosingOrClosed?: () => boolean;
   readonly landing: () => ValidatedDocument | null;
   readonly live: (on: boolean) => void;
   readonly dispose: (attempt: (step: () => void) => boolean) => void;
@@ -409,6 +410,8 @@ function leaveAvailableSession(ports: SharedSwitchPorts, preserveSelection: bool
     faults.attempt(() => { collectReplacementErrors(faults.errors, swap.restore); });
     return keep(new Error("The standalone copy did not land as captured"));
   }
+  // why: an interrupted write schedules its close notification for a microtask, but disposal removes the listener first
+  const recovered = documentSwitch && now.backend.isClosingOrClosed?.();
   const landedDocument = documentReader.current();
   running = null;
   now.end();
@@ -425,7 +428,7 @@ function leaveAvailableSession(ports: SharedSwitchPorts, preserveSelection: bool
   const left = ports.left;
   if (left) faults.attempt(() => { left(true); });
   faults.report(ports);
-  return { ok: true };
+  return recovered ? { ok: true, recovered: true } : { ok: true };
 }
 
 function dropRunning(now: Running, reason: string): void {
