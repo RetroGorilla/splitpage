@@ -1,0 +1,16 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;F.openFile(new File([JSON.stringify({schema:2,title:'Keep text',paragraphsDecided:true,rows:[{id:'a',audioText:'Hello'},{id:'b',audioText:'World'}]})],'paste.splitpage'))
+wait F.state().title==='Keep text'
+click #btn-write
+wait W.on()
+eval window.selectBoth=()=>W.place({anchor:{kind:'beat',rowId:'b',offset:2},head:{kind:'beat',rowId:'a',offset:2}});window.selected=()=>{const r=W.selection();return r.anchor.rowId==='b'&&r.anchor.offset===2&&r.head.rowId==='a'&&r.head.offset===2};window.pasteIntoWriter=text=>{const clipboardData=new DataTransfer();clipboardData.setData('text/plain',text);return !document.querySelector('#writer-doc').dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}))};window.words=()=>F.state().rows.map(row=>row.audioText).join('|');selectBoth();true
+expect selected()
+expect pasteIntoWriter('\u0001\u200b')
+expect words()==='Hello|World'&&selected()
+expect pasteIntoWriter('Desk')
+expect words()==='HeDesk|rld'
+key ctrl KeyZ
+wait words()==='Hello|World'
+expect selected()
+quit

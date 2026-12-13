@@ -763,7 +763,8 @@ for (const [name, kind] of Object.entries(views)) {
     const standalone = kind.open(t);
     kind.caret(standalone, "r1", 1, 4);
     assert.equal(pastePlain(kind.surface(), "\u0001"), true);
-    assert.equal(app(), name === "Split" ? "Hello" : "Ho");
+    assert.equal(app(), "Hello");
+    assert.deepEqual(kind.at(standalone), ["r1", 1, 4]);
     writerControls().closeWriter();
     const show = await enter(t), view = kind.open(t);
     kind.caret(view, "r1", 1, 4);
@@ -3031,6 +3032,25 @@ function crossBeatSelection(backward) {
   const [anchor, head] = backward ? [end, start] : [start, end];
   document.getSelection().setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
   document.dispatchEvent(new window.Event("selectionchange"));
+}
+
+for (const wire of [false, true]) {
+  test("Writer: paste with no usable text keeps a backward selection across beats " + wire, t => {
+    adoptReplacement(migrateRows({ title: "Keep both", rows: twoBeats, paragraphsDecided: true }));
+    const view = writer(t);
+    crossBeatSelection(true);
+    const before = view.flow.selection();
+    const text = "\u0001\u200b\ufffc";
+    if (wire) {
+      const type = "application/x-splitpage-flow";
+      const event = new window.Event("paste", { bubbles: true, cancelable: true });
+      const clip = { format: "splitpage-flow", version: 1, text, wholeIds: [], headers: [], beats: null };
+      Object.defineProperty(event, "clipboardData", { value: { types: [type], getData: () => JSON.stringify(clip) } });
+      assert.equal(root().dispatchEvent(event), false);
+    } else assert.equal(pastePlain(root(), text), true);
+    assert.deepEqual(documentReader.current().rows.map(row => row.audioText), ["Hello", "World"]);
+    assert.deepEqual(view.flow.selection(), before);
+  });
 }
 
 function crossBeatInput(inputType, data) {
