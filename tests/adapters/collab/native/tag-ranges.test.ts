@@ -332,6 +332,37 @@ function joinedCopies(rows: readonly Row[], glue: string, visualGlue: string, pr
   return [writer, peer];
 }
 
+for (const cell of ["visual", "narration"] as const) {
+  test("a typed " + cell + " name consumes only the matched join space and refuses stale pieces", t => {
+    const rows = ["Near [Red", "Ca tail", "end"].map((words, i) => ({ id: "J" + i, audioText: words, visualText: words }));
+    const [writer, peer] = joinedCopies(rows, " ", " ");
+    t.after(() => { writer.close(); peer.close(); });
+    const read = (copy: Copy) => String(copy.document().rows[0]?.[cell === "visual" ? "visualText" : "audioText"]);
+    const complete = (words: string) => writer.commands.completeTypedTag("J0", cell, 5, 12, { cat: "prop", name: "Red Camera", words });
+    const unchanged = writer.encodeState();
+    assert.equal(complete("[Red_Ca").kind, "refused");
+    assert.equal(complete("[Red Co").kind, "refused");
+    assert.deepEqual(writer.encodeState(), unchanged);
+    assert.equal(complete("[Red Ca").kind, "written");
+    const result = 'Near <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Red Camera" contenteditable="false">Red Camera</span> tail end';
+    assert.equal(read(writer), result);
+    assert.equal(peer.commands.typeText(noticeRange(peer, "J1", cell, 7), "!", {}).kind, "written");
+    const check = (text: string) => {
+      noticeDeliver(peer, writer);
+      noticeDeliver(writer, peer);
+      assert.equal(read(peer), text);
+      assert.deepEqual(peer.document(), writer.document());
+      const reopened = noticeCopy(writer.encodeState(), 77);
+      try { assert.deepEqual(reopened.document(), writer.document()); } finally { reopened.close(); }
+    };
+    check(result.replace("tail", "tail!"));
+    assert.equal(writer.commands.undo().kind, "written");
+    check("Near [Red Ca tail! end");
+    assert.equal(writer.commands.redo().kind, "written");
+    check(result.replace("tail", "tail!"));
+  });
+}
+
 function offeredCount(copy: Copy, phrase: string, cells: readonly Cell[] = ["visual", "narration"]): number {
   return copy.document().rows.reduce((sum, row) => sum + cells.reduce((count, cell) =>
     count + tagOccurrences(cellOf(String((cell === "visual" ? row.visualText : row.audioText) ?? "")), phrase).length, 0), 0);

@@ -1,0 +1,30 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);window.choice=()=>Q('#tag-ghost.is-visible .is-on .tag-sample')?.textContent;F.openFile(new File([JSON.stringify({schema:2,title:'Typed choice',paragraphsDecided:true,rows:[{id:'r1',audioText:'Near ',visualText:'Near [C'},{id:'r2',audioText:'Second',visualText:'a'}],productionTags:['Camera','Camper'].map((name,i)=>({id:'t_'+i,cat:'prop',name,owner:'',notes:'',status:'needed'}))})],'choice.splitpage'));true
+wait F.state().title==='Typed choice'
+eval S.enter()
+wait S.read().peer!==null
+eval S.nativePeer.join('r2','r1',' ')
+wait S.read().app.rows.length===1 && S.read().app.rows[0].visualText==='Near [C<br>a'
+eval S.nativePeer.replaceAll([{row:'r1',cell:'visual',start:7,end:8,projected:true}],'')
+wait S.read().app.rows[0].visualText==='Near [Ca'
+click #btn-write
+wait W.on()
+eval W.openVisual('r1')
+wait Q('.wr-flow-visual-text') && !Q('.wr-flow-visual-box').hidden
+caret .wr-flow-visual-text
+press m
+wait choice()==='Camera'
+key ArrowDown
+expect choice()==='Camper'
+eval S.nativePeer.type('r1',0,'Look ','visualText')
+wait S.read().app.rows[0].visualText==='Look Near [Cam'
+expect choice()==='Camper'
+key Tab
+eval window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.tagged=()=>S.read().app.rows[0].visualText.includes('data-tag-name="Camper"');true
+wait tagged() && agree()
+expect S.read().app.rows.length===1 && S.read().app.rows[0].audioText.endsWith('Second') && getSelection().isCollapsed
+key ctrl KeyZ
+wait S.read().app.rows[0].visualText==='Look Near [Cam' && agree()
+key ctrl KeyY
+wait tagged() && agree()
