@@ -499,9 +499,11 @@ function mountWriterFindEvents() {
   }
   function escape(event: KeyboardEvent) {
     if (event.key !== "Escape" || event.isComposing) return;
+    if (document.activeElement?.closest("#writer-doc")) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    leaveFindAtMatch();
+    if (document.activeElement?.closest(".wr-flow-visual-text")) closeFindBar();
+    else leaveFindAtMatch();
   }
   const button = document.getElementById("find-visuals");
   button?.addEventListener("click", toggleFindVisuals);
