@@ -17,7 +17,7 @@ import { cellSelection, setCellSelection } from "../features/common/cell-selecti
 import { openCommentsPanel, restoreConflictValue } from "../features/comments/comments.ts";
 import { blobStore, createMemoryBackend, setBackend } from "../adapters/storage/02c-blobs.ts";
 import { createHeldFetch, createHeldImageDecode } from "./_m4-matrix.mjs";
-import { moveGallerySlot, rowSlots } from "../core/document/gallery.ts";
+import { galleryFullText, MAX_MORE, moveGallerySlot, rowSlots } from "../core/document/gallery.ts";
 import { closeAnnotator, openAnnotator } from "../features/gallery/annotate.ts";
 import { closeGalleryOverlay, openGalleryOverlay } from "../features/gallery/overlay.ts";
 import { createNativeEditorRecords } from "../bootstrap/wiring/native-shared-records.ts";
@@ -680,6 +680,25 @@ for (const change of ["peer", "caret", "storage", "held"]) test("captioned pictu
   finally { release?.(); }
   assert.deepEqual(hook.read(), before);
   if (change === "caret") assert.deepEqual(cellSelection(target), { from: 4, to: 4 });
+  assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
+});
+
+test("captioned picture paste into a full beat explains the gallery limit without changing text", async t => {
+  const moreImages = Array.from({ length: MAX_MORE }, (_, i) => ({
+    imageRef: { ...ref("b"), sha256: i.toString(16).padStart(64, "0") }
+  }));
+  const show = await enter(t, [], [{ id: "r1", audioText: "Hello", imageRef: ref("a"), moreImages }]);
+  fakeImageDecoder(t);
+  t.mock.method(pictures, "persist", async () => []);
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell("audioText");
+  target.focus();
+  setCellSelection(target, 1, 3);
+  const before = hook.read();
+  transfer("paste", target, [file()], "<strong>Desk</strong>");
+  await until(() => show.mock.callCount());
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [[galleryFullText("A.1", before.app.rows[0]), "warn"]]);
+  assert.deepEqual(hook.read(), before);
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
 

@@ -120,7 +120,7 @@ export function pasteNativeCaption(script: NativeScript, range: NativeTextRange,
       if (!recordBag(image) || typeof image.name !== "string") return "text";
       const ref = normalizeImageRef(image.ref);
       if (!ref) return "text";
-      if (addGalleryPicture(gallery, ref, image.name) === -1) return "full";
+      if (addGalleryPicture(gallery, ref, image.name) === -1) return "gallery-full";
     }
     return replaceGallery(script, target.beat, gallery).kind === "refused" ? "range" : undefined;
   } });

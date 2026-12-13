@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
+import { rowSlots } from "../../../../src/core/document/gallery.ts";
 import { convertGalleryHead, galleryReturnStatus } from "../../../../src/adapters/collab/native/convert-gallery.ts";
 import { encodeNativeGallery } from "../../../../src/adapters/collab/native/gallery.ts";
 import { diffNativeSnapshots } from "../../../../src/adapters/collab/native/history-diff.ts";
@@ -90,7 +91,7 @@ for (const items of [false, true]) test("a caption and pictures commit together 
   const pasted = peer.document();
   assert.equal(pasted.rows[0]?.audioText, "oDeske");
   assert.deepEqual(pasted.rows[0]?.imageRef, picture(1));
-  assert.deepEqual(pasted.rows[0]?.moreImages?.[0]?.imageRef, picture(2));
+  assert.deepEqual(rowSlots(pasted.rows[0])[1]?.ref, picture(2));
   const fresh = session(state(peer.ydoc), 1103);
   t.after(() => fresh.close());
   assert.deepEqual(fresh.document(), pasted);

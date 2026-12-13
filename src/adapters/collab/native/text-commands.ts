@@ -73,7 +73,7 @@ export interface NativeRangeData {
   readonly seen: ReadonlyMap<number, number>;
 }
 
-export type NativeRefusal = "missing" | "range" | "text" | "busy" | "closed" | "full";
+export type NativeRefusal = "gallery-full" | "missing" | "range" | "text" | "busy" | "closed" | "full";
 
 export type NativeAnchoring =
   | { readonly kind: "anchored"; readonly range: NativeTextRange }

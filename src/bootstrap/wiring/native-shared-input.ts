@@ -7,6 +7,7 @@ import type { ReportPort } from "../../application/session/ports.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { addBeatCommand, isBlankBeat, swapBeatsCommand } from "../../application/commands/rows.ts";
+import { galleryFullText } from "../../core/document/gallery.ts";
 import { sceneBeforeBeat, sceneForBeat, scenesInOrder, storedSceneName } from "../../core/document/scenes.ts";
 import type { SceneDocument } from "../../core/document/scenes.ts";
 import { titleInsertion } from "../../core/document/file-title.ts";
@@ -1930,7 +1931,13 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const step = pictures
       ? native.commands.pasteCaption.withSelection(backward ?? range ?? before, range ?? before, insert, pictures, editAttribution())
       : native.commands.replaceText.withSelection(backward ?? range ?? before, range ?? before, insert, editAttribution());
-    if (step.result.kind === "recovery") { refuseCommand(step.result.reason); return; }
+    if (step.result.kind === "recovery") {
+      if (step.result.reason === "gallery-full") {
+        const number = documentReader.numbering().beats[beat]?.full ?? "";
+        notices.show(galleryFullText(number, documentReader.current()?.rows.find(row => row.id === beat)), "warn");
+      } else refuseCommand(step.result.reason);
+      return;
+    }
     if (step.result.kind === "unchanged") return;
     if (arm) cutNonce = arm.nonce;
     if (consume) cutNonce = null;
