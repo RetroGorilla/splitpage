@@ -121,6 +121,21 @@ for (const [a, b] of [[2, 3], [3, 2]] as const) {
   });
 }
 
+test("splitting rejoined sections keeps the new suffix together across three source fields", t => {
+  const writer = noticeCopy(seed("Wide", "shot", "now"), 2);
+  t.after(writer.close);
+  assert.equal(writer.commands.joinRow("C", "B", " ").kind, "written");
+  assert.equal(writer.commands.joinRow("B", "A", " ").kind, "written");
+  const child = split(writer, 2);
+  assert.equal(writer.commands.joinRow(child, "C", " ").kind, "written");
+  assert.deepEqual(text(writer), ["Wi<br>de<br>shot<br>now"]);
+  split(writer, 1);
+  assert.deepEqual(text(writer), ["W", "i<br>de<br>shot<br>now"]);
+  reopens(writer);
+  assert.equal(writer.commands.undo().kind, "written");
+  assert.deepEqual(text(writer), ["Wi<br>de<br>shot<br>now"]);
+});
+
 test("a split child remains editable after moving it and removing the original beat", t => {
   const writer = noticeCopy(seed(), 2);
   t.after(writer.close);

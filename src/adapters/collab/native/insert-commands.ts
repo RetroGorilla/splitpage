@@ -3,7 +3,8 @@ import { normalizeBeatLength, rowStatusId } from "../../../core/document/timing.
 import { cellLength } from "../../../core/text/runs.ts";
 import { nativeGalleryEncoder } from "./gallery-items.ts";
 import { nativeBeatEntries } from "./convert.ts";
-import { nativeCellView, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import { NATIVE_BROLL_SOURCE } from "./broll-claims.ts";
+import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import type { NativeSavedBeat } from "./pending-edits.ts";
 import { isValidNativeRank, nativeRankBetween, NativeRankError } from "./rank.ts";
@@ -12,7 +13,7 @@ import { copyRecordValue } from "./record-values.ts";
 import { transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import { encodeNativeEditStamp, nativeAvailability, nativeFlowPieces, nativeSeparatorWrites, planNativeSeparatorEdit, writeNativeEditStamp } from "./text-commands.ts";
-import type { NativeEditStamp, NativeRefusal, NativeSeparatorEdits } from "./text-commands.ts";
+import type { NativeEditStamp, NativeLivePiece, NativeRefusal, NativeSeparatorEdits } from "./text-commands.ts";
 import { decodeNativeValue, mintNativeId, nativeWellFormed, recordBag } from "./values.ts";
 
 export type NativePutBackBeat = Pick<NativeSavedBeat, "id" | "placement" | "narration" | "visual" | "fields">;
@@ -161,6 +162,49 @@ function adjacent(script: NativeScript, beat: string, side: "above" | "below", v
   return () => nativeAdjacentPlacement(script, order, at);
 }
 
+function joinMember(item: NativeDeltaItem) {
+  const join = item.attributes?.visualJoin;
+  return join && typeof join === "object" && "member" in join && typeof join.member === "string" ? join.member : null;
+}
+
+// why: removing just the visible claim would reveal a peer's copy of the same label or generated separator
+function foldedCuts(selected: readonly NativeLivePiece[]) {
+  const groups = new Map<Y.Text, { labels: Set<string>; joins: Set<string> }>();
+  for (const { text, start, items, from, until } of selected) {
+    if (from === until) continue;
+    const group = groups.get(text) ?? { labels: new Set<string>(), joins: new Set<string>() };
+    let offset = start;
+    for (const item of items) {
+      if (offset >= until) break;
+      if (offset >= from) {
+        const id = typeof item.insert === "string" ? undefined : item.insert[NATIVE_BROLL_SOURCE];
+        if (typeof id === "string") group.labels.add(id);
+        const member = joinMember(item);
+        if (member) group.joins.add(member);
+      }
+      offset += nativeItemLength(item);
+    }
+    if (group.labels.size || group.joins.size) groups.set(text, group);
+  }
+  const cuts: { at: number; apply: () => void }[] = [];
+  for (const [text, group] of groups) {
+    const items = text.toDelta() as NativeDeltaItem[], gaps = new Set<string>();
+    let offset = 0;
+    for (const item of items) {
+      const at = offset, length = nativeItemLength(item);
+      offset += length;
+      if (selected.some(piece => piece.text === text && at >= piece.from && at < piece.until)) continue;
+      const { insert } = item, gap = item.attributes?.[NATIVE_BROLL_GAP], member = joinMember(item);
+      const id = typeof insert === "string" ? undefined : insert[NATIVE_BROLL_SOURCE];
+      if (typeof insert !== "string" && typeof id === "string" && group.labels.has(id) && typeof insert.k === "string") {
+        gaps.add(insert.k);
+      } else if (!(typeof gap === "string" && gaps.has(gap)) && !(member && group.joins.has(member))) continue;
+      cuts.push({ at, apply: () => text.delete(at, length) });
+    }
+  }
+  return cuts;
+}
+
 function planVisualCut(script: NativeScript, beat: string, from: number, to: number, end: number) {
   const seams = script.reader.projectedSeams(beat, true);
   const before = seams.find(item => item.start < from && from <= item.end);
@@ -172,12 +216,16 @@ function planVisualCut(script: NativeScript, beat: string, from: number, to: num
   if (planNativeSeparatorEdit(script, edits, beat, true, start, end, false) === null) return null;
   const writes = nativeSeparatorWrites(edits);
   if (!writes) return null;
-  const changes: { at: number; apply: (id: string) => void }[] = [];
+  const changes: { at: number; apply: (id: string) => void }[] = foldedCuts(selected);
   for (const { text, from: at, until, items } of selected) {
     if (nativeCellView(items).unknown) return null;
     if (until > at) changes.push({ at, apply: () => text.delete(at, until - at) });
   }
   const joined = seams.length || script.reader.visualCells(beat).length > 1 ? { group: beat, cut: to } : null;
+  const owners = new Map<readonly NativeDeltaItem[], string>();
+  if (joined) for (const { id } of script.reader.rowMembers(beat)) {
+    for (const cell of script.reader.visualCells(id)) owners.set(cell.items, id);
+  }
   let part = 0;
   const seen = new Set<readonly NativeDeltaItem[]>();
   for (const { text, items, from: at } of suffix) {
@@ -185,7 +233,8 @@ function planVisualCut(script: NativeScript, beat: string, from: number, to: num
     seen.add(items);
     if (nativeCellView(items).unknown) return null;
     const index = part++;
-    changes.push({ at, apply: v => text.insertEmbed(at, index ? { v, ...joined, part: index } : { v, ...joined }, {}) });
+    const context = joined && { ...joined, parent: owners.get(items) };
+    changes.push({ at, apply: v => text.insertEmbed(at, index ? { v, ...context, part: index } : { v, ...context }, {}) });
   }
   // why: a generated join separator disappears when its right member empties
   for (const { start, end, glue, member } of seams) {

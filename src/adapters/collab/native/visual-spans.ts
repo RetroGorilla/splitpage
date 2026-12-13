@@ -7,6 +7,7 @@ interface Section {
   readonly beat: string;
   readonly source: string;
   readonly group: string;
+  readonly parent: string;
   readonly cut: number;
   readonly text: Y.Text;
   readonly part: number;
@@ -29,14 +30,15 @@ function foldedJoins(stored: readonly NativeDeltaItem[]) {
 
 function sections(source: string, text: Y.Text, stored: readonly NativeDeltaItem[]): Section[] {
   const items = foldedJoins(stored), spans: Section[] = [];
-  let beat = source, group = source, cut = 0, part = 0, start = 0, index = 0, first = 0;
+  let beat = source, group = source, parent = "", cut = 0, part = 0, start = 0, index = 0, first = 0;
   for (const [i, item] of items.entries()) {
     const marker = item.insert;
     if (typeof marker !== "string" && typeof marker.v === "string" && marker.v && marker.v !== source
       && (marker.part === undefined || typeof marker.part === "number" && Number.isSafeInteger(marker.part) && marker.part > 0)) {
-      spans.push({ beat, source, text, group, cut, part, start, end: index, items: items.slice(first, i) });
+      spans.push({ beat, source, text, group, parent, cut, part, start, end: index, items: items.slice(first, i) });
       beat = marker.v;
       group = typeof marker.group === "string" ? marker.group : source;
+      parent = typeof marker.parent === "string" ? marker.parent : source;
       cut = typeof marker.cut === "number" ? marker.cut : 0;
       part = marker.part ?? 0;
       start = index + 1;
@@ -44,11 +46,11 @@ function sections(source: string, text: Y.Text, stored: readonly NativeDeltaItem
     }
     index += nativeItemLength(item);
   }
-  spans.push({ beat, source, text, group, cut, part, start, end: index, items: first ? items.slice(first) : items });
+  spans.push({ beat, source, text, group, parent, cut, part, start, end: index, items: first ? items.slice(first) : items });
   // why: cuts in earlier joined members can all claim the same tail. It follows the last cut in reading order.
   for (let i = 1; i < spans.length; i++) {
     const previous = spans[i - 1], current = spans[i];
-    if (!previous || !current || previous.items.length || previous.group !== current.group
+    if (!previous || !current || previous.items.length || previous.group !== current.group || previous.parent !== current.parent
       || !previous.part && !current.part || previous.cut <= current.cut) continue;
     spans[i - 1] = { ...previous, beat: current.beat, part: current.part, cut: current.cut };
     spans[i] = { ...current, beat: previous.beat, part: previous.part, cut: previous.cut };
