@@ -1054,6 +1054,35 @@ test("Split: whole beat paste can import a person whose source ID was retired in
   assert.equal(app().people.length, 0);
 });
 
+test("Split: a copied shot can be pasted after its beat and shot record were removed", async t => {
+  const line = '<span class="broll-key" data-broll-id="bsA" contenteditable="false">B-roll:</span> gulls';
+  const f = await enter(t, { rows: [source[0], { ...source[1], visualText: line }, source[2]],
+    brollShots: [{ id: "bsA", name: "gulls", origin: "script", notes: "Dusk", status: "shot" }] });
+  const payload = buildBeatPayload(app(), ["r2"], {});
+  written(f.peer.commands.removeRows(["r2"]));
+  written(f.peer.commands.changeRegistry({ kind: "remove", collection: "shots", ids: ["bsA"] }));
+  send(f.peer, f.native);
+  await Promise.resolve();
+  agree(f, ["abcdef", "Third"]);
+  assert.deepEqual(app().brollShots, []);
+  const before = structuredClone(app());
+  pasteClippedBeats(f.place("r3", 0), payload);
+  agree(f, ["abcdef", "Third", "Other"]);
+  const pasted = structuredClone(app());
+  assert.equal(pasted.brollShots.length, 1);
+  const shot = pasted.brollShots[0];
+  assert.notEqual(shot.id, "bsA");
+  assert.equal(shot.notes, "Dusk");
+  assert.equal(pasted.rows.at(-1).visualText, line.replace("bsA", shot.id));
+  history(document.body);
+  agree(f, ["abcdef", "Third"]);
+  assert.deepEqual(app(), before);
+  history(document.body, true);
+  agree(f, ["abcdef", "Third", "Other"]);
+  assert.deepEqual(app(), pasted);
+  assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), pasted);
+});
+
 test("Split: whole beat paste brings an outside B-roll shot and its details into the shared list", async t => {
   const f = await enter(t);
   const payload = buildBeatPayload(app(), ["r3"], {});

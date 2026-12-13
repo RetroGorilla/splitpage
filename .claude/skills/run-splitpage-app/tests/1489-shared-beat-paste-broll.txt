@@ -27,4 +27,17 @@ eval select('a')
 expect clip('paste',cut)
 wait same()&&rows().length===4&&shots().length===3
 expect new Set(shots().map(shot=>shot.id)).size===3&&rows()[1].visualText.includes(shots()[2].id)
+eval S.nativePeer.removeBeat(rows().find(row=>row.visualText.includes('bsA')).id)
+wait same()&&rows().length===3
+eval S.nativePeer.registry({kind:'remove',collection:'shots',ids:['bsA']})
+wait same()&&shots().length===2&&!shots().some(shot=>shot.id==='bsA')
+eval window.retired=JSON.stringify(S.read().app);select('a')
+expect clip('paste',data)
+wait same()&&rows().length===4&&shots().length===3
+expect new Set(shots().map(shot=>shot.id)).size===3&&shots()[2].id!=='bsA'&&shots()[2].notes==='Dusk'&&rows()[1].visualText.includes(shots()[2].id)
+eval window.restored=JSON.stringify(S.read().app)
+key ctrl KeyZ
+wait same()&&JSON.stringify(S.read().app)===retired
+key ctrl KeyY
+wait same()&&JSON.stringify(S.read().app)===restored
 eval S.leave()
