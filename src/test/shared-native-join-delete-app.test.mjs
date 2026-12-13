@@ -242,6 +242,66 @@ for (const name of ["Writer", "Split"]) {
     assert.deepEqual(hook.leave(), { ok: true });
   });
 
+  for (const from of [0, 6]) for (const gesture of ["Delete", "Cut", "Replace", "Replace All"]) {
+    test(name + ": " + gesture + " keeps the separator outside a whole member at " + from, async t => {
+      const warn = await enterJoined(t, "abc", "def", ["", ""], " / ");
+      const editor = openEditor(t, name), to = from + 3;
+      const expected = from ? "abc / " : " / def";
+      if (gesture.startsWith("Replace")) {
+        assert.equal(appActions.invoke("find", "menu").kind, "ran");
+        const field = document.getElementById("find-input");
+        field.value = from ? "def" : "abc";
+        field.dispatchEvent(new window.Event("input", { bubbles: true }));
+        document.getElementById("replace-input").value = "";
+        document.getElementById(gesture === "Replace All" ? "find-replace-all" : "find-replace").click();
+        document.getElementById("find-close").click();
+        document.activeElement?.blur();
+      } else if (gesture === "Cut") {
+        editor.select(from, to);
+        const cut = new window.Event("cut", { bubbles: true, cancelable: true }), data = new Map();
+        Object.defineProperty(cut, "clipboardData", { value: { setData: (kind, value) => data.set(kind, value) } });
+        assert.equal(editor.surface().dispatchEvent(cut), false);
+        assert.equal(data.get("text/plain"), from ? "def" : "abc");
+      } else {
+        erase(editor, from, to);
+        await delay(55);
+      }
+      await expectText(editor, expected);
+      assert.equal(press(gesture.startsWith("Replace") ? { surface: () => document.body } : editor, "z", true), true);
+      await expectText(editor, "abc / def");
+      assert.deepEqual(editor.selection(), [from, to]);
+      assert.equal(press(editor, "y", true), true);
+      await expectText(editor, expected);
+      assert.deepEqual(editor.selection(), [from, from]);
+      assert.deepEqual(warn.mock.calls.map(call => call.arguments[1]), gesture === "Replace All" ? ["ok"] : []);
+    });
+  }
+
+  for (const from of [0, 4]) test(name + ": cutting a whole member leaves the Visual break at " + from, async t => {
+    const warn = await enterJoined(t, "ab", "cd", ["abc", "def"]);
+    if (name === "Writer") {
+      openEditor(t, name);
+      writerControls().writerFlowControl().openVisual("r1");
+    }
+    const surface = () => document.querySelector(name === "Writer" ? ".wr-flow-visual-text"
+      : '#rows .cell-editable[data-id="r1"][data-field="visualText"]');
+    surface().focus();
+    setCellSelection(surface(), from, from + 3);
+    const cut = new window.Event("cut", { bubbles: true, cancelable: true }), data = new Map();
+    Object.defineProperty(cut, "clipboardData", { value: { setData: (kind, value) => data.set(kind, value) } });
+    assert.equal(surface().dispatchEvent(cut), false);
+    assert.equal(data.get("text/plain"), from ? "def" : "abc");
+    for (const key of ["", "z", "y"]) {
+      if (key) assert.equal(press({ surface }, key, true), true);
+      await Promise.resolve();
+      const { app, peer } = hook.read();
+      assert.deepEqual(app, peer);
+      assert.equal(app.rows[0].visualText, key === "z" ? "abc<br>def" : from ? "abc<br>" : "<br>def");
+      assert.deepEqual(cellSelection(surface()), { from, to: key === "z" ? from + 3 : from });
+    }
+    assert.equal(warn.mock.callCount(), 0);
+  });
+
   test(name + ": a current deletion inside a joined member remains undoable", async t => {
     const first = "abcd", second = "ef";
     const warn = await enterJoined(t, first, second);

@@ -1,0 +1,40 @@
+open
+viewport 1280 720
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.S=window.__sharedTest;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);F.openFile(new File([JSON.stringify({schema:2,title:'Joined deletion',paragraphsDecided:true,rows:[{id:'a',audioText:'abc',visualText:'Wide'},{id:'b',audioText:'def',visualText:'Close'}]})],'joined-deletion.splitpage'))
+wait F.state().title === 'Joined deletion'
+eval S.enter()
+wait S.read().peer && agree()
+eval S.nativePeer.join('b','a',' / ')
+wait S.read().app.rows.length===1 && agree()
+eval window.row=()=>S.read().app.rows[0];window.audio=()=>document.querySelector('#rows .row[data-id="a"] .audio-cell .cell-editable');window.visual=()=>document.querySelector('#rows .row[data-id="a"] .visual-cell .cell-editable');window.select=(cell,from,to)=>{cell.focus();getSelection().setBaseAndExtent(cell.firstChild,from,cell.firstChild,to);return true};select(audio(),0,3)
+expect row().audioText==='abc / def'
+key Delete
+wait row().audioText===' / def' && agree()
+key ctrl KeyZ
+wait row().audioText==='abc / def' && agree()
+expect getSelection().toString()==='abc'
+key ctrl KeyY
+wait row().audioText===' / def' && agree()
+key ctrl KeyZ
+wait row().audioText==='abc / def' && agree()
+eval select(visual(),0,4)
+key Delete
+wait row().visualText==='<br>Close' && agree()
+key ctrl KeyZ
+wait row().visualText==='Wide<br>Close' && agree()
+expect getSelection().toString()==='Wide'
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'a',offset:6},head:{kind:'beat',rowId:'a',offset:9}});document.dispatchEvent(new Event('selectionchange'));true
+key Delete
+wait row().audioText==='abc / ' && agree()
+expect W.selection().anchor.offset===6 && W.selection().head.offset===6
+key ctrl KeyZ
+wait row().audioText==='abc / def' && agree()
+expect W.selection().anchor.offset===6 && W.selection().head.offset===9
+key ctrl KeyY
+wait row().audioText==='abc / ' && agree()
+expect W.selection().anchor.offset===6 && W.selection().head.offset===6
+press X
+wait row().audioText==='abc / X' && agree()

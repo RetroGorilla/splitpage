@@ -36,7 +36,8 @@ function retainedKey(join: NativeJoinValue, visual: boolean, side: "left" | "rig
 
 export function retainNativeSeparator(record: Y.Map<unknown>, join: NativeJoinValue, visual: boolean, side: "left" | "right"): void {
   // why: undoing a clear on one side must not remove a concurrent clear's claim on the other side.
-  record.set(retainedKey(join, visual, side), true);
+  const key = retainedKey(join, visual, side);
+  if (record.get(key) !== true) record.set(key, true);
 }
 
 export function nativeSeparatorRetained(record: Y.Map<unknown>, join: NativeJoinValue, visual: boolean): boolean {

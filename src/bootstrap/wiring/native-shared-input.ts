@@ -466,7 +466,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   const headingCandidates = new Set<string>();
-  const refusedJoinedHeadings = new Map<string, string>();
   let pendingHeading: string | null = null;
   let draggingHeading = false;
 
@@ -681,7 +680,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       pendingHeading = null;
       draggingHeading = false;
       headingCandidates.clear();
-      refusedJoinedHeadings.clear();
       forgetEmptiedHeadings();
       clearMovePaint();
     };
@@ -942,7 +940,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (result.kind === "unchanged") restore(buffered);
       if (result.kind === "written") {
         lastWrite = at;
-        if (buffered.surface === writerNarration) refusedJoinedHeadings.delete(buffered.beat);
         const cuePoint = selection?.indices[2] ? result.selection?.[1] : null;
         if (cuePoint) markTypedCue(buffered.beat, cuePoint);
         const caret = cuePoint ?? result.caret;
@@ -1170,15 +1167,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (newline === -1 || head.offset <= newline) pendingHeading = beat;
   }
 
-  function refuseHeading(beat: string, html: string | null | undefined, reason: string): void {
-    if (reason === "joined") {
-      const shown = html ?? "";
-      if (refusedJoinedHeadings.get(beat) === shown) return;
-      refusedJoinedHeadings.set(beat, shown);
-    }
-    refuseCommand(reason);
-  }
-
   function writerAnchor(point: FlowPos) {
     if (point.kind === "heading") {
       const anchored = native.commands.anchorText({ beat: point.sceneId, cell: "name" }, point.offset);
@@ -1284,7 +1272,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const offset = keep?.head.kind === "beat" && keep.head.rowId === beat ? keep.head.offset : 0;
       const before = writerSelection(keep);
       const step = native.commands.finalizeHeading.withSelection(before, beat, offset, false);
-      if (step.result.kind === "refused") { refuseHeading(beat, native.narrationHtml(beat), step.result.reason); return; }
+      if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
       if (step.result.kind !== "written") return;
       const { heading, consumed, beat: landing, notice } = step.result;
       const remap = (point: FlowPos) => point.kind !== "beat" || point.rowId !== beat ? point
@@ -1312,7 +1300,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     return leaveHeadingLine(false, beforeEdit);
   }
 
-  function structureCaret(cell: Element, selected = false, tag = false, joined = false) {
+  function structureCaret(cell: Element, selected = false, tag = false, joined = false, heading = false) {
     const refusal = admissionRefusal();
     if (refusal) { refuseCommand(refusal); return null; }
     const directed = readSelection(cell, document.getSelection());
@@ -1343,6 +1331,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         captured: joined, joined: backward ? { anchor: joined.before.head, head: joined.before.anchor } : joined.before };
     }
     const point = at(offset, offset !== to);
+    if (heading && !point && offset === to && selection.from === selection.to && surface === writerNarration && headingCandidates.has(beat)
+      && documentReader.read(doc => doc && pendingHeadingRow(doc, beat))) {
+      const before = native.anchorProjectedCaret(beat, false, offset);
+      if (before) return { beat, offset, endOffset: to, before, surface, html, range: null, backward: null };
+    }
     const before = point && anchor(point);
     if (!point || !before) { session.refuse(STALE); return null; }
     if (offset === to) {
@@ -1421,16 +1414,16 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (draft?.composing) { refuseCommand(PENDING); return; }
     const shown = writer ? documentReader.current() : null;
     const visual = visualTextSurface.cellAt(cell) === cell;
-    const caret = structureCaret(cell, true, visual, visual);
+    const caret = structureCaret(cell, true, visual, visual, writer);
     if (!caret) return;
     if (caret.surface === writerNarration && !caret.range && headingCandidates.has(caret.beat)) {
       if (!paintIsCurrent()) { refuseCommand(STALE); return; }
       const step = native.commands.finalizeHeading.withSelection(caret.before, caret.beat, caret.offset, true);
-      if (step.result.kind === "refused") { refuseHeading(caret.beat, caret.html, step.result.reason); return; }
+      if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
       if (step.result.kind === "written") {
         const { beat, offset, notice } = step.result;
         if (pendingHeading === caret.beat) pendingHeading = null;
-        step.recordAfter(caretAnchor(beat, offset));
+        step.recordAfter(native.anchorProjectedCaret(beat, false, offset));
         publish();
         const fresh = writerNarration.cell(beat);
         if (fresh) writerNarration.place(fresh, beat, offset, offset, true);
@@ -1530,18 +1523,21 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (!range) return;
       const live = native.resolveTextSelection(range);
       if (!live || !unchanged?.()) { session.refuse(STALE); return; }
-      const { anchor, head } = live;
+      const offsets = range.target.cell === "visual" ? shownVisualSelection(live, beat) : {
+        from: native.narrationOffset(beat, range),
+        to: native.narrationOffset(beat, { from: range.to }, -1)
+      };
+      if (!offsets || offsets.from === null || offsets.to === null) { session.refuse(STALE); return; }
       if (href) {
         const step = native.commands.formatText.withSelection(backward ?? range, range, { kind: "link", href });
         if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
         if (step.result.kind === "written") {
-          step.recordAfter({ target: range.target, from: range.to, to: range.to });
+          step.recordAfter(native.anchorProjectedCaret(beat, range.target.cell === "visual", offsets.to));
           publish();
         }
       }
-      const offsets = range.target.cell === "visual" ? shownVisualSelection(live, selected.beat) : { from: anchor.offset, to: head.offset };
-      const fresh = surface.cell(selected.beat);
-      if (fresh && offsets) surface.place(fresh, selected.beat, href || backward ? offsets.to : offsets.from,
+      const fresh = surface.cell(beat);
+      if (fresh) surface.place(fresh, beat, href || backward ? offsets.to : offsets.from,
         !href && backward ? offsets.from : offsets.to, false);
     });
   }
@@ -1938,7 +1934,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (consume) cutNonce = null;
     if (!line && surface === writerNarration && offset < HEADING_MARKER.length) {
       headingCandidates.delete(beat);
-      refusedJoinedHeadings.delete(beat);
       if (pendingHeading === beat) pendingHeading = null;
     }
     const visual = before.target.cell === "visual";

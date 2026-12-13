@@ -250,8 +250,8 @@ waits for a new caret. App stop and entry rollback release any active wait.
 | Peer text inside a Writer composition replacement | A composition replacement removes a co-writer's character that arrived inside the replaced selection before the editor painted it. Replacing `bc` in `abcd` with `β` after a peer inserts `X` between `b` and `c` leaves `aβd` on both copies. Undo restores `abXcd`. | [Native caller tests](../../src/test/shared-native-callers-mapped-app.test.mjs) |
 | Split shortcut after an unseen structural edit | Alt+Enter or Ctrl+Enter can warn once when a peer split or join changes the target or insertion gap. The person's buffered letters settle and the peer's structure remains. After placing a new selection, the person can press again. | [Native caller tests](../../src/test/shared-native-callers-mapped-app.test.mjs), [pending-structure tests](../../src/test/shared-native-pending-structure-app.test.mjs) |
 | Alt+Arrow on a live narration beat | Alt+Up and Alt+Down move an addressable beat and preserve its narration caret. The legacy shared editor refused the gesture. On the first beat, Alt+Up stays quiet at the top boundary and settles buffered typing (see [Slice 8 editor decisions](#slice-8-editor-decisions)). | [Native caller tests](../../src/test/shared-native-callers-mapped-app.test.mjs), [native undo tests](../../src/test/shared-native-undo-app.test.mjs), [native Audio refusal matrix](../../src/test/shared-native-split-audio-refusals-app.test.mjs), [native suite 1005](../../.claude/skills/run-splitpage-app/tests/1005-shared-native-split-audio-refusals.txt) |
-| Writer Markdown undo | After undoing the conversion of typed `# Intro`, native undo removes `Intro` and then `# ` in separate steps. Standalone removes the typed line in one step. | [#1687](https://github.com/RetroGorilla/splitpage/pull/1687) |
-| Writer Markdown in a joined row | Enter on a pending heading leaves the text and caret in place and warns once for the unchanged candidate. | [#1687](https://github.com/RetroGorilla/splitpage/pull/1687) |
+| Writer Markdown undo | With separate keypresses, both modes undo the conversion of `# Intro`, then remove `Intro`, then `# `. When a script dispatches all the input events synchronously in one turn, solo editing records the typed line as one change. | [Browser keypresses](../../.claude/skills/run-splitpage-app/tests/1500-writer-markdown-word-undo.txt), [Synchronous input](../../src/test/shared-native-undo-app.test.mjs) |
+| Writer Markdown in a joined row | Enter turns the words before the caret into a heading, even when they span joined beats. The remaining narration keeps its part of the separator and the beat keeps its Visual. Leaving a complete heading line can move the heading to the following beat. | [Joined heading checks](../../.claude/skills/run-splitpage-app/tests/1499-shared-writer-joined-heading.txt) |
 | Concurrent Writer Markdown conversion | Two conversions of the same line can leave two stored headings and one visible title. Text that survives only in the other title is hidden. This can be the suffix after the earlier Enter position, or letters one writer added before converting. | [#1687](https://github.com/RetroGorilla/splitpage/pull/1687) |
 | Undo after typing and forward Deletes | In Writer and Split, start with `a\|bcd`, type `Z`, then forward-delete `b` and `c`. The first undo restores `aZ\|bcd` and the second restores `a\|bcd`. The legacy shared editor restored `abc\|d` in one undo. | [Native app tests](../../src/test/shared-native-measure-undo-mapped-app.test.mjs) |
 | Cross-beat text | In Writer, selections can span beats and headings for cut, paste, typing, deletion, formatting, and Enter. | [Writer edit comparisons](../../tests/adapters/collab/native/writer-edit.test.ts) |
@@ -981,10 +981,12 @@ same occurrence, and a new join starts with fresh separators. Older edges withou
 target and original glue as their identity. The maintainer confirmed that collaborators will use the current client
 for this format.
 
-When Edit tag clears a mention next to a visible separator, the edge retains that separator even if a
-member becomes empty. The two sides record separate flags under the existing separator key prefix for
-that join occurrence. Both writers still see a single separator, and undoing a clear on one side leaves
-the other side's flag intact. Editing the separator itself still sets its text, including the empty string.
+When a deletion, Cut, Find replacement with empty text or Edit tag clears a member, the joined edge
+retains the unselected part of each visible separator. A partial deletion touching a separator also
+retains it because a peer can delete the remaining words offline. The two sides record separate flags
+under the existing separator key prefix for that join occurrence. Both writers still see a single
+separator, and undoing a clear on one side leaves the other side's flag intact.
+Editing the separator itself still sets its text, including the empty string.
 Older readers ignore the flags and may hide a separator next to an empty member.
 
 **Formatting.** Plain keys `b`, `i`, `u`, `s`, `hl`, `dir`, `cue`, `c:<commentId>`, `l:<url>`. A production tag is

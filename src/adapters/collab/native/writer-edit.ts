@@ -22,7 +22,7 @@ import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import { nativeRowRemoval } from "./structure-commands.ts";
-import { encodeNativeEditStamp, nativeAvailability, nativeFlowPieces, nativeSeparatorWrites, planNativeSeparatorEdit, writeNativeEditStamp } from "./text-commands.ts";
+import { encodeNativeEditStamp, nativeAvailability, nativeFlowPieces, nativeSeparatorWrites, planNativeDeletionEdges, planNativeSeparatorEdit, writeNativeEditStamp } from "./text-commands.ts";
 import type { NativeEditStamp, NativeLivePiece, NativeSeparatorEdits } from "./text-commands.ts";
 import { encodeNativeValue, mintNativeId, nativeWellFormed } from "./values.ts";
 
@@ -198,29 +198,12 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     if (leftSeam && !leftPiece) return null;
     const first = leftPiece ? { ...leftPiece, from: leftPiece.until } : pieces[0];
     const inserting = change.insert.some(chunk => chunk.runs.length > 0 || chunk.boundary !== undefined);
-    let separatorFrom = change.from, separatorTo = change.to, remainingPrefix = "";
-    if (!change.name && !change.visual && !inserting && change.from < change.to) {
-      const seams = reader.projectedSeams(change.id, false);
-      const left = seams.find(seam => seam.start < change.from && change.from <= seam.end);
-      const right = seams.find(seam => seam.start <= change.to && change.to < seam.end);
-      // why: projection hides a join when either side is emptied, so the surviving glue needs a text owner.
-      if (left && change.to === cellLength(reader.row(change.id)?.narration ?? [])) {
-        separatorFrom = left.start;
-        remainingPrefix = left.glue.slice(0, change.from - left.start);
-      }
-      if (right && change.from === 0) {
-        separatorTo = right.end;
-        const suffix = reader.narrationPieces(change.id, right.end, right.end + 1)[0];
-        const runs = prepareNativeRuns([{ text: right.glue.slice(change.to - right.start), marks: {} }]);
-        if (!suffix || !runs) return null;
-        splice(suffix.text, suffix.from, suffix.from, () => writeNativeRuns(script.doc, suffix.text, suffix.from, runs, null));
-      }
-    }
+    if (!change.name && !inserting) writes.push(...planNativeDeletionEdges(script, change.id, change.visual === true, change.from, change.to));
     const prefix = change.name ? "" : planNativeSeparatorEdit(script, separators, change.id, change.visual === true,
-      separatorFrom, separatorTo, inserting);
+      change.from, change.to, inserting);
     if (prefix === null) return null;
     const chunks: { boundary: string | undefined; heading: boolean | undefined; runs: NativePreparedRun[] }[] = [];
-    const leading = (leftSeam?.glue ?? "") + prefix + remainingPrefix;
+    const leading = (leftSeam?.glue ?? "") + prefix;
     if (leading) {
       const runs = prepareNativeRuns([{ text: leading, marks: {} }]);
       if (!runs) return null;
