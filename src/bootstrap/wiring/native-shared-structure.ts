@@ -9,10 +9,8 @@ import type { SharedDocumentSession } from "../../application/session/shared-ses
 import { sceneBeforeBeat, sceneFirstBeatId, sceneGroups, scenesInOrder, storedSceneName } from "../../core/document/scenes.ts";
 import type { SceneDocument } from "../../core/document/scenes.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
-import type { DocumentRow } from "../../core/document/validated.ts";
 import { joinWithPrevious } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowPos, FlowRange } from "../../core/flow/flow.ts";
-import { toHtml } from "../../core/text/html.ts";
 import { cellLength, projection } from "../../core/text/runs.ts";
 import { scriptCellOf } from "../richtext.ts";
 import { documentReader } from "./ports/document.ts";
@@ -98,13 +96,6 @@ export function createNativeEditorStructure({ native, session, input, publish, r
     return !!native.readBeat(beat)?.narration.some(run => run.atom || run.text);
   }
 
-  // why: removing a joined row removes only its visible head and its members return as rows (design, Joined row
-  // removal), so what a removal takes out is the head's own content
-  function headOnly(row: DocumentRow): DocumentRow {
-    const head = (native.readRow(row.id)?.members.length ?? 1) > 1 ? native.readBeat(row.id) : null;
-    return head ? { ...head.fields, id: row.id, visualText: toHtml(head.visual), audioText: toHtml(head.narration) } : row;
-  }
-
   return (intent: DocumentStructureIntent): CommandOutcome => {
     const owner = session(), typing = input();
     if (!owner || !typing) return { kind: "rejected", reason: "closed" };
@@ -117,6 +108,8 @@ export function createNativeEditorStructure({ native, session, input, publish, r
       const shownInsert = inserting ? documentReader.current() : null;
       const menu = inserting && !intent.focus && intent.id !== null ? typing.takeInsertMenuSelection() : null;
       const captured = moving || inserting ? menu?.narration ?? typing.captureMoveSelection() : null;
+      const selected = intent.kind === "remove-beats"
+        ? new Map(intent.ids.map(id => [id, native.readRow(id)?.members])) : null;
       const admission = owner.admit();
       if (admission?.kind === "failed") throw admission.error;
       if (admission) return admission.notified ? admission : owner.refuse(admission.reason);
@@ -178,10 +171,16 @@ export function createNativeEditorStructure({ native, session, input, publish, r
           const rows = before.rows.filter(row => wanted.has(row.id)), ids = rows.map(row => row.id);
           if (!wanted.size) return { kind: "noop" };
           if (ids.length !== wanted.size) return owner.refuse("missing");
-          if (intent.stage && !intent.stage({ ...before, rows: before.rows.map(row => wanted.has(row.id) ? headOnly(row) : row) }, ids)) {
-            return { kind: "noop" };
+          const members: string[] = [];
+          for (const id of ids) {
+            const seen = selected?.get(id), live = native.readRow(id)?.members;
+            if (!seen?.length || !live || seen.length !== live.length || seen.some((member, i) => member !== live[i])) {
+              return owner.refuse("native-selection-stale");
+            }
+            for (const member of live) members.push(member);
           }
-          step = native.commands.removeRows.withSelection(current?.range ?? anchor(ids[0] as string, 0), ids);
+          if (intent.stage && !intent.stage(before, ids, Object.freeze(members))) return { kind: "noop" };
+          step = native.commands.removeRows.withSelection(current?.range ?? anchor(ids[0] as string, 0), members);
           if (current && ids.includes(current.row)) after = null;
           break;
         }
