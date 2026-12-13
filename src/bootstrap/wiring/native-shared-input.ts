@@ -1311,7 +1311,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     const backward = directed.anchor > directed.head;
     const selection = { from: Math.min(directed.anchor, directed.head), to: Math.max(directed.anchor, directed.head) };
     if (!tag && touchesProtectedText(cell, selection)) { session.refuse(UNSUPPORTED); return null; }
-    const current = flushForInput(cell, selection, false);
+    const current = flushForInput(cell, selection, false, directed.anchor === directed.head);
     if (!current) return null;
     const beat = current.cell.getAttribute("data-id") ?? "";
     const row = documentReader.read(doc => doc?.rows.find(item => item.id === beat));
@@ -1331,7 +1331,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (joined && offset !== to) {
       const joined = native.captureJoinedRange(beat, visual, offset, to);
       if (joined) return { beat, offset, endOffset: to, before: joined.before.anchor, surface, html, range: null, backward: null,
-        joined: backward ? { anchor: joined.before.head, head: joined.before.anchor } : joined.before };
+        captured: joined, joined: backward ? { anchor: joined.before.head, head: joined.before.anchor } : joined.before };
     }
     const point = at(offset, offset !== to);
     const before = point && anchor(point);
@@ -1452,8 +1452,19 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
         return;
       }
     }
-    const selected = structureCaret(cell, true);
+    const selected = structureCaret(cell, true, false, true);
     if (!selected) return;
+    if (selected.joined) {
+      const { surface, beat, offset, endOffset, joined } = selected;
+      const step = native.commands.formatJoinedText.withSelection(joined, beat, surface === visualTextSurface, offset, endOffset, mark);
+      if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
+      if (step.result.kind === "unchanged") return;
+      step.recordAfter(joined);
+      publish();
+      const updated = surface.cell(beat), reverse = joined.anchor !== selected.before;
+      if (updated) surface.place(updated, beat, reverse ? endOffset : offset, reverse ? offset : endOffset, false);
+      return;
+    }
     if (!selected.range) {
       const fresh = selected.surface.cell(selected.beat);
       if (selected.surface === writerNarration) writerControls()?.writerFlowControl()?.formatAtCaret(mark);
@@ -1477,19 +1488,37 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
   }
 
   function linkText(cell: Element, button: Element): void {
-    const selected = structureCaret(cell, true);
+    const selected = structureCaret(cell, true, false, true);
     if (!selected) return;
-    const { range, backward, surface } = selected;
-    if (!range) { notices.show("Select some text inside one cell, then add a link.", "warn"); return; }
+    const { range, backward, surface, captured, joined, beat } = selected;
+    if (!range && !captured) { notices.show("Select some text inside one cell, then add a link.", "warn"); return; }
     const wrap = button.closest(".writer-bar") ?? surface.cell(selected.beat)?.closest(".field-wrap");
     const popover = wrap?.querySelector<HTMLElement>(".link-popover");
     if (!popover) return;
     closeLink?.();
-    const unchanged = native.captureTextIdentity(range);
+    const unchanged = range && native.captureTextIdentity(range);
     closeLink = openLinkPopover(popover, href => {
       closeLink = null;
       const refusal = admissionRefusal();
       if (refusal) { refuseCommand(refusal); return; }
+      if (captured && joined) {
+        const span = captured.locate();
+        if (!span) { session.refuse(STALE); return; }
+        const { start, end } = span;
+        if (href) {
+          const step = native.commands.formatJoinedText.withSelection(joined, beat, surface === visualTextSurface, start, end, "link", href);
+          if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
+          if (step.result.kind === "written") {
+            step.recordAfter(captured.before.head);
+            publish();
+          }
+        }
+        const fresh = surface.cell(beat);
+        const reverse = joined !== captured.before;
+        if (fresh) surface.place(fresh, beat, href || reverse ? end : start, href ? end : reverse ? start : end, false);
+        return;
+      }
+      if (!range) return;
       const live = native.resolveTextSelection(range);
       if (!live || !unchanged?.()) { session.refuse(STALE); return; }
       const { anchor, head } = live;
@@ -2331,7 +2360,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       if (!text) return;
     }
     const buffered = draft;
-    if (buffered && !buffered.deletion && insideDraft(buffered, cell, selection)) {
+    const correction = !isTitle && input.inputType === "insertReplacementText" && selection.from !== selection.to;
+    if (!correction && buffered && !buffered.deletion && insideDraft(buffered, cell, selection)) {
       reviseDraft(buffered, selection, text);
       preview(cell, selection, text);
       if (finishWriterMarkdown(buffered, text)) return;
@@ -2362,7 +2392,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (finishWriterMarkdown(anchored, text)) return;
     if (anchored.field === "audioText" && previewNarrationTags(input, current.cell)) return;
     if (text.endsWith(":") && anchored.field === "audioText") { finishTypedCue(anchored); return; }
-    if (anchored.field === "visualText" || anchored.marks.cmt?.length || atBatchBoundary(anchored)) {
+    if (correction || anchored.field === "visualText" || anchored.marks.cmt?.length || atBatchBoundary(anchored)) {
       const reason = finish();
       if (!reason && anchored.field === "visualText") {
         updateVisualWhoList(anchored.beat, input);
@@ -2856,8 +2886,8 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
       if (editableText && line) { inlineText(editableText, { kind: "line" }); return; }
       if (editableText && event.type === "copy") {
         const data = (event as ClipboardEvent).clipboardData;
-        const selected = structureCaret(editableText, true, true);
-        if (data && selected?.range) {
+        const selected = structureCaret(editableText, true, true, true);
+        if (data && (selected?.range || selected?.joined)) {
           if (!writeSharedTextCopy(data, sliceCell(scriptCellOf(selected.html ?? ""), selected.offset, selected.endOffset))) {
             refuseCommand(UNSUPPORTED);
           }

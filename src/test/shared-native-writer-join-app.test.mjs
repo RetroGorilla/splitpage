@@ -5,6 +5,7 @@ import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
+import { archiveAt } from "../core/document/archive.ts";
 import { beatPos } from "../core/flow/flow.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
@@ -67,8 +68,7 @@ function shape(doc) {
 
 function assertJoined(shared, standalone) {
   assert.deepEqual(standalone.comments.map(comment => comment.rowId), ["r1"]);
-  assert.deepEqual(shared.comments.map(comment => comment.rowId), ["r2"]);
-  assert.deepEqual({ ...shared, comments: shared.comments.map(comment => ({ ...comment, rowId: "r1" })) }, standalone);
+  assert.deepEqual(shared, standalone);
 }
 
 function send(from, to) {
@@ -224,6 +224,74 @@ function land(f) {
   f.writer.closeWriter();
   assert.deepEqual(listenerInventory(), f.baseline);
 }
+
+test("a shared comment follows the first visible anchor on import, restore and archive", async t => {
+  const source = structuredClone(SOURCE);
+  source.rows[0].visualText = anchor("C1", "earlier");
+  archiveAt(source, 0);
+  const { native } = await enter(t, source);
+  const check = (id, field) => {
+    const bytes = native.encodeState();
+    const opened = openNativeSession({ kind: "state", state: bytes }, { actor: "Reader", sanitize: sanitizeHtml });
+    try {
+      for (const session of [native, opened]) {
+        const [comment] = session.document().comments;
+        assert.deepEqual([comment.rowId, comment.field], [id, field]);
+      }
+      assert.deepEqual(native.encodeState(), bytes);
+    } finally { opened.close(); }
+  };
+  check("r2", "audioText");
+  const target = { kind: "editor-beat", id: "r1", field: "beatArchived" };
+  written(native.commands.clearField(target));
+  check("r1", "visualText");
+  written(native.commands.setField(target, true));
+  check("r2", "audioText");
+});
+
+test("deleting the highlighted words in a joined beat leaves the comment on the visible beat", async t => {
+  const { native } = await enter(t);
+  menuJoin("r2", "back");
+  const range = native.commands.anchorText({ beat: "r2", cell: "narration" }, 5, 8);
+  assert.equal(range.kind, "anchored");
+  written(native.commands.replaceText(range.range, []));
+  const doc = native.document();
+  assert.doesNotMatch(doc.rows[0].audioText, /cmt-anchor/);
+  assert.equal(doc.comments[0].rowId, "r1");
+  const opened = openNativeSession({ kind: "state", state: native.encodeState() }, { actor: "Reader", sanitize: sanitizeHtml });
+  t.after(opened.close);
+  assert.deepEqual(opened.document(), doc);
+  written(native.commands.undo());
+  assert.equal(native.document().comments[0].rowId, "r1");
+  written(native.commands.undo());
+  assert.equal(native.document().comments[0].rowId, "r2");
+});
+
+test("joined Visual comments follow the marked words on both copies and through reopening", async t => {
+  const source = structuredClone(SOURCE);
+  source.rows[1].visualText = "Close on " + anchor("V", "the mug");
+  source.comments.push({ ...source.comments[0], id: "C2", anchorId: "V", field: "visualText", quotedText: "the mug" });
+  const f = await enter(t, source);
+  const locations = session => session.document().comments.map(c => [c.id, c.rowId, c.field]);
+  const original = locations(f.native);
+  assert.deepEqual(original, [["C1", "r2", "audioText"], ["C2", "r2", "visualText"]]);
+  menuJoin("r2", "back");
+  await agree(f);
+  const bytes = f.native.encodeState();
+  const opened = openNativeSession({ kind: "state", state: bytes }, { actor: "Reader", sanitize: sanitizeHtml });
+  t.after(opened.close);
+  for (const session of [f.native, f.peer, opened]) {
+    assert.deepEqual(locations(session), [["C1", "r1", "audioText"], ["C2", "r1", "visualText"]]);
+  }
+  assert.deepEqual(f.native.encodeState(), bytes);
+  undoKey();
+  await agree(f);
+  assert.deepEqual(locations(f.native), original);
+  undoKey(true);
+  await agree(f);
+  assert.deepEqual(locations(f.native), locations(opened));
+  land(f);
+});
 
 for (const action of ACTIONS) {
   test(`Writer: ${action.name} joins as in standalone, keeps both visuals and is one undo step`, async t => {

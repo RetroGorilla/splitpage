@@ -1,0 +1,23 @@
+open
+viewport 1280 720
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.S=window.__sharedTest;window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);F.openFile(new File([JSON.stringify({schema:2,title:'Follow joined comment',paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha words here',visualText:'Wide'},{id:'b',audioText:'Bravo words.',visualText:'Close view'}]})],'shared-writer-comment.splitpage'))
+wait F.state().title === 'Follow joined comment'
+eval S.enter()
+wait S.read().peer && agree()
+eval window.cell=()=>document.querySelector('#rows .row[data-id="b"] .visual-cell .cell-editable');cell().focus();getSelection().setBaseAndExtent(cell().lastChild,0,cell().lastChild,5);true
+jsclick #rows .row[data-id="b"] .visual-cell button[data-cmd="comment"]
+wait !document.getElementById('comment-modal').hidden
+click #comment-body-editable
+type Visual note
+click #comment-post
+wait S.read().app.comments.length===1 && agree()
+eval window.loc=()=>document.querySelector('.comment-card .comment-loc')?.textContent;if(document.getElementById('comments-panel').hidden) document.querySelector('#btn-comments').click();true
+wait loc()?.includes('A.2') && loc()?.includes('Visual')
+eval S.nativePeer.join('b','a',' ')
+wait S.read().app.rows.length===1 && agree()
+expect S.read().peer.comments[0].rowId==='a' && S.read().app.comments[0].quotedText==='Close'
+expect loc()?.includes('A.1') && loc()?.includes('Visual')
+eval S.nativePeer.unjoin('b')
+wait S.read().app.rows.length===2 && agree()
+expect S.read().peer.comments[0].rowId==='b' && loc()?.includes('A.2')

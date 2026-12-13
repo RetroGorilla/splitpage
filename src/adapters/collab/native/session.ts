@@ -14,7 +14,7 @@ import {
 import type { NativeCommentTarget, NativeNewComment, NativeNewReply } from "./comment-commands.ts";
 import { convertToNativeScript } from "./convert.ts";
 import type { NativeConversionPorts } from "./convert.ts";
-import { changeNativeTag, completeNativeTypedTag, formatNativeCue, formatNativeText, labelNativeVisual } from "./format-commands.ts";
+import { changeNativeTag, completeNativeTypedTag, formatNativeCue, formatNativeJoinedText, formatNativeText, labelNativeVisual } from "./format-commands.ts";
 import { createNativeHeading, removeNativeHeading, renameNativeHeading, restoreNativeHeading } from "./heading-commands.ts";
 import { createFirstNativeBeat, insertNativeBeatAdjacent, putBackNativeBeat, splitNativeVisual } from "./insert-commands.ts";
 import { compareNativeOfflineNotice } from "./offline-notice.ts";
@@ -449,6 +449,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     deleteTitleInRun: bind((script: NativeScript, range: NativeTextRange, direction: -1 | 1, at: number, placement?: NativeTextPlacement) =>
       editNativeTitle(script, range, "", (target, live) => beforeDeletion(target, live, direction, at), false, undefined, placement), writing, false),
     formatText: bind(formatNativeText, adding),
+    formatJoinedText: bind(formatNativeJoinedText, adding),
     formatCue: bind(formatNativeCue, adding),
     labelVisual: bind(labelNativeVisual, adding),
     completeTypedTag: bind(completeNativeTypedTag, adding),

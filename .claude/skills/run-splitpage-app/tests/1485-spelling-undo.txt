@@ -1,0 +1,29 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Correct immediately',rows:[{id:'r1',audioText:'Say:'}]})],'correction.splitpage'))
+wait F.state().title === 'Correct immediately'
+eval window.correct=(target,cell)=>{const node=cell.firstChild;const range=new StaticRange({startContainer:node,startOffset:4,endContainer:node,endOffset:7});return target.dispatchEvent(new InputEvent('beforeinput',{bubbles:true,cancelable:true,inputType:'insertReplacementText',data:'the',targetRanges:[range]}))};window.audio=()=>document.querySelector('#rows .row[data-id="r1"] .audio-cell .cell-editable');audio().focus();getSelection().collapse(audio().firstChild,4);true
+type teh
+wait audio().textContent==='Say:teh'
+eval const a=audio();if(correct(a,a)){a.firstChild.replaceData(4,3,'the');getSelection().collapse(a.firstChild,7);a.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertReplacementText',data:'the'}))};true
+wait F.state().rows[0].audioText==='Say:the'
+key ctrl KeyZ
+wait F.state().rows[0].audioText==='Say:teh'
+key ctrl KeyY
+wait F.state().rows[0].audioText==='Say:the'
+key ctrl KeyZ
+wait F.state().rows[0].audioText==='Say:teh'
+key ctrl KeyZ
+wait F.state().rows[0].audioText==='Say:'
+eval S.enter()
+wait S.read().peer !== null
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'r1',offset:4},head:{kind:'beat',rowId:'r1',offset:4}})
+eval window.both=html=>['app','peer'].every(copy=>S.read()[copy].rows[0].audioText===html);const root=document.querySelector('#writer-doc');for(const data of 'teh')root.dispatchEvent(new InputEvent('beforeinput',{bubbles:true,cancelable:true,inputType:'insertText',data}));window.accepted=!correct(root,root.querySelector('.wr-beat'));true
+wait both('Say:the')
+expect accepted
+key ctrl KeyZ
+wait both('Say:teh')
+key ctrl KeyY
+wait both('Say:the')
