@@ -24,6 +24,7 @@ interface NativeStructurePorts {
   readonly native: ReturnType<typeof openNativeSession>;
   readonly session: () => SharedDocumentSession | null;
   readonly input: () => ReturnType<typeof mountNativeSharedInput> | null;
+  readonly paintedMembers: (id: string) => readonly string[];
   readonly publish: () => void;
   readonly report: ReportPort;
 }
@@ -72,7 +73,7 @@ function upperOf<Row extends { readonly id: string }>(rows: readonly Row[], id: 
   return at > 0 ? rows[at - 1] : undefined;
 }
 
-export function createNativeEditorStructure({ native, session, input, publish, report }: NativeStructurePorts) {
+export function createNativeEditorStructure({ native, session, input, paintedMembers, publish, report }: NativeStructurePorts) {
   function anchor(beat: string, offset: number, cell: "narration" | "visual" = "narration") {
     const result = native.commands.anchorText({ beat, cell }, offset);
     return result.kind === "anchored" ? result.range : null;
@@ -109,7 +110,7 @@ export function createNativeEditorStructure({ native, session, input, publish, r
       const menu = inserting && !intent.focus && intent.id !== null ? typing.takeInsertMenuSelection() : null;
       const captured = moving || inserting ? menu?.narration ?? typing.captureMoveSelection() : null;
       const selected = intent.kind === "remove-beats"
-        ? new Map(intent.ids.map(id => [id, native.readRow(id)?.members])) : null;
+        ? new Map(intent.ids.map(id => [id, paintedMembers(id)])) : null;
       const admission = owner.admit();
       if (admission?.kind === "failed") throw admission.error;
       if (admission) return admission.notified ? admission : owner.refuse(admission.reason);

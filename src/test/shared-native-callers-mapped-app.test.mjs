@@ -700,6 +700,27 @@ for (const cut of [false, true]) test("Split: a peer join during selected beat "
   assert.equal(f.notices().length, 1);
 });
 
+for (const cut of [false, true]) for (const pending of [false, true]) {
+  test("Split: an unseen join before selected beat " + (cut ? "Cut" : "Delete") + " keeps the unselected beat, pending typing " + pending, async t => {
+    const f = await enter(t);
+    const clipboard = captureCopy(t);
+    if (pending) assert.equal(input(f.place("r1", 6), "insertText", "!"), true);
+    if (!pending) document.activeElement?.blur();
+    selectBeats("r2");
+    written(f.peer.commands.joinRow("r3", "r2", " "));
+    send(f.peer, f.native);
+    if (pending) { await Promise.resolve(); document.activeElement?.blur(); }
+    assert.deepEqual(audio(app()).slice(1), ["Other", "Third"]);
+    assert.equal(key(document.body, cut ? "x" : "Delete", cut ? { ctrlKey: true } : {}), true);
+    await Promise.resolve();
+    assert.equal(clipboard.size, 0);
+    agree(f, [pending ? "abcdef!" : "abcdef", "Other Third"]);
+    assert.deepEqual(selectedIds(), ["r2"]);
+    assert.deepEqual(f.actions(), []);
+    assert.equal(f.notices().length, 1);
+  });
+}
+
 test("Split: a selected beat cut copies in the live order a peer move gives at admission", async t => {
   const f = await enter(t);
   const clipboard = captureCopy(t);

@@ -515,17 +515,22 @@ function runBeatCommand(command: Command) {
 }
 
 function takeOut(ids: string[], stage?: BeatRemovalStage) {
-  (ports as BeatSelectPorts).undo.breakCoalescing();
-  const before = (ports as BeatSelectPorts).undo.last();
-  const outcome = (ports as BeatSelectPorts).edits.run(removeBeatsCommand(ids, stage));
+  const given = ports as BeatSelectPorts;
+  given.undo.breakCoalescing();
+  // why: reading shared Undo flushes typing and can publish a peer join before removal captures the visible members
+  let before = given.sharing() ? null : given.undo.last();
+  const outcome = given.edits.run(removeBeatsCommand(ids, (live, taken, members) => {
+    before = given.undo.last();
+    return stage?.(live, taken, members) ?? true;
+  }));
   if (outcome.kind === "failed") throw outcome.error;
   if (outcome.kind !== "applied" && outcome.kind !== "committed") return REFUSED;
   sel = null;
   paint();
-  (ports as BeatSelectPorts).undo.flush();
-  (ports as BeatSelectPorts).undo.breakCoalescing();
-  (ports as BeatSelectPorts).production.scheduleRefresh();
-  const entry = (ports as BeatSelectPorts).undo.last();
+  given.undo.flush();
+  given.undo.breakCoalescing();
+  given.production.scheduleRefresh();
+  const entry = given.undo.last();
   return entry === before ? null : entry;
 }
 
