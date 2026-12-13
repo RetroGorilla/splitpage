@@ -7,6 +7,7 @@ import type { Connection, Document, Extension, LocalTransactionOrigin, WebSocket
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
 import { scriptAccess } from "./access.ts";
+import { COLLABORATION_SCHEMA } from "../shared/collaboration-schema.ts";
 import { COLLABORATION_ROLES_QUERY } from "../shared/collaboration-roles.ts";
 import type { InvitationRole } from "./access.ts";
 import { appShell, deploymentRequest } from "./app-shell.ts";
@@ -416,7 +417,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
           await versionRequest(request, response)) throw null;
     },
     async onAuthenticate({ token, instance, documentName, requestParameters, connectionConfig }) {
-      if (requestParameters.getAll("wire").join(",") !== "1" || requestParameters.getAll("schema").join(",") !== "1") {
+      if (requestParameters.getAll("wire").join(",") !== "1" || requestParameters.getAll("schema").join(",") !== COLLABORATION_SCHEMA) {
         throw { reason: "unsupported-version" };
       }
       const check = () => {

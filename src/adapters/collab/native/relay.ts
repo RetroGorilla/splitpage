@@ -11,6 +11,7 @@ import { readInvitationSnapshot } from "./invitation-snapshot.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
 import { bindNativePresence } from "./presence.ts";
 import type { PresencePeer, PresenceProfile } from "../../../application/collaboration/presence.ts";
+import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
 import { COLLABORATION_ROLES_QUERY } from "../../../../shared/collaboration-roles.ts";
 import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
 import { RELAY_HEARTBEAT_MS } from "../../../../shared/collaboration-transfer.ts";
@@ -73,7 +74,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
   let publicationStopped = false;
   const relayUrl = new URL(url);
   relayUrl.searchParams.set("wire", "1");
-  relayUrl.searchParams.set("schema", "1");
+  relayUrl.searchParams.set("schema", COLLABORATION_SCHEMA);
   relayUrl.searchParams.set(COLLABORATION_ROLES_QUERY, "1");
   const providerUrl = new URL(relayUrl);
   providerUrl.searchParams.set(HISTORY_RESTORE_QUERY, "1");

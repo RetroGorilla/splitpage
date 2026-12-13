@@ -23,6 +23,7 @@ COPY shared/collaboration-ownership.ts ../shared/collaboration-ownership.ts
 COPY shared/collaboration-sharing.ts ../shared/collaboration-sharing.ts
 COPY shared/collaboration-roles.ts ../shared/collaboration-roles.ts
 COPY shared/collaboration-restore.ts ../shared/collaboration-restore.ts
+COPY shared/collaboration-schema.ts ../shared/collaboration-schema.ts
 COPY shared/collaboration-transfer.ts ../shared/collaboration-transfer.ts
 COPY shared/link-password.ts ../shared/link-password.ts
 COPY --from=app /build/index.html /build/sw.js /build/manifest.webmanifest /build/icon.svg /build/icon-maskable.svg /app/

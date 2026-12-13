@@ -16,7 +16,7 @@ import { NAME, ORIGIN } from "./server-harness.ts";
 export async function journalProbe(t: TestContext, port: number, token: string, script = NAME) {
   const doc = new Y.Doc({ gc: false });
   const signals = new RelaySignals(t.signal);
-  const socket = new WebSocket(`ws://127.0.0.1:${port}?wire=1&schema=1&${COLLABORATION_ROLES_QUERY}=1`, { origin: ORIGIN });
+  const socket = new WebSocket(`ws://127.0.0.1:${port}?wire=1&schema=2&${COLLABORATION_ROLES_QUERY}=1`, { origin: ORIGIN });
   t.after(() => { socket.terminate(); doc.destroy(); });
   const statuses: boolean[] = [];
   const stateless: string[] = [];

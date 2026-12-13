@@ -53,7 +53,7 @@ export function removeAccountSchema(db: DatabaseSync): void {
 }
 
 export async function socketAuth(t: TestContext, port: number, token: string, script = NAME, roles = false) {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}?wire=1&schema=1${roles ? "&roles=1" : ""}`, { origin: ORIGIN });
+  const socket = new WebSocket(`ws://127.0.0.1:${port}?wire=1&schema=2${roles ? "&roles=1" : ""}`, { origin: ORIGIN });
   t.after(() => socket.terminate());
   await once(socket, "open", { signal: t.signal });
   const encoder = createEncoder();

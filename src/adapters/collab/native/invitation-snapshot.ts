@@ -1,5 +1,6 @@
 import { Doc, encodeStateAsUpdate } from "yjs";
 import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
+import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
 import { COLLABORATION_ROLES_QUERY } from "../../../../shared/collaboration-roles.ts";
 import { RELAY_FRAME_WINDOW_MS, transferWindowMs } from "../../../../shared/collaboration-transfer.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
@@ -25,7 +26,7 @@ async function captureInvitation(url: string, script: string, token: string, inc
   signal?: AbortSignal, waitMs = RELAY_FRAME_WINDOW_MS): Promise<NativeInvitationSeed> {
   const relay = new URL(url);
   relay.searchParams.set("wire", "1");
-  relay.searchParams.set("schema", "1");
+  relay.searchParams.set("schema", COLLABORATION_SCHEMA);
   relay.searchParams.set("gallery", "read");
   relay.searchParams.set(COLLABORATION_ROLES_QUERY, "1");
   if (includeRestore) relay.searchParams.set(HISTORY_RESTORE_QUERY, "1");
