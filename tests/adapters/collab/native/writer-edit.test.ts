@@ -48,6 +48,63 @@ test("a shared paste validates every comment and reply before inserting any beat
   assert.deepEqual(session.document().rows.map(r => r.id), ["A"]);
 });
 
+test("pasted Production records validate together and resolve concurrent imports of the same prop", t => {
+  const seed = convertedScript(structureScript({ A: "Original" }));
+  const state = Y.encodeStateAsUpdate(seed.doc);
+  seed.close();
+  const a = noticeCopy(state, 2), b = noticeCopy(state, 3);
+  t.after(a.close);
+  t.after(b.close);
+  const person = { id: "p1", name: "Pat" };
+  const prop = { id: "t_mug", name: "Mug", cat: "prop", notes: "Blue", owner: person.id, status: "have" };
+  const shot = { id: "original", name: "gulls", origin: "script", owner: person.id, props: [{ id: prop.id, name: prop.name }] };
+  const production = { tags: [prop], people: [person], shots: [shot] };
+  const plan = (id: string): NativeWriterEdit => ({
+    order: [{ kind: "beat", id: "A" }, { kind: "beat", id }],
+    create: [{ id, narration: [], visual: [{ atom: "broll", id: shot.id, text: "B-roll:", marks: {} },
+      { text: " gulls", marks: {} }], fields: {} }],
+    marks: [], paragraphs: [], splices: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: [],
+    pastedProduction: production
+  });
+  const before = a.encodeState(), original = structuredClone(production);
+  for (const invalid of [
+    { people: [person, { ...person, id: "p2", name: "PAT" }] }, { people: [] }, { people: [{ ...person, name: "" }] },
+    { tags: [prop, prop] }, { tags: [prop, { ...prop, id: "t_cup", name: "mug" }] },
+    ...[{ cat: "unknown" }, { status: "lost" }, { name: "" }, { owner: "missing" }, { notes: "<b>Unsafe</b>" }].map(change => ({ tags: [{ ...prop, ...change }] })),
+    { shots: [{ ...shot, props: [{ id: "t_wrong", name: "Mug" }] }] }
+  ]) {
+    const pastedProduction = { ...production, ...invalid };
+    assert.equal(a.commands.writerEdit({ ...plan("B"), pastedProduction }, stamp).kind, "refused", JSON.stringify(invalid));
+    assert.deepEqual(a.encodeState(), before);
+    assert.equal(a.commands.undo().kind, "unchanged");
+  }
+  assert.equal(a.commands.writerEdit(plan("B"), stamp).kind, "written");
+  assert.equal(b.commands.writerEdit(plan("C"), stamp).kind, "written");
+  assert.deepEqual(production, original);
+  assert.notEqual(a.document().productionTags[1]?.id, b.document().productionTags[1]?.id);
+  noticeDeliver(b, a);
+  noticeDeliver(a, b);
+  const both = a.document();
+  assert.deepEqual(both, b.document());
+  assert.equal(both.productionTags.length, 2);
+  assert.equal(both.productionTags[0]?.name, "lamp");
+  assert.equal(both.productionTags[1]?.name, "Mug");
+  assert.equal(both.brollShots.length, 2);
+  for (const item of both.brollShots) {
+    assert.ok(both.people.some(person => person.id === item.owner && person.name === "Pat"));
+    assert.deepEqual(item.props, [{ id: both.productionTags[1]?.id, name: "Mug" }]);
+  }
+  assert.equal(a.commands.undo().kind, "written");
+  noticeDeliver(a, b);
+  assert.deepEqual(a.document(), b.document());
+  assert.equal(a.document().brollShots.length, 1);
+  assert.equal(a.document().productionTags[1]?.notes, "Blue");
+  assert.equal(a.commands.redo().kind, "written");
+  noticeDeliver(a, b);
+  assert.deepEqual(a.document(), both);
+  assert.deepEqual(b.document(), both);
+});
+
 test("concurrent pastes of one B-roll beat own distinct shots through Undo and Redo", t => {
   const seed = convertedScript(structureScript({ A: "Original" }));
   const state = Y.encodeStateAsUpdate(seed.doc);
@@ -61,11 +118,11 @@ test("concurrent pastes of one B-roll beat own distinct shots through Undo and R
     create: [{ id, narration: [], visual: [{ atom: "broll", id: shot.id, text: "B-roll:", marks: {} },
       { text: " gulls", marks: {} }], fields: {} }],
     marks: [], paragraphs: [], splices: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: [],
-    pastedShots: [shot]
+    pastedProduction: { shots: [shot], people: [], tags: [] }
   });
   const before = a.encodeState();
   for (const pastedShots of [[shot, shot], [{ ...shot, id: "missing" }], [{ ...shot, owner: "absent" }], [{ ...shot, props: [null] }]]) {
-    assert.equal(a.commands.writerEdit({ ...plan("B"), pastedShots }, stamp).kind, "refused");
+    assert.equal(a.commands.writerEdit({ ...plan("B"), pastedProduction: { shots: pastedShots, people: [], tags: [] } }, stamp).kind, "refused");
     assert.deepEqual(a.encodeState(), before);
   }
   assert.equal(a.commands.writerEdit(plan("B"), stamp).kind, "written");

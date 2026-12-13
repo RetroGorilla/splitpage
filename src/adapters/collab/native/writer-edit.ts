@@ -1,6 +1,6 @@
 import * as Y from "yjs";
-import type { DocumentShot } from "../../../core/document/validated.ts";
-import { planNativePastedShots } from "./registry-commands.ts";
+import type { NativePastedProduction } from "./registry-commands.ts";
+import { planNativePastedProduction } from "./registry-commands.ts";
 import { planNativePastedComments } from "./comment-commands.ts";
 import type { NativeCommentBodyPorts, NativePastedComments } from "./comment-commands.ts";
 import { cellLength } from "../../../core/text/runs.ts";
@@ -36,7 +36,7 @@ export interface NativeWriterEdit {
   readonly removeHeadings: string[];
   readonly removeComments: string[];
   readonly pastedComments?: NativePastedComments;
-  readonly pastedShots?: readonly DocumentShot[];
+  readonly pastedProduction?: NativePastedProduction;
   readonly create: { id: string; name?: string; parent?: string; narration: readonly Run[]; visual: readonly Run[]; fields: Readonly<Record<string, unknown>> }[];
   readonly order: { kind: "beat" | "heading"; id: string }[];
   readonly paragraphs: { id: string; start: boolean }[];
@@ -93,9 +93,8 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     if (!threads) return null;
     writes.push(...threads);
   }
-  if (edit.pastedShots !== undefined) {
-    if (!Array.isArray(edit.pastedShots)) return null;
-    const shots = planNativePastedShots(script, edit.pastedShots, writes);
+  if (edit.pastedProduction !== undefined) {
+    const shots = planNativePastedProduction(script, edit.pastedProduction, writes);
     if (!shots) return null;
     const attached = new Set<string>();
     for (const [key, row] of additions) {

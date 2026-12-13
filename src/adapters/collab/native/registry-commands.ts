@@ -395,22 +395,73 @@ function allowed(script: NativeScript, collection: Collection, fields: Fields, d
   return true;
 }
 
-export function planNativePastedShots(script: NativeScript, shots: readonly DocumentShot[], writes: Write[]) {
-  const root = script.roots.shots, order = slots(root, true);
-  if (!order) return null;
-  const document = script.reader.document(), ids = new Map<string, string>();
-  let rank = order.at(-1)?.rank ?? null;
-  const prefix = mintNativeId(script.doc, "bs");
-  for (const { id, ...fields } of shots) {
-    if (!nativeRecordId(id) || ids.has(id) || root.has(id) || fields.origin !== "script" ||
-      !fields.name || !allowed(script, "shots", fields, document, true)) return null;
-    const fresh = prefix + "-" + ids.size.toString(36);
-    if (root.has(fresh)) return null;
-    ids.set(id, fresh);
+export interface NativePastedProduction {
+  readonly people: readonly DocumentShape["people"][number][];
+  readonly tags: readonly (DocumentTag | null | undefined)[];
+  readonly shots: readonly DocumentShot[];
+}
+
+export function planNativePastedProduction(script: NativeScript, input: NativePastedProduction, writes: Write[]) {
+  if (!input || !Array.isArray(input.people) || !Array.isArray(input.tags) || !Array.isArray(input.shots)) return null;
+  const existing = script.reader.document(), roots = script.roots;
+  const document = { ...existing, people: [...existing.people], productionTags: [...existing.productionTags] };
+  const owners = new Map<string, string>(), tags = new Map<string, string>(), shots = new Map<string, string>();
+  const peopleOrder = input.people.length ? slots(roots.people, true) : [];
+  const tagOrder = input.tags.length ? slots(roots.tags, true) : [];
+  const shotOrder = input.shots.length ? slots(roots.shots, true) : [];
+  if (!peopleOrder || !tagOrder || !shotOrder) return null;
+  let rank = peopleOrder.at(-1)?.rank ?? null;
+  const personPrefix = mintNativeId(script.doc, "p");
+  for (const person of input.people) {
+    if (!person) return null;
+    const { id, ...fields } = person;
+    if (!nativeRecordId(id) || owners.has(id) || existing.people.some(item => item.id === id) || !fields.name ||
+      !allowed(script, "people", fields, document, true) ||
+      document.people.some(item => normalizeTagName(item.name) === normalizeTagName(fields.name))) return null;
+    const fresh = personPrefix + "-" + owners.size.toString(36);
+    if (roots.people.has(fresh)) return null;
+    owners.set(id, fresh);
     rank = nativeRankBetween(rank, null);
-    appendShot(writes, root, fresh, fields, rank);
+    append(writes, roots.people, fresh, fields, rank);
+    document.people.push({ id: fresh, name: fields.name });
   }
-  return ids;
+  rank = tagOrder.at(-1)?.rank ?? null;
+  for (const tag of input.tags) {
+    if (!tag) return null;
+    const { id, cat, name, owner = "", ...details } = tag;
+    const fields = { ...details, owner: owners.get(owner) ?? owner };
+    if (!isTagId(id) || tags.has(id) || existing.productionTags.some(item => item?.id === id) ||
+      !allowed(script, "tags", { cat, name, ...fields }, document, true) || namedTag(document, cat, name)) return null;
+    const fresh = mintNativeTagId(script.doc, tags.size);
+    if (roots.tags.has(fresh)) return null;
+    tags.set(id, fresh);
+    rank = nativeRankBetween(rank, null);
+    const entries: Write[] = [];
+    appendTag(script, entries, fresh, { ...defaults("tags"), cat, name }, rank);
+    writes.push(() => writeAtomicNativeTagEntry(script, () => { runWrites(entries); return roots.tags.get(fresh); }));
+    planCreatedTagFields(writes, roots.tags, fresh, fields);
+    document.productionTags.push(tag);
+  }
+  const projected = projectedTagIds(script, existing);
+  const propIds = new Set(document.productionTags.flatMap(tag => tag?.cat === "prop" && tag.id && !projected.has(tag.id) ? [tag.id] : []));
+  rank = shotOrder.at(-1)?.rank ?? null;
+  const prefix = mintNativeId(script.doc, "bs");
+  for (const shot of input.shots) {
+    if (!shot) return null;
+    const { id, props = [], owner = "", ...rest } = shot;
+    const fields = { ...rest, owner: owners.get(owner) ?? owner };
+    const normalized = normalizeBrollProps(props, document.productionTags);
+    if (!nativeRecordId(id) || shots.has(id) || roots.shots.has(id) || fields.origin !== "script" ||
+      !fields.name || !allowed(script, "shots", fields, document, true) ||
+      !sameNativeValue(props, normalized) || normalized.some(prop => prop.id && !propIds.has(prop.id))) return null;
+    const fresh = prefix + "-" + shots.size.toString(36);
+    if (roots.shots.has(fresh)) return null;
+    shots.set(id, fresh);
+    rank = nativeRankBetween(rank, null);
+    appendShot(writes, roots.shots, fresh, { ...fields,
+      props: normalized.map(prop => ({ ...prop, id: tags.get(prop.id) ?? prop.id })) }, rank);
+  }
+  return shots;
 }
 
 function ownerFields(script: NativeScript, writes: Write[], fields: Fields, name: unknown, document: DocumentShape): Fields | Refused {

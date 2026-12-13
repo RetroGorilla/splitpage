@@ -776,6 +776,112 @@ for (const cut of [false, true]) test("Split: whole beat paste " + (cut ? "moves
   assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), app());
 });
 
+for (const owned of [false, true]) test("Split: whole beat paste imports Production items" + (owned ? " with a shared owner" : ""), async t => {
+  const f = await enter(t);
+  const tag = (cat, name, words) => '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + words + '</span>';
+  const payload = buildBeatPayload(app(), ["r3"], {});
+  const raw = JSON.parse(payload.json);
+  raw.rows[0].visualText = "On the " + tag("prop", "blue mug", "cup");
+  raw.rows[0].audioText = tag("sound", "rain", "drizzle");
+  const owner = owned ? "person" : "";
+  raw.people = owned ? [{ id: owner, name: "Pat" }] : [];
+  raw.productionTags = [
+    { id: "t_mug", name: "blue mug", cat: "prop", notes: "On shelf", status: "have", owner },
+    { id: "t_rain", name: "rain", cat: "sound", notes: "Evening", status: "needed", owner }
+  ];
+  payload.json = JSON.stringify(raw);
+  pasteClippedBeats(f.place("r1", 1), payload);
+  agree(f, ["abcdef", raw.rows[0].audioText, "Other", "Third"]);
+  const pasted = structuredClone(app());
+  assert.equal(pasted.rows[1].visualText, "On the " + tag("prop", "blue mug", "blue mug"));
+  assert.equal(pasted.people.length, owned ? 1 : 0);
+  if (owned) {
+    assert.equal(pasted.people[0].name, "Pat");
+    assert.notEqual(pasted.people[0].id, owner);
+  }
+  const person = owned ? pasted.people[0].id : "";
+  assert.deepEqual(pasted.productionTags.map(item => [item.name, item.cat, item.notes, item.status, item.owner]).sort(),
+    [["blue mug", "prop", "On shelf", "have", person], ["rain", "sound", "Evening", "needed", person]]);
+  assert.equal(new Set(pasted.productionTags.map(item => item.id)).size, 2);
+  assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), pasted);
+  history(document.body);
+  agree(f, ["abcdef", "Other", "Third"]);
+  assert.equal(app().people.length, 0);
+  assert.deepEqual(app().productionTags.map(item => item.id), pasted.productionTags.map(item => item.id));
+  for (const item of app().productionTags) assert.deepEqual([item.owner, item.notes, item.status], ["", "", "needed"]);
+  history(document.body, true);
+  agree(f, ["abcdef", raw.rows[0].audioText, "Other", "Third"]);
+  assert.deepEqual(app(), pasted);
+  pasteClippedBeats(f.place("r3", 1), payload);
+  assert.equal(app().rows.length, 5);
+  assert.deepEqual(app().productionTags, pasted.productionTags);
+  assert.deepEqual(app().people, pasted.people);
+});
+
+test("Split: whole beat paste resolves the B-roll owner and prop once and keeps peer notes on Undo", async t => {
+  const f = await enter(t);
+  const payload = buildBeatPayload(app(), ["r3"], {});
+  const raw = JSON.parse(payload.json);
+  raw.rows[0].visualText = '<span class="broll-key" data-broll-id="bsA" contenteditable="false">B-roll:</span> gulls';
+  raw.people = [{ id: "person", name: "Pat" }];
+  raw.productionTags = [{ id: "t_mug", cat: "prop", name: "Mug", owner: "person", notes: "On shelf", status: "have" }];
+  raw.brollShots = [{ id: "bsA", name: "gulls", origin: "script", notes: "Dusk", owner: "person", props: [{ id: "t_mug", name: "Mug" }] }];
+  payload.json = JSON.stringify(raw);
+  pasteClippedBeats(f.place("r1", 1), payload);
+  agree(f, ["abcdef", "Third", "Other", "Third"]);
+  const pasted = structuredClone(app());
+  const prop = pasted.productionTags[0], owner = pasted.people[0].id;
+  assert.notEqual(prop.id, "t_mug");
+  assert.equal(prop.owner, owner);
+  assert.equal(pasted.brollShots[0].owner, owner);
+  assert.deepEqual(pasted.brollShots[0].props, [{ id: prop.id, name: "Mug" }]);
+  assert.equal(f.peer.commands.changeRegistry({ kind: "set", collection: "tags", ids: [prop.id], fields: { notes: "From peer" } }).kind, "written");
+  send(f.peer, f.native);
+  await Promise.resolve();
+  history(document.body);
+  agree(f, ["abcdef", "Other", "Third"]);
+  assert.equal(app().people.length, 0);
+  assert.equal(app().brollShots.length, 0);
+  assert.equal(app().productionTags[0].notes, "From peer");
+  history(document.body, true);
+  agree(f, ["abcdef", "Third", "Other", "Third"]);
+  assert.deepEqual(app().brollShots, pasted.brollShots);
+  pasteClippedBeats(f.place("r3", 1), payload);
+  agree(f, ["abcdef", "Third", "Other", "Third", "Third"]);
+  assert.deepEqual(app().people, pasted.people);
+  assert.equal(app().productionTags.length, 1);
+  assert.equal(app().productionTags[0].notes, "From peer");
+  assert.equal(app().brollShots.length, 2);
+  assert.deepEqual(app().brollShots[1].props, pasted.brollShots[0].props);
+  assert.equal(app().brollShots[1].owner, owner);
+  assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), app());
+});
+
+test("Split: whole beat paste can import a person whose source ID was retired in this script", async t => {
+  const f = await enter(t);
+  const created = f.peer.commands.changeRegistry({ kind: "create", collection: "people", fields: { name: "Pat" } });
+  assert.equal(created.kind, "written");
+  const id = created.created;
+  assert.ok(id);
+  assert.equal(f.peer.commands.changeRegistry({ kind: "remove", collection: "people", ids: [id] }).kind, "written");
+  send(f.peer, f.native);
+  await Promise.resolve();
+  const payload = buildBeatPayload(app(), ["r3"], {});
+  const raw = JSON.parse(payload.json);
+  raw.rows[0].visualText = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">Mug</span>';
+  raw.people = [{ id, name: "Pat" }];
+  raw.productionTags = [{ id: "t_mug", cat: "prop", name: "Mug", owner: id }];
+  payload.json = JSON.stringify(raw);
+  pasteClippedBeats(f.place("r1", 1), payload);
+  agree(f, ["abcdef", "Third", "Other", "Third"]);
+  assert.equal(app().people.length, 1);
+  assert.notEqual(app().people[0].id, id);
+  assert.equal(app().productionTags[0].owner, app().people[0].id);
+  history(document.body);
+  agree(f, ["abcdef", "Other", "Third"]);
+  assert.equal(app().people.length, 0);
+});
+
 test("Split: whole beat paste brings an outside B-roll shot and its details into the shared list", async t => {
   const f = await enter(t);
   const payload = buildBeatPayload(app(), ["r3"], {});
