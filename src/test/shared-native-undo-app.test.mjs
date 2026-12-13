@@ -775,6 +775,46 @@ test("Split: links across a joined Visual retain the line break", async t => {
 });
 
 for (const [name, kind] of Object.entries(views)) {
+  test(name + ": bold across a Visual join handles mixed formatting and restores the original marks", async t => {
+    const rows = [{ id: "r1", audioText: "One", visualText: "See <strong>Red</strong>" }, { id: "r2", audioText: "Two", visualText: "Fox now" }];
+    const show = await enter(t, rows, joined), view = kind.open(t);
+    if (name === "Writer") view.flow.openVisual("r1");
+    const visual = () => document.querySelector(name === "Writer" ? ".wr-flow-visual-text"
+      : '#rows .cell-editable[data-id="r1"][data-field="visualText"]');
+    visual().focus();
+    setCellSelection(visual(), 4, 11);
+    const start = hook.read().app.rows[0].visualText;
+    const bold = "See <strong>Red</strong><br><strong>Fox</strong> now";
+    const plain = "See Red<br>Fox now";
+    for (const [command, expected] of [["b", bold], ["b", plain], ["z", bold], ["z", start], ["y", bold], ["y", plain]]) {
+      assert.equal(press(visual(), command), true);
+      await flushed();
+      assert.equal(hook.read().app.rows[0].visualText, expected);
+      assert.deepEqual(hook.read().app, hook.read().peer);
+      assert.deepEqual(cellSelection(visual()), { from: 4, to: 11 });
+    }
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+  });
+
+  for (const [key, tag] of [["b", "strong"], ["i", "em"], ["u", "u"]]) {
+    for (const glue of ["", " / "]) test(name + ": toggle " + tag + " across a joined selection with " + JSON.stringify(glue), async t => {
+      const show = await enter(t, [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }],
+        native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"));
+      const view = kind.open(t), end = 10 + glue.length;
+      kind.caret(view, "r1", 4, end);
+      const mark = text => "<" + tag + ">" + text + "</" + tag + ">";
+      const marked = "See " + (glue ? mark("Red") + glue + mark("Fox") : mark("RedFox")) + " now";
+      const plain = "See Red" + glue + "Fox now";
+      for (const [command, expected] of [[key, marked], [key, plain], ["z", marked], ["z", plain], ["y", marked], ["y", plain]]) {
+        assert.equal(press(kind.surface(), command), true);
+        await flushed();
+        assert.deepEqual([app(), peer()], [expected, expected]);
+        assert.deepEqual(kind.at(view), ["r1", 4, end]);
+      }
+      assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+    });
+  }
+
   for (const glue of ["", " "]) test(name + ": add a link across joined words with separator " + JSON.stringify(glue), async t => {
     const show = await enter(t, [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }],
       native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"));
