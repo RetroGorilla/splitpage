@@ -3003,7 +3003,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
           target = settled;
           if (pasteBeatsAt(data, target)) return;
         }
-        const text = clipboardText(data);
+        const raw = clipboardText(data);
+        const text = visual?.closest("#writer") ? cleanText(raw) : raw;
         const rich = textTransfer(data) && data.types.includes("text/html");
         if ((text || rich && !writer) && !(draft?.composing && rich)) {
           const html = rich && !writer ? data.getData("text/html") : "";

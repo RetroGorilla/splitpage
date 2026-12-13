@@ -3923,7 +3923,7 @@ for (const shared of [false, true]) test("Writer Visual ignores unusable paste o
   }
   const image = '<img src="cid:desk">';
   const video = '<a class="video-embed-card" href="https://youtu.be/abc">Watch</a>';
-  for (const [html, text] of [["", ""], ["", "\u0001\u200b"], [image, ""], [video, ""]]) {
+  for (const [html, text] of [["", ""], ["", "\u0001\u200b"], [image, ""], [video, ""], ['<video src="https://example.org/a.mp4"></video>', ""]]) {
     paste(html, text);
     await flushed();
     assert.equal(documentReader.current().rows[0].visualText, "Look");
@@ -3934,6 +3934,12 @@ for (const shared of [false, true]) test("Writer Visual ignores unusable paste o
     if (shared) assert.deepEqual(hook.read().peer, hook.read().app);
   }
   for (const [html, plain, expected, at] of [
+    ['<video src="https://example.org/a.mp4"></video><strong>Desk</strong>', "Desk", "L<strong>Desk</strong>k", 5],
+    ['<video src="https://example.org/a.mp4"></video>', "Desk", "LDeskk", 5],
+    ['<video><source src="clip.mp4">Desk</video>', "movie", "LDeskk", 5],
+    ['<picture><img src="cid:desk">Desk</picture>', "pic", "LDeskk", 5],
+    ["", "\u0001Desk", "LDeskk", 5],
+    ["<strong>Desk</strong>", "\u0001Desk", "L<strong>Desk</strong>k", 5],
     [image, "Desk", "LDeskk", 5],
     [image, "Desk https://youtu.be/abc", "LDesk https://youtu.be/abck", 26],
     [image + '<a href="https://youtu.be/abc">Desk</a>', "Desk",

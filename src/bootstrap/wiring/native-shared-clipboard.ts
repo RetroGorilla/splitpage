@@ -71,12 +71,12 @@ export function writeSharedTextCopy(data: DataTransfer, piece: readonly Run[]): 
 export function readSharedCellPaste(html: string, plain: string, cell: Element, from: number, to: number, rest: readonly Run[],
   field: "visualText" | "audioText", beat: string, live: () => DocumentShape, nonce: string | null, hasPictureFiles = false) {
   const writerVisual = field === "visualText" && !!cell.closest("#writer");
-  if (writerVisual ? /<img\b|video-embed-card/i.test(html) : hasPictureFiles && /<img\b/i.test(html)) {
+  if (!writerVisual && hasPictureFiles && /<img\b/i.test(html)) {
     const body = inertBody(html);
-    body.querySelectorAll(writerVisual ? "img, .video-embed-card" : "img").forEach(image => image.remove());
+    body.querySelectorAll("img").forEach(image => image.remove());
     html = body.innerHTML;
   }
-  const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }), { keepVideoLinks: writerVisual });
+  const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }), { extractMedia: !writerVisual });
   if (pasted.media || pasted.attach.length || !cellLength(pasted.cell)) return null;
   const named = pasted.cell.some(run => run.marks.tag) ? pastedTagWords(pasted.cell, live().productionTags) : pasted.cell;
   let runs = inheritOpenedTags(cell, { from, to }, named);
