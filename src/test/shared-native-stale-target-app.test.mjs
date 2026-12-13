@@ -61,7 +61,8 @@ async function enter(t, view, field, state = "live", failLanding = false) {
   const rows = state === "drained fixture" ? [
     { id: "r1", audioText: "abcdef", visualText: "abcdef" },
     { id: "r2", audioText: "other", visualText: "other" }
-  ] : state === "empty visual" ? source.map(row => row.id === "r2" ? { ...row, visualText: "" } : row) : source;
+  ] : state === "empty visual" || typeof state === "object"
+    ? source.map(row => row.id === "r2" ? { ...row, visualText: state.visualText ?? "" } : row) : source;
   adoptReplacement(migrateRows({ schema: 2, title: "Stale targets", rows }));
   let native;
   assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
@@ -843,6 +844,33 @@ for (const state of ["removed", "replaced", "hidden"]) {
     assert.equal(key(f.target, "Enter", { altKey: true }), true);
     assert.deepEqual(f.native.encodeState(), before);
     assert.deepEqual(reasons(f), ["native-selection-stale"]);
+  });
+}
+
+for (const [chip, end] of [
+  ['<span class="tag-anchor" data-tag-cat="prop" data-tag-name="lamp" contenteditable="false">lamp</span>', 5],
+  ['<span class="broll-key" data-broll-id="S1" contenteditable="false">B-roll:</span>', 2]
+]) {
+  test(`Split Visual: Alt+Enter replaces a selected ${chip} in one undo step`, async t => {
+    const f = await enter(t, "Split", "visual", { visualText: "A" + chip + "Z" });
+    const before = shape(currentDocument());
+    assert.equal(before[1][2], "A" + chip + "Z");
+    const atom = f.target.querySelector('[contenteditable="false"]');
+    const range = document.createRange();
+    range.selectNode(atom);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+    assert.deepEqual(cellSelection(f.target), { from: 1, to: end });
+    assert.equal(key(f.target, "Enter", { altKey: true }), true);
+    const after = shape(currentDocument());
+    assert.deepEqual(after.map(row => row[2]), ["First", "A", "Z", "Final"]);
+    send(f.native, f.peer);
+    assert.deepEqual(shape(f.peer.document()), after);
+    written(f.native.commands.undo());
+    assert.deepEqual(shape(f.native.document()), before);
+    written(f.native.commands.redo());
+    assert.deepEqual(shape(f.native.document()), after);
+    assert.deepEqual(reasons(f), []);
   });
 }
 

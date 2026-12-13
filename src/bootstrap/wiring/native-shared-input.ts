@@ -1385,7 +1385,7 @@ export function mountNativeSharedInput({ native, session, editAttribution, now =
     if (draft?.composing) { refuseCommand(PENDING); return; }
     const shown = writer ? documentReader.current() : null;
     const visual = visualTextSurface.cellAt(cell) === cell;
-    const caret = structureCaret(cell, true, false, visual);
+    const caret = structureCaret(cell, true, visual, visual);
     if (!caret) return;
     if (caret.surface === writerNarration && !caret.range && headingCandidates.has(caret.beat)) {
       if (!paintIsCurrent()) { refuseCommand(STALE); return; }

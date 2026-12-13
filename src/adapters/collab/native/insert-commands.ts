@@ -4,7 +4,9 @@ import { sliceCell } from "../../../core/text/edits.ts";
 import { cellLength } from "../../../core/text/runs.ts";
 import { nativeGalleryEncoder } from "./gallery-items.ts";
 import { nativeBeatEntries } from "./convert.ts";
-import { nativeCellView, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import { NATIVE_BROLL_SOURCE } from "./broll-claims.ts";
+import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import type { NativePreparedRun } from "./inline.ts";
 import type { NativeSavedBeat } from "./pending-edits.ts";
 import { isValidNativeRank, nativeRankBetween, NativeRankError } from "./rank.ts";
 import type { NativeRankedBlock } from "./reader.ts";
@@ -12,7 +14,7 @@ import { copyRecordValue } from "./record-values.ts";
 import { transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import { encodeNativeEditStamp, nativeAvailability, nativeFlowPieces, nativeSeparatorWrites, planNativeSeparatorEdit, writeNativeEditStamp } from "./text-commands.ts";
-import type { NativeEditStamp, NativeRefusal, NativeSeparatorEdits } from "./text-commands.ts";
+import type { NativeEditStamp, NativeLivePiece, NativeRefusal, NativeSeparatorEdits } from "./text-commands.ts";
 import { decodeNativeValue, mintNativeId, nativeWellFormed, recordBag } from "./values.ts";
 
 export type NativePutBackBeat = Pick<NativeSavedBeat, "id" | "placement" | "narration" | "visual" | "fields">;
@@ -145,6 +147,51 @@ function adjacent(script: NativeScript, beat: string, side: "above" | "below") {
   return () => nativeAdjacentPlacement(script, order, at);
 }
 
+// why: concurrent closes project one label. Moving just the winning embed would uncover another label in the old beat.
+function splitVisualClaims(pieces: readonly NativeLivePiece[], picture: readonly NativePreparedRun[]) {
+  const cuts = pieces.slice(), labels = new Map<string, Record<string, string>[]>();
+  const seen = new Set<Y.Text>();
+  for (const piece of pieces) {
+    if (seen.has(piece.text)) continue;
+    seen.add(piece.text);
+    const view = nativeCellView(piece.items);
+    if (view.unknown) return null;
+    const winners = new Map<string, string>();
+    let offset = piece.start;
+    for (const item of piece.items) {
+      const embed = item.insert, source = typeof embed === "string" ? null : embed[NATIVE_BROLL_SOURCE];
+      if (!item.brollFolded && offset >= piece.from && typeof embed !== "string" && typeof source === "string"
+        && typeof embed.k === "string") winners.set(source, embed.k);
+      offset += nativeItemLength(item);
+    }
+    if (!winners.size) continue;
+    const moved = new Set<string>();
+    for (const { insert } of piece.items) {
+      if (typeof insert === "string") continue;
+      const source = insert[NATIVE_BROLL_SOURCE], { k, label } = insert;
+      if (typeof source !== "string" || typeof k !== "string" || typeof label !== "string") continue;
+      const winner = winners.get(source);
+      if (!winner) continue;
+      moved.add(k);
+      const group = labels.get(winner) ?? [];
+      group.push({ k, label, [NATIVE_BROLL_SOURCE]: source });
+      labels.set(winner, group);
+    }
+    offset = piece.start;
+    for (const item of piece.items) {
+      const id = typeof item.insert === "string" ? item.attributes?.[NATIVE_BROLL_GAP] : item.insert.k;
+      const until = offset + nativeItemLength(item);
+      if (item.brollFolded && typeof id === "string" && moved.has(id)) cuts.push({ ...piece, from: offset, until });
+      offset = until;
+    }
+  }
+  const runs = picture.flatMap(run => {
+    const group = typeof run.insert === "string" ? null : labels.get(run.insert.k ?? "");
+    return group ? group.map(insert => ({ ...run, insert })) : [run];
+  });
+  return { cuts: cuts.sort((a, b) => b.from - a.from), runs };
+}
+
 export function splitNativeVisual(script: NativeScript, beat: string, expected: string, from: number, to: number,
   stamp?: NativeEditStamp): NativePutBackOutcome {
   const unavailable = nativeAvailability(script);
@@ -163,17 +210,16 @@ export function splitNativeVisual(script: NativeScript, beat: string, expected: 
     const seam = script.reader.projectedSeams(beat, true).find(item => item.start < from && from <= item.end);
     const start = seam?.start ?? from, pieces = nativeFlowPieces(script, beat, false, start, end, true);
     const first = pieces?.[0];
-    if (!first || pieces.some(piece => {
-      const view = nativeCellView(piece.items);
-      return view.unknown || view.foldedBroll?.some(at => at >= piece.from - piece.start);
-    })) return refused("range");
+    if (!first) return refused("range");
+    const plan = splitVisualClaims(pieces, picture);
+    if (!plan) return refused("range");
     const edits: NativeSeparatorEdits = new Map();
     if (planNativeSeparatorEdit(script, edits, beat, true, start, end, false) === null) return refused("range");
     const writes = nativeSeparatorWrites(edits);
     if (!writes) return refused("range");
-    const result = insertBeat(script, { ...blankBeat(), picture }, place, encoded);
+    const result = insertBeat(script, { ...blankBeat(), picture: plan.runs }, place, encoded);
     if (result.kind === "refused") return result;
-    for (const { text, from, until } of pieces.reverse()) if (until > from) text.delete(from, until - from);
+    for (const { text, from, until } of plan.cuts) if (until > from) text.delete(from, until - from);
     for (const write of writes) write();
     if (seam) first.text.insert(first.from, seam.glue.slice(0, from - start), {});
     if (encoded) writeNativeEditStamp(script, beat, encoded);
