@@ -2053,7 +2053,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
           const pasted = readSharedWriterPaste(shown, range, data, ports, save => { commitPaste = save; }, id => native.hasBeatMarker(id));
           if (pasted !== undefined) return pasted;
         }
-        return text && cleanText(text) === text ? pasteText(doc, range, text.split(/\n+/), ports) : { refused: UNSUPPORTED };
+        return cleanText(text) ? pasteText(doc, range, text.split(/\n+/).map(cleanText), ports) : { refused: UNSUPPORTED };
       });
       if (applied) commitPaste?.();
       return true;
@@ -3004,7 +3004,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
           if (pasteBeatsAt(data, target)) return;
         }
         const raw = clipboardText(data);
-        const text = visual?.closest("#writer") ? cleanText(raw) : raw;
+        const text = drop ? raw : cleanText(raw);
         const rich = textTransfer(data) && data.types.includes("text/html");
         if ((text || rich && !writer) && !(draft?.composing && rich)) {
           const html = rich && !writer ? data.getData("text/html") : "";

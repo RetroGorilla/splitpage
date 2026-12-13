@@ -1143,6 +1143,29 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
   });
 
+  for (const multiline of [false, true]) test(name + ": paste keeps usable letters around controls, multiline=" + multiline, async t => {
+    const show = await enter(t), view = kind.open(t);
+    kind.caret(view, "r1", 1, 4);
+    const text = multiline ? "ab\u200b\r\nc\u0001" : "ab\u200bc\u0001";
+    const expected = multiline ? name === "Writer" ? ["Hab", "co"] : ["Hab<br>co"] : ["Habco"];
+    assert.equal(pastePlain(kind.surface(), text), true);
+    await flushed();
+    const { app: pasted, peer: received } = hook.read();
+    assert.deepEqual(pasted.rows.map(row => row.audioText), expected);
+    assert.deepEqual(pasted, received);
+    const at = multiline ? name === "Writer" ? 1 : 5 : 4;
+    assert.deepEqual(kind.at(view), [pasted.rows.at(-1).id, at, at]);
+    assert.equal(press(kind.surface(pasted.rows.at(-1).id), "z"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], ["Hello", "Hello"]);
+    assert.deepEqual(kind.at(view), ["r1", 1, 4]);
+    assert.equal(press(kind.surface(), "y"), true);
+    await flushed();
+    assert.deepEqual(hook.read().app.rows.map(row => row.audioText), expected);
+    assert.deepEqual(hook.read().app, hook.read().peer);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+  });
+
   test(name + ": control-only paste and typing leave the selection intact", async t => {
     adoptReplacement(migrateRows({ title: "Inline", rows: [{ id: "r1", audioText: "Hello" }] }));
     const standalone = kind.open(t);
@@ -3521,6 +3544,22 @@ function crossBeatSelection(backward) {
   document.dispatchEvent(new window.Event("selectionchange"));
 }
 
+test("Writer: paste keeps usable letters around controls across a backward beat selection", async t => {
+  const show = await enter(t, twoBeats);
+  const view = writer(t);
+  crossBeatSelection(true);
+  const before = view.flow.selection();
+  assert.equal(pastePlain(root(), "\u200bMap\u0001"), true);
+  await flushed();
+  for (const copy of [hook.read().app, hook.read().peer]) assert.deepEqual(copy.rows.map(row => row.audioText), ["HeMap", "rld"]);
+  assert.deepEqual(view.at(), ["r1", 5, 5]);
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  assert.deepEqual(view.flow.selection(), before);
+  for (const copy of [hook.read().app, hook.read().peer]) assert.deepEqual(copy.rows.map(row => row.audioText), ["Hello", "World"]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
+});
+
 for (const wire of [false, true]) {
   test("Writer: paste with no usable text keeps a backward selection across beats " + wire, t => {
     adoptReplacement(migrateRows({ title: "Keep both", rows: twoBeats, paragraphsDecided: true }));
@@ -3901,6 +3940,31 @@ test("Split: a standalone delete notice's Undo clicked after sharing warns and l
   assert.deepEqual(show.mock.calls.map(call => call.arguments), [MOVED_ON]);
   await Promise.resolve();
   assert.deepEqual([app(), peer()], ["XHello", "XHello"]);
+});
+
+test("Split Visual: paste keeps usable letters around controls in plain and rich text", async t => {
+  const show = await enter(t);
+  const target = () => document.querySelector('#rows .cell-editable[data-id="r1"][data-field="visualText"]');
+  for (const html of ["", "<strong>Desk</strong>"]) {
+    target().focus();
+    setCellSelection(target(), 1, 3);
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      files: [], types: html ? ["text/html", "text/plain"] : ["text/plain"],
+      getData: type => type === "text/html" ? html : type === "text/plain" ? "\u0001De\u200bsk" : ""
+    } });
+    assert.equal(target().dispatchEvent(event), false);
+    await flushed();
+    assert.equal(hook.read().app.rows[0].visualText, html ? "L<strong>Desk</strong>k" : "LDeskk");
+    assert.deepEqual(hook.read().app, hook.read().peer);
+    assert.deepEqual(cellSelection(target()), { from: 5, to: 5 });
+    assert.equal(press(target(), "z"), true);
+    await flushed();
+    assert.equal(hook.read().app.rows[0].visualText, "Look");
+    assert.deepEqual(hook.read().app, hook.read().peer);
+    assert.deepEqual(cellSelection(target()), { from: 1, to: 3 });
+  }
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
 });
 
 for (const shared of [false, true]) test("Writer Visual ignores unusable paste over selected words, shared=" + shared, async t => {
