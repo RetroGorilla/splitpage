@@ -15,6 +15,7 @@ import { nativeBeatCells } from "./text-commands.ts";
 
 export interface NativeTagRenameText {
   readonly writes: readonly (() => void)[];
+  readonly rows: readonly string[];
   readonly updated: number;
   readonly steps: readonly TagRenameStep[];
 }
@@ -269,14 +270,16 @@ export function planNativeTagRenameText(script: NativeScript, registry: Registry
     const tag = tagNameOf(id), at = tag ? normalizeTagName(tag.name) : null;
     return !!tag && steps.some(step => step.cat === tag.cat && (at === normalizeTagName(step.from) || at === normalizeTagName(step.to)));
   };
-  const planned: Planned[] = [];
+  const planned: Planned[] = [], rows = new Set<string>();
   for (const [index, field] of fields.entries()) {
     const cell = cells[index] as readonly Run[];
     if (cell === field.runs) continue;
+    const count = planned.length;
     const refused = planField(script.doc, field, cell, moved, planned);
     if (refused) return refused;
+    if (planned.length > count) rows.add(field.row);
   }
-  return { writes: ordered(planned), updated: done.updated, steps: done.steps };
+  return { writes: ordered(planned), rows: [...rows], updated: done.updated, steps: done.steps };
 }
 
 export function planNativeTagOccurrenceText(script: NativeScript, cat: string, name: string, occurrence: TagRenameOccurrence):

@@ -535,3 +535,21 @@ test("a merge's own Undo never deletes a Production item even after a peer edits
     } finally { undo.destroy(); }
   }, undefined, scriptSource(ROPE_ROWS), true);
 });
+
+test("a shared rename stamps only the changed beats in the same edit", TIMEOUT, () => {
+  const attribution = { by: "Renamer", at: "2026-12-12T10:00:00.000Z" };
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(left);
+    try {
+      const before = left.reader.document().rows;
+      written(changeNativeRegistry(left, { kind: "set", collection: "tags", ids: ["t_rope"], fields: { name: "Cord" }, attribution }));
+      settle();
+      const rows = right.reader.document().rows;
+      assert.deepEqual(rows.slice(0, 2).map(row => ({ by: row.updatedBy, at: row.updatedAt })), [attribution, attribution]);
+      assert.deepEqual(rows[2], before[2]);
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      assert.deepEqual(labels(right, "R2"), [["rope", "t:prop:Rope"], ["case", "t:prop:Case"]]);
+    } finally { undo.destroy(); }
+  }, undefined, scriptSource([...ROPE_ROWS, { id: "R3", visualText: "Rope" }]), true);
+});
