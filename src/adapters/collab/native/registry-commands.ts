@@ -451,9 +451,10 @@ export function planNativePastedProduction(script: NativeScript, input: NativePa
     const { id, props = [], owner = "", ...rest } = shot;
     const fields = { ...rest, owner: owners.get(owner) ?? owner };
     const normalized = normalizeBrollProps(props, document.productionTags);
-    if (!nativeRecordId(id) || shots.has(id) || roots.shots.has(id) || fields.origin !== "script" ||
+    if (!nativeRecordId(id) || shots.has(id) || fields.origin !== "script" ||
       !fields.name || !allowed(script, "shots", fields, document, true) ||
       !sameNativeValue(props, normalized) || normalized.some(prop => prop.id && !propIds.has(prop.id))) return null;
+    if (roots.shots.has(id) && !(target(roots.shots, id, true) instanceof Y.Map)) return null;
     const fresh = prefix + "-" + shots.size.toString(36);
     if (roots.shots.has(fresh)) return null;
     shots.set(id, fresh);
