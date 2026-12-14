@@ -95,7 +95,7 @@ export interface NativeSpanPlace {
 
 export interface NativeSpanContent {
   readonly prefixLead?: string;
-  readonly prefixBase?: true;
+  readonly prefixBase?: NativeDeltaItem;
   readonly key: string | null;
   readonly start: number;
   readonly end: number;
@@ -198,7 +198,7 @@ export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string
   const text = segment.get("text");
   if (!(text instanceof Y.Text)) return null;
   const inline = hasInlineJoins(text.doc);
-  const spans: { key: string | null; start: number; end: number; items: NativeDeltaItem[]; prefixLead?: string; prefixBase?: true }[] = [];
+  const spans: { key: string | null; start: number; end: number; items: NativeDeltaItem[]; prefixLead?: string; prefixBase?: NativeDeltaItem }[] = [];
   let current: typeof spans[number] = { key: nativeBlockOf(segment.get("head")), start: 0, end: 0, items: [] }, index = 0;
   let carried: unknown;
   spans.push(current);
@@ -206,12 +206,26 @@ export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string
     const boundary = typeof item.insert === "string" ? null : nativeBlockOf(item.insert);
     index += nativeItemLength(item);
     if (boundary) {
-      if (inline && typeof item.insert !== "string" && typeof item.insert.prefixOwner === "string" && typeof item.insert.b === "string") {
-        const owner = item.insert.prefixOwner, original = current.key === "b:" + owner;
-        // why: after the suffix goes away its start still separates peer text from the preceding beat.
-        const marker = current.items.findLastIndex(part => part.beatStart === owner);
-        const slot = original ? marker + 1 : marker;
-        if (original && marker >= 0) current.prefixBase = true;
+      if (inline && typeof item.insert !== "string" && typeof item.insert.b === "string") {
+        const owner = item.insert.prefixOwner, source = item.insert.carriedFrom;
+        let slot = -1;
+        if (typeof owner === "string") {
+          const original = current.key === "b:" + owner;
+          const marker = current.items.findLastIndex(part => part.beatStart === owner);
+          slot = original ? marker + 1 : marker;
+          const base = current.items[marker];
+          if (original && base) {
+            current.prefixBase = base;
+            // why: a concurrent insertion may fall before the replacement marker at the same selected start.
+            const word = current.items.findIndex(part => !part.beatStart && !part.separator);
+            if (word >= 0 && word < marker) slot = word;
+          }
+        } else if (typeof source === "string" && current.key === "b:" + source) {
+          // why: the lower member's concurrent rejoin can precede the split boundary in storage.
+          slot = current.items.findIndex(part => part.separatorBeat === source);
+          const base = current.items.find(part => part.beatStart === source);
+          if (slot >= 0 && base) current.prefixBase = base;
+        }
         if (slot >= 0 && slot < current.items.length) {
           const items = current.items.splice(slot), end = current.end;
           for (const part of items) current.end -= nativeItemLength(part);
@@ -745,11 +759,16 @@ export class NativeScriptReader {
 
   private refreshInlineJoins(groups: ReadonlyMap<string, RowMember[]>, heads: ReadonlyMap<string, string>): void {
     const next = new Map<string, string>();
-    for (const group of groups.values()) for (const member of group.slice(1)) {
+    for (const group of groups.values()) for (const [index, member] of group.entries()) {
+      if (!index) continue;
       const join = nativeJoinOf(this.roots.beats.get(member.id));
-      if (join?.inline && join.occurrence && (!join.afterBeat || heads.get(join.afterBeat) === heads.get(member.id))) {
-        next.set(member.id, join.occurrence);
-      }
+      if (!join?.inline || !join.occurrence) continue;
+      if (join.afterBeat && heads.get(join.afterBeat) !== heads.get(member.id) &&
+          !group.slice(0, index).some(({ id }) => this.narration.get(id)?.some(ref => {
+            const span = this.spanAt(ref);
+            return span && !markerOnly(span);
+          }))) continue;
+      next.set(member.id, join.occurrence);
     }
     if (this.inlineJoins.size === next.size && [...next].every(([key, value]) => this.inlineJoins.get(key) === value)) return;
     this.inlineJoins = next;

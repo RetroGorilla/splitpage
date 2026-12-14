@@ -2,11 +2,9 @@ import * as Y from "yjs";
 import { joinGeneration } from "../../../../shared/collaboration-schema.ts";
 import { NATIVE_RESTORE_CLIENT_ID_MAX } from "./client-id.ts";
 import { nativeSegmentSpans, readNativeOnce } from "./reader.ts";
-import { nativeItemLength } from "./inline.ts";
-import { originalBeatStart, rememberBeatStart } from "./joined-text.ts";
 import { upgradeNativeGalleries } from "./convert-gallery.ts";
 import { NATIVE_GALLERY_ITEM_FORMAT } from "./gallery-items.ts";
-import { upgradeNativeJoins } from "./convert-joins.ts";
+import { upgradeNativeJoins, validateJoinUpgradeSource } from "./convert-joins.ts";
 import { declareNativeRoots, NATIVE_JOIN_FORMAT, readableNativeFormat } from "./roots.ts";
 import type { NativeRoots } from "./roots.ts";
 import { sameNativeValue } from "./values.ts";
@@ -75,26 +73,17 @@ function requireCompleteState(doc: Y.Doc, snapshot: Y.Snapshot, vector: Uint8Arr
   }
 }
 
-function savedBeatStarts(roots: NativeRoots, keys: Map<unknown, Set<string>>) {
-  const starts: { segment: string; beat: string; at: number }[] = [];
-  if (roots.meta.get("format") !== NATIVE_JOIN_FORMAT) return starts;
-  for (const [segment, record] of roots.segments) {
-    const text = record.get("text");
-    if (!(text instanceof Y.Text)) continue;
+function reserveBeatBoundaries(roots: NativeRoots, keys: Map<unknown, Set<string>>): void {
+  if (roots.meta.get("format") !== NATIVE_JOIN_FORMAT) return;
+  for (const record of roots.segments.values()) {
     for (const span of nativeSegmentSpans(record) ?? []) {
       if (!span.key?.startsWith("b:")) continue;
       const beat = span.key.slice(2);
       // why: retaining a later record for an orphan boundary would make that beat visible in the restored version.
       keys.get(roots.beats)?.add(beat);
       keys.get(roots.visuals)?.add(beat);
-      let at = span.start;
-      for (const item of span.items) {
-        if (item.beatStart === beat && originalBeatStart(text, at, beat)) starts.push({ segment, beat, at });
-        at += nativeItemLength(item);
-      }
     }
   }
-  return starts;
 }
 
 export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): Uint8Array | null {
@@ -114,10 +103,14 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
     const registries = [roots.tags, roots.shots, roots.people, roots.packaging];
     const retainedRoots = [roots.beats, roots.visuals, roots.tagKeys, ...registries];
     const priorKeys = new Map<unknown, Set<string>>(retainedRoots.map(root => [root, new Set(root.keys())]));
-    const starts = savedBeatStarts(roots, priorKeys);
+    reserveBeatBoundaries(roots, priorKeys);
     const retained = new Set<unknown>();
     const replay = Symbol();
     const priorFormat = roots.meta.get("format");
+    // why: retaining later records during replay could mask missing records at an unconvertible old cut.
+    if (priorFormat !== NATIVE_JOIN_FORMAT && live.getMap("meta").get("format") === NATIVE_JOIN_FORMAT) {
+      validateJoinUpgradeSource(roots);
+    }
     const oldProjection = projection(roots);
     undo = new Y.UndoManager(Object.values(roots), {
       trackedOrigins: new Set([replay]),
@@ -149,11 +142,6 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
     }
     undo.undo();
     temporary.transact(() => {
-      // why: restoring a removed beat recreates its marker with a new Yjs identity.
-      for (const { segment, beat, at } of starts) {
-        const text = roots.segments.get(segment)?.get("text");
-        if (text instanceof Y.Text) rememberBeatStart(text, at, beat);
-      }
       for (const registry of registries) {
         for (const [id, record] of registry) {
           if (!priorKeys.get(registry)?.has(id) && record instanceof Y.Map && record.get("removed") !== true) {

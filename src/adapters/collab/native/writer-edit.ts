@@ -195,7 +195,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
       if (!runs) return null;
       splice(piece.text, piece.from, piece.from, () => {
         const at = inline ? keepBeatStart(piece, piece.member, piece.from) : piece.from;
-        piece.text.insertEmbed(at, { b: id, ...carriedJoinUnits(piece.items) }, {});
+        piece.text.insertEmbed(at, { b: id, ...carriedJoinUnits(piece.items, piece.start === piece.from ? piece.member : undefined) }, {});
         writeNativeRuns(script.doc, piece.text, writeBeatStart(piece.text, at + 1, id), runs, null);
       });
     }
@@ -426,7 +426,8 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
       const join = carrierJoins.get(row.id);
       const tailOf = splitOrigins.get(row.id);
       if (tailOf) record.set(SPLIT_FROM, tailOf);
-      if (join && tailOf && source) record.set(SPLIT_SOURCE, source);
+      const parts = tailOf && carried.get(row.id);
+      if (parts) record.set(SPLIT_SOURCE, parts.map(part => sourcesByKey.get(blockKey("beat", part.id))));
       if (join) record.set(NATIVE_JOIN, { into: join.into, glue: join.glue, occurrence: row.id, ...(tailOf && { tailOf }) });
       for (const [field, value] of entries) record.set(field, value);
       if (heading) {

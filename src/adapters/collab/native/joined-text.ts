@@ -3,16 +3,18 @@ import { nativeItemLength } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { nativeJoinOf, NATIVE_JOIN } from "./join-separators.ts";
 import { NATIVE_JOIN_FORMAT } from "./roots.ts";
-import { sameNativeValue } from "./values.ts";
+import { mintNativeId, sameNativeValue } from "./values.ts";
 
 export function hasInlineJoins(doc: Y.Doc | null): boolean {
   return doc?.getMap("meta").get("format") === NATIVE_JOIN_FORMAT;
 }
 
 export function writeBeatStart(text: Y.Text, at: number, beat: string, attributes: Record<string, true> = {}): number {
-  if (!hasInlineJoins(text.doc)) return at;
-  text.insertEmbed(at, { beatStart: beat }, attributes);
-  rememberBeatStart(text, at, beat);
+  if (!text.doc || !hasInlineJoins(text.doc)) return at;
+  // why: Undo recreates embeds with new Yjs IDs, and simultaneous splits each need their own valid start.
+  const startId = mintNativeId(text.doc, "s");
+  text.insertEmbed(at, { beatStart: beat, startId }, attributes);
+  if (text.parent instanceof Y.Map) text.parent.set("start:" + startId, beat);
   return at + 1;
 }
 
@@ -27,24 +29,10 @@ export function keepBeatStart(piece: { start: number; from: number; items: reado
   return at;
 }
 
-export function rememberBeatStart(text: Y.Text, at: number, beat: string): void {
-  // why: a peer can type before this marker and outlive the Join. Only the original marker admits that prefix.
-  const segment = text.parent;
-  if (segment instanceof Y.Map) {
-    const key = "start:" + beat, previous: unknown = segment.get(key);
-    const encoded = Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(text, at));
-    if (previous instanceof Uint8Array && previous.length === encoded.length && previous.every((byte, i) => byte === encoded[i])) return;
-    segment.set(key, encoded);
-  }
-}
-
-export function originalBeatStart(text: Y.Text, at: number, beat: string): boolean {
-  const segment = text.parent, saved: unknown = segment instanceof Y.Map && segment.get("start:" + beat);
-  if (!(saved instanceof Uint8Array) || !text.doc) return false;
-  try {
-    const position = Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(saved), text.doc);
-    return position?.type === text && position.index === at;
-  } catch { return false; }
+export function originalBeatStart(text: Y.Text, item: NativeDeltaItem, beat: string): boolean {
+  const start = item.insert;
+  return typeof start !== "string" && start.beatStart === beat && typeof start.startId === "string" &&
+    text.parent instanceof Y.Map && text.parent.get("start:" + start.startId) === beat;
 }
 
 export function writeInlineJoin(record: Y.Map<unknown>, text: Y.Text, at: number, beat: string,
@@ -56,10 +44,10 @@ export function writeInlineJoin(record: Y.Map<unknown>, text: Y.Text, at: number
   }
 }
 
-export function carriedJoinUnits(items: readonly NativeDeltaItem[]) {
+export function carriedJoinUnits(items: readonly NativeDeltaItem[], source?: string) {
   const units = items.flatMap(item => item.separator && item.separatorBeat && !item.folded
     ? [[item.separatorBeat, item.separator]] : []);
-  return units.length ? { carriedJoins: units } : {};
+  return units.length ? { carriedJoins: units, ...(source && { carriedFrom: source }) } : {};
 }
 
 export function readJoinedItem(items: NativeDeltaItem[], item: NativeDeltaItem, doc: Y.Doc,

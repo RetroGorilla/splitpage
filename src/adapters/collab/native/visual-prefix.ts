@@ -27,13 +27,15 @@ export function visualPrefixOf(value: unknown): NativeVisualPrefix | null {
 export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ranked: readonly T[], empty: (id: string) => boolean) {
   const groups = new Map<string, { row: T; prefix: NativeVisualPrefix }[]>();
   const joinedAfter = new Map<string, string>(), beats = new Map<string, T>();
-  const splits: { row: T; source: string; owner: string }[] = [];
+  const splits: { row: T; source: string }[] = [];
   for (const row of ranked) {
     if (row.block.kind !== "b") continue;
     const id = row.block.id, record = roots.beats.get(id);
     beats.set(id, row);
-    const source = record?.get(SPLIT_SOURCE), owner = record?.get(SPLIT_FROM);
-    if (typeof owner === "string" && typeof source === "string") splits.push({ row, owner, source });
+    const sources: unknown = record?.get(SPLIT_SOURCE);
+    if (Array.isArray(sources)) for (const source of sources) {
+      if (typeof source === "string") splits.push({ row, source });
+    }
     const prefix = visualPrefixOf(record?.get(VISUAL_PREFIX));
     if (!prefix || prefix.kind === "start" && prefix.root !== id) continue;
     const key = JSON.stringify([prefix.owner, prefix.last]);
@@ -43,13 +45,13 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
   }
   const rows = ranked.slice();
   // why: a split takes its rank from the text it divides. Only empty members carrying the old Visual move back up.
-  for (const { row, source, owner } of splits) {
+  for (const { row, source } of splits) {
     const member = beats.get(source), join = nativeJoinOf(roots.beats.get(source));
     const into = join && beats.get(join.into);
     if (!member || !into || !empty(source)) continue;
     const at = rows.indexOf(member), above = rows.indexOf(into);
-    if (above >= at || rows.indexOf(row) < at || !rows.slice(above + 1, at).some(item =>
-      roots.beats.get(item.block.id)?.get(SPLIT_FROM) === owner)) continue;
+    const split = rows.indexOf(row);
+    if (above >= split || split >= at) continue;
     rows.splice(at, 1);
     rows.splice(above + 1, 0, member);
   }

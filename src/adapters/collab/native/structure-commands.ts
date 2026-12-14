@@ -71,6 +71,17 @@ function boundaryCut(place: ParsedPlace, index: number, heads: Y.Map<unknown>[],
   if (!span) return;
   const boundary = span.key?.startsWith("b:") === true;
   if (index === 0 && boundary) heads.push(place.segment);
+  // why: a peer's leading words can straddle the original beat's start. Removing their Visual must leave that start.
+  const base = span.prefixLead && place.spans[index - 1]?.prefixBase;
+  if (withText && base && span.items.includes(base)) {
+    let at = span.start;
+    for (const item of span.items) {
+      const end = at + nativeItemLength(item);
+      if (item !== base) cuts.push({ text: place.text, from: at, to: end });
+      at = end;
+    }
+    return;
+  }
   cuts.push({ text: place.text, from: boundary && index > 0 ? span.start - 1 : span.start, to: withText && !span.prefixBase ? span.end : span.start });
 }
 
@@ -149,18 +160,19 @@ function joinedSplit(script: NativeScript, beat: string, created: string) {
     parts.push({ id, key, items: span.items, at: Y.createRelativePositionFromTypeIndex(text, span.start, 0) });
   }
   return () => {
-    writeBeatRecord(script, created, roots.beats.get(beat)?.get("rank")).set(SPLIT_FROM, row);
+    const tail = writeBeatRecord(script, created, roots.beats.get(beat)?.get("rank"));
+    tail.set(SPLIT_FROM, row);
+    if (parts.length) tail.set(SPLIT_SOURCE, parts.map(part => part.id));
     let into = created;
     // why: the original member keeps its Visual. The new beat reads the suffix from the same shared text.
     for (const part of parts) {
       const at = Y.createAbsolutePositionFromRelativePosition(part.at, script.doc);
       if (!at || !(at.type instanceof Y.Text)) throw new Error("Missing joined split position");
       writeBeatStart(at.type, at.index, part.id);
-      at.type.insertEmbed(at.index + 1, { b: part.key, ...carriedJoinUnits(part.items) }, {});
+      at.type.insertEmbed(at.index + 1, { b: part.key, ...carriedJoinUnits(part.items, part.id) }, {});
       writeBeatStart(at.type, at.index + 2, part.key);
       const member = writeBeatRecord(script, part.key, roots.beats.get(part.id)?.get("rank"));
       member.set(SPLIT_FROM, row);
-      member.set(SPLIT_SOURCE, part.id);
       member.set(NATIVE_JOIN, { into, glue: "", occurrence: part.key, tailOf: row });
       into = part.key;
     }
@@ -269,10 +281,8 @@ export function joinNativeRow(script: NativeScript, beat: string, into: string, 
     const storage = segment && segment.get("text");
     if (inline) {
       if (!start || !(storage instanceof Y.Text)) { outcome = refused("stored"); return; }
-      const marker = start.items.findIndex(item => item.beatStart === checked.beat);
-      const displaced = marker > 0 && !nativeJoinOf(lower.record)?.inline && start.items[0]?.separatorBeat !== checked.beat;
-      const offset = displaced ? start.items.slice(0, marker).reduce((n, item) => n + nativeItemLength(item), 0) : 0;
-      if (marker < 0 || displaced && !originalBeatStart(storage, start.start + offset, checked.beat)) {
+      const marker = start.prefixBase ?? start.items.find(item => item.beatStart === checked.beat);
+      if (!marker || !originalBeatStart(storage, marker, checked.beat)) {
         outcome = refused("stored");
         return;
       }

@@ -24,6 +24,10 @@ function project(roots: NativeRoots) {
   });
 }
 
+export function validateJoinUpgradeSource(roots: NativeRoots): void {
+  project(roots);
+}
+
 function load(doc: Y.Doc, bytes: Uint8Array) {
   const roots = declareNativeRoots(doc);
   Y.applyUpdate(doc, bytes);

@@ -82,11 +82,20 @@ test("legacy joins without an occurrence gain exactly one set of units and a sta
   assert(stored.occurrence);
   const text = roots.segments.get("b:A")?.get("text");
   assert(text instanceof Y.Text);
+  const starts = new Map<string, string>();
+  roots.segments.get("b:A")?.forEach((beat: unknown, key) => {
+    if (!key.startsWith("start:")) return;
+    assert.equal(typeof beat, "string");
+    assert.match(key, /^start:s[0-9a-z]+-[0-9a-z]+$/);
+    assert.ok(typeof beat === "string" && !starts.has(beat));
+    starts.set(beat, key.slice(6));
+  });
+  assert.deepEqual([...starts.keys()].sort(), ["A", "B", "C"]);
   assert.deepEqual(text.toDelta(), [
-    { insert: { beatStart: "A" } }, { insert: "alpha" }, { insert: { b: "B" } },
+    { insert: { beatStart: "A", startId: starts.get("A") } }, { insert: "alpha" }, { insert: { b: "B" } },
     ...[32, 47, 32].map(code => ({ insert: { joinUnit: ["B", stored.occurrence, code] } })),
-    { insert: { beatStart: "B" } }, { insert: "x" },
-    { insert: { b: "C" } }, { insert: { beatStart: "C" } }, { insert: "charlie" }
+    { insert: { beatStart: "B", startId: starts.get("B") } }, { insert: "x" },
+    { insert: { b: "C" } }, { insert: { beatStart: "C", startId: starts.get("C") } }, { insert: "charlie" }
   ]);
   assert.deepEqual(rows(session), ["alpha / x", "charlie"]);
 });
