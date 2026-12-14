@@ -141,7 +141,7 @@ function assignWriterVisual(text) {
 }
 
 async function rejoinedWriter(t) {
-  await enter(t, [{ id: "r1", audioText: "abc", visualText: "VA" }, { id: "r2", audioText: "def", visualText: "VB" }],
+  const show = await enter(t, [{ id: "r1", audioText: "abc", visualText: "VA" }, { id: "r2", audioText: "def", visualText: "VB" }],
     native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"), undefined, true);
   const view = writer(t);
   view.caret("r1", 0, 7);
@@ -157,7 +157,7 @@ async function rejoinedWriter(t) {
   assert.equal(pastePlain(root(), "here"), true);
   const before = [["abc / dhereef", visuals]];
   assert.deepEqual(rows(), before);
-  return { view, id, rows, before, visuals };
+  return { view, id, rows, before, visuals, show };
 }
 
 test("Writer: multiline paste across a rejoin restores the backwards selection in one Undo", async t => {
@@ -1566,6 +1566,42 @@ for (const [name, kind] of Object.entries(views)) {
     if (action !== "Find") assert.deepEqual(kind.at(view), ["r1", 4, 4]);
     assert.deepEqual(show.mock.calls.map(call => call.arguments), action === "Find" ? [["Replaced 1 match", "ok"]] : []);
   });
+
+  for (const outcome of ["commit", "cancel", "conflict"]) {
+    test(name + ": composition across a rejoin with peer typing, " + outcome, async t => {
+      const { view, id, rows, visuals, show } = await rejoinedWriter(t);
+      if (name === "Split") writerControls().closeWriter();
+      show.mock.resetCalls();
+      const surface = kind.surface(id);
+      if (name === "Split") kind.caret(view, id, 1, 9);
+      else view.caret(id, 9, 1);
+      assert.equal(compose(surface, "start", ""), false);
+      const conflict = outcome === "conflict";
+      assert.equal(hook.nativePeer.type(id, conflict ? 2 : 0, "P").kind, "written");
+      kind.host(id).textContent = "a字reef";
+      compose(surface, "update", "字");
+      if (outcome === "cancel") kind.host(id).textContent = "abc / dhereef";
+      compose(surface, "end", outcome === "cancel" ? "" : "字");
+      async function check(audio) {
+        await flushed();
+        assert.deepEqual(rows(), [[audio, visuals]]);
+        assert.deepEqual(hook.read().peer, hook.read().app);
+        assert.equal(kind.host(id).textContent, audio);
+      }
+      await check(conflict ? "abPc / dhereef" : outcome === "cancel" ? "Pabc / dhereef" : "Pa字reef");
+      assert.equal(show.mock.callCount(), conflict ? 1 : 0);
+      assert.equal(press(kind.surface(id), "z"), true);
+      if (outcome !== "commit") {
+        await check(conflict ? "abPc / d ef" : "Pabc / d ef");
+        return;
+      }
+      await check("Pabc / dhereef");
+      assert.deepEqual(kind.at(view, id), name === "Split" ? [id, 2, 10] : [id, 10, 2]);
+      assert.equal(press(kind.surface(id), "y"), true);
+      await check("Pa字reef");
+      assert.deepEqual(kind.at(view, id), [id, 3, 3]);
+    });
+  }
 
   test(name + ": Replace all follows the joined narration members around synthetic glue", async t => {
     await enter(t, [{ id: "r1", audioText: "cup" }, { id: "r2", audioText: "cup cup" }], joined);
