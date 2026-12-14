@@ -246,7 +246,9 @@ export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string
           if (base && (original || current.emptySource === owner)) {
             if (original) current.prefixBase = base;
             // why: a concurrent insertion may fall before the replacement marker at the same selected start.
-            const word = current.items.findIndex((part, index) => index > joined && !part.beatStart && !part.separator);
+            const prefix = item.insert.b;
+            const word = current.items.findIndex((part, index) => index > joined && !part.beatStart &&
+              (!part.separator || part.separatorBeat === prefix));
             if (word >= 0 && word < marker) slot = word;
           }
         } else if (typeof source === "string" && current.key === "b:" + source) {

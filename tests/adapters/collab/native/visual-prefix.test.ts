@@ -1018,3 +1018,57 @@ for (const action of ["Split", "Enter", "Visual"]) {
     assert.deepEqual(exchange(a, b), [["abc / d", "Desk"], ["hereef", "VA<br>VB"]]);
   });
 }
+
+for (const reverse of [false, true]) for (const displaced of [false, true]) {
+  test(`Joining a Visual places the separator before peer text, former separator ${displaced}, reverse ${reverse}`, t => {
+    const [a, b] = setup(t, reverse, ["ab", "cdef"], displaced ? " / " : undefined, ["VA", "VB"]);
+    if (displaced) {
+      written(a.commands.typeText(anchor(a, 1, 1, "B"), "X", {}));
+      written(a.commands.unjoinRow("B"));
+      exchange(a, b);
+    }
+    written(a.commands.typeText(anchor(a, 0, 0, "B"), "Y", {}));
+    assign(b, "B", displaced ? 3 : 2, "Desk");
+    const words = displaced ? "YXcd" : "Ycd";
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["ab", "VA"], [words, "Desk"], ["ef", "VB"]]);
+    written(a.commands.joinRow("Desk1", "A", " / "));
+    const joined = [["ab / " + words, "VA<br>Desk"], ["ef", "VB"]];
+    replayJoined(a, b, before, joined);
+    written(b.commands.unjoinRow("Desk1"));
+    replayJoined(b, a, joined, before);
+    written(a.commands.joinRow("Desk1", "A", " "));
+    const again = [["ab " + words, "VA<br>Desk"], ["ef", "VB"]];
+    replayJoined(a, b, before, again);
+    written(b.commands.replaceText(anchor(b, 0, 1, "Desk1"), [{ text: "-", marks: {} }]));
+    replayJoined(b, a, again, [["ab-" + words, "VA<br>Desk"], ["ef", "VB"]]);
+  });
+}
+
+for (const reverse of [false, true]) for (const embedded of [false, true]) {
+  test(`Concurrent removal and Undo leave the Visual remainder joinable, embedded ${embedded}, reverse ${reverse}`, t => {
+    const [a, b] = setup(t, reverse, ["XY"]);
+    let id = "A";
+    if (embedded) {
+      written(b.commands.typeText(anchor(b, 0), "gh", {}));
+      assign(b, id, 2, "First");
+      const part = b.readRow(id)?.members.at(-1);
+      assert.ok(part && part !== id);
+      id = part;
+      written(b.commands.unjoinRow(id));
+      exchange(a, b);
+    }
+    assign(a, id, 1, "Desk");
+    const lower = a.readRow(id)?.members;
+    assert.ok(lower);
+    written(a.commands.removeRows(lower));
+    written(b.commands.removeRows([id]));
+    exchange(a, b);
+    written(a.commands.undo());
+    const before = exchange(a, b);
+    const earlier = embedded ? [["gh", "First"], ["", ""]] : [];
+    assert.deepEqual(before, [...earlier, ["", "Desk"], ["Y", ""]]);
+    written(a.commands.joinRow(id, "Desk1", " "));
+    replayJoined(a, b, before, [...earlier, ["Y", "Desk"]]);
+  });
+}

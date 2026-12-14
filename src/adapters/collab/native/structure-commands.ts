@@ -71,9 +71,10 @@ function boundaryCut(place: ParsedPlace, index: number, heads: Y.Map<unknown>[],
   if (!span) return;
   const boundary = !keepBoundary && span.key?.startsWith("b:") === true;
   if (index === 0 && boundary) heads.push(place.segment);
-  // why: a peer's leading words can straddle the original beat's start. Removing their Visual must leave that start.
+  // why: Undo needs to restore the owner's start unless a surviving prefix still needs it to locate peer text.
   const base = span.prefixBase;
-  if (withText && base && span.items.includes(base)) {
+  const removingOwner = boundary && span.key === "b:" + base?.beatStart && !place.spans[index + 1]?.prefixLead;
+  if (withText && base && !removingOwner && span.items.includes(base)) {
     if (boundary && index > 0) cuts.push({ text: place.text, from: span.start - 1, to: span.start });
     let at = span.start;
     for (const item of span.items) {
@@ -288,7 +289,8 @@ export function joinNativeRow(script: NativeScript, beat: string, into: string, 
     const inline = hasInlineJoins(script.doc);
     const boundary = inline && script.reader.beatBoundary(checked.beat);
     const segment = boundary && script.roots.segments.get(boundary.segment);
-    const start = segment && boundary && script.reader.liveSegmentSpans(segment)?.[boundary.span];
+    const spans = segment ? script.reader.liveSegmentSpans(segment) : null;
+    const start = boundary && spans?.[boundary.span];
     const storage = segment && segment.get("text");
     if (inline) {
       if (!start || !(storage instanceof Y.Text)) { outcome = refused("stored"); return; }
@@ -314,7 +316,11 @@ export function joinNativeRow(script: NativeScript, beat: string, into: string, 
     const occurrence = mintNativeId(script.doc, "j");
     if (start && storage instanceof Y.Text) {
       if (start.prefixBase && showGlue && checked.value.glue) writeBeatStart(storage, start.start, checked.beat, {}, true);
-      writeInlineJoin(lower.record, storage, start.start, checked.beat, checked.value.into, checked.value.glue, occurrence,
+      // why: a peer's first letters can be displayed on the Visual but stored just before its own boundary.
+      const lead = boundary ? spans?.[boundary.span - 1] : undefined;
+      const at = lead?.prefixLead === checked.beat && lead.items.some(item => !item.folded && !item.separator)
+        ? lead.start : start.start;
+      writeInlineJoin(lower.record, storage, at, checked.beat, checked.value.into, checked.value.glue, occurrence,
         showGlue ? checked.value.glue : "");
       outcome = WRITTEN;
       return;
