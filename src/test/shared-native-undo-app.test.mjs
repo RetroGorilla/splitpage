@@ -2841,6 +2841,25 @@ for (const [name, kind] of Object.entries(views)) {
     assert.equal(show.mock.callCount(), 0);
   });
   const splitKey = { ctrlKey: false, altKey: name === "Split" };
+  test(name + ": the split shortcut removes selected letters from a rejoin in one step", async t => {
+    const { view, id, rows, before, visuals } = await rejoinedWriter(t);
+    if (name === "Split") writerControls().closeWriter();
+    kind.caret(view, id, 8, 10);
+    assert.equal(press(kind.surface(id), "Enter", splitKey), true);
+    const after = [["abc / dh", visuals], ["eef", ""]];
+    assert.deepEqual(rows(), after);
+    const created = hook.read().app.rows[1].id;
+    assert.deepEqual(kind.at(view, created), [created, 0, 0]);
+    assert.equal(press(document.activeElement, "z"), true);
+    assert.deepEqual(rows(), before);
+    assert.deepEqual(kind.at(view, id), [id, 8, 10]);
+    assert.equal(press(document.activeElement, "y"), true);
+    await Promise.resolve();
+    assert.deepEqual(rows(), after);
+    assert.deepEqual(kind.at(view, created), [created, 0, 0]);
+    assert.deepEqual(hook.read().peer, hook.read().app);
+  });
+
   test(name + ": splitting after a Visual and a rejoin replays the words, Visuals and both carets", async t => {
     const { view, id, rows, before, visuals } = await rejoinedWriter(t);
     if (name === "Split") writerControls().closeWriter();

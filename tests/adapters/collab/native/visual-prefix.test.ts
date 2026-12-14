@@ -1115,6 +1115,34 @@ for (const reverse of [false, true]) {
   }
 }
 
+function enterAcrossRejoin(a: RestoreTestSession, from: number, to: number) {
+  const flow: FlowDoc = { rows: a.document().rows, comments: [] };
+  const range = { anchor: beatPos("Desk1", from), head: beatPos("Desk1", to) };
+  let i = 0;
+  const ports = { ...createFlowLoadRuntime().ports, operations: { id: "next", by: stamp.by }, newId: () => "next" + (++i) };
+  const result = enterAt(flow, range, ports);
+  assert.ok(result && "rows" in result);
+  const plan = writerEditPlan(flow, result, range, ports);
+  assert.ok(plan);
+  return a.commands.writerEdit(plan, stamp);
+}
+
+for (const reverse of [false, true]) {
+  test("Enter deletes a backwards selection across the later join, reverse " + reverse, t => {
+    const [a, b] = rejoinedDesk(t, reverse, true);
+    const before = exchange(a, b);
+    assert.deepEqual(enterAcrossRejoin(a, 9, 1), { kind: "written" });
+    replayJoined(a, b, before, [["a", deskVisuals], ["reef", ""]]);
+  });
+
+  test("Split deletes selected replacement letters in the same step, reverse " + reverse, t => {
+    const [a, b] = rejoinedDesk(t, reverse, true);
+    const before = exchange(a, b);
+    written(a.commands.deleteAndSplit(anchor(a, 1, 3)));
+    replayJoined(a, b, before, [["abc / dh", deskVisuals], ["eef", ""]]);
+  });
+}
+
 test("A detached suffix cannot authorize a split of the rejoined words", t => {
   const [a, b] = rejoinedDesk(t, false, true);
   const cut = a.readRow("Desk1")?.members.at(-1);
@@ -1124,29 +1152,13 @@ test("A detached suffix cannot authorize a split of the rejoined words", t => {
   assert.deepEqual(before, [["abc / dhere", deskVisuals], ["ef", ""]]);
   assert.deepEqual(a.commands.splitRow(anchor(a, 1, 1, "Desk1")), { kind: "refused", reason: "range" });
   assert.deepEqual(a.encodeState(), bytes);
+  assert.deepEqual(a.commands.deleteAndSplit(anchor(a, 1, 2)), { kind: "refused", reason: "range" });
+  assert.deepEqual(a.encodeState(), bytes);
+  assert.deepEqual(enterAcrossRejoin(a, 1, 9), { kind: "refused", reason: "range" });
+  assert.deepEqual(a.encodeState(), bytes);
   assert.deepEqual(exchange(a, b), before);
   written(a.commands.undo());
   assert.deepEqual(exchange(a, b), [["abc / dhereef", deskVisuals]]);
-});
-
-test("Deleting while dividing a rejoin is refused before writing or recording Undo", t => {
-  const [a, b] = rejoinedDesk(t, false, true);
-  const before = exchange(a, b), bytes = a.encodeState();
-  const flow: FlowDoc = { rows: a.document().rows, comments: [] };
-  const range = { anchor: beatPos("Desk1", 1), head: beatPos("Desk1", 9) };
-  let i = 0;
-  const ports = { ...createFlowLoadRuntime().ports, operations: { id: "next", by: stamp.by }, newId: () => "next" + (++i) };
-  const result = enterAt(flow, range, ports);
-  assert.ok(result && "rows" in result);
-  const plan = writerEditPlan(flow, result, range, ports);
-  assert.ok(plan);
-  assert.deepEqual(a.commands.deleteAndSplit(anchor(a, 1, 2)), { kind: "refused", reason: "range" });
-  assert.deepEqual(a.encodeState(), bytes);
-  assert.deepEqual(a.commands.writerEdit(plan, stamp), { kind: "refused", reason: "range" });
-  assert.deepEqual(a.encodeState(), bytes);
-  assert.deepEqual(exchange(a, b), before);
-  written(a.commands.undo());
-  assert.deepEqual(exchange(a, b), [["abc / d * ef", deskVisuals]]);
   written(a.commands.redo());
   assert.deepEqual(exchange(a, b), before);
 });
