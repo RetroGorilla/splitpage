@@ -11,7 +11,7 @@ import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { convertJoinHead, returningJoinCopy } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import { writerEditPlan } from "../../../../src/bootstrap/wiring/native-writer-edit.ts";
 import { setVisualForRange } from "../../../../src/core/flow/visual.ts";
-import { beatPos, enterAt } from "../../../../src/core/flow/flow.ts";
+import { beatPos, enterAt, pasteText } from "../../../../src/core/flow/flow.ts";
 import type { FlowDoc } from "../../../../src/core/flow/flow.ts";
 import { createFlowLoadRuntime } from "../../../core/flow/load.ts";
 import { anchor, open, receive, seed, written } from "./restore-harness.ts";
@@ -1223,12 +1223,12 @@ for (const reverse of [false, true]) {
   }
 }
 
-function enterAcrossRejoin(a: RestoreTestSession, from: number, to: number) {
+function editAcrossRejoin(a: RestoreTestSession, from: number, to: number, lines?: string[]) {
   const flow: FlowDoc = { rows: a.document().rows, comments: [] };
   const range = { anchor: beatPos("Desk1", from), head: beatPos("Desk1", to) };
   let i = 0;
   const ports = { ...createFlowLoadRuntime().ports, operations: { id: "next", by: stamp.by }, newId: () => "next" + (++i) };
-  const result = enterAt(flow, range, ports);
+  const result = lines ? pasteText(flow, range, lines, ports) : enterAt(flow, range, ports);
   assert.ok(result && "rows" in result);
   const plan = writerEditPlan(flow, result, range, ports);
   assert.ok(plan);
@@ -1239,8 +1239,32 @@ for (const reverse of [false, true]) {
   test("Enter deletes a backwards selection across the later join, reverse " + reverse, t => {
     const [a, b] = rejoinedDesk(t, reverse, true);
     const before = exchange(a, b);
-    assert.deepEqual(enterAcrossRejoin(a, 9, 1), { kind: "written" });
+    assert.deepEqual(editAcrossRejoin(a, 9, 1), { kind: "written" });
     replayJoined(a, b, before, [["a", deskVisuals], ["reef", ""]]);
+  });
+
+  for (const replace of [false, true]) {
+    test(`Multiline paste divides a rejoin and keeps empty paragraphs, replacement ${replace}, reverse ${reverse}`, t => {
+      const [a, b] = rejoinedDesk(t, reverse, replace);
+      const before = exchange(a, b), text = replace ? "abc / dhereef" : "abc / d * ef";
+      for (const [from, to] of [[0, 0], [7, 7], [8, 8], [9, 1], [6, 8], [0, text.length]] as const) {
+        assert.deepEqual(editAcrossRejoin(a, from, to, ["one", "", "two", "three"]), { kind: "written" });
+        replayJoined(a, b, before, [[text.slice(0, Math.min(from, to)) + "one", deskVisuals],
+          ["", ""], ["two", ""], ["three" + text.slice(Math.max(from, to)), ""]]);
+        written(a.commands.undo());
+        assert.deepEqual(exchange(a, b), before);
+      }
+    });
+  }
+
+  test("Undo of a multiline paste across a rejoin keeps typing in the suffix, reverse " + reverse, t => {
+    const [a, b] = rejoinedDesk(t, reverse, true);
+    exchange(a, b);
+    const point = b.anchorProjectedCaret("Desk1", false, 12);
+    assert.ok(point);
+    written(b.commands.typeText(point, "X", {}));
+    assert.deepEqual(editAcrossRejoin(a, 9, 1, ["one", "two"]), { kind: "written" });
+    replayJoined(a, b, [["abc / dhereeXf", deskVisuals]], [["aone", deskVisuals], ["tworeeXf", ""]]);
   });
 
   test("Split deletes selected replacement letters in the same step, reverse " + reverse, t => {
@@ -1262,7 +1286,9 @@ test("A detached suffix cannot authorize a split of the rejoined words", t => {
   assert.deepEqual(a.encodeState(), bytes);
   assert.deepEqual(a.commands.deleteAndSplit(anchor(a, 1, 2)), { kind: "refused", reason: "range" });
   assert.deepEqual(a.encodeState(), bytes);
-  assert.deepEqual(enterAcrossRejoin(a, 1, 9), { kind: "refused", reason: "range" });
+  assert.deepEqual(editAcrossRejoin(a, 1, 9), { kind: "refused", reason: "range" });
+  assert.deepEqual(a.encodeState(), bytes);
+  assert.deepEqual(editAcrossRejoin(a, 9, 1, ["one", "two", "three"]), { kind: "refused", reason: "range" });
   assert.deepEqual(a.encodeState(), bytes);
   assert.deepEqual(exchange(a, b), before);
   written(a.commands.undo());

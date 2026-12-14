@@ -210,8 +210,11 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     if (!pieces?.[0]) return null;
     const insert = change.insert.length === 1 ? change.insert[0] : undefined;
     if (inline && !change.name && change.insert.some(chunk => chunk.boundary)) {
-      const dividesText = change.insert.every(chunk => !chunk.heading && !chunk.runs.length) &&
-        change.insert.filter(chunk => chunk.boundary).length === 1 && (boundaryStarts.get(change.id)?.length ?? 0) <= 2;
+      const cuts = boundaryStarts.get(change.id)?.length ?? 0;
+      // why: pasted paragraphs at one cut share a single suffix. A partial Visual can cut at both ends.
+      const dividesText = change.insert.every(chunk => !chunk.heading) && (
+        cuts === 1 && !change.visual && change.insert.every(chunk => !chunk.before) ||
+        cuts <= 2 && change.insert.every(chunk => !chunk.runs.length) && change.insert.filter(chunk => chunk.boundary).length === 1);
       if (reader.unsafeJoinBoundary(change.id, dividesText)) return null;
     }
     if (inline && insert?.before) {

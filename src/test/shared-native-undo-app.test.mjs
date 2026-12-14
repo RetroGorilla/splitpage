@@ -160,6 +160,25 @@ async function rejoinedWriter(t) {
   return { view, id, rows, before, visuals };
 }
 
+test("Writer: multiline paste across a rejoin restores the backwards selection in one Undo", async t => {
+  const { view, id, rows, before, visuals } = await rejoinedWriter(t);
+  view.caret(id, 9, 1);
+  assert.equal(pastePlain(root(), "one\r\n\r\ntwo"), true);
+  const last = hook.read().app.rows.at(-1).id;
+  const after = [["aone", visuals], ["tworeef", ""]];
+  async function check(expected, selection) {
+    await Promise.resolve();
+    assert.deepEqual(rows(), expected);
+    assert.deepEqual(hook.read().peer, hook.read().app);
+    assert.deepEqual(view.at(), selection);
+  }
+  await check(after, [last, 3, 3]);
+  assert.equal(press(root(), "z"), true);
+  await check(before, [id, 9, 1]);
+  assert.equal(press(root(), "y"), true);
+  await check(after, [last, 3, 3]);
+});
+
 for (const [from, to] of [[0, 1], [9, 1], [9, 13]]) {
   test("Writer: assigning another Visual after a rejoin restores the directed selection " + from + " to " + to, async t => {
     const { view, id, rows, before, visuals } = await rejoinedWriter(t);
