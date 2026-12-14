@@ -69,7 +69,7 @@ import { writerEditPlan } from "./native-writer-edit.ts";
 
 interface NativeInputPorts {
   readonly preparePictures?: NativeEditorRecords["preparePictures"];
-  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "captureJoinedRange" | "captureTagMentions" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState">;
+  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "usesInlineJoins" | "captureJoinedRange" | "captureTagMentions" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState">;
   readonly session: Pick<SharedDocumentSession, "admit" | "refuse" | "run" | "subscribe">;
   readonly editAttribution: () => NativeEditStamp;
   readonly now?: () => number;
@@ -1468,15 +1468,16 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (fresh) caret.surface.place(fresh, beat, 0, 0, true);
   }
 
+  function formatWriterSelection(mark: NativePlainMark): boolean {
+    const range = writerControls()?.writerFlowControl()?.selection();
+    if (!range || isCollapsed(range) || mark === "dir" || mark === "cue") return false;
+    applyWriterFlow(range, (doc, ports) => setMarkAcross(doc, range, mark, ports));
+    return true;
+  }
+
   function format(cell: Element, mark: NativePlainMark): void {
     if (stopped || draft?.composing) { beforePress(); return; }
-    if (cell.id === "writer-doc") {
-      const range = writerControls()?.writerFlowControl()?.selection();
-      if (range && !isCollapsed(range) && mark !== "dir" && mark !== "cue") {
-        applyWriterFlow(range, (doc, ports) => setMarkAcross(doc, range, mark, ports));
-        return;
-      }
-    }
+    if (cell.id === "writer-doc" && formatWriterSelection(mark)) return;
     const selected = structureCaret(cell, true, false, true);
     if (!selected) return;
     if (selected.joined) {
@@ -2996,6 +2997,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       }
       if (button?.getAttribute("data-cmd") === "link" && editableText) { linkText(editableText, button); return; }
       if (editableText && mark) { format(editableText, mark); return; }
+      // why: a Writer selection spanning beats has no single editable cell.
+      if (mark && (writer || button?.closest("#writer")) && native.usesInlineJoins() && formatWriterSelection(mark)) return;
       if (editableText && line) { inlineText(editableText, { kind: "line" }); return; }
       if (editableText && event.type === "copy") {
         const data = (event as ClipboardEvent).clipboardData;
@@ -3119,6 +3122,12 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     return null;
   }
 
+  function writerPoint(point: NativeUndoPoint): FlowPos | null {
+    if (point.target.cell === "name") return headingPos(point.target.beat, point.offset);
+    const row = rowPoint(point);
+    return row && beatPos(row.row, row.offset);
+  }
+
   function show(selection: NativeUndoSelection): void {
     if (selection.head.target.cell === "title") {
       const fresh = titleTextSurface.cell("");
@@ -3149,10 +3158,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       visualTextSurface.place(cell, beat, anchor && anchor.row === beat ? anchor.offset : head.offset, head.offset, false);
       return;
     }
-    if (selection.head.target.cell === "name") {
-      const head = headingPos(selection.head.target.beat, selection.head.offset);
-      const anchor = selection.anchor.target.cell === "name" ? headingPos(selection.anchor.target.beat, selection.anchor.offset) : head;
-      writerControls()?.writerFlowControl()?.place({ anchor, head }, true);
+    if (selection.head.target.cell === "name" || selection.anchor.target.cell === "name" && shownNarrationSurface() === writerNarration) {
+      const head = writerPoint(selection.head);
+      if (head) writerControls()?.writerFlowControl()?.place({ anchor: writerPoint(selection.anchor) ?? head, head }, true);
       return;
     }
     const head = rowPoint(selection.head), anchor = selection.anchor === selection.head ? head : rowPoint(selection.anchor);

@@ -36,7 +36,8 @@ import type { NativeEditStamp, NativeLiveRange, NativeTextPlacement, NativeTextR
 import { openNativeUndo } from "./undo-commands.ts";
 import type { NativeUndoOutcome } from "./undo-commands.ts";
 import { withNativeGalleryOwnership } from "./gallery-ownership.ts";
-import { NATIVE_JOIN_FORMAT, readableNativeFormat } from "./roots.ts";
+import { hasInlineJoins } from "./joined-text.ts";
+import { readableNativeFormat } from "./roots.ts";
 import { nativeCellView, nativeStoredOffset } from "./inline.ts";
 import type { PresenceLocation, PresencePoint } from "../../../application/collaboration/presence.ts";
 
@@ -533,8 +534,9 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
       refusal() ? null : captureNativeTagRanges(script, targets, check),
     captureCommentRanges: (row: string, visual: boolean, from: number, to: number) =>
       refusal() ? null : captureNativeCommentRanges(script, row, visual, from, to),
+    usesInlineJoins: () => hasInlineJoins(doc),
     captureJoinedRange: (row: string, visual: boolean, from: number, to: number, purpose?: "assign-visual") => {
-      if (refusal() || purpose && script.roots.meta.get("format") !== NATIVE_JOIN_FORMAT) return null;
+      if (refusal() || purpose && !hasInlineJoins(doc)) return null;
       const range = captureNativeJoinedRange(script, row, visual, from, to);
       if (!range || !purpose) return range;
       const prior = script.reader.row(row);

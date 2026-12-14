@@ -3744,6 +3744,98 @@ function crossBeatSelection(backward) {
   document.dispatchEvent(new window.Event("selectionchange"));
 }
 
+for (const backward of [false, true]) {
+  for (const [gesture, tag, apply] of [
+    ["shortcut", "strong", () => press(root(), "b")],
+    ["browser command", "u", () => beforeInput(root(), "formatUnderline", null)],
+    ["toolbar", "em", () => document.querySelector('.writer-bar .wr-fmt[data-cmd="italic"]').click()]
+  ]) {
+    test(`Upgraded Writer: a ${gesture} formats both beats and replays the selection, backward ${backward}`, async t => {
+      const show = await enter(t, twoBeats, undefined, undefined, true), view = writer(t);
+      crossBeatSelection(backward);
+      const range = backward ? ["r2", 2, 2] : ["r1", 2, 2];
+      const html = text => "<" + tag + ">" + text + "</" + tag + ">";
+      const marked = ["He" + html("llo"), html("Wo") + "rld"];
+      async function check(expected) {
+        await Promise.resolve();
+        assert.deepEqual([app(0), app(1)], expected);
+        assert.deepEqual(hook.read().app, hook.read().peer);
+        assert.deepEqual(view.at(), range);
+        assert.equal(view.flow.selection().head.rowId, backward ? "r1" : "r2");
+        assert.equal(show.mock.callCount(), 0);
+      }
+      apply();
+      await check(marked);
+      assert.equal(press(root(), "z"), true);
+      await check(["Hello", "World"]);
+      assert.equal(press(root(), "y"), true);
+      await check(marked);
+      apply();
+      await check(["Hello", "World"]);
+    });
+  }
+}
+
+for (const backward of [false, true]) for (const above of [false, true]) {
+  test(`Upgraded Writer: formatting up to a heading restores both endpoints, backward ${backward}, above ${above}`, async t => {
+    const sections = [{ id: "s1", name: "Intro", firstSceneId: "r2" }];
+    const show = await enter(t, twoBeats, undefined, sections, true), view = writer(t);
+    const heading = { kind: "heading", sceneId: "s1", offset: 2 };
+    const point = { kind: "beat", rowId: above ? "r1" : "r2", offset: 2 };
+    const selected = above !== backward ? { anchor: point, head: heading } : { anchor: heading, head: point };
+    view.flow.place(selected);
+    const marked = above ? ["He<strong>llo</strong>", "World"] : ["Hello", "<strong>Wo</strong>rld"];
+    for (const key of ["b", "z", "y"]) {
+      assert.equal(press(root(), key), true);
+      await Promise.resolve();
+      assert.deepEqual([app(0), app(1)], key === "z" ? ["Hello", "World"] : marked);
+      assert.equal(hook.read().app.sections[0].name, "Intro");
+      assert.deepEqual(hook.read().app, hook.read().peer);
+      assert.deepEqual(view.flow.selection(), selected);
+      assert.equal(show.mock.callCount(), 0);
+    }
+  });
+}
+
+test("Upgraded Writer: undoing a cross-beat mark preserves peer typing and follows the selected words", async t => {
+  const show = await enter(t, twoBeats, undefined, undefined, true), view = writer(t);
+  hook.nativePeer.hold();
+  assert.equal(hook.nativePeer.type("r2", 1, "X").kind, "written");
+  crossBeatSelection(false);
+  assert.equal(press(root(), "b"), true);
+  hook.nativePeer.deliver();
+  await Promise.resolve();
+  const marked = ["He<strong>llo</strong>", "<strong>WXo</strong>rld"];
+  assert.deepEqual([app(0), app(1)], marked);
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  for (const key of ["z", "y"]) {
+    assert.equal(press(root(), key), true);
+    await Promise.resolve();
+    assert.deepEqual([app(0), app(1)], key === "z" ? ["Hello", "WXorld"] : marked);
+    assert.deepEqual(hook.read().app, hook.read().peer);
+    assert.deepEqual(view.flow.selection(), {
+      anchor: { kind: "beat", rowId: "r1", offset: 2 }, head: { kind: "beat", rowId: "r2", offset: 3 }
+    });
+    assert.equal(show.mock.callCount(), 0);
+  }
+});
+
+test("Upgraded Writer: formatting across beats replays in Split without moving the caret to the first beat", async t => {
+  await enter(t, twoBeats, undefined, undefined, true);
+  writer(t);
+  crossBeatSelection(false);
+  assert.equal(press(root(), "b"), true);
+  assert.deepEqual([app(0), app(1)], ["He<strong>llo</strong>", "<strong>Wo</strong>rld"]);
+  writerControls().closeWriter();
+  for (const key of ["z", "y", "z"]) {
+    assert.equal(press(document.activeElement, key), true);
+    await Promise.resolve();
+    assert.deepEqual([app(0), app(1)], key === "y" ? ["He<strong>llo</strong>", "<strong>Wo</strong>rld"] : ["Hello", "World"]);
+    assert.deepEqual(hook.read().app, hook.read().peer);
+    assert.deepEqual(views.Split.at(null, "r2"), ["r2", 2, 2]);
+  }
+});
+
 test("Writer: paste keeps usable letters around controls across a backward beat selection", async t => {
   const show = await enter(t, twoBeats);
   const view = writer(t);
