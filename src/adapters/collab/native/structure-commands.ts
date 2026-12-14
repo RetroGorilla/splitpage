@@ -149,12 +149,12 @@ export function splitNativeRow(script: NativeScript, at: NativeTextRange): Nativ
   });
 }
 
-function joinedSplit(script: NativeScript, beat: string, created: string) {
+function joinedSplit(script: NativeScript, beat: string, created: string, deleting: boolean) {
   if (!hasInlineJoins(script.doc)) return undefined;
   const { reader, roots } = script;
   const row = reader.noticeBeat(beat)?.row, members = row && reader.row(row)?.members;
   if (!row || !members) return undefined;
-  if (reader.hasDisplacedJoinText(row)) return null;
+  if (reader.unsafeJoinBoundary(row, !deleting)) return null;
   if (members.length < 2) return undefined;
   const index = members.indexOf(beat);
   if (index < 0) return null;
@@ -196,7 +196,7 @@ function writeSplit(script: NativeScript, beat: string, live: NativeLiveRange, d
   const ranked = parent.has("rank"), rank: unknown = parent.get("rank"), created = mintNativeId(script.doc, "r");
   if (ranked && (typeof rank !== "string" || !nativeWellFormed(rank))) return refused("stored");
   if (roots.beats.has(created) || roots.visuals.has(created) || script.reader.hasBeatMarker(created)) return refused("taken");
-  const split = joinedSplit(script, beat, created);
+  const split = joinedSplit(script, beat, created, deleting);
   if (split === null) return refused("range");
   let index = at.index;
   if (deleting) {

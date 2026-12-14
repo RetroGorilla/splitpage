@@ -981,43 +981,132 @@ test("Rejoining an empty Visual member cannot revive an earlier join above newly
   replayJoined(a, b, before, [["bx c", "VB<br>L"], ["d", ""]]);
 });
 
-for (const action of ["Split", "Enter", "Visual"]) {
-  test("A second boundary cannot move previously rejoined words ahead of the Visual via " + action, t => {
-    const [a, b] = setup(t, false, ["abc", "def"], " / ", ["VA", "VB"]);
-    assign(a, "A", 7, "Desk");
-    const last = a.readRow("Desk1")?.members.at(-1);
-    assert.ok(last);
-    written(a.commands.joinRow("A", last, " * "));
-    written(a.commands.replaceText(anchor(a, 0, 3), [{ text: "here", marks: {} }]));
-    const before = exchange(a, b);
-    assert.deepEqual(before, [["abc / dhereef", "Desk<br>VA<br>VB"]]);
-    const bytes = a.encodeState();
-    if (action === "Split") {
-      assert.deepEqual(a.commands.splitRow(anchor(a, 1, 1, "Desk1")), { kind: "refused", reason: "range" });
-    } else {
-      const flow: FlowDoc = { rows: a.document().rows, comments: [] };
-      const range = { anchor: beatPos("Desk1", action === "Enter" ? 1 : 0), head: beatPos("Desk1", 1) };
-      let i = 0;
-      const ports = { ...createFlowLoadRuntime().ports, operations: { id: "next", by: stamp.by }, newId: () => "next" + (++i) };
-      const result = action === "Enter" ? enterAt(flow, range, ports) : setVisualForRange(flow, range, "Again", ports);
-      assert.ok(result && "rows" in result);
-      const plan = writerEditPlan(flow, result, range, ports);
-      assert.ok(plan);
-      assert.deepEqual(a.commands.writerEdit(plan, stamp), { kind: "refused", reason: "range" });
-    }
-    assert.deepEqual(a.encodeState(), bytes);
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), [["abc / d * ef", "Desk<br>VA<br>VB"]]);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.unjoinRow("A"));
-    const unjoined = a.encodeState();
-    assert.deepEqual(a.commands.splitRow(anchor(a, 1)), { kind: "refused", reason: "range" });
-    assert.deepEqual(a.encodeState(), unjoined);
-    assert.deepEqual(exchange(a, b), [["abc / d", "Desk"], ["hereef", "VA<br>VB"]]);
-  });
+function rejoinedDesk(t: TestContext, reverse: boolean, replace: boolean) {
+  const [a, b] = setup(t, reverse, ["abc", "def"], " / ", ["VA", "VB"]);
+  assign(a, "A", 7, "Desk");
+  const last = a.readRow("Desk1")?.members.at(-1);
+  assert.ok(last);
+  written(a.commands.joinRow("A", last, " * "));
+  if (replace) written(a.commands.replaceText(anchor(a, 0, 3), [{ text: "here", marks: {} }]));
+  return [a, b] as const;
 }
+
+const deskVisuals = "Desk<br>VA<br>VB";
+
+for (const reverse of [false, true]) {
+  for (const replace of [false, true]) for (const action of ["Split", "Enter", "prefix", "suffix"]) {
+    test(`${action} keeps a later join in reading order, replacement ${replace}, reverse ${reverse}`, t => {
+      const [a, b] = rejoinedDesk(t, reverse, replace);
+      const before = exchange(a, b), text = replace ? "abc / dhereef" : "abc / d * ef";
+      assert.deepEqual(before, [[text, deskVisuals]]);
+      for (const cut of [1, 4, 7, 9, text.length - 1]) {
+        if (action === "Split") {
+          const point = a.anchorProjectedCaret("Desk1", false, cut);
+          assert.ok(point);
+          written(a.commands.splitRow(point));
+        } else {
+          assign(a, "Desk1", action === "suffix" ? text.length : cut, "Again", action === "prefix" ? 0 : cut);
+        }
+        const after = [[text.slice(0, cut), action === "prefix" ? "Again" : deskVisuals],
+          [text.slice(cut), action === "prefix" ? deskVisuals : action === "suffix" ? "Again" : ""]];
+        replayJoined(a, b, before, after);
+        written(a.commands.undo());
+        assert.deepEqual(exchange(a, b), before);
+      }
+      if (replace) {
+        written(a.commands.undo());
+        assert.deepEqual(exchange(a, b), [["abc / d * ef", deskVisuals]]);
+        written(a.commands.redo());
+        assert.deepEqual(exchange(a, b), before);
+      }
+    });
+  }
+
+  for (const action of ["Split", "Enter", "prefix", "suffix"]) {
+    test(`${action} divides replacement words after Unjoin, reverse ${reverse}`, t => {
+      const [a, b] = rejoinedDesk(t, reverse, true);
+      written(a.commands.unjoinRow("A"));
+      const before = exchange(a, b);
+      assert.deepEqual(before, [["abc / d", "Desk"], ["hereef", "VA<br>VB"]]);
+      if (action === "Split") written(a.commands.splitRow(anchor(a, 1)));
+      else assign(a, "A", action === "suffix" ? 6 : 1, "Again", action === "prefix" ? 0 : 1);
+      replayJoined(a, b, before, [["abc / d", "Desk"], ["h", action === "prefix" ? "Again" : "VA<br>VB"],
+        ["ereef", action === "prefix" ? "VA<br>VB" : action === "suffix" ? "Again" : ""]]);
+    });
+  }
+
+  for (const offset of [1, 3]) {
+    test(`Enter inside a rejoin keeps peer typing at ${offset} across both histories, reverse ${reverse}`, t => {
+      const [a, b] = rejoinedDesk(t, reverse, true);
+      const before = exchange(a, b);
+      assign(a, "Desk1", 9, "Again", 9);
+      written(b.commands.typeText(anchor(b, offset), "X", {}));
+      const after = [[offset === 1 ? "abc / dhXe" : "abc / dhe", deskVisuals], [offset === 1 ? "reef" : "rXeef", ""]];
+      assert.deepEqual(exchange(a, b), after);
+      written(a.commands.undo());
+      assert.deepEqual(exchange(a, b), [[offset === 1 ? "abc / dhXereef" : "abc / dherXeef", deskVisuals]]);
+      written(b.commands.undo());
+      assert.deepEqual(exchange(a, b), before);
+      written(a.commands.redo());
+      assert.deepEqual(exchange(a, b), [["abc / dhe", deskVisuals], ["reef", ""]]);
+      written(b.commands.redo());
+      assert.deepEqual(exchange(a, b), after);
+      const marker = Y.encodeSnapshotV2(Y.snapshot(a.ydoc));
+      written(a.commands.undo());
+      const { update } = prepareNativeHistoryRestore(a.encodeState(), marker);
+      assert.ok(update);
+      receive(a, update);
+      assert.deepEqual(exchange(a, b), after);
+    });
+  }
+}
+
+for (const reverse of [false, true]) {
+  for (const end of [3, 8, 11]) {
+    test(`A middle Visual through offset ${end} leaves the original Visuals above both cuts, reverse ${reverse}`, t => {
+      const [a, b] = rejoinedDesk(t, reverse, true);
+      const before = exchange(a, b), text = "abc / dhereef";
+      assign(a, "Desk1", end, "Again", 1);
+      replayJoined(a, b, before, [["a", deskVisuals], [text.slice(1, end), "Again"], [text.slice(end), ""]]);
+    });
+  }
+}
+
+test("A detached suffix cannot authorize a split of the rejoined words", t => {
+  const [a, b] = rejoinedDesk(t, false, true);
+  const cut = a.readRow("Desk1")?.members.at(-1);
+  assert.ok(cut);
+  written(a.commands.unjoinRow(cut));
+  const before = exchange(a, b), bytes = a.encodeState();
+  assert.deepEqual(before, [["abc / dhere", deskVisuals], ["ef", ""]]);
+  assert.deepEqual(a.commands.splitRow(anchor(a, 1, 1, "Desk1")), { kind: "refused", reason: "range" });
+  assert.deepEqual(a.encodeState(), bytes);
+  assert.deepEqual(exchange(a, b), before);
+  written(a.commands.undo());
+  assert.deepEqual(exchange(a, b), [["abc / dhereef", deskVisuals]]);
+});
+
+test("Deleting while dividing a rejoin is refused before writing or recording Undo", t => {
+  const [a, b] = rejoinedDesk(t, false, true);
+  const before = exchange(a, b), bytes = a.encodeState();
+  const flow: FlowDoc = { rows: a.document().rows, comments: [] };
+  const range = { anchor: beatPos("Desk1", 1), head: beatPos("Desk1", 9) };
+  let i = 0;
+  const ports = { ...createFlowLoadRuntime().ports, operations: { id: "next", by: stamp.by }, newId: () => "next" + (++i) };
+  const result = enterAt(flow, range, ports);
+  assert.ok(result && "rows" in result);
+  const plan = writerEditPlan(flow, result, range, ports);
+  assert.ok(plan);
+  assert.deepEqual(a.commands.deleteAndSplit(anchor(a, 1, 2)), { kind: "refused", reason: "range" });
+  assert.deepEqual(a.encodeState(), bytes);
+  assert.deepEqual(a.commands.writerEdit(plan, stamp), { kind: "refused", reason: "range" });
+  assert.deepEqual(a.encodeState(), bytes);
+  assert.deepEqual(exchange(a, b), before);
+  written(a.commands.undo());
+  assert.deepEqual(exchange(a, b), [["abc / d * ef", deskVisuals]]);
+  written(a.commands.redo());
+  assert.deepEqual(exchange(a, b), before);
+});
 
 for (const reverse of [false, true]) for (const displaced of [false, true]) {
   test(`Joining a Visual places the separator before peer text, former separator ${displaced}, reverse ${reverse}`, t => {

@@ -11,9 +11,16 @@ export interface NativeVisualPrefix {
   readonly kind: "start" | "cut" | "part";
 }
 
+export interface NativeRejoinedPrefix {
+  readonly root: string;
+  readonly cut: string;
+  readonly last: string;
+}
+
 interface Positioned {
   readonly block: { readonly kind: "b" | "h"; readonly id: string };
   readonly index: number;
+  readonly rank: string;
 }
 
 export function visualPrefixOf(value: unknown): NativeVisualPrefix | null {
@@ -24,7 +31,8 @@ export function visualPrefixOf(value: unknown): NativeVisualPrefix | null {
   return { owner, last, root, kind };
 }
 
-export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ranked: readonly T[], empty: (id: string, prefix?: boolean) => boolean) {
+export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ranked: readonly T[],
+  empty: (id: string, prefix?: boolean) => boolean, endsJoin: (id: string, owner: string) => boolean) {
   const groups = new Map<string, { row: T; prefix: NativeVisualPrefix }[]>();
   const joinedAfter = new Map<string, string>(), beats = new Map<string, T>();
   const splits: { row: T; source: string }[] = [];
@@ -44,6 +52,63 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     groups.set(key, group);
   }
   const rows = ranked.slice();
+  const rejoined = new Map<string, NativeRejoinedPrefix>();
+  function originalMembers(owner: string, last: string) {
+    const members = new Set<T>();
+    let current = beats.get(last);
+    while (current && !members.has(current)) {
+      members.add(current);
+      if (current.block.id === owner) return members;
+      if (!empty(current.block.id)) break;
+      const join = nativeJoinOf(roots.beats.get(current.block.id));
+      current = join ? beats.get(join.into) : undefined;
+    }
+    return null;
+  }
+  // why: a later join lives before the Visual in storage. Once divided, its boundaries travel with it to the suffix.
+  for (const [key, group] of groups) {
+    const start = group.find(({ prefix }) => prefix.kind === "start");
+    const cut = group.find(({ prefix }) => prefix.kind === "cut");
+    if (!start || !cut || group.some(({ prefix }) => prefix.root !== start.prefix.root)) continue;
+    const { owner, last, root } = start.prefix;
+    const first = beats.get(owner);
+    if (!first || first.rank !== start.row.rank) continue;
+    const at = rows.indexOf(first), end = rows.indexOf(start.row), tail = rows[end - 1];
+    if (!tail || end <= at || end >= rows.indexOf(cut.row) || !endsJoin(tail.block.id, owner)) continue;
+    const members = originalMembers(owner, last);
+    if (!members) continue;
+    const run = rows.slice(at, end);
+    if (run.some((row, i) => row.block.kind !== "b" || row.index !== first.index + i || i > 0 && members.has(row))) continue;
+    const splitFromGroup = (row: T) => {
+      const parent = roots.beats.get(row.block.id)?.get(SPLIT_FROM);
+      return parent === owner || parent === root;
+    };
+    if (run.length === 1) {
+      rejoined.set(owner, { root, last, cut: cut.row.block.id });
+      if (!splits.some(({ row }) => splitFromGroup(row))) continue;
+    }
+    rows.splice(at, run.length);
+    for (const row of Array.from(members).reverse()) {
+      if (row === first) continue;
+      const index = rows.indexOf(row);
+      const next = rows[index + 1];
+      const carrier = next && !members.has(next) && splitFromGroup(next) &&
+        nativeJoinOf(roots.beats.get(next.block.id))?.tailOf && empty(next.block.id);
+      run.push(...rows.splice(index, carrier ? 2 : 1));
+    }
+    rows.splice(rows.indexOf(cut.row), 0, ...run);
+    // why: a selection with two cuts can leave empty Visual members between them. Both cuts share the original Visuals.
+    for (const { row } of group) members.add(row);
+    for (const row of rows.filter(entry => members.has(entry))) {
+      const join = nativeJoinOf(roots.beats.get(row.block.id)), into = join && beats.get(join.into);
+      if (!into || !members.has(into) || !empty(row.block.id)) continue;
+      const index = rows.indexOf(row), after = rows.indexOf(into) + 1;
+      if (after >= index || !rows.slice(after, index).every(splitFromGroup)) continue;
+      rows.splice(index, 1);
+      rows.splice(after, 0, row);
+    }
+    groups.delete(key);
+  }
   // why: a split takes its rank from the text it divides. Only empty members carrying the old Visual move back up.
   for (const { row, source } of splits) {
     const member = beats.get(source), join = nativeJoinOf(roots.beats.get(source));
@@ -72,15 +137,8 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     const cut = group.find(({ prefix }) => prefix.kind === "cut");
     if (!start || !cut || rows.indexOf(start.row) >= rows.indexOf(cut.row)) continue;
     const { owner, last } = start.prefix;
-    const members = new Set<T>(), parts = new Set(group.map(item => item.row));
-    let current = beats.get(last);
-    while (current && !members.has(current) && empty(current.block.id, current.block.id === owner)) {
-      members.add(current);
-      if (current.block.id === owner) break;
-      const join = nativeJoinOf(roots.beats.get(current.block.id));
-      current = join ? beats.get(join.into) : undefined;
-    }
-    if (current?.block.id !== owner || !members.has(current)) continue;
+    const members = originalMembers(owner, last), parts = new Set(group.map(item => item.row));
+    if (!members || !empty(owner, true)) continue;
     // why: after a nested assignment the original Visual belongs to the suffix past all concurrent selections.
     const suffix = lastCut.get(owner);
     const target = members.size > 1 && suffix ? suffix : cut.row;
@@ -97,5 +155,5 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
           roots.beats.get(previous.block.id)?.get(SPLIT_FROM) === owner)) joinedAfter.set(row.block.id, previous.block.id);
     }
   }
-  return { rows, joinedAfter };
+  return { rows, joinedAfter, rejoined };
 }

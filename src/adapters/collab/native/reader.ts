@@ -23,7 +23,8 @@ import { foldNativeBrollRecords, nativeShotLinePlan, nativeShotLinesChanged, pro
 import { nativeBrollClaims, nativeBrollClaimField, projectNativeBrollCell, readNativeBrollLayout } from "./broll-claims.ts";
 import type { NativeBrollCellLayout } from "./broll-claims.ts";
 import { orderVisualPrefixes, visualPrefixOf, VISUAL_PREFIX } from "./visual-prefix.ts";
-import { hasInlineJoins, readJoinedItem } from "./joined-text.ts";
+import type { NativeRejoinedPrefix } from "./visual-prefix.ts";
+import { hasInlineJoins, originalBeatStart, readJoinedItem } from "./joined-text.ts";
 import type { NativeRoots } from "./roots.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, nativeShotPropEntries } from "./shot-props.ts";
 import {
@@ -94,6 +95,7 @@ export interface NativeSpanPlace {
 }
 
 export interface NativeSpanContent {
+  readonly rejoinedOwner?: string;
   readonly emptySource?: string;
   readonly prefixLead?: string;
   readonly prefixBase?: NativeDeltaItem;
@@ -150,7 +152,7 @@ function prefixPlaceholder(span: ParsedSpan): boolean {
 function samePlacement(left: ParsedSegment, right: ParsedSegment, inline: boolean): boolean {
   return left.hasText === right.hasText && left.spans.length === right.spans.length && left.spans.every((span, index) => {
     const other = right.spans[index];
-    return other && span.key === other.key && span.prefixLead === other.prefixLead &&
+    return other && span.key === other.key && span.prefixLead === other.prefixLead && span.rejoinedOwner === other.rejoinedOwner &&
       (!inline || markerOnly(span) === markerOnly(other) && prefixPlaceholder(span) === prefixPlaceholder(other));
   });
 }
@@ -211,7 +213,8 @@ export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string
   const text = segment.get("text");
   if (!(text instanceof Y.Text)) return null;
   const inline = hasInlineJoins(text.doc);
-  const spans: { key: string | null; start: number; end: number; items: NativeDeltaItem[]; emptySource?: string; prefixLead?: string; prefixBase?: NativeDeltaItem }[] = [];
+  const spans: { key: string | null; start: number; end: number; items: NativeDeltaItem[]; emptySource?: string;
+    prefixLead?: string; prefixBase?: NativeDeltaItem; rejoinedOwner?: string }[] = [];
   let current: typeof spans[number] = { key: nativeBlockOf(segment.get("head")), start: 0, end: 0, items: [] }, index = 0;
   let carried: unknown;
   spans.push(current);
@@ -239,6 +242,8 @@ export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string
         const joined = typeof owner === "string" || typeof source === "string"
           ? current.items.findLastIndex(part => typeof part.insert !== "string" && part.insert.joinEnd === true) : -1;
         if (typeof owner === "string") {
+          const end = current.items[joined];
+          if (end && originalBeatStart(text, end, owner)) current.rejoinedOwner = owner;
           const original = current.key === "b:" + owner;
           const marker = current.items.findLastIndex(part => part.beatStart === owner);
           slot = original ? marker + 1 : marker;
@@ -482,6 +487,7 @@ export class NativeScriptReader {
   private readonly detach: (() => void)[] = [];
   private inlineJoins = new Map<string, string>();
   private prefixJoins = new Map<string, string>();
+  private rejoined = new Map<string, NativeRejoinedPrefix>();
   private parses = 0;
   private rowsBuilt = 0;
   private structures = 0;
@@ -792,6 +798,7 @@ export class NativeScriptReader {
     const projected = this.ranked(blocks);
     this.rankedBlocks = projected.rows;
     this.prefixJoins = projected.joinedAfter;
+    this.rejoined = projected.rejoined;
     this.updateOutline(this.rankedBlocks, blocks);
     this.structural = false;
   }
@@ -899,11 +906,13 @@ export class NativeScriptReader {
     });
     keyed.sort((left, right) => left.rank < right.rank ? -1 : left.rank > right.rank ? 1 : left.index - right.index);
     const rows = this.visualSpans.orderTies(keyed).filter(({ block }) => block.shown);
-    if (!hasInlineJoins(this.roots.meta.doc)) return { rows, joinedAfter: new Map<string, string>() };
+    if (!hasInlineJoins(this.roots.meta.doc)) {
+      return { rows, joinedAfter: new Map<string, string>(), rejoined: new Map<string, NativeRejoinedPrefix>() };
+    }
     return orderVisualPrefixes(this.roots, rows, (id, prefix) => this.narration.get(id)?.every(ref => {
       const span = this.spanAt(ref);
       return !!span && (prefix ? prefixPlaceholder(span) : markerOnly(span));
-    }) ?? false);
+    }) ?? false, (id, owner) => this.narration.get(id)?.some(ref => this.spanAt(ref)?.rejoinedOwner === owner) ?? false);
   }
 
   private nameOf(id: string): string {
@@ -1227,16 +1236,20 @@ export class NativeScriptReader {
     return shown;
   }
 
-  hasDisplacedJoinText(row: string): boolean {
+  unsafeJoinBoundary(row: string, dividesText: boolean): boolean {
     this.sync();
-    // why: a second boundary can move rejoined words ahead of the Visual, even after Unjoin hides the separator.
-    for (const { id } of this.groups.get(row) ?? []) {
+    const members = this.groups.get(row) ?? [];
+    for (const { id } of members) {
       for (const ref of this.narration.get(id) ?? []) {
         const span = this.spanAt(ref);
         if (!span?.prefixBase) continue;
         let visible = false;
         for (const item of span.items) {
-          if (visible && typeof item.insert !== "string" && item.insert.joinEnd === true) return true;
+          if (visible && typeof item.insert !== "string" && item.insert.joinEnd === true) {
+            const group = this.rejoined.get(id);
+            if (!dividesText || !group || (row !== group.root && row !== id) ||
+                !members.some(member => member.id === group.last) || !members.some(member => member.id === group.cut)) return true;
+          }
           if (!item.folded) visible = true;
         }
       }
