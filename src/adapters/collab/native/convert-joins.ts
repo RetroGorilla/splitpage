@@ -80,7 +80,7 @@ export function upgradeNativeJoins(doc: Y.Doc, baseline = Y.encodeSnapshotV2(Y.s
         upper = upper.joined && reader.noticeBeat(upper.joined.into);
       }
       if (!upper || seen.has(upper.id)) separators.set(id, "");
-      else if (separators.has(id) && upper.row !== lower.row) {
+      else if (upper.row !== lower.row) {
         deferred.set(id, upper.id);
         separators.delete(id);
       }

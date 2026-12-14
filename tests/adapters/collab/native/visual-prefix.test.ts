@@ -476,6 +476,42 @@ test("A Visual on a letter typed inside a former separator leaves its original b
   assert.deepEqual(exchange(a, b), [["abc", ""], ["X def", "Desk"]]);
 });
 
+for (const glue of [" ", " / "]) for (const lowerFirst of [true, false]) {
+  test(`An empty join chain interrupted twice restores its separator once, glue ${JSON.stringify(glue)}, lower first ${lowerFirst}`, t => {
+    const old = open(seed({ rows: [{ id: "B", audioText: "cd" }, { id: "C", audioText: "" }, { id: "D", audioText: "ef" }] }));
+    t.after(() => old.close());
+    written(old.commands.joinRow("C", "B", glue));
+    written(old.commands.joinRow("D", "C", glue));
+    const upper = written(old.commands.splitRow(anchor(old, 2, 2, "B"))).created;
+    const lower = written(old.commands.splitRow(anchor(old, 0, 0, "C"))).created;
+    const state = convertJoinHead(old.encodeState()).state;
+    const a = open(state, 1502), b = open(state, 1503);
+    t.after(() => { a.close(); b.close(); });
+    assert.deepEqual(exchange(a, b), [["cd", ""], ["", ""], ["", ""], ["", ""], ["ef", ""]]);
+    for (const session of [old, a]) written(session.commands.removeRows([lowerFirst ? lower : upper]));
+    const partial = exchange(a, b);
+    assert.deepEqual(partial, [["cd", ""], ["", ""], ["ef", ""]]);
+    assert.deepEqual(a.document(), old.document());
+    for (const session of [old, a]) written(session.commands.removeRows([lowerFirst ? upper : lower]));
+    assert.deepEqual(a.document(), old.document());
+    replayJoined(a, b, partial, [["cd" + glue + "ef", ""]]);
+  });
+}
+
+test("Unjoining above an empty member preserves a visible separator on the next member", t => {
+  const old = open(seed({ rows: [{ id: "A", audioText: "cd" }, { id: "B", audioText: "" }, { id: "C", audioText: "ef" }] }));
+  t.after(() => old.close());
+  written(old.commands.joinRow("B", "A", " / "));
+  written(old.commands.joinRow("C", "B", " / "));
+  const state = convertJoinHead(old.encodeState()).state;
+  const a = open(state, 1502), b = open(state, 1503);
+  t.after(() => { a.close(); b.close(); });
+  const before = exchange(a, b);
+  assert.deepEqual(before, [["cd / ef", ""]]);
+  written(a.commands.unjoinRow("B"));
+  replayJoined(a, b, before, [["cd", ""], [" / ef", ""]]);
+});
+
 test("An inactive join after an empty member uses the text of the entire upper row on conversion", t => {
   const initial = open(seed({ rows: [{ id: "P", audioText: "zz" }, { id: "A", audioText: "" }, { id: "B", audioText: "cd" }] }));
   written(initial.commands.joinRow("A", "P", " "));
@@ -526,6 +562,9 @@ test("Restoring across the upgrade rejects a legacy cut that could not pass conv
   records.delete("B");
   written(old.commands.joinRow("C", "A", ""));
   const cut = Y.encodeSnapshotV2(Y.snapshot(old.ydoc));
+  const incomplete = old.encodeState();
+  assert.throws(() => convertJoinHead(incomplete), /malformed/);
+  assert.deepEqual(old.encodeState(), incomplete);
   const record = new Y.Map<unknown>();
   records.set("B", record);
   record.set("rank", rank);
@@ -709,6 +748,10 @@ for (const reverse of [false, true]) {
     assert.deepEqual(before, [["abc", "VA"], ["X * def", "Desk<br>VB"]]);
     written(a.commands.replaceText(anchor(a, 0, 3, "B"), [{ text: " - ", marks: {} }]));
     replayJoined(a, b, before, [["abc", "VA"], ["X - def", "Desk<br>VB"]]);
+    written(b.commands.unjoinRow("B"));
+    replayJoined(b, a, [["abc", "VA"], ["X - def", "Desk<br>VB"]], [["abc", "VA"], ["X", "Desk"], [" - def", "VB"]]);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), [["abc", "VA"], ["X - def", "Desk<br>VB"]]);
     written(a.commands.removeRows(["B"]));
     assert.deepEqual(exchange(a, b), [["abc", "VA"], ["X", "Desk"], ["def", ""]]);
   });
@@ -776,6 +819,8 @@ for (const reverse of [false, true]) {
     assert.deepEqual(readNativeOnce(declareNativeRoots(a.ydoc), reader => reader.problems()), []);
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after);
+    written(b.commands.removeRows(["Enter1"]));
+    replayJoined(b, a, after, [["abc", "VA"], ["Y", "Desk"], ["def", "VB"]]);
   });
 }
 
@@ -795,5 +840,181 @@ for (const writer of [true, false]) for (const move of [true, false]) {
     if (move) written(b.commands.moveBlocks([{ kind: "beat", id: tail }], { kind: "beat", id: "A" }));
     else written(b.commands.removeRows(members));
     replayJoined(b, a, before, [...(move ? [["b", ""]] : []), ["a", "VA<br>VB"], ["cd ef", ""]]);
+  });
+}
+
+for (const reverse of [false, true]) {
+  test("Removing a split tail keeps the original Visual joinable, reverse " + reverse, t => {
+    const [a, b] = setup(t, reverse, ["abcdef"], undefined, ["VA"]);
+    written(a.commands.typeText(anchor(a, 0), "YQ", {}));
+    assign(b, "A", 2, "Desk");
+    assert.deepEqual(exchange(a, b), [["YQab", "Desk"], ["cdef", "VA"]]);
+    assign(a, "Desk1", 1, "Enter", 1);
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["Y", "Desk"], ["Qab", ""], ["cdef", "VA"]]);
+    written(a.commands.removeRows(["Enter1"]));
+    replayJoined(a, b, before, [["Y", "Desk"], ["cdef", "VA"]]);
+    written(b.commands.joinRow("A", "Desk1", " "));
+    assert.deepEqual(exchange(a, b), [["Y cdef", "Desk<br>VA"]]);
+  });
+
+  for (const writer of [true, false]) test(`Undoing a Visual after Enter keeps the original beat joinable, Writer ${writer}, reverse ${reverse}`, t => {
+    const [a, b] = setup(t, reverse, ["abc", "def"], " / ", ["VA", "VB"]);
+    written(a.commands.typeText(anchor(a, 1, 1, "B"), "X", {}));
+    written(a.commands.unjoinRow("B"));
+    exchange(a, b);
+    written(a.commands.typeText(anchor(a, 0, 0, "B"), "Y", {}));
+    assign(b, "B", 1, "Desk");
+    exchange(a, b);
+    if (writer) assign(a, "Desk1", 1, "Enter", 1);
+    else written(a.commands.splitRow(anchor(a, 1, 1, "Desk1")));
+    exchange(a, b);
+    written(b.commands.undo());
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["abc", "VA"], ["Y", "VB"], ["Xdef", ""]]);
+    written(a.commands.joinRow("B", "A", " * "));
+    replayJoined(a, b, before, [["abc * Y", "VA<br>VB"], ["Xdef", ""]]);
+  });
+
+  test("Replacing a later separator on a multi-member Visual keeps its suffix below it, reverse " + reverse, t => {
+    const [a, b] = setup(t, reverse, ["abc", "def"], " / ", ["VA", "VB"]);
+    assign(a, "A", 7, "Desk");
+    const last = a.readRow("Desk1")?.members.at(-1);
+    assert.ok(last);
+    written(a.commands.joinRow("A", last, " * "));
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["abc / d * ef", "Desk<br>VA<br>VB"]]);
+    written(b.commands.replaceText(anchor(b, 0, 3), [{ text: " - ", marks: {} }]));
+    const after = [["abc / d - ef", "Desk<br>VA<br>VB"]];
+    replayJoined(b, a, before, after);
+    written(a.commands.unjoinRow("A"));
+    replayJoined(a, b, after, [["abc / d", "Desk"], [" - ef", "VA<br>VB"]]);
+  });
+
+  for (const writer of [true, false]) test(`Second split keeps the peer's leading text, Writer ${writer}, reverse ${reverse}`, t => {
+    const [a, b] = setup(t, reverse, ["abc", "def"], " / ", ["VA", "VB"]);
+    written(a.commands.deleteText(anchor(a, 0, 3)));
+    exchange(a, b);
+    const point = a.narrationCaret("A", 0, true);
+    assert.ok(point);
+    written(a.commands.typeText(anchor(a, point.offset, point.offset, point.beat), "Y", {}));
+    assign(b, "A", 3, "Desk");
+    exchange(a, b);
+    written(a.commands.typeText(anchor(a, 0), "pqr", {}));
+    assign(a, "A", 1, "Enter", 1);
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["p", "VA<br>VB"], ["qr", ""], ["Y / ", "Desk"], ["def", ""]]);
+    if (writer) assign(a, "Enter1", 1, "Second", 1);
+    else written(a.commands.splitRow(anchor(a, 1, 1, "Enter1")));
+    const after = [["p", "VA<br>VB"], ["q", ""], ["r", ""], ["Y / ", "Desk"], ["def", ""]];
+    replayJoined(a, b, before, after);
+    const members = b.readRow("Enter1")?.members;
+    assert.ok(members);
+    written(b.commands.removeRows(members));
+    replayJoined(b, a, after, [["p", "VA<br>VB"], ["r", ""], ["Y / ", "Desk"], ["def", ""]]);
+  });
+}
+
+test("A Visual on the split tail preserves the upper Visuals after removing the remainder", t => {
+  const [a, b] = setup(t, false, ["abcd", "ef"], " ", ["VA", "VB"]);
+  const tail = written(a.commands.splitRow(anchor(a, 1))).created;
+  assign(a, tail, 1, "Desk");
+  const before = exchange(a, b);
+  assert.deepEqual(before, [["a", "VA<br>VB"], ["b", "Desk"], ["cd ef", ""]]);
+  const members = a.readRow(tail)?.members;
+  assert.ok(members);
+  written(b.commands.removeRows(members));
+  replayJoined(b, a, before, [["a", "VA<br>VB"], ["b", "Desk"]]);
+});
+
+for (const writer of [true, false]) for (const move of [true, false]) {
+  test(`Splitting after Unjoin keeps the original Visuals above, Writer ${writer}, move ${move}`, t => {
+    const [a, b] = setup(t, false, ["abcd", "ef"], " ", ["VA", "VB"]);
+    const tail = written(a.commands.splitRow(anchor(a, 1))).created;
+    const part = a.readRow(tail)?.members[1];
+    assert.ok(part);
+    written(a.commands.unjoinRow(part));
+    if (writer) assign(a, tail, 1, "Second", 1);
+    else written(a.commands.splitRow(anchor(a, 1, 1, tail)));
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["a", "VA<br>VB"], ["b", ""], ["cd", ""], [" ef", ""]]);
+    if (move) written(b.commands.moveBlocks([{ kind: "beat", id: tail }], { kind: "beat", id: "A" }));
+    else written(b.commands.removeRows([tail]));
+    replayJoined(b, a, before, [...(move ? [["b", ""]] : []), ["a", "VA<br>VB"], ["cd", ""], [" ef", ""]]);
+  });
+}
+
+for (const reverse of [false, true]) {
+  test("A later join after a split at the start uses the newly typed words, reverse " + reverse, t => {
+    const [a, b] = setup(t, reverse, ["ab", "cd"], " ", ["VA", "VB"]);
+    const tail = written(a.commands.splitRow(anchor(a, 0))).created;
+    written(a.commands.unjoinRow("B"));
+    written(a.commands.typeText(anchor(a, 0, 0, "B"), "X", {}));
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["", "VA"], ["ab", ""], ["X", "VB"], [" cd", ""]]);
+    written(a.commands.joinRow("B", tail, " / "));
+    replayJoined(a, b, before, [["", "VA"], ["ab / X", "VB"], [" cd", ""]]);
+  });
+
+  test("Rejoin after a peer split leaves only the original separator on its tail, reverse " + reverse, t => {
+    const [a, b] = setup(t, reverse, ["ab", "cd"], " / ", ["VA", "VB"]);
+    written(a.commands.unjoinRow("B"));
+    written(b.commands.splitRow(anchor(b, 2)));
+    assign(a, "B", 1, "Desk");
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["ab", "VA"], [" / ", ""], ["c", "Desk"], ["d", "VB"]]);
+    written(a.commands.joinRow("B", "Desk1", " * "));
+    replayJoined(a, b, before, [["ab", "VA"], [" / ", ""], ["c * d", "Desk<br>VB"]]);
+  });
+}
+
+test("Rejoining an empty Visual member cannot revive an earlier join above newly typed words", t => {
+  const [a, b] = setup(t, false, ["", "cd"], " / ", ["", "VB"]);
+  assign(a, "A", 1, "L");
+  written(a.commands.joinRow("A", "L1", " / "));
+  written(a.commands.unjoinRow("B"));
+  written(a.commands.typeText(anchor(a, 0), "bx", {}));
+  written(a.commands.joinRow("L1", "B", " "));
+  const before = exchange(a, b);
+  assert.deepEqual(before, [["bx", ""], ["c", "VB<br>L"], ["d", ""]]);
+  written(a.commands.joinRow("B", "A", " "));
+  replayJoined(a, b, before, [["bx c", "VB<br>L"], ["d", ""]]);
+});
+
+for (const action of ["Split", "Enter", "Visual"]) {
+  test("A second boundary cannot move previously rejoined words ahead of the Visual via " + action, t => {
+    const [a, b] = setup(t, false, ["abc", "def"], " / ", ["VA", "VB"]);
+    assign(a, "A", 7, "Desk");
+    const last = a.readRow("Desk1")?.members.at(-1);
+    assert.ok(last);
+    written(a.commands.joinRow("A", last, " * "));
+    written(a.commands.replaceText(anchor(a, 0, 3), [{ text: "here", marks: {} }]));
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["abc / dhereef", "Desk<br>VA<br>VB"]]);
+    const bytes = a.encodeState();
+    if (action === "Split") {
+      assert.deepEqual(a.commands.splitRow(anchor(a, 1, 1, "Desk1")), { kind: "refused", reason: "range" });
+    } else {
+      const flow: FlowDoc = { rows: a.document().rows, comments: [] };
+      const range = { anchor: beatPos("Desk1", action === "Enter" ? 1 : 0), head: beatPos("Desk1", 1) };
+      let i = 0;
+      const ports = { ...createFlowLoadRuntime().ports, operations: { id: "next", by: stamp.by }, newId: () => "next" + (++i) };
+      const result = action === "Enter" ? enterAt(flow, range, ports) : setVisualForRange(flow, range, "Again", ports);
+      assert.ok(result && "rows" in result);
+      const plan = writerEditPlan(flow, result, range, ports);
+      assert.ok(plan);
+      assert.deepEqual(a.commands.writerEdit(plan, stamp), { kind: "refused", reason: "range" });
+    }
+    assert.deepEqual(a.encodeState(), bytes);
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), [["abc / d * ef", "Desk<br>VA<br>VB"]]);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.unjoinRow("A"));
+    const unjoined = a.encodeState();
+    assert.deepEqual(a.commands.splitRow(anchor(a, 1)), { kind: "refused", reason: "range" });
+    assert.deepEqual(a.encodeState(), unjoined);
+    assert.deepEqual(exchange(a, b), [["abc / d", "Desk"], ["hereef", "VA<br>VB"]]);
   });
 }

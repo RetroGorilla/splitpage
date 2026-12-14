@@ -94,6 +94,7 @@ export interface NativeSpanPlace {
 }
 
 export interface NativeSpanContent {
+  readonly emptySource?: string;
   readonly prefixLead?: string;
   readonly prefixBase?: NativeDeltaItem;
   readonly key: string | null;
@@ -112,7 +113,7 @@ export interface NativeNarrationPiece {
   readonly until: number;
   readonly projectedFrom: number;
   readonly projectedTo: number;
-  readonly empty?: { readonly beat: string; readonly place: NativeSpanPlace };
+  readonly empty?: { readonly beat: string; readonly place: NativeSpanPlace; readonly source: string };
 }
 
 export interface NativeRankedBlock {
@@ -135,11 +136,22 @@ function markerOnly(span: ParsedSpan): boolean {
   return span.items.every(item => item.beatStart !== undefined || item.separator !== undefined);
 }
 
+function prefixPlaceholder(span: ParsedSpan): boolean {
+  // why: replacing a later separator leaves ordinary text before its end marker, still owned by the suffix.
+  for (let index = span.items.length - 1; index >= 0; index--) {
+    const item = span.items[index];
+    if (!item) continue;
+    if (typeof item.insert !== "string" && item.insert.joinEnd === true) return true;
+    if (!item.beatStart && !item.separator) return false;
+  }
+  return true;
+}
+
 function samePlacement(left: ParsedSegment, right: ParsedSegment, inline: boolean): boolean {
   return left.hasText === right.hasText && left.spans.length === right.spans.length && left.spans.every((span, index) => {
     const other = right.spans[index];
     return other && span.key === other.key && span.prefixLead === other.prefixLead &&
-      (!inline || markerOnly(span) === markerOnly(other));
+      (!inline || markerOnly(span) === markerOnly(other) && prefixPlaceholder(span) === prefixPlaceholder(other));
   });
 }
 
@@ -199,9 +211,9 @@ export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string
   const text = segment.get("text");
   if (!(text instanceof Y.Text)) return null;
   const inline = hasInlineJoins(text.doc);
-  const spans: { key: string | null; start: number; end: number; items: NativeDeltaItem[]; prefixLead?: string; prefixBase?: NativeDeltaItem }[] = [];
+  const spans: { key: string | null; start: number; end: number; items: NativeDeltaItem[]; emptySource?: string; prefixLead?: string; prefixBase?: NativeDeltaItem }[] = [];
   let current: typeof spans[number] = { key: nativeBlockOf(segment.get("head")), start: 0, end: 0, items: [] }, index = 0;
-  let carried: unknown, emptySource: unknown;
+  let carried: unknown;
   spans.push(current);
   const delta = text.toDelta() as NativeDeltaItem[];
   let permanent: Set<string> | undefined;
@@ -231,7 +243,7 @@ export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string
           const marker = current.items.findLastIndex(part => part.beatStart === owner);
           slot = original ? marker + 1 : marker;
           const base = current.items[marker];
-          if (base && (original || emptySource === owner)) {
+          if (base && (original || current.emptySource === owner)) {
             if (original) current.prefixBase = base;
             // why: a concurrent insertion may fall before the replacement marker at the same selected start.
             const word = current.items.findIndex((part, index) => index > joined && !part.beatStart && !part.separator);
@@ -246,7 +258,7 @@ export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string
             if (begin < end) slot = begin;
           }
           const base = current.items.find(part => part.beatStart === source);
-          if (slot >= 0 && base) current.prefixBase = base;
+          if (base) current.prefixBase = base;
         }
         if (slot >= 0 && slot < current.items.length) {
           const items = current.items.splice(slot), end = current.end;
@@ -257,8 +269,8 @@ export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string
         }
       }
       carried = typeof item.insert !== "string" && item.insert.carriedJoins;
-      emptySource = typeof item.insert !== "string" && item.insert.emptySource;
-      current = { key: boundary, start: index, end: index, items: [] };
+      const source = typeof item.insert !== "string" && item.insert.emptySource;
+      current = { key: boundary, start: index, end: index, items: [], ...(typeof source === "string" && { emptySource: source }) };
       spans.push(current);
     }
     else {
@@ -886,9 +898,9 @@ export class NativeScriptReader {
     keyed.sort((left, right) => left.rank < right.rank ? -1 : left.rank > right.rank ? 1 : left.index - right.index);
     const rows = this.visualSpans.orderTies(keyed).filter(({ block }) => block.shown);
     if (!hasInlineJoins(this.roots.meta.doc)) return { rows, joinedAfter: new Map<string, string>() };
-    return orderVisualPrefixes(this.roots, rows, id => this.narration.get(id)?.every(ref => {
+    return orderVisualPrefixes(this.roots, rows, (id, prefix) => this.narration.get(id)?.every(ref => {
       const span = this.spanAt(ref);
-      return !!span && markerOnly(span);
+      return !!span && (prefix ? prefixPlaceholder(span) : markerOnly(span));
     }) ?? false);
   }
 
@@ -1213,6 +1225,23 @@ export class NativeScriptReader {
     return shown;
   }
 
+  hasDisplacedJoinText(row: string): boolean {
+    this.sync();
+    // why: a second boundary can move rejoined words ahead of the Visual, even after Unjoin hides the separator.
+    for (const { id } of this.groups.get(row) ?? []) {
+      for (const ref of this.narration.get(id) ?? []) {
+        const span = this.spanAt(ref);
+        if (!span?.prefixBase) continue;
+        let visible = false;
+        for (const item of span.items) {
+          if (visible && typeof item.insert !== "string" && item.insert.joinEnd === true) return true;
+          if (!item.folded) visible = true;
+        }
+      }
+    }
+    return false;
+  }
+
   narrationOffset(row: string, position: Y.AbsolutePosition): number | null {
     for (const { text, span: { start, end }, offset, view } of this.narrationSpansOnScreen(row)) {
       if (text === position.type && position.index >= start && position.index <= end) {
@@ -1238,7 +1267,7 @@ export class NativeScriptReader {
       const beat = key.slice(2), place = this.places.get(beat);
       if (start !== end && (view.length || !items.some(item => item.beatStart === beat))) return [];
       return place && this.spanAt(place) === span
-        ? [{ member, text, start, items, from: start, until: start, projectedFrom: offset, projectedTo: offset, empty: { beat, place } }] : [];
+        ? [{ member, text, start, items, from: start, until: start, projectedFrom: offset, projectedTo: offset, empty: { beat, place, source: span.emptySource ?? beat } }] : [];
     });
   }
 

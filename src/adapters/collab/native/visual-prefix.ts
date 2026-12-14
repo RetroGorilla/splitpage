@@ -24,7 +24,7 @@ export function visualPrefixOf(value: unknown): NativeVisualPrefix | null {
   return { owner, last, root, kind };
 }
 
-export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ranked: readonly T[], empty: (id: string) => boolean) {
+export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ranked: readonly T[], empty: (id: string, prefix?: boolean) => boolean) {
   const groups = new Map<string, { row: T; prefix: NativeVisualPrefix }[]>();
   const joinedAfter = new Map<string, string>(), beats = new Map<string, T>();
   const splits: { row: T; source: string }[] = [];
@@ -74,8 +74,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     const { owner, last } = start.prefix;
     const members = new Set<T>(), parts = new Set(group.map(item => item.row));
     let current = beats.get(last);
-    while (current && !members.has(current) && (empty(current.block.id) ||
-        nativeJoinOf(roots.beats.get(current.block.id))?.into === start.row.block.id)) {
+    while (current && !members.has(current) && empty(current.block.id, current.block.id === owner)) {
       members.add(current);
       if (current.block.id === owner) break;
       const join = nativeJoinOf(roots.beats.get(current.block.id));

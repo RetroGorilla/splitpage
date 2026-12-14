@@ -13,7 +13,7 @@ import type { NativeDeltaItem } from "./inline.ts";
 import { nativeRankBetween, NativeRankError } from "./rank.ts";
 import { NATIVE_JOIN, SPLIT_FROM, rememberSplitSources, nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
 import type { NativeJoinValue } from "./join-separators.ts";
-import { carriedJoinUnits, hasInlineJoins, keepBeatStart, originalBeatStart, writeBeatStart, writeInlineJoin } from "./joined-text.ts";
+import { carriedJoinUnits, hasInlineJoins, keepSplitStart, originalBeatStart, writeBeatStart, writeInlineJoin } from "./joined-text.ts";
 import type { nativeSegmentSpans } from "./reader.ts";
 import { transactNativeCommand, transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
@@ -66,10 +66,10 @@ function parsedPlace(script: NativeScript, key: string, parsed: Map<string, Pars
   return place;
 }
 
-function boundaryCut(place: ParsedPlace, index: number, heads: Y.Map<unknown>[], cuts: Cut[], withText: boolean): void {
+function boundaryCut(place: ParsedPlace, index: number, heads: Y.Map<unknown>[], cuts: Cut[], withText: boolean, keepBoundary = false): void {
   const span = place.spans[index];
   if (!span) return;
-  const boundary = span.key?.startsWith("b:") === true;
+  const boundary = !keepBoundary && span.key?.startsWith("b:") === true;
   if (index === 0 && boundary) heads.push(place.segment);
   // why: a peer's leading words can straddle the original beat's start. Removing their Visual must leave that start.
   const base = span.prefixBase;
@@ -87,16 +87,20 @@ function boundaryCut(place: ParsedPlace, index: number, heads: Y.Map<unknown>[],
 }
 
 // why: design section 2 and decision 15: a row is found with its record, visual cell, own boundary and every span the
-// reader shows for it, before any write; beat boundaries among them go with their text, a heading's boundary stays
+// reader shows for it before any write. Headings and boundaries needed by surviving beats stay in place.
 export function nativeRowRemoval(script: NativeScript, beat: string): ShownRow | null {
   const roots = script.roots, record = roots.beats.get(beat), own = script.reader.beatBoundary(beat), places = script.reader.narrationSpans(beat);
   if (!(record instanceof Y.Map) || !(roots.visuals.get(beat) instanceof Y.Text) || !own || !places.includes(own)) return null;
   const cuts: Cut[] = [], heads: Y.Map<unknown>[] = [], parsed = new Map<string, ParsedPlace>(), taken = new Set<string>();
   for (const place of places) {
     const segment = parsedPlace(script, place.segment, parsed);
-    if (!segment?.spans[place.span]) return null;
+    const span = segment?.spans[place.span];
+    if (!segment || !span) return null;
     taken.add(place.segment + "\u001f" + String(place.span));
-    boundaryCut(segment, place.span, heads, cuts, true);
+    // why: another live beat can lend this row its text without giving up the marker that keeps its Visual visible.
+    const key = span.key;
+    const shared = key?.startsWith("b:") === true && key !== "b:" + beat && script.reader.beatBoundary(key.slice(2)) !== null;
+    boundaryCut(segment, place.span, heads, cuts, true, shared);
   }
   // why: a repeat of the row's own boundary the reader hands to no span list would show the row again once the first
   // goes; only the boundary goes, so its text stays with the row the reader already shows it in
@@ -148,17 +152,19 @@ function joinedSplit(script: NativeScript, beat: string, created: string) {
   if (!hasInlineJoins(script.doc)) return undefined;
   const { reader, roots } = script;
   const row = reader.noticeBeat(beat)?.row, members = row && reader.row(row)?.members;
-  if (!row || !members || members.length < 2) return undefined;
+  if (!row || !members) return undefined;
+  if (reader.hasDisplacedJoinText(row)) return null;
+  if (members.length < 2) return undefined;
   const index = members.indexOf(beat);
   if (index < 0) return null;
-  const parts: { id: string; key: string; items: readonly NativeDeltaItem[]; at: Y.RelativePosition }[] = [];
+  const parts: { id: string; key: string; emptySource?: string; items: readonly NativeDeltaItem[]; at: Y.RelativePosition }[] = [];
   for (const id of members.slice(index + 1)) {
     const place = reader.beatBoundary(id), segment = place && roots.segments.get(place.segment);
     const span = place && segment && reader.liveSegmentSpans(segment)?.[place.span], text = segment?.get("text");
     if (!span || span.start === span.end || !(text instanceof Y.Text) || reader.narrationSpans(id).length !== 1) return null;
     const key = created + "p" + parts.length;
     if (roots.beats.has(key) || roots.visuals.has(key) || reader.hasBeatMarker(key)) return null;
-    parts.push({ id, key, items: span.items, at: Y.createRelativePositionFromTypeIndex(text, span.start, 0) });
+    parts.push({ id, key, ...(span.emptySource && { emptySource: span.emptySource }), items: span.items, at: Y.createRelativePositionFromTypeIndex(text, span.start, 0) });
   }
   return () => {
     const tail = writeBeatRecord(script, created, roots.beats.get(beat)?.get("rank"));
@@ -170,7 +176,8 @@ function joinedSplit(script: NativeScript, beat: string, created: string) {
       const at = Y.createAbsolutePositionFromRelativePosition(part.at, script.doc);
       if (!at || !(at.type instanceof Y.Text)) throw new Error("Missing joined split position");
       writeBeatStart(at.type, at.index, part.id);
-      at.type.insertEmbed(at.index + 1, { b: part.key, ...carriedJoinUnits(part.items, part.id) }, {});
+      const origin = part.emptySource ? { emptySource: part.emptySource } : {};
+      at.type.insertEmbed(at.index + 1, { b: part.key, ...origin, ...carriedJoinUnits(part.items, part.id) }, {});
       writeBeatStart(at.type, at.index + 2, part.key);
       const member = writeBeatRecord(script, part.key, roots.beats.get(part.id)?.get("rank"));
       member.set(SPLIT_FROM, row);
@@ -201,12 +208,15 @@ function writeSplit(script: NativeScript, beat: string, live: NativeLiveRange, d
   // later undo of that formatting could leave behind
   const attributes = index > 0 ? attributesBefore(at.text, index) : {};
   if (hasInlineJoins(script.doc)) {
-    index = keepBeatStart({ ...at.span, text: at.text, from: at.index }, beat, index, attributes);
+    index = keepSplitStart({ ...at.span, text: at.text, from: at.index }, beat, index, parent, attributes);
   }
   at.text.insertEmbed(index, { b: created, ...carriedJoinUnits(live.items) }, attributes);
   writeBeatStart(at.text, index + 1, created, attributes);
   if (split) split();
-  else writeBeatRecord(script, created, ranked ? rank : undefined);
+  else {
+    const tail = writeBeatRecord(script, created, ranked ? rank : undefined);
+    if (hasInlineJoins(script.doc)) rememberSplitSources(tail, parent, []);
+  }
   return Object.freeze({ kind: "written", created });
 }
 

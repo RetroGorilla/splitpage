@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { visualPrefixOf, VISUAL_PREFIX } from "./visual-prefix.ts";
 import { nativeItemLength } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { nativeJoinOf, NATIVE_JOIN } from "./join-separators.ts";
@@ -31,6 +32,14 @@ export function keepBeatStart(piece: { start: number; from: number; items: reado
     index += nativeItemLength(item);
   }
   return carried ? writeBeatStart(piece.text, at, carried, attributes) : at;
+}
+
+export function keepSplitStart(piece: Parameters<typeof keepBeatStart>[0], beat: string, at: number,
+  record: Y.Map<unknown> | undefined, attributes?: Record<string, true>): number {
+  const index = keepBeatStart(piece, beat, at, attributes);
+  // why: Undo of the peer's Visual removes its replacement start, leaving the original beyond this split.
+  const prefix = visualPrefixOf(record?.get(VISUAL_PREFIX));
+  return prefix?.kind === "start" ? writeBeatStart(piece.text, index, prefix.owner, attributes) : index;
 }
 
 export function originalBeatStart(text: Y.Text, item: NativeDeltaItem, beat: string): boolean {
