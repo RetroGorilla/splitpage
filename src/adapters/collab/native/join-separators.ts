@@ -8,9 +8,11 @@ export interface NativeJoinValue {
   readonly occurrence?: string;
   readonly inline?: true;
   readonly suppressed?: true;
+  readonly tailOf?: string;
 }
 
 export const NATIVE_JOIN = "joined";
+export const SPLIT_FROM = "splitFrom";
 const NARRATION_SEPARATOR = "narrationSeparator";
 const VISUAL_SEPARATOR = "visualSeparator";
 
@@ -27,9 +29,10 @@ export function nativeJoinOf(record: unknown): NativeJoinValue | null {
   const join = { into: value.into, glue: value.glue };
   if (!nativeWellFormed(value.occurrence) || !value.occurrence) return join;
   const identified = { ...join, occurrence: value.occurrence };
-  if (value.inline !== true || !(record instanceof Y.Map) || record.doc?.getMap("meta").get("format") !== NATIVE_JOIN_FORMAT) {
-    return identified;
-  }
+  if (!(record instanceof Y.Map) || (value.inline !== true && !value.tailOf) ||
+      record.doc?.getMap("meta").get("format") !== NATIVE_JOIN_FORMAT) return identified;
+  if (nativeWellFormed(value.tailOf) && value.tailOf) return { ...identified, tailOf: value.tailOf };
+  if (value.inline !== true) return identified;
   return { ...identified, inline: true, ...(value.suppressed === true && { suppressed: true as const }) };
 }
 

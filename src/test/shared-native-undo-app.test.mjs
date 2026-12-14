@@ -8,6 +8,7 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { domToPos, posToDom, readSelection } from "../features/common/cell-dom.ts";
+import { convertJoinHead } from "../adapters/collab/native/convert-joins.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { NativeScriptReader } from "../adapters/collab/native/reader.ts";
 import { bytesForSync } from "../adapters/storage/02c-blobs.ts";
@@ -128,6 +129,42 @@ function writer(t) {
 }
 
 const markdownEnter = () => press(root(), "Enter", { ctrlKey: false });
+
+for (const [from, to, expected] of [
+  [0, 3, [["ab ", "Desk"], ["/ cd", ""]]],
+  [0, 6, [["ab / c", "Desk"], ["d", ""]]],
+  [6, 1, [["a", ""], ["b / c", "Desk"], ["d", ""]]]
+]) test("Writer assigns a Visual on upgraded joined words " + from + " to " + to, async t => {
+  const doc = migrateRows({ schema: 2, title: "Joined", rows: [{ id: "r1", audioText: "ab" }, { id: "r2", audioText: "cd" }] });
+  adoptReplacement(doc);
+  const source = nativeBytes(doc, native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"));
+  const show = t.mock.method(notices, "show", () => {});
+  assert.deepEqual(await hook.enterFrom(convertJoinHead(source).state), { ok: true });
+  t.after(cleanSession);
+  const view = writer(t);
+  view.caret("r1", from, to);
+  document.getElementById("wr-visual").click();
+  const target = document.querySelector(".wr-flow-visual-text");
+  assert.equal(document.activeElement, target);
+  target.textContent = "Desk";
+  target.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "Desk" }));
+  document.querySelector(".wr-flow-visual-close").click();
+  async function check(words, selection) {
+    await Promise.resolve();
+    const { app, peer } = hook.read();
+    assert.deepEqual(app, peer);
+    assert.deepEqual(app.rows.map(row => [row.audioText, row.visualText || ""]), words);
+    assert.deepEqual(view.at(), selection);
+    assert.equal(show.mock.callCount(), 0);
+  }
+  const id = hook.read().app.rows.find(row => row.visualText === "Desk").id;
+  await check(expected, [id, 0, Math.abs(to - from)]);
+  root().focus();
+  press(root(), "z");
+  await check([["ab / cd", ""]], ["r1", from, to]);
+  press(root(), "y");
+  await check(expected, [id, 0, Math.abs(to - from)]);
+});
 
 function typeMarkdown(text) {
   for (const key of text) {

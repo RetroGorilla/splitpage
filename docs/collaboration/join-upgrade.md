@@ -31,4 +31,10 @@ Only the active occurrence displays its separator units. Unjoin hides them and l
 
 Conversion checks the document, history outline, rows, picture references and reader diagnostics before and after writing, then again after reopening. It reconstructs the original snapshot and each supplied cut from both states. A restore across the format boundary converts the restored temporary state before returning its update. Conversion itself creates no user Undo entry.
 
-Run the focused checks with `node --test tests/adapters/collab/native/join-upgrade.test.ts`. Full Writer action coverage, keyboard navigation, returning-device UI and an upgraded relay admission path remain separate release work.
+## Writer Visuals on upgraded copies
+
+Assigning a Visual to the first words places a new boundary in the narration sequence. The original beat keeps its identity. When two writers select overlapping prefixes, both Visuals survive. One can be empty. The reader uses the original member order and the positions of the cuts to show each word once. Undoing one assignment puts the surviving Visual on the words its writer selected. A peer's insertion at the beginning stays with those words.
+
+A selection can span joined members or end inside a separator. Before accepting the Visual, Writer checks the captured range and the displayed narration and Visual again. Splitting a joined beat keeps its Visual on the first half and reads the remaining words from their existing text. The extra boundaries and ordering metadata belong to the upgraded copy only.
+
+Run `node --test tests/adapters/collab/native/join-upgrade.test.ts tests/adapters/collab/native/visual-prefix.test.ts src/test/shared-native-undo-app.test.mjs` for conversion, recovery, concurrent assignments, reopen and mounted Writer checks. Keyboard navigation between empty Visuals, other editing actions, returning-device UI and an upgraded relay admission path remain separate release work.

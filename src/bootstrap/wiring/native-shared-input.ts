@@ -1211,6 +1211,19 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const { rowId } = range.head, backward = range.anchor.offset > range.head.offset;
     const from = native.narrationCaret(rowId, Math.min(range.anchor.offset, range.head.offset), true);
     const to = native.narrationCaret(rowId, Math.max(range.anchor.offset, range.head.offset));
+    if (from && to && from.beat !== to.beat && paintIsCurrent()) {
+      const a = range.anchor.offset, b = range.head.offset;
+      const joined = native.captureJoinedRange(rowId, false, Math.min(a, b), Math.max(a, b), "assign-visual");
+      if (joined) return (html: string) => {
+        const refusal = admissionRefusal();
+        if (refusal) { refuseCommand(refusal); return null; }
+        const live = joined.locate();
+        if (!live || !paintIsCurrent()) { session.refuse(STALE); return null; }
+        const start = beatPos(rowId, live.start), end = beatPos(rowId, live.end);
+        const selected = backward ? { anchor: end, head: start } : { anchor: start, head: end };
+        return writeWriterFlow(selected, (doc, ports) => setVisualForRange(doc, selected, html, ports)) ?? null;
+      };
+    }
     const anchored = from && to && from.beat === to.beat && native.commands.anchorText({ beat: from.beat, cell: "narration" }, from.offset, to.offset);
     const intact = anchored && anchored.kind === "anchored" && native.captureTextIdentity(anchored.range);
     if (!anchored || anchored.kind !== "anchored" || !intact || !paintIsCurrent()) { session.refuse(STALE); return null; }

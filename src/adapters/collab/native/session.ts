@@ -36,7 +36,7 @@ import type { NativeEditStamp, NativeLiveRange, NativeTextPlacement, NativeTextR
 import { openNativeUndo } from "./undo-commands.ts";
 import type { NativeUndoOutcome } from "./undo-commands.ts";
 import { withNativeGalleryOwnership } from "./gallery-ownership.ts";
-import { readableNativeFormat } from "./roots.ts";
+import { NATIVE_JOIN_FORMAT, readableNativeFormat } from "./roots.ts";
 import { nativeCellView, nativeStoredOffset } from "./inline.ts";
 import type { PresenceLocation, PresencePoint } from "../../../application/collaboration/presence.ts";
 
@@ -533,7 +533,17 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
       refusal() ? null : captureNativeTagRanges(script, targets, check),
     captureCommentRanges: (row: string, visual: boolean, from: number, to: number) =>
       refusal() ? null : captureNativeCommentRanges(script, row, visual, from, to),
-    captureJoinedRange: (row: string, visual: boolean, from: number, to: number) => refusal() ? null : captureNativeJoinedRange(script, row, visual, from, to),
+    captureJoinedRange: (row: string, visual: boolean, from: number, to: number, purpose?: "assign-visual") => {
+      if (refusal() || purpose && script.roots.meta.get("format") !== NATIVE_JOIN_FORMAT) return null;
+      const range = captureNativeJoinedRange(script, row, visual, from, to);
+      if (!range || !purpose) return range;
+      const prior = script.reader.row(row);
+      return { ...range, locate() {
+        const current = script.reader.row(row);
+        return current && prior && current.visualText === prior.visualText && current.audioText === prior.audioText
+          ? range.locate() : null;
+      } };
+    },
     anchorProjectedCaret: (row: string, visual: boolean, offset: number) => refusal() ? null : anchorNativeProjectedCaret(script, row, visual, offset)?.range ?? null,
     captureCompositionCaret: (range: NativeTextRange) => refusal() ? null : captureNativeCompositionCaret(script, range, observe => {
       const observers = caretObservers ??= new Set();
