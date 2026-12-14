@@ -31,11 +31,43 @@ export function visualPrefixOf(value: unknown): NativeVisualPrefix | null {
   return { owner, last, root, kind };
 }
 
+function orderSurvivingParts<T extends Positioned>(roots: NativeRoots, parts: T[]): T[] {
+  const byId = new Map(parts.map(row => [row.block.id, row]));
+  const next = new Map<T, T>(), heads = new Set(parts);
+  for (const part of parts) {
+    const record = roots.beats.get(part.block.id), join = nativeJoinOf(record);
+    if (!join || !join.tailOf && visualPrefixOf(record?.get(VISUAL_PREFIX))?.kind !== "part") continue;
+    const previous = byId.get(join.into);
+    if (!previous) continue;
+    if (next.has(previous)) return parts;
+    next.set(previous, part);
+    heads.delete(part);
+  }
+  // why: after the original Visual is removed, the last part of each surviving row still locates its suffix.
+  const chains = new Map<T, T[]>();
+  for (const head of heads) {
+    const chain: T[] = [];
+    for (let part: T | undefined = head; part; part = next.get(part)) {
+      chain.push(part);
+      chains.set(part, chain);
+    }
+  }
+  const ordered = new Set<T[]>();
+  for (const part of parts) {
+    const chain = chains.get(part);
+    if (!chain) return parts;
+    ordered.delete(chain);
+    ordered.add(chain);
+  }
+  return Array.from(ordered).flat();
+}
+
 export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ranked: readonly T[],
   empty: (id: string, prefix?: boolean) => boolean, endsJoin: (id: string, owner: string) => boolean) {
   const groups = new Map<string, { row: T; prefix: NativeVisualPrefix }[]>();
   const joinedAfter = new Map<string, string>(), beats = new Map<string, T>();
   const splits: { row: T; source: string }[] = [];
+  const parents = new Map<T, string>(), splitParents = new Set<string>();
   for (const row of ranked) {
     if (row.block.kind !== "b") continue;
     const id = row.block.id, record = roots.beats.get(id);
@@ -45,6 +77,11 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
       if (typeof source === "string") splits.push({ row, source });
     }
     const prefix = visualPrefixOf(record?.get(VISUAL_PREFIX));
+    const parent: unknown = record?.get(SPLIT_FROM);
+    if (typeof parent === "string") {
+      splitParents.add(parent);
+      parents.set(row, parent);
+    } else if (prefix) parents.set(row, prefix.owner);
     if (!prefix || prefix.kind === "start" && prefix.root !== id) continue;
     const key = JSON.stringify([prefix.owner, prefix.last]);
     const group = groups.get(key) ?? [];
@@ -52,6 +89,21 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     groups.set(key, group);
   }
   const rows = ranked.slice();
+  for (let at = 0; parents.size && at < rows.length;) {
+    const first = rows[at], parent = first && parents.get(first);
+    if (!parent || beats.has(parent) || visualPrefixOf(roots.beats.get(parent)?.get(VISUAL_PREFIX))?.kind !== "start") {
+      at++;
+      continue;
+    }
+    let end = at + 1;
+    while (end < rows.length) {
+      const row = rows[end];
+      if (!row || parents.get(row) !== parent) break;
+      end++;
+    }
+    if (end > at + 1) rows.splice(at, end - at, ...orderSurvivingParts(roots, rows.slice(at, end)));
+    at = end;
+  }
   const overlap = new Map<string, string>();
   // why: concurrent cuts can name the same parent. A later edit must carry the intervening empty members too.
   for (const group of groups.values()) {
@@ -99,7 +151,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     };
     if (run.length === 1) {
       rejoined.set(owner, { root, last, cut: cut.row.block.id });
-      if (!splits.some(({ row }) => splitFromGroup(row))) continue;
+      if (!splitParents.has(owner) && !splitParents.has(root)) continue;
     }
     rows.splice(at, run.length);
     for (const row of Array.from(members).reverse()) {
@@ -149,8 +201,9 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
   for (const group of groups.values()) {
     const start = group.find(({ prefix }) => prefix.kind === "start");
     const cut = group.find(({ prefix }) => prefix.kind === "cut");
-    if (!start || !cut || rows.indexOf(start.row) >= rows.indexOf(cut.row)) continue;
-    const { owner, last } = start.prefix;
+    if (!cut || (start ? rows.indexOf(start.row) >= rows.indexOf(cut.row) :
+      beats.has(cut.prefix.root) || !nativeJoinOf(roots.beats.get(cut.row.block.id)))) continue;
+    const { owner, last } = cut.prefix;
     const members = originalMembers(owner, last), parts = new Set(group.map(item => item.row));
     if (!members || !empty(owner, true)) continue;
     // why: after a nested assignment the original Visual belongs to the suffix past all concurrent selections.

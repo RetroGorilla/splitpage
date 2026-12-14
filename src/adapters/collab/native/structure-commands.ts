@@ -72,7 +72,8 @@ function boundaryCut(place: ParsedPlace, index: number, heads: Y.Map<unknown>[],
   const boundary = !keepBoundary && span.key?.startsWith("b:") === true;
   if (index === 0 && boundary) heads.push(place.segment);
   // why: Undo needs to restore the owner's start unless a surviving prefix still needs it to locate peer text.
-  const base = span.prefixBase;
+  const base = span.prefixBase ?? (span.rejoinedOwner ? span.items.find(item => item.beatStart === span.rejoinedOwner &&
+    typeof item.insert !== "string" && item.insert.joinEnd === true) : undefined);
   const removingOwner = boundary && span.key === "b:" + base?.beatStart && !place.spans[index + 1]?.prefixLead;
   if (withText && base && !removingOwner && span.items.includes(base)) {
     if (boundary && index > 0) cuts.push({ text: place.text, from: span.start - 1, to: span.start });

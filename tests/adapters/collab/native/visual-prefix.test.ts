@@ -1018,6 +1018,25 @@ function rejoinedDesk(t: TestContext, reverse: boolean, replace: boolean) {
 const deskVisuals = "Desk<br>VA<br>VB";
 
 for (const reverse of [false, true]) {
+  for (const [from, to, removed] of [[1, 1, 0], [9, 9, 1], [0, 1, 0], [0, 8, 1], [1, 2, 0], [1, 2, 2], [6, 7, 0], [1, 9, 0], [1, 9, 2]] as const) {
+    test(`Removing row ${removed} after dividing a rejoin at ${from}..${to} keeps the surviving words, reverse ${reverse}`, t => {
+      const [a, b] = rejoinedDesk(t, reverse, true);
+      assign(a, "Desk1", to, "Again", from);
+      const before = exchange(a, b), text = "abc / dhereef";
+      const expected = from === to ? [[text.slice(0, from), deskVisuals], [text.slice(to), ""]] :
+        from === 0 ? [[text.slice(0, to), "Again"], [text.slice(to), deskVisuals]] :
+          [[text.slice(0, from), deskVisuals], [text.slice(from, to), "Again"], [text.slice(to), ""]];
+      assert.deepEqual(before, expected);
+      const id = b.document().rows[removed]?.id;
+      const row = id && b.readRow(id);
+      assert.ok(row);
+      written(b.commands.removeRows(row.members));
+      replayJoined(b, a, before, expected.toSpliced(removed, 1));
+    });
+  }
+}
+
+for (const reverse of [false, true]) {
   for (const replace of [false, true]) for (const action of ["Split", "Enter", "prefix", "suffix"]) {
     test(`${action} keeps a later join in reading order, replacement ${replace}, reverse ${reverse}`, t => {
       const [a, b] = rejoinedDesk(t, reverse, replace);
