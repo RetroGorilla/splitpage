@@ -560,6 +560,21 @@ test("Writer: Markdown Enter rebases buffered typing around a peer edit in the s
   assert.equal(show.mock.callCount(), 0);
 });
 
+function visualClipboard() {
+  const clipboard = new Map();
+  const data = {
+    get types() { return [...clipboard.keys()]; },
+    setData: (type, value) => clipboard.set(type, value),
+    getData: type => clipboard.get(type) ?? ""
+  };
+  function transfer(field, type) {
+    const event = new window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: data });
+    assert.equal(field.dispatchEvent(event), false);
+  }
+  return { clipboard, transfer };
+}
+
 const views = {
   Split: {
     open: () => {},
@@ -1670,23 +1685,55 @@ for (const [name, kind] of Object.entries(views)) {
     });
   }
 
+  test(name + ": a formatted cut across a Visual join pastes in the other view and replays both edits", async t => {
+    const show = await enter(t, [
+      { id: "r1", audioText: "One", visualText: "A<strong>bc</strong>" },
+      { id: "r2", audioText: "Two", visualText: "<em>de</em>F" },
+      { id: "r3", audioText: "Three", visualText: "Look" }
+    ], joined, undefined, true);
+    const { clipboard, transfer } = visualClipboard();
+    function selectVisual(inWriter, id, from, to) {
+      if (inWriter) writer(t).flow.openVisual(id);
+      const field = document.querySelector(inWriter ? ".wr-flow-visual-text" :
+        '#rows .cell-editable[data-id="' + id + '"][data-field="visualText"]');
+      field.focus();
+      setCellSelection(field, from, to);
+      return field;
+    }
+    async function check(source, destination) {
+      await flushed();
+      assert.deepEqual(hook.read().app.rows.map(row => [row.audioText, row.visualText]),
+        [["One Two", source], ["Three", destination]]);
+      assert.deepEqual(hook.read().app, hook.read().peer);
+      assert.equal(show.mock.callCount(), 0);
+    }
+    const piece = "<strong>bc</strong><br><em>de</em>";
+    const original = "A" + piece + "F", pasted = "L" + piece + "k";
+    await check(original, "Look");
+    transfer(selectVisual(name === "Writer", "r1", 1, 6), "cut");
+    assert.deepEqual(Object.fromEntries(clipboard), { "text/plain": "bc\nde", "text/html": piece });
+    await check("AF", "Look");
+    if (name === "Writer") writerControls().closeWriter();
+    transfer(selectVisual(name === "Split", "r3", 1, 3), "paste");
+    await check("AF", pasted);
+    assert.deepEqual(cellSelection(document.activeElement), { from: 6, to: 6 });
+    for (const [key, source, destination, from, to] of [
+      ["z", "AF", "Look", 1, 3], ["z", original, "Look", 1, 6],
+      ["y", "AF", "Look", 1, 1], ["y", "AF", pasted, 6, 6]
+    ]) {
+      assert.equal(press(document.activeElement, key), true);
+      await check(source, destination);
+      assert.deepEqual(cellSelection(document.activeElement), { from, to });
+    }
+  });
+
   test(name + ": a formatted Visual selection survives cut, paste over another selection, and undo on both peers", async t => {
     const show = await enter(t, [{ id: "r1", audioText: "Hello", visualText: "A<strong>bc</strong>D" }]);
     const view = kind.open(t);
     if (name === "Writer") view.flow.openVisual("r1");
     const field = () => document.querySelector(name === "Writer" ? ".wr-flow-visual-text" :
       '#rows .cell-editable[data-id="r1"][data-field="visualText"]');
-    const clipboard = new Map();
-    const data = {
-      get types() { return [...clipboard.keys()]; },
-      setData: (type, value) => clipboard.set(type, value),
-      getData: type => clipboard.get(type) ?? ""
-    };
-    const transfer = type => {
-      const event = new window.Event(type, { bubbles: true, cancelable: true });
-      Object.defineProperty(event, "clipboardData", { value: data });
-      assert.equal(field().dispatchEvent(event), false);
-    };
+    const { clipboard, transfer } = visualClipboard();
     const agreed = async html => {
       await Promise.resolve();
       assert.equal(hook.read().app.rows[0].visualText, html);
@@ -1694,11 +1741,11 @@ for (const [name, kind] of Object.entries(views)) {
     };
     field().focus();
     setCellSelection(field(), 1, 3);
-    transfer("cut");
+    transfer(field(), "cut");
     assert.deepEqual(Object.fromEntries(clipboard), { "text/html": "<strong>bc</strong>", "text/plain": "bc" });
     await agreed("AD");
     setCellSelection(field(), 1, 2);
-    transfer("paste");
+    transfer(field(), "paste");
     await agreed("A<strong>bc</strong>");
     assert.deepEqual(cellSelection(field()), { from: 3, to: 3 });
     assert.equal(press(field(), "z"), true);
