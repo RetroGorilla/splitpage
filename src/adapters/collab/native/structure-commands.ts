@@ -11,9 +11,9 @@ import { prepareNativeHeading, writeNativeHeading } from "./heading-commands.ts"
 import { nativeCellView, nativeItemLength, nativeTextAllowed } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { nativeRankBetween, NativeRankError } from "./rank.ts";
-import { NATIVE_JOIN, SPLIT_FROM, nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
+import { NATIVE_JOIN, SPLIT_FROM, SPLIT_SOURCE, nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
 import type { NativeJoinValue } from "./join-separators.ts";
-import { carriedJoinUnits, hasInlineJoins, originalBeatStart, writeBeatStart, writeInlineJoin } from "./joined-text.ts";
+import { carriedJoinUnits, hasInlineJoins, keepBeatStart, originalBeatStart, writeBeatStart, writeInlineJoin } from "./joined-text.ts";
 import type { nativeSegmentSpans } from "./reader.ts";
 import { transactNativeCommand, transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
@@ -106,17 +106,17 @@ function attributesBefore(text: Y.Text, index: number): Record<string, true> {
 
 // why: decision 7: a caret in the row's own span splits there; in recovered text before it, at the own span's start,
 // and after it, at its end, so no narration is copied
-function splitPoint(script: NativeScript, beat: string, text: Y.Text, index: number): { readonly text: Y.Text; readonly index: number } | null {
+function splitPoint(script: NativeScript, beat: string, text: Y.Text, index: number) {
   const own = script.reader.beatBoundary(beat), places = script.reader.narrationSpans(beat), parsed = new Map<string, ParsedPlace>();
   const ownAt = own ? places.indexOf(own) : -1, ownPlace = own ? parsedPlace(script, own.segment, parsed) : null, ownSpan = own ? ownPlace?.spans[own.span] : undefined;
   if (!own || ownAt < 0 || !ownPlace || !ownSpan) return null;
-  if (text === ownPlace.text && index >= ownSpan.start && index <= ownSpan.end) return { text, index };
+  if (text === ownPlace.text && index >= ownSpan.start && index <= ownSpan.end) return { text, index, span: ownSpan };
   const caretAt = places.findIndex(place => {
     const segment = parsedPlace(script, place.segment, parsed), span = segment?.spans[place.span];
     return !!span && segment?.text === text && index >= span.start && index <= span.end;
   });
   if (caretAt < 0) return null;
-  return { text: ownPlace.text, index: caretAt < ownAt ? ownSpan.start : ownSpan.end };
+  return { text: ownPlace.text, index: caretAt < ownAt ? ownSpan.start : ownSpan.end, span: ownSpan };
 }
 
 // why: design section 2 and decision 7: a split writes a boundary, a record holding only the parent's rank and an
@@ -157,9 +157,11 @@ function joinedSplit(script: NativeScript, beat: string, created: string) {
       if (!at || !(at.type instanceof Y.Text)) throw new Error("Missing joined split position");
       writeBeatStart(at.type, at.index, part.id);
       at.type.insertEmbed(at.index + 1, { b: part.key, ...carriedJoinUnits(part.items) }, {});
+      writeBeatStart(at.type, at.index + 2, part.key);
       const member = writeBeatRecord(script, part.key, roots.beats.get(part.id)?.get("rank"));
       member.set(SPLIT_FROM, row);
-      member.set(NATIVE_JOIN, { into, glue: "", occurrence: part.key, tailOf: row, source: part.id });
+      member.set(SPLIT_SOURCE, part.id);
+      member.set(NATIVE_JOIN, { into, glue: "", occurrence: part.key, tailOf: row });
       into = part.key;
     }
   };
@@ -185,6 +187,9 @@ function writeSplit(script: NativeScript, beat: string, live: NativeLiveRange, d
   // why: given the formatting in force at its place, the boundary writes no formatting change of its own that a
   // later undo of that formatting could leave behind
   const attributes = index > 0 ? attributesBefore(at.text, index) : {};
+  if (hasInlineJoins(script.doc)) {
+    index = keepBeatStart({ ...at.span, text: at.text, from: at.index }, beat, index, attributes);
+  }
   at.text.insertEmbed(index, { b: created, ...carriedJoinUnits(live.items) }, attributes);
   writeBeatStart(at.text, index + 1, created, attributes);
   if (split) split();

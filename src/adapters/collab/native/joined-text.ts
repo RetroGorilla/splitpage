@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { nativeItemLength } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { nativeJoinOf, NATIVE_JOIN } from "./join-separators.ts";
 import { NATIVE_JOIN_FORMAT } from "./roots.ts";
@@ -11,12 +12,30 @@ export function hasInlineJoins(doc: Y.Doc | null): boolean {
 export function writeBeatStart(text: Y.Text, at: number, beat: string, attributes: Record<string, true> = {}): number {
   if (!hasInlineJoins(text.doc)) return at;
   text.insertEmbed(at, { beatStart: beat }, attributes);
+  rememberBeatStart(text, at, beat);
+  return at + 1;
+}
+
+export function keepBeatStart(piece: { start: number; from: number; items: readonly NativeDeltaItem[]; text: Y.Text },
+  beat: string, at: number, attributes?: Record<string, true>): number {
+  // why: splitting before the original marker would leave the upper beat unable to rejoin.
+  let index = piece.start;
+  for (const item of piece.items) {
+    if (item.beatStart === beat) return index < piece.from ? at : writeBeatStart(piece.text, at, beat, attributes);
+    index += nativeItemLength(item);
+  }
+  return at;
+}
+
+export function rememberBeatStart(text: Y.Text, at: number, beat: string): void {
   // why: a peer can type before this marker and outlive the Join. Only the original marker admits that prefix.
   const segment = text.parent;
   if (segment instanceof Y.Map) {
-    segment.set("start:" + beat, Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(text, at)));
+    const key = "start:" + beat, previous: unknown = segment.get(key);
+    const encoded = Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(text, at));
+    if (previous instanceof Uint8Array && previous.length === encoded.length && previous.every((byte, i) => byte === encoded[i])) return;
+    segment.set(key, encoded);
   }
-  return at + 1;
 }
 
 export function originalBeatStart(text: Y.Text, at: number, beat: string): boolean {
@@ -29,8 +48,8 @@ export function originalBeatStart(text: Y.Text, at: number, beat: string): boole
 }
 
 export function writeInlineJoin(record: Y.Map<unknown>, text: Y.Text, at: number, beat: string,
-  into: string, glue: string, occurrence: string, displayed = glue): void {
-  record.set(NATIVE_JOIN, { into, glue, occurrence, inline: true, ...(!displayed && { suppressed: true }) });
+  into: string, glue: string, occurrence: string, displayed = glue, afterBeat?: string): void {
+  record.set(NATIVE_JOIN, { into, glue, occurrence, inline: true, ...(afterBeat && { afterBeat }), ...(!displayed && { suppressed: true }) });
   // why: separator edits use the same UTF-16 offsets as native text, including inside a longer separator.
   for (let i = 0; i < displayed.length; i++) {
     text.insertEmbed(at + i, { joinUnit: [beat, occurrence, displayed.charCodeAt(i)] }, {});

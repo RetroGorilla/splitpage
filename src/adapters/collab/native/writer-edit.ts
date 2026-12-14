@@ -14,11 +14,11 @@ import { planNativeFlowMark } from "./format-commands.ts";
 import type { NativePlainMark } from "./format-commands.ts";
 import { VISUAL_PREFIX } from "./visual-prefix.ts";
 import type { NativeVisualPrefix } from "./visual-prefix.ts";
-import { carriedJoinUnits, hasInlineJoins, writeBeatStart } from "./joined-text.ts";
+import { carriedJoinUnits, hasInlineJoins, keepBeatStart, writeBeatStart } from "./joined-text.ts";
 import { nativeCellView, nativeLeftAt, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativePreparedRun } from "./inline.ts";
 import { nativeAdjacentPlacement } from "./insert-commands.ts";
-import { NATIVE_JOIN, SPLIT_FROM, nativeJoinOf, nativeSeparatorOf } from "./join-separators.ts";
+import { NATIVE_JOIN, SPLIT_FROM, SPLIT_SOURCE, nativeJoinOf, nativeSeparatorOf } from "./join-separators.ts";
 import type { NativeNarrationPiece } from "./reader.ts";
 import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { transactPreparedNativeCommand } from "./script.ts";
@@ -169,6 +169,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
         splice(piece.text, piece.start, piece.start, () => {
           writeBeatStart(piece.text, piece.start, beat);
           piece.text.insertEmbed(piece.start + 1, { b: id }, {});
+          writeBeatStart(piece.text, piece.start + 2, id);
         });
       } else if (place.span === 0) {
         const segment = roots.segments.get(place.segment);
@@ -193,8 +194,9 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
       const runs = !hasNarration && glue ? prepareNativeRuns([{ text: glue, marks: {} }]) : [];
       if (!runs) return null;
       splice(piece.text, piece.from, piece.from, () => {
-        piece.text.insertEmbed(piece.from, { b: id, ...carriedJoinUnits(piece.items) }, {});
-        writeNativeRuns(script.doc, piece.text, writeBeatStart(piece.text, piece.from + 1, id), runs, null);
+        const at = inline ? keepBeatStart(piece, piece.member, piece.from) : piece.from;
+        piece.text.insertEmbed(at, { b: id, ...carriedJoinUnits(piece.items) }, {});
+        writeNativeRuns(script.doc, piece.text, writeBeatStart(piece.text, at + 1, id), runs, null);
       });
     }
     additions.set(key, { id, parent, narration: [], visual: [], fields: {} });
@@ -221,8 +223,9 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
       sourcesByKey.set(key, first.member);
       // why: a separate boundary leaves the original beat in place when another author undoes an overlapping Visual.
       splice(first.text, first.from, first.from, () => {
-        first.text.insertEmbed(first.from, { b: root, prefixOwner: first.member, ...carriedJoinUnits(first.items) }, {});
-        writeBeatStart(first.text, first.from + 1, root);
+        const at = keepBeatStart(first, first.member, first.from);
+        first.text.insertEmbed(at, { b: root, prefixOwner: first.member, ...carriedJoinUnits(first.items) }, {});
+        writeBeatStart(first.text, at + 1, root);
       });
       const assignment = { owner: change.id, last, root };
       prefixes.set(root, { ...assignment, kind: "start" });
@@ -321,8 +324,10 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     }
     const trailing = carriedPrefix ? prepareNativeRuns([{ text: carriedPrefix, marks: {} }]) : [];
     if (!trailing) return null;
+    const divided = inline && !change.name && firstBoundary >= 0
+      ? reader.projectedCaret(change.id, change.from, false, true)?.beat : undefined;
     splice(first.text, first.from, first.until, () => {
-      let at = first.from;
+      let at = divided ? keepBeatStart(first, divided, first.from) : first.from;
       for (const chunk of chunks) {
         if (chunk.boundary) first.text.insertEmbed(at++, { [chunk.heading ? "h" : "b"]: chunk.boundary, ...carriedJoinUnits(first.items) }, {});
         if (chunk.boundary && !chunk.heading) at = writeBeatStart(first.text, at, chunk.boundary);
@@ -421,7 +426,8 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
       const join = carrierJoins.get(row.id);
       const tailOf = splitOrigins.get(row.id);
       if (tailOf) record.set(SPLIT_FROM, tailOf);
-      if (join) record.set(NATIVE_JOIN, { into: join.into, glue: join.glue, occurrence: row.id, ...(tailOf && { tailOf, source }) });
+      if (join && tailOf && source) record.set(SPLIT_SOURCE, source);
+      if (join) record.set(NATIVE_JOIN, { into: join.into, glue: join.glue, occurrence: row.id, ...(tailOf && { tailOf }) });
       for (const [field, value] of entries) record.set(field, value);
       if (heading) {
         const name = new Y.Text();

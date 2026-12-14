@@ -9,11 +9,12 @@ export interface NativeJoinValue {
   readonly inline?: true;
   readonly suppressed?: true;
   readonly tailOf?: string;
-  readonly source?: string;
+  readonly afterBeat?: string;
 }
 
 export const NATIVE_JOIN = "joined";
 export const SPLIT_FROM = "splitFrom";
+export const SPLIT_SOURCE = "splitSource";
 const NARRATION_SEPARATOR = "narrationSeparator";
 const VISUAL_SEPARATOR = "visualSeparator";
 
@@ -32,10 +33,10 @@ export function nativeJoinOf(record: unknown): NativeJoinValue | null {
   const identified = { ...join, occurrence: value.occurrence };
   if (!(record instanceof Y.Map) || (value.inline !== true && !value.tailOf) ||
       record.doc?.getMap("meta").get("format") !== NATIVE_JOIN_FORMAT) return identified;
-  if (nativeWellFormed(value.tailOf) && value.tailOf) return { ...identified, tailOf: value.tailOf,
-    ...(nativeWellFormed(value.source) && { source: value.source }) };
+  if (nativeWellFormed(value.tailOf) && value.tailOf) return { ...identified, tailOf: value.tailOf };
   if (value.inline !== true) return identified;
-  return { ...identified, inline: true, ...(value.suppressed === true && { suppressed: true as const }) };
+  return { ...identified, inline: true, ...(nativeWellFormed(value.afterBeat) && { afterBeat: value.afterBeat }),
+    ...(value.suppressed === true && { suppressed: true as const }) };
 }
 
 function occurrence(join: NativeJoinValue): string {

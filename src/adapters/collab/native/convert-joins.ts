@@ -53,6 +53,7 @@ export function upgradeNativeJoins(doc: Y.Doc, baseline = Y.encodeSnapshotV2(Y.s
     throw new Error("Expected a previous script format");
   }
   const before = project(roots);
+  const deferred = new Map<string, string>();
   const visible = readNativeOnce(roots, reader => {
     const separators = new Map<string, string>();
     for (const row of reader.rows()) {
@@ -61,8 +62,24 @@ export function upgradeNativeJoins(doc: Y.Doc, baseline = Y.encodeSnapshotV2(Y.s
     }
     for (const [id, record] of roots.beats) {
       const join = nativeJoinOf(record);
-      if (!join || separators.has(id) || nativeSeparatorRetained(record, join, false)) continue;
-      if (!reader.noticeBeat(id)?.narration.length || !reader.noticeBeat(join.into)?.narration.length) separators.set(id, "");
+      if (!join || separators.get(id) || nativeSeparatorRetained(record, join, false)) continue;
+      const lower = reader.noticeBeat(id);
+      let upper = reader.noticeBeat(join.into);
+      if (!lower?.narration.length || !upper) {
+        separators.set(id, "");
+        continue;
+      }
+      // why: a split can temporarily interrupt a chain of empty members above this separator.
+      const seen = new Set([id]);
+      while (upper && !seen.has(upper.id) && !upper.narration.length) {
+        seen.add(upper.id);
+        upper = upper.joined && reader.noticeBeat(upper.joined.into);
+      }
+      if (!upper || seen.has(upper.id)) separators.set(id, "");
+      else if (separators.has(id) && upper.row !== lower.row) {
+        deferred.set(id, upper.id);
+        separators.delete(id);
+      }
     }
     return separators;
   });
@@ -94,7 +111,7 @@ export function upgradeNativeJoins(doc: Y.Doc, baseline = Y.encodeSnapshotV2(Y.s
           if (visual !== "\n") writeNativeSeparator(member, fresh, true, visual);
           if (nativeSeparatorRetained(member, join, true)) retainNativeSeparator(member, fresh, true, "left");
         }
-        writeInlineJoin(member, text, span.start, beat, join.into, join.glue, occurrence, visible.get(beat) ?? glue);
+        writeInlineJoin(member, text, span.start, beat, join.into, join.glue, occurrence, visible.get(beat) ?? glue, deferred.get(beat));
       });
     }
   }

@@ -341,3 +341,188 @@ for (const upgraded of [false, true]) test("Hidden join beside an empty beat, up
   written(c.commands.removeRows([created]));
   assert.deepEqual(exchange(c, d), [["ab", ""]]);
 });
+
+for (const removeSpace of [false, true]) for (const end of [1, 2, 3]) {
+  test(`Hidden separators stay with their beat through a Writer cut at ${end}, deleted space ${removeSpace}`, t => {
+    const [a, b] = setup(t, false, ["ab", "cd"], undefined, ["V1", "V2"]);
+    written(a.commands.joinRow("B", "A", " / "));
+    written(a.commands.unjoinRow("B"));
+    written(a.commands.joinRow("B", "A", removeSpace ? " " : ""));
+    if (removeSpace) written(a.commands.deleteText(anchor(a, 0, 1, "B")));
+    const original = [["abcd", "V1<br>V2"]];
+    assert.deepEqual(exchange(a, b), original);
+    assign(a, "A", end, "Desk", end === 1 ? 1 : 0);
+    const expected = end === 1 ? [["a", "V1<br>V2"], ["bcd", ""]] :
+      [["abcd".slice(0, end), "Desk"], ["abcd".slice(end), "V1<br>V2"]];
+    assert.deepEqual(exchange(a, b), expected);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), original);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), expected);
+  });
+}
+
+test("A peer receiving Unjoin and a prefix together orders the same beats as a new reader", t => {
+  const [a, b] = setup(t, false, ["abc", "def"], " ");
+  assert.deepEqual(exchange(a, b), [["abc def", ""]]);
+  written(a.commands.unjoinRow("B"));
+  assign(a, "B", 1, "Desk");
+  assert.deepEqual(exchange(a, b), [["abc", ""], ["d", "Desk"], ["ef", ""]]);
+});
+
+for (const undo of [true, false]) test("Removing a prefix leaves the original join intact, peer Undo " + undo, t => {
+  const [a, b] = setup(t, false, ["zz", "abcdef"], " / ", ["V1", "V2"]);
+  written(a.commands.unjoinRow("B"));
+  exchange(a, b);
+  assign(b, "B", 2, "Desk");
+  exchange(a, b);
+  if (undo) {
+    written(a.commands.undo());
+    exchange(a, b);
+  }
+  written(b.commands.removeRows(["Desk1"]));
+  if (!undo) written(b.commands.joinRow("B", "A", " / "));
+  assert.deepEqual(exchange(a, b), [["zz / cdef", "V1<br>V2"]]);
+});
+
+for (const action of ["type", "enter"]) test("An emptied Visual remainder accepts " + action + " in place", t => {
+  const [a, b] = setup(t, false, ["abcdef"], undefined, ["Orig"]);
+  assign(a, "A", 3, "Desk");
+  const point = a.narrationCaret("A", 0, true);
+  assert.ok(point);
+  written(a.commands.deleteText(anchor(a, 0, 3, point.beat)));
+  const empty = [["abc", "Desk"], ["", "Orig"]];
+  assert.deepEqual(exchange(a, b), empty);
+  if (action === "type") {
+    for (const [offset, letter] of ["Y", "Z"].entries()) {
+      const range = b.anchorProjectedCaret("A", false, offset);
+      assert.ok(range);
+      written(b.commands.typeText(range, letter, {}));
+      assert.deepEqual(exchange(a, b), [["abc", "Desk"], ["YZ".slice(0, offset + 1), "Orig"]]);
+    }
+  } else {
+    assign(b, "A", 0, "Enter");
+    assert.deepEqual(exchange(a, b), [...empty, ["", ""]]);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), empty);
+  }
+});
+
+for (const writer of [true, false]) test("After Enter, Unjoin and rejoin keep both Visuals above, Writer " + writer, t => {
+  const [a, b] = setup(t, false, ["abc", "def"], " ", ["VA", "VB"]);
+  if (writer) assign(a, "A", 1, "Enter", 1);
+  else written(a.commands.splitRow(anchor(a, 1)));
+  const before = [["a", "VA<br>VB"], ["bc def", ""]];
+  assert.deepEqual(exchange(a, b), before);
+  const tail = a.document().rows[1]?.id;
+  assert.ok(tail);
+  const part = a.readRow(tail)?.members[1];
+  assert.ok(part);
+  written(a.commands.unjoinRow(part));
+  const separated = [before[0], ["bc", ""], [" def", ""]];
+  assert.deepEqual(exchange(a, b), separated);
+  written(b.commands.joinRow(part, tail, ""));
+  assert.deepEqual(exchange(a, b), before);
+  written(b.commands.undo());
+  assert.deepEqual(exchange(a, b), separated);
+  written(b.commands.redo());
+  assert.deepEqual(exchange(a, b), before);
+});
+
+for (const reversed of [false, true]) for (const [desk, window] of [[1, 2], [3, 5]] as const) {
+  test(`Original Visual follows the last cut across overlapping prefixes ${desk}, reversed ${reversed}`, t => {
+    const [a, b] = setup(t, reversed, ["abcdef"], undefined, ["Orig"]);
+    assign(a, "A", desk, "Desk");
+    assign(a, "A", 1, "Lamp");
+    assign(b, "A", window, "Window");
+    const both = exchange(a, b);
+    assert.equal(both.map(pair => pair[0]).join(""), "abcdef");
+    assert.deepEqual(both.filter(pair => pair[1]).map(pair => pair[1]).sort(), ["Desk", "Lamp", "Orig", "Window"]);
+    assert.deepEqual(both.at(-1), ["abcdef".slice(window), "Orig"]);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b).at(-1), ["abcdef".slice(desk + 1), "Orig"]);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), both);
+  });
+}
+
+for (const writer of [true, false]) for (const offset of [0, 1]) {
+  test(`Enter at separator offset ${offset} leaves the original member joinable, Writer ${writer}`, t => {
+    const [a, b] = setup(t, false, ["abc", "def"], " / ", ["VA", "VB"]);
+    if (writer) assign(a, "A", 3 + offset, "Enter", 3 + offset);
+    else written(a.commands.splitRow(anchor(a, offset, offset, "B")));
+    const tail = [" / def".slice(offset), ""];
+    assert.deepEqual(exchange(a, b), [["abc" + " / ".slice(0, offset), "VA<br>VB"], tail]);
+    written(b.commands.unjoinRow("B"));
+    const apart = [["abc", "VA"], ["", "VB"], tail];
+    assert.deepEqual(exchange(a, b), apart);
+    written(a.commands.joinRow("B", "A", ""));
+    assert.deepEqual(exchange(a, b), [["abc", "VA<br>VB"], tail]);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), apart);
+  });
+}
+
+test("A Visual on a letter typed inside a former separator leaves its original beat joinable", t => {
+  const [a, b] = setup(t, false, ["abc", "def"], " / ");
+  written(a.commands.typeText(anchor(a, 1, 1, "B"), "X", {}));
+  written(a.commands.unjoinRow("B"));
+  assert.deepEqual(exchange(a, b), [["abc", ""], ["Xdef", ""]]);
+  assign(b, "B", 1, "Desk");
+  assert.deepEqual(exchange(a, b), [["abc", ""], ["X", "Desk"], ["def", ""]]);
+  written(a.commands.joinRow("B", "Desk1", " "));
+  assert.deepEqual(exchange(a, b), [["abc", ""], ["X def", "Desk"]]);
+});
+
+test("An inactive join after an empty member uses the text of the entire upper row on conversion", t => {
+  const initial = open(seed({ rows: [{ id: "P", audioText: "zz" }, { id: "A", audioText: "" }, { id: "B", audioText: "cd" }] }));
+  written(initial.commands.joinRow("A", "P", " "));
+  const a = open(initial.encodeState(), 1502), b = open(initial.encodeState(), 1503);
+  t.after(() => { initial.close(); a.close(); b.close(); });
+  written(a.commands.joinRow("B", "A", " / "));
+  const { created } = written(b.commands.splitRow(anchor(b, 2, 2, "P")));
+  exchange(a, b);
+  const converted = open(convertJoinHead(a.encodeState()).state);
+  t.after(() => converted.close());
+  for (const session of [a, converted]) {
+    written(session.commands.removeRows([created]));
+    assert.deepEqual(session.document().rows.map(r => r.audioText), ["zz / cd"]);
+  }
+});
+
+for (const adjacent of [false, true]) test("A restored beat can rejoin after a separator edit, adjacent " + adjacent, t => {
+  const [a, b] = setup(t, false, adjacent ? ["ab"] : ["ab", "cd"]);
+  const id = adjacent ? written(a.commands.insertAdjacentBeat("A", "below")).created : "B";
+  if (adjacent) written(a.commands.typeText(anchor(a, 0, 0, id), "cd", {}));
+  const original = exchange(a, b);
+  const marker = Y.encodeSnapshotV2(Y.snapshot(a.ydoc));
+  written(a.commands.removeRows([id]));
+  const { update } = prepareNativeHistoryRestore(a.encodeState(), marker);
+  assert.ok(update);
+  receive(a, update);
+  assert.deepEqual(exchange(a, b), original);
+  written(a.commands.joinRow(id, "A", " / "));
+  written(a.commands.replaceText(anchor(a, 0, 3, id), [{ text: " - ", marks: {} }]));
+  written(a.commands.unjoinRow(id));
+  assert.deepEqual(exchange(a, b), [["ab", ""], [" - cd", ""]]);
+  written(b.commands.joinRow(id, "A", " "));
+  assert.deepEqual(exchange(a, b), [["ab  - cd", ""]]);
+});
+
+test("Restoring a cut with an orphaned boundary keeps the old joined row intact", t => {
+  const [a, b] = setup(t, false, ["g", "", "i"]);
+  const records = a.ydoc.getMap<Y.Map<unknown>>("beats");
+  const rank = records.get("B")?.get("rank");
+  records.delete("B");
+  written(a.commands.joinRow("C", "A", ""));
+  const cut = Y.encodeSnapshotV2(Y.snapshot(a.ydoc));
+  assert.deepEqual(exchange(a, b), [["gi", ""]]);
+  const record = new Y.Map<unknown>();
+  records.set("B", record);
+  record.set("rank", rank);
+  assert.deepEqual(exchange(a, b), [["g", ""], ["", ""], ["i", ""]]);
+  const { update } = prepareNativeHistoryRestore(a.encodeState(), cut);
+  assert.ok(update);
+  receive(a, update);
+  assert.deepEqual(exchange(a, b), [["gi", ""]]);
+});
