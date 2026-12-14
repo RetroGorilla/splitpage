@@ -1021,6 +1021,29 @@ function rejoinDesk(a: RestoreTestSession, replace: boolean) {
 
 const deskVisuals = "Desk<br>VA<br>VB";
 
+for (const reverse of [false, true]) for (const joined of [false, true]) {
+  test(`Moving the remainder above concurrent Visuals keeps its joins until Unjoin, joined ${joined}, reverse ${reverse}`, t => {
+    const [a, b] = setup(t, reverse, ["abcdef", "ghi", "end"], joined ? " / " : undefined, ["VA", "VB"]);
+    assign(a, "A", 1, "Desk");
+    assign(b, "A", 2, "Window");
+    const before = exchange(a, b), first = a.document().rows[0], members = a.readRow("A")?.members;
+    assert.ok(first && members);
+    const visuals = [["", reverse ? "Window" : "Desk"], [joined ? "ab" : "a", reverse ? "Desk" : "Window"]];
+    const tail = joined ? ["cdef / ghi", "VA<br>VB"] : ["bcdef", "VA"];
+    const rest = [...(joined ? [] : [["ghi", "VB"]]), ["end", ""]];
+    assert.deepEqual(before, [...visuals, tail, ...rest]);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: first.id }));
+    const moved = [tail, ...visuals, ...rest];
+    replayJoined(a, b, before, moved);
+    assert.deepEqual(b.readRow("A")?.members, members);
+    const last = members.at(-1);
+    assert.ok(last);
+    written(b.commands.unjoinRow(last));
+    const separate = joined ? [["cdef", "VA<br>VB"], [" / ghi", ""]] : [["b", "VA"], ["cdef", ""]];
+    replayJoined(b, a, moved, [...separate, ...visuals, ...rest]);
+  });
+}
+
 function dividedDesk(from: number, to: number) {
   const text = "abc / dhereef";
   if (from === to) return [[text.slice(0, from), deskVisuals], [text.slice(to), ""]];

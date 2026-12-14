@@ -324,21 +324,23 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
   for (const group of groups.values()) {
     const start = group.find(({ prefix }) => prefix.kind === "start");
     const cut = group.find(({ prefix }) => prefix.kind === "cut");
-    if (!cut || (start ? rows.indexOf(start.row) >= rows.indexOf(cut.row) :
-      beats.has(cut.prefix.root) || !nativeJoinOf(roots.beats.get(cut.row.block.id)))) continue;
+    if (!cut || !start && (beats.has(cut.prefix.root) || !nativeJoinOf(roots.beats.get(cut.row.block.id)))) continue;
     const { owner, last } = cut.prefix;
     const members = originalMembers(owner, last), parts = new Set(group.map(item => item.row));
     if (!members || !empty(owner, true)) continue;
-    // why: after a nested assignment the original Visual belongs to the suffix past all concurrent selections.
-    const suffix = lastCut.get(owner);
-    const target = members.size > 1 && suffix && !members.has(suffix) ? suffix : cut.row;
-    for (const member of members) rows.splice(rows.indexOf(member), 1);
-    rows.splice(rows.indexOf(target), 0, ...Array.from(members).reverse());
-    for (const member of members) {
-      const previous = overlap.get(member.block.id);
-      if (previous) joinedAfter.set(member.block.id, previous);
+    // why: moving the remainder above a prefix changes where the Visual belongs. The adjacent parts
+    // of the remainder still need their join links even when their ranks already put them in order.
+    if (!start || rows.indexOf(start.row) < rows.indexOf(cut.row)) {
+      const suffix = lastCut.get(owner);
+      const target = members.size > 1 && suffix && !members.has(suffix) ? suffix : cut.row;
+      for (const member of members) rows.splice(rows.indexOf(member), 1);
+      rows.splice(rows.indexOf(target), 0, ...Array.from(members).reverse());
+      for (const member of members) {
+        const previous = overlap.get(member.block.id);
+        if (previous) joinedAfter.set(member.block.id, previous);
+      }
+      joinedAfter.set(target.block.id, last);
     }
-    joinedAfter.set(target.block.id, last);
     for (const { row, prefix } of group) {
       if (prefix.kind === "start") continue;
       const at = rows.indexOf(row), previous = rows[at - 1], next = rows[at + 1];
