@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { TestContext } from "node:test";
 import * as Y from "yjs";
 import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
@@ -8,7 +9,7 @@ import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { convertJoinHead, returningJoinCopy } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import { writerEditPlan } from "../../../../src/bootstrap/wiring/native-writer-edit.ts";
 import { setVisualForRange } from "../../../../src/core/flow/visual.ts";
-import { beatPos } from "../../../../src/core/flow/flow.ts";
+import { beatPos, enterAt } from "../../../../src/core/flow/flow.ts";
 import type { FlowDoc } from "../../../../src/core/flow/flow.ts";
 import { createFlowLoadRuntime } from "../../../core/flow/load.ts";
 import { anchor, open, receive, seed, written } from "./restore-harness.ts";
@@ -16,12 +17,12 @@ import type { RestoreTestSession } from "./restore-harness.ts";
 
 const stamp = { by: "writer", at: "2026-12-02T00:00:00.000Z" };
 
-function assign(writer: RestoreTestSession, id: string, to: number, label: string) {
+function assign(writer: RestoreTestSession, id: string, to: number, label: string, from = 0) {
   const before: FlowDoc = { rows: writer.document().rows, comments: [] };
-  const range = { anchor: beatPos(id, 0), head: beatPos(id, to) };
+  const range = { anchor: beatPos(id, from), head: beatPos(id, to) };
   let i = 0;
   const ports = { ...createFlowLoadRuntime().ports, operations: { id: label, by: stamp.by }, newId: () => label + (++i) };
-  const result = setVisualForRange(before, range, label, ports);
+  const result = from === to ? enterAt(before, range, ports) : setVisualForRange(before, range, label, ports);
   assert.ok(result && "rows" in result);
   const plan = writerEditPlan(before, result, range, ports);
   assert.ok(plan);
@@ -202,4 +203,141 @@ for (const format of [1, 2]) test(`offline recovery and format ${format} history
     assert.equal(a.ydoc.getMap("meta").get("format"), 3);
     assert.deepEqual(source.encodeState(), input);
   } finally { a.close(); b.close(); source.close(); device.close(); }
+});
+
+function setup(t: TestContext, reverse: boolean, words: string[], glue?: string, visuals: string[] = []) {
+  const rows = words.map((audioText, i) => ({ id: String.fromCharCode(65 + i), audioText, visualText: visuals[i] ?? "" }));
+  const base = open(seed({ rows }));
+  if (glue !== undefined) written(base.commands.joinRow("B", "A", glue));
+  const state = convertJoinHead(base.encodeState()).state;
+  base.close();
+  const pair: [RestoreTestSession, RestoreTestSession] = [open(state, 1502), open(state, 1503)];
+  t.after(() => pair.forEach(s => s.close()));
+  return reverse ? [pair[1], pair[0]] as const : pair;
+}
+
+for (const rev of [false, true]) {
+  const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  check("Undo keeps the later Visual on its selected words", t => {
+    const [a, b] = setup(t, rev, ["abcdef", "ghi"]);
+    assign(a, "A", 3, "Desk");
+    exchange(a, b);
+    assign(b, "A", 2, "Window");
+    const both = exchange(a, b);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), [["abc", ""], ["de", "Window"], ["f", ""], ["ghi", ""]]);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), both);
+  });
+  check("Visuals in adjacent beats preserve script order", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    assign(a, "A", 1, "Desk");
+    assign(a, "A", 1, "Lamp");
+    assign(b, "B", 1, "Window");
+    assert.deepEqual(exchange(a, b), [["a", "Desk"], ["b", "Lamp"], ["c", ""], ["d", "Window"], ["ef", ""], ["ghi", ""]]);
+  });
+  check("Joined and ordinary splits keep g before hi", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    written(a.commands.joinRow("C", "B", ""));
+    written(a.commands.splitRow(anchor(a, 0, 0, "C")));
+    written(b.commands.splitRow(anchor(b, 1, 1, "C")));
+    assert.deepEqual(exchange(a, b).map(r => r[0]), ["abc", "def", "g", "hi"]);
+  });
+  check("Concurrent Enter and cross-member Visual preserve word order", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " ");
+    written(a.commands.splitRow(anchor(a, 2)));
+    assign(b, "A", 5, "Desk");
+    const rows = exchange(a, b);
+    assert.equal(rows.map(r => r[0]).join(""), "abc defghi");
+    assert.deepEqual(rows.map(r => r[1]).filter(Boolean), ["Desk"]);
+    assert.deepEqual(rows, [["ab", "Desk"], ["c d", ""], ["ef", ""], ["ghi", ""]]);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), [["abc d", "Desk"], ["ef", ""], ["ghi", ""]]);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), rows);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), [["ab", ""], ["c def", ""], ["ghi", ""]]);
+  });
+  for (const [kind, from, to, expected] of [
+    ["Split", 4, 4, [["ab", "Desk"], ["cd", ""], ["ef", ""]]],
+    ["Enter", 4, 4, [["ab", "Desk"], ["cd", ""], ["ef", ""]]],
+    ["suffix", 4, 6, [["ab", "Desk"], ["cd", ""], ["ef", "Window"]]],
+    ["middle", 3, 5, [["ab", "Desk"], ["c", ""], ["de", "Window"], ["f", ""]]],
+    ["overlap", 1, 4, [["a", "Desk"], ["b", "Window"], ["cd", ""], ["ef", ""]]]
+  ] as const) check("Prefix Visual vs " + kind, t => {
+    const [a, b] = setup(t, rev, ["abcdef"]);
+    assign(a, "A", 2, "Desk");
+    if (kind === "Split") written(b.commands.splitRow(anchor(b, 4)));
+    else assign(b, "A", to, "Window", from);
+    assert.deepEqual(exchange(a, b), expected);
+  });
+  for (const kind of ["Split", "Enter", "Visual"]) check("Removing the other row after " + kind + " preserves separators", t => {
+    const [a, b] = setup(t, rev, ["ab", "cd"], " / ", ["V1", "V2"]);
+    if (kind === "Split") written(a.commands.splitRow(anchor(a, 1)));
+    else if (kind === "Enter") assign(a, "A", 1, "Enter", 1);
+    else assign(a, "A", 6, "Desk");
+    const before = exchange(a, b);
+    const expected = kind === "Visual" ? [["ab / c", "Desk"]] : [["b / cd", ""]];
+    assert.deepEqual([before[kind === "Visual" ? 0 : 1]], expected);
+    const original = a.readRow("A");
+    assert.ok(original);
+    written(a.commands.removeRows(original.members));
+    assert.deepEqual(exchange(a, b), expected);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), expected);
+  });
+  for (const undo of [true, false]) check("Rejoin after separator replacement and " + (undo ? "Undo" : "Unjoin"), t => {
+    const [a, b] = setup(t, rev, ["ab", "cd"]);
+    written(a.commands.joinRow("B", "A", " / "));
+    exchange(a, b);
+    written(b.commands.replaceText(anchor(b, 0, 3, "B"), [{ text: " - ", marks: {} }]));
+    exchange(a, b);
+    written(undo ? a.commands.undo() : a.commands.unjoinRow("B"));
+    assert.deepEqual(exchange(a, b), [["ab", ""], [" - cd", ""]]);
+    written(a.commands.joinRow("B", "A", " "));
+    assert.deepEqual(exchange(a, b), [["ab  - cd", ""]]);
+  });
+  for (const empty of [true, false]) check("Leading insertion remains before Visual, empty head " + empty, t => {
+    const [a, b] = empty ? setup(t, rev, ["", "abcdef"], " ") : setup(t, rev, ["abcdefgh"]);
+    if (!empty) { assign(a, "A", 2, "First"); exchange(a, b); }
+    const p = b.narrationCaret("A", 0, true);
+    assign(a, "A", 2, "Desk");
+    assert.ok(p);
+    written(b.commands.typeText(anchor(b, p.offset, p.offset, p.beat), "X", {}));
+    assert.deepEqual(exchange(a, b), empty ? [["Xab", "Desk"], ["cdef", ""]] : [["ab", "First"], ["Xcd", "Desk"], ["efgh", ""]]);
+  });
+  check("Moving another beat before a new Visual keeps both halves of the original together", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    assign(a, "A", 1, "Desk");
+    const before = exchange(a, b), desk = b.document().rows[0];
+    assert.ok(desk);
+    written(b.commands.moveBlocks([{ kind: "beat", id: "C" }], { kind: "beat", id: desk.id }));
+    const moved = [["ghi", ""], ["a", "Desk"], ["bc", ""], ["def", ""]];
+    assert.deepEqual(exchange(a, b), moved);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), moved);
+  });
+  check("Intentional moves still work", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "C" }], { kind: "beat", id: "A" }));
+    assert.deepEqual(exchange(a, b).map(r => r[0]), ["ghi", "abc", "def"]);
+  });
+}
+
+for (const upgraded of [false, true]) test("Hidden join beside an empty beat, upgraded " + upgraded, t => {
+  const bytes = seed({ rows: [{ id: "A", audioText: "ab" }, { id: "B", audioText: "" }] });
+  const a = open(bytes, 1502), b = open(bytes, 1503);
+  t.after(() => { a.close(); b.close(); });
+  written(a.commands.joinRow("B", "A", " / "));
+  const { created } = written(b.commands.splitRow(anchor(b, 2)));
+  exchange(a, b);
+  const state = upgraded ? convertJoinHead(a.encodeState()).state : a.encodeState();
+  const c = open(state, 1602), d = open(state, 1603);
+  t.after(() => { c.close(); d.close(); });
+  written(c.commands.removeRows([created]));
+  assert.deepEqual(exchange(c, d), [["ab", ""]]);
 });

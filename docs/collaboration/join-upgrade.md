@@ -25,7 +25,7 @@ The tool saves `device.yjs` whenever a matching device is supplied. It checks th
 
 ## Relay rehearsal and return
 
-Seed a disposable relay once with the converted state. Each conversion records a random ID in `joinGeneration`. Restore preserves it, even across the original upgrade. A format 3 client must present the same ID to synchronize. The relay rejects a different conversion, a missing ID, an older client or a converted client trying to sync with an unconverted script. A read-only invitation snapshot can be fetched before a device knows the ID.
+Stop the disposable relay before seeding it with the converted state. Start a fresh process afterward. The relay caches each script's format and generation for the lifetime of the process, so replacing stored state while it is running is unsupported. Each conversion records a random ID in `joinGeneration`. Restore preserves it, even across the original upgrade. A format 3 client must present the same ID to synchronize. The relay rejects a different conversion, a missing ID, an older client or a converted client trying to sync with an unconverted script. A read-only invitation snapshot can be fetched before a device knows the ID.
 
 An updated app with an earlier device copy first obtains a read-only snapshot. The app checks coverage before applying any converted state. A covered copy receives the new state, clears its old Undo stack and reconnects. A fresh device can also start from this snapshot. Picture uploads wait for live admission, including when the invitation was fetched before conversion.
 
@@ -39,13 +39,13 @@ The converter builds a temporary replica with garbage collection off. It retains
 
 A displayed separator can be selected, formatted, linked, pasted over or replaced through Find. A join that displayed no separator has no units to insert later. For example, typing into an originally empty lower beat does not introduce a space before the new text. When a multiline paste splits the upper beat, concurrent typing in the empty lower beat stays with the suffix.
 
-Only the active occurrence displays its separator units. Unjoin hides them and leaves ordinary text in place, including text typed by a peer between units. This retains inactive units in the saved sequence. A repeated join creates a new occurrence. Undo uses the existing Yjs history and roots.
+Only the active occurrence displays its separator units. Unjoin hides them and leaves ordinary text in place, including text typed by a peer between units. This retains inactive units in the saved sequence. A repeated join creates a new occurrence. A Yjs relative position on the segment identifies the original beat start when a collaborator's text precedes it. This allows rejoining after separator replacement while rejecting a displaced marker. When a split takes separator units into a new beat, its boundary records the displayed occurrences so deleting the source beat leaves those units visible. Hidden occurrences stay hidden. Undo uses the existing Yjs history and roots.
 
 Conversion checks the document, history outline, rows, picture references and reader diagnostics before and after writing, then again after reopening. It reconstructs the original snapshot and each supplied cut from both states. A restore across the format boundary converts the restored temporary state before returning its update. Conversion itself creates no user Undo entry.
 
 ## Writer Visuals on upgraded copies
 
-Assigning a Visual to the first words places a new boundary in the narration sequence. The original beat keeps its identity. When two writers select overlapping prefixes, both Visuals survive. One can be empty. The reader uses the original member order and the positions of the cuts to show each word once. Undoing one assignment puts the surviving Visual on the words its writer selected. A peer's insertion at the beginning stays with those words.
+Assigning a Visual to the first words places a new boundary in the narration sequence. The original beat keeps its identity. When two writers select overlapping prefixes, both Visuals survive. One can be empty. Each new boundary inherits the rank of the member whose text it divides. Ties follow their order in the shared text. The reader repositions only empty markers to keep the original Visual with its beat. Explicit beat moves still change rank. Move and heading previews use the same order as the reader. Undoing one assignment puts the surviving Visual on the words its writer selected. A peer's insertion at the beginning stays with those words.
 
 A selection can span joined members or end inside a separator. Before accepting the Visual, Writer checks the captured range and the displayed narration and Visual again. Splitting a joined beat keeps its Visual on the first half and reads the remaining words from their existing text. The extra boundaries and ordering metadata belong to the upgraded copy only.
 

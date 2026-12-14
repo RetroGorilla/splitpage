@@ -1,5 +1,5 @@
 import type { NativeRoots } from "./roots.ts";
-import { nativeJoinOf } from "./join-separators.ts";
+import { SPLIT_FROM, nativeJoinOf } from "./join-separators.ts";
 import { nativeWellFormed } from "./values.ts";
 
 export const VISUAL_PREFIX = "visualPrefix";
@@ -9,7 +9,6 @@ export interface NativeVisualPrefix {
   readonly last: string;
   readonly root: string;
   readonly kind: "start" | "cut" | "part";
-  readonly source: number;
 }
 
 interface Positioned {
@@ -19,50 +18,66 @@ interface Positioned {
 
 function prefixOf(value: unknown): NativeVisualPrefix | null {
   if (!value || typeof value !== "object") return null;
-  const { owner, last, root, kind, source } = value as Record<string, unknown>;
+  const { owner, last, root, kind } = value as Record<string, unknown>;
   if (!nativeWellFormed(owner) || !nativeWellFormed(last) || !nativeWellFormed(root) ||
-      (kind !== "start" && kind !== "cut" && kind !== "part") ||
-      typeof source !== "number" || !Number.isSafeInteger(source) || source < 0) return null;
-  return { owner, last, root, kind, source };
+      (kind !== "start" && kind !== "cut" && kind !== "part")) return null;
+  return { owner, last, root, kind };
 }
 
-export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ranked: readonly T[]) {
+export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ranked: readonly T[], empty: (id: string) => boolean) {
   const groups = new Map<string, { row: T; prefix: NativeVisualPrefix }[]>();
-  const joinedAfter = new Map<string, string>();
+  const joinedAfter = new Map<string, string>(), beats = new Map<string, T>();
+  const splits: { row: T; source: string; owner: string }[] = [];
   for (const row of ranked) {
     if (row.block.kind !== "b") continue;
-    const prefix = prefixOf(roots.beats.get(row.block.id)?.get(VISUAL_PREFIX));
-    if (!prefix || prefix.kind === "start" && prefix.root !== row.block.id) continue;
+    const id = row.block.id, record = roots.beats.get(id);
+    beats.set(id, row);
+    const joined = nativeJoinOf(record);
+    if (joined?.tailOf && joined.source) splits.push({ row, owner: joined.tailOf, source: joined.source });
+    const prefix = prefixOf(record?.get(VISUAL_PREFIX));
+    if (!prefix || prefix.kind === "start" && prefix.root !== id) continue;
     const key = JSON.stringify([prefix.owner, prefix.last]);
     const group = groups.get(key) ?? [];
     group.push({ row, prefix });
     groups.set(key, group);
   }
-  let rows = ranked.slice();
+  const rows = ranked.slice();
+  // why: a split takes its rank from the text it divides. Only empty members carrying the old Visual move back up.
+  for (const { row, source, owner } of splits) {
+    const member = beats.get(source), join = nativeJoinOf(roots.beats.get(source));
+    const into = join && beats.get(join.into);
+    if (!member || !into || !empty(source)) continue;
+    const at = rows.indexOf(member), above = rows.indexOf(into);
+    if (above >= at || rows.indexOf(row) < at || !rows.slice(above + 1, at).some(item =>
+      roots.beats.get(item.block.id)?.get(SPLIT_FROM) === owner)) continue;
+    rows.splice(at, 1);
+    rows.splice(above + 1, 0, member);
+  }
   for (const group of groups.values()) {
-    const starts = group.filter(({ prefix }) => prefix.kind === "start");
-    const first = starts[0], final = starts.at(-1);
-    if (!first || !final || new Set(group.map(({ prefix }) => prefix.root)).size < 2) continue;
-    const { owner, last } = first.prefix;
-    // why: concurrent cuts have independent ranks. The original member order and physical text order preserve wording.
-    const parts = group.filter(({ prefix }) => prefix.kind !== "start")
-      .sort((a, b) => a.prefix.source - b.prefix.source || a.row.index - b.row.index);
-    const cut = parts.findIndex(({ prefix }) => prefix.kind === "cut");
-    if (cut < 0 || parts.some(({ row }) => !nativeJoinOf(roots.beats.get(row.block.id)))) continue;
-    const moved = new Set(parts.map(({ row }) => row));
-    const other = rows.filter(row => !moved.has(row));
-    const before = other.indexOf(final.row) + 1;
-    const after = other.findIndex(({ block }) => block.kind === "b" && block.id === last) + 1;
-    if (before < starts.length || after <= before || !starts.every(({ row }, i) => row === other[before - starts.length + i])
-        || !other.slice(before, after).some(({ block }) => block.kind === "b" && block.id === owner)) continue;
-    rows = other;
-    for (const [at, pieces] of [[after, parts.slice(cut)], [before, parts.slice(0, cut)]] as const) {
-      let previous = rows[at - 1]?.block.id;
-      for (const { row } of pieces) {
-        if (previous) joinedAfter.set(row.block.id, previous);
-        previous = row.block.id;
+    const start = group.find(({ prefix }) => prefix.kind === "start");
+    const cut = group.find(({ prefix }) => prefix.kind === "cut");
+    if (!start || !cut || rows.indexOf(start.row) >= rows.indexOf(cut.row)) continue;
+    const { owner, last } = start.prefix;
+    const members = new Set<T>(), parts = new Set(group.map(item => item.row));
+    let current = beats.get(last);
+    while (current && !members.has(current) && empty(current.block.id)) {
+      members.add(current);
+      if (current.block.id === owner) break;
+      const join = nativeJoinOf(roots.beats.get(current.block.id));
+      current = join ? beats.get(join.into) : undefined;
+    }
+    if (current?.block.id !== owner || !members.has(current)) continue;
+    // why: the original beat owns the suffix. Its empty markers go just before the first cut, never over peer text.
+    for (const member of members) rows.splice(rows.indexOf(member), 1);
+    rows.splice(rows.indexOf(cut.row), 0, ...Array.from(members).reverse());
+    for (const { row, prefix } of group) {
+      if (prefix.kind === "start") continue;
+      const at = rows.indexOf(row), previous = rows[at - 1], next = rows[at + 1];
+      if (prefix.kind === "part" && next && nativeJoinOf(roots.beats.get(next.block.id))?.tailOf === owner) {
+        joinedAfter.set(next.block.id, row.block.id);
       }
-      rows.splice(at, 0, ...pieces.map(({ row }) => row));
+      if (previous && (members.has(previous) || parts.has(previous) ||
+          roots.beats.get(previous.block.id)?.get(SPLIT_FROM) === owner)) joinedAfter.set(row.block.id, previous.block.id);
     }
   }
   return { rows, joinedAfter };

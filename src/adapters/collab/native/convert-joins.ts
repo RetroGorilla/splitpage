@@ -59,6 +59,11 @@ export function upgradeNativeJoins(doc: Y.Doc, baseline = Y.encodeSnapshotV2(Y.s
       for (const member of row.members.slice(1)) separators.set(member, "");
       for (const seam of reader.projectedSeams(row.id, false)) separators.set(seam.member, seam.glue);
     }
+    for (const [id, record] of roots.beats) {
+      const join = nativeJoinOf(record);
+      if (!join || separators.has(id) || nativeSeparatorRetained(record, join, false)) continue;
+      if (!reader.noticeBeat(id)?.narration.length || !reader.noticeBeat(join.into)?.narration.length) separators.set(id, "");
+    }
     return separators;
   });
   const seen = new Set<string>(), plans: (() => void)[] = [];

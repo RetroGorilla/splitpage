@@ -103,6 +103,7 @@ export interface NativeSpanContent {
 }
 
 export interface NativeNarrationPiece {
+  readonly member: string;
   readonly text: Y.Text;
   readonly start: number;
   readonly items: readonly NativeDeltaItem[];
@@ -128,8 +129,16 @@ interface ParsedSegment {
   readonly spans: readonly ParsedSpan[];
 }
 
-function samePlacement(left: ParsedSegment, right: ParsedSegment): boolean {
-  return left.hasText === right.hasText && left.spans.length === right.spans.length && left.spans.every((span, index) => span.key === right.spans[index]?.key && span.prefixLead === right.spans[index]?.prefixLead);
+function markerOnly(span: ParsedSpan): boolean {
+  return span.items.every(item => item.beatStart !== undefined);
+}
+
+function samePlacement(left: ParsedSegment, right: ParsedSegment, inline: boolean): boolean {
+  return left.hasText === right.hasText && left.spans.length === right.spans.length && left.spans.every((span, index) => {
+    const other = right.spans[index];
+    return other && span.key === other.key && span.prefixLead === other.prefixLead &&
+      (!inline || markerOnly(span) === markerOnly(other));
+  });
 }
 
 interface UnplacedRef extends NativeSpanPlace { readonly reason: NativeUnplacedReason }
@@ -190,6 +199,7 @@ export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string
   const inline = hasInlineJoins(text.doc);
   const spans: { key: string | null; start: number; end: number; items: NativeDeltaItem[]; prefixLead?: string; prefixBase?: true }[] = [];
   let current: typeof spans[number] = { key: nativeBlockOf(segment.get("head")), start: 0, end: 0, items: [] }, index = 0;
+  let carried: unknown;
   spans.push(current);
   for (const item of text.toDelta() as NativeDeltaItem[]) {
     const boundary = typeof item.insert === "string" ? null : nativeBlockOf(item.insert);
@@ -207,11 +217,12 @@ export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string
           spans.push({ key: null, start: current.end, end, items, prefixLead: item.insert.b });
         }
       }
+      carried = typeof item.insert !== "string" && item.insert.carriedJoins;
       current = { key: boundary, start: index, end: index, items: [] };
       spans.push(current);
     }
     else {
-      if (inline && text.doc) readJoinedItem(current.items, item, text.doc, active);
+      if (inline && text.doc) readJoinedItem(current.items, item, text.doc, active, carried);
       else current.items.push(item);
       current.end = index;
     }
@@ -598,7 +609,7 @@ export class NativeScriptReader {
       const next = parseSegment(record, this.inlineJoins);
       this.parses++;
       this.parsed.set(key, next);
-      if (!old || !samePlacement(old, next)) {
+      if (!old || !samePlacement(old, next, hasInlineJoins(this.roots.meta.doc))) {
         this.structural = true;
         this.movedSegments.add(key);
         continue;
@@ -723,12 +734,9 @@ export class NativeScriptReader {
       if (!ordered.has(key)) this.segment(key)?.spans.forEach((_, index) => { this.candidates.push({ segment: key, span: index, reason: "no-order" }); });
     }
     this.storedBlocks = blocks;
-    this.rankedBlocks = this.ranked(blocks);
-    if (hasInlineJoins(this.roots.meta.doc)) {
-      const prefixes = orderVisualPrefixes(this.roots, this.rankedBlocks);
-      this.rankedBlocks = prefixes.rows;
-      this.prefixJoins = prefixes.joinedAfter;
-    } else this.prefixJoins.clear();
+    const projected = this.ranked(blocks);
+    this.rankedBlocks = projected.rows;
+    this.prefixJoins = projected.joinedAfter;
     this.updateOutline(this.rankedBlocks, blocks);
     this.structural = false;
   }
@@ -817,7 +825,7 @@ export class NativeScriptReader {
     outline.forEach((entry, index) => { if (entry.kind === "heading") this.headingIndex.set(entry.id, index); });
   }
 
-  private ranked(blocks: readonly StoredBlock[], newHeading?: { readonly id: string; readonly rank: string }, overrides?: ReadonlyMap<string, string>): RankedBlock[] {
+  private ranked(blocks: readonly StoredBlock[], newHeading?: { readonly id: string; readonly rank: string }, overrides?: ReadonlyMap<string, string>) {
     let previous: string | null = null, bound: string | null = null;
     const keyed = blocks.map((block, index) => {
       const record = block.kind === "h" ? this.roots.headings.get(block.id) : this.roots.beats.get(block.id);
@@ -828,7 +836,12 @@ export class NativeScriptReader {
       return { block, rank: previous ?? "", bound, index };
     });
     keyed.sort((left, right) => left.rank < right.rank ? -1 : left.rank > right.rank ? 1 : left.index - right.index);
-    return this.visualSpans.orderTies(keyed).filter(({ block }) => block.shown);
+    const rows = this.visualSpans.orderTies(keyed).filter(({ block }) => block.shown);
+    if (!hasInlineJoins(this.roots.meta.doc)) return { rows, joinedAfter: new Map<string, string>() };
+    return orderVisualPrefixes(this.roots, rows, id => this.narration.get(id)?.every(ref => {
+      const span = this.spanAt(ref);
+      return !!span && markerOnly(span);
+    }) ?? false);
   }
 
   private nameOf(id: string): string {
@@ -1125,7 +1138,7 @@ export class NativeScriptReader {
   private narrationSpansOnScreen(row: string) {
     this.sync();
     let length = 0, hasItems = false;
-    const shown: { text: Y.Text; span: ParsedSpan; offset: number; view: ReturnType<typeof nativeCellView>; retained: boolean }[] = [];
+    const shown: { member: string; text: Y.Text; span: ParsedSpan; offset: number; view: ReturnType<typeof nativeCellView>; retained: boolean }[] = [];
     const members = this.groups.get(row) ?? [];
     for (const [index, { id, glue, keepGlue }] of members.entries()) {
       const spans = (this.narration.get(id) ?? EMPTY_SPANS).flatMap(ref => {
@@ -1137,7 +1150,7 @@ export class NativeScriptReader {
       if (keepGlue || hasItems && hasMember) length += glue.length;
       for (const { span, text } of spans) {
         const view = nativeCellView(span.items);
-        if (text instanceof Y.Text) shown.push({ text, span, offset: length, view, retained });
+        if (text instanceof Y.Text) shown.push({ member: id, text, span, offset: length, view, retained });
         length += view.length;
       }
       hasItems ||= !!keepGlue || hasMember;
@@ -1159,17 +1172,17 @@ export class NativeScriptReader {
     if (row === this.stray) return [];
     const spans = this.narrationSpansOnScreen(row);
     const after = emptyAfter ? spans.findIndex(({ text, span }) => text === emptyAfter.text && span.start === emptyAfter.start) : -1;
-    return spans.flatMap<NativeNarrationPiece>(({ text, span, offset, view }, index) => {
+    return spans.flatMap<NativeNarrationPiece>(({ member, text, span, offset, view }, index) => {
       const { start, end, items, key } = span;
       const first = Math.max(from - offset, 0), last = Math.min(to - offset, view.length);
-      if (first < last) return [{ text, start, items, from: start + nativeStoredOffset(view, first), until: start + nativeStoredOffset(view, last),
+      if (first < last) return [{ member, text, start, items, from: start + nativeStoredOffset(view, first), until: start + nativeStoredOffset(view, last),
         projectedFrom: offset + first, projectedTo: offset + last }];
       if (!emptyAfter || after < 0 || index <= after || offset < from
         || (emptyAfter.includeEnd ? offset > to : offset >= to) || !key?.startsWith("b:")) return [];
       const beat = key.slice(2), place = this.places.get(beat);
       if (start !== end && (view.length || !items.some(item => item.beatStart === beat))) return [];
       return place && this.spanAt(place) === span
-        ? [{ text, start, items, from: start, until: start, projectedFrom: offset, projectedTo: offset, empty: { beat, place } }] : [];
+        ? [{ member, text, start, items, from: start, until: start, projectedFrom: offset, projectedTo: offset, empty: { beat, place } }] : [];
     });
   }
 
@@ -1352,7 +1365,7 @@ export class NativeScriptReader {
 
   previewMoveOrder(ranks: ReadonlyMap<string, string>): readonly { readonly kind: "beat" | "heading"; readonly id: string }[] {
     this.sync();
-    return Object.freeze(this.ranked(this.storedBlocks, undefined, ranks).map(({ block }) => Object.freeze({
+    return Object.freeze(this.ranked(this.storedBlocks, undefined, ranks).rows.map(({ block }) => Object.freeze({
       kind: block.kind === "h" ? "heading" as const : "beat" as const,
       id: block.id
     })));
@@ -1393,7 +1406,7 @@ export class NativeScriptReader {
       if (entry === place.segment) return { hasText: true, spans: proposed };
       return this.parsed.get(entry) ?? null;
     };
-    const { blocks } = this.layout(ordered, segmentAt, id), ranked = this.ranked(blocks, { id, rank }, overrides);
+    const { blocks } = this.layout(ordered, segmentAt, id), ranked = this.ranked(blocks, { id, rank }, overrides).rows;
     const index = ranked.findIndex(({ block }) => block.kind === "h" && block.id === id);
     const target = ranked[index + 1]?.block;
     if (index < 0 || target?.kind !== "b" || target.id !== beat) return null;

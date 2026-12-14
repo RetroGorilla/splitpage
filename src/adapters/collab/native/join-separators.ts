@@ -9,6 +9,7 @@ export interface NativeJoinValue {
   readonly inline?: true;
   readonly suppressed?: true;
   readonly tailOf?: string;
+  readonly source?: string;
 }
 
 export const NATIVE_JOIN = "joined";
@@ -31,7 +32,8 @@ export function nativeJoinOf(record: unknown): NativeJoinValue | null {
   const identified = { ...join, occurrence: value.occurrence };
   if (!(record instanceof Y.Map) || (value.inline !== true && !value.tailOf) ||
       record.doc?.getMap("meta").get("format") !== NATIVE_JOIN_FORMAT) return identified;
-  if (nativeWellFormed(value.tailOf) && value.tailOf) return { ...identified, tailOf: value.tailOf };
+  if (nativeWellFormed(value.tailOf) && value.tailOf) return { ...identified, tailOf: value.tailOf,
+    ...(nativeWellFormed(value.source) && { source: value.source }) };
   if (value.inline !== true) return identified;
   return { ...identified, inline: true, ...(value.suppressed === true && { suppressed: true as const }) };
 }
