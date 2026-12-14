@@ -968,9 +968,10 @@ so simultaneous cuts can assign a shared tail once. Generated separators become 
 the joined member's identity so replicas can fold duplicate breaks. Undo removes the local markers
 and rejoins surviving characters. See the [concurrency and restore cases](../../tests/adapters/collab/native/visual-boundaries.test.ts).
 
-The relay and clients require WebSocket schema 2, including invitation snapshots. Upgrade them together.
-Schema 1 clients would read across a Visual boundary. Mixed versions refuse before synchronization.
-The gallery format, standalone file schema and existing shared data need no conversion for this change.
+The relay and clients require WebSocket schema 3, including invitation snapshots. Upgrade them together.
+Schema 1 clients would read across a Visual boundary. Schema 2 clients lack the upgraded join reader.
+Mixed versions refuse before synchronization. Older saved scripts still open without automatic conversion.
+The [joined narration upgrade](join-upgrade.md) describes the separate saved format and device recovery.
 Keep the updated reader on devices with local edits. Rolling back to an older editor or relay after
 writing a boundary would expose the document to readers that cannot interpret those sections.
 

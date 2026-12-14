@@ -1,6 +1,6 @@
 # Offline upgrade for joined narration
 
-This is an implementation and test path for native saved format 3. The shipping creation path still writes the existing format. Opening an older script does not upgrade it. The relay adapter refuses format 3 before connecting. The stored version is independent of the network schema. Deployment and live conversion are outside this change.
+This is an implementation and test path for native saved format 3. The shipping creation path still writes the existing format. Opening an older script does not upgrade it. The relay and app require WebSocket schema 3 for all shared scripts, including older saved formats and invitation snapshots. Deployment and live conversion are outside this change.
 
 ## Rehearsal on disposable files
 
@@ -23,6 +23,16 @@ The tool saves `device.yjs` whenever a matching device is supplied. It checks th
 - **recover** means the check could not prove coverage. The tool also writes `recovery.splitpage` with the device's visible document and no shared document ID. Opening this file creates a separate editable script. Keep the raw device state for history and data outside the standalone projection. No device update is applied to the upgraded script.
 - **absent** means no device was supplied.
 
+## Relay rehearsal and return
+
+Seed a disposable relay once with the converted state. Each conversion records a random ID in `joinGeneration`. Restore preserves it, even across the original upgrade. A format 3 client must present the same ID to synchronize. The relay rejects a different conversion, a missing ID, an older client or a converted client trying to sync with an unconverted script. A read-only invitation snapshot can be fetched before a device knows the ID.
+
+An updated app with an earlier device copy first obtains a read-only snapshot. The app checks coverage before applying any converted state. A covered copy receives the new state, clears its old Undo stack and reconnects. A fresh device can also start from this snapshot. Picture uploads wait for live admission, including when the invitation was fetched before conversion.
+
+For unverified edits the app offers `Recovered script.splitpage` through normal file delivery and keeps the original local state offline. The user can export again, including after cancellation, storage failure or edits made while the save prompt was open. Check the recovered file and its pictures before removing the device copy. The file contains picture references. Retain the device's original picture store as well.
+
+For rollback keep the format 3 reader and schema 3 admission checks. Disable new writes if necessary. Do not install an earlier reader over upgraded data or reconnect converted devices to the original script. The original and upgraded states are independent after conversion.
+
 ## Storage and history
 
 The converter builds a temporary replica with garbage collection off. It retains the source gallery layout in `joinSourceFormat` and records the original snapshot in `joinBaseline`. Each beat has an invisible starting position. Each visible narration separator is stored as UTF-16 units in the existing narration sequence, identified by beat and join occurrence. Old joins without an occurrence get one during the single conversion. Visual separator overrides remain independent.
@@ -37,4 +47,4 @@ Assigning a Visual to the first words places a new boundary in the narration seq
 
 A selection can span joined members or end inside a separator. Before accepting the Visual, Writer checks the captured range and the displayed narration and Visual again. Splitting a joined beat keeps its Visual on the first half and reads the remaining words from their existing text. The extra boundaries and ordering metadata belong to the upgraded copy only.
 
-Run `node --test tests/adapters/collab/native/join-upgrade.test.ts tests/adapters/collab/native/visual-prefix.test.ts src/test/shared-native-undo-app.test.mjs` for conversion, recovery, concurrent assignments, reopen and mounted Writer checks. Keyboard navigation between empty Visuals, other editing actions, returning-device UI and an upgraded relay admission path remain separate release work.
+Run `node --test tests/adapters/collab/native/join-upgrade.test.ts tests/adapters/collab/native/visual-prefix.test.ts tests/adapters/collab/native/join-relay.test.ts tests/adapters/collab/native/shared-save-status-app.test.ts src/test/shared-native-undo-app.test.mjs` for conversion, recovery, concurrent assignments, reopen and mounted Writer checks. The relay tests use a temporary database and loopback connections. They exercise admission, local recovery, invitation entry, restart and refusal against the old script.

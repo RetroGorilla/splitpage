@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { joinGeneration } from "../../../../shared/collaboration-schema.ts";
 import { NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf, nativeSeparatorRetained, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
 import { writeBeatStart, writeInlineJoin } from "./joined-text.ts";
 import { nativeHistoryOutline } from "./pending-edits.ts";
@@ -45,9 +46,10 @@ function atCut<T>(source: Y.Doc, marker: Y.Snapshot, read: (doc: Y.Doc, roots: N
   } finally { cut.destroy(); }
 }
 
-export function upgradeNativeJoins(doc: Y.Doc, baseline = Y.encodeSnapshotV2(Y.snapshot(doc))) {
+export function upgradeNativeJoins(doc: Y.Doc, baseline = Y.encodeSnapshotV2(Y.snapshot(doc)), generation: string = crypto.randomUUID()) {
   const roots = declareNativeRoots(doc), format = roots.meta.get("format");
-  if ((format !== 1 && format !== 2) || roots.meta.has("joinBaseline") || roots.meta.has("joinSourceFormat")) {
+  if ((format !== 1 && format !== 2) || roots.meta.has("joinBaseline") || roots.meta.has("joinSourceFormat") ||
+      roots.meta.has("joinGeneration") || !joinGeneration(generation)) {
     throw new Error("Expected a previous script format");
   }
   const before = project(roots);
@@ -93,6 +95,7 @@ export function upgradeNativeJoins(doc: Y.Doc, baseline = Y.encodeSnapshotV2(Y.s
   }
   doc.transact(() => {
     roots.meta.set("joinBaseline", baseline);
+    roots.meta.set("joinGeneration", generation);
     roots.meta.set("joinSourceFormat", format);
     roots.meta.set("format", NATIVE_JOIN_FORMAT);
     for (const apply of plans) apply();
@@ -132,12 +135,22 @@ function sameBytes(left: Uint8Array, right: Uint8Array) {
   return left.length === right.length && left.every((byte, index) => byte === right[index]);
 }
 
+export function validateJoinedSeed(state: Uint8Array) {
+  const doc = new Y.Doc({ gc: false });
+  try {
+    const roots = load(doc, state);
+    if (roots.meta.get("format") !== NATIVE_JOIN_FORMAT || !joinGeneration(roots.meta.get("joinGeneration")) ||
+        !(roots.meta.get("joinBaseline") instanceof Uint8Array)) throw new Error("Expected a converted script");
+    project(roots);
+  } finally { doc.destroy(); }
+}
+
 export function returningJoinCopy(converted: Uint8Array, device: Uint8Array) {
   const current = new Y.Doc({ gc: false }), local = new Y.Doc({ gc: false });
   try {
     const roots = load(current, converted), older = load(local, device);
     const baseline = roots.meta.get("joinBaseline"), format = older.meta.get("format");
-    if (roots.meta.get("format") !== NATIVE_JOIN_FORMAT || (format !== 1 && format !== 2)) {
+    if (roots.meta.get("format") !== NATIVE_JOIN_FORMAT || !joinGeneration(roots.meta.get("joinGeneration")) || (format !== 1 && format !== 2)) {
       throw new Error("Expected an upgraded script and an older device");
     }
     if (roots.meta.get("docId") !== older.meta.get("docId") || ![...older.births.keys()].some(id => roots.births.has(id))) {

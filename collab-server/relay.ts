@@ -7,7 +7,7 @@ import type { Connection, Document, Extension, LocalTransactionOrigin, WebSocket
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
 import { scriptAccess } from "./access.ts";
-import { COLLABORATION_SCHEMA } from "../shared/collaboration-schema.ts";
+import { COLLABORATION_SCHEMA, joinGeneration } from "../shared/collaboration-schema.ts";
 import { COLLABORATION_ROLES_QUERY } from "../shared/collaboration-roles.ts";
 import type { InvitationRole } from "./access.ts";
 import { appShell, deploymentRequest } from "./app-shell.ts";
@@ -122,18 +122,19 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     lock.close();
     throw error;
   }
-  const itemGalleries = new Map<string, boolean>();
-  function converted(script: string) {
-    const cached = itemGalleries.get(script);
-    if (cached !== undefined) return cached;
+  const scriptFormats = new Map<string, { format: unknown; generation: string | null }>();
+  function savedFormat(script: string) {
+    const cached = scriptFormats.get(script);
+    if (cached) return cached;
     const state = history.load(script);
-    if (!state) return false;
+    if (!state) return { format: undefined, generation: null };
     const doc = new Y.Doc();
     try {
       Y.applyUpdate(doc, state);
-      const items = doc.getMap("meta").get("format") === 2;
-      itemGalleries.set(script, items);
-      return items;
+      const meta = doc.getMap("meta");
+      const saved = { format: meta.get("format"), generation: joinGeneration(meta.get("joinGeneration")) };
+      if (saved.format !== undefined) scriptFormats.set(script, saved);
+      return saved;
     } finally { doc.destroy(); }
   }
   let shutdown: NodeJS.Timeout | undefined;
@@ -434,7 +435,17 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
         invitation = check();
       }
       const gallery = requestParameters.getAll("gallery").join(",");
-      if (converted(documentName)) {
+      const { format, generation } = savedFormat(documentName);
+      const requested = requestParameters.getAll("joins");
+      if (format === 3) {
+        if (!generation || gallery !== "3" && requested.length) throw { reason: "unsupported-version" };
+        if (gallery === "1" || gallery === "2" || gallery === "empty") throw { reason: "join-upgrade" };
+        if (gallery !== "read" && (gallery !== "3" || requested.length !== 1 || requested[0] !== generation)) {
+          throw { reason: "unsupported-version" };
+        }
+      } else if (gallery === "3" || requested.length || format !== undefined && format !== 1 && format !== 2) {
+        throw { reason: "unsupported-version" };
+      } else if (format === 2) {
         if (gallery === "1" || gallery === "empty") throw { reason: "gallery-upgrade" };
         if (gallery !== "2" && gallery !== "read") throw { reason: "unsupported-version" };
       } else if (gallery === "2") throw { reason: "unsupported-version" };

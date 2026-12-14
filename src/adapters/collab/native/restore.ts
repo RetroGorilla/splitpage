@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { joinGeneration } from "../../../../shared/collaboration-schema.ts";
 import { NATIVE_RESTORE_CLIENT_ID_MAX } from "./client-id.ts";
 import { readNativeOnce } from "./reader.ts";
 import { upgradeNativeGalleries } from "./convert-gallery.ts";
@@ -108,6 +109,7 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
     requireCompleteState(temporary, liveSnapshot, liveVector);
 
     const format = roots.meta.get("format"), baseline = roots.meta.get("galleryBaseline");
+    const generation = joinGeneration(roots.meta.get("joinGeneration"));
     const joinBaseline = roots.meta.get("joinBaseline"), sourceFormat = roots.meta.get("joinSourceFormat");
     const liveProjection = projection(roots);
     if (sameNativeValue(liveProjection, oldProjection)) return null;
@@ -136,10 +138,10 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
       upgradeNativeGalleries(temporary, { retained, baseline });
     }
     if (format === NATIVE_JOIN_FORMAT && priorFormat !== format) {
-      if (!(joinBaseline instanceof Uint8Array) || roots.meta.get("format") !== sourceFormat) {
+      if (!generation || !(joinBaseline instanceof Uint8Array) || roots.meta.get("format") !== sourceFormat) {
         throw new Error("Missing original join snapshot");
       }
-      upgradeNativeJoins(temporary, joinBaseline);
+      upgradeNativeJoins(temporary, joinBaseline, generation);
     }
     if (roots.meta.get("format") !== format) throw new Error("Restore changed the script format");
     if (sameNativeValue(liveProjection, projection(roots))) return null;

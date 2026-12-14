@@ -4,6 +4,7 @@ import {
 import { WebSocketStatus } from "@hocuspocus/provider";
 import { nativeStoreSession } from "./local-store.ts";
 import { NATIVE_JOIN_FORMAT } from "./roots.ts";
+import { returningJoinCopy, validateJoinedSeed } from "./convert-joins.ts";
 import { galleryReturnStatus } from "./convert-gallery.ts";
 import { applyNativePeerUpdate } from "./peer-update.ts";
 import { openNativeSession } from "./session.ts";
@@ -12,7 +13,7 @@ import { readInvitationSnapshot } from "./invitation-snapshot.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
 import { bindNativePresence } from "./presence.ts";
 import type { PresencePeer, PresenceProfile } from "../../../application/collaboration/presence.ts";
-import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
+import { COLLABORATION_SCHEMA, joinGeneration } from "../../../../shared/collaboration-schema.ts";
 import { COLLABORATION_ROLES_QUERY } from "../../../../shared/collaboration-roles.ts";
 import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
 import { RELAY_HEARTBEAT_MS } from "../../../../shared/collaboration-transfer.ts";
@@ -34,6 +35,7 @@ export type NativeRelayEvent =
   | { readonly kind: "authentication-failed"; readonly reason: string }
   | { readonly kind: "temporary-refusal"; readonly reason: string }
   | { readonly kind: "merge-too-large"; readonly message: string }
+  | { readonly kind: "join-recovery"; readonly message: string }
   | { readonly kind: "first-load-too-large"; readonly message: string }
   | { readonly kind: "restored"; readonly beforeSequence: number }
   | { readonly kind: "synced" };
@@ -44,12 +46,13 @@ export interface NativeRelayOptions {
   readonly token: string;
   readonly readOnly?: boolean;
   readonly sessionOptions: NativeSessionOptions;
+  readonly saveJoinRecovery?: (file: string) => Promise<boolean>;
   readonly onEvent: (event: NativeRelayEvent) => void;
   readonly reopen?: (failed: Session) => Promise<Session>;
   readonly now?: () => number;
   readonly onPresence?: (peers: readonly PresencePeer[]) => void;
   readonly pictureEvidence?: {
-    readonly reconnect: () => void;
+    readonly reconnect: (session: Session) => void;
     readonly confirmed: (session: Session) => boolean;
   };
 }
@@ -67,9 +70,13 @@ const TEMPORARY_REFUSALS = new Set([
 ]);
 
 export function openNativeRelay(session: Session, { url, name, token, readOnly = false, sessionOptions, onEvent, reopen, onPresence,
-  pictureEvidence, now = () => performance.now() }: NativeRelayOptions) {
+  pictureEvidence, saveJoinRecovery, now = () => performance.now() }: NativeRelayOptions) {
   if (session.isClosingOrClosed()) throw new Error("Cannot open a relay for a closing or closed session.");
-  if (session.ydoc.getMap("meta").get("format") === NATIVE_JOIN_FORMAT) throw new Error("Upgraded join copies are offline only.");
+  function checkJoinSupport(copy: Session) {
+    const meta = copy.ydoc.getMap("meta");
+    if (meta.get("format") !== NATIVE_JOIN_FORMAT) return;
+    if (!saveJoinRecovery || !joinGeneration(meta.get("joinGeneration"))) throw new Error("Upgraded join copies are offline only without recovery support and a conversion ID.");
+  }
   const replica = nativeStoreSession(session);
   if (replica && reopen !== replica.reopen) throw new Error("A store-backed relay requires its store's reopen function.");
   const initialStatus: NativeRelayStatus = Object.freeze({ connected: false, firstSyncDone: false, pendingChangeCount: 0, serverSaved: false });
@@ -117,6 +124,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
   }
 
   function attach(target: Session): StateFirstProvider {
+    checkJoinSupport(target);
     let restarts = 0;
     let downloadStarted: number | null = null;
     let reportedTemporaryClose = false;
@@ -331,9 +339,12 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       onPeerUpdate: retryAfterPeerSync
     };
     const format = target.ydoc.getMap("meta").get("format");
-    if (format === NATIVE_JOIN_FORMAT) throw new Error("Upgraded join copies are offline only.");
-    providerUrl.searchParams.set("gallery", format === 2 ? "2" : format === 1 ? "1" : "empty");
-    async function upgrade() {
+    providerUrl.searchParams.delete("joins");
+    if (format === NATIVE_JOIN_FORMAT) {
+      providerUrl.searchParams.set("gallery", "3");
+      providerUrl.searchParams.set("joins", String(target.ydoc.getMap("meta").get("joinGeneration")));
+    } else providerUrl.searchParams.set("gallery", format === 2 ? "2" : format === 1 ? "1" : "empty");
+    async function upgrade(joined: boolean) {
       const generation = credentialGeneration;
       const active = () => !closing && !target.isClosingOrClosed() && current === target && generation === credentialGeneration;
       try {
@@ -341,7 +352,21 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         if (!active()) return;
         const device = target.encodeState();
         const empty = device.length === 2 && device[0] === 0 && device[1] === 0;
-        if ((empty || galleryReturnStatus(base, device) === "covered") && applyNativePeerUpdate(target, base)) {
+        if (joined) {
+          validateJoinedSeed(base);
+          const result = empty ? null : returningJoinCopy(base, device);
+          if (result?.kind === "recover") {
+            // why: sending the old update would introduce unverified text into the converted script.
+            const revision = target.revision();
+            const saved = await saveJoinRecovery?.(result.file);
+            if (active() && saved && target.revision() === revision) {
+              emit({ kind: "join-recovery", message: "This script was upgraded. Check your separate recovery copy for local edits. This device remains offline." });
+              return;
+            }
+            throw new Error("Recovery copy was not saved");
+          }
+        }
+        if ((joined || empty || galleryReturnStatus(base, device) === "covered") && applyNativePeerUpdate(target, base)) {
           target.clearUndoAfterRestore(() => {
             if (active()) reconnectWithToken(token);
           });
@@ -350,15 +375,17 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       } catch {
         // why: if the original snapshot cannot be verified, the local copy must stay intact and offline
       }
-      if (active()) emit({ kind: "merge-too-large", message: "This script was upgraded. Export a copy to keep your local work before rejoining." });
+      if (active()) emit({ kind: joined ? "join-recovery" : "merge-too-large", message: "This script was upgraded. Export a copy to keep your local work before rejoining." });
     }
     const attached = new StateFirstProvider({
       url: providerUrl.href, name, token, document: target.ydoc, flushDelay: false,
       onOpen() {
         refusedWrite = false;
-        pictureEvidence?.reconnect();
         returning = hasDownloaded;
         reportedTemporaryClose = false;
+      },
+      onAuthenticated() {
+        if (!closing && !publicationStopped && current === target) pictureEvidence?.reconnect(target);
       },
       onStatus({ status: socketStatus }) {
         if (publicationStopped) return;
@@ -383,9 +410,15 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       },
       onAuthenticationFailed({ reason }) {
         if (publicationStopped) return;
-        if (reason === "gallery-upgrade" && format !== 2) {
+        if (format !== NATIVE_JOIN_FORMAT && (reason === "gallery-upgrade" && format !== 2 ||
+            reason === "join-upgrade" && saveJoinRecovery)) {
           stopPermanently();
-          void upgrade();
+          void upgrade(reason === "join-upgrade");
+          return;
+        }
+        if (reason === "join-upgrade") {
+          emit({ kind: "authentication-failed", reason: "unsupported-version" });
+          stopPermanently();
           return;
         }
         if (TEMPORARY_REFUSALS.has(reason)) {
