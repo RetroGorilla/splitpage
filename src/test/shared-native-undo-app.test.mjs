@@ -2860,6 +2860,28 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(hook.read().peer, hook.read().app);
   });
 
+  test(name + ": Alt+Down after splitting a rejoin keeps both rows and the moved caret through Undo", async t => {
+    const { view, id, rows, visuals } = await rejoinedWriter(t);
+    if (name === "Split") writerControls().closeWriter();
+    kind.caret(view, id, 1);
+    assert.equal(press(kind.surface(id), "Enter", splitKey), true);
+    const before = [["a", visuals], ["bc / dhereef", ""]];
+    assert.deepEqual(rows(), before);
+    kind.caret(view, id, 1);
+    async function check(expected) {
+      await Promise.resolve();
+      assert.deepEqual(rows(), expected);
+      assert.deepEqual(hook.read().peer, hook.read().app);
+      assert.deepEqual(kind.at(view, id), [id, 1, 1]);
+    }
+    assert.equal(press(kind.surface(id), "ArrowDown", { altKey: true, ctrlKey: false }), true);
+    await check(before.toReversed());
+    assert.equal(press(document.activeElement, "z"), true);
+    await check(before);
+    assert.equal(press(document.activeElement, "y"), true);
+    await check(before.toReversed());
+  });
+
   test(name + ": splitting after a Visual and a rejoin replays the words, Visuals and both carets", async t => {
     const { view, id, rows, before, visuals } = await rejoinedWriter(t);
     if (name === "Split") writerControls().closeWriter();

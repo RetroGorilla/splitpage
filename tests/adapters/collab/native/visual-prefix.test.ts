@@ -1007,25 +1007,133 @@ for (const reverse of [false, true]) for (const joined of [false, true]) {
 
 function rejoinedDesk(t: TestContext, reverse: boolean, replace: boolean) {
   const [a, b] = setup(t, reverse, ["abc", "def"], " / ", ["VA", "VB"]);
+  rejoinDesk(a, replace);
+  return [a, b] as const;
+}
+
+function rejoinDesk(a: RestoreTestSession, replace: boolean) {
   assign(a, "A", 7, "Desk");
   const last = a.readRow("Desk1")?.members.at(-1);
   assert.ok(last);
   written(a.commands.joinRow("A", last, " * "));
   if (replace) written(a.commands.replaceText(anchor(a, 0, 3), [{ text: "here", marks: {} }]));
-  return [a, b] as const;
 }
 
 const deskVisuals = "Desk<br>VA<br>VB";
+
+function dividedDesk(from: number, to: number) {
+  const text = "abc / dhereef";
+  if (from === to) return [[text.slice(0, from), deskVisuals], [text.slice(to), ""]];
+  if (from === 0) return [[text.slice(0, to), "Again"], [text.slice(to), deskVisuals]];
+  return [[text.slice(0, from), deskVisuals], [text.slice(from, to), "Again"], [text.slice(to), ""]];
+}
+
+for (const reverse of [false, true]) {
+  for (const [from, to, moved] of [[1, 1, 0], [9, 9, 1], [0, 8, 0], [0, 8, 1], [1, 9, 0], [1, 9, 1], [1, 9, 2]] as const) {
+    test(`Moving row ${moved} after dividing a rejoin at ${from}..${to} keeps the other rows intact, reverse ${reverse}`, t => {
+      const [a, b] = setup(t, reverse, ["abc", "def", "end", "next"], " / ", ["VA", "VB", "VC"]);
+      rejoinDesk(a, true);
+      assign(a, "Desk1", to, "Again", from);
+      const beats = a.ydoc.getMap<Y.Map<unknown>>("beats"), last = beats.get("D"), rank = beats.get("C")?.get("rank");
+      assert.ok(last && typeof rank === "string");
+      last.set("rank", rank);
+      const before = [...dividedDesk(from, to), ["end", "VC"], ["next", ""]];
+      assert.deepEqual(exchange(a, b), before);
+      const row = b.document().rows[moved], part = before[moved];
+      assert.ok(row?.audioText && part);
+      const caret = a.anchorProjectedCaret(row.id, false, 1);
+      assert.ok(caret);
+      const selection = a.resolveTextSelection(caret);
+      assert.ok(selection);
+      written(b.commands.moveBlocks([{ kind: "beat", id: row.id }], null));
+      const after = [...before.toSpliced(moved, 1), part];
+      replayJoined(b, a, before, after);
+      assert.equal(last.get("rank"), rank);
+      assert.equal(beats.get("C")?.get("rank"), rank);
+      assert.deepEqual(a.resolveTextSelection(caret), selection);
+      written(a.commands.typeText(caret, "X", {}));
+      assert.deepEqual(exchange(a, b), [...after.slice(0, -1), [row.audioText.slice(0, 1) + "X" + row.audioText.slice(1), part[1]]]);
+    });
+  }
+
+  test(`Moving a divided rejoin past a second Visual leaves its joined remainder intact, reverse ${reverse}`, t => {
+    const [a, b] = setup(t, reverse, ["abc", "def", "ghi", "jkl"], " / ", ["VA", "VB", "VC", "VD"]);
+    written(a.commands.joinRow("D", "C", " / "));
+    assign(a, "C", 7, "Window");
+    rejoinDesk(a, true);
+    assign(a, "Desk1", 1, "Again", 1);
+    const upper = ["a", deskVisuals], lower = ["bc / dhereef", ""];
+    const other = [["ghi / j", "Window"], ["kl", "VC<br>VD"]];
+    const before = [upper, lower, ...other];
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.moveBlocks([{ kind: "beat", id: "Desk1" }], null));
+    replayJoined(b, a, before, [lower, ...other, upper]);
+  });
+
+  for (const [from, to, moved, edited] of [[1, 1, 0, 0], [4, 8, 2, 0], [11, 11, 0, 2], [0, 8, 1, 2], [1, 7, 0, 1]] as const) {
+    for (const action of ["Split", "Enter", "Visual"]) {
+      test(`${action} after moving row ${moved} of a rejoin at ${from}..${to} divides only row ${edited}, reverse ${reverse}`, t => {
+        const [a, b] = setup(t, reverse, ["abc", "def", "end"], " / ", ["VA", "VB"]);
+        rejoinDesk(a, true);
+        assign(a, "Desk1", to, "Again", from);
+        const original = [...dividedDesk(from, to), ["end", ""]];
+        const id = a.document().rows[moved]?.id, part = original[moved];
+        assert.ok(id && part);
+        written(a.commands.moveBlocks([{ kind: "beat", id }], null));
+        const before = [...original.toSpliced(moved, 1), part];
+        assert.deepEqual(exchange(a, b), before);
+        const row = b.document().rows[edited], words = before[edited]?.[0], visual = before[edited]?.[1];
+        assert.ok(row && words && visual !== undefined);
+        if (action === "Split") {
+          const caret = b.anchorProjectedCaret(row.id, false, 1);
+          assert.ok(caret);
+          written(b.commands.splitRow(caret));
+        } else assign(b, row.id, 1, "New", action === "Enter" ? 1 : 0);
+        const first = [words.slice(0, 1), action === "Visual" ? "New" : visual];
+        const rest = [words.slice(1), action === "Visual" ? visual : ""];
+        replayJoined(b, a, before, before.toSpliced(edited, 1, first, rest));
+      });
+    }
+  }
+
+  for (const [from, to] of [[1, 1], [0, 8], [1, 9]] as const) {
+    test(`Concurrent moves of different parts of a rejoin at ${from}..${to} replay independently, reverse ${reverse}`, t => {
+      const [a, b] = setup(t, reverse, ["abc", "def", "end", "next"], " / ", ["VA", "VB"]);
+      rejoinDesk(a, true);
+      assign(a, "Desk1", to, "Again", from);
+      const [first, second, ...rest] = dividedDesk(from, to), end = ["end", ""], next = ["next", ""];
+      assert.ok(first && second);
+      const before = [first, second, ...rest, end, next];
+      assert.deepEqual(exchange(a, b), before);
+      const [upper, lower] = a.document().rows;
+      assert.ok(upper && lower);
+      written(a.commands.moveBlocks([{ kind: "beat", id: lower.id }], null));
+      written(b.commands.moveBlocks([{ kind: "beat", id: upper.id }], { kind: "beat", id: "D" }));
+      const both = [...rest, end, first, next, second];
+      replayJoined(a, b, [second, ...rest, end, first, next], both);
+      replayJoined(b, a, [first, ...rest, end, next, second], both);
+    });
+
+    test(`Dropping between the parts of a rejoin at ${from}..${to} leaves the Visuals on their words, reverse ${reverse}`, t => {
+      const [a, b] = setup(t, reverse, ["abc", "def", "end"], " / ", ["VA", "VB"]);
+      rejoinDesk(a, true);
+      assign(a, "Desk1", to, "Again", from);
+      const divided = dividedDesk(from, to), end = ["end", ""], before = [...divided, end];
+      assert.deepEqual(exchange(a, b), before);
+      const last = b.document().rows[divided.length - 1];
+      assert.ok(last);
+      written(b.commands.moveBlocks([{ kind: "beat", id: "C" }], { kind: "beat", id: last.id }));
+      replayJoined(b, a, before, divided.toSpliced(divided.length - 1, 0, end));
+    });
+  }
+}
 
 for (const reverse of [false, true]) {
   for (const [from, to, removed] of [[1, 1, 0], [9, 9, 1], [0, 1, 0], [0, 8, 1], [1, 2, 0], [1, 2, 2], [6, 7, 0], [1, 9, 0], [1, 9, 2]] as const) {
     test(`Removing row ${removed} after dividing a rejoin at ${from}..${to} keeps the surviving words, reverse ${reverse}`, t => {
       const [a, b] = rejoinedDesk(t, reverse, true);
       assign(a, "Desk1", to, "Again", from);
-      const before = exchange(a, b), text = "abc / dhereef";
-      const expected = from === to ? [[text.slice(0, from), deskVisuals], [text.slice(to), ""]] :
-        from === 0 ? [[text.slice(0, to), "Again"], [text.slice(to), deskVisuals]] :
-          [[text.slice(0, from), deskVisuals], [text.slice(from, to), "Again"], [text.slice(to), ""]];
+      const before = exchange(a, b), expected = dividedDesk(from, to);
       assert.deepEqual(before, expected);
       const id = b.document().rows[removed]?.id;
       const row = id && b.readRow(id);

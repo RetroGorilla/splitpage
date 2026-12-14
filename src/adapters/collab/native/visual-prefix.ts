@@ -31,27 +31,36 @@ export function visualPrefixOf(value: unknown): NativeVisualPrefix | null {
   return { owner, last, root, kind };
 }
 
-function orderSurvivingParts<T extends Positioned>(roots: NativeRoots, parts: T[]): T[] {
+type Chain<T> = [T, ...T[]];
+
+function joinedChains<T extends Positioned>(roots: NativeRoots, parts: T[], survivingOnly: boolean) {
   const byId = new Map(parts.map(row => [row.block.id, row]));
   const next = new Map<T, T>(), heads = new Set(parts);
   for (const part of parts) {
     const record = roots.beats.get(part.block.id), join = nativeJoinOf(record);
-    if (!join || !join.tailOf && visualPrefixOf(record?.get(VISUAL_PREFIX))?.kind !== "part") continue;
+    if (!join || survivingOnly && !join.tailOf && visualPrefixOf(record?.get(VISUAL_PREFIX))?.kind !== "part") continue;
     const previous = byId.get(join.into);
     if (!previous) continue;
-    if (next.has(previous)) return parts;
+    if (next.has(previous)) return null;
     next.set(previous, part);
     heads.delete(part);
   }
-  // why: after the original Visual is removed, the last part of each surviving row still locates its suffix.
-  const chains = new Map<T, T[]>();
+  const chains = new Map<T, Chain<T>>();
   for (const head of heads) {
-    const chain: T[] = [];
-    for (let part: T | undefined = head; part; part = next.get(part)) {
+    const chain: Chain<T> = [head];
+    chains.set(head, chain);
+    for (let part = next.get(head); part; part = next.get(part)) {
       chain.push(part);
       chains.set(part, chain);
     }
   }
+  return chains.size === parts.length ? chains : null;
+}
+
+function orderSurvivingParts<T extends Positioned>(roots: NativeRoots, parts: T[]): T[] {
+  const chains = joinedChains(roots, parts, true);
+  if (!chains) return parts;
+  // why: after the original Visual is removed, the last part of each surviving row still locates its suffix.
   const ordered = new Set<T[]>();
   for (const part of parts) {
     const chain = chains.get(part);
@@ -60,6 +69,111 @@ function orderSurvivingParts<T extends Positioned>(roots: NativeRoots, parts: T[
     ordered.add(chain);
   }
   return Array.from(ordered).flat();
+}
+
+interface DividedVisual<T> {
+  readonly root: string;
+  readonly members: Set<T>;
+  readonly split: boolean;
+}
+
+function placeDividedChains<T extends Positioned>(roots: NativeRoots, chains: Set<Chain<T>>,
+  root: string, split: boolean, order: Map<T, number>, placed: Map<T, T[]>) {
+  const byHead = new Map<string, Chain<T>>(), anchors = new Map<Chain<T>, T>();
+  const index = (row: T) => order.get(row) ?? -1;
+  // why: a rejoin starts at its earliest ranked member. A split tail ends at the boundary it inherited.
+  // Moving either row must not rewrite its sibling's ranks, since a peer can be moving that sibling too.
+  for (const chain of chains) {
+    const head = chain[0];
+    byHead.set(head.block.id, chain);
+    const at = !split ? head : head.block.id === root
+      ? chain.reduce((a, b) => index(a) < index(b) ? a : b)
+      : chain.at(-1) ?? head;
+    anchors.set(chain, at);
+  }
+  const parent = byHead.get(root);
+  if (parent && split) {
+    const ranks = new Set(parent.map(row => row.rank));
+    const siblings = [...chains].filter(([head]) => ranks.has(head.rank) && roots.beats.get(head.block.id)?.get(SPLIT_FROM) === root);
+    if (siblings.length > 1) {
+      // why: splitting the upper row again can put its new tail before an older tail in the same rank.
+      const origin = new Map<Chain<T>, number>();
+      for (const chain of siblings) {
+        let nearest = -1;
+        for (const [i, row] of parent.entries()) if (row.index < chain[0].index && row.index > nearest) {
+          nearest = row.index;
+          origin.set(chain, i);
+        }
+      }
+      const slots = siblings.map(chain => anchors.get(chain) ?? chain[0]).sort((a, b) => index(a) - index(b));
+      siblings.sort((a, b) => (origin.get(a) ?? -1) - (origin.get(b) ?? -1) || a[0].index - b[0].index);
+      siblings.forEach((chain, i) => anchors.set(chain, slots[i] ?? chain[0]));
+    }
+  }
+  for (const [chain, at] of anchors) placed.set(at, chain);
+  for (const [chain, at] of anchors) {
+    const head = chain[0], prefix = visualPrefixOf(roots.beats.get(head.block.id)?.get(VISUAL_PREFIX));
+    if (prefix?.kind !== "start") continue;
+    const owner = byHead.get(prefix.owner), target = owner && anchors.get(owner);
+    if (!owner || !target || head.rank < owner[0].rank || !owner.some(row => row.rank === head.rank)) continue;
+    const before = placed.get(at), after = placed.get(target);
+    if (!before || !after) continue;
+    placed.set(target, before.concat(after));
+    placed.delete(at);
+  }
+}
+
+function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: readonly T[], rows: T[],
+  divided: DividedVisual<T>[], parents: Map<T, string>): T[] {
+  if (!divided.length) return rows;
+  const byParent = new Map<string, T[]>();
+  for (const [row, parent] of parents) {
+    const children = byParent.get(parent) ?? [];
+    children.push(row);
+    byParent.set(parent, children);
+  }
+  const positions = new Map(rows.map((row, i) => [row, i]));
+  const order = new Map(ranked.map((row, i) => [row, i]));
+  const placed = new Map<T, T[]>(), grouped = new Set<T>();
+  const candidates = divided.filter(({ root, split }) => split || byParent.has(root));
+  const claimed = new Map<T, DividedVisual<T>>(), shared = new Set<DividedVisual<T>>();
+  for (const group of candidates) {
+    for (const member of group.members) {
+      const previous = claimed.get(member);
+      if (previous) {
+        shared.add(previous);
+        shared.add(group);
+      } else claimed.set(member, group);
+      for (const child of byParent.get(member.block.id) ?? []) group.members.add(child);
+    }
+  }
+  for (const group of candidates) {
+    if (shared.has(group)) continue;
+    const { root, members, split } = group;
+    const parts = [...members];
+    const chains = joinedChains(roots, parts, false);
+    if (!chains) continue;
+    const unique = new Set(chains.values());
+    if (!split && ![...unique].some(chain => chain.some((row, i) =>
+      positions.get(row) !== (positions.get(chain[0]) ?? -1) + i))) continue;
+    placeDividedChains(roots, unique, root, split, order, placed);
+    for (const row of parts) grouped.add(row);
+  }
+  if (!grouped.size) return rows;
+  const others = rows.filter(row => !grouped.has(row)), result: T[] = [];
+  let next = 0;
+  for (const row of ranked) {
+    const chain = placed.get(row);
+    if (chain) for (const member of chain) result.push(member);
+    if (grouped.has(row)) continue;
+    const other = others[next++], previous = others[next - 2];
+    if (!other) return rows;
+    // why: a second Visual may have already brought two unrelated members together across this rank.
+    if (previous && result.at(-1) !== previous && positions.get(other) === (positions.get(previous) ?? -1) + 1 &&
+        other.block.kind === "b" && nativeJoinOf(roots.beats.get(other.block.id))) return rows;
+    result.push(other);
+  }
+  return result;
 }
 
 export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ranked: readonly T[],
@@ -118,7 +232,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
       previous = row.block.id;
     }
   }
-  const rejoined = new Map<string, NativeRejoinedPrefix>();
+  const rejoined = new Map<string, NativeRejoinedPrefix>(), divided: DividedVisual<T>[] = [];
   function originalMembers(owner: string, last: string) {
     const members = new Set<T>();
     let current = beats.get(last);
@@ -137,6 +251,15 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     const cut = group.find(({ prefix }) => prefix.kind === "cut");
     if (!start || !cut || group.some(({ prefix }) => prefix.root !== start.prefix.root)) continue;
     const { owner, last, root } = start.prefix;
+    const join = nativeJoinOf(roots.beats.get(owner));
+    if (join && group.some(({ row }) => row.block.id === join.into)) {
+      const members = originalMembers(owner, last);
+      if (members) {
+        for (const { row } of group) members.add(row);
+        if (endsJoin(owner, owner)) rejoined.set(owner, { root, last, cut: cut.row.block.id });
+        divided.push({ root, members, split: splitParents.has(root) || splitParents.has(owner) });
+      }
+    }
     const first = beats.get(owner);
     if (!first || first.rank !== start.row.rank) continue;
     const at = rows.indexOf(first), end = rows.indexOf(start.row), tail = rows[end - 1];
@@ -226,5 +349,5 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
           roots.beats.get(previous.block.id)?.get(SPLIT_FROM) === owner)) joinedAfter.set(row.block.id, previous.block.id);
     }
   }
-  return { rows, joinedAfter, rejoined };
+  return { rows: orderDividedRows(roots, ranked, rows, divided, parents), joinedAfter, rejoined };
 }
