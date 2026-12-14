@@ -18,15 +18,19 @@ export function writeBeatStart(text: Y.Text, at: number, beat: string, attribute
   return at + 1;
 }
 
-export function keepBeatStart(piece: { start: number; from: number; items: readonly NativeDeltaItem[]; text: Y.Text },
+export function keepBeatStart(piece: { start: number; from: number; items: readonly NativeDeltaItem[]; text: Y.Text; prefixBase?: NativeDeltaItem },
   beat: string, at: number, attributes?: Record<string, true>): number {
-  // why: splitting before the original marker would leave the upper beat unable to rejoin.
+  // why: a concurrent separator can carry the original marker into the next span, beyond this split.
+  const base = piece.prefixBase, owner = base?.beatStart;
+  const carried = base && owner && originalBeatStart(piece.text, base, owner) ? owner : undefined;
   let index = piece.start;
   for (const item of piece.items) {
-    if (item.beatStart === beat) return index < piece.from ? at : writeBeatStart(piece.text, at, beat, attributes);
+    if (item.beatStart === beat || (carried && item === base)) {
+      return index < piece.from ? at : writeBeatStart(piece.text, at, item.beatStart ?? beat, attributes);
+    }
     index += nativeItemLength(item);
   }
-  return at;
+  return carried ? writeBeatStart(piece.text, at, carried, attributes) : at;
 }
 
 export function originalBeatStart(text: Y.Text, item: NativeDeltaItem, beat: string): boolean {

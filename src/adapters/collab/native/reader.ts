@@ -103,6 +103,7 @@ export interface NativeSpanContent {
 }
 
 export interface NativeNarrationPiece {
+  readonly prefixBase?: NativeDeltaItem;
   readonly member: string;
   readonly text: Y.Text;
   readonly start: number;
@@ -229,7 +230,9 @@ export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string
         if (slot >= 0 && slot < current.items.length) {
           const items = current.items.splice(slot), end = current.end;
           for (const part of items) current.end -= nativeItemLength(part);
-          spans.push({ key: null, start: current.end, end, items, prefixLead: item.insert.b });
+          const base = current.prefixBase;
+          spans.push({ key: null, start: current.end, end, items, prefixLead: item.insert.b,
+            ...(base && items.includes(base) && { prefixBase: base }) });
         }
       }
       carried = typeof item.insert !== "string" && item.insert.carriedJoins;
@@ -1205,7 +1208,8 @@ export class NativeScriptReader {
     return spans.flatMap<NativeNarrationPiece>(({ member, text, span, offset, view }, index) => {
       const { start, end, items, key } = span;
       const first = Math.max(from - offset, 0), last = Math.min(to - offset, view.length);
-      if (first < last) return [{ member, text, start, items, from: start + nativeStoredOffset(view, first), until: start + nativeStoredOffset(view, last),
+      if (first < last) return [{ member, text, start, items, ...(span.prefixBase && { prefixBase: span.prefixBase }),
+        from: start + nativeStoredOffset(view, first), until: start + nativeStoredOffset(view, last),
         projectedFrom: offset + first, projectedTo: offset + last }];
       if (!emptyAfter || after < 0 || index <= after || offset < from
         || (emptyAfter.includeEnd ? offset > to : offset >= to) || !key?.startsWith("b:")) return [];

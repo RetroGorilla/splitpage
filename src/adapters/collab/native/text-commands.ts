@@ -90,6 +90,7 @@ export type NativeTitleOutcome =
   | { readonly kind: "refused"; readonly reason: NativeRefusal };
 
 interface LiveCell {
+  readonly prefixBase?: NativeDeltaItem;
   readonly text: Y.Text;
   readonly start: number;
   readonly end: number;
@@ -104,6 +105,7 @@ const UNCHANGED = Object.freeze({ kind: "unchanged" } as const);
 export type NativeTextPlacement = readonly [number | null, number | null, cue?: true];
 
 export interface NativeLivePiece {
+  readonly prefixBase?: NativeDeltaItem;
   readonly text: Y.Text;
   readonly start: number;
   readonly items: readonly NativeDeltaItem[];
@@ -158,7 +160,8 @@ function liveCells(script: NativeScript, target: NativeTextTarget, segments: Par
     const span = segment.spans[place.span];
     if (!span) return [];
     if (span.start === span.end && place !== own) continue;
-    cells.push({ text: segment.text, start: span.start, end: span.end, items: span.items });
+    cells.push({ text: segment.text, start: span.start, end: span.end, items: span.items,
+      ...(span.prefixBase && { prefixBase: span.prefixBase }) });
   }
   return cells;
 }
@@ -218,7 +221,7 @@ export function nativeFlowPieces(script: NativeScript, row: string, name: boolea
 
 function livePieces(cells: readonly LiveCell[], first: number, last: number, from: number, to: number): NativeLivePiece[] {
   return cells.slice(first, last + 1).map((cell, index) => ({
-    text: cell.text, start: cell.start, items: cell.items,
+    text: cell.text, start: cell.start, items: cell.items, ...(cell.prefixBase && { prefixBase: cell.prefixBase }),
     from: index === 0 ? from : cell.start, until: index === last - first ? to : cell.end
   }));
 }

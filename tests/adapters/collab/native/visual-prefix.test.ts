@@ -593,6 +593,51 @@ for (const reverse of [false, true]) {
     assert.deepEqual(exchange(a, b), [["abc -", "VA<br>VB"], ...rows.slice(1)]);
   });
 
+  test("Rejoin after assigning a Visual across a carried separator, reverse " + reverse, t => {
+    const [a, b] = setup(t, reverse, ["ab", "cd"], " / ");
+    written(a.commands.splitRow(anchor(a, 1)));
+    written(b.commands.unjoinRow("B"));
+    written(b.commands.joinRow("B", "A", " * "));
+    exchange(a, b);
+    const tail = a.document().rows[1]?.id;
+    assert.ok(tail);
+    assign(a, tail, 2, "Desk");
+    assert.deepEqual(exchange(a, b), [["a", ""], ["b ", "Desk"], ["*  / cd", ""]]);
+    written(a.commands.unjoinRow("B"));
+    const before = exchange(a, b);
+    const above = b.readRow("Desk1")?.members.at(-1);
+    assert.ok(above);
+    written(b.commands.joinRow("B", above, " "));
+    const after = [["a", ""], ["b", "Desk"], [" ", ""], ["*  / cd", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+
+  test("Split the emptied beat after a concurrent rejoin and join it again, reverse " + reverse, t => {
+    const [a, b] = setup(t, reverse, ["ab", "cd"], " / ");
+    written(a.commands.splitRow(anchor(a, 1)));
+    written(b.commands.unjoinRow("B"));
+    written(b.commands.joinRow("B", "A", " * "));
+    assert.deepEqual(exchange(a, b), [["a", ""], ["b *  / cd", ""]]);
+    written(a.commands.unjoinRow("B"));
+    const above = a.document().rows[1]?.id;
+    assert.ok(above);
+    assert.deepEqual(a.narrationCaret("B", 0, true), { beat: "B", offset: 0 });
+    written(a.commands.splitRow(anchor(a, 0, 0, "B")));
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["a", ""], ["b", ""], ["", ""], ["", ""], [" / cd", ""]]);
+    written(b.commands.joinRow("B", above, " "));
+    const after = [["a", ""], ["b", ""], ["", ""], [" / cd", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+
   for (const split of [true, false]) test(`A concurrent rejoin stays after the upper words, split ${split}, reverse ${reverse}`, t => {
     const [a, b] = setup(t, reverse, ["ab", "cd"], " / ", ["VA", "VB"]);
     if (split) written(a.commands.splitRow(anchor(a, 1)));
