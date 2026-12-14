@@ -37,6 +37,8 @@ For rollback keep the format 3 reader and schema 3 admission checks. Disable new
 
 The converter builds a temporary replica with garbage collection off. It retains the source gallery layout in `joinSourceFormat` and records the original snapshot in `joinBaseline`. Each beat has an invisible starting position. Each visible narration separator is stored as UTF-16 units in the existing narration sequence, identified by beat and join occurrence. Old joins without an occurrence get one during the single conversion. Visual separator overrides remain independent.
 
+A displayed separator can be selected, formatted, linked, pasted over or replaced through Find. A join that displayed no separator has no units to insert later. For example, typing into an originally empty lower beat does not introduce a space before the new text. When a multiline paste splits the upper beat, concurrent typing in the empty lower beat stays with the suffix.
+
 Only the active occurrence displays its separator units. Unjoin hides them and leaves ordinary text in place, including text typed by a peer between units. This retains inactive units in the saved sequence. A repeated join creates a new occurrence. Undo uses the existing Yjs history and roots.
 
 Conversion checks the document, history outline, rows, picture references and reader diagnostics before and after writing, then again after reopening. It reconstructs the original snapshot and each supplied cut from both states. A restore across the format boundary converts the restored temporary state before returning its update. Conversion itself creates no user Undo entry.

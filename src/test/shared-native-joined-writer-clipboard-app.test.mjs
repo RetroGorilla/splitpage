@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { convertJoinHead } from "../adapters/collab/native/convert-joins.ts";
+import { seed } from "../../tests/adapters/collab/native/restore-harness.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
@@ -21,14 +23,15 @@ async function openJoinedWriter(t, rows = [
   { id: "r1", audioText: "ab" },
   { id: "r2", audioText: "cd", visualText: "shot" },
   { id: "r3", audioText: "ef", paragraphStart: true }
-], glue = " ") {
-  adoptReplacement(migrateRows({ title: "Script", paragraphsDecided: true, rows }));
+], glue = " ", upgraded = false) {
+  const doc = migrateRows({ title: "Script", paragraphsDecided: true, rows });
+  adoptReplacement(doc);
   const writer = writerControls();
   t.after(() => {
     writer.closeWriter();
     if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true });
   });
-  assert.deepEqual(await hook.enter(), { ok: true });
+  assert.deepEqual(await (upgraded ? hook.enterFrom(convertJoinHead(seed(doc)).state) : hook.enter()), { ok: true });
   assert.equal(peer.join("r2", "r1", glue).kind, "written");
   if (rows.some(row => row.id === "r4")) assert.equal(peer.join("r4", "r3", glue).kind, "written");
   await Promise.resolve();
@@ -130,3 +133,22 @@ test("Writer multiline paste carries text typed concurrently into an empty joine
   replay("y");
   await assertRows([["aOne", "shot"], ["Twob / !", ""], ["ef", ""]]);
 });
+
+for (const [text, at, expected] of [["cd", 2, "b c!d"], ["", 0, "b!"]]) {
+  test("upgraded Writer paste keeps peer typing in the joined suffix " + JSON.stringify(text), async t => {
+    const show = await openJoinedWriter(t, [
+      { id: "r1", audioText: "ab" }, { id: "r2", audioText: text, visualText: "shot" }, { id: "r3", audioText: "ef" }
+    ], " ", true);
+    select(point("r1", 1));
+    peer.hold();
+    assert.equal(peer.type("r2", at, "!").kind, "written");
+    clipboard("paste", { types: ["text/plain"], getData: type => type === "text/plain" ? "One\nTwo" : "" });
+    peer.deliver();
+    await assertRows([["aOne", "shot"], ["Two" + expected, ""], ["ef", ""]]);
+    replay("z");
+    await assertRows([["a" + expected, "shot"], ["ef", ""]]);
+    replay("y");
+    await assertRows([["aOne", "shot"], ["Two" + expected, ""], ["ef", ""]]);
+    assert.equal(show.mock.callCount(), 0);
+  });
+}

@@ -2032,8 +2032,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const step = native.commands.joinRow.withSelection(caret.before, lower.id, point.beat, glue);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
-    const after = cellLength(b) ? caretAnchor(lower.id, 0) : caretAnchor(point.beat, point.offset);
-    step.recordAfter(after);
+    const after = cellLength(b) ? native.narrationCaret(upper.id, seam, true) : point;
+    step.recordAfter(after && caretAnchor(after.beat, after.offset));
     publish();
     const fresh = caret.surface.cell(upper.id);
     if (fresh) caret.surface.place(fresh, upper.id, seam, seam, true);

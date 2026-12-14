@@ -163,7 +163,12 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     if (piece.empty) {
       const { beat, place } = piece.empty;
       // why: place the carrier before the old insertion anchor so concurrent typing lands after it in either order.
-      if (place.span === 0) {
+      if (inline && piece.items.length) {
+        splice(piece.text, piece.start, piece.start, () => {
+          writeBeatStart(piece.text, piece.start, beat);
+          piece.text.insertEmbed(piece.start + 1, { b: id }, {});
+        });
+      } else if (place.span === 0) {
         const segment = roots.segments.get(place.segment);
         if (!segment || !stored.has(place.segment)) return null;
         writes.push(() => {

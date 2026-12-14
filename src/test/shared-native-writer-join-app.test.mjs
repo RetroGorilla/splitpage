@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { convertJoinHead } from "../adapters/collab/native/convert-joins.ts";
+import { seed } from "../../tests/adapters/collab/native/restore-harness.ts";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
@@ -167,7 +169,7 @@ function standalone(source, run) {
   }
 }
 
-async function enter(t, source = SOURCE) {
+async function enter(t, source = SOURCE, upgraded = false) {
   const writer = writerControls();
   writer.closeWriter();
   const fixture = entrySwitchFixture();
@@ -180,7 +182,7 @@ async function enter(t, source = SOURCE) {
   let native;
   const baseline = listenerInventory();
   assert.deepEqual(await enterSharedSession(ports, (script, failed) => {
-    const opened = openNativeEditor(ports, script, failed);
+    const opened = openNativeEditor(ports, script, failed, upgraded ? convertJoinHead(seed(script)).state : undefined);
     native = opened.native;
     return opened.backend;
   }), { ok: true });
@@ -437,12 +439,12 @@ const SIMPLE = { schema: 2, title: "Selections", paragraphsDecided: true, rows: 
 for (const [name, join] of [["Join Back", () => menuJoin("r2", "back")], ["Join Next", () => menuJoin("r2", "next")],
   ["Alt+Backspace", () => keydown(root(), "Backspace", { altKey: true })]]) {
   for (const [direction, from, to] of [["forward", 2, 4], ["backward", 4, 2]]) {
-    test(`Writer: ${name} with a ${direction} selection restores that selection on Undo and the seam on Redo, as in standalone`, async t => {
+    for (const upgraded of [false, true]) test(`Writer: ${name} with a ${direction} selection restores that selection on Undo and the seam on Redo, as in standalone, upgraded=${upgraded}`, async t => {
       const steps = [() => { select("r2", from, to); join(); }];
       let solo;
       standalone(SIMPLE, () => { solo = history(steps); });
       assert.deepEqual(solo.undone[0].caret, ["beat", "r2", from, to]);
-      const f = await enter(t, SIMPLE);
+      const f = await enter(t, SIMPLE, upgraded);
       const shared = history(steps);
       assert.deepEqual(shared, solo);
       await agree(f);

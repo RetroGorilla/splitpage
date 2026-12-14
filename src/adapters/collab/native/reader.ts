@@ -1164,9 +1164,10 @@ export class NativeScriptReader {
       const first = Math.max(from - offset, 0), last = Math.min(to - offset, view.length);
       if (first < last) return [{ text, start, items, from: start + nativeStoredOffset(view, first), until: start + nativeStoredOffset(view, last),
         projectedFrom: offset + first, projectedTo: offset + last }];
-      if (!emptyAfter || after < 0 || index <= after || start !== end || offset < from
+      if (!emptyAfter || after < 0 || index <= after || offset < from
         || (emptyAfter.includeEnd ? offset > to : offset >= to) || !key?.startsWith("b:")) return [];
       const beat = key.slice(2), place = this.places.get(beat);
+      if (start !== end && (view.length || !items.some(item => item.beatStart === beat))) return [];
       return place && this.spanAt(place) === span
         ? [{ text, start, items, from: start, until: start, projectedFrom: offset, projectedTo: offset, empty: { beat, place } }] : [];
     });

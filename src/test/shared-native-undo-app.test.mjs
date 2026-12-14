@@ -98,11 +98,12 @@ function nativeBytes(doc, command) {
   } finally { native.close(); }
 }
 
-async function enter(t, rows = [{ id: "r1", audioText: "Hello", visualText: "Look" }], command, sections) {
+async function enter(t, rows = [{ id: "r1", audioText: "Hello", visualText: "Look" }], command, sections, upgraded = false) {
   const doc = migrateRows({ schema: 2, title: "Native script", rows, sections });
   adoptReplacement(doc);
   const show = t.mock.method(notices, "show", () => {});
-  assert.deepEqual(await (command ? hook.enterFrom(nativeBytes(doc, command)) : hook.enter()), { ok: true });
+  const bytes = command || upgraded ? nativeBytes(doc, command) : null;
+  assert.deepEqual(await (bytes ? hook.enterFrom(upgraded ? convertJoinHead(bytes).state : bytes) : hook.enter()), { ok: true });
   t.after(cleanSession);
   return show;
 }
@@ -273,15 +274,15 @@ test("Writer: a Markdown candidate waits for mouseup and is styled and rearmed a
   }
 });
 
-for (const [glue, at, title, tail] of [
+for (const upgraded of [false, true]) for (const [glue, at, title, tail] of [
   [" ", 7, "Intro", " Body"],
   [" / ", 8, "Intro", "/ Body"],
   [" ", 10, "Intro Bo", "dy"],
   ["", 11, "IntroBody", ""]
-]) test("Writer: a joined Markdown heading matches solo at " + at, async t => {
+]) test("Writer: a joined Markdown heading matches solo at " + at + (upgraded ? " after upgrade" : ""), async t => {
   const original = "Intro" + glue + "Body";
   const show = await enter(t, [{ id: "r1", audioText: "Intro" }, { id: "r2", audioText: "Body" }],
-    native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"));
+    native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"), undefined, upgraded);
   const view = writer(t);
   view.caret("r1", 0);
   typeMarkdown("# ");
@@ -915,13 +916,13 @@ for (const [name, kind] of Object.entries(views)) {
   });
 
   for (const [key, tag] of [["b", "strong"], ["i", "em"], ["u", "u"]]) {
-    for (const glue of ["", " / "]) test(name + ": toggle " + tag + " across a joined selection with " + JSON.stringify(glue), async t => {
+    for (const [glue, upgraded] of [["", false], [" / ", false], [" / ", true]]) test(name + ": toggle " + tag + " across a joined selection with " + JSON.stringify(glue) + (upgraded ? " after upgrade" : ""), async t => {
       const show = await enter(t, [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }],
-        native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"));
+        native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"), undefined, upgraded);
       const view = kind.open(t), end = 10 + glue.length;
       kind.caret(view, "r1", 4, end);
       const mark = text => "<" + tag + ">" + text + "</" + tag + ">";
-      const marked = "See " + (glue ? mark("Red") + glue + mark("Fox") : mark("RedFox")) + " now";
+      const marked = "See " + (glue && !upgraded ? mark("Red") + glue + mark("Fox") : mark("Red" + glue + "Fox")) + " now";
       const plain = "See Red" + glue + "Fox now";
       for (const [command, expected] of [[key, marked], [key, plain], ["z", marked], ["z", plain], ["y", marked], ["y", plain]]) {
         assert.equal(press(kind.surface(), command), true);
@@ -982,9 +983,9 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
   });
 
-  for (const glue of ["", " "]) test(name + ": add a link across joined words with separator " + JSON.stringify(glue), async t => {
+  for (const [glue, upgraded] of [["", false], [" ", false], [" ", true]]) test(name + ": add a link across joined words with separator " + JSON.stringify(glue) + (upgraded ? " after upgrade" : ""), async t => {
     const show = await enter(t, [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }],
-      native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"));
+      native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"), undefined, upgraded);
     const view = kind.open(t), end = 10 + glue.length;
     const original = "See Red" + glue + "Fox now";
     assert.equal(app(), original);
@@ -1001,7 +1002,7 @@ for (const [name, kind] of Object.entries(views)) {
     box.innerHTML = app();
     assert.equal(box.textContent, original);
     const words = [...box.querySelectorAll('a[href="https://example.org/script"]')].map(node => node.textContent);
-    assert.deepEqual(words, glue ? ["Red", "Fox"] : ["RedFox"]);
+    assert.deepEqual(words, glue && !upgraded ? ["Red", "Fox"] : ["Red" + glue + "Fox"]);
     assert.deepEqual(kind.at(view), ["r1", end, end]);
     const linked = app();
     assert.equal(press(kind.surface(), "z"), true);
@@ -1463,6 +1464,41 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(cellSelection(document.activeElement), { from: 11, to: 11 });
     await Promise.resolve();
     assert.deepEqual(hook.read().peer, hook.read().app);
+  });
+
+  for (const action of ["Find", "paste", "composition"]) test(name + ": " + action + " inside an upgraded separator", async t => {
+    const show = await enter(t, [{ id: "r1", audioText: "ab" }, { id: "r2", audioText: "cd" }],
+      native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"), undefined, true);
+    const view = kind.open(t);
+    kind.caret(view, "r1", 3, 4);
+    if (action === "Find") {
+      const field = search(t, "/", "X");
+      assert.equal(document.getElementById("find-count").textContent, "1 of 1");
+      document.getElementById("find-replace-all").click();
+      field.blur();
+    } else if (action === "composition") {
+      compose(kind.surface(), "start", "");
+      kind.host("r1").textContent = "ab X cd";
+      compose(kind.surface(), "update", "X");
+      compose(kind.surface(), "end", "X");
+    } else {
+      const data = { "text/plain": "X", "text/html": "<strong>X</strong>" };
+      const event = new window.Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: { types: Object.keys(data), getData: key => data[key] ?? "" } });
+      assert.equal(kind.surface().dispatchEvent(event), false);
+    }
+    const next = action === "paste" && name === "Split" ? "ab <strong>X</strong> cd" : "ab X cd";
+    await flushed();
+    assert.deepEqual([app(), peer()], [next, next]);
+    assert.equal(press(document.activeElement, "z"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], ["ab / cd", "ab / cd"]);
+    if (action !== "Find") assert.deepEqual(kind.at(view), ["r1", 3, 4]);
+    assert.equal(press(document.activeElement, "y"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], [next, next]);
+    if (action !== "Find") assert.deepEqual(kind.at(view), ["r1", 4, 4]);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), action === "Find" ? [["Replaced 1 match", "ok"]] : []);
   });
 
   test(name + ": Replace all follows the joined narration members around synthetic glue", async t => {
@@ -2875,9 +2911,9 @@ for (const [name, kind] of Object.entries(views)) {
     });
   }
 
-  for (const backwards of [true, false]) {
-    test(name + ": " + (backwards ? "Backspace" : "Delete") + " joins beats and replays the seam", async t => {
-      const show = await enter(t, twoBeats), view = kind.open(t);
+  for (const backwards of [true, false]) for (const upgraded of [false, true]) {
+    test(name + ": " + (backwards ? "Backspace" : "Delete") + " joins beats and replays the seam" + (upgraded ? " after upgrade" : ""), async t => {
+      const show = await enter(t, twoBeats, undefined, undefined, upgraded), view = kind.open(t);
       const id = backwards ? "r2" : "r1", offset = backwards ? 0 : 5;
       kind.caret(view, id, offset);
       assert.equal(press(document.activeElement, backwards ? "Backspace" : "Delete", { ctrlKey: false }), true);
