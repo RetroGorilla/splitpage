@@ -11,7 +11,7 @@ import { prepareNativeHeading, writeNativeHeading } from "./heading-commands.ts"
 import { nativeCellView, nativeItemLength, nativeTextAllowed } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { nativeRankBetween, NativeRankError } from "./rank.ts";
-import { NATIVE_JOIN, SPLIT_FROM, SPLIT_SOURCE, nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
+import { NATIVE_JOIN, SPLIT_FROM, rememberSplitSources, nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
 import type { NativeJoinValue } from "./join-separators.ts";
 import { carriedJoinUnits, hasInlineJoins, keepBeatStart, originalBeatStart, writeBeatStart, writeInlineJoin } from "./joined-text.ts";
 import type { nativeSegmentSpans } from "./reader.ts";
@@ -72,8 +72,9 @@ function boundaryCut(place: ParsedPlace, index: number, heads: Y.Map<unknown>[],
   const boundary = span.key?.startsWith("b:") === true;
   if (index === 0 && boundary) heads.push(place.segment);
   // why: a peer's leading words can straddle the original beat's start. Removing their Visual must leave that start.
-  const base = span.prefixLead && place.spans[index - 1]?.prefixBase;
+  const base = span.prefixBase;
   if (withText && base && span.items.includes(base)) {
+    if (boundary && index > 0) cuts.push({ text: place.text, from: span.start - 1, to: span.start });
     let at = span.start;
     for (const item of span.items) {
       const end = at + nativeItemLength(item);
@@ -82,7 +83,7 @@ function boundaryCut(place: ParsedPlace, index: number, heads: Y.Map<unknown>[],
     }
     return;
   }
-  cuts.push({ text: place.text, from: boundary && index > 0 ? span.start - 1 : span.start, to: withText && !span.prefixBase ? span.end : span.start });
+  cuts.push({ text: place.text, from: boundary && index > 0 ? span.start - 1 : span.start, to: withText ? span.end : span.start });
 }
 
 // why: design section 2 and decision 15: a row is found with its record, visual cell, own boundary and every span the
@@ -162,7 +163,7 @@ function joinedSplit(script: NativeScript, beat: string, created: string) {
   return () => {
     const tail = writeBeatRecord(script, created, roots.beats.get(beat)?.get("rank"));
     tail.set(SPLIT_FROM, row);
-    if (parts.length) tail.set(SPLIT_SOURCE, parts.map(part => part.id));
+    rememberSplitSources(tail, roots.beats.get(row), parts.map(part => part.id));
     let into = created;
     // why: the original member keeps its Visual. The new beat reads the suffix from the same shared text.
     for (const part of parts) {
@@ -302,6 +303,7 @@ export function joinNativeRow(script: NativeScript, beat: string, into: string, 
     gallery?.();
     const occurrence = mintNativeId(script.doc, "j");
     if (start && storage instanceof Y.Text) {
+      if (start.prefixBase && showGlue && checked.value.glue) writeBeatStart(storage, start.start, checked.beat, {}, true);
       writeInlineJoin(lower.record, storage, start.start, checked.beat, checked.value.into, checked.value.glue, occurrence,
         showGlue ? checked.value.glue : "");
       outcome = WRITTEN;

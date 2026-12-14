@@ -15,6 +15,14 @@ export interface NativeJoinValue {
 export const NATIVE_JOIN = "joined";
 export const SPLIT_FROM = "splitFrom";
 export const SPLIT_SOURCE = "splitSource";
+export function rememberSplitSources(tail: Y.Map<unknown>, parent: Y.Map<unknown> | undefined, sources: readonly (string | undefined)[]): void {
+  // why: the earlier tail can be moved or deleted while a later split still separates the original members.
+  const inherited: unknown = parent?.get(SPLIT_SOURCE);
+  const ids = new Set(sources.filter(id => typeof id === "string"));
+  if (Array.isArray(inherited)) for (const id of inherited) if (typeof id === "string") ids.add(id);
+  if (ids.size) tail.set(SPLIT_SOURCE, [...ids]);
+}
+
 const NARRATION_SEPARATOR = "narrationSeparator";
 const VISUAL_SEPARATOR = "visualSeparator";
 

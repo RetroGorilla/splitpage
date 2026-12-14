@@ -201,29 +201,50 @@ export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string
   const inline = hasInlineJoins(text.doc);
   const spans: { key: string | null; start: number; end: number; items: NativeDeltaItem[]; prefixLead?: string; prefixBase?: NativeDeltaItem }[] = [];
   let current: typeof spans[number] = { key: nativeBlockOf(segment.get("head")), start: 0, end: 0, items: [] }, index = 0;
-  let carried: unknown;
+  let carried: unknown, emptySource: unknown;
   spans.push(current);
-  for (const item of text.toDelta() as NativeDeltaItem[]) {
+  const delta = text.toDelta() as NativeDeltaItem[];
+  let permanent: Set<string> | undefined;
+  for (const item of delta) {
     const boundary = typeof item.insert === "string" ? null : nativeBlockOf(item.insert);
+    if (inline && boundary && typeof item.insert !== "string" && item.insert.leadOnly === true) {
+      // why: Undo of the original Visual can leave the peer's split in place without that Visual.
+      permanent ??= new Set(delta.flatMap(({ insert }) => {
+        const key = typeof insert !== "string" && !insert.leadOnly && nativeBlockOf(insert);
+        return key ? [key] : [];
+      }));
+      if (!permanent.has(boundary)) {
+        current.items.push({ ...item, folded: true });
+        current.end = ++index;
+        continue;
+      }
+    }
     index += nativeItemLength(item);
     if (boundary) {
       if (inline && typeof item.insert !== "string" && typeof item.insert.b === "string") {
         const owner = item.insert.prefixOwner, source = item.insert.carriedFrom;
         let slot = -1;
+        const joined = typeof owner === "string" || typeof source === "string"
+          ? current.items.findLastIndex(part => typeof part.insert !== "string" && part.insert.joinEnd === true) : -1;
         if (typeof owner === "string") {
           const original = current.key === "b:" + owner;
           const marker = current.items.findLastIndex(part => part.beatStart === owner);
           slot = original ? marker + 1 : marker;
           const base = current.items[marker];
-          if (original && base) {
-            current.prefixBase = base;
+          if (base && (original || emptySource === owner)) {
+            if (original) current.prefixBase = base;
             // why: a concurrent insertion may fall before the replacement marker at the same selected start.
-            const word = current.items.findIndex(part => !part.beatStart && !part.separator);
+            const word = current.items.findIndex((part, index) => index > joined && !part.beatStart && !part.separator);
             if (word >= 0 && word < marker) slot = word;
           }
         } else if (typeof source === "string" && current.key === "b:" + source) {
           // why: the lower member's concurrent rejoin can precede the split boundary in storage.
-          slot = current.items.findIndex(part => part.separatorBeat === source);
+          const end = current.items.length - 1;
+          if (current.items[end]?.beatStart === source) {
+            let begin = end;
+            while (begin > joined + 1 && current.items[begin - 1]?.separatorBeat === source) begin--;
+            if (begin < end) slot = begin;
+          }
           const base = current.items.find(part => part.beatStart === source);
           if (slot >= 0 && base) current.prefixBase = base;
         }
@@ -236,6 +257,7 @@ export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string
         }
       }
       carried = typeof item.insert !== "string" && item.insert.carriedJoins;
+      emptySource = typeof item.insert !== "string" && item.insert.emptySource;
       current = { key: boundary, start: index, end: index, items: [] };
       spans.push(current);
     }

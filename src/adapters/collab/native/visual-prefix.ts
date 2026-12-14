@@ -74,7 +74,8 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     const { owner, last } = start.prefix;
     const members = new Set<T>(), parts = new Set(group.map(item => item.row));
     let current = beats.get(last);
-    while (current && !members.has(current) && empty(current.block.id)) {
+    while (current && !members.has(current) && (empty(current.block.id) ||
+        nativeJoinOf(roots.beats.get(current.block.id))?.into === start.row.block.id)) {
       members.add(current);
       if (current.block.id === owner) break;
       const join = nativeJoinOf(roots.beats.get(current.block.id));

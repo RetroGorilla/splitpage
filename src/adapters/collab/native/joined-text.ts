@@ -9,11 +9,11 @@ export function hasInlineJoins(doc: Y.Doc | null): boolean {
   return doc?.getMap("meta").get("format") === NATIVE_JOIN_FORMAT;
 }
 
-export function writeBeatStart(text: Y.Text, at: number, beat: string, attributes: Record<string, true> = {}): number {
+export function writeBeatStart(text: Y.Text, at: number, beat: string, attributes: Record<string, true> = {}, joinEnd = false): number {
   if (!text.doc || !hasInlineJoins(text.doc)) return at;
   // why: Undo recreates embeds with new Yjs IDs, and simultaneous splits each need their own valid start.
   const startId = mintNativeId(text.doc, "s");
-  text.insertEmbed(at, { beatStart: beat, startId }, attributes);
+  text.insertEmbed(at, { beatStart: beat, startId, ...(joinEnd && { joinEnd }) }, attributes);
   if (text.parent instanceof Y.Map) text.parent.set("start:" + startId, beat);
   return at + 1;
 }

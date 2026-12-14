@@ -18,7 +18,7 @@ import { carriedJoinUnits, hasInlineJoins, keepBeatStart, writeBeatStart } from 
 import { nativeCellView, nativeLeftAt, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativePreparedRun } from "./inline.ts";
 import { nativeAdjacentPlacement } from "./insert-commands.ts";
-import { NATIVE_JOIN, SPLIT_FROM, SPLIT_SOURCE, nativeJoinOf, nativeSeparatorOf } from "./join-separators.ts";
+import { NATIVE_JOIN, SPLIT_FROM, rememberSplitSources, nativeJoinOf, nativeSeparatorOf } from "./join-separators.ts";
 import type { NativeNarrationPiece } from "./reader.ts";
 import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { transactPreparedNativeCommand } from "./script.ts";
@@ -165,10 +165,10 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     if (piece.empty) {
       const { beat, place } = piece.empty;
       // why: place the carrier before the old insertion anchor so concurrent typing lands after it in either order.
-      if (inline && piece.items.length) {
+      if (inline) {
         splice(piece.text, piece.start, piece.start, () => {
           writeBeatStart(piece.text, piece.start, beat);
-          piece.text.insertEmbed(piece.start + 1, { b: id }, {});
+          piece.text.insertEmbed(piece.start + 1, { b: id, emptySource: beat }, {});
           writeBeatStart(piece.text, piece.start + 2, id);
         });
       } else if (place.span === 0) {
@@ -326,8 +326,18 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     if (!trailing) return null;
     const divided = inline && !change.name && firstBoundary >= 0
       ? reader.projectedCaret(change.id, change.from, false, true)?.beat : undefined;
+    const lead = divided && "prefixLead" in first && first.prefixLead === divided && first.from > first.start;
+    if (lead) {
+      // why: splitting inside peer text needs a boundary before those words so the Visual keeps the first half.
+      splice(first.text, first.start, first.start, () => {
+        const owner = first.prefixBase?.beatStart;
+        const at = owner ? writeBeatStart(first.text, first.start, owner) : first.start;
+        first.text.insertEmbed(at, { b: divided, leadOnly: true, ...(owner && { prefixOwner: owner }) }, {});
+        writeBeatStart(first.text, at + 1, divided);
+      });
+    }
     splice(first.text, first.from, first.until, () => {
-      let at = divided ? keepBeatStart(first, divided, first.from) : first.from;
+      let at = divided && !lead ? keepBeatStart(first, divided, first.from) : first.from;
       for (const chunk of chunks) {
         if (chunk.boundary) first.text.insertEmbed(at++, { [chunk.heading ? "h" : "b"]: chunk.boundary, ...carriedJoinUnits(first.items) }, {});
         if (chunk.boundary && !chunk.heading) at = writeBeatStart(first.text, at, chunk.boundary);
@@ -425,9 +435,11 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
       if (typeof rank === "string") record.set("rank", rank);
       const join = carrierJoins.get(row.id);
       const tailOf = splitOrigins.get(row.id);
-      if (tailOf) record.set(SPLIT_FROM, tailOf);
-      const parts = tailOf && carried.get(row.id);
-      if (parts) record.set(SPLIT_SOURCE, parts.map(part => sourcesByKey.get(blockKey("beat", part.id))));
+      if (tailOf) {
+        record.set(SPLIT_FROM, tailOf);
+        const parts = carried.get(row.id) ?? [];
+        rememberSplitSources(record, roots.beats.get(tailOf), parts.map(part => sourcesByKey.get(blockKey("beat", part.id))));
+      }
       if (join) record.set(NATIVE_JOIN, { into: join.into, glue: join.glue, occurrence: row.id, ...(tailOf && { tailOf }) });
       for (const [field, value] of entries) record.set(field, value);
       if (heading) {

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import * as Y from "yjs";
+import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
+import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-file.ts";
@@ -672,5 +674,126 @@ for (const writer of [true, false]) for (const move of [true, false]) {
     assert.deepEqual(exchange(a, b), before);
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), expected);
+  });
+}
+
+function replayJoined(a: RestoreTestSession, b: RestoreTestSession, before: ReturnType<typeof exchange>, after: string[][]) {
+  assert.deepEqual(exchange(a, b), after);
+  written(a.commands.undo());
+  assert.deepEqual(exchange(a, b), before);
+  written(a.commands.redo());
+  assert.deepEqual(exchange(a, b), after);
+}
+
+for (const reverse of [false, true]) {
+  for (const writer of [true, false]) test(`Later narration stays with the rejoined member, Writer ${writer}, reverse ${reverse}`, t => {
+    const [a, b] = setup(t, reverse, ["ab", "cd"], " / ", ["VA", "VB"]);
+    if (writer) assign(a, "A", 1, "Enter", 1);
+    else written(a.commands.splitRow(anchor(a, 1)));
+    const tail = a.document().rows[1]?.id;
+    assert.ok(tail);
+    written(a.commands.unjoinRow("B"));
+    written(a.commands.typeText(anchor(a, 0, 0, "B"), "hello", {}));
+    const before = exchange(a, b);
+    written(a.commands.joinRow("B", tail, " + "));
+    replayJoined(a, b, before, [["a", "VA"], ["b + hello", "VB"], [" / cd", ""]]);
+  });
+
+  test("Replace a later separator after assigning a displaced prefix, reverse " + reverse, t => {
+    const [a, b] = setup(t, reverse, ["abc", "def"], " / ", ["VA", "VB"]);
+    written(a.commands.typeText(anchor(a, 1, 1, "B"), "X", {}));
+    written(a.commands.unjoinRow("B"));
+    assign(a, "B", 1, "Desk");
+    written(a.commands.joinRow("B", "Desk1", " * "));
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["abc", "VA"], ["X * def", "Desk<br>VB"]]);
+    written(a.commands.replaceText(anchor(a, 0, 3, "B"), [{ text: " - ", marks: {} }]));
+    replayJoined(a, b, before, [["abc", "VA"], ["X - def", "Desk<br>VB"]]);
+    written(a.commands.removeRows(["B"]));
+    assert.deepEqual(exchange(a, b), [["abc", "VA"], ["X", "Desk"], ["def", ""]]);
+  });
+
+  for (const remove of [true, false]) test(`Split and concurrent rejoin followed by removal ${remove}, reverse ${reverse}`, t => {
+    const [a, b] = setup(t, reverse, ["ab", "cd"], " / ", ["VA", "VB"]);
+    written(a.commands.splitRow(anchor(a, 1)));
+    written(b.commands.unjoinRow("B"));
+    written(b.commands.joinRow("B", "A", " * "));
+    const tail = a.document().rows[1]?.id;
+    assert.ok(tail);
+    assert.deepEqual(exchange(a, b), [["a", "VA<br>VB"], ["b *  / cd", ""]]);
+    if (remove) {
+      written(a.commands.unjoinRow("B"));
+      written(a.commands.typeText(anchor(a, 0, 0, "B"), "hello", {}));
+      const before = exchange(a, b);
+      written(a.commands.removeRows(["B"]));
+      replayJoined(a, b, before, [["a", "VA"], ["b / cd", ""]]);
+    } else {
+      written(a.commands.typeText(anchor(a, 1), "z", {}));
+      assign(a, "A", 1, "Enter", 1);
+      assert.deepEqual(exchange(a, b), [["a", "VA<br>VB"], ["z", ""], ["b *  / cd", ""]]);
+      const part = a.readRow(tail)?.members[1];
+      assert.ok(part);
+      written(a.commands.unjoinRow("B"));
+      written(a.commands.joinRow("B", tail, " "));
+      const before = exchange(a, b);
+      written(a.commands.joinRow(part, "B", " "));
+      replayJoined(a, b, before, [["a", "VA"], ["z", ""], ["b  / cd", "VB"]]);
+    }
+  });
+
+  test("Carrying an empty member keeps the next Visual's peer insertion, reverse " + reverse, t => {
+    const [a, b] = setup(t, reverse, ["abc", "def"], " / ", ["VA", "VB"]);
+    written(a.commands.deleteText(anchor(a, 0, 3)));
+    exchange(a, b);
+    const point = a.narrationCaret("A", 0, true);
+    assert.ok(point);
+    written(a.commands.typeText(anchor(a, point.offset, point.offset, point.beat), "Y", {}));
+    assign(b, "A", 3, "Desk");
+    exchange(a, b);
+    written(a.commands.typeText(anchor(a, 0), "pq", {}));
+    const before = exchange(a, b);
+    assign(a, "A", 1, "Enter", 1);
+    replayJoined(a, b, before, [["p", "VA<br>VB"], ["q", ""], ["Y / ", "Desk"], ["def", ""]]);
+    written(a.commands.unjoinRow("B"));
+    written(a.commands.joinRow("B", "Enter1", " "));
+    assert.deepEqual(exchange(a, b), [["p", "VA"], ["q", "VB"], ["", ""], ["Y / ", "Desk"], ["def", ""]]);
+  });
+
+  for (const lead of ["Y", "YQ"]) test(`Enter after the first letter of peer prefix ${lead}, reverse ${reverse}`, t => {
+    const [a, b] = setup(t, reverse, ["abc", "def"], " / ", ["VA", "VB"]);
+    written(a.commands.typeText(anchor(a, 1, 1, "B"), "X", {}));
+    written(a.commands.unjoinRow("B"));
+    exchange(a, b);
+    written(a.commands.typeText(anchor(a, 0, 0, "B"), lead, {}));
+    assign(b, "B", 1, "Desk");
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["abc", "VA"], [lead + "X", "Desk"], ["def", "VB"]]);
+    assign(a, "Desk1", 1, "Enter", 1);
+    const after = [["abc", "VA"], ["Y", "Desk"], [lead.slice(1) + "X", ""], ["def", "VB"]];
+    replayJoined(a, b, before, after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), [["abc", "VA"], ["Y", "VB"], [lead.slice(1) + "Xdef", ""]]);
+    assert.deepEqual(readNativeOnce(declareNativeRoots(a.ydoc), reader => reader.problems()), []);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+}
+
+for (const writer of [true, false]) for (const move of [true, false]) {
+  test(`A later joined split survives moving or removing the first tail, Writer ${writer}, move ${move}`, t => {
+    const [a, b] = setup(t, false, ["abcd", "ef"], " ", ["VA", "VB"]);
+    if (writer) assign(a, "A", 1, "First", 1);
+    else written(a.commands.splitRow(anchor(a, 1)));
+    const tail = a.document().rows[1]?.id;
+    assert.ok(tail);
+    if (writer) assign(a, tail, 1, "Second", 1);
+    else written(a.commands.splitRow(anchor(a, 1, 1, tail)));
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["a", "VA<br>VB"], ["b", ""], ["cd ef", ""]]);
+    const members = a.readRow(tail)?.members;
+    assert.ok(members);
+    if (move) written(b.commands.moveBlocks([{ kind: "beat", id: tail }], { kind: "beat", id: "A" }));
+    else written(b.commands.removeRows(members));
+    replayJoined(b, a, before, [...(move ? [["b", ""]] : []), ["a", "VA<br>VB"], ["cd ef", ""]]);
   });
 }

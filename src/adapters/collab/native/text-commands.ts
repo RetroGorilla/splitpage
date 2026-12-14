@@ -90,6 +90,7 @@ export type NativeTitleOutcome =
   | { readonly kind: "refused"; readonly reason: NativeRefusal };
 
 interface LiveCell {
+  readonly prefixLead?: string;
   readonly prefixBase?: NativeDeltaItem;
   readonly text: Y.Text;
   readonly start: number;
@@ -105,6 +106,7 @@ const UNCHANGED = Object.freeze({ kind: "unchanged" } as const);
 export type NativeTextPlacement = readonly [number | null, number | null, cue?: true];
 
 export interface NativeLivePiece {
+  readonly prefixLead?: string;
   readonly prefixBase?: NativeDeltaItem;
   readonly text: Y.Text;
   readonly start: number;
@@ -161,7 +163,7 @@ function liveCells(script: NativeScript, target: NativeTextTarget, segments: Par
     if (!span) return [];
     if (span.start === span.end && place !== own) continue;
     cells.push({ text: segment.text, start: span.start, end: span.end, items: span.items,
-      ...(span.prefixBase && { prefixBase: span.prefixBase }) });
+      ...(span.prefixLead && { prefixLead: span.prefixLead }), ...(span.prefixBase && { prefixBase: span.prefixBase }) });
   }
   return cells;
 }
@@ -209,9 +211,16 @@ export function nativeFlowPieces(script: NativeScript, row: string, name: boolea
   const pieces: NativeLivePiece[] = [];
   for (const [index, id] of order.slice(start, end + 1).entries()) {
     const cells = liveCells(script, { beat: id, cell: name ? "name" : visual ? "visual" : "narration" });
-    const first = shownPosition(cells, index === 0 ? firstPoint.offset : 0, name);
+    let first = shownPosition(cells, index === 0 ? firstPoint.offset : 0, name);
     const length = index === end - start ? lastPoint.offset : cells.reduce((sum, cell) => sum + nativeCellView(cell.items).length, 0);
-    const last = shownPosition(cells, length, name);
+    let last = shownPosition(cells, length, name);
+    if (first?.cell.prefixLead && first.offset === first.view?.length && from === to) {
+      const next = cells[first.part + 1];
+      if (next) {
+        const view = nativeCellView(next.items);
+        first = last = { ...first, cell: next, part: first.part + 1, index: next.start + nativeStoredOffset(view, 0), view, offset: 0 };
+      }
+    }
     if (!first || !last) return null;
     const selected = livePieces(cells, first.part, last.part, first.index, last.index);
     pieces.push(...(visual || selected.some(piece => piece.items.some(item => item.beatStart)) ? selected.flatMap(visiblePieces) : selected));
@@ -221,7 +230,8 @@ export function nativeFlowPieces(script: NativeScript, row: string, name: boolea
 
 function livePieces(cells: readonly LiveCell[], first: number, last: number, from: number, to: number): NativeLivePiece[] {
   return cells.slice(first, last + 1).map((cell, index) => ({
-    text: cell.text, start: cell.start, items: cell.items, ...(cell.prefixBase && { prefixBase: cell.prefixBase }),
+    text: cell.text, start: cell.start, items: cell.items,
+    ...(cell.prefixLead && { prefixLead: cell.prefixLead }), ...(cell.prefixBase && { prefixBase: cell.prefixBase }),
     from: index === 0 ? from : cell.start, until: index === last - first ? to : cell.end
   }));
 }
