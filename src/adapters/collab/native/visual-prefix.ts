@@ -52,6 +52,20 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     groups.set(key, group);
   }
   const rows = ranked.slice();
+  const overlap = new Map<string, string>();
+  // why: concurrent cuts can name the same parent. A later edit must carry the intervening empty members too.
+  for (const group of groups.values()) {
+    const cuts = group.filter(({ prefix }) => prefix.kind === "cut");
+    const first = cuts[0], last = cuts.at(-1);
+    if (!first || !last || first === last || !group.some(({ prefix }) => prefix.kind === "start")) continue;
+    const suffix = first.prefix.owner === first.prefix.last ? first : last;
+    let previous = suffix.prefix.last;
+    for (const { row, prefix } of group.slice(group.indexOf(suffix))) {
+      if (prefix.kind === "start") continue;
+      overlap.set(row.block.id, previous);
+      previous = row.block.id;
+    }
+  }
   const rejoined = new Map<string, NativeRejoinedPrefix>();
   function originalMembers(owner: string, last: string) {
     const members = new Set<T>();
@@ -61,7 +75,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
       if (current.block.id === owner) return members;
       if (!empty(current.block.id)) break;
       const join = nativeJoinOf(roots.beats.get(current.block.id));
-      current = join ? beats.get(join.into) : undefined;
+      current = join ? beats.get(overlap.get(current.block.id) ?? join.into) : undefined;
     }
     return null;
   }
@@ -112,7 +126,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
   // why: a split takes its rank from the text it divides. Only empty members carrying the old Visual move back up.
   for (const { row, source } of splits) {
     const member = beats.get(source), join = nativeJoinOf(roots.beats.get(source));
-    const into = join && beats.get(join.into);
+    const into = join && beats.get(overlap.get(source) ?? join.into);
     if (!member || !into || !empty(source)) continue;
     const at = rows.indexOf(member), above = rows.indexOf(into);
     const split = rows.indexOf(row);
@@ -141,9 +155,13 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     if (!members || !empty(owner, true)) continue;
     // why: after a nested assignment the original Visual belongs to the suffix past all concurrent selections.
     const suffix = lastCut.get(owner);
-    const target = members.size > 1 && suffix ? suffix : cut.row;
+    const target = members.size > 1 && suffix && !members.has(suffix) ? suffix : cut.row;
     for (const member of members) rows.splice(rows.indexOf(member), 1);
     rows.splice(rows.indexOf(target), 0, ...Array.from(members).reverse());
+    for (const member of members) {
+      const previous = overlap.get(member.block.id);
+      if (previous) joinedAfter.set(member.block.id, previous);
+    }
     joinedAfter.set(target.block.id, last);
     for (const { row, prefix } of group) {
       if (prefix.kind === "start") continue;

@@ -981,6 +981,30 @@ test("Rejoining an empty Visual member cannot revive an earlier join above newly
   replayJoined(a, b, before, [["bx c", "VB<br>L"], ["d", ""]]);
 });
 
+for (const reverse of [false, true]) for (const joined of [false, true]) {
+  for (const action of ["Split", "Enter", "Visual"]) {
+    test(`${action} after overlapping prefixes keeps the empty Visual and no extra beat, joined ${joined}, reverse ${reverse}`, t => {
+      const [a, b] = joined ? setup(t, reverse, ["ab", "def"], " ") : setup(t, reverse, ["abcdef"]);
+      assign(a, "A", 1, "Desk");
+      assign(b, "A", joined ? 1 : 3, "Window");
+      const before = exchange(a, b), tail = joined ? " def" : "cdef";
+      const visuals = reverse ? [["", "Window"], ["a", "Desk"]] : [["", "Desk"], ["a", "Window"]];
+      assert.deepEqual(before, [...visuals, ["b" + tail, ""]]);
+      if (action === "Split") {
+        const point = a.anchorProjectedCaret("A", false, 1);
+        assert.ok(point);
+        written(a.commands.splitRow(point));
+      } else assign(a, "A", 1, "Again", action === "Enter" ? 1 : 0);
+      replayJoined(a, b, before, [...visuals, ["b", action === "Visual" ? "Again" : ""], [tail, ""]]);
+      written(a.commands.undo());
+      written(b.commands.undo());
+      assert.deepEqual(exchange(a, b), [["a", "Desk"], ["b" + tail, ""]]);
+      written(b.commands.redo());
+      assert.deepEqual(exchange(a, b), before);
+    });
+  }
+}
+
 function rejoinedDesk(t: TestContext, reverse: boolean, replace: boolean) {
   const [a, b] = setup(t, reverse, ["abc", "def"], " / ", ["VA", "VB"]);
   assign(a, "A", 7, "Desk");
