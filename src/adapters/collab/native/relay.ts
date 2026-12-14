@@ -9,7 +9,7 @@ import { galleryReturnStatus } from "./convert-gallery.ts";
 import { applyNativePeerUpdate } from "./peer-update.ts";
 import { openNativeSession } from "./session.ts";
 import type { NativeSessionChange, NativeSessionOptions } from "./session.ts";
-import { readInvitationSnapshot } from "./invitation-snapshot.ts";
+import { InvitationSnapshotError, readInvitationSnapshot } from "./invitation-snapshot.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
 import { bindNativePresence } from "./presence.ts";
 import type { PresencePeer, PresenceProfile } from "../../../application/collaboration/presence.ts";
@@ -95,6 +95,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
   let stopSettled: (() => void) | undefined;
   let stopSession: (() => void) | undefined;
   let credentialGeneration = 0;
+  let upgradeCheck: AbortController | undefined;
   let lastRequestId = 0;
   let storageRetryDelay = STORAGE_RETRY_MS;
   let refreshPictures = () => {};
@@ -344,11 +345,15 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       providerUrl.searchParams.set("gallery", "3");
       providerUrl.searchParams.set("joins", String(target.ydoc.getMap("meta").get("joinGeneration")));
     } else providerUrl.searchParams.set("gallery", format === 2 ? "2" : format === 1 ? "1" : "empty");
-    async function upgrade(joined: boolean) {
+    async function upgrade(joined: boolean, delay = STORAGE_RETRY_MS) {
       const generation = credentialGeneration;
       const active = () => !closing && !target.isClosingOrClosed() && current === target && generation === credentialGeneration;
+      const check = new AbortController();
+      upgradeCheck = check;
+      let reading = true;
       try {
-        const base = await readInvitationSnapshot(relayUrl.href, name, token);
+        const base = await readInvitationSnapshot(relayUrl.href, name, token, check.signal);
+        reading = false;
         if (!active()) return;
         const device = target.encodeState();
         const empty = device.length === 2 && device[0] === 0 && device[1] === 0;
@@ -372,8 +377,28 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
           });
           return;
         }
-      } catch {
-        // why: if the original snapshot cannot be verified, the local copy must stay intact and offline
+      } catch (error) {
+        if (!active() || check.signal.aborted) return;
+        if (joined && reading && error instanceof InvitationSnapshotError) {
+          const { reason } = error;
+          if (PERMANENT_REFUSALS.has(reason)) {
+            emit({ kind: "authentication-failed", reason });
+            return;
+          }
+          if (reason === "script-too-large-for-connection") {
+            emit({ kind: "first-load-too-large", message: FIRST_LOAD_INTERRUPTED_MESSAGE });
+            return;
+          }
+          if (reason === "relay-unreachable" || TEMPORARY_REFUSALS.has(reason)) {
+            // why: only the read may retry until the relay proves it already has this device's edits.
+            emit({ kind: "temporary-refusal", reason });
+            const retry = setTimeout(() => {
+              if (active()) void upgrade(true, Math.min(delay * 2, MAX_STORAGE_RETRY_MS));
+            }, delay);
+            check.signal.addEventListener("abort", () => clearTimeout(retry), { once: true });
+            return;
+          }
+        }
       }
       if (active()) emit({ kind: joined ? "join-recovery" : "merge-too-large", message: "This script was upgraded. Export a copy to keep your local work before rejoining." });
     }
@@ -413,6 +438,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
         if (format !== NATIVE_JOIN_FORMAT && (reason === "gallery-upgrade" && format !== 2 ||
             reason === "join-upgrade" && saveJoinRecovery)) {
           stopPermanently();
+          if (reason === "join-upgrade") emit({ kind: "status", status });
           void upgrade(reason === "join-upgrade");
           return;
         }
@@ -512,6 +538,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       return;
     }
     if (change.kind !== "closed") return;
+    upgradeCheck?.abort();
     stopSettled?.();
     stopSettled = undefined;
     if (!publicationStopped) provider.destroy();
@@ -557,6 +584,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
   function reconnectWithToken(next: string, nextReadOnly = readOnly): void {
     if (closing || current.isClosingOrClosed()) throw new Error("The shared session is closing.");
     if (!publicationStopped) provider.destroy();
+    upgradeCheck?.abort();
     credentialGeneration++;
     token = next;
     readOnly = nextReadOnly;
@@ -567,6 +595,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
 
   function close(): void {
     closing = true;
+    upgradeCheck?.abort();
     current.close();
   }
 

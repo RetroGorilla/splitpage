@@ -17,7 +17,8 @@ import { relayAccountsPort } from "./ports/relay-accounts.ts";
 import type { SharingChange, SharingPeople } from "../../../shared/collaboration-sharing.ts";
 import { checkLinkPasswordRecovery, exchangeLinkPassword } from "../../adapters/collab/native/password-exchange.ts";
 import { requestJoinApproval } from "../../adapters/collab/native/join-approval.ts";
-import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
+import { ensureBytes, inlineStateImages, missingInlineImages, showSharedPicturePending } from "../../adapters/storage/02c-blobs.ts";
+import { desktopPort, runningOnDesktop } from "../../adapters/desktop/desktop-port.ts";
 import { canReenterLinkPassword, isPermanentCollaborationRefusal, localWriteErrorMessage, VIEWER_READ_ONLY } from "../../application/collaboration/state.ts";
 import type { CollaborationLocalWriteError } from "../../application/collaboration/state.ts";
 import { sanitizeHtml } from "../richtext.ts";
@@ -142,7 +143,16 @@ export function createRetainedPictureBinding(options: {
     bindSharedPictures(copy, options.pictureOrigin, options.script, token, signal, undefined,
       options.onPictureAvailable, options.readOnly, options.onPictureEvidenceChanged);
 
+  let hideOfflinePending: (() => void) | undefined;
+  function waitingForAdmission(): void {
+    if (started && options.waitForAdmission && !pictures && !permanentlyStopped && options.sessionCurrent()) {
+      hideOfflinePending ??= showSharedPicturePending(() => true);
+    }
+  }
+
   function detach(): void {
+    hideOfflinePending?.();
+    hideOfflinePending = undefined;
     pictures?.stop();
     pictures = undefined;
     stopCounts?.();
@@ -158,6 +168,8 @@ export function createRetainedPictureBinding(options: {
       next.stop();
       return;
     }
+    hideOfflinePending?.();
+    hideOfflinePending = undefined;
     pictures = next;
     stopCounts = next.subscribeCounts(counts => {
       if (options.sessionCurrent()) collaborationState().setPictures(counts);
@@ -179,6 +191,7 @@ export function createRetainedPictureBinding(options: {
       token = next;
       permanentlyStopped = false;
       if (!options.waitForAdmission) attach(bind({ session }));
+      else waitingForAdmission();
     },
     bindCopy(copy: Parameters<typeof bindSharedPictures>[0], signal?: AbortSignal) {
       const bound = bind(copy, signal);
@@ -187,6 +200,7 @@ export function createRetainedPictureBinding(options: {
     },
     activate() {
       started = true;
+      waitingForAdmission();
       pictures?.activate();
       if (pictures && options.sessionCurrent()) collaborationState().setPictures(pictures.counts());
     },
@@ -202,7 +216,10 @@ export function createRetainedPictureBinding(options: {
       if (!options.sessionCurrent()) return;
       if (event.kind === "status") {
         if (permanentlyStopped) return;
-        if (options.waitForAdmission && !event.status.connected && pictures) detach();
+        if (options.waitForAdmission && !event.status.connected) {
+          if (pictures) detach();
+          waitingForAdmission();
+        }
         collaborationState().setRelay(event.status);
         options.onRelayConnected?.(event.status.connected && event.status.firstSyncDone);
       } else if (event.kind === "temporary-refusal") {
@@ -226,7 +243,7 @@ export function createRetainedPictureBinding(options: {
         options.onRelayConnected?.(false);
         if (!permanentlyStopped && !options.waitForAdmission) {
           attach(bind({ session: event.session }));
-        }
+        } else waitingForAdmission();
       } else if (event.kind === "synced" || event.kind === "restored") {
         return;
       } else if (event.kind === "first-load-too-large") {
@@ -529,9 +546,17 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           const relay = openNativeRelay(replica.session, {
             url: entry.relayUrl, name: entry.script, token, readOnly: readOnly(), reopen: replica.reopen,
             sessionOptions: { actor: ports.editor(), sanitize: sanitizeHtml, noticeJournal: true },
-            saveJoinRecovery: async file => sessionCurrent() && fileDelivery.deliver("Recovered script.splitpage", file, {
-              savedMsg: "Saved a separate recovery copy"
-            }),
+            async saveJoinRecovery(file) {
+              if (!sessionCurrent()) return false;
+              const copy: unknown = JSON.parse(file);
+              await ensureBytes(missingInlineImages(copy));
+              if (!sessionCurrent()) return false;
+              const missing = inlineStateImages(copy);
+              const savedMsg = runningOnDesktop() ? "Saved a separate recovery copy." : "Check your downloads for the recovery copy.";
+              return fileDelivery.deliver("Recovered script.splitpage", JSON.stringify(copy, null, 2), {
+                savedMsg: savedMsg + (missing.length ? " Keep this device copy for missing pictures." : "")
+              });
+            },
             pictureEvidence: { reconnect: pictureBinding.reconnect, confirmed: pictureBinding.confirmedOnRelay },
             ...(typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && {
               onPresence: peers => { if (sessionCurrent()) presence?.receive(peers); }
@@ -607,8 +632,8 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             pictureBinding.bindCopy(replica);
           }
           stopConnection ??= entry.connect?.(replica, token);
+          pictureBinding?.finishPreparation();
         }
-        pictureBinding?.finishPreparation();
       };
       if (entry.created) connectCreated = connect;
       else {

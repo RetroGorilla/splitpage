@@ -106,6 +106,57 @@ for (const action of ["type", "delete", "cancel", "error", "edit during save"]) 
   assert.deepEqual(Uint8Array.from(storedState(kit.directory)), state);
 });
 
+for (const reason of ["relay-unreachable", "password-changed", "access-removed", "closed", "edit before retry"]) {
+  test(`a device stays private on ${reason} while checking the upgrade`, { timeout }, async t => {
+    const { kit, input, state } = setup(t);
+    const port = await kit.launch().port();
+    let reads = 0;
+    const files: string[] = [];
+    globalThis.WebSocket = class extends globalThis.WebSocket {
+      constructor(url: string | URL) {
+        super(url);
+        if (new URL(url).searchParams.get("gallery") !== "read" || ++reads > 2) return;
+        this.addEventListener("open", () => this.close(4000, reason), { once: true });
+      }
+    };
+    const device = kit.copy(port, { kind: "state", state: input }, NAME, kit.invitation().token, async file => {
+      files.push(file);
+      return true;
+    });
+    const event = await kit.until(() => device.events.find(e =>
+      e.kind === "temporary-refusal" || e.kind === "authentication-failed" || e.kind === "join-recovery"));
+    assert.deepEqual(device.session.encodeState(), input);
+    assert.equal(device.relay.status().firstSyncDone, false);
+    if (reason === "closed" || reason === "relay-unreachable" || reason === "edit before retry") {
+      assert.deepEqual(event, { kind: "temporary-refusal", reason: "relay-unreachable" });
+      if (reason === "closed") {
+        device.close();
+        await new Promise(resolve => setTimeout(resolve, 750));
+        assert.equal(reads, 2);
+      } else if (reason === "edit before retry") {
+        written(device.session.commands.typeText(anchor(device.session, 0), "X", {}));
+        await kit.until(() => device.events.find(e => e.kind === "join-recovery"));
+        assert.equal(reads, 3);
+        assert.equal(device.relay.status().firstSyncDone, false);
+        assert.equal(device.text(), "Xab / cd");
+        const file = files[0];
+        assert.ok(file);
+        assert.equal(migrateRows(parseSplitpageFile(file)).rows[0]?.audioText, "Xab / cd");
+      } else {
+        await kit.until(() => device.relay.status().firstSyncDone || undefined);
+        assert.equal(reads, 3);
+        assert.equal(device.text(), "ab / cd");
+        assert.equal(device.session.ydoc.getMap("meta").get("format"), 3);
+      }
+    } else {
+      assert.deepEqual(event, { kind: "authentication-failed", reason });
+      assert.equal(reads, 1);
+    }
+    assert.equal(files.length, reason === "edit before retry" ? 1 : 0);
+    assert.deepEqual(Uint8Array.from(storedState(kit.directory)), state);
+  });
+}
+
 test("a different conversion of the same script and older readers never sync", { timeout }, async t => {
   const { kit, input, state } = setup(t);
   const port = await kit.launch().port(), token = kit.invitation().token;
