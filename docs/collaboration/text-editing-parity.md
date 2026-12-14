@@ -14,3 +14,9 @@ Standalone Split and standalone Writer are the references for their respective s
 ## Joined beats and rollout
 
 The rollout assumes all collaborating clients run the updated editor. Edits may remove the displayed narration space or Visual line break between two joined beats. Store that edit against the particular join so a peer can unjoin and rejoin the same beats without inheriting an earlier deletion. Existing shared documents use their stored join and its original separators until a person edits them.
+
+## Joined editing checks on upgraded copies
+
+- After assigning a Visual to the first words, rejoin the remainder and replace the separator. Split and Writer Enter should leave the Visuals above the cut. Assigning another Visual to the first words should leave the existing Visuals below it. The mounted checks in `src/test/shared-native-undo-app.test.mjs` use the Visual editor, Alt+Backspace, paste and both split shortcuts. They check both copies and the selection after Undo and Redo.
+- When two people assign overlapping prefixes, one Visual can have no words. Splitting or assigning a Visual on the remaining narration should keep both Visuals without creating a blank beat. `tests/adapters/collab/native/visual-prefix.test.ts` checks both client orders, peer typing, history replay, restore and reopening.
+- [Joined narration on upgraded copies](join-upgrade.md#writer-visuals-on-upgraded-copies) lists the cases where an edit is still refused. Replica agreement alone cannot establish that the words and Visuals stayed in the intended order.

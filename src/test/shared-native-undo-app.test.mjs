@@ -131,6 +131,58 @@ function writer(t) {
 
 const markdownEnter = () => press(root(), "Enter", { ctrlKey: false });
 
+function assignWriterVisual(text) {
+  document.getElementById("wr-visual").click();
+  const target = document.querySelector(".wr-flow-visual-text");
+  assert.equal(document.activeElement, target);
+  target.textContent = text;
+  target.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+  document.querySelector(".wr-flow-visual-close").click();
+}
+
+async function rejoinedWriter(t) {
+  await enter(t, [{ id: "r1", audioText: "abc", visualText: "VA" }, { id: "r2", audioText: "def", visualText: "VB" }],
+    native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"), undefined, true);
+  const view = writer(t);
+  view.caret("r1", 0, 7);
+  assignWriterVisual("Desk");
+  const id = hook.read().app.rows[0].id;
+  root().focus();
+  view.caret("r1", 0);
+  assert.equal(press(root(), "Backspace", { ctrlKey: false, altKey: true }), true);
+  const rows = () => hook.read().app.rows.map(row => [row.audioText, row.visualText || ""]);
+  const visuals = "Desk<br>VA<br>VB";
+  assert.deepEqual(rows(), [["abc / d ef", visuals]]);
+  view.caret(id, 7, 8);
+  assert.equal(pastePlain(root(), "here"), true);
+  const before = [["abc / dhereef", visuals]];
+  assert.deepEqual(rows(), before);
+  return { view, id, rows, before, visuals };
+}
+
+for (const [from, to] of [[0, 1], [9, 1], [9, 13]]) {
+  test("Writer: assigning another Visual after a rejoin restores the directed selection " + from + " to " + to, async t => {
+    const { view, id, rows, before, visuals } = await rejoinedWriter(t);
+    view.caret(id, from, to);
+    assignWriterVisual("Again");
+    const created = hook.read().app.rows.find(row => row.visualText === "Again").id;
+    const after = from === 0 ? [["a", "Again"], ["bc / dhereef", visuals]] :
+      to === 1 ? [["a", visuals], ["bc / dhe", "Again"], ["reef", ""]] : [["abc / dhe", visuals], ["reef", "Again"]];
+    async function check(expected, selection) {
+      await Promise.resolve();
+      assert.deepEqual(rows(), expected);
+      assert.deepEqual(hook.read().peer, hook.read().app);
+      assert.deepEqual(view.at(), selection);
+    }
+    await check(after, [created, 0, Math.abs(to - from)]);
+    root().focus();
+    assert.equal(press(root(), "z"), true);
+    await check(before, [id, from, to]);
+    assert.equal(press(root(), "y"), true);
+    await check(after, [created, 0, Math.abs(to - from)]);
+  });
+}
+
 for (const [from, to, expected] of [
   [0, 3, [["ab ", "Desk"], ["/ cd", ""]]],
   [0, 6, [["ab / c", "Desk"], ["d", ""]]],
@@ -144,12 +196,7 @@ for (const [from, to, expected] of [
   t.after(cleanSession);
   const view = writer(t);
   view.caret("r1", from, to);
-  document.getElementById("wr-visual").click();
-  const target = document.querySelector(".wr-flow-visual-text");
-  assert.equal(document.activeElement, target);
-  target.textContent = "Desk";
-  target.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "Desk" }));
-  document.querySelector(".wr-flow-visual-close").click();
+  assignWriterVisual("Desk");
   async function check(words, selection) {
     await Promise.resolve();
     const { app, peer } = hook.read();
@@ -2794,6 +2841,26 @@ for (const [name, kind] of Object.entries(views)) {
     assert.equal(show.mock.callCount(), 0);
   });
   const splitKey = { ctrlKey: false, altKey: name === "Split" };
+  test(name + ": splitting after a Visual and a rejoin replays the words, Visuals and both carets", async t => {
+    const { view, id, rows, before, visuals } = await rejoinedWriter(t);
+    if (name === "Split") writerControls().closeWriter();
+    kind.caret(view, id, 1);
+    assert.equal(press(kind.surface(id), "Enter", splitKey), true);
+    const created = hook.read().app.rows[1].id;
+    async function check(expected, beat, offset) {
+      await Promise.resolve();
+      assert.deepEqual(rows(), expected);
+      assert.deepEqual(hook.read().peer, hook.read().app);
+      assert.deepEqual(kind.at(view, beat), [beat, offset, offset]);
+    }
+    const after = [["a", visuals], ["bc / dhereef", ""]];
+    await check(after, created, 0);
+    assert.equal(press(document.activeElement, "z"), true);
+    await check(before, id, 1);
+    assert.equal(press(document.activeElement, "y"), true);
+    await check(after, created, 0);
+  });
+
   test(name + ": the split shortcut flushes typing, splits once and replays both carets", async t => {
     const show = await enter(t), view = kind.open(t);
     kind.caret(view, "r1", 2);
