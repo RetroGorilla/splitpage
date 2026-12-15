@@ -265,6 +265,30 @@ for (const rev of [false, true]) {
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  for (const [start, end] of [[1, 2], [3, 4], [5, 9]] as const) {
+    check(`Assigning ${start} to ${end} inside a twice rejoined Visual keeps the selected words in order`, t => {
+      const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+      const join = (upper: string, lower: string, glue: string) => {
+        const into = a.readRow(upper)?.members.at(-1);
+        assert.ok(into);
+        written(a.commands.joinRow(lower, into, glue));
+      };
+      assign(a, "A", 4, "First");
+      join("First1", "A", "");
+      join("First1", "C", " ");
+      assign(a, "First1", 10, "Next", 1);
+      join("Next1", "Next2", "");
+      const rest = "bc / def ghi", before = [["a", "First"], [rest, "Next"]];
+      assert.deepEqual(exchange(a, b), before);
+      assign(b, "Next1", end, "Third", start);
+      const after = [["a", "First"], [rest.slice(0, start), "Next"], [rest.slice(start, end), "Third"], [rest.slice(end), ""]];
+      assert.deepEqual(exchange(a, b), after);
+      written(b.commands.undo());
+      assert.deepEqual(exchange(a, b), before);
+      written(b.commands.redo());
+      assert.deepEqual(exchange(a, b), after);
+    });
+  }
   for (const seam of [2, 4]) check(`Assigning above a concurrent split and rejoin at ${seam} leaves its suffix intact`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
     written(a.commands.joinRow("B", "A", " / "));

@@ -136,6 +136,18 @@ function placeDividedChains<T extends Positioned>(roots: NativeRoots, chains: Se
       siblings.forEach((chain, i) => anchors.set(chain, slots[i] ?? chain[0]));
     }
   }
+  // why: a nested split starts beside its source but the source's last member can sort below the split.
+  // Preserve the source order only while the cut still directly follows a member at its inherited rank.
+  if (split) for (const [chain, at] of anchors) {
+    const record = roots.beats.get(chain[0].block.id);
+    const from = record?.get(SPLIT_FROM), sources = record?.get(SPLIT_SOURCE);
+    if (typeof from !== "string" || from === root || !Array.isArray(sources)) continue;
+    const owner = byHead.get(from), end = owner && anchors.get(owner);
+    if (!owner || !end || owner.at(-1) !== end || index(end) <= index(at) ||
+        !owner.some(part => part.rank === chain[0].rank && index(part) + 1 === index(chain[0]))) continue;
+    anchors.set(chain, end);
+    anchors.set(owner, at);
+  }
   for (const [chain, at] of anchors) placed.set(at, chain);
   for (const [chain, at] of anchors) {
     const head = chain[0], prefix = visualPrefixOf(roots.beats.get(head.block.id)?.get(VISUAL_PREFIX));
