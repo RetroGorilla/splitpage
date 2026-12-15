@@ -518,6 +518,25 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     const at = rows.indexOf(member), above = rows.indexOf(into);
     const split = rows.indexOf(row);
     if (split >= at) continue;
+    // why: rejoining sibling splits can leave a tail pointing into an earlier row. Its visible predecessor
+    // is the last attached sibling, including the one carrying the join separator.
+    if (join?.tailOf) {
+      const owner = parents.get(row), first = owner && beats.get(owner);
+      if (first && parents.get(first) === join.tailOf) {
+        let end = rows.indexOf(first);
+        while (end + 1 < split) {
+          const part = rows[end + 1], prior = rows[end];
+          if (!part || !prior || parents.get(part) !== join.tailOf) break;
+          const link = nativeJoinOf(roots.beats.get(part.block.id));
+          if (!link || link.into !== prior.block.id && link.tailOf !== join.tailOf) break;
+          end++;
+        }
+        if (end < split && end > above) {
+          rows.splice(end + 1, 0, ...rows.splice(at, 1));
+          continue;
+        }
+      }
+    }
     if (above >= split) {
       if (into === row) continue;
       // why: a move can leave an old cut attached to this split in the displayed row only.

@@ -244,6 +244,44 @@ for (const middle of [false, true]) test("Reassigning a moved Visual with a conc
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const middle of [false, true]) check(`Editing a rejoined split keeps its attached Visual, middle=${middle}`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "A", 9, "Scene", 8);
+    assign(a, "A", 3, "Mid", 3);
+    assign(a, "A", 1, "Top", 1);
+    written(a.commands.joinRow("Scene1", "Mid1", " "));
+    if (middle) written(a.commands.joinRow("Top1", "C", " "));
+    const upper = middle ? [["a bc", ""]] : [["a", ""], ["bc", ""]];
+    const before = [...upper, [" / de f", "Scene"], [" ghi", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "Mid1", middle ? 6 : 2, "New", middle ? 1 : 2);
+    const edited = middle ? [[" ", "Scene"], ["/ de ", "New"], ["f", ""]] : [[" /", "Scene"], [" de f", ""]];
+    const after = [...upper, ...edited, [" ghi", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+  check("Splitting a rejoined pair after moving a blank retains the separator above the split", t => {
+    const [a, b] = setup(t, rev, ["abc", "def"], " / ");
+    assign(a, "A", 2, "Low", 2);
+    assign(a, "A", 1, "High", 1);
+    assign(a, "High1", 1, "Blank", 1);
+    assign(a, "Low1", 1, "Suffix", 1);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "Blank1" }], { kind: "beat", id: "High1" }));
+    written(a.commands.joinRow("Low1", "High1", " "));
+    const before = [["a", ""], ["", ""], ["b c", ""], [" / def", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "High1", 2, "Cut", 2);
+    const after = [["a", ""], ["", ""], ["b ", ""], ["c", ""], [" / def", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const adjacent of [false, true]) check(`Enter keeps a blank above the moved remainder, adjacent=${adjacent}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
     assign(a, "A", 2, "First");
