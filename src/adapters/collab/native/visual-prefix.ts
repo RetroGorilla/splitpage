@@ -634,12 +634,23 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     const cut = group.find(({ prefix }) => prefix.kind === "cut");
     if (!start || !cut || start.prefix.root !== cut.prefix.root) continue;
     const { owner, last } = cut.prefix, first = beats.get(owner), tail = beats.get(last);
-    if (!first || !tail || first.rank <= cut.row.rank || first.rank >= tail.rank) continue;
+    const rank = first?.rank ?? roots.beats.get(owner)?.get("rank");
+    if (!tail || typeof rank !== "string" || rank <= cut.row.rank || rank >= tail.rank) continue;
     // why: a moved Visual can sit just above its owner. Rejoining the cut to that Visual replaces
     // the link to the last member, but the cut still belongs in the same gap.
     const into = nativeJoinOf(roots.beats.get(cut.row.block.id))?.into;
-    const reattached = into === start.row.block.id && cut.row.rank < start.row.rank && start.row.rank < first.rank &&
-      rows[rows.indexOf(first) - 1] === start.row;
+    const paired = into === start.row.block.id && cut.row.index === start.row.index + 1 &&
+      cut.row.rank < start.row.rank && start.row.rank < rank;
+    if (!first) {
+      // why: Enter can remove the blank owner below a reattached cut. Its stored rank still locates
+      // the gap, but only the two surviving adjacent markers can establish the join.
+      if (paired) {
+        const at = rows.indexOf(cut.row), end = rows.indexOf(start.row);
+        if (at < end) rows.splice(end, 0, ...rows.splice(at, 1));
+      }
+      continue;
+    }
+    const reattached = paired && rows[rows.indexOf(first) - 1] === start.row;
     if (start.row.rank !== cut.row.rank && (cut.row.index !== start.row.index + 1 ||
         start.row.rank <= cut.row.rank || start.row.rank > first.rank || into !== last && !reattached)) continue;
     if (!reattached && !cutStillFollows(roots, cut.row.block.id, last)) {

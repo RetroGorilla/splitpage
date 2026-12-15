@@ -1857,6 +1857,18 @@ for (const rev of [false, true]) {
     const cut = a.document().rows[3];
     assert.ok(cut);
     compareJoin(a, b, cut.id);
+    const joined = exchange(a, b);
+    const lower = a.document().rows.findIndex(row => row.id === "Top1");
+    assert.equal(lower, 3);
+    assert.deepEqual(joined[lower], ["", ""]);
+    const removed = joined.slice();
+    removed.splice(lower, 1);
+    assign(b, "Top1", 0, "Next", 0);
+    assert.deepEqual(exchange(a, b), removed);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), joined);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), removed);
   });
   check("A competing split tail stays in the joined narration when a peer rejoins the Visual", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
