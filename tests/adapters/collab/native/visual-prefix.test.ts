@@ -766,6 +766,39 @@ for (const rev of [false, true]) {
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after("X"));
   });
+  for (const seam of [false, true]) check("Enter in a moved rejoin keeps empty tails together on reassignment, seam=" + seam, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi", "end"]);
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "B", 5, "Desk");
+    written(a.commands.joinRow("Desk1", "A", " "));
+    const into = a.readRow("A")?.members.at(-1);
+    assert.ok(into);
+    const glue = seam ? " / " : " ";
+    written(a.commands.joinRow("B", into, glue));
+    const at = seam ? 9 : 5, text = "abc def g" + glue + "hi";
+    const bytes = a.encodeState();
+    assert.deepEqual(tryAssignment(a, "A", at, "Split", at), { kind: "refused", reason: "range" });
+    assert.deepEqual(a.encodeState(), bytes);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "A" }], null));
+    const end = ["end", ""];
+    assert.deepEqual(exchange(a, b), [end, [text, "Desk"]]);
+    assign(a, "A", at, "Split", at);
+    const upper = [text.slice(0, at), "Desk"];
+    const split = [end, upper, [text.slice(at), ""]];
+    assert.deepEqual(exchange(a, b), split);
+    const to = text.length - at - 2;
+    assign(b, "Split1", to, "Window", 1);
+    const after = [end, upper, [text.slice(at, at + 1), ""], [text.slice(at + 1, -2), "Window"], ["hi", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), split);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), [end, [text, "Desk"]]);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), split);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const middle of [false, true]) check("Move a Visual before the remainder without moving its sources, middle=" + middle, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], middle ? " " : " / ");
     if (middle) {

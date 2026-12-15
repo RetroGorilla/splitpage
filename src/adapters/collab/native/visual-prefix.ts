@@ -773,7 +773,8 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
         let end = rows.indexOf(first);
         // why: rejoining a moved sibling can leave an empty tail pointing past the new cut.
         if (above >= split && end < split && parents.get(into) === join.tailOf &&
-            into.rank !== member.rank && first.rank === row.rank) {
+            into.rank !== member.rank && first.rank === row.rank &&
+            !(nativeJoinOf(roots.beats.get(into.block.id))?.into === (preceding ?? owner) && empty(into.block.id))) {
           rows.splice(split, 0, ...rows.splice(at, 1));
           continue;
         }

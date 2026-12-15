@@ -216,7 +216,9 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
       const dividesText = change.insert.every(chunk => !chunk.heading) && (
         cuts === 1 && !change.visual && change.insert.every(chunk => !chunk.before) ||
         cuts <= 2 && change.insert.every(chunk => !chunk.runs.length) && change.insert.filter(chunk => chunk.boundary).length === 1);
-      if (reader.unsafeJoinBoundary(change.id, dividesText, change.from === change.to ? change.from : undefined)) return null;
+      const split = cuts === 1 && !change.visual && insert?.boundary !== undefined && !insert.before && !insert.runs.length;
+      const at = change.from === change.to ? change.from : undefined;
+      if (reader.unsafeJoinBoundary(change.id, dividesText, at, split)) return null;
     }
     if (inline && insert?.before) {
       const row = reader.row(change.id), root = insert.boundary, last = row?.members.at(-1);

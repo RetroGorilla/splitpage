@@ -1240,22 +1240,30 @@ export class NativeScriptReader {
   }
 
   // why: a displaced member or an intervening cut could send the rejoined separator to a different row.
-  private canDivideRejoinedSuffix(row: string, members: readonly RowMember[], group: NativeRejoinedPrefix, at: number) {
+  private canDivideRejoinedSuffix(row: string, members: readonly RowMember[], group: NativeRejoinedPrefix, at: number, single: boolean) {
     if (members.at(-1)?.id !== group.cut) return false;
     const root = members.findIndex(member => member.id === group.root);
     if (root < 1) return false;
     const point = this.narrationCaret(row, at);
     if (!point) return false;
+    let distinctRanks = false;
     if (!members.slice(0, root).some(member => member.id === point.beat)) {
-      if (members.length !== root + 3 || members[root + 1]?.id !== group.last) return false;
-      // why: cutting into the owner's separator can detach its old cut, exposing an empty row.
-      const next = this.narrationCaret(row, at, true);
-      if (next?.beat !== group.root && next?.beat !== group.cut) return false;
+      if (members.length === root + 3 && members[root + 1]?.id === group.last) {
+        // why: cutting into the owner's separator can detach its old cut, exposing an empty row.
+        const next = this.narrationCaret(row, at, true);
+        if (next?.beat !== group.root && next?.beat !== group.cut) return false;
+      } else {
+        // why: a single split can carry a longer Visual chain intact once a move has separated the tied ranks.
+        distinctRanks = true;
+        const prefix = visualPrefixOf(this.roots.beats.get(point.beat)?.get(VISUAL_PREFIX));
+        if (!single || prefix?.root !== group.root || prefix.kind === "cut" || prefix.last !== group.last) return false;
+      }
     }
     let prior = "";
     for (const [index, { id }] of members.entries()) {
       const record = this.roots.beats.get(id), rank = rankOf(record);
       if (!record || !rank || rank < prior || index > 0 && nativeJoinOf(record)?.into !== members[index - 1]?.id) return false;
+      if (distinctRanks && index > root && rank === prior) return false;
       if (index < root && (record.has(SPLIT_FROM) || record.has(SPLIT_SOURCE))) return false;
       if (index < root && record.has(VISUAL_PREFIX)) {
         // why: the head's own cut holds its remaining words. A cut from another row can displace the later join.
@@ -1267,7 +1275,7 @@ export class NativeScriptReader {
     return true;
   }
 
-  unsafeJoinBoundary(row: string, dividesText: boolean, at?: number): boolean {
+  unsafeJoinBoundary(row: string, dividesText: boolean, at?: number, single = false): boolean {
     this.sync();
     const members = this.groups.get(row) ?? [];
     for (const { id } of members) {
@@ -1280,7 +1288,8 @@ export class NativeScriptReader {
             const group = this.rejoined.get(id);
             if (!dividesText || !group ||
                 !members.some(member => member.id === group.last) || !members.some(member => member.id === group.cut)) return true;
-            if (row !== group.root && row !== id && (at === undefined || !this.canDivideRejoinedSuffix(row, members, group, at))) return true;
+            if (row !== group.root && row !== id &&
+                (at === undefined || !this.canDivideRejoinedSuffix(row, members, group, at, single))) return true;
           }
           if (!item.folded) visible = true;
         }
