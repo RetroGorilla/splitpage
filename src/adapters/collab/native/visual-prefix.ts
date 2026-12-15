@@ -874,6 +874,21 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     const at = rows.indexOf(member), split = rows.indexOf(row);
     if (split >= at) continue;
     let above = rows.indexOf(into);
+    // why: two concurrent splits can leave adjacent empty tails on a rejoined sibling. Moving the row
+    // gives them separate ranks, and either writer's tail can be the one that names the sibling.
+    if (join?.tailOf && at > split + 1) {
+      const prior = rows[split - 1], other = rows[at - 1], owner = parents.get(row);
+      if (prior && other && owner && rows[split - 2]?.block.id === owner && parents.get(prior) === join.tailOf &&
+          (!preceding || preceding === prior.block.id) && other.block.kind === "b" &&
+          prior.rank <= other.rank && other.rank <= member.rank) {
+        const link = nativeJoinOf(roots.beats.get(prior.block.id)), sibling = nativeJoinOf(roots.beats.get(other.block.id));
+        if (link?.inline && link.into === owner && sibling?.tailOf === join.tailOf &&
+            (join.into === prior.block.id || sibling.into === prior.block.id) && empty(other.block.id)) {
+          rows.splice(split, 0, ...rows.splice(at - 1, 2));
+          continue;
+        }
+      }
+    }
     if (preceding && join?.tailOf && join.tailOf === parents.get(row)) {
       const prior = beats.get(preceding);
       if (prior && parents.get(prior) === join.tailOf && empty(preceding)) {

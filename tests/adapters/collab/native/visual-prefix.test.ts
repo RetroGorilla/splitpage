@@ -1823,6 +1823,31 @@ for (const rev of [false, true]) {
     written(b.commands.removeRows(["E"]));
     assert.deepEqual(exchange(a, b), [["abc def / ghi jXkl", ""]]);
   });
+  for (const from of [1, 2, 3, 4]) check(`Selecting from ${from} before two sibling tails keeps both with their rejoin`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi", ""], " / ");
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "A", 11, "Wide");
+    exchange(a, b);
+    assign(b, "Wide1", 7, "Right", 5);
+    assign(a, "Wide1", 2, "Left", 1);
+    exchange(a, b);
+    written(a.commands.joinRow("Right2", "Right1", " "));
+    written(b.commands.moveBlocks([{ kind: "beat", id: "D" }], { kind: "beat", id: "Left1" }));
+    const upper = [["a", "Wide"], ["", ""], ["b", "Left"], ["c /", ""]];
+    const text = " d ef g", before = [...upper, [text, "Right"], ["hi", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    const members = a.readRow("Right1")?.members;
+    assert.equal(members?.length, 4);
+    assign(a, "Right1", 5, "New", from);
+    const after = [...upper, [text.slice(0, from), "Right"], [text.slice(from, 5), "New"], [" g", ""], ["hi", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    assert.deepEqual(b.readRow("Right1")?.members, members);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+    assert.deepEqual(a.readRow("Right1")?.members, members);
+  });
   for (const [from, to] of [[1, 1], [1, 2], [1, 3], [2, 2], [2, 3]] as const) {
     check(`Splitting at ${from}..${to} above a peer's nested Visual leaves no blank between its words`, t => {
       const [a, b] = setup(t, rev, ["abc", "def"], " / ");
