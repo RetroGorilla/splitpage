@@ -244,6 +244,32 @@ for (const middle of [false, true]) test("Reassigning a moved Visual with a conc
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  check("Successive Visuals after a move retain all empty members of the split", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    assign(a, "A", 1, "Top");
+    const end = a.readRow("A")?.members.at(-1);
+    assert.ok(end);
+    written(a.commands.joinRow("B", end, " "));
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "A", 2, "Low", 2);
+    assign(a, "A", 1, "High", 1);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "Top1" }], { kind: "beat", id: "High1" }));
+    const upper = [["b", ""], ["a", "Top"], ["c", ""]];
+    const text = " def ghi";
+    for (const [i, author] of [a, b, a, b].entries()) {
+      const before = [...upper, [text.slice(i), ""]];
+      assert.deepEqual(exchange(a, b), before);
+      const label = "Visual" + i;
+      assign(author, "Low1", 1, label);
+      upper.push([text.slice(i, i + 1), label]);
+      const after = [...upper, [text.slice(i + 1), ""]];
+      assert.deepEqual(exchange(a, b), after);
+      written(author.commands.undo());
+      assert.deepEqual(exchange(a, b), before);
+      written(author.commands.redo());
+      assert.deepEqual(exchange(a, b), after);
+    }
+  });
   for (const edit of ["Enter", "Split", "prefix", "suffix"]) check(`A split inside a nested Visual follows its owner, ${edit}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     assign(a, "A", 8, "First");

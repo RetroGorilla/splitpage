@@ -447,6 +447,9 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
       const row = rows[i];
       if (!row || parts.has(row)) continue;
       if (row.block.kind !== "b") return stored;
+      // why: later assignments on this remainder can interleave their markers with the earlier split's tails.
+      if (parents.get(row) === owner && !stored?.has(row) &&
+          visualPrefixOf(roots.beats.get(row.block.id)?.get(VISUAL_PREFIX))?.owner === owner) continue;
       if (row !== tail) {
         const beat = roots.beats.get(next.block.id), join = nativeJoinOf(beat);
         if (!join || !empty(next.block.id)) return stored;
