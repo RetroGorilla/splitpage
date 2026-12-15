@@ -739,6 +739,33 @@ for (const rev of [false, true]) {
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after("X"));
   });
+  for (const middle of [false, true]) check("Divide an earlier Visual remainder before a rejoin, middle=" + middle, t => {
+    const [a, b] = setup(t, rev, middle ? ["def", "abc", "ghi"] : ["def", "ghi"]);
+    const later = middle ? "C" : "B";
+    assign(a, later, middle ? 2 : 1, "Desk");
+    written(a.commands.joinRow(later, "Desk1", " "));
+    assign(a, "A", 1, "Door");
+    if (middle) compareJoin(a, b, "B");
+    compareJoin(a, b, "Desk1");
+    const before = middle ? "ef abc gh i" : "ef g hi";
+    const door = ["d", "Door"];
+    assert.deepEqual(exchange(a, b), [door, [before, "Desk"]]);
+    const point = b.anchorProjectedCaret("A", false, before.length);
+    assert.ok(point);
+    written(b.commands.typeText(point, "X", {}));
+    assign(a, "A", middle ? 2 : 1, "Screen", 1);
+    const after = (suffix: string) => middle ? [door, ["e", "Desk"], ["f", "Screen"], [" abc gh i" + suffix, ""]]
+      : [door, ["e", "Desk"], ["f g hi" + suffix, ""]];
+    assert.deepEqual(exchange(a, b), after("X"));
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), [door, [before + "X", "Desk"]]);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after("X"));
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), after(""));
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after("X"));
+  });
   for (const prefix of [true, false]) check("Divide a rejoined Visual beside its separator, prefix=" + prefix, t => {
     const [a, b] = setup(t, rev, ["abc", "def"]);
     assign(a, "B", prefix ? 1 : 2, "Desk");

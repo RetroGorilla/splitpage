@@ -1256,7 +1256,12 @@ export class NativeScriptReader {
     for (const [index, { id }] of members.entries()) {
       const record = this.roots.beats.get(id), rank = rankOf(record);
       if (!record || !rank || rank < prior || index > 0 && nativeJoinOf(record)?.into !== members[index - 1]?.id) return false;
-      if (index < root && (record.has(VISUAL_PREFIX) || record.has(SPLIT_FROM) || record.has(SPLIT_SOURCE))) return false;
+      if (index < root && (record.has(SPLIT_FROM) || record.has(SPLIT_SOURCE))) return false;
+      if (index < root && record.has(VISUAL_PREFIX)) {
+        // why: the head's own cut holds its remaining words. A cut from another row can displace the later join.
+        const prefix = visualPrefixOf(record.get(VISUAL_PREFIX));
+        if (index !== 1 || rank !== prior || prefix?.kind !== "cut" || prefix.owner !== row || prefix.last !== row) return false;
+      }
       prior = rank;
     }
     return true;
