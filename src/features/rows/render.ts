@@ -708,9 +708,12 @@ function restoreRenderFocus(rowsEl: Element, f: RenderFocus | null, peer: Change
   const pending = state.pendingMarks;
   if (!peer || !fresh || pending?.cell !== f.cell || fresh.dataset.id !== f.id || fresh.dataset.field !== f.field) return;
   const sel = cellSelection(fresh);
-  if (sel?.from !== pending.pos || sel.to !== pending.pos) return;
+  if (!sel || sel.from !== sel.to) return;
   const before = domKeys(f.cell), after = domKeys(fresh);
-  if (before.length === after.length && before.every((key, i) => key === after[i])) pending.cell = fresh;
+  // why: a peer can shift the caret without changing the gap where the shortcut was pressed.
+  if (before[pending.pos - 1] !== after[sel.from - 1] || before[pending.pos] !== after[sel.from]) return;
+  pending.cell = fresh;
+  pending.pos = sel.from;
 }
 
 function resetTransientUiState(keep: boolean): void {

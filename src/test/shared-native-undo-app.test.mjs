@@ -793,6 +793,44 @@ function visualClipboard() {
   return { clipboard, transfer };
 }
 
+for (const field of ["audioText", "visualText"]) for (const [edit, offset, left, right, italic] of [
+  ["insert", 2, "A", "BQCD", true],
+  ["delete", 2, "A", "BD", true],
+  ["insert", 0, "QA", "BCD", true],
+  ["insert", 1, "A", "QBCD", false],
+  ["delete", 1, "A", "CD", false]
+]) {
+  test("Split: pending italic at 1 after peer " + edit + " at " + offset + " in " + field, async t => {
+    const show = await enter(t, [{ id: "r1", audioText: "ABCD", visualText: "ABCD" }], undefined, undefined, true);
+    const target = () => document.querySelector('#rows .cell-editable[data-id="r1"][data-field="' + field + '"]');
+    const other = hook.nativePeer;
+    target().focus();
+    setCellSelection(target(), 1);
+    assert.equal(press(target(), "i"), true);
+    const change = edit === "insert" ? other.type("r1", offset, "Q", field) : other.delete("r1", offset, offset + 1, field);
+    assert.equal(change.kind, "written");
+    async function check(typed) {
+      await flushed();
+      const { app, peer } = hook.read();
+      assert.deepEqual(app, peer);
+      assert.deepEqual(other.freshSnapshot("peer"), app);
+      const letter = italic ? "<em>X</em>" : "X";
+      assert.equal(app.rows[0][field], left + (typed ? letter : "") + right);
+      assert.equal(document.activeElement, target());
+      const at = left.length + (typed ? 1 : 0);
+      assert.deepEqual(cellSelection(target()), { from: at, to: at });
+    }
+    await check(false);
+    typeKeys(target(), "X");
+    await check(true);
+    assert.equal(press(target(), "z"), true);
+    await check(false);
+    assert.equal(press(target(), "y"), true);
+    await check(true);
+    assert.equal(show.mock.callCount(), 0);
+  });
+}
+
 for (const moved of [false, true]) test("Split: pending bold follows only the original caret after a peer reformat, moved=" + moved, async t => {
   const show = await enter(t);
   cell().focus();
