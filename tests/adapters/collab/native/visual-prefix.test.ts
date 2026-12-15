@@ -244,6 +244,31 @@ for (const middle of [false, true]) test("Reassigning a moved Visual with a conc
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  check("Joining the remainder after a peer move leaves the earlier Visual and all its words above it", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    written(a.commands.joinRow("B", "A", " "));
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "A", 3, "Tail", 3);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "Tail1" }], { kind: "beat", id: "A" }));
+    assert.deepEqual(exchange(a, b), [[" def ghi", ""], ["abc", ""]]);
+    written(b.commands.moveBlocks([{ kind: "beat", id: "Tail1" }], null));
+    assign(b, "A", 1, "Left");
+    assign(a, "Tail1", 1, "Right");
+    const first = ["  ghi", "Right"];
+    assert.deepEqual(exchange(a, b), [first, ["a", "Left"], ["bc", ""], ["def", ""]]);
+    const into = b.readRow("A")?.members.at(-1);
+    assert.ok(into);
+    written(b.commands.joinRow("Tail1", into, " "));
+    const before = [first, ["a", "Left"], ["bc def", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.joinRow("A", "Left1", " "));
+    const after = [first, ["a bc def", "Left"]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("Writer Enter starts a paragraph across an interrupted join and Undo restores the join", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", "jkl", ""]);
     written(a.commands.joinRow("B", "A", " "));

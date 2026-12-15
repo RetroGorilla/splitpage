@@ -212,7 +212,7 @@ function movedOwnerChains<T extends Positioned>(roots: NativeRoots, parent: Chai
 }
 
 function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: readonly T[], rows: T[],
-  divided: DividedVisual<T>[], parents: Map<T, string>, beats: Map<string, T>): T[] {
+  divided: DividedVisual<T>[], parents: Map<T, string>, beats: Map<string, T>, joinedAfter: ReadonlyMap<string, string>): T[] {
   if (!divided.length) return rows;
   const byParent = new Map<string, T[]>();
   for (const [row, parent] of parents) {
@@ -239,6 +239,15 @@ function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: read
   for (const group of candidates) {
     const { root, members, split } = group;
     const parts = [...members];
+    // why: after a move, a Visual can carry words at a separate rank. Following the stored link back to
+    // the remainder would move those words into a different row when the remainder is joined again.
+    if (joinedAfter.size && parts.some(row => {
+      const id = row.block.id, previous = joinedAfter.get(id);
+      const above = rows[(positions.get(row) ?? 0) - 1];
+      if (!previous || above?.block.id !== previous || above.rank === row.rank) return false;
+      const record = roots.beats.get(id), prefix = visualPrefixOf(record?.get(VISUAL_PREFIX));
+      return prefix?.kind === "part" && prefix.root === previous && nativeJoinOf(record)?.into !== previous;
+    })) continue;
     const chains = joinedChains(roots, parts, false);
     if (!chains) continue;
     // why: a nested rejoin can share members with another Visual or continue beyond this group.
@@ -634,5 +643,5 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
           roots.beats.get(previous.block.id)?.get(SPLIT_FROM) === owner)) joinedAfter.set(row.block.id, previous.block.id);
     }
   }
-  return { rows: orderDividedRows(roots, ranked, rows, divided, parents, beats), joinedAfter, rejoined };
+  return { rows: orderDividedRows(roots, ranked, rows, divided, parents, beats, joinedAfter), joinedAfter, rejoined };
 }
