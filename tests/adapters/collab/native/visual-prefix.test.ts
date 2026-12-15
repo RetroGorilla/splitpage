@@ -211,9 +211,10 @@ for (const format of [1, 2]) test(`offline recovery and format ${format} history
   } finally { a.close(); b.close(); source.close(); device.close(); }
 });
 
-function setup(t: TestContext, reverse: boolean, words: string[], glue?: string, visuals: string[] = []) {
+function setup(t: TestContext, reverse: boolean, words: string[], glue?: string, visuals: string[] = [], format: 1 | 2 = 1) {
   const rows = words.map((audioText, i) => ({ id: String.fromCharCode(65 + i), audioText, visualText: visuals[i] ?? "" }));
-  const base = open(seed({ rows }));
+  const bytes = seed({ rows });
+  const base = open(format === 1 ? bytes : convertGalleryHead(bytes, []).state);
   if (glue !== undefined) written(base.commands.joinRow("B", "A", glue));
   const state = convertJoinHead(base.encodeState()).state;
   base.close();
@@ -378,8 +379,8 @@ function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
   assert.deepEqual(exchange(a, b), after);
 }
 
-test("A peer's empty split between two cuts leaves the remaining narration movable", t => {
-  const [a, b] = setup(t, false, ["zabc", "def", "end"], " / ");
+for (const format of [1, 2] as const) test("A peer's empty split between two cuts leaves the remaining narration movable after upgrading format " + format, t => {
+  const [a, b] = setup(t, false, ["zabc", "def", "end"], " / ", [], format);
   assign(a, "A", 2, "Top", 1);
   assign(b, "A", 5, "Middle", 2);
   exchange(a, b);
