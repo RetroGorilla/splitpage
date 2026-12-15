@@ -218,6 +218,30 @@ function setup(t: TestContext, reverse: boolean, words: string[], glue?: string,
   return reverse ? [pair[1], pair[0]] as const : pair;
 }
 
+for (const middle of [false, true]) test("Reassigning a moved Visual with a concurrent remainder, middle=" + middle, t => {
+  const [a, b] = setup(t, false, ["abc", "def", "ghi"]);
+  const move = (writer: RestoreTestSession, id: string, before: string) =>
+    written(writer.commands.moveBlocks([{ kind: "beat", id }], { kind: "beat", id: before }));
+  written(a.commands.joinRow("B", "A", " / "));
+  assign(a, "A", 5, "Desk", 3);
+  move(a, "Desk1", "A");
+  assert.deepEqual(exchange(a, b), [[" /", "Desk"], ["abc", ""], [" def", ""], ["ghi", ""]]);
+  move(b, "A", "C");
+  assign(a, "A", 1, "Lamp");
+  move(a, "A", "Lamp1");
+  const tail = [["a", "Lamp"], [" def", ""], ["", ""], ["ghi", ""]];
+  const before = [[" /bc", "Desk"], ...tail];
+  assert.deepEqual(exchange(a, b), before);
+  assign(a, "Desk1", middle ? 2 : 3, "Next", middle ? 1 : 0);
+  const parts = middle ? [[" ", "Desk"], ["/", "Next"], ["bc", ""]] : [[" /b", "Next"], ["c", "Desk"]];
+  const after = [...parts, ...tail];
+  assert.deepEqual(exchange(a, b), after);
+  written(a.commands.undo());
+  assert.deepEqual(exchange(a, b), before);
+  written(a.commands.redo());
+  assert.deepEqual(exchange(a, b), after);
+});
+
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
   for (const end of [2, 3, 4]) check(`Reassigning a letter after overlapping Visuals to offset ${end} keeps the rest together`, t => {
@@ -235,6 +259,26 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, label + "1", 1, "Next");
     const after = [empty, ["a", "Next"], [text.slice(1, end), label], tail];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+  for (const seam of [2, 4]) check(`Assigning above a concurrent split and rejoin at ${seam} leaves its suffix intact`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    written(a.commands.joinRow("B", "A", " / "));
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "A", seam, "Split", seam);
+    const text = "abc / def ghi";
+    assert.deepEqual(exchange(a, b), [[text.slice(0, seam), ""], [text.slice(seam), ""]]);
+    assign(b, "Split1", 8 - seam, "Tail", 8 - seam);
+    written(a.commands.joinRow("Split1", "C", seam === 2 ? " " : ""));
+    const rest = seam === 2 ? " c / de" : "c / de";
+    const before = [["ab" + rest, ""], ["f ghi", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "A", 2, "Next", 1);
+    const after = [["a", ""], ["b", "Next"], [rest, ""], ["f ghi", ""]];
     assert.deepEqual(exchange(a, b), after);
     written(b.commands.undo());
     assert.deepEqual(exchange(a, b), before);

@@ -399,6 +399,40 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     }
     return null;
   }
+  // why: after concurrent moves the visible split can include tails whose stored join names a different row.
+  // Only extend an intact chain inside the same uninterrupted split, never across a rejoin.
+  function visibleMembers(owner: string, last: string, parts: Set<T>, stored: Set<T> | null) {
+    const record = roots.beats.get(owner), from = record?.get(SPLIT_FROM);
+    if (typeof from !== "string" || stored && nativeJoinOf(record)) return stored;
+    const first = beats.get(owner), tail = beats.get(last);
+    if (!first || !tail) return stored;
+    const start = rows.indexOf(first), end = rows.indexOf(tail);
+    if (start >= end || stored && end - start < stored.size) return stored;
+    const members = new Set<T>();
+    let next = tail;
+    for (let i = end; i >= start; i--) {
+      const row = rows[i];
+      if (!row || parts.has(row)) continue;
+      if (row.block.kind !== "b") return stored;
+      if (row !== tail) {
+        const beat = roots.beats.get(next.block.id), join = nativeJoinOf(beat);
+        if (!join || !empty(next.block.id)) return stored;
+        if (join.into !== row.block.id && join.tailOf !== from) {
+          const prefix = visualPrefixOf(beat?.get(VISUAL_PREFIX));
+          if (prefix?.owner !== from || prefix.kind === "start") return stored;
+        }
+      }
+      members.add(row);
+      next = row;
+    }
+    if (stored && (members.size <= stored.size || [...stored].some(row => !members.has(row)))) return stored;
+    let later: T | undefined;
+    for (const row of members) {
+      if (later) overlap.set(later.block.id, row.block.id);
+      later = row;
+    }
+    return members;
+  }
   // why: a later join lives before the Visual in storage. Once divided, its boundaries travel with it to the suffix.
   for (const [key, group] of groups) {
     const start = group.find(({ prefix }) => prefix.kind === "start");
@@ -465,13 +499,27 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     if (split >= at) continue;
     if (above >= split) {
       if (into === row) continue;
+      // why: a move can leave an old cut attached to this split in the displayed row only.
+      const owner = parents.get(row), first = owner && beats.get(owner);
+      const cut = visualPrefixOf(roots.beats.get(source)?.get(VISUAL_PREFIX));
+      if (first && cut?.kind === "cut" && parents.get(first) === cut.owner) {
+        const start = rows.indexOf(first);
+        if (start < split && rows.slice(start + 1, at).every(part => parents.get(part) === owner)) {
+          rows.splice(start + 1, 0, ...rows.splice(at, 1));
+          joinedAfter.set(source, first.block.id);
+          continue;
+        }
+      }
       // why: rejoining a split can put several empty tails below a later cut in reverse order.
-      if (!join?.tailOf) continue;
+      if (!join) continue;
+      const earlier = !join.tailOf && owner && parents.get(member) === owner && roots.beats.get(source)?.get(SPLIT_SOURCE);
+      if (!join.tailOf && !Array.isArray(earlier)) continue;
       const pending = new Set<T>([member]);
       let previous = into, index = above;
       while (index > split && !pending.has(previous)) {
         const link = nativeJoinOf(roots.beats.get(previous.block.id));
-        if (link?.tailOf !== join.tailOf || !empty(previous.block.id)) break;
+        if (!link || link.tailOf !== join.tailOf || !empty(previous.block.id)) break;
+        if (Array.isArray(earlier) && !earlier.includes(previous.block.id)) break;
         const next = beats.get(link.into);
         if (!next) break;
         pending.add(previous);
@@ -484,6 +532,36 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     }
     const count = join ? emptyTailsBefore(member, join.into, join.tailOf).length : 0;
     rows.splice(above + 1, 0, ...rows.splice(at - count, count + 1));
+  }
+  // why: after a split races a rejoin, another split above can interleave the tails of the two rows.
+  // Only separate intact chains when the lower row continues on the far side of the interruption.
+  let checked: T | undefined;
+  for (const { row } of splits) {
+    if (row === checked) continue;
+    checked = row;
+    const parent = parents.get(row);
+    if (!parent || !splitParents.has(parent)) continue;
+    const original = beats.get(parent), upper = original && parents.get(original);
+    if (!upper || !nativeJoinOf(roots.beats.get(parent))) continue;
+    const i = rows.indexOf(row), previous = rows[i - 1], next = rows[i + 1];
+    if (!previous || !next || next.block.kind !== "b") continue;
+    const first = nativeJoinOf(roots.beats.get(next.block.id));
+    if (first?.tailOf !== upper || first.into !== previous.block.id) continue;
+    const before: T[] = [], after = [row];
+    let end = i + 1, above = previous.block.id, below = row.block.id;
+    for (let part = rows[end]; part && part.block.kind === "b"; part = rows[++end]) {
+      const id = part.block.id, link = nativeJoinOf(roots.beats.get(id));
+      if (link?.tailOf === upper && link.into === above && empty(id)) {
+        above = id;
+        before.push(part);
+      } else if (link?.tailOf === parent && link.into === below) {
+        below = id;
+        after.push(part);
+      } else break;
+    }
+    if (after.length > 1 && after.at(-1) === rows[end - 1]) {
+      rows.splice(i, end - i, ...before, ...after);
+    }
   }
   const cutOwners = new Map<T, string>();
   for (const group of groups.values()) {
@@ -502,7 +580,9 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     const cut = group.find(({ prefix }) => prefix.kind === "cut");
     if (!cut || !start && (beats.has(cut.prefix.root) || !nativeJoinOf(roots.beats.get(cut.row.block.id)))) continue;
     const { owner, last } = cut.prefix;
-    const members = originalMembers(owner, last), parts = new Set(group.map(item => item.row));
+    const parts = new Set(group.map(item => item.row));
+    const stored = originalMembers(owner, last);
+    const members = start && owner !== last ? visibleMembers(owner, last, parts, stored) : stored;
     if (!members || !empty(owner, true)) continue;
     const first = beats.get(owner), tail = beats.get(last), index = rows.indexOf(cut.row);
     const interleaved = first && tail && rows.indexOf(first) < index && index < rows.indexOf(tail) &&
