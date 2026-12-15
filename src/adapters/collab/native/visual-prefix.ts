@@ -242,6 +242,10 @@ function dividedRejoin<T extends Positioned>(roots: VisualRoots, chains: Set<Cha
   if (!parent || parts.some(chain => chain.some(row => row.rank !== parent[0].rank))) return;
   const children = parts.filter(chain => chain !== parent);
   if (children.some(chain => record(chain)?.get(SPLIT_FROM) !== parent[0].block.id)) return;
+  if (children.length === 2) {
+    const pieces = splitPieces(roots, parent, children);
+    if (pieces) return parent.concat(pieces);
+  }
   // why: a split marker can precede its own head in storage. The original rejoined row gives the
   // source order when both boundaries carry a member, otherwise the heads retain their marker order.
   const source = (chain: Chain<T>) => {
@@ -253,6 +257,31 @@ function dividedRejoin<T extends Positioned>(roots: VisualRoots, chains: Set<Cha
     return left >= 0 && right >= 0 && left !== right ? left - right : a[0].index - b[0].index;
   });
   return parent.concat(...children);
+}
+
+function splitPieces<T extends Positioned>(roots: VisualRoots, parent: Chain<T>, children: Chain<T>[]) {
+  // why: concurrent cuts can both carry the same suffix. Its words follow the later caret even
+  // when Yjs places them on the earlier writer's marker. Each original member has its own marker order.
+  const order = new Map<T, number>(), positions = new Map(parent.map((row, i) => [row.block.id, i]));
+  for (const chain of children) {
+    const head = chain[0], sources: unknown = roots.beats.get(head.block.id)?.get(SPLIT_SOURCE) ?? [];
+    if (!Array.isArray(sources) || sources.length !== chain.length - 1) return;
+    let previous: T | undefined;
+    for (const [i, member] of parent.entries()) {
+      if (member.index < head.index && (!previous || member.index > previous.index)) {
+        previous = member;
+        order.set(head, i);
+      }
+    }
+    if (!previous) return;
+    for (const [i, tail] of chain.slice(1).entries()) {
+      const id: unknown = sources[i];
+      const source = typeof id === "string" ? positions.get(id) : undefined;
+      if (source === undefined || nativeJoinOf(roots.beats.get(tail.block.id))?.tailOf !== parent[0].block.id) return;
+      order.set(tail, source);
+    }
+  }
+  return children.flat().sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0) || a.index - b.index);
 }
 
 function assembleAdjacentChains<T extends Positioned>(rows: T[], positions: Map<T, number>,

@@ -2122,6 +2122,32 @@ for (const rev of [false, true]) {
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  for (const [cut, second, at] of [[1, "", 2], [1, "", 4], [2, " ", 4]] as const) {
+    check(`Concurrent Enter at 1 and ${at} divides a rejoined separator at both carets, cut=${cut}`, t => {
+      const [a, b] = setup(t, rev, ["ghij"]);
+      assign(a, "A", 1, "First");
+      written(a.commands.joinRow("A", "First1", " / "));
+      assign(a, "First1", cut, "Second");
+      const into = a.readRow("Second1")?.members.at(-1);
+      assert.ok(into);
+      written(a.commands.joinRow("First1", into, second));
+      const text = second ? "g  / hij" : "g / hij", label = "Second<br>First";
+      const before = [[text, label]];
+      assert.deepEqual(exchange(a, b), before);
+      assign(a, "Second1", 1, "Left", 1);
+      assign(b, "Second1", at, "Right", at);
+      const after = [["g", label], [text.slice(1, at), ""], [text.slice(at), ""]];
+      assert.deepEqual(exchange(a, b), after);
+      written(a.commands.undo());
+      assert.deepEqual(exchange(a, b), [[text.slice(0, at), label], [text.slice(at), ""]]);
+      written(b.commands.undo());
+      assert.deepEqual(exchange(a, b), before);
+      written(a.commands.redo());
+      assert.deepEqual(exchange(a, b), [["g", label], [text.slice(1), ""]]);
+      written(b.commands.redo());
+      assert.deepEqual(exchange(a, b), after);
+    });
+  }
   for (const [glue, cut, second, end] of [["", 2, "", 1], ["", 2, "", 3], [" / ", 2, " ", 2], [" ", 1, " ", 2]] as const) {
     check(`Dividing two rejoined Visuals at 1..${end} keeps the pieces ordered, cut=${cut}, glue=${glue}`, t => {
       const [a, b] = setup(t, rev, ["ghij"]);
