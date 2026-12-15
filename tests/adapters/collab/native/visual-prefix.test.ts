@@ -263,6 +263,65 @@ function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const from of [0, 2]) check(`Assigning across a rejoined Visual after peer moves, from=${from}`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " ");
+    assign(a, "A", 3, "Desk");
+    written(a.commands.joinRow("A", "Desk1", " "));
+    written(b.commands.moveBlocks([{ kind: "beat", id: "C" }], { kind: "beat", id: "A" }));
+    written(b.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "C" }));
+    const before = [["ghi", ""], ["abc  def", "Desk"]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "Desk1", from ? 4 : 5, "Part", from);
+    const parts = from ? [["ab", "Desk"], ["c ", "Part"], [" def", ""]] : [["abc  ", "Part"], ["def", "Desk"]];
+    const after = [["ghi", ""], ...parts];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+  check("Splitting a rejoin after Undo of simultaneous moves preserves the preceding row", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "C" }], { kind: "beat", id: "B" }));
+    assign(a, "B", 1, "First");
+    exchange(a, b);
+    for (const peer of [a, b]) written(peer.commands.moveBlocks([{ kind: "beat", id: "B" }], { kind: "beat", id: "First1" }));
+    exchange(a, b);
+    written((rev ? a : b).commands.undo());
+    assert.deepEqual(exchange(a, b), [["abc", ""], ["ghi", ""], ["d", "First"], ["ef", ""]]);
+    written(a.commands.joinRow("B", "First1", " "));
+    const before = [["abc", ""], ["ghi", ""], ["d ef", "First"]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "First1", 3, "Split", 3);
+    const after = [["abc", ""], ["ghi", ""], ["d e", "First"], ["f", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+  for (const direct of [false, true]) check(`Splitting the last part of a nested Visual stays above its owner, direct=${direct}`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "A", 6, "Mid", 2);
+    assign(a, "A", 1, "First");
+    written(a.commands.joinRow("A", "First1", " "));
+    assign(a, "First1", 2, "Top");
+    const lower = [["b", "First"], ["c / ", "Mid"], ["def ghi", ""]];
+    const before = [["a ", "Top"], ...lower];
+    assert.deepEqual(exchange(a, b), before);
+    if (direct) {
+      const point = b.anchorProjectedCaret("Top1", false, 1);
+      assert.ok(point);
+      written(b.commands.splitRow(point));
+    } else assign(b, "Top1", 1, "Split", 1);
+    const after = [["a", "Top"], [" ", ""], ...lower];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("Joining below a split cannot change the earlier Visuals or their text", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     assign(b, "A", 1, "First");
