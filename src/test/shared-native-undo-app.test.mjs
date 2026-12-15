@@ -631,6 +631,71 @@ for (const [view, type, field] of [
   }
 });
 
+for (const shared of [false, true]) for (const fromWriter of [false, true]) {
+  test(`A linked Visual comment moves only once between views, shared ${shared}, from Writer ${fromWriter}`, async t => {
+    const link = '<a href="https://example.org/clip" target="_blank" rel="noopener"><strong>bc</strong></a>';
+    const marked = '<span class="cmt-anchor" data-cmt="c1">' + link + '</span>';
+    const doc = migrateRows({ schema: 2, title: "Cut comment", paragraphsDecided: true,
+      rows: [{ id: "r1", audioText: "One", visualText: "A" + marked + "D" }, { id: "r2", audioText: "Two", visualText: "XY" }],
+      comments: [{ id: "c1", rowId: "r1", field: "visualText", anchorId: "c1", body: "Check", quotedText: "bc",
+        author: "Ann", createdAt: "2026-11-13T10:00:00.000Z", resolved: false, replies: [] }]
+    });
+    adoptReplacement(doc);
+    if (shared) {
+      assert.deepEqual(await hook.enterFrom(convertJoinHead(nativeBytes(doc)).state), { ok: true });
+      t.after(cleanSession);
+    }
+    const { clipboard, transfer } = visualClipboard();
+    const visual = (inWriter, id) => {
+      if (inWriter) writer(t).flow.openVisual(id);
+      const target = document.querySelector(inWriter ? ".wr-flow-visual-text" :
+        '#rows .cell-editable[data-id="' + id + '"][data-field="visualText"]');
+      target.focus();
+      return target;
+    };
+    async function check(source, destination, rowId) {
+      await flushed();
+      const current = hook.read();
+      assert.deepEqual(current.app.rows.map(row => row.visualText), [source, destination]);
+      assert.deepEqual(current.app.comments.map(c => [c.rowId, c.field, c.anchorId, c.body]), [[rowId, "visualText", "c1", "Check"]]);
+      if (shared) assert.deepEqual(current.app, current.peer);
+    }
+    const source = visual(fromWriter, "r1");
+    setCellSelection(source, 1, 3);
+    if (fromWriter && !shared) {
+      const show = t.mock.method(notices, "show", () => {});
+      const failed = new window.Event("cut", { bubbles: true, cancelable: true });
+      Object.defineProperty(failed, "clipboardData", { value: { setData(type) {
+        if (type === "text/plain") throw new Error("Clipboard unavailable");
+      } } });
+      assert.equal(source.dispatchEvent(failed), false);
+      assert.equal(show.mock.callCount(), 1);
+      await check("A" + marked + "D", "XY", "r1");
+      assert.deepEqual(cellSelection(source), { from: 1, to: 3 });
+    }
+    transfer(source, "copy");
+    assert.equal(clipboard.get("text/html"), link);
+    transfer(source, "cut");
+    assert.equal(clipboard.get("text/plain"), "bc");
+    assert.ok(clipboard.get("text/html").includes(marked));
+    await check("AD", "XY", "r1");
+    if (fromWriter) writerControls().closeWriter();
+    const target = visual(!fromWriter, "r2");
+    setCellSelection(target, 1, 1);
+    transfer(target, "paste");
+    const pasted = "X" + marked + "Y", repeated = link + pasted;
+    await check("AD", pasted, "r2");
+    assert.deepEqual(cellSelection(document.activeElement), { from: 3, to: 3 });
+    setCellSelection(document.activeElement, 0, 0);
+    transfer(document.activeElement, "paste");
+    await check("AD", repeated, "r2");
+    for (const [key, html, id] of [["z", pasted, "r2"], ["z", "XY", "r1"], ["y", pasted, "r2"], ["y", repeated, "r2"]]) {
+      assert.equal(press(document.activeElement, key), true);
+      await check("AD", html, id);
+    }
+  });
+}
+
 for (const backward of [true, false]) for (const across of [true, false]) {
   test("Split Audio copy while typing preserves selection " + JSON.stringify({ backward, across }), async t => {
     const rows = across ? [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }]

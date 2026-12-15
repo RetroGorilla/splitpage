@@ -183,6 +183,9 @@ script** until removed. Both **Production** and **Post** toolbars include
 
 Select words in **Split** or **Write** and click the comment button. Comments
 stay anchored as you edit and accept formatting, links, images and video links.
+When you cut all of a comment's words in a Split cell or a Write Visual and
+paste them into another such field in the same tab, the comment moves with
+the first paste. Pasting again copies just the formatted words.
 Manage threads in **Beat ▸ Comments** (or **Comments** on phones): jump to
 beats, reply, **Resolve**, **Assign**, or filter Open, Resolved or All. Panel
 sort order never changes export order.

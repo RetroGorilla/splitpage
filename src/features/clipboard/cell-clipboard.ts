@@ -271,6 +271,17 @@ export function readCellPaste(html: unknown, text: unknown, nonce: string | null
   return cellFromClipboard(html, text, { ...options, nonce, hasComment });
 }
 
+export function visualPasteComments(html: string, runs: readonly Run[], rowId: string | null, rest: readonly Run[]) {
+  if (!commentIds(runs).length) return { runs };
+  const nonce = cutNonce;
+  if (!nonce || cutNonceIn(html) !== nonce) return { runs: stripComments(runs) };
+  const target = { rowId, field: "visualText", rest };
+  return {
+    runs: normalizeCell(runs, { hasComment: id => commentAnchoredAs(id) && !anchoredInText(id, target) }),
+    consume: () => { if (cutNonce === nonce) cutNonce = null; }
+  };
+}
+
 function liveCellHtml(cellEl: Element) {
   let html = cellEl.innerHTML;
   if (html.indexOf("\u200B") !== -1) html = html.replace(/\u200B/g, "");

@@ -72,6 +72,11 @@ export interface FlowWriterPorts {
   readonly visualLeave?: (cell: HTMLElement, reason: "close" | "history") => void;
   readonly visualKeydown?: (event: KeyboardEvent, cell: HTMLElement) => boolean;
   readonly visualPasteTags?: (runs: readonly Run[]) => readonly Run[];
+  readonly visualClipboard?: {
+    readonly copy: (event: ClipboardEvent, cell: HTMLElement, cut: boolean) => boolean;
+    readonly comments: (html: string, runs: readonly Run[], rowId: string | null, rest: readonly Run[]) =>
+      { runs: readonly Run[]; consume?: () => void };
+  };
   readonly clipboard?: SurfacePorts["clipboard"];
   readonly insertionSession?: SurfacePorts["insertionSession"];
   readonly nativeHeadingCandidate?: (beat: string) => boolean;

@@ -43,6 +43,7 @@ import { pictures } from "./ports/pictures.ts";
 import { currentPlainTags } from "./plain-tags.ts";
 import { currentWhoList } from "./who-list.ts";
 import { mountFlowClipboardRoutes } from "../../features/clipboard/routes.ts";
+import { copyFromCell, visualPasteComments } from "../../features/clipboard/cell-clipboard.ts";
 import { copyFlowClipboard, pasteFlowClipboard } from "../../features/clipboard/flow-clip.ts";
 import { randomHexBytes } from "../../adapters/identity/ids.ts";
 import { migrateRows } from "../document-ports.ts";
@@ -139,6 +140,7 @@ export function mountWriterRuntimeFeature() {
             closeFind: () => { actions.invoke("find", "button", "close"); },
             pictures,
             visualBeforeWrite: cell => currentPlainTags()?.beforeWrite(cell) ?? null,
+            ...(!sharedSession() ? { visualClipboard: { copy: copyFromCell, comments: visualPasteComments } } : {}),
             visualPasteTags: runs => sharedSession() ? runs : pastedTagWords(runs, documentReader.current()?.productionTags ?? []),
             visualDrafting: cell => currentPlainTags()?.draftingOccurrence(cell) ?? false,
             visualInput: (event, cell) => {

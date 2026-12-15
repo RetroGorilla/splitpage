@@ -28,7 +28,8 @@ export interface FlowVisualBoxPorts {
   readonly notice: (text: string) => void;
   readonly undo: (dir: "undo" | "redo") => void;
   readonly breakTyping: () => void;
-  readonly paste: (cell: HTMLElement, data: Pick<DataTransfer, "getData">) => boolean;
+  readonly copy?: (event: ClipboardEvent, cell: HTMLElement, cut: boolean) => boolean;
+  readonly paste: (cell: HTMLElement, data: Pick<DataTransfer, "getData">, first?: boolean) => boolean | (() => void);
 }
 
 export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
@@ -74,17 +75,17 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
 
   function rowOf(id: string): FlowRow | undefined { return ports.doc().rows.find(row => row.id === id); }
 
-  function save(): void {
-    if (!target || !dirty || !ports.current() || composing || ports.blocked()) return;
+  function save(): boolean {
+    if (!target || !dirty || !ports.current() || composing || ports.blocked()) return false;
     dirty = false;
-    if (ports.drafting?.(cell)) return;
+    if (ports.drafting?.(cell)) return false;
     let next: FlowRange | null;
     saving = true;
     try { next = first && saveSelection ? saveSelection(cell.innerHTML) : ports.save(target, cell.innerHTML, first); }
     finally { saving = false; }
     if (!next || next.head.kind !== "beat") {
       if (saveSelection) close(false);
-      return;
+      return false;
     }
     target = next;
     first = false;
@@ -92,6 +93,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     cell.removeAttribute("data-visual-selection");
     cell.dataset.id = next.head.rowId;
     shownHtml = rowOf(next.head.rowId)?.visualText ?? "";
+    return true;
   }
 
   function rejected(): boolean {
@@ -279,13 +281,32 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
 
   function onCompositionStart(): void { composing = true; }
   function onCompositionEnd(): void { composing = false; save(); refresh(); }
+  function onCopy(event: ClipboardEvent): void {
+    if (!ports.copy || event.defaultPrevented || !target || first || !cell.querySelector(".cmt-anchor")) return;
+    const cut = event.type === "cut";
+    if (cut && (composing || !ports.current() || ports.blocked() || ports.drafting?.(cell))) { event.preventDefault(); return; }
+    let copied: boolean;
+    try { copied = ports.copy(event, cell, cut); }
+    catch (error) {
+      if (event.defaultPrevented) throw error;
+      event.preventDefault();
+      ports.notice("Could not copy the selected text.");
+      return;
+    }
+    if (copied && cut && target?.head.kind === "beat") {
+      shownHtml = rowOf(target.head.rowId)?.visualText ?? "";
+      refresh();
+    }
+  }
   function onPaste(event: ClipboardEvent): void {
     event.preventDefault();
     event.stopPropagation();
     if (rejected()) return;
-    if (!event.clipboardData || !ports.paste(cell, event.clipboardData)) return;
+    if (!event.clipboardData) return;
+    const pasted = ports.paste(cell, event.clipboardData, first);
+    if (!pasted) return;
     dirty = true;
-    save();
+    if (save() && typeof pasted === "function") pasted();
   }
   function onDrop(event: Event): void { event.preventDefault(); event.stopPropagation(); }
   function keepSelection(event: Event): void { event.preventDefault(); }
@@ -304,6 +325,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
   const listeners: [EventTarget, string, EventListener][] = [
     [cell, "input", onInput], [cell, "keydown", onKeydown as EventListener], [cell, "beforeinput", onBeforeInput],
     [cell, "compositionstart", onCompositionStart], [cell, "compositionend", onCompositionEnd],
+    [cell, "copy", onCopy as EventListener], [cell, "cut", onCopy as EventListener],
     [cell, "paste", onPaste as EventListener], [cell, "drop", onDrop],
     [button, "mousedown", keepSelection], [button, "click", onButton], [note, "mousedown", keepSelection], [note, "click", onNote],
     [closeButton, "click", onClose], [doc, "mousedown", outside], [window, "resize", refreshOnEvent]
