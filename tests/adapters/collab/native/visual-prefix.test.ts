@@ -376,6 +376,53 @@ function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  check("Moving a split past its sibling keeps the next assignment together after rejoining", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "A", 3, "Split", 3);
+    assign(a, "A", 2, "Next", 1);
+    const upper = [["a", ""], ["b", "Next"]];
+    assert.deepEqual(exchange(a, b), [...upper, ["c", ""], [" / def ghi", ""]]);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "Next2" }], null));
+    assert.deepEqual(exchange(a, b), [...upper, [" / def ghi", ""], ["c", ""]]);
+    const last = b.readRow("Split1")?.members.at(-1);
+    assert.ok(last);
+    written(b.commands.joinRow("Next2", last, " "));
+    const before = [...upper, [" / def ghi c", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(a, "Split1", 8, "Last", 5);
+    const after = [...upper, [" / de", ""], ["f g", "Last"], ["hi c", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+
+  for (const seam of [2, 4, 6]) for (const above of [false, true]) {
+    check("Move a Visual's remainder past a concurrent split, seam=" + seam + ", above=" + above, t => {
+      const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+      written(a.commands.joinRow("C", "B", " "));
+      assign(a, "A", seam, "Split", seam);
+      exchange(a, b);
+      assign(b, "Split1", 8 - seam, "Tail", 8 - seam);
+      const last = a.readRow("A")?.members.at(-1);
+      assert.ok(last);
+      written(a.commands.joinRow("Split1", last, seam === 2 ? " " : ""));
+      exchange(a, b);
+      assign(b, "A", 2, "Next", 1);
+      const top = [["a", ""], ["b", "Next"]], middle = [seam === 2 ? " c / de" : "c / de", ""], end = ["f ghi", ""];
+      const before = [...top, middle, end];
+      assert.deepEqual(exchange(a, b), before);
+      written(a.commands.moveBlocks([{ kind: "beat", id: "Next2" }], above ? { kind: "beat", id: "A" } : null));
+      const after = above ? [middle, ...top, end] : [...top, end, middle];
+      assert.deepEqual(exchange(a, b), after);
+      written(a.commands.undo());
+      assert.deepEqual(exchange(a, b), before);
+      written(a.commands.redo());
+      assert.deepEqual(exchange(a, b), after);
+    });
+  }
   check("Typing at the same boundary as Enter survives both writers' history", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     written(a.commands.joinRow("C", "B", " "));

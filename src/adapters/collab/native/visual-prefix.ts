@@ -365,12 +365,28 @@ interface SplitSource<T> {
   readonly previous: string | undefined;
 }
 
-function splitSourceOrder<T extends Positioned>(splits: SplitSource<T>[]) {
-  if (splits.length < 2) return splits;
+function splitSourceOrder<T extends Positioned>(roots: VisualRoots, splits: SplitSource<T>[], parents: Map<T, string>, beats: Map<string, T>) {
+  if (!splits.length) return splits;
   const pending = new Map<string, SplitSource<T>[]>();
   for (const split of splits) {
     const id = split.row.block.id, group = pending.get(id) ?? [];
     group.push(split);
+    pending.set(id, group);
+  }
+  // why: moving one cut away can strand the original empty members below a sibling that still divides
+  // the same row. Resolve the sibling's own sources first so a peer's rejoin keeps its reading order.
+  const attached = new Map<string, T>();
+  for (const [row, owner] of parents) {
+    const head = beats.get(owner);
+    if (!head || head.rank !== row.rank || attached.has(owner)) continue;
+    const record = roots.beats.get(row.block.id);
+    if (record?.get(SPLIT_FROM) === owner && !nativeJoinOf(record)) attached.set(owner, row);
+  }
+  for (const split of splits) {
+    const owner = parents.get(split.row), sibling = owner && attached.get(owner);
+    if (!sibling || sibling.rank === split.row.rank || roots.beats.get(split.row.block.id)?.get(SPLIT_FROM) !== owner) continue;
+    const id = sibling.block.id, group = pending.get(id) ?? [];
+    group.push({ ...split, row: sibling });
     pending.set(id, group);
   }
   // why: a new cut can sort above the older split it uses. Resolve that source first, visiting each
@@ -643,7 +659,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     groups.delete(key);
   }
   // why: a split takes its rank from the text it divides. Only empty members carrying the old Visual move back up.
-  for (const { row, source, previous: preceding } of splitSourceOrder(splits)) {
+  for (const { row, source, previous: preceding } of splitSourceOrder(roots, splits, parents, beats)) {
     const member = beats.get(source), join = nativeJoinOf(roots.beats.get(source));
     const into = join && beats.get(overlap.get(source) ?? join.into);
     if (!member || !into || !empty(source)) continue;
@@ -665,6 +681,12 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
       const owner = parents.get(row), first = owner && beats.get(owner);
       if (first && parents.get(first) === join.tailOf) {
         let end = rows.indexOf(first);
+        // why: rejoining a moved sibling can leave an empty tail pointing past the new cut.
+        if (above >= split && end < split && parents.get(into) === join.tailOf &&
+            into.rank !== member.rank && first.rank === row.rank) {
+          rows.splice(split, 0, ...rows.splice(at, 1));
+          continue;
+        }
         while (end + 1 < split) {
           const part = rows[end + 1], prior = rows[end];
           if (!part || !prior || parents.get(part) !== join.tailOf) break;
