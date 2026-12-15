@@ -220,6 +220,23 @@ function setup(t: TestContext, reverse: boolean, words: string[], glue?: string,
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const from of [0, 1]) check(`A Visual from ${from} after simultaneous middle cuts leaves no extra row`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def"], " / ", ["VA", "VB"]);
+    assign(a, "A", 4, "Desk", 1);
+    assign(b, "A", 7, "Window", 1);
+    const [empty, full] = rev ? ["Window", "Desk"] : ["Desk", "Window"];
+    const head = [["a", "VA<br>VB"], ["", empty]], tail = [["/ d", ""], ["ef", ""]];
+    const both = [...head, ["bc ", full], ...tail];
+    assert.deepEqual(exchange(a, b), both);
+    assign(b, full + "1", 2, "Lamp", from);
+    const middle = from ? [["b", full], ["c", "Lamp"], [" ", ""]] : [["bc", "Lamp"], [" ", full]];
+    const divided = [...head, ...middle, ...tail];
+    assert.deepEqual(exchange(a, b), divided);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), both);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), divided);
+  });
   for (const glue of ["", " ", " / "]) for (const third of [false, true]) {
     check(`A middle Visual ending before a join keeps the original Visuals together, glue ${JSON.stringify(glue)}, third ${third}`, t => {
       const [a, b] = setup(t, rev, third ? ["abc", "def", "ghi"] : ["abc", "def"], glue, ["VA", "VB", "VC"]);

@@ -257,6 +257,18 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     }
   }
   const rejoined = new Map<string, NativeRejoinedPrefix>(), divided: DividedVisual<T>[] = [];
+  // why: concurrent splits can leave empty tails on the same row even when their joins name different beats.
+  function emptyTailsBefore(member: T, into: string, tailOf?: string): T[] {
+    if (!tailOf) return [];
+    const tails: T[] = [];
+    for (let i = rows.indexOf(member) - 1; i >= 0; i--) {
+      const row = rows[i];
+      if (!row || row.rank !== member.rank || row.block.kind !== "b" || row.block.id === into ||
+          nativeJoinOf(roots.beats.get(row.block.id))?.tailOf !== tailOf || !empty(row.block.id)) break;
+      tails.push(row);
+    }
+    return tails;
+  }
   function originalMembers(owner: string, last: string) {
     const members = new Set<T>();
     let current = beats.get(last);
@@ -265,6 +277,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
       if (current.block.id === owner) return members;
       if (!empty(current.block.id)) break;
       const join = nativeJoinOf(roots.beats.get(current.block.id));
+      if (join) for (const tail of emptyTailsBefore(current, join.into, join.tailOf)) members.add(tail);
       current = join ? beats.get(overlap.get(current.block.id) ?? join.into) : undefined;
     }
     return null;
@@ -330,8 +343,8 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     const at = rows.indexOf(member), above = rows.indexOf(into);
     const split = rows.indexOf(row);
     if (above >= split || split >= at) continue;
-    rows.splice(at, 1);
-    rows.splice(above + 1, 0, member);
+    const count = join ? emptyTailsBefore(member, join.into, join.tailOf).length : 0;
+    rows.splice(above + 1, 0, ...rows.splice(at - count, count + 1));
   }
   const cutOwners = new Map<T, string>();
   for (const group of groups.values()) {
