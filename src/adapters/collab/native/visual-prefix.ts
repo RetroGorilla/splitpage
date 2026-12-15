@@ -135,9 +135,16 @@ function placeDividedChains<T extends Positioned>(roots: VisualRoots, chains: Se
         // A split made after the rejoin carries the original owner with it.
         const seam = parent.findIndex(row => row.block.id === prefix.owner);
         const suffix = siblings.findIndex(chain => (origin.get(chain) ?? -1) >= seam);
-        const carried = siblings.findLastIndex(chain => {
+        const carried = siblings.findLastIndex((chain, index) => {
           const sources: unknown = roots.beats.get(chain[0].block.id)?.get(SPLIT_SOURCE);
-          return Array.isArray(sources) && sources.includes(prefix.owner);
+          if (!Array.isArray(sources)) return false;
+          if (sources.includes(prefix.owner)) return true;
+          // why: a selection ending at the rejoined cut can carry its marker instead of the owner.
+          // Only a split above the suffix can prove that it already included the rejoin.
+          return index < suffix && sources.some(id => {
+            const marker = typeof id === "string" && visualPrefixOf(roots.beats.get(id)?.get(VISUAL_PREFIX));
+            return marker && marker.kind === "cut" && marker.root === root && marker.owner === prefix.owner;
+          });
         });
         if (suffix > carried + 1) siblings.push(...siblings.splice(carried + 1, suffix - carried - 1));
       }

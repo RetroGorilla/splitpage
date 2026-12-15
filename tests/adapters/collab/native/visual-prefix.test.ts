@@ -1823,6 +1823,22 @@ for (const rev of [false, true]) {
     written(b.commands.removeRows(["E"]));
     assert.deepEqual(exchange(a, b), [["abc def / ghi jXkl", ""]]);
   });
+  for (const from of [1, 2, 3]) check(`A Visual from ${from} through the first separator space stays above the suffix`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def"], " / ");
+    assign(a, "A", 4, "First");
+    const last = a.readRow("First1")?.members.at(-1);
+    assert.ok(last);
+    written(a.commands.joinRow("A", last, ""));
+    const before = [["abc / def", "First"]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "First1", 4, "Next", from);
+    const after = [["abc".slice(0, from), "First"], ["abc ".slice(from), "Next"], ["/ def", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const extra of [false, true]) check(`Rejoining the cut of a moved Visual stays below the first letter, extra=${extra}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def"], " / ");
     assign(b, "A", 1, "Top", 1);
