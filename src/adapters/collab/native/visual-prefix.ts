@@ -208,7 +208,9 @@ function placeDividedChains<T extends Positioned>(roots: VisualRoots, chains: Se
       }
     }
     // why: another assignment cuts the remainder after the previous Visual, even when its marker sorts first.
-    const previous = previousPrefix(roots, prefix);
+    // why: a selection inside a rejoined Visual starts after that Visual's own predecessor.
+    const outer = split && prefix.owner === root ? visualPrefixOf(roots.beats.get(root)?.get(VISUAL_PREFIX)) : null;
+    const previous = previousPrefix(roots, prefix) ?? (outer?.kind === "start" ? previousPrefix(roots, outer) : null);
     const last = previous && byHead.get(previous)?.at(-1);
     const slot = last ? after.indexOf(last) + 1 : 0;
     placed.set(target, slot ? after.slice(0, slot).concat(before, after.slice(slot)) : before.concat(after));

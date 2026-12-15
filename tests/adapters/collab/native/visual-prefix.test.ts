@@ -1823,6 +1823,23 @@ for (const rev of [false, true]) {
     written(b.commands.removeRows(["E"]));
     assert.deepEqual(exchange(a, b), [["abc def / ghi jXkl", ""]]);
   });
+  for (const end of [1, 2]) check(`Reassigning 0..${end} on the second rejoined Visual keeps the first above it`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def"], " / ");
+    assign(a, "A", 1, "One");
+    assign(a, "A", 5, "Space", 2);
+    assign(a, "A", 1, "Two");
+    written(a.commands.joinRow("A", "Two1", " "));
+    const text = "b c", rest = [[" / ", "Space"], ["def", ""]];
+    const before = [["a", "One"], [text, "Two"], ...rest];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "Two1", end, "Next");
+    const after = [["a", "One"], [text.slice(0, end), "Next"], [text.slice(end), "Two"], ...rest];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("Moving a concurrent split after its source keeps the peer's joined narration", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", ""], " / ");
     written(b.commands.joinRow("C", "B", " "));
