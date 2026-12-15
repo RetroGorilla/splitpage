@@ -285,7 +285,17 @@ function orderDividedRows<T extends Positioned>(roots: VisualRoots, ranked: read
         shared.add(previous);
         shared.add(group);
       } else claimed.set(member, group);
-      for (const child of byParent.get(member.block.id) ?? []) group.members.add(child);
+      for (const child of byParent.get(member.block.id) ?? []) {
+        // why: a previous Visual on the same words may now belong to a different joined row.
+        // Grouping it with this rejoin can put a later selection above the words it follows.
+        if (member.block.id === group.owner && child.block.id !== group.root) {
+          const record = roots.beats.get(child.block.id), link = nativeJoinOf(record);
+          const prior = link && beats.get(link.into);
+          if (prior && !group.members.has(prior) && rows[(positions.get(child) ?? 0) - 1] === prior &&
+              visualPrefixOf(record?.get(VISUAL_PREFIX))?.kind === "start") continue;
+        }
+        group.members.add(child);
+      }
     }
   }
   for (const group of candidates) {

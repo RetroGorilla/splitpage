@@ -696,6 +696,32 @@ for (const rev of [false, true]) {
     written(a.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  for (const from of [0, 1]) check("An earlier Visual joined elsewhere leaves the new selection in place, from=" + from, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi", "end"], " / ");
+    assign(a, "A", 1, "First");
+    written(a.commands.moveBlocks([{ kind: "beat", id: "First1" }], { kind: "beat", id: "D" }));
+    written(a.commands.joinRow("First1", "C", " "));
+    assign(a, "A", 1, "Second");
+    written(a.commands.joinRow("A", "Second1", " "));
+    exchange(a, b);
+    assign(b, "C", 1, "Third");
+    const below = [["g", "Third"], ["hi a", "First"], ["end", ""]];
+    const before = [["b c / def", "Second"], ...below];
+    assert.deepEqual(exchange(a, b), before);
+    assign(a, "Second1", from + 1, "Next", from);
+    const upper = from ? [["b", "Second"], [" ", "Next"], ["c / def", ""]] : [["b", "Next"], [" c / def", "Second"]];
+    const after = [...upper, ...below];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    const joined = [["ghi a", "First"], ["end", ""]];
+    assert.deepEqual(exchange(a, b), [...upper, ...joined]);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), [["b c / def", "Second"], ...joined]);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const visual of [false, true]) check("An empty tail from the upper split stays out of the lower row, visual=" + visual, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
     written(a.commands.joinRow("C", "B", " "));
