@@ -14,7 +14,7 @@ import type { SceneDocument } from "../../core/document/scenes.ts";
 import { titleInsertion } from "../../core/document/file-title.ts";
 import { enterSharedDocument } from "../../core/migrate.ts";
 import { brollMarkerLines, brollNameJoins } from "../../core/production/broll.ts";
-import { beatPos, enterAt, enterInHeading, HEADING_MARKER, headingPos, inlineMarkdown, isCollapsed, lineBreakAt, orderedRange, pasteText, replaceRange, setMarkAcross, startsParagraph, withinOneBeat } from "../../core/flow/flow.ts";
+import { backspaceAt, beatPos, deleteForwardAt, enterAt, enterInHeading, HEADING_MARKER, headingPos, inlineMarkdown, isCollapsed, lineBreakAt, orderedRange, pasteText, replaceRange, setMarkAcross, startsParagraph, withinOneBeat } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
@@ -2030,6 +2030,13 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const a = scriptCellOf(upper.audioText), b = scriptCellOf(lower.audioText);
     const length = cellLength(a);
     if (caret.offset !== (direction === -1 ? 0 : length)) { session.refuse(STALE); return; }
+    if (caret.surface === writerNarration && lower.paragraphStart) {
+      const at = beatPos(caret.beat, caret.offset);
+      applyWriterFlow({ anchor: at, head: at }, (doc, ports) => direction === -1
+        ? backspaceAt(doc, at, ports, { tick: "delete" })
+        : deleteForwardAt(doc, at, ports));
+      return;
+    }
     const blank = [direction === -1 ? lower : upper, direction === -1 ? upper : lower]
       .find(row => isBlankBeat(doc, row, { cellOf: scriptCellOf }));
     if (blank) {

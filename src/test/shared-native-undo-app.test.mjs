@@ -3425,6 +3425,35 @@ test("Writer: a co-writer's text in the next beat survives starting and undoing 
   assert.equal(show.mock.callCount(), 0);
 });
 
+for (const backward of [true, false]) for (const upgraded of [true, false]) {
+  const key = backward ? "Backspace" : "Delete";
+  test("Writer: " + key + " clears a paragraph break without joining the beats" + (upgraded ? " after upgrade" : ""), async t => {
+    const rows = [{ id: "r1", audioText: "Hello" }, { id: "r2", audioText: "World", paragraphStart: true, visualText: "Lamp" }];
+    const show = await enter(t, rows, undefined, undefined, upgraded), view = writer(t);
+    const id = backward ? "r2" : "r1", offset = backward ? 0 : 5;
+    const check = async (paragraph, text) => {
+      await Promise.resolve();
+      const { app, peer } = hook.read();
+      assert.deepEqual(peer, app);
+      assert.deepEqual(app.rows.map(row => [row.id, row.audioText, row.visualText, !!row.paragraphStart]),
+        [["r1", "Hello", "", false], ["r2", text, "Lamp", paragraph]]);
+      assert.deepEqual(view.at(), [id, offset, offset]);
+    };
+    view.caret(id, offset);
+    await check(true, "World");
+    if (upgraded) assert.equal(press(root(), key, { ctrlKey: false }), true);
+    else assert.equal(beforeInput(root(), backward ? "deleteContentBackward" : "deleteContentForward"), true);
+    await check(false, "World");
+    assert.equal(hook.nativePeer.type("r2", 5, "!").kind, "written");
+    await Promise.resolve();
+    assert.equal(press(root(), "z"), true);
+    await check(true, "World!");
+    assert.equal(press(root(), "y"), true);
+    await check(false, "World!");
+    assert.equal(show.mock.callCount(), 0);
+  });
+}
+
 for (const repeatEnter of [true, false]) {
   test("Writer: " + (repeatEnter ? "second Enter between beats starts the following paragraph as in standalone" : "Enter over Wo deletes and starts a paragraph as in standalone"), async t => {
     adoptReplacement(migrateRows({ title: "Standalone paragraph", rows: twoBeats, paragraphsDecided: true }));
