@@ -2285,21 +2285,30 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const id = heading.getAttribute("data-scene") ?? "";
     const control = writerControls()?.writerFlowControl(), emptied = emptiedEntry(id);
     const doc = native.document(), scene = scenesInOrder(doc)?.find(item => item.id === id), previousName = storedSceneName(doc, id);
-    const selection = cellSelection(heading);
+    const selection = readSelection(heading, document.getSelection());
     if (!scene || !selection || !heading.isConnected || previousName === null || heading.textContent !== (emptied?.shown ?? previousName)) {
       session.refuse(STALE);
       return;
     }
     if (emptied && remove) { removeEmptiedHeading(id, "above"); return; }
     const target = { beat: id, cell: "name" } as const;
-    const before = native.commands.anchorText(target, emptied ? 0 : selection.from, emptied ? 0 : selection.to);
-    if (before.kind === "refused") { session.refuse(before.reason); return; }
+    const anchor = emptied ? 0 : selection.anchor, head = emptied ? 0 : selection.head;
+    let before: NativeUndoSelectionInput;
+    if (anchor > head) {
+      const directed = writerSelection({ anchor: headingPos(id, anchor), head: headingPos(id, head) });
+      if (!directed) { session.refuse(STALE); return; }
+      before = directed;
+    } else {
+      const range = native.commands.anchorText(target, anchor, head);
+      if (range.kind === "refused") { session.refuse(range.reason); return; }
+      before = range.range;
+    }
     if (remove) {
       const index = doc.rows.findIndex(row => row.id === scene.firstSceneId);
       const previous = doc.rows[index - 1];
       const beat = previous?.id ?? scene.firstSceneId, offset = previous ? cellLength(scriptCellOf(previous.audioText)) : 0;
       const point = native.narrationCaret(beat, offset);
-      const step = native.commands.removeHeading.withSelection(before.range, id);
+      const step = native.commands.removeHeading.withSelection(before, id);
       if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
       if (step.result.kind === "unchanged") return;
       step.recordAfter(point && caretAnchor(point.beat, point.offset));
@@ -2331,7 +2340,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (emptied) { nameEmptiedHeading(id, emptied.range, name, offset, previousName.length); return; }
     const edit = native.commands.anchorText(target, range.from, range.to);
     if (edit.kind === "refused") { session.refuse(edit.reason); return; }
-    const step = native.commands.renameHeading.withSelection(before.range, edit.range, text);
+    const step = native.commands.renameHeading.withSelection(before, edit.range, text);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
     const after = native.commands.anchorText(target, offset);

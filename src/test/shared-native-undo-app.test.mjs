@@ -4141,6 +4141,31 @@ test("Writer: copying a heading selection leaves the document, selection and und
   assert.equal(show.mock.callCount(), 0);
 });
 
+for (const backward of [false, true]) for (const input of ["deleteContentBackward", "insertText", "insertReplacementText"]) {
+  test(`Writer: ${input} in a heading restores both endpoints on Undo, backward ${backward}`, async t => {
+    const show = await enter(t, twoBeats, undefined, [{ id: "s1", name: "Title", firstSceneId: "r1" }], true);
+    const view = writer(t), at = offset => ({ kind: "heading", sceneId: "s1", offset });
+    const selection = backward ? { anchor: at(3), head: at(1) } : { anchor: at(1), head: at(3) };
+    const text = input === "deleteContentBackward" ? "" : "ab";
+    const after = { anchor: at(1 + text.length), head: at(1 + text.length) };
+    const check = async (name, range) => {
+      await flushed();
+      assert.equal(hook.read().app.sections[0].name, name);
+      assert.deepEqual(hook.read().app, hook.read().peer);
+      assert.deepEqual(view.flow.selection(), range);
+    };
+    view.flow.place(selection);
+    assert.deepEqual(view.flow.selection(), selection);
+    assert.equal(crossBeatInput(input, text || null), true);
+    await check("T" + text + "le", after);
+    assert.equal(press(root(), "z"), true);
+    await check("Title", selection);
+    assert.equal(press(root(), "y"), true);
+    await check("T" + text + "le", after);
+    assert.equal(show.mock.callCount(), 0);
+  });
+}
+
 test("Writer: middle-heading Enter and multiline paste keep the suffix and end Enter moves to narration", async t => {
   const show = await enter(t, twoBeats, undefined, [{ id: "s1", name: "Intro title", firstSceneId: "r1" }]);
   const view = writer(t), before = hook.read();
