@@ -376,6 +376,31 @@ function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  check("Reassigning a rejoined row keeps the next moved Visual below it", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi", "jkl"]);
+    assign(a, "A", 1, "First");
+    written(a.commands.joinRow("C", "B", " "));
+    exchange(a, b);
+    assign(b, "A", 1, "Second");
+    written(a.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "D" }));
+    exchange(a, b);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "First1" }], { kind: "beat", id: "A" }));
+    exchange(a, b);
+    assign(b, "B", 4, "Prefix");
+    const last = b.readRow("Prefix1")?.members.at(-1);
+    assert.ok(last);
+    written(b.commands.joinRow("B", last, ""));
+    const top = ["b", "Second"], rest = [["a", "First"], ["c", ""], ["jkl", ""]];
+    const before = [top, ["def ghi", "Prefix"], ...rest];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "Prefix1", 6, "Last", 3);
+    const after = [top, ["def", "Prefix"], [" gh", "Last"], ["i", ""], ...rest];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("Enter stays below a moved row with an older cut at a lower rank", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", "jkl"]);
     assign(a, "A", 1, "First");

@@ -356,6 +356,16 @@ function orderDividedRows<T extends Positioned>(roots: VisualRoots, ranked: read
   }
   if (attached.size) rows = rows.flatMap(row => attached.get(row) ?? [row]);
   if (!grouped.size) return rows;
+  // why: another Visual can move its cut past this entire run. Reorder the run in its visible position
+  // so the next unrelated row does not fill the slot the cut used to occupy.
+  const first = rows.findIndex(row => grouped.has(row)), start = ranked.findIndex(row => grouped.has(row));
+  if (first !== start && rows.slice(first, first + grouped.size).every(row => grouped.has(row))) {
+    const run = ranked.slice(start, start + grouped.size);
+    if (run.every(row => grouped.has(row))) {
+      const ordered = run.flatMap(row => placed.get(row) ?? []);
+      if (ordered.length === grouped.size) return rows.slice(0, first).concat(ordered, rows.slice(first + grouped.size));
+    }
+  }
   const others = rows.filter(row => !grouped.has(row)), result: T[] = [];
   let next = 0;
   for (const row of ranked) {
