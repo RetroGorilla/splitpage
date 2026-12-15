@@ -260,6 +260,36 @@ for (const shared of [false, true]) test("Writer: rejoining two nested Visuals k
   assert.deepEqual(view.at(), [id, 2, 2]);
 });
 
+for (const shared of [false, true]) test("Writer: joining the second Visual back leaves the first above it, shared=" + shared, async t => {
+  const { view, select, join, check } = await nestedVisuals(t, shared, ["abc", "def", "ghi"]);
+  await join(2);
+  await join(1);
+  select(0, 4, 5);
+  assignWriterVisual("Desk");
+  await join(1);
+  check([["abc d", "Desk"], ["ef ghi", ""]]);
+  select(0, 0, 3);
+  assignWriterVisual("Lamp");
+  await flushed();
+  select(1, 0, 1);
+  assignWriterVisual("Next");
+  await flushed();
+  const before = [["abc", "Lamp"], [" ", "Next"], ["d", "Desk"], ["ef ghi", ""]];
+  const after = [["abc", "Lamp"], [" d", "Next<br>Desk"], ["ef ghi", ""]];
+  check(before);
+  const id = hook.read().app.rows[1].id;
+  await join(2);
+  check(after);
+  assert.deepEqual(view.at(), [id, 1, 1]);
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  check(before);
+  assert.equal(press(root(), "y"), true);
+  await flushed();
+  check(after);
+  assert.deepEqual(view.at(), [id, 1, 1]);
+});
+
 async function rejoinedWriter(t) {
   const show = await enter(t, [{ id: "r1", audioText: "abc", visualText: "VA" }, { id: "r2", audioText: "def", visualText: "VB" }],
     native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"), undefined, true);

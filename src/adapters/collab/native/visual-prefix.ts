@@ -144,7 +144,12 @@ function placeDividedChains<T extends Positioned>(roots: NativeRoots, chains: Se
     const owner = byHead.get(prefix.owner) ??
       (split && parent !== chain && parent?.some(row => row.block.id === prefix.owner) ? parent : undefined);
     const target = owner && anchors.get(owner);
-    if (!owner || !target || head.rank < owner[0].rank || !owner.some(row => row.rank === head.rank)) continue;
+    if (!owner || !target || !owner.some(row => row.rank === head.rank)) continue;
+    if (head.rank < owner[0].rank) {
+      // why: the second Visual can rejoin the owner at a later rank while the first still precedes both.
+      const later = visualPrefixOf(roots.beats.get(owner[0].block.id)?.get(VISUAL_PREFIX));
+      if (!later || previousPrefix(roots, later) !== head.block.id) continue;
+    }
     const before = placed.get(at), after = placed.get(target);
     if (!before || !after) continue;
     // why: another assignment cuts the remainder after the previous Visual, even when its marker sorts first.
