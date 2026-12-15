@@ -2122,6 +2122,26 @@ for (const rev of [false, true]) {
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  for (const end of [1, 3]) check(`A new prefix above two rejoined Visuals stays first, end=${end}`, t => {
+    const [a, b] = setup(t, rev, ["ghi"]);
+    assign(a, "A", 1, "First");
+    written(a.commands.joinRow("A", "First1", " "));
+    assert.deepEqual(exchange(a, b), [["g hi", "First"]]);
+    assign(b, "First1", end, "Second");
+    const into = b.readRow("Second1")?.members.at(-1);
+    assert.ok(into);
+    written(b.commands.joinRow("First1", into, end === 1 ? "" : " "));
+    const rest = end === 1 ? " hi" : " h i";
+    const before = [["g" + rest, "Second<br>First"]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(a, "Second1", 1, "Third");
+    const after = [["g", "Third"], [rest, "Second<br>First"]];
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const [start, end] of [[1, 2], [3, 4], [5, 9]] as const) {
     check(`Assigning ${start} to ${end} inside a twice rejoined Visual keeps the selected words in order`, t => {
       const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");

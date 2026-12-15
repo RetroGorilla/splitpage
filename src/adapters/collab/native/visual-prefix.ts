@@ -227,7 +227,7 @@ function placeDividedChains<T extends Positioned>(roots: VisualRoots, chains: Se
 }
 
 function assembleAdjacentChains<T extends Positioned>(rows: T[], positions: Map<T, number>,
-  chains: Map<T, Chain<T>>, shared = false) {
+  chains: Map<T, Chain<T>>, shared?: VisualRoots) {
   for (const part of chains.keys()) {
     const at = positions.get(part);
     if (at === undefined) continue;
@@ -242,6 +242,19 @@ function assembleAdjacentChains<T extends Positioned>(rows: T[], positions: Map<
       // why: nested rejoins can share a member before either head. A split below it must stay below both.
       if (seen ? seen.has(chain) : chain[0] !== row) continue;
       seen?.add(chain);
+      // why: two rejoins can put a shared marker before the next Visual. Its cut still follows the
+      // last member of the remainder, so the new prefix belongs above that whole chain.
+      const last = shared && ordered.at(-1), prior = last && chains.get(last);
+      if (shared && prior && prior[0].rank === chain[0].rank) {
+        const prefix = visualPrefixOf(shared.beats.get(chain[0].block.id)?.get(VISUAL_PREFIX));
+        if (prefix?.kind === "start" && prefix.owner === prior[0].block.id && prior.some(member => {
+          const record = shared.beats.get(member.block.id), cut = visualPrefixOf(record?.get(VISUAL_PREFIX));
+          return cut?.kind === "cut" && cut.root === prefix.root && nativeJoinOf(record)?.into === prefix.last;
+        })) {
+          ordered.splice(ordered.length - prior.length, 0, ...chain);
+          continue;
+        }
+      }
       for (const member of chain) ordered.push(member);
     }
     // why: a move can interrupt a stored join. Only assemble whole chains inside the same uninterrupted run.
@@ -366,7 +379,7 @@ function orderDividedRows<T extends Positioned>(roots: VisualRoots, ranked: read
       return at !== order.get(row) || ranked[at + 1] !== below || chains.get(row)?.at(-1) !== row ||
         parts.some(part => (order.get(part) ?? at) > at || (positions.get(part) ?? at) > at);
     })) {
-      assembleAdjacentChains(rows, positions, chains, shared.has(group));
+      assembleAdjacentChains(rows, positions, chains, shared.has(group) ? roots : undefined);
       continue;
     }
     const unique = new Set(chains.values());
