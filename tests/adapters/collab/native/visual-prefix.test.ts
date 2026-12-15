@@ -376,6 +376,25 @@ function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const movePrefix of [false, true]) check("A new Visual respects an interrupted rejoin, move prefix=" + movePrefix, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    assign(a, "A", 1, "First");
+    exchange(a, b);
+    written(a.commands.joinRow("A", "First1", " "));
+    written(b.commands.moveBlocks([{ kind: "beat", id: movePrefix ? "First1" : "C" }],
+      { kind: "beat", id: movePrefix ? "C" : "A" }));
+    const neighbours = [["a", "First"], ["ghi", ""]];
+    const order = (middle: string[][]) => movePrefix ? [...middle, ...neighbours] : [...neighbours, ...middle];
+    const before = order([["bc / def", ""]]);
+    assert.deepEqual(exchange(a, b), before);
+    assign(a, "A", 3, "Next", 1);
+    const after = order([["b", ""], ["c ", "Next"], ["/ def", ""]]);
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("Moving a split past its sibling keeps the next assignment together after rejoining", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     written(a.commands.joinRow("C", "B", " "));

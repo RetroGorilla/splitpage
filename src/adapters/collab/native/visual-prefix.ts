@@ -82,6 +82,8 @@ function orderSurvivingParts<T extends Positioned>(roots: VisualRoots, parts: T[
 
 interface DividedVisual<T> {
   readonly root: string;
+  readonly owner: string;
+  readonly into: string;
   readonly members: Set<T>;
   readonly split: boolean;
 }
@@ -276,6 +278,17 @@ function orderDividedRows<T extends Positioned>(roots: VisualRoots, ranked: read
   for (const group of candidates) {
     const { root, members, split } = group;
     const parts = [...members];
+    // why: a move can interrupt a concurrent rejoin or put the entire prefix below its former owner.
+    // Splitting the owner must not pull it back across the intervening rows.
+    const upper = beats.get(group.into), owner = beats.get(group.owner);
+    if (split && upper && owner && upper.rank !== owner.rank) {
+      const from = positions.get(upper), to = positions.get(owner);
+      if (from !== undefined && to !== undefined) {
+        if (from + 1 < to && rows.slice(from + 1, to).every(row => !members.has(row))) continue;
+        if (to < from && upper.rank > owner.rank && parts.every(row =>
+          row.rank <= upper.rank && roots.beats.get(row.block.id)?.get(SPLIT_FROM) !== root)) continue;
+      }
+    }
     // why: after a move, a Visual can carry words at a separate rank. Following the stored link back to
     // the remainder would move those words into a different row when the remainder is joined again.
     if (joinedAfter.size && parts.some(row => {
@@ -613,7 +626,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
       if (members) {
         for (const { row } of group) members.add(row);
         if (endsJoin(owner, owner)) rejoined.set(owner, { root, last, cut: cut.row.block.id });
-        divided.push({ root, members, split: splitParents.has(root) || splitParents.has(owner) });
+        divided.push({ root, owner, into: join.into, members, split: splitParents.has(root) || splitParents.has(owner) });
       }
     }
     // why: joining a later Visual on the same owner does not consume the earlier Visual's links.
