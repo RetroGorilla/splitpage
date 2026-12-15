@@ -1823,6 +1823,25 @@ for (const rev of [false, true]) {
     written(b.commands.removeRows(["E"]));
     assert.deepEqual(exchange(a, b), [["abc def / ghi jXkl", ""]]);
   });
+  for (const extra of [false, true]) check(`Rejoining the cut of a moved Visual stays below the first letter, extra=${extra}`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def"], " / ");
+    assign(b, "A", 1, "Top", 1);
+    exchange(a, b);
+    assign(a, "Top1", 5, "Gap", 2);
+    assign(b, "A", 1, "Blank", 1);
+    const last = a.readRow("Top1")?.members.at(-1);
+    assert.ok(last);
+    written(a.commands.joinRow("Gap1", last, " "));
+    exchange(a, b);
+    assign(b, "Top1", 1, "Letter");
+    written(a.commands.undo());
+    written(b.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "Letter1" }));
+    if (extra) assign(a, "Gap1", 1, "Slash");
+    assert.deepEqual(exchange(a, b).slice(1, 4), [["a", ""], ["b", "Letter"], ["c", ""]]);
+    const cut = a.document().rows[3];
+    assert.ok(cut);
+    compareJoin(a, b, cut.id);
+  });
   check("A competing split tail stays in the joined narration when a peer rejoins the Visual", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     assign(b, "C", 2, "End", 1);

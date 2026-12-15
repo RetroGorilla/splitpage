@@ -628,14 +628,15 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     if (!start || !cut || start.prefix.root !== cut.prefix.root) continue;
     const { owner, last } = cut.prefix, first = beats.get(owner), tail = beats.get(last);
     if (!first || !tail || first.rank <= cut.row.rank || first.rank >= tail.rank) continue;
-    // why: moving the Visual past an inserted neighbour breaks the rank tie. Its adjacent stored
-    // cut still belongs to the remainder when it points directly to the last joined member.
+    // why: a moved Visual can sit just above its owner. Rejoining the cut to that Visual replaces
+    // the link to the last member, but the cut still belongs in the same gap.
+    const into = nativeJoinOf(roots.beats.get(cut.row.block.id))?.into;
+    const reattached = into === start.row.block.id && cut.row.rank < start.row.rank && start.row.rank < first.rank &&
+      rows[rows.indexOf(first) - 1] === start.row;
     if (start.row.rank !== cut.row.rank && (cut.row.index !== start.row.index + 1 ||
-        start.row.rank <= cut.row.rank || start.row.rank > first.rank ||
-        nativeJoinOf(roots.beats.get(cut.row.block.id))?.into !== last)) continue;
-    if (!cutStillFollows(roots, cut.row.block.id, last)) {
+        start.row.rank <= cut.row.rank || start.row.rank > first.rank || into !== last && !reattached)) continue;
+    if (!reattached && !cutStillFollows(roots, cut.row.block.id, last)) {
       // why: two writers can cut the same last member. Joining their remainders keeps both after that member.
-      const into = nativeJoinOf(roots.beats.get(cut.row.block.id))?.into;
       const previous = into && visualPrefixOf(roots.beats.get(into)?.get(VISUAL_PREFIX));
       if (!previous || previous.kind === "start" || previous.root === cut.prefix.root || previous.last !== last) continue;
     }
