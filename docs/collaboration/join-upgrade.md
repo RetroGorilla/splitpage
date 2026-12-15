@@ -59,6 +59,8 @@ A later join has its own separator. A split that carried an earlier separator ke
 
 After rejoining a Visual to its remainder, Split and Writer Enter can divide the narration again, including when the split deletes selected words. A partial Visual can cover the beginning, middle or end. The reader uses the registered end of the later join to keep its separator or replacement words with the suffix, even when those words precede the Visual in storage. Unjoin hides the separator and leaves replacement words editable. If a writer removes one of the resulting rows, the surviving parts keep their reading order. A displaced join without a matching Visual and cut still refuses a new boundary before any write or Undo entry.
 
+When a rejoined Visual follows plain narration in the same row, Writer can divide the Visual or its remainder if the Visual, original beat and cut still form a single ordered chain at the end of the row. A boundary that would split off the original beat's separator still refuses the edit. If a later assignment empties a chain of joined members between its two cuts, those members stay with their predecessor so they do not appear as an extra blank row.
+
 Moving one of these rows carries its joined words and Visuals together. The reader follows the existing join links when a move exposes the storage order of the other rows. It leaves ambiguous chains alone. The move still checks the complete proposed order before writing ranks. A peer can move a different part of the same divided row and undo that move independently.
 
 Regenerate earlier format 3 rehearsal copies from the preserved original before testing. Earlier trials lack the registered beat starts and cannot reliably rejoin beats.

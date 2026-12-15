@@ -1239,14 +1239,19 @@ export class NativeScriptReader {
     return shown;
   }
 
-  // why: splitting earlier plain words can carry the entire rejoin as a suffix. A displaced member
-  // or an intervening cut could instead send its separator to a different row.
-  private beforeRejoinedPrefix(row: string, members: readonly RowMember[], group: NativeRejoinedPrefix, at: number) {
+  // why: a displaced member or an intervening cut could send the rejoined separator to a different row.
+  private canDivideRejoinedSuffix(row: string, members: readonly RowMember[], group: NativeRejoinedPrefix, at: number) {
     if (members.at(-1)?.id !== group.cut) return false;
     const root = members.findIndex(member => member.id === group.root);
     if (root < 1) return false;
     const point = this.narrationCaret(row, at);
-    if (!point || !members.slice(0, root).some(member => member.id === point.beat)) return false;
+    if (!point) return false;
+    if (!members.slice(0, root).some(member => member.id === point.beat)) {
+      if (members.length !== root + 3 || members[root + 1]?.id !== group.last) return false;
+      // why: cutting into the owner's separator can detach its old cut, exposing an empty row.
+      const next = this.narrationCaret(row, at, true);
+      if (next?.beat !== group.root && next?.beat !== group.cut) return false;
+    }
     let prior = "";
     for (const [index, { id }] of members.entries()) {
       const record = this.roots.beats.get(id), rank = rankOf(record);
@@ -1270,7 +1275,7 @@ export class NativeScriptReader {
             const group = this.rejoined.get(id);
             if (!dividesText || !group ||
                 !members.some(member => member.id === group.last) || !members.some(member => member.id === group.cut)) return true;
-            if (row !== group.root && row !== id && (at === undefined || !this.beforeRejoinedPrefix(row, members, group, at))) return true;
+            if (row !== group.root && row !== id && (at === undefined || !this.canDivideRejoinedSuffix(row, members, group, at))) return true;
           }
           if (!item.folded) visible = true;
         }

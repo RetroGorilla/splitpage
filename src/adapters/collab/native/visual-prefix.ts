@@ -456,6 +456,37 @@ function splitSourceOrder<T extends Positioned>(roots: VisualRoots, splits: Spli
   return ordered;
 }
 
+function keepEmptySourcesTogether(roots: VisualRoots, rows: Positioned[], joinedAfter: ReadonlyMap<string, string>,
+  empty: (id: string) => boolean) {
+  // why: two cuts for one Visual can strand the emptied end source below the first cut.
+  // Keep a contiguous chain with its predecessor when the source still touches both sibling cuts.
+  for (let i = 1; i + 2 < rows.length; i++) {
+    const previous = rows[i - 1], row = rows[i];
+    if (!row || !previous || row.rank !== previous.rank || row.block.kind !== "b" || previous.block.kind !== "b") continue;
+    const record = roots.beats.get(row.block.id), parent = record?.get(SPLIT_FROM);
+    if (!record || typeof parent !== "string" || nativeJoinOf(record)) continue;
+    const first = rows[i + 1], link = first && nativeJoinOf(roots.beats.get(first.block.id));
+    if (!first || link?.into !== previous.block.id || link.tailOf === parent ||
+        joinedAfter.get(first.block.id) === row.block.id) continue;
+    let prior = previous, j = i + 1;
+    for (let part = rows[j]; part && part.block.kind === "b"; part = rows[++j]) {
+      if (nativeJoinOf(roots.beats.get(part.block.id))?.into !== prior.block.id || !empty(part.block.id)) break;
+      prior = part;
+    }
+    const next = rows[j];
+    if (prior === previous || !next || next.block.kind !== "b" || prior.rank !== row.rank || next.rank !== row.rank) continue;
+    const sibling = roots.beats.get(next.block.id);
+    if (!sibling || sibling.get(SPLIT_FROM) !== parent || nativeJoinOf(sibling)) continue;
+    const sources = record.get(SPLIT_SOURCE), later = sibling.get(SPLIT_SOURCE);
+    if (previous.block.id !== parent && nativeJoinOf(roots.beats.get(previous.block.id))?.into !== parent &&
+        !(Array.isArray(sources) && sources.includes(previous.block.id))) continue;
+    if (Array.isArray(sources) && sources.includes(prior.block.id) ||
+        Array.isArray(later) && later.includes(prior.block.id)) {
+      rows.splice(j - 1, 0, ...rows.splice(i, 1));
+    }
+  }
+}
+
 export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ranked: readonly T[],
   empty: (id: string, prefix?: boolean) => boolean, endsJoin: (id: string, owner: string) => boolean) {
   const groups = new Map<string, { row: T; prefix: NativeVisualPrefix }[]>();
@@ -924,5 +955,6 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
           roots.beats.get(previous.block.id)?.get(SPLIT_FROM) === owner)) joinedAfter.set(row.block.id, previous.block.id);
     }
   }
+  if (splits.length) keepEmptySourcesTogether(roots, rows, joinedAfter, empty);
   return { rows: orderDividedRows(roots, ranked, rows, divided, parents, beats, joinedAfter), joinedAfter, rejoined };
 }

@@ -739,6 +739,58 @@ for (const rev of [false, true]) {
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after("X"));
   });
+  for (const prefix of [true, false]) check("Divide a rejoined Visual beside its separator, prefix=" + prefix, t => {
+    const [a, b] = setup(t, rev, ["abc", "def"]);
+    assign(a, "B", prefix ? 1 : 2, "Desk");
+    written(a.commands.joinRow("B", "Desk1", " "));
+    written(a.commands.joinRow("Desk1", "A", " "));
+    const before = prefix ? "abc d ef" : "abc de f";
+    assert.deepEqual(exchange(a, b), [[before, "Desk"]]);
+    const point = b.anchorProjectedCaret("A", false, before.length);
+    assert.ok(point);
+    written(b.commands.typeText(point, "X", {}));
+    if (prefix) assign(a, "A", 6, "Screen");
+    else assign(a, "A", 5, "Screen", 3);
+    const after = (suffix: string) => prefix ? [["abc d ", "Screen"], ["ef" + suffix, "Desk"]]
+      : [["abc", "Desk"], [" d", "Screen"], ["e f" + suffix, ""]];
+    assert.deepEqual(exchange(a, b), after("X"));
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), [[before + "X", "Desk"]]);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after("X"));
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), after(""));
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after("X"));
+  });
+  check("Reassign the last word before a carried separator without exposing an empty tail", t => {
+    const [a, b] = setup(t, rev, ["ab", "cdefgh"]);
+    assign(a, "B", 3, "Desk");
+    written(a.commands.joinRow("B", "Desk1", " "));
+    written(a.commands.joinRow("Desk1", "A", " "));
+    assign(a, "A", 4, "Screen", 2);
+    const upper = [["ab", "Desk"], [" c", "Screen"]];
+    const before = [...upper, ["de fgh", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "Screen2", 2, "Window", 1);
+    const after = [...upper, ["d", ""], ["e", "Window"], [" fgh", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+  check("A partial separator must stay with its rejoined Visual", t => {
+    const [a, b] = setup(t, rev, ["abc", "def"]);
+    assign(a, "B", 1, "Desk");
+    written(a.commands.joinRow("B", "Desk1", " / "));
+    written(a.commands.joinRow("Desk1", "A", " "));
+    const before = exchange(a, b), bytes = a.encodeState();
+    assert.deepEqual(before, [["abc d / ef", "Desk"]]);
+    assert.deepEqual(tryAssignment(a, "A", 7, "Screen", 4), { kind: "refused", reason: "range" });
+    assert.deepEqual(a.encodeState(), bytes);
+    assert.deepEqual(exchange(a, b), before);
+  });
   for (const displaced of [false, true]) check("Protect the rejoined Visual at a crossing cut, displaced=" + displaced, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
     assign(a, "C", 1, "Desk");
