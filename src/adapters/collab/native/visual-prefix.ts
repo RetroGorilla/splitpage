@@ -1,5 +1,5 @@
 import type { NativeRoots } from "./roots.ts";
-import { SPLIT_FROM, SPLIT_SOURCE, nativeJoinOf } from "./join-separators.ts";
+import { NATIVE_JOIN, SPLIT_FROM, SPLIT_SOURCE, nativeJoinOf } from "./join-separators.ts";
 import { nativeWellFormed } from "./values.ts";
 
 export const VISUAL_PREFIX = "visualPrefix";
@@ -32,6 +32,12 @@ export function visualPrefixOf(value: unknown): NativeVisualPrefix | null {
 }
 
 type Chain<T> = [T, ...T[]];
+
+function cutStillFollows(roots: NativeRoots, cut: string, last: string) {
+  const record = roots.beats.get(cut);
+  // why: Unjoin separates the rows but leaves them in order. A new join can give the cut a different predecessor.
+  return record && (!record.has(NATIVE_JOIN) || nativeJoinOf(record)?.into === last);
+}
 
 function joinedChains<T extends Positioned>(roots: NativeRoots, parts: T[], survivingOnly: boolean) {
   const byId = new Map(parts.map(row => [row.block.id, row]));
@@ -203,6 +209,24 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     groups.set(key, group);
   }
   const rows = ranked.slice();
+  // why: inserting a neighbour between a Visual and its remainder can advance the owner past its cut.
+  // Keep the cut and subsequent edits at that rank with the owner, without writing ranks for a peer's rows.
+  for (const group of groups.values()) {
+    const start = group.find(({ prefix }) => prefix.kind === "start");
+    const cut = group.find(({ prefix }) => prefix.kind === "cut");
+    if (!start || !cut || start.row.rank !== cut.row.rank || start.prefix.root !== cut.prefix.root) continue;
+    const { owner, last } = cut.prefix, first = beats.get(owner), tail = beats.get(last);
+    if (!first || !tail || first.rank <= cut.row.rank || first.rank >= tail.rank ||
+        !cutStillFollows(roots, cut.row.block.id, last)) continue;
+    const at = rows.indexOf(cut.row), end = rows.indexOf(first);
+    if (at >= end) continue;
+    let stop = at + 1;
+    while (stop < end && rows[stop]?.rank === cut.row.rank) stop++;
+    const tied = rows.slice(at, stop);
+    if (stop === end || tied.some(row => parents.get(row) !== owner)) continue;
+    rows.copyWithin(at, stop, end);
+    tied.forEach((row, i) => { rows[end - tied.length + i] = row; });
+  }
   for (let at = 0; parents.size && at < rows.length;) {
     const first = rows[at], parent = first && parents.get(first);
     if (!parent || beats.has(parent) || visualPrefixOf(roots.beats.get(parent)?.get(VISUAL_PREFIX))?.kind !== "start") {
@@ -328,9 +352,12 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     const { owner, last } = cut.prefix;
     const members = originalMembers(owner, last), parts = new Set(group.map(item => item.row));
     if (!members || !empty(owner, true)) continue;
+    const first = beats.get(owner), tail = beats.get(last), index = rows.indexOf(cut.row);
+    const interleaved = first && tail && rows.indexOf(first) < index && index < rows.indexOf(tail) &&
+      cutStillFollows(roots, cut.row.block.id, last);
     // why: moving the remainder above a prefix changes where the Visual belongs. The adjacent parts
     // of the remainder still need their join links even when their ranks already put them in order.
-    if (!start || rows.indexOf(start.row) < rows.indexOf(cut.row)) {
+    if (!start || rows.indexOf(start.row) < index || interleaved) {
       const suffix = lastCut.get(owner);
       const target = members.size > 1 && suffix && !members.has(suffix) ? suffix : cut.row;
       for (const member of members) rows.splice(rows.indexOf(member), 1);

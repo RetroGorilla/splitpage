@@ -1044,6 +1044,69 @@ for (const reverse of [false, true]) for (const joined of [false, true]) {
   });
 }
 
+for (const reverse of [false, true]) for (const move of ["prefix", "neighbour"]) {
+  for (const edit of ["Split", "Enter", "Visual"]) for (const concurrent of [false, true]) {
+    test(`${edit} on a joined suffix while moving the ${move}, concurrent ${concurrent}, reverse ${reverse}`, t => {
+      const [a, b] = setup(t, reverse, ["abc", "def", "end"], " / ", ["VA", "VB", "VC"]);
+      assign(a, "A", 1, "Desk");
+      const desk = ["a", "Desk"], end = ["end", "VC"], tail = ["bc / def", "VA<br>VB"];
+      assert.deepEqual(exchange(a, b), [desk, tail, end]);
+      const prefix = move === "prefix";
+      written(a.commands.moveBlocks([{ kind: "beat", id: prefix ? "Desk1" : "C" }], prefix ? null : { kind: "beat", id: "A" }));
+      const moved = prefix ? [tail, end, desk] : [desk, end, tail];
+      if (!concurrent) assert.deepEqual(exchange(a, b), moved);
+      if (edit === "Split") {
+        const point = b.anchorProjectedCaret("A", false, 1);
+        assert.ok(point);
+        written(b.commands.splitRow(point));
+      } else assign(b, "A", 1, "Again", edit === "Enter" ? 1 : 0);
+      const divided = edit === "Visual" ? [["b", "Again"], ["c / def", "VA<br>VB"]] : [["b", "VA<br>VB"], ["c / def", ""]];
+      const after = prefix ? [...divided, end, desk] : [desk, end, ...divided];
+      replayJoined(b, a, moved, after);
+      written(a.commands.undo());
+      assert.deepEqual(exchange(a, b), [desk, ...divided, end]);
+      written(a.commands.redo());
+      assert.deepEqual(exchange(a, b), after);
+    });
+  }
+
+  test(`Moving the ${move} keeps the joined suffix after a short Visual, reverse ${reverse}`, t => {
+    const [a, b] = setup(t, reverse, ["abc", "def", "end", "next"], " / ", ["VA", "VB", "VC"]);
+    assign(a, "A", 1, "Desk");
+    const before = exchange(a, b), members = a.readRow("A")?.members;
+    const desk = ["a", "Desk"], tail = ["bc / def", "VA<br>VB"], end = ["end", "VC"], next = ["next", ""];
+    assert.deepEqual(before, [desk, tail, end, next]);
+    assert.ok(members && members.length === 4);
+    const point = b.anchorProjectedCaret("A", false, 1);
+    assert.ok(point);
+    const prefix = move === "prefix";
+    written(a.commands.moveBlocks([{ kind: "beat", id: prefix ? "Desk1" : "C" }], prefix ? null : { kind: "beat", id: "A" }));
+    const moved = prefix ? [tail, end, next, desk] : [desk, end, tail, next];
+    replayJoined(a, b, before, moved);
+    assert.deepEqual(b.readRow("A")?.members, members);
+    written(b.commands.typeText(point, "X", {}));
+    const typed = ["bXc / def", "VA<br>VB"];
+    assert.deepEqual(exchange(a, b), prefix ? [typed, end, next, desk] : [desk, end, typed, next]);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), [desk, typed, end, next]);
+    written(a.commands.redo());
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), moved);
+    const last = members.at(-1);
+    assert.ok(last);
+    written(b.commands.unjoinRow(last));
+    const separate = [["bc", "VA<br>VB"], [" / def", ""]];
+    replayJoined(b, a, moved, prefix ? [...separate, end, next, desk] : [desk, end, ...separate, next]);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), moved);
+    const cut = members[2];
+    assert.ok(cut);
+    written(b.commands.unjoinRow(cut));
+    const unjoined = [["", "VA<br>VB"], ["bc / def", ""]];
+    replayJoined(b, a, moved, prefix ? [...unjoined, end, next, desk] : [desk, end, ...unjoined, next]);
+  });
+}
+
 function dividedDesk(from: number, to: number) {
   const text = "abc / dhereef";
   if (from === to) return [[text.slice(0, from), deskVisuals], [text.slice(to), ""]];
