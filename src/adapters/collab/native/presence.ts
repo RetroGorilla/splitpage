@@ -77,10 +77,16 @@ export function bindNativePresence(provider: HocuspocusProvider, receive: (peers
   const awareness = provider.awareness;
   let pending: PresenceProfile | undefined;
   let last: PresenceProfile | undefined;
+  const present = new Set<number>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function changed({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }): void {
     if (![...added, ...updated, ...removed].some(id => id !== awareness?.clientID)) return;
+    // why: a returning peer has dropped our state but still remembers its clock, so an unchanged snapshot is ignored.
+    const returning = updated.some(id => id !== awareness?.clientID && !present.has(id));
+    for (const id of removed) present.delete(id);
+    for (const id of [...added, ...updated]) present.add(id);
+    if (returning && last) provider.setAwarenessField(PRESENCE_FIELD, last);
     const peers: PresencePeer[] = [];
     for (const [clientId, state] of awareness?.getStates() ?? []) {
       if (clientId === awareness?.clientID) continue;
@@ -92,6 +98,9 @@ export function bindNativePresence(provider: HocuspocusProvider, receive: (peers
   }
 
   awareness?.on("change", changed);
+  provider.on("authenticated", () => {
+    if (last) provider.setAwarenessField(PRESENCE_FIELD, last);
+  });
   provider.on("destroy", () => {
     clearTimeout(timer);
     awareness?.off("change", changed);
