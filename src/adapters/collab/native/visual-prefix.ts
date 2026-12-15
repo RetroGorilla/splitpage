@@ -491,19 +491,32 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
   for (const group of groups.values()) {
     const start = group.find(({ prefix }) => prefix.kind === "start");
     const cut = group.find(({ prefix }) => prefix.kind === "cut");
-    if (!start || !cut || start.row.rank !== cut.row.rank || start.prefix.root !== cut.prefix.root) continue;
+    if (!start || !cut || start.prefix.root !== cut.prefix.root) continue;
     const { owner, last } = cut.prefix, first = beats.get(owner), tail = beats.get(last);
     if (!first || !tail || first.rank <= cut.row.rank || first.rank >= tail.rank) continue;
+    // why: moving the Visual past an inserted neighbour breaks the rank tie. Its adjacent stored
+    // cut still belongs to the remainder when it points directly to the last joined member.
+    if (start.row.rank !== cut.row.rank && (cut.row.index !== start.row.index + 1 ||
+        start.row.rank <= cut.row.rank || start.row.rank > first.rank ||
+        nativeJoinOf(roots.beats.get(cut.row.block.id))?.into !== last)) continue;
     if (!cutStillFollows(roots, cut.row.block.id, last)) {
       // why: two writers can cut the same last member. Joining their remainders keeps both after that member.
       const into = nativeJoinOf(roots.beats.get(cut.row.block.id))?.into;
       const previous = into && visualPrefixOf(roots.beats.get(into)?.get(VISUAL_PREFIX));
       if (!previous || previous.kind === "start" || previous.root === cut.prefix.root || previous.last !== last) continue;
     }
-    const at = rows.indexOf(cut.row), end = rows.indexOf(first);
+    const at = rows.indexOf(cut.row);
+    let end = rows.indexOf(first);
     if (at >= end) continue;
+    // why: Undo of competing moves can leave the Visual inheriting its owner's rank. Keep the cut
+    // after both stored markers so the owner and the joined words it carries stay together.
+    if (start.row.rank === first.rank) {
+      if (first.index + 1 !== start.row.index || rows[end + 1] !== start.row) continue;
+      end += 2;
+    }
     let stop = at + 1;
     while (stop < end && rows[stop]?.rank === cut.row.rank) stop++;
+    if (start.row.rank !== cut.row.rank && rows[stop] === start.row) continue;
     const tied = rows.slice(at, stop);
     if (stop === end || tied.some(row => parents.get(row) !== owner)) continue;
     rows.copyWithin(at, stop, end);
