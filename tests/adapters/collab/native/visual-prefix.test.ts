@@ -242,6 +242,61 @@ for (const middle of [false, true]) test("Reassigning a moved Visual with a conc
   assert.deepEqual(exchange(a, b), after);
 });
 
+test("Reassigning a competing Visual keeps both halves with the original row", t => {
+  const [a, b] = setup(t, false, ["abc", "def"], " / ");
+  assign(b, "A", 2, "Top");
+  written(b.commands.joinRow("A", "Top1", " "));
+  exchange(a, b);
+  assign(a, "Top1", 1, "Small");
+  assign(b, "Top1", 2, "Wide");
+  const before = [["", "Small"], ["ab", "Wide"], [" c / def", "Top"]];
+  assert.deepEqual(exchange(a, b), before);
+  assign(b, "Wide1", 1, "Desk");
+  const after = [["", "Small"], ["a", "Desk"], ["b", "Wide"], [" c / def", "Top"]];
+  assert.deepEqual(exchange(a, b), after);
+  written(b.commands.undo());
+  assert.deepEqual(exchange(a, b), before);
+  written(b.commands.redo());
+  assert.deepEqual(exchange(a, b), after);
+});
+
+test("Splitting a Visual that overlaps another author's cut retains the entire separator", t => {
+  const [a, b] = setup(t, false, ["abc", "def"], " / ");
+  assign(b, "A", 8, "End", 8);
+  exchange(a, b);
+  assign(a, "A", 1, "First");
+  assign(b, "A", 7, "Middle", 1);
+  written(b.commands.insertAdjacentBeat("Middle2", "below"));
+  assign(b, "Middle1", 4, "New");
+  const upper = [["a", "First"], ["", ""]];
+  const lower = [[" d", "Middle"], ["e", ""], ["", ""], ["f", ""]];
+  const before = [...upper, ["bc /", "New"], ...lower];
+  assert.deepEqual(exchange(a, b), before);
+  assign(b, "New1", 1, "Next", 1);
+  const after = [...upper, ["b", "New"], ["c /", ""], ...lower];
+  assert.deepEqual(exchange(a, b), after);
+  written(b.commands.undo());
+  assert.deepEqual(exchange(a, b), before);
+  written(b.commands.redo());
+  assert.deepEqual(exchange(a, b), after);
+});
+
+test("Joining the second of two Visuals preserves the first one's links", t => {
+  const [a, b] = setup(t, false, ["abc", "def", "ghi"], " / ");
+  written(a.commands.joinRow("C", "B", " "));
+  assign(a, "A", 3, "Top", 1);
+  exchange(a, b);
+  assign(a, "Top2", 3, "Middle", 1);
+  assign(b, "Top2", 1, "Left");
+  exchange(a, b);
+  assign(b, "Top2", 1, "Desk");
+  const end = b.readRow("Top2")?.members.at(-1);
+  assert.ok(end);
+  written(b.commands.joinRow("Middle2", end, ""));
+  written(b.commands.joinRow("Middle1", "Left1", ""));
+  compareJoin(a, b, "Top2");
+});
+
 function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
   const before = exchange(a, b);
   const doc: FlowDoc = { rows: a.document().rows, comments: [] };

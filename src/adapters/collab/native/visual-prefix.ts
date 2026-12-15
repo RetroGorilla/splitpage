@@ -432,12 +432,13 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     if (end > at + 1) rows.splice(at, end - at, ...orderSurvivingParts(roots, rows.slice(at, end)));
     at = end;
   }
-  const overlap = new Map<string, string>();
+  const overlap = new Map<string, string>(), competing = new Set<string>();
   // why: concurrent cuts can name the same parent. A later edit must carry the intervening empty members too.
   for (const group of groups.values()) {
     const cuts = group.filter(({ prefix }) => prefix.kind === "cut");
     const first = cuts[0], last = cuts.at(-1);
     if (!first || !last || first === last || !group.some(({ prefix }) => prefix.kind === "start")) continue;
+    for (const { prefix } of group) if (prefix.kind === "start") competing.add(prefix.root);
     const suffix = first.prefix.owner === first.prefix.last ? first : last;
     // why: a concurrent cut above the suffix can carry the other writer's Visual. A later assignment
     // must find that visible predecessor even though the stored join still names the original last member.
@@ -510,7 +511,10 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
   // Only extend an intact chain inside the same uninterrupted split, never across a rejoin.
   function visibleMembers(owner: string, last: string, parts: Set<T>, stored: Set<T> | null) {
     const record = roots.beats.get(owner), from = record?.get(SPLIT_FROM);
-    if (typeof from !== "string") return stored;
+    // why: two assignments can cut the same rejoined row. The visible prefix can then carry the other
+    // writer's markers even though none of their stored joins names it.
+    const shared = !stored && competing.has(owner) ? visualPrefixOf(record?.get(VISUAL_PREFIX)) : null;
+    if (typeof from !== "string" && !shared) return stored;
     const join = nativeJoinOf(record), into = join && beats.get(join.into);
     // why: rejoining this very Visual keeps all the displayed members of the remainder.
     if (stored && join && (!into || !parts.has(into))) return stored;
@@ -525,14 +529,19 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
       if (!row || parts.has(row)) continue;
       if (row.block.kind !== "b") return stored;
       // why: later assignments on this remainder can interleave their markers with the earlier split's tails.
-      if (parents.get(row) === owner && !stored?.has(row) &&
+      const parent = parents.get(row), origin = parent && beats.get(parent);
+      if (origin && parts.has(origin) && !stored?.has(row)) continue;
+      if (parent === owner && !stored?.has(row) &&
           visualPrefixOf(roots.beats.get(row.block.id)?.get(VISUAL_PREFIX))?.owner === owner) continue;
       if (row !== tail) {
         const beat = roots.beats.get(next.block.id), join = nativeJoinOf(beat);
         if (!join || !empty(next.block.id)) return stored;
-        if (join.into !== row.block.id && join.tailOf !== from) {
+        if (shared) {
+          const sibling = visualPrefixOf(beat?.get(VISUAL_PREFIX));
+          if (!sibling || sibling.kind === "start" || sibling.owner !== shared.owner || sibling.last !== shared.last) return stored;
+        } else if (join.into !== row.block.id && join.tailOf !== from) {
           const prefix = visualPrefixOf(beat?.get(VISUAL_PREFIX));
-          if (prefix?.owner !== from || prefix.kind === "start") return stored;
+          if (!prefix || prefix.owner !== from || prefix.kind === "start") return stored;
         }
       }
       members.add(row);
@@ -561,6 +570,9 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
         divided.push({ root, members, split: splitParents.has(root) || splitParents.has(owner) });
       }
     }
+    // why: joining a later Visual on the same owner does not consume the earlier Visual's links.
+    const linked = join && visualPrefixOf(roots.beats.get(join.into)?.get(VISUAL_PREFIX));
+    if (linked?.owner === owner && linked.root !== root) continue;
     const first = beats.get(owner);
     if (!first || first.rank !== start.row.rank) continue;
     const at = rows.indexOf(first), end = rows.indexOf(start.row), tail = rows[end - 1];
