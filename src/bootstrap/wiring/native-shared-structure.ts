@@ -1,4 +1,5 @@
 import { archivedBeats } from "../../core/document/archive.ts";
+import { shiftBeatsTarget } from "../../application/commands/rows.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativeMoveBlock } from "../../adapters/collab/native/move-commands.ts";
@@ -48,6 +49,37 @@ function movePlacement(doc: SceneDocument, intent: MoveIntent) {
   const heading = next && !(intent.kind === "move-beat" && intent.intoScene && !after) ? sceneBeforeBeat(doc, next.id) : undefined;
   const drop: NativeMoveBlock | null = heading ? { kind: "heading", id: heading.id } : next ? { kind: "beat", id: next.id } : null;
   return { target, previous: rows[index - 1]?.id ?? null, drop };
+}
+
+type MultiMoveIntent = Extract<DocumentStructureIntent, { kind: "move-beats" | "shift-beats" }>;
+function multiMovePlacement(doc: SceneDocument, intent: MultiMoveIntent) {
+  const wanted = new Set(intent.ids);
+  if (!wanted.size) return { ordered: [] as readonly string[], target: null, previous: null, drop: null };
+  let ordered: readonly string[];
+  let target: string;
+  let after: boolean;
+  if (intent.kind === "move-beats") {
+    if (wanted.has(intent.target)) return { ordered: [] as readonly string[], target: null, previous: null, drop: null };
+    ordered = doc.rows.filter(row => wanted.has(row.id)).map(row => row.id);
+    if (ordered.length !== wanted.size) return null;
+    target = intent.target;
+    after = intent.after;
+  } else {
+    const present = doc.rows.filter(row => wanted.has(row.id)).length;
+    if (present !== wanted.size) return null;
+    const shifted = shiftBeatsTarget(doc.rows, intent.ids, intent.direction);
+    if (!shifted) return { ordered: [] as readonly string[], target: null, previous: null, drop: null };
+    ordered = shifted.ordered;
+    target = shifted.target;
+    after = shifted.after;
+  }
+  const rows = doc.rows.filter(row => !wanted.has(row.id));
+  const at = rows.findIndex(row => row.id === target);
+  if (at < 0) return null;
+  const index = at + (after ? 1 : 0), next = rows[index];
+  const heading = next && !(intent.kind === "move-beats" && intent.intoScene && !after) ? sceneBeforeBeat(doc, next.id) : undefined;
+  const drop: NativeMoveBlock | null = heading ? { kind: "heading", id: heading.id } : next ? { kind: "beat", id: next.id } : null;
+  return { ordered, target, previous: rows[index - 1]?.id ?? null, drop };
 }
 
 type SceneMoveIntent = Extract<DocumentStructureIntent, { kind: "move-heading" }>;
@@ -100,9 +132,10 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
     const owner = session(), typing = input();
     if (!owner || !typing) return { kind: "rejected", reason: "closed" };
     try {
-      const moving = intent.kind === "move-beat" || intent.kind === "swap-beats" || intent.kind === "move-heading";
+      const moving = intent.kind === "move-beat" || intent.kind === "move-beats" || intent.kind === "swap-beats" || intent.kind === "shift-beats" || intent.kind === "move-heading";
       const inserting = intent.kind === "insert-beat";
       const shown = intent.kind === "move-beat" || intent.kind === "swap-beats" ? documentReader.read(doc => doc && movePlacement(doc, intent)) : null;
+      const shownMany = intent.kind === "move-beats" || intent.kind === "shift-beats" ? documentReader.read(doc => doc && multiMovePlacement(doc, intent)) : null;
       const shownScene = intent.kind === "move-heading" ? documentReader.read(doc => doc && scenePlacement(doc, intent)) : null;
       const shownUpper = intent.kind === "join-beats" ? documentReader.read(doc => doc && upperOf(doc.rows, intent.id)?.id) : null;
       const shownInsert = inserting ? documentReader.current() : null;
@@ -248,6 +281,19 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           if (!shown.target) return { kind: "noop" };
           after ??= anchor(intent.id, 0);
           step = native.commands.moveBlocks.withSelection(after, [{ kind: "beat", id: intent.id }], live.drop);
+          break;
+        }
+        case "move-beats":
+        case "shift-beats": {
+          const live = multiMovePlacement(before, intent);
+          if (!shownMany || !live || shownMany.target !== live.target
+            || shownMany.ordered.length !== live.ordered.length
+            || shownMany.ordered.some((id, i) => id !== live.ordered[i])) return owner.refuse(UNAVAILABLE);
+          if (intent.kind === "move-beats" && (shownMany.previous !== live.previous
+            || shownMany.drop?.kind !== live.drop?.kind || shownMany.drop?.id !== live.drop?.id)) return owner.refuse(UNAVAILABLE);
+          if (!shownMany.target || !live.ordered.length) return { kind: "noop" };
+          after ??= anchor(live.ordered[0] as string, 0);
+          step = native.commands.moveBlocks.withSelection(after, live.ordered.map(id => ({ kind: "beat", id })), live.drop);
           break;
         }
         case "move-heading": {

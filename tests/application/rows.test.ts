@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { NO_DOCUMENT } from "../../src/application/session/document-session.ts";
 import { changeSet } from "../../src/application/session/change-set.ts";
 import { CELL_TEXT_DERIVES } from "../../src/application/commands/cell-text.ts";
-import { addBeatCommand, deleteBeatCommand, moveBeatCommand, swapBeatsCommand } from "../../src/application/commands/rows.ts";
+import { addBeatCommand, deleteBeatCommand, moveBeatCommand, moveBeatsCommand, shiftBeatsCommand, swapBeatsCommand } from "../../src/application/commands/rows.ts";
 import type { StampPorts } from "../../src/application/session/ports.ts";
 import { harness, runConfined } from "./session-fakes.ts";
 
@@ -156,4 +156,28 @@ test("rows: a stamp port that throws fails the add and leaves the scenes as they
   assert.equal(snapshot(h), before);
   assert.deepEqual(h.log, []);
   assert.equal(h.session.generation(), 0);
+});
+
+test("rows: moving multiple beats preserves script order for contiguous and non-contiguous selections", () => {
+  const h = opened();
+  assert.equal(runConfined(h.session, moveBeatsCommand(["r3", "r1"], "r4", true)).kind, "applied");
+  assert.deepEqual(order(h), ["r2", "r4", "r1", "r3"]);
+  assert.equal(runConfined(h.session, moveBeatsCommand(["r1", "r3"], "r2", false)).kind, "applied");
+  assert.deepEqual(order(h), ["r1", "r3", "r2", "r4"]);
+  assert.deepEqual(runConfined(h.session, moveBeatsCommand(["r1", "r3"], "r2", false)), { kind: "noop" });
+  assert.deepEqual(runConfined(h.session, moveBeatsCommand(["r1", "r3"], "r3", true)), { kind: "noop" });
+});
+
+test("rows: shifting multiple beats steps contiguous selections and gathers non-contiguous ones", () => {
+  const h = opened();
+  assert.equal(runConfined(h.session, shiftBeatsCommand(["r2", "r3"], -1)).kind, "applied");
+  assert.deepEqual(order(h), ["r2", "r3", "r1", "r4"]);
+  assert.deepEqual(runConfined(h.session, shiftBeatsCommand(["r2", "r3"], -1)), { kind: "noop" });
+  assert.equal(runConfined(h.session, shiftBeatsCommand(["r2", "r3"], 1)).kind, "applied");
+  assert.deepEqual(order(h), ["r1", "r2", "r3", "r4"]);
+  assert.equal(runConfined(h.session, shiftBeatsCommand(["r1", "r3"], -1)).kind, "applied");
+  assert.deepEqual(order(h), ["r1", "r3", "r2", "r4"]);
+  assert.equal(runConfined(h.session, shiftBeatsCommand(["r3", "r4"], 1)).kind, "applied");
+  assert.deepEqual(order(h), ["r1", "r2", "r3", "r4"]);
+  assert.deepEqual(runConfined(h.session, shiftBeatsCommand(["r1", "r2", "r3", "r4"], 1)), { kind: "noop" });
 });

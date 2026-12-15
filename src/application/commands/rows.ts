@@ -134,6 +134,101 @@ export function moveBeatCommand(rowId: string, targetId: string, after: boolean,
   };
 }
 
+function orderAfterMoveMany(ids: readonly string[], moving: ReadonlySet<string>, ordered: readonly string[], targetId: string, after: boolean): string[] {
+  const rest = ids.filter(function (id) { return !moving.has(id); });
+  const dest = rest.indexOf(targetId);
+  if (dest === -1) return ids.slice();
+  rest.splice(after ? dest + 1 : dest, 0, ...ordered);
+  return rest;
+}
+
+export function shiftBeatsTarget(
+  rows: readonly { readonly id: string }[],
+  ids: readonly string[],
+  dir: -1 | 1
+): { readonly ordered: readonly string[]; readonly target: string; readonly after: boolean } | null {
+  const wanted = new Set(ids);
+  if (!wanted.size) return null;
+  const ordered: string[] = [];
+  const positions: number[] = [];
+  rows.forEach((row, i) => {
+    if (wanted.has(row.id)) { ordered.push(row.id); positions.push(i); }
+  });
+  if (!ordered.length || ordered.length === rows.length) return null;
+  if (dir < 0) {
+    const first = positions[0] as number;
+    if (first > 0) return { ordered, target: (rows[first - 1] as { readonly id: string }).id, after: false };
+    const last = positions[positions.length - 1] as number;
+    if (last === ordered.length - 1) return null;
+    for (let i = 0; i < last; i++) {
+      const id = (rows[i] as { readonly id: string }).id;
+      if (!wanted.has(id)) return { ordered, target: id, after: false };
+    }
+    return null;
+  }
+  const last = positions[positions.length - 1] as number;
+  if (last < rows.length - 1) return { ordered, target: (rows[last + 1] as { readonly id: string }).id, after: true };
+  const first = positions[0] as number;
+  if (first === rows.length - ordered.length) return null;
+  for (let i = rows.length - 1; i > first; i--) {
+    const id = (rows[i] as { readonly id: string }).id;
+    if (!wanted.has(id)) return { ordered, target: id, after: true };
+  }
+  return null;
+}
+
+export function moveBeatsCommand(rowIds: readonly string[], targetId: string, after: boolean, intoScene?: string): Command {
+  const ids = rowIds.slice();
+  return {
+    name: "move-scenes",
+    needs: "edit",
+    structure: { kind: "move-beats", ids, target: targetId, after, ...intoScene ? { intoScene } : {} },
+    plan: function (doc, capability) {
+      const can = capability.moves();
+      if (!can.allowed) return { refused: can.reason };
+      const wanted = new Set(ids);
+      if (!wanted.size || wanted.has(targetId) || indexOf(doc.rows, targetId) === -1) return null;
+      const ordered = doc.rows.filter(r => wanted.has(r.id)).map(r => r.id);
+      if (!ordered.length) return null;
+      const moving = new Set(ordered);
+      const docIds = idsOf(doc);
+      const order = orderAfterMoveMany(docIds, moving, ordered, targetId, after);
+      const original = scenesInOrder(doc);
+      const scenes = scenesAfterRemoval(doc, moving)?.map(scene =>
+        scene.id === intoScene ? withSceneFirstBeat(scene, ordered[0] as string) : scene);
+      if (sameOrder(docIds, order) && (!intoScene || JSON.stringify(scenes) === JSON.stringify(original))) return null;
+      const flags = paragraphFlagsAfterOrder(doc, order, scenes, ordered);
+      return {
+        changes: reorderedChange(!!original, paragraphCells(flags)),
+        apply: function (live) {
+          reorderTo(live.rows, order);
+          applyParagraphFlags(live.rows, flags);
+          if (original) {
+            writeScenes(live, scenes);
+            writeScenes(live, scenesInOrder(live));
+          }
+        }
+      };
+    }
+  };
+}
+
+export function shiftBeatsCommand(rowIds: readonly string[], dir: -1 | 1): Command {
+  const ids = rowIds.slice();
+  return {
+    name: "shift-scenes",
+    needs: "edit",
+    structure: { kind: "shift-beats", ids, direction: dir },
+    plan: function (doc, capability) {
+      const can = capability.moves();
+      if (!can.allowed) return { refused: can.reason };
+      const plan = shiftBeatsTarget(doc.rows, ids, dir);
+      if (!plan) return null;
+      return moveBeatsCommand(plan.ordered, plan.target, plan.after).plan(doc, capability);
+    }
+  };
+}
+
 export function swapBeatsCommand(rowId: string, dir: -1 | 1): Command {
   return {
     name: "swap-scenes",

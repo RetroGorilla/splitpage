@@ -46,6 +46,7 @@ import type { WriterRoutePorts } from "../../features/writer/routes.ts";
 import type { LiveDocumentPort } from "../../application/transitions/ports.ts";
 import { captureOperation, stillOwns } from "./transition-owners.ts";
 import { cellEditing, focusMemory, installCellEditing, installPicturePicker, mergeUndo, paintGuard, rowDrag, undoGuard } from "./editor-owners.ts";
+import { selectedBeatIds } from "./clipboard.ts";
 import { liveDocumentPort, liveSession, runCommand, sessionTextPorts } from "./session-owner.ts";
 import { fromHtml } from "../richtext.ts";
 import { cycleRowStatus } from "./beat-status.ts";
@@ -500,12 +501,15 @@ const rowRoutePorts: RowRoutePorts = {
   scriptCell: isScriptCell,
   openLink: openLinkInNewWindow,
   dragging: function () { return rowDrag().dragging(); },
-  setDragging: function (rowId) { if (rowId) rowDrag().start(rowId); else rowDrag().end(); },
+  draggingIds: function () { return rowDrag().draggingIds(); },
+  selectedIds: selectedBeatIds,
+  setDragging: function (rowId, rowIds) { if (rowId) rowDrag().start(rowId, rowIds); else rowDrag().end(); },
   clearMarkers: clearDropMarkers,
   markDrop: setDropMarkerForRow,
   scroll: updateDragScroll,
   stopScroll: stopDragScroll,
   move: function (rowId, targetId, after) { cellEditing().moveRow(rowId, targetId, after); },
+  moveMany: function (rowIds, targetId, after) { cellEditing().moveRows(rowIds, targetId, after); },
   add: addRow,
   moveBy: function (rowId, dir) {
     if (sceneHeaders?.confirmMove(rowId, dir)) return;

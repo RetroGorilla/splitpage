@@ -2638,3 +2638,50 @@ test("Command refusal notices distinguish silent, previously announced and no-op
   sharedRecordCommands.refused({ kind: "rejected", reason: "buffer-pending" });
   assert.deepEqual(f.notices().slice(before), [warning]);
 });
+
+test("Split: moving non-contiguous selected beats via keyboard and drag agrees across peers, reopen, and Undo/Redo", async t => {
+  const f = await enter(t);
+  agree(f, ["abcdef", "Other", "Third"]);
+  document.activeElement?.blur();
+  document.querySelector('#rows .row[data-id="r1"] .cell-editable[data-field="audioText"]')
+    .dispatchEvent(new window.MouseEvent("mousedown", { button: 0, ctrlKey: true, bubbles: true, cancelable: true }));
+  document.querySelector('#rows .row[data-id="r3"] .cell-editable[data-field="audioText"]')
+    .dispatchEvent(new window.MouseEvent("mousedown", { button: 0, ctrlKey: true, bubbles: true, cancelable: true }));
+  assert.deepEqual(selectedIds(), ["r1", "r3"]);
+
+  assert.equal(key(document.body, "ArrowDown", { altKey: true }), true);
+  agree(f, ["Other", "abcdef", "Third"]);
+  assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), app());
+  assert.deepEqual(selectedIds(), ["r1", "r3"]);
+
+  assert.equal(key(document.body, "ArrowUp", { altKey: true }), true);
+  agree(f, ["abcdef", "Third", "Other"]);
+  assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), app());
+  assert.deepEqual(selectedIds(), ["r1", "r3"]);
+
+  history(document.body);
+  agree(f, ["Other", "abcdef", "Third"]);
+  history(document.body);
+  agree(f, ["abcdef", "Other", "Third"]);
+
+  document.activeElement?.blur();
+  document.querySelector('#rows .row[data-id="r1"] .cell-editable[data-field="audioText"]')
+    .dispatchEvent(new window.MouseEvent("mousedown", { button: 0, ctrlKey: true, bubbles: true, cancelable: true }));
+  document.querySelector('#rows .row[data-id="r3"] .cell-editable[data-field="audioText"]')
+    .dispatchEvent(new window.MouseEvent("mousedown", { button: 0, ctrlKey: true, bubbles: true, cancelable: true }));
+  const grip = document.querySelector('#rows .row[data-id="r1"] [data-action="drag-grip"]');
+  grip.dispatchEvent(new window.MouseEvent("mousedown", { button: 0, bubbles: true, cancelable: true }));
+  assert.deepEqual(selectedIds(), ["r1", "r3"]);
+  const row1 = document.querySelector('#rows .row[data-id="r1"]');
+  const row2 = document.querySelector('#rows .row[data-id="r2"]');
+  row1.dispatchEvent(new window.Event("dragstart", { bubbles: true, cancelable: true }));
+  row2.classList.add("drop-after");
+  row2.dispatchEvent(new window.Event("drop", { bubbles: true, cancelable: true }));
+  agree(f, ["Other", "abcdef", "Third"]);
+  assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), app());
+  history(document.body);
+  agree(f, ["abcdef", "Other", "Third"]);
+  history(document.body, true);
+  agree(f, ["Other", "abcdef", "Third"]);
+  assert.deepEqual(f.notices(), []);
+});

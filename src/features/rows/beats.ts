@@ -125,10 +125,14 @@ function dragScrollSpeedFor(depthIntoZone: number) {
 }
 
 function updateDropMarkersAtPoint(clientX: number, clientY: number) {
-  if (!(ports as BeatPortUse).rowDrag.dragging()) return;
+  const drag = (ports as BeatPortUse).rowDrag;
+  const moving = drag.dragging();
+  if (!moving) return;
+  const movingIds = drag.draggingIds?.() ?? [moving];
   const el = document.elementFromPoint(clientX, clientY);
   const row = el && el.closest && el.closest(".row");
-  if (!row || row.getAttribute("data-id") === (ports as BeatPortUse).rowDrag.dragging()) return;
+  const targetId = row?.getAttribute("data-id") ?? "";
+  if (!row || movingIds.includes(targetId)) return;
   setDropMarkerForRow(row, clientY);
 }
 

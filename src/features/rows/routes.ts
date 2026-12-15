@@ -6,12 +6,15 @@ export interface RowRoutePorts {
   readonly scriptCell: (cell: Element) => boolean;
   readonly openLink: (href: string) => void;
   readonly dragging: () => string | null;
-  readonly setDragging: (rowId: string | null) => void;
+  readonly draggingIds?: () => readonly string[];
+  readonly selectedIds?: () => readonly string[];
+  readonly setDragging: (rowId: string | null, rowIds?: readonly string[]) => void;
   readonly clearMarkers: () => void;
   readonly markDrop: (row: Element, clientY: number) => void;
   readonly scroll: (clientX: number, clientY: number) => void;
   readonly stopScroll: () => void;
   readonly move: (rowId: string, targetId: string, after: boolean) => void;
+  readonly moveMany?: (rowIds: readonly string[], targetId: string, after: boolean) => void;
   readonly add: (afterId: string | null) => void;
   readonly moveBy: (rowId: string, dir: -1 | 1) => void;
   readonly toggleMenu: (button: Element, focusFirst: boolean) => void;
@@ -84,8 +87,10 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
     const row = closest(e, ".row");
     if (!row || !row.getAttribute("draggable")) return;
     const rowId = idOf(row);
-    ports.setDragging(rowId);
-    row.classList.add("is-dragging");
+    const chosen = ports.selectedIds?.() ?? [];
+    const movingIds = chosen.length > 1 && chosen.includes(rowId) ? chosen : [rowId];
+    ports.setDragging(rowId, movingIds);
+    for (const id of movingIds) rowIn(id)?.classList.add("is-dragging");
     const data = (e as DragEvent).dataTransfer;
     try {
       if (data) {
@@ -176,8 +181,9 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
       if (!open) return false;
       const moving = ports.dragging();
       if (!moving) return false;
+      const movingIds = ports.draggingIds?.() ?? [moving];
       const row = closest(e, ".row");
-      if (!row || idOf(row) === moving) return true;
+      if (!row || movingIds.includes(idOf(row))) return true;
       e.preventDefault();
       dropEffect(e);
       ports.markDrop(row, e.clientY);
@@ -187,13 +193,22 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
       if (!open) return false;
       const moving = ports.dragging();
       if (!moving) return false;
+      const movingIds = ports.draggingIds?.() ?? [moving];
       const row = closest(e, ".row");
       if (!row) return true;
+      const targetId = idOf(row);
+      if (movingIds.includes(targetId)) {
+        e.preventDefault();
+        ports.setDragging(null);
+        ports.clearMarkers();
+        return true;
+      }
       e.preventDefault();
       const after = row.classList.contains("drop-after");
       ports.setDragging(null);
       ports.clearMarkers();
-      ports.move(moving, idOf(row), after);
+      if (movingIds.length > 1 && ports.moveMany) ports.moveMany(movingIds, targetId, after);
+      else ports.move(moving, targetId, after);
       return true;
     },
     dispose(): void {
