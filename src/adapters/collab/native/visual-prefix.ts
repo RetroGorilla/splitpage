@@ -297,7 +297,14 @@ function orderDividedRows<T extends Positioned>(roots: VisualRoots, ranked: read
     if (split && upper && owner && upper.rank !== owner.rank) {
       const from = positions.get(upper), to = positions.get(owner);
       if (from !== undefined && to !== undefined) {
-        if (from + 1 < to && rows.slice(from + 1, to).every(row => !members.has(row))) continue;
+        // why: splitting the Visual adds tied siblings above the interruption without reconnecting the owner.
+        let next = from + 1;
+        while (next < to) {
+          const sibling = rows[next];
+          if (!sibling || sibling.rank !== upper.rank || parents.get(sibling) !== root) break;
+          next++;
+        }
+        if (next < to && rows.slice(next, to).every(row => !members.has(row))) continue;
         if (to < from && upper.rank > owner.rank && parts.every(row =>
           row.rank <= upper.rank && roots.beats.get(row.block.id)?.get(SPLIT_FROM) !== root)) continue;
       }

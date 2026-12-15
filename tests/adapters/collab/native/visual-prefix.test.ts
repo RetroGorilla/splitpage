@@ -696,6 +696,28 @@ for (const rev of [false, true]) {
     written(a.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  for (const to of [1, 3, 4]) check("Dividing a Visual above an interrupted rejoin leaves the remainder below, end=" + to, t => {
+    const [a, b] = setup(t, rev, ["abcdef", "xyz", "mno"]);
+    assign(a, "A", 4, "Lamp");
+    exchange(a, b);
+    written(a.commands.joinRow("A", "Lamp1", " "));
+    written(b.commands.moveBlocks([{ kind: "beat", id: "C" }], { kind: "beat", id: "A" }));
+    const below = [["mno", ""], ["ef", ""], ["xyz", ""]];
+    const before = [["abcd", "Lamp"], ...below];
+    assert.deepEqual(exchange(a, b), before);
+    assign(a, "Lamp1", to, "Desk", 1);
+    const suffix = to === 1 ? [["bcd", ""]] : to === 3 ? [["bc", "Desk"], ["d", ""]] : [["bcd", "Desk"]];
+    const after = [["a", "Lamp"], ...suffix, ...below];
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), [["a ef", "Lamp"], ...suffix, ["xyz", ""], ["mno", ""]]);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const movePrefix of [false, true]) check("A new Visual respects an interrupted rejoin, move prefix=" + movePrefix, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     assign(a, "A", 1, "First");
