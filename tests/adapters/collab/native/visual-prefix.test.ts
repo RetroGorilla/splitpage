@@ -713,6 +713,34 @@ for (const rev of [false, true]) {
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  for (const peer of ["type", "swap"] as const) check("Move the middle of nested Visuals down while a peer acts, " + peer, t => {
+    const [a, b] = setup(t, rev, ["def"]);
+    assign(a, "A", 2, "Desk");
+    assign(a, "Desk1", 1, "First");
+    const first = ["d", "First"], middle = ["e", "Desk"], last = ["f", ""], edited = ["eX", "Desk"];
+    const initial = [first, middle, last], moved = [first, last, middle];
+    assert.deepEqual(exchange(a, b), initial);
+    if (peer === "swap") written(b.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "Desk1" }));
+    else {
+      const point = b.anchorProjectedCaret("Desk1", false, 1);
+      assert.ok(point);
+      written(b.commands.typeText(point, "X", {}));
+    }
+    written(a.commands.moveBlocks([{ kind: "beat", id: "Desk1" }], null));
+    assert.deepEqual(a.document().rows.map(row => [row.audioText, row.visualText || ""]), moved);
+    const merged = peer === "swap" ? moved : [first, last, edited];
+    assert.deepEqual(exchange(a, b), merged);
+    if (peer === "type") {
+      written(a.commands.undo());
+      assert.deepEqual(exchange(a, b), [first, edited, last]);
+      written(a.commands.redo());
+      assert.deepEqual(exchange(a, b), merged);
+      written(b.commands.undo());
+      assert.deepEqual(exchange(a, b), moved);
+      written(b.commands.redo());
+      assert.deepEqual(exchange(a, b), merged);
+    }
+  });
   for (const prefix of [false, true]) for (const direct of [false, true]) {
     check(`Enter after a joined split survives a simultaneous move of the remainder, prefix=${prefix}, direct=${direct}`, t => {
       const [a, b] = setup(t, rev, ["abc", "def", "g"], " / ");
