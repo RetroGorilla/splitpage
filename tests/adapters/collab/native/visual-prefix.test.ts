@@ -376,6 +376,45 @@ function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  check("A new Visual cannot leave an empty member inside a different rejoined row", t => {
+    const [a, b] = setup(t, rev, ["ghi", "def", "abc"]);
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "B", 3, "Desk", 1);
+    written(a.commands.joinRow("B", "A", " "));
+    written(a.commands.joinRow("Desk2", "Desk1", " "));
+    const lower = ["ef  abc", "Desk"];
+    const before = [["ghi d", ""], lower];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "A", 3, "New", 1);
+    const after = [["g", ""], ["hi", "New"], [" d", ""], lower];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+
+  check("Enter above an interrupted rejoin takes both empty members with the suffix", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "A", 4, "Split", 4);
+    assign(a, "Split1", 5, "Side", 3);
+    exchange(a, b);
+    written(b.commands.moveBlocks([{ kind: "beat", id: "Split1" }], { kind: "beat", id: "Side2" }));
+    written(a.commands.joinRow("Side2", "Side1", " "));
+    exchange(a, b);
+    assign(a, "Split1", 2, "New", 1);
+    const rest = [["ef", "Side"], ["/", ""], [" ", "New"], ["d", ""], [" ghi", ""]];
+    const before = [["abc ", ""], ...rest];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "A", 2, "End", 2);
+    const after = [["ab", ""], ["c ", ""], ...rest];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("Splitting the separator after a rejoin keeps both cuts above the owner's earlier Visual", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     written(a.commands.joinRow("C", "B", " "));

@@ -825,12 +825,22 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     const owners = new Set(parents.values());
     for (let j = 1; j < rows.length; j++) {
       const tail = rows[j], prior = rows[j - 1];
-      if (!tail || !prior || tail.block.kind !== "b" || parents.has(prior) || tail.rank <= prior.rank) continue;
+      if (!tail || !prior || tail.block.kind !== "b" || tail.rank <= prior.rank) continue;
       const link = nativeJoinOf(roots.beats.get(tail.block.id));
       if (!link?.tailOf || owners.has(link.into)) continue;
       const row = beats.get(link.into);
-      if (!row || parents.get(row) !== link.tailOf || row.rank >= prior.rank || !empty(tail.block.id)) continue;
-      const member = ranked[ranked.indexOf(tail) - 1], sources = roots.beats.get(link.into)?.get(SPLIT_SOURCE);
+      if (!row || parents.get(row) !== link.tailOf || !empty(tail.block.id)) continue;
+      const owner = parents.get(prior);
+      if (owner) {
+        // why: an empty continuation can interrupt a different pair of rejoined splits. A Visual's
+        // internal links alone do not establish a rejoin, especially after a peer moves its owner.
+        const next = rows[j + 1], record = next?.block.kind === "b" && roots.beats.get(next.block.id);
+        if (!record || owner === link.tailOf || row.rank > prior.rank || record.get(SPLIT_FROM) !== owner ||
+            !nativeJoinOf(record)?.inline) continue;
+      } else if (row.rank >= prior.rank) continue;
+      const earlier = nativeJoinOf(roots.beats.get(link.into));
+      const from = earlier?.tailOf === link.tailOf ? earlier.into : link.into;
+      const member = ranked[ranked.indexOf(tail) - 1], sources = roots.beats.get(from)?.get(SPLIT_SOURCE);
       if (!member || member.block.kind !== "b" || member.rank !== tail.rank || !Array.isArray(sources) || !sources.includes(member.block.id)) continue;
       const join = nativeJoinOf(roots.beats.get(member.block.id)), predecessor = join && beats.get(join.into);
       if (!predecessor || predecessor.rank !== row.rank || predecessor.block.id === link.tailOf) continue;
