@@ -220,6 +220,26 @@ function setup(t: TestContext, reverse: boolean, words: string[], glue?: string,
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const enter of [false, true]) check(`A ${enter ? "split" : "Visual"} above a rejoined peer row leaves its Visuals together`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    written(a.commands.joinRow("B", "A", " "));
+    written(b.commands.joinRow("C", "B", " "));
+    assign(b, "B", 4, "Lamp", 2);
+    assert.deepEqual(exchange(a, b), [["abc de", ""], ["f ", "Lamp"], ["ghi", ""]]);
+    assign(a, "Lamp1", 1, "Desk");
+    written(a.commands.joinRow("Lamp1", "Desk1", " "));
+    const lower = [["f  ", "Desk<br>Lamp"], ["ghi", ""]];
+    const before = [["abc de", ""], ...lower];
+    assert.deepEqual(exchange(a, b), before);
+    if (enter) assign(b, "A", 1, "New", 1);
+    else assign(b, "A", 4, "New", 2);
+    const upper = enter ? [["a", ""], ["bc de", ""]] : [["ab", ""], ["c ", "New"], ["de", ""]];
+    assert.deepEqual(exchange(a, b), [...upper, ...lower]);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), [...upper, ...lower]);
+  });
   check("A later Visual on the first letter keeps both tails of an earlier middle assignment in order", t => {
     const [a, b] = setup(t, rev, ["abc", "def"], " / ");
     assign(b, "A", 8, "Desk");

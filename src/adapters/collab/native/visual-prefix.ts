@@ -415,6 +415,18 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
         if (previous) joinedAfter.set(member.block.id, previous);
       }
       joinedAfter.set(target.block.id, last);
+      if (start && nativeJoinOf(roots.beats.get(owner))?.into === start.row.block.id) {
+        // why: splitting the row above can strand its empty tails between a rejoined Visual and its owner.
+        const at = rows.indexOf(start.row);
+        let end = at, previous = rows[at - 1];
+        for (let tail = rows[end + 1]; previous && tail && tail !== first; tail = rows[end + 1]) {
+          const join = nativeJoinOf(roots.beats.get(tail.block.id));
+          if (!join?.tailOf || join.into !== previous.block.id || !empty(tail.block.id)) break;
+          previous = tail;
+          end++;
+        }
+        if (end > at && rows[end + 1] === first) rows.splice(end, 0, ...rows.splice(at, 1));
+      }
     }
     for (const { row, prefix } of group) {
       if (prefix.kind === "start") continue;
