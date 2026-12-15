@@ -290,6 +290,38 @@ for (const shared of [false, true]) test("Writer: joining the second Visual back
   assert.deepEqual(view.at(), [id, 1, 1]);
 });
 
+for (const shared of [false, true]) test("Writer: assigning across a split and rejoin keeps both separators selected, shared=" + shared, async t => {
+  const { view, select, join, check } = await nestedVisuals(t, shared, ["abc", "def", "ghi"]);
+  await join(2);
+  select(1, 1);
+  markdownEnter();
+  await flushed();
+  await join(2);
+  await join(1);
+  select(0, 1, 2);
+  assignWriterVisual("First");
+  await flushed();
+  const before = [["a", ""], ["b", "First"], ["c d ef ghi", ""]];
+  const after = [["a", ""], ["b", "First"], ["c", ""], [" d ", "Next"], ["ef ghi", ""]];
+  check(before);
+  const original = hook.read().app.rows[2].id;
+  select(2, 4, 1);
+  assignWriterVisual("Next");
+  await flushed();
+  check(after);
+  const assigned = hook.read().app.rows[3].id;
+  root().focus();
+  assert.deepEqual(view.at(), [assigned, 0, 3]);
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  check(before);
+  assert.deepEqual(view.at(), [original, 4, 1]);
+  assert.equal(press(root(), "y"), true);
+  await flushed();
+  check(after);
+  assert.deepEqual(view.at(), [assigned, 0, 3]);
+});
+
 async function rejoinedWriter(t) {
   const show = await enter(t, [{ id: "r1", audioText: "abc", visualText: "VA" }, { id: "r2", audioText: "def", visualText: "VB" }],
     native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"), undefined, true);

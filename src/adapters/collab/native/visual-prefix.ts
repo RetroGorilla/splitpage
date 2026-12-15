@@ -462,7 +462,26 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     if (divided.length && !parents.has(member)) parents.set(member, into.block.id);
     const at = rows.indexOf(member), above = rows.indexOf(into);
     const split = rows.indexOf(row);
-    if (above >= split || split >= at) continue;
+    if (split >= at) continue;
+    if (above >= split) {
+      if (into === row) continue;
+      // why: rejoining a split can put several empty tails below a later cut in reverse order.
+      if (!join?.tailOf) continue;
+      const pending = new Set<T>([member]);
+      let previous = into, index = above;
+      while (index > split && !pending.has(previous)) {
+        const link = nativeJoinOf(roots.beats.get(previous.block.id));
+        if (link?.tailOf !== join.tailOf || !empty(previous.block.id)) break;
+        const next = beats.get(link.into);
+        if (!next) break;
+        pending.add(previous);
+        previous = next;
+        index = rows.indexOf(previous);
+      }
+      if (index >= split) continue;
+      for (const part of [...pending].reverse()) rows.splice(++index, 0, ...rows.splice(rows.indexOf(part), 1));
+      continue;
+    }
     const count = join ? emptyTailsBefore(member, join.into, join.tailOf).length : 0;
     rows.splice(above + 1, 0, ...rows.splice(at - count, count + 1));
   }
