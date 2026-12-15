@@ -713,6 +713,34 @@ for (const rev of [false, true]) {
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  check("Move a blank above a joined remainder whose cut precedes its first member", t => {
+    const [a, b] = setup(t, rev, ["abc", "ghi", ""]);
+    const blank = { kind: "beat", id: "C" } as const, owner = { kind: "beat", id: "A" } as const;
+    written(a.commands.joinRow("B", "A", " "));
+    exchange(a, b);
+    written(a.commands.moveBlocks([blank], owner));
+    assign(a, "A", 1, "Desk");
+    written(a.commands.moveBlocks([{ kind: "beat", id: "Desk1" }], blank));
+    written(b.commands.moveBlocks([owner], null));
+    const visual = ["a", "Desk"], empty = ["", ""], rest = ["bc ghi", ""];
+    assert.deepEqual(exchange(a, b), [visual, empty, rest]);
+    written(a.commands.moveBlocks([blank], null));
+    assert.deepEqual(exchange(a, b), [visual, rest, empty]);
+    const point = b.anchorProjectedCaret("A", false, 1);
+    assert.ok(point);
+    written(b.commands.typeText(point, "X", {}));
+    written(a.commands.moveBlocks([blank], owner));
+    const edited = ["bXc ghi", ""];
+    assert.deepEqual(exchange(a, b), [visual, empty, edited]);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), [visual, edited, empty]);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), [visual, empty, edited]);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), [visual, empty, rest]);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), [visual, empty, edited]);
+  });
   for (const peer of ["type", "swap"] as const) check("Move the middle of nested Visuals down while a peer acts, " + peer, t => {
     const [a, b] = setup(t, rev, ["def"]);
     assign(a, "A", 2, "Desk");

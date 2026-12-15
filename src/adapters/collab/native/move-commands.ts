@@ -324,22 +324,33 @@ function writeMove(script: NativeScript, copiedBlocks: readonly NativeMoveBlock[
   const overrides = new Map<string, string>();
   for (const { block, rank } of writes) overrides.set(storedKey(block), rank);
   if (!matchesExpected(script.reader.previewMoveOrder(overrides), remaining, moving, insertAt)) {
-    const head = moving[0], previous = left?.head && membersByHead.get(left.head);
-    if (!head || !previous || !leftBound || openingRank !== undefined || writes.length !== moving.length ||
-        moving.length < 2 || movingRecords[0]?.get("rank") !== leftBound ||
-        moving.some(block => block.head !== head.id || block.bound !== leftBound) ||
-        previous.some(block => block.bound !== leftBound) || order[order.indexOf(head) + moving.length] !== previous[0]) {
+    if (openingRank !== undefined || writes.length !== moving.length) return refused("range");
+    // why: a peer can move a joined row past its cut. Dropping before the head can then land inside
+    // the row, while dropping before its earliest member leaves every existing join intact.
+    let ceiling = rightBound;
+    if (target?.head) for (const member of membersByHead.get(target.head) ?? []) {
+      if (member.bound && ceiling && member.bound < ceiling) ceiling = member.bound;
+    }
+    const tied = ceiling === rightBound;
+    let rank = leftBound;
+    if (tied) {
+      const head = moving[0], previous = left?.head && membersByHead.get(left.head);
+      if (!head || !previous || !leftBound || moving.length < 2 || movingRecords[0]?.get("rank") !== leftBound ||
+          moving.some(block => block.head !== head.id || block.bound !== leftBound) ||
+          previous.some(block => block.bound !== leftBound) || order[order.indexOf(head) + moving.length] !== previous[0]) {
+        return refused("range");
+      }
+      // why: a nested Visual's head can anchor the row left behind. Keep it tied and reserve the same
+      // ranks a peer moving the next row up would allocate, so the two swaps agree.
+      for (let i = 0; i < previous.length; i++) rank = nativeRankBetween(rank, ceiling);
+    } else if (leftBound && ceiling && leftBound >= ceiling) {
       return refused("range");
     }
-    // why: a nested Visual's head can anchor the row left behind. Keep it tied and reserve the same
-    // ranks a peer moving the next row up would allocate, so the two swaps agree.
     overrides.clear();
     writes.length = 0;
-    let rank = leftBound;
-    for (let i = 0; i < previous.length; i++) rank = nativeRankBetween(rank, rightBound);
     for (const slot of allocateList) {
-      rank = nativeRankBetween(rank, rightBound);
-      if (slot.block === head) continue;
+      rank = nativeRankBetween(rank, ceiling);
+      if (tied && slot.block === moving[0]) continue;
       writes.push({ ...slot, rank });
       overrides.set(storedKey(slot.block), rank);
     }

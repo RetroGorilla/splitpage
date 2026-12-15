@@ -43,6 +43,13 @@ The mounted comparisons in [shared-native-undo-app.test.mjs](../../src/test/shar
 - After concurrent Visual assignments on a joined row, check every row before and after joining the last two beats. The earlier paragraphs must retain their text, Visuals and order. Repeat after one editor undoes an overlapping assignment and the other splits its remainder.
 - Switch between Split, Writer and the prompter with a peer caret or selection visible. Its overlay must follow the text as the stage moves and stay aligned once the transition finishes.
 - On an upgraded copy, insert a blank between beats while a peer joins those beats. Writer Enter on the blank must start a paragraph at the following beat and place the caret at offset 0. Undo restores the blank and the interrupted join. Removing the blank with the row removal command then reconnects that join.
+- In Writer, assign a Visual to `de` in `def`, then a second Visual to `d`. Press Alt+Down on `e`. Both modes should show `d`, `f`, `e`, with the second label on `d` and the first on `e`. In shared editing, repeat while a peer types in `e` and while a peer moves `f` up. Check the order after synchronization and reopening.
+
+## Stored joins and moves
+
+Moving two rows back together can restore a shared join. For example, start with `a`, `b`, `c`, `d`. Move `a` before `d` while a peer joins `b` to `a`. Both copies show `b`, `c`, `a`, `d` after synchronization. Move `b` before `d`. Shared editing now shows `c`, `a b`, `d`. A standalone copy made from the four visible rows has no stored join and keeps `a` and `b` separate.
+
+Compare the order of every member and the contents of each narration and Visual. The original separator and both Visuals can reappear when the join reconnects. See [the move and join race](../../tests/adapters/collab/native/move-races.test.ts) and [the native adapter design](native-adapter-design.md).
 
 ## Differences still under review
 
