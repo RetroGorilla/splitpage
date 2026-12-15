@@ -422,7 +422,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     let previous = placement.rank;
     const upper = oldOrder[gap];
     const upperRecord = upper && (upper.kind === "beat" ? roots.beats : roots.headings).get(upper.id);
-    const upperRank = upperRecord && placement.writes?.get(upperRecord) || upper?.rank || null;
+    const upperRank = placement.after ?? (upperRecord && placement.writes?.get(upperRecord) || upper?.rank || null);
     for (const block of order.slice(index, end)) {
       if (block !== first) previous = nativeRankBetween(previous, upperRank);
       ranks.set(blockKey(block.kind, block.id), previous);

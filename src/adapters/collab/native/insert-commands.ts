@@ -4,7 +4,8 @@ import { cellLength } from "../../../core/text/runs.ts";
 import { nativeGalleryEncoder } from "./gallery-items.ts";
 import { nativeBeatEntries } from "./convert.ts";
 import { NATIVE_BROLL_SOURCE } from "./broll-claims.ts";
-import { writeBeatStart } from "./joined-text.ts";
+import { hasInlineJoins, writeBeatStart } from "./joined-text.ts";
+import { VISUAL_PREFIX, visualPrefixOf } from "./visual-prefix.ts";
 import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import type { NativeSavedBeat } from "./pending-edits.ts";
@@ -73,7 +74,7 @@ function gap(order: readonly NativeRankedBlock[], saved: InsertPlan): string {
 }
 
 function insertBeat(script: NativeScript, plan: Pick<InsertPlan, "id" | "audio" | "picture" | "entries">,
-  placement: () => { rank: string; writes?: ReadonlyMap<Y.Map<unknown>, string> } | null,
+  placement: () => AdjacentPlacement | null,
   stamp?: NonNullable<ReturnType<typeof encodeNativeEditStamp>>): NativePutBackOutcome {
   const { doc, roots, reader } = script;
   const created = mintNativeId(doc, "r"), key = "b:" + created;
@@ -103,10 +104,43 @@ function blankBeat(audio: InsertPlan["audio"] = [], paragraphStart?: true) {
   return { id: null, audio, picture: [], entries: nativeBeatEntries({ status: "todo", lengthSeconds: normalizeBeatLength(undefined), paragraphStart }) };
 }
 
-export function nativeAdjacentPlacement(script: NativeScript, order: readonly NativeRankedBlock[], at: number) {
+// why: a moved beat can still appear at its Visual cut. Make room before the cut or the blank
+// will appear below the entire remainder instead of between the two visible rows.
+function beforeMovedCut(script: NativeScript, oldOrder: readonly NativeRankedBlock[], gap: number) {
+  const left = oldOrder[gap - 1], right = oldOrder[gap];
+  if (!left?.rank || left.kind !== "beat" || right?.kind !== "beat" || right.head !== right.id ||
+      left.rank >= right.rank) return null;
+  const { roots, reader } = script;
+  for (let i = gap + 1; i < oldOrder.length; i++) {
+    const part = oldOrder[i];
+    if (!part || part.head !== right.id) break;
+    if (part.rank !== left.rank) continue;
+    const record = roots.beats.get(part.id), prefix = visualPrefixOf(record?.get(VISUAL_PREFIX));
+    if (!record || record.get("rank") !== left.rank || prefix?.kind !== "cut" || prefix.owner !== right.id) continue;
+    let upper = right.rank;
+    for (const { rank } of oldOrder) if (rank > left.rank && rank < upper) upper = rank;
+    const rank = nativeRankBetween(left.rank, upper), after = nativeRankBetween(rank, upper);
+    const overrides = new Map([["b:" + part.id, after]]);
+    const preview = reader.previewMoveOrder(overrides);
+    if (preview.some((block, j) => block.id !== oldOrder[j]?.id || block.kind !== oldOrder[j]?.kind)) return null;
+    return { rank, after, overrides, writes: new Map([[record, after]]) };
+  }
+  return null;
+}
+
+interface AdjacentPlacement {
+  readonly rank: string;
+  readonly after?: string;
+  readonly writes?: ReadonlyMap<Y.Map<unknown>, string>;
+  readonly overrides?: ReadonlyMap<string, string>;
+}
+
+export function nativeAdjacentPlacement(script: NativeScript, order: readonly NativeRankedBlock[], at: number): AdjacentPlacement | null {
   const left = order[at - 1], right = order[at];
   if (left?.bound === "" || right?.bound === "") return null;
   if (left?.rank !== "" && right?.rank !== "" && left?.rank !== right?.rank) {
+    const cut = hasInlineJoins(script.doc) && beforeMovedCut(script, order, at);
+    if (cut) return cut;
     return { rank: nativeRankBetween(left?.rank ?? null, right?.rank ?? null) };
   }
   const lower = left?.rank || null;

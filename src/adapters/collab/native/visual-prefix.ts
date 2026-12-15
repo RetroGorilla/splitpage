@@ -639,6 +639,10 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
       if (prefix.kind === "part" && next && nativeJoinOf(roots.beats.get(next.block.id))?.tailOf === owner) {
         joinedAfter.set(next.block.id, row.block.id);
       }
+      // why: when two writers cut the same rejoined Visuals, the other writer's start is not this cut's owner.
+      const prior = previous && parts.has(previous) && visualPrefixOf(roots.beats.get(previous.block.id)?.get(VISUAL_PREFIX));
+      if (prior && prior.kind === "start" && prior.root !== prefix.root && prefix.kind === "cut" &&
+          visualPrefixOf(roots.beats.get(prefix.last)?.get(VISUAL_PREFIX))?.kind === "start") continue;
       if (previous && (members.has(previous) || parts.has(previous) ||
           roots.beats.get(previous.block.id)?.get(SPLIT_FROM) === owner)) joinedAfter.set(row.block.id, previous.block.id);
     }

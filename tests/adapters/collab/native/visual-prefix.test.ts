@@ -244,6 +244,44 @@ for (const middle of [false, true]) test("Reassigning a moved Visual with a conc
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const adjacent of [false, true]) check(`Enter keeps a blank above the moved remainder, adjacent=${adjacent}`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    assign(a, "A", 2, "First");
+    written(b.commands.moveBlocks([{ kind: "beat", id: "A" }], null));
+    const before = [["ab", "First"], ["c", ""], ["def", ""], ["ghi", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    if (adjacent) written(a.commands.insertAdjacentBeat("First1", "below"));
+    else assign(a, "First1", 2, "Blank", 2);
+    const after = [["ab", "First"], ["", ""], ["c", ""], ["def", ""], ["ghi", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+  for (const at of [0, 3]) check(`Enter on row ${at} keeps both concurrent cuts of rejoined Visuals`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    assign(b, "A", 1, "One");
+    assign(b, "A", 1, "Two");
+    written(b.commands.joinRow("Two1", "One1", " "));
+    assert.deepEqual(exchange(a, b), [["a b", "One<br>Two"], ["c", ""], ["def", ""], ["ghi", ""]]);
+    assign(a, "One1", 1, "Left");
+    assign(b, "One1", 1, "Right");
+    const before = [["", rev ? "Right" : "Left"], ["a", rev ? "Left" : "Right"], ["", ""],
+      [" b", "One<br>Two"], ["c", ""], ["def", ""], ["ghi", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    const row = a.document().rows[at];
+    assert.ok(row);
+    const end = row.audioText?.length ?? 0;
+    assign(a, row.id, end, "Blank", end);
+    const after = before.slice();
+    after.splice(at + 1, 0, ["", ""]);
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("Joining the remainder after a peer move leaves the earlier Visual and all its words above it", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
     written(a.commands.joinRow("B", "A", " "));
