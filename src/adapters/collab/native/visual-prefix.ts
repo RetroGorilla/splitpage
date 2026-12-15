@@ -862,6 +862,8 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
       // Keep the Visual above the cut too, even while the two links still sort in reverse order.
       if (join?.inline && parents.has(row) && parents.get(member) === parents.get(row) &&
           nativeJoinOf(roots.beats.get(into.block.id))?.into === parents.get(row) && empty(into.block.id)) {
+        // why: a peer can move all three joined members below the cut. Their Visual still belongs to the moved head.
+        if (at === above + 1 && rows[above - 1]?.block.id === parents.get(row)) continue;
         rows.splice(split, 0, ...rows.splice(at, 1));
         continue;
       }

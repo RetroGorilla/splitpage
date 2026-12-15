@@ -378,6 +378,23 @@ function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
   assert.deepEqual(exchange(a, b), after);
 }
 
+test("A peer's empty split between two cuts leaves the remaining narration movable", t => {
+  const [a, b] = setup(t, false, ["zabc", "def", "end"], " / ");
+  assign(a, "A", 2, "Top", 1);
+  assign(b, "A", 5, "Middle", 2);
+  exchange(a, b);
+  assign(b, "Middle1", 1, "One");
+  assign(a, "Middle1", 2, "Two", 1);
+  exchange(a, b);
+  written(a.commands.moveBlocks([{ kind: "beat", id: "Two2" }], { kind: "beat", id: "C" }));
+  const upper = [["z", ""], ["a", "Top"], ["", ""], ["b", "One"], ["", "Two"]];
+  const rest = [[" ", ""], ["end", ""]];
+  const before = [...upper, ["c", "Middle"], ["/ def", ""], ...rest];
+  assert.deepEqual(exchange(a, b), before);
+  written(a.commands.moveBlocks([{ kind: "beat", id: "Middle2" }], { kind: "beat", id: "Middle1" }));
+  replayJoined(a, b, before, [...upper, ["/ def", ""], ["c", "Middle"], ...rest]);
+});
+
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
   check("A new Visual cannot leave an empty member inside a different rejoined row", t => {
@@ -1938,6 +1955,57 @@ for (const rev of [false, true]) {
       assert.deepEqual(exchange(a, b), divided(last));
     });
   }
+  for (const prefix of [false, true]) for (const joined of [false, true]) {
+    check(`A Visual ending before a rejoined selection keeps its empty sources above, prefix ${prefix}, joined ${joined}`, t => {
+      const [a, b] = setup(t, rev, joined ? ["abc", "def", "ghi"] : ["def", "ghi"], joined ? " / " : undefined);
+      const lower = joined ? "C" : "B", upper = joined ? "B" : "A";
+      const lead = joined ? "abc / " : "", end = lead.length + 3;
+      if (prefix) assign(a, lower, 2, "Desk");
+      const source = prefix ? "Desk1" : lower;
+      written(a.commands.joinRow(source, upper, " "));
+      assign(a, "A", end + 2, "Lamp", end);
+      written(a.commands.joinRow("Lamp1", source, " "));
+      const visuals = prefix ? "Desk<br>Lamp" : "Lamp", rest = prefix ? [["h", ""], ["i", ""]] : [["hi", ""]];
+      const before = [[lead + "def  g", visuals], ...rest];
+      assert.deepEqual(exchange(a, b), before);
+      assign(a, "A", end, "Window", end - 1);
+      const divided = (suffix: string) => [[lead + "de", visuals], ["f", "Window"], [suffix, ""], ...rest];
+      assert.deepEqual(exchange(a, b), divided("  g"));
+      written(a.commands.undo());
+      assert.deepEqual(exchange(a, b), before);
+      const point = b.anchorProjectedCaret("A", false, end + 2);
+      assert.ok(point);
+      written(b.commands.typeText(point, "X", {}));
+      written(a.commands.redo());
+      assert.deepEqual(exchange(a, b), divided("  Xg"));
+      written(b.commands.undo());
+      assert.deepEqual(exchange(a, b), divided("  g"));
+      written(b.commands.redo());
+      assert.deepEqual(exchange(a, b), divided("  Xg"));
+    });
+  }
+  check("Moving the rejoined row during a Visual assignment keeps its label with the moved words", t => {
+    const [a, b] = setup(t, rev, ["def", "ghi"]);
+    written(a.commands.joinRow("B", "A", " "));
+    assign(a, "A", 5, "Lamp", 3);
+    written(a.commands.joinRow("Lamp1", "B", " "));
+    const before = [["def  g", "Lamp"], ["hi", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(a, "A", 3, "Window", 2);
+    written(b.commands.moveBlocks([{ kind: "beat", id: "A" }], null));
+    assert.deepEqual(b.document().rows.map(row => [row.audioText, row.visualText || ""]), before.toReversed());
+    const head = ["de", "Lamp"], rest = [["f", "Window"], ["  g", ""], ["hi", ""]];
+    const moved = [...rest, head];
+    assert.deepEqual(exchange(a, b), moved);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), [head, ...rest]);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), before.toReversed());
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), moved);
+  });
   check("Undo keeps the later Visual on its selected words", t => {
     const [a, b] = setup(t, rev, ["abcdef", "ghi"]);
     assign(a, "A", 3, "Desk");

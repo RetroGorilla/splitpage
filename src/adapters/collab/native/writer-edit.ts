@@ -93,7 +93,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
   const additions = new Map<string, NativeWriterEdit["create"][number]>(), boundaries = new Set<string>();
   const sourcesByKey = new Map<string, string>();
   const splitOrigins = new Map<string, string>();
-  const endSources = new Map<string, string>();
+  const endSources = new Map<string, string[]>();
   const rankedBoundaries = new Set<string>();
   const carried = new Map<string, SuffixMember[]>();
   const ordered = new Set(edit.order.map(block => blockKey(block.kind, block.id)));
@@ -318,10 +318,21 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
         const last = next === Infinity;
         const end = last ? cellLength(group.narration) : next;
         if (change.to > end) return null;
-        // why: when a Visual ends exactly before a join, the next cut empties a member without carrying any of its text.
+        // why: the second cut empties the next member. Earlier empty members can hold Visuals above the first cut,
+        // but a peer's unrelated split can also appear at that offset.
         if (inline && !last) {
           const source = reader.narrationCaret(change.id, end, true);
-          if (source?.offset === 0 && source.beat !== change.id) endSources.set(lastBoundary.boundary, source.beat);
+          if (source?.offset === 0 && source.beat !== change.id) {
+            const left = reader.narrationCaret(change.id, end);
+            const start = left ? group.members.indexOf(left.beat) : -1;
+            const stop = group.members.indexOf(source.beat);
+            const chain = group.members.slice(start + 1, stop + 1);
+            const connected = start >= 0 && chain.length > 1 && chain.every((id, index) => {
+              const join = nativeJoinOf(roots.beats.get(id));
+              return join?.inline && join.into === group.members[start + index];
+            });
+            endSources.set(lastBoundary.boundary, connected ? chain : [source.beat]);
+          }
         }
         const carriers: SuffixMember[] = [];
         let into = lastBoundary.boundary;
@@ -463,7 +474,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
         record.set(SPLIT_FROM, tailOf);
         const sources = (carried.get(row.id) ?? []).map(part => sourcesByKey.get(blockKey("beat", part.id)));
         const end = endSources.get(row.id);
-        if (end) sources.push(end);
+        if (end) for (const id of end) sources.push(id);
         rememberSplitSources(record, roots.beats.get(tailOf), sources);
       } else if (inline && !heading && base) rememberSplitSources(record, base, []);
       if (join) record.set(NATIVE_JOIN, { into: join.into, glue: join.glue, occurrence: row.id, ...(tailOf && { tailOf }) });
