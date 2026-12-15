@@ -266,8 +266,11 @@ function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: read
     // Moving the group back to its original ranks can split that join or put a later assignment below its owner.
     if (shared.has(group) || parts.some(row => {
       const at = positions.get(row), below = at === undefined ? undefined : rows[at + 1];
-      return below && !members.has(below) && below.block.kind === "b" &&
-        nativeJoinOf(roots.beats.get(below.block.id))?.into === row.block.id;
+      if (at === undefined || !below || members.has(below) || below.block.kind !== "b" ||
+          nativeJoinOf(roots.beats.get(below.block.id))?.into !== row.block.id) return false;
+      // why: a join below the last split leaves its boundary intact when both orders end at the same row.
+      return at !== order.get(row) || ranked[at + 1] !== below || chains.get(row)?.length !== 1 ||
+        parts.some(part => (order.get(part) ?? at) > at || (positions.get(part) ?? at) > at);
     })) {
       assembleAdjacentChains(rows, positions, chains);
       continue;
@@ -467,7 +470,10 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
   // Only extend an intact chain inside the same uninterrupted split, never across a rejoin.
   function visibleMembers(owner: string, last: string, parts: Set<T>, stored: Set<T> | null) {
     const record = roots.beats.get(owner), from = record?.get(SPLIT_FROM);
-    if (typeof from !== "string" || stored && nativeJoinOf(record)) return stored;
+    if (typeof from !== "string") return stored;
+    const join = nativeJoinOf(record), into = join && beats.get(join.into);
+    // why: rejoining this very Visual keeps all the displayed members of the remainder.
+    if (stored && join && (!into || !parts.has(into))) return stored;
     const first = beats.get(owner), tail = beats.get(last);
     if (!first || !tail) return stored;
     const start = rows.indexOf(first), end = rows.indexOf(tail);

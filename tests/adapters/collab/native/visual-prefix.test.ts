@@ -11,7 +11,7 @@ import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { convertJoinHead, returningJoinCopy } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import { writerEditPlan } from "../../../../src/bootstrap/wiring/native-writer-edit.ts";
 import { setVisualForRange } from "../../../../src/core/flow/visual.ts";
-import { beatPos, enterAt, pasteText } from "../../../../src/core/flow/flow.ts";
+import { beatPos, enterAt, joinWithPrevious, pasteText } from "../../../../src/core/flow/flow.ts";
 import type { FlowDoc } from "../../../../src/core/flow/flow.ts";
 import { createFlowLoadRuntime } from "../../../core/flow/load.ts";
 import { anchor, open, receive, seed, written } from "./restore-harness.ts";
@@ -242,8 +242,54 @@ for (const middle of [false, true]) test("Reassigning a moved Visual with a conc
   assert.deepEqual(exchange(a, b), after);
 });
 
+function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
+  const before = exchange(a, b);
+  const doc: FlowDoc = { rows: a.document().rows, comments: [] };
+  const previous = doc.rows[doc.rows.findIndex(row => row.id === id) - 1];
+  const into = previous && a.readRow(previous.id)?.members.at(-1);
+  assert.ok(into);
+  const result = joinWithPrevious(doc, id, { ...createFlowLoadRuntime().ports, operations: { id: "join", by: stamp.by } });
+  assert.ok(result && "rows" in result);
+  const join = result.ops?.find(op => op.kind === "join");
+  assert.ok(join);
+  const after = result.rows.map(row => [row.audioText || "", row.visualText || ""]);
+  written(a.commands.joinRow(id, into, join.glue));
+  assert.deepEqual(exchange(a, b), after);
+  written(a.commands.undo());
+  assert.deepEqual(exchange(a, b), before);
+  written(a.commands.redo());
+  assert.deepEqual(exchange(a, b), after);
+}
+
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  check("Joining below a split cannot change the earlier Visuals or their text", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    assign(b, "A", 1, "First");
+    assign(b, "A", 5, "End", 5);
+    exchange(a, b);
+    assign(b, "A", 3, "Short", 1);
+    assign(a, "A", 3, "Long", 2);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "Long2" }));
+    written(b.commands.joinRow("A", "First1", " "));
+    written(a.commands.insertAdjacentBeat("First1", "below"));
+    const last = b.readRow("Short1")?.members.at(-1);
+    assert.ok(last);
+    written(b.commands.joinRow("Short2", last, " "));
+    exchange(a, b);
+    written(a.commands.joinRow("Short1", "Long1", ""));
+    compareJoin(a, b, "C");
+  });
+  check("Joining a Visual keeps the visible tails of a simultaneous cut", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    assign(b, "A", 8, "End", 8);
+    exchange(a, b);
+    assign(a, "A", 1, "First");
+    assign(b, "A", 7, "Middle", 1);
+    written(b.commands.insertAdjacentBeat("Middle2", "below"));
+    assign(b, "Middle1", 4, "New");
+    compareJoin(b, a, "Middle1");
+  });
   for (const middle of [false, true]) check(`Joining back a concurrent Visual preserves the earlier cut, middle=${middle}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
     if (middle) {
