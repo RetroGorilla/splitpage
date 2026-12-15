@@ -976,6 +976,110 @@ for (const fromWriter of [false, true]) {
   });
 }
 
+for (const field of ["visualText", "audioText"]) for (const fromWriter of [false, true]) {
+  const direction = fromWriter ? "Writer to Split" : "Split to Writer";
+  test(`${direction}: a backward ${field} cut between linked comments replaces a second joined range`, async t => {
+    const visual = field === "visualText", end = visual ? 6 : 5;
+    const link = (path, text) => `<a href="https://e.test/${path}" target="_blank" rel="noopener">${text}</a>`;
+    const marked = (id, text) => `<span class="cmt-anchor" data-cmt="${id}">${text}</span>`;
+    const bold = text => link("x", "<strong>" + text + "</strong>");
+    const italic = text => link("y", "<em>" + text + "</em>");
+    const first = "A" + marked("c1", bold("bc")), second = marked("c2", italic("de")) + "F";
+    const prefix = link("j", "<strong>XY</strong>"), third = prefix + link("k", "<em>Z</em>"), fourth = "<u>pq</u>r";
+    const glue = visual ? "<br>" : " ";
+    const original = first + glue + second, destination = third + glue + fourth;
+    const cut = "A" + marked("c1", bold("b")) + (visual ? "" : marked("c2", italic("e"))) + "F";
+    const inserted = visual ? bold("c") + "<br>" + marked("c2", italic("de")) : "c d";
+    const pasted = prefix + inserted + "<u>q</u>r";
+
+    for (const shared of [false, true]) {
+      const row = (id, text, audioText = id) => visual ? { id, audioText, visualText: text } : { id, audioText: text };
+      const rows = shared ? [row("r1", first), row("r2", second), row("r3", third), row("r4", fourth)]
+        : [row("r1", original, "r1 r2"), row("r3", destination, "r3 r4")];
+      const comments = ["bc", "de"].map((quotedText, i) => ({
+        id: "c" + (i + 1), anchorId: "c" + (i + 1), rowId: shared && i === 1 ? "r2" : "r1", field,
+        body: "Check " + quotedText, quotedText, author: "Ann", createdAt: "2026-11-13T10:00:00.000Z", replies: []
+      }));
+      const doc = migrateRows({ schema: 2, title: "Linked comments", paragraphsDecided: true, rows, comments });
+      adoptReplacement(doc);
+      if (shared) {
+        const bytes = nativeBytes(doc, native => {
+          joined(native);
+          assert.equal(native.commands.joinRow("r4", "r3", " ").kind, "written");
+        });
+        assert.deepEqual(await hook.enterFrom(convertJoinHead(bytes).state), { ok: true });
+        t.after(cleanSession);
+      }
+      const { clipboard, transfer } = visualClipboard();
+      let view;
+      function select(inWriter, id, anchor, head) {
+        if (inWriter) view = writer(t);
+        if (inWriter && !visual) {
+          view.caret(id, anchor, head);
+          return root();
+        }
+        if (inWriter) view.flow.openVisual(id);
+        const target = document.querySelector(inWriter ? ".wr-flow-visual-text" :
+          `#rows .cell-editable[data-id="${id}"][data-field="${field}"]`);
+        target.focus();
+        const a = posToDom(target, anchor), h = posToDom(target, head);
+        document.getSelection().setBaseAndExtent(a.node, a.offset, h.node, h.offset);
+        return target;
+      }
+      async function check(source, target, id, anchor, head, focusedField = field) {
+        await flushed();
+        const { app, peer } = hook.read();
+        assert.deepEqual(app.rows.map(r => [r.id, r[field]]), [["r1", source], ["r3", target]]);
+        assert.deepEqual(app.rows.map(r => visual ? r.audioText : r.visualText), visual ? ["r1 r2", "r3 r4"] : ["", ""]);
+        assert.deepEqual(app.comments.map(c => [c.id, c.anchorId, c.rowId, c.field, c.body]), [
+          ["c1", "c1", "r1", field, "Check bc"],
+          ["c2", "c2", visual && target === pasted ? "r3" : "r1", field, "Check de"]
+        ]);
+        if (shared) {
+          assert.deepEqual(peer, app);
+          assert.deepEqual(hook.nativePeer.freshSnapshot("peer"), app);
+        }
+        const active = document.activeElement;
+        if (active === root()) {
+          assert.equal(focusedField, "audioText");
+          assert.deepEqual(view.at(), [id, anchor, head]);
+        } else {
+          const range = readSelection(active, document.getSelection());
+          assert.deepEqual([active.dataset.id, active.dataset.field, range.anchor, range.head], [id, focusedField, anchor, head]);
+        }
+      }
+      const source = select(fromWriter, "r1", end, 2);
+      await check(original, destination, "r1", end, 2);
+      transfer(source, "cut");
+      assert.equal(clipboard.get("text/plain"), visual ? "c\nde" : "c d");
+      await check(cut, destination, "r1", 2, 2);
+      if (fromWriter) writerControls().closeWriter();
+      const target = select(!fromWriter, "r3", 5, 2);
+      await check(cut, destination, "r3", 5, 2);
+      transfer(target, "paste");
+      await check(cut, pasted, "r3", end, end);
+      const replay = key => assert.equal(press(document.activeElement, key), true);
+      replay("z");
+      if (!shared && !fromWriter && visual) {
+        assert.equal(document.activeElement, root());
+        await check(cut, destination, "r3", 0, 0, "audioText");
+      } else await check(cut, destination, "r3", 5, shared || !fromWriter ? 2 : 5);
+      if (!shared && !fromWriter) {
+        replay("z");
+        await flushed();
+        assert.equal(writerControls().writerFlowControl(), null);
+      }
+      replay("z");
+      await check(original, destination, "r1", end, shared ? 2 : end);
+      replay("y");
+      await check(cut, destination, "r1", 2, 2);
+      replay("y");
+      await check(cut, pasted, "r3", end, end);
+      writerControls().closeWriter();
+    }
+  });
+}
+
 for (const backward of [true, false]) for (const across of [true, false]) {
   test("Split Audio copy while typing preserves selection " + JSON.stringify({ backward, across }), async t => {
     const rows = across ? [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }]
