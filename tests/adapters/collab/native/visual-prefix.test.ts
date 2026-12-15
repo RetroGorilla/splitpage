@@ -20,6 +20,10 @@ import type { RestoreTestSession } from "./restore-harness.ts";
 const stamp = { by: "writer", at: "2026-12-02T00:00:00.000Z" };
 
 function assign(writer: RestoreTestSession, id: string, to: number, label: string, from = 0) {
+  assert.equal(tryAssignment(writer, id, to, label, from).kind, "written");
+}
+
+function tryAssignment(writer: RestoreTestSession, id: string, to: number, label: string, from: number) {
   const before: FlowDoc = { rows: writer.document().rows, comments: [] };
   const range = { anchor: beatPos(id, from), head: beatPos(id, to) };
   let i = 0;
@@ -28,7 +32,7 @@ function assign(writer: RestoreTestSession, id: string, to: number, label: strin
   assert.ok(result && "rows" in result);
   const plan = writerEditPlan(before, result, range, ports);
   assert.ok(plan);
-  assert.equal(writer.commands.writerEdit(plan, stamp).kind, "written");
+  return writer.commands.writerEdit(plan, stamp);
 }
 
 function exchange(a: RestoreTestSession, b: RestoreTestSession) {
@@ -712,6 +716,42 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after);
+  });
+  for (const to of [1, 3]) check("Divide plain text before a rejoined Visual, end=" + to, t => {
+    const [a, b] = setup(t, rev, ["abc", "def"]);
+    assign(a, "B", 1, "Desk");
+    written(a.commands.joinRow("B", "Desk1", " "));
+    written(a.commands.joinRow("Desk1", "A", " "));
+    assert.deepEqual(exchange(a, b), [["abc d ef", "Desk"]]);
+    const point = b.anchorProjectedCaret("A", false, 8);
+    assert.ok(point);
+    written(b.commands.typeText(point, "X", {}));
+    assign(a, "A", to, "Screen", 1);
+    const after = (suffix: string) => to === 1 ? [["a", "Desk"], ["bc d ef" + suffix, ""]]
+      : [["a", "Desk"], ["bc", "Screen"], [" d ef" + suffix, ""]];
+    assert.deepEqual(exchange(a, b), after("X"));
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), [["abc d efX", "Desk"]]);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after("X"));
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), after(""));
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after("X"));
+  });
+  for (const displaced of [false, true]) check("Protect the rejoined Visual at a crossing cut, displaced=" + displaced, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    assign(a, "C", 1, "Desk");
+    if (displaced) written(b.commands.moveBlocks([{ kind: "beat", id: "C" }], { kind: "beat", id: "B" }));
+    exchange(a, b);
+    written(a.commands.joinRow("C", "Desk1", " "));
+    written(a.commands.joinRow("Desk1", "B", " "));
+    const before = exchange(a, b), bytes = a.encodeState();
+    assert.deepEqual(before, [["abc", ""], ["def g hi", "Desk"]]);
+    const result = displaced ? tryAssignment(a, "B", 1, "Blank", 1) : tryAssignment(a, "B", 5, "Screen", 4);
+    assert.deepEqual(result, { kind: "refused", reason: "range" });
+    assert.deepEqual(a.encodeState(), bytes);
+    assert.deepEqual(exchange(a, b), before);
   });
   check("Move a blank above a joined remainder whose cut precedes its first member", t => {
     const [a, b] = setup(t, rev, ["abc", "ghi", ""]);
