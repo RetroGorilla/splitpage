@@ -480,6 +480,16 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
   for (const { id, start } of edit.paragraphs) {
     const record = roots.beats.get(id);
     if (!(record instanceof Y.Map) || typeof start !== "boolean") return null;
+    // why: Enter replaces the blank with a paragraph break. An interrupted join would otherwise swallow that break.
+    const join = inline && start && edit.removeBeats.length === 1 && nativeJoinOf(record);
+    if (join) {
+      const outline = reader.outline(), at = outline.findIndex(entry => entry.kind === "row" && entry.id === id);
+      const blank = outline[at - 1], upper = outline[at - 2];
+      if (blank?.kind === "row" && blank.id === edit.removeBeats[0] && upper?.kind === "row" &&
+          reader.row(blank.id)?.narration.length === 0 && reader.rowMembers(upper.id).at(-1)?.id === join.into) {
+        writes.push(() => record.delete(NATIVE_JOIN));
+      }
+    }
     writes.push(() => { if (start) record.set("paragraphStart", encodeNativeValue(true)); else record.delete("paragraphStart"); });
   }
   for (const id of edit.stamped) writes.push(() => writeNativeEditStamp(script, id, encoded));

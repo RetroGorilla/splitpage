@@ -40,9 +40,10 @@ The mounted comparisons in [shared-native-undo-app.test.mjs](../../src/test/shar
 - Have one editor rejoin a split while a second divides its lower row. Assigning a Visual above the second split should leave the lower row intact, including its separators. Repeat after moving a Visual and having a peer move the original beat. Check both replicas, a reopened copy and both directions of history.
 - Switch between Split, Writer and the prompter with a peer caret or selection visible. Its overlay must follow the text as the stage moves and stay aligned once the transition finishes.
 
+- On an upgraded copy, insert a blank between beats while a peer joins those beats. Writer Enter on the blank must start a paragraph at the following beat and place the caret at offset 0. Undo restores the blank and the interrupted join. Removing the blank with the row removal command then reconnects that join.
+
 ## Differences still under review
 
-- Removing a blank row with Writer Enter can bring two ends of a stored join back together. In Edge, `abc`, ` / def`, a blank, ` gh` and `i` became `abc`, ` / def gh` and `i` on the upgraded copy. Standalone retained separate ` / def` and ` gh` beats. Undo restored the original rows and selection. The shared removal tests in `tests/adapters/collab/native/visual-prefix.test.ts` require interrupted joins to resume when the interruption disappears.
 - After splitting `abc / def` at offset 1, try Backspace at the start of the lower row and Delete at the end of the upper row in separate copies. In Edge, standalone Split left both rows unchanged. Standalone Writer removed the `a` above or the `b` below. Both upgraded views left the rows unchanged. Shared tests also require these keys to join ordinary adjacent nonempty beats. Keep this separate from the explicit Join command when comparing results.
 - Shared Undo restores a replaced selection where standalone can collapse it. For example, after deleting offsets 3 to 1 of the heading `Title`, shared Undo restores 3 to 1. Standalone Undo puts the caret at 1. Keep the directed shared history entry.
 - At the beginning of a line in a Split Visual, Undo after a text drop returns to the drop position in shared editing. Standalone can land before the line break. For `Desk<br>VA<br>VB`, the observed shared offsets were 5 and 8, versus 4 and 7 in standalone.

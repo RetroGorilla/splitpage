@@ -244,6 +244,33 @@ for (const middle of [false, true]) test("Reassigning a moved Visual with a conc
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  check("Writer Enter starts a paragraph across an interrupted join and Undo restores the join", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi", "jkl", ""]);
+    written(a.commands.joinRow("B", "A", " "));
+    written(a.commands.joinRow("D", "C", " "));
+    assert.deepEqual(exchange(a, b), [["abc def", ""], ["ghi jkl", ""], ["", ""]]);
+    written(a.commands.joinRow("C", "B", " / "));
+    written(b.commands.moveBlocks([{ kind: "beat", id: "E" }], { kind: "beat", id: "C" }));
+    assert.deepEqual(exchange(a, b), [["abc def", ""], ["", ""], ["ghi jkl", ""]]);
+    assign(b, "E", 0, "Paragraph");
+    const point = a.narrationCaret("C", 5);
+    assert.ok(point);
+    written(a.commands.typeText(anchor(a, point.offset, point.offset, point.beat), "X", {}));
+    const separate = [["abc def", ""], ["ghi jXkl", ""]];
+    const blank = [["abc def", ""], ["", ""], ["ghi jXkl", ""]];
+    assert.deepEqual(exchange(a, b), separate);
+    assert.equal(a.document().rows[1]?.paragraphStart, true);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), blank);
+    assert.ok(!a.document().rows[2]?.paragraphStart);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), separate);
+    assert.equal(a.document().rows[1]?.paragraphStart, true);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), blank);
+    written(b.commands.removeRows(["E"]));
+    assert.deepEqual(exchange(a, b), [["abc def / ghi jXkl", ""]]);
+  });
   for (const end of [2, 3, 4]) check(`Reassigning a letter after overlapping Visuals to offset ${end} keeps the rest together`, t => {
     const across = end === 4, text = across ? "abc / def ghi" : "abc / def";
     const [a, b] = setup(t, rev, across ? ["abc", "def", "ghi"] : ["abc", "def"], " / ");
