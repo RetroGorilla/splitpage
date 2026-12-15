@@ -458,6 +458,16 @@ function orderDividedRows<T extends Positioned>(roots: VisualRoots, ranked: read
     }
     const unique = new Set(chains.values());
     const head = beats.get(root), parent = head && chains.get(head);
+    // why: a Visual start already joined into an immediately preceding chain must not swap past its owner.
+    if (parts.some(row => {
+      const record = roots.beats.get(row.block.id), prefix = visualPrefixOf(record?.get(VISUAL_PREFIX));
+      const link = prefix?.kind === "start" && nativeJoinOf(record), into = link && beats.get(link.into);
+      const target = into && chains.get(into), own = prefix && beats.get(prefix.owner);
+      const start = target ? positions.get(target[0]) : undefined;
+      return !!target && !!own && start !== undefined && target[0] !== row && target !== chains.get(own) &&
+        target.every((member, i) => positions.get(member) === start + i) &&
+        positions.get(own) === start + target.length;
+    })) continue;
     const inherited = split && parent && parent[0] === head && movedOwnerChains(roots, parent, unique);
     if (inherited && head) {
       // why: a peer can move the owner above the Visual or below its cut. Splitting must not scatter its
