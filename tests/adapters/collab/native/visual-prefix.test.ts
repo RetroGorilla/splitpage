@@ -1910,6 +1910,29 @@ for (const rev of [false, true]) {
     written(a.commands.undo());
     assert.deepEqual(exchange(a, b), removed);
   });
+  check("Nested Visual inside a moved prefix keeps its earlier-ranked cut below intervening rows", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi", "jkl"], " / ");
+    assign(a, "A", 4, "Gap", 3);
+    const last = a.readRow("Gap2")?.members.at(-1);
+    assert.ok(last);
+    written(a.commands.joinRow("C", last, " "));
+    exchange(a, b);
+    assign(a, "Gap2", 2, "First");
+    written(b.commands.moveBlocks([{ kind: "beat", id: "Gap2" }], null));
+    exchange(a, b);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "First1" }], { kind: "beat", id: "Gap2" }));
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["abc", ""], [" ", "Gap"], ["jkl", ""], ["/  ghi", "First"], ["def", ""]]);
+    assign(a, "First1", 1, "Second");
+    const after = exchange(a, b);
+    assert.deepEqual(after.slice(0, 3), [["abc", ""], [" ", "Gap"], ["jkl", ""]]);
+    assert.ok(after.some(([audio]) => audio === "def"));
+    assert.ok(after.findIndex(([audio]) => audio === "jkl") < after.findIndex(([audio]) => audio === "def"));
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("A competing split tail stays in the joined narration when a peer rejoins the Visual", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     assign(b, "C", 2, "End", 1);

@@ -668,6 +668,26 @@ function keepEmptySourcesTogether(roots: VisualRoots, rows: Positioned[], joined
   }
 }
 
+function adjacentStartCut<T extends Positioned>(start: T, cut: T, ranked: readonly T[],
+  parents: ReadonlyMap<T, string>, beats: ReadonlyMap<string, T>): boolean {
+  if (cut.index === start.index + 1) return true;
+  if (cut.index <= start.index) return false;
+  const root = start.block.id;
+  for (const row of ranked) {
+    if (row.index <= start.index || row.index >= cut.index) continue;
+    let current: T | undefined = row;
+    const seen = new Set<T>();
+    while (current && !seen.has(current)) {
+      seen.add(current);
+      const parent = parents.get(current);
+      if (parent === root) break;
+      current = parent ? beats.get(parent) : undefined;
+    }
+    if (!current || parents.get(current) !== root) return false;
+  }
+  return true;
+}
+
 export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ranked: readonly T[],
   empty: (id: string, prefix?: boolean) => boolean, endsJoin: (id: string, owner: string) => boolean) {
   const groups = new Map<string, { row: T; prefix: NativeVisualPrefix }[]>();
@@ -711,7 +731,8 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     // why: a moved Visual can sit just above its owner. Rejoining the cut to that Visual replaces
     // the link to the last member, but the cut still belongs in the same gap.
     const into = nativeJoinOf(roots.beats.get(cut.row.block.id))?.into;
-    const paired = into === start.row.block.id && cut.row.index === start.row.index + 1 &&
+    const adjacent = adjacentStartCut(start.row, cut.row, ranked, parents, beats);
+    const paired = into === start.row.block.id && adjacent &&
       cut.row.rank < start.row.rank && start.row.rank < rank;
     if (!first) {
       // why: Enter can remove the blank owner below a reattached cut. Its stored rank still locates
@@ -723,7 +744,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
       continue;
     }
     const reattached = paired && rows[rows.indexOf(first) - 1] === start.row;
-    if (start.row.rank !== cut.row.rank && (cut.row.index !== start.row.index + 1 ||
+    if (start.row.rank !== cut.row.rank && (!adjacent ||
         start.row.rank <= cut.row.rank || start.row.rank > first.rank || into !== last && !reattached)) continue;
     if (!reattached && !cutStillFollows(roots, cut.row.block.id, last)) {
       // why: two writers can cut the same last member. Joining their remainders keeps both after that member.
