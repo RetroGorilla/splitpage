@@ -1251,7 +1251,8 @@ export class NativeScriptReader {
       if (members.length === root + 3 && members[root + 1]?.id === group.last) {
         // why: cutting into the owner's separator can detach its old cut, exposing an empty row.
         const next = this.narrationCaret(row, at, true);
-        if (next?.beat !== group.root && next?.beat !== group.cut) return false;
+        const beforeSeparator = single && point.beat === group.root && next?.beat === group.last && next.offset === 0;
+        if (!beforeSeparator && next?.beat !== group.root && next?.beat !== group.cut) return false;
       } else {
         // why: a single split can carry a longer Visual chain intact once a move has separated the tied ranks.
         distinctRanks = true;

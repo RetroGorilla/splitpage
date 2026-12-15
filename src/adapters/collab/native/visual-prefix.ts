@@ -710,12 +710,30 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     const linked = join && visualPrefixOf(roots.beats.get(join.into)?.get(VISUAL_PREFIX));
     if (linked?.owner === owner && linked.root !== root) continue;
     const first = beats.get(owner);
-    if (!first || first.rank !== start.row.rank) continue;
+    if (!first) continue;
+    const displaced = first.rank !== start.row.rank;
+    // why: a peer can redo a move of the empty owner after Enter took the entire separator.
+    // Only its contiguous markers may follow the registered end back to the Visual.
+    if (displaced && (owner !== last || join?.into !== root || group.length !== 2 || cut.row.rank !== start.row.rank ||
+        nativeJoinOf(roots.beats.get(cut.row.block.id))?.into !== owner || !empty(owner) || !empty(cut.row.block.id))) continue;
     const at = rows.indexOf(first), end = rows.indexOf(start.row), tail = rows[end - 1];
-    if (!tail || end <= at || end >= rows.indexOf(cut.row) || !endsJoin(tail.block.id, owner)) continue;
+    if (!tail || end >= rows.indexOf(cut.row) || !endsJoin(tail.block.id, owner)) continue;
     const members = originalMembers(owner, last);
     if (!members) continue;
-    const run = rows.slice(at, end);
+    let from = at, moved = 0;
+    if (displaced) {
+      while (rows[at + moved]?.rank === first.rank && rows[at + moved]?.index === first.index + moved) moved++;
+      from = end - (start.row.index - first.index - moved);
+    }
+    if (from < 0 || from >= end) continue;
+    const run = rows.slice(from, end);
+    if (displaced) {
+      if (run.some(row => row.rank !== start.row.rank) || !run.some(row => {
+        const sources = roots.beats.get(row.block.id)?.get(SPLIT_SOURCE);
+        return Array.isArray(sources) && sources.includes(cut.row.block.id);
+      })) continue;
+      run.unshift(...rows.slice(at, at + moved));
+    }
     if (run.some((row, i) => row.block.kind !== "b" || row.index !== first.index + i || i > 0 && members.has(row))) continue;
     const splitFromGroup = (row: T) => {
       const parent = roots.beats.get(row.block.id)?.get(SPLIT_FROM);
@@ -725,7 +743,8 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
       rejoined.set(owner, { root, last, cut: cut.row.block.id });
       if (!splitParents.has(owner) && !splitParents.has(root)) continue;
     }
-    rows.splice(at, run.length);
+    rows.splice(from, end - from);
+    if (moved) rows.splice(rows.indexOf(first), moved);
     for (const row of Array.from(members).reverse()) {
       if (row === first) continue;
       const index = rows.indexOf(row);
