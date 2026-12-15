@@ -2,6 +2,7 @@ import {
   FIRST_LOAD_INTERRUPTED_MESSAGE, MERGE_TOO_LARGE_MESSAGE, PERMANENT_COLLABORATION_REFUSALS, TRANSFER_TOO_LARGE_MESSAGE
 } from "../../../application/collaboration/state.ts";
 import { WebSocketStatus } from "@hocuspocus/provider";
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import { nativeStoreSession } from "./local-store.ts";
 import { galleryReturnStatus } from "./convert-gallery.ts";
 import { applyNativePeerUpdate } from "./peer-update.ts";
@@ -114,7 +115,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     if (status.serverSaved !== serverSaved) updateStatus({ serverSaved });
   }
 
-  function attach(target: Session): StateFirstProvider {
+  function attach(target: Session, previous?: Awareness | null): StateFirstProvider {
     let restarts = 0;
     let downloadStarted: number | null = null;
     let reportedTemporaryClose = false;
@@ -349,7 +350,13 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       }
       if (active()) emit({ kind: "merge-too-large", message: "This script was upgraded. Export a copy to keep your local work before rejoining." });
     }
+    const awareness = new Awareness(target.ydoc);
+    // why: replacing the provider keeps the document's client ID. Its next profile must supersede the old removal.
+    if (previous && previous.clientID === awareness.clientID) {
+      applyAwarenessUpdate(awareness, encodeAwarenessUpdate(previous, [previous.clientID]), previous);
+    }
     const attached = new StateFirstProvider({
+      awareness,
       url: providerUrl.href, name, token, document: target.ydoc, flushDelay: false,
       onOpen() {
         refusedWrite = false;
@@ -526,7 +533,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     readOnly = nextReadOnly;
     publicationStopped = false;
     updateStatus(initialStatus);
-    provider = attach(current);
+    provider = attach(current, provider.awareness);
   }
 
   function close(): void {
