@@ -496,8 +496,9 @@ function orderDividedRows<T extends Positioned>(roots: VisualRoots, ranked: read
     const other = others[next++], previous = others[next - 2];
     if (!other) return rows;
     // why: a second Visual may have already brought two unrelated members together across this rank.
-    if (previous && result.at(-1) !== previous && positions.get(other) === (positions.get(previous) ?? -1) + 1 &&
-        other.block.kind === "b" && nativeJoinOf(roots.beats.get(other.block.id))) return rows;
+    if (previous && result.at(-1) !== previous && (attached.has(other) && !attached.get(other)?.length ||
+        positions.get(other) === (positions.get(previous) ?? -1) + 1 &&
+        other.block.kind === "b" && nativeJoinOf(roots.beats.get(other.block.id)))) return rows;
     result.push(other);
   }
   return result;

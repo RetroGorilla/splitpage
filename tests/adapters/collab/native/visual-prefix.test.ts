@@ -1933,6 +1933,31 @@ for (const rev of [false, true]) {
     written(a.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  check("Splitting a Visual above a dormant split-child join keeps the intervening blank and sibling order", t => {
+    const [a, b] = setup(t, rev, ["ghi", "abc", "def", ""]);
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "B", 3, "Later", 2);
+    written(a.commands.joinRow("Later1", "C", " "));
+    exchange(a, b);
+    written(a.commands.joinRow("Later2", "Later1", " "));
+    written(b.commands.moveBlocks([{ kind: "beat", id: "Later2" }], null));
+    exchange(a, b);
+    assign(a, "B", 1, "Lower");
+    written(a.commands.joinRow("B", "Lower1", " "));
+    exchange(a, b);
+    assign(a, "A", 1, "Upper");
+    written(a.commands.joinRow("A", "Upper1", " "));
+    written(b.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "D" }));
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["g hi", "Upper"], ["a b c", "Lower<br>Later"], ["", ""], [" def", ""]]);
+    assign(a, "Upper1", 3, "Mid", 2);
+    const after = [["g ", "Upper"], ["h", "Mid"], ["i", ""], ["a b c", "Lower<br>Later"], ["", ""], [" def", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("A competing split tail stays in the joined narration when a peer rejoins the Visual", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     assign(b, "C", 2, "End", 1);
