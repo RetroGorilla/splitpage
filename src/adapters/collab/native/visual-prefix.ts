@@ -508,6 +508,30 @@ function orderSplitTails<T extends Positioned>(roots: VisualRoots, rows: T[], sp
   }
 }
 
+function placeEmptySplitTails<T extends Positioned>(roots: VisualRoots, rows: T[], parents: Map<T, string>,
+  beats: Map<string, T>, empty: (id: string) => boolean) {
+  // why: two splits can inherit the same source rank. An empty tail from the upper row can then
+  // interrupt both the lower row's join and its own chain.
+  for (let i = 1; i + 1 < rows.length; i++) {
+    const previous = rows[i - 1], row = rows[i], next = rows[i + 1];
+    if (!row || !previous || !next || row.rank !== next.rank || !parents.has(row) ||
+        !parents.has(previous) || !parents.has(next)) continue;
+    const tail = nativeJoinOf(roots.beats.get(row.block.id));
+    if (!tail?.tailOf || !empty(row.block.id)) continue;
+    const sibling = roots.beats.get(next.block.id), link = nativeJoinOf(sibling);
+    if (!link || link.tailOf === tail.tailOf) continue;
+    if (!link.tailOf || parents.get(previous) !== link.tailOf || parents.get(next) !== link.tailOf) {
+      const part = visualPrefixOf(sibling?.get(VISUAL_PREFIX));
+      if (part?.kind !== "part" || !beats.has(part.owner) || !beats.has(part.last) ||
+          part.root !== previous.block.id || link.into !== previous.block.id) continue;
+    }
+    const prior = beats.get(tail.into);
+    if (!prior || parents.get(prior) !== tail.tailOf) continue;
+    const at = rows.indexOf(prior);
+    if (at >= 0 && at < i - 1) rows.splice(at + 1, 0, ...rows.splice(i, 1));
+  }
+}
+
 function keepEmptySourcesTogether(roots: VisualRoots, rows: Positioned[], joinedAfter: ReadonlyMap<string, string>,
   empty: (id: string) => boolean) {
   // why: two cuts for one Visual can strand the emptied end source below the first cut.
@@ -1030,6 +1054,9 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
           roots.beats.get(previous.block.id)?.get(SPLIT_FROM) === owner)) joinedAfter.set(row.block.id, previous.block.id);
     }
   }
-  if (splits.length) keepEmptySourcesTogether(roots, rows, joinedAfter, empty);
+  if (splits.length) {
+    placeEmptySplitTails(roots, rows, parents, beats, empty);
+    keepEmptySourcesTogether(roots, rows, joinedAfter, empty);
+  }
   return { rows: orderDividedRows(roots, ranked, rows, divided, parents, beats, joinedAfter), joinedAfter, rejoined };
 }

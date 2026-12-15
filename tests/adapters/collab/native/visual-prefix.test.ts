@@ -696,6 +696,33 @@ for (const rev of [false, true]) {
     written(a.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  for (const visual of [false, true]) check("An empty tail from the upper split stays out of the lower row, visual=" + visual, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "B", 2, "Desk", 1);
+    if (visual) assign(a, "Desk2", 2, "Space", 1);
+    written(a.commands.joinRow("B", "A", " "));
+    written(a.commands.joinRow("Desk1", "C", " "));
+    const below = visual ? [["f", ""], [" ", "Space"], ["ghi", ""]] : [["f ghi", ""]];
+    const before = [["abc d e", "Desk"], ...below];
+    assert.deepEqual(exchange(a, b), before);
+    assign(a, "A", 1, "Split", 1);
+    const after = [["a", "Desk"], ["bc d e", ""], ...below];
+    assert.deepEqual(exchange(a, b), after);
+    const point = b.anchorProjectedCaret("Desk2", false, 1);
+    assert.ok(point);
+    written(b.commands.typeText(point, "X", {}));
+    const edited = visual ? [["fX", ""], [" ", "Space"], ["ghi", ""]] : [["fX ghi", ""]];
+    assert.deepEqual(exchange(a, b), [...after.slice(0, 2), ...edited]);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), [before[0], ...edited]);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), [...after.slice(0, 2), ...edited]);
+  });
   for (const to of [1, 3, 4]) check("Dividing a Visual above an interrupted rejoin leaves the remainder below, end=" + to, t => {
     const [a, b] = setup(t, rev, ["abcdef", "xyz", "mno"]);
     assign(a, "A", 4, "Lamp");
