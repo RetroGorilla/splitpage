@@ -2122,6 +2122,28 @@ for (const rev of [false, true]) {
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  for (const [glue, cut, second, end] of [["", 2, "", 1], ["", 2, "", 3], [" / ", 2, " ", 2], [" ", 1, " ", 2]] as const) {
+    check(`Dividing two rejoined Visuals at 1..${end} keeps the pieces ordered, cut=${cut}, glue=${glue}`, t => {
+      const [a, b] = setup(t, rev, ["ghij"]);
+      assign(a, "A", 1, "First");
+      written(a.commands.joinRow("A", "First1", glue));
+      assign(a, "First1", cut, "Second");
+      const into = a.readRow("Second1")?.members.at(-1);
+      assert.ok(into);
+      written(a.commands.joinRow("First1", into, second));
+      const first = "g" + glue + "hij", text = first.slice(0, cut) + second + first.slice(cut);
+      const before = [[text, "Second<br>First"]];
+      assert.deepEqual(exchange(a, b), before);
+      assign(b, "Second1", end, "Third", 1);
+      const after = [["g", "Second<br>First"], [text.slice(end), ""]];
+      if (end > 1) after.splice(1, 0, [text.slice(1, end), "Third"]);
+      assert.deepEqual(exchange(a, b), after);
+      written(b.commands.undo());
+      assert.deepEqual(exchange(a, b), before);
+      written(b.commands.redo());
+      assert.deepEqual(exchange(a, b), after);
+    });
+  }
   for (const end of [1, 3]) check(`A new prefix above two rejoined Visuals stays first, end=${end}`, t => {
     const [a, b] = setup(t, rev, ["ghi"]);
     assign(a, "A", 1, "First");

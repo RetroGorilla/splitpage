@@ -226,6 +226,27 @@ function placeDividedChains<T extends Positioned>(roots: VisualRoots, chains: Se
   }
 }
 
+function dividedRejoin<T extends Positioned>(roots: VisualRoots, chains: Set<Chain<T>>) {
+  // why: Enter creates one split and a selection creates at most two. More siblings may be independent peer edits.
+  if (chains.size < 2 || chains.size > 3) return;
+  const parts = [...chains], record = ([head]: Chain<T>) => roots.beats.get(head.block.id);
+  const parent = parts.find(chain => !record(chain)?.has(SPLIT_FROM));
+  if (!parent || parts.some(chain => chain.some(row => row.rank !== parent[0].rank))) return;
+  const children = parts.filter(chain => chain !== parent);
+  if (children.some(chain => record(chain)?.get(SPLIT_FROM) !== parent[0].block.id)) return;
+  // why: a split marker can precede its own head in storage. The original rejoined row gives the
+  // source order when both boundaries carry a member, otherwise the heads retain their marker order.
+  const source = (chain: Chain<T>) => {
+    const ids: unknown = record(chain)?.get(SPLIT_SOURCE);
+    return Array.isArray(ids) ? parent.findIndex(row => ids.includes(row.block.id)) : -1;
+  };
+  children.sort((a, b) => {
+    const left = source(a), right = source(b);
+    return left >= 0 && right >= 0 && left !== right ? left - right : a[0].index - b[0].index;
+  });
+  return parent.concat(...children);
+}
+
 function assembleAdjacentChains<T extends Positioned>(rows: T[], positions: Map<T, number>,
   chains: Map<T, Chain<T>>, shared?: VisualRoots) {
   for (const part of chains.keys()) {
@@ -262,7 +283,8 @@ function assembleAdjacentChains<T extends Positioned>(rows: T[], positions: Map<
       const index = positions.get(member);
       return index === undefined || index < at || index >= end;
     })) continue;
-    ordered.forEach((row, i) => {
+    const divided = shared && seen && dividedRejoin(shared, seen);
+    (divided || ordered).forEach((row, i) => {
       rows[at + i] = row;
       positions.set(row, at + i);
     });
