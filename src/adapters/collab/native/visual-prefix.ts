@@ -137,7 +137,10 @@ function placeDividedChains<T extends Positioned>(roots: NativeRoots, chains: Se
   for (const [chain, at] of anchors) {
     const head = chain[0], prefix = visualPrefixOf(roots.beats.get(head.block.id)?.get(VISUAL_PREFIX));
     if (prefix?.kind !== "start") continue;
-    const owner = byHead.get(prefix.owner), target = owner && anchors.get(owner);
+    // why: after a rejoin and split, the owner of an earlier Visual may be inside the upper row.
+    const owner = byHead.get(prefix.owner) ??
+      (split && parent !== chain && parent?.some(row => row.block.id === prefix.owner) ? parent : undefined);
+    const target = owner && anchors.get(owner);
     if (!owner || !target || head.rank < owner[0].rank || !owner.some(row => row.rank === head.rank)) continue;
     const before = placed.get(at), after = placed.get(target);
     if (!before || !after) continue;
@@ -367,6 +370,8 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     const member = beats.get(source), join = nativeJoinOf(roots.beats.get(source));
     const into = join && beats.get(overlap.get(source) ?? join.into);
     if (!member || !into || !empty(source)) continue;
+    // why: a later join can extend the original Visual beyond its recorded last member.
+    if (divided.length && !parents.has(member)) parents.set(member, into.block.id);
     const at = rows.indexOf(member), above = rows.indexOf(into);
     const split = rows.indexOf(row);
     if (above >= split || split >= at) continue;

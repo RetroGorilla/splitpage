@@ -220,6 +220,43 @@ function setup(t: TestContext, reverse: boolean, words: string[], glue?: string,
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const from of [1, 2]) check(`A cut from ${from} in the second rejoined Visual stays below the first`, t => {
+    const [a, b] = setup(t, rev, ["abcdef"]);
+    assign(a, "A", 1, "First");
+    assign(a, "A", 1, "Desk");
+    const end = a.narrationCaret("Desk1", 1);
+    assert.ok(end);
+    written(a.commands.joinRow("A", end.beat, " "));
+    const before = [["a", "First"], ["b cdef", "Desk"]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "Desk1", 2, "New", from);
+    const after = from === 2 ? [["a", "First"], ["b ", "Desk"], ["cdef", ""]]
+      : [["a", "First"], ["b", "Desk"], [" ", "New"], ["cdef", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+  check("A Visual across a rejoin keeps a later joined member's Visual above the cut", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ", ["VA", "VB", "VC"]);
+    assign(a, "A", 1, "Desk");
+    for (const [id, offset] of [["A", 1], ["C", 10]] as const) {
+      const end = a.narrationCaret("Desk1", offset);
+      assert.ok(end);
+      written(a.commands.joinRow(id, end.beat, " "));
+    }
+    const visuals = "Desk<br>VA<br>VB<br>VC";
+    const before = [["a bc / def ghi", visuals]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "Desk1", 7, "Lamp", 3);
+    const after = [["a b", visuals], ["c / ", "Lamp"], ["def ghi", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("Splitting a second assigned Visual keeps its new tail below both Visuals", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     written(a.commands.joinRow("C", "B", " "));
