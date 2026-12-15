@@ -7,7 +7,7 @@ import { cellRuns, cellTextCommand } from "../commands/cell-text.ts";
 import type { CellRecords } from "../commands/cell-text.ts";
 import { galleryCommand } from "../commands/gallery.ts";
 import type { GalleryEdit, SharedGalleryCommands } from "../commands/gallery.ts";
-import { moveBeatCommand } from "../commands/rows.ts";
+import { moveBeatCommand, moveBeatsCommand } from "../commands/rows.ts";
 import type { RecordCommandRun } from "../commands/shared-records.ts";
 import type { CommandOutcome, CommonDocumentSession, DocumentView } from "../session/document-session.ts";
 import type { CellTextPorts } from "../session/ports.ts";
@@ -85,6 +85,7 @@ export interface CellEditing<E, Html = never> {
   readonly leave: (cell: E) => void;
   readonly editGallery: (rowId: string, message: string, edit: GalleryEdit) => RecordCommandRun;
   readonly moveRow: (rowId: string, targetId: string, after: boolean) => void;
+  readonly moveRows: (rowIds: readonly string[], targetId: string, after: boolean) => void;
 }
 
 function isTextField(field: string | null): field is "visualText" | "audioText" {
@@ -190,5 +191,9 @@ export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Ht
     took(ports.run(moveBeatCommand(rowId, targetId, !!after)));
   }
 
-  return { open, close, edit, sync, leave, editGallery, moveRow };
+  function moveRows(rowIds: readonly string[], targetId: string, after: boolean): void {
+    took(ports.run(moveBeatsCommand(rowIds, targetId, !!after)));
+  }
+
+  return { open, close, edit, sync, leave, editGallery, moveRow, moveRows };
 }

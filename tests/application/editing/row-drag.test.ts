@@ -32,6 +32,18 @@ test("each end tells the end listeners after the drag is cleared, and an unsubsc
   assert.deepEqual(heard, [null, null]);
   off();
   drag.start("r2");
+  assert.deepEqual(drag.draggingIds(), ["r2"]);
   drag.end();
+  assert.deepEqual(drag.draggingIds(), []);
   assert.deepEqual(heard, [null, null]);
+});
+
+test("a multi-beat row drag tracks every selected id until it ends", () => {
+  const drag = createRowDrag();
+  drag.start("r2", ["r1", "r2", "r4"]);
+  assert.equal(drag.dragging(), "r2");
+  assert.deepEqual(drag.draggingIds(), ["r1", "r2", "r4"]);
+  drag.end();
+  assert.equal(drag.dragging(), null);
+  assert.deepEqual(drag.draggingIds(), []);
 });

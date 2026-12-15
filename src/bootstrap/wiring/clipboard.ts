@@ -78,6 +78,7 @@ export function mountCopyPasteFeature(): CopyPasteMount {
     const beats = mountBeatClip(clipPorts);
     const selection = mountBeatSelect(selectPorts);
     return {
+      selectedIds: selection.selectedIds,
       dispose: () => {
         selection.dispose();
         beats.dispose();
@@ -85,6 +86,10 @@ export function mountCopyPasteFeature(): CopyPasteMount {
       }
     };
   });
+}
+
+export function selectedBeatIds(): string[] {
+  return copyPaste.owner()?.selectedIds() ?? [];
 }
 
 export const stopCopyPasteFeature = copyPaste.stop;

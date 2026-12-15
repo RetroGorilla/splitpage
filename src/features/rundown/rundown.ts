@@ -1143,6 +1143,7 @@ function onStripDragOver(e: DragEvent): void {
 function onStripDrop(e: DragEvent): void {
   const id = ports.rowDrag.dragging();
   if (!id) return;
+  const ids = ports.rowDrag.draggingIds?.() ?? [id];
   e.preventDefault();
   const allowed = dropAllowed();
   if (allowed) showDrop(trackX(e));
@@ -1153,7 +1154,18 @@ function onStripDrop(e: DragEvent): void {
   const doc = ports.document.current();
   if (g < 0 || !doc) return;
   const rows = doc.rows;
-  if (g === 0) ports.cells.moveRow(id, (rows[0] as BeatRow).id, false);
+  if (ids.length > 1 && ports.cells.moveRows) {
+    const moving = new Set(ids);
+    let prev: BeatRow | undefined;
+    for (let i = g - 1; i >= 0; i--) {
+      if (!moving.has((rows[i] as BeatRow).id)) { prev = rows[i]; break; }
+    }
+    if (prev) ports.cells.moveRows(ids, prev.id, true);
+    else {
+      const next = rows.slice(g).find(row => !moving.has(row.id));
+      if (next) ports.cells.moveRows(ids, next.id, false);
+    }
+  } else if (g === 0) ports.cells.moveRow(id, (rows[0] as BeatRow).id, false);
   else ports.cells.moveRow(id, (rows[g - 1] as BeatRow).id, true);
   followMovedBeat(id);
 }

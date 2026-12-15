@@ -30,7 +30,7 @@ export function mountBeatsFeature(): Beats {
       undo: portUndo,
       selection: { of: cellSelection },
       placeCaret: placeCaretAtTextOffset,
-      rowDrag: { dragging: () => rowDrag().dragging() },
+      rowDrag: { dragging: () => rowDrag().dragging(), draggingIds: () => rowDrag().draggingIds() },
       deletes: {
         armedId: (area) => deleteConfirmation().armedId(area),
         arm: (area, id, expired, show, timers) => { deleteConfirmation().arm(area, id, expired, show, timers); },

@@ -58,7 +58,9 @@ export type DocumentStructureIntent =
   | { readonly kind: "move-heading"; readonly opening?: { readonly beat: string; readonly id: string }; readonly id: string; readonly target: string; readonly after: boolean }
   | { readonly kind: "join-beats"; readonly id: string; readonly selection: FlowRange | null }
   | { readonly kind: "move-beat"; readonly id: string; readonly target: string; readonly after: boolean; readonly intoScene?: string }
-  | { readonly kind: "swap-beats"; readonly id: string; readonly direction: -1 | 1 };
+  | { readonly kind: "move-beats"; readonly ids: readonly string[]; readonly target: string; readonly after: boolean; readonly intoScene?: string }
+  | { readonly kind: "swap-beats"; readonly id: string; readonly direction: -1 | 1 }
+  | { readonly kind: "shift-beats"; readonly ids: readonly string[]; readonly direction: -1 | 1 };
 
 export type CommandOutcome =
   | { readonly kind: "applied"; readonly generation: number; readonly changes: ChangeSet }

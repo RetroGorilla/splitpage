@@ -67,5 +67,6 @@ export interface BeatSelectPorts {
 }
 
 export interface CopyPasteMount {
+  readonly selectedIds: () => string[];
   readonly dispose: () => void;
 }
