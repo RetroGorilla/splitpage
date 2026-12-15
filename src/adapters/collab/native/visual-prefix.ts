@@ -353,6 +353,19 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     const first = cuts[0], last = cuts.at(-1);
     if (!first || !last || first === last || !group.some(({ prefix }) => prefix.kind === "start")) continue;
     const suffix = first.prefix.owner === first.prefix.last ? first : last;
+    // why: a concurrent cut above the suffix can carry the other writer's Visual. A later assignment
+    // must find that visible predecessor even though the stored join still names the original last member.
+    let above: string | undefined;
+    for (const entry of group) {
+      if (entry === suffix) break;
+      const { row, prefix } = entry;
+      if (above && prefix.kind !== "start") {
+        const join = nativeJoinOf(roots.beats.get(row.block.id));
+        const prior = join && visualPrefixOf(roots.beats.get(join.into)?.get(VISUAL_PREFIX));
+        if (join?.into === prefix.last || prior?.root === prefix.root) overlap.set(row.block.id, above);
+      }
+      above = row.block.id;
+    }
     let previous = suffix.prefix.last;
     for (const { row, prefix } of group.slice(group.indexOf(suffix))) {
       if (prefix.kind === "start") continue;

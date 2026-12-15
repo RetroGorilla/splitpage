@@ -220,6 +220,27 @@ function setup(t: TestContext, reverse: boolean, words: string[], glue?: string,
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const end of [2, 3, 4]) check(`Reassigning a letter after overlapping Visuals to offset ${end} keeps the rest together`, t => {
+    const across = end === 4, text = across ? "abc / def ghi" : "abc / def";
+    const [a, b] = setup(t, rev, across ? ["abc", "def", "ghi"] : ["abc", "def"], " / ");
+    if (across) {
+      written(a.commands.joinRow("C", "B", " "));
+      assert.deepEqual(exchange(a, b), [[text, ""]]);
+    }
+    assign(a, "A", across && !rev ? 1 : end, "Desk");
+    assign(b, "A", across && rev ? 1 : end, "Lamp");
+    const empty = ["", rev ? "Lamp" : "Desk"], label = rev ? "Desk" : "Lamp";
+    const tail = [text.slice(end), ""];
+    const before = [empty, [text.slice(0, end), label], tail];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, label + "1", 1, "Next");
+    const after = [empty, ["a", "Next"], [text.slice(1, end), label], tail];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const seam of [3, 4]) check(`Joining the remainders of overlapping assignments at ${seam} leaves the preceding Visuals in place`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
     const join = (session: RestoreTestSession, upper: string, lower: string, glue = " ") => {
