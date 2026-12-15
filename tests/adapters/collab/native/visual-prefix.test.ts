@@ -1974,6 +1974,21 @@ for (const rev of [false, true]) {
     written(a.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  check("Assigning a leading Visual on a rejoined prefix keeps the inner owner label with the remainder", t => {
+    const [a, b] = setup(t, rev, ["ghi"]);
+    assign(a, "A", 2, "Outer");
+    assign(a, "Outer1", 1, "Inner");
+    written(a.commands.joinRow("Outer1", "Inner1", " "));
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["g h", "Inner<br>Outer"], ["i", ""]]);
+    assign(a, "Inner1", 1, "Lead");
+    const after = [["g", "Lead"], [" h", "Inner<br>Outer"], ["i", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("A competing split tail stays in the joined narration when a peer rejoins the Visual", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     assign(b, "C", 2, "End", 1);

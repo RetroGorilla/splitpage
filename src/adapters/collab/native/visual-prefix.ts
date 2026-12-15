@@ -876,9 +876,10 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
   // Only extend an intact chain inside the same uninterrupted split, never across a rejoin.
   function visibleMembers(owner: string, last: string, parts: Set<T>, stored: Set<T> | null) {
     const record = roots.beats.get(owner), from = record?.get(SPLIT_FROM);
-    // why: two assignments can cut the same rejoined row. The visible prefix can then carry the other
-    // writer's markers even though none of their stored joins names it.
-    const shared = !stored && competing.has(owner) ? visualPrefixOf(record?.get(VISUAL_PREFIX)) : null;
+    // why: two assignments or a surviving Visual part can leave a visible prefix carrying markers
+    // whose stored joins name another beat.
+    const prefix = visualPrefixOf(record?.get(VISUAL_PREFIX));
+    const shared = prefix?.kind === "start" ? prefix : null;
     if (typeof from !== "string" && !shared) return stored;
     const join = nativeJoinOf(record), into = join && beats.get(join.into);
     // why: rejoining this very Visual keeps all the displayed members of the remainder.
@@ -903,7 +904,10 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
         if (!join || !empty(next.block.id)) return stored;
         if (shared) {
           const sibling = visualPrefixOf(beat?.get(VISUAL_PREFIX));
-          if (!sibling || sibling.kind === "start" || sibling.owner !== shared.owner || sibling.last !== shared.last) return stored;
+          const sameGroup = sibling && sibling.kind !== "start" && sibling.owner === shared.owner && sibling.last === shared.last;
+          const ownCut = sibling && sibling.kind !== "start" && sibling.owner === owner;
+          const rejoinedOwner = next.block.id === shared.owner && join.into === owner;
+          if (!sameGroup && !ownCut && !rejoinedOwner) return stored;
         } else if (join.into !== row.block.id && join.tailOf !== from) {
           const prefix = visualPrefixOf(beat?.get(VISUAL_PREFIX));
           if (!prefix || prefix.owner !== from || prefix.kind === "start") return stored;
