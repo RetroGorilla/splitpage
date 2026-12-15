@@ -793,6 +793,33 @@ function visualClipboard() {
   return { clipboard, transfer };
 }
 
+for (const moved of [false, true]) test("Split: pending bold follows only the original caret after a peer reformat, moved=" + moved, async t => {
+  const show = await enter(t);
+  cell().focus();
+  setCellSelection(cell(), 2);
+  assert.equal(press(cell(), "b"), true);
+  if (moved) setCellSelection(cell(), 3);
+  const other = hook.nativePeer;
+  assert.equal(other.format({ beat: "r1", cell: "narration" }, 4, 5, { kind: "plain", mark: "i", on: true }).kind, "written");
+  await flushed();
+  const at = moved ? 3 : 2;
+  assert.equal(document.activeElement, cell());
+  assert.deepEqual(cellSelection(cell()), { from: at, to: at });
+  typeKeys(cell(), "X");
+  await flushed();
+  assert.equal(app(), moved ? "HelXl<em>o</em>" : "He<strong>X</strong>ll<em>o</em>");
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.equal(press(cell(), "z"), true);
+  await flushed();
+  assert.equal(app(), "Hell<em>o</em>");
+  assert.deepEqual(cellSelection(cell()), { from: at, to: at });
+  typeKeys(cell(), "Y");
+  await flushed();
+  assert.equal(app(), moved ? "HelYl<em>o</em>" : "HeYll<em>o</em>");
+  assert.deepEqual(other.freshSnapshot("peer"), hook.read().app);
+  assert.equal(show.mock.callCount(), 0);
+});
+
 const views = {
   Split: {
     open: () => {},
@@ -2501,6 +2528,45 @@ for (const [name, kind] of Object.entries(views)) {
       assert.equal(document.activeElement, visual());
       assert.deepEqual(cellSelection(visual()), { from: caret, to: caret });
     }
+    assert.equal(show.mock.callCount(), 0);
+  });
+
+  test(name + ": a peer making the next Visual letter bold keeps the pending italic shortcut", async t => {
+    const first = "AB<br>", second = "<em><u>C</u></em>D";
+    const show = await enter(t, [
+      { id: "r1", audioText: "One", visualText: "AB" }, { id: "r2", audioText: "Two", visualText: second }
+    ], joined, undefined, true);
+    const view = kind.open(t);
+    if (name === "Writer") view.flow.openVisual("r1");
+    const visual = () => document.querySelector(name === "Writer" ? ".wr-flow-visual-text"
+      : '#rows .cell-editable[data-id="r1"][data-field="visualText"]');
+    visual().focus();
+    setCellSelection(visual(), 3);
+    assert.equal(press(visual(), "i"), true);
+    const other = hook.nativePeer;
+    assert.equal(other.format({ beat: "r2", cell: "visual" }, 0, 1, { kind: "plain", mark: "b", on: true }).kind, "written");
+    const bold = "<strong><em><u>C</u></em></strong>D";
+    const typed = name === "Writer" ? "<strong><u>X</u><em><u>C</u></em></strong>D" : "<em>X</em>" + bold;
+    async function check(text, at) {
+      await flushed();
+      const { app, peer } = hook.read();
+      assert.deepEqual(app.rows.map(r => [r.audioText, r.visualText]), [["One Two", first + text]]);
+      assert.deepEqual(peer, app);
+      for (const side of ["app", "peer"]) assert.deepEqual(other.freshSnapshot(side), app);
+      assert.equal(document.activeElement, visual());
+      assert.deepEqual(cellSelection(visual()), { from: at, to: at });
+    }
+    await check(bold, 3);
+    typeKeys(visual(), "X");
+    await check(typed, 4);
+    assert.equal(press(visual(), "z"), true);
+    await check(bold, 3);
+    assert.equal(other.undoPeer().kind, "written");
+    await check(second, 3);
+    assert.equal(other.redoPeer().kind, "written");
+    await check(bold, 3);
+    assert.equal(press(visual(), "y"), true);
+    await check(typed, 4);
     assert.equal(show.mock.callCount(), 0);
   });
 

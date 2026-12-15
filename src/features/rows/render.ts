@@ -42,6 +42,7 @@ import {
   typingMarks
 } from "../../core/text/edits.ts";
 import { cellLength, projection } from "../../core/text/runs.ts";
+import { domKeys } from "../common/cell-dom.ts";
 import { cellSelection, placeEditorSelection, rememberCellSelection } from "../common/cell-selection.ts";
 import { formatVideoLength } from "../../../shared/text.ts";
 
@@ -686,7 +687,7 @@ function captureRenderFocus(rowsEl: Element | null): RenderFocus | null {
   return (out.cell || out.rowEl) ? out : null;
 }
 
-function restoreRenderFocus(rowsEl: Element, f: RenderFocus | null): void {
+function restoreRenderFocus(rowsEl: Element, f: RenderFocus | null, peer: ChangeSet | null): void {
   if (!f || !f.cell) return;
   if (f.rowEl && rowsEl.contains(f.cell)) {
     if (document.activeElement === f.cell) return;
@@ -703,7 +704,13 @@ function restoreRenderFocus(rowsEl: Element, f: RenderFocus | null): void {
     }
     return;
   }
-  placeEditorSelection(ports.editing.selection(), rowsEl);
+  const fresh = placeEditorSelection(ports.editing.selection(), rowsEl);
+  const pending = state.pendingMarks;
+  if (!peer || !fresh || pending?.cell !== f.cell || fresh.dataset.id !== f.id || fresh.dataset.field !== f.field) return;
+  const sel = cellSelection(fresh);
+  if (sel?.from !== pending.pos || sel.to !== pending.pos) return;
+  const before = domKeys(f.cell), after = domKeys(fresh);
+  if (before.length === after.length && before.every((key, i) => key === after[i])) pending.cell = fresh;
 }
 
 function resetTransientUiState(keep: boolean): void {
@@ -806,6 +813,7 @@ function paintAll(peer: ChangeSet | null): void {
 
   resetTransientUiState(peer !== null);
   const focus = captureRenderFocus(rowsEl);
+  if (peer && state.pendingMarks && focus?.cell === state.pendingMarks.cell) forgetStalePendingMarks();
   if (focus && focus.cell) rememberCellSelection(ports.editing.selection(), focus.cell);
   const naming = document.activeElement?.closest("#rows > .section-rename");
   withRowMotion(rowsEl, function () {
@@ -814,7 +822,7 @@ function paintAll(peer: ChangeSet | null): void {
   });
   if (peer) disarmGoneConfirmations(rowsEl, doc, peer);
   ports.editing.selection().notePainted(rowsEl);
-  if (!ports.view().writerOpen()) restoreRenderFocus(rowsEl, focus);
+  if (!ports.view().writerOpen()) restoreRenderFocus(rowsEl, focus, peer);
 
   const titleInput = document.getElementById("doc-title") as HTMLInputElement;
   titleInput.readOnly = !state.screen.edit;
