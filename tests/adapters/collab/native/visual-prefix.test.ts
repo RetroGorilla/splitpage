@@ -220,6 +220,52 @@ function setup(t: TestContext, reverse: boolean, words: string[], glue?: string,
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  check("Splitting a second assigned Visual keeps its new tail below both Visuals", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "A", 5, "Desk");
+    const point = a.narrationCaret("Desk1", 5);
+    assert.ok(point);
+    written(a.commands.joinRow("A", point.beat, " "));
+    assign(a, "Desk1", 4, "First");
+    assert.deepEqual(exchange(a, b), [["abc ", "First"], ["/  def ghi", "Desk"]]);
+    assign(b, "Desk1", 2, "Second");
+    const before = [["abc ", "First"], ["/ ", "Second"], [" def ghi", "Desk"]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "Second1", 1, "Enter", 1);
+    const after = [["abc ", "First"], ["/", "Second"], [" ", ""], [" def ghi", "Desk"]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+  for (const joined of [false, true]) for (const width of [1, 2]) {
+    check(`Repeated Visuals on a rejoin keep the assigned words in order, joined ${joined}, width ${width}`, t => {
+      const [a, b] = joined ? setup(t, rev, ["abcd", "efghij"], " / ") : setup(t, rev, ["abcdefghij"]);
+      assign(a, "A", 1, "First");
+      assign(a, "A", 2, "Desk");
+      const end = a.narrationCaret("Desk1", 2);
+      assert.ok(end);
+      written(a.commands.joinRow("A", end.beat, " "));
+      const text = joined ? "bc d / efghij" : "bc defghij";
+      const parts = [["a", "First"]];
+      let before = [...parts, [text, "Desk"]];
+      assert.deepEqual(exchange(a, b), before);
+      for (const [i, author] of [a, b, a].entries()) {
+        const label = "Light" + i;
+        assign(author, "Desk1", width, label);
+        parts.push([text.slice(i * width, (i + 1) * width), label]);
+        const after = [...parts, [text.slice((i + 1) * width), "Desk"]];
+        assert.deepEqual(exchange(a, b), after);
+        written(author.commands.undo());
+        assert.deepEqual(exchange(a, b), before);
+        written(author.commands.redo());
+        assert.deepEqual(exchange(a, b), after);
+        before = after;
+      }
+    });
+  }
   for (const action of ["Enter", "Visual", "Split"]) {
     check(`${action} on a rejoin stays above the peer's concurrent middle Visual`, t => {
       const [a, b] = setup(t, rev, ["abc", "def"], " / ");
