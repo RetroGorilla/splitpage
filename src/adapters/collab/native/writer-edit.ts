@@ -93,6 +93,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
   const additions = new Map<string, NativeWriterEdit["create"][number]>(), boundaries = new Set<string>();
   const sourcesByKey = new Map<string, string>();
   const splitOrigins = new Map<string, string>();
+  const endSources = new Map<string, string>();
   const rankedBoundaries = new Set<string>();
   const carried = new Map<string, SuffixMember[]>();
   const ordered = new Set(edit.order.map(block => blockKey(block.kind, block.id)));
@@ -311,6 +312,11 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
         const last = next === Infinity;
         const end = last ? cellLength(group.narration) : next;
         if (change.to > end) return null;
+        // why: when a Visual ends exactly before a join, the next cut empties a member without carrying any of its text.
+        if (inline && !last) {
+          const source = reader.narrationCaret(change.id, end, true);
+          if (source?.offset === 0 && source.beat !== change.id) endSources.set(lastBoundary.boundary, source.beat);
+        }
         const carriers: SuffixMember[] = [];
         let into = lastBoundary.boundary;
         let hasNarration = change.insert.slice(change.insert.indexOf(lastBoundary)).some(chunk => chunk.runs.length);
@@ -445,8 +451,10 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
       const tailOf = splitOrigins.get(row.id);
       if (tailOf) {
         record.set(SPLIT_FROM, tailOf);
-        const parts = carried.get(row.id) ?? [];
-        rememberSplitSources(record, roots.beats.get(tailOf), parts.map(part => sourcesByKey.get(blockKey("beat", part.id))));
+        const sources = (carried.get(row.id) ?? []).map(part => sourcesByKey.get(blockKey("beat", part.id)));
+        const end = endSources.get(row.id);
+        if (end) sources.push(end);
+        rememberSplitSources(record, roots.beats.get(tailOf), sources);
       } else if (inline && !heading && base) rememberSplitSources(record, base, []);
       if (join) record.set(NATIVE_JOIN, { into: join.into, glue: join.glue, occurrence: row.id, ...(tailOf && { tailOf }) });
       for (const [field, value] of entries) record.set(field, value);

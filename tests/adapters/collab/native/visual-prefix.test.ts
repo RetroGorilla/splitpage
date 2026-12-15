@@ -220,6 +220,31 @@ function setup(t: TestContext, reverse: boolean, words: string[], glue?: string,
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const glue of ["", " ", " / "]) for (const third of [false, true]) {
+    check(`A middle Visual ending before a join keeps the original Visuals together, glue ${JSON.stringify(glue)}, third ${third}`, t => {
+      const [a, b] = setup(t, rev, third ? ["abc", "def", "ghi"] : ["abc", "def"], glue, ["VA", "VB", "VC"]);
+      if (third) {
+        written(b.commands.joinRow("C", "B", glue));
+        exchange(a, b);
+      }
+      const middle = third ? "bc" + glue + "def" : "bc", last = third ? "ghi" : "def";
+      const visuals = third ? "VA<br>VB<br>VC" : "VA<br>VB";
+      assign(a, "A", 1 + middle.length, "Desk", 1);
+      const divided = (suffix: string) => [["a", visuals], [middle, "Desk"], [glue + suffix, ""]];
+      assert.deepEqual(a.document().rows.map(row => [row.audioText, row.visualText || ""]), divided(last));
+      const point = b.anchorProjectedCaret("A", false, 1 + middle.length + glue.length + 1);
+      assert.ok(point);
+      written(b.commands.typeText(point, "X", {}));
+      const typed = last.slice(0, 1) + "X" + last.slice(1);
+      assert.deepEqual(exchange(a, b), divided(typed));
+      written(a.commands.undo());
+      assert.deepEqual(exchange(a, b), [["a" + middle + glue + typed, visuals]]);
+      written(a.commands.redo());
+      assert.deepEqual(exchange(a, b), divided(typed));
+      written(b.commands.undo());
+      assert.deepEqual(exchange(a, b), divided(last));
+    });
+  }
   check("Undo keeps the later Visual on its selected words", t => {
     const [a, b] = setup(t, rev, ["abcdef", "ghi"]);
     assign(a, "A", 3, "Desk");
