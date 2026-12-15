@@ -696,6 +696,39 @@ for (const rev of [false, true]) {
     written(a.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  for (const prefix of [false, true]) check("A Visual ending at a joined carrier leaves the previous labels above, prefix=" + prefix, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    function joinBelow(upper: string, lower: string) {
+      const last = a.readRow(upper)?.members.at(-1);
+      assert.ok(last);
+      written(a.commands.joinRow(lower, last, " "));
+    }
+    if (prefix) {
+      joinBelow("A", "C");
+      assign(a, "A", 1, "First");
+      assign(a, "A", 6, "Split", 6);
+      assign(a, "A", 6, "Blank", 6);
+      assign(a, "A", 4, "Next", 2);
+      joinBelow("Next1", "Next2");
+      joinBelow("First1", "A");
+      joinBelow("First1", "Next1");
+    } else {
+      assign(a, "A", 3, "End", 3);
+      assign(a, "A", 1, "Start", 1);
+      joinBelow("Start1", "End1");
+    }
+    const before = prefix ? [["a bc  /  d", "First<br>Next"], ["", ""], ["ef ghi", ""]]
+      : [["a", ""], ["bc  / def", ""], ["ghi", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, prefix ? "First1" : "Start1", prefix ? 4 : 2, "New", 1);
+    const after = prefix ? [["a", "First<br>Next"], [" bc", "New"], ["  /  d", ""], ["", ""], ["ef ghi", ""]]
+      : [["a", ""], ["b", ""], ["c", "New"], ["  / def", ""], ["ghi", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const from of [0, 1]) check("An earlier Visual joined elsewhere leaves the new selection in place, from=" + from, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", "end"], " / ");
     assign(a, "A", 1, "First");

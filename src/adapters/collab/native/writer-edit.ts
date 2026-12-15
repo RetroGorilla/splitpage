@@ -328,8 +328,11 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
             const stop = group.members.indexOf(source.beat);
             const chain = group.members.slice(start + 1, stop + 1);
             const connected = start >= 0 && chain.length > 1 && chain.every((id, index) => {
-              const join = nativeJoinOf(roots.beats.get(id));
-              return join?.inline && join.into === group.members[start + index];
+              const record = roots.beats.get(id), join = nativeJoinOf(record);
+              if (!join || join.into !== group.members[start + index]) return false;
+              // why: a split tail or Visual part can carry an earlier join without starting a new separator.
+              return join.inline || index + 1 < chain.length &&
+                (!!join.tailOf || visualPrefixOf(record?.get(VISUAL_PREFIX))?.kind === "part");
             });
             endSources.set(lastBoundary.boundary, connected ? chain : [source.beat]);
           }
