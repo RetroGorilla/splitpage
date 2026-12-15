@@ -152,11 +152,20 @@ function tiedBlank(script: NativeScript, left: NativeRankedBlock, right: NativeR
     let { rank } = neighbour;
     if (!isValidNativeRank(rank)) continue;
     const fields = new Map<string, unknown>(), parent = roots.beats.get(neighbour.id);
+    const prefix = visualPrefixOf(parent?.get(VISUAL_PREFIX));
     // why: a peer can move the remainder above the split. The blank must then follow the last joined
     // member too, even if its marker can only be placed on the other side of the gap.
     if (neighbour === right) rememberSplitSources(fields, parent, split ? [left.id] : []);
-    else if (visualPrefixOf(parent?.get(VISUAL_PREFIX))?.kind === "start") fields.set(SPLIT_FROM, neighbour.id);
+    else if (prefix?.kind === "start") fields.set(SPLIT_FROM, neighbour.id);
     let place = reader.blankPlacement(right.id, { id, fields }, rank, neighbour.id, neighbour === right ? "before" : "after");
+    // why: a rejoined Visual can store its parts in reverse order. Its matching cut can still mark the visible gap.
+    if (!place && neighbour === left && !split && prefix?.kind === "part" && prefix.root === left.head && prefix.owner === right.id) {
+      const tail = reader.rowMembers(right.id).at(-1);
+      const cut = tail && visualPrefixOf(roots.beats.get(tail.id)?.get(VISUAL_PREFIX));
+      if (tail && cut?.kind === "cut" && cut.root === prefix.root && cut.owner === prefix.owner && cut.last === prefix.last) {
+        place = reader.blankPlacement(right.id, { id, fields }, rank, tail.id, "before");
+      }
+    }
     if (!place && neighbour === left && split && isValidNativeRank(right.rank)) {
       rank = right.rank;
       fields.set(SPLIT_FROM, left.head);
