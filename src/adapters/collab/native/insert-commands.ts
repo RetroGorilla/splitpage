@@ -146,13 +146,23 @@ interface AdjacentPlacement {
 function tiedBlank(script: NativeScript, left: NativeRankedBlock, right: NativeRankedBlock, id: string): AdjacentPlacement | null {
   if (left.kind !== "beat" || right.kind !== "beat" || right.head !== right.id || !hasInlineJoins(script.doc)) return null;
   const { roots, reader } = script;
+  const source = roots.beats.get(right.id);
+  const split = left.rank > right.rank && left.head && left.head !== left.id && source?.get(SPLIT_FROM) === left.head;
   for (const neighbour of [right, left]) {
-    const { rank } = neighbour;
+    let { rank } = neighbour;
     if (!isValidNativeRank(rank)) continue;
     const fields = new Map<string, unknown>(), parent = roots.beats.get(neighbour.id);
-    if (neighbour === right) rememberSplitSources(fields, parent, []);
+    // why: a peer can move the remainder above the split. The blank must then follow the last joined
+    // member too, even if its marker can only be placed on the other side of the gap.
+    if (neighbour === right) rememberSplitSources(fields, parent, split ? [left.id] : []);
     else if (visualPrefixOf(parent?.get(VISUAL_PREFIX))?.kind === "start") fields.set(SPLIT_FROM, neighbour.id);
-    const place = reader.blankPlacement(right.id, { id, fields }, rank, neighbour.id, neighbour === right ? "before" : "after");
+    let place = reader.blankPlacement(right.id, { id, fields }, rank, neighbour.id, neighbour === right ? "before" : "after");
+    if (!place && neighbour === left && split && isValidNativeRank(right.rank)) {
+      rank = right.rank;
+      fields.set(SPLIT_FROM, left.head);
+      rememberSplitSources(fields, source, [left.id]);
+      place = reader.blankPlacement(right.id, { id, fields }, rank, left.id, "after");
+    }
     if (!place) continue;
     const { at, segment } = place, text = roots.segments.get(segment)?.get("text");
     if (!(text instanceof Y.Text)) return null;

@@ -713,6 +713,37 @@ for (const rev of [false, true]) {
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  for (const prefix of [false, true]) for (const direct of [false, true]) {
+    check(`Enter after a joined split survives a simultaneous move of the remainder, prefix=${prefix}, direct=${direct}`, t => {
+      const [a, b] = setup(t, rev, ["abc", "def", "g"], " / ");
+      assign(a, "A", 2, "Start", 2);
+      if (prefix) {
+        assign(a, "A", 1, "First");
+        written(a.commands.joinRow("A", "First1", " "));
+      }
+      const tail = a.readRow("Start1")?.members.at(-1);
+      assert.ok(tail);
+      written(a.commands.joinRow("C", tail, " "));
+      assign(a, "Start1", 5, "Desk", 4);
+      const top = [prefix ? ["a b", "First"] : ["ab", ""], ["c / ", ""]];
+      const desk = ["d", "Desk"], rest = ["ef g", ""], blank = ["", ""];
+      assert.deepEqual(exchange(a, b), [...top, desk, rest]);
+      written(b.commands.moveBlocks([{ kind: "beat", id: "Desk2" }], { kind: "beat", id: "Desk1" }));
+      if (direct) written(a.commands.insertAdjacentBeat("Desk1", "above"));
+      else assign(a, "Start1", 4, "Blank", 4);
+      const local = [...top, blank, desk, rest], merged = [...top, blank, rest, desk];
+      assert.deepEqual(a.document().rows.map(row => [row.audioText, row.visualText || ""]), local);
+      assert.deepEqual(exchange(a, b), merged);
+      written(a.commands.undo());
+      assert.deepEqual(exchange(a, b), [...top, rest, desk]);
+      written(a.commands.redo());
+      assert.deepEqual(exchange(a, b), merged);
+      written(b.commands.undo());
+      assert.deepEqual(exchange(a, b), local);
+      written(b.commands.redo());
+      assert.deepEqual(exchange(a, b), merged);
+    });
+  }
   for (const direct of [false, true]) check("Enter beside a split Visual preserves a peer's move, direct=" + direct, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     written(a.commands.joinRow("C", "B", " "));
