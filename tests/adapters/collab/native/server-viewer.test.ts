@@ -1,3 +1,4 @@
+import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -112,7 +113,7 @@ test("old clients can sync as owner or editor, and a viewer's live and reconnect
   const { token } = await response.json() as { token: string };
   kit.redact(token);
   const url = `ws://127.0.0.1:${await run.port()}`;
-  const legacy = url + "?wire=1&schema=2";
+  const legacy = url + "?wire=1&schema=" + COLLABORATION_SCHEMA;
   const modern = legacy + "&roles=1";
   const refused = eventResult<string>();
   const pending = new HocuspocusProvider({

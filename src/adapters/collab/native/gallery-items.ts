@@ -7,8 +7,14 @@ import type { GalleryItem, SourcedGalleryItem, VideoLink } from "../../../core/d
 import { normalizeNativeGallery, nativeGalleryDisplayNames } from "./gallery.ts";
 import { compareNativeRankedIds, isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { NATIVE_GALLERY_KEY, decodeNativeValue, encodeNativeValue, mintNativeId, sameNativeValue } from "./values.ts";
+import { NATIVE_JOIN_FORMAT } from "./roots.ts";
 
 export const NATIVE_GALLERY_ITEM_FORMAT = 2;
+
+export function usesNativeGalleryItems(meta: Y.Map<unknown>): boolean {
+  const format = meta.get("format");
+  return format === NATIVE_GALLERY_ITEM_FORMAT || format === NATIVE_JOIN_FORMAT && meta.get("joinSourceFormat") === NATIVE_GALLERY_ITEM_FORMAT;
+}
 
 export interface NativeGallerySource {
   readonly beat: string;

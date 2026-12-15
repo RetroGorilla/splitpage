@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { refsIn } from "../../../../shared/blob-policy.ts";
 import { projectSharedGalleryFields } from "../../../core/collab/projection/fields.ts";
 import { nativeGalleryGroups } from "./gallery-inventory.ts";
-import { NATIVE_GALLERY_ITEM_FORMAT, retainedGalleryPictures } from "./gallery-items.ts";
+import { usesNativeGalleryItems, retainedGalleryPictures } from "./gallery-items.ts";
 import { nativeGalleryView } from "./gallery-view.ts";
 import { normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
 import { projectSharedJoinedFields } from "../../../core/collab/projection/joins.ts";
@@ -15,13 +15,16 @@ import type { Run } from "../../../core/text/runs.ts";
 import { nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts } from "./inline.ts";
 import { NativeVisualSpans } from "./visual-spans.ts";
 import type { NativeDeltaItem } from "./inline.ts";
-import { isNativeSeparatorKey, NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf, nativeSeparatorRetained } from "./join-separators.ts";
+import { isNativeSeparatorKey, NATIVE_JOIN, SPLIT_FROM, SPLIT_SOURCE, nativeJoinOf, nativeSeparatorOf, nativeSeparatorRetained, storedNativeSeparator } from "./join-separators.ts";
 import { readNativePackaging, readNativePackagingRecords } from "./packaging-records.ts";
 import { compareNativeRankedIds } from "./rank.ts";
 import { NativeRegistryLabels } from "./registry-labels.ts";
 import { foldNativeBrollRecords, nativeShotLinePlan, nativeShotLinesChanged, projectNativeRegistries, projectNativeTags } from "./registry-projection.ts";
 import { nativeBrollClaims, nativeBrollClaimField, projectNativeBrollCell, readNativeBrollLayout } from "./broll-claims.ts";
 import type { NativeBrollCellLayout } from "./broll-claims.ts";
+import { orderVisualPrefixes, visualPrefixOf, VISUAL_PREFIX } from "./visual-prefix.ts";
+import type { NativeRejoinedPrefix } from "./visual-prefix.ts";
+import { hasInlineJoins, originalBeatStart, readJoinedItem } from "./joined-text.ts";
 import type { NativeRoots } from "./roots.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, nativeShotPropEntries } from "./shot-props.ts";
 import {
@@ -92,6 +95,10 @@ export interface NativeSpanPlace {
 }
 
 export interface NativeSpanContent {
+  readonly rejoinedOwner?: string;
+  readonly emptySource?: string;
+  readonly prefixLead?: string;
+  readonly prefixBase?: NativeDeltaItem;
   readonly key: string | null;
   readonly start: number;
   readonly end: number;
@@ -99,6 +106,8 @@ export interface NativeSpanContent {
 }
 
 export interface NativeNarrationPiece {
+  readonly prefixBase?: NativeDeltaItem;
+  readonly member: string;
   readonly text: Y.Text;
   readonly start: number;
   readonly items: readonly NativeDeltaItem[];
@@ -106,7 +115,7 @@ export interface NativeNarrationPiece {
   readonly until: number;
   readonly projectedFrom: number;
   readonly projectedTo: number;
-  readonly empty?: { readonly beat: string; readonly place: NativeSpanPlace };
+  readonly empty?: { readonly beat: string; readonly place: NativeSpanPlace; readonly source: string };
 }
 
 export interface NativeRankedBlock {
@@ -124,12 +133,33 @@ interface ParsedSegment {
   readonly spans: readonly ParsedSpan[];
 }
 
-function samePlacement(left: ParsedSegment, right: ParsedSegment): boolean {
-  return left.hasText === right.hasText && left.spans.length === right.spans.length && left.spans.every((span, index) => span.key === right.spans[index]?.key);
+function markerOnly(span: ParsedSpan): boolean {
+  // why: beat order determines separator visibility, so it cannot depend on the previous view.
+  return span.items.every(item => item.beatStart !== undefined || item.separator !== undefined);
+}
+
+function prefixPlaceholder(span: ParsedSpan): boolean {
+  // why: replacing a later separator leaves ordinary text before its end marker, still owned by the suffix.
+  for (let index = span.items.length - 1; index >= 0; index--) {
+    const item = span.items[index];
+    if (!item) continue;
+    if (typeof item.insert !== "string" && item.insert.joinEnd === true) return true;
+    if (!item.beatStart && !item.separator) return false;
+  }
+  return true;
+}
+
+function samePlacement(left: ParsedSegment, right: ParsedSegment, inline: boolean): boolean {
+  return left.hasText === right.hasText && left.spans.length === right.spans.length && left.spans.every((span, index) => {
+    const other = right.spans[index];
+    return other && span.key === other.key && span.prefixLead === other.prefixLead && span.rejoinedOwner === other.rejoinedOwner &&
+      (!inline || markerOnly(span) === markerOnly(other) && prefixPlaceholder(span) === prefixPlaceholder(other));
+  });
 }
 
 interface UnplacedRef extends NativeSpanPlace { readonly reason: NativeUnplacedReason }
 interface StoredBlock { readonly kind: "b" | "h"; readonly id: string; readonly shown: boolean; readonly spans: NativeSpanPlace[] }
+interface PreviewBeat { readonly id: string; readonly fields: ReadonlyMap<string, unknown> }
 interface RankedBlock { readonly block: StoredBlock; readonly rank: string; readonly bound: string | null; readonly index: number }
 type DeepListener = (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
 export type NativeWatch = <Event>(type: Y.AbstractType<Event>, listener: DeepListener) => () => void;
@@ -179,24 +209,89 @@ function gallerySlotShown(source: Readonly<Record<string, unknown>>, output: Rea
   });
 }
 
-export function nativeSegmentSpans(segment: unknown): NativeSpanContent[] | null {
+export function nativeSegmentSpans(segment: unknown, active?: ReadonlyMap<string, string>): NativeSpanContent[] | null {
   if (!(segment instanceof Y.Map)) return null;
   const text = segment.get("text");
   if (!(text instanceof Y.Text)) return null;
-  const spans: { key: string | null; start: number; end: number; items: NativeDeltaItem[] }[] = [];
-  let current = { key: nativeBlockOf(segment.get("head")), start: 0, end: 0, items: [] as NativeDeltaItem[] }, index = 0;
+  const inline = hasInlineJoins(text.doc);
+  const spans: { key: string | null; start: number; end: number; items: NativeDeltaItem[]; emptySource?: string;
+    prefixLead?: string; prefixBase?: NativeDeltaItem; rejoinedOwner?: string }[] = [];
+  let current: typeof spans[number] = { key: nativeBlockOf(segment.get("head")), start: 0, end: 0, items: [] }, index = 0;
+  let carried: unknown;
   spans.push(current);
-  for (const item of text.toDelta() as NativeDeltaItem[]) {
+  const delta = text.toDelta() as NativeDeltaItem[];
+  let permanent: Set<string> | undefined;
+  for (const item of delta) {
     const boundary = typeof item.insert === "string" ? null : nativeBlockOf(item.insert);
+    if (inline && boundary && typeof item.insert !== "string" && item.insert.leadOnly === true) {
+      // why: Undo of the original Visual can leave the peer's split in place without that Visual.
+      permanent ??= new Set(delta.flatMap(({ insert }) => {
+        const key = typeof insert !== "string" && !insert.leadOnly && nativeBlockOf(insert);
+        return key ? [key] : [];
+      }));
+      if (!permanent.has(boundary)) {
+        current.items.push({ ...item, folded: true });
+        current.end = ++index;
+        continue;
+      }
+    }
     index += nativeItemLength(item);
-    if (boundary) { current = { key: boundary, start: index, end: index, items: [] }; spans.push(current); }
-    else { current.items.push(item); current.end = index; }
+    if (boundary) {
+      if (inline && typeof item.insert !== "string" && typeof item.insert.b === "string") {
+        const owner = item.insert.prefixOwner, source = item.insert.carriedFrom;
+        let slot = -1;
+        const joined = typeof owner === "string" || typeof source === "string"
+          ? current.items.findLastIndex(part => typeof part.insert !== "string" && part.insert.joinEnd === true) : -1;
+        if (typeof owner === "string") {
+          const end = current.items[joined];
+          if (end && originalBeatStart(text, end, owner)) current.rejoinedOwner = owner;
+          const original = current.key === "b:" + owner;
+          const marker = current.items.findLastIndex(part => part.beatStart === owner);
+          slot = original ? marker + 1 : marker;
+          const base = current.items[marker];
+          if (base && (original || current.emptySource === owner)) {
+            if (original) current.prefixBase = base;
+            // why: a concurrent insertion may fall before the replacement marker at the same selected start.
+            const prefix = item.insert.b;
+            const word = current.items.findIndex((part, index) => index > joined && !part.beatStart &&
+              (!part.separator || part.separatorBeat === prefix));
+            if (word >= 0 && word < marker) slot = word;
+          }
+        } else if (typeof source === "string" && current.key === "b:" + source) {
+          // why: the lower member's concurrent rejoin can precede the split boundary in storage.
+          const end = current.items.length - 1;
+          if (current.items[end]?.beatStart === source) {
+            let begin = end;
+            while (begin > joined + 1 && current.items[begin - 1]?.separatorBeat === source) begin--;
+            if (begin < end) slot = begin;
+          }
+          const base = current.items.find(part => part.beatStart === source);
+          if (base) current.prefixBase = base;
+        }
+        if (slot >= 0 && slot < current.items.length) {
+          const items = current.items.splice(slot), end = current.end;
+          for (const part of items) current.end -= nativeItemLength(part);
+          const base = current.prefixBase;
+          spans.push({ key: null, start: current.end, end, items, prefixLead: item.insert.b,
+            ...(base && items.includes(base) && { prefixBase: base }) });
+        }
+      }
+      carried = typeof item.insert !== "string" && item.insert.carriedJoins;
+      const source = typeof item.insert !== "string" && item.insert.emptySource;
+      current = { key: boundary, start: index, end: index, items: [], ...(typeof source === "string" && { emptySource: source }) };
+      spans.push(current);
+    }
+    else {
+      if (inline && text.doc) readJoinedItem(current.items, item, text.doc, active, carried);
+      else current.items.push(item);
+      current.end = index;
+    }
   }
   return spans;
 }
 
-function parseSegment(segment: unknown): ParsedSegment {
-  const spans = nativeSegmentSpans(segment);
+function parseSegment(segment: unknown, active: ReadonlyMap<string, string>): ParsedSegment {
+  const spans = nativeSegmentSpans(segment, active);
   if (!spans) return { hasText: false, spans: [] };
   return { hasText: true, spans: spans.map(span => ({ ...span, content: JSON.stringify(span.items) })) };
 }
@@ -214,6 +309,8 @@ function beatExtraEntries(record: Y.Map<unknown>, where: string, problems: Probl
   if (gallery) for (const entry of Object.entries(gallery)) entries.push(entry);
   record.forEach((stored, key) => {
     if (key === "rank" || key === NATIVE_JOIN || isNativeSeparatorKey(key) || isNativeBeatField(key)) return;
+    // why: restoring a pre-upgrade snapshot keeps newer beat records even while the temporary copy has the old format.
+    if (key === VISUAL_PREFIX || key === SPLIT_FROM || key === SPLIT_SOURCE) return;
     if (items && key.startsWith("g:")) return;
     if (key === NATIVE_GALLERY_KEY) {
       if (items) { problems?.push({ kind: "bad-key", where: where + "/" + key }); return; }
@@ -389,6 +486,9 @@ export class NativeScriptReader {
   private readonly pendingHeadings = new Set<string>();
   private pendingOutline = false;
   private readonly detach: (() => void)[] = [];
+  private inlineJoins = new Map<string, string>();
+  private prefixJoins = new Map<string, string>();
+  private rejoined = new Map<string, NativeRejoinedPrefix>();
   private parses = 0;
   private rowsBuilt = 0;
   private structures = 0;
@@ -414,7 +514,8 @@ export class NativeScriptReader {
         if (typeof beat !== "string") { this.structural = true; for (const key of event.keys.keys()) this.dirtyBeats.add(key); continue; }
         this.dirtyBeats.add(beat);
         if ([...event.keys.keys()].some(key => key.startsWith("g:"))) this.galleriesChanged = true;
-        if (event.path.length === 1 && (event.keys.has("rank") || event.keys.has(NATIVE_JOIN)
+        if (event.path.length === 1 && (event.keys.has("rank") || event.keys.has(SPLIT_FROM) || event.keys.has(SPLIT_SOURCE)
+          || event.keys.has(VISUAL_PREFIX) || event.keys.has(NATIVE_JOIN)
           || [...event.keys.keys()].some(isNativeSeparatorKey))) this.structural = true;
       }
     });
@@ -486,7 +587,7 @@ export class NativeScriptReader {
     const saved = new Map<string, Record<string, unknown>>();
     this.invalidGalleries.clear();
     this.itemPictures.clear();
-    if (this.roots.meta.get("format") === NATIVE_GALLERY_ITEM_FORMAT) {
+    if (usesNativeGalleryItems(this.roots.meta)) {
       for (const record of this.roots.beats.values()) {
         if (record instanceof Y.Map) for (const hash of retainedGalleryPictures(record)) this.itemPictures.add(hash);
       }
@@ -567,10 +668,10 @@ export class NativeScriptReader {
         if (this.parsed.delete(key)) this.structural = true;
         continue;
       }
-      const next = parseSegment(record);
+      const next = parseSegment(record, this.inlineJoins);
       this.parses++;
       this.parsed.set(key, next);
-      if (!old || !samePlacement(old, next)) {
+      if (!old || !samePlacement(old, next, hasInlineJoins(this.roots.meta.doc))) {
         this.structural = true;
         this.movedSegments.add(key);
         continue;
@@ -591,13 +692,13 @@ export class NativeScriptReader {
     if (cached) return cached;
     const record = this.roots.segments.get(key);
     if (record === undefined) return null;
-    const parsed = parseSegment(record);
+    const parsed = parseSegment(record, this.inlineJoins);
     this.parses++;
     this.parsed.set(key, parsed);
     return parsed;
   }
 
-  private layout(ordered: ReadonlySet<string>, segmentAt: (key: string) => ParsedSegment | null, newHeading?: string) {
+  private layout(ordered: ReadonlySet<string>, segmentAt: (key: string) => ParsedSegment | null, newKey?: string) {
     const seen = new Set<string>(), blocks: StoredBlock[] = [], places = new Map<string, NativeSpanPlace>();
     const top: NativeSpanPlace[] = [], problems: NativeReaderProblem[] = [], headingPlaces = new Map<string, NativeSpanPlace>();
     const positions = new Map<string, number>();
@@ -614,15 +715,20 @@ export class NativeScriptReader {
         seen.add(key);
         const kind = key.startsWith("h:") ? "h" : "b", id = key.slice(2);
         if (kind === "b") {
-          const hasRecord = this.roots.beats.get(id) instanceof Y.Map, hasVisual = this.roots.visuals.get(id) instanceof Y.Text;
+          const hasRecord = key === newKey || this.roots.beats.get(id) instanceof Y.Map;
+          const hasVisual = key === newKey || this.roots.visuals.get(id) instanceof Y.Text;
           if (!hasRecord) problems.push({ kind: "missing-beat-record", where: "beats/" + id });
           if (!hasVisual) problems.push({ kind: "missing-visual", where: "visuals/" + id });
           if (!hasRecord || !hasVisual) { (previous?.spans ?? leading).push(ref); return; }
           places.set(id, ref);
-          previous = { kind, id, shown: true, spans: [ref] };
+          // why: letters typed at the start before a peer's Visual arrived belong with that Visual.
+          const prior = previous?.spans ?? leading, lead = prior.at(-1);
+          const displaced = lead && lead.segment === segment && parsed.spans[lead.span]?.prefixLead === id;
+          if (displaced) prior.pop();
+          previous = { kind, id, shown: true, spans: displaced && lead ? [lead, ref] : [ref] };
           firstBeat ??= previous;
           lastBeat = previous;
-        } else if (id === newHeading) {
+        } else if (key === newKey) {
           previous = { kind, id, shown: true, spans: [ref] };
         } else {
           const record = this.roots.headings.get(id), hasName = this.roots.names.get(id) instanceof Y.Text;
@@ -691,9 +797,34 @@ export class NativeScriptReader {
       if (!ordered.has(key)) this.segment(key)?.spans.forEach((_, index) => { this.candidates.push({ segment: key, span: index, reason: "no-order" }); });
     }
     this.storedBlocks = blocks;
-    this.rankedBlocks = this.ranked(blocks);
+    const projected = this.ranked(blocks);
+    this.rankedBlocks = projected.rows;
+    this.prefixJoins = projected.joinedAfter;
+    this.rejoined = projected.rejoined;
     this.updateOutline(this.rankedBlocks, blocks);
     this.structural = false;
+  }
+
+  private refreshInlineJoins(groups: ReadonlyMap<string, RowMember[]>, heads: ReadonlyMap<string, string>): void {
+    const next = new Map<string, string>();
+    for (const group of groups.values()) for (const [index, member] of group.entries()) {
+      if (!index) continue;
+      const join = nativeJoinOf(this.roots.beats.get(member.id));
+      if (!join?.inline || !join.occurrence) continue;
+      if (join.afterBeat && heads.get(join.afterBeat) !== heads.get(member.id) &&
+          !group.slice(0, index).some(({ id }) => this.narration.get(id)?.some(ref => {
+            const span = this.spanAt(ref);
+            return span && !markerOnly(span);
+          }))) continue;
+      next.set(member.id, join.occurrence);
+    }
+    if (this.inlineJoins.size === next.size && [...next].every(([key, value]) => this.inlineJoins.get(key) === value)) return;
+    this.inlineJoins = next;
+    for (const [key, segment] of this.parsed) {
+      if (!segment.spans.some(span => span.items.some(item => item.separator))) continue;
+      this.parsed.set(key, parseSegment(this.roots.segments.get(key), next));
+      for (const id of this.spanOwners.get(key) ?? []) if (id) this.dirtyBeats.add(id);
+    }
   }
 
   private updateOutline(ranked: readonly RankedBlock[], stored: readonly StoredBlock[]): void {
@@ -717,7 +848,20 @@ export class NativeScriptReader {
       }
       this.removedJoins.delete(id);
       const record = this.roots.beats.get(id), joined = nativeJoinOf(record), head = previous?.[0];
-      if (head && previous && record instanceof Y.Map && joined && joined.into === previous.at(-1)?.id) {
+      const above = previous?.at(-1)?.id;
+      const prior = above && this.roots.beats.get(above);
+      let sameSplit = !!joined?.tailOf && !!prior && prior.get(SPLIT_FROM) === joined.tailOf;
+      // why: a split at the parent's rank can end in its own tail directly above a displaced one.
+      // When the latter's head moved above the parent, joining it here would absorb a separate row.
+      if (sameSplit && joined?.tailOf && head && prior && head.id !== joined.tailOf &&
+          heads.get(joined.into) === joined.into && nativeJoinOf(prior)?.into === head.id) {
+        const parent = rankOf(this.roots.beats.get(joined.tailOf)), moved = rankOf(this.roots.beats.get(joined.into));
+        const end = rankOf(prior), tail = rankOf(record);
+        if (parent && moved && end && tail && moved < parent && parent === rankOf(this.roots.beats.get(head.id)) &&
+            parent <= end && end < tail) sameSplit = false;
+      }
+      if (head && previous && above && record instanceof Y.Map && joined &&
+          (joined.into === above || this.prefixJoins.get(id) === above || sameSplit)) {
         const glue = nativeSeparatorOf(record, joined, false), visualGlue = nativeSeparatorOf(record, joined, true);
         previous.push({ id, glue, visualGlue,
           ...(glue && nativeSeparatorRetained(record, joined, false) && { keepGlue: true }),
@@ -748,6 +892,7 @@ export class NativeScriptReader {
       this.noticeLayout = true;
       for (const [id, head] of this.groupHeads) if (heads.get(id) !== head) this.noticeBeats.add(id);
     }
+    if (hasInlineJoins(this.roots.meta.doc)) this.refreshInlineJoins(groups, heads);
     this.groups = groups;
     this.groupHeads = heads;
     this.removedHeadings = stored.flatMap(block => block.kind === "h" && !block.shown
@@ -761,18 +906,26 @@ export class NativeScriptReader {
     outline.forEach((entry, index) => { if (entry.kind === "heading") this.headingIndex.set(entry.id, index); });
   }
 
-  private ranked(blocks: readonly StoredBlock[], newHeading?: { readonly id: string; readonly rank: string }, overrides?: ReadonlyMap<string, string>): RankedBlock[] {
+  private ranked(blocks: readonly StoredBlock[], overrides?: ReadonlyMap<string, string>, blank?: PreviewBeat) {
     let previous: string | null = null, bound: string | null = null;
     const keyed = blocks.map((block, index) => {
       const record = block.kind === "h" ? this.roots.headings.get(block.id) : this.roots.beats.get(block.id);
       const override = overrides?.get(block.kind + ":" + block.id);
-      const rank = override !== undefined ? override : block.kind === "h" && block.id === newHeading?.id ? newHeading.rank : rankOf(record);
+      const rank = override ?? rankOf(record);
       if (rank !== null) { previous = rank; bound = rank; }
       else if (record instanceof Y.Map && record.has("rank")) bound = "";
       return { block, rank: previous ?? "", bound, index };
     });
     keyed.sort((left, right) => left.rank < right.rank ? -1 : left.rank > right.rank ? 1 : left.index - right.index);
-    return this.visualSpans.orderTies(keyed).filter(({ block }) => block.shown);
+    const rows = this.visualSpans.orderTies(keyed).filter(({ block }) => block.shown);
+    if (!hasInlineJoins(this.roots.meta.doc)) {
+      return { rows, joinedAfter: new Map<string, string>(), rejoined: new Map<string, NativeRejoinedPrefix>() };
+    }
+    const roots = blank ? { beats: { get: (id: string) => id === blank.id ? blank.fields : this.roots.beats.get(id) } } : this.roots;
+    return orderVisualPrefixes(roots, rows, (id, prefix) => this.narration.get(id)?.every(ref => {
+      const span = this.spanAt(ref);
+      return !!span && (prefix ? prefixPlaceholder(span) : markerOnly(span));
+    }) ?? false, (id, owner) => this.narration.get(id)?.some(ref => this.spanAt(ref)?.rejoinedOwner === owner) ?? false);
   }
 
   private nameOf(id: string): string {
@@ -801,7 +954,7 @@ export class NativeScriptReader {
         const value = decoded(record, name, where, problems);
         if (value) entries.push([name, value.value]);
       }
-      const items = this.roots.meta.get("format") === NATIVE_GALLERY_ITEM_FORMAT;
+      const items = usesNativeGalleryItems(this.roots.meta);
       if (this.invalidGalleries.has(id)) problems?.push({ kind: "bad-value", where: where + "/gallery" });
       for (const entry of beatExtraEntries(record, where, problems, gallery, items)) entries.push(entry);
       if (problems && record.has("joined") && this.groupHeads.get(id) === id) problems.push({ kind: "join-not-read", where });
@@ -820,7 +973,7 @@ export class NativeScriptReader {
 
   private rowFields(id: string, problems: Problems, replacement?: ReadonlyMap<string, Readonly<Record<string, unknown>>>): Record<string, unknown> {
     const root = this.beatFields(id, null, replacement?.get(id)), group = this.groups.get(id);
-    if (this.roots.meta.get("format") === NATIVE_GALLERY_ITEM_FORMAT) {
+    if (usesNativeGalleryItems(this.roots.meta)) {
       const row = group && group.length > 1 ? projectJoinedFields(root, group.map(member => ({
         id: member.id, fields: member.id === id ? root : this.beatFields(member.id, null)
       }))).row : root;
@@ -911,6 +1064,26 @@ export class NativeScriptReader {
 
   private narrationItems(refs: readonly NativeSpanPlace[]): readonly NativeDeltaItem[] {
     return refs.length === 1 && refs[0] ? this.spanAt(refs[0])?.items ?? [] : refs.flatMap(ref => this.spanAt(ref)?.items ?? []);
+  }
+
+  liveSegmentSpans(segment: unknown) {
+    this.sync();
+    return nativeSegmentSpans(segment, this.inlineJoins);
+  }
+
+  historyBeat(id: string): NativeReadBeat | null {
+    const beat = this.noticeBeat(id);
+    if (!beat?.joined || !hasInlineJoins(this.roots.meta.doc)) return beat;
+    const record = this.roots.beats.get(id), join = nativeJoinOf(record);
+    if (!record || !join?.inline) return beat;
+    const items = this.narrationItems(this.narration.get(id) ?? EMPTY_SPANS), first = items[0];
+    // why: history compares beat wording and its separator separately across the format change.
+    if (!this.inlineJoins.has(id) || join.suppressed && first?.beatStart === id) {
+      return deepFrozen({ ...beat, joined: { ...beat.joined, glue: storedNativeSeparator(record, join, false) } });
+    }
+    if (!first?.separator || first.separator !== this.inlineJoins.get(id) || typeof first.insert !== "string" ||
+        first.attributes || !items.some(item => item.beatStart === id)) return beat;
+    return deepFrozen({ ...beat, joined: { ...beat.joined, glue: first.insert }, narration: frozenRuns(nativeRunsOf(items.slice(1))) });
   }
 
   noticeBeat(id: string): NativeReadBeat | null {
@@ -1004,8 +1177,18 @@ export class NativeScriptReader {
       length += width;
       hasItems ||= !!keepGlue || items.length > 0;
     }
-    const first = members[0];
-    return seam ?? (first && !length && offset === 0 ? { beat: first.id, offset: 0 } : null);
+    if (seam || length || offset !== 0) return seam;
+    const member = this.emptyNarrationMember(members);
+    return member ? { beat: member.id, offset: 0 } : null;
+  }
+
+  private emptyNarrationMember(members: readonly RowMember[]) {
+    // why: typing into an empty remainder must follow its cut. The old start still belongs to the prefix above.
+    if (members.length < 2 || !hasInlineJoins(this.roots.meta.doc)) return members[0];
+    const cut = members.findLast(({ id }) => visualPrefixOf(this.roots.beats.get(id)?.get(VISUAL_PREFIX))?.kind === "cut");
+    if (cut) return cut;
+    const owned = (id: string) => (this.narration.get(id) ?? EMPTY_SPANS).some(ref => this.spanAt(ref)?.prefixBase);
+    return members[0] && owned(members[0].id) ? members.findLast(({ id }) => !owned(id)) ?? members[0] : members[0];
   }
 
   private visualMembersOnScreen(row: string) {
@@ -1049,7 +1232,7 @@ export class NativeScriptReader {
   private narrationSpansOnScreen(row: string) {
     this.sync();
     let length = 0, hasItems = false;
-    const shown: { text: Y.Text; span: ParsedSpan; offset: number; view: ReturnType<typeof nativeCellView>; retained: boolean }[] = [];
+    const shown: { member: string; text: Y.Text; span: ParsedSpan; offset: number; view: ReturnType<typeof nativeCellView>; retained: boolean }[] = [];
     const members = this.groups.get(row) ?? [];
     for (const [index, { id, glue, keepGlue }] of members.entries()) {
       const spans = (this.narration.get(id) ?? EMPTY_SPANS).flatMap(ref => {
@@ -1061,12 +1244,72 @@ export class NativeScriptReader {
       if (keepGlue || hasItems && hasMember) length += glue.length;
       for (const { span, text } of spans) {
         const view = nativeCellView(span.items);
-        if (text instanceof Y.Text) shown.push({ text, span, offset: length, view, retained });
+        if (text instanceof Y.Text) shown.push({ member: id, text, span, offset: length, view, retained });
         length += view.length;
       }
       hasItems ||= !!keepGlue || hasMember;
     }
     return shown;
+  }
+
+  // why: a displaced member or an intervening cut could send the rejoined separator to a different row.
+  private canDivideRejoinedSuffix(row: string, members: readonly RowMember[], group: NativeRejoinedPrefix, at: number, single: boolean) {
+    if (members.at(-1)?.id !== group.cut) return false;
+    const root = members.findIndex(member => member.id === group.root);
+    if (root < 1) return false;
+    const point = this.narrationCaret(row, at);
+    if (!point) return false;
+    let distinctRanks = false;
+    if (!members.slice(0, root).some(member => member.id === point.beat)) {
+      if (members.length === root + 3 && members[root + 1]?.id === group.last) {
+        // why: cutting into the owner's separator can detach its old cut, exposing an empty row.
+        const next = this.narrationCaret(row, at, true);
+        const beforeSeparator = single && point.beat === group.root && next?.beat === group.last && next.offset === 0;
+        if (!beforeSeparator && next?.beat !== group.root && next?.beat !== group.cut) return false;
+      } else {
+        // why: a single split can carry a longer Visual chain intact once a move has separated the tied ranks.
+        distinctRanks = true;
+        const prefix = visualPrefixOf(this.roots.beats.get(point.beat)?.get(VISUAL_PREFIX));
+        if (!single || prefix?.root !== group.root || prefix.kind === "cut" || prefix.last !== group.last) return false;
+      }
+    }
+    let prior = "";
+    for (const [index, { id }] of members.entries()) {
+      const record = this.roots.beats.get(id), rank = rankOf(record);
+      if (!record || !rank || rank < prior || index > 0 && nativeJoinOf(record)?.into !== members[index - 1]?.id) return false;
+      if (distinctRanks && index > root && rank === prior) return false;
+      if (index < root && (record.has(SPLIT_FROM) || record.has(SPLIT_SOURCE))) return false;
+      if (index < root && record.has(VISUAL_PREFIX)) {
+        // why: the head's own cut holds its remaining words. A cut from another row can displace the later join.
+        const prefix = visualPrefixOf(record.get(VISUAL_PREFIX));
+        if (index !== 1 || rank !== prior || prefix?.kind !== "cut" || prefix.owner !== row || prefix.last !== row) return false;
+      }
+      prior = rank;
+    }
+    return true;
+  }
+
+  unsafeJoinBoundary(row: string, dividesText: boolean, at?: number, single = false): boolean {
+    this.sync();
+    const members = this.groups.get(row) ?? [];
+    for (const { id } of members) {
+      for (const ref of this.narration.get(id) ?? []) {
+        const span = this.spanAt(ref);
+        if (!span?.prefixBase) continue;
+        let visible = false;
+        for (const item of span.items) {
+          if (visible && typeof item.insert !== "string" && item.insert.joinEnd === true) {
+            const group = this.rejoined.get(id);
+            if (!dividesText || !group ||
+                !members.some(member => member.id === group.last) || !members.some(member => member.id === group.cut)) return true;
+            if (row !== group.root && row !== id &&
+                (at === undefined || !this.canDivideRejoinedSuffix(row, members, group, at, single))) return true;
+          }
+          if (!item.folded) visible = true;
+        }
+      }
+    }
+    return false;
   }
 
   narrationOffset(row: string, position: Y.AbsolutePosition): number | null {
@@ -1083,22 +1326,25 @@ export class NativeScriptReader {
     if (row === this.stray) return [];
     const spans = this.narrationSpansOnScreen(row);
     const after = emptyAfter ? spans.findIndex(({ text, span }) => text === emptyAfter.text && span.start === emptyAfter.start) : -1;
-    return spans.flatMap<NativeNarrationPiece>(({ text, span, offset, view }, index) => {
+    return spans.flatMap<NativeNarrationPiece>(({ member, text, span, offset, view }, index) => {
       const { start, end, items, key } = span;
       const first = Math.max(from - offset, 0), last = Math.min(to - offset, view.length);
-      if (first < last) return [{ text, start, items, from: start + nativeStoredOffset(view, first), until: start + nativeStoredOffset(view, last),
+      if (first < last) return [{ member, text, start, items, ...(span.prefixBase && { prefixBase: span.prefixBase }),
+        from: start + nativeStoredOffset(view, first), until: start + nativeStoredOffset(view, last),
         projectedFrom: offset + first, projectedTo: offset + last }];
-      if (!emptyAfter || after < 0 || index <= after || start !== end || offset < from
+      if (!emptyAfter || after < 0 || index <= after || offset < from
         || (emptyAfter.includeEnd ? offset > to : offset >= to) || !key?.startsWith("b:")) return [];
       const beat = key.slice(2), place = this.places.get(beat);
+      if (start !== end && (view.length || !items.some(item => item.beatStart === beat))) return [];
       return place && this.spanAt(place) === span
-        ? [{ text, start, items, from: start, until: start, projectedFrom: offset, projectedTo: offset, empty: { beat, place } }] : [];
+        ? [{ member, text, start, items, from: start, until: start, projectedFrom: offset, projectedTo: offset, empty: { beat, place, source: span.emptySource ?? beat } }] : [];
     });
   }
 
   narrationPaint(row: string, retain: boolean) {
     const shown = this.narrationSpansOnScreen(row), visible = shown.filter(part => part.view.length || part.retained);
-    const spans = visible.length ? visible : shown.slice(0, 1);
+    const fallback = !visible.length && this.emptyNarrationMember(this.groups.get(row) ?? []);
+    const spans = fallback ? shown.filter(part => part.member === fallback.id).slice(0, 1) : visible;
     const reverse = spans.toReversed();
     const point = (part: (typeof spans)[number], offset: number, assoc: 0 | -1) =>
       Y.createRelativePositionFromTypeIndex(part.text, part.span.start + nativeStoredOffset(part.view, offset - part.offset), assoc);
@@ -1275,7 +1521,7 @@ export class NativeScriptReader {
 
   previewMoveOrder(ranks: ReadonlyMap<string, string>): readonly { readonly kind: "beat" | "heading"; readonly id: string }[] {
     this.sync();
-    return Object.freeze(this.ranked(this.storedBlocks, undefined, ranks).map(({ block }) => Object.freeze({
+    return Object.freeze(this.ranked(this.storedBlocks, ranks).rows.map(({ block }) => Object.freeze({
       kind: block.kind === "h" ? "heading" as const : "beat" as const,
       id: block.id
     })));
@@ -1297,27 +1543,44 @@ export class NativeScriptReader {
     this.sync();
     const own = this.places.get(beat), first = this.narrationSpans(beat)[0];
     if (!own || !first) return null;
-    const boundary = this.previewHeading(beat, id, rank, own, false, overrides);
-    return boundary ?? (first === own ? null : this.previewHeading(beat, id, rank, first, true, overrides));
+    const key = "h:" + id, ranks = new Map(overrides).set(key, rank);
+    const boundary = this.previewMarker(beat, key, ranks, own, "before");
+    return boundary ?? (first === own ? null : this.previewMarker(beat, key, ranks, first, "prefix"));
+  }
+
+  blankPlacement(beat: string, blank: PreviewBeat, rank: string, neighbour: string, side: "before" | "after") {
+    this.sync();
+    const place = this.places.get(neighbour), key = "b:" + blank.id;
+    return place ? this.previewMarker(beat, key, new Map([[key, rank]]), place, side, blank) : null;
+  }
+
+  acceptsBlankBefore(beat: string, id: string, rank: string, overrides?: ReadonlyMap<string, string>): boolean {
+    this.sync();
+    const place = this.places.get(beat), key = "b:" + id;
+    return !!place && !!this.previewMarker(beat, key, new Map(overrides).set(key, rank), place, "append");
   }
 
   // why: a marker can redirect recovered text even when it leaves every narration item untouched
-  private previewHeading(beat: string, id: string, rank: string, place: NativeSpanPlace, prefix: boolean, overrides?: ReadonlyMap<string, string>) {
+  private previewMarker(beat: string, key: string, ranks: ReadonlyMap<string, string>, place: NativeSpanPlace,
+    side: "before" | "prefix" | "after" | "append", blank?: PreviewBeat) {
     const segment = this.parsed.get(place.segment), span = segment?.spans[place.span];
     if (!segment || !span) return null;
-    const key = "h:" + id, standalone = !prefix && place.span === 0;
+    const prefix = side === "prefix", standalone = side === "append" || side === "before" && place.span === 0;
     const marker: ParsedSpan = prefix ? { ...span, key } : { key, start: 0, end: 0, items: [], content: "[]" };
-    const ordered = new Set(this.roots.order.toArray().flatMap(entry => entry === place.segment && standalone ? [key, entry] : [entry]));
+    const order = this.roots.order.toArray();
+    const ordered = new Set(side === "append" ? [...order, key] :
+      order.flatMap(entry => entry === place.segment && standalone ? [key, entry] : [entry]));
     const proposed = [...segment.spans];
     if (prefix) proposed.splice(place.span, 1, { ...span, end: span.start, items: [], content: "[]" }, marker);
-    else if (!standalone) proposed.splice(place.span, 0, marker);
+    else if (!standalone) proposed.splice(place.span + (side === "after" ? 1 : 0), 0, marker);
     const segmentAt = (entry: string): ParsedSegment | null => {
       if (standalone && entry === key) return { hasText: true, spans: [marker] };
       if (entry === place.segment) return { hasText: true, spans: proposed };
       return this.parsed.get(entry) ?? null;
     };
-    const { blocks } = this.layout(ordered, segmentAt, id), ranked = this.ranked(blocks, { id, rank }, overrides);
-    const index = ranked.findIndex(({ block }) => block.kind === "h" && block.id === id);
+    const { blocks } = this.layout(ordered, segmentAt, key);
+    const ranked = this.ranked(blocks, ranks, blank).rows;
+    const index = ranked.findIndex(({ block }) => block.kind + ":" + block.id === key);
     const target = ranked[index + 1]?.block;
     if (index < 0 || target?.kind !== "b" || target.id !== beat) return null;
     ranked.splice(index, 1);
@@ -1337,7 +1600,7 @@ export class NativeScriptReader {
       const spans = this.parsed.get(segment)?.spans ?? [];
       if (spans.some((item, at) => item.items.length && owners.get(item) !== previous[at])) return null;
     }
-    return Object.freeze({ segment: place.segment, at: standalone ? null : prefix ? span.start : span.start - 1 });
+    return Object.freeze({ segment: place.segment, at: standalone ? null : prefix ? span.start : side === "after" ? span.end : span.start - 1 });
   }
 
   hasHeadingMarker(id: string): boolean {

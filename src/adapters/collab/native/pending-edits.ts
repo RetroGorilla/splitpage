@@ -244,7 +244,7 @@ export function nativeHistoryOutline(reader: NativeScriptReader) {
   return reader.outline().flatMap<{ heading: string } | { beat: NativeSavedBeat }>(entry => {
     if (entry.kind === "heading") return [{ heading: entry.name }];
     return (reader.row(entry.id)?.members ?? []).flatMap(id => {
-      const beat = reader.noticeBeat(id), placement = placements.get(id);
+      const beat = reader.historyBeat(id), placement = placements.get(id);
       return beat && placement ? [{ beat: { ...beat, placement } }] : [];
     });
   });

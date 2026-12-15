@@ -23,7 +23,7 @@ function harness(t: TestContext) {
   const observed: Element[] = [];
   const resizes: (() => void)[] = [];
   const original = Object.getOwnPropertyDescriptors(globalThis);
-  window.requestAnimationFrame = callback => frames.push(callback);
+  window.requestAnimationFrame = (callback: FrameRequestCallback) => frames.push(callback);
   window.cancelAnimationFrame = id => { frames.splice(id - 1, 1, () => {}); };
   window.ResizeObserver = class {
     constructor(callback: () => void) { resizes.push(callback); }
@@ -31,9 +31,10 @@ function harness(t: TestContext) {
     disconnect() { observed.length = 0; }
     unobserve() {}
   } as unknown as typeof ResizeObserver;
+  let shift = 0;
   window.Range.prototype.getClientRects = function (this: Range) {
     const text = this.startContainer.nodeType === 3 && this.startContainer === this.endContainer;
-    const left = 100 + (text ? this.startOffset : 0) * 10;
+    const left = 100 + shift + (text ? this.startOffset : 0) * 10;
     const width = text ? (this.endOffset - this.startOffset) * 10 : 0;
     const top = this.startContainer.parentElement?.closest("#writer-doc, .wr-flow-visual-box") ? 300 : 50;
     const rect = { left, top, width, height: 20, right: left + width, bottom: top + 20, x: left, y: top };
@@ -72,7 +73,8 @@ function harness(t: TestContext) {
     const mark = layer()?.querySelector<HTMLElement>(".presence-caret");
     return mark && [mark.style.left, mark.style.top, mark.style.height];
   };
-  return { ...h, ...fake, seen, frames, observed, resizes, flush, online, layer, caretAt, setEnds: (next: CellEnds | null) => { ends = next; } };
+  return { ...h, ...fake, seen, frames, observed, resizes, flush, online, layer, caretAt,
+    move: (x: number) => { shift = x; }, setEnds: (next: CellEnds | null) => { ends = next; } };
 }
 
 test("in a standalone script the caret overlay adds no listener, no frame and no layer", t => {
@@ -133,6 +135,38 @@ test("a peer's caret and selection are drawn in a layer outside the cells, follo
   h.fire(h.window, "scroll");
   h.fire(h.document.body, "focusin");
   assert.equal(h.frames.length, 0, "a disposed overlay no longer listens");
+});
+
+for (const writer of [false, true]) test("Peer marks follow the view through its last frame, Writer " + writer, async t => {
+  const h = harness(t);
+  h.el("writer").hidden = writer;
+  const dispose = mountPresenceCarets(h.ports);
+  t.after(dispose);
+  h.online();
+  h.setEnds({ anchor: 1, head: 3 });
+  h.receive([peer()]);
+  h.flush();
+  let moving = true, reads = 0;
+  h.el(writer ? "writer-scroll" : "rows").getAnimations = () => {
+    reads++;
+    return [moving ? { id: "flow-stage", playState: "running" } : { id: "unrelated", playState: "running" }] as Animation[];
+  };
+  h.el("writer").hidden = !writer;
+  await Promise.resolve();
+  const top = writer ? "300px" : "50px";
+  for (const shift of [16, 9, 0]) {
+    moving = shift !== 0;
+    h.move(shift);
+    assert.equal(h.flush(), 1);
+    assert.deepEqual(h.caretAt(), [130 + shift + "px", top, "20px"]);
+    assert.equal(h.layer()?.querySelector<HTMLElement>(".presence-selection")?.style.left, 110 + shift + "px");
+  }
+  assert.equal(h.frames.length, 0);
+  const settled = reads;
+  h.receive([peer()]);
+  assert.equal(h.flush(), 1);
+  assert.equal(reads, settled);
+  assert.equal(h.frames.length, 0);
 });
 
 test("the overlay follows the shown view: Writer cells, the Writer clip and nothing in Present", t => {

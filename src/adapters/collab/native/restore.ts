@@ -1,9 +1,11 @@
 import * as Y from "yjs";
+import { joinGeneration } from "../../../../shared/collaboration-schema.ts";
 import { NATIVE_RESTORE_CLIENT_ID_MAX } from "./client-id.ts";
-import { readNativeOnce } from "./reader.ts";
+import { nativeSegmentSpans, readNativeOnce } from "./reader.ts";
 import { upgradeNativeGalleries } from "./convert-gallery.ts";
 import { NATIVE_GALLERY_ITEM_FORMAT } from "./gallery-items.ts";
-import { declareNativeRoots, readableNativeFormat } from "./roots.ts";
+import { upgradeNativeJoins, validateJoinUpgradeSource } from "./convert-joins.ts";
+import { declareNativeRoots, NATIVE_JOIN_FORMAT, readableNativeFormat } from "./roots.ts";
 import type { NativeRoots } from "./roots.ts";
 import { sameNativeValue } from "./values.ts";
 
@@ -71,6 +73,19 @@ function requireCompleteState(doc: Y.Doc, snapshot: Y.Snapshot, vector: Uint8Arr
   }
 }
 
+function reserveBeatBoundaries(roots: NativeRoots, keys: Map<unknown, Set<string>>): void {
+  if (roots.meta.get("format") !== NATIVE_JOIN_FORMAT) return;
+  for (const record of roots.segments.values()) {
+    for (const span of nativeSegmentSpans(record) ?? []) {
+      if (!span.key?.startsWith("b:")) continue;
+      const beat = span.key.slice(2);
+      // why: retaining a later record for an orphan boundary would make that beat visible in the restored version.
+      keys.get(roots.beats)?.add(beat);
+      keys.get(roots.visuals)?.add(beat);
+    }
+  }
+}
+
 export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): Uint8Array | null {
   const liveSnapshot = Y.snapshot(live);
   if (old instanceof Y.Doc && Y.equalSnapshots(liveSnapshot, Y.snapshot(old))) return null;
@@ -87,10 +102,15 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
 
     const registries = [roots.tags, roots.shots, roots.people, roots.packaging];
     const retainedRoots = [roots.beats, roots.visuals, roots.tagKeys, ...registries];
-    const priorKeys = new Map<unknown, ReadonlySet<string>>(retainedRoots.map(root => [root, new Set(root.keys())]));
+    const priorKeys = new Map<unknown, Set<string>>(retainedRoots.map(root => [root, new Set(root.keys())]));
+    reserveBeatBoundaries(roots, priorKeys);
     const retained = new Set<unknown>();
     const replay = Symbol();
     const priorFormat = roots.meta.get("format");
+    // why: retaining later records during replay could mask missing records at an unconvertible old cut.
+    if (priorFormat !== NATIVE_JOIN_FORMAT && live.getMap("meta").get("format") === NATIVE_JOIN_FORMAT) {
+      validateJoinUpgradeSource(roots);
+    }
     const oldProjection = projection(roots);
     undo = new Y.UndoManager(Object.values(roots), {
       trackedOrigins: new Set([replay]),
@@ -107,6 +127,8 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
     requireCompleteState(temporary, liveSnapshot, liveVector);
 
     const format = roots.meta.get("format"), baseline = roots.meta.get("galleryBaseline");
+    const generation = joinGeneration(roots.meta.get("joinGeneration"));
+    const joinBaseline = roots.meta.get("joinBaseline"), sourceFormat = roots.meta.get("joinSourceFormat");
     const liveProjection = projection(roots);
     if (sameNativeValue(liveProjection, oldProjection)) return null;
     // why: concurrent map writes break ties by client ID, so a reserved low ID gives the collaborator priority
@@ -129,9 +151,15 @@ export function buildNativeRestoreUpdate(live: Y.Doc, old: Y.Doc | Uint8Array): 
       }
     });
 
-    if (format === NATIVE_GALLERY_ITEM_FORMAT && priorFormat === 1) {
+    if ((format === NATIVE_GALLERY_ITEM_FORMAT || format === NATIVE_JOIN_FORMAT && sourceFormat === 2) && priorFormat === 1) {
       if (!(baseline instanceof Uint8Array)) throw new Error("Missing original gallery snapshot");
       upgradeNativeGalleries(temporary, { retained, baseline });
+    }
+    if (format === NATIVE_JOIN_FORMAT && priorFormat !== format) {
+      if (!generation || !(joinBaseline instanceof Uint8Array) || roots.meta.get("format") !== sourceFormat) {
+        throw new Error("Missing original join snapshot");
+      }
+      upgradeNativeJoins(temporary, joinBaseline, generation);
     }
     if (roots.meta.get("format") !== format) throw new Error("Restore changed the script format");
     if (sameNativeValue(liveProjection, projection(roots))) return null;

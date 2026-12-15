@@ -5,6 +5,7 @@ import type { NativeInvitationStage, NativeLocalStoreOpen, NativeLocalStoreRecei
 import { applyNativePeerUpdate } from "../../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
 import { openNativeRelay } from "../../adapters/collab/native/relay.ts";
+import { fileDelivery } from "./ports/files.ts";
 import { sharedPresence } from "./ports/presence.ts";
 import type { NativeRelayEvent } from "../../adapters/collab/native/relay.ts";
 import { InvitationSnapshotError, readInvitationSeed } from "../../adapters/collab/native/invitation-snapshot.ts";
@@ -16,7 +17,8 @@ import { relayAccountsPort } from "./ports/relay-accounts.ts";
 import type { SharingChange, SharingPeople } from "../../../shared/collaboration-sharing.ts";
 import { checkLinkPasswordRecovery, exchangeLinkPassword } from "../../adapters/collab/native/password-exchange.ts";
 import { requestJoinApproval } from "../../adapters/collab/native/join-approval.ts";
-import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
+import { ensureBytes, inlineStateImages, missingInlineImages, showSharedPicturePending } from "../../adapters/storage/02c-blobs.ts";
+import { desktopPort, runningOnDesktop } from "../../adapters/desktop/desktop-port.ts";
 import { canReenterLinkPassword, isPermanentCollaborationRefusal, localWriteErrorMessage, VIEWER_READ_ONLY } from "../../application/collaboration/state.ts";
 import type { CollaborationLocalWriteError } from "../../application/collaboration/state.ts";
 import { sanitizeHtml } from "../richtext.ts";
@@ -128,6 +130,7 @@ export function createRetainedPictureBinding(options: {
   readonly onRelayConnected?: ((connected: boolean) => void) | undefined;
   readonly onPictureAvailable?: () => void;
   readonly onPictureEvidenceChanged?: () => void;
+  readonly waitForAdmission?: boolean;
   readonly readOnly?: boolean;
 }) {
   let pictures: ReturnType<typeof bindSharedPictures> | undefined;
@@ -140,7 +143,16 @@ export function createRetainedPictureBinding(options: {
     bindSharedPictures(copy, options.pictureOrigin, options.script, token, signal, undefined,
       options.onPictureAvailable, options.readOnly, options.onPictureEvidenceChanged);
 
+  let hideOfflinePending: (() => void) | undefined;
+  function waitingForAdmission(): void {
+    if (started && options.waitForAdmission && !pictures && !permanentlyStopped && options.sessionCurrent()) {
+      hideOfflinePending ??= showSharedPicturePending(() => true);
+    }
+  }
+
   function detach(): void {
+    hideOfflinePending?.();
+    hideOfflinePending = undefined;
     pictures?.stop();
     pictures = undefined;
     stopCounts?.();
@@ -156,6 +168,8 @@ export function createRetainedPictureBinding(options: {
       next.stop();
       return;
     }
+    hideOfflinePending?.();
+    hideOfflinePending = undefined;
     pictures = next;
     stopCounts = next.subscribeCounts(counts => {
       if (options.sessionCurrent()) collaborationState().setPictures(counts);
@@ -176,7 +190,8 @@ export function createRetainedPictureBinding(options: {
       detach();
       token = next;
       permanentlyStopped = false;
-      attach(bind({ session }));
+      if (!options.waitForAdmission) attach(bind({ session }));
+      else waitingForAdmission();
     },
     bindCopy(copy: Parameters<typeof bindSharedPictures>[0], signal?: AbortSignal) {
       const bound = bind(copy, signal);
@@ -185,10 +200,15 @@ export function createRetainedPictureBinding(options: {
     },
     activate() {
       started = true;
+      waitingForAdmission();
       pictures?.activate();
       if (pictures && options.sessionCurrent()) collaborationState().setPictures(pictures.counts());
     },
-    reconnect() { pictures?.reconnect(); },
+    reconnect(session: RetainedReplica["session"]) {
+      if (!options.sessionCurrent() || permanentlyStopped) return;
+      if (pictures) pictures.reconnect();
+      else attach(bind({ session }));
+    },
     confirmedOnRelay: (session: RetainedReplica["session"]) => pictures?.confirmedOnRelay(session) === true,
     retryStorage() { pictures?.retryStorage(); },
     finishPreparation() { pictures?.finishPreparation(); },
@@ -196,11 +216,15 @@ export function createRetainedPictureBinding(options: {
       if (!options.sessionCurrent()) return;
       if (event.kind === "status") {
         if (permanentlyStopped) return;
+        if (options.waitForAdmission && !event.status.connected) {
+          if (pictures) detach();
+          waitingForAdmission();
+        }
         collaborationState().setRelay(event.status);
         options.onRelayConnected?.(event.status.connected && event.status.firstSyncDone);
       } else if (event.kind === "temporary-refusal") {
         if (event.reason !== STORAGE_UNAVAILABLE) options.onRelayConnected?.(false);
-      } else if (event.kind === "merge-too-large") {
+      } else if (event.kind === "merge-too-large" || event.kind === "join-recovery") {
         permanentlyStopped = true;
         collaborationState().setMergeTooLarge(event.message);
         detach();
@@ -217,9 +241,9 @@ export function createRetainedPictureBinding(options: {
       } else if (event.kind === "session-replaced") {
         detach();
         options.onRelayConnected?.(false);
-        if (!permanentlyStopped) {
+        if (!permanentlyStopped && !options.waitForAdmission) {
           attach(bind({ session: event.session }));
-        }
+        } else waitingForAdmission();
       } else if (event.kind === "synced" || event.kind === "restored") {
         return;
       } else if (event.kind === "first-load-too-large") {
@@ -337,9 +361,15 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           readOnly = seed.readOnly === true;
           const preview = openNativeSession({ kind: "stored-script", state }, { actor: ports.editor(), sanitize: sanitizeHtml });
           try {
-            if (replica.restored && !applyNativePeerUpdate(preview, replica.session.encodeState())) return SHARED_ENTER_FAILED;
+            const remote = preview.ydoc.getMap("meta"), local = replica.session.ydoc.getMap("meta");
+            const compatible = remote.get("format") === local.get("format") &&
+              remote.get("joinGeneration") === local.get("joinGeneration");
+            if (replica.restored && compatible && !applyNativePeerUpdate(preview, replica.session.encodeState())) {
+              return SHARED_ENTER_FAILED;
+            }
             if (!preview.isStoredScript()) return SHARED_ENTER_FAILED;
-            const pictureProblem = await hydrate({ session: preview }, token, readOnly);
+            // why: even a matching invitation can predate conversion, so uploads wait for live admission.
+            const pictureProblem = await hydrate({ session: preview }, token, true);
             if (pictureProblem) return pictureProblem;
           } finally { pictures?.stop(); pictures = undefined; preview.close(); }
           signal?.throwIfAborted();
@@ -424,6 +454,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           get readOnly() { return readOnly(); },
           sessionCurrent,
           onLocalError: error => { pictureWriteError = error; syncLocalError(); },
+          waitForAdmission: !!entry.relayUrl,
           onRelayConnected: entry.onRelayConnected,
           onPictureAvailable: () => fileCopy?.picturesChanged(),
           onPictureEvidenceChanged: () => liveRelay?.refreshPictures()
@@ -511,11 +542,21 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       }
       const connect = () => {
         if (entry.relayUrl && pictureBinding) {
-          pictureBinding.bindCopy(replica);
           let presence: ReturnType<ReturnType<typeof sharedPresence>["bind"]> | undefined;
           const relay = openNativeRelay(replica.session, {
             url: entry.relayUrl, name: entry.script, token, readOnly: readOnly(), reopen: replica.reopen,
             sessionOptions: { actor: ports.editor(), sanitize: sanitizeHtml, noticeJournal: true },
+            async saveJoinRecovery(file) {
+              if (!sessionCurrent()) return false;
+              const copy: unknown = JSON.parse(file);
+              await ensureBytes(missingInlineImages(copy));
+              if (!sessionCurrent()) return false;
+              const missing = inlineStateImages(copy);
+              const savedMsg = runningOnDesktop() ? "Saved a separate recovery copy." : "Check your downloads for the recovery copy.";
+              return fileDelivery.deliver("Recovered script.splitpage", JSON.stringify(copy, null, 2), {
+                savedMsg: savedMsg + (missing.length ? " Keep this device copy for missing pictures." : "")
+              });
+            },
             pictureEvidence: { reconnect: pictureBinding.reconnect, confirmed: pictureBinding.confirmedOnRelay },
             ...(typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && {
               onPresence: peers => { if (sessionCurrent()) presence?.receive(peers); }
@@ -591,8 +632,8 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             pictureBinding.bindCopy(replica);
           }
           stopConnection ??= entry.connect?.(replica, token);
+          pictureBinding?.finishPreparation();
         }
-        pictureBinding?.finishPreparation();
       };
       if (entry.created) connectCreated = connect;
       else {

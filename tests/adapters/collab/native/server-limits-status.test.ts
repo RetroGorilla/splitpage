@@ -1,3 +1,4 @@
+import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -149,7 +150,7 @@ test("document revocation preserves other logical documents on the same multiple
     const run = kit.launch();
     const port = await run.port();
 
-    const sharedSocket = new HocuspocusProviderWebsocket({ url: `ws://127.0.0.1:${port}?wire=1&schema=2` });
+    const sharedSocket = new HocuspocusProviderWebsocket({ url: `ws://127.0.0.1:${port}?wire=1&schema=${COLLABORATION_SCHEMA}` });
     const events = new EventTarget();
     let firstClosedReason: string | undefined;
     let secondClosed = false;
@@ -211,7 +212,7 @@ test("disconnecting one multiplexed document preserves sibling continuity and sh
     });
     const port = await run.port();
 
-    const sharedSocket = new HocuspocusProviderWebsocket({ url: `ws://127.0.0.1:${port}?wire=1&schema=2` });
+    const sharedSocket = new HocuspocusProviderWebsocket({ url: `ws://127.0.0.1:${port}?wire=1&schema=${COLLABORATION_SCHEMA}` });
     const events = new EventTarget();
     let secondClosedReason: string | undefined;
     const docA = new Doc();
@@ -275,7 +276,7 @@ test("invitation reservations release after injected document load failures and 
     let authFailures = 0;
     const failedDoc = new Doc();
     const failedProvider = new HocuspocusProvider({
-      url: `ws://127.0.0.1:${port}?wire=1&schema=2`, name: NAME, token: invite.token, document: failedDoc, awareness: null,
+      url: `ws://127.0.0.1:${port}?wire=1&schema=${COLLABORATION_SCHEMA}`, name: NAME, token: invite.token, document: failedDoc, awareness: null,
       onAuthenticationFailed() { authFailures += 1; events.dispatchEvent(new Event("change")); }
     });
     t.after(() => { failedProvider.destroy(); failedDoc.destroy(); });
@@ -660,7 +661,7 @@ test("guest invitations reach their own default connection limit (24) independen
     const { owner, guest } = created;
     assert.ok(owner && guest);
     const port = await run.port();
-    const url = `ws://127.0.0.1:${port}?wire=1&schema=2`;
+    const url = `ws://127.0.0.1:${port}?wire=1&schema=${COLLABORATION_SCHEMA}`;
 
     function openGuestProvider(token: string) {
       const doc = new Doc();

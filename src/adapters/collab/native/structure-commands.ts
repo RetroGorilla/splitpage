@@ -8,12 +8,14 @@ import { headingLine } from "../../../core/text/edits.ts";
 import { cellLength, projection } from "../../../core/text/runs.ts";
 import { copyNativeCompoundInput } from "./compound-input.ts";
 import { prepareNativeHeading, writeNativeHeading } from "./heading-commands.ts";
-import { nativeTextAllowed } from "./inline.ts";
+import { nativeCellView, nativeItemLength, nativeTextAllowed } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { nativeRankBetween, NativeRankError } from "./rank.ts";
-import { NATIVE_JOIN, nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
+import { NATIVE_JOIN, SPLIT_FROM, rememberSplitSources, nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
 import type { NativeJoinValue } from "./join-separators.ts";
-import { nativeSegmentSpans } from "./reader.ts";
+import { VISUAL_PREFIX, visualPrefixOf } from "./visual-prefix.ts";
+import { carriedJoinUnits, hasInlineJoins, keepSplitStart, originalBeatStart, writeBeatStart, writeInlineJoin } from "./joined-text.ts";
+import type { nativeSegmentSpans } from "./reader.ts";
 import { transactNativeCommand, transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import {
@@ -58,32 +60,50 @@ interface ParsedPlace { readonly segment: Y.Map<unknown>; readonly text: Y.Text;
 function parsedPlace(script: NativeScript, key: string, parsed: Map<string, ParsedPlace>): ParsedPlace | null {
   const known = parsed.get(key);
   if (known) return known;
-  const segment = script.roots.segments.get(key), text = segment?.get("text"), spans = nativeSegmentSpans(segment);
+  const segment = script.roots.segments.get(key), text = segment?.get("text"), spans = script.reader.liveSegmentSpans(segment);
   if (!segment || !(text instanceof Y.Text) || !spans) return null;
   const place = { segment, text, spans };
   parsed.set(key, place);
   return place;
 }
 
-function boundaryCut(place: ParsedPlace, index: number, heads: Y.Map<unknown>[], cuts: Cut[], withText: boolean): void {
+function boundaryCut(place: ParsedPlace, index: number, heads: Y.Map<unknown>[], cuts: Cut[], withText: boolean, keepBoundary = false): void {
   const span = place.spans[index];
   if (!span) return;
-  const boundary = span.key?.startsWith("b:") === true;
+  const boundary = !keepBoundary && span.key?.startsWith("b:") === true;
   if (index === 0 && boundary) heads.push(place.segment);
+  // why: Undo needs to restore the owner's start unless a surviving prefix still needs it to locate peer text.
+  const base = span.prefixBase ?? (span.rejoinedOwner ? span.items.find(item => item.beatStart === span.rejoinedOwner &&
+    typeof item.insert !== "string" && item.insert.joinEnd === true) : undefined);
+  const removingOwner = boundary && span.key === "b:" + base?.beatStart && !place.spans[index + 1]?.prefixLead;
+  if (withText && base && !removingOwner && span.items.includes(base)) {
+    if (boundary && index > 0) cuts.push({ text: place.text, from: span.start - 1, to: span.start });
+    let at = span.start;
+    for (const item of span.items) {
+      const end = at + nativeItemLength(item);
+      if (item !== base) cuts.push({ text: place.text, from: at, to: end });
+      at = end;
+    }
+    return;
+  }
   cuts.push({ text: place.text, from: boundary && index > 0 ? span.start - 1 : span.start, to: withText ? span.end : span.start });
 }
 
 // why: design section 2 and decision 15: a row is found with its record, visual cell, own boundary and every span the
-// reader shows for it, before any write; beat boundaries among them go with their text, a heading's boundary stays
+// reader shows for it before any write. Headings and boundaries needed by surviving beats stay in place.
 export function nativeRowRemoval(script: NativeScript, beat: string): ShownRow | null {
   const roots = script.roots, record = roots.beats.get(beat), own = script.reader.beatBoundary(beat), places = script.reader.narrationSpans(beat);
   if (!(record instanceof Y.Map) || !(roots.visuals.get(beat) instanceof Y.Text) || !own || !places.includes(own)) return null;
   const cuts: Cut[] = [], heads: Y.Map<unknown>[] = [], parsed = new Map<string, ParsedPlace>(), taken = new Set<string>();
   for (const place of places) {
     const segment = parsedPlace(script, place.segment, parsed);
-    if (!segment?.spans[place.span]) return null;
+    const span = segment?.spans[place.span];
+    if (!segment || !span) return null;
     taken.add(place.segment + "\u001f" + String(place.span));
-    boundaryCut(segment, place.span, heads, cuts, true);
+    // why: another live beat can lend this row its text without giving up the marker that keeps its Visual visible.
+    const key = span.key;
+    const shared = key?.startsWith("b:") === true && key !== "b:" + beat && script.reader.beatBoundary(key.slice(2)) !== null;
+    boundaryCut(segment, place.span, heads, cuts, true, shared);
   }
   // why: a repeat of the row's own boundary the reader hands to no span list would show the row again once the first
   // goes; only the boundary goes, so its text stays with the row the reader already shows it in
@@ -105,17 +125,17 @@ function attributesBefore(text: Y.Text, index: number): Record<string, true> {
 
 // why: decision 7: a caret in the row's own span splits there; in recovered text before it, at the own span's start,
 // and after it, at its end, so no narration is copied
-function splitPoint(script: NativeScript, beat: string, text: Y.Text, index: number): { readonly text: Y.Text; readonly index: number } | null {
+function splitPoint(script: NativeScript, beat: string, text: Y.Text, index: number) {
   const own = script.reader.beatBoundary(beat), places = script.reader.narrationSpans(beat), parsed = new Map<string, ParsedPlace>();
   const ownAt = own ? places.indexOf(own) : -1, ownPlace = own ? parsedPlace(script, own.segment, parsed) : null, ownSpan = own ? ownPlace?.spans[own.span] : undefined;
   if (!own || ownAt < 0 || !ownPlace || !ownSpan) return null;
-  if (text === ownPlace.text && index >= ownSpan.start && index <= ownSpan.end) return { text, index };
+  if (text === ownPlace.text && index >= ownSpan.start && index <= ownSpan.end) return { text, index, span: ownSpan };
   const caretAt = places.findIndex(place => {
     const segment = parsedPlace(script, place.segment, parsed), span = segment?.spans[place.span];
     return !!span && segment?.text === text && index >= span.start && index <= span.end;
   });
   if (caretAt < 0) return null;
-  return { text: ownPlace.text, index: caretAt < ownAt ? ownSpan.start : ownSpan.end };
+  return { text: ownPlace.text, index: caretAt < ownAt ? ownSpan.start : ownSpan.end, span: ownSpan };
 }
 
 // why: design section 2 and decision 7: a split writes a boundary, a record holding only the parent's rank and an
@@ -131,6 +151,45 @@ export function splitNativeRow(script: NativeScript, at: NativeTextRange): Nativ
   });
 }
 
+function joinedSplit(script: NativeScript, beat: string, created: string) {
+  if (!hasInlineJoins(script.doc)) return undefined;
+  const { reader, roots } = script;
+  const row = reader.noticeBeat(beat)?.row, members = row && reader.row(row)?.members;
+  if (!row || !members) return undefined;
+  if (reader.unsafeJoinBoundary(row, true)) return null;
+  if (members.length < 2) return undefined;
+  const index = members.indexOf(beat);
+  if (index < 0) return null;
+  const parts: { id: string; key: string; emptySource?: string; items: readonly NativeDeltaItem[]; at: Y.RelativePosition }[] = [];
+  for (const id of members.slice(index + 1)) {
+    const place = reader.beatBoundary(id), segment = place && roots.segments.get(place.segment);
+    const span = place && segment && reader.liveSegmentSpans(segment)?.[place.span], text = segment?.get("text");
+    if (!span || span.start === span.end || !(text instanceof Y.Text) || reader.narrationSpans(id).length !== 1) return null;
+    const key = created + "p" + parts.length;
+    if (roots.beats.has(key) || roots.visuals.has(key) || reader.hasBeatMarker(key)) return null;
+    parts.push({ id, key, ...(span.emptySource && { emptySource: span.emptySource }), items: span.items, at: Y.createRelativePositionFromTypeIndex(text, span.start, 0) });
+  }
+  return () => {
+    const tail = writeBeatRecord(script, created, roots.beats.get(beat)?.get("rank"));
+    tail.set(SPLIT_FROM, row);
+    rememberSplitSources(tail, roots.beats.get(row), parts.map(part => part.id));
+    let into = created;
+    // why: the original member keeps its Visual. The new beat reads the suffix from the same shared text.
+    for (const part of parts) {
+      const at = Y.createAbsolutePositionFromRelativePosition(part.at, script.doc);
+      if (!at || !(at.type instanceof Y.Text)) throw new Error("Missing joined split position");
+      writeBeatStart(at.type, at.index, part.id);
+      const origin = part.emptySource ? { emptySource: part.emptySource } : {};
+      at.type.insertEmbed(at.index + 1, { b: part.key, ...origin, ...carriedJoinUnits(part.items, part.id) }, {});
+      writeBeatStart(at.type, at.index + 2, part.key);
+      const member = writeBeatRecord(script, part.key, roots.beats.get(part.id)?.get("rank"));
+      member.set(SPLIT_FROM, row);
+      member.set(NATIVE_JOIN, { into, glue: "", occurrence: part.key, tailOf: row });
+      into = part.key;
+    }
+  };
+}
+
 function writeSplit(script: NativeScript, beat: string, live: NativeLiveRange, deleting: boolean): NativeSplitOutcome {
   const { roots } = script, parent = roots.beats.get(beat);
   if (!(parent instanceof Y.Map)) return refused("missing");
@@ -139,25 +198,40 @@ function writeSplit(script: NativeScript, beat: string, live: NativeLiveRange, d
   const ranked = parent.has("rank"), rank: unknown = parent.get("rank"), created = mintNativeId(script.doc, "r");
   if (ranked && (typeof rank !== "string" || !nativeWellFormed(rank))) return refused("stored");
   if (roots.beats.has(created) || roots.visuals.has(created) || script.reader.hasBeatMarker(created)) return refused("taken");
+  const split = joinedSplit(script, beat, created);
+  if (split === null) return refused("range");
   let index = at.index;
   if (deleting) {
     for (const piece of live.pieces) {
       if (piece.text === at.text) index -= Math.max(0, Math.min(at.index, piece.until) - piece.from);
     }
-    deleteNativePieces(live);
+    deleteNativePieces(live, 0, nativeCellView(live.items).foldedUnits);
   }
   // why: given the formatting in force at its place, the boundary writes no formatting change of its own that a
   // later undo of that formatting could leave behind
-  at.text.insertEmbed(index, { b: created }, index > 0 ? attributesBefore(at.text, index) : {});
-  writeBeatRecord(script, created, ranked ? rank : undefined);
+  const attributes = index > 0 ? attributesBefore(at.text, index) : {};
+  if (hasInlineJoins(script.doc)) {
+    index = keepSplitStart({ ...at.span, text: at.text, from: at.index }, beat, index, parent, attributes);
+  }
+  at.text.insertEmbed(index, { b: created, ...carriedJoinUnits(live.items) }, attributes);
+  writeBeatStart(at.text, index + 1, created, attributes);
+  if (split) split();
+  else {
+    const tail = writeBeatRecord(script, created, ranked ? rank : undefined);
+    if (hasInlineJoins(script.doc)) {
+      if (visualPrefixOf(parent.get(VISUAL_PREFIX))?.kind === "start") tail.set(SPLIT_FROM, beat);
+      rememberSplitSources(tail, parent, []);
+    }
+  }
   return Object.freeze({ kind: "written", created });
 }
 
-function writeBeatRecord({ roots }: NativeScript, beat: string, rank: unknown): void {
+function writeBeatRecord({ roots }: NativeScript, beat: string, rank: unknown) {
   const record = new Y.Map<unknown>();
   roots.beats.set(beat, record);
   if (rank !== undefined) record.set("rank", rank);
   roots.visuals.set(beat, new Y.Text());
+  return record;
 }
 
 export function deleteAndSplitNativeRow(script: NativeScript, selection: NativeTextRange): NativeSplitOutcome | typeof UNCHANGED {
@@ -217,18 +291,46 @@ export function joinNativeRow(script: NativeScript, beat: string, into: string, 
     const placement = rowAbove(script, checked.beat);
     if (placement?.above !== checked.value.into) { outcome = refused("above"); return; }
     if (sameJoin(nativeJoinOf(lower.record), checked.value)) { outcome = UNCHANGED; return; }
+    const inline = hasInlineJoins(script.doc);
+    const boundary = inline && script.reader.beatBoundary(checked.beat);
+    const segment = boundary && script.roots.segments.get(boundary.segment);
+    const spans = segment ? script.reader.liveSegmentSpans(segment) : null;
+    const start = boundary && spans?.[boundary.span];
+    const storage = segment && segment.get("text");
+    if (inline) {
+      if (!start || !(storage instanceof Y.Text)) { outcome = refused("stored"); return; }
+      const marker = start.prefixBase ?? start.items.find(item => item.beatStart === checked.beat);
+      if (!marker || !originalBeatStart(storage, marker, checked.beat)) {
+        outcome = refused("stored");
+        return;
+      }
+    }
     const gallery = script.galleryOwnership?.join(checked.value.into, checked.beat)
       ?? script.reader.joinGalleryRefusal(checked.value.into, checked.beat);
     if (typeof gallery === "string") { outcome = refused(gallery); return; }
     const spoken = (id: string) => !!script.reader.noticeBeat(id)?.narration.some(run => run.atom || run.text);
     const carrier = spoken(checked.beat) ? null : script.reader.row(checked.beat)?.members.slice(1).find(spoken);
     const record = carrier ? script.roots.beats.get(carrier) : null, carried = nativeJoinOf(record);
+    const upper = inline && script.reader.noticeBeat(checked.value.into);
+    const showGlue = upper && script.reader.row(upper.row)?.narration.length && (carrier || spoken(checked.beat));
     if (placement.firstArchived && moveBeforeArchived(script, checked.beat, placement.firstArchived).kind !== "written") {
       outcome = refused("above");
       return;
     }
     gallery?.();
-    lower.record.set(NATIVE_JOIN, { ...checked.value, occurrence: mintNativeId(script.doc, "j") });
+    const occurrence = mintNativeId(script.doc, "j");
+    if (start && storage instanceof Y.Text) {
+      if (start.prefixBase && showGlue && checked.value.glue) writeBeatStart(storage, start.start, checked.beat, {}, true);
+      // why: a peer's first letters can be displayed on the Visual but stored just before its own boundary.
+      const lead = boundary ? spans?.[boundary.span - 1] : undefined;
+      const at = lead?.prefixLead === checked.beat && lead.items.some(item => !item.folded && !item.separator)
+        ? lead.start : start.start;
+      writeInlineJoin(lower.record, storage, at, checked.beat, checked.value.into, checked.value.glue, occurrence,
+        showGlue ? checked.value.glue : "");
+      outcome = WRITTEN;
+      return;
+    }
+    lower.record.set(NATIVE_JOIN, { ...checked.value, occurrence });
     // why: the reader puts a member's separator only before text, so an empty lower beat passes the glue to the
     // first member of its row that has text, as standalone glues the joined row's text
     if (record instanceof Y.Map && carried) writeNativeSeparator(record, carried, false, checked.value.glue);
@@ -246,6 +348,7 @@ export function unjoinNativeRow(script: NativeScript, beat: string): NativeRowOu
     const row = nativeRowRemoval(script, id);
     if (!row) return;
     if (!row.record.has(NATIVE_JOIN)) { outcome = UNCHANGED; return; }
+    // why: Unjoin hides the old occurrence. Concurrent Undo can then reveal its original units only once.
     row.record.delete(NATIVE_JOIN);
     outcome = WRITTEN;
   });
@@ -314,7 +417,9 @@ function writeBlankBeat(script: NativeScript, id: string, rank: string): void {
   const { roots } = script, key = "b:" + id, segment = new Y.Map<unknown>();
   roots.segments.set(key, segment);
   segment.set("head", { b: id });
-  segment.set("text", new Y.Text());
+  const text = new Y.Text();
+  segment.set("text", text);
+  writeBeatStart(text, 0, id);
   roots.order.push([key]);
   writeBeatRecord(script, id, rank);
 }

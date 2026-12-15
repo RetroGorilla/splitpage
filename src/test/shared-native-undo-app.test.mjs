@@ -8,6 +8,7 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { domToPos, posToDom, readSelection } from "../features/common/cell-dom.ts";
+import { convertJoinHead } from "../adapters/collab/native/convert-joins.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { NativeScriptReader } from "../adapters/collab/native/reader.ts";
 import { bytesForSync } from "../adapters/storage/02c-blobs.ts";
@@ -97,11 +98,12 @@ function nativeBytes(doc, command) {
   } finally { native.close(); }
 }
 
-async function enter(t, rows = [{ id: "r1", audioText: "Hello", visualText: "Look" }], command, sections) {
+async function enter(t, rows = [{ id: "r1", audioText: "Hello", visualText: "Look" }], command, sections, upgraded = false) {
   const doc = migrateRows({ schema: 2, title: "Native script", rows, sections });
   adoptReplacement(doc);
   const show = t.mock.method(notices, "show", () => {});
-  assert.deepEqual(await (command ? hook.enterFrom(nativeBytes(doc, command)) : hook.enter()), { ok: true });
+  const bytes = command || upgraded ? nativeBytes(doc, command) : null;
+  assert.deepEqual(await (bytes ? hook.enterFrom(upgraded ? convertJoinHead(bytes).state : bytes) : hook.enter()), { ok: true });
   t.after(cleanSession);
   return show;
 }
@@ -128,6 +130,326 @@ function writer(t) {
 }
 
 const markdownEnter = () => press(root(), "Enter", { ctrlKey: false });
+
+function assignWriterVisual(text) {
+  document.getElementById("wr-visual").click();
+  const target = document.querySelector(".wr-flow-visual-text");
+  assert.equal(document.activeElement, target);
+  target.textContent = text;
+  target.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+  document.querySelector(".wr-flow-visual-close").click();
+}
+
+async function nestedVisuals(t, shared, words) {
+  const rows = words.map((audioText, i) => ({ id: "r" + (i + 1), audioText }));
+  if (shared) await enter(t, rows, undefined, undefined, true);
+  else adoptReplacement(migrateRows({ schema: 2, title: "Split", rows }));
+  const view = writer(t);
+  const select = (index, from, to = from) => {
+    root().focus();
+    view.caret(hook.read().app.rows[index].id, from, to);
+  };
+  const join = async index => {
+    select(index, 0);
+    assert.equal(press(root(), "Backspace", { ctrlKey: false, altKey: true }), true);
+    await flushed();
+  };
+  const check = expected => {
+    const { app, peer } = hook.read();
+    assert.deepEqual(app.rows.map(row => [row.audioText, row.visualText || ""]), expected);
+    if (shared) assert.deepEqual(app, peer);
+  };
+  return { view, select, join, check };
+}
+
+for (const shared of [false, true]) test("Writer: Enter inside nested rejoined Visuals preserves both spaces, shared=" + shared, async t => {
+  const { view, select, join, check } = await nestedVisuals(t, shared, ["abc", "def"]);
+  const first = async label => {
+    select(0, 0, 1);
+    assignWriterVisual(label);
+    await flushed();
+  };
+  await first("First");
+  select(0, 0);
+  assert.equal(press(root(), "ArrowDown", { altKey: true, ctrlKey: false }), true);
+  await flushed();
+  await first("Desk");
+  await join(2);
+  await join(1);
+  await first("Top");
+  await join(1);
+  const visual = "Top<br>Desk<br>First", before = [["b  c a", visual], ["def", ""]];
+  check(before);
+  const id = hook.read().app.rows[0].id;
+  select(0, 1);
+  markdownEnter();
+  await flushed();
+  const after = [["b", visual], ["  c a", ""], ["def", ""]];
+  check(after);
+  const tail = hook.read().app.rows[1].id;
+  assert.deepEqual(view.at(), [tail, 0, 0]);
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  check(before);
+  assert.deepEqual(view.at(), [id, 1, 1]);
+  assert.equal(press(root(), "y"), true);
+  await flushed();
+  check(after);
+  assert.deepEqual(view.at(), [tail, 0, 0]);
+});
+
+for (const shared of [false, true]) test("Writer: rejoin after nested Visuals keeps the following split rows intact, shared=" + shared, async t => {
+  const { view, select, join, check } = await nestedVisuals(t, shared, ["abc", "def", "ghi"]);
+  await join(1);
+  await join(1);
+  check([["abc def ghi", ""]]);
+  select(0, 5);
+  markdownEnter();
+  await flushed();
+  select(1, 1);
+  markdownEnter();
+  await flushed();
+  select(0, 0, 2);
+  assignWriterVisual("Left");
+  await flushed();
+  select(0, 0, 1);
+  assignWriterVisual("Right");
+  await flushed();
+  const tail = [["e", ""], ["f ghi", ""]];
+  const before = [["a", "Right"], ["b", "Left"], ["c d", ""], ...tail];
+  const after = [["a", "Right"], ["b c d", "Left"], ...tail];
+  check(before);
+  const id = hook.read().app.rows[1].id;
+  await join(2);
+  check(after);
+  assert.deepEqual(view.at(), [id, 2, 2]);
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  check(before);
+  assert.equal(press(root(), "y"), true);
+  await flushed();
+  check(after);
+  assert.deepEqual(view.at(), [id, 2, 2]);
+});
+
+for (const shared of [false, true]) for (const from of [0, 1]) test(`Writer: a nested Visual from ${from} stays above its rejoined owner, shared=${shared}`, async t => {
+  const { view, select, join, check } = await nestedVisuals(t, shared, ["def", "abc"]);
+  select(0, 0, 2);
+  assignWriterVisual("Desk");
+  await join(2);
+  select(1, 2, 4);
+  assignWriterVisual("Lamp");
+  await join(1);
+  const tail = [["ab", "Lamp"], ["c", ""]];
+  check([["de f ", "Desk"], ...tail]);
+  select(0, 0, 4);
+  assignWriterVisual("First");
+  await flushed();
+  const before = [["de f", "First"], [" ", "Desk"], ...tail];
+  const upper = from === 0 ? [["de", "Next"], [" f", "First"]] : [["d", "First"], ["e", "Next"], [" f", ""]];
+  const after = [...upper, [" ", "Desk"], ...tail];
+  check(before);
+  const id = hook.read().app.rows[0].id;
+  select(0, 2, from);
+  assignWriterVisual("Next");
+  await flushed();
+  check(after);
+  root().focus();
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  check(before);
+  assert.deepEqual(view.at(), [id, 2, from]);
+  assert.equal(press(root(), "y"), true);
+  await flushed();
+  check(after);
+});
+
+for (const shared of [false, true]) test("Writer: rejoining two nested Visuals keeps both spaces and the following row, shared=" + shared, async t => {
+  const { view, select, join, check } = await nestedVisuals(t, shared, ["abc", "def", "ghi"]);
+  await join(2);
+  await join(1);
+  select(0, 1);
+  markdownEnter();
+  await flushed();
+  select(1, 0, 2);
+  assignWriterVisual("Desk");
+  await join(2);
+  select(1, 4);
+  markdownEnter();
+  await flushed();
+  select(1, 0, 1);
+  assignWriterVisual("Lamp");
+  await flushed();
+  const before = [["a", ""], ["b", "Lamp"], ["c  ", "Desk"], ["def ghi", ""]];
+  const after = [["a", ""], ["b c  ", "Lamp<br>Desk"], ["def ghi", ""]];
+  check(before);
+  const id = hook.read().app.rows[1].id;
+  await join(2);
+  check(after);
+  assert.deepEqual(view.at(), [id, 2, 2]);
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  check(before);
+  assert.equal(press(root(), "y"), true);
+  await flushed();
+  check(after);
+  assert.deepEqual(view.at(), [id, 2, 2]);
+});
+
+for (const shared of [false, true]) test("Writer: joining the second Visual back leaves the first above it, shared=" + shared, async t => {
+  const { view, select, join, check } = await nestedVisuals(t, shared, ["abc", "def", "ghi"]);
+  await join(2);
+  await join(1);
+  select(0, 4, 5);
+  assignWriterVisual("Desk");
+  await join(1);
+  check([["abc d", "Desk"], ["ef ghi", ""]]);
+  select(0, 0, 3);
+  assignWriterVisual("Lamp");
+  await flushed();
+  select(1, 0, 1);
+  assignWriterVisual("Next");
+  await flushed();
+  const before = [["abc", "Lamp"], [" ", "Next"], ["d", "Desk"], ["ef ghi", ""]];
+  const after = [["abc", "Lamp"], [" d", "Next<br>Desk"], ["ef ghi", ""]];
+  check(before);
+  const id = hook.read().app.rows[1].id;
+  await join(2);
+  check(after);
+  assert.deepEqual(view.at(), [id, 1, 1]);
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  check(before);
+  assert.equal(press(root(), "y"), true);
+  await flushed();
+  check(after);
+  assert.deepEqual(view.at(), [id, 1, 1]);
+});
+
+for (const shared of [false, true]) test("Writer: assigning across a split and rejoin keeps both separators selected, shared=" + shared, async t => {
+  const { view, select, join, check } = await nestedVisuals(t, shared, ["abc", "def", "ghi"]);
+  await join(2);
+  select(1, 1);
+  markdownEnter();
+  await flushed();
+  await join(2);
+  await join(1);
+  select(0, 1, 2);
+  assignWriterVisual("First");
+  await flushed();
+  const before = [["a", ""], ["b", "First"], ["c d ef ghi", ""]];
+  const after = [["a", ""], ["b", "First"], ["c", ""], [" d ", "Next"], ["ef ghi", ""]];
+  check(before);
+  const original = hook.read().app.rows[2].id;
+  select(2, 4, 1);
+  assignWriterVisual("Next");
+  await flushed();
+  check(after);
+  const assigned = hook.read().app.rows[3].id;
+  root().focus();
+  assert.deepEqual(view.at(), [assigned, 0, 3]);
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  check(before);
+  assert.deepEqual(view.at(), [original, 4, 1]);
+  assert.equal(press(root(), "y"), true);
+  await flushed();
+  check(after);
+  assert.deepEqual(view.at(), [assigned, 0, 3]);
+});
+
+async function rejoinedWriter(t) {
+  const show = await enter(t, [{ id: "r1", audioText: "abc", visualText: "VA" }, { id: "r2", audioText: "def", visualText: "VB" }],
+    native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"), undefined, true);
+  const view = writer(t);
+  view.caret("r1", 0, 7);
+  assignWriterVisual("Desk");
+  const id = hook.read().app.rows[0].id;
+  root().focus();
+  view.caret("r1", 0);
+  assert.equal(press(root(), "Backspace", { ctrlKey: false, altKey: true }), true);
+  const rows = () => hook.read().app.rows.map(row => [row.audioText, row.visualText || ""]);
+  const visuals = "Desk<br>VA<br>VB";
+  assert.deepEqual(rows(), [["abc / d ef", visuals]]);
+  view.caret(id, 7, 8);
+  assert.equal(pastePlain(root(), "here"), true);
+  const before = [["abc / dhereef", visuals]];
+  assert.deepEqual(rows(), before);
+  return { view, id, rows, before, visuals, show };
+}
+
+test("Writer: multiline paste across a rejoin restores the backwards selection in one Undo", async t => {
+  const { view, id, rows, before, visuals } = await rejoinedWriter(t);
+  view.caret(id, 9, 1);
+  assert.equal(pastePlain(root(), "one\r\n\r\ntwo"), true);
+  const last = hook.read().app.rows.at(-1).id;
+  const after = [["aone", visuals], ["tworeef", ""]];
+  async function check(expected, selection) {
+    await Promise.resolve();
+    assert.deepEqual(rows(), expected);
+    assert.deepEqual(hook.read().peer, hook.read().app);
+    assert.deepEqual(view.at(), selection);
+  }
+  await check(after, [last, 3, 3]);
+  assert.equal(press(root(), "z"), true);
+  await check(before, [id, 9, 1]);
+  assert.equal(press(root(), "y"), true);
+  await check(after, [last, 3, 3]);
+});
+
+for (const [from, to] of [[0, 1], [9, 1], [9, 13]]) {
+  test("Writer: assigning another Visual after a rejoin restores the directed selection " + from + " to " + to, async t => {
+    const { view, id, rows, before, visuals } = await rejoinedWriter(t);
+    view.caret(id, from, to);
+    assignWriterVisual("Again");
+    const created = hook.read().app.rows.find(row => row.visualText === "Again").id;
+    const after = from === 0 ? [["a", "Again"], ["bc / dhereef", visuals]] :
+      to === 1 ? [["a", visuals], ["bc / dhe", "Again"], ["reef", ""]] : [["abc / dhe", visuals], ["reef", "Again"]];
+    async function check(expected, selection) {
+      await Promise.resolve();
+      assert.deepEqual(rows(), expected);
+      assert.deepEqual(hook.read().peer, hook.read().app);
+      assert.deepEqual(view.at(), selection);
+    }
+    await check(after, [created, 0, Math.abs(to - from)]);
+    root().focus();
+    assert.equal(press(root(), "z"), true);
+    await check(before, [id, from, to]);
+    assert.equal(press(root(), "y"), true);
+    await check(after, [created, 0, Math.abs(to - from)]);
+  });
+}
+
+for (const [from, to, expected] of [
+  [0, 3, [["ab ", "Desk"], ["/ cd", ""]]],
+  [0, 6, [["ab / c", "Desk"], ["d", ""]]],
+  [6, 1, [["a", ""], ["b / c", "Desk"], ["d", ""]]]
+]) test("Writer assigns a Visual on upgraded joined words " + from + " to " + to, async t => {
+  const doc = migrateRows({ schema: 2, title: "Joined", rows: [{ id: "r1", audioText: "ab" }, { id: "r2", audioText: "cd" }] });
+  adoptReplacement(doc);
+  const source = nativeBytes(doc, native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"));
+  const show = t.mock.method(notices, "show", () => {});
+  assert.deepEqual(await hook.enterFrom(convertJoinHead(source).state), { ok: true });
+  t.after(cleanSession);
+  const view = writer(t);
+  view.caret("r1", from, to);
+  assignWriterVisual("Desk");
+  async function check(words, selection) {
+    await Promise.resolve();
+    const { app, peer } = hook.read();
+    assert.deepEqual(app, peer);
+    assert.deepEqual(app.rows.map(row => [row.audioText, row.visualText || ""]), words);
+    assert.deepEqual(view.at(), selection);
+    assert.equal(show.mock.callCount(), 0);
+  }
+  const id = hook.read().app.rows.find(row => row.visualText === "Desk").id;
+  await check(expected, [id, 0, Math.abs(to - from)]);
+  root().focus();
+  press(root(), "z");
+  await check([["ab / cd", ""]], ["r1", from, to]);
+  press(root(), "y");
+  await check(expected, [id, 0, Math.abs(to - from)]);
+});
 
 function typeMarkdown(text) {
   for (const key of text) {
@@ -236,15 +558,15 @@ test("Writer: a Markdown candidate waits for mouseup and is styled and rearmed a
   }
 });
 
-for (const [glue, at, title, tail] of [
+for (const upgraded of [false, true]) for (const [glue, at, title, tail] of [
   [" ", 7, "Intro", " Body"],
   [" / ", 8, "Intro", "/ Body"],
   [" ", 10, "Intro Bo", "dy"],
   ["", 11, "IntroBody", ""]
-]) test("Writer: a joined Markdown heading matches solo at " + at, async t => {
+]) test("Writer: a joined Markdown heading matches solo at " + at + (upgraded ? " after upgrade" : ""), async t => {
   const original = "Intro" + glue + "Body";
   const show = await enter(t, [{ id: "r1", audioText: "Intro" }, { id: "r2", audioText: "Body" }],
-    native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"));
+    native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"), undefined, upgraded);
   const view = writer(t);
   view.caret("r1", 0);
   typeMarkdown("# ");
@@ -456,6 +778,86 @@ test("Writer: Markdown Enter rebases buffered typing around a peer edit in the s
   assert.equal(show.mock.callCount(), 0);
 });
 
+function visualClipboard() {
+  const clipboard = new Map();
+  const data = {
+    get types() { return [...clipboard.keys()]; },
+    setData: (type, value) => clipboard.set(type, value),
+    getData: type => clipboard.get(type) ?? ""
+  };
+  function transfer(field, type) {
+    const event = new window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: data });
+    assert.equal(field.dispatchEvent(event), false);
+  }
+  return { clipboard, transfer };
+}
+
+for (const field of ["audioText", "visualText"]) for (const [edit, offset, left, right, italic] of [
+  ["insert", 2, "A", "BQCD", true],
+  ["delete", 2, "A", "BD", true],
+  ["insert", 0, "QA", "BCD", true],
+  ["insert", 1, "A", "QBCD", false],
+  ["delete", 1, "A", "CD", false]
+]) {
+  test("Split: pending italic at 1 after peer " + edit + " at " + offset + " in " + field, async t => {
+    const show = await enter(t, [{ id: "r1", audioText: "ABCD", visualText: "ABCD" }], undefined, undefined, true);
+    const target = () => document.querySelector('#rows .cell-editable[data-id="r1"][data-field="' + field + '"]');
+    const other = hook.nativePeer;
+    target().focus();
+    setCellSelection(target(), 1);
+    assert.equal(press(target(), "i"), true);
+    const change = edit === "insert" ? other.type("r1", offset, "Q", field) : other.delete("r1", offset, offset + 1, field);
+    assert.equal(change.kind, "written");
+    async function check(typed) {
+      await flushed();
+      const { app, peer } = hook.read();
+      assert.deepEqual(app, peer);
+      assert.deepEqual(other.freshSnapshot("peer"), app);
+      const letter = italic ? "<em>X</em>" : "X";
+      assert.equal(app.rows[0][field], left + (typed ? letter : "") + right);
+      assert.equal(document.activeElement, target());
+      const at = left.length + (typed ? 1 : 0);
+      assert.deepEqual(cellSelection(target()), { from: at, to: at });
+    }
+    await check(false);
+    typeKeys(target(), "X");
+    await check(true);
+    assert.equal(press(target(), "z"), true);
+    await check(false);
+    assert.equal(press(target(), "y"), true);
+    await check(true);
+    assert.equal(show.mock.callCount(), 0);
+  });
+}
+
+for (const moved of [false, true]) test("Split: pending bold follows only the original caret after a peer reformat, moved=" + moved, async t => {
+  const show = await enter(t);
+  cell().focus();
+  setCellSelection(cell(), 2);
+  assert.equal(press(cell(), "b"), true);
+  if (moved) setCellSelection(cell(), 3);
+  const other = hook.nativePeer;
+  assert.equal(other.format({ beat: "r1", cell: "narration" }, 4, 5, { kind: "plain", mark: "i", on: true }).kind, "written");
+  await flushed();
+  const at = moved ? 3 : 2;
+  assert.equal(document.activeElement, cell());
+  assert.deepEqual(cellSelection(cell()), { from: at, to: at });
+  typeKeys(cell(), "X");
+  await flushed();
+  assert.equal(app(), moved ? "HelXl<em>o</em>" : "He<strong>X</strong>ll<em>o</em>");
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.equal(press(cell(), "z"), true);
+  await flushed();
+  assert.equal(app(), "Hell<em>o</em>");
+  assert.deepEqual(cellSelection(cell()), { from: at, to: at });
+  typeKeys(cell(), "Y");
+  await flushed();
+  assert.equal(app(), moved ? "HelYl<em>o</em>" : "HeYll<em>o</em>");
+  assert.deepEqual(other.freshSnapshot("peer"), hook.read().app);
+  assert.equal(show.mock.callCount(), 0);
+});
+
 const views = {
   Split: {
     open: () => {},
@@ -475,6 +877,394 @@ const views = {
     host: id => beat(id)
   }
 };
+
+for (const [view, type, field] of [
+  ["Split", "drop", "audioText"], ["Split", "drop", "visualText"],
+  ["Split", "paste", "visualText"], ["Writer", "paste", "visualText"]
+]) test(view + " " + field + " " + type + " follows standalone link cleanup through replay", async t => {
+  const rows = [{ id: "r1", audioText: "One", visualText: "Old" }, { id: "r2", audioText: "Two", visualText: "New" }];
+  const href = "https://example.org/clip?utm_source=mail&amp;x=1#part";
+  const linked = url => '<a href="' + url + '" target="_blank" rel="noopener"><strong>XY</strong></a>';
+  const original = field === "audioText" ? "One Two" : "Old<br>New";
+  const expected = original.slice(0, 1) + linked(view === "Split" && type === "paste" ? href.replace("utm_source=mail&amp;", "") : href) + original.slice(1);
+  const saved = document.caretRangeFromPoint;
+  t.after(() => { document.caretRangeFromPoint = saved; });
+  for (const shared of [false, true]) {
+    if (shared) await enter(t, rows, joined, undefined, true);
+    else adoptReplacement(migrateRows({ schema: 2, title: "Links", rows: [{ id: "r1", audioText: "One Two", visualText: "Old<br>New" }] }));
+    if (view === "Writer") writer(t).flow.openVisual("r1");
+    const target = document.querySelector(view === "Writer" ? ".wr-flow-visual-text" :
+      '#rows .cell-editable[data-id="r1"][data-field="' + field + '"]');
+    target.focus();
+    setCellSelection(target, 1, 1);
+    document.caretRangeFromPoint = () => document.getSelection().getRangeAt(0).cloneRange();
+    const event = new window.Event(type, { bubbles: true, cancelable: true });
+    const data = { "text/html": linked(href), "text/plain": "XY" };
+    Object.defineProperty(event, type === "drop" ? "dataTransfer" : "clipboardData", {
+      value: { files: [], types: Object.keys(data), getData: key => data[key] ?? "" }
+    });
+    assert.equal(target.dispatchEvent(event), false);
+    for (const [key, html] of [["", expected], ["z", original], ["y", expected]]) {
+      if (key) assert.equal(press(document.activeElement, key), true);
+      await flushed();
+      assert.equal(hook.read().app.rows[0][field], html);
+      if (shared) assert.deepEqual(hook.read().peer, hook.read().app);
+    }
+    if (view === "Writer") writerControls().closeWriter();
+  }
+});
+
+for (const shared of [false, true]) for (const fromWriter of [false, true]) {
+  test(`A linked Visual comment moves only once between views, shared ${shared}, from Writer ${fromWriter}`, async t => {
+    const link = '<a href="https://example.org/clip" target="_blank" rel="noopener"><strong>bc</strong></a>';
+    const marked = '<span class="cmt-anchor" data-cmt="c1">' + link + '</span>';
+    const doc = migrateRows({ schema: 2, title: "Cut comment", paragraphsDecided: true,
+      rows: [{ id: "r1", audioText: "One", visualText: "A" + marked + "D" }, { id: "r2", audioText: "Two", visualText: "XY" }],
+      comments: [{ id: "c1", rowId: "r1", field: "visualText", anchorId: "c1", body: "Check", quotedText: "bc",
+        author: "Ann", createdAt: "2026-11-13T10:00:00.000Z", resolved: false, replies: [] }]
+    });
+    adoptReplacement(doc);
+    if (shared) {
+      assert.deepEqual(await hook.enterFrom(convertJoinHead(nativeBytes(doc)).state), { ok: true });
+      t.after(cleanSession);
+    }
+    const { clipboard, transfer } = visualClipboard();
+    const visual = (inWriter, id) => {
+      if (inWriter) writer(t).flow.openVisual(id);
+      const target = document.querySelector(inWriter ? ".wr-flow-visual-text" :
+        '#rows .cell-editable[data-id="' + id + '"][data-field="visualText"]');
+      target.focus();
+      return target;
+    };
+    async function check(source, destination, rowId) {
+      await flushed();
+      const current = hook.read();
+      assert.deepEqual(current.app.rows.map(row => row.visualText), [source, destination]);
+      assert.deepEqual(current.app.comments.map(c => [c.rowId, c.field, c.anchorId, c.body]), [[rowId, "visualText", "c1", "Check"]]);
+      if (shared) assert.deepEqual(current.app, current.peer);
+    }
+    const source = visual(fromWriter, "r1");
+    setCellSelection(source, 1, 3);
+    if (fromWriter && !shared) {
+      const show = t.mock.method(notices, "show", () => {});
+      const failed = new window.Event("cut", { bubbles: true, cancelable: true });
+      Object.defineProperty(failed, "clipboardData", { value: { setData(type) {
+        if (type === "text/plain") throw new Error("Clipboard unavailable");
+      } } });
+      assert.equal(source.dispatchEvent(failed), false);
+      assert.equal(show.mock.callCount(), 1);
+      await check("A" + marked + "D", "XY", "r1");
+      assert.deepEqual(cellSelection(source), { from: 1, to: 3 });
+    }
+    transfer(source, "copy");
+    assert.equal(clipboard.get("text/html"), link);
+    transfer(source, "cut");
+    assert.equal(clipboard.get("text/plain"), "bc");
+    assert.ok(clipboard.get("text/html").includes(marked));
+    await check("AD", "XY", "r1");
+    if (fromWriter) writerControls().closeWriter();
+    const target = visual(!fromWriter, "r2");
+    setCellSelection(target, 1, 1);
+    transfer(target, "paste");
+    const pasted = "X" + marked + "Y", repeated = link + pasted;
+    await check("AD", pasted, "r2");
+    assert.deepEqual(cellSelection(document.activeElement), { from: 3, to: 3 });
+    setCellSelection(document.activeElement, 0, 0);
+    transfer(document.activeElement, "paste");
+    await check("AD", repeated, "r2");
+    for (const [key, html, id] of [["z", pasted, "r2"], ["z", "XY", "r1"], ["y", pasted, "r2"], ["y", repeated, "r2"]]) {
+      assert.equal(press(document.activeElement, key), true);
+      await check("AD", html, id);
+    }
+  });
+}
+
+for (const fromWriter of [false, true]) {
+  test("Undo restores a cut link beside a narration comment across views, from Writer " + fromWriter, async t => {
+    const link = '<a href="https://e.test/x" target="_blank" rel="noopener"><strong>de</strong></a>';
+    const lead = 'A<span class="cmt-anchor" data-cmt="c1">bc</span>';
+    const source = fromWriter ? views.Writer : views.Split, target = fromWriter ? views.Split : views.Writer;
+    async function run(shared) {
+      const rows = shared ? [{ id: "r1", audioText: lead }, { id: "r2", audioText: link + "F" }]
+        : [{ id: "r1", audioText: lead + link + "F" }];
+      const doc = migrateRows({ schema: 2, title: "Cut link", paragraphsDecided: true, rows,
+        comments: [{ id: "c1", rowId: "r1", field: "audioText", anchorId: "c1", body: "Check", quotedText: "bc",
+          author: "Ann", createdAt: "2026-11-13T10:00:00.000Z", resolved: false, replies: [] }]
+      });
+      adoptReplacement(doc);
+      if (shared) {
+        const bytes = nativeBytes(doc, native => assert.equal(native.commands.joinRow("r2", "r1", "").kind, "written"));
+        assert.deepEqual(await hook.enterFrom(convertJoinHead(bytes).state), { ok: true });
+        t.after(cleanSession);
+      }
+      const { clipboard, transfer } = visualClipboard();
+      let view = source.open(t);
+      const check = async (expected, selection) => {
+        await flushed();
+        const current = hook.read();
+        assert.equal(app(), expected);
+        assert.equal(app().match(/data-cmt="c1"/g)?.length, 1);
+        assert.deepEqual(current.app.comments.map(c => [c.rowId, c.anchorId, c.body]), [["r1", "c1", "Check"]]);
+        if (shared) assert.deepEqual(current.app, current.peer);
+        assert.deepEqual(views.Split.at(null) ?? views.Writer.at(view), ["r1", ...selection]);
+      };
+      source.caret(view, "r1", 3, 5);
+      assert.equal(app(), lead + link + "F");
+      transfer(source.surface("r1"), "cut");
+      assert.equal(clipboard.get("text/plain"), "de");
+      if (fromWriter) assert.equal(JSON.parse(clipboard.get("application/x-splitpage-flow")).beats.rows[0].audioText, link);
+      else assert.ok(clipboard.get("text/html").includes(link));
+      await check(lead + "F", [3, 3]);
+      if (fromWriter) writerControls().closeWriter();
+      else view = writer(t);
+      target.caret(view, "r1", 3);
+      transfer(target.surface("r1"), "paste");
+      const pasted = app();
+      assert.ok(pasted.startsWith(lead));
+      assert.equal(target.host("r1").textContent, "AbcdeF");
+      await check(pasted, [5, 5]);
+      const step = async (key, text, selection) => {
+        assert.equal(press(document.activeElement, key), true);
+        await check(text, selection);
+      };
+      await step("z", lead + "F", [3, 3]);
+      // why: standalone closes Writer at its history boundary before undoing the Split cut.
+      if (!shared && !fromWriter) await step("z", lead + "F", [3, 3]);
+      await step("z", lead + link + "F", shared ? [3, 5] : [5, 5]);
+      await step("y", lead + "F", [3, 3]);
+      await step("y", pasted, [5, 5]);
+      writerControls().closeWriter();
+      return pasted;
+    }
+    const standalone = await run(false);
+    assert.equal(await run(true), standalone);
+  });
+}
+
+for (const field of ["visualText", "audioText"]) for (const fromWriter of [false, true]) {
+  const direction = fromWriter ? "Writer to Split" : "Split to Writer";
+  test(`${direction}: a backward ${field} cut between linked comments replaces a second joined range`, async t => {
+    const visual = field === "visualText", end = visual ? 6 : 5;
+    const link = (path, text) => `<a href="https://e.test/${path}" target="_blank" rel="noopener">${text}</a>`;
+    const marked = (id, text) => `<span class="cmt-anchor" data-cmt="${id}">${text}</span>`;
+    const bold = text => link("x", "<strong>" + text + "</strong>");
+    const italic = text => link("y", "<em>" + text + "</em>");
+    const first = "A" + marked("c1", bold("bc")), second = marked("c2", italic("de")) + "F";
+    const prefix = link("j", "<strong>XY</strong>"), third = prefix + link("k", "<em>Z</em>"), fourth = "<u>pq</u>r";
+    const glue = visual ? "<br>" : " ";
+    const original = first + glue + second, destination = third + glue + fourth;
+    const cut = "A" + marked("c1", bold("b")) + (visual ? "" : marked("c2", italic("e"))) + "F";
+    const inserted = visual ? bold("c") + "<br>" + marked("c2", italic("de")) : "c d";
+    const pasted = prefix + inserted + "<u>q</u>r";
+
+    for (const shared of [false, true]) {
+      const row = (id, text, audioText = id) => visual ? { id, audioText, visualText: text } : { id, audioText: text };
+      const rows = shared ? [row("r1", first), row("r2", second), row("r3", third), row("r4", fourth)]
+        : [row("r1", original, "r1 r2"), row("r3", destination, "r3 r4")];
+      const comments = ["bc", "de"].map((quotedText, i) => ({
+        id: "c" + (i + 1), anchorId: "c" + (i + 1), rowId: shared && i === 1 ? "r2" : "r1", field,
+        body: "Check " + quotedText, quotedText, author: "Ann", createdAt: "2026-11-13T10:00:00.000Z", replies: []
+      }));
+      const doc = migrateRows({ schema: 2, title: "Linked comments", paragraphsDecided: true, rows, comments });
+      adoptReplacement(doc);
+      if (shared) {
+        const bytes = nativeBytes(doc, native => {
+          joined(native);
+          assert.equal(native.commands.joinRow("r4", "r3", " ").kind, "written");
+        });
+        assert.deepEqual(await hook.enterFrom(convertJoinHead(bytes).state), { ok: true });
+        t.after(cleanSession);
+      }
+      const { clipboard, transfer } = visualClipboard();
+      let view;
+      function select(inWriter, id, anchor, head) {
+        if (inWriter) view = writer(t);
+        if (inWriter && !visual) {
+          view.caret(id, anchor, head);
+          return root();
+        }
+        if (inWriter) view.flow.openVisual(id);
+        const target = document.querySelector(inWriter ? ".wr-flow-visual-text" :
+          `#rows .cell-editable[data-id="${id}"][data-field="${field}"]`);
+        target.focus();
+        const a = posToDom(target, anchor), h = posToDom(target, head);
+        document.getSelection().setBaseAndExtent(a.node, a.offset, h.node, h.offset);
+        return target;
+      }
+      async function check(source, target, id, anchor, head, focusedField = field) {
+        await flushed();
+        const { app, peer } = hook.read();
+        assert.deepEqual(app.rows.map(r => [r.id, r[field]]), [["r1", source], ["r3", target]]);
+        assert.deepEqual(app.rows.map(r => visual ? r.audioText : r.visualText), visual ? ["r1 r2", "r3 r4"] : ["", ""]);
+        assert.deepEqual(app.comments.map(c => [c.id, c.anchorId, c.rowId, c.field, c.body]), [
+          ["c1", "c1", "r1", field, "Check bc"],
+          ["c2", "c2", visual && target === pasted ? "r3" : "r1", field, "Check de"]
+        ]);
+        if (shared) {
+          assert.deepEqual(peer, app);
+          assert.deepEqual(hook.nativePeer.freshSnapshot("peer"), app);
+        }
+        const active = document.activeElement;
+        if (active === root()) {
+          assert.equal(focusedField, "audioText");
+          assert.deepEqual(view.at(), [id, anchor, head]);
+        } else {
+          const range = readSelection(active, document.getSelection());
+          assert.deepEqual([active.dataset.id, active.dataset.field, range.anchor, range.head], [id, focusedField, anchor, head]);
+        }
+      }
+      const source = select(fromWriter, "r1", end, 2);
+      await check(original, destination, "r1", end, 2);
+      transfer(source, "cut");
+      assert.equal(clipboard.get("text/plain"), visual ? "c\nde" : "c d");
+      await check(cut, destination, "r1", 2, 2);
+      if (fromWriter) writerControls().closeWriter();
+      const target = select(!fromWriter, "r3", 5, 2);
+      await check(cut, destination, "r3", 5, 2);
+      transfer(target, "paste");
+      await check(cut, pasted, "r3", end, end);
+      const replay = key => assert.equal(press(document.activeElement, key), true);
+      replay("z");
+      if (!shared && !fromWriter && visual) {
+        assert.equal(document.activeElement, root());
+        await check(cut, destination, "r3", 0, 0, "audioText");
+      } else await check(cut, destination, "r3", 5, shared || !fromWriter ? 2 : 5);
+      if (!shared && !fromWriter) {
+        replay("z");
+        await flushed();
+        assert.equal(writerControls().writerFlowControl(), null);
+      }
+      replay("z");
+      await check(original, destination, "r1", end, shared ? 2 : end);
+      replay("y");
+      await check(cut, destination, "r1", 2, 2);
+      replay("y");
+      await check(cut, pasted, "r3", end, end);
+      writerControls().closeWriter();
+    }
+  });
+}
+
+for (const shared of [false, true]) test("An identical paste over a join leaves the Writer cut next to undo, shared=" + shared, async t => {
+  if (shared) {
+    await enter(t, ["abc", "def", "ghi", "jkl"].map((audioText, i) => ({ id: "r" + (i + 1), audioText })), native => {
+      assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written");
+      assert.equal(native.commands.joinRow("r4", "r3", " / ").kind, "written");
+    }, undefined, true);
+  } else adoptReplacement(migrateRows({ schema: 2, title: "Slashes", rows: [
+    { id: "r1", audioText: "abc / def" }, { id: "r3", audioText: "ghi / jkl" }
+  ] }));
+  const { clipboard, transfer } = visualClipboard();
+  const view = writer(t);
+  view.caret("r1", 5, 4);
+  transfer(root(), "cut");
+  assert.equal(clipboard.get("text/plain"), "/");
+  await flushed();
+  assert.equal(app(), "abc  def");
+  writerControls().closeWriter();
+  const target = cell("r3");
+  target.focus();
+  const start = posToDom(target, 5), end = posToDom(target, 4);
+  document.getSelection().setBaseAndExtent(start.node, start.offset, end.node, end.offset);
+  const before = hook.read().app;
+  const bytes = shared && hook.snapshot();
+  transfer(target, "paste");
+  await flushed();
+  assert.deepEqual(hook.read().app, before);
+  if (shared) assert.deepEqual(hook.snapshot(), bytes);
+  assert.deepEqual(views.Split.at(null, "r3"), ["r3", 5, 5]);
+  for (const key of ["z", "y"]) {
+    assert.equal(press(document.activeElement, key), true);
+    await flushed();
+    const undo = key === "z";
+    const { app, peer } = hook.read();
+    assert.deepEqual(app.rows.map(r => r.audioText), [undo ? "abc / def" : "abc  def", "ghi / jkl"]);
+    const range = readSelection(cell(), document.getSelection());
+    assert.equal(document.activeElement, cell());
+    assert.deepEqual([range.anchor, range.head], undo ? [5, shared ? 4 : 5] : [4, 4]);
+    if (shared) {
+      assert.deepEqual(peer, app);
+      assert.deepEqual(hook.nativePeer.freshSnapshot("peer"), app);
+    }
+  }
+  if (shared) {
+    assert.equal(hook.nativePeer.unjoin("r4").kind, "written");
+    await flushed();
+    assert.deepEqual(hook.read().app.rows.map(r => r.audioText), ["abc  def", "ghi", "jkl"]);
+    assert.equal(hook.nativePeer.join("r4", "r3", " ").kind, "written");
+    await flushed();
+    assert.deepEqual(hook.read().app.rows.map(r => r.audioText), ["abc  def", "ghi jkl"]);
+    assert.deepEqual(hook.nativePeer.freshSnapshot("peer"), hook.read().app);
+  }
+});
+
+for (const [name, surface] of Object.entries(views)) {
+  test(name + ": pasting the selected words across a join preserves a concurrent deletion", async t => {
+    const show = await enter(t, [{ id: "r1", audioText: "abc" }, { id: "r2", audioText: "def" }], joined, undefined, true);
+    const view = surface.open(t);
+    surface.caret(view, "r1", 2, 5);
+    hook.nativePeer.hold("updates");
+    assert.equal(hook.nativePeer.delete("r2", 1, 2).kind, "written");
+    assert.equal(peer(), "abc ef");
+    const before = hook.snapshot();
+    assert.equal(pastePlain(surface.surface("r1"), "c d"), true);
+    await flushed();
+    assert.deepEqual(surface.at(view), ["r1", 5, 5]);
+    assert.equal(app(), "abc def");
+    const after = hook.snapshot();
+    hook.nativePeer.deliver();
+    await flushed();
+    assert.equal(app(), "abc ef");
+    assert.deepEqual(after, before);
+    assert.deepEqual(hook.nativePeer.freshSnapshot("peer"), hook.read().app);
+    for (const [command, text] of [["undoPeer", "abc def"], ["redoPeer", "abc ef"]]) {
+      assert.equal(hook.nativePeer[command]().kind, "written");
+      await flushed();
+      assert.equal(app(), text);
+      assert.deepEqual(hook.read().peer, hook.read().app);
+    }
+    assert.equal(show.mock.callCount(), 0);
+  });
+
+  test(name + ": pasting an identical word within a joined member keeps Redo available", async t => {
+    await enter(t, [{ id: "r1", audioText: "abc" }, { id: "r2", audioText: "def" }], joined, undefined, true);
+    const view = surface.open(t);
+    surface.caret(view, "r1", 0);
+    const target = () => surface.surface("r1");
+    assert.equal(pastePlain(target(), "X"), true);
+    await flushed();
+    assert.equal(app(), "Xabc def");
+    assert.equal(press(target(), "z"), true);
+    await flushed();
+    assert.equal(app(), "abc def");
+    surface.caret(view, "r1", 4, 7);
+    const before = hook.snapshot();
+    assert.equal(pastePlain(target(), "def"), true);
+    await flushed();
+    assert.deepEqual(surface.at(view), ["r1", 7, 7]);
+    assert.deepEqual(hook.snapshot(), before);
+    assert.equal(press(target(), "y"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], ["Xabc def", "Xabc def"]);
+    assert.deepEqual(surface.at(view), ["r1", 1, 1]);
+  });
+}
+
+test("Split: pasting the same joined words with different marks remains undoable", async t => {
+  await enter(t, [{ id: "r1", audioText: "abc" }, { id: "r2", audioText: "def" }], joined, undefined, true);
+  views.Split.caret(null, "r1", 2, 5);
+  const { clipboard, transfer } = visualClipboard();
+  clipboard.set("text/plain", "c d");
+  clipboard.set("text/html", "<strong>c d</strong>");
+  transfer(cell(), "paste");
+  for (const key of [null, "z", "y"]) {
+    if (key) assert.equal(press(cell(), key), true);
+    await flushed();
+    assert.equal(app(), key === "z" ? "abc def" : "ab<strong>c d</strong>ef");
+    assert.deepEqual(views.Split.at(), ["r1", key === "z" ? 2 : 5, 5]);
+    assert.deepEqual(hook.read().peer, hook.read().app);
+  }
+});
 
 for (const backward of [true, false]) for (const across of [true, false]) {
   test("Split Audio copy while typing preserves selection " + JSON.stringify({ backward, across }), async t => {
@@ -878,13 +1668,13 @@ for (const [name, kind] of Object.entries(views)) {
   });
 
   for (const [key, tag] of [["b", "strong"], ["i", "em"], ["u", "u"]]) {
-    for (const glue of ["", " / "]) test(name + ": toggle " + tag + " across a joined selection with " + JSON.stringify(glue), async t => {
+    for (const [glue, upgraded] of [["", false], [" / ", false], [" / ", true]]) test(name + ": toggle " + tag + " across a joined selection with " + JSON.stringify(glue) + (upgraded ? " after upgrade" : ""), async t => {
       const show = await enter(t, [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }],
-        native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"));
+        native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"), undefined, upgraded);
       const view = kind.open(t), end = 10 + glue.length;
       kind.caret(view, "r1", 4, end);
       const mark = text => "<" + tag + ">" + text + "</" + tag + ">";
-      const marked = "See " + (glue ? mark("Red") + glue + mark("Fox") : mark("RedFox")) + " now";
+      const marked = "See " + (glue && !upgraded ? mark("Red") + glue + mark("Fox") : mark("Red" + glue + "Fox")) + " now";
       const plain = "See Red" + glue + "Fox now";
       for (const [command, expected] of [[key, marked], [key, plain], ["z", marked], ["z", plain], ["y", marked], ["y", plain]]) {
         assert.equal(press(kind.surface(), command), true);
@@ -945,9 +1735,9 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
   });
 
-  for (const glue of ["", " "]) test(name + ": add a link across joined words with separator " + JSON.stringify(glue), async t => {
+  for (const [glue, upgraded] of [["", false], [" ", false], [" ", true]]) test(name + ": add a link across joined words with separator " + JSON.stringify(glue) + (upgraded ? " after upgrade" : ""), async t => {
     const show = await enter(t, [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }],
-      native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"));
+      native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"), undefined, upgraded);
     const view = kind.open(t), end = 10 + glue.length;
     const original = "See Red" + glue + "Fox now";
     assert.equal(app(), original);
@@ -964,7 +1754,7 @@ for (const [name, kind] of Object.entries(views)) {
     box.innerHTML = app();
     assert.equal(box.textContent, original);
     const words = [...box.querySelectorAll('a[href="https://example.org/script"]')].map(node => node.textContent);
-    assert.deepEqual(words, glue ? ["Red", "Fox"] : ["RedFox"]);
+    assert.deepEqual(words, glue && !upgraded ? ["Red", "Fox"] : ["Red" + glue + "Fox"]);
     assert.deepEqual(kind.at(view), ["r1", end, end]);
     const linked = app();
     assert.equal(press(kind.surface(), "z"), true);
@@ -1428,6 +2218,77 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(hook.read().peer, hook.read().app);
   });
 
+  for (const action of ["Find", "paste", "composition"]) test(name + ": " + action + " inside an upgraded separator", async t => {
+    const show = await enter(t, [{ id: "r1", audioText: "ab" }, { id: "r2", audioText: "cd" }],
+      native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"), undefined, true);
+    const view = kind.open(t);
+    kind.caret(view, "r1", 3, 4);
+    if (action === "Find") {
+      const field = search(t, "/", "X");
+      assert.equal(document.getElementById("find-count").textContent, "1 of 1");
+      document.getElementById("find-replace-all").click();
+      field.blur();
+    } else if (action === "composition") {
+      compose(kind.surface(), "start", "");
+      kind.host("r1").textContent = "ab X cd";
+      compose(kind.surface(), "update", "X");
+      compose(kind.surface(), "end", "X");
+    } else {
+      const data = { "text/plain": "X", "text/html": "<strong>X</strong>" };
+      const event = new window.Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: { types: Object.keys(data), getData: key => data[key] ?? "" } });
+      assert.equal(kind.surface().dispatchEvent(event), false);
+    }
+    const next = action === "paste" && name === "Split" ? "ab <strong>X</strong> cd" : "ab X cd";
+    await flushed();
+    assert.deepEqual([app(), peer()], [next, next]);
+    assert.equal(press(document.activeElement, "z"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], ["ab / cd", "ab / cd"]);
+    if (action !== "Find") assert.deepEqual(kind.at(view), ["r1", 3, 4]);
+    assert.equal(press(document.activeElement, "y"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], [next, next]);
+    if (action !== "Find") assert.deepEqual(kind.at(view), ["r1", 4, 4]);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), action === "Find" ? [["Replaced 1 match", "ok"]] : []);
+  });
+
+  for (const outcome of ["commit", "cancel", "conflict"]) {
+    test(name + ": composition across a rejoin with peer typing, " + outcome, async t => {
+      const { view, id, rows, visuals, show } = await rejoinedWriter(t);
+      if (name === "Split") writerControls().closeWriter();
+      show.mock.resetCalls();
+      const surface = kind.surface(id);
+      if (name === "Split") kind.caret(view, id, 1, 9);
+      else view.caret(id, 9, 1);
+      assert.equal(compose(surface, "start", ""), false);
+      const conflict = outcome === "conflict";
+      assert.equal(hook.nativePeer.type(id, conflict ? 2 : 0, "P").kind, "written");
+      kind.host(id).textContent = "a字reef";
+      compose(surface, "update", "字");
+      if (outcome === "cancel") kind.host(id).textContent = "abc / dhereef";
+      compose(surface, "end", outcome === "cancel" ? "" : "字");
+      async function check(audio) {
+        await flushed();
+        assert.deepEqual(rows(), [[audio, visuals]]);
+        assert.deepEqual(hook.read().peer, hook.read().app);
+        assert.equal(kind.host(id).textContent, audio);
+      }
+      await check(conflict ? "abPc / dhereef" : outcome === "cancel" ? "Pabc / dhereef" : "Pa字reef");
+      assert.equal(show.mock.callCount(), conflict ? 1 : 0);
+      assert.equal(press(kind.surface(id), "z"), true);
+      if (outcome !== "commit") {
+        await check(conflict ? "abPc / d ef" : "Pabc / d ef");
+        return;
+      }
+      await check("Pabc / dhereef");
+      assert.deepEqual(kind.at(view, id), name === "Split" ? [id, 2, 10] : [id, 10, 2]);
+      assert.equal(press(kind.surface(id), "y"), true);
+      await check("Pa字reef");
+      assert.deepEqual(kind.at(view, id), [id, 3, 3]);
+    });
+  }
+
   test(name + ": Replace all follows the joined narration members around synthetic glue", async t => {
     await enter(t, [{ id: "r1", audioText: "cup" }, { id: "r2", audioText: "cup cup" }], joined);
     kind.open(t);
@@ -1495,23 +2356,55 @@ for (const [name, kind] of Object.entries(views)) {
     });
   }
 
+  test(name + ": a formatted cut across a Visual join pastes in the other view and replays both edits", async t => {
+    const show = await enter(t, [
+      { id: "r1", audioText: "One", visualText: "A<strong>bc</strong>" },
+      { id: "r2", audioText: "Two", visualText: "<em>de</em>F" },
+      { id: "r3", audioText: "Three", visualText: "Look" }
+    ], joined, undefined, true);
+    const { clipboard, transfer } = visualClipboard();
+    function selectVisual(inWriter, id, from, to) {
+      if (inWriter) writer(t).flow.openVisual(id);
+      const field = document.querySelector(inWriter ? ".wr-flow-visual-text" :
+        '#rows .cell-editable[data-id="' + id + '"][data-field="visualText"]');
+      field.focus();
+      setCellSelection(field, from, to);
+      return field;
+    }
+    async function check(source, destination) {
+      await flushed();
+      assert.deepEqual(hook.read().app.rows.map(row => [row.audioText, row.visualText]),
+        [["One Two", source], ["Three", destination]]);
+      assert.deepEqual(hook.read().app, hook.read().peer);
+      assert.equal(show.mock.callCount(), 0);
+    }
+    const piece = "<strong>bc</strong><br><em>de</em>";
+    const original = "A" + piece + "F", pasted = "L" + piece + "k";
+    await check(original, "Look");
+    transfer(selectVisual(name === "Writer", "r1", 1, 6), "cut");
+    assert.deepEqual(Object.fromEntries(clipboard), { "text/plain": "bc\nde", "text/html": piece });
+    await check("AF", "Look");
+    if (name === "Writer") writerControls().closeWriter();
+    transfer(selectVisual(name === "Split", "r3", 1, 3), "paste");
+    await check("AF", pasted);
+    assert.deepEqual(cellSelection(document.activeElement), { from: 6, to: 6 });
+    for (const [key, source, destination, from, to] of [
+      ["z", "AF", "Look", 1, 3], ["z", original, "Look", 1, 6],
+      ["y", "AF", "Look", 1, 1], ["y", "AF", pasted, 6, 6]
+    ]) {
+      assert.equal(press(document.activeElement, key), true);
+      await check(source, destination);
+      assert.deepEqual(cellSelection(document.activeElement), { from, to });
+    }
+  });
+
   test(name + ": a formatted Visual selection survives cut, paste over another selection, and undo on both peers", async t => {
     const show = await enter(t, [{ id: "r1", audioText: "Hello", visualText: "A<strong>bc</strong>D" }]);
     const view = kind.open(t);
     if (name === "Writer") view.flow.openVisual("r1");
     const field = () => document.querySelector(name === "Writer" ? ".wr-flow-visual-text" :
       '#rows .cell-editable[data-id="r1"][data-field="visualText"]');
-    const clipboard = new Map();
-    const data = {
-      get types() { return [...clipboard.keys()]; },
-      setData: (type, value) => clipboard.set(type, value),
-      getData: type => clipboard.get(type) ?? ""
-    };
-    const transfer = type => {
-      const event = new window.Event(type, { bubbles: true, cancelable: true });
-      Object.defineProperty(event, "clipboardData", { value: data });
-      assert.equal(field().dispatchEvent(event), false);
-    };
+    const { clipboard, transfer } = visualClipboard();
     const agreed = async html => {
       await Promise.resolve();
       assert.equal(hook.read().app.rows[0].visualText, html);
@@ -1519,11 +2412,11 @@ for (const [name, kind] of Object.entries(views)) {
     };
     field().focus();
     setCellSelection(field(), 1, 3);
-    transfer("cut");
+    transfer(field(), "cut");
     assert.deepEqual(Object.fromEntries(clipboard), { "text/html": "<strong>bc</strong>", "text/plain": "bc" });
     await agreed("AD");
     setCellSelection(field(), 1, 2);
-    transfer("paste");
+    transfer(field(), "paste");
     await agreed("A<strong>bc</strong>");
     assert.deepEqual(cellSelection(field()), { from: 3, to: 3 });
     assert.equal(press(field(), "z"), true);
@@ -1640,6 +2533,79 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(app, peer);
     assert.equal(show.mock.callCount(), 0);
     assert.deepEqual(hook.leave(), { ok: true });
+  });
+
+  for (const [keys, split, writer] of [
+    ["", "<em><u>XYC</u></em>", "<em><u>XYC</u></em>"],
+    ["i", "<em>XY<u>C</u></em>", "<u>XY</u><em><u>C</u></em>"],
+    ["u", "<u>XY</u><em><u>C</u></em>", "<em>XY<u>C</u></em>"],
+    ["b", "<strong>XY</strong><em><u>C</u></em>", "<strong><em><u>XY</u></em></strong><em><u>C</u></em>"],
+    ["ii", "<em><u>XYC</u></em>", "<em><u>XYC</u></em>"]
+  ]) test(name + ": typing after a joined Visual break with " + (keys || "no shortcut"), async t => {
+    const first = "A<strong><em>B</em></strong>", second = "<em><u>C</u></em>D";
+    const show = await enter(t, [
+      { id: "r1", audioText: "One", visualText: first }, { id: "r2", audioText: "Two", visualText: second }
+    ], joined, undefined, true);
+    const view = kind.open(t);
+    if (name === "Writer") view.flow.openVisual("r1");
+    const visual = () => document.querySelector(name === "Writer" ? ".wr-flow-visual-text"
+      : '#rows .cell-editable[data-id="r1"][data-field="visualText"]');
+    visual().focus();
+    setCellSelection(visual(), 3);
+    for (const key of keys) assert.equal(press(visual(), key), true);
+    typeKeys(visual(), "X");
+    typeKeys(visual(), "Y");
+    const typed = (name === "Writer" ? writer : split) + "D";
+    for (const key of [null, "z", "y"]) {
+      if (key) assert.equal(press(visual(), key), true);
+      await flushed();
+      const { app, peer } = hook.read(), caret = key === "z" ? 3 : 5;
+      assert.deepEqual(app.rows.map(r => [r.audioText, r.visualText]), [["One Two", first + "<br>" + (key === "z" ? second : typed)]]);
+      assert.deepEqual(peer, app);
+      assert.deepEqual(hook.nativePeer.freshSnapshot("peer"), app);
+      assert.equal(document.activeElement, visual());
+      assert.deepEqual(cellSelection(visual()), { from: caret, to: caret });
+    }
+    assert.equal(show.mock.callCount(), 0);
+  });
+
+  test(name + ": a peer making the next Visual letter bold keeps the pending italic shortcut", async t => {
+    const first = "AB<br>", second = "<em><u>C</u></em>D";
+    const show = await enter(t, [
+      { id: "r1", audioText: "One", visualText: "AB" }, { id: "r2", audioText: "Two", visualText: second }
+    ], joined, undefined, true);
+    const view = kind.open(t);
+    if (name === "Writer") view.flow.openVisual("r1");
+    const visual = () => document.querySelector(name === "Writer" ? ".wr-flow-visual-text"
+      : '#rows .cell-editable[data-id="r1"][data-field="visualText"]');
+    visual().focus();
+    setCellSelection(visual(), 3);
+    assert.equal(press(visual(), "i"), true);
+    const other = hook.nativePeer;
+    assert.equal(other.format({ beat: "r2", cell: "visual" }, 0, 1, { kind: "plain", mark: "b", on: true }).kind, "written");
+    const bold = "<strong><em><u>C</u></em></strong>D";
+    const typed = name === "Writer" ? "<strong><u>X</u><em><u>C</u></em></strong>D" : "<em>X</em>" + bold;
+    async function check(text, at) {
+      await flushed();
+      const { app, peer } = hook.read();
+      assert.deepEqual(app.rows.map(r => [r.audioText, r.visualText]), [["One Two", first + text]]);
+      assert.deepEqual(peer, app);
+      for (const side of ["app", "peer"]) assert.deepEqual(other.freshSnapshot(side), app);
+      assert.equal(document.activeElement, visual());
+      assert.deepEqual(cellSelection(visual()), { from: at, to: at });
+    }
+    await check(bold, 3);
+    typeKeys(visual(), "X");
+    await check(typed, 4);
+    assert.equal(press(visual(), "z"), true);
+    await check(bold, 3);
+    assert.equal(other.undoPeer().kind, "written");
+    await check(second, 3);
+    assert.equal(other.redoPeer().kind, "written");
+    await check(bold, 3);
+    assert.equal(press(visual(), "y"), true);
+    await check(typed, 4);
+    assert.equal(show.mock.callCount(), 0);
   });
 
   for (const line of [false, true]) test(name + ": " + (line ? "Shift+Enter" : "plain paste") + " replaces a selection after buffered typing", async t => {
@@ -2497,6 +3463,35 @@ test("Writer: a co-writer's text in the next beat survives starting and undoing 
   assert.equal(show.mock.callCount(), 0);
 });
 
+for (const backward of [true, false]) for (const upgraded of [true, false]) {
+  const key = backward ? "Backspace" : "Delete";
+  test("Writer: " + key + " clears a paragraph break without joining the beats" + (upgraded ? " after upgrade" : ""), async t => {
+    const rows = [{ id: "r1", audioText: "Hello" }, { id: "r2", audioText: "World", paragraphStart: true, visualText: "Lamp" }];
+    const show = await enter(t, rows, undefined, undefined, upgraded), view = writer(t);
+    const id = backward ? "r2" : "r1", offset = backward ? 0 : 5;
+    const check = async (paragraph, text) => {
+      await Promise.resolve();
+      const { app, peer } = hook.read();
+      assert.deepEqual(peer, app);
+      assert.deepEqual(app.rows.map(row => [row.id, row.audioText, row.visualText, !!row.paragraphStart]),
+        [["r1", "Hello", "", false], ["r2", text, "Lamp", paragraph]]);
+      assert.deepEqual(view.at(), [id, offset, offset]);
+    };
+    view.caret(id, offset);
+    await check(true, "World");
+    if (upgraded) assert.equal(press(root(), key, { ctrlKey: false }), true);
+    else assert.equal(beforeInput(root(), backward ? "deleteContentBackward" : "deleteContentForward"), true);
+    await check(false, "World");
+    assert.equal(hook.nativePeer.type("r2", 5, "!").kind, "written");
+    await Promise.resolve();
+    assert.equal(press(root(), "z"), true);
+    await check(true, "World!");
+    assert.equal(press(root(), "y"), true);
+    await check(false, "World!");
+    assert.equal(show.mock.callCount(), 0);
+  });
+}
+
 for (const repeatEnter of [true, false]) {
   test("Writer: " + (repeatEnter ? "second Enter between beats starts the following paragraph as in standalone" : "Enter over Wo deletes and starts a paragraph as in standalone"), async t => {
     adoptReplacement(migrateRows({ title: "Standalone paragraph", rows: twoBeats, paragraphsDecided: true }));
@@ -2721,6 +3716,67 @@ for (const [name, kind] of Object.entries(views)) {
     assert.equal(show.mock.callCount(), 0);
   });
   const splitKey = { ctrlKey: false, altKey: name === "Split" };
+  test(name + ": the split shortcut removes selected letters from a rejoin in one step", async t => {
+    const { view, id, rows, before, visuals } = await rejoinedWriter(t);
+    if (name === "Split") writerControls().closeWriter();
+    kind.caret(view, id, 8, 10);
+    assert.equal(press(kind.surface(id), "Enter", splitKey), true);
+    const after = [["abc / dh", visuals], ["eef", ""]];
+    assert.deepEqual(rows(), after);
+    const created = hook.read().app.rows[1].id;
+    assert.deepEqual(kind.at(view, created), [created, 0, 0]);
+    assert.equal(press(document.activeElement, "z"), true);
+    assert.deepEqual(rows(), before);
+    assert.deepEqual(kind.at(view, id), [id, 8, 10]);
+    assert.equal(press(document.activeElement, "y"), true);
+    await Promise.resolve();
+    assert.deepEqual(rows(), after);
+    assert.deepEqual(kind.at(view, created), [created, 0, 0]);
+    assert.deepEqual(hook.read().peer, hook.read().app);
+  });
+
+  test(name + ": Alt+Down after splitting a rejoin keeps both rows and the moved caret through Undo", async t => {
+    const { view, id, rows, visuals } = await rejoinedWriter(t);
+    if (name === "Split") writerControls().closeWriter();
+    kind.caret(view, id, 1);
+    assert.equal(press(kind.surface(id), "Enter", splitKey), true);
+    const before = [["a", visuals], ["bc / dhereef", ""]];
+    assert.deepEqual(rows(), before);
+    kind.caret(view, id, 1);
+    async function check(expected) {
+      await Promise.resolve();
+      assert.deepEqual(rows(), expected);
+      assert.deepEqual(hook.read().peer, hook.read().app);
+      assert.deepEqual(kind.at(view, id), [id, 1, 1]);
+    }
+    assert.equal(press(kind.surface(id), "ArrowDown", { altKey: true, ctrlKey: false }), true);
+    await check(before.toReversed());
+    assert.equal(press(document.activeElement, "z"), true);
+    await check(before);
+    assert.equal(press(document.activeElement, "y"), true);
+    await check(before.toReversed());
+  });
+
+  test(name + ": splitting after a Visual and a rejoin replays the words, Visuals and both carets", async t => {
+    const { view, id, rows, before, visuals } = await rejoinedWriter(t);
+    if (name === "Split") writerControls().closeWriter();
+    kind.caret(view, id, 1);
+    assert.equal(press(kind.surface(id), "Enter", splitKey), true);
+    const created = hook.read().app.rows[1].id;
+    async function check(expected, beat, offset) {
+      await Promise.resolve();
+      assert.deepEqual(rows(), expected);
+      assert.deepEqual(hook.read().peer, hook.read().app);
+      assert.deepEqual(kind.at(view, beat), [beat, offset, offset]);
+    }
+    const after = [["a", visuals], ["bc / dhereef", ""]];
+    await check(after, created, 0);
+    assert.equal(press(document.activeElement, "z"), true);
+    await check(before, id, 1);
+    assert.equal(press(document.activeElement, "y"), true);
+    await check(after, created, 0);
+  });
+
   test(name + ": the split shortcut flushes typing, splits once and replays both carets", async t => {
     const show = await enter(t), view = kind.open(t);
     kind.caret(view, "r1", 2);
@@ -2838,9 +3894,9 @@ for (const [name, kind] of Object.entries(views)) {
     });
   }
 
-  for (const backwards of [true, false]) {
-    test(name + ": " + (backwards ? "Backspace" : "Delete") + " joins beats and replays the seam", async t => {
-      const show = await enter(t, twoBeats), view = kind.open(t);
+  for (const backwards of [true, false]) for (const upgraded of [false, true]) {
+    test(name + ": " + (backwards ? "Backspace" : "Delete") + " joins beats and replays the seam" + (upgraded ? " after upgrade" : ""), async t => {
+      const show = await enter(t, twoBeats, undefined, undefined, upgraded), view = kind.open(t);
       const id = backwards ? "r2" : "r1", offset = backwards ? 0 : 5;
       kind.caret(view, id, offset);
       assert.equal(press(document.activeElement, backwards ? "Backspace" : "Delete", { ctrlKey: false }), true);
@@ -3544,6 +4600,98 @@ function crossBeatSelection(backward) {
   document.dispatchEvent(new window.Event("selectionchange"));
 }
 
+for (const backward of [false, true]) {
+  for (const [gesture, tag, apply] of [
+    ["shortcut", "strong", () => press(root(), "b")],
+    ["browser command", "u", () => beforeInput(root(), "formatUnderline", null)],
+    ["toolbar", "em", () => document.querySelector('.writer-bar .wr-fmt[data-cmd="italic"]').click()]
+  ]) {
+    test(`Upgraded Writer: a ${gesture} formats both beats and replays the selection, backward ${backward}`, async t => {
+      const show = await enter(t, twoBeats, undefined, undefined, true), view = writer(t);
+      crossBeatSelection(backward);
+      const range = backward ? ["r2", 2, 2] : ["r1", 2, 2];
+      const html = text => "<" + tag + ">" + text + "</" + tag + ">";
+      const marked = ["He" + html("llo"), html("Wo") + "rld"];
+      async function check(expected) {
+        await Promise.resolve();
+        assert.deepEqual([app(0), app(1)], expected);
+        assert.deepEqual(hook.read().app, hook.read().peer);
+        assert.deepEqual(view.at(), range);
+        assert.equal(view.flow.selection().head.rowId, backward ? "r1" : "r2");
+        assert.equal(show.mock.callCount(), 0);
+      }
+      apply();
+      await check(marked);
+      assert.equal(press(root(), "z"), true);
+      await check(["Hello", "World"]);
+      assert.equal(press(root(), "y"), true);
+      await check(marked);
+      apply();
+      await check(["Hello", "World"]);
+    });
+  }
+}
+
+for (const backward of [false, true]) for (const above of [false, true]) {
+  test(`Upgraded Writer: formatting up to a heading restores both endpoints, backward ${backward}, above ${above}`, async t => {
+    const sections = [{ id: "s1", name: "Intro", firstSceneId: "r2" }];
+    const show = await enter(t, twoBeats, undefined, sections, true), view = writer(t);
+    const heading = { kind: "heading", sceneId: "s1", offset: 2 };
+    const point = { kind: "beat", rowId: above ? "r1" : "r2", offset: 2 };
+    const selected = above !== backward ? { anchor: point, head: heading } : { anchor: heading, head: point };
+    view.flow.place(selected);
+    const marked = above ? ["He<strong>llo</strong>", "World"] : ["Hello", "<strong>Wo</strong>rld"];
+    for (const key of ["b", "z", "y"]) {
+      assert.equal(press(root(), key), true);
+      await Promise.resolve();
+      assert.deepEqual([app(0), app(1)], key === "z" ? ["Hello", "World"] : marked);
+      assert.equal(hook.read().app.sections[0].name, "Intro");
+      assert.deepEqual(hook.read().app, hook.read().peer);
+      assert.deepEqual(view.flow.selection(), selected);
+      assert.equal(show.mock.callCount(), 0);
+    }
+  });
+}
+
+test("Upgraded Writer: undoing a cross-beat mark preserves peer typing and follows the selected words", async t => {
+  const show = await enter(t, twoBeats, undefined, undefined, true), view = writer(t);
+  hook.nativePeer.hold();
+  assert.equal(hook.nativePeer.type("r2", 1, "X").kind, "written");
+  crossBeatSelection(false);
+  assert.equal(press(root(), "b"), true);
+  hook.nativePeer.deliver();
+  await Promise.resolve();
+  const marked = ["He<strong>llo</strong>", "<strong>WXo</strong>rld"];
+  assert.deepEqual([app(0), app(1)], marked);
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  for (const key of ["z", "y"]) {
+    assert.equal(press(root(), key), true);
+    await Promise.resolve();
+    assert.deepEqual([app(0), app(1)], key === "z" ? ["Hello", "WXorld"] : marked);
+    assert.deepEqual(hook.read().app, hook.read().peer);
+    assert.deepEqual(view.flow.selection(), {
+      anchor: { kind: "beat", rowId: "r1", offset: 2 }, head: { kind: "beat", rowId: "r2", offset: 3 }
+    });
+    assert.equal(show.mock.callCount(), 0);
+  }
+});
+
+test("Upgraded Writer: formatting across beats replays in Split without moving the caret to the first beat", async t => {
+  await enter(t, twoBeats, undefined, undefined, true);
+  writer(t);
+  crossBeatSelection(false);
+  assert.equal(press(root(), "b"), true);
+  assert.deepEqual([app(0), app(1)], ["He<strong>llo</strong>", "<strong>Wo</strong>rld"]);
+  writerControls().closeWriter();
+  for (const key of ["z", "y", "z"]) {
+    assert.equal(press(document.activeElement, key), true);
+    await Promise.resolve();
+    assert.deepEqual([app(0), app(1)], key === "y" ? ["He<strong>llo</strong>", "<strong>Wo</strong>rld"] : ["Hello", "World"]);
+    assert.deepEqual(hook.read().app, hook.read().peer);
+    assert.deepEqual(views.Split.at(null, "r2"), ["r2", 2, 2]);
+  }
+});
+
 test("Writer: paste keeps usable letters around controls across a backward beat selection", async t => {
   const show = await enter(t, twoBeats);
   const view = writer(t);
@@ -3664,6 +4812,31 @@ test("Writer: copying a heading selection leaves the document, selection and und
   assert.deepEqual(hook.read(), before);
   assert.equal(show.mock.callCount(), 0);
 });
+
+for (const backward of [false, true]) for (const input of ["deleteContentBackward", "insertText", "insertReplacementText"]) {
+  test(`Writer: ${input} in a heading restores both endpoints on Undo, backward ${backward}`, async t => {
+    const show = await enter(t, twoBeats, undefined, [{ id: "s1", name: "Title", firstSceneId: "r1" }], true);
+    const view = writer(t), at = offset => ({ kind: "heading", sceneId: "s1", offset });
+    const selection = backward ? { anchor: at(3), head: at(1) } : { anchor: at(1), head: at(3) };
+    const text = input === "deleteContentBackward" ? "" : "ab";
+    const after = { anchor: at(1 + text.length), head: at(1 + text.length) };
+    const check = async (name, range) => {
+      await flushed();
+      assert.equal(hook.read().app.sections[0].name, name);
+      assert.deepEqual(hook.read().app, hook.read().peer);
+      assert.deepEqual(view.flow.selection(), range);
+    };
+    view.flow.place(selection);
+    assert.deepEqual(view.flow.selection(), selection);
+    assert.equal(crossBeatInput(input, text || null), true);
+    await check("T" + text + "le", after);
+    assert.equal(press(root(), "z"), true);
+    await check("Title", selection);
+    assert.equal(press(root(), "y"), true);
+    await check("T" + text + "le", after);
+    assert.equal(show.mock.callCount(), 0);
+  });
+}
 
 test("Writer: middle-heading Enter and multiline paste keep the suffix and end Enter moves to narration", async t => {
   const show = await enter(t, twoBeats, undefined, [{ id: "s1", name: "Intro title", firstSceneId: "r1" }]);

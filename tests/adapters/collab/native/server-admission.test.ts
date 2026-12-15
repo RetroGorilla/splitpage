@@ -1,3 +1,4 @@
+import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
@@ -31,7 +32,7 @@ function provider(t: TestContext, url: string, token: string, doc = new Doc(), p
   const events = new EventTarget();
   let closeReason: string | undefined;
   const client = new HocuspocusProvider({
-    url: url + "?wire=1&schema=2", name: NAME, token, document: doc, ...(presence ? {} : { awareness: null }),
+    url: url + "?wire=1&schema=" + COLLABORATION_SCHEMA, name: NAME, token, document: doc, ...(presence ? {} : { awareness: null }),
     onAuthenticated() { events.dispatchEvent(new Event("change")); },
     onSynced() { events.dispatchEvent(new Event("change")); },
     onUnsyncedChanges() { events.dispatchEvent(new Event("change")); },
@@ -104,7 +105,7 @@ test("script and invitation refusals are observable without disclosing private d
   await refused("unknown-script", token, "script-unknown");
   await refused("pending-script", token, "script-pending");
   await refused("deleted-script", token, "script-deleted");
-  for (const schema of [1, 99]) {
+  for (const schema of [1, 2, 99]) {
     const authEvents = new EventTarget();
     const incompatible = new HocuspocusProvider({
       url: url + "?wire=1&schema=" + schema, name: NAME, token, awareness: null,
@@ -428,7 +429,7 @@ test("synthetic beforeHandleMessage throw resets the connection, preserves multi
     const port = await run.port();
     const url = `ws://127.0.0.1:${port}`;
 
-    const sharedSocket = new HocuspocusProviderWebsocket({ url: `${url}?wire=1&schema=2` });
+    const sharedSocket = new HocuspocusProviderWebsocket({ url: `${url}?wire=1&schema=${COLLABORATION_SCHEMA}` });
     const events = new EventTarget();
     let senderCloseReason: string | undefined;
     let siblingClosed = false;
@@ -570,7 +571,7 @@ for (const mode of ["update", "returning-sync"] as const) {
       }
 
       const sender: HocuspocusProvider = new HocuspocusProvider({
-        url: `${url}?wire=1&schema=2`, name: NAME, token: failing.token, document: senderDoc, awareness: null,
+        url: `${url}?wire=1&schema=${COLLABORATION_SCHEMA}`, name: NAME, token: failing.token, document: senderDoc, awareness: null,
         onSynced() { events.dispatchEvent(new Event("change")); },
         onClose({ event }) {
           senderCloseReason = event.reason;

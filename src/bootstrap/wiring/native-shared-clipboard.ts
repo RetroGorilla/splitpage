@@ -69,14 +69,17 @@ export function writeSharedTextCopy(data: DataTransfer, piece: readonly Run[]): 
 }
 
 export function readSharedCellPaste(html: string, plain: string, cell: Element, from: number, to: number, rest: readonly Run[],
-  field: "visualText" | "audioText", beat: string, live: () => DocumentShape, nonce: string | null, options: { pictures: boolean; videoLinks: boolean }) {
+  field: "visualText" | "audioText", beat: string, live: () => DocumentShape, nonce: string | null,
+  options: { pictures: boolean; videoLinks: boolean; drop: boolean }) {
   const writerVisual = field === "visualText" && !!cell.closest("#writer");
   if (!writerVisual && options.pictures && /<img\b/i.test(html)) {
     const body = inertBody(html);
     body.querySelectorAll("img").forEach(image => image.remove());
     html = body.innerHTML;
   }
-  const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }), { extractMedia: !writerVisual });
+  const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }), {
+    extractMedia: !writerVisual, cleanLinks: !writerVisual && !options.drop
+  });
   const videos = pasted.attach.flatMap(item => item.kind === "video" ? [item.href] : []);
   if (pasted.media || pasted.attach.length) {
     if (!options.videoLinks || !videos.length || videos.length !== pasted.attach.length || pasted.lost

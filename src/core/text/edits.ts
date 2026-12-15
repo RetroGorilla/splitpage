@@ -82,15 +82,16 @@ export function clampRange(cell: CellInput, from: number, to: number): TextSpan 
   return { from: a, to: b };
 }
 
-export function marksAt(cell: CellInput, pos: number): Marks {
+export function marksAt(cell: CellInput, pos: number, followBreak = false): Marks {
   const chars = explode(cell);
   pos = clamp(cell, pos);
-  const c = chars[pos - 1] || chars[pos];
+  const left = chars[pos - 1], right = chars[pos];
+  const c = followBreak && left?.ch === "\n" && right?.ch && right.ch !== "\n" && !right.marks.tag ? right : left || right;
   return c ? Object.assign({}, c.atom ? c.atom.marks : c.marks) : {};
 }
 
-export function typingMarks(cell: CellInput, pos: number): Marks {
-  const m = marksAt(cell, pos);
+export function typingMarks(cell: CellInput, pos: number, followBreak = false): Marks {
+  const m = marksAt(cell, pos, followBreak);
   delete m.tag;
   delete m.innerTags;
   delete m.cmt;

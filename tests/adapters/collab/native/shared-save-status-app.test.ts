@@ -9,7 +9,12 @@ import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 import { openWriter } from "../../../../collab-server/storage.ts";
 import { DURABLE_ACK, DURABLE_ACKS, STORAGE_UNAVAILABLE } from "../../../../shared/collaboration-durability.ts";
 import { bootApp, closeApp } from "../../../../src/test/_app-boot.mjs";
-import { createMemoryBackend, intern, persist, setBackend } from "../../../../src/adapters/storage/02c-blobs.ts";
+import { createMemoryBackend, hydrateBlobImages, intern, persist, setBackend } from "../../../../src/adapters/storage/02c-blobs.ts";
+import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
+import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-file.ts";
+import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
+import { fileDelivery } from "../../../../src/bootstrap/wiring/ports/files.ts";
+import { anchor, open, seed, written } from "./restore-harness.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { StateFirstProvider } from "../../../../src/adapters/collab/native/state-first-provider.ts";
 import { MERGE_TOO_LARGE_MESSAGE } from "../../../../src/application/collaboration/state.ts";
@@ -23,6 +28,7 @@ import { openingStatus } from "../../../../src/bootstrap/wiring/ports/transition
 import { autoSavePolicy } from "../../../../src/bootstrap/wiring/save-owners.ts";
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
 import { currentDocument, sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
+import { leaveRunningSharedSession } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { writerControls } from "../../../../src/bootstrap/wiring/writer.ts";
 import { REPLICAS, seedSession, typeAt, type OpenReplica } from "./local-store-fixture.ts";
@@ -617,6 +623,40 @@ test("picture persist failure shows Could not save on this device, opens banner,
   assert.deepEqual(await hook().leave(), { ok: true });
 });
 
+test("offline picture placeholders survive admission, disconnect and credential replacement without uploads", async t => {
+  const session = seedSession({ A: "Waiting for admission" });
+  const { createRetainedPictureBinding } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");
+  const binding = createRetainedPictureBinding({
+    pictureOrigin: "http://127.0.0.1:19999", script: NAME, token: "old", waitForAdmission: true,
+    sessionCurrent: () => true, onLocalError: () => {}
+  });
+  const fetch = t.mock.method(globalThis, "fetch", () => Promise.reject(new Error("Unexpected network access")));
+  t.after(() => { binding.detach(); session.close(); collaborationState().leave(); });
+  async function placeholder() {
+    const img = document.createElement("img");
+    img.setAttribute("data-blob", "f".repeat(64));
+    document.body.appendChild(img);
+    try {
+      await hydrateBlobImages(img);
+      return img.alt;
+    } finally { img.remove(); }
+  }
+  collaborationState().enter();
+  binding.activate();
+  assert.equal(await placeholder(), "Picture not uploaded yet");
+  binding.reconnect(session);
+  assert.equal(await placeholder(), "Picture not uploaded yet");
+  binding.onRelayEvent({ kind: "status", status: {
+    connected: false, firstSyncDone: true, serverSaved: false, pendingChangeCount: 0
+  } });
+  assert.equal(await placeholder(), "Picture not uploaded yet");
+  binding.replaceToken(session, "new");
+  assert.equal(await placeholder(), "Picture not uploaded yet");
+  binding.detach();
+  assert.equal(await placeholder(), "Image unavailable");
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
 test("changing the invitation rebinds pictures to the new credential on the same session", { timeout: 20_000 }, async t => {
   const session = seedSession({ A: "Keep this session" });
   const put = eventResult<string | null>();
@@ -708,4 +748,83 @@ test("session-replaced rebinds picture session so subsequent pictures keep uploa
   putFinish.resolve(new Response(null, { status: 201 }));
   await waitUntil(() => el("btn-save").textContent === "Saved on this device", t.signal);
   assert.deepEqual(collaborationState().snapshot().pictures, { checking: 0, uploading: 0, downloading: 0 });
+});
+
+for (const path of ["covered", "unsent", "invitation", "older-seed", "missing-picture"]) test(`retained device meets an upgraded relay via ${path}`, { timeout: 25_000 }, async t => {
+  const kit = serverHarness(t), deployment = "return-joined-" + path;
+  const localOnly = path !== "covered";
+  const source = open(seed({ rows: [{ id: "A", audioText: "ab" }, { id: "B", audioText: "cd" }] }));
+  written(source.commands.joinRow("B", "A", " / "));
+  const seedBeforeUpgrade = source.encodeState();
+  const converted = convertJoinHead(seedBeforeUpgrade);
+  const picture = intern(png);
+  assert.ok(picture);
+  assert.deepEqual(await persist([picture.sha256]), []);
+  const expectedPicture = path === "missing-picture" ? { ...picture, sha256: "f".repeat(64) } : picture;
+  if (localOnly) {
+    written(source.commands.typeText(anchor(source, 0), "X", {}));
+    assert.equal(source.commands.setField({ kind: "gallery", id: "A" }, { imageRef: expectedPicture }).kind, "written");
+  }
+  const uploads: string[] = [], realFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (input: string | URL | Request, init?: RequestInit) => {
+    if (init?.method === "PUT") uploads.push(String(input));
+    return realFetch(input, init);
+  });
+  const state = source.encodeState();
+  source.close();
+  {
+    using db = openWriter(kit.directory);
+    db.prepare("INSERT INTO documents(name,state) VALUES (?,?)").run(NAME, converted.state);
+  }
+  const run = kit.launch(), relayUrl = "ws://127.0.0.1:" + await run.port(), token = kit.invitation().token;
+  const files: string[] = [];
+  let notice = "";
+  t.mock.method(fileDelivery, "deliver", async (name: string, data: unknown, options: { savedMsg: string }) => {
+    notice = options.savedMsg;
+    assert.equal(name, "Recovered script.splitpage");
+    assert.equal(typeof data, "string");
+    files.push(String(data));
+    return true;
+  });
+  t.after(async () => { if (sharedSession()) await hook().leave(); });
+  const opened = capture();
+  assert.deepEqual(await hook().enterRetained({
+    deployment, script: NAME, invitation: { token, state }, connect: opened.connect
+  }), { ok: true });
+  assert.equal((await opened.replica().flush()).kind, "stored");
+  const original = opened.replica().session.encodeState();
+  assert.deepEqual(leaveRunningSharedSession(false), { ok: true });
+  assert.deepEqual(await hook().enterRetained({
+    deployment, script: NAME, relayUrl, ...(path === "invitation" && { invitation: { token } }),
+    ...(path === "older-seed" && { invitation: { token, state: seedBeforeUpgrade } })
+  }), { ok: true });
+  if (localOnly) {
+    await waitUntil(() => el("collab-size-text").textContent?.includes("separate recovery copy") === true, t.signal);
+    assert.equal(files.length, 1);
+    const file = files[0];
+    assert.ok(file);
+    const recovered = migrateRows(parseSplitpageFile(file));
+    assert.equal(recovered.rows[0]?.audioText, "Xab / cd");
+    assert.deepEqual(recovered.rows[0]?.imageRef, expectedPicture);
+    if (path === "missing-picture") assert.match(notice, /missing picture/i);
+    else assert.ok(file.includes(Buffer.from(png).toString("base64")));
+    assert.match(notice, /check your downloads/i);
+    assert.deepEqual(uploads, []);
+    assert.notEqual(recovered.docId, currentDocument()?.docId);
+    assert.equal(collaborationState().snapshot().relay.serverSaved, false);
+    assert.equal(currentDocument()?.rows[0]?.audioText, "Xab / cd");
+    assert.deepEqual(leaveRunningSharedSession(false), { ok: true });
+    const next = capture();
+    assert.deepEqual(await hook().enterRetained({ deployment, script: NAME, connect: next.connect }), { ok: true });
+    assert.deepEqual(next.replica().session.encodeState(), original);
+  } else {
+    await waitUntil(() => collaborationState().snapshot().relay.serverSaved, t.signal);
+    assert.equal(files.length, 0);
+    assert.equal(currentDocument()?.rows[0]?.audioText, "ab / cd");
+    assert.deepEqual(leaveRunningSharedSession(false), { ok: true });
+    const next = capture();
+    assert.deepEqual(await hook().enterRetained({ deployment, script: NAME, connect: next.connect }), { ok: true });
+    assert.equal(next.replica().session.ydoc.getMap("meta").get("format"), 3);
+    assert.equal(currentDocument()?.rows[0]?.audioText, "ab / cd");
+  }
 });

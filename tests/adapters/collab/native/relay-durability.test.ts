@@ -1,3 +1,4 @@
+import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { TestContext } from "node:test";
@@ -538,7 +539,7 @@ test("clients and relays can sync across the capability announcement boundary", 
   };
   const { session, relay } = copy();
   const legacy = new HocuspocusProvider({
-    url: `ws://127.0.0.1:${port}?wire=1&schema=2`, name: NAME, token,
+    url: `ws://127.0.0.1:${port}?wire=1&schema=${COLLABORATION_SCHEMA}`, name: NAME, token,
     onSynced() { signals.notify(); }
   });
   t.after(() => { legacy.destroy(); legacy.document.destroy(); });

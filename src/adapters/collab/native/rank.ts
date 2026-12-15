@@ -62,6 +62,13 @@ function rankBefore(after: string): string {
   }
 }
 
+// why: a Visual cut can appear last while its original joined members have higher ranks.
+export function nativeEndBound(order: readonly { readonly rank: string }[]): string | null {
+  let highest = "";
+  for (const block of order) if (block.rank > highest) highest = block.rank;
+  return highest || null;
+}
+
 export function nativeRankBetween(before: string | null, after: string | null): string {
   if (before !== null) assertRank(before, "before");
   if (after !== null) assertRank(after, "after");

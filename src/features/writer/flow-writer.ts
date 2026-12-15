@@ -160,7 +160,8 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     notice: message => { ports.notice(message, "warn"); },
     undo: dir => { if (isCurrent()) ports.undo.step(dir); },
     breakTyping,
-    paste: (cell, data) => {
+    ...(ports.visualClipboard ? { copy: ports.visualClipboard.copy } : {}),
+    paste: (cell, data, first) => {
       const selection = cellSelection(cell);
       if (!selection) return false;
       const holder = document.createElement("div");
@@ -174,19 +175,22 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       const html = holder.innerHTML;
       const pasted = clipboardContent(html ? ports.decode(html) : [], endsInBlock, plain, spaces);
       if (!cellLength(pasted.cell)) return false;
-      const named = ports.visualPasteTags?.(pasted.cell) ?? pasted.cell;
-      const piece = inheritOpenedTags(cell, selection, named);
       const old = ports.decode(ports.storedHtml(cell.innerHTML));
+      const rest = deleteRange(old, selection.from, selection.to);
+      const checked = ports.visualClipboard?.comments(html, pasted.cell, first ? null : cell.dataset.id ?? null, rest);
+      const runs = checked?.runs ?? pasted.cell;
+      const named = ports.visualPasteTags?.(runs) ?? runs;
+      const piece = inheritOpenedTags(cell, selection, named);
       const line = piece === pasted.cell && !html && data.getData("text/plain") === "\n" ? breakLine(old, selection.from, selection.to) : null;
-      const placed = !line && lines && pasted.text === null ? insertOnOwnLines(deleteRange(old, selection.from, selection.to), selection.from, piece, lines) : null;
-      const next = line ?? placed ?? insertCell(deleteRange(old, selection.from, selection.to), selection.from, piece);
+      const placed = !line && lines && pasted.text === null ? insertOnOwnLines(rest, selection.from, piece, lines) : null;
+      const next = line ?? placed ?? insertCell(rest, selection.from, piece);
       const restore = ports.visualBeforeWrite?.(cell);
       cell.innerHTML = toHtml(next.cell);
       ensureTrailingCaretSpot(cell);
       const at = line?.pos ?? placed?.end ?? selection.from + cellLength(named);
       setCellSelection(cell, at, at);
       restore?.({ from: at, to: at });
-      return true;
+      return checked?.consume ?? true;
     }
   });
 

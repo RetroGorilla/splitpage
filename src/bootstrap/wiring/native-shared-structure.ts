@@ -96,10 +96,6 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
     return from && to ? { anchor: from, head: to } : null;
   }
 
-  function hasNarration(beat: string): boolean {
-    return !!native.readBeat(beat)?.narration.some(run => run.atom || run.text);
-  }
-
   return (intent: DocumentStructureIntent): CommandOutcome => {
     const owner = session(), typing = input();
     if (!owner || !typing) return { kind: "rejected", reason: "closed" };
@@ -279,10 +275,9 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           const end = native.narrationCaret(upper.id, length), into = native.readRow(upper.id)?.members.at(-1) ?? upper.id;
           if (!end) return owner.refuse(UNAVAILABLE);
           const glue = length && cellLength(b) && !/\s$/.test(projection(a)) ? " " : "";
-          const first = cellLength(b) ? (native.readRow(lower.id)?.members ?? [lower.id]).find(hasNarration) ?? lower.id : null;
           step = native.commands.joinRow.withSelection(flowSelection(intent.selection) ?? after ?? anchor(lower.id, 0), lower.id, into, glue);
-          seam = first ? { beat: first, offset: 0 } : end;
-          after = anchor(seam.beat, seam.offset);
+          seam = cellLength(b) ? native.narrationCaret(upper.id, length + glue.length, true) : end;
+          after = seam && anchor(seam.beat, seam.offset);
           notice = solo.notice;
           break;
         }
