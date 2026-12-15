@@ -1823,6 +1823,37 @@ for (const rev of [false, true]) {
     written(b.commands.removeRows(["E"]));
     assert.deepEqual(exchange(a, b), [["abc def / ghi jXkl", ""]]);
   });
+  check("A competing split tail stays in the joined narration when a peer rejoins the Visual", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    assign(b, "C", 2, "End", 1);
+    written(b.commands.joinRow("C", "B", " "));
+    exchange(a, b);
+    assign(a, "A", 1, "Split", 1);
+    assign(b, "A", 1, "Start");
+    const last = a.readRow("Split1")?.members.at(-1);
+    assert.ok(last);
+    written(a.commands.joinRow("End1", last, " "));
+    written(b.commands.joinRow("A", "Start1", " "));
+    const expected = rev ? [["a ", "Start"], ["bc / def g h", "End"], ["i", ""]]
+      : [["a bc / def g", "Start"], [" h", "End"], ["i", ""]];
+    assert.deepEqual(exchange(a, b), expected);
+  });
+  for (const extend of [false, true]) for (const move of [false, true]) {
+    check(`Joining back the Visual keeps a peer's divided suffix, extend=${extend}, move=${move}`, t => {
+      const [a, b] = setup(t, rev, ["abc", "def", "ghi", ""]);
+      written(a.commands.moveBlocks([{ kind: "beat", id: "B" }], { kind: "beat", id: "A" }));
+      written(a.commands.joinRow("C", "A", " "));
+      assign(a, "A", 4, "Gap", 3);
+      assign(a, "B", 1, "First", 1);
+      written(b.commands.joinRow("B", "A", " "));
+      written(b.commands.joinRow("C", "B", " "));
+      assign(b, "A", 3, "Words");
+      exchange(a, b);
+      if (extend) written(b.commands.joinRow("Words1", "First1", " "));
+      if (move) written(b.commands.moveBlocks([{ kind: "beat", id: "Gap2" }], null));
+      compareJoin(a, b, "A");
+    });
+  }
   for (const end of [1, 2]) check(`Reassigning 0..${end} on the second rejoined Visual keeps the first above it`, t => {
     const [a, b] = setup(t, rev, ["abc", "def"], " / ");
     assign(a, "A", 1, "One");

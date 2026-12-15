@@ -700,6 +700,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     }
   }
   const rejoined = new Map<string, NativeRejoinedPrefix>(), divided: DividedVisual<T>[] = [];
+  const separated = new Set<string>();
   // why: concurrent splits can leave empty tails on the same row even when their joins name different beats.
   function emptyTailsBefore(member: T, into: string, tailOf?: string): T[] {
     if (!tailOf) return [];
@@ -867,6 +868,18 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
       if (after >= index || !rows.slice(after, index).every(splitFromGroup)) continue;
       rows.splice(index, 1);
       rows.splice(after, 0, row);
+    }
+    // why: a peer can divide the suffix before seeing this join. Gathering its parts back at the
+    // old cut would steal the lower words and can displace a beat joined above the Visual.
+    if (join?.into === root && group.some(({ row, prefix }) => {
+      if (prefix.kind !== "part") return false;
+      const previous = rows[rows.indexOf(row) - 1];
+      if (!previous || members.has(previous) || parents.get(previous) !== owner) return false;
+      const record = roots.beats.get(previous.block.id);
+      return record?.get(SPLIT_FROM) === owner && !nativeJoinOf(record);
+    })) {
+      separated.add(root);
+      continue;
     }
     groups.delete(key);
   }
@@ -1070,7 +1083,6 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     if (end?.kind !== "part" || end.owner !== owner || end.last !== part.last) return;
     return { row, into: part.last, last };
   }
-  const separated = new Set<string>();
   for (const group of groups.values()) {
     const start = group.find(({ prefix }) => prefix.kind === "start");
     const cut = group.find(({ prefix }) => prefix.kind === "cut");
