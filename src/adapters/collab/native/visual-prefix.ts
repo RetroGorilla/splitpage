@@ -456,6 +456,51 @@ function splitSourceOrder<T extends Positioned>(roots: VisualRoots, splits: Spli
   return ordered;
 }
 
+function orderSplitTails<T extends Positioned>(roots: VisualRoots, rows: T[], splits: SplitSource<T>[],
+  parents: Map<T, string>, beats: Map<string, T>) {
+  let stored: Map<number, T> | undefined;
+  for (const { row, source, previous } of splits) {
+    if (!previous) continue;
+    const left = beats.get(previous), right = beats.get(source);
+    if (!left || !right || left.index <= right.index) continue;
+    const record = roots.beats.get(source), prefix = visualPrefixOf(record?.get(VISUAL_PREFIX));
+    const owner = roots.beats.get(row.block.id)?.get(SPLIT_FROM);
+    if (prefix?.kind !== "part" || prefix.owner !== owner || !cutStillFollows(roots, source, previous) ||
+        right.rank >= row.rank && record?.has("rank")) continue;
+    const prior = roots.beats.get(left.block.id);
+    if (visualPrefixOf(prior?.get(VISUAL_PREFIX))?.root !== prefix.root ||
+        left.rank >= row.rank && prior?.has("rank")) continue;
+    // why: moving the sources above the split leaves its tied tails in storage order. A later split
+    // of the upper row can put another marker between each source and its original tail.
+    const byIndex = stored ??= new Map(rows.map(item => [item.index, item]));
+    const tail = (part: T) => {
+      let index = part.index + 1, child = byIndex.get(index);
+      while (child && child.rank < row.rank && parents.has(child)) child = byIndex.get(++index);
+      return child && child.rank > row.rank && roots.beats.get(child.block.id)?.get(SPLIT_FROM) === owner ? child : undefined;
+    };
+    const first = tail(left), second = tail(right);
+    if (!first || !second || first.rank !== second.rank) continue;
+    const link = nativeJoinOf(roots.beats.get(second.block.id));
+    if (link && (link.tailOf !== owner || link.into !== first.block.id)) continue;
+    const from = rows.indexOf(second), to = rows.indexOf(first);
+    if (from >= to) continue;
+    // why: Undo of competing moves can leave the source and its preceding marker without a rank.
+    // Never cross a separately ranked neighbour, and carry the next split with the words it divides.
+    const endOfRun = (start: number, part: T) => {
+      let end = start + 1;
+      for (let item = rows[end]; item && item.rank === part.rank && item.index === part.index + end - start; item = rows[++end]) {
+        if (!parents.has(item) || !roots.beats.get(item.block.id)?.has("rank")) break;
+      }
+      return end;
+    };
+    const gap = rows.slice(endOfRun(from, second), to);
+    if (gap.some(item => item.rank !== first.rank || (item !== left && item.index + 1 !== left.index) ||
+        !parents.has(item) || roots.beats.get(item.block.id)?.has("rank"))) continue;
+    const end = endOfRun(to, first);
+    rows.splice(from, 0, ...rows.splice(to, end - to));
+  }
+}
+
 function keepEmptySourcesTogether(roots: VisualRoots, rows: Positioned[], joinedAfter: ReadonlyMap<string, string>,
   empty: (id: string) => boolean) {
   // why: two cuts for one Visual can strand the emptied end source below the first cut.
@@ -517,6 +562,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     groups.set(key, group);
   }
   const rows = ranked.slice();
+  orderSplitTails(roots, rows, splits, parents, beats);
   // why: inserting a neighbour between a Visual and its remainder can advance the owner past its cut.
   // Keep the cut and subsequent edits at that rank with the owner, without writing ranks for a peer's rows.
   for (const group of groups.values()) {

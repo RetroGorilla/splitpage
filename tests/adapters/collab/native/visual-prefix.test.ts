@@ -799,6 +799,88 @@ for (const rev of [false, true]) {
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  for (const action of ["assign", "interrupt", "compete", "unjoin source"]) check("Move above a Visual with tied split tails below, " + action, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi", ""], " / ");
+    assign(a, "C", 2, "Lamp");
+    if (action === "compete") {
+      written(a.commands.moveBlocks([{ kind: "beat", id: "C" }], null));
+      written(a.commands.removeRows(["D"]));
+    }
+    assign(a, "Lamp1", 1, "Desk");
+    written(a.commands.joinRow("Lamp1", "Desk1", " "));
+    written(a.commands.joinRow("Desk1", "B", " "));
+    exchange(a, b);
+    assign(b, "A", 1, "Door");
+    exchange(a, b);
+    assign(a, "A", 5, "Tail", 5);
+    const door = ["a", "Door"], upper = ["bc / ", "Desk<br>Lamp"], blank = ["", ""], last = ["i", ""];
+    const tail = [["def g h", ""], last, ...(action === "compete" ? [] : [blank])];
+    const before = [door, upper, ...tail], moved = [upper, door, ...tail];
+    assert.deepEqual(exchange(a, b), before);
+    const members = a.readRow("Tail1")?.members;
+    assert.equal(members?.length, 4);
+    const move = (writer: RestoreTestSession) =>
+      written(writer.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "Door1" }));
+    move(a);
+    assert.deepEqual(a.readRow("Tail1")?.members, members);
+    if (action === "compete") {
+      move(b);
+      assert.deepEqual(exchange(a, b), moved);
+      const winner = rev ? a : b;
+      written(winner.commands.undo());
+      assert.equal(declareNativeRoots(winner.ydoc).beats.get("A")?.has("rank"), false);
+      assert.deepEqual(exchange(a, b), before);
+      written(winner.commands.redo());
+      assert.deepEqual(exchange(a, b), moved);
+    } else if (action === "unjoin source") {
+      const source = b.readRow("A")?.members.at(-2);
+      assert.ok(source);
+      written(b.commands.unjoinRow(source));
+      const both = [upper, blank, door, ...tail];
+      assert.deepEqual(exchange(a, b), both);
+      assert.deepEqual(a.readRow("Tail1")?.members, members);
+      written(a.commands.undo());
+      assert.deepEqual(exchange(a, b), [door, upper, ["def g", ""], [" h", ""], last, blank]);
+      written(b.commands.undo());
+      assert.deepEqual(exchange(a, b), before);
+      written(a.commands.redo());
+      assert.deepEqual(exchange(a, b), moved);
+      written(b.commands.redo());
+      assert.deepEqual(exchange(a, b), both);
+    } else if (action === "interrupt") {
+      const cut = members?.[2];
+      assert.ok(cut);
+      written(b.commands.unjoinRow(cut));
+      written(b.commands.moveBlocks([{ kind: "beat", id: "D" }], { kind: "beat", id: cut }));
+      const apart = [["def g", ""], blank, [" h", ""], last];
+      assert.deepEqual(exchange(a, b), [upper, door, ...apart]);
+      written(a.commands.undo());
+      assert.deepEqual(exchange(a, b), [door, upper, ...apart]);
+      written(b.commands.undo());
+      assert.deepEqual(exchange(a, b), [door, upper, ["def g", ""], [" h", ""], last, blank]);
+      written(b.commands.undo());
+      assert.deepEqual(exchange(a, b), before);
+      written(a.commands.redo());
+      assert.deepEqual(exchange(a, b), moved);
+      written(b.commands.redo());
+      assert.deepEqual(exchange(a, b), [upper, door, ["def g", ""], [" h", ""], last, blank]);
+      written(b.commands.redo());
+      assert.deepEqual(exchange(a, b), [upper, door, ...apart]);
+    } else {
+      assert.deepEqual(exchange(a, b), moved);
+      assign(b, "Tail1", 5, "Window", 2);
+      const after = [upper, door, ["de", ""], ["f g", "Window"], [" h", ""], last, blank];
+      assert.deepEqual(exchange(a, b), after);
+      written(b.commands.undo());
+      assert.deepEqual(exchange(a, b), moved);
+      written(a.commands.undo());
+      assert.deepEqual(exchange(a, b), before);
+      written(a.commands.redo());
+      assert.deepEqual(exchange(a, b), moved);
+      written(b.commands.redo());
+      assert.deepEqual(exchange(a, b), after);
+    }
+  });
   for (const middle of [false, true]) check("Move a Visual before the remainder without moving its sources, middle=" + middle, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], middle ? " " : " / ");
     if (middle) {
