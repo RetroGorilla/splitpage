@@ -448,6 +448,10 @@ function splitSourceOrder<T extends Positioned>(roots: VisualRoots, splits: Spli
   for (const split of splits) {
     const owner = parents.get(split.row), sibling = owner && attached.get(owner);
     if (!sibling || sibling.rank === split.row.rank || roots.beats.get(split.row.block.id)?.get(SPLIT_FROM) !== owner) continue;
+    // why: when the lower split is joined to its own source, carrying that source up to a new
+    // sibling would detach the lower separator.
+    const source = beats.get(split.source);
+    if (source && source.rank > sibling.rank && nativeJoinOf(roots.beats.get(split.row.block.id))?.into === split.source) continue;
     const id = sibling.block.id, group = pending.get(id) ?? [];
     group.push({ ...split, row: sibling });
     pending.set(id, group);

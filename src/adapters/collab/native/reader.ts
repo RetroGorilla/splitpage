@@ -849,7 +849,17 @@ export class NativeScriptReader {
       this.removedJoins.delete(id);
       const record = this.roots.beats.get(id), joined = nativeJoinOf(record), head = previous?.[0];
       const above = previous?.at(-1)?.id;
-      const sameSplit = joined?.tailOf && above && this.roots.beats.get(above)?.get(SPLIT_FROM) === joined.tailOf;
+      const prior = above && this.roots.beats.get(above);
+      let sameSplit = !!joined?.tailOf && !!prior && prior.get(SPLIT_FROM) === joined.tailOf;
+      // why: a split at the parent's rank can end in its own tail directly above a displaced one.
+      // When the latter's head moved above the parent, joining it here would absorb a separate row.
+      if (sameSplit && joined?.tailOf && head && prior && head.id !== joined.tailOf &&
+          heads.get(joined.into) === joined.into && nativeJoinOf(prior)?.into === head.id) {
+        const parent = rankOf(this.roots.beats.get(joined.tailOf)), moved = rankOf(this.roots.beats.get(joined.into));
+        const end = rankOf(prior), tail = rankOf(record);
+        if (parent && moved && end && tail && moved < parent && parent === rankOf(this.roots.beats.get(head.id)) &&
+            parent <= end && end < tail) sameSplit = false;
+      }
       if (head && previous && above && record instanceof Y.Map && joined &&
           (joined.into === above || this.prefixJoins.get(id) === above || sameSplit)) {
         const glue = nativeSeparatorOf(record, joined, false), visualGlue = nativeSeparatorOf(record, joined, true);

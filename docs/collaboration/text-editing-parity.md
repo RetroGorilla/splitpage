@@ -60,6 +60,12 @@ Moving two rows back together can restore a shared join. For example, start with
 
 Compare the order of every member and the contents of each narration and Visual. The original separator and both Visuals can reappear when the join reconnects. See [the move and join race](../../tests/adapters/collab/native/move-races.test.ts) and [the native adapter design](native-adapter-design.md).
 
+### Splitting after a move
+
+Start with a joined row `abc / def`. Assign a Visual to `c `, including the space. If competing moves and Undo leave `c`, `ab`, the space and `/ def` in separate rows, press Enter between `a` and `b`. The space should stay on its own row. Repeat by assigning a Visual to `b`. It should cover only that letter. Shared editing still keeps a joined row together when a peer moves it intact across the original split.
+
+Also try two concurrent selections of `a` and `ab` after joining `ab` back to its remainder. Assign another Visual to the beginning of the remaining narration. Undo the longer selection from its original client. Check that `b` stays above the new selection and the original separator survives. The [Visual and split tests](../../tests/adapters/collab/native/visual-prefix.test.ts) repeat both histories with the client IDs reversed and reopen the document after each exchange.
+
 ## Differences still under review
 
 - After Ctrl+I at the start of the second Visual line, standalone Split can undo `Y` separately from `X`. Shared typing groups both letters and restores the original caret. Standalone Writer can return focus to narration on Undo. Compare the saved Visual as well as the active editor.
