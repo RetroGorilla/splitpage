@@ -186,6 +186,19 @@ function assembleAdjacentChains<T extends Positioned>(rows: T[], positions: Map<
   }
 }
 
+function movedOwnerChains<T extends Positioned>(roots: NativeRoots, parent: Chain<T>, chains: Set<Chain<T>>) {
+  const head = parent[0];
+  if (head.rank !== parent.at(-1)?.rank || !parent.some(row => row.rank > head.rank)) return null;
+  const ranks = new Set(parent.map(row => row.rank)), inherited = new Set<Chain<T>>([parent]);
+  for (const chain of chains) {
+    if (chain === parent) continue;
+    const start = chain[0], record = roots.beats.get(start.block.id);
+    if (record?.get(SPLIT_FROM) !== head.block.id) return null;
+    if (start.rank === head.rank || ranks.has(start.rank) && Array.isArray(record.get(SPLIT_SOURCE))) inherited.add(chain);
+  }
+  return inherited;
+}
+
 function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: readonly T[], rows: T[],
   divided: DividedVisual<T>[], parents: Map<T, string>, beats: Map<string, T>): T[] {
   if (!divided.length) return rows;
@@ -198,6 +211,7 @@ function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: read
   const positions = new Map(rows.map((row, i) => [row, i]));
   const order = new Map(ranked.map((row, i) => [row, i]));
   const placed = new Map<T, T[]>(), grouped = new Set<T>();
+  const attached = new Map<T, T[]>();
   const candidates = divided.filter(({ root, split }) => split || byParent.has(root));
   const claimed = new Map<T, DividedVisual<T>>(), shared = new Set<DividedVisual<T>>();
   for (const group of candidates) {
@@ -226,6 +240,19 @@ function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: read
       continue;
     }
     const unique = new Set(chains.values());
+    const head = beats.get(root), parent = head && chains.get(head);
+    const inherited = split && parent && parent[0] === head && movedOwnerChains(roots, parent, unique);
+    if (inherited && head) {
+      // why: a peer can move the owner below its own cut. Splitting the rejoined row must not scatter its
+      // inherited tails around unrelated neighbours. Independently moved tails keep their own positions.
+      const slots = new Map<T, T[]>();
+      placeDividedChains(roots, inherited, root, split, order, slots);
+      const together = [...slots.keys()].sort((a, b) => (order.get(a) ?? -1) - (order.get(b) ?? -1))
+        .flatMap(slot => slots.get(slot) ?? []);
+      for (const row of together) attached.set(row, []);
+      attached.set(head, together);
+      continue;
+    }
     if (!split && ![...unique].some(chain => {
       const head = chain[0], prefix = visualPrefixOf(roots.beats.get(head.block.id)?.get(VISUAL_PREFIX));
       const previous = prefix?.kind === "start" && previousPrefix(roots, prefix);
@@ -236,6 +263,7 @@ function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: read
     placeDividedChains(roots, unique, root, split, order, placed);
     for (const row of parts) grouped.add(row);
   }
+  if (attached.size) rows = rows.flatMap(row => attached.get(row) ?? [row]);
   if (!grouped.size) return rows;
   const others = rows.filter(row => !grouped.has(row)), result: T[] = [];
   let next = 0;

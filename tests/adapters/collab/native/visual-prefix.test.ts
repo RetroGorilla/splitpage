@@ -220,6 +220,32 @@ function setup(t: TestContext, reverse: boolean, words: string[], glue?: string,
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const end of [1, 2]) check(`A middle Visual stays above the neighbour after a peer moves the owner of a ${end}-letter prefix`, t => {
+    const [a, b] = setup(t, rev, ["abc", "keep", "ghi"]);
+    assign(a, "A", end, "Desk");
+    written(b.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "C" }));
+    assert.deepEqual(exchange(a, b), [["abc".slice(0, end), "Desk"], ["abc".slice(end), ""], ["keep", ""], ["ghi", ""]]);
+    written(a.commands.joinRow("A", "Desk1", " "));
+    const before = [["abc".slice(0, end) + " " + "abc".slice(end), "Desk"], ["keep", ""], ["ghi", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "Desk1", end + 1, "Next", 1);
+    const first = [["a", "Desk"], ["abc".slice(1, end) + " ", "Next"]];
+    const tail = ["abc".slice(end), ""];
+    const after = [...first, tail, ["keep", ""], ["ghi", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "Next2" }], { kind: "beat", id: "C" }));
+    assert.deepEqual(exchange(a, b), [...first, ["keep", ""], tail, ["ghi", ""]]);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.moveBlocks([{ kind: "beat", id: "Next1" }], null));
+    assert.deepEqual(exchange(a, b), [first[0], tail, ["keep", ""], ["ghi", ""], first[1]]);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const enter of [false, true]) check(`A ${enter ? "split" : "Visual"} above a rejoined peer row leaves its Visuals together`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
     written(a.commands.joinRow("B", "A", " "));
