@@ -8,6 +8,7 @@ export interface GlideMotion {
 }
 
 export const GLIDE_EASING = "cubic-bezier(0.16, 1, 0.3, 1)";
+export const FLOW_STAGE_ID = "flow-stage";
 
 export function prefersReducedMotion(window: Window): boolean {
   try {
