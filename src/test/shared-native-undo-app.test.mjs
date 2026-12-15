@@ -140,8 +140,8 @@ function assignWriterVisual(text) {
   document.querySelector(".wr-flow-visual-close").click();
 }
 
-for (const shared of [false, true]) test("Writer: rejoin after nested Visuals keeps the following split rows intact, shared=" + shared, async t => {
-  const rows = ["abc", "def", "ghi"].map((audioText, i) => ({ id: "r" + (i + 1), audioText }));
+async function nestedVisuals(t, shared, words) {
+  const rows = words.map((audioText, i) => ({ id: "r" + (i + 1), audioText }));
   if (shared) await enter(t, rows, undefined, undefined, true);
   else adoptReplacement(migrateRows({ schema: 2, title: "Split", rows }));
   const view = writer(t);
@@ -159,6 +159,11 @@ for (const shared of [false, true]) test("Writer: rejoin after nested Visuals ke
     assert.deepEqual(app.rows.map(row => [row.audioText, row.visualText || ""]), expected);
     if (shared) assert.deepEqual(app, peer);
   };
+  return { view, select, join, check };
+}
+
+for (const shared of [false, true]) test("Writer: rejoin after nested Visuals keeps the following split rows intact, shared=" + shared, async t => {
+  const { view, select, join, check } = await nestedVisuals(t, shared, ["abc", "def", "ghi"]);
   await join(1);
   await join(1);
   check([["abc def ghi", ""]]);
@@ -177,6 +182,70 @@ for (const shared of [false, true]) test("Writer: rejoin after nested Visuals ke
   const tail = [["e", ""], ["f ghi", ""]];
   const before = [["a", "Right"], ["b", "Left"], ["c d", ""], ...tail];
   const after = [["a", "Right"], ["b c d", "Left"], ...tail];
+  check(before);
+  const id = hook.read().app.rows[1].id;
+  await join(2);
+  check(after);
+  assert.deepEqual(view.at(), [id, 2, 2]);
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  check(before);
+  assert.equal(press(root(), "y"), true);
+  await flushed();
+  check(after);
+  assert.deepEqual(view.at(), [id, 2, 2]);
+});
+
+for (const shared of [false, true]) for (const from of [0, 1]) test(`Writer: a nested Visual from ${from} stays above its rejoined owner, shared=${shared}`, async t => {
+  const { view, select, join, check } = await nestedVisuals(t, shared, ["def", "abc"]);
+  select(0, 0, 2);
+  assignWriterVisual("Desk");
+  await join(2);
+  select(1, 2, 4);
+  assignWriterVisual("Lamp");
+  await join(1);
+  const tail = [["ab", "Lamp"], ["c", ""]];
+  check([["de f ", "Desk"], ...tail]);
+  select(0, 0, 4);
+  assignWriterVisual("First");
+  await flushed();
+  const before = [["de f", "First"], [" ", "Desk"], ...tail];
+  const upper = from === 0 ? [["de", "Next"], [" f", "First"]] : [["d", "First"], ["e", "Next"], [" f", ""]];
+  const after = [...upper, [" ", "Desk"], ...tail];
+  check(before);
+  const id = hook.read().app.rows[0].id;
+  select(0, 2, from);
+  assignWriterVisual("Next");
+  await flushed();
+  check(after);
+  root().focus();
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  check(before);
+  assert.deepEqual(view.at(), [id, 2, from]);
+  assert.equal(press(root(), "y"), true);
+  await flushed();
+  check(after);
+});
+
+for (const shared of [false, true]) test("Writer: rejoining two nested Visuals keeps both spaces and the following row, shared=" + shared, async t => {
+  const { view, select, join, check } = await nestedVisuals(t, shared, ["abc", "def", "ghi"]);
+  await join(2);
+  await join(1);
+  select(0, 1);
+  markdownEnter();
+  await flushed();
+  select(1, 0, 2);
+  assignWriterVisual("Desk");
+  await join(2);
+  select(1, 4);
+  markdownEnter();
+  await flushed();
+  select(1, 0, 1);
+  assignWriterVisual("Lamp");
+  await flushed();
+  const before = [["a", ""], ["b", "Lamp"], ["c  ", "Desk"], ["def ghi", ""]];
+  const after = [["a", ""], ["b c  ", "Lamp<br>Desk"], ["def ghi", ""]];
   check(before);
   const id = hook.read().app.rows[1].id;
   await join(2);

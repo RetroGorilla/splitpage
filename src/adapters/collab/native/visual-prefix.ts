@@ -156,6 +156,31 @@ function placeDividedChains<T extends Positioned>(roots: NativeRoots, chains: Se
   }
 }
 
+function assembleAdjacentChains<T extends Positioned>(rows: T[], positions: Map<T, number>, chains: Map<T, Chain<T>>) {
+  for (const part of chains.keys()) {
+    const at = positions.get(part);
+    if (at === undefined) continue;
+    const previous = rows[at - 1];
+    if (previous && chains.has(previous)) continue;
+    const ordered: T[] = [];
+    let end = at;
+    for (; end < rows.length; end++) {
+      const row = rows[end], chain = row && chains.get(row);
+      if (!chain) break;
+      if (chain[0] === row) for (const member of chain) ordered.push(member);
+    }
+    // why: a move can interrupt a stored join. Only assemble whole chains inside the same uninterrupted run.
+    if (ordered.length !== end - at || ordered.some(member => {
+      const index = positions.get(member);
+      return index === undefined || index < at || index >= end;
+    })) continue;
+    ordered.forEach((row, i) => {
+      rows[at + i] = row;
+      positions.set(row, at + i);
+    });
+  }
+}
+
 function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: readonly T[], rows: T[],
   divided: DividedVisual<T>[], parents: Map<T, string>, beats: Map<string, T>): T[] {
   if (!divided.length) return rows;
@@ -181,11 +206,20 @@ function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: read
     }
   }
   for (const group of candidates) {
-    if (shared.has(group)) continue;
     const { root, members, split } = group;
     const parts = [...members];
     const chains = joinedChains(roots, parts, false);
     if (!chains) continue;
+    // why: a nested rejoin can share members with another Visual or continue beyond this group.
+    // Moving the group back to its original ranks can split that join or put a later assignment below its owner.
+    if (shared.has(group) || parts.some(row => {
+      const at = positions.get(row), below = at === undefined ? undefined : rows[at + 1];
+      return below && !members.has(below) && below.block.kind === "b" &&
+        nativeJoinOf(roots.beats.get(below.block.id))?.into === row.block.id;
+    })) {
+      assembleAdjacentChains(rows, positions, chains);
+      continue;
+    }
     const unique = new Set(chains.values());
     if (!split && ![...unique].some(chain => {
       const head = chain[0], prefix = visualPrefixOf(roots.beats.get(head.block.id)?.get(VISUAL_PREFIX));
