@@ -1953,6 +1953,14 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       insert = sliceCell(next, offset, offset + added);
       landing = broken?.pos ?? offset + added;
     }
+    // why: replacing identical runs would give them new identities and undo a peer's concurrent deletion.
+    if (edit.kind === "paste" && !pictures && !videos && !consume && offset < endOffset &&
+      cellLength(insert) === endOffset - offset && sameCell(sliceCell(model, offset, endOffset), insert)) {
+      native.endTypingGroup();
+      const fresh = surface.cell(beat);
+      if (fresh) surface.place(fresh, beat, landing, landing, false);
+      return;
+    }
     if (selected.joined || pictures || videos) {
       const field = before.target.cell === "visual" ? "visualText" : "audioText";
       const original = selected.joined ?? backward ?? range ?? before;

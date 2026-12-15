@@ -1080,6 +1080,127 @@ for (const field of ["visualText", "audioText"]) for (const fromWriter of [false
   });
 }
 
+for (const shared of [false, true]) test("An identical paste over a join leaves the Writer cut next to undo, shared=" + shared, async t => {
+  if (shared) {
+    await enter(t, ["abc", "def", "ghi", "jkl"].map((audioText, i) => ({ id: "r" + (i + 1), audioText })), native => {
+      assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written");
+      assert.equal(native.commands.joinRow("r4", "r3", " / ").kind, "written");
+    }, undefined, true);
+  } else adoptReplacement(migrateRows({ schema: 2, title: "Slashes", rows: [
+    { id: "r1", audioText: "abc / def" }, { id: "r3", audioText: "ghi / jkl" }
+  ] }));
+  const { clipboard, transfer } = visualClipboard();
+  const view = writer(t);
+  view.caret("r1", 5, 4);
+  transfer(root(), "cut");
+  assert.equal(clipboard.get("text/plain"), "/");
+  await flushed();
+  assert.equal(app(), "abc  def");
+  writerControls().closeWriter();
+  const target = cell("r3");
+  target.focus();
+  const start = posToDom(target, 5), end = posToDom(target, 4);
+  document.getSelection().setBaseAndExtent(start.node, start.offset, end.node, end.offset);
+  const before = hook.read().app;
+  const bytes = shared && hook.snapshot();
+  transfer(target, "paste");
+  await flushed();
+  assert.deepEqual(hook.read().app, before);
+  if (shared) assert.deepEqual(hook.snapshot(), bytes);
+  assert.deepEqual(views.Split.at(null, "r3"), ["r3", 5, 5]);
+  for (const key of ["z", "y"]) {
+    assert.equal(press(document.activeElement, key), true);
+    await flushed();
+    const undo = key === "z";
+    const { app, peer } = hook.read();
+    assert.deepEqual(app.rows.map(r => r.audioText), [undo ? "abc / def" : "abc  def", "ghi / jkl"]);
+    const range = readSelection(cell(), document.getSelection());
+    assert.equal(document.activeElement, cell());
+    assert.deepEqual([range.anchor, range.head], undo ? [5, shared ? 4 : 5] : [4, 4]);
+    if (shared) {
+      assert.deepEqual(peer, app);
+      assert.deepEqual(hook.nativePeer.freshSnapshot("peer"), app);
+    }
+  }
+  if (shared) {
+    assert.equal(hook.nativePeer.unjoin("r4").kind, "written");
+    await flushed();
+    assert.deepEqual(hook.read().app.rows.map(r => r.audioText), ["abc  def", "ghi", "jkl"]);
+    assert.equal(hook.nativePeer.join("r4", "r3", " ").kind, "written");
+    await flushed();
+    assert.deepEqual(hook.read().app.rows.map(r => r.audioText), ["abc  def", "ghi jkl"]);
+    assert.deepEqual(hook.nativePeer.freshSnapshot("peer"), hook.read().app);
+  }
+});
+
+for (const [name, surface] of Object.entries(views)) {
+  test(name + ": pasting the selected words across a join preserves a concurrent deletion", async t => {
+    const show = await enter(t, [{ id: "r1", audioText: "abc" }, { id: "r2", audioText: "def" }], joined, undefined, true);
+    const view = surface.open(t);
+    surface.caret(view, "r1", 2, 5);
+    hook.nativePeer.hold("updates");
+    assert.equal(hook.nativePeer.delete("r2", 1, 2).kind, "written");
+    assert.equal(peer(), "abc ef");
+    const before = hook.snapshot();
+    assert.equal(pastePlain(surface.surface("r1"), "c d"), true);
+    await flushed();
+    assert.deepEqual(surface.at(view), ["r1", 5, 5]);
+    assert.equal(app(), "abc def");
+    const after = hook.snapshot();
+    hook.nativePeer.deliver();
+    await flushed();
+    assert.equal(app(), "abc ef");
+    assert.deepEqual(after, before);
+    assert.deepEqual(hook.nativePeer.freshSnapshot("peer"), hook.read().app);
+    for (const [command, text] of [["undoPeer", "abc def"], ["redoPeer", "abc ef"]]) {
+      assert.equal(hook.nativePeer[command]().kind, "written");
+      await flushed();
+      assert.equal(app(), text);
+      assert.deepEqual(hook.read().peer, hook.read().app);
+    }
+    assert.equal(show.mock.callCount(), 0);
+  });
+
+  test(name + ": pasting an identical word within a joined member keeps Redo available", async t => {
+    await enter(t, [{ id: "r1", audioText: "abc" }, { id: "r2", audioText: "def" }], joined, undefined, true);
+    const view = surface.open(t);
+    surface.caret(view, "r1", 0);
+    const target = () => surface.surface("r1");
+    assert.equal(pastePlain(target(), "X"), true);
+    await flushed();
+    assert.equal(app(), "Xabc def");
+    assert.equal(press(target(), "z"), true);
+    await flushed();
+    assert.equal(app(), "abc def");
+    surface.caret(view, "r1", 4, 7);
+    const before = hook.snapshot();
+    assert.equal(pastePlain(target(), "def"), true);
+    await flushed();
+    assert.deepEqual(surface.at(view), ["r1", 7, 7]);
+    assert.deepEqual(hook.snapshot(), before);
+    assert.equal(press(target(), "y"), true);
+    await flushed();
+    assert.deepEqual([app(), peer()], ["Xabc def", "Xabc def"]);
+    assert.deepEqual(surface.at(view), ["r1", 1, 1]);
+  });
+}
+
+test("Split: pasting the same joined words with different marks remains undoable", async t => {
+  await enter(t, [{ id: "r1", audioText: "abc" }, { id: "r2", audioText: "def" }], joined, undefined, true);
+  views.Split.caret(null, "r1", 2, 5);
+  const { clipboard, transfer } = visualClipboard();
+  clipboard.set("text/plain", "c d");
+  clipboard.set("text/html", "<strong>c d</strong>");
+  transfer(cell(), "paste");
+  for (const key of [null, "z", "y"]) {
+    if (key) assert.equal(press(cell(), key), true);
+    await flushed();
+    assert.equal(app(), key === "z" ? "abc def" : "ab<strong>c d</strong>ef");
+    assert.deepEqual(views.Split.at(), ["r1", key === "z" ? 2 : 5, 5]);
+    assert.deepEqual(hook.read().peer, hook.read().app);
+  }
+});
+
 for (const backward of [true, false]) for (const across of [true, false]) {
   test("Split Audio copy while typing preserves selection " + JSON.stringify({ backward, across }), async t => {
     const rows = across ? [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }]
