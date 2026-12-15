@@ -162,6 +162,42 @@ async function nestedVisuals(t, shared, words) {
   return { view, select, join, check };
 }
 
+for (const shared of [false, true]) test("Writer: Enter inside nested rejoined Visuals preserves both spaces, shared=" + shared, async t => {
+  const { view, select, join, check } = await nestedVisuals(t, shared, ["abc", "def"]);
+  const first = async label => {
+    select(0, 0, 1);
+    assignWriterVisual(label);
+    await flushed();
+  };
+  await first("First");
+  select(0, 0);
+  assert.equal(press(root(), "ArrowDown", { altKey: true, ctrlKey: false }), true);
+  await flushed();
+  await first("Desk");
+  await join(2);
+  await join(1);
+  await first("Top");
+  await join(1);
+  const visual = "Top<br>Desk<br>First", before = [["b  c a", visual], ["def", ""]];
+  check(before);
+  const id = hook.read().app.rows[0].id;
+  select(0, 1);
+  markdownEnter();
+  await flushed();
+  const after = [["b", visual], ["  c a", ""], ["def", ""]];
+  check(after);
+  const tail = hook.read().app.rows[1].id;
+  assert.deepEqual(view.at(), [tail, 0, 0]);
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  check(before);
+  assert.deepEqual(view.at(), [id, 1, 1]);
+  assert.equal(press(root(), "y"), true);
+  await flushed();
+  check(after);
+  assert.deepEqual(view.at(), [tail, 0, 0]);
+});
+
 for (const shared of [false, true]) test("Writer: rejoin after nested Visuals keeps the following split rows intact, shared=" + shared, async t => {
   const { view, select, join, check } = await nestedVisuals(t, shared, ["abc", "def", "ghi"]);
   await join(1);

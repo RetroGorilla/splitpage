@@ -69,7 +69,7 @@ import { writerEditPlan } from "./native-writer-edit.ts";
 
 interface NativeInputPorts {
   readonly preparePictures?: NativeEditorRecords["preparePictures"];
-  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "usesInlineJoins" | "captureJoinedRange" | "captureTagMentions" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState">;
+  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "readRow" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "usesInlineJoins" | "captureJoinedRange" | "captureTagMentions" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState">;
   readonly session: Pick<SharedDocumentSession, "admit" | "refuse" | "run" | "subscribe">;
   readonly editAttribution: () => NativeEditStamp;
   readonly now?: () => number;
@@ -1459,6 +1459,15 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       caret.beat, caret.html ?? "", caret.offset, caret.endOffset, editAttribution())
       : caret.range ? native.commands.deleteAndSplit.withSelection(caret.backward ?? caret.range, caret.range)
       : native.commands.splitRow.withSelection(caret.before, caret.before);
+    // why: after nested rejoins a member can span multiple text ranges. The single-span split refuses
+    // before writing, but the Writer plan can split those ranges at the same validated selection.
+    if (writer && !visual && caret.offset === caret.endOffset && step.result.kind === "refused" &&
+        step.result.reason === "range" && native.usesInlineJoins() &&
+        (native.readRow(caret.beat)?.members.length ?? 0) > 1) {
+      const point = beatPos(caret.beat, caret.offset), range = { anchor: point, head: point };
+      applyWriterFlow(range, (doc, ports) => enterAt(doc, range, ports));
+      return;
+    }
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
     const beat = step.result.created;

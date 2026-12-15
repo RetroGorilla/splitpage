@@ -38,8 +38,9 @@ The mounted comparisons in [shared-native-undo-app.test.mjs](../../src/test/shar
 - [Joined narration on upgraded copies](join-upgrade.md#writer-visuals-on-upgraded-copies) lists the cases where an edit is still refused. Replica agreement alone cannot establish that the words and Visuals stayed in the intended order.
 - Join `def` and `ghi`, split after the `d`, rejoin, then join to `abc`. Assign one Visual to `b` and another to ` d ` by dragging backwards. Expect `a`, `b`, `c`, ` d `, `ef ghi`. Undo must return to the backward selection. Redo must select the second assignment including both spaces.
 - Have one editor rejoin a split while a second divides its lower row. Assigning a Visual above the second split should leave the lower row intact, including its separators. Repeat after moving a Visual and having a peer move the original beat. Check both replicas, a reopened copy and both directions of history.
+- Start with `abc` and `def` in Writer. Assign a Visual to `a`, move it below `bc` and assign a Visual to `b`. Join `a` to `c`, then join `c a` to `b`. Assign another Visual to `b` and rejoin. Press Enter after `b` in `b  c a`. Both spaces belong at the start of the next row. All three Visuals stay on `b`. Undo returns the caret to offset 1 and Redo places it at offset 0 in the second row.
+- After concurrent Visual assignments on a joined row, check every row before and after joining the last two beats. The earlier paragraphs must retain their text, Visuals and order. Repeat after one editor undoes an overlapping assignment and the other splits its remainder.
 - Switch between Split, Writer and the prompter with a peer caret or selection visible. Its overlay must follow the text as the stage moves and stay aligned once the transition finishes.
-
 - On an upgraded copy, insert a blank between beats while a peer joins those beats. Writer Enter on the blank must start a paragraph at the following beat and place the caret at offset 0. Undo restores the blank and the interrupted join. Removing the blank with the row removal command then reconnects that join.
 
 ## Differences still under review
