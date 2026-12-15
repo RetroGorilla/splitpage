@@ -595,6 +595,42 @@ const views = {
   }
 };
 
+for (const [view, type, field] of [
+  ["Split", "drop", "audioText"], ["Split", "drop", "visualText"],
+  ["Split", "paste", "visualText"], ["Writer", "paste", "visualText"]
+]) test(view + " " + field + " " + type + " follows standalone link cleanup through replay", async t => {
+  const rows = [{ id: "r1", audioText: "One", visualText: "Old" }, { id: "r2", audioText: "Two", visualText: "New" }];
+  const href = "https://example.org/clip?utm_source=mail&amp;x=1#part";
+  const linked = url => '<a href="' + url + '" target="_blank" rel="noopener"><strong>XY</strong></a>';
+  const original = field === "audioText" ? "One Two" : "Old<br>New";
+  const expected = original.slice(0, 1) + linked(view === "Split" && type === "paste" ? href.replace("utm_source=mail&amp;", "") : href) + original.slice(1);
+  const saved = document.caretRangeFromPoint;
+  t.after(() => { document.caretRangeFromPoint = saved; });
+  for (const shared of [false, true]) {
+    if (shared) await enter(t, rows, joined, undefined, true);
+    else adoptReplacement(migrateRows({ schema: 2, title: "Links", rows: [{ id: "r1", audioText: "One Two", visualText: "Old<br>New" }] }));
+    if (view === "Writer") writer(t).flow.openVisual("r1");
+    const target = document.querySelector(view === "Writer" ? ".wr-flow-visual-text" :
+      '#rows .cell-editable[data-id="r1"][data-field="' + field + '"]');
+    target.focus();
+    setCellSelection(target, 1, 1);
+    document.caretRangeFromPoint = () => document.getSelection().getRangeAt(0).cloneRange();
+    const event = new window.Event(type, { bubbles: true, cancelable: true });
+    const data = { "text/html": linked(href), "text/plain": "XY" };
+    Object.defineProperty(event, type === "drop" ? "dataTransfer" : "clipboardData", {
+      value: { files: [], types: Object.keys(data), getData: key => data[key] ?? "" }
+    });
+    assert.equal(target.dispatchEvent(event), false);
+    for (const [key, html] of [["", expected], ["z", original], ["y", expected]]) {
+      if (key) assert.equal(press(document.activeElement, key), true);
+      await flushed();
+      assert.equal(hook.read().app.rows[0][field], html);
+      if (shared) assert.deepEqual(hook.read().peer, hook.read().app);
+    }
+    if (view === "Writer") writerControls().closeWriter();
+  }
+});
+
 for (const backward of [true, false]) for (const across of [true, false]) {
   test("Split Audio copy while typing preserves selection " + JSON.stringify({ backward, across }), async t => {
     const rows = across ? [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }]

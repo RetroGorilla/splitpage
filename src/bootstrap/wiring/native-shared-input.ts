@@ -1896,7 +1896,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   function inlineText(cell: Element, edit: { kind: "line" } | { kind: "cut"; data: DataTransfer } |
-    { kind: "paste"; text: string; html: string; pictures?: NativeWriterEdit["pastedPictures"]; revision?: number; videoLinks?: boolean }): void {
+    { kind: "paste"; text: string; html: string; pictures?: NativeWriterEdit["pastedPictures"]; revision?: number; videoLinks?: boolean; drop?: boolean }): void {
     const line = edit.kind === "line";
     const plain = edit.kind === "paste" && edit.videoLinks && !edit.html ? videoLinksInText(edit.text) : null;
     const text = line ? "\n" : edit.kind === "paste" ? plain?.text ?? edit.text : "";
@@ -1931,7 +1931,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (edit.kind === "paste" && edit.html && surface !== writerNarration) {
       const got = readSharedCellPaste(edit.html, text, cell, offset, endOffset, deleteRange(model, offset, endOffset),
         before.target.cell === "visual" ? "visualText" : "audioText", beat, native.document, cutNonce,
-        { pictures: !!pictures, videoLinks: !!edit.videoLinks });
+        { pictures: !!pictures, videoLinks: !!edit.videoLinks, drop: !!edit.drop });
       if (!got) { refuseCommand(UNSUPPORTED); return; }
       insert = got.runs;
       landing = got.end;
@@ -3047,7 +3047,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if ((text || rich && !writer) && !(draft?.composing && rich)) {
           const html = rich && !writer ? data.getData("text/html") : "";
           const videoLinks = !drop && !writer && !data?.files?.length && !!target.closest("#rows");
-          inlineText(target, { kind: "paste", text, html, videoLinks });
+          inlineText(target, { kind: "paste", text, html, videoLinks, drop });
           return;
         }
       }
