@@ -914,6 +914,68 @@ for (const shared of [false, true]) for (const fromWriter of [false, true]) {
   });
 }
 
+for (const fromWriter of [false, true]) {
+  test("Undo restores a cut link beside a narration comment across views, from Writer " + fromWriter, async t => {
+    const link = '<a href="https://e.test/x" target="_blank" rel="noopener"><strong>de</strong></a>';
+    const lead = 'A<span class="cmt-anchor" data-cmt="c1">bc</span>';
+    const source = fromWriter ? views.Writer : views.Split, target = fromWriter ? views.Split : views.Writer;
+    async function run(shared) {
+      const rows = shared ? [{ id: "r1", audioText: lead }, { id: "r2", audioText: link + "F" }]
+        : [{ id: "r1", audioText: lead + link + "F" }];
+      const doc = migrateRows({ schema: 2, title: "Cut link", paragraphsDecided: true, rows,
+        comments: [{ id: "c1", rowId: "r1", field: "audioText", anchorId: "c1", body: "Check", quotedText: "bc",
+          author: "Ann", createdAt: "2026-11-13T10:00:00.000Z", resolved: false, replies: [] }]
+      });
+      adoptReplacement(doc);
+      if (shared) {
+        const bytes = nativeBytes(doc, native => assert.equal(native.commands.joinRow("r2", "r1", "").kind, "written"));
+        assert.deepEqual(await hook.enterFrom(convertJoinHead(bytes).state), { ok: true });
+        t.after(cleanSession);
+      }
+      const { clipboard, transfer } = visualClipboard();
+      let view = source.open(t);
+      const check = async (expected, selection) => {
+        await flushed();
+        const current = hook.read();
+        assert.equal(app(), expected);
+        assert.equal(app().match(/data-cmt="c1"/g)?.length, 1);
+        assert.deepEqual(current.app.comments.map(c => [c.rowId, c.anchorId, c.body]), [["r1", "c1", "Check"]]);
+        if (shared) assert.deepEqual(current.app, current.peer);
+        assert.deepEqual(views.Split.at(null) ?? views.Writer.at(view), ["r1", ...selection]);
+      };
+      source.caret(view, "r1", 3, 5);
+      assert.equal(app(), lead + link + "F");
+      transfer(source.surface("r1"), "cut");
+      assert.equal(clipboard.get("text/plain"), "de");
+      if (fromWriter) assert.equal(JSON.parse(clipboard.get("application/x-splitpage-flow")).beats.rows[0].audioText, link);
+      else assert.ok(clipboard.get("text/html").includes(link));
+      await check(lead + "F", [3, 3]);
+      if (fromWriter) writerControls().closeWriter();
+      else view = writer(t);
+      target.caret(view, "r1", 3);
+      transfer(target.surface("r1"), "paste");
+      const pasted = app();
+      assert.ok(pasted.startsWith(lead));
+      assert.equal(target.host("r1").textContent, "AbcdeF");
+      await check(pasted, [5, 5]);
+      const step = async (key, text, selection) => {
+        assert.equal(press(document.activeElement, key), true);
+        await check(text, selection);
+      };
+      await step("z", lead + "F", [3, 3]);
+      // why: standalone closes Writer at its history boundary before undoing the Split cut.
+      if (!shared && !fromWriter) await step("z", lead + "F", [3, 3]);
+      await step("z", lead + link + "F", shared ? [3, 5] : [5, 5]);
+      await step("y", lead + "F", [3, 3]);
+      await step("y", pasted, [5, 5]);
+      writerControls().closeWriter();
+      return pasted;
+    }
+    const standalone = await run(false);
+    assert.equal(await run(true), standalone);
+  });
+}
+
 for (const backward of [true, false]) for (const across of [true, false]) {
   test("Split Audio copy while typing preserves selection " + JSON.stringify({ backward, across }), async t => {
     const rows = across ? [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }]
