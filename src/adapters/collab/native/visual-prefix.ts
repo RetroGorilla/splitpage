@@ -109,9 +109,12 @@ function placeDividedChains<T extends Positioned>(roots: NativeRoots, chains: Se
     if (siblings.length > 1) {
       // why: splitting the upper row again can put its new tail before an older tail in the same rank.
       const origin = new Map<Chain<T>, number>();
+      // why: a later Visual can leave a marker between the original source and a tail that already existed.
+      const sources = [...parent.entries()].filter(([, row]) =>
+        visualPrefixOf(roots.beats.get(row.block.id)?.get(VISUAL_PREFIX))?.owner !== root);
       for (const chain of siblings) {
         let nearest = -1;
-        for (const [i, row] of parent.entries()) if (row.index < chain[0].index && row.index > nearest) {
+        for (const [i, row] of sources) if (row.index < chain[0].index && row.index > nearest) {
           nearest = row.index;
           origin.set(chain, i);
         }

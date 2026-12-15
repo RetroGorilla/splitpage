@@ -220,6 +220,24 @@ function setup(t: TestContext, reverse: boolean, words: string[], glue?: string,
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  check("A later Visual on the first letter keeps both tails of an earlier middle assignment in order", t => {
+    const [a, b] = setup(t, rev, ["abc", "def"], " / ");
+    assign(b, "A", 8, "Desk");
+    const end = b.narrationCaret("Desk1", 8);
+    assert.ok(end);
+    written(b.commands.joinRow("A", end.beat, " "));
+    assert.deepEqual(exchange(a, b), [["abc / de f", "Desk"]]);
+    assign(a, "Desk1", 4, "Lamp", 2);
+    const before = [["ab", "Desk"], ["c ", "Lamp"], ["/ de f", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "Desk1", 1, "New");
+    const after = [["a", "New"], ["b", "Desk"], ["c ", "Lamp"], ["/ de f", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const from of [1, 2]) check(`A cut from ${from} in the second rejoined Visual stays below the first`, t => {
     const [a, b] = setup(t, rev, ["abcdef"]);
     assign(a, "A", 1, "First");
