@@ -2164,6 +2164,32 @@ for (const rev of [false, true]) {
     written(a.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  for (const moved of [false, true]) check(`Rejoining a split keeps its later Visual below it, moved=${moved}`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi", ""], " / ");
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "A", 4, "First");
+    const into = a.readRow("First1")?.members.at(-1);
+    assert.ok(into);
+    written(a.commands.joinRow("A", into, ""));
+    assign(a, "First1", 4, "Mid", 2);
+    if (moved) written(a.commands.moveBlocks([{ kind: "beat", id: "First1" }], { kind: "beat", id: "D" }));
+    assign(a, "Mid2", 5, "Last", 4);
+    const first = ["ab", "First"], rest = [["f", "Last"], [" ghi", ""]];
+    const rows = (...middle: string[][]) => [
+      ...moved ? [] : [first], ...middle, ...rest, ...moved ? [first] : [], ["", ""],
+    ];
+    const before = rows(["c ", "Mid"], ["/ de", ""]);
+    assert.deepEqual(exchange(a, b), before);
+    const tail = b.readRow("Mid1")?.members.at(-1);
+    assert.ok(tail);
+    written(b.commands.joinRow("Mid2", tail, ""));
+    const after = rows(["c / de", "Mid"]);
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const [start, end] of [[1, 2], [3, 4], [5, 9]] as const) {
     check(`Assigning ${start} to ${end} inside a twice rejoined Visual keeps the selected words in order`, t => {
       const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");

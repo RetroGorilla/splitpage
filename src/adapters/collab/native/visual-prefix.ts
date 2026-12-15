@@ -95,19 +95,23 @@ function previousPrefix(roots: VisualRoots, prefix: NativeVisualPrefix) {
 
 function placeDividedChains<T extends Positioned>(roots: VisualRoots, chains: Set<Chain<T>>,
   root: string, split: boolean, order: Map<T, number>, ranked: readonly T[], placed: Map<T, T[]>) {
-  const byHead = new Map<string, Chain<T>>(), anchors = new Map<Chain<T>, T>();
+  const byMember = new Map<string, Chain<T>>(), anchors = new Map<Chain<T>, T>();
+  const byHead = (id: string) => {
+    const chain = byMember.get(id);
+    return chain?.[0].block.id === id ? chain : undefined;
+  };
   const index = (row: T) => order.get(row) ?? -1;
   // why: a rejoin starts at its earliest ranked member. A split tail ends at the boundary it inherited.
   // Moving either row must not rewrite its sibling's ranks, since a peer can be moving that sibling too.
   for (const chain of chains) {
     const head = chain[0];
-    byHead.set(head.block.id, chain);
+    for (const member of chain) byMember.set(member.block.id, chain);
     const at = !split ? head : head.block.id === root
       ? chain.reduce((a, b) => index(a) < index(b) ? a : b)
       : chain.at(-1) ?? head;
     anchors.set(chain, at);
   }
-  const parent = byHead.get(root);
+  const parent = byHead(root);
   let onlySplit: Chain<T> | undefined;
   if (parent && split) {
     const ranks = new Set(parent.map(row => row.rank));
@@ -157,9 +161,13 @@ function placeDividedChains<T extends Positioned>(roots: VisualRoots, chains: Se
     const record = roots.beats.get(chain[0].block.id);
     const from = record?.get(SPLIT_FROM), sources = record?.get(SPLIT_SOURCE);
     if (typeof from !== "string" || from === root || !Array.isArray(sources)) continue;
-    const owner = byHead.get(from), end = owner && anchors.get(owner);
+    const owner = byMember.get(from), end = owner && anchors.get(owner);
     if (!owner || !end || owner.at(-1) !== end || index(end) <= index(at) ||
         !owner.some(part => part.rank === chain[0].rank && index(part) + 1 === index(chain[0]))) continue;
+    // why: a join above the split changes the head. The original source must still sit beside
+    // the split and its own tail must be one of the inherited boundaries.
+    if (owner[0].block.id !== from && (ranked[index(chain[0]) - 1]?.block.id !== from ||
+        !sources.includes(end.block.id) || nativeJoinOf(roots.beats.get(end.block.id))?.into !== from)) continue;
     anchors.set(chain, end);
     anchors.set(owner, at);
   }
@@ -192,7 +200,7 @@ function placeDividedChains<T extends Positioned>(roots: VisualRoots, chains: Se
     const head = chain[0], prefix = visualPrefixOf(roots.beats.get(head.block.id)?.get(VISUAL_PREFIX));
     if (prefix?.kind !== "start") continue;
     // why: after a rejoin and split, the owner of an earlier Visual may be inside the upper row.
-    const owner = byHead.get(prefix.owner) ??
+    const owner = byHead(prefix.owner) ??
       (split && parent !== chain && parent?.some(row => row.block.id === prefix.owner) ? parent : undefined);
     const target = owner && anchors.get(owner);
     if (!owner || !target || !owner.some(row => row.rank === head.rank)) continue;
@@ -218,7 +226,7 @@ function placeDividedChains<T extends Positioned>(roots: VisualRoots, chains: Se
     // why: a selection inside a rejoined Visual starts after that Visual's own predecessor.
     const outer = split && prefix.owner === root ? visualPrefixOf(roots.beats.get(root)?.get(VISUAL_PREFIX)) : null;
     const previous = previousPrefix(roots, prefix) ?? (outer?.kind === "start" ? previousPrefix(roots, outer) : null);
-    const last = previous && byHead.get(previous)?.at(-1);
+    const last = previous && byHead(previous)?.at(-1);
     const slot = last ? after.indexOf(last) + 1 : 0;
     placed.set(target, slot ? after.slice(0, slot).concat(before, after.slice(slot)) : before.concat(after));
     placed.delete(at);
