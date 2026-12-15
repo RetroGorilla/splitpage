@@ -1067,17 +1067,19 @@ function pendingAt(cellEl: Element, pos: number): PendingMarks["marks"] | null {
   return state.pendingMarks && state.pendingMarks.cell === cellEl && state.pendingMarks.pos === pos ? state.pendingMarks.marks : null;
 }
 
-export function marksForTyping(cellEl: Element, cell: readonly Run[], pos: number): Marks {
-  const m = typingMarks(cell, pos);
+export function marksForTyping(cellEl: Element, cell: readonly Run[], pos: number, visual?: "split" | "writer"): Marks {
   const p = pendingAt(cellEl, pos);
+  // why: standalone Split applies a pending shortcut to the break. Writer toggles the next word's style.
+  const m = typingMarks(cell, pos, visual === "writer" || visual === "split" && !p);
   if (p) (Object.keys(p) as FormatMark[]).forEach(function (k) { if (p[k]) m[k] = true; else Reflect.deleteProperty(m, k); });
   return m;
 }
 
-export function togglePendingMark(cellEl: Element, cell: readonly Run[], pos: number, mark: FormatMark): void {
+export function togglePendingMark(cellEl: Element, cell: readonly Run[], pos: number, mark: FormatMark, writerVisual = false): void {
   const p = pendingAt(cellEl, pos) || {};
-  const on = !marksForTyping(cellEl, cell, pos)[mark];
-  if (on === !!typingMarks(cell, pos)[mark]) Reflect.deleteProperty(p, mark); else p[mark] = on;
+  const base = typingMarks(cell, pos, writerVisual);
+  const on = !(p[mark] ?? base[mark]);
+  if (on === !!base[mark]) Reflect.deleteProperty(p, mark); else p[mark] = on;
   state.pendingMarks = Object.keys(p).length ? { cell: cellEl, pos: pos, marks: p } : null;
 }
 

@@ -2470,6 +2470,40 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(hook.leave(), { ok: true });
   });
 
+  for (const [keys, split, writer] of [
+    ["", "<em><u>XYC</u></em>", "<em><u>XYC</u></em>"],
+    ["i", "<em>XY<u>C</u></em>", "<u>XY</u><em><u>C</u></em>"],
+    ["u", "<u>XY</u><em><u>C</u></em>", "<em>XY<u>C</u></em>"],
+    ["b", "<strong>XY</strong><em><u>C</u></em>", "<strong><em><u>XY</u></em></strong><em><u>C</u></em>"],
+    ["ii", "<em><u>XYC</u></em>", "<em><u>XYC</u></em>"]
+  ]) test(name + ": typing after a joined Visual break with " + (keys || "no shortcut"), async t => {
+    const first = "A<strong><em>B</em></strong>", second = "<em><u>C</u></em>D";
+    const show = await enter(t, [
+      { id: "r1", audioText: "One", visualText: first }, { id: "r2", audioText: "Two", visualText: second }
+    ], joined, undefined, true);
+    const view = kind.open(t);
+    if (name === "Writer") view.flow.openVisual("r1");
+    const visual = () => document.querySelector(name === "Writer" ? ".wr-flow-visual-text"
+      : '#rows .cell-editable[data-id="r1"][data-field="visualText"]');
+    visual().focus();
+    setCellSelection(visual(), 3);
+    for (const key of keys) assert.equal(press(visual(), key), true);
+    typeKeys(visual(), "X");
+    typeKeys(visual(), "Y");
+    const typed = (name === "Writer" ? writer : split) + "D";
+    for (const key of [null, "z", "y"]) {
+      if (key) assert.equal(press(visual(), key), true);
+      await flushed();
+      const { app, peer } = hook.read(), caret = key === "z" ? 3 : 5;
+      assert.deepEqual(app.rows.map(r => [r.audioText, r.visualText]), [["One Two", first + "<br>" + (key === "z" ? second : typed)]]);
+      assert.deepEqual(peer, app);
+      assert.deepEqual(hook.nativePeer.freshSnapshot("peer"), app);
+      assert.equal(document.activeElement, visual());
+      assert.deepEqual(cellSelection(visual()), { from: caret, to: caret });
+    }
+    assert.equal(show.mock.callCount(), 0);
+  });
+
   for (const line of [false, true]) test(name + ": " + (line ? "Shift+Enter" : "plain paste") + " replaces a selection after buffered typing", async t => {
     const show = await enter(t, [{ id: "r1", audioText: "Hello" }, { id: "r2", audioText: "World" }]);
     const view = kind.open(t);

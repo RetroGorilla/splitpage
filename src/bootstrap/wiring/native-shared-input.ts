@@ -775,9 +775,10 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const beat = cell.getAttribute("data-id") ?? "";
     const { from, to } = selection;
     const visual = visualTextSurface.cellAt(cell) === cell;
+    const visualMode = !visual ? undefined : cell.closest("#rows") ? "split" : "writer";
     const marks = !text && !composing ? {} : from !== to ? selectionMarks(cell, from, inputType)
       : (!visual && cell.closest("#writer-doc") && writerControls()?.writerFlowControl()?.takeTypingMarks(beat, from))
-        || marksForTyping(cell, scriptCellOf(cell.innerHTML), from);
+        || marksForTyping(cell, scriptCellOf(cell.innerHTML), from, visualMode);
     return { beat, cell, surface: visual ? visualTextSurface : narrationSurfaceOf(cell), field: visual ? "visualText" : "audioText",
       selection, composing, composition: composing, text,
       startsWord: inputType === "insertText" && from !== to,
@@ -1504,7 +1505,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const fresh = selected.surface.cell(selected.beat);
       if (selected.surface === writerNarration) writerControls()?.writerFlowControl()?.formatAtCaret(mark);
       else if (fresh && mark !== "dir" && mark !== "cue") {
-        togglePendingMark(fresh, scriptCellOf(selected.html ?? ""), selected.offset, mark);
+        togglePendingMark(fresh, scriptCellOf(selected.html ?? ""), selected.offset, mark, fresh.matches(".wr-flow-visual-text"));
         updateToolbarState(fresh);
       } else session.refuse(UNSUPPORTED);
       return;
