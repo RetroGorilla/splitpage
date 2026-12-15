@@ -1185,7 +1185,10 @@ export class NativeScriptReader {
   private emptyNarrationMember(members: readonly RowMember[]) {
     // why: typing into an empty remainder must follow its cut. The old start still belongs to the prefix above.
     if (members.length < 2 || !hasInlineJoins(this.roots.meta.doc)) return members[0];
-    return members.findLast(({ id }) => visualPrefixOf(this.roots.beats.get(id)?.get(VISUAL_PREFIX))?.kind === "cut") ?? members[0];
+    const cut = members.findLast(({ id }) => visualPrefixOf(this.roots.beats.get(id)?.get(VISUAL_PREFIX))?.kind === "cut");
+    if (cut) return cut;
+    const owned = (id: string) => (this.narration.get(id) ?? EMPTY_SPANS).some(ref => this.spanAt(ref)?.prefixBase);
+    return members[0] && owned(members[0].id) ? members.findLast(({ id }) => !owned(id)) ?? members[0] : members[0];
   }
 
   private visualMembersOnScreen(row: string) {
