@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { Command, DocumentView, Replay, Stamp } from "../../../src/application/session/document-session.ts";
 import { cellRuns, cellTextCommand } from "../../../src/application/commands/cell-text.ts";
-import { moveBeatCommand, swapBeatsCommand } from "../../../src/application/commands/rows.ts";
+import { moveBeatCommand, moveBeatsCommand, shiftBeatsCommand, swapBeatsCommand } from "../../../src/application/commands/rows.ts";
 import { addSceneCommand, moveSceneCommand, renameSceneCommand } from "../../../src/application/commands/scenes.ts";
 import { pasteBeatsCommand } from "../../../src/application/commands/beats.ts";
 import { importRowsCommand } from "../../../src/application/commands/import-rows.ts";
@@ -37,6 +37,8 @@ const asCommand = (task: Replay | Stamp): Command => ({ name: task.name, needs: 
 const factories: Record<string, (doc: DocumentView) => Command> = {
   cellTextCommand: () => cellTextCommand("R1", "audioText", cellRuns([{ text: "Changed", marks: {} }]), text),
   moveBeatCommand: () => moveBeatCommand("R1", "R2", true),
+  moveBeatsCommand: () => moveBeatsCommand(["R1"], "R2", true),
+  shiftBeatsCommand: () => shiftBeatsCommand(["R1"], 1),
   swapBeatsCommand: () => swapBeatsCommand("R1", 1),
   moveSceneCommand: () => moveSceneCommand("H1", "H2", true),
   addSceneCommand: () => addSceneCommand("R2", "H3", "New scene"),
@@ -74,7 +76,7 @@ for (const [builder] of refused) {
       const make = factories[builder]; assert.ok(make);
       const outcome = h.session.run(make(doc));
       assert.equal(outcome.kind, "rejected");
-      const move = ["moveBeatCommand", "swapBeatsCommand", "moveSceneCommand"].includes(builder);
+      const move = ["moveBeatCommand", "moveBeatsCommand", "shiftBeatsCommand", "swapBeatsCommand", "moveSceneCommand"].includes(builder);
       assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [[move ? SHARED_SESSION_DISABLED.moves : "This is not available in a shared session yet.", "warn"]]);
       assert.deepEqual(replica.port.project(), before);
       assert.deepEqual([h.undo, h.executed, h.published], [[], [], []]);
