@@ -397,6 +397,94 @@ test("A peer's empty split between two cuts leaves the remaining narration movab
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  function displacedCut(t: TestContext) {
+    const [a, b] = setup(t, rev, ["ghi"]);
+    assign(a, "A", 1, "One", 1);
+    assign(a, "One1", 1, "Two", 1);
+    exchange(a, b);
+    assign(a, "A", 1, "Blank", 1);
+    written(b.commands.joinRow("Two1", "One1", " "));
+    assign(b, "One1", 1, "Lamp");
+    exchange(a, b);
+    return [a, b] as const;
+  }
+
+  for (const action of ["Enter", "insert", "move"]) check("Append past a displaced Visual cut with " + action, t => {
+    const [a, b] = displacedCut(t);
+    const upper = [["g", ""], ["h", "Lamp"]], blank = ["", ""], lower = [" i", ""];
+    const before = [...upper, blank, lower];
+    assert.deepEqual(exchange(a, b), before);
+    const members = a.readRow("One1")?.members;
+    assert.equal(members?.length, 3);
+    let last = "Blank1";
+    if (action === "move") {
+      written(a.commands.moveBlocks([{ kind: "beat", id: last }], null));
+    } else if (action === "insert") {
+      const result = a.commands.insertAdjacentBeat("One1", "below");
+      assert.equal(result.kind, "written");
+      last = result.created;
+    } else {
+      assign(a, "One1", 2, "End", 2);
+      last = "End1";
+    }
+    const top = action === "move" ? upper : [...upper, blank];
+    const after = [...top, lower, blank];
+    const first = action === "move" ? ["A", "Lamp1"] : ["A", "Lamp1", "Blank1"];
+    assert.deepEqual(a.document().rows.map(row => row.id), [...first, "One1", last]);
+    assert.deepEqual(a.readRow("One1")?.members, members);
+    written(b.commands.typeText(anchor(b, 1, 1, "Lamp1"), "X", {}));
+    const typed = ["hX", "Lamp"];
+    const both = [upper[0], typed, ...after.slice(2)];
+    assert.deepEqual(exchange(a, b), both);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), [upper[0], typed, blank, lower]);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), both);
+    assert.equal(a.document().rows.at(-1)?.id, last);
+    assert.deepEqual(a.readRow("One1")?.members, members);
+  });
+
+  check("Moving a blank to the end keeps a peer's Visual on the separator", t => {
+    const [a, b] = displacedCut(t);
+    const top = [["g", ""], ["h", "Lamp"]], blank = ["", ""], lower = [" i", ""];
+    const divided = [[" ", "Door"], ["i", ""]];
+    const before = a.encodeState();
+    const block = { kind: "beat", id: "Blank1" } as const;
+    assert.deepEqual(a.commands.moveBlocks([block], { kind: "beat", id: "Lamp1" }), { kind: "refused", reason: "range" });
+    assert.deepEqual(a.encodeState(), before);
+    written(a.commands.moveBlocks([block], null));
+    assign(b, "One1", 1, "Door");
+    assert.deepEqual(exchange(a, b), [...top, ...divided, blank]);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), [...top, lower, blank]);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), [...top, blank, lower]);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), [...top, blank, ...divided]);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), [...top, ...divided, blank]);
+  });
+
+  check("Competing moves past a Visual cut leave the blank rankless on winner Undo", t => {
+    const [a, b] = displacedCut(t);
+    const block = { kind: "beat", id: "Blank1" } as const;
+    written(a.commands.moveBlocks([block], null));
+    written(b.commands.moveBlocks([block], { kind: "beat", id: "A" }));
+    const rows = [["g", ""], ["h", "Lamp"], [" i", ""]], blank = ["", ""];
+    const merged = rev ? [...rows, blank] : [blank, ...rows];
+    assert.deepEqual(exchange(a, b), merged);
+    const winner = rev ? a : b;
+    written(winner.commands.undo());
+    assert.equal(declareNativeRoots(winner.ydoc).beats.get("Blank1")?.has("rank"), false);
+    assert.deepEqual(exchange(a, b), [...rows, blank]);
+    written(winner.commands.redo());
+    assert.deepEqual(exchange(a, b), merged);
+  });
+
   check("A new Visual cannot leave an empty member inside a different rejoined row", t => {
     const [a, b] = setup(t, rev, ["ghi", "def", "abc"]);
     written(a.commands.joinRow("C", "B", " "));

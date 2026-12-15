@@ -1,6 +1,6 @@
 import { prepareNativeHeading, writeNativeHeading } from "./heading-commands.ts";
 import * as Y from "yjs";
-import { NativeRankError, isValidNativeRank, nativeRankBetween } from "./rank.ts";
+import { NativeRankError, isValidNativeRank, nativeEndBound, nativeRankBetween } from "./rank.ts";
 import type { NativeRankedBlock } from "./reader.ts";
 import { transactNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
@@ -315,7 +315,7 @@ function writeMove(script: NativeScript, copiedBlocks: readonly NativeMoveBlock[
   }
 
   if (openingRank !== undefined && upper !== target) return refused("range");
-  let cursor = leftBound;
+  let cursor = !target && leftBound ? nativeEndBound(remaining) : leftBound;
   for (const slot of allocateList) {
     try { cursor = nativeRankBetween(cursor, openingRank ?? rightBound); }
     catch (error) { if (error instanceof NativeRankError) return refused("stored"); throw error; }

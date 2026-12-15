@@ -50,6 +50,8 @@ The mounted comparisons in [shared-native-undo-app.test.mjs](../../src/test/shar
 
 ## Stored joins and moves
 
+Split `ghi` into three beats and synchronize. One writer inserts a blank below `g` while the other joins `i` to `h` and assigns a Visual to `h`. The visible order is now `g`, `h`, a blank and ` i`. Press Enter after `i` or move the blank down with Alt+Down. Both gestures should end with a blank after ` i`. If the other writer assigns a Visual to the space during the move, the space and `i` stay above the blank. The [native Visual tests](../../tests/adapters/collab/native/visual-prefix.test.ts) also check Undo when both people move the same blank. The winning move's Undo can leave the blank without a rank, at the end of the script.
+
 Moving two rows back together can restore a shared join. For example, start with `a`, `b`, `c`, `d`. Move `a` before `d` while a peer joins `b` to `a`. Both copies show `b`, `c`, `a`, `d` after synchronization. Move `b` before `d`. Shared editing now shows `c`, `a b`, `d`. A standalone copy made from the four visible rows has no stored join and keeps `a` and `b` separate.
 
 Compare the order of every member and the contents of each narration and Visual. The original separator and both Visuals can reappear when the join reconnects. See [the move and join race](../../tests/adapters/collab/native/move-races.test.ts) and [the native adapter design](native-adapter-design.md).

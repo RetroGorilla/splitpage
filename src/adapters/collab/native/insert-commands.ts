@@ -10,7 +10,7 @@ import { VISUAL_PREFIX, visualPrefixOf } from "./visual-prefix.ts";
 import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import type { NativeSavedBeat } from "./pending-edits.ts";
-import { isValidNativeRank, nativeRankBetween, NativeRankError } from "./rank.ts";
+import { isValidNativeRank, nativeEndBound, nativeRankBetween, NativeRankError } from "./rank.ts";
 import type { NativeRankedBlock } from "./reader.ts";
 import { copyRecordValue } from "./record-values.ts";
 import { transactPreparedNativeCommand } from "./script.ts";
@@ -212,6 +212,7 @@ export function nativeAdjacentPlacement(script: NativeScript, order: readonly Na
 function adjacentRanks(script: NativeScript, order: readonly NativeRankedBlock[], at: number, blank?: string): AdjacentPlacement | null {
   const left = order[at - 1], right = order[at];
   if (left?.bound === "" || right?.bound === "") return null;
+  if (!right && left?.rank) return { rank: nativeRankBetween(nativeEndBound(order), null) };
   if (blank && left && right && left.rank > right.rank) return tiedBlank(script, left, right, blank);
   if (left?.rank !== "" && right?.rank !== "" && left?.rank !== right?.rank) {
     const cut = hasInlineJoins(script.doc) && beforeMovedCut(script, order, at);
