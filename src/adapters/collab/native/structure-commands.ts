@@ -13,6 +13,7 @@ import type { NativeDeltaItem } from "./inline.ts";
 import { nativeRankBetween, NativeRankError } from "./rank.ts";
 import { NATIVE_JOIN, SPLIT_FROM, rememberSplitSources, nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
 import type { NativeJoinValue } from "./join-separators.ts";
+import { VISUAL_PREFIX, visualPrefixOf } from "./visual-prefix.ts";
 import { carriedJoinUnits, hasInlineJoins, keepSplitStart, originalBeatStart, writeBeatStart, writeInlineJoin } from "./joined-text.ts";
 import type { nativeSegmentSpans } from "./reader.ts";
 import { transactNativeCommand, transactPreparedNativeCommand } from "./script.ts";
@@ -217,7 +218,10 @@ function writeSplit(script: NativeScript, beat: string, live: NativeLiveRange, d
   if (split) split();
   else {
     const tail = writeBeatRecord(script, created, ranked ? rank : undefined);
-    if (hasInlineJoins(script.doc)) rememberSplitSources(tail, parent, []);
+    if (hasInlineJoins(script.doc)) {
+      if (visualPrefixOf(parent.get(VISUAL_PREFIX))?.kind === "start") tail.set(SPLIT_FROM, beat);
+      rememberSplitSources(tail, parent, []);
+    }
   }
   return Object.freeze({ kind: "written", created });
 }

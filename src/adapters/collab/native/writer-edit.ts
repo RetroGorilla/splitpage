@@ -12,7 +12,7 @@ import { nativeGalleryEncoder } from "./gallery-items.ts";
 import { nativeBeatEntries } from "./convert.ts";
 import { planNativeFlowMark } from "./format-commands.ts";
 import type { NativePlainMark } from "./format-commands.ts";
-import { VISUAL_PREFIX } from "./visual-prefix.ts";
+import { VISUAL_PREFIX, visualPrefixOf } from "./visual-prefix.ts";
 import type { NativeVisualPrefix } from "./visual-prefix.ts";
 import { carriedJoinUnits, hasInlineJoins, keepBeatStart, keepSplitStart, writeBeatStart } from "./joined-text.ts";
 import { nativeCellView, nativeLeftAt, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
@@ -288,6 +288,10 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
           sourcesByKey.set(key, source.beat);
           splitOrigins.set(chunk.boundary, change.id);
         } else if (grouped && !chunk.before) rankedBoundaries.add(key);
+        else if (inline && !chunk.heading && !chunk.before &&
+            visualPrefixOf(roots.beats.get(change.id)?.get(VISUAL_PREFIX))?.kind === "start") {
+          splitOrigins.set(chunk.boundary, change.id);
+        }
         if (chunk.before) {
           const place = reader.beatBoundary(change.id), segment = place && roots.segments.get(place.segment);
           const span = segment && place && reader.liveSegmentSpans(segment)?.[place.span];

@@ -244,6 +244,31 @@ for (const middle of [false, true]) test("Reassigning a moved Visual with a conc
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const edit of ["Enter", "Split", "prefix", "suffix"]) check(`A split inside a nested Visual follows its owner, ${edit}`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    assign(a, "A", 8, "First");
+    exchange(a, b);
+    assign(a, "First1", 7, "Part", 4);
+    const above = b.readRow("First1")?.members.at(-1);
+    assert.ok(above);
+    written(b.commands.joinRow("A", above, " "));
+    exchange(a, b);
+    assign(a, "Part1", 2, "Edge");
+    assign(b, "First1", 4, "Top", 2);
+    const upper = [["ab", "First"], ["c ", "Top"], [" f", ""]];
+    const lower = [["d", "Part"], ["e", ""], ["ghi", ""]];
+    const before = [...upper, ["/ ", "Edge"], ...lower];
+    assert.deepEqual(exchange(a, b), before);
+    if (edit === "Split") written(b.commands.splitRow(anchor(b, 1, 1, "Edge1")));
+    else assign(b, "Edge1", edit === "suffix" ? 2 : 1, "New", edit === "prefix" ? 0 : 1);
+    const parts = edit === "prefix" ? [["/", "New"], [" ", "Edge"]] : [["/", "Edge"], [" ", edit === "suffix" ? "New" : ""]];
+    const after = [...upper, ...parts, ...lower];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const middle of [false, true]) check(`Editing a rejoined split keeps its attached Visual, middle=${middle}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     written(a.commands.joinRow("C", "B", " "));

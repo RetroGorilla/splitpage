@@ -89,7 +89,7 @@ function previousPrefix(roots: NativeRoots, prefix: NativeVisualPrefix) {
 }
 
 function placeDividedChains<T extends Positioned>(roots: NativeRoots, chains: Set<Chain<T>>,
-  root: string, split: boolean, order: Map<T, number>, placed: Map<T, T[]>) {
+  root: string, split: boolean, order: Map<T, number>, ranked: readonly T[], placed: Map<T, T[]>) {
   const byHead = new Map<string, Chain<T>>(), anchors = new Map<Chain<T>, T>();
   const index = (row: T) => order.get(row) ?? -1;
   // why: a rejoin starts at its earliest ranked member. A split tail ends at the boundary it inherited.
@@ -162,14 +162,26 @@ function placeDividedChains<T extends Positioned>(roots: NativeRoots, chains: Se
       const later = visualPrefixOf(roots.beats.get(owner[0].block.id)?.get(VISUAL_PREFIX));
       if (!later || previousPrefix(roots, later) !== head.block.id) continue;
     }
-    const before = placed.get(at), after = placed.get(target);
-    if (!before || !after) continue;
+    let before = placed.get(at);
+    const after = placed.get(target);
+    if (!before || !after || target === at) continue;
+    // why: a split inside a nested Visual can still be beside it at the inherited rank, above the owner.
+    const next = ranked[index(at) + 1];
+    if (split && chain.length === 1 && at === head && index(at) < index(target) && next !== target &&
+        next?.rank === head.rank && roots.beats.get(next.block.id)?.get(SPLIT_FROM) === head.block.id) {
+      const tail = placed.get(next);
+      if (tail?.[0] === next) {
+        before = before.concat(tail);
+        placed.delete(next);
+      }
+    }
     // why: another assignment cuts the remainder after the previous Visual, even when its marker sorts first.
     const previous = previousPrefix(roots, prefix);
     const last = previous && byHead.get(previous)?.at(-1);
     const slot = last ? after.indexOf(last) + 1 : 0;
     placed.set(target, slot ? after.slice(0, slot).concat(before, after.slice(slot)) : before.concat(after));
     placed.delete(at);
+    anchors.set(chain, target);
   }
 }
 
@@ -267,7 +279,7 @@ function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: read
       // why: a peer can move the owner below its own cut. Splitting the rejoined row must not scatter its
       // inherited tails around unrelated neighbours. Independently moved tails keep their own positions.
       const slots = new Map<T, T[]>();
-      placeDividedChains(roots, inherited, root, split, order, slots);
+      placeDividedChains(roots, inherited, root, split, order, ranked, slots);
       const together = [...slots.keys()].sort((a, b) => (order.get(a) ?? -1) - (order.get(b) ?? -1))
         .flatMap(slot => slots.get(slot) ?? []);
       for (const row of together) attached.set(row, []);
@@ -281,7 +293,7 @@ function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: read
       return sibling && members.has(sibling) && (positions.get(sibling) ?? -1) > start ||
         chain.some((row, i) => positions.get(row) !== start + i);
     })) continue;
-    placeDividedChains(roots, unique, root, split, order, placed);
+    placeDividedChains(roots, unique, root, split, order, ranked, placed);
     for (const row of parts) grouped.add(row);
   }
   if (attached.size) rows = rows.flatMap(row => attached.get(row) ?? [row]);
