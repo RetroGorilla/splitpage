@@ -881,6 +881,11 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
         if (above >= split && end < split && parents.get(into) === join.tailOf &&
             into.rank !== member.rank && first.rank === row.rank &&
             !(nativeJoinOf(roots.beats.get(into.block.id))?.into === (preceding ?? owner) && empty(into.block.id))) {
+          // why: a Visual on a split moved above its source inherits the split's old links. The empty
+          // tail still immediately follows its own sibling below, and would become a blank row above.
+          const parent = beats.get(join.tailOf);
+          if (parent && first.rank < parent.rank && into.rank > first.rank && at === above + 1 &&
+              visualPrefixOf(roots.beats.get(row.block.id)?.get(VISUAL_PREFIX))?.owner === owner) continue;
           rows.splice(split, 0, ...rows.splice(at, 1));
           continue;
         }

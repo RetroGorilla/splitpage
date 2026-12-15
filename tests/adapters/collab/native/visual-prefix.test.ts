@@ -1823,6 +1823,31 @@ for (const rev of [false, true]) {
     written(b.commands.removeRows(["E"]));
     assert.deepEqual(exchange(a, b), [["abc def / ghi jXkl", ""]]);
   });
+  for (const end of [1, 2, 3]) check(`A Visual on a split moved above its source leaves the lower join intact at ${end}`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi", ""]);
+    written(a.commands.joinRow("C", "B", " "));
+    written(a.commands.joinRow("B", "A", " "));
+    assign(a, "A", 3, "Upper", 3);
+    written(a.commands.joinRow("Upper1", "C", " "));
+    exchange(a, b);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "A" }], null));
+    written(a.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "D" }));
+    assign(b, "A", 4, "Moved", 4);
+    const text = " def", lower = [["abc", ""], [" ghi", ""], [" ", ""], ["", ""]];
+    const before = [[text, ""], ...lower];
+    assert.deepEqual(exchange(a, b), before);
+    const members = a.readRow("B")?.members;
+    assert.ok(members?.includes("Upper1"));
+    assign(a, "Moved1", end, "Desk");
+    const after = [[text.slice(0, end), "Desk"], [text.slice(end), ""], ...lower];
+    assert.deepEqual(exchange(a, b), after);
+    assert.deepEqual(a.readRow("B")?.members, members);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+    assert.deepEqual(b.readRow("B")?.members, members);
+  });
   for (const end of [1, 2, 5]) check(`A third Visual on the remainder of overlapping cuts keeps the suffix at ${end}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def"], " / ");
     assign(a, "A", 2, "First");
