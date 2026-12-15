@@ -712,7 +712,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
       }
     }
   }
-  function originalMembers(owner: string, last: string) {
+  function originalMembers(owner: string, last: string, seam?: { row: T; into: string }) {
     const members = new Set<T>();
     let current = beats.get(last);
     while (current && !members.has(current)) {
@@ -722,7 +722,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
       const join = nativeJoinOf(roots.beats.get(current.block.id));
       if (join) for (const tail of emptyTailsBefore(current, join.into, join.tailOf)) members.add(tail);
       if (!join) break;
-      const into = overlap.get(current.block.id) ?? join.into;
+      const into = current === seam?.row ? seam.into : overlap.get(current.block.id) ?? join.into;
       const prefix = visualPrefixOf(roots.beats.get(into)?.get(VISUAL_PREFIX));
       const prior = prefix?.kind === "start" && prefix.owner === current.block.id && prefix.last === current.block.id
         ? beforeRejoinedPart(current, owner, last) : undefined;
@@ -1013,13 +1013,38 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     const owner = cutOwners.get(row);
     if (owner) lastCut.set(owner, row);
   }
+  // why: after two writers cut a rejoin, a third selection can start between their interleaved parts.
+  // The first empty part below it continues the remainder, not the words already above the new selection.
+  function overlappingRemainder(start: T, owner: string, last: string) {
+    if (owner === last || visualPrefixOf(roots.beats.get(owner)?.get(VISUAL_PREFIX))?.kind !== "start") return;
+    const row = rows[rows.indexOf(start) + 1];
+    if (!row || row.block.kind !== "b" || row.rank !== start.rank) return;
+    const part = visualPrefixOf(roots.beats.get(row.block.id)?.get(VISUAL_PREFIX));
+    if (part?.kind !== "part" || part.root === start.block.id || part.owner !== owner || !empty(row.block.id)) return;
+    const earlier = groups.get(JSON.stringify([owner, part.last]));
+    const cut = earlier?.find(item => item.prefix.root === part.root && item.prefix.kind === "cut");
+    if (!cut || !competing.has(part.root) && joinedAfter.get(cut.row.block.id) !== part.root) return;
+    // why: Undo can remove the other writer's last marker. Only follow the surviving parts of the same cut.
+    if (!roots.beats.get(last)) {
+      const tail = earlier?.findLast(item => item.prefix.root === part.root);
+      if (tail?.prefix.kind !== "part") return;
+      last = tail.row.block.id;
+    }
+    const end = visualPrefixOf(roots.beats.get(last)?.get(VISUAL_PREFIX));
+    if (end?.kind !== "part" || end.owner !== owner || end.last !== part.last) return;
+    return { row, into: part.last, last };
+  }
+  const separated = new Set<string>();
   for (const group of groups.values()) {
     const start = group.find(({ prefix }) => prefix.kind === "start");
     const cut = group.find(({ prefix }) => prefix.kind === "cut");
     if (!cut || !start && (beats.has(cut.prefix.root) || !nativeJoinOf(roots.beats.get(cut.row.block.id)))) continue;
-    const { owner, last } = cut.prefix;
+    const { owner } = cut.prefix;
+    const seam = start && start.prefix.root === cut.prefix.root && cutStillFollows(roots, cut.row.block.id, cut.prefix.last)
+      ? overlappingRemainder(start.row, owner, cut.prefix.last) : undefined;
+    const last = seam?.last ?? cut.prefix.last;
     const parts = new Set(group.map(item => item.row));
-    const stored = originalMembers(owner, last);
+    const stored = originalMembers(owner, last, seam);
     const members = start && owner !== last ? visibleMembers(owner, last, parts, stored) : stored;
     if (!members || !empty(owner, true)) continue;
     const first = beats.get(owner), tail = beats.get(last), index = rows.indexOf(cut.row);
@@ -1033,9 +1058,10 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
       for (const member of members) rows.splice(rows.indexOf(member), 1);
       rows.splice(rows.indexOf(target), 0, ...Array.from(members).reverse());
       for (const member of members) {
-        const previous = overlap.get(member.block.id);
+        const previous = member === seam?.row ? seam.into : overlap.get(member.block.id);
         if (previous) joinedAfter.set(member.block.id, previous);
       }
+      if (seam && members.has(seam.row)) separated.add(owner);
       joinedAfter.set(target.block.id, last);
       if (start && nativeJoinOf(roots.beats.get(owner))?.into === start.row.block.id) {
         // why: splitting the row above can strand its empty tails between a rejoined Visual and its owner.
@@ -1068,5 +1094,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     placeEmptySplitTails(roots, rows, parents, beats, empty);
     keepEmptySourcesTogether(roots, rows, joinedAfter, empty);
   }
-  return { rows: orderDividedRows(roots, ranked, rows, divided, parents, beats, joinedAfter), joinedAfter, rejoined };
+  // why: gathering the old rejoin again would pull words from above the new selection past it on Undo.
+  const remaining = separated.size ? divided.filter(group => !separated.has(group.root)) : divided;
+  return { rows: orderDividedRows(roots, ranked, rows, remaining, parents, beats, joinedAfter), joinedAfter, rejoined };
 }

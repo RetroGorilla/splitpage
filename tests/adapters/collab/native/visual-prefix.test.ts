@@ -1823,6 +1823,30 @@ for (const rev of [false, true]) {
     written(b.commands.removeRows(["E"]));
     assert.deepEqual(exchange(a, b), [["abc def / ghi jXkl", ""]]);
   });
+  for (const end of [1, 2, 5]) check(`A third Visual on the remainder of overlapping cuts keeps the suffix at ${end}`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def"], " / ");
+    assign(a, "A", 2, "First");
+    written(a.commands.joinRow("A", "First1", " "));
+    assert.deepEqual(exchange(a, b), [["ab c / def", "First"]]);
+    assign(a, "First1", 1, "Left");
+    assign(b, "First1", 2, "Right");
+    const first = ["", rev ? "Right" : "Left"], second = ["ab", rev ? "Left" : "Right"];
+    const text = " c / def";
+    const before = [first, second, [text, "First"]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(a, "First1", end, "Next");
+    const suffix = [[text.slice(0, end), "Next"], [text.slice(end), "First"]];
+    const after = [first, second, ...suffix];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), [["ab", "Left"], ...suffix]);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const end of [2, 3, 4]) check(`Reassigning a letter after overlapping Visuals to offset ${end} keeps the rest together`, t => {
     const across = end === 4, text = across ? "abc / def ghi" : "abc / def";
     const [a, b] = setup(t, rev, across ? ["abc", "def", "ghi"] : ["abc", "def"], " / ");
