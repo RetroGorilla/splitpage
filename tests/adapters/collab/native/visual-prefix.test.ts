@@ -766,6 +766,45 @@ for (const rev of [false, true]) {
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after("X"));
   });
+  for (const middle of [false, true]) check("Move a Visual before the remainder without moving its sources, middle=" + middle, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], middle ? " " : " / ");
+    if (middle) {
+      written(a.commands.joinRow("C", "B", " "));
+      assign(a, "A", 6, "Screen", 4);
+      assign(a, "Screen2", 3, "Desk");
+      assign(a, "Desk1", 3, "Blank", 3);
+    } else {
+      assign(a, "A", 1, "Desk");
+      assign(a, "A", 6, "Door");
+    }
+    const target = middle ? "Screen2" : "A";
+    const top = middle ? [["abc ", ""], ["de", "Screen"]] : [];
+    const desk = middle ? ["f g", "Desk"] : ["a", "Desk"], other = middle ? ["", ""] : ["bc / d", "Door"];
+    const tail = (text: string) => middle ? [["hi" + text, ""]] : [["ef" + text, ""], ["ghi", ""]];
+    const before = (text: string) => [...top, desk, other, ...tail(text)];
+    const after = (text: string) => [...top, other, desk, ...tail(text)];
+    assert.deepEqual(exchange(a, b), before(""));
+    const members = a.readRow(target)?.members;
+    assert.ok(members);
+    const roots = declareNativeRoots(a.ydoc);
+    const ranks = () => members.slice(0, -1).map(id => roots.beats.get(id)?.get("rank"));
+    const original = ranks();
+    const point = b.anchorProjectedCaret(target, false, 2);
+    assert.ok(point);
+    written(b.commands.typeText(point, "X", {}));
+    written(a.commands.moveBlocks([{ kind: "beat", id: "Desk1" }], { kind: "beat", id: target }));
+    assert.deepEqual(exchange(a, b), after("X"));
+    assert.deepEqual(a.readRow(target)?.members, members);
+    assert.deepEqual(ranks(), original);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before("X"));
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after("X"));
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), after(""));
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after("X"));
+  });
   for (const direct of [false, true]) check("Insert a blank before a rejoined Visual remainder, direct=" + direct, t => {
     const [a, b] = setup(t, rev, ["abc", "def"]);
     assign(a, "B", 1, "Desk");

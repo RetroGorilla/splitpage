@@ -6,6 +6,7 @@ import { transactNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import { nativeWriteAvailability } from "./text-commands.ts";
 import { nativeWellFormed } from "./values.ts";
+import { VISUAL_PREFIX, visualPrefixOf } from "./visual-prefix.ts";
 
 export interface NativeMoveBlock {
   readonly kind: "beat" | "heading";
@@ -323,7 +324,26 @@ function writeMove(script: NativeScript, copiedBlocks: readonly NativeMoveBlock[
 
   const overrides = new Map<string, string>();
   for (const { block, rank } of writes) overrides.set(storedKey(block), rank);
-  if (!matchesExpected(script.reader.previewMoveOrder(overrides), remaining, moving, insertAt)) {
+  const fits = () => matchesExpected(script.reader.previewMoveOrder(overrides), remaining, moving, insertAt);
+  let accepted = fits();
+  if (!accepted && openingRank === undefined && writes.length > moving.length) {
+    // why: spreading a tie across a Visual remainder can pull its original members out of earlier joins.
+    // Its terminal cut can place the whole remainder while those members keep their ranks.
+    const last = writes.at(-1), head = last?.block.head;
+    const cut = visualPrefixOf(last?.record.get(VISUAL_PREFIX));
+    const members = head && membersByHead.get(head);
+    if (last && members && members.length > 1 && members.at(-1) === last.block && cut?.kind === "cut" &&
+        cut.owner === head && !movingKeys.has(blockKey(last.block))) {
+      const start = writes.length - members.length, sources = writes.slice(start, -1);
+      if (start >= moving.length && sources.every(({ block, record }, i) => block === members[i] && record.has("rank"))) {
+        for (const { block } of sources) overrides.delete(storedKey(block));
+        if (!fits()) return refused("range");
+        writes.splice(start, sources.length);
+        accepted = true;
+      }
+    }
+  }
+  if (!accepted) {
     if (openingRank !== undefined || writes.length !== moving.length) return refused("range");
     // why: a peer can move a joined row past its cut. Dropping before the head can then land inside
     // the row, while dropping before its earliest member leaves every existing join intact.
@@ -354,7 +374,7 @@ function writeMove(script: NativeScript, copiedBlocks: readonly NativeMoveBlock[
       writes.push({ ...slot, rank });
       overrides.set(storedKey(slot.block), rank);
     }
-    if (!matchesExpected(script.reader.previewMoveOrder(overrides), remaining, moving, insertAt)) return refused("range");
+    if (!fits()) return refused("range");
   }
 
   for (const { record, rank } of writes) {

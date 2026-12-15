@@ -61,7 +61,7 @@ After rejoining a Visual to its remainder, Split and Writer Enter can divide the
 
 The narration before a rejoined Visual can include the remainder of an earlier Visual assignment when its cut still sits beside the original beat at the same rank. Writer can divide the later Visual or its remainder if the Visual, original beat and cut still form a single ordered chain at the end of the row. A boundary that would split off the original beat's separator still refuses the edit. If a later assignment empties a chain of joined members between its two cuts, those members stay with their predecessor so they do not appear as an extra blank row.
 
-Moving one of these rows carries its joined words and Visuals together. The reader follows the existing join links when a move exposes the storage order of the other rows. It leaves ambiguous chains alone. The move still checks the complete proposed order before writing ranks. A peer can move a different part of the same divided row and undo that move independently.
+Moving one of these rows carries its joined words and Visuals together. The reader follows the existing join links when a move exposes the storage order of the other rows. It leaves ambiguous chains alone. When a move into a tied position would disturb the original members of a Visual remainder, the move can leave their ranks alone and advance just the matching cut for that row. The move still checks the complete proposed order before writing ranks. A peer can move a different part of the same divided row and undo that move independently.
 
 Regenerate earlier format 3 rehearsal copies from the preserved original before testing. Earlier trials lack the registered beat starts and cannot reliably rejoin beats.
 
