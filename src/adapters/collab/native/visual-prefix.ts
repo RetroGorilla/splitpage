@@ -524,10 +524,22 @@ function placeEmptySplitTails<T extends Positioned>(roots: VisualRoots, rows: T[
   // interrupt both the lower row's join and its own chain.
   for (let i = 1; i + 1 < rows.length; i++) {
     const previous = rows[i - 1], row = rows[i], next = rows[i + 1];
-    if (!row || !previous || !next || row.rank !== next.rank || !parents.has(row) ||
+    if (!row || !previous || !next || !parents.has(row) ||
         !parents.has(previous) || !parents.has(next)) continue;
+    if (row.rank < next.rank || row.rank !== next.rank && previous.rank !== next.rank) continue;
     const tail = nativeJoinOf(roots.beats.get(row.block.id));
     if (!tail?.tailOf || !empty(row.block.id)) continue;
+    const prior = beats.get(tail.into);
+    if (!prior || parents.get(prior) !== tail.tailOf) continue;
+    if (row.rank !== next.rank) {
+      // why: an empty tail can inherit the lower rank of a joined member while the peer's Visual
+      // and its remainder share the upper rank. Only reconnect the two immediately adjacent pairs.
+      if (prior !== rows[i - 2] || prior.rank !== next.rank) continue;
+      const prefix = visualPrefixOf(roots.beats.get(previous.block.id)?.get(VISUAL_PREFIX));
+      if (prefix?.kind === "start" && prefix.root === previous.block.id && prefix.owner === next.block.id &&
+          beats.has(prefix.last)) rows.splice(i - 1, 0, ...rows.splice(i, 1));
+      continue;
+    }
     const sibling = roots.beats.get(next.block.id), link = nativeJoinOf(sibling);
     if (!link || link.tailOf === tail.tailOf) continue;
     if (!link.tailOf || parents.get(previous) !== link.tailOf || parents.get(next) !== link.tailOf) {
@@ -535,8 +547,6 @@ function placeEmptySplitTails<T extends Positioned>(roots: VisualRoots, rows: T[
       if (part?.kind !== "part" || !beats.has(part.owner) || !beats.has(part.last) ||
           part.root !== previous.block.id || link.into !== previous.block.id) continue;
     }
-    const prior = beats.get(tail.into);
-    if (!prior || parents.get(prior) !== tail.tailOf) continue;
     const at = rows.indexOf(prior);
     if (at >= 0 && at < i - 1) rows.splice(at + 1, 0, ...rows.splice(i, 1));
   }

@@ -1823,6 +1823,29 @@ for (const rev of [false, true]) {
     written(b.commands.removeRows(["E"]));
     assert.deepEqual(exchange(a, b), [["abc def / ghi jXkl", ""]]);
   });
+  for (const [from, to] of [[1, 1], [1, 2], [1, 3], [2, 2], [2, 3]] as const) {
+    check(`Splitting at ${from}..${to} above a peer's nested Visual leaves no blank between its words`, t => {
+      const [a, b] = setup(t, rev, ["abc", "def"], " / ");
+      assign(a, "A", 5, "First", 1);
+      exchange(a, b);
+      written(a.commands.joinRow("First1", "B", " "));
+      assign(b, "First1", 3, "Second", 1);
+      assign(b, "Second1", 1, "Third");
+      const lower = [["c", "Third"], [" ", "Second"], ["/", ""], [" def", ""]];
+      const text = "a b", before = [[text, "First"], ...lower];
+      assert.deepEqual(exchange(a, b), before);
+      assign(a, "A", to, "Next", from);
+      const after = [[text.slice(0, from), "First"]];
+      if (from !== to) after.push([text.slice(from, to), "Next"]);
+      if (to < text.length) after.push([text.slice(to), ""]);
+      after.push(...lower);
+      assert.deepEqual(exchange(a, b), after);
+      written(a.commands.undo());
+      assert.deepEqual(exchange(a, b), before);
+      written(a.commands.redo());
+      assert.deepEqual(exchange(a, b), after);
+    });
+  }
   for (const end of [1, 2, 3]) check(`A Visual on a split moved above its source leaves the lower join intact at ${end}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", ""]);
     written(a.commands.joinRow("C", "B", " "));
