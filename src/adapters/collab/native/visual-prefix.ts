@@ -157,6 +157,7 @@ function placeDividedChains<T extends Positioned>(roots: VisualRoots, chains: Se
   }
   // why: a nested split starts beside its source but the source's last member can sort below the split.
   // Preserve the source order only while the cut still directly follows a member at its inherited rank.
+  const followed = new Map<Chain<T>, Chain<T>[]>();
   if (split) for (const [chain, at] of anchors) {
     const record = roots.beats.get(chain[0].block.id);
     const from = record?.get(SPLIT_FROM), sources = record?.get(SPLIT_SOURCE);
@@ -168,6 +169,14 @@ function placeDividedChains<T extends Positioned>(roots: VisualRoots, chains: Se
     // the split and its own tail must be one of the inherited boundaries.
     if (owner[0].block.id !== from && (ranked[index(chain[0]) - 1]?.block.id !== from ||
         !sources.includes(end.block.id) || nativeJoinOf(roots.beats.get(end.block.id))?.into !== from)) continue;
+    if ([...anchors].some(([other, slot]) => index(slot) > index(at) && index(slot) < index(end) &&
+        roots.beats.get(other[0].block.id)?.get(SPLIT_FROM) !== from)) {
+      const after = followed.get(owner) ?? [];
+      after.push(chain);
+      followed.set(owner, after);
+      anchors.delete(chain);
+      continue;
+    }
     anchors.set(chain, end);
     anchors.set(owner, at);
   }
@@ -184,7 +193,10 @@ function placeDividedChains<T extends Positioned>(roots: VisualRoots, chains: Se
       }
     }
   }
-  for (const [chain, at] of anchors) placed.set(at, chain);
+  for (const [chain, at] of anchors) {
+    const after = followed.get(chain);
+    placed.set(at, after ? chain.concat(...after) : chain);
+  }
   // why: after a peer undoes an overlapping assignment, a split can remain attached to the last
   // member of the rejoin while an unrelated Visual sorts between that member and the head.
   if (parent && onlySplit) {

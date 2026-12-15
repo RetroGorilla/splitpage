@@ -1958,6 +1958,22 @@ for (const rev of [false, true]) {
     written(a.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  check("Splitting the lower tail of a rejoined Visual keeps it below earlier sibling rows", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "A", 2, "First");
+    written(a.commands.joinRow("A", "First1", " "));
+    assign(a, "First1", 6, "Mid", 5);
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["ab c ", "First"], ["/", "Mid"], [" def ghi", ""]]);
+    assign(a, "Mid2", 2, "Inner", 1);
+    const after = [["ab c ", "First"], ["/", "Mid"], [" ", ""], ["d", "Inner"], ["ef ghi", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("A competing split tail stays in the joined narration when a peer rejoins the Visual", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     assign(b, "C", 2, "End", 1);
