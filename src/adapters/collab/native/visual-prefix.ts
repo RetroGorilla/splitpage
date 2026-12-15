@@ -725,6 +725,13 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     }
     if (above >= split) {
       if (into === row) continue;
+      // why: a rejoined split can point to an empty member that a later source will bring above this cut.
+      // Keep the Visual above the cut too, even while the two links still sort in reverse order.
+      if (join?.inline && parents.has(row) && parents.get(member) === parents.get(row) &&
+          nativeJoinOf(roots.beats.get(into.block.id))?.into === parents.get(row) && empty(into.block.id)) {
+        rows.splice(split, 0, ...rows.splice(at, 1));
+        continue;
+      }
       // why: a move can leave an old cut attached to this split in the displayed row only.
       const owner = parents.get(row), first = owner && beats.get(owner);
       const cut = visualPrefixOf(roots.beats.get(source)?.get(VISUAL_PREFIX));
@@ -787,6 +794,25 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     }
     if (after.length > 1 && after.at(-1) === rows[end - 1]) {
       rows.splice(i, end - i, ...before, ...after);
+    }
+  }
+  // why: a split inside a joined member can leave its empty continuation below a moved neighbour.
+  // Only follow the original source while their markers still touch and the split has no children.
+  if (splits.length) {
+    const owners = new Set(parents.values());
+    for (let j = 1; j < rows.length; j++) {
+      const tail = rows[j], prior = rows[j - 1];
+      if (!tail || !prior || tail.block.kind !== "b" || parents.has(prior) || tail.rank <= prior.rank) continue;
+      const link = nativeJoinOf(roots.beats.get(tail.block.id));
+      if (!link?.tailOf || owners.has(link.into)) continue;
+      const row = beats.get(link.into);
+      if (!row || parents.get(row) !== link.tailOf || row.rank >= prior.rank || !empty(tail.block.id)) continue;
+      const member = ranked[ranked.indexOf(tail) - 1], sources = roots.beats.get(link.into)?.get(SPLIT_SOURCE);
+      if (!member || member.block.kind !== "b" || member.rank !== tail.rank || !Array.isArray(sources) || !sources.includes(member.block.id)) continue;
+      const join = nativeJoinOf(roots.beats.get(member.block.id)), predecessor = join && beats.get(join.into);
+      if (!predecessor || predecessor.rank !== row.rank || predecessor.block.id === link.tailOf) continue;
+      const i = rows.indexOf(row);
+      if (i < j && rows.indexOf(member) < i) rows.splice(i + 1, 0, ...rows.splice(j, 1));
     }
   }
   const cutOwners = new Map<T, string>();

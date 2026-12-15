@@ -376,6 +376,41 @@ function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  check("Assigning a Visual beside a rejoined separator keeps its label with the upper text", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "A", 3, "Split", 3);
+    assign(a, "Split1", 3, "One", 2);
+    const last = a.readRow("Split1")?.members.at(-1);
+    assert.ok(last);
+    written(a.commands.joinRow("One1", last, " "));
+    const before = [["abc", ""], [" /  ", "One"], ["def ghi", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "Split1", 2, "Last", 1);
+    const after = [["abc", ""], [" ", "One"], ["/", "Last"], ["  ", ""], ["def ghi", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+
+  check("An empty joined member stays with its split when a different row moved across its rank", t => {
+    const [a, b] = setup(t, rev, ["ghi", "abc", "def", "jkl"], " ");
+    written(a.commands.joinRow("C", "B", " / "));
+    assign(a, "A", 7, "Top", 5);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "D" }], { kind: "beat", id: "Top2" }));
+    const rest = [["bc", "Top"], ["jkl", ""], [" / def", ""]];
+    const before = [["ghi a", ""], ...rest];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "A", 3, "New", 1);
+    const after = [["g", ""], ["hi", "New"], [" a", ""], ...rest];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("Reassigning a rejoined row keeps the next moved Visual below it", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", "jkl"]);
     assign(a, "A", 1, "First");
