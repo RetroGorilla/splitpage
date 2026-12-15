@@ -15,7 +15,8 @@ export interface NativeJoinValue {
 export const NATIVE_JOIN = "joined";
 export const SPLIT_FROM = "splitFrom";
 export const SPLIT_SOURCE = "splitSource";
-export function rememberSplitSources(tail: Y.Map<unknown>, parent: Y.Map<unknown> | undefined, sources: readonly (string | undefined)[]): void {
+export function rememberSplitSources(tail: Y.Map<unknown> | Map<string, unknown>, parent: Y.Map<unknown> | undefined,
+  sources: readonly (string | undefined)[]): void {
   // why: the earlier tail can be moved or deleted while a later split still separates the original members.
   const inherited: unknown = parent?.get(SPLIT_SOURCE);
   const ids = new Set(sources.filter(id => typeof id === "string"));

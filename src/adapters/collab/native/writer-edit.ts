@@ -404,6 +404,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
   }
   const oldOrder = reader.rankedOrder(), positions = new Map(oldOrder.map((block, i) => [blockKey(block.kind, block.id), i]));
   const ranks = new Map<string, string>(), adjusted = new Map<Y.Map<unknown>, string>();
+  let writeBlank: ((record: Y.Map<unknown>) => void) | undefined;
   const carrierJoins = new Map([...carried.values()].flat().map(carrier => [carrier.id, carrier]));
   const order: NativeWriterEdit["order"] = carried.size ? edit.order.flatMap(block => [
     block, ...(carried.get(block.id) ?? []).map(({ id }) => ({ kind: "beat" as const, id }))
@@ -420,8 +421,11 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     while (needsRank(order[end])) end++;
     const gap = order.slice(end).map(block => positions.get(blockKey(block.kind, block.id)))
       .find(position => position !== undefined) ?? oldOrder.length;
-    const placement = nativeAdjacentPlacement(script, oldOrder, gap);
+    const blank = edit.create.length === 1 && !edit.splices.length && !edit.removeBeats.length && !edit.removeHeadings.length &&
+      first && first.kind === "beat" && !edit.create[0]?.narration.length ? first.id : undefined;
+    const placement = nativeAdjacentPlacement(script, oldOrder, gap, blank);
     if (!placement) return null;
+    writeBlank = placement.writeBlank;
     for (const [record, rank] of placement.writes ?? []) adjusted.set(record, rank);
     let previous = placement.rank;
     const upper = oldOrder[gap];
@@ -471,7 +475,8 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
         roots.visuals.set(row.id, cell);
         writeNativeRuns(script.doc, cell, 0, visual, null);
       }
-      if (!row.parent) {
+      if (writeBlank) writeBlank(record);
+      else if (!row.parent) {
         const segment = new Y.Map<unknown>(), cell = new Y.Text();
         roots.segments.set(key, segment);
         segment.set("head", heading ? { h: row.id } : { b: row.id });

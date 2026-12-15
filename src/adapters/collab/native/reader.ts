@@ -159,6 +159,7 @@ function samePlacement(left: ParsedSegment, right: ParsedSegment, inline: boolea
 
 interface UnplacedRef extends NativeSpanPlace { readonly reason: NativeUnplacedReason }
 interface StoredBlock { readonly kind: "b" | "h"; readonly id: string; readonly shown: boolean; readonly spans: NativeSpanPlace[] }
+interface PreviewBeat { readonly id: string; readonly fields: ReadonlyMap<string, unknown> }
 interface RankedBlock { readonly block: StoredBlock; readonly rank: string; readonly bound: string | null; readonly index: number }
 type DeepListener = (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
 export type NativeWatch = <Event>(type: Y.AbstractType<Event>, listener: DeepListener) => () => void;
@@ -697,7 +698,7 @@ export class NativeScriptReader {
     return parsed;
   }
 
-  private layout(ordered: ReadonlySet<string>, segmentAt: (key: string) => ParsedSegment | null, newHeading?: string) {
+  private layout(ordered: ReadonlySet<string>, segmentAt: (key: string) => ParsedSegment | null, newKey?: string) {
     const seen = new Set<string>(), blocks: StoredBlock[] = [], places = new Map<string, NativeSpanPlace>();
     const top: NativeSpanPlace[] = [], problems: NativeReaderProblem[] = [], headingPlaces = new Map<string, NativeSpanPlace>();
     const positions = new Map<string, number>();
@@ -714,7 +715,8 @@ export class NativeScriptReader {
         seen.add(key);
         const kind = key.startsWith("h:") ? "h" : "b", id = key.slice(2);
         if (kind === "b") {
-          const hasRecord = this.roots.beats.get(id) instanceof Y.Map, hasVisual = this.roots.visuals.get(id) instanceof Y.Text;
+          const hasRecord = key === newKey || this.roots.beats.get(id) instanceof Y.Map;
+          const hasVisual = key === newKey || this.roots.visuals.get(id) instanceof Y.Text;
           if (!hasRecord) problems.push({ kind: "missing-beat-record", where: "beats/" + id });
           if (!hasVisual) problems.push({ kind: "missing-visual", where: "visuals/" + id });
           if (!hasRecord || !hasVisual) { (previous?.spans ?? leading).push(ref); return; }
@@ -726,7 +728,7 @@ export class NativeScriptReader {
           previous = { kind, id, shown: true, spans: displaced && lead ? [lead, ref] : [ref] };
           firstBeat ??= previous;
           lastBeat = previous;
-        } else if (id === newHeading) {
+        } else if (key === newKey) {
           previous = { kind, id, shown: true, spans: [ref] };
         } else {
           const record = this.roots.headings.get(id), hasName = this.roots.names.get(id) instanceof Y.Text;
@@ -894,12 +896,12 @@ export class NativeScriptReader {
     outline.forEach((entry, index) => { if (entry.kind === "heading") this.headingIndex.set(entry.id, index); });
   }
 
-  private ranked(blocks: readonly StoredBlock[], newHeading?: { readonly id: string; readonly rank: string }, overrides?: ReadonlyMap<string, string>) {
+  private ranked(blocks: readonly StoredBlock[], overrides?: ReadonlyMap<string, string>, blank?: PreviewBeat) {
     let previous: string | null = null, bound: string | null = null;
     const keyed = blocks.map((block, index) => {
       const record = block.kind === "h" ? this.roots.headings.get(block.id) : this.roots.beats.get(block.id);
       const override = overrides?.get(block.kind + ":" + block.id);
-      const rank = override !== undefined ? override : block.kind === "h" && block.id === newHeading?.id ? newHeading.rank : rankOf(record);
+      const rank = override ?? rankOf(record);
       if (rank !== null) { previous = rank; bound = rank; }
       else if (record instanceof Y.Map && record.has("rank")) bound = "";
       return { block, rank: previous ?? "", bound, index };
@@ -909,7 +911,8 @@ export class NativeScriptReader {
     if (!hasInlineJoins(this.roots.meta.doc)) {
       return { rows, joinedAfter: new Map<string, string>(), rejoined: new Map<string, NativeRejoinedPrefix>() };
     }
-    return orderVisualPrefixes(this.roots, rows, (id, prefix) => this.narration.get(id)?.every(ref => {
+    const roots = blank ? { beats: { get: (id: string) => id === blank.id ? blank.fields : this.roots.beats.get(id) } } : this.roots;
+    return orderVisualPrefixes(roots, rows, (id, prefix) => this.narration.get(id)?.every(ref => {
       const span = this.spanAt(ref);
       return !!span && (prefix ? prefixPlaceholder(span) : markerOnly(span));
     }) ?? false, (id, owner) => this.narration.get(id)?.some(ref => this.spanAt(ref)?.rejoinedOwner === owner) ?? false);
@@ -1466,7 +1469,7 @@ export class NativeScriptReader {
 
   previewMoveOrder(ranks: ReadonlyMap<string, string>): readonly { readonly kind: "beat" | "heading"; readonly id: string }[] {
     this.sync();
-    return Object.freeze(this.ranked(this.storedBlocks, undefined, ranks).rows.map(({ block }) => Object.freeze({
+    return Object.freeze(this.ranked(this.storedBlocks, ranks).rows.map(({ block }) => Object.freeze({
       kind: block.kind === "h" ? "heading" as const : "beat" as const,
       id: block.id
     })));
@@ -1488,27 +1491,36 @@ export class NativeScriptReader {
     this.sync();
     const own = this.places.get(beat), first = this.narrationSpans(beat)[0];
     if (!own || !first) return null;
-    const boundary = this.previewHeading(beat, id, rank, own, false, overrides);
-    return boundary ?? (first === own ? null : this.previewHeading(beat, id, rank, first, true, overrides));
+    const key = "h:" + id, ranks = new Map(overrides).set(key, rank);
+    const boundary = this.previewMarker(beat, key, ranks, own, "before");
+    return boundary ?? (first === own ? null : this.previewMarker(beat, key, ranks, first, "prefix"));
+  }
+
+  blankPlacement(beat: string, blank: PreviewBeat, rank: string, neighbour: string, side: "before" | "after") {
+    this.sync();
+    const place = this.places.get(neighbour), key = "b:" + blank.id;
+    return place ? this.previewMarker(beat, key, new Map([[key, rank]]), place, side, blank) : null;
   }
 
   // why: a marker can redirect recovered text even when it leaves every narration item untouched
-  private previewHeading(beat: string, id: string, rank: string, place: NativeSpanPlace, prefix: boolean, overrides?: ReadonlyMap<string, string>) {
+  private previewMarker(beat: string, key: string, ranks: ReadonlyMap<string, string>, place: NativeSpanPlace,
+    side: "before" | "prefix" | "after", blank?: PreviewBeat) {
     const segment = this.parsed.get(place.segment), span = segment?.spans[place.span];
     if (!segment || !span) return null;
-    const key = "h:" + id, standalone = !prefix && place.span === 0;
+    const prefix = side === "prefix", standalone = side === "before" && place.span === 0;
     const marker: ParsedSpan = prefix ? { ...span, key } : { key, start: 0, end: 0, items: [], content: "[]" };
     const ordered = new Set(this.roots.order.toArray().flatMap(entry => entry === place.segment && standalone ? [key, entry] : [entry]));
     const proposed = [...segment.spans];
     if (prefix) proposed.splice(place.span, 1, { ...span, end: span.start, items: [], content: "[]" }, marker);
-    else if (!standalone) proposed.splice(place.span, 0, marker);
+    else if (!standalone) proposed.splice(place.span + (side === "after" ? 1 : 0), 0, marker);
     const segmentAt = (entry: string): ParsedSegment | null => {
       if (standalone && entry === key) return { hasText: true, spans: [marker] };
       if (entry === place.segment) return { hasText: true, spans: proposed };
       return this.parsed.get(entry) ?? null;
     };
-    const { blocks } = this.layout(ordered, segmentAt, id), ranked = this.ranked(blocks, { id, rank }, overrides).rows;
-    const index = ranked.findIndex(({ block }) => block.kind === "h" && block.id === id);
+    const { blocks } = this.layout(ordered, segmentAt, key);
+    const ranked = this.ranked(blocks, ranks, blank).rows;
+    const index = ranked.findIndex(({ block }) => block.kind + ":" + block.id === key);
     const target = ranked[index + 1]?.block;
     if (index < 0 || target?.kind !== "b" || target.id !== beat) return null;
     ranked.splice(index, 1);
@@ -1528,7 +1540,7 @@ export class NativeScriptReader {
       const spans = this.parsed.get(segment)?.spans ?? [];
       if (spans.some((item, at) => item.items.length && owners.get(item) !== previous[at])) return null;
     }
-    return Object.freeze({ segment: place.segment, at: standalone ? null : prefix ? span.start : span.start - 1 });
+    return Object.freeze({ segment: place.segment, at: standalone ? null : prefix ? span.start : side === "after" ? span.end : span.start - 1 });
   }
 
   hasHeadingMarker(id: string): boolean {
