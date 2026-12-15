@@ -1089,10 +1089,10 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
         rows.splice(split, 0, ...rows.splice(at, 1));
         continue;
       }
-      // why: a move can leave an old cut attached to this split in the displayed row only.
+      // why: a move can leave an old cut or part attached to this split in the displayed row only.
       const owner = parents.get(row), first = owner && beats.get(owner);
       const cut = visualPrefixOf(roots.beats.get(source)?.get(VISUAL_PREFIX));
-      if (first && cut?.kind === "cut" && parents.get(first) === cut.owner) {
+      if (first && cut && cut.kind !== "start" && parents.get(first) === cut.owner) {
         const start = rows.indexOf(first);
         if (start < split && rows.slice(start + 1, at).every(part => parents.get(part) === owner)) {
           rows.splice(start + 1, 0, ...rows.splice(at, 1));
