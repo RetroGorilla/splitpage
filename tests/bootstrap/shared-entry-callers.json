@@ -14,7 +14,7 @@
     },
     "application/commands/rows.ts#plan:capability.moves": {
       "kind": "bookkeeping",
-      "count": 2
+      "count": 4
     },
     "application/commands/scenes.ts#moveSceneCommand:capability.moves": {
       "kind": "bookkeeping",
