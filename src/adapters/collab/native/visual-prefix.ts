@@ -113,6 +113,18 @@ function placeDividedChains<T extends Positioned>(roots: NativeRoots, chains: Se
       }
       const slots = siblings.map(chain => anchors.get(chain) ?? chain[0]).sort((a, b) => index(a) - index(b));
       siblings.sort((a, b) => (origin.get(a) ?? -1) - (origin.get(b) ?? -1) || a[0].index - b[0].index);
+      const prefix = visualPrefixOf(roots.beats.get(root)?.get(VISUAL_PREFIX));
+      if (prefix?.kind === "start") {
+        // why: a peer who split the prefix before seeing the rejoin left its tail below the whole rejoined row.
+        // A split made after the rejoin carries the original owner with it.
+        const seam = parent.findIndex(row => row.block.id === prefix.owner);
+        const suffix = siblings.findIndex(chain => (origin.get(chain) ?? -1) >= seam);
+        const carried = siblings.findLastIndex(chain => {
+          const sources: unknown = roots.beats.get(chain[0].block.id)?.get(SPLIT_SOURCE);
+          return Array.isArray(sources) && sources.includes(prefix.owner);
+        });
+        if (suffix > carried + 1) siblings.push(...siblings.splice(carried + 1, suffix - carried - 1));
+      }
       siblings.forEach((chain, i) => anchors.set(chain, slots[i] ?? chain[0]));
     }
   }

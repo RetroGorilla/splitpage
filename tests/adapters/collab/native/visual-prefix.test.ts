@@ -220,6 +220,48 @@ function setup(t: TestContext, reverse: boolean, words: string[], glue?: string,
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const action of ["Enter", "Visual", "Split"]) {
+    check(`${action} on a rejoin stays above the peer's concurrent middle Visual`, t => {
+      const [a, b] = setup(t, rev, ["abc", "def"], " / ");
+      assign(b, "A", 8, "Desk");
+      assert.deepEqual(exchange(a, b), [["abc / de", "Desk"], ["f", ""]]);
+      assign(a, "Desk1", 7, "Lamp", 4);
+      const end = b.narrationCaret("Desk1", 8);
+      assert.ok(end);
+      written(b.commands.joinRow("A", end.beat, " "));
+      const lower = [["/ d", "Lamp"], ["e", ""]], joined = [["abc  f", "Desk"], ...lower];
+      assert.deepEqual(exchange(a, b), joined);
+      if (action === "Split") {
+        const point = b.anchorProjectedCaret("Desk1", false, 5);
+        assert.ok(point);
+        written(b.commands.splitRow(point));
+      } else assign(b, "Desk1", 4, "New", action === "Enter" ? 4 : 2);
+      const upper = action === "Visual" ? [["ab", "Desk"], ["c ", "New"], [" f", ""]]
+        : action === "Split" ? [["abc  ", "Desk"], ["f", ""]] : [["abc ", "Desk"], [" f", ""]];
+      assert.deepEqual(exchange(a, b), [...upper, ...lower]);
+      written(b.commands.undo());
+      assert.deepEqual(exchange(a, b), joined);
+      written(b.commands.redo());
+      assert.deepEqual(exchange(a, b), [...upper, ...lower]);
+    });
+  }
+  check("A middle Visual after a rejoined beat was split keeps the earlier suffix below it", t => {
+    const [a, b] = setup(t, rev, ["abc", "def"], " / ");
+    assign(a, "A", 8, "Desk");
+    const end = a.narrationCaret("Desk1", 8);
+    assert.ok(end);
+    written(a.commands.joinRow("A", end.beat, " "));
+    assign(a, "Desk1", 9, "First", 9);
+    const before = [["abc / de ", "Desk"], ["f", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "Desk1", 7, "Lamp", 4);
+    const after = [["abc ", "Desk"], ["/ d", "Lamp"], ["e ", ""], ["f", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const from of [0, 1]) check(`A Visual from ${from} after simultaneous middle cuts leaves no extra row`, t => {
     const [a, b] = setup(t, rev, ["abc", "def"], " / ", ["VA", "VB"]);
     assign(a, "A", 4, "Desk", 1);
