@@ -236,7 +236,7 @@ function placeDividedChains<T extends Positioned>(roots: VisualRoots, chains: Se
     }
     // why: another assignment cuts the remainder after the previous Visual, even when its marker sorts first.
     // why: a selection inside a rejoined Visual starts after that Visual's own predecessor.
-    const outer = split && prefix.owner === root ? visualPrefixOf(roots.beats.get(root)?.get(VISUAL_PREFIX)) : null;
+    const outer = visualPrefixOf(roots.beats.get(prefix.owner)?.get(VISUAL_PREFIX));
     const previous = previousPrefix(roots, prefix) ?? (outer?.kind === "start" ? previousPrefix(roots, outer) : null);
     const last = previous && byHead(previous)?.at(-1);
     const slot = last ? after.indexOf(last) + 1 : 0;
@@ -1266,6 +1266,28 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
       if (previous && (members.has(previous) || parts.has(previous) ||
           roots.beats.get(previous.block.id)?.get(SPLIT_FROM) === owner)) joinedAfter.set(row.block.id, previous.block.id);
     }
+  }
+  // why: a later or nested Visual on the same owner can inherit an earlier rank than its unmoved
+  // predecessor Visual; keep it after that predecessor while both still precede its cut.
+  for (const group of groups.values()) {
+    const start = group.find(({ prefix }) => prefix.kind === "start");
+    const cut = group.find(({ prefix }) => prefix.kind === "cut");
+    if (!start || !cut || start.prefix.root !== cut.prefix.root) continue;
+    const outer = visualPrefixOf(roots.beats.get(start.prefix.owner)?.get(VISUAL_PREFIX));
+    const prev = previousPrefix(roots, start.prefix) ?? (outer?.kind === "start" ? previousPrefix(roots, outer) : null);
+    const prevRow = prev ? beats.get(prev) : undefined, ownerRow = beats.get(start.prefix.owner);
+    if (!prevRow || !ownerRow || start.row.rank >= prevRow.rank || prevRow.rank > ownerRow.rank || prevRow.rank > cut.row.rank) continue;
+    const from = rows.indexOf(start.row), after = rows.indexOf(prevRow), limit = rows.indexOf(cut.row);
+    if (from < 0 || after <= from || limit <= after) continue;
+    let slot = after + 1;
+    while (slot < limit) {
+      const next = rows[slot], above = rows[slot - 1];
+      if (!next || !above || next.block.kind !== "b") break;
+      const into = joinedAfter.get(next.block.id) ?? nativeJoinOf(roots.beats.get(next.block.id))?.into;
+      if (into !== above.block.id) break;
+      slot++;
+    }
+    rows.splice(slot - 1, 0, ...rows.splice(from, 1));
   }
   if (splits.length) {
     placeEmptySplitTails(roots, rows, parents, beats, empty);

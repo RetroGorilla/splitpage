@@ -1989,6 +1989,25 @@ for (const rev of [false, true]) {
     written(a.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  check("Nested leading Visual on a second consecutive prefix stays after the first prefix", t => {
+    const [a, b] = setup(t, rev, ["abc", "def"], " / ");
+    assign(a, "A", 4, "First");
+    const last = a.readRow("First1")?.members.at(-1);
+    assert.ok(last);
+    written(a.commands.joinRow("A", last, " "));
+    assign(a, "First1", 6, "Slash", 5);
+    assign(a, "Slash2", 1, "Space");
+    assign(a, "Slash2", 2, "Pair");
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["abc  ", "First"], ["/", "Slash"], [" ", "Space"], ["de", "Pair"], ["f", ""]]);
+    assign(a, "Pair1", 1, "Lead");
+    const after = [["abc  ", "First"], ["/", "Slash"], [" ", "Space"], ["d", "Lead"], ["e", "Pair"], ["f", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("A competing split tail stays in the joined narration when a peer rejoins the Visual", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     assign(b, "C", 2, "End", 1);
