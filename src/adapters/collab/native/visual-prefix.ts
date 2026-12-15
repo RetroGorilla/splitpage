@@ -429,6 +429,22 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     }
     return tails;
   }
+  // why: joining a member back to its own Visual replaces its old join. The earlier cut still links
+  // the two markers beside the original members, as long as neither has moved away from its marker.
+  function beforeRejoinedPart(row: T, owner: string, last: string) {
+    const i = ranked.indexOf(row), part = ranked[i + 1], previous = ranked[i - 1];
+    if (!previous || !part || part.rank !== row.rank || previous.rank === row.rank) return;
+    const record = roots.beats.get(part.block.id), cut = visualPrefixOf(record?.get(VISUAL_PREFIX));
+    if (cut?.kind !== "part" || cut.owner !== owner || cut.last !== last ||
+        nativeJoinOf(record)?.into !== previous.block.id) return;
+    for (let at = i - 1; at >= 0; at--) {
+      const marker = ranked[at];
+      if (!marker || marker.rank !== previous.rank || marker.block.kind !== "b") return;
+      if (visualPrefixOf(roots.beats.get(marker.block.id)?.get(VISUAL_PREFIX))?.root !== cut.root) {
+        return at < i - 1 ? marker : undefined;
+      }
+    }
+  }
   function originalMembers(owner: string, last: string) {
     const members = new Set<T>();
     let current = beats.get(last);
@@ -438,7 +454,12 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
       if (!empty(current.block.id)) break;
       const join = nativeJoinOf(roots.beats.get(current.block.id));
       if (join) for (const tail of emptyTailsBefore(current, join.into, join.tailOf)) members.add(tail);
-      current = join ? beats.get(overlap.get(current.block.id) ?? join.into) : undefined;
+      if (!join) break;
+      const into = overlap.get(current.block.id) ?? join.into;
+      const prefix = visualPrefixOf(roots.beats.get(into)?.get(VISUAL_PREFIX));
+      const prior = prefix?.kind === "start" && prefix.owner === current.block.id && prefix.last === current.block.id
+        ? beforeRejoinedPart(current, owner, last) : undefined;
+      current = prior ?? beats.get(into);
     }
     return null;
   }

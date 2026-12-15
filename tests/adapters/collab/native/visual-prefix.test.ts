@@ -244,6 +244,44 @@ for (const middle of [false, true]) test("Reassigning a moved Visual with a conc
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const middle of [false, true]) check(`Joining back a concurrent Visual preserves the earlier cut, middle=${middle}`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    if (middle) {
+      written(b.commands.joinRow("B", "A", " "));
+      written(b.commands.joinRow("C", "B", " "));
+      assign(a, "B", 1, "Mid");
+      assign(b, "A", 1, "Top");
+      written(b.commands.moveBlocks([{ kind: "beat", id: "Top1" }], null));
+      exchange(a, b);
+      written(b.commands.insertAdjacentBeat("B", "below"));
+      const upper = b.document().rows.at(-2);
+      assert.ok(upper);
+      written(b.commands.joinRow("Top1", upper.id, " "));
+    } else {
+      written(a.commands.joinRow("B", "A", " / "));
+      exchange(a, b);
+      assign(b, "C", 2, "End");
+      written(a.commands.joinRow("C", "B", " "));
+      assign(a, "A", 1, "First");
+      exchange(a, b);
+      const upper = b.document().rows[2];
+      const end = upper && b.readRow(upper.id)?.members.at(-1);
+      assert.ok(end);
+      written(b.commands.joinRow("End1", end, ""));
+    }
+    const upper = middle ? [["", ""], ["bc ", ""]] : [["a", "First"], ["", ""]];
+    const lower = middle ? [["", ""], [" ghi a", "Top"]] : [];
+    const pair = middle ? [["d", "Mid"], ["ef", ""]] : [["bc / def gh", "End"], ["i", ""]];
+    const before = [...upper, ...pair, ...lower];
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.joinRow(middle ? "B" : "C", middle ? "Mid1" : "End1", " "));
+    const after = [...upper, middle ? ["d ef", "Mid"] : ["bc / def gh i", "End"], ...lower];
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const to of [1, 2, 3]) check(`A blank above the remainder keeps its rejoined neighbour intact at cut ${to}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     written(a.commands.joinRow("C", "B", " "));
