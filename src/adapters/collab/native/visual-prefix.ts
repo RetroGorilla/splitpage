@@ -348,7 +348,10 @@ function movedOwnerChains<T extends Positioned>(roots: VisualRoots, parent: Chai
   for (const chain of chains) {
     if (chain === parent) continue;
     const start = chain[0], record = roots.beats.get(start.block.id);
-    if (record?.get(SPLIT_FROM) !== head.block.id) return null;
+    if (record?.get(SPLIT_FROM) !== head.block.id) {
+      if (above && start.rank < head.rank && visualPrefixOf(record?.get(VISUAL_PREFIX))?.kind === "start") continue;
+      return null;
+    }
     if (start.rank === head.rank || ranks.has(start.rank) && (above || Array.isArray(record.get(SPLIT_SOURCE)))) {
       inherited.add(chain);
     }
@@ -1119,6 +1122,25 @@ export function orderVisualPrefixes<T extends Positioned>(roots: VisualRoots, ra
     }
     const count = join ? emptyTailsBefore(member, join.into, join.tailOf).length : 0;
     rows.splice(above + 1, 0, ...rows.splice(at - count, count + 1));
+  }
+  // why: removing an empty split leaves its surviving tail beside the original empty joined source.
+  // Keep that empty source with its parent so it does not surface as an extra blank row.
+  for (const row of ranked) {
+    if (row.block.kind !== "b") continue;
+    const link = nativeJoinOf(roots.beats.get(row.block.id));
+    if (!link?.tailOf || beats.has(link.into)) continue;
+    const removed = roots.beats.get(link.into), sources: unknown = removed?.get(SPLIT_SOURCE);
+    if (removed?.get(SPLIT_FROM) !== link.tailOf || !Array.isArray(sources)) continue;
+    for (const source of sources) {
+      if (typeof source !== "string" || !empty(source)) continue;
+      const member = beats.get(source), join = nativeJoinOf(roots.beats.get(source));
+      const into = join && beats.get(overlap.get(source) ?? join.into);
+      if (!member || !into || member.rank !== row.rank) continue;
+      const at = rows.indexOf(member), above = rows.indexOf(into);
+      if (above >= 0 && above < at && rows[at + 1] === row) {
+        rows.splice(above + 1, 0, ...rows.splice(at, 1));
+      }
+    }
   }
   // why: after a split races a rejoin, another split above can interleave the tails of the two rows.
   // Only separate intact chains when the lower row continues on the far side of the interruption.

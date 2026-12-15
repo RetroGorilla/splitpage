@@ -2008,6 +2008,24 @@ for (const rev of [false, true]) {
     written(a.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
+  check("Splitting a moved rejoined Visual below a blank keeps the blank above it", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi", ""]);
+    written(a.commands.joinRow("B", "A", " "));
+    assign(a, "A", 5, "First");
+    assign(a, "A", 1, "Second");
+    written(a.commands.joinRow("A", "Second1", " "));
+    exchange(a, b);
+    written(b.commands.moveBlocks([{ kind: "beat", id: "Second1" }], null));
+    const before = exchange(a, b);
+    assert.deepEqual(before, [["abc d", "First"], ["ghi", ""], ["", ""], ["e f", "Second"]]);
+    assign(a, "Second1", 1, "Cut", 1);
+    const after = [["abc d", "First"], ["ghi", ""], ["", ""], ["e", "Second"], [" f", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("A competing split tail stays in the joined narration when a peer rejoins the Visual", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     assign(b, "C", 2, "End", 1);
