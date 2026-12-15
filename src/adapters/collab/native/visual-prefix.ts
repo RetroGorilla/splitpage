@@ -330,8 +330,9 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
       if (row === first) continue;
       const index = rows.indexOf(row);
       const next = rows[index + 1];
-      const carrier = next && !members.has(next) && splitFromGroup(next) &&
-        nativeJoinOf(roots.beats.get(next.block.id))?.tailOf && empty(next.block.id);
+      const link = next && nativeJoinOf(roots.beats.get(next.block.id));
+      const carrier = next && !members.has(next) && splitFromGroup(next) && link?.tailOf &&
+        run.some(item => item.block.id === link.into) && empty(next.block.id);
       run.push(...rows.splice(index, carrier ? 2 : 1));
     }
     rows.splice(rows.indexOf(cut.row), 0, ...run);

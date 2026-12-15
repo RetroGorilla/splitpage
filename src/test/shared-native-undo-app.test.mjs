@@ -140,6 +140,57 @@ function assignWriterVisual(text) {
   document.querySelector(".wr-flow-visual-close").click();
 }
 
+for (const shared of [false, true]) test("Writer: rejoin after nested Visuals keeps the following split rows intact, shared=" + shared, async t => {
+  const rows = ["abc", "def", "ghi"].map((audioText, i) => ({ id: "r" + (i + 1), audioText }));
+  if (shared) await enter(t, rows, undefined, undefined, true);
+  else adoptReplacement(migrateRows({ schema: 2, title: "Split", rows }));
+  const view = writer(t);
+  const select = (index, from, to = from) => {
+    root().focus();
+    view.caret(hook.read().app.rows[index].id, from, to);
+  };
+  const join = async index => {
+    select(index, 0);
+    assert.equal(press(root(), "Backspace", { ctrlKey: false, altKey: true }), true);
+    await flushed();
+  };
+  const check = expected => {
+    const { app, peer } = hook.read();
+    assert.deepEqual(app.rows.map(row => [row.audioText, row.visualText || ""]), expected);
+    if (shared) assert.deepEqual(app, peer);
+  };
+  await join(1);
+  await join(1);
+  check([["abc def ghi", ""]]);
+  select(0, 5);
+  markdownEnter();
+  await flushed();
+  select(1, 1);
+  markdownEnter();
+  await flushed();
+  select(0, 0, 2);
+  assignWriterVisual("Left");
+  await flushed();
+  select(0, 0, 1);
+  assignWriterVisual("Right");
+  await flushed();
+  const tail = [["e", ""], ["f ghi", ""]];
+  const before = [["a", "Right"], ["b", "Left"], ["c d", ""], ...tail];
+  const after = [["a", "Right"], ["b c d", "Left"], ...tail];
+  check(before);
+  const id = hook.read().app.rows[1].id;
+  await join(2);
+  check(after);
+  assert.deepEqual(view.at(), [id, 2, 2]);
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  check(before);
+  assert.equal(press(root(), "y"), true);
+  await flushed();
+  check(after);
+  assert.deepEqual(view.at(), [id, 2, 2]);
+});
+
 async function rejoinedWriter(t) {
   const show = await enter(t, [{ id: "r1", audioText: "abc", visualText: "VA" }, { id: "r2", audioText: "def", visualText: "VB" }],
     native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"), undefined, true);
