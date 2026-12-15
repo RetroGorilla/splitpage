@@ -376,6 +376,47 @@ function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  check("Splitting the separator after a rejoin keeps both cuts above the owner's earlier Visual", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "A", 1, "First");
+    assign(a, "A", 6, "Inner", 1);
+    written(a.commands.joinRow("A", "First1", " "));
+    const rest = [["c / d", "Inner"], ["ef ghi", ""]];
+    const before = [["a b", "First"], ...rest];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "First1", 2, "Space", 1);
+    const after = [["a", "First"], [" ", "Space"], ["b", ""], ...rest];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+
+  check("Rejoining an earlier Visual leaves a moved tail separated after peer Undo", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    assign(a, "A", 5, "Mark", 4);
+    written(a.commands.joinRow("C", "Mark2", " "));
+    exchange(a, b);
+    written(b.commands.joinRow("Mark2", "Mark1", " "));
+    assign(b, "Mark1", 5, "Side", 3);
+    exchange(a, b);
+    written(a.commands.undo());
+    exchange(a, b);
+    assign(a, "Mark1", 1, "First");
+    written(a.commands.moveBlocks([{ kind: "beat", id: "Side2" }], { kind: "beat", id: "Side1" }));
+    const rest = [["f", ""], ["de", "Side"], ["", ""], ["ghi", ""]];
+    const before = [["abc ", ""], ["/", "First"], ["  ", "Mark"], ...rest];
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.joinRow("Mark1", "First1", " "));
+    const after = [["abc ", ""], ["/   ", "First<br>Mark"], ...rest];
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("Assigning a Visual beside a rejoined separator keeps its label with the upper text", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     written(a.commands.joinRow("C", "B", " "));

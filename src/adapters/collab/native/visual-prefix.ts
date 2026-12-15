@@ -156,6 +156,19 @@ function placeDividedChains<T extends Positioned>(roots: VisualRoots, chains: Se
     anchors.set(chain, end);
     anchors.set(owner, at);
   }
+  // why: a new cut in a rejoined prefix can carry empty members below an older cut of the owner.
+  // Keep the new words at their own boundary while the two cuts are still adjacent at that rank.
+  if (split && parent) {
+    const prefix = visualPrefixOf(roots.beats.get(root)?.get(VISUAL_PREFIX));
+    if (prefix?.kind === "start" && parent.some(row => row.block.id === prefix.owner)) {
+      for (const chain of chains) {
+        const head = chain[0];
+        if (chain.length === 1 || head.rank !== parent[0].rank || roots.beats.get(head.block.id)?.get(SPLIT_FROM) !== root) continue;
+        const next = ranked[index(head) + 1];
+        if (next?.rank === head.rank && roots.beats.get(next.block.id)?.get(SPLIT_FROM) === prefix.owner) anchors.set(chain, head);
+      }
+    }
+  }
   for (const [chain, at] of anchors) placed.set(at, chain);
   // why: after a peer undoes an overlapping assignment, a split can remain attached to the last
   // member of the rejoin while an unrelated Visual sorts between that member and the head.
@@ -300,6 +313,16 @@ function orderDividedRows<T extends Positioned>(roots: VisualRoots, ranked: read
       const into = nativeJoinOf(record)?.into;
       const prior = into && visualPrefixOf(roots.beats.get(into)?.get(VISUAL_PREFIX));
       return !!prior && prior.root === prefix.root && prior.kind === "cut";
+    })) continue;
+    // why: after a peer undoes a join, later moves can separate two of its tails. A rejoin above
+    // them must not pull the earlier tail past an unrelated row and restore the old link.
+    if (split && upper && owner && upper.rank === owner.rank && parts.some(part => {
+      const link = nativeJoinOf(roots.beats.get(part.block.id));
+      if (link?.tailOf !== group.owner || part.rank === owner.rank) return false;
+      const previous = beats.get(link.into);
+      if (!previous || previous.rank === owner.rank || previous.rank === part.rank) return false;
+      const a = positions.get(previous), b = positions.get(part);
+      return a !== undefined && b !== undefined && a + 1 < b && rows.slice(a + 1, b).some(row => !members.has(row));
     })) continue;
     const chains = joinedChains(roots, parts, false);
     if (!chains) continue;
