@@ -242,6 +242,64 @@ for (const middle of [false, true]) test("Reassigning a moved Visual with a conc
   assert.deepEqual(exchange(a, b), after);
 });
 
+for (const join of [false, true]) test(`A split after Undo of a competing Visual stays by its source, join=${join}`, t => {
+  const [a, b] = setup(t, false, ["abc", "def", "ghi"], " / ");
+  assign(b, "A", 2, "Top");
+  written(b.commands.joinRow("A", "Top1", " "));
+  exchange(a, b);
+  assign(a, "Top1", 1, "Small");
+  assign(b, "Top1", 2, "Wide");
+  exchange(a, b);
+  assign(b, "Wide1", 1, "Desk");
+  written(a.commands.undo());
+  written(b.commands.joinRow("Wide1", "Desk1", " "));
+  const lower = [["a ", "Desk<br>Wide"], ["b", ""], ["ghi", ""]];
+  const before = [[" c / def", "Top"], ...lower];
+  assert.deepEqual(exchange(a, b), before);
+  assign(b, "Top1", 1, "Split", 1);
+  if (join) {
+    const end = a.readRow("Top1")?.members.at(-1);
+    assert.ok(end);
+    written(a.commands.joinRow("Desk1", end, " "));
+    assert.deepEqual(exchange(a, b), [["  a ", "Top<br>Desk<br>Wide"], ["b", ""], ["c / def", ""], ["ghi", ""]]);
+    compareJoin(a, b, "C");
+    return;
+  }
+  const after = [[" ", "Top"], ["c / def", ""], ...lower];
+  assert.deepEqual(exchange(a, b), after);
+  written(b.commands.undo());
+  assert.deepEqual(exchange(a, b), before);
+  written(b.commands.redo());
+  assert.deepEqual(exchange(a, b), after);
+});
+
+test("Reassigning joined sibling splits keeps the inherited Visuals above both cuts", t => {
+  const [a, b] = setup(t, false, ["abc", "def", "ghi"]);
+  assign(b, "C", 1, "First");
+  written(b.commands.joinRow("First1", "B", " "));
+  exchange(a, b);
+  assign(b, "B", 3, "Short", 2);
+  assign(a, "B", 4, "Wide", 2);
+  exchange(a, b);
+  written(a.commands.joinRow("Short1", "Wide1", " "));
+  assign(a, "B", 1, "Split", 1);
+  exchange(a, b);
+  written(b.commands.joinRow("Split1", "First1", " "));
+  const last = b.readRow("B")?.members.at(-1);
+  assert.ok(last);
+  written(b.commands.joinRow("Wide1", last, " "));
+  const label = "First<br>Wide<br>Short", lower = [[" ", ""], ["g", ""], ["hi", ""]];
+  const before = [["abc", ""], ["d e f", label], ...lower];
+  assert.deepEqual(exchange(a, b), before);
+  assign(a, "B", 3, "New", 1);
+  const after = [["abc", ""], ["d", label], [" e", "New"], [" f", ""], ...lower];
+  assert.deepEqual(exchange(a, b), after);
+  written(a.commands.undo());
+  assert.deepEqual(exchange(a, b), before);
+  written(a.commands.redo());
+  assert.deepEqual(exchange(a, b), after);
+});
+
 test("Reassigning a competing Visual keeps both halves with the original row", t => {
   const [a, b] = setup(t, false, ["abc", "def"], " / ");
   assign(b, "A", 2, "Top");
@@ -318,6 +376,40 @@ function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  check("Splitting nested rejoins follows their first member even when the head sorts later", t => {
+    const [a, b] = setup(t, rev, ["abc", "def"]);
+    assign(b, "A", 1, "First");
+    written(b.commands.moveBlocks([{ kind: "beat", id: "First1" }], { kind: "beat", id: "B" }));
+    assign(b, "A", 1, "Desk");
+    const remainder = b.readRow("A")?.members.at(-1);
+    assert.ok(remainder);
+    written(b.commands.joinRow("First1", remainder, " "));
+    written(b.commands.joinRow("A", "Desk1", " "));
+    assign(b, "Desk1", 1, "Top");
+    written(b.commands.joinRow("Desk1", "Top1", " "));
+    const label = "Top<br>Desk<br>First";
+    const before = [["b  c a", label], ["def", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(a, "Top1", 1, "New", 1);
+    const after = [["b", label], ["  c a", ""], ["def", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+  check("Joining the earlier split leaves the peer's remaining boundaries in order", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    assign(b, "A", 5, "Desk", 4);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "A" }], null));
+    exchange(a, b);
+    assign(a, "A", 1, "Top");
+    written(a.commands.joinRow("A", "Top1", " "));
+    exchange(a, b);
+    assign(a, "Top1", 3, "Left", 1);
+    assign(b, "Top1", 4, "Right", 3);
+    compareJoin(a, b, "Left1");
+  });
   for (const visual of [false, true]) check(`A split of a rejoined row keeps older sources above the new cut, visual=${visual}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " ");
     written(a.commands.moveBlocks([{ kind: "beat", id: "A" }], null));

@@ -103,14 +103,17 @@ function placeDividedChains<T extends Positioned>(roots: NativeRoots, chains: Se
     anchors.set(chain, at);
   }
   const parent = byHead.get(root);
+  let onlySplit: Chain<T> | undefined;
   if (parent && split) {
     const ranks = new Set(parent.map(row => row.rank));
     const siblings = [...chains].filter(([head]) => ranks.has(head.rank) && roots.beats.get(head.block.id)?.get(SPLIT_FROM) === root);
+    if (siblings.length === 1) onlySplit = siblings[0];
     if (siblings.length > 1) {
       // why: splitting the upper row again can put its new tail before an older tail in the same rank.
       const origin = new Map<Chain<T>, number>();
       // why: a later Visual can leave a marker between the original source and a tail that already existed.
       const sources = [...parent.entries()].filter(([, row]) =>
+        roots.beats.get(row.block.id)?.get(SPLIT_FROM) !== root &&
         visualPrefixOf(roots.beats.get(row.block.id)?.get(VISUAL_PREFIX))?.owner !== root);
       for (const chain of siblings) {
         let nearest = -1;
@@ -149,6 +152,17 @@ function placeDividedChains<T extends Positioned>(roots: NativeRoots, chains: Se
     anchors.set(owner, at);
   }
   for (const [chain, at] of anchors) placed.set(at, chain);
+  // why: after a peer undoes an overlapping assignment, a split can remain attached to the last
+  // member of the rejoin while an unrelated Visual sorts between that member and the head.
+  if (parent && onlySplit) {
+    const end = parent.at(-1), at = anchors.get(parent), tail = anchors.get(onlySplit);
+    const sources: unknown = roots.beats.get(onlySplit[0].block.id)?.get(SPLIT_SOURCE);
+    if (end && at && tail && tail !== at && tail.rank === end.rank && ranked[index(end) + 1] === tail &&
+        Array.isArray(sources) && sources.includes(end.block.id)) {
+      placed.delete(tail);
+      placed.set(at, parent.concat(onlySplit));
+    }
+  }
   for (const [chain, at] of anchors) {
     const head = chain[0], prefix = visualPrefixOf(roots.beats.get(head.block.id)?.get(VISUAL_PREFIX));
     if (prefix?.kind !== "start") continue;
@@ -185,18 +199,23 @@ function placeDividedChains<T extends Positioned>(roots: NativeRoots, chains: Se
   }
 }
 
-function assembleAdjacentChains<T extends Positioned>(rows: T[], positions: Map<T, number>, chains: Map<T, Chain<T>>) {
+function assembleAdjacentChains<T extends Positioned>(rows: T[], positions: Map<T, number>,
+  chains: Map<T, Chain<T>>, shared = false) {
   for (const part of chains.keys()) {
     const at = positions.get(part);
     if (at === undefined) continue;
     const previous = rows[at - 1];
     if (previous && chains.has(previous)) continue;
     const ordered: T[] = [];
+    const seen = shared ? new Set<Chain<T>>() : null;
     let end = at;
     for (; end < rows.length; end++) {
       const row = rows[end], chain = row && chains.get(row);
       if (!chain) break;
-      if (chain[0] === row) for (const member of chain) ordered.push(member);
+      // why: nested rejoins can share a member before either head. A split below it must stay below both.
+      if (seen ? seen.has(chain) : chain[0] !== row) continue;
+      seen?.add(chain);
+      for (const member of chain) ordered.push(member);
     }
     // why: a move can interrupt a stored join. Only assemble whole chains inside the same uninterrupted run.
     if (ordered.length !== end - at || ordered.some(member => {
@@ -275,10 +294,10 @@ function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: read
       if (at === undefined || !below || members.has(below) || below.block.kind !== "b" ||
           nativeJoinOf(roots.beats.get(below.block.id))?.into !== row.block.id) return false;
       // why: a join below the last split leaves its boundary intact when both orders end at the same row.
-      return at !== order.get(row) || ranked[at + 1] !== below || chains.get(row)?.length !== 1 ||
+      return at !== order.get(row) || ranked[at + 1] !== below || chains.get(row)?.at(-1) !== row ||
         parts.some(part => (order.get(part) ?? at) > at || (positions.get(part) ?? at) > at);
     })) {
-      assembleAdjacentChains(rows, positions, chains);
+      assembleAdjacentChains(rows, positions, chains, shared.has(group));
       continue;
     }
     const unique = new Set(chains.values());
@@ -336,6 +355,7 @@ function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: read
 interface SplitSource<T> {
   readonly row: T;
   readonly source: string;
+  readonly previous: string | undefined;
 }
 
 function splitSourceOrder<T extends Positioned>(splits: SplitSource<T>[]) {
@@ -378,8 +398,11 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     const id = row.block.id, record = roots.beats.get(id);
     beats.set(id, row);
     const sources: unknown = record?.get(SPLIT_SOURCE);
+    let previous: string | undefined;
     if (Array.isArray(sources)) for (const source of sources) {
-      if (typeof source === "string") splits.push({ row, source });
+      if (typeof source !== "string") continue;
+      splits.push({ row, source, previous });
+      previous = source;
     }
     const prefix = visualPrefixOf(record?.get(VISUAL_PREFIX));
     const parent: unknown = record?.get(SPLIT_FROM);
@@ -613,15 +636,22 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     groups.delete(key);
   }
   // why: a split takes its rank from the text it divides. Only empty members carrying the old Visual move back up.
-  for (const { row, source } of splitSourceOrder(splits)) {
+  for (const { row, source, previous: preceding } of splitSourceOrder(splits)) {
     const member = beats.get(source), join = nativeJoinOf(roots.beats.get(source));
     const into = join && beats.get(overlap.get(source) ?? join.into);
     if (!member || !into || !empty(source)) continue;
     // why: a later join can extend the original Visual beyond its recorded last member.
     if (divided.length && !parents.has(member)) parents.set(member, into.block.id);
-    const at = rows.indexOf(member), above = rows.indexOf(into);
-    const split = rows.indexOf(row);
+    const at = rows.indexOf(member), split = rows.indexOf(row);
     if (split >= at) continue;
+    let above = rows.indexOf(into);
+    if (preceding && join?.tailOf && join.tailOf === parents.get(row)) {
+      const prior = beats.get(preceding);
+      if (prior && parents.get(prior) === join.tailOf && empty(preceding)) {
+        const index = rows.indexOf(prior);
+        if (index > above && index < split) above = index;
+      }
+    }
     // why: rejoining sibling splits can leave a tail pointing into an earlier row. Its visible predecessor
     // is the last attached sibling, including the one carrying the join separator.
     if (join?.tailOf) {
