@@ -315,8 +315,13 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     const cut = group.find(({ prefix }) => prefix.kind === "cut");
     if (!start || !cut || start.row.rank !== cut.row.rank || start.prefix.root !== cut.prefix.root) continue;
     const { owner, last } = cut.prefix, first = beats.get(owner), tail = beats.get(last);
-    if (!first || !tail || first.rank <= cut.row.rank || first.rank >= tail.rank ||
-        !cutStillFollows(roots, cut.row.block.id, last)) continue;
+    if (!first || !tail || first.rank <= cut.row.rank || first.rank >= tail.rank) continue;
+    if (!cutStillFollows(roots, cut.row.block.id, last)) {
+      // why: two writers can cut the same last member. Joining their remainders keeps both after that member.
+      const into = nativeJoinOf(roots.beats.get(cut.row.block.id))?.into;
+      const previous = into && visualPrefixOf(roots.beats.get(into)?.get(VISUAL_PREFIX));
+      if (!previous || previous.kind === "start" || previous.root === cut.prefix.root || previous.last !== last) continue;
+    }
     const at = rows.indexOf(cut.row), end = rows.indexOf(first);
     if (at >= end) continue;
     let stop = at + 1;

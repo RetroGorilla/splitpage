@@ -220,6 +220,39 @@ function setup(t: TestContext, reverse: boolean, words: string[], glue?: string,
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const seam of [3, 4]) check(`Joining the remainders of overlapping assignments at ${seam} leaves the preceding Visuals in place`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
+    const join = (session: RestoreTestSession, upper: string, lower: string, glue = " ") => {
+      const into = session.readRow(upper)?.members.at(-1);
+      assert.ok(into);
+      written(session.commands.joinRow(lower, into, glue));
+    };
+    join(a, "A", "B");
+    join(a, "A", "C");
+    const upper = "abc def ghi".slice(0, seam), tail = "abc def ghi".slice(seam);
+    assign(a, "A", seam, "Split", seam);
+    assert.deepEqual(exchange(a, b), [[upper, ""], [tail, ""]]);
+    const glue = upper.endsWith(" ") ? "" : " ";
+    join(b, "A", "Split1", glue);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "Split1" }], { kind: "beat", id: "A" }));
+    assert.deepEqual(exchange(a, b), [[tail, ""], [upper, ""]]);
+    written(b.commands.moveBlocks([{ kind: "beat", id: "Split1" }], null));
+    assign(b, "A", 1, "Lamp");
+    assign(a, "Split1", 1, "Desk");
+    const before = exchange(a, b);
+    const rest = seam === 3 ? "def" : "ef";
+    assert.deepEqual(before.slice(1, 4), [["a", "Lamp"], [upper.slice(1), ""], [rest, ""]]);
+    const lower = b.document().rows[3];
+    assert.ok(lower);
+    join(b, "A", lower.id, glue);
+    const after = before.slice();
+    after.splice(2, 2, ["bc " + rest, ""]);
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const end of [1, 2]) check(`A middle Visual stays above the neighbour after a peer moves the owner of a ${end}-letter prefix`, t => {
     const [a, b] = setup(t, rev, ["abc", "keep", "ghi"]);
     assign(a, "A", end, "Desk");
