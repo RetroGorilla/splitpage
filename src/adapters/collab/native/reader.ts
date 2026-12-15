@@ -1502,14 +1502,22 @@ export class NativeScriptReader {
     return place ? this.previewMarker(beat, key, new Map([[key, rank]]), place, side, blank) : null;
   }
 
+  acceptsBlankBefore(beat: string, id: string, rank: string, overrides?: ReadonlyMap<string, string>): boolean {
+    this.sync();
+    const place = this.places.get(beat), key = "b:" + id;
+    return !!place && !!this.previewMarker(beat, key, new Map(overrides).set(key, rank), place, "append");
+  }
+
   // why: a marker can redirect recovered text even when it leaves every narration item untouched
   private previewMarker(beat: string, key: string, ranks: ReadonlyMap<string, string>, place: NativeSpanPlace,
-    side: "before" | "prefix" | "after", blank?: PreviewBeat) {
+    side: "before" | "prefix" | "after" | "append", blank?: PreviewBeat) {
     const segment = this.parsed.get(place.segment), span = segment?.spans[place.span];
     if (!segment || !span) return null;
-    const prefix = side === "prefix", standalone = side === "before" && place.span === 0;
+    const prefix = side === "prefix", standalone = side === "append" || side === "before" && place.span === 0;
     const marker: ParsedSpan = prefix ? { ...span, key } : { key, start: 0, end: 0, items: [], content: "[]" };
-    const ordered = new Set(this.roots.order.toArray().flatMap(entry => entry === place.segment && standalone ? [key, entry] : [entry]));
+    const order = this.roots.order.toArray();
+    const ordered = new Set(side === "append" ? [...order, key] :
+      order.flatMap(entry => entry === place.segment && standalone ? [key, entry] : [entry]));
     const proposed = [...segment.spans];
     if (prefix) proposed.splice(place.span, 1, { ...span, end: span.start, items: [], content: "[]" }, marker);
     else if (!standalone) proposed.splice(place.span + (side === "after" ? 1 : 0), 0, marker);

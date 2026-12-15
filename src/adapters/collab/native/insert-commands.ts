@@ -177,6 +177,20 @@ function tiedBlank(script: NativeScript, left: NativeRankedBlock, right: NativeR
 }
 
 export function nativeAdjacentPlacement(script: NativeScript, order: readonly NativeRankedBlock[], at: number, blank?: string): AdjacentPlacement | null {
+  const plan = adjacentRanks(script, order, at, blank), left = order[at - 1], right = order[at];
+  if (!blank || !plan || plan.writeBlank || left?.kind !== "beat" || right?.kind !== "beat" || right.head !== right.id ||
+      !hasInlineJoins(script.doc) || !order.some((entry, i) => entry.rank < (order[i - 1]?.rank ?? ""))) return plan;
+  // why: preserving the old order alone can still insert the new row above a displaced cut.
+  if (script.reader.acceptsBlankBefore(right.id, blank, plan.rank, plan.overrides)) return plan;
+  const tied = tiedBlank(script, left, right, blank);
+  if (tied) return tied;
+  const next = order[at + 1];
+  if (!next || next.head !== right.id || next.rank <= right.rank || !right.rank || next.bound === "") return null;
+  const rank = nativeRankBetween(right.rank, next.rank);
+  return script.reader.acceptsBlankBefore(right.id, blank, rank) ? { rank } : null;
+}
+
+function adjacentRanks(script: NativeScript, order: readonly NativeRankedBlock[], at: number, blank?: string): AdjacentPlacement | null {
   const left = order[at - 1], right = order[at];
   if (left?.bound === "" || right?.bound === "") return null;
   if (blank && left && right && left.rank > right.rank) return tiedBlank(script, left, right, blank);

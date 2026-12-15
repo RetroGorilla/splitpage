@@ -376,6 +376,76 @@ function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  check("Enter stays below a moved row with an older cut at a lower rank", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi", "jkl"]);
+    assign(a, "A", 1, "First");
+    written(a.commands.joinRow("C", "B", " "));
+    exchange(a, b);
+    assign(b, "A", 1, "Second");
+    written(a.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "D" }));
+    exchange(a, b);
+    written(a.commands.moveBlocks([{ kind: "beat", id: "First1" }], { kind: "beat", id: "A" }));
+    const top = [["b", "Second"], ["def ghi", ""], ["a", "First"], ["c", ""]];
+    const before = [...top, ["jkl", ""]];
+    assert.deepEqual(exchange(a, b), before);
+    assign(a, "A", 1, "New", 1);
+    const after = [...top, ["", ""], ["jkl", ""]];
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
+
+  check("Enter between two overlapping Visuals after peer Undo stays at the visible boundary", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " ");
+    written(a.commands.joinRow("C", "B", " "));
+    assign(a, "A", 2, "First");
+    assign(a, "A", 2, "Second");
+    exchange(a, b);
+    assign(b, "Second1", 1, "Third");
+    assign(b, "First1", 1, "Fourth");
+    written(a.commands.undo());
+    const top = [["a", "Fourth"], ["b", "First"]];
+    const rest = [["", ""], ["c", "Third"], ["", ""], [" def", ""], [" ghi", ""]];
+    const before = [...top, ...rest];
+    assert.deepEqual(exchange(a, b), before);
+    const result = b.commands.insertAdjacentBeat("First1", "below");
+    assert.equal(result.kind, "written");
+    const after = [...top, ["", ""], ...rest];
+    assert.deepEqual(exchange(a, b), after);
+    assert.equal(b.document().rows[2]?.id, result.created);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+    assert.equal(b.document().rows[2]?.id, result.created);
+  });
+
+  check("Enter below a displaced cut follows the cut at its owner's moved position", t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi", "jkl"], " / ");
+    assign(a, "A", 1, "First");
+    const last = a.readRow("A")?.members.at(-1);
+    assert.ok(last);
+    written(a.commands.joinRow("C", last, " "));
+    written(b.commands.joinRow("C", "B", " "));
+    assign(b, "A", 5, "Second");
+    written(b.commands.moveBlocks([{ kind: "beat", id: "A" }], null));
+    const top = [["", rev ? "Second" : "First"], ["a", rev ? "First" : "Second"], ["", ""], [" /", ""], ["jkl", ""], ["bc", ""]];
+    const rest = rev ? [["", ""], [" def ghi", ""]] : [[" def ghi", ""]];
+    const before = [...top, ...rest];
+    assert.deepEqual(exchange(a, b), before);
+    const cut = a.document().rows[5];
+    assert.ok(cut);
+    assign(a, cut.id, 2, "New", 2);
+    const after = [...top, ["", ""], ...rest];
+    assert.deepEqual(exchange(a, b), after);
+    assert.equal(a.document().rows[6]?.id, "New1");
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const movePrefix of [false, true]) check("A new Visual respects an interrupted rejoin, move prefix=" + movePrefix, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     assign(a, "A", 1, "First");
