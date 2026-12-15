@@ -263,6 +263,26 @@ function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const visual of [false, true]) check(`A split of a rejoined row keeps older sources above the new cut, visual=${visual}`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " ");
+    written(a.commands.moveBlocks([{ kind: "beat", id: "A" }], null));
+    assign(a, "A", visual ? 4 : 2, "Mid", 2);
+    if (visual) written(a.commands.joinRow("A", "C", " "));
+    written(a.commands.joinRow("Mid1", "B", " "));
+    if (!visual) written(a.commands.joinRow("A", "C", " "));
+    const suffix = visual ? [["def", ""]] : [];
+    const end = visual ? " c " : " c def";
+    const label = visual ? "Mid" : "";
+    const before = [["ghi ab" + end, label], ...suffix];
+    assert.deepEqual(exchange(a, b), before);
+    assign(b, "C", 6, "New", 4);
+    const after = [["ghi ", label], ["ab", "New"], [end, ""], ...suffix];
+    assert.deepEqual(exchange(a, b), after);
+    written(b.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(b.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   for (const from of [0, 2]) check(`Assigning across a rejoined Visual after peer moves, from=${from}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " ");
     assign(a, "A", 3, "Desk");

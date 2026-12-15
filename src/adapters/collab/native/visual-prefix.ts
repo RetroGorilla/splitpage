@@ -333,11 +333,45 @@ function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: read
   return result;
 }
 
+interface SplitSource<T> {
+  readonly row: T;
+  readonly source: string;
+}
+
+function splitSourceOrder<T extends Positioned>(splits: SplitSource<T>[]) {
+  if (splits.length < 2) return splits;
+  const pending = new Map<string, SplitSource<T>[]>();
+  for (const split of splits) {
+    const id = split.row.block.id, group = pending.get(id) ?? [];
+    group.push(split);
+    pending.set(id, group);
+  }
+  // why: a new cut can sort above the older split it uses. Resolve that source first, visiting each
+  // group once even for a deep history or a cycle of stored references.
+  const ordered: SplitSource<T>[] = [], stack: SplitSource<T>[] = [];
+  function schedule(id: string) {
+    const group = pending.get(id);
+    if (!group) return false;
+    pending.delete(id);
+    for (const split of group.reverse()) stack.push(split);
+    return true;
+  }
+  for (const id of pending.keys()) {
+    schedule(id);
+    for (let next = stack.at(-1); next; next = stack.at(-1)) {
+      if (schedule(next.source)) continue;
+      ordered.push(next);
+      stack.pop();
+    }
+  }
+  return ordered;
+}
+
 export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ranked: readonly T[],
   empty: (id: string, prefix?: boolean) => boolean, endsJoin: (id: string, owner: string) => boolean) {
   const groups = new Map<string, { row: T; prefix: NativeVisualPrefix }[]>();
   const joinedAfter = new Map<string, string>(), beats = new Map<string, T>();
-  const splits: { row: T; source: string }[] = [];
+  const splits: SplitSource<T>[] = [];
   const parents = new Map<T, string>(), splitParents = new Set<string>();
   for (const row of ranked) {
     if (row.block.kind !== "b") continue;
@@ -567,7 +601,7 @@ export function orderVisualPrefixes<T extends Positioned>(roots: NativeRoots, ra
     groups.delete(key);
   }
   // why: a split takes its rank from the text it divides. Only empty members carrying the old Visual move back up.
-  for (const { row, source } of splits) {
+  for (const { row, source } of splitSourceOrder(splits)) {
     const member = beats.get(source), join = nativeJoinOf(roots.beats.get(source));
     const into = join && beats.get(overlap.get(source) ?? join.into);
     if (!member || !into || !empty(source)) continue;
