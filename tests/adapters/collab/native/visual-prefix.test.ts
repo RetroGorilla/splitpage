@@ -244,6 +244,33 @@ for (const middle of [false, true]) test("Reassigning a moved Visual with a conc
 
 for (const rev of [false, true]) {
   const check = (name: string, run: (t: TestContext) => void) => test(name + " / reversed IDs " + rev, run);
+  for (const to of [1, 2, 3]) check(`A blank above the remainder keeps its rejoined neighbour intact at cut ${to}`, t => {
+    const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
+    written(a.commands.joinRow("C", "B", " "));
+    exchange(a, b);
+    assign(b, "A", 8, "Small", 7);
+    assign(a, "A", 9, "Wide", 4);
+    exchange(a, b);
+    assign(a, "A", 1, "Top");
+    exchange(a, b);
+    written(b.commands.insertAdjacentBeat("Top1", "below"));
+    written(b.commands.joinRow("Small1", "Wide1", " "));
+    assign(b, "Wide1", 2, "Mid");
+    written(b.commands.joinRow("Wide1", "Mid1", ""));
+    const upper = [["a", "Top"], ["", ""], ["bc ", ""]];
+    const lower = [["f", ""], [" ghi", ""]];
+    const visual = "Mid<br>Wide<br>Small";
+    const before = [...upper, ["/ d e", visual], ...lower];
+    assert.deepEqual(exchange(a, b), before);
+    assign(a, "Mid1", to, "Desk", 1);
+    const assigned = to === 1 ? [] : [["/ d e".slice(1, to), "Desk"]];
+    const after = [...upper, ["/", visual], ...assigned, ["/ d e".slice(to), ""], ...lower];
+    assert.deepEqual(exchange(a, b), after);
+    written(a.commands.undo());
+    assert.deepEqual(exchange(a, b), before);
+    written(a.commands.redo());
+    assert.deepEqual(exchange(a, b), after);
+  });
   check("Successive Visuals after a move retain all empty members of the split", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
     assign(a, "A", 1, "Top");

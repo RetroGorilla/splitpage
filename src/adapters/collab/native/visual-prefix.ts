@@ -293,6 +293,16 @@ function orderDividedRows<T extends Positioned>(roots: NativeRoots, ranked: read
       return sibling && members.has(sibling) && (positions.get(sibling) ?? -1) > start ||
         chain.some((row, i) => positions.get(row) !== start + i);
     })) continue;
+    // why: another Visual can shift an entire run past its original rank. Reusing those slots would
+    // interrupt the earlier remainder, even though this run still holds every member of the split.
+    if (split && head && parent?.[0] === head && parts.every(row => row.rank === head.rank)) {
+      const start = parts.reduce((min, row) => Math.min(min, positions.get(row) ?? min), rows.length);
+      if (parts.some(row => (order.get(row) ?? start) < start) &&
+          rows.slice(start, start + parts.length).every(row => members.has(row))) {
+        assembleAdjacentChains(rows, positions, chains);
+        continue;
+      }
+    }
     placeDividedChains(roots, unique, root, split, order, ranked, placed);
     for (const row of parts) grouped.add(row);
   }
