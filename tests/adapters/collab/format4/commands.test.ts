@@ -206,3 +206,112 @@ test("a concurrent gallery attachment alone keeps a deleted beat visible", () =>
     [[], [item]],
   );
 });
+test("joinBeats transfers galleries with Undo/Redo and refuses item or link ceiling overflow", () => {
+  const imgRef = (n: number) => ({ sha256: n.toString(16).padStart(64, "0"), width: 100, height: 100, mime: "image/png" });
+  const [a, b] = pair(seed(["abc", "def"]));
+  const itemA = { name: "a.png", ref: imgRef(1), links: [{ href: "https://example.com/a" }] };
+  const itemB = { name: "b.png", ref: imgRef(2), links: [{ href: "https://example.com/b" }] };
+  assert(f.addGallery(a, "A", "gallery/A/0", itemA));
+  assert(f.addGallery(a, "B", "gallery/B/0", itemB));
+  sync(a, b);
+  assert(f.joinBeats(a, "A", "B", " "));
+  assert.deepEqual(
+    sync(a, b).map((r) => r.gallery),
+    [[itemA, itemB]],
+  );
+  assert.equal(a.undo().kind, "written");
+  assert.deepEqual(
+    sync(a, b).map((r) => r.gallery),
+    [[itemA], [itemB]],
+  );
+  assert.equal(a.redo().kind, "written");
+  assert.deepEqual(
+    sync(a, b).map((r) => r.gallery),
+    [[itemA, itemB]],
+  );
+
+  const [overItems] = pair(seed(["abc", "def"]));
+  for (let i = 0; i < 31; i++) {
+    assert(f.addGallery(overItems, "A", `gallery/A/${i}`, { name: `a${i}`, ref: imgRef(100 + i), links: [] }));
+    assert(f.addGallery(overItems, "B", `gallery/B/${i}`, { name: `b${i}`, ref: imgRef(200 + i), links: [] }));
+  }
+  const beforeItems = Y.encodeStateAsUpdate(overItems.doc);
+  const undoItems = overItems.undoManager.undoStack.length;
+  assert(!f.joinBeats(overItems, "A", "B", " "));
+  assert.deepEqual(Y.encodeStateAsUpdate(overItems.doc), beforeItems);
+  assert.equal(overItems.undoManager.undoStack.length, undoItems);
+
+  const [overLinks] = pair(seed(["abc", "def"]));
+  const linksA = Array.from({ length: 11 }, (_, i) => ({ href: `https://example.com/a/${i}` }));
+  const linksB = Array.from({ length: 10 }, (_, i) => ({ href: `https://example.com/b/${i}` }));
+  assert(f.addGallery(overLinks, "A", "gallery/A/0", { name: "", ref: null, links: linksA }));
+  assert(f.addGallery(overLinks, "B", "gallery/B/0", { name: "", ref: null, links: linksB }));
+  const beforeLinks = Y.encodeStateAsUpdate(overLinks.doc);
+  const undoLinks = overLinks.undoManager.undoStack.length;
+  assert(!f.joinBeats(overLinks, "A", "B", " "));
+  assert.deepEqual(Y.encodeStateAsUpdate(overLinks.doc), beforeLinks);
+  assert.equal(overLinks.undoManager.undoStack.length, undoLinks);
+});
+test("materialize handles spanless joinBeats, unique rescue keys after reopen, and removed clearing", () => {
+  const [a, b] = pair(seed(["abc", "def", "ghi"]));
+  assert(f.joinBeats(a, "A", "B"));
+  assert(f.insertText(b, "B", 0, "shot", {}, "visual"));
+  sync(a, b);
+  assert.equal(a.spans.get("B").length, 0);
+  assert(f.joinBeats(a, "B", "C"));
+  assert.deepEqual(
+    sync(a, b).map((r) => [r.id, r.audioText, r.visualText]),
+    [
+      ["A", "abcdef", ""],
+      ["B", "ghi", "shot"],
+    ],
+  );
+  assert.equal(a.undo().kind, "written");
+  assert.deepEqual(
+    sync(a, b).map((r) => [r.id, r.audioText, r.visualText]),
+    [
+      ["A", "abcdef", ""],
+      ["B", "", "shot"],
+      ["C", "ghi", ""],
+    ],
+  );
+  assert.equal(a.redo().kind, "written");
+  assert.deepEqual(
+    sync(a, b).map((r) => [r.id, r.audioText, r.visualText]),
+    [
+      ["A", "abcdef", ""],
+      ["B", "ghi", "shot"],
+    ],
+  );
+
+  const [r1, r2] = pair(seed(["abc", "def", "ghi", "jkl"]));
+  assert(f.joinBeats(r1, "A", "B"));
+  assert(f.insertText(r2, "B", 0, "shot", {}, "visual"));
+  assert(f.joinBeats(r1, "C", "D"));
+  assert(f.insertText(r2, "D", 0, "shot2", {}, "visual"));
+  sync(r1, r2);
+  assert(f.insertText(r1, "B", 0, "first"));
+  const strandsAfterFirst = r1.roots.narration.size;
+  const reopened = f.createFormat4Session(Y.encodeStateAsUpdate(r1.doc), r1.doc.clientID);
+  assert.equal(reopened.rescueCounter, 0);
+  assert(f.insertText(reopened, "D", 0, "second"));
+  assert.equal(reopened.roots.narration.size, strandsAfterFirst + 1);
+  assert.equal(f.readSingleBeat(reopened, "B")?.audioText, "first");
+  assert.equal(f.readSingleBeat(reopened, "D")?.audioText, "second");
+  reopened.doc.destroy();
+
+  const [c, d] = pair(seed(["abc", "def"]));
+  assert(f.deleteBeat(c, "B"));
+  assert(f.insertText(d, "B", 0, "!"));
+  sync(c, d);
+  assert(f.insertText(c, "B", 1, "?"));
+  assert(f.deleteText(c, "B", 0, 2));
+  assert.equal(f.readSingleBeat(c, "B")?.audioText, "");
+  assert.deepEqual(
+    sync(c, d).map((r) => [r.id, r.audioText]),
+    [
+      ["A", "abc"],
+      ["B", ""],
+    ],
+  );
+});
