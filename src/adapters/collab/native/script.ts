@@ -37,6 +37,7 @@ export interface StrandEditingScript extends Omit<NativeScript, "roots" | "reade
     readonly visualCells: (id: string) => readonly NativeEditingCell[];
   };
   readonly isStoredScript: () => boolean;
+  readonly removedBeat: (id: string) => boolean;
   readonly strandCells: (beat: string, cell: "narration" | "visual" | "name") => NativeEditingCell[];
 }
 

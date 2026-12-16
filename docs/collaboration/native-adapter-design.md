@@ -10,8 +10,9 @@ pictures and screen design are out of scope.
 
 ## Format 4 and the F1-Hybrid schema
 
-Slice 3b-1 provides the Format 4 live adapter. The app still opens Format 3 sessions until the
-Slice 3b-2 cutover.
+New shared scripts and Format 4 relay sessions use the live adapter in Split and Writer.
+Version history reads earlier formats from their own snapshots or the conversion baseline.
+A returning device can replace an older copy only when that baseline covers its edits.
 
 A Y.Array orders beat and heading occurrences independently of text storage. Narration lives in
 Y.Text strands with embedded beat markers. Conversion starts a strand every 60 beats. A beat

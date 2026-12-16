@@ -98,11 +98,11 @@ function nativeBytes(doc, command) {
   } finally { native.close(); }
 }
 
-async function enter(t, rows = [{ id: "r1", audioText: "Hello", visualText: "Look" }], command, sections, upgraded = false) {
+async function enter(t, rows = [{ id: "r1", audioText: "Hello", visualText: "Look" }], command, sections, upgraded = false, { legacy = false } = {}) {
   const doc = migrateRows({ schema: 2, title: "Native script", rows, sections });
   adoptReplacement(doc);
   const show = t.mock.method(notices, "show", () => {});
-  const bytes = command || upgraded ? nativeBytes(doc, command) : null;
+  const bytes = command || upgraded || legacy ? nativeBytes(doc, command) : null;
   assert.deepEqual(await (bytes ? hook.enterFrom(upgraded ? convertJoinHead(bytes).state : bytes) : hook.enter()), { ok: true });
   t.after(cleanSession);
   return show;
@@ -2772,8 +2772,9 @@ test("Split: removing a beat with a simultaneous peer insertion preserves the pe
   hook.nativePeer.deliver();
   await Promise.resolve();
   assert.deepEqual(hook.read().app, hook.read().peer);
-  assert.equal(app(), "YWorld");
-  assert.equal(cell("r2").textContent, "YWorld");
+  assert.deepEqual(hook.read().app.rows.map(row => [row.id, row.audioText]), [["r1", "Y"], ["r2", "World"]]);
+  assert.equal(cell("r1").textContent, "Y");
+  assert.equal(cell("r2").textContent, "World");
   assert.equal(press(cell("r2"), "z"), true);
   assert.deepEqual(hook.read().app.rows.map(row => row.audioText), ["HeYllo", "World"]);
   assert.equal(views.Split.at(null)?.[0], "r1");
@@ -3278,7 +3279,7 @@ test("Writer: a cross-beat selection without a draft retains no narration paint"
 });
 
 test("Writer: focusing Close drops the cross-beat paint before the draft settles", async t => {
-  await enter(t, threeBeats());
+  await enter(t, threeBeats(), undefined, undefined, false, { legacy: true });
   const view = writer(t), paint = t.mock.method(NativeScriptReader.prototype, "narrationPaint");
   view.caret("r1", 1);
   typeKeys(root(), "X");
@@ -4958,7 +4959,7 @@ for (const legacy of [false, true]) test("Writer: refusing a beat with a conflic
 });
 
 const outOfScope = [
-  ["formatting a selection across two beats", () => crossBeatSelection(false), () => press(root(), "b")],
+  ["formatting a selection across two beats", () => crossBeatSelection(false), () => press(root(), "b"), { legacy: true }],
   ["an HTML-only paste", view => { view.caret("r1", 2); }, () => {
     const event = new window.Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", { value: {
@@ -4968,9 +4969,9 @@ const outOfScope = [
     return event.defaultPrevented;
   }]
 ];
-for (const [situation, place, act] of outOfScope) {
+for (const [situation, place, act, options] of outOfScope) {
   test("Writer: " + situation + " is refused with the notice and loses nothing", async t => {
-    const show = await enter(t, twoBeats), view = writer(t);
+    const show = await enter(t, twoBeats, undefined, undefined, false, options), view = writer(t);
     view.caret("r1", 5);
     typeKeys(root(), "!");
     await flushed();

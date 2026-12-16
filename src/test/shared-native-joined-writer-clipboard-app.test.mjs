@@ -31,7 +31,7 @@ async function openJoinedWriter(t, rows = [
     writer.closeWriter();
     if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true });
   });
-  assert.deepEqual(await (upgraded ? hook.enterFrom(convertJoinHead(seed(doc)).state) : hook.enter()), { ok: true });
+  assert.deepEqual(await hook.enterFrom(upgraded ? convertJoinHead(seed(doc)).state : seed(doc)), { ok: true });
   assert.equal(peer.join("r2", "r1", glue).kind, "written");
   if (rows.some(row => row.id === "r4")) assert.equal(peer.join("r4", "r3", glue).kind, "written");
   await Promise.resolve();

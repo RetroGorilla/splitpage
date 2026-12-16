@@ -7,6 +7,7 @@ import { refsIn } from "../../../../shared/blob-policy.ts";
 import { bootApp, closeApp, rewireRunningApp } from "../../../../src/test/_app-boot.mjs";
 import { DB_NAME, REPLICAS, seedSession, STORE_OPTIONS, storedEntries, typeAt, type OpenReplica } from "./local-store-fixture.ts";
 import { eventResult, idbResult } from "./indexeddb-fixture.ts";
+import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
@@ -470,6 +471,25 @@ test("a picture held only in memory cannot complete a retained join", { timeout:
   assert.equal(copy.kind, "opened");
   try { assert.equal(await copy.membership?.token(), null); }
   finally { copy.session.close(); await copy.closed; }
+});
+
+test("a Format 4 invitation keeps its generation and offline edits through restart", async () => {
+  const entry = identity("format4-restart"), opened = capture(), credential = invitation();
+  const state = upgradeNativeToFormat4(credential.state);
+  assert.deepEqual(await hook().enterRetained({ ...entry, invitation: { ...credential, state }, connect: opened.connect }), ok);
+  const session = opened.replica().session;
+  const generation = session.ydoc.getMap("meta").get("generation");
+  assert.equal(typeof generation, "string");
+  typeAt(session, 0, "Offline ");
+  assert.equal((await opened.replica().flush()).kind, "stored");
+  await rewireRunningApp({});
+  await finishStartup();
+  await opened.replica().closed;
+  const reopened = capture();
+  assert.deepEqual(await hook().enterRetained({ ...entry, connect: reopened.connect }), ok);
+  assert.equal(reopened.replica().session.ydoc.getMap("meta").get("generation"), generation);
+  assert.equal(await currentText(), "Offline Retained narration");
+  assert.deepEqual(await hook().leave(), ok);
 });
 
 test("the mounted app reopens the retained script offline after restarting and Leave clears its device state", async () => {

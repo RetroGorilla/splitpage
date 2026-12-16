@@ -7,6 +7,7 @@ import { commentIds } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { createFormat4Doc, createFormat4Text } from "./runtime.ts";
 import type { Format4Doc, Format4Text } from "./runtime.ts";
+import { useNativeWriterClientId } from "../native/client-id.ts";
 import { nativeFileRun, prepareNativeFileRuns } from "../native/convert.ts";
 import type { NativeOutlineEntry } from "../native/reader.ts";
 import { writeNativeRuns } from "../native/inline.ts";
@@ -169,19 +170,22 @@ export function format4ToDocument(s: Format4Session): DocumentShape {
     if (anchor) Object.assign(comment, anchor);
   }
   const fields = unpack(meta.get("extra"));
+  const title = String(meta.get("title") ?? ""), opening = title.indexOf("<");
+  if (opening >= 0 && title.includes(">", opening + 1)) fields.titleOrigin = "user";
   for (const key of namedMeta) if (meta.has(key)) fields[key] = JSON.parse(String(meta.get(key))) as unknown;
   const document: DocumentShape = {
-    ...fields, title: String(meta.get("title") ?? ""), docId: String(fields.docId ?? ""),
+    ...fields, title, docId: String(fields.docId ?? ""),
     rev: Number(fields.rev ?? 0), schema: Number(fields.schema ?? 0),
-    rows, ...records, ...(sections.length || meta.has("sections") ? { sections } : {}),
+    rows, ...records, ...(sections.length || meta.has("sections") && !s.roots.headings.size ? { sections } : {}),
   };
   projectArchive(document, archived);
   return document;
 }
 
-function convert(source: DocumentShape, cells: Cells, keys?: Iterable<[string, string]>, outline?: readonly NativeOutlineEntry[], metadata?: ReturnType<typeof conversionMetadata>) {
+function initialize(source: DocumentShape, cells: Cells, keys?: Iterable<[string, string]>, outline?: readonly NativeOutlineEntry[], metadata?: ReturnType<typeof conversionMetadata>) {
   const doc = createFormat4Doc();
   try {
+    useNativeWriterClientId(doc);
     const roots = declareFormat4Roots(doc);
     let state: Uint8Array | undefined;
     // why: The first transaction on an empty document is the complete update, including the format marker.
@@ -194,15 +198,21 @@ function convert(source: DocumentShape, cells: Cells, keys?: Iterable<[string, s
     });
     const live = attachFormat4Session(doc, roots);
     if (!state || !sameNativeValue(source, format4ToDocument(live))) throw new Error("Format 4 projection changed during conversion");
-    const copy = createFormat4Session(state);
-    try {
-      if (!sameNativeValue(source, format4ToDocument(copy))) throw new Error("Format 4 failed to reopen intact");
-      return state;
-    } finally { copy.doc.destroy(); }
-  } finally { doc.destroy(); }
+    return { state, live };
+  } catch (error) { doc.destroy(); throw error; }
 }
 
-export function documentToFormat4(source: DocumentShape, cells: (html: string) => readonly Run[]): Uint8Array {
+function verified({ state, live }: ReturnType<typeof initialize>) {
+  try {
+    const copy = createFormat4Session(state);
+    try {
+      if (!sameNativeValue(format4ToDocument(live), format4ToDocument(copy))) throw new Error("Format 4 failed to reopen intact");
+      return state;
+    } finally { copy.doc.destroy(); }
+  } finally { live.doc.destroy(); }
+}
+
+function fromDocument(source: DocumentShape, cells: (html: string) => readonly Run[]) {
   const decoded = new Map<string, ReturnType<Cells>>();
   function decode(row: DocumentRow) {
     const narration = cells(row.audioText ?? ""), visual = cells(row.visualText ?? "");
@@ -212,20 +222,28 @@ export function documentToFormat4(source: DocumentShape, cells: (html: string) =
   }
   const canonical: DocumentShape = { ...source, rows: source.rows.map(decode) };
   if (source.archivedBeats) canonical.archivedBeats = archivedBeats(source).map(decode);
-  return convert(canonical, row => {
+  return initialize(canonical, row => {
     const runs = decoded.get(row.id);
     if (!runs) throw new Error("Missing decoded row");
     return runs;
   });
 }
 
+export function startFormat4Document(source: DocumentShape, cells: (html: string) => readonly Run[]) {
+  return fromDocument(source, cells).live;
+}
+
+export function documentToFormat4(source: DocumentShape, cells: (html: string) => readonly Run[]): Uint8Array {
+  return verified(fromDocument(source, cells));
+}
+
 export function upgradeNativeToFormat4(bytes: Uint8Array): Uint8Array {
   return withNativeSource(bytes, (doc, roots) => {
     const metadata = conversionMetadata(doc, bytes);
-    return readNativeOnce(roots, reader => convert(reader.document(), row => {
+    return readNativeOnce(roots, reader => verified(initialize(reader.document(), row => {
       const visible = reader.row(row.id);
       if (!visible) throw new Error("Missing native row");
       return visible;
-    }, roots.tagKeys, reader.outline(), metadata));
+    }, roots.tagKeys, reader.outline(), metadata)));
   });
 }

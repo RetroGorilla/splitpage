@@ -8,7 +8,7 @@ import { returningJoinCopy, validateJoinedSeed } from "./convert-joins.ts";
 import { galleryReturnStatus } from "./convert-gallery.ts";
 import { applyNativePeerUpdate } from "./peer-update.ts";
 import { openNativeSession } from "./session.ts";
-import type { NativeSessionChange, NativeSessionOptions } from "./session.ts";
+import type { NativeSessionChange, NativeSessionOptions } from "./editing-session.ts";
 import { InvitationSnapshotError, readInvitationSnapshot } from "./invitation-snapshot.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
 import { bindNativePresence } from "./presence.ts";
@@ -70,7 +70,6 @@ const TEMPORARY_REFUSALS = new Set([
 ]);
 
 export function openNativeRelay(session: Session, options: NativeRelayOptions) {
-  if (session.ydoc.getMap("meta").get("format") === 4) throw new Error("Use a Format 4 live session.");
   const replica = nativeStoreSession(session);
   if (replica && options.reopen !== replica.reopen) throw new Error("A store-backed relay requires its store's reopen function.");
   return openEditingRelay<Session>(session, options, openNativeSession, replica);

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test, before, after } from "node:test";
+import { upgradeNativeToFormat4 } from "../../src/adapters/collab/format4/convert.ts";
+import { anchor, open, seed, written } from "../adapters/collab/native/restore-harness.ts";
 import { openNativeEditor } from "../../src/bootstrap/wiring/native-shared-session.ts";
 import { adoptReplacement, currentDocument, holdSessionCommands, liveSession, mergeBase, onDocumentReplaced, onRefresh, onSessionChange, runCommand, sessionEntryRefusal, sharedSession } from "../../src/bootstrap/wiring/session-owner.ts";
 import { enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession, leaveSharedSession,
@@ -26,6 +28,28 @@ import { fakeClock } from "../application/session-fakes.ts";
 before(bootEntrySwitchFixture);
 after(stopEntrySwitchFixture);
 
+for (const direction of ["undo", "redo"] as const) test("skipped shared " + direction + " keeps the caret and warns once", t => {
+  const native = open(upgradeNativeToFormat4(seed()));
+  t.after(native.close);
+  written(native.commands.typeText(anchor(native, 0, 0, "B", "visual"), "Desk", {}));
+  written(native.commands.joinRow("B", "A", " "));
+  if (direction === "redo") written(native.commands.undo());
+  const peer = open(native.encodeState(), 1103);
+  t.after(peer.close);
+  written(peer.commands.typeText(anchor(peer, 1, 1, direction === "undo" ? "A" : "B", "visual"), "X", {}));
+  assert.ok(applyNativePeerUpdate(native, peer.encodeState()));
+  const before = native.encodeState(), messages: string[] = [];
+  const route = nativeUndoRoute({
+    native, admission: { admit: () => null }, publish: () => assert.fail("skipped edit published"),
+    input: () => ({ beforePress: () => null, show: () => assert.fail("caret moved"), endGroup: native.endTypingGroup }),
+    warn: message => messages.push(message)
+  });
+  assert.ok(route.replay);
+  route.replay(direction);
+  assert.deepEqual(messages, [(direction === "undo" ? "Undo" : "Redo") + " skipped because a co-writer edited the copied beat."]);
+  assert.deepEqual(native.encodeState(), before);
+});
+
 test("native hydration consumes the revision already included in its first paint", async t => {
   const { ports } = entrySwitchFixture(), doc = currentDocument();
   assert.ok(doc);
@@ -34,6 +58,7 @@ test("native hydration consumes the revision already included in its first paint
   const at = native.commands.anchorText({ beat: "R1", cell: "narration" }, 8);
   assert.ok(at.kind === "anchored");
   assert.equal(native.commands.typeText(at.range, "!", {}).kind, "written");
+  assert.equal(native.ydoc.getMap("meta").get("format"), 4);
   backend.start();
   assert.equal(backend.replica.revision(), 1);
   await Promise.resolve();

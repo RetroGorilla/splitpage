@@ -143,6 +143,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
       const pasting = intent.kind === "paste-beats";
       const pasteVisual = pasting ? typing.visualSelection(intent.id) : null;
       const captured = moving || inserting || pasting ? menu?.narration ?? typing.captureMoveSelection() : null;
+      const paintedRows = intent.kind === "remove-beats" ? documentReader.current()?.rows : null;
       const selected = intent.kind === "remove-beats"
         ? new Map(intent.ids.map(id => [id, paintedMembers(id)])) : null;
       const pasteRevision = pasting ? native.revision() : null;
@@ -234,6 +235,12 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           const rows = before.rows.filter(row => wanted.has(row.id)), ids = rows.map(row => row.id);
           if (!wanted.size) return { kind: "noop" };
           if (ids.length !== wanted.size) return owner.refuse("missing");
+          const currentIds = new Set(before.rows.map(row => row.id));
+          // why: a join can absorb an unselected beat into a selected one without changing the surviving row's id
+          if (paintedRows?.some((row, index) => {
+            const lower = paintedRows[index + 1];
+            return wanted.has(row.id) && lower && !currentIds.has(lower.id);
+          })) return owner.refuse("native-selection-stale");
           const members: string[] = [];
           for (const id of ids) {
             const seen = selected?.get(id), live = native.readRow(id)?.members;

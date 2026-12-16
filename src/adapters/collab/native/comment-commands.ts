@@ -101,6 +101,7 @@ function prepareThreadRecord(root: Y.Map<Y.Map<unknown>>, key: string, fields: R
     root.set(key, record);
     record.set("rank", rank);
     if (parent !== undefined) record.set("commentId", parent);
+    else if (root.doc?.getMap("meta").get("format") === 4) record.set("replies", true);
     for (const [field, value] of entries) record.set(field, value);
   };
 }

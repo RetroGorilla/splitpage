@@ -12,7 +12,7 @@ import { readNativeGallery } from "../../../../src/adapters/collab/native/galler
 import { NativeScriptReader } from "../../../../src/adapters/collab/native/reader.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { nativeFieldKey } from "../../../../src/adapters/collab/native/values.ts";
-import type { NativeSessionChange, NativeSessionSource } from "../../../../src/adapters/collab/native/session.ts";
+import type { NativeSessionChange, NativeSessionSource } from "../../../../src/adapters/collab/native/editing-session.ts";
 import { createRichText } from "../../../../src/adapters/richtext/richtext.ts";
 import { scenesInOrder } from "../../../../src/core/document/scenes.ts";
 import { cellLength } from "../../../../src/core/text/runs.ts";

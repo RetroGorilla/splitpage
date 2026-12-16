@@ -71,6 +71,28 @@ test("typing boundaries, selection, history, local updates and independent metad
   assert.ok(Object.isFrozen(copy.rows));
 });
 
+test("collapsed end carets and presence keep the left association in both cells", t => {
+  const session = live(t);
+  written(session.commands.typeText(anchor(session, 0, 0, "A", "visual"), "Desk", {}));
+  for (const [cell, side, length] of [["narration", "audioText", 5], ["visual", "visualText", 4]] as const) {
+    const caret = anchor(session, length, length, "A", cell);
+    assert.equal(caret.from.assoc, -1);
+    assert.equal(session.presencePoint("A", side, length, 0)?.assoc, -1);
+    assert.equal(session.presencePoint("A", side, length - 1, 0)?.assoc, 0);
+    assert.equal(session.resolveTextSelection(caret)?.head.offset, length);
+  }
+});
+
+test("typing a new word starts a fresh Format 4 undo group", t => {
+  const session = live(t);
+  written(session.commands.typeText(anchor(session, 5), " one ", {}));
+  written(session.commands.typeText(anchor(session, 10), "two", {}));
+  written(session.commands.undo());
+  assert.equal(session.narrationHtml("A"), "alpha one ");
+  written(session.commands.undo());
+  assert.equal(session.narrationHtml("A"), "alpha");
+});
+
 for (const operation of ["split", "prefix"]) test("beat-end caret stays with the final letter across peer " + operation, t => {
   const s = live(t), peer = live(t, s.encodeState());
   const caret = anchor(s, 5);

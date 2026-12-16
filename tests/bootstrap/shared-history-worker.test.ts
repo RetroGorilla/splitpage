@@ -1,4 +1,5 @@
 import "../../src/test/_dom.mjs";
+import "../../src/test/_project-file-services-started.mjs";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { Worker as Thread } from "node:worker_threads";
@@ -7,6 +8,14 @@ import { historyWorkerJs } from "../../build.mjs";
 import { createSharedHistory } from "../../src/bootstrap/wiring/shared-history.ts";
 import { createSharedHistoryPanel } from "../../src/features/history/shared-panel.ts";
 import type { HistoryWorkerReply, HistoryWorkerRequest } from "../../src/adapters/collab/native/history-worker-entry.ts";
+import { upgradeNativeToFormat4 } from "../../src/adapters/collab/format4/convert.ts";
+import { convertJoinHead } from "../../src/adapters/collab/native/convert-joins.ts";
+import { startHistoryWorker } from "../../src/adapters/collab/native/history-worker.ts";
+import { buildExportDocument } from "../../src/core/document/export-document.ts";
+import { migrateRows } from "../../src/bootstrap/document-ports.ts";
+import { startExportKit } from "../../src/bootstrap/wiring/export-capture.ts";
+import { fileDelivery } from "../../src/bootstrap/wiring/ports/files.ts";
+import { anchor, open, seed, written } from "../adapters/collab/native/restore-harness.ts";
 import { seedSession } from "../adapters/collab/native/local-store-fixture.ts";
 import { fakeNotices } from "../features/fakes.ts";
 
@@ -248,6 +257,82 @@ function installRealHistoryWorker(t: TestContext, deliver?: (reply: HistoryWorke
     Reflect.deleteProperty(globalThis, "SPLITPAGE_HISTORY_WORKER");
   });
 }
+
+test("history reads both sides of conversion, saves a Format 4 copy and puts a beat back", async t => {
+  installRealHistoryWorker(t);
+  const before = open(convertJoinHead(seed()).state);
+  t.after(before.close);
+  const marker = (session: typeof before) => Y.encodeSnapshotV2(Y.snapshot(session.ydoc));
+  const markers = [marker(before)];
+  const live = open(upgradeNativeToFormat4(before.encodeState()));
+  t.after(live.close);
+  markers.push(marker(live));
+  written(live.commands.typeText(anchor(live, 5), "!", {}));
+  markers.push(marker(live));
+  written(live.commands.removeRows(["A"]));
+  const base = live.encodeState();
+  const version = (sequence: number) => ({ id: String(sequence), sequence, at: sequence, names: ["Ada"], kind: "store" as const, name: null });
+  t.mock.method(globalThis, "fetch", async (url: URL | string | Request) => {
+    const bytes = markers[Number(String(url).split("/").at(-1)) - 1];
+    assert.ok(bytes);
+    return responseBytes(bytes);
+  });
+  const lifetime = new AbortController();
+  t.after(() => lifetime.abort());
+  const { signal } = lifetime;
+  let reads = 0;
+  const source = createSharedHistory("https://relay.test", "converted", signal, () => "token", () => true,
+    beat => live.commands.putBack(beat).kind === "written", async () => { reads++; return base.slice(); });
+  const current = await source.read(version(3), signal);
+  assert.equal(current.title, "Before");
+  const entry = current.outline[0];
+  assert.ok(entry && "beat" in entry);
+  assert.equal(entry.beat.narration[0]?.text, "alpha!");
+  assert.deepEqual((await source.read(version(1), signal)).outline, before.historyOutline());
+  assert.equal((await source.compare(version(2), version(1), signal)).diff.hasChanges, false);
+  for (const previous of [1, 2]) {
+    const diff = (await source.compare(version(3), version(previous), signal)).diff;
+    const beat = diff.entries[0];
+    assert.ok(beat?.kind === "beat");
+    assert.deepEqual(beat.narration.parts, [{ kind: "same", text: "alpha" }, { kind: "added", text: "!" }]);
+  }
+  assert.equal(reads, 1);
+  t.after(startExportKit({
+    captureExportDocument: () => assert.fail(), loadExportAssets: () => assert.fail(),
+    exportDocumentOf: (state, options) => buildExportDocument(migrateRows(state), "2026-12-16", {
+      production: [], commentNumbers: {}, broll: []
+    }, options)
+  }));
+  const delivered = t.mock.method(fileDelivery, "deliver", async () => true);
+  assert.equal(await current.saveCopy(signal), true);
+  const saved = JSON.parse(String(delivered.mock.calls[0]?.arguments[1])) as { docId: string; rows: { audioText: string }[] };
+  assert.notEqual(saved.docId, live.document().docId);
+  assert.equal(saved.rows[0]?.audioText, "alpha!");
+  assert.equal(source.putBack?.(entry.beat), true);
+  assert.notEqual(live.document().rows[0]?.id, "A");
+  assert.deepEqual(live.document().rows.map(row => row.audioText), ["alpha!", "x", "charlie"]);
+  written(live.commands.undo());
+  assert.deepEqual(live.document().rows.map(row => row.audioText), ["x", "charlie"]);
+});
+
+test("the worker prepares a Format 4 restore without changing its generation", async t => {
+  installRealHistoryWorker(t);
+  const live = open(upgradeNativeToFormat4(seed()));
+  t.after(live.close);
+  const generation = live.ydoc.getMap("meta").get("generation");
+  const marker = Y.encodeSnapshotV2(Y.snapshot(live.ydoc)), original = live.document();
+  written(live.commands.typeText(anchor(live, 5), "!", {}));
+  written(live.commands.removeRows(["C"]));
+  const worker = startHistoryWorker(() => assert.fail());
+  t.after(worker.close);
+  const reply = await worker.request({ kind: "prepare-restore", base: live.encodeState(), marker });
+  assert.equal(reply.kind, "prepared-restore");
+  assert.ok(reply.proposal.update);
+  assert.ok(Y.equalSnapshots(Y.snapshot(live.ydoc), Y.decodeSnapshotV2(reply.proposal.expectedSnapshot)));
+  Y.applyUpdate(live.ydoc, reply.proposal.update);
+  assert.deepEqual(live.document(), original);
+  assert.equal(live.ydoc.getMap("meta").get("generation"), generation);
+});
 
 test("snapshot-to-legacy boundary compares cleanly across a need-base worker retry", async t => {
   installRealHistoryWorker(t);

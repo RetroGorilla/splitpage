@@ -9,7 +9,7 @@ import { NativeScriptReader } from "../../../../src/adapters/collab/native/reade
 import { setNativeField } from "../../../../src/adapters/collab/native/record-commands.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
-import type { NativeSessionOptions, NativeSessionSource } from "../../../../src/adapters/collab/native/session.ts";
+import type { NativeSessionOptions, NativeSessionSource } from "../../../../src/adapters/collab/native/editing-session.ts";
 import type { NativeSizeOptions } from "../../../../src/adapters/collab/native/size.ts";
 import { replaceNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { createRichText } from "../../../../src/adapters/richtext/richtext.ts";

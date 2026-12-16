@@ -1,3 +1,4 @@
+import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -41,7 +42,7 @@ function adoptScript(visualText, extra) {
     rows: [{ id: "r1", audioText: "Narration", visualText }], ...extra }));
 }
 
-async function start(t, visualText, extra = {}) {
+async function start(t, visualText, extra = {}, legacy = false) {
   const fixture = nativeEntrySwitchFixture();
   const { errors } = fixture;
   const ports = { ...fixture.ports, commandRefused: sharedCommandRefusalNotice(notices) };
@@ -50,7 +51,7 @@ async function start(t, visualText, extra = {}) {
   writerControls().openWriter();
   let native;
   assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
-    const opened = openNativeEditor(ports, doc, failed);
+    const opened = openNativeEditor(ports, doc, failed, legacy ? legacyNativeState(doc) : undefined);
     native = opened.native;
     return opened.backend;
   }), { ok: true });
@@ -1257,7 +1258,7 @@ for (const side of ["start", "end"]) {
         { id: "r1", visualText: visualJoin ? first : "red cup", audioText: first },
         { id: "r2", visualText: visualJoin ? second : "tail", audioText: second }
       ];
-      const { native, peer } = await start(t, "", { rows, productionTags: path === "production" ? [{ id: "t1", cat: "prop", name: "red cup" }] : [] });
+      const { native, peer } = await start(t, "", { rows, productionTags: path === "production" ? [{ id: "t1", cat: "prop", name: "red cup" }] : [] }, true);
       assert.equal(native.commands.joinRow("r2", "r1", visualJoin ? " " : separator).kind, "written");
       if (visualJoin) {
         const record = native.ydoc.getMap("beats").get("r2");
@@ -2163,7 +2164,7 @@ const JOINED_TAGS = [
 async function joinedScript(t, field, glue, members) {
   const rows = members.map((words, index) => ({ id: "r" + (index + 1), audioText: field === "audioText" ? words : "Line " + index,
     visualText: field === "visualText" ? words : "Shot " + index }));
-  const { native, peer } = await start(t, "", { rows });
+  const { native, peer } = await start(t, "", { rows }, true);
   for (const [index, row] of rows.entries()) {
     if (index) assert.equal(peer.commands.joinRow(row.id, rows[index - 1].id, glue).kind, "written");
   }

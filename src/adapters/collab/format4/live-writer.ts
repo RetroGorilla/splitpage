@@ -50,8 +50,8 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
     const id = edit.stamped[0], row = id && script.reader.row(id);
     if (!row || edit.stamped.length !== 1) return null;
     const gallery = nativeGalleryOf(row.fields);
-    for (const { ref, name } of edit.pastedPictures ?? []) if (addGalleryPicture(gallery, ref, name) < 0) return null;
-    for (const href of edit.pastedVideos ?? []) if (addGalleryVideo(gallery, { href }) < 0) return null;
+    for (const { ref, name } of edit.pastedPictures ?? []) if (addGalleryPicture(gallery, ref, name) < 0) return "gallery-full";
+    for (const href of edit.pastedVideos ?? []) if (addGalleryVideo(gallery, { href }) < 0) return "gallery-full";
     writes.push(() => replaceGallery(s, row.id, rowSlots(gallery)));
   }
   for (const mark of edit.marks) {
@@ -152,7 +152,7 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
         if (strand) writeNativeRuns(doc, strand, 1, audio, null);
         if (visual) writeNativeRuns(doc, visual, 0, video, null);
         if (fields.paragraphStart) roots.fields.set(key + "/paraStart", true);
-        if (fields.status) roots.fields.set(key + "/status", fields.status);
+        roots.fields.set(key + "/status", fields.status ?? "todo");
         if (fields.lengthSeconds !== undefined) roots.fields.set(key + "/duration", fields.lengthSeconds);
         if (slots.length) replaceGallery(s, id, slots);
       });
@@ -176,6 +176,7 @@ export function writeFlow(s: Format4Session, script: StrandEditingScript, input:
   let apply;
   try { apply = plan(s, script, copyNativeCompoundInput(input) as NativeWriterEdit, stamp, body); }
   catch { apply = null; }
+  if (typeof apply === "string") return { kind: "refused", reason: "gallery-full" } as const;
   if (!apply) return { kind: "refused", reason: "range" } as const;
   return { kind: apply() ? "written" : "unchanged" } as const;
 }

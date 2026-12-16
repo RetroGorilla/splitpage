@@ -42,6 +42,7 @@ export function nativeUndoRoute({ native, admission, input, publish, warn }: Nat
     if (unsent) return { outcome: { ok: false, reason: unsent } };
     const result = native.commands[direction]();
     if (result.kind === "refused") return { outcome: { ok: false, reason: result.reason } };
+    if (result.kind === "skipped") return { outcome: { ok: false, skipped: true, reason: result.reason } };
     if (result.kind === "unchanged") {
       const nothing = result.spent ? { ok: true, effective: false, label: direction, selection: null, reason: "used-up" } as const : NOTHING;
       return result.narrationPlacementLost ? { outcome: nothing, narrationPlacementLost: true } : { outcome: nothing };

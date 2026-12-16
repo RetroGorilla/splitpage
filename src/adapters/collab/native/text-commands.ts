@@ -701,7 +701,8 @@ function snapshotUndoRange(script: NativeEditingScript, range: NativeTextRange):
   const authored = authoredRanges.get(script.doc)?.get(range);
   if (authored) return authored;
   const target = readTarget(range.target), from = range.from, to = range.to, ids: IdsRead = new Map();
-  const first = plainPosition(from, 0, ids), last = to === from ? first : plainPosition(to, -1, ids);
+  const first = plainPosition(from, 0, ids) ?? (to === from ? plainPosition(from, -1, ids) : null);
+  const last = to === from ? first : plainPosition(to, -1, ids);
   if (!target || !first || !last) return null;
   const start = resolve(first, script.doc), end = first === last ? start : resolve(last, script.doc);
   const cells = liveCells(script, target), plain = isPlainCell(target.cell);
@@ -725,7 +726,7 @@ export function snapshotNativeUndoAnchor(script: NativeEditingScript, input: Nat
   } catch { return null; }
 }
 
-function replayUndoEndpoint(script: NativeEditingScript, { target, position, separator }: UndoEndpoint): NativeUndoPoint | null {
+function replayUndoEndpoint(script: NativeEditingScript, { target, position, separator }: UndoEndpoint, replayHistory: boolean): NativeUndoPoint | null {
   const at = resolve(position, script.doc);
   if (!at) return null;
   const { cell } = target;
@@ -734,7 +735,8 @@ function replayUndoEndpoint(script: NativeEditingScript, { target, position, sep
     const owner = cell === "visual" ? script.reader.visualOwner(at.type, at.index, position.assoc)
       : script.reader.narrationOwner(at.type, at.index, position.assoc);
     // why: a boundary or deleted unit alone cannot establish that the anchor followed text into a different beat
-    if (!owner || (owner.beat !== beat && (!owner.inside || unitGone(position, script.doc)))) return null;
+    const joined = replayHistory && cell === "narration" && "strandCells" in script && !script.reader.hasBeatMarker(beat);
+    if (!owner || (owner.beat !== beat && !joined && (!owner.inside || unitGone(position, script.doc)))) return null;
     beat = owner.beat;
   }
   if (cell === "name" && !script.reader.showsHeading(beat)) return null;
@@ -764,8 +766,8 @@ function joinedUndoPoint(script: NativeEditingScript, { target }: UndoEndpoint):
 }
 
 export function resolveNativeUndoSelection(script: NativeEditingScript, recorded: NativeUndoAnchor, replayHistory = false): NativeUndoSelection | null {
-  const anchor = replayUndoEndpoint(script, recorded.anchor);
-  const head = recorded.head === recorded.anchor ? anchor : replayUndoEndpoint(script, recorded.head);
+  const anchor = replayUndoEndpoint(script, recorded.anchor, replayHistory);
+  const head = recorded.head === recorded.anchor ? anchor : replayUndoEndpoint(script, recorded.head, replayHistory);
   if (!anchor || !head) {
     if (!replayHistory || (head && !joinedUndoPoint(script, recorded.anchor))) return null;
     const caret = head ?? joinedUndoPoint(script, recorded.head);
@@ -797,8 +799,9 @@ function removedTypingRange(script: NativeEditingScript, range: NativeRangeData,
   const beatEnd = pendingBeatEnds.get(source);
   if (beatEnd === undefined || !authoredRanges.get(script.doc)?.has(source)) return null;
   const { beat } = range.target;
-  if (!(("beats" in script.roots ? script.roots.beats.get(beat) : undefined) instanceof Y.Map) || !(script.roots.visuals.get(beat) instanceof Y.Text) ||
+  if (("beats" in script.roots && !(script.roots.beats.get(beat) instanceof Y.Map)) || !(script.roots.visuals.get(beat) instanceof Y.Text) ||
     script.reader.hasBeatMarker(beat)) return null;
+  if ("strandCells" in script && !script.removedBeat(beat)) return null;
   // why: when the following boundary is also gone, Y.Text inserts after both deleted beats at the shared index
   if (beatEnd?.assoc === 0 && unitGone(beatEnd, script.doc)) return null;
   const at = resolve(!range.from.item && beatEnd ? beatEnd : range.from, script.doc);

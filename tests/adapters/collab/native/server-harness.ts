@@ -20,7 +20,7 @@ import { DB_NAME, openWriter, VERSION_CHUNK_BYTES } from "../../../../collab-ser
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
-import type { NativeSessionSource } from "../../../../src/adapters/collab/native/session.ts";
+import type { NativeSessionSource } from "../../../../src/adapters/collab/native/editing-session.ts";
 import type { PresencePeer } from "../../../../src/application/collaboration/presence.ts";
 import { seedRelaySession } from "./relay-harness.ts";
 import { PASSWORD_SHARE_TYPE } from "../../../../shared/link-password.ts";

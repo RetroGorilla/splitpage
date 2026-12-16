@@ -18,6 +18,7 @@ interface SelectionCapture {
 }
 
 export type NativeUndoOutcome =
+  | { readonly kind: "skipped"; readonly reason: "peer-modified" }
   | {
     readonly kind: "written";
     readonly entry: number | null;
@@ -43,11 +44,11 @@ export function openNativeUndo(script: NativeScript) {
     captureTimeout: Infinity,
     deleteFilter: item => allowsBrollUndo(item) && allowsTagUndo(item)
   });
-  return openEditingUndo<never>(script, manager, direction => manager[direction]());
+  return openEditingUndo(script, manager, direction => manager[direction]());
 }
 
-export function openEditingUndo<Skip extends { kind: "skipped" }>(
-  script: NativeEditingScript, manager: Y.UndoManager, take: (direction: "undo" | "redo") => NativeUndoItem | null | Skip
+export function openEditingUndo(
+  script: NativeEditingScript, manager: Y.UndoManager, take: (direction: "undo" | "redo") => NativeUndoItem | null | Extract<NativeUndoOutcome, { kind: "skipped" }>
 ) {
   const entries = new WeakMap<NativeUndoItem, number>();
   const selectionKey = Symbol();
@@ -110,7 +111,7 @@ export function openEditingUndo<Skip extends { kind: "skipped" }>(
     return entry;
   }
 
-  function press(direction: "undo" | "redo"): NativeUndoOutcome | Skip {
+  function press(direction: "undo" | "redo"): NativeUndoOutcome {
     const unavailable = nativeAvailability(script) ?? (disposed ? "closed" : script.sizeRefusal?.());
     if (unavailable) return Object.freeze({ kind: "refused", reason: unavailable });
     pending = null;

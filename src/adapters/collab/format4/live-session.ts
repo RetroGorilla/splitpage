@@ -8,29 +8,30 @@ import { headingLine } from "../../../core/text/edits.ts";
 import { cellLength, projection } from "../../../core/text/runs.ts";
 import { useNativeWriterClientId } from "../native/client-id.ts";
 import { renameNativeHeading } from "../native/heading-commands.ts";
+import { galleryContentAdded } from "../native/record-commands.ts";
 import { nativeBusy, nativeCallbackGuard } from "../native/script.ts";
 import type { StrandEditingScript } from "../native/script.ts";
-import { openEditingSession } from "../native/session.ts";
-import type { SessionEdits, NativeSessionOptions, NativeSessionSource } from "../native/session.ts";
+import { openEditingSession } from "../native/editing-session.ts";
+import type { SessionEdits, NativeSessionOptions, NativeSessionSource } from "../native/editing-session.ts";
 import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot, encodeNativeEditStamp, writeNativeEditStamp } from "../native/text-commands.ts";
 import type { NativeTextRange, NativeEditStamp } from "../native/text-commands.ts";
 import { openEditingUndo } from "../native/undo-commands.ts";
 import { mintNativeId } from "../native/values.ts";
 import type { NativeWriterEdit } from "../native/writer-edit.ts";
 import { allocate, beforeBlock, createHeading, joinBeats, moveBlocks, removeHeading, splitBeat } from "./commands.ts";
-import { documentToFormat4 } from "./convert.ts";
+import { startFormat4Document } from "./convert.ts";
 import { changeField } from "./live-fields.ts";
 import { liveReader } from "./live-reader.ts";
 import { writeFlow } from "./live-writer.ts";
 import { beatKey, headingKey } from "./order.ts";
 import { get, visible } from "./reader.ts";
-import { createFormat4Session } from "./session.ts";
+import { declareFormat4Roots, FORMAT4_VERSION } from "./roots.ts";
+import { attachFormat4Session, createFormat4Session } from "./session.ts";
 import type { Format4Session } from "./session.ts";
 import { copy, validCut } from "./strand-spans.ts";
 import { LOCAL, structure, takeHistory } from "./undo-guard.ts";
 
 type LiveScript = StrandEditingScript & { engine: Format4Session };
-type Skip = Extract<ReturnType<typeof takeHistory>, { kind: "skipped" }>;
 const written = { kind: "written" } as const, unchanged = { kind: "unchanged" } as const;
 const refused = <T extends string>(reason: T) => ({ kind: "refused", reason } as const);
 
@@ -119,6 +120,7 @@ const edits: SessionEdits<LiveScript> = {
     if (!destination) return refused("missing");
     structure(s, () => {
       s.roots.fields.set(beatKey(created) + "/removed", false);
+      s.roots.fields.set(beatKey(created) + "/status", "todo");
       copy(destination, 0, tail);
       text.delete(from, text.length - from);
       if (encoded) for (const beat of [id, created]) writeNativeEditStamp(script, beat, encoded);
@@ -207,18 +209,22 @@ const edits: SessionEdits<LiveScript> = {
     if (moveBlocks(script.engine, blocks, drop, openingId)) return written;
     return openingId === undefined ? unchanged : refused("missing");
   },
-  setNativeField: (script, target, value) => available(script) ??
-    changeField(script.engine, target, value, false, target.kind === "gallery" ? script.reader.row(target.id)?.fields : undefined),
+  setNativeField(script, target, value) {
+    const before = target.kind === "gallery" ? script.reader.row(target.id)?.fields : undefined;
+    return available(script, target.kind !== "gallery" || galleryContentAdded(before, value)) ??
+      changeField(script.engine, target, value, false, before);
+  },
   clearNativeField: (script, target) => available(script, false) ?? changeField(script.engine, target, undefined, true)
 };
 
-export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { kind: "empty" }>, options: NativeSessionOptions) {
-  return openEditingSession<LiveScript, Skip>(options, sizeRefusal => {
-    const state = source.kind === "document" ? documentToFormat4(source.document, source.conversion.cells) : source.state;
-    const engine = createFormat4Session(state);
+export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { kind: "empty" }> | { kind: "loaded"; doc: Y.Doc }, options: NativeSessionOptions) {
+  return openEditingSession<LiveScript>(options, sizeRefusal => {
+    const engine = source.kind === "loaded" ? attachFormat4Session(source.doc, declareFormat4Roots(source.doc))
+      : source.kind === "document" ? startFormat4Document(source.document, source.conversion.cells) : createFormat4Session(source.state);
     const { doc, roots, undoManager } = engine;
     try {
-      if (!Y.snapshotContainsUpdate(Y.snapshot(doc), state) || !joinGeneration(roots.meta.get("generation"))) {
+      if (roots.meta.get("format") !== FORMAT4_VERSION || "state" in source && !Y.snapshotContainsUpdate(Y.snapshot(doc), source.state) ||
+          !joinGeneration(roots.meta.get("generation"))) {
         throw new Error("Incomplete Format 4 state");
       }
       useNativeWriterClientId(doc);
@@ -228,9 +234,10 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
         engine, doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
         guardSharedCallback: nativeCallbackGuard(doc), close: () => { closed = true; },
         ...liveReader(engine, isClosed),
+        removedBeat: id => get(engine, beatKey(id), "removed") === true && !get(engine, beatKey(id), "archived"),
         isStoredScript: () => roots.meta.get("title") instanceof Y.Text && !!script.reader.document().docId
       };
-      const undo = openEditingUndo<Skip>(script, undoManager, direction => takeHistory(engine, direction));
+      const undo = openEditingUndo(script, undoManager, direction => takeHistory(engine, direction));
       return { script, undo };
     } catch (error) {
       doc.destroy();

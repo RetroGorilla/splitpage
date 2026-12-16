@@ -72,6 +72,10 @@ export function isMove(clip: BeatClip | null, state: DocumentView | null, hasBea
   const moved = liveCut.moved;
   if (hasBeat && (clip.rows.some(row => hasBeat(row.id)) || moved && [...moved].some(hasBeat))) return false;
   if (moved && (state.rows.some(row => moved.has(row.id)) || archivedBeats(state).some(row => moved.has(row.id)))) return false;
+  if (moved && clip.comments.length) {
+    const ids = new Set(clip.comments.map(comment => comment.id));
+    if (state.comments.some(comment => ids.has(comment.id) && state.rows.some(row => row.id === comment.rowId))) return false;
+  }
   return beatsAway(clip, state);
 }
 

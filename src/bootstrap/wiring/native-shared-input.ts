@@ -944,6 +944,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         restore(buffered);
         publish();
         if (removed === "discarded") session.refuse(NATIVE_REMOVED_TYPING);
+        else if (selection && native.usesInlineJoins() && !native.hasBeatMarker(buffered.beat)) session.refuse(STALE);
         return null;
       }
       draft = null;
