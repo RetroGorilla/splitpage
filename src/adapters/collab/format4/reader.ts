@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { nativeBrollClaims, projectNativeBrollCell, readNativeBrollLayout } from "../native/broll-claims.ts";
 import { foldGallerySlots } from "../../../core/document/gallery.ts";
 import { beatKey } from "./order.ts";
 import { nativeRunsOf } from "../native/inline.ts";
@@ -17,9 +18,18 @@ export function visible(s: Format4Session, key: string, includeArchived = false)
   return !get(s, key, "removed") || v.length > 0 || size(s.spans.get(id)) > 0 || s.gallery(id).length > 0;
 }
 export function runs(s: Format4Session, id: string, field: Format4Field = "narration"): NativeDeltaItem[] {
-  return field === "narration"
-    ? delta(s.spans.get(id))
-    : ((s.roots.visuals.get(id)?.toDelta() ?? []) as NativeDeltaItem[]);
+  if (field === "narration") return delta(s.spans.get(id));
+  const items = (s.roots.visuals.get(id)?.toDelta() ?? []) as NativeDeltaItem[];
+  const layout = readNativeBrollLayout(items);
+  if (layout.embeds.length < 2) return items;
+  const projected = projectNativeBrollCell(items, nativeBrollClaims(s.roots.shots), layout);
+  return projected.flatMap((item, index) => {
+    const before = projected[index - 1];
+    if (!before?.folded || typeof before.insert === "string" || !before.insert.gap ||
+        typeof item.insert !== "string" || !item.insert.startsWith(" ")) return [item];
+    const gap = { insert: " ", folded: true as const };
+    return item.insert.length > 1 ? [gap, { ...item, insert: item.insert.slice(1) }] : [gap];
+  });
 }
 function visibleGallery(s: Format4Session, id: string) {
   const slots = s.gallery(id).map(entry => entry.item);
@@ -90,7 +100,7 @@ export function commentAnchor(s: Format4Session, cmt: string, last?: Anchor): An
 }
 
 export function anchorPosition(
-  s: Format4Session, id: string, offset: number, field: Format4Field = "narration", assoc: -1 | 0 = 0,
+  s: Format4Session, id: string, offset: number, field: Format4Field = "narration", assoc?: -1 | 0,
 ) {
   if (!Number.isInteger(offset) || offset < 0 || !visible(s, beatKey(id))) return null;
   const visual = s.roots.visuals.get(id);
@@ -99,7 +109,7 @@ export function anchorPosition(
   const length = size(spans);
   if (!spans.length || offset > length || (offset && offset < length && !validCut(runs(s, id, field), offset))) return null;
   const { text, at } = locate(spans, offset);
-  return Y.createRelativePositionFromTypeIndex(text, at, assoc);
+  return Y.createRelativePositionFromTypeIndex(text, at, assoc ?? (offset === length ? -1 : 0));
 }
 
 export function resolvePosition(s: Format4Session, anchor: Y.RelativePosition) {

@@ -24,7 +24,10 @@ export function createFormat4Session(bytes?: Uint8Array | null, clientId?: numbe
   const doc = createFormat4Doc(clientId);
   const roots = declareFormat4Roots(doc);
   const undoManager = trackFormat4Changes(doc, bytes, LOCAL);
-  if (!bytes) doc.transact(() => roots.meta.set("format", FORMAT4_VERSION), ALLOC);
+  if (!bytes) doc.transact(() => {
+    roots.meta.set("format", FORMAT4_VERSION);
+    roots.meta.set("generation", crypto.randomUUID());
+  }, ALLOC);
   if (roots.meta.get("format") !== FORMAT4_VERSION) {
     doc.destroy();
     throw new Error("Expected Format 4");

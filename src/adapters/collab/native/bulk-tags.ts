@@ -3,7 +3,7 @@ import { bulkTagOccurrences, isBlankTagName, tagOccurrences } from "../../../cor
 import { isMediaRun, projection } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { refuseRecord } from "./record-values.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeEditingScript } from "./script.ts";
 import { captureNativeTagRanges, tagNativeRanges } from "./tag-ranges.ts";
 import type { NativeTagRanges } from "./tag-ranges.ts";
 import { nativeAvailability } from "./text-commands.ts";
@@ -29,7 +29,7 @@ function cellMatches(runs: readonly Run[], needle: string, matchCase: boolean) {
   }));
 }
 
-export function captureNativeBulkTags(script: NativeScript, rows: readonly ShownRow[], needle: string, matchCase: boolean): NativeTagRanges | null {
+export function captureNativeBulkTags(script: NativeEditingScript, rows: readonly ShownRow[], needle: string, matchCase: boolean): NativeTagRanges | null {
   if (nativeAvailability(script) || !nativeWellFormed(needle) || needle.length > 80 || isBlankTagName(needle)) return null;
   const targets = rows.flatMap(shown => {
     const row = script.reader.row(shown.id);
@@ -51,7 +51,7 @@ function matchCheck(needle: string, matchCase: boolean) {
 }
 
 // why: an unshared script tags the other mentions in any letter case in both columns, so this does too
-export function captureNativeTagMentions(script: NativeScript, rows: readonly Pick<ShownRow, "id">[], phrase: string): NativeTagRanges | null {
+export function captureNativeTagMentions(script: NativeEditingScript, rows: readonly Pick<ShownRow, "id">[], phrase: string): NativeTagRanges | null {
   const needle = typeof phrase === "string" ? phrase.trim() : "";
   if (nativeAvailability(script) || !needle || !nativeWellFormed(needle)) return null;
   const targets = rows.flatMap(shown => {
@@ -64,7 +64,7 @@ export function captureNativeTagMentions(script: NativeScript, rows: readonly Pi
 }
 
 // why: solo tags the first untagged whole-word mention inside the selection; this picks the same letters
-export function captureNativeTagOccurrence(script: NativeScript, target: {
+export function captureNativeTagOccurrence(script: NativeEditingScript, target: {
   readonly row: string; readonly cell: "visual" | "narration"; readonly words: string; readonly text: string; readonly from: number; readonly to: number;
 }): NativeTagRanges | null {
   const words = typeof target?.words === "string" ? target.words : "";
@@ -80,7 +80,7 @@ export function captureNativeTagOccurrence(script: NativeScript, target: {
   });
 }
 
-export function bulkTagNativeVisual(script: NativeScript, receipt: NativeTagRanges, cat: string, stamp?: NativeEditStamp) {
+export function bulkTagNativeVisual(script: NativeEditingScript, receipt: NativeTagRanges, cat: string, stamp?: NativeEditStamp) {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   const name = needles.get(receipt);

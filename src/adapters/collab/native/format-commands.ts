@@ -12,7 +12,7 @@ import { planNativeProductionTag, writeAtomicNativeTagEntry, writeNativeTagEntri
 import { copyArgument, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
 import { transactPreparedNativeCommand, withNativeCommand } from "./script.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeEditingScript } from "./script.ts";
 import { nativeAvailability, nativeBeatCells, nativeFlowPieces, nativeLiveRange, nativeRangeSnapshot, nativeSeparatorWrites, planNativeSeparatorEdit } from "./text-commands.ts";
 import type { NativeLivePiece, NativeRefusal, NativeSeparatorEdits, NativeTextRange, NativeTextTarget } from "./text-commands.ts";
 import { nativeWellFormed } from "./values.ts";
@@ -114,7 +114,7 @@ function seenApplications(keys: ReadonlySet<string>, name: string): string[] {
 
 // why: design section 2: plain kinds, comments and links write one plain key; a tag writes a fresh application key and
 // an untag clears the applications seen on the range; nothing is re-keyed
-function writesFor(script: NativeScript, change: CheckedChange, units: NativeRangeUnits): Writes | null {
+function writesFor(script: NativeEditingScript, change: CheckedChange, units: NativeRangeUnits): Writes | null {
   if (change.tag !== null) {
     if (change.on) return units.eligible ? { clear: {}, set: { [nativeTagKey(script.doc, change.tag)]: true } } : null;
     const seen = seenApplications(units.keys, change.key);
@@ -130,7 +130,7 @@ function writesFor(script: NativeScript, change: CheckedChange, units: NativeRan
   return units.shownKeys.has(change.key) ? { clear: { [change.key]: null }, set: null } : null;
 }
 
-function planMark(script: NativeScript, pieces: readonly NativeLivePiece[], checked: CheckedChange): (() => NativeFormatOutcome) | null {
+function planMark(script: NativeEditingScript, pieces: readonly NativeLivePiece[], checked: CheckedChange): (() => NativeFormatOutcome) | null {
   const planned = pieces.flatMap(piece => {
     const units = nativeRangeUnits(piece.items, piece.from - piece.start, piece.until - piece.start, checked.on ? checked.key : null, checked.carry);
     const writes = writesFor(script, checked, units);
@@ -147,18 +147,18 @@ function planMark(script: NativeScript, pieces: readonly NativeLivePiece[], chec
   };
 }
 
-export function planNativeFlowMark(script: NativeScript, pieces: readonly NativeLivePiece[], mark: NativePlainMark, on: boolean) {
+export function planNativeFlowMark(script: NativeEditingScript, pieces: readonly NativeLivePiece[], mark: NativePlainMark, on: boolean) {
   const change = plainChange(mark, on);
   return change ? planMark(script, pieces, change) : undefined;
 }
 
-export function planNativeCommentMark(script: NativeScript, snapshot: NonNullable<ReturnType<typeof nativeRangeSnapshot>>, id: string) {
+export function planNativeCommentMark(script: NativeEditingScript, snapshot: NonNullable<ReturnType<typeof nativeRangeSnapshot>>, id: string) {
   const checked = commentChange(id, true), live = nativeLiveRange(script, snapshot);
   if (!checked || typeof live === "string") return null;
   return planMark(script, live.pieces, checked);
 }
 
-export function formatNativeText(script: NativeScript, range: NativeTextRange, change: NativeMarkChange): NativeFormatOutcome {
+export function formatNativeText(script: NativeEditingScript, range: NativeTextRange, change: NativeMarkChange): NativeFormatOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refused(unavailable);
   return transactPreparedNativeCommand(script, () => ({
@@ -172,7 +172,7 @@ export function formatNativeText(script: NativeScript, range: NativeTextRange, c
   }, refused);
 }
 
-export function formatNativeJoinedText(script: NativeScript, row: string, visual: boolean, from: number, to: number,
+export function formatNativeJoinedText(script: NativeEditingScript, row: string, visual: boolean, from: number, to: number,
   mark: NativePlainMark | "link", href?: string): NativeFormatOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refused(unavailable);
@@ -188,7 +188,7 @@ export function formatNativeJoinedText(script: NativeScript, row: string, visual
   }, refused);
 }
 
-export function formatNativeCue(script: NativeScript, beat: string, offset: number): NativeFormatOutcome {
+export function formatNativeCue(script: NativeEditingScript, beat: string, offset: number): NativeFormatOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refused(unavailable);
   if (!nativeWellFormed(beat) || !Number.isSafeInteger(offset) || offset <= 0) return refused("range");
@@ -202,7 +202,7 @@ export function formatNativeCue(script: NativeScript, beat: string, offset: numb
   }, refused);
 }
 
-function writeLabel(script: NativeScript, cat: TagCategoryId, name: string, write: () => void): NativeRecordOutcome {
+function writeLabel(script: NativeEditingScript, cat: TagCategoryId, name: string, write: () => void): NativeRecordOutcome {
   const record = planNativeProductionTag(script, cat, name);
   if (record && typeof record !== "function") return record;
   script.prepareWrite?.();
@@ -211,7 +211,7 @@ function writeLabel(script: NativeScript, cat: TagCategoryId, name: string, writ
   return RECORD_WRITTEN;
 }
 
-export function completeNativeTypedTag(script: NativeScript, beat: string, cell: "narration" | "visual", from: number, to: number,
+export function completeNativeTypedTag(script: NativeEditingScript, beat: string, cell: "narration" | "visual", from: number, to: number,
   label: { readonly cat: TagCategoryId | "who"; readonly name: string; readonly words: string }): NativeRecordOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
@@ -267,7 +267,7 @@ export function completeNativeTypedTag(script: NativeScript, beat: string, cell:
   });
 }
 
-export function labelNativeVisual(script: NativeScript, range: NativeTextRange, label: NativeVisualLabel): NativeRecordOutcome {
+export function labelNativeVisual(script: NativeEditingScript, range: NativeTextRange, label: NativeVisualLabel): NativeRecordOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
@@ -400,7 +400,7 @@ function changedItems(items: readonly NativeDeltaItem[], from: number, until: nu
   return out;
 }
 
-function changedPieces(script: NativeScript, target: NativeTextTarget, start: number, end: number, removed: string): ChangedPiece[] | null {
+function changedPieces(script: NativeEditingScript, target: NativeTextTarget, start: number, end: number, removed: string): ChangedPiece[] | null {
   const pieces = nativeFlowPieces(script, target.beat, false, start, end, target.cell === "visual");
   if (!pieces) return null;
   const changed: ChangedPiece[] = [];
@@ -462,7 +462,7 @@ function changedCell(cell: { readonly text: unknown; readonly start: number; rea
 
 // why: the reader orders a row's tags over all its members' items, so a tag running across joined rows nests by its
 // extent in the row, not in one stored piece (#2140)
-function changedRow(script: NativeScript, beat: string, visual: boolean, pieces: readonly ChangedPiece[], key: string,
+function changedRow(script: NativeEditingScript, beat: string, visual: boolean, pieces: readonly ChangedPiece[], key: string,
   completion: string | null): Run[] {
   const members = script.reader.rowMembers(beat), items: NativeDeltaItem[] = [];
   for (const member of members.length ? members : [{ id: beat, glue: "", visualGlue: "" }]) {
@@ -484,7 +484,7 @@ function readTagChange(value: NativeTagChange) {
   return { span: { from: start, to: end, depth, id: removed.tag }, cat, name, words, completion, added: added.tag, removed: removed.key };
 }
 
-export function changeNativeTag(script: NativeScript, target: NativeTextTarget, change: NativeTagChange): NativeRecordOutcome {
+export function changeNativeTag(script: NativeEditingScript, target: NativeTextTarget, change: NativeTagChange): NativeRecordOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {

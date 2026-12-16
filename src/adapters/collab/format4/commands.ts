@@ -54,12 +54,12 @@ function insertion(s: Format4Session, rows: string[], end: number, moving = new 
   }
   return { index, preceding };
 }
-function beforeBlock(s: Format4Session, before: string | null) {
+export function beforeBlock(s: Format4Session, before: string | null) {
   if (before === null) return { index: s.roots.order.length, preceding: [] };
   const rows = [...s.order.ids()].filter(key => visible(s, key));
   return insertion(s, rows, rows.indexOf(before));
 }
-function allocate(
+export function allocate(
   s: Format4Session,
   { index, preceding = [] }: { index: number; preceding?: string[] },
   ids: string[],
@@ -179,7 +179,7 @@ function validIds(s: Format4Session, ids: readonly string[]) {
     new Set(ids).size === ids.length
   );
 }
-export function splitBeat(s: Format4Session, id: string, at: number, next: string, para = false) {
+export function splitBeat(s: Format4Session, id: string, at: number, next: string, para = false, until = at) {
   const slot = s.order.winner.get(beatKey(id));
   let spans = s.spans.get(id);
   if (
@@ -188,7 +188,7 @@ export function splitBeat(s: Format4Session, id: string, at: number, next: strin
     !validIds(s, [next]) ||
     !Number.isInteger(at) ||
     at < 0 ||
-    at > size(spans) ||
+    !Number.isInteger(until) || until < at || until > size(spans) || !validCut(delta(spans), until) ||
     !validCut(delta(spans), at)
   )
     return false;
@@ -202,6 +202,7 @@ export function splitBeat(s: Format4Session, id: string, at: number, next: strin
   } else allocate(s, { index: slot.index + 1 }, [next], false, slot);
   return structure(s, () => {
     if (missing) last.text.insertEmbed(0, { b: id }, {});
+    if (until > at) range(spans, at, until - at, (text, start, length) => text.delete(start, length));
     if (!roll) partition(spans, id, [{ offset: at, id: next }]);
     if (para) set(s, beatKey(next), "paraStart", true);
     rescue(s, id);

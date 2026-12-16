@@ -119,8 +119,29 @@ function unpack(value: unknown): Record<string, unknown> {
   return typeof value === "string" ? JSON.parse(value) as Record<string, unknown> : {};
 }
 
+export function projectBeat(s: Format4Session, block: Extract<ReturnType<typeof readBlocks>[number], { kind: "beat" }>) {
+  const { id } = block;
+  const row: DocumentRow = {
+    ...unpack(get(s, beatKey(id), "extra")), ...unpack(s.roots.edited.get(id)), id,
+    audioText: toHtml(block.audioRuns), visualText: toHtml(block.visualRuns),
+  };
+  if (block.paraStart) row.paragraphStart = true;
+  if (block.status !== undefined) row.status = block.status;
+  if (block.duration !== undefined) row.lengthSeconds = block.duration;
+  if (block.gallery.length || get(s, beatKey(id), "emptyRef")) {
+    setRowSlots(row, block.gallery);
+    const first = block.gallery[0];
+    if (first && Array.isArray(row.imageLinks)) {
+      const ranks = new Map(first.links.map((link, index) => [videoLinkKey(link), index]));
+      const rank = (link: typeof first.links[number]) => ranks.get(videoLinkKey(link)) ?? ranks.size;
+      (row.imageLinks as typeof first.links).sort((a, b) => rank(a) - rank(b));
+    }
+  }
+  return row;
+}
+
 export function format4ToDocument(s: Format4Session): DocumentShape {
-  const { meta, edited } = s.roots;
+  const { meta } = s.roots;
   const records = readRecords(s.roots);
   const anchors = new Map<string, { rowId: string; field: string }>();
   const rows: DocumentRow[] = [], sections: Section[] = [];
@@ -134,22 +155,7 @@ export function format4ToDocument(s: Format4Session): DocumentShape {
     }
     if (heading) sections.push({ ...heading, firstSceneId: id });
     heading = undefined;
-    const row: DocumentRow = {
-      ...unpack(get(s, beatKey(id), "extra")), ...unpack(edited.get(id)), id,
-      audioText: toHtml(block.audioRuns), visualText: toHtml(block.visualRuns),
-    };
-    if (block.paraStart) row.paragraphStart = true;
-    if (block.status !== undefined) row.status = block.status;
-    if (block.duration !== undefined) row.lengthSeconds = block.duration;
-    if (block.gallery.length || get(s, beatKey(id), "emptyRef")) {
-      setRowSlots(row, block.gallery);
-      const first = block.gallery[0];
-      if (first && Array.isArray(row.imageLinks)) {
-        const ranks = new Map(first.links.map((link, index) => [videoLinkKey(link), index]));
-        const rank = (link: typeof first.links[number]) => ranks.get(videoLinkKey(link)) ?? ranks.size;
-        (row.imageLinks as typeof first.links).sort((a, b) => rank(a) - rank(b));
-      }
-    }
+    const row = projectBeat(s, block);
     if (get(s, beatKey(id), "archived")) archived.add(id);
     else if (records.comments.length) {
       for (const [field, runs] of [["visualText", block.visualRuns], ["audioText", block.audioRuns]] as const) {
@@ -183,6 +189,7 @@ function convert(source: DocumentShape, cells: Cells, keys?: Iterable<[string, s
     doc.once("update", (update: Uint8Array) => { state = update; });
     doc.transact(() => {
       write(doc, roots, source, cells, outline);
+      if (!metadata) roots.meta.set("generation", crypto.randomUUID());
       if (metadata) for (const [key, value] of Object.entries(metadata)) roots.meta.set(key, value);
       if (keys) for (const [id, key] of keys) roots.tagKeys.set(id, key);
     });

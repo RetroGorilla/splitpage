@@ -38,7 +38,7 @@ function beatValue(field: string, value: unknown): boolean {
   }
 }
 
-function growsPastGalleryLimit(before: unknown, after: unknown): boolean {
+export function growsPastGalleryLimit(before: unknown, after: unknown): boolean {
   const previous = rowSlots(before), next = rowSlots(after);
   const extraLinks = (slots: ReturnType<typeof rowSlots>) =>
     slots.reduce((extra, slot) => extra + Math.max(0, galleryLinkCount(slot) - MAX_LINKS), 0);

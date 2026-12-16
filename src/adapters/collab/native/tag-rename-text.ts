@@ -10,7 +10,7 @@ import { projection, sameMarks, tagIds, tagNameOf, tagStack, withTagStack } from
 import type { Run } from "../../../core/text/runs.ts";
 import { nativeCellView, nativeItemLength, nativeLeftAt, nativeMarkName, nativeRangeUnits, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeEditingScript } from "./script.ts";
 import { nativeJoinOf, retainNativeSeparator } from "./join-separators.ts";
 import { nativeBeatCells } from "./text-commands.ts";
 
@@ -50,7 +50,7 @@ function heldTags(runs: readonly Run[]): boolean {
   return runs.some(run => !run.atom && tagStack(run.marks).some(id => isRuledTagCategory(tagNameOf(id)?.cat)));
 }
 
-function rowField(script: NativeScript, row: string, visual: boolean, ruledOnly = true): Field | null {
+function rowField(script: NativeEditingScript, row: string, visual: boolean, ruledOnly = true): Field | null {
   const shown = script.reader.row(row);
   if (!shown) return null;
   // why: the reader orders nested labels over the whole row. A split can leave them tied on one piece alone.
@@ -71,7 +71,7 @@ function rowField(script: NativeScript, row: string, visual: boolean, ruledOnly 
   return { places, runs, row, visual };
 }
 
-function currentOccurrence(script: NativeScript, field: Field, cat: string, name: string, occurrence: TagRenameOccurrence): boolean {
+function currentOccurrence(script: NativeEditingScript, field: Field, cat: string, name: string, occurrence: TagRenameOccurrence): boolean {
   const row = script.reader.row(field.row);
   if (!row) return false;
   if (occurrence.original === undefined) return row.members.length === 1;
@@ -268,7 +268,7 @@ function addsLabels(occurrence: TagRenameOccurrence): boolean {
   return tagIds(occurrence.edited).some(id => !held.has(id));
 }
 
-export function planNativeTagRenameText(script: NativeScript, registry: RegistryList, cat: string, oldName: string, name: string,
+export function planNativeTagRenameText(script: NativeEditingScript, registry: RegistryList, cat: string, oldName: string, name: string,
   occurrence?: TagRenameOccurrence): NativeTagRenameText | { readonly blocked: TagRenameBlock } | Refusal {
   if (occurrence && addsLabels(occurrence)) return "text";
   const fields: Field[] = [];
@@ -306,7 +306,7 @@ export function planNativeTagRenameText(script: NativeScript, registry: Registry
   return { writes: ordered(planned), rows: [...rows], updated: done.updated, steps: done.steps };
 }
 
-export function planNativeTagOccurrenceText(script: NativeScript, cat: string, name: string, occurrence: TagRenameOccurrence):
+export function planNativeTagOccurrenceText(script: NativeEditingScript, cat: string, name: string, occurrence: TagRenameOccurrence):
   readonly (() => void)[] | Refusal {
   if (addsLabels(occurrence)) return "text";
   const field = rowField(script, occurrence.rowId, occurrence.field === "visualText", false);
@@ -320,7 +320,7 @@ export function planNativeTagOccurrenceText(script: NativeScript, cat: string, n
     // why: two writers clearing adjacent mentions must keep the same separator, even when both beats become empty.
     for (const seam of script.reader.projectedSeams(field.row, field.visual)) {
       if (!seam.glue || seam.end !== found.from && seam.start !== found.to) continue;
-      const record = script.roots.beats.get(seam.member), join = nativeJoinOf(record);
+      const record = "beats" in script.roots ? script.roots.beats.get(seam.member) : undefined, join = nativeJoinOf(record);
       if (!record || !join) return "range";
       separators.push(() => retainNativeSeparator(record, join, field.visual, seam.end === found.from ? "right" : "left"));
     }

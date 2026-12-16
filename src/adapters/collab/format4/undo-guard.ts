@@ -38,7 +38,7 @@ export function validCopy(s: HistoryOwner, slices: CopyGuard["undo"]) {
     return at !== null && fingerprint(text, at, at + length) === content;
   });
 }
-export function history(s: HistoryOwner, action: "undo" | "redo") {
+export function takeHistory(s: HistoryOwner, action: "undo" | "redo") {
   const u = s.undoManager,
     key = action === "undo" ? "undoStack" : "redoStack",
     stack = u[key],
@@ -65,9 +65,14 @@ export function history(s: HistoryOwner, action: "undo" | "redo") {
     }
     if (!item) continue;
     if (guard) other.at(-1)?.meta.set("copy", guard);
-    return { kind: "written" } as const;
+    return item;
   }
-  return { kind: "unchanged" } as const;
+  return null;
+}
+export function history(s: HistoryOwner, action: "undo" | "redo") {
+  const item = takeHistory(s, action);
+  if (!item) return { kind: "unchanged" } as const;
+  return "kind" in item ? item : { kind: "written" } as const;
 }
 export function structure(s: HistoryOwner, write: () => void, guard?: CopyGuard) {
   const u = s.undoManager;

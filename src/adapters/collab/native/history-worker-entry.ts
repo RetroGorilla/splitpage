@@ -44,6 +44,14 @@ function loadBase(base?: Uint8Array): void {
   source = new Y.Doc({ gc: false });
   declareNativeRoots(source);
   Y.applyUpdate(source, base);
+  const meta = source.getMap("meta");
+  const baseline = meta.get("sourceBaseline");
+  if (meta.get("format") === 4 && baseline instanceof Uint8Array) {
+    source.destroy();
+    source = new Y.Doc({ gc: false });
+    declareNativeRoots(source);
+    Y.applyUpdate(source, baseline);
+  }
 }
 
 function covers(clocks: Map<number, number>, marker: Y.Snapshot): boolean {

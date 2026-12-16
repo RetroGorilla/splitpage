@@ -1,0 +1,220 @@
+import * as Y from "yjs";
+import { joinGeneration } from "../../../../shared/collaboration-schema.ts";
+import { galleryJoinRefusal, foldGallerySlots } from "../../../core/document/gallery.ts";
+import { HEADING_MARKER, SCENE_NAME_MAX, startsParagraph } from "../../../core/flow/flow.ts";
+import { headingLine } from "../../../core/text/edits.ts";
+import { cellLength, projection } from "../../../core/text/runs.ts";
+import { useNativeWriterClientId } from "../native/client-id.ts";
+import { renameNativeHeading } from "../native/heading-commands.ts";
+import { nativeBusy, nativeCallbackGuard } from "../native/script.ts";
+import type { StrandEditingScript } from "../native/script.ts";
+import { openEditingSession } from "../native/session.ts";
+import type { SessionEdits, NativeSessionOptions, NativeSessionSource } from "../native/session.ts";
+import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot, encodeNativeEditStamp, writeNativeEditStamp } from "../native/text-commands.ts";
+import type { NativeTextRange, NativeEditStamp } from "../native/text-commands.ts";
+import { openEditingUndo } from "../native/undo-commands.ts";
+import { mintNativeId } from "../native/values.ts";
+import type { NativeWriterEdit } from "../native/writer-edit.ts";
+import { allocate, beforeBlock, createHeading, joinBeats, moveBlocks, removeHeading, splitBeat } from "./commands.ts";
+import { documentToFormat4 } from "./convert.ts";
+import { changeField } from "./live-fields.ts";
+import { liveReader } from "./live-reader.ts";
+import { writeFlow } from "./live-writer.ts";
+import { beatKey, headingKey } from "./order.ts";
+import { get, visible } from "./reader.ts";
+import { createFormat4Session } from "./session.ts";
+import type { Format4Session } from "./session.ts";
+import { copy, validCut } from "./strand-spans.ts";
+import { LOCAL, structure, takeHistory } from "./undo-guard.ts";
+
+type LiveScript = StrandEditingScript & { engine: Format4Session };
+type Skip = Extract<ReturnType<typeof takeHistory>, { kind: "skipped" }>;
+const written = { kind: "written" } as const, unchanged = { kind: "unchanged" } as const;
+const refused = <T extends string>(reason: T) => ({ kind: "refused", reason } as const);
+
+function available(script: LiveScript, adds = true) {
+  const reason = nativeAvailability(script) ?? script.sizeRefusal?.(adds);
+  if (reason) return refused(reason);
+  script.prepareWrite?.();
+  return null;
+}
+
+function split(script: LiveScript, range: NativeTextRange, remove: boolean) {
+  const denied = available(script);
+  if (denied) return denied;
+  const checked = nativeRangeSnapshot(range);
+  if (!checked || checked.target.cell !== "narration" || !remove && checked.to) return refused("range");
+  const live = nativeLiveRange(script, checked);
+  if (typeof live === "string") return refused(live);
+  const id = checked.target.beat, created = mintNativeId(script.doc, "r");
+  const at = script.reader.narrationOffset(id, { type: live.text, index: live.from, assoc: 0 });
+  const count = live.pieces.reduce((total, part) => total + part.until - part.from, 0);
+  return at !== null && splitBeat(script.engine, id, at, created, false, at + count)
+    ? { kind: "written", created } as const : refused("range");
+}
+
+function add(script: LiveScript, index: number, content: Omit<NativeWriterEdit["create"][number], "id">,
+  stamp?: NativeEditStamp, transfer?: string) {
+  const created = mintNativeId(script.doc, "r");
+  const order: NativeWriterEdit["order"] = script.reader.rankedOrder().map(({ id, kind }) => ({ id, kind }));
+  order.splice(index, 0, { kind: "beat", id: created });
+  const result = writeFlow(script.engine, script, { order, create: [{ ...content, id: created }],
+    paragraphs: transfer ? [{ id: transfer, start: false }] : [], stamped: [created],
+    splices: [], marks: [], removeBeats: [], removeHeadings: [], removeComments: [] }, stamp);
+  return result.kind === "written" ? { kind: "written", created } as const : refused("text");
+}
+
+const edits: SessionEdits<LiveScript> = {
+  applyNativeWriterEdit(script, edit, stamp, body) {
+    return available(script) ?? writeFlow(script.engine, script, edit, stamp, body);
+  },
+  createFirstNativeBeat(script, text = "", stamp) {
+    return available(script) ?? (script.reader.rows().length ? unchanged
+      : add(script, 0, { narration: [{ text, marks: {} }], visual: [], fields: {} }, stamp));
+  },
+  insertNativeBeatAdjacent(script, beat, side, stamp, transfer, text = "") {
+    const denied = available(script);
+    if (denied) return denied;
+    const index = script.reader.outline().findIndex(entry => entry.kind === "row" && entry.id === beat);
+    if (index < 0) return refused("missing");
+    const move = side === "above" && transfer && get(script.engine, beatKey(beat), "paraStart");
+    return add(script, index + Number(side === "below"), { narration: [{ text, marks: {} }], visual: [],
+      fields: move ? { paragraphStart: true } : {} }, stamp, move ? beat : undefined);
+  },
+  putBackNativeBeat(script, saved) {
+    const denied = available(script);
+    if (denied) return denied;
+    if (!saved) return refused("missing");
+    const order = script.reader.outline(), { left, right, scene } = saved.placement;
+    const after = order.findIndex(entry => entry.kind === "row" && entry.id === left);
+    const before = order.findIndex(entry => entry.kind === "row" && entry.id === right);
+    const heading = order.findIndex(entry => entry.kind === "heading" && entry.id === scene);
+    return add(script, after >= 0 ? after + 1 : before >= 0 ? before : heading + 1, saved);
+  },
+  splitNativeVisual(script, id, expected, from, to, stamp) {
+    const denied = available(script);
+    if (denied) return denied;
+    const s = script.engine, row = script.reader.row(id), text = s.roots.visuals.get(id);
+    const encoded = encodeNativeEditStamp(stamp), items = script.reader.visualItems(id);
+    if (!text || !row || row.visualText !== expected || from > to || encoded === null ||
+        !validCut(items, from) || !validCut(items, to) || from < 0 || to > text.length) return refused("range");
+    const created = mintNativeId(script.doc, "r");
+    const tail: (typeof items)[number][] = [];
+    let index = 0;
+    for (const item of items) {
+      const start = index;
+      index += typeof item.insert === "string" ? item.insert.length : 1;
+      if (index > to) tail.push(typeof item.insert === "string" ? { ...item, insert: item.insert.slice(Math.max(0, to - start)) } : item);
+    }
+    const next = script.reader.rankedOrder(), at = next.findIndex(block => block.kind === "beat" && block.id === id);
+    const lower = next[at + 1];
+    const target = lower ? lower.kind === "beat" ? beatKey(lower.id) : headingKey(lower.id) : null;
+    allocate(s, beforeBlock(s, target), [created], true);
+    const destination = s.roots.visuals.get(created);
+    if (!destination) return refused("missing");
+    structure(s, () => {
+      s.roots.fields.set(beatKey(created) + "/removed", false);
+      copy(destination, 0, tail);
+      text.delete(from, text.length - from);
+      if (encoded) for (const beat of [id, created]) writeNativeEditStamp(script, beat, encoded);
+    });
+    return { kind: "written", created };
+  },
+  splitNativeRow: (script, range) => split(script, range, false),
+  deleteAndSplitNativeRow: (script, range) => split(script, range, true),
+  joinNativeRow(script, lower, upper, glue) {
+    const denied = available(script);
+    if (denied) return denied;
+    const s = script.engine;
+    const issue = galleryJoinRefusal(foldGallerySlots([...s.gallery(upper), ...s.gallery(lower)].map(slot => slot.item)));
+    if (issue) return refused(issue);
+    return joinBeats(s, upper, lower, glue) ? written : refused("above");
+  },
+  unjoinNativeRow: script => available(script) ?? refused("missing"),
+  removeNativeRows(script, ids) {
+    const denied = available(script, false);
+    if (denied) return denied;
+    if (!ids.length || new Set(ids).size !== ids.length || ids.some(id => !script.reader.hasBeatMarker(id))) return refused("missing");
+    const result = writeFlow(script.engine, script, { order: [], create: [], paragraphs: [], stamped: [],
+      splices: [], marks: [], removeBeats: [...ids], removeHeadings: [], removeComments: [] });
+    return result.kind === "written" ? written : refused("range");
+  },
+  createNativeHeading(script, range, id, name) {
+    const denied = available(script);
+    if (denied) return denied;
+    const checked = nativeRangeSnapshot(range);
+    return checked && !checked.to && checked.target.cell === "narration" && typeof nativeLiveRange(script, checked) !== "string"
+      && createHeading(script.engine, id, name, { kind: "beat", id: checked.target.beat }) ? written : refused("range");
+  },
+  finalizeNativeHeading(script, beat, offset, enter) {
+    const denied = available(script);
+    if (denied) return denied;
+    const row = script.reader.row(beat), state = script.reader.document(), index = state.rows.findIndex(r => r.id === beat);
+    if (!row || index < 0 || offset < 0 || offset > cellLength(row.narration)) return refused("range");
+    if (!startsParagraph(state, index) || !projection(row.narration).startsWith(HEADING_MARKER)) return unchanged;
+    const runOn = !!state.rows[index + 1] && !startsParagraph(state, index + 1);
+    const { name, restStart, notice } = headingLine(row.narration, HEADING_MARKER, SCENE_NAME_MAX, enter ? offset : null, runOn);
+    const consumed = restStart ?? HEADING_MARKER.length;
+    const heading = restStart === undefined ? undefined : mintNativeId(script.doc, "h");
+    const order = script.reader.rankedOrder().map(({ kind, id }) => ({ kind, id }));
+    if (heading) order.splice(order.findIndex(block => block.id === beat && block.kind === "beat"), 0, { kind: "heading", id: heading });
+    const result = writeFlow(script.engine, script, { order, create: heading ? [{ id: heading, name: name ?? "", fields: {}, narration: [], visual: [] }] : [],
+      paragraphs: [], stamped: [], splices: [{ id: beat, name: false, from: 0, to: consumed, insert: [] }],
+      marks: [], removeBeats: [], removeHeadings: [], removeComments: [] });
+    if (result.kind !== "written") return refused("range");
+    return { kind: "written", beat, consumed, offset: heading ? 0 : Math.max(0, offset - consumed),
+      ...(heading && { heading }), ...(notice && { notice }) };
+  },
+  renameNativeHeading,
+  removeNativeHeading: (script, id) => available(script, false) ?? (removeHeading(script.engine, id) ? written : refused("missing")),
+  restoreNativeHeading(script, id) {
+    const denied = available(script);
+    if (denied) return denied;
+    if (!script.engine.roots.headings.has(id)) return refused("missing");
+    if (visible(script.engine, headingKey(id))) return unchanged;
+    structure(script.engine, () => script.engine.roots.fields.set(headingKey(id) + "/removed", false));
+    return written;
+  },
+  moveNativeBlocks: (script, blocks, target) => available(script) ?? (moveBlocks(script.engine, blocks, target) ? written : unchanged),
+  moveNativeHeading(script, id, drop, openingId) {
+    const denied = available(script);
+    if (denied) return denied;
+    const order = script.reader.rankedOrder(), index = order.findIndex(block => block.kind === "heading" && block.id === id);
+    if (index < 0) return refused("missing");
+    const next = order.findIndex((entry, i) => i > index && entry.kind === "heading");
+    const blocks = order.slice(index, next < 0 ? undefined : next);
+    if (!moveBlocks(script.engine, blocks, drop)) return unchanged;
+    if (openingId && drop) createHeading(script.engine, openingId, "Opening", drop);
+    return written;
+  },
+  setNativeField: (script, target, value) => available(script) ??
+    changeField(script.engine, target, value, false, target.kind === "gallery" ? script.reader.row(target.id)?.fields : undefined),
+  clearNativeField: (script, target) => available(script, false) ?? changeField(script.engine, target, undefined, true)
+};
+
+export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { kind: "empty" }>, options: NativeSessionOptions) {
+  return openEditingSession<LiveScript, Skip>(options, sizeRefusal => {
+    const state = source.kind === "document" ? documentToFormat4(source.document, source.conversion.cells) : source.state;
+    const engine = createFormat4Session(state);
+    const { doc, roots, undoManager } = engine;
+    try {
+      if (!Y.snapshotContainsUpdate(Y.snapshot(doc), state) || !joinGeneration(roots.meta.get("generation"))) {
+        throw new Error("Incomplete Format 4 state");
+      }
+      useNativeWriterClientId(doc);
+      let closed = false;
+      const isClosed = () => closed || doc.isDestroyed;
+      const script: LiveScript = {
+        engine, doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
+        guardSharedCallback: nativeCallbackGuard(doc), close: () => { closed = true; },
+        ...liveReader(engine, isClosed),
+        isStoredScript: () => roots.meta.get("title") instanceof Y.Text && !!script.reader.document().docId
+      };
+      const undo = openEditingUndo<Skip>(script, undoManager, direction => takeHistory(engine, direction));
+      return { script, undo };
+    } catch (error) {
+      doc.destroy();
+      throw error;
+    }
+  }, edits, script => script);
+}

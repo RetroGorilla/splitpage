@@ -125,6 +125,11 @@ export function strandIndex(narration: Format4Map<Format4Text>) {
       }
       return null;
     },
+    members(text: Format4Text) {
+      refresh();
+      const key = keysByText.get(text);
+      return key === undefined ? [] : (cache.get(key) ?? []).map(span => span.id);
+    },
     count(key: string) {
       refresh();
       return cache.get(key)?.length ?? 0;

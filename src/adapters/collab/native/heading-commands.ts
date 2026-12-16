@@ -4,7 +4,7 @@ import { nativeRankBetween } from "./rank.ts";
 import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot, nativeWriteAvailability } from "./text-commands.ts";
 import type { NativeRefusal, NativeTextRange } from "./text-commands.ts";
 import { transactNativeCommand, transactPreparedNativeCommand } from "./script.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeScript, NativeEditingScript } from "./script.ts";
 import { nativeWellFormed } from "./values.ts";
 
 export type NativeHeadingOutcome =
@@ -80,7 +80,7 @@ export function createNativeHeading(script: NativeScript, at: NativeTextRange, i
   }, refused);
 }
 
-export function renameNativeHeading(script: NativeScript, range: NativeTextRange, name: string): NativeHeadingOutcome {
+export function renameNativeHeading(script: NativeEditingScript, range: NativeTextRange, name: string): NativeHeadingOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refused(unavailable);
   return transactPreparedNativeCommand(script, () => nativeRangeSnapshot(range), checked => {

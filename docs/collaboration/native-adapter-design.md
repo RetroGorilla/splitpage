@@ -10,7 +10,8 @@ pictures and screen design are out of scope.
 
 ## Format 4 and the F1-Hybrid schema
 
-Slice 3a locks the engine schema. Live shared sessions still use Format 3 until Slice 3b.
+Slice 3b-1 provides the Format 4 live adapter. The app still opens Format 3 sessions until the
+Slice 3b-2 cutover.
 
 A Y.Array orders beat and heading occurrences independently of text storage. Narration lives in
 Y.Text strands with embedded beat markers. Conversion starts a strand every 60 beats. A beat
@@ -51,6 +52,26 @@ own snapshot, even with reused client clocks. Format 4 input is refused. A cover
 be retired. A divergent copy needs recovery with its original bytes and a file without the shared
 document ID. Invalid metadata, incomplete input or a different script cannot authorize retirement.
 Old updates never merge into the new generation.
+
+### Relay upgrade and admission
+
+For a rehearsal, stop the relay and run the following command from the repository root on a copy
+of the relay directory. Keep the original directory and picture store.
+
+```sh
+node tools/upgrade-format4.mjs <relay-directory> <script>
+```
+
+The command takes the relay writer lock, replays outstanding journal entries and refuses a
+quarantined script. It stores the converted head and history marker in one transaction. A repeat
+run returns the existing generation. The history worker reads earlier snapshots against the
+source baseline embedded in the converted head.
+
+After restart, a read-only invitation snapshot lets the device learn the generation. Format 4
+writers present `gallery=4` and the exact `generation` on schema 3. Format 3 still uses `joins`.
+Use `joinFormat4Relay` for fresh invitations and Format 1?3 device updates. Only fresh and covered
+copies connect. Recovery and invalid results retain the original bytes even when saving a recovery
+file fails. Reopen an existing Format 4 replica with `openFormat4LiveSession` and `openFormat4Relay`.
 
 ## The desktop file copy (Stage 4 Part 8)
 

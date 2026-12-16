@@ -27,14 +27,14 @@ import { clearNativeField, setNativeField } from "./record-commands.ts";
 import { setNativeMeta } from "./meta-commands.ts";
 import { changeNativeRegistry, closeNativeBroll } from "./registry-commands.ts";
 import { beforeNativeWrite, openNativeScript, withNativeCommand } from "./script.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeScript, NativeEditingScript } from "./script.ts";
 import { createNativeSizeTracker, resolveNativeSizeOptions } from "./size.ts";
 import type { NativeSessionSize, NativeSizeOptions } from "./size.ts";
 import { deleteAndSplitNativeRow, finalizeNativeHeading, joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from "./structure-commands.ts";
 import { anchorNativeProjectedCaret, anchorNativeText, captureNativeCommentRanges, captureNativeCompositionCaret, captureNativeJoinedRange, captureNativeTextIdentity, deleteNativeText, editNativeTitle, replaceAllNativeText, replaceNativeText, resolveNativeTextPoint, resolveNativeUndoSelection, snapshotNativeUndoAnchor, typeNativeText } from "./text-commands.ts";
 import type { NativeEditStamp, NativeLiveRange, NativeTextPlacement, NativeTextRange, NativeTextTarget, NativeUndoSelectionInput } from "./text-commands.ts";
 import { openNativeUndo } from "./undo-commands.ts";
-import type { NativeUndoOutcome } from "./undo-commands.ts";
+import type { NativeUndoOutcome, openEditingUndo } from "./undo-commands.ts";
 import { withNativeGalleryOwnership } from "./gallery-ownership.ts";
 import { hasInlineJoins } from "./joined-text.ts";
 import { readableNativeFormat } from "./roots.ts";
@@ -102,15 +102,7 @@ export function hasNativeFormat(bytes: Uint8Array): boolean {
   } finally { doc.destroy(); }
 }
 
-function openSessionScript(
-  source: NativeSessionSource,
-  sizeOptions: ReturnType<typeof resolveNativeSizeOptions>,
-  updated: (update: Uint8Array, transaction: Y.Transaction) => void,
-  publishRecovery: () => void,
-  sizeRefusal: NonNullable<NativeScript["sizeRefusal"]>,
-  saved?: NativeSessionOptions["noticeJournal"],
-  onJournalChange?: () => void
-) {
+function openSessionScript(source: NativeSessionSource, sizeRefusal: NonNullable<NativeScript["sizeRefusal"]>) {
   const doc = new Y.Doc({ gc: false }), script = openNativeScript(doc);
   try {
     useNativeWriterClientId(doc);
@@ -118,21 +110,52 @@ function openSessionScript(
     else if (source.kind === "state") Y.applyUpdate(doc, source.state);
     else if (source.kind === "document") convertToNativeScript(script, source.document, source.conversion);
     useNativeWriterClientId(doc);
-    const journal = saved ? openNativePendingEdits(script.reader, saved === true ? undefined : saved, onJournalChange) : null;
-    const size = createNativeSizeTracker(doc, sizeOptions, publishRecovery);
-    const undo = openNativeUndo({ ...script, sizeRefusal });
-    const { guardSharedCallback } = script;
-    const publishUpdate = (update: Uint8Array, _origin: unknown, _doc: Y.Doc, transaction: Y.Transaction) =>
-      guardSharedCallback(() => updated(update, transaction));
-    doc.on("update", publishUpdate);
-    return { script, size, undo, publishUpdate, journal };
+    return { script, undo: openNativeUndo({ ...script, sizeRefusal }) };
   } catch (error) {
     doc.destroy();
     throw error;
   }
 }
 
+const legacyEdits = {
+  applyNativeWriterEdit,
+  createFirstNativeBeat,
+  insertNativeBeatAdjacent,
+  splitNativeVisual,
+  splitNativeRow,
+  deleteAndSplitNativeRow,
+  putBackNativeBeat,
+  joinNativeRow,
+  unjoinNativeRow,
+  removeNativeRows,
+  createNativeHeading,
+  finalizeNativeHeading,
+  renameNativeHeading,
+  removeNativeHeading,
+  restoreNativeHeading,
+  moveNativeBlocks,
+  moveNativeHeading,
+  setNativeField,
+  clearNativeField
+};
+
+export type SessionEdits<S> = {
+  [K in keyof typeof legacyEdits]: typeof legacyEdits[K] extends (script: NativeScript, ...args: infer A) => infer R
+    ? (script: S, ...args: A) => R : never
+};
+
 export function openNativeSession(source: NativeSessionSource, options: NativeSessionOptions) {
+  return openEditingSession<NativeScript, never>(options, size => openSessionScript(source, size), legacyEdits, withNativeGalleryOwnership);
+}
+
+export function openEditingSession<S extends NativeEditingScript, Skip extends { kind: "skipped" }>(
+  options: NativeSessionOptions,
+  open: (size: NonNullable<NativeScript["sizeRefusal"]>) => {
+    script: S; undo: ReturnType<typeof openEditingUndo<Skip>>;
+  },
+  edits: SessionEdits<S>,
+  prepare: (script: S) => S
+) {
   const sizeOptions = resolveNativeSizeOptions(options);
   const { actor, sanitize } = options;
   const listeners = new Set<ChangeListener>();
@@ -150,14 +173,25 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
       try { listener(); } catch { continue; }
     }
   }
-  const { script, size, undo, publishUpdate, journal } = openSessionScript(
-    source, sizeOptions, updated, schedule, sizeRefusal, options.noticeJournal, () => notifySet(journalListeners)
-  );
-  const doc = script.doc;
+  const { script, undo } = open(sizeRefusal);
+  const doc = script.doc, saved = options.noticeJournal;
+  const { journal, size, publishUpdate } = (() => {
+    try {
+      const journal = saved ? openNativePendingEdits(script.reader, saved === true ? undefined : saved, () => notifySet(journalListeners)) : null;
+      const size = createNativeSizeTracker(doc, sizeOptions, schedule);
+      const publishUpdate = (update: Uint8Array, _origin: unknown, _doc: Y.Doc, transaction: Y.Transaction) =>
+        script.guardSharedCallback(() => updated(update, transaction));
+      doc.on("update", publishUpdate);
+      return { journal, size, publishUpdate };
+    } catch (error) {
+      doc.destroy();
+      throw error;
+    }
+  })();
   let reportedSize: NativeSessionSize = size.state;
-  const writing = withNativeGalleryOwnership({ ...script, sizeRefusal });
-  const adding = withNativeGalleryOwnership({ ...script, sizeRefusal: () => sizeRefusal(true) });
-  const compoundWriting = withNativeGalleryOwnership({ ...writing, closed: () => closing !== null || script.closed() });
+  const writing = prepare({ ...script, sizeRefusal });
+  const adding = prepare({ ...script, sizeRefusal: () => sizeRefusal(true) });
+  const compoundWriting = prepare({ ...writing, closed: () => closing !== null || script.closed() });
 
   function schedule(): void {
     if (scheduled) return;
@@ -264,7 +298,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   }
 
   function bindCommand<Args extends unknown[], Result extends { readonly created?: string; readonly kind: string }>(
-    command: (script: NativeScript, ...args: Args) => Result, commandScript: NativeScript, separate: boolean,
+    command: (script: S, ...args: Args) => Result, commandScript: S, separate: boolean,
     journalMode: "none" | "edit" | "split", selectionRefusal?: () => Result
   ) {
     function run(args: Args, capture?: (write: (prepareWrite: () => boolean) => Result) => Result): Result {
@@ -326,7 +360,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   }
 
   function bind<Args extends unknown[], Result extends { readonly created?: string; readonly kind: string }>(
-    command: (script: NativeScript, ...args: Args) => Result, commandScript: NativeScript, separate = true,
+    command: (script: S, ...args: Args) => Result, commandScript: S, separate = true,
     journalMode: "edit" | "split" = "edit", selectionRefusal?: () => Result
   ) {
     const { run, withSelection } = bindCommand(command, commandScript, separate, journalMode, selectionRefusal);
@@ -334,12 +368,12 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   }
 
   function bindCompound<Args extends unknown[], Result extends { readonly created?: string; readonly kind: string }>(
-    command: (script: NativeScript, ...args: Args) => Result, journalMode: "edit" | "split" = "edit"
+    command: (script: S, ...args: Args) => Result, journalMode: "edit" | "split" = "edit"
   ) {
     return bind<Args, Result | typeof COMPOUND_RANGE_REFUSAL>(command, compoundWriting, true, journalMode, () => COMPOUND_RANGE_REFUSAL);
   }
 
-  function press(direction: "undo" | "redo"): NativeUndoOutcome {
+  function press(direction: "undo" | "redo"): NativeUndoOutcome | Skip {
     const reason = refusal();
     if (reason) return { kind: "refused", reason };
     return perform(() => {
@@ -427,28 +461,28 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   }
 
   const commands = Object.freeze({
-    createFirstBeat: bindCompound(createFirstNativeBeat),
-    insertAdjacentBeat: bindCompound(insertNativeBeatAdjacent),
-    splitVisual: bindCompound(splitNativeVisual),
-    anchorText: bindCommand((script: NativeScript, target: NativeTextTarget, from: number, to?: number, purpose?: "buffered-typing") =>
+    createFirstBeat: bindCompound(edits.createFirstNativeBeat),
+    insertAdjacentBeat: bindCompound(edits.insertNativeBeatAdjacent),
+    splitVisual: bindCompound(edits.splitNativeVisual),
+    anchorText: bindCommand((script: S, target: NativeTextTarget, from: number, to?: number, purpose?: "buffered-typing") =>
       anchorNativeText(script, target, from, to, purpose), script, false, "none").run,
-    typeText: bind((script: NativeScript, range: NativeTextRange, text: string, marks: Marks, stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
+    typeText: bind((script: S, range: NativeTextRange, text: string, marks: Marks, stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
       typeNativeText(script, range, text, marks, stamp, target => beforeTyping(target, text), undo.typingRecorder, placement), writing, false),
-    replaceText: bind((script: NativeScript, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
+    replaceText: bind((script: S, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
       replaceNativeText(script, range, runs, stamp, undefined, undefined, undefined, placement), writing),
-    writerEdit: bindCompound((script, edit: NativeWriterEdit, stamp: NativeEditStamp) => applyNativeWriterEdit(script, edit, stamp, body)),
+    writerEdit: bindCompound((script, edit: NativeWriterEdit, stamp: NativeEditStamp) => edits.applyNativeWriterEdit(script, edit, stamp, body)),
     replaceAll: bindCompound(replaceAllNativeText),
     deleteText: bind(deleteNativeText, writing),
-    deleteTextInRun: bind((script: NativeScript, range: NativeTextRange, direction: -1 | 1, at: number,
+    deleteTextInRun: bind((script: S, range: NativeTextRange, direction: -1 | 1, at: number,
       stamp?: NativeEditStamp, placement?: NativeTextPlacement) => replaceNativeText(script, range, [], stamp,
       (target, live) => beforeDeletion(target, live, direction, at), false, undefined, placement), writing, false),
-    typeTitle: bind((script: NativeScript, range: NativeTextRange, text: string, placement?: NativeTextPlacement) =>
+    typeTitle: bind((script: S, range: NativeTextRange, text: string, placement?: NativeTextPlacement) =>
       editNativeTitle(script, range, text, target => beforeTyping(target, text), text !== "", undo.typingRecorder, placement), writing, false),
-    replaceTitle: bind((script: NativeScript, range: NativeTextRange, text: string, placement?: NativeTextPlacement) =>
+    replaceTitle: bind((script: S, range: NativeTextRange, text: string, placement?: NativeTextPlacement) =>
       editNativeTitle(script, range, text, undefined, undefined, undefined, placement), writing),
-    deleteTitle: bind((script: NativeScript, range: NativeTextRange, placement?: NativeTextPlacement) =>
+    deleteTitle: bind((script: S, range: NativeTextRange, placement?: NativeTextPlacement) =>
       editNativeTitle(script, range, "", undefined, false, undefined, placement), writing),
-    deleteTitleInRun: bind((script: NativeScript, range: NativeTextRange, direction: -1 | 1, at: number, placement?: NativeTextPlacement) =>
+    deleteTitleInRun: bind((script: S, range: NativeTextRange, direction: -1 | 1, at: number, placement?: NativeTextPlacement) =>
       editNativeTitle(script, range, "", (target, live) => beforeDeletion(target, live, direction, at), false, undefined, placement), writing, false),
     formatText: bind(formatNativeText, adding),
     formatJoinedText: bind(formatNativeJoinedText, adding),
@@ -458,22 +492,22 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     changeTag: bind(changeNativeTag, adding),
     bulkTagVisual: bind(bulkTagNativeVisual, adding),
     tagRanges: bind(tagNativeRanges, adding),
-    splitRow: bind(splitNativeRow, adding, true, "split"),
-    deleteAndSplit: bindCompound(deleteAndSplitNativeRow, "split"),
-    putBack: bind(putBackNativeBeat, adding),
-    joinRow: bind(joinNativeRow, adding),
-    unjoinRow: bind(unjoinNativeRow, writing),
-    removeRows: bind(removeNativeRows, writing),
-    createHeading: bind(createNativeHeading, adding),
-    finalizeHeading: bind(finalizeNativeHeading, adding),
-    renameHeading: bind(renameNativeHeading, writing),
-    removeHeading: bind(removeNativeHeading, writing),
-    restoreHeading: bind(restoreNativeHeading, adding),
-    moveBlocks: bind(moveNativeBlocks, adding),
-    moveHeading: bind(moveNativeHeading, adding),
-    setField: bind(setNativeField, writing),
+    splitRow: bind(edits.splitNativeRow, adding, true, "split"),
+    deleteAndSplit: bindCompound(edits.deleteAndSplitNativeRow, "split"),
+    putBack: bind(edits.putBackNativeBeat, adding),
+    joinRow: bind(edits.joinNativeRow, adding),
+    unjoinRow: bind(edits.unjoinNativeRow, writing),
+    removeRows: bind(edits.removeNativeRows, writing),
+    createHeading: bind(edits.createNativeHeading, adding),
+    finalizeHeading: bind(edits.finalizeNativeHeading, adding),
+    renameHeading: bind(edits.renameNativeHeading, writing),
+    removeHeading: bind(edits.removeNativeHeading, writing),
+    restoreHeading: bind(edits.restoreNativeHeading, adding),
+    moveBlocks: bind(edits.moveNativeBlocks, adding),
+    moveHeading: bind(edits.moveNativeHeading, adding),
+    setField: bind(edits.setNativeField, writing),
     setMeta: bind(setNativeMeta, writing),
-    clearField: bind(clearNativeField, writing),
+    clearField: bind(edits.clearNativeField, writing),
     changeRegistry: bind(changeNativeRegistry, writing),
     changePackaging: bind(changeNativePackaging, writing),
     closeBroll: bind(closeNativeBroll, adding),
@@ -492,6 +526,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
   return Object.freeze({
     commands,
     endTypingGroup,
+    stopCapturing: endTypingGroup,
     latestUndoEntry: (): number | null => undo.latest(),
     clearUndoHistory,
     clearUndoAfterRestore(complete: () => void): void {
@@ -534,9 +569,9 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
       refusal() ? null : captureNativeTagRanges(script, targets, check),
     captureCommentRanges: (row: string, visual: boolean, from: number, to: number) =>
       refusal() ? null : captureNativeCommentRanges(script, row, visual, from, to),
-    usesInlineJoins: () => hasInlineJoins(doc),
+    usesInlineJoins: () => ("strandCells" in script || hasInlineJoins(doc)),
     captureJoinedRange: (row: string, visual: boolean, from: number, to: number, purpose?: "assign-visual") => {
-      if (refusal() || purpose && !hasInlineJoins(doc)) return null;
+      if (refusal() || purpose && !("strandCells" in script || hasInlineJoins(doc))) return null;
       const range = captureNativeJoinedRange(script, row, visual, from, to);
       if (!range || !purpose) return range;
       const prior = script.reader.row(row);
@@ -566,11 +601,11 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
     readRow: (row: string) => script.reader.row(row),
     narrationHtml: (row: string) => script.reader.row(row)?.audioText,
     hasBeatMarker: (beat: string) => script.reader.hasBeatMarker(beat),
-    narrationOffset: (row: string, range: Pick<NativeTextRange, "from">, assoc: 0 | -1 = 0) => {
+    narrationOffset: (row: string, range: Pick<NativeTextRange, "from">, assoc?: 0 | -1) => {
       if (refusal()) return null;
       return perform(() => {
         try {
-          const position = resolveNativeTextPoint(script, range.from, assoc);
+          const position = resolveNativeTextPoint(script, range.from, "strandCells" in script && range.from.assoc === -1 ? -1 : assoc ?? 0);
           return position ? script.reader.narrationOffset(row, position) : null;
         } catch { return null; }
       });
@@ -670,7 +705,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
         dispose
       };
     },
-    isStoredScript: () => readableNativeFormat(script.roots.meta.get("format"))
+    isStoredScript: () => "strandCells" in script ? script.isStoredScript() : readableNativeFormat(script.roots.meta.get("format"))
       && script.roots.meta.get("title") instanceof Y.Text && script.roots.births.size > 0
       && !!script.reader.document().docId && !script.reader.problems().some(({ kind }) =>
         ["bad-value", "bad-key", "no-text", "no-segment", "no-order", "unknown-embed"].includes(kind)),
