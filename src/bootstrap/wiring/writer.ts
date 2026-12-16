@@ -37,7 +37,7 @@ import { stopNativeCaretWait } from "./native-switch-caret.ts";
 import type { WholeFieldTextCommit } from "../../application/editing/ports.ts";
 import type { CommandOutcome } from "../../application/session/document-session.ts";
 import { toHtml } from "../../core/text/html.ts";
-import { maybeCueShortcut, maybeDirectionShortcut, typeAtDirectionEdge } from "../../features/rows/render.ts";
+import { maybeCueShortcut, maybeDirectionShortcut, typeAtAnnotationEdge } from "../../features/rows/render.ts";
 import { anchorBrollInLeftCell, maybeCaptureBroll } from "./broll.ts";
 import { pictures } from "./ports/pictures.ts";
 import { currentPlainTags } from "./plain-tags.ts";
@@ -226,7 +226,7 @@ export function mountWriterRuntimeFeature() {
               maybeDirectionShortcut(event, beat);
               maybeCueShortcut(event, beat);
             },
-            typeAtBeatEdge: (beat, words) => !!typeAtDirectionEdge(beat, words),
+            typeAtBeatEdge: (beat, words) => !!typeAtAnnotationEdge(beat, words),
             beatKeydown: (event, beat) => {
               if (typedTagListKeydown(event, tagGhost?.cellEl === beat, tagGhostKeys)) return true;
               if (dismissesTagGhost(event.key)) hideTagGhost();

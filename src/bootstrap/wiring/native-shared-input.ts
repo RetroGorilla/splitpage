@@ -757,12 +757,10 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     return reason;
   }
 
-  function selectionMarks(cell: Element, from: number, inputType: string): Marks {
+  function selectionMarks(cell: Element, from: number): Marks {
     const runs = scriptCellOf(cell.innerHTML), marks = typingMarks(runs, from + 1);
-    if (inputType === "insertReplacementText") {
-      const comments = firstReplacementMarks(sliceCell(runs, from, from + 1)[0])?.cmt;
-      if (comments?.length) marks.cmt = comments;
-    }
+    const comments = firstReplacementMarks(sliceCell(runs, from, from + 1)[0])?.cmt;
+    if (comments?.length) marks.cmt = comments;
     return marks;
   }
 
@@ -776,7 +774,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const { from, to } = selection;
     const visual = visualTextSurface.cellAt(cell) === cell;
     const visualMode = !visual ? undefined : cell.closest("#rows") ? "split" : "writer";
-    const marks = !text && !composing ? {} : from !== to ? selectionMarks(cell, from, inputType)
+    const marks = !text && !composing ? {} : from !== to ? selectionMarks(cell, from)
       : (!visual && cell.closest("#writer-doc") && writerControls()?.writerFlowControl()?.takeTypingMarks(beat, from))
         || marksForTyping(cell, scriptCellOf(cell.innerHTML), from, visualMode);
     return { beat, cell, surface: visual ? visualTextSurface : narrationSurfaceOf(cell), field: visual ? "visualText" : "audioText",

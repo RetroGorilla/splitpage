@@ -85,18 +85,30 @@ export function clampRange(cell: CellInput, from: number, to: number): TextSpan 
 export function marksAt(cell: CellInput, pos: number, followBreak = false): Marks {
   const chars = explode(cell);
   pos = clamp(cell, pos);
-  const left = chars[pos - 1], right = chars[pos];
+  return adjacentMarks(chars[pos - 1], chars[pos], followBreak);
+}
+
+function adjacentMarks(left: Char | undefined, right: Char | undefined, followBreak: boolean): Marks {
   const c = followBreak && left?.ch === "\n" && right?.ch && right.ch !== "\n" && !right.marks.tag ? right : left || right;
   return c ? Object.assign({}, c.atom ? c.atom.marks : c.marks) : {};
 }
 
 export function typingMarks(cell: CellInput, pos: number, followBreak = false): Marks {
-  const m = marksAt(cell, pos, followBreak);
+  const chars = explode(cell);
+  pos = clamp(cell, pos);
+  const left = chars[pos - 1], right = chars[pos];
+  const m = adjacentMarks(left, right, followBreak);
   delete m.tag;
   delete m.innerTags;
-  delete m.cmt;
+  if (m.cmt) {
+    const before = (left?.atom ?? left)?.marks.cmt;
+    const after = (right?.atom ?? right)?.marks.cmt;
+    const shared = before?.filter(id => after?.includes(id));
+    if (shared?.length) m.cmt = shared;
+    else delete m.cmt;
+  }
   delete m.href;
-  if (m.dir && !insideDirection(cell, pos)) delete m.dir;
+  if (m.dir && !(isDirChar(left) && isDirChar(right))) delete m.dir;
   return m;
 }
 
@@ -267,8 +279,6 @@ export function breakLine(cell: CellInput, from: number, to: number): { cell: Ru
     const pm = prev.atom ? prev.atom.marks : prev.marks;
     const nm = next.atom ? next.atom.marks : next.marks;
     if (pm.href && pm.href === nm.href) marks.href = pm.href;
-    const cmt = (pm.cmt || []).filter(function (id) { return (nm.cmt || []).indexOf(id) !== -1; });
-    if (cmt.length) marks.cmt = cmt;
   }
   const text = from === chars.length ? "\n\n" : "\n";
   return { cell: insertText(rest, from, text, marks), pos: from + 1 };
