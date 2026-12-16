@@ -93,7 +93,7 @@ function sweep(bytes: Uint8Array, randomSeed: number, turn: boolean) {
       case 3: {
         expected.splice(i, 1);
         const dest = Math.floor(rand() * (expected.length + 1));
-        assert(f.moveBlocks(s, [r.id], expected[dest]?.id ?? null));
+        assert.equal(f.moveBlocks(s, [r.id], expected[dest]?.id ?? null), dest !== i);
         expected.splice(dest, 0, r);
         break;
       }

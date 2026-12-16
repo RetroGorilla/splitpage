@@ -51,11 +51,16 @@ export function history(s: HistoryOwner, action: "undo" | "redo") {
     if (guard && !validCopy(s, guard[action])) return { kind: "skipped", reason: "peer-modified" } as const;
     // why: Yjs skips empty items internally, which could otherwise execute an unchecked copy underneath.
     u[key] = [top];
+    const restore = () => {
+      u[key] = stack;
+    };
+    s.doc.on("beforeObserverCalls", restore);
     let item;
     try {
       item = u[action]();
     } finally {
-      u[key] = stack;
+      s.doc.off("beforeObserverCalls", restore);
+      restore();
       u.stopCapturing();
     }
     if (!item) continue;

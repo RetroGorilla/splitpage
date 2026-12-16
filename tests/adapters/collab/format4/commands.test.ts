@@ -315,3 +315,90 @@ test("materialize handles spanless joinBeats, unique rescue keys after reopen, a
     ],
   );
 });
+
+test("unknown and malformed embeds leave both cells and history untouched", () => {
+  const [s] = pair();
+  const before = Y.encodeStateAsUpdate(s.doc);
+  for (const field of ["narration", "visual"] as const)
+    for (const value of [{ unknown: "x" }, { k: "clip" }, { img: "bad" }, { w: "Kim", b: "A" }, { h: "H" }])
+      assert.equal(f.insertText(s, "A", 0, value, {}, field), false);
+  assert.deepEqual(Y.encodeStateAsUpdate(s.doc), before);
+  assert.equal(s.undoManager.canUndo(), false);
+});
+
+test("an unchanged move cannot compete with a peer move", () => {
+  const [a, b] = pair();
+  const before = Y.encodeStateAsUpdate(a.doc);
+  assert.equal(f.moveBlocks(a, ["A"], "B"), false);
+  assert.equal(f.moveBlocks(a, ["A", "B"], null), false);
+  assert.deepEqual(Y.encodeStateAsUpdate(a.doc), before);
+  assert.equal(a.undoManager.canUndo(), false);
+  assert(f.moveBlocks(b, ["A"], null));
+  assert.deepEqual(sync(a, b).map((r) => r.id), ["B", "A"]);
+});
+
+const picture = (n: number) => ({
+  name: n + ".png",
+  ref: { sha256: n.toString(16).padStart(64, "0"), width: 100, height: 100, mime: "image/png" },
+  links: [],
+});
+
+test("Undo of an attachment transferred by a peer leaves the next join usable", () => {
+  const [a, b] = pair(seed(["a", "b", "c"]));
+  assert(f.addGallery(a, "B", "pic", picture(1)));
+  sync(a, b);
+  assert(f.joinBeats(b, "A", "B"));
+  sync(a, b);
+  assert.equal(a.undo().kind, "written");
+  assert.equal(a.roots.fields.get("pic/owner"), "A");
+  assert.deepEqual(sync(a, b).map((r) => r.gallery), [[], []]);
+  assert(f.joinBeats(a, "A", "C"));
+  assert.deepEqual(sync(a, b).map((r) => r.gallery), [[]]);
+});
+
+test("INV-21 joins pictures in moved beat order and keeps the higher status through Undo and Redo", () => {
+  const [a, b] = pair();
+  a.roots.fields.set("A/status", "shot");
+  a.roots.fields.set("B/status", "ready");
+  assert(f.addGallery(a, "A", "a", picture(1)));
+  assert(f.addGallery(a, "B", "z", picture(2)));
+  assert(f.addGallery(a, "B", "y", picture(3)));
+  assert(f.moveBlocks(a, ["B"], "A"));
+  const state = () => sync(a, b).map((r) => [r.id, r.status, r.gallery]);
+  const joined = [["B", "shot", [picture(2), picture(3), picture(1)]]];
+  assert(f.joinBeats(a, "B", "A"));
+  assert.deepEqual(state(), joined);
+  assert.equal(a.undo().kind, "written");
+  assert.deepEqual(state(), [["B", "ready", [picture(2), picture(3)]], ["A", "shot", [picture(1)]]]);
+  assert.equal(a.redo().kind, "written");
+  assert.deepEqual(state(), joined);
+});
+
+test("competing prefixes retain the surviving cut across client and Undo orders", () => {
+  const bytes = seed(["abcdefgh"]);
+  for (const i of [1, 2, 3])
+    for (const j of [1, 2, 3]) {
+      if (i === j) continue;
+      for (const [cut, second, third] of [[2, 4, 6], [2, 6, 4], [4, 2, 6], [4, 6, 2], [6, 2, 4], [6, 4, 2]] as const) {
+        const a = f.createFormat4Session(bytes, i);
+        const b = f.createFormat4Session(bytes, j);
+        const c = f.createFormat4Session(bytes, 6 - i - j);
+        assert(f.assignVisual(a, "A", 0, cut, "Desk", () => "D"));
+        assert(f.assignVisual(b, "A", 0, second, "Window", () => "W"));
+        assert(f.assignVisual(c, "A", 0, third, "Door", () => "P"));
+        sync(a, b);
+        sync(a, c);
+        sync(a, b);
+        for (const peer of [b, c]) {
+          assert.equal(peer.undo().kind, "written");
+          sync(a, peer);
+          sync(b, c);
+        }
+        assert.deepEqual(sync(a, b).map((r) => [r.id, r.audioText]), [
+          ["D", "abcdefgh".slice(0, cut)],
+          ["A", "abcdefgh".slice(cut)],
+        ]);
+        for (const peer of [a, b, c]) peer.doc.destroy();
+      }
+    }
+});

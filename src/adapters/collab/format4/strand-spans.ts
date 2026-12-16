@@ -72,7 +72,7 @@ export function strandIndex(narration: Format4Map<Format4Text>) {
             replacement.replaces === op.insert.b &&
             op.insert.after === replacement.replacesAfter;
           const id = restored && replacement ? replacement.b : op.insert.b;
-          replacement = op.insert.replaces ? op.insert : undefined;
+          if (!restored) replacement = op.insert.replaces ? op.insert : undefined;
           current = {
             id,
             key,

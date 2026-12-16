@@ -3,7 +3,8 @@ import type { Format4Text } from "../native/format4-runtime.ts";
 import { foldGallerySlots, galleryJoinRefusal } from "../../../core/document/gallery.ts";
 import type { Slot } from "../../../core/document/gallery.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";
-import { nativeTextAllowed } from "../native/inline.ts";
+import { ROW_STATUS_IDS } from "../../../core/document/timing.ts";
+import { nativeBlockOf, nativeTextAllowed, nativeUnitCounts } from "../native/inline.ts";
 import { nativeWellFormed } from "../native/values.ts";
 import { get, visible, readSingleBeat, runs } from "./reader.ts";
 import type { Format4Field } from "./reader.ts";
@@ -31,6 +32,7 @@ function rescue(s: Format4Session, id: string) {
 export function addGallery(s: Format4Session, id: string, key: string, item: Slot) {
   if (!readSingleBeat(s, id) || !nativeWellFormed(key) || !key || get(s, key, "item")) return false;
   return structure(s, () => {
+    set(s, key, "rank", (s.gallery(id).at(-1)?.rank ?? -1) + 1);
     set(s, key, "item", item);
     set(s, key, "owner", id);
     rescue(s, id);
@@ -112,8 +114,12 @@ export function insertText(
   attrs: NativeDeltaItem["attributes"] = {},
   field: Format4Field = "narration",
 ) {
-  if (!value || (typeof value === "string" ? !nativeTextAllowed(value) : typeof value.b === "string"))
+  if (!value) return false;
+  if (typeof value === "string") {
+    if (!nativeTextAllowed(value)) return false;
+  } else if (nativeBlockOf(value) || nativeUnitCounts([{ insert: value, attributes: attrs }]).hidden) {
     return false;
+  }
   return edit(s, id, index, 0, field, (t, i) => put(t, i, value, attrs));
 }
 export function deleteText(
@@ -232,8 +238,12 @@ export function joinBeats(s: Format4Session, upper: string, lower: string, glue 
     !readSingleBeat(s, lower)
   )
     return false;
-  const items = s.gallery(lower);
-  if (galleryJoinRefusal(foldGallerySlots([...s.gallery(upper), ...items].map((e) => e.item)))) return false;
+  const items = s.gallery(lower),
+    pictures = s.gallery(upper);
+  const status = get(s, lower, "status");
+  const upperStatus = get(s, upper, "status");
+  const higher = ROW_STATUS_IDS.findIndex((id) => id === status) > ROW_STATUS_IDS.findIndex((id) => id === upperStatus);
+  if (galleryJoinRefusal(foldGallerySlots([...pictures, ...items].map((e) => e.item)))) return false;
   let a = s.spans.get(upper);
   const b = s.spans.get(lower),
     v = visual(s, upper),
@@ -275,7 +285,12 @@ export function joinBeats(s: Format4Session, upper: string, lower: string, glue 
         guard.undo.push(sliceGuard(v, start, v.length));
         w.delete(0, w.length);
       }
-      for (const { key } of items) set(s, key, "owner", upper);
+      let rank = pictures.at(-1)?.rank ?? -1;
+      for (const { key } of items) {
+        set(s, key, "owner", upper);
+        set(s, key, "rank", ++rank);
+      }
+      if (higher) set(s, upper, "status", status);
       rescue(s, upper);
       set(s, lower, "removed", true);
     },
@@ -305,6 +320,9 @@ export function moveBlocks(s: Format4Session, ids: readonly string[], before: st
     (before !== null && !visible(s, before))
   )
     return false;
+  const rows = [...s.order.ids()].filter((id) => visible(s, id));
+  const end = before === null ? rows.length : rows.indexOf(before);
+  if (ids.every((id, i) => rows[end - ids.length + i] === id)) return false;
   const at = before ? (winner.get(before)?.index ?? 0) : s.roots.order.length;
   return structure(s, () => {
     s.roots.order.insert(

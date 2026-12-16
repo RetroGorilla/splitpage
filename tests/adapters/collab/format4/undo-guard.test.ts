@@ -76,3 +76,14 @@ for (const change of ["insert", "format", "replace", "redo"]) {
     assert.deepEqual(beats(a), before);
   });
 }
+
+test("history listeners see the remaining Undo and Redo entries during a pop", () => {
+  const [a] = pair();
+  assert(f.splitBeat(a, "A", 1, "T"));
+  assert(f.insertText(a, "T", 0, "x"));
+  const seen: boolean[][] = [];
+  const u = a.undoManager;
+  u.on("stack-item-popped", () => seen.push([u.canUndo(), u.canRedo()]));
+  for (const action of [a.undo, a.undo, a.redo, a.redo]) assert.equal(action().kind, "written");
+  assert.deepEqual(seen, [[true, true], [false, true], [true, true], [true, false]]);
+});
