@@ -64,34 +64,28 @@ export function orderIndex(order: Format4Order, spans: ReturnType<typeof strandI
     allIndices: (id: string) => Array.from(entries.get(id) ?? [], (p) => p.index).sort((a, b) => a - b),
     *ids() {
       // why: Concurrent cuts land in client order in the array, but their markers retain narration order.
-      const run: { id: string; start: number }[] = [];
-      const spanless = new Map<number, string>();
-      let strand: string | undefined, runId = "";
-
-      function* flush() {
-        run.sort((a, b) => a.start - b.start);
-        let index = 0;
-        for (let i = 0; i < run.length + spanless.size; i++) {
-          const id = spanless.get(i) ?? run[index++]?.id;
-          if (id !== undefined) yield id;
-        }
-        spanless.clear();
-        run.length = 0;
-      }
+      const out: string[] = [];
+      const groups = new Map<string, { id: string; start: number }[]>();
       for (const p of positions) {
         if (winner.get(p.id) !== p) continue;
         const first = p.id.startsWith("b:") ? spans.get(p.id.slice(2))[0] : undefined;
-        if (!first && p.id.startsWith("b:")) {
-          spanless.set(run.length + spanless.size, p.id);
+        if (!first) {
+          out.push(p.id);
           continue;
         }
-        if (!first || first.key !== strand || p.runId !== runId) yield* flush();
-        runId = p.runId;
-        strand = first?.key;
-        if (first) run.push({ id: p.id, start: first.start });
-        else yield p.id;
+        const key = first.key + "\0" + p.runId;
+        const group = groups.get(key) ?? [];
+        const before = group.find((entry) => first.start < entry.start);
+        if (before) {
+          out.splice(out.indexOf(before.id), 0, p.id);
+          group.splice(group.indexOf(before), 0, { id: p.id, start: first.start });
+        } else {
+          out.push(p.id);
+          group.push({ id: p.id, start: first.start });
+        }
+        groups.set(key, group);
       }
-      yield* flush();
+      yield* out;
     },
   };
 }

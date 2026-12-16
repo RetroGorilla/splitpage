@@ -23,9 +23,12 @@ The `order` array stores `b:<id>#<count>` for beats and `h:<id>#<count>` for hea
 The initial count is zero and the run ID is empty. Moving a block increments its count and
 appends `@<runId>` with a fresh UUID for that block. Splits and Visual assignments inherit
 the parent's count and run ID. The highest count wins, with ties going to the first array slot.
-Within each contiguous run of winning beats sharing a strand and run ID, the reader sorts by
-the first marker's offset. Spanless beats keep their slots without interrupting the sort.
-Headings separate runs. Live documents use `gc: false` to retain deleted items.
+Within each `(strand, runId)` group across the `order` array, the reader places any beat whose
+first marker precedes an already-placed member directly before the earliest such member, keeping
+narration in reading order even when headings or other-strand beats arrive concurrently. Headings
+and spanless beats keep their array positions. A heading or beat inserted right after a beat while
+a peer concurrently splits that beat can land between the two halves (standard Yjs same-gap tie,
+accepted). Live documents use `gc: false` to retain deleted items.
 
 Decision 7 has two narrow exceptions. A join copies and deletes lower narration when the ranges
 are stored apart, and copies and deletes the lower Visual when it has content. Relative positions

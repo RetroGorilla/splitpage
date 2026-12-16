@@ -60,6 +60,43 @@ for (const client of [1, 2]) {
         [[last, "d"], ["early", "efg"], ["later", "hi"], ["roll", ""]]);
     } finally { a.doc.destroy(); b.doc.destroy(); }
   });
+  test(`unsynced heading, beat, removed heading and concurrent split keep narration order, client ${client}`, () => {
+    const names = (s: f.Format4Session) =>
+      f.readRows(s).map((r) => r.id + ":" + (r.kind === "beat" ? r.audioText : r.name));
+    for (const kind of ["heading", "removed-heading", "beat"] as const) {
+      const [a, b] = pair(seed(["defghi"]), client);
+      try {
+        assert(f.splitBeat(a, "A", 4, "Y"));
+        assert(f.splitBeat(b, "A", 1, "X"));
+        if (kind === "beat") {
+          assert(f.createBeat(a, "N", null));
+          assert(f.insertText(a, "N", 0, "new"));
+        } else {
+          assert(f.createHeading(a, "H", "Scene", null));
+          if (kind === "removed-heading") assert(f.removeHeading(a, "H"));
+        }
+        sync(a, b);
+        const expected = ["A:d", "X:efg", "Y:hi"];
+        if (kind === "heading") expected.push("H:Scene");
+        if (kind === "beat") expected.push("N:new");
+        assert.deepEqual(names(a), expected);
+      } finally { a.doc.destroy(); b.doc.destroy(); }
+    }
+    const [a, b] = pair(seed(["defghi"]), client);
+    try {
+      assert(f.splitBeat(a, "A", 4, "Y"));
+      assert(f.splitBeat(b, "A", 1, "X"));
+      sync(a, b);
+      assert(f.createHeading(a, "H", "Scene", "Y"));
+      assert(f.splitBeat(b, "A", 0, "Z"));
+      sync(a, b);
+      assert.deepEqual(
+        f.readRows(a).filter((r) => r.kind === "beat").map((r) => r.audioText),
+        ["", "d", "efg", "hi"],
+      );
+      assert.deepEqual(names(a), ["A:", "Z:d", "X:efg", "H:Scene", "Y:hi"]);
+    } finally { a.doc.destroy(); b.doc.destroy(); }
+  });
 }
 
 test("live Format 4 sessions retain deleted items", () => {
