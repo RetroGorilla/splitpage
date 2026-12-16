@@ -172,7 +172,7 @@ script** until removed. Both **Production** and **Post** toolbars include
   a note. The pen opens markup: draw on the picture and write a note. Your
   marks are your own layer and the picture itself never changes; **Show
   markup** hides or shows everyone's marks, and the preview always shows the
-  clean picture. Write titles in the list on the right; the counter turns
+  clean picture. Write titles in the list above the thumbnails; the counter turns
   amber past 70 characters, where feeds start to cut titles off. Click a
   thumbnail, or drop a title onto one, to preview that pair in a dark or light
   feed. **Keep this pair** adds it to Kept pairs, such as "B2" for thumbnail B

@@ -4,6 +4,7 @@ import { createPackagingBoard } from "./board.ts";
 import { createPackagingMarkup } from "./markup.ts";
 import type { PackagingMarkup } from "./markup.ts";
 import { createPackagingRail } from "./rail.ts";
+import { createPackagingTitles } from "./titles.ts";
 import { element } from "./parts.ts";
 import type { PackagingContext, PackagingDrag } from "./parts.ts";
 import type { PackagingMount, PackagingPorts } from "./ports.ts";
@@ -63,6 +64,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     if (disposed) return;
     drawn = { raw: raw(), duration: ports.readSeconds() };
     board.render();
+    titles.render();
     rail.render();
     fetchMissing();
   }
@@ -142,8 +144,10 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     setDrag: function (next) { drag = next; }
   };
   const board = createPackagingBoard(ctx);
+  const titles = createPackagingTitles(ctx);
   const rail = createPackagingRail(ctx);
   let markup: PackagingMarkup | null = null;
+  board.root.prepend(titles.root);
   root.append(board.root, rail.root);
 
   function markupOpen(): boolean {
@@ -195,6 +199,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
       document.removeEventListener("paste", onPaste);
       markup?.dispose();
       markup = null;
+      titles.dispose();
       board.dispose();
       rail.dispose();
       root.remove();

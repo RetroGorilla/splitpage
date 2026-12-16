@@ -35,7 +35,7 @@ wait P().thumbnails.length === 3 && __tiles().length === 3
 expect __names() === 'red|green|blue'
 wait __tiles().every(function (t) { var i = t.querySelector('.pk-tile-media img'); return i.src.indexOf('blob:') === 0 && i.complete && i.naturalWidth > 0; })
 expect __tiles().map(function (t) { return t.querySelector('.pk-tile-letter').textContent; }).join('') === 'ABC'
-expect document.querySelector('#workspace .pk-board .pk-count').textContent === '3'
+expect document.querySelector('#workspace .pk-thumbs-section .pk-count').textContent === '3'
 expect P().thumbnails.every(function (t) { return /^[0-9a-f]{64}$/.test(t.imageRef.sha256); })
 expect JSON.stringify(F.state()).indexOf('data:image') === -1
 eval (async function(){ var dt = new DataTransfer(); dt.items.add(await __png('pasted.png', '#fc0')); document.body.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt })); return true; })()
