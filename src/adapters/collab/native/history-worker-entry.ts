@@ -18,8 +18,11 @@ export type HistoryWorkerRequest =
   | { readonly kind: "prepare-restore"; readonly marker: Uint8Array; readonly base: Uint8Array };
 
 function project(doc: Y.Doc) {
+  const current = sources[0]?.doc.getMap("meta"), selected = doc.getMap("meta");
+  const beforeUpgrade = current?.get("format") === FORMAT4_VERSION &&
+    (selected.get("format") !== FORMAT4_VERSION || selected.get("generation") !== current.get("generation"));
   return readHistoryCut(doc, reader => ({
-    state: reader.document(), outline: nativeHistoryOutline(reader), hashes: reader.pictureReferences().required
+    beforeUpgrade, state: reader.document(), outline: nativeHistoryOutline(reader), hashes: reader.pictureReferences().required
   }));
 }
 

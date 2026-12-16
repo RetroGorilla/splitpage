@@ -7,6 +7,8 @@ import { refsIn } from "../../../../shared/blob-policy.ts";
 import { bootApp, closeApp, rewireRunningApp } from "../../../../src/test/_app-boot.mjs";
 import { DB_NAME, REPLICAS, seedSession, STORE_OPTIONS, storedEntries, typeAt, type OpenReplica } from "./local-store-fixture.ts";
 import { eventResult, idbResult } from "./indexeddb-fixture.ts";
+import { openWriter } from "../../../../collab-server/storage.ts";
+import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
@@ -472,6 +474,58 @@ test("a picture held only in memory cannot complete a retained join", { timeout:
   try { assert.equal(await copy.membership?.token(), null); }
   finally { copy.session.close(); await copy.closed; }
 });
+
+for (const route of ["catalogue", "guest link", "divergent copy"]) {
+  test("a saved Format 3 owner returns after a Format 4 upgrade via " + route, { timeout: 15_000 }, async t => {
+    const link = route === "guest link", divergent = route === "divergent copy";
+    const kit = serverHarness(t), owner = kit.provision(NAME);
+    const state = convertJoinHead(kit.seed()).state;
+    const converted = upgradeNativeToFormat4(state);
+    {
+      using db = openWriter(kit.directory);
+      db.prepare("UPDATE documents SET state = ? WHERE name = ?").run(converted, NAME);
+    }
+    const entry = { deployment: link ? "owner-link" : "owner-resume", script: NAME };
+    const opened = capture();
+    assert.deepEqual(await hook().enterRetained({ ...entry, connect: opened.connect,
+      invitation: { token: owner.token, accountLevel: "owner", state } }), ok);
+    assert.equal(opened.replica().session.ydoc.getMap("meta").get("format"), 3);
+    if (divergent) {
+      typeAt(opened.replica().session, 0, "Private ", "R");
+      assert.equal((await opened.replica().flush()).kind, "stored");
+    }
+    await rewireRunningApp({});
+    await finishStartup();
+    await opened.replica().closed;
+    const run = kit.launch(), port = await run.port();
+    const guest = await run.owner("scripts/" + NAME + "/invitations", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: "guest", label: "Shared link" })
+    });
+    assert.equal(guest.status, 201);
+    const invitation = await guest.json() as { token: string };
+    const online = eventResult<undefined>();
+    assert.deepEqual(await hook().enterRetained({ ...entry, relayUrl: "ws://127.0.0.1:" + port,
+      ...(link && { invitation: { token: invitation.token, state: converted } }), signal: t.signal,
+      onRelayConnected: value => { if (value) online.resolve(undefined); } }), ok);
+    if (divergent) {
+      while (!collaborationSnapshot().mergeTooLarge) await delay(10, undefined, { signal: t.signal });
+      assert.match(collaborationSnapshot().mergeTooLarge ?? "", /device copy is offline.*Save a separate copy/);
+      assert.equal(collaborationSnapshot().relay.connected, false);
+    } else await online.promise;
+    assert.equal(await currentText(), divergent ? "Private word" : "word");
+    await rewireRunningApp({});
+    await finishStartup();
+    const saved = capture();
+    assert.deepEqual(await hook().enterRetained({ ...entry, connect: saved.connect }), ok);
+    assert.equal(saved.replica().session.ydoc.getMap("meta").get("format"), divergent ? 3 : 4);
+    assert.equal(await currentText(), divergent ? "Private word" : "word");
+    const record = await saved.replica().membership?.record();
+    assert.equal(record?.role, "owner");
+    assert.ok(record.token === owner.token);
+    assert.deepEqual(await hook().leave(), ok);
+  });
+}
 
 test("a Format 4 invitation keeps its generation and offline edits through restart", async () => {
   const entry = identity("format4-restart"), opened = capture(), credential = invitation();

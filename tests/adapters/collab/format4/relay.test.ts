@@ -127,13 +127,14 @@ test("writer lock upgrades once after journal replay and every old format remain
   {
     using db = openWriter(kit.directory);
     const history = historyStorage(db, updateJournal(db));
-    for (const sequence of [1, 2, 3, 4]) {
+    for (const sequence of [1, 2, 3, 4, 5]) {
       const bytes = history.read(NAME, sequence);
       assert.ok(bytes);
       preview({ data: { kind: "snapshot", marker: zstdDecompressSync(bytes), base: state } });
       const reply = replies.pop();
       assert.equal(reply?.kind, "opened");
-      assert.equal(reply.projection.state.rows[0]?.audioText, sequence === 4 ? "Journal alpha" : "alpha");
+      assert.equal(reply.projection.beforeUpgrade, sequence < 5);
+      assert.equal(reply.projection.state.rows[0]?.audioText, sequence >= 4 ? "Journal alpha" : "alpha");
     }
   }
   const run = kit.launch(), port = await run.port();

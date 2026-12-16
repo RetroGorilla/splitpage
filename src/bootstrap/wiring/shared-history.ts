@@ -32,7 +32,7 @@ export function activateSharedHistory(history: SharedHistorySource): () => void 
 
 export function createSharedHistory(origin: string, script: string, lifetime: AbortSignal,
   token: () => string, online: SharedHistorySource["online"], putBack: SharedHistorySource["putBack"],
-  readHistoryBase: (signal: AbortSignal) => Promise<Uint8Array>): SharedHistorySource {
+  readHistoryBase: (signal: AbortSignal) => Promise<Uint8Array>, format4 = false): SharedHistorySource {
   let worker: ReturnType<typeof startHistoryWorker> | undefined;
   let restoring: AbortController | undefined;
   let workerBusy = false;
@@ -188,6 +188,7 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
       const loadPictures = loadPicturesFor(hashes);
       return {
         title: state.title, outline, loadPictures,
+        beforeUpgrade: cut.kind === "legacy" ? format4 : result.projection.beforeUpgrade,
         missingPictures: () => hashes.filter(hash => !blobStore.bytesFor(hash)).length,
         async saveCopy(signal) {
           const doc = exportDocumentOf(state, { docId: mintDocId() });

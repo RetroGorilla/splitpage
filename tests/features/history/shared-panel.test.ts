@@ -821,6 +821,28 @@ const beforeCut: SharedHistoryVersion = {
   beforeRestore: { prominent: true, targetSequence: 1, targetName: "First draft", restoredBy: "Ada" }
 };
 
+test("Format 4 retains Save a copy for pre-upgrade versions and offers Restore only within the current generation", async () => {
+  for (const beforeUpgrade of [true, false]) {
+    const { panel, list, click } = setup({
+      list: async () => ({ cuts: [restoreCut], canName: true, canRestore: true, restoreSupported: true }),
+      read: async () => ({ ...preview, beforeUpgrade })
+    });
+    await panel.render();
+    click('[data-shared-version="1"]');
+    await settle();
+    assert.ok(list.querySelector('[data-shared-history="save"]'));
+    const restore = list.querySelector<HTMLButtonElement>('[data-shared-history="restore"]');
+    if (beforeUpgrade) {
+      assert.equal(restore, null);
+      assert.match(list.textContent ?? "", /predates the script upgrade.*Use Save a copy/);
+    } else {
+      assert.equal(restore?.disabled, false);
+      assert.doesNotMatch(list.textContent ?? "", /predates the script upgrade/);
+    }
+    panel.dispose();
+  }
+});
+
 test("shared restore is withheld on an incompatible relay and disabled for guests, even guests who may name", async () => {
   const variant = [
     { supported: false, owner: true, naming: true },

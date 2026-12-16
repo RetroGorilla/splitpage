@@ -49,6 +49,7 @@ function openReply(title: string): HistoryWorkerReply {
   return {
     kind: "opened",
     projection: {
+      beforeUpgrade: false,
       state,
       outline: [{ beat: { id: "A", row: "A", placement: { scene: null, left: null, right: null, sceneOrder: [] }, joined: null, visual: [], narration: [{ text: title, marks: {} }], fields: {} } }],
       hashes: []
@@ -285,10 +286,13 @@ test("history reads both sides of conversion, saves a Format 4 copy and puts a b
     beat => live.commands.putBack(beat).kind === "written", async () => { reads++; return base.slice(); });
   const current = await source.read(version(3), signal);
   assert.equal(current.title, "Before");
+  assert.equal(current.beforeUpgrade, false);
   const entry = current.outline[0];
   assert.ok(entry && "beat" in entry);
   assert.equal(entry.beat.narration[0]?.text, "alpha!");
-  assert.deepEqual((await source.read(version(1), signal)).outline, before.historyOutline());
+  const original = await source.read(version(1), signal);
+  assert.equal(original.beforeUpgrade, true);
+  assert.deepEqual(original.outline, before.historyOutline());
   assert.equal((await source.compare(version(2), version(1), signal)).diff.hasChanges, false);
   for (const previous of [1, 2]) {
     const diff = (await source.compare(version(3), version(previous), signal)).diff;
