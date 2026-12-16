@@ -1,5 +1,8 @@
 import type { Format4Order } from "../native/format4-runtime.ts";
 
+export const beatKey = (id: string) => "b:" + id;
+export const headingKey = (id: string) => "h:" + id;
+
 function parse(entry: string, index: number) {
   const pos = entry.lastIndexOf("#");
   return { id: entry.slice(0, pos), count: Number(entry.slice(pos + 1)), index };

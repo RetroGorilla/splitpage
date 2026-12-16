@@ -68,7 +68,7 @@ test("standalone canonical cells, records and unknown file fields survive three 
     assert.deepEqual(f.format4ToDocument(s), source);
     assert.equal(s.roots.narration.size, 3);
     assert.deepEqual([...s.roots.narration.keys()].map(key => s.spans.count(key)).sort((a, b) => a - b), [1, 60, 60]);
-    assert.deepEqual(s.roots.order.toArray(), ["H#0", ...source.rows.map(row => row.id + "#0")]);
+    assert.deepEqual(s.roots.order.toArray(), ["h:H#0", ...source.rows.map(row => "b:" + row.id + "#0")]);
     assert.ok(s.roots.headings.get("H") instanceof Y.Text);
     const tag = source.productionTags[0];
     assert.ok(tag?.id);
@@ -173,4 +173,108 @@ test("invalid updates and ambiguous identities are rejected without mutating inp
     old.ydoc.getMap("visuals").delete("A");
     assert.throws(() => f.upgradeNativeToFormat4(old.encodeState()), /malformed/);
   } finally { old.close(); }
+});
+
+test("attachments keep their stored position before a poster in standalone, Format 1 and Format 3", () => {
+  const links = [{ name: "notes.pdf", size: 42 }, ...gallery.imageLinks];
+  const rows = [{ id: "A", imageRef: image, imageLinks: links }];
+  const source = migrateRows({ rows });
+  const first = seed({ rows });
+  for (const state of [f.documentToFormat4(source, cells), f.upgradeNativeToFormat4(first),
+    f.upgradeNativeToFormat4(convertJoinHead(first).state)]) {
+    const s = f.createFormat4Session(state);
+    try { assert.deepEqual(f.format4ToDocument(s).rows[0]?.imageLinks, links); }
+    finally { s.doc.destroy(); }
+  }
+});
+
+test("Format 3 preserves adjacent live headings after the first beat is removed", () => {
+  const sections = [...records.sections, { id: "I", name: "Next", firstSceneId: "B" }];
+  const old = open(convertJoinHead(seed({ sections })).state);
+  try {
+    written(old.commands.removeRows(["A"]));
+    const s = f.createFormat4Session(f.upgradeNativeToFormat4(old.encodeState()));
+    try {
+      assert.deepEqual(f.readRows(s).slice(0, 2), [
+        { kind: "heading", id: "H", name: "Opening" }, { kind: "heading", id: "I", name: "Next" },
+      ]);
+      assert.deepEqual(f.format4ToDocument(s), old.document());
+    } finally { s.doc.destroy(); }
+  } finally { old.close(); }
+});
+
+test("standalone and Format 3 allow a heading and beat with the same ID to move independently", () => {
+  const fields = { rows: [{ id: "A", audioText: "one" }, { id: "B", audioText: "two" }],
+    sections: [{ id: "A", firstSceneId: "A", name: "Opening" }] };
+  const source = migrateRows(fields);
+  for (const state of [f.documentToFormat4(source, cells), f.upgradeNativeToFormat4(convertJoinHead(seed(fields)).state)]) {
+    const s = f.createFormat4Session(state);
+    try {
+      const order = () => f.readRows(s).map(row => row.kind + row.id);
+      assert.deepEqual(order(), ["headingA", "beatA", "beatB"]);
+      assert.ok(f.moveBlocks(s, [{ kind: "heading", id: "A" }], "B"));
+      assert.deepEqual(order(), ["beatA", "headingA", "beatB"]);
+      assert.equal(s.undo().kind, "written");
+      assert.deepEqual(order(), ["headingA", "beatA", "beatB"]);
+      assert.equal(s.redo().kind, "written");
+      assert.deepEqual(order(), ["beatA", "headingA", "beatB"]);
+      assert.ok(f.removeHeading(s, "A"));
+      assert.equal(f.readSingleBeat(s, "A")?.audioText, "one");
+      assert.ok(!f.createHeading(s, "A", "duplicate"));
+    } finally { s.doc.destroy(); }
+  }
+});
+
+for (const title of [true, false]) test(title ? "native title embeds fail upgrade" : "empty native who atoms fail upgrade", () => {
+  const old = open(convertJoinHead(seed()).state);
+  try {
+    const text = title ? old.ydoc.getMap<Y.Text>("meta").get("title") : old.ydoc.getMap<Y.Text>("visuals").get("A");
+    assert.ok(text);
+    text.insertEmbed(0, title ? { bad: true } : { w: "" });
+    assert.throws(() => f.upgradeNativeToFormat4(old.encodeState()), /malformed/i);
+  } finally { old.close(); }
+});
+
+test("a repeated nested tag gets an application key distinct from the following tag", () => {
+  const tag = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="lamp" contenteditable="false">';
+  const audioText = tag + tag + "x</span></span>" + tag + "y</span>";
+  const source = migrateRows({ schema: 2, productionTags: records.productionTags, rows: [{ id: "A", audioText }] });
+  const s = f.createFormat4Session(f.documentToFormat4(source, cells));
+  try {
+    const keys = f.runs(s, "A").flatMap(item => Object.keys(item.attributes ?? {}).filter(key => key.startsWith("t:")));
+    assert.equal(new Set(keys).size, 2);
+    assert.equal(f.format4ToDocument(s).rows[0]?.audioText, toHtml(cells(tag + "xy</span>")));
+  } finally { s.doc.destroy(); }
+});
+
+test("an erased comment mark follows its joined beat through Undo and Redo", () => {
+  const source = migrateRows({ schema: 2, rows: [{ id: "A" }, { id: "B", audioText: alpha }],
+    comments: records.comments.map(comment => ({ ...comment, rowId: "B" })) });
+  const s = f.createFormat4Session(f.documentToFormat4(source, cells));
+  try {
+    const row = () => f.format4ToDocument(s).comments[0]?.rowId;
+    assert.equal(f.commentAnchor(s, "c1")?.id, "B");
+    assert.ok(f.deleteText(s, "B", 0, 5));
+    assert.equal(f.commentAnchor(s, "c1"), null);
+    assert.equal(row(), "B");
+    assert.ok(f.joinBeats(s, "A", "B"));
+    assert.equal(row(), "A");
+    assert.equal(s.undo().kind, "written");
+    assert.equal(row(), "B");
+    assert.equal(s.redo().kind, "written");
+    assert.equal(row(), "A");
+  } finally { s.doc.destroy(); }
+});
+
+test("joining identical full galleries exposes only their 61 distinct pictures", () => {
+  const moreImages = Array.from({ length: 60 }, (_, i) => ({ imageRef: { ...image, sha256: i.toString(16).padStart(64, "0") } }));
+  const source = migrateRows({ rows: ["A", "B"].map(id => ({ id, imageRef: image, moreImages })) });
+  const s = f.createFormat4Session(f.documentToFormat4(source, cells));
+  try {
+    assert.ok(f.joinBeats(s, "A", "B"));
+    assert.equal(f.readSingleBeat(s, "A")?.gallery.length, 61);
+    assert.deepEqual(f.format4ToDocument(s).rows[0]?.moreImages, moreImages);
+    assert.equal(s.undo().kind, "written");
+    assert.deepEqual(f.format4ToDocument(s), source);
+  } finally { s.doc.destroy(); }
 });

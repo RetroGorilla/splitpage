@@ -6,6 +6,8 @@ import { beats, seed, pair, sync } from "./fixtures.ts";
 
 test("rejected operations leave no allocations", () => {
   const [s] = pair();
+  assert(f.createHeading(s, "A", "Scene", "A"));
+  s.undoManager.clear();
   const before = Y.encodeStateAsUpdate(s.doc);
   assert(!f.assignVisual(s, "A", 1, 2, "x", () => "same"));
   assert(!f.splitBeat(s, "A", 4, "new"));
@@ -104,7 +106,7 @@ test("concurrent move tie chooses first and Undo reveals the peer move", () => {
     sync(a, b).map((r) => r.id),
     ["B", "A", "C"],
   );
-  assert.deepEqual(a.order.allIndices("B"), [0, 2, 4]);
+  assert.deepEqual(a.order.allIndices("b:B"), [0, 2, 4]);
   assert.equal(a.undo().kind, "written");
   assert.deepEqual(
     sync(a, b).map((r) => r.id),
@@ -358,8 +360,8 @@ test("Undo of an attachment transferred by a peer leaves the next join usable", 
 
 test("INV-21 joins pictures in moved beat order and keeps the higher status through Undo and Redo", () => {
   const [a, b] = pair();
-  a.roots.fields.set("A/status", "shot");
-  a.roots.fields.set("B/status", "ready");
+  a.roots.fields.set("b:A/status", "shot");
+  a.roots.fields.set("b:B/status", "ready");
   assert(f.addGallery(a, "A", "a", picture(1)));
   assert(f.addGallery(a, "B", "z", picture(2)));
   assert(f.addGallery(a, "B", "y", picture(3)));
