@@ -1,4 +1,4 @@
-import type { Format4Text, Format4Map } from "../native/format4-runtime.ts";
+import type { Format4Text, Format4Map } from "./runtime.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";
 
 interface Region {

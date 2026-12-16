@@ -1,4 +1,4 @@
-import type { Format4Order } from "../native/format4-runtime.ts";
+import type { Format4Order } from "./runtime.ts";
 import type { strandIndex } from "./strand-spans.ts";
 
 export const beatKey = (id: string) => "b:" + id;

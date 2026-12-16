@@ -4,7 +4,7 @@ import { sharedPackagingKey } from "../../../core/collab/projection/packaging.ts
 import { registryKey } from "../../../core/document/tags.ts";
 import type { DocumentShape, DocumentReply } from "../../../core/document/validated.ts";
 import { nativeInitialRank } from "../native/convert.ts";
-import type { Format4Map } from "../native/format4-runtime.ts";
+import type { Format4Map } from "./runtime.ts";
 import { nativePackagingRecordsOf, readNativePackaging, writeNativePackagingRecord } from "../native/packaging-records.ts";
 import { encodeNativeValue, nativeFieldKey, nativeFieldName, nativeWellFormed } from "../native/values.ts";
 import type { Format4Roots } from "./roots.ts";

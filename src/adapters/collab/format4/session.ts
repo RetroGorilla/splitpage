@@ -1,5 +1,5 @@
-import { createFormat4Doc, trackFormat4Changes } from "../native/format4-runtime.ts";
-import type { Format4Doc } from "../native/format4-runtime.ts";
+import { createFormat4Doc, trackFormat4Changes } from "./runtime.ts";
+import type { Format4Doc } from "./runtime.ts";
 import { declareFormat4Roots, FORMAT4_VERSION } from "./roots.ts";
 import { strandIndex } from "./strand-spans.ts";
 import { orderIndex } from "./order.ts";

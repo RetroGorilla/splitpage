@@ -654,7 +654,8 @@ export function findViolations(modules) {
         if (!layerAllows(m.layer, targetLayer)) add("layer", m.path, e.target, e.line, `${m.layer} may not import ${targetLayer}`);
       } else if (e.kind === "builtin" || e.kind === "package") {
         if (!platformImportAllowed(m.layer)) add("platform-import", m.path, e.target, e.line, `${m.layer} may not import ${e.target}`);
-        if (["package:yjs", "package:lib0", "package:isomorphic.js"].includes(e.target) && m.layer !== "tests" && !m.path.startsWith("src/adapters/collab/native/") && !(m.layer === "collab-server" && e.target === "package:yjs")) {
+        const allowsYjs = e.target === "package:yjs" && (m.layer === "collab-server" || m.path.startsWith("src/adapters/collab/format4/"));
+        if (["package:yjs", "package:lib0", "package:isomorphic.js"].includes(e.target) && m.layer !== "tests" && !m.path.startsWith("src/adapters/collab/native/") && !allowsYjs) {
           add("collab-import", m.path, e.target, e.line, "Collaboration runtime packages belong in their adapter, server or test layer");
         }
         if (e.target === "package:@hocuspocus/provider" && m.layer !== "tests" && !m.path.startsWith("src/adapters/collab/native/")) {

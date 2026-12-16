@@ -1,5 +1,5 @@
-import { copyBounds, localCopyOffset } from "../native/format4-runtime.ts";
-import type { Format4Text, Format4Doc, trackFormat4Changes } from "../native/format4-runtime.ts";
+import { copyBounds, localCopyOffset } from "./runtime.ts";
+import type { Format4Text, Format4Doc, trackFormat4Changes } from "./runtime.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";
 interface HistoryOwner {
   doc: Format4Doc;

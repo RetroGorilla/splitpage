@@ -82,10 +82,12 @@ for (const packageName of ["yjs", "lib0", "isomorphic.js"]) {
       `const runtime = require("${specifier}");`,
       `type RuntimeType = import("${specifier}").RuntimeType;`
     ]) {
+      const format4 = "src/adapters/collab/format4/runtime.ts";
+      eq(`${format4} permits only Yjs for ${statement}`, findViolations(graph({ [format4]: statement })).map(({ rule }) => rule), packageName === "yjs" ? [] : ["collab-import"]);
       for (const source of ["src/adapters/collab/native/roots.ts", "src/adapters/collab/native/nested/probe.ts", "tests/adapters/collab/roots.test.ts", "src/core/probe.test.ts"]) {
         eq(`${source} permits ${statement}`, findViolations(graph({ [source]: statement })), []);
       }
-      for (const source of ["src/core/probe.ts", "src/application/probe.ts", "src/features/writer/probe.ts", "shared/probe.ts", "src/bootstrap/probe.ts", "src/adapters/files/probe.ts", "src/adapters/collab-other/probe.ts", "src/adapters/collab/probe.ts", "tools/probe.mjs", "server/probe.mjs", "desktop/probe.ts"]) {
+      for (const source of ["src/core/probe.ts", "src/application/probe.ts", "src/features/writer/probe.ts", "shared/probe.ts", "src/bootstrap/probe.ts", "src/adapters/files/probe.ts", "src/adapters/collab/format4-other/probe.ts", "src/adapters/collab-other/probe.ts", "src/adapters/collab/probe.ts", "tools/probe.mjs", "server/probe.mjs", "desktop/probe.ts"]) {
         const violations = findViolations(graph({ [source]: statement }));
         eq(`${source} rejects ${statement}`, violations.filter(({ rule }) => rule === "collab-import").map(({ target }) => target), [`package:${packageName}`]);
       }
@@ -102,7 +104,7 @@ const providerImport = 'import "@hocuspocus/provider";';
 for (const source of ["src/adapters/collab/native/relay.ts", "tests/adapters/collab/native/relay.test.ts"]) {
   eq(`${source} permits the relay provider`, findViolations(graph({ [source]: providerImport })), []);
 }
-for (const source of ["src/adapters/collab/probe.ts", "src/adapters/collab/native-other/probe.ts", "src/bootstrap/probe.ts", "server/probe.ts"]) {
+for (const source of ["src/adapters/collab/format4/runtime.ts", "src/adapters/collab/probe.ts", "src/adapters/collab/native-other/probe.ts", "src/bootstrap/probe.ts", "server/probe.ts"]) {
   eq(`${source} rejects the relay provider`, findViolations(graph({ [source]: providerImport })).map(({ rule }) => rule), ["collab-import"]);
 }
 

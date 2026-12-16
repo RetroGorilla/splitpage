@@ -1,6 +1,6 @@
 import { writeGallery } from "./gallery.ts";
-import { createFormat4Text } from "../native/format4-runtime.ts";
-import type { Format4Text } from "../native/format4-runtime.ts";
+import { createFormat4Text } from "./runtime.ts";
+import type { Format4Text } from "./runtime.ts";
 import { foldGallerySlots, galleryJoinRefusal } from "../../../core/document/gallery.ts";
 import type { Slot } from "../../../core/document/gallery.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";

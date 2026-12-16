@@ -1,4 +1,4 @@
-import type { Format4Doc, Format4Text, Format4Map, Format4Order } from "../native/format4-runtime.ts";
+import type { Format4Doc, Format4Text, Format4Map, Format4Order } from "./runtime.ts";
 
 export const FORMAT4_VERSION = 4;
 

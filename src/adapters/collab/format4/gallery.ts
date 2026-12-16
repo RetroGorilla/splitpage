@@ -1,4 +1,4 @@
-import type { Format4Map } from "../native/format4-runtime.ts";
+import type { Format4Map } from "./runtime.ts";
 import { videoLinkKey } from "../../../core/document/gallery.ts";
 import type { Slot, VideoLink } from "../../../core/document/gallery.ts";
 
