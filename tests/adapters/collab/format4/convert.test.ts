@@ -1,4 +1,4 @@
-import { archiveAt, archivedBeats } from "../../../../src/core/document/archive.ts";
+import { archiveAt, archivedBeats, expandArchived, projectArchive } from "../../../../src/core/document/archive.ts";
 import { writeGalleryLink } from "../../../../src/adapters/collab/format4/gallery.ts";
 import { newNativeShotProp } from "../../../../src/adapters/collab/native/shot-props.ts";
 import assert from "node:assert/strict";
@@ -370,4 +370,26 @@ test("a comment marked in both cells anchors to the visual first", () => {
     assert.deepEqual(f.commentAnchor(s, "c1"), { id: "A", field: "visual", offset: 0 });
     assert.equal(f.format4ToDocument(s).comments[0]?.field, "visualText");
   } finally { s.doc.destroy(); }
+});
+
+test("documents with archived beats convert after surrounding beats are inserted, deleted or moved", () => {
+  const cases: readonly [string, (doc: ReturnType<typeof migrateRows>) => void][] = [
+    ["insert at top", doc => { const row = doc.rows[0]; assert.ok(row); doc.rows.unshift({ ...row, id: "X", audioText: "new top" }); }],
+    ["insert at archived spot", doc => { const row = doc.rows[0]; assert.ok(row); doc.rows.splice(1, 0, { ...row, id: "X", audioText: "at gap" }); }],
+    ["delete before archived", doc => { doc.rows.splice(0, 1); }],
+    ["move beat past archived", doc => { const [first] = doc.rows.splice(0, 1); if (first) doc.rows.push(first); }],
+  ];
+  for (const [label, mutate] of cases) {
+    const source = migrateRows({ schema: 2, rows: [
+      { id: "A", audioText: "first" }, { id: "B", audioText: "archived" }, { id: "C", audioText: "third" },
+    ] });
+    archiveAt(source, 1);
+    mutate(source);
+    const expected = expandArchived(source);
+    projectArchive(expected, new Set(archivedBeats(source).map(row => row.id)));
+    const s = f.createFormat4Session(f.documentToFormat4(source, cells));
+    try {
+      assert.deepEqual(f.format4ToDocument(s), expected, label);
+    } finally { s.doc.destroy(); }
+  }
 });

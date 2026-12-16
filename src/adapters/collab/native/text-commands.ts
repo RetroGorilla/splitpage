@@ -640,10 +640,20 @@ export function captureNativeCompositionCaret(script: NativeEditingScript, range
     saved === null ? live === null : live !== null && Y.compareIDs(saved.item, live.item);
   let expected = boundary(original, content.length);
   const units = expected.filter(side => side !== null);
-  const point = () => {
-    const live = nativeLiveRange(script, checked);
+  let current = range, currentChecked = checked;
+  const liveAt = (snapshot: NonNullable<ReturnType<typeof nativeRangeSnapshot>>) => {
+    const live = nativeLiveRange(script, snapshot);
     return typeof live !== "string" && live.pieces.length === 1 && live.text === text &&
       live.from - live.start === offset ? live : null;
+  };
+  const point = () => liveAt(currentChecked);
+  const format4 = "strandCells" in script;
+  const deletesNewItem = (transaction: Y.Transaction): boolean => {
+    for (const [client, items] of transaction.deleteSet.clients) {
+      const before = transaction.beforeState.get(client) ?? 0;
+      if (items.some(item => item.clock + item.len > before)) return true;
+    }
+    return false;
   };
   let removed = false;
   function observe(transaction: Y.Transaction): void {
@@ -655,23 +665,43 @@ export function captureNativeCompositionCaret(script: NativeEditingScript, range
           return;
         }
         // why: replacement mixed into removal must not qualify its new units for a later retry
-        removed = !transaction.local && transaction.beforeState.size === transaction.afterState.size &&
-          [...transaction.afterState].every(([client, clock]) => transaction.beforeState.get(client) === clock) &&
-          units.every(side => unitGone(side, script.doc));
+        const pureRemoval = format4
+          ? !deletesNewItem(transaction)
+          : transaction.beforeState.size === transaction.afterState.size &&
+            [...transaction.afterState].every(([client, clock]) => transaction.beforeState.get(client) === clock);
+        removed = !transaction.local && pureRemoval && units.every(side => unitGone(side, script.doc));
         if (!removed) dispose();
         return;
       }
       if (!present) return;
       dispose();
       // why: peer undo recreates removed narration; a restore mixed with new deletions cannot prove the gap
-      if (transaction.local || !Y.equalDeleteSets(transaction.deleteSet, Y.createDeleteSet())) return;
-      const live = point();
-      if (live && storedText(live.items) === content) expected = boundary(live, content.length);
+      const pureRestore = format4 ? !deletesNewItem(transaction) : Y.equalDeleteSets(transaction.deleteSet, Y.createDeleteSet());
+      if (transaction.local || !pureRestore) return;
+      let nextRange = current, nextChecked = currentChecked;
+      if (format4) {
+        const cells = liveCells(script, target), cell = cells[0];
+        if (cells.length !== 1 || !cell || cell.text !== text || storedText(cell.items) !== content) return;
+        const anchor = undoEndpoint(target, text, cell.start + offset, offset === content.length ? -1 : 0);
+        nextRange = Object.freeze({ target, from: anchor.position, to: anchor.position });
+        const authored = authoredRanges.get(script.doc);
+        if (authored) authored.set(nextRange, { anchor, head: anchor });
+        const snap = nativeRangeSnapshot(nextRange);
+        if (!snap) return;
+        nextChecked = snap;
+      }
+      const live = liveAt(nextChecked);
+      if (live && storedText(live.items) === content) {
+        current = nextRange;
+        currentChecked = nextChecked;
+        expected = boundary(live, content.length);
+      }
     } catch {
       dispose();
     }
   }
-  const dispose = target.cell === "narration" && units.length > 0 ? subscribe(observe) : () => {};
+  const dispose = (target.cell === "narration" || format4 && target.cell === "visual") && units.length > 0
+    ? subscribe(observe) : () => {};
   return {
     intact: () => {
       const live = point();
@@ -679,6 +709,7 @@ export function captureNativeCompositionCaret(script: NativeEditingScript, range
       const [left, right] = boundary(live, storedText(live.items).length);
       return sameSide(expected[0], left) && sameSide(expected[1], right);
     },
+    range: () => current,
     dispose
   };
 }

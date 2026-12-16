@@ -220,8 +220,13 @@ function fromDocument(source: DocumentShape, cells: (html: string) => readonly R
     const html = (runs: readonly Run[]) => toHtml(runs.map(run => nativeFileRun(run).run));
     return { ...row, audioText: html(narration), visualText: html(visual) };
   }
-  const canonical: DocumentShape = { ...source, rows: source.rows.map(decode) };
-  if (source.archivedBeats) canonical.archivedBeats = archivedBeats(source).map(decode);
+  let canonical: DocumentShape = { ...source, rows: source.rows.map(decode) };
+  if (source.archivedBeats) {
+    const archive = archivedBeats(source).map(decode);
+    canonical.archivedBeats = archive;
+    canonical = expandArchived(canonical);
+    projectArchive(canonical, new Set(archive.map(row => row.id)));
+  }
   return initialize(canonical, row => {
     const runs = decoded.get(row.id);
     if (!runs) throw new Error("Missing decoded row");

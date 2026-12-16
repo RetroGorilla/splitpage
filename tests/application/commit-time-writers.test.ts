@@ -195,6 +195,10 @@ const STEPS: readonly Site[] = [
 ];
 
 const FIELDS: readonly Site[] = [
+  ["adapters/collab/format4/convert.ts#format4ToDocument", "docId 1, field 1, rev 1, rowId 1", "capture-read", "stored-read", "anchor-repair"],
+  ["adapters/collab/format4/convert.ts#projectBeat", "paragraphStart 1", "stored-read"],
+  ["adapters/collab/format4/convert.ts#write", "updatedAt 1, updatedBy 1", "beat-stamp"],
+  ["adapters/collab/format4/upgrade.ts#returningNativeCopyToFormat4", "docId 1", "no-document"],
   ["adapters/collab/native/comment-commands.ts#createNativeComment", "anchorId 2, resolvedAt 1, resolvedBy 1, updatedAt 1", "record-stated", "comment-stamp"],
   ["adapters/collab/native/comment-commands.ts#fieldsOf", "createdAt 1", "comment-stamp"],
   ["adapters/collab/native/convert-joins.ts#returningJoinCopy", "docId 1", "no-document"],
@@ -202,6 +206,7 @@ const FIELDS: readonly Site[] = [
   ["adapters/collab/native/reader.ts#NativeScriptReader", "docId 1, field 1, rev 1, rowId 2", "capture-read", "stored-read", "anchor-repair"],
   ["adapters/collab/native/registry-projection.ts#projectNativeRegistries", "owner 1", "stored-read"],
   ["adapters/collab/native/registry-projection.ts#projectNativeTags", "owner 1", "stored-read"],
+  ["adapters/collab/native/text-commands.ts#writeNativeEditStamp", "updatedAt 1, updatedBy 1", "beat-stamp"],
   ["adapters/formats/export-projections.ts#commentEntries", "createdAt 2, resolvedBy 2", "no-document"],
   ["adapters/formats/project-file.ts#buildSplitpageCopy", "docId 1", "no-document"],
   ["adapters/formats/project-file.ts#rowsFromMarkdownTable", "updatedAt 1, updatedBy 1", "file-entry"],
@@ -274,6 +279,8 @@ const FIELDS: readonly Site[] = [
 ];
 
 const RECORDS: readonly Site[] = [
+  ["adapters/collab/format4/convert.ts#format4ToDocument", "brollShots 1, comments 1, people 1, productionTags 1", "stored-read"],
+  ["adapters/collab/format4/records.ts#readRecords", "replies 1", "stored-read"],
   ["adapters/collab/native/registry-commands.ts#planNativePastedProduction", "people 1, productionTags 1", "record-with-text"],
   ["adapters/collab/native/registry-projection.ts#projectNativeRegistries", "brollShots 2, people 2, productionTags 1", "stored-read", "tag-from-text", "shot-from-line"],
   ["adapters/collab/native/registry-projection.ts#propNormalizer", "productionTags 1", "stored-read"],
