@@ -360,7 +360,7 @@ function blockKey(s: Format4Session, block: Block) {
   return block.kind === "beat" ? beatKey(block.id) : headingKey(block.id);
 }
 
-export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: Block | null) {
+export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: Block | null, openingId?: string) {
   const ids = blocks.map(block => blockKey(s, block));
   const before = target === null ? null : blockKey(s, target);
   const { winner } = s.order;
@@ -377,9 +377,11 @@ export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: 
   const end = before === null ? rows.length : rows.indexOf(before);
   if (ids.every((id, i) => rows[end - ids.length + i] === id)) return false;
   const { index, preceding } = insertion(s, rows, end, moving);
+  if (openingId !== undefined && !allocateHeading(s, openingId, "Opening", index)) return false;
   const moved = ids.map(id => orderEntry(id, (winner.get(id)?.count ?? 0) + 1, crypto.randomUUID()));
   return structure(s, () => {
     s.roots.order.insert(index, [...preceding, ...moved]);
+    if (openingId !== undefined) set(s, headingKey(openingId), "removed", false);
     for (const key of ids) if (key.startsWith("b:")) rescue(s, key.slice(2));
   });
 }
@@ -392,14 +394,19 @@ export function createBeat(s: Format4Session, id: string, target: Block | null =
 }
 export function createHeading(s: Format4Session, id: string, name: string, target: Block | null = null) {
   const before = target === null ? null : blockKey(s, target);
-  if (!id || !nativeWellFormed(id) || s.roots.headings.has(id) || !nativeWellFormed(name) || (before !== null && !visible(s, before))) return false;
+  if (before !== null && !visible(s, before)) return false;
   const { index, preceding } = beforeBlock(s, before);
+  if (!allocateHeading(s, id, name, index, preceding)) return false;
+  return structure(s, () => set(s, headingKey(id), "removed", false));
+}
+function allocateHeading(s: Format4Session, id: string, name: string, index: number, preceding: string[] = []) {
+  if (!id || !nativeWellFormed(id) || s.roots.headings.has(id) || !nativeWellFormed(name)) return false;
   s.doc.transact(() => {
     s.roots.headings.set(id, createFormat4Text(name));
     s.roots.order.insert(index, [...preceding, orderEntry(headingKey(id))]);
     set(s, headingKey(id), "removed", true);
   }, ALLOC);
-  return structure(s, () => set(s, headingKey(id), "removed", false));
+  return true;
 }
 export function renameHeading(s: Format4Session, id: string, name: string) {
   const heading = s.roots.headings.get(id);

@@ -69,7 +69,7 @@ source baseline embedded in the converted head.
 
 After restart, a read-only invitation snapshot lets the device learn the generation. Format 4
 writers present `gallery=4` and the exact `generation` on schema 3. Format 3 still uses `joins`.
-Use `joinFormat4Relay` for fresh invitations and Format 1?3 device updates. Only fresh and covered
+Use `joinFormat4Relay` for fresh invitations and Formats 1–3 device updates. Only fresh and covered
 copies connect. Recovery and invalid results retain the original bytes even when saving a recovery
 file fails. Reopen an existing Format 4 replica with `openFormat4LiveSession` and `openFormat4Relay`.
 

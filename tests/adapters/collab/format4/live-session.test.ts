@@ -213,3 +213,87 @@ test("structural commands keep scene order and content through removal, Undo and
   assert.deepEqual(copy.document(), s.document());
   assert.deepEqual(copy.document().sections, [{ id: "Scene", name: "Start", firstSceneId: "A" }]);
 });
+
+test("Undo of tagRanges keeps the Production entry and a peer's note", t => {
+  const s = live(t, upgradeNativeToFormat4(seed({ rows: [{ id: "A", audioText: "Cup" }] })));
+  const receipt = s.captureTagRanges([{ row: "A", cell: "narration", from: 0, to: 3 }], () => true);
+  assert.ok(receipt);
+  written(s.commands.tagRanges(receipt, "prop", "Cup", stamp));
+  const peer = live(t, s.encodeState()), id = peer.document().productionTags[0]?.id;
+  assert.ok(id);
+  written(peer.commands.changeRegistry({ kind: "set", collection: "tags", ids: [id], fields: { notes: "Blue" } }));
+  Y.applyUpdate(s.ydoc, peer.encodeState());
+  written(s.commands.undo());
+  assert.equal(s.narrationHtml("A"), "Cup");
+  const entry = s.document().productionTags[0];
+  assert.equal(entry?.id, id);
+  assert.equal(entry?.name, "Cup");
+  assert.equal(entry?.notes, "Blue");
+});
+
+test("splitVisual uses shown offsets after concurrent B-roll closes", t => {
+  const s = live(t);
+  written(s.commands.typeText(anchor(s, 0, 0, "A", "visual"), "B-roll:Desk\nleft right", {}));
+  const peer = live(t, s.encodeState());
+  written(s.commands.closeBroll("A"));
+  written(peer.commands.closeBroll("A"));
+  Y.applyUpdate(s.ydoc, peer.encodeState());
+  const expected = s.readRow("A")?.visualText;
+  assert.ok(expected);
+  const space = "\uFFFC Desk\nleft".length;
+  assert.equal(s.commands.splitVisual("A", expected, space, space + 7).kind, "refused");
+  const { created } = written(s.commands.splitVisual("A", expected, space, space + 1));
+  assert.match(s.readRow("A")?.visualText ?? "", /Desk<br>left$/);
+  assert.equal(s.readRow(created)?.visualText, "right");
+});
+
+test("finalizing a whole heading removes A and lands on B without a paragraph break", t => {
+  const s = live(t, upgradeNativeToFormat4(seed({ rows: [
+    { id: "A", audioText: "# Intro" }, { id: "B", audioText: "body", paragraphStart: true }
+  ] })));
+  const result = written(s.commands.finalizeHeading("A", 7, true));
+  assert.equal(result.beat, "B");
+  assert.equal(result.offset, 0);
+  assert.deepEqual(s.document().rows.map(row => row.id), ["B"]);
+  assert.ok(!s.document().rows[0]?.paragraphStart);
+  assert.deepEqual(s.document().sections, [{ id: result.heading, name: "Intro", firstSceneId: "B" }]);
+});
+
+test("finalizing the first beat of One keeps a blank for One and lands in Two", t => {
+  const s = live(t, upgradeNativeToFormat4(seed({ rows: [{ id: "A", audioText: "# Two" }],
+    sections: [{ id: "H", name: "One", firstSceneId: "A" }] })));
+  const result = written(s.commands.finalizeHeading("A", 5, true));
+  const { rows, sections } = s.document();
+  assert.deepEqual(rows.map(row => row.audioText), ["", ""]);
+  assert.deepEqual(sections, [{ id: "H", name: "One", firstSceneId: rows[0]?.id },
+    { id: result.heading, name: "Two", firstSceneId: result.beat }]);
+  assert.equal(rows[1]?.id, result.beat);
+});
+
+test("moving a heading with Opening refuses a taken id and undoes both changes together", t => {
+  const s = live(t), c = s.commands, drop = { kind: "beat", id: "A" } as const;
+  written(c.createHeading(anchor(s, 0, 0, "B"), "H", "Two"));
+  const bytes = s.encodeState(), before = s.document();
+  assert.equal(c.moveHeading("H", drop, "H").kind, "refused");
+  assert.deepEqual(s.encodeState(), bytes);
+  written(c.moveHeading("H", drop, "Open"));
+  assert.deepEqual(s.document().sections, [
+    { id: "H", name: "Two", firstSceneId: "B" }, { id: "Open", name: "Opening", firstSceneId: "A" }
+  ]);
+  assert.deepEqual(s.document().rows.map(row => row.id), ["B", "C", "A"]);
+  written(c.undo());
+  assert.deepEqual(s.document(), before);
+});
+
+test("Undo keeps the editor stamp even when the peer already erased the edit", t => {
+  const s = live(t), c = s.commands;
+  written(c.typeText(anchor(s, 5), "!", {}, stamp));
+  written(c.undo());
+  assert.equal(s.document().rows[0]?.updatedBy, "Ann");
+  written(c.typeText(anchor(s, 5), "!", {}, { ...stamp, by: "Bob" }));
+  const peer = live(t, s.encodeState());
+  written(peer.commands.typeText(anchor(peer, 5, 6), "", {}));
+  Y.applyUpdate(s.ydoc, peer.encodeState());
+  assert.deepEqual(c.undo(), { kind: "unchanged", spent: true });
+  assert.equal(s.document().rows[0]?.updatedBy, "Bob");
+});

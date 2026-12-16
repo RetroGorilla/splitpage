@@ -1,6 +1,8 @@
 import * as Y from "yjs";
 import { joinGeneration } from "../../../../shared/collaboration-schema.ts";
-import { galleryJoinRefusal, foldGallerySlots } from "../../../core/document/gallery.ts";
+import { sceneBeforeBeat } from "../../../core/document/scenes.ts";
+import { nativeCellView, nativeStoredOffset } from "../native/inline.ts";
+import { gallerySize, galleryJoinRefusal, foldGallerySlots } from "../../../core/document/gallery.ts";
 import { HEADING_MARKER, SCENE_NAME_MAX, startsParagraph } from "../../../core/flow/flow.ts";
 import { headingLine } from "../../../core/text/edits.ts";
 import { cellLength, projection } from "../../../core/text/runs.ts";
@@ -91,13 +93,16 @@ const edits: SessionEdits<LiveScript> = {
     const heading = order.findIndex(entry => entry.kind === "heading" && entry.id === scene);
     return add(script, after >= 0 ? after + 1 : before >= 0 ? before : heading + 1, saved);
   },
-  splitNativeVisual(script, id, expected, from, to, stamp) {
+  splitNativeVisual(script, id, expected, shownFrom, shownTo, stamp) {
     const denied = available(script);
     if (denied) return denied;
     const s = script.engine, row = script.reader.row(id), text = s.roots.visuals.get(id);
     const encoded = encodeNativeEditStamp(stamp), items = script.reader.visualItems(id);
-    if (!text || !row || row.visualText !== expected || from > to || encoded === null ||
-        !validCut(items, from) || !validCut(items, to) || from < 0 || to > text.length) return refused("range");
+    const view = nativeCellView(items);
+    if (!text || !row || row.visualText !== expected || encoded === null || !Number.isInteger(shownFrom) ||
+        !Number.isInteger(shownTo) || shownFrom < 0 || shownFrom > shownTo || shownTo > view.length) return refused("range");
+    const from = nativeStoredOffset(view, shownFrom), to = nativeStoredOffset(view, shownTo);
+    if (!validCut(items, from) || !validCut(items, to)) return refused("range");
     const created = mintNativeId(script.doc, "r");
     const tail: (typeof items)[number][] = [];
     let index = 0;
@@ -150,19 +155,33 @@ const edits: SessionEdits<LiveScript> = {
     const denied = available(script);
     if (denied) return denied;
     const row = script.reader.row(beat), state = script.reader.document(), index = state.rows.findIndex(r => r.id === beat);
-    if (!row || index < 0 || offset < 0 || offset > cellLength(row.narration)) return refused("range");
+    if (!row || index < 0 || !Number.isInteger(offset) || offset < 0 || offset > cellLength(row.narration)) return refused("range");
     if (!startsParagraph(state, index) || !projection(row.narration).startsWith(HEADING_MARKER)) return unchanged;
-    const runOn = !!state.rows[index + 1] && !startsParagraph(state, index + 1);
+    const follower = state.rows[index + 1], runOn = !!follower && !startsParagraph(state, index + 1);
     const { name, restStart, notice } = headingLine(row.narration, HEADING_MARKER, SCENE_NAME_MAX, enter ? offset : null, runOn);
     const consumed = restStart ?? HEADING_MARKER.length;
     const heading = restStart === undefined ? undefined : mintNativeId(script.doc, "h");
     const order = script.reader.rankedOrder().map(({ kind, id }) => ({ kind, id }));
-    if (heading) order.splice(order.findIndex(block => block.id === beat && block.kind === "beat"), 0, { kind: "heading", id: heading });
-    const result = writeFlow(script.engine, script, { order, create: heading ? [{ id: heading, name: name ?? "", fields: {}, narration: [], visual: [] }] : [],
-      paragraphs: [], stamped: [], splices: [{ id: beat, name: false, from: 0, to: consumed, insert: [] }],
-      marks: [], removeBeats: [], removeHeadings: [], removeComments: [] });
+    const remove = restStart === cellLength(row.narration) && !cellLength(row.visual) && !gallerySize(row.fields);
+    const next = follower && !sceneBeforeBeat(state, follower.id) ? follower.id : null;
+    const blank = remove && !next ? mintNativeId(script.doc, "r") : null;
+    const preceding = heading && sceneBeforeBeat(state, beat) ? mintNativeId(script.doc, "r") + "-before" : null;
+    const landing = remove ? blank ?? next ?? beat : beat;
+    const create: NativeWriterEdit["create"][number][] = [];
+    let at = order.findIndex(block => block.id === beat && block.kind === "beat");
+    function insert(id: string, name?: string) {
+      order.splice(at++, 0, { kind: name === undefined ? "beat" : "heading", id });
+      create.push({ id, ...(name !== undefined && { name }), fields: {}, narration: [], visual: [] });
+    }
+    if (preceding) insert(preceding);
+    if (heading) insert(heading, name ?? "");
+    if (blank) insert(blank);
+    const result = writeFlow(script.engine, script, { order, create,
+      paragraphs: heading ? [{ id: landing, start: false }] : [], stamped: [],
+      splices: remove ? [] : [{ id: beat, name: false, from: 0, to: consumed, insert: [] }],
+      marks: [], removeBeats: remove ? [beat] : [], removeHeadings: [], removeComments: [] });
     if (result.kind !== "written") return refused("range");
-    return { kind: "written", beat, consumed, offset: heading ? 0 : Math.max(0, offset - consumed),
+    return { kind: "written", beat: landing, consumed, offset: heading ? 0 : Math.max(0, offset - consumed),
       ...(heading && { heading }), ...(notice && { notice }) };
   },
   renameNativeHeading,
@@ -183,9 +202,10 @@ const edits: SessionEdits<LiveScript> = {
     if (index < 0) return refused("missing");
     const next = order.findIndex((entry, i) => i > index && entry.kind === "heading");
     const blocks = order.slice(index, next < 0 ? undefined : next);
-    if (!moveBlocks(script.engine, blocks, drop)) return unchanged;
-    if (openingId && drop) createHeading(script.engine, openingId, "Opening", drop);
-    return written;
+    if (openingId !== undefined && (drop?.kind !== "beat" || order[0]?.kind !== "beat" ||
+        script.reader.document().rows[0]?.id !== drop.id)) return refused("missing");
+    if (moveBlocks(script.engine, blocks, drop, openingId)) return written;
+    return openingId === undefined ? unchanged : refused("missing");
   },
   setNativeField: (script, target, value) => available(script) ??
     changeField(script.engine, target, value, false, target.kind === "gallery" ? script.reader.row(target.id)?.fields : undefined),

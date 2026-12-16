@@ -1,5 +1,5 @@
 import type * as Y from "yjs";
-import { createFormat4Doc, trackFormat4Changes } from "./runtime.ts";
+import { createFormat4Doc, loadFormat4Update, trackFormat4Changes } from "./runtime.ts";
 import type { Format4Doc } from "./runtime.ts";
 import { declareFormat4Roots, FORMAT4_VERSION } from "./roots.ts";
 import { strandIndex } from "./strand-spans.ts";
@@ -23,8 +23,8 @@ export interface Format4Session {
 export function createFormat4Session(bytes?: Uint8Array | null, clientId?: number): Format4Session {
   const doc = createFormat4Doc(clientId);
   const roots = declareFormat4Roots(doc);
-  const undoManager = trackFormat4Changes(doc, bytes, LOCAL);
-  if (!bytes) doc.transact(() => {
+  if (bytes) loadFormat4Update(doc, bytes);
+  else doc.transact(() => {
     roots.meta.set("format", FORMAT4_VERSION);
     roots.meta.set("generation", crypto.randomUUID());
   }, ALLOC);
@@ -33,14 +33,17 @@ export function createFormat4Session(bytes?: Uint8Array | null, clientId?: numbe
     throw new Error("Expected Format 4");
   }
 
-  return attachFormat4Session(doc, roots, undoManager);
+  return attachFormat4Session(doc, roots);
 }
 
 export function attachFormat4Session(
   doc: Format4Doc,
   roots: Format4Session["roots"],
-  undoManager: Format4Session["undoManager"],
 ): Format4Session {
+  const { meta, fields, order, narration, visuals, headings, comments, replies, people, tags, shots, packaging } = roots;
+  const undoManager = trackFormat4Changes(doc, [
+    meta, fields, order, narration, visuals, headings, comments, replies, people, tags, shots, packaging
+  ], LOCAL);
   const spans = strandIndex(roots.narration);
   const visualIds = new WeakMap<Y.Text, string>();
   function indexVisual(id: string) {

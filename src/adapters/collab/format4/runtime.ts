@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { nativeTagEntryUndoFilter } from "../native/registry-commands.ts";
 
 export type Format4Doc = Y.Doc;
 export type Format4Text = Y.Text;
@@ -13,9 +14,13 @@ export function createFormat4Doc(clientId?: number) {
   if (clientId != null) doc.clientID = clientId;
   return doc;
 }
-export function trackFormat4Changes(doc: Y.Doc, bytes: Uint8Array | null | undefined, origin: unknown) {
-  if (bytes) Y.applyUpdate(doc, bytes);
-  return new Y.UndoManager(doc, { trackedOrigins: new Set([origin]), captureTimeout: Infinity });
+export function loadFormat4Update(doc: Y.Doc, bytes: Uint8Array) {
+  Y.applyUpdate(doc, bytes);
+}
+export function trackFormat4Changes(doc: Y.Doc, scope: ConstructorParameters<typeof Y.UndoManager>[0], origin: unknown) {
+  return new Y.UndoManager(scope, {
+    trackedOrigins: new Set([origin]), captureTimeout: Infinity, deleteFilter: nativeTagEntryUndoFilter(doc)
+  });
 }
 export function copyBounds(text: Y.Text, start: number, end: number) {
   return {

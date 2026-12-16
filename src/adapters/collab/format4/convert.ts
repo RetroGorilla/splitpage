@@ -5,7 +5,7 @@ import type { DocumentShape, DocumentRow } from "../../../core/document/validate
 import { toHtml } from "../../../core/text/html.ts";
 import { commentIds } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
-import { createFormat4Doc, createFormat4Text, trackFormat4Changes } from "./runtime.ts";
+import { createFormat4Doc, createFormat4Text } from "./runtime.ts";
 import type { Format4Doc, Format4Text } from "./runtime.ts";
 import { nativeFileRun, prepareNativeFileRuns } from "../native/convert.ts";
 import type { NativeOutlineEntry } from "../native/reader.ts";
@@ -20,7 +20,6 @@ import type { Format4Roots } from "./roots.ts";
 import { attachFormat4Session, createFormat4Session } from "./session.ts";
 import type { Format4Session } from "./session.ts";
 import { withNativeSource, conversionMetadata } from "./upgrade.ts";
-import { LOCAL } from "./undo-guard.ts";
 
 type Cells = (row: DocumentRow) => { narration: readonly Run[]; visual: readonly Run[] };
 type Section = { id: string; firstSceneId: string; name: string };
@@ -193,7 +192,7 @@ function convert(source: DocumentShape, cells: Cells, keys?: Iterable<[string, s
       if (metadata) for (const [key, value] of Object.entries(metadata)) roots.meta.set(key, value);
       if (keys) for (const [id, key] of keys) roots.tagKeys.set(id, key);
     });
-    const live = attachFormat4Session(doc, roots, trackFormat4Changes(doc, null, LOCAL));
+    const live = attachFormat4Session(doc, roots);
     if (!state || !sameNativeValue(source, format4ToDocument(live))) throw new Error("Format 4 projection changed during conversion");
     const copy = createFormat4Session(state);
     try {
