@@ -19,3 +19,4 @@ export {
   removeHeading,
   addGallery,
 } from "./commands.ts";
+export { documentToFormat4, format4ToDocument, upgradeNativeToFormat4 } from "./convert.ts";

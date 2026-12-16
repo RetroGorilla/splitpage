@@ -27,6 +27,14 @@ export function createFormat4Session(bytes?: Uint8Array | null, clientId?: numbe
     throw new Error("Expected Format 4");
   }
 
+  return attachFormat4Session(doc, roots, undoManager);
+}
+
+export function attachFormat4Session(
+  doc: Format4Doc,
+  roots: Format4Session["roots"],
+  undoManager: Format4Session["undoManager"],
+): Format4Session {
   const s: Format4Session = {
     doc,
     roots,
