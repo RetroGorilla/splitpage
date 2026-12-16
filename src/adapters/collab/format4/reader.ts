@@ -7,12 +7,12 @@ import type { Format4Session } from "./session.ts";
 
 export type Format4Field = "narration" | "visual";
 export const get = (s: Format4Session, id: string, key: string) => s.roots.fields.get(id + "/" + key);
-export function visible(s: Format4Session, key: string) {
+export function visible(s: Format4Session, key: string, includeArchived = false) {
   if (!s.order.winner.has(key)) return false;
   const id = key.slice(2);
   if (key.startsWith("h:")) return s.roots.headings.has(id) && !get(s, key, "removed");
   const v = s.roots.visuals.get(id);
-  if (!v) return false;
+  if (!v || (!includeArchived && get(s, key, "archived"))) return false;
   return !get(s, key, "removed") || v.length > 0 || size(s.spans.get(id)) > 0 || s.gallery(id).length > 0;
 }
 export function runs(s: Format4Session, id: string, field: Format4Field = "narration"): NativeDeltaItem[] {
@@ -30,7 +30,10 @@ function visibleGallery(s: Format4Session, id: string) {
   return folded;
 }
 export function readSingleBeat(s: Format4Session, id: string) {
-  if (!s.roots.visuals.has(id) || !visible(s, beatKey(id))) return null;
+  return readBeat(s, id, false);
+}
+function readBeat(s: Format4Session, id: string, includeArchived: boolean) {
+  if (!visible(s, beatKey(id), includeArchived)) return null;
   const audio = runs(s, id),
     visual = runs(s, id, "visual");
   return {
@@ -49,6 +52,9 @@ export function readSingleBeat(s: Format4Session, id: string) {
 export type Format4Row =
   NonNullable<ReturnType<typeof readSingleBeat>> | { kind: "heading"; id: string; name: string };
 export function readRows(s: Format4Session) {
+  return readBlocks(s, false);
+}
+export function readBlocks(s: Format4Session, includeArchived: boolean) {
   const rows: Format4Row[] = [];
   for (const key of s.order.ids()) {
     const id = key.slice(2);
@@ -56,7 +62,7 @@ export function readRows(s: Format4Session) {
       const heading = s.roots.headings.get(id);
       if (heading && visible(s, key)) rows.push({ kind: "heading", id, name: heading.toString() });
     } else {
-      const row = readSingleBeat(s, id);
+      const row = readBeat(s, id, includeArchived);
       if (row) rows.push(row);
     }
   }
@@ -71,7 +77,7 @@ export function commentAnchor(s: Format4Session, cmt: string, last?: Anchor): An
   for (const key of s.order.ids()) {
     if (!key.startsWith("b:") || !visible(s, key)) continue;
     const id = key.slice(2);
-    for (const field of ["narration", "visual"] as const) {
+    for (const field of ["visual", "narration"] as const) {
       let offset = 0;
       for (const run of nativeRunsOf(runs(s, id, field))) {
         if (run.marks.cmt?.includes(cmt)) return { id, field, offset };

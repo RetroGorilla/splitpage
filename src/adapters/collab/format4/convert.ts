@@ -1,3 +1,5 @@
+import { archivedBeats, expandArchived, projectArchive } from "../../../core/document/archive.ts";
+import { writeGallery } from "./gallery.ts";
 import { rowSlots, setRowSlots, videoLinkKey } from "../../../core/document/gallery.ts";
 import type { DocumentShape, DocumentRow } from "../../../core/document/validated.ts";
 import { toHtml } from "../../../core/text/html.ts";
@@ -14,7 +16,7 @@ import { declareNativeRoots } from "../native/roots.ts";
 import { hasNativeFormat } from "../native/session.ts";
 import { encodeNativeValue, NATIVE_GALLERY_FIELDS, sameNativeValue } from "../native/values.ts";
 import { beatKey, headingKey } from "./order.ts";
-import { get, readRows } from "./reader.ts";
+import { get, readBlocks } from "./reader.ts";
 import { identity, readRecords, writeRecords } from "./records.ts";
 import { declareFormat4Roots, FORMAT4_VERSION } from "./roots.ts";
 import type { Format4Roots } from "./roots.ts";
@@ -25,7 +27,7 @@ import { LOCAL } from "./undo-guard.ts";
 type Cells = (row: DocumentRow) => { narration: readonly Run[]; visual: readonly Run[] };
 type Section = { id: string; firstSceneId: string; name: string };
 const namedMeta = ["docId", "rev", "schema", "wordsPerMinute", "targetSeconds"];
-const collections = new Set([...namedMeta, "rows", "sections", "comments", "people", "productionTags", "brollShots", "packaging", "title"]);
+const collections = new Set([...namedMeta, "rows", "archivedBeats", "sections", "comments", "people", "productionTags", "brollShots", "packaging", "title"]);
 const beatFields = new Set(["id", "audioText", "visualText", "paragraphStart", "status", "lengthSeconds",
   "updatedAt", "updatedBy", ...NATIVE_GALLERY_FIELDS]);
 
@@ -39,6 +41,8 @@ function append(doc: Format4Doc, text: Format4Text, runs: readonly Run[]) {
 }
 
 function write(doc: Format4Doc, roots: Format4Roots, source: DocumentShape, cells: Cells, outline?: readonly NativeOutlineEntry[]) {
+  const archived = new Set(archivedBeats(source).map(row => row.id));
+  source = expandArchived(source);
   roots.meta.set("format", FORMAT4_VERSION);
   roots.meta.set("title", createFormat4Text(source.title));
   for (const key of namedMeta) if (source[key] !== undefined) roots.meta.set(key, encodeNativeValue(source[key]));
@@ -94,6 +98,7 @@ function write(doc: Format4Doc, roots: Format4Roots, source: DocumentShape, cell
     const set = (key: string, value: unknown) => {
       if (value !== undefined) roots.fields.set(beatKey(id) + "/" + key, value);
     };
+    if (archived.has(id)) set("archived", true);
     set("paraStart", row.paragraphStart);
     set("status", row.status);
     set("duration", row.lengthSeconds);
@@ -105,9 +110,7 @@ function write(doc: Format4Doc, roots: Format4Roots, source: DocumentShape, cell
     if (row.imageRef === null) set("emptyRef", true);
     rowSlots(row).forEach((slot, rank) => {
       const key = "gallery/" + JSON.stringify([id, rank]);
-      roots.fields.set(key + "/owner", id);
-      roots.fields.set(key + "/rank", rank);
-      roots.fields.set(key + "/item", slot);
+      writeGallery(roots.fields, key, id, rank, slot);
     });
   }
   if (heads.size) throw new Error("Missing heading anchor");
@@ -124,7 +127,8 @@ export function format4ToDocument(s: Format4Session): DocumentShape {
   const anchors = new Map<string, { rowId: string; field: string }>();
   const rows: DocumentRow[] = [], sections: Section[] = [];
   let heading: { id: string; name: string } | undefined;
-  for (const block of readRows(s)) {
+  const archived = new Set<string>();
+  for (const block of readBlocks(s, true)) {
     const { id } = block;
     if (block.kind === "heading") {
       heading = { ...unpack(get(s, headingKey(id), "extra")), id, name: block.name };
@@ -148,7 +152,8 @@ export function format4ToDocument(s: Format4Session): DocumentShape {
         (row.imageLinks as typeof first.links).sort((a, b) => rank(a) - rank(b));
       }
     }
-    if (records.comments.length) {
+    if (get(s, beatKey(id), "archived")) archived.add(id);
+    else if (records.comments.length) {
       for (const [field, runs] of [["visualText", block.visualRuns], ["audioText", block.audioRuns]] as const) {
         for (const anchor of commentIds(runs)) if (!anchors.has(anchor)) anchors.set(anchor, { rowId: id, field });
       }
@@ -162,11 +167,13 @@ export function format4ToDocument(s: Format4Session): DocumentShape {
   }
   const fields = unpack(meta.get("extra"));
   for (const key of namedMeta) if (meta.has(key)) fields[key] = JSON.parse(String(meta.get(key))) as unknown;
-  return {
+  const document: DocumentShape = {
     ...fields, title: String(meta.get("title") ?? ""), docId: String(fields.docId ?? ""),
     rev: Number(fields.rev ?? 0), schema: Number(fields.schema ?? 0),
     rows, ...records, ...(sections.length || meta.has("sections") ? { sections } : {}),
   };
+  projectArchive(document, archived);
+  return document;
 }
 
 function convert(source: DocumentShape, cells: Cells, keys?: Iterable<[string, string]>, outline?: readonly NativeOutlineEntry[]) {
@@ -192,13 +199,15 @@ function convert(source: DocumentShape, cells: Cells, keys?: Iterable<[string, s
 
 export function documentToFormat4(source: DocumentShape, cells: (html: string) => readonly Run[]): Uint8Array {
   const decoded = new Map<string, ReturnType<Cells>>();
-  const rows = source.rows.map(row => {
+  function decode(row: DocumentRow) {
     const narration = cells(row.audioText ?? ""), visual = cells(row.visualText ?? "");
     decoded.set(row.id, { narration, visual });
     const html = (runs: readonly Run[]) => toHtml(runs.map(run => nativeFileRun(run).run));
     return { ...row, audioText: html(narration), visualText: html(visual) };
-  });
-  return convert({ ...source, rows }, row => {
+  }
+  const canonical: DocumentShape = { ...source, rows: source.rows.map(decode) };
+  if (source.archivedBeats) canonical.archivedBeats = archivedBeats(source).map(decode);
+  return convert(canonical, row => {
     const runs = decoded.get(row.id);
     if (!runs) throw new Error("Missing decoded row");
     return runs;

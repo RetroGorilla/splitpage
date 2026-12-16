@@ -1,3 +1,4 @@
+import { writeGallery } from "./gallery.ts";
 import { createFormat4Text } from "../native/format4-runtime.ts";
 import type { Format4Text } from "../native/format4-runtime.ts";
 import { foldGallerySlots, galleryJoinRefusal } from "../../../core/document/gallery.ts";
@@ -32,11 +33,9 @@ function rescue(s: Format4Session, beat: string) {
   if (get(s, id, "removed")) set(s, id, "removed", false);
 }
 export function addGallery(s: Format4Session, id: string, key: string, item: Slot) {
-  if (!readSingleBeat(s, id) || !nativeWellFormed(key) || !key || get(s, key, "item")) return false;
+  if (!readSingleBeat(s, id) || !nativeWellFormed(key) || !key || s.roots.fields.has(key + "/ref")) return false;
   return structure(s, () => {
-    set(s, key, "rank", (s.gallery(id).at(-1)?.rank ?? -1) + 1);
-    set(s, key, "item", item);
-    set(s, key, "owner", id);
+    writeGallery(s.roots.fields, key, id, (s.gallery(id).at(-1)?.rank ?? -1) + 1, item);
     rescue(s, id);
   });
 }

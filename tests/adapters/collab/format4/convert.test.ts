@@ -1,3 +1,6 @@
+import { archiveAt, archivedBeats } from "../../../../src/core/document/archive.ts";
+import { writeGalleryLink } from "../../../../src/adapters/collab/format4/gallery.ts";
+import { newNativeShotProp } from "../../../../src/adapters/collab/native/shot-props.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import * as Y from "yjs";
@@ -276,5 +279,95 @@ test("joining identical full galleries exposes only their 61 distinct pictures",
     assert.deepEqual(f.format4ToDocument(s).rows[0]?.moreImages, moreImages);
     assert.equal(s.undo().kind, "written");
     assert.deepEqual(f.format4ToDocument(s), source);
+  } finally { s.doc.destroy(); }
+});
+
+test("standalone and Format 3 archives retain real beats, reserved IDs and scene positions", () => {
+  const source = migrateRows({ schema: 2, sections: records.sections, rows: [
+    { id: "A", audioText: alpha, visualText: "lamp", imageRef: image }, { id: "B", audioText: "live" },
+  ] });
+  archiveAt(source, 0);
+  const old = open(convertJoinHead(seed(source)).state);
+  try {
+    assert.equal(archivedBeats(old.document()).length, 1);
+    for (const [state, expected] of [
+      [f.documentToFormat4(source, cells), source],
+      [f.upgradeNativeToFormat4(old.encodeState()), old.document()],
+    ] as const) {
+      const s = f.createFormat4Session(state);
+      try {
+        assert.deepEqual(f.format4ToDocument(s), expected);
+        assert.doesNotMatch(String(s.roots.meta.get("extra")), /archivedBeats/);
+        assert.equal(s.roots.fields.get("b:A/archived"), true);
+        assert.ok(s.order.winner.has("b:A"));
+        assert.ok(s.spans.get("A").length);
+        assert.equal(s.roots.visuals.get("A")?.toString(), "lamp");
+        assert.equal(f.readSingleBeat(s, "A"), null);
+        assert.equal(f.commentAnchor(s, "c1"), null);
+        assert.equal(f.createBeat(s, "A"), false);
+        assert.equal(f.moveBlocks(s, ["A"], null), false);
+        assert.equal(f.moveBlocks(s, ["B"], "A"), false);
+      } finally { s.doc.destroy(); }
+    }
+  } finally { old.close(); }
+});
+
+test("independent archives merge and visible neighbors join across them", () => {
+  const source = migrateRows({ rows: ["A", "B", "C", "D"].map(id => ({ id, audioText: id })) });
+  const [a, b] = pair(f.documentToFormat4(source, cells));
+  try {
+    a.roots.fields.set("b:B/archived", true);
+    b.roots.fields.set("b:C/archived", true);
+    assert.deepEqual(sync(a, b).map(row => row.id), ["A", "D"]);
+    archiveAt(source, 1);
+    archiveAt(source, 1);
+    for (const s of [a, b]) assert.deepEqual(f.format4ToDocument(s), source);
+    assert.ok(f.joinBeats(a, "A", "D"));
+    assert.equal(sync(a, b)[0]?.audioText, "AD");
+    assert.deepEqual(archivedBeats(f.format4ToDocument(b)).map(row => row.audioText), ["B", "C"]);
+  } finally { a.doc.destroy(); b.doc.destroy(); }
+});
+
+test("picture rename and link addition merge on the same slot", () => {
+  const source = migrateRows({ rows: [{ id: "A", imageRef: image, imageName: "before" }] });
+  const [a, b] = pair(f.documentToFormat4(source, cells));
+  try {
+    const key = a.gallery("A")[0]?.key;
+    assert.ok(key);
+    const link = { name: "notes.pdf", size: 42 };
+    a.roots.fields.set(key + "/name", "after");
+    writeGalleryLink(b.roots.fields, key, 0, link);
+    sync(a, b);
+    for (const s of [a, b]) assert.deepEqual(f.format4ToDocument(s).rows[0],
+      { ...source.rows[0], imageName: "after", imageLinks: [link] });
+  } finally { a.doc.destroy(); b.doc.destroy(); }
+});
+
+test("concurrent B-roll prop additions survive projection and conversion", () => {
+  const source = migrateRows({ rows: [{ id: "A" }], brollShots: [{ id: "bs1", name: "Wide", props: [] }] });
+  const [a, b] = pair(f.documentToFormat4(source, cells));
+  try {
+    const props = [{ id: "t_desk", name: "desk" }, { id: "t_lamp", name: "lamp" }];
+    for (const [s, prop] of [[a, props[0]], [b, props[1]]] as const) {
+      const map = s.roots.shots.get("bs1")?.get("props");
+      assert.ok(map instanceof Y.Map && prop);
+      map.set(prop.id, newNativeShotProp(prop, null));
+    }
+    sync(a, b);
+    const doc = f.format4ToDocument(a);
+    assert.deepEqual(doc.brollShots[0]?.props, props);
+    assert.deepEqual(f.format4ToDocument(b), doc);
+    const copy = f.createFormat4Session(f.documentToFormat4(doc, cells));
+    try { assert.deepEqual(f.format4ToDocument(copy), doc); }
+    finally { copy.doc.destroy(); }
+  } finally { a.doc.destroy(); b.doc.destroy(); }
+});
+
+test("a comment marked in both cells anchors to the visual first", () => {
+  const source = migrateRows({ schema: 2, comments: records.comments, rows: [{ id: "A", audioText: alpha, visualText: alpha }] });
+  const s = f.createFormat4Session(f.documentToFormat4(source, cells));
+  try {
+    assert.deepEqual(f.commentAnchor(s, "c1"), { id: "A", field: "visual", offset: 0 });
+    assert.equal(f.format4ToDocument(s).comments[0]?.field, "visualText");
   } finally { s.doc.destroy(); }
 });

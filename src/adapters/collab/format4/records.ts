@@ -1,3 +1,5 @@
+import { normalizeBrollProps } from "../../../core/document/broll.ts";
+import { NATIVE_SHOT_PROPS, nativeShotPropEntries, newNativeShotProps } from "../native/shot-props.ts";
 import { sharedPackagingKey } from "../../../core/collab/projection/packaging.ts";
 import { registryKey } from "../../../core/document/tags.ts";
 import type { DocumentShape, DocumentReply } from "../../../core/document/validated.ts";
@@ -28,7 +30,11 @@ export function writeRecords(roots: Format4Roots, source: DocumentShape) {
     return record;
   }
   source.people.forEach((person, i) => put(roots.people, identity(person.id), i, person));
-  source.brollShots.forEach((shot, i) => put(roots.shots, identity(shot.id), i, shot));
+  source.brollShots.forEach(({ props, ...shot }, i) => {
+    const record = put(roots.shots, identity(shot.id), i, shot);
+    record.set(NATIVE_SHOT_PROPS, newNativeShotProps(normalizeBrollProps(props, [])));
+    if (props === undefined) record.set("omitEmptyProps", true);
+  });
   source.productionTags.forEach((tag, i) => {
     if (!tag) throw new Error("Invalid production tag");
     const id = identity(tag.id);
@@ -87,7 +93,11 @@ export function readRecords(roots: Format4Roots) {
     comments,
     people: list(roots.people) as DocumentShape["people"],
     productionTags: list(roots.tags) as DocumentShape["productionTags"],
-    brollShots: list(roots.shots),
+    brollShots: ordered(roots.shots).map(([id, record]) => {
+      const map = record.get(NATIVE_SHOT_PROPS) as Format4Map<unknown>;
+      const props = nativeShotPropEntries(map).filter(entry => !entry.removed).map(entry => entry.prop);
+      return { id, ...fields(record), ...(props.length || !record.get("omitEmptyProps") ? { props } : {}) };
+    }),
     ...(packaging ? { packaging } : {}),
   };
 }
