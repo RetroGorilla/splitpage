@@ -1,3 +1,4 @@
+import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -28,7 +29,7 @@ async function enterJoined(t, first, second, visuals = ["", ""], glue = " ") {
   adoptReplacement(migrateRows({ title: "Script", rows: [
     { id: "r1", audioText: first, visualText: visuals[0] }, { id: "r2", audioText: second, visualText: visuals[1] }
   ] }));
-  assert.deepEqual(await hook.enter(), { ok: true });
+  assert.deepEqual(await hook.enterFrom(legacyNativeState()), { ok: true });
   t.after(() => {
     if (!sharedSession() || hook.leave().ok) return;
     forceLeaveSharedSession();

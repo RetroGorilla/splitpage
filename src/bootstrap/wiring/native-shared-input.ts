@@ -119,7 +119,7 @@ interface Draft {
   readonly cell: Element;
   readonly surface: NativeTextSurface;
   readonly field: "audioText" | "visualText" | "title";
-  readonly range: NativeTextRange | null;
+  range: NativeTextRange | null;
   readonly deletion: { readonly direction: -1 | 1; readonly at: number } | null;
   readonly before: NativeUndoSelectionInput | null;
   readonly after: NativeTextRange | null;
@@ -944,6 +944,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         restore(buffered);
         publish();
         if (removed === "discarded") session.refuse(NATIVE_REMOVED_TYPING);
+        else if (selection && native.usesInlineJoins() && !native.hasBeatMarker(buffered.beat)) session.refuse(STALE);
         return null;
       }
       draft = null;
@@ -989,7 +990,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
 
   function settleLeave(): string | null {
     if (stopped !== "missing" || !draft?.composition || draft.composing || uncertain || !draft.range || draft.field === "title") return finish();
-    const { beat, field, range, selection: { from, to } } = draft;
+    const { beat, field, selection: { from, to } } = draft;
+    const range = draft.compositionCaret?.range() ?? draft.range;
     const visual = field === "visualText";
     if (range.target.beat !== beat || range.target.cell !== (visual ? "visual" : "narration")) return stopped;
     const original = documentReader.read(doc => doc?.rows.find(row => row.id === beat)?.[field]);
@@ -1004,6 +1006,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       resolved.head.target.cell !== range.target.cell || resolved.anchor.offset !== start.offset ||
       resolved.head.offset !== end.offset) return stopped;
     const buffered = draft;
+    buffered.range = range;
     stopped = null;
     try {
       return finish(undefined, true, true);

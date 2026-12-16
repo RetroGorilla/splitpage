@@ -4,6 +4,7 @@ import { createDesktopNativeLocalStore, noteDesktopSharedScript } from "../../ad
 import type { NativeInvitationStage, NativeLocalStoreOpen, NativeLocalStoreReceipt } from "../../adapters/collab/native/local-store.ts";
 import { applyNativePeerUpdate } from "../../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
+import { openFormat4Relay } from "../../adapters/collab/format4/relay.ts";
 import { openNativeRelay } from "../../adapters/collab/native/relay.ts";
 import { fileDelivery } from "./ports/files.ts";
 import { sharedPresence } from "./ports/presence.ts";
@@ -344,26 +345,53 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       signal?.throwIfAborted();
       if (resuming && record === null) return RETAINED_SHARED_COPY_UNAVAILABLE;
       discardNewCopy = !replica.restored && record === null && !!(entry.created || entry.invitation);
-      if (entry.created) {
-        if (replica.restored || !applyNativePeerUpdate(replica.session, entry.created.state) || !replica.session.isStoredScript()) {
+      if (resuming && record && entry.relayUrl && replica.session.ydoc.getMap("meta").get("format") === 3) {
+        // why: replace a covered copy before the editor binds to its Yjs document. Offline copies still open locally.
+        const timeout = AbortSignal.timeout(5000);
+        const preloadSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+        const seed = await readInvitationSeed(entry.relayUrl, entry.script, record.token, preloadSignal).catch(() => null);
+        signal?.throwIfAborted();
+        if (seed && replica.seed(seed.state)) {
+          nativeStoreSession(replica.session)?.rememberRestore(seed.lastRestore ?? 0);
+          if ((await replica.flush()).kind !== "stored" || replica.hasUnstoredChanges()) return SHARED_ENTER_FAILED;
+        }
+      } else if (entry.created) {
+        if (replica.restored || !replica.seed(entry.created.state) || !replica.session.isStoredScript()) {
           return SHARED_ENTER_FAILED;
         }
         if ((await replica.flush()).kind !== "stored" || replica.hasUnstoredChanges()) return SHARED_ENTER_FAILED;
         await membership.join(entry.created.membership);
         current = entry.created.membership;
       } else if (entry.invitation) {
-        const { token, guestLinkToken } = entry.invitation;
+        let keepOwner = replica.restored && record?.role === "owner" && !entry.invitation.accountLevel;
+        let token = keepOwner && record ? record.token : entry.invitation.token;
+        const { guestLinkToken } = entry.invitation;
         let readOnly = entry.invitation.readOnly === true;
         if (entry.relayUrl) {
-          const seed = state ? { ...entry.invitation, state }
-            : await readInvitationSeed(entry.relayUrl, entry.script, token, signal);
+          let seed: NativeInvitationSeed;
+          try {
+            seed = state && !keepOwner ? { ...entry.invitation, state }
+              : await readInvitationSeed(entry.relayUrl, entry.script, token, signal);
+          } catch (error) {
+            if (!keepOwner || !(error instanceof InvitationSnapshotError) ||
+                !["access-removed", "invitation-revoked", "permission-denied", "unauthorized"].includes(error.reason)) throw error;
+            signal?.throwIfAborted();
+            keepOwner = false;
+            token = entry.invitation.token;
+            seed = await readInvitationSeed(entry.relayUrl, entry.script, token, signal);
+          }
           state = seed.state;
           readOnly = seed.readOnly === true;
+          let converting = false;
           const preview = openNativeSession({ kind: "stored-script", state }, { actor: ports.editor(), sanitize: sanitizeHtml });
           try {
             const remote = preview.ydoc.getMap("meta"), local = replica.session.ydoc.getMap("meta");
-            const compatible = remote.get("format") === local.get("format") &&
-              remote.get("joinGeneration") === local.get("joinGeneration");
+            const generation = remote.get("format") === 4 ? "generation" : "joinGeneration";
+            const compatible = remote.get("format") === local.get("format") && remote.get(generation) === local.get(generation);
+            converting = replica.restored && remote.get("format") === 4 && local.get("format") !== 4;
+            if (replica.restored && !compatible && !converting && (remote.get("format") === 4 || local.get("format") === 4)) {
+              return SHARED_ENTER_FAILED;
+            }
             if (replica.restored && compatible && !applyNativePeerUpdate(preview, replica.session.encodeState())) {
               return SHARED_ENTER_FAILED;
             }
@@ -373,8 +401,11 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             if (pictureProblem) return pictureProblem;
           } finally { pictures?.stop(); pictures = undefined; preview.close(); }
           signal?.throwIfAborted();
-          if (!replica.restored) {
-            if (!applyNativePeerUpdate(replica.session, state)) return SHARED_ENTER_FAILED;
+          if (!replica.restored || converting) {
+            if (!replica.seed(state)) {
+              if (converting) notices.show("This device has a different copy. Save a separate copy before rejoining.", "warn");
+              return SHARED_ENTER_FAILED;
+            }
             // why: a relay can upgrade before live sync, so a legacy seed has no acknowledged restore.
             nativeStoreSession(replica.session)?.rememberRestore(seed.lastRestore ?? 0);
           }
@@ -384,11 +415,15 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           signal?.throwIfAborted();
         }
         if (preparePicturesOnCopy) {
-          if (!replica.restored && (!state || !applyNativePeerUpdate(replica.session, state))) return SHARED_ENTER_FAILED;
+          if (!replica.restored && (!state || !replica.seed(state))) return SHARED_ENTER_FAILED;
           if (!replica.session.isStoredScript()) return SHARED_ENTER_FAILED;
-          stopConnection = entry.connect?.(replica, entry.invitation.token);
+          stopConnection = entry.connect?.(replica, token);
           const pictureProblem = await hydrate(replica, token, readOnly);
           if (pictureProblem) return pictureProblem;
+        }
+        if (keepOwner && record) {
+          prepared.membership = record;
+          return null;
         }
         const role = readOnly ? "viewer" : entry.invitation.accountLevel === "owner" ? "owner" : "guest";
         const invited: NativeMembershipRecord = { role, token, ...(guestLinkToken && { guestLinkToken }),
@@ -399,7 +434,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         } else if (cancellation) {
           return SHARED_ENTER_FAILED;
         } else {
-          if (!replica.restored && (!state || !applyNativePeerUpdate(replica.session, state))) return SHARED_ENTER_FAILED;
+          if (!replica.restored && !pictureOrigin && (!state || !replica.seed(state))) return SHARED_ENTER_FAILED;
           if (!replica.session.isStoredScript()) return SHARED_ENTER_FAILED;
           await membership.join(invited);
         }
@@ -435,7 +470,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       const { token } = membership;
       const readOnly = () => membership?.role === "viewer";
       if (staged && entry.invitation && !replica.restored && !pictureOrigin &&
-          (!state || !applyNativePeerUpdate(replica.session, state) || !replica.session.isStoredScript())) {
+          (!state || !replica.seed(state) || !replica.session.isStoredScript())) {
         throw new Error("The invitation did not contain a shared script.");
       }
       let docWriteError: CollaborationLocalWriteError | null = null;
@@ -543,7 +578,8 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       const connect = () => {
         if (entry.relayUrl && pictureBinding) {
           let presence: ReturnType<ReturnType<typeof sharedPresence>["bind"]> | undefined;
-          const relay = openNativeRelay(replica.session, {
+          const openRelay = replica.session.ydoc.getMap("meta").get("format") === 4 ? openFormat4Relay : openNativeRelay;
+          const relay = openRelay(replica.session, {
             url: entry.relayUrl, name: entry.script, token, readOnly: readOnly(), reopen: replica.reopen,
             sessionOptions: { actor: ports.editor(), sanitize: sanitizeHtml, noticeJournal: true },
             async saveJoinRecovery(file) {
@@ -684,7 +720,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           async signal => {
             if (!liveRelay) throw new Error("Shared version history needs a connection.");
             return liveRelay.readHistoryBase(signal);
-          })
+          }, replica.session.ydoc.getMap("meta").get("format") === 4)
         : null;
       let stopHistory: (() => void) | undefined;
       const desktopHandoff = !desktop && pictureOrigin === window.location.origin ? desktopHandoffHref(entry) : null;

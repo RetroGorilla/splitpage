@@ -38,7 +38,7 @@ function splitLostText(mine: NativeSavedBeat, merged: NativeReadBeat): boolean {
   return matched !== wanted.length;
 }
 
-export function compareNativeOfflineNotice(edits: readonly NativePendingEdit[], reader: NativeScriptReader): readonly NativeOfflineClash[] {
+export function compareNativeOfflineNotice(edits: readonly NativePendingEdit[], reader: Pick<NativeScriptReader, "noticeBeat" | "rankedOrder">): readonly NativeOfflineClash[] {
   const pending = edits.filter(entry => entry.peer || entry.periods?.peer);
   if (!pending.length) return [];
   const order = reader.rankedOrder(), positions = new Map(order.map(({ id, kind }, index) => [kind + ":" + id, index]));

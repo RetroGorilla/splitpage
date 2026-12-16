@@ -8,7 +8,7 @@ import { returningJoinCopy, validateJoinedSeed } from "./convert-joins.ts";
 import { galleryReturnStatus } from "./convert-gallery.ts";
 import { applyNativePeerUpdate } from "./peer-update.ts";
 import { openNativeSession } from "./session.ts";
-import type { NativeSessionChange, NativeSessionOptions } from "./session.ts";
+import type { NativeSessionChange, NativeSessionOptions } from "./editing-session.ts";
 import { InvitationSnapshotError, readInvitationSnapshot } from "./invitation-snapshot.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
 import { bindNativePresence } from "./presence.ts";
@@ -28,9 +28,9 @@ export interface NativeRelayStatus {
   readonly serverSaved: boolean;
 }
 
-export type NativeRelayEvent =
+export type NativeRelayEvent<S = Session> =
   | { readonly kind: "status"; readonly status: NativeRelayStatus }
-  | { readonly kind: "session-replaced"; readonly session: Session; readonly undoHistory: "fresh" }
+  | { readonly kind: "session-replaced"; readonly session: S; readonly undoHistory: "fresh" }
   | { readonly kind: "session-reopen-failed"; readonly error: unknown }
   | { readonly kind: "authentication-failed"; readonly reason: string }
   | { readonly kind: "temporary-refusal"; readonly reason: string }
@@ -40,20 +40,20 @@ export type NativeRelayEvent =
   | { readonly kind: "restored"; readonly beforeSequence: number }
   | { readonly kind: "synced" };
 
-export interface NativeRelayOptions {
+export interface NativeRelayOptions<S = Session> {
   readonly url: string;
   readonly name: string;
   readonly token: string;
   readonly readOnly?: boolean;
   readonly sessionOptions: NativeSessionOptions;
   readonly saveJoinRecovery?: (file: string) => Promise<boolean>;
-  readonly onEvent: (event: NativeRelayEvent) => void;
-  readonly reopen?: (failed: Session) => Promise<Session>;
+  readonly onEvent: (event: NativeRelayEvent<S>) => void;
+  readonly reopen?: (failed: S) => Promise<S>;
   readonly now?: () => number;
   readonly onPresence?: (peers: readonly PresencePeer[]) => void;
   readonly pictureEvidence?: {
-    readonly reconnect: (session: Session) => void;
-    readonly confirmed: (session: Session) => boolean;
+    readonly reconnect: (session: S) => void;
+    readonly confirmed: (session: S) => boolean;
   };
 }
 
@@ -69,16 +69,25 @@ const TEMPORARY_REFUSALS = new Set([
   "rate-limited"
 ]);
 
-export function openNativeRelay(session: Session, { url, name, token, readOnly = false, sessionOptions, onEvent, reopen, onPresence,
-  pictureEvidence, saveJoinRecovery, now = () => performance.now() }: NativeRelayOptions) {
+export function openNativeRelay(session: Session, options: NativeRelayOptions) {
+  const replica = nativeStoreSession(session);
+  if (replica && options.reopen !== replica.reopen) throw new Error("A store-backed relay requires its store's reopen function.");
+  return openEditingRelay<Session>(session, options, openNativeSession, replica);
+}
+
+type RelaySession = Omit<Session, "commands">;
+
+export function openEditingRelay<S extends RelaySession>(session: S, { url, name, token, readOnly = false, sessionOptions, onEvent, reopen, onPresence,
+  pictureEvidence, saveJoinRecovery, now = () => performance.now() }: NativeRelayOptions<S>,
+  restore: (source: { kind: "state"; state: Uint8Array }, options: NativeSessionOptions) => S,
+  replica?: Pick<NonNullable<ReturnType<typeof nativeStoreSession>>, "restoreBaseline" | "rememberRestore">
+) {
   if (session.isClosingOrClosed()) throw new Error("Cannot open a relay for a closing or closed session.");
-  function checkJoinSupport(copy: Session) {
+  function checkJoinSupport(copy: S) {
     const meta = copy.ydoc.getMap("meta");
     if (meta.get("format") !== NATIVE_JOIN_FORMAT) return;
     if (!saveJoinRecovery || !joinGeneration(meta.get("joinGeneration"))) throw new Error("Upgraded join copies are offline only without recovery support and a conversion ID.");
   }
-  const replica = nativeStoreSession(session);
-  if (replica && reopen !== replica.reopen) throw new Error("A store-backed relay requires its store's reopen function.");
   const initialStatus: NativeRelayStatus = Object.freeze({ connected: false, firstSyncDone: false, pendingChangeCount: 0, serverSaved: false });
   let current = session, status = initialStatus;
   let closing = false;
@@ -104,7 +113,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
   let sendPresence: ((profile: PresenceProfile) => void) | undefined;
   let provider = attach(current);
 
-  function emit(event: NativeRelayEvent): void {
+  function emit(event: NativeRelayEvent<S>): void {
     // why: provider callbacks can run inside Yjs transactions
     const generation = credentialGeneration;
     queueMicrotask(() => {
@@ -124,7 +133,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     if (status.serverSaved !== serverSaved) updateStatus({ serverSaved });
   }
 
-  function attach(target: Session): StateFirstProvider {
+  function attach(target: S): StateFirstProvider {
     checkJoinSupport(target);
     let restarts = 0;
     let downloadStarted: number | null = null;
@@ -341,7 +350,13 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     };
     const format = target.ydoc.getMap("meta").get("format");
     providerUrl.searchParams.delete("joins");
-    if (format === NATIVE_JOIN_FORMAT) {
+    providerUrl.searchParams.delete("generation");
+    if (format === 4) {
+      const generation = joinGeneration(target.ydoc.getMap("meta").get("generation"));
+      if (!generation) throw new Error("Missing Format 4 generation");
+      providerUrl.searchParams.set("gallery", "4");
+      providerUrl.searchParams.set("generation", generation);
+    } else if (format === NATIVE_JOIN_FORMAT) {
       providerUrl.searchParams.set("gallery", "3");
       providerUrl.searchParams.set("joins", String(target.ydoc.getMap("meta").get("joinGeneration")));
     } else providerUrl.searchParams.set("gallery", format === 2 ? "2" : format === 1 ? "1" : "empty");
@@ -435,7 +450,12 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       },
       onAuthenticationFailed({ reason }) {
         if (publicationStopped) return;
-        if (format !== NATIVE_JOIN_FORMAT && (reason === "gallery-upgrade" && format !== 2 ||
+        if (reason === "format4-upgrade") {
+          stopPermanently();
+          emit({ kind: "join-recovery", message: "This script was upgraded. This device copy is offline. Reopen this script to reconnect. If needed, save a separate copy to keep your local work." });
+          return;
+        }
+        if (format !== 4 && format !== NATIVE_JOIN_FORMAT && (reason === "gallery-upgrade" && format !== 2 ||
             reason === "join-upgrade" && saveJoinRecovery)) {
           stopPermanently();
           if (reason === "join-upgrade") emit({ kind: "status", status });
@@ -553,15 +573,15 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
       void reopenStored(current, reopen);
     } else {
       const savedJournal = current.pendingEdits?.data();
-      replace(openNativeSession(
+      replace(restore(
         { kind: "state", state: change.state },
         savedJournal ? { ...sessionOptions, noticeJournal: savedJournal } : sessionOptions
       ));
     }
   }
 
-  async function reopenStored(failed: Session, open: NonNullable<NativeRelayOptions["reopen"]>): Promise<void> {
-    let replacement: Session | undefined;
+  async function reopenStored(failed: S, open: NonNullable<NativeRelayOptions<S>["reopen"]>): Promise<void> {
+    let replacement: S | undefined;
     try {
       replacement = await open(failed);
       replace(replacement);
@@ -572,7 +592,7 @@ export function openNativeRelay(session: Session, { url, name, token, readOnly =
     }
   }
 
-  function replace(session: Session): void {
+  function replace(session: S): void {
     if (closing) { session.close(); return; }
     current = session;
     updateStatus(initialStatus);

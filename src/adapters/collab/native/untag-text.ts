@@ -7,7 +7,7 @@ import { tagIds, tagNameOf } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { nativeCellView, nativeItemLength, nativeMarkName } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeEditingScript } from "./script.ts";
 import { nativeBeatCells } from "./text-commands.ts";
 
 export interface NativeUntagText {
@@ -56,7 +56,7 @@ function clearedCues(items: readonly NativeDeltaItem[], sounds: readonly string[
 
 // why: as removing a tag in an unshared script, every application of the named items is cleared where the row holds
 // one, and a Music/SFX item's cue lines lose their cue in either column; no other tag's application is written
-export function planNativeUntagText(script: NativeScript, tags: readonly TagName[]): NativeUntagText {
+export function planNativeUntagText(script: NativeEditingScript, tags: readonly TagName[]): NativeUntagText {
   const held = itemTest(tags), writes: (() => void)[] = [], rows = new Set<string>();
   const sounds = tags.filter(tag => tag.cat === "sound").map(tag => normalizeTagName(tag.name));
   for (const row of script.reader.rows()) {

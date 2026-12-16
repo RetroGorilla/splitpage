@@ -132,7 +132,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     try {
       Y.applyUpdate(doc, state);
       const meta = doc.getMap("meta");
-      const saved = { format: meta.get("format"), generation: joinGeneration(meta.get("joinGeneration")) };
+      const format = meta.get("format");
+      const saved = { format, generation: joinGeneration(meta.get(format === 4 ? "generation" : "joinGeneration")) };
       if (saved.format !== undefined) scriptFormats.set(script, saved);
       return saved;
     } finally { doc.destroy(); }
@@ -437,7 +438,16 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       const gallery = requestParameters.getAll("gallery").join(",");
       const { format, generation } = savedFormat(documentName);
       const requested = requestParameters.getAll("joins");
-      if (format === 3) {
+      const generations = requestParameters.getAll("generation");
+      if (format === 4) {
+        if (!generation || requested.length && gallery !== "3") throw { reason: "unsupported-version" };
+        if (!generations.length && (gallery === "1" || gallery === "2" || gallery === "empty" ||
+            gallery === "3" && requested.length === 1 && joinGeneration(requested[0]))) throw { reason: "format4-upgrade" };
+        if (gallery === "read" ? generations.length : gallery !== "4" || generations.length !== 1 || generations[0] !== generation) {
+          throw { reason: "unsupported-version" };
+        }
+      } else if (generations.length || gallery === "4") throw { reason: "unsupported-version" };
+      else if (format === 3) {
         if (!generation || gallery !== "3" && requested.length) throw { reason: "unsupported-version" };
         if (gallery === "1" || gallery === "2" || gallery === "empty") throw { reason: "join-upgrade" };
         if (gallery !== "read" && (gallery !== "3" || requested.length !== 1 || requested[0] !== generation)) {

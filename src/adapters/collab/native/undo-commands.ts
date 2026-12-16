@@ -2,7 +2,7 @@ import * as Y from "yjs";
 import { nativeBrollUndoFilter } from "./broll-claims.ts";
 import { nativeTagEntryUndoFilter } from "./registry-commands.ts";
 import { observeNativePress, withNativeCommand } from "./script.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeScript, NativeEditingScript } from "./script.ts";
 import { nativeAvailability, resolveNativeUndoSelection, snapshotNativeUndoAnchor } from "./text-commands.ts";
 import type { NativeRefusal, NativeUndoAnchor, NativeUndoSelection, NativeUndoSelectionInput } from "./text-commands.ts";
 
@@ -18,6 +18,7 @@ interface SelectionCapture {
 }
 
 export type NativeUndoOutcome =
+  | { readonly kind: "skipped"; readonly reason: "peer-modified" }
   | {
     readonly kind: "written";
     readonly entry: number | null;
@@ -43,6 +44,12 @@ export function openNativeUndo(script: NativeScript) {
     captureTimeout: Infinity,
     deleteFilter: item => allowsBrollUndo(item) && allowsTagUndo(item)
   });
+  return openEditingUndo(script, manager, direction => manager[direction]());
+}
+
+export function openEditingUndo(
+  script: NativeEditingScript, manager: Y.UndoManager, take: (direction: "undo" | "redo") => NativeUndoItem | null | Extract<NativeUndoOutcome, { kind: "skipped" }>
+) {
   const entries = new WeakMap<NativeUndoItem, number>();
   const selectionKey = Symbol();
   let disposed = false;
@@ -115,7 +122,8 @@ export function openNativeUndo(script: NativeScript) {
     const inverses = direction === "undo" ? manager.redoStack : manager.undoStack;
     const depth = inverses.length;
     // why: Yjs must finish the transaction while its undoing or redoing flag is still set
-    const { result: item, changed } = observeNativePress(script, manager, () => manager[direction]());
+    const { result: item, changed } = observeNativePress(script, manager, () => take(direction));
+    if (item && "kind" in item) return item;
     // why: Yjs pops a step that no longer changes anything and moves on without saying so; the steps it took off
     // beyond the one it returns are those spent steps
     const spent = !disposed && waiting - steps.length > (item ? 1 : 0) ? SPENT : null;

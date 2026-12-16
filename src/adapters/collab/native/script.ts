@@ -1,4 +1,5 @@
 import type * as Y from "yjs";
+import type { NativeDeltaItem } from "./inline.ts";
 import type { GalleryJoinRefusal } from "../../../core/document/gallery.ts";
 import { NativeScriptReader } from "./reader.ts";
 import type { NativeWatch } from "./reader.ts";
@@ -22,6 +23,32 @@ export interface NativeScript {
   readonly sizeRefusal?: (adds?: boolean) => "full" | null;
   readonly prepareWrite?: () => void;
 }
+
+export interface StrandEditingScript extends Omit<NativeScript, "roots" | "reader" | "origin"> {
+  readonly origin: string;
+  readonly roots: Pick<NativeRoots, "meta" | "visuals" | "comments" | "replies" | "people" | "tags" | "tagKeys" |
+    "shots" | "packaging" | "edited">;
+  readonly reader: Pick<NativeScriptReader, "isClosed" | "document" | "rows" | "row" | "tagGroup" | "brollClaims" |
+    "commentAnchor" | "hasBeatMarker" | "rowMembers" | "projectedCaret" | "projectedSeams" | "narrationCaret" |
+    "visualCaret" | "visualPoint" | "narrationOffset" | "narrationOwner" | "visualOwner" | "joinedNarrationNeighbor" |
+    "showsHeading" | "narrationPieces" | "visualItems" | "shotAlternatives" | "pictureReferences" | "noticeBeat" |
+    "historyBeat" | "refreshNotice" | "outline" | "rankedOrder" | "narrationPaint"> & {
+    readonly beatBoundary: (id: string) => boolean;
+    readonly visualCells: (id: string) => readonly NativeEditingCell[];
+  };
+  readonly isStoredScript: () => boolean;
+  readonly removedBeat: (id: string) => boolean;
+  readonly strandCells: (beat: string, cell: "narration" | "visual" | "name") => NativeEditingCell[];
+}
+
+export interface NativeEditingCell {
+  readonly text: Y.Text;
+  readonly start: number;
+  readonly end: number;
+  readonly items: readonly NativeDeltaItem[];
+}
+
+export type NativeEditingScript = NativeScript | StrandEditingScript;
 
 interface PressObservation { readonly origin: object; changed: boolean }
 
@@ -71,19 +98,19 @@ function documentState(doc: Y.Doc): DocumentState {
   return state;
 }
 
-export function withNativeCommand<T>(script: NativeScript, run: () => T): T {
+export function withNativeCommand<T>(script: NativeEditingScript, run: () => T): T {
   const state = documentState(script.doc);
   state.commanding = true;
   try { return run(); } finally { state.commanding = false; }
 }
 
-export function beforeNativeWrite(script: NativeScript, capture: () => void): () => void {
+export function beforeNativeWrite(script: NativeEditingScript, capture: () => void): () => void {
   const { beforeWrite } = documentState(script.doc);
   beforeWrite.add(capture);
   return () => { beforeWrite.delete(capture); };
 }
 
-export function observeNativePress<T>(script: NativeScript, origin: object, run: () => T): { result: T; changed: boolean } {
+export function observeNativePress<T>(script: NativeEditingScript, origin: object, run: () => T): { result: T; changed: boolean } {
   const state = documentState(script.doc), press = { origin, changed: false };
   state.press = press;
   try {
@@ -92,7 +119,7 @@ export function observeNativePress<T>(script: NativeScript, origin: object, run:
   } finally { state.press = null; }
 }
 
-export function transactNativeCommand<T>(script: NativeScript, run: (transaction: Y.Transaction) => T, origin: unknown = script.origin): T {
+export function transactNativeCommand<T>(script: NativeEditingScript, run: (transaction: Y.Transaction) => T, origin: unknown = script.origin): T {
   return withNativeCommand(script, () => {
     script.prepareWrite?.();
     return script.doc.transact(run, origin);
@@ -100,7 +127,7 @@ export function transactNativeCommand<T>(script: NativeScript, run: (transaction
 }
 
 export function transactPreparedNativeCommand<Input, Result>(
-  script: NativeScript,
+  script: NativeEditingScript,
   prepare: () => Input,
   write: (input: Input, transaction: Y.Transaction) => Result,
   refuse: (reason: "full" | "closed") => Result,
@@ -118,10 +145,15 @@ export function transactPreparedNativeCommand<Input, Result>(
   });
 }
 
-export function throwNativeFailures(script: NativeScript): void {
+export function throwNativeFailures(script: NativeEditingScript): void {
   const failures = DOCUMENTS.get(script.doc)?.failures.splice(0) ?? [];
   if (failures.length === 1) throw failures[0];
   if (failures.length) throw new AggregateError(failures, "Callbacks of the shared script failed");
+}
+
+export function nativeBusy(doc: Y.Doc): boolean {
+  const state = documentState(doc);
+  return state.commanding || (state.open && !state.destroyed);
 }
 
 export function nativeCallbackGuard(doc: Y.Doc): NativeScript["guardSharedCallback"] {
@@ -153,6 +185,6 @@ export function openNativeScript(doc: Y.Doc): NativeScript {
   });
 }
 
-export function closeNativeScript(script: NativeScript): void {
+export function closeNativeScript(script: NativeEditingScript): void {
   script.close();
 }

@@ -20,8 +20,10 @@ key ctrl KeyZ
 wait row().audioText==='abc / def' && agree()
 eval select(audio(),4,4)
 press X
-expect audio().textContent==='abc / def' && row().audioText==='abc / def' && agree()
-expect getSelection().isCollapsed && getSelection().anchorOffset===4
+wait audio().textContent==='abc X/ def' && row().audioText==='abc X/ def' && agree()
+expect getSelection().isCollapsed && getSelection().anchorOffset===5
+key ctrl KeyZ
+wait audio().textContent==='abc / def' && row().audioText==='abc / def' && agree()
 eval select(audio(),6,6)
 press Y
 wait row().audioText==='abc / Ydef' && agree()
@@ -62,8 +64,10 @@ key ctrl KeyY
 wait row().audioText==='abc  def' && agree()
 expect W.selection().anchor.offset===4 && W.selection().head.offset===4
 press X
-expect document.querySelector('#writer-doc .wr-beat[data-id="a"]').textContent.replace(/\u00a0/g,' ')==='abc  def' && row().audioText==='abc  def' && agree()
-expect W.selection().anchor.offset===4 && W.selection().head.offset===4
+wait document.querySelector('#writer-doc .wr-beat[data-id="a"]').textContent.replace(/\u00a0/g,' ')==='abc X def' && row().audioText==='abc X def' && agree()
+expect W.selection().anchor.offset===5 && W.selection().head.offset===5
+key ctrl KeyZ
+wait document.querySelector('#writer-doc .wr-beat[data-id="a"]').textContent.replace(/\u00a0/g,' ')==='abc  def' && row().audioText==='abc  def' && agree()
 eval W.place({anchor:{kind:'beat',rowId:'a',offset:5},head:{kind:'beat',rowId:'a',offset:5}});document.dispatchEvent(new Event('selectionchange'));true
 press Y
 wait row().audioText==='abc  Ydef' && agree()

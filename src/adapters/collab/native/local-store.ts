@@ -2,8 +2,10 @@ import * as Y from "yjs";
 import type { NativeMembershipRecord, NativeReplicaEntry } from "../../../../shared/native-replica.d.ts";
 import { encodeNativePendingEdits, readNativeReplicaJournal } from "./pending-edits.ts";
 import type { NativePendingEditsData } from "./pending-edits.ts";
+import { returningNativeCopyToFormat4 } from "../format4/upgrade.ts";
 import { nativeCallbackGuard } from "./script.ts";
-import { openNativeSession, type NativeSessionOptions } from "./session.ts";
+import { openNativeSession } from "./session.ts";
+import type { NativeSessionOptions } from "./editing-session.ts";
 
 const CHECKPOINT_EVERY = 512;
 const MAX_TAIL = 4 * CHECKPOINT_EVERY;
@@ -42,6 +44,7 @@ export type NativeLocalStoreClose = NativeLocalStoreReceipt & { readonly state: 
 export type NativeLocalStoreOpen = NativeLocalStoreFailure | {
   readonly kind: "opened";
   readonly restored: boolean;
+  readonly seed: (state: Uint8Array) => boolean;
   readonly membership?: NativeReplicaMembership;
   readonly discardOnClose?: () => Promise<boolean>;
   readonly hasUnstoredChanges: () => boolean;
@@ -381,7 +384,7 @@ export async function attachNativeLocalStore(
     discard?.resolve(discarded);
   }
 
-  function bind(): void {
+  function bind() {
     (storeSessions ??= new WeakMap()).set(session, {
       reopen,
       restoreBaseline: () => rememberedRestore,
@@ -393,7 +396,7 @@ export async function attachNativeLocalStore(
     const updated = (bytes: Uint8Array) => guardSharedCallback(() => saveUpdate(bytes));
     const stopJournal = session.pendingEdits?.subscribe(saveJournal);
     doc.on("update", updated);
-    session.subscribe(change => {
+    const stopSession = session.subscribe(change => {
       if (change.kind !== "closed") return;
       const state = new Uint8Array(change.state);
       const savedJournal = session.pendingEdits?.data();
@@ -407,6 +410,11 @@ export async function attachNativeLocalStore(
       void finish(state, savedJournal);
     });
     disconnect = () => { cancelTimer(); doc.off("update", updated); stopJournal?.(); session.closeStopped(); };
+    return () => {
+      doc.off("update", updated);
+      stopJournal?.();
+      stopSession();
+    };
   }
 
   function reopen(failed: Session): Promise<Session> {
@@ -415,9 +423,25 @@ export async function attachNativeLocalStore(
     return handoff.promise;
   }
 
-  bind();
+  const unbindInitial = bind();
+  function seed(state: Uint8Array): boolean {
+    if (next !== generation || pending.length || stopped || session.isClosingOrClosed()) return false;
+    if (retained && returningNativeCopyToFormat4(state, session.encodeState()).kind !== "covered") return false;
+    const copy = openNativeSession({ kind: "stored-script", state }, options);
+    if (!copy.isStoredScript()) { copy.close(); return false; }
+    unbindInitial();
+    session.close();
+    session = copy;
+    bind();
+    if (retained) {
+      // why: the converted state has independent Yjs identities and must replace the old update chain atomically
+      pending.push({ kind: "entry", generation: ++next, bytes: state.slice(), checkpoint: true, journalDirty: true });
+      void flush();
+    } else saveUpdate(state);
+    return true;
+  }
   return {
-    kind: "opened", restored: retained, generation, get session() { return session; },
+    kind: "opened", restored: retained, generation, seed, get session() { return session; },
     persistent: persistent(),
     ...(membership && { membership }),
     ...(forget && { discardOnClose: () => discard?.promise ?? (released ? Promise.resolve(false) : (discard = deferred<boolean>()).promise) }),

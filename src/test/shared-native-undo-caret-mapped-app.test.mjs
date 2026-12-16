@@ -1,3 +1,4 @@
+import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -48,7 +49,7 @@ function exchange(f) {
   send(f.native, f.peer);
 }
 
-async function enter(t, rows, view = "split") {
+async function enter(t, rows, view = "split", legacy = false) {
   const writer = writerControls();
   writer.closeWriter();
   const fixture = entrySwitchFixture();
@@ -64,7 +65,7 @@ async function enter(t, rows, view = "split") {
   let native;
   const baseline = listenerInventory();
   assert.deepEqual(await enterSharedSession(ports, (script, failed) => {
-    const opened = openNativeEditor(ports, script, failed);
+    const opened = openNativeEditor(ports, script, failed, legacy ? legacyNativeState(script) : undefined);
     native = opened.native;
     return opened.backend;
   }), { ok: true });
@@ -405,8 +406,8 @@ for (const view of ["writer", "split"]) {
       land(f, [["R1", "abc<strong>d</strong>", ""]]);
     });
 
-    test(`${view}: delete inside a row the other person joins (${order}) restores the range on Undo and the seam on Redo`, async t => {
-      const f = await enter(t, [["R1", "aa"], ["R2", "a"]], view);
+    for (const legacy of [false, true]) test(`${view} ${legacy ? "legacy" : "Format 4"}: delete inside a row the other person joins (${order}) restores the range on Undo and the seam on Redo`, async t => {
+      const f = await enter(t, [["R1", "aa"], ["R2", "a"]], view, legacy);
       if (order === "peer first") {
         written(f.peer.commands.joinRow("R2", "R1", ""));
         exchange(f);
@@ -429,7 +430,7 @@ for (const view of ["writer", "split"]) {
       expectCaret(view, "R1", 2, 2);
 
       assert.deepEqual(f.notices(), []);
-      land(f, [["R1", "aa", ""]], { waitOnLeave: true });
+      land(f, [["R1", "aa", ""]], { waitOnLeave: legacy });
     });
   }
 }

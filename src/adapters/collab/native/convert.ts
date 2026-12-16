@@ -105,7 +105,7 @@ function wellFormed(value: string): string {
 
 // why: a file can nest a tag inside itself; one key per tag and unit keeps the inner application on those units,
 // so from the first repeated tag down they share no key with a neighbour
-function oneLevel(run: Run): { readonly run: Run; readonly shared?: number } {
+export function nativeFileRun(run: Run): { readonly run: Run; readonly shared?: number } {
   if (run.atom) return { run };
   const stack = tagStack(run.marks), kept = [...new Set(stack)];
   if (kept.length === stack.length) return { run };
@@ -114,8 +114,12 @@ function oneLevel(run: Run): { readonly run: Run; readonly shared?: number } {
 }
 
 function cell(cells: NativeConversionPorts["cells"], html: unknown, where: string): NativePreparedRun[] {
-  return cells(typeof html === "string" ? html : "").flatMap(source => {
-    const { run, shared } = oneLevel(source), prepared = prepareNativeRuns([run]);
+  return prepareNativeFileRuns(cells(typeof html === "string" ? html : ""), where);
+}
+
+export function prepareNativeFileRuns(runs: readonly Run[], where: string): NativePreparedRun[] {
+  return runs.flatMap(source => {
+    const { run, shared } = nativeFileRun(source), prepared = prepareNativeRuns([run]);
     if (!prepared) throw new Error("The rich-text reader returned a cell the shared script cannot hold: " + where);
     return shared === undefined ? prepared : prepared.map(item => ({ ...item, shared }));
   });

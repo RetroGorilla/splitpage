@@ -472,7 +472,9 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
           '<div data-history-cell>' + toHtml(beat.visual) + '</div></div><div data-history-cell>' + toHtml(beat.narration) + "</div>" +
           putBackButton(index) + "</article>";
       }).join("");
-    const canOfferRestore = restoreSupported && version.sequence !== undefined;
+    const canOfferRestore = restoreSupported && version.sequence !== undefined && !opened.beforeUpgrade;
+    const upgradeHint = opened.beforeUpgrade
+      ? '<p class="history-older-meta">This version predates the script upgrade and cannot be restored for everyone. Use Save a copy instead.</p>' : "";
     const ownerHint = canOfferRestore && !canRestore
       ? '<p class="history-older-meta" id="shared-history-owner-hint">You don’t have permission to restore for everyone.</p>' : "";
     const restoreButton = canOfferRestore
@@ -487,7 +489,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       changesButton +
       '<button type="button" class="btn-outline" data-shared-history="save"' +
       (saving ? ' aria-disabled="true"' : "") + '>Save a copy…</button>' + restoreButton + '</div>' +
-      ownerHint + restoreCheckHtml() + compareMeta + '<div class="shared-history-beats">' + beatsHtml + "</div></section>";
+      upgradeHint + ownerHint + restoreCheckHtml() + compareMeta + '<div class="shared-history-beats">' + beatsHtml + "</div></section>";
     if (focusHeading) list.querySelector<HTMLElement>("h3")?.focus();
     else restorePreviewFocus(list, savedFocus);
   }
@@ -535,7 +537,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     const version = openedVersion;
     const sequence = version?.sequence;
     const opened = preview;
-    if (!from || !opened || !version || sequence === undefined || !restoreSupported ||
+    if (!from || !opened || opened.beforeUpgrade || !version || sequence === undefined || !restoreSupported ||
         !canRestore || uncertain.has(from) || closeConfirmation) return;
     const backdrop = document.createElement("div");
     backdrop.className = "modal-backdrop collaboration-dialog";

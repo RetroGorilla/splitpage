@@ -1,4 +1,5 @@
 import { writerControls } from "./writer.ts";
+import { openFormat4LiveSession } from "../../adapters/collab/format4/live-session.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativeJoinedRowPaint } from "../../adapters/collab/native/reader.ts";
 import type { ReplicaOrigin, ReplicaPort } from "../../application/session/shared-session.ts";
@@ -49,7 +50,7 @@ export function nativePublication() {
 export function openNativeEditor(ports: SharedSwitchPorts, source: ValidatedDocument, failedClose: () => boolean, stored?: Uint8Array) {
   const actor = ports.editor(), at = new Date(ports.now()).toISOString();
   const options = { actor, sanitize: sanitizeHtml, noticeJournal: true as const };
-  const native = openNativeSession(stored ? { kind: "stored-script", state: stored } : {
+  const native = stored ? openNativeSession({ kind: "stored-script", state: stored }, options) : openFormat4LiveSession({
     kind: "document", document: source, conversion: { cells: scriptCellOf, creation: source.docId, at, by: actor }
   }, options);
   try {

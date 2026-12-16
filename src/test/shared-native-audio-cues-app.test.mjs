@@ -1,3 +1,4 @@
+import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -19,10 +20,10 @@ const audio = () => document.querySelector('#rows .cell-editable[data-id="r1"][d
 const writer = () => document.querySelector('#writer-doc .wr-beat[data-id="r1"]');
 const cue = text => `<span class="audio-cue">${text}</span>`;
 
-async function enter(t, audioText, next = "Next beat") {
+async function enter(t, audioText, next = "Next beat", legacy = false) {
   adoptReplacement(migrateRows({ title: "Sound cues", paragraphsDecided: true,
     rows: [{ id: "r1", audioText }, { id: "r2", audioText: next }] }));
-  assert.deepEqual(await shared.enter(), { ok: true });
+  assert.deepEqual(await (legacy ? shared.enterFrom(legacyNativeState()) : shared.enter()), { ok: true });
   t.after(() => {
     writerControls().closeWriter();
     assert.deepEqual(shared.leave(), { ok: true });
@@ -136,7 +137,7 @@ test("a cue in a joined beat formats and replays on its own line", async t => {
 });
 
 test("a cue line spanning joined beats formats both members in one undo step", async t => {
-  await enter(t, "SFX", "tone");
+  await enter(t, "SFX", "tone", true);
   assert.equal(peer.join("r2", "r1").kind, "written");
   await check(audio, "SFX tone");
   audio().focus();

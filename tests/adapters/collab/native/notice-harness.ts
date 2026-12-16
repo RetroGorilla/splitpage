@@ -5,7 +5,7 @@ import { nativeInitialRank } from "../../../../src/adapters/collab/native/conver
 import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
 import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
-import type { NativeSessionOptions } from "../../../../src/adapters/collab/native/session.ts";
+import type { NativeSessionOptions } from "../../../../src/adapters/collab/native/editing-session.ts";
 import type { NativeTextTarget } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { encodeNativeValue } from "../../../../src/adapters/collab/native/values.ts";
 import { blocks, need } from "./notice-histories.ts";

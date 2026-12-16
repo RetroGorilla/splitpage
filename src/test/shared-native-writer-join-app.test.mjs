@@ -182,7 +182,7 @@ async function enter(t, source = SOURCE, upgraded = false) {
   let native;
   const baseline = listenerInventory();
   assert.deepEqual(await enterSharedSession(ports, (script, failed) => {
-    const opened = openNativeEditor(ports, script, failed, upgraded ? convertJoinHead(seed(script)).state : undefined);
+    const opened = openNativeEditor(ports, script, failed, upgraded ? convertJoinHead(seed(script)).state : seed(script));
     native = opened.native;
     return opened.backend;
   }), { ok: true });

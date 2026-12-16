@@ -13,7 +13,7 @@ import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { copyArgument, copyRecordValue, nativeRecordId, RECORD_UNCHANGED, refuseRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
 import { withNativeCommand } from "./script.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeEditingScript } from "./script.ts";
 import { nativeWriteAvailability } from "./text-commands.ts";
 import { decodeNativeValue, encodeNativeValue, mintNativeId, recordBag, sameNativeValue } from "./values.ts";
 
@@ -154,7 +154,7 @@ function pairCopies(root: Root, pair: { readonly thumb: string; readonly title: 
   return writes;
 }
 
-function plan(script: NativeScript, input: Input, before: Packaging | undefined, after: Packaging | undefined, created: string): Write[] | Result {
+function plan(script: NativeEditingScript, input: Input, before: Packaging | undefined, after: Packaging | undefined, created: string): Write[] | Result {
   const root = script.roots.packaging, kind = String(input.kind);
   const create = CREATES[kind];
   if (create) {
@@ -176,7 +176,7 @@ function plan(script: NativeScript, input: Input, before: Packaging | undefined,
   return fieldWrites(map, fieldsOf(before, type, id) ?? {}, fieldsOf(after, type, id) ?? {});
 }
 
-export function changeNativePackaging(script: NativeScript, change: NativePackagingChange): Result {
+export function changeNativePackaging(script: NativeEditingScript, change: NativePackagingChange): Result {
   const unavailable = nativeWriteAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {

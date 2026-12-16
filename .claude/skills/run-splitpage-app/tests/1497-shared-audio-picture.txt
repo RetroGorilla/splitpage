@@ -34,7 +34,8 @@ wait same()&&row().moreImages?.length===1&&row().audioText==='Hello there'
 key ctrl KeyY
 wait same()&&row().moreImages?.length===2&&row().audioText==='Hello there'
 expect row().imageLinks?.[0]?.name==='notes.pdf'
-eval S.nativePeer.unjoin('b')
+expect S.nativePeer.undoPeer().kind==='written'
 wait same()&&S.read().app.rows.length===2
-expect !row().imageLinks?.length&&S.read().app.rows[1].imageLinks?.[0]?.name==='notes.pdf'&&S.read().app.rows[1].moreImages?.[0]?.imageRef.width===50
+expect row().audioText==='Hello'&&row().imageRef.sha256===cover&&row().imageLinks?.[0]?.name==='notes.pdf'&&row().moreImages?.length===1&&row().moreImages[0].imageRef.width===50
+expect S.read().app.rows[1].id==='b'&&S.read().app.rows[1].audioText==='there'&&S.read().app.rows[1].imageRef?.sha256==='a'.repeat(64)&&!S.read().app.rows[1].imageLinks?.length&&!S.read().app.rows[1].moreImages?.length
 eval S.leave()

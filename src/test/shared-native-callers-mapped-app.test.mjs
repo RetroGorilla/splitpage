@@ -1,3 +1,4 @@
+import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
@@ -123,7 +124,7 @@ function selectionSnapshot(node) {
   return [node.innerHTML, document.activeElement, anchorNode, anchorOffset, focusNode, focusOffset];
 }
 
-async function enter(t, { rows = source, people = [], sections = [], comments = [], brollShots = [], wordsPerMinute, targetSeconds, view = "Split", renderNotices = false } = {}) {
+async function enter(t, { rows = source, people = [], sections = [], comments = [], brollShots = [], wordsPerMinute, targetSeconds, view = "Split", renderNotices = false, legacy = false } = {}) {
   const fixture = entrySwitchFixture();
   const doc = migrateRows({ schema: 2, title: "Shared callers", paragraphsDecided: true, people, sections, comments, brollShots, wordsPerMinute, targetSeconds, rows });
   adoptReplacement(doc);
@@ -151,7 +152,7 @@ async function enter(t, { rows = source, people = [], sections = [], comments = 
   };
   const baseline = listenerInventory();
   assert.deepEqual(await enterSharedSession(ports, (script, failed) => {
-    const opened = openNativeEditor(ports, script, failed);
+    const opened = openNativeEditor(ports, script, failed, legacy ? legacyNativeState(script) : undefined);
     native = opened.native;
     return { ...opened.backend, bind: session => {
       commandSession = session;
@@ -438,7 +439,7 @@ for (const order of ["forward", "duplicate"]) {
         caret(f, "r1", 4, 7);
         history(root, true);
         agree(f, ["the an", "end"]);
-        caret(f, "r1", 6);
+        caret(f, "r1", 5);
         assert.deepEqual(f.notices(), []);
         land(f, ["the an", "end"]);
       });
@@ -1745,7 +1746,7 @@ for (const route of ["keyboard", "menu"]) {
 }
 
 test("Split: async Cut keeps a peer's newly joined empty beat even when the clipboard text is unchanged", async t => {
-  const f = await enter(t, { rows: [...source, { id: "r4", audioText: "", visualText: "" }] });
+  const f = await enter(t, { legacy: true, rows: [...source, { id: "r4", audioText: "", visualText: "" }] });
   written(f.peer.commands.joinRow("r3", "r2", " "));
   send(f.peer, f.native);
   await Promise.resolve();
@@ -2408,22 +2409,22 @@ for (const order of exchanges) {
     written(f.peer.commands.joinRow("r3", "r2", " "));
     exchangeSettled(f, order);
     await Promise.resolve();
-    agree(f, ["Lead", "aa"]);
+    agree(f, ["Lead", "aa "]);
 
     history(root);
     agree(f, ["Lead", "aa a"]);
     caret(f, "r2", 3, 4);
     history(root, true);
-    agree(f, ["Lead", "aa"]);
-    caret(f, "r2", 2);
+    agree(f, ["Lead", "aa "]);
+    caret(f, "r2", 3);
 
     assert.equal(input(root, "insertText", "x"), true);
     flush();
-    agree(f, ["Lead", "aax"]);
-    caret(f, "r2", 3);
+    agree(f, ["Lead", "aa x"]);
+    caret(f, "r2", 4);
     history(root);
-    agree(f, ["Lead", "aa"]);
-    land(f, ["Lead", "aa"]);
+    agree(f, ["Lead", "aa "]);
+    land(f, ["Lead", "aa "]);
   });
 }
 

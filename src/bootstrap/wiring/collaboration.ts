@@ -1,4 +1,4 @@
-import { createNativeShareSnapshot } from "../../adapters/collab/native/convert.ts";
+import { documentToFormat4 } from "../../adapters/collab/format4/convert.ts";
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { createShareAttempt } from "../../application/collaboration/share.ts";
 import type { ActionRegistry } from "../../application/actions.ts";
@@ -131,9 +131,7 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
         },
         snapshot(source) {
           const docId = mintDocId();
-          return createNativeShareSnapshot(migrateRows({ ...source, docId }), {
-            cells: scriptCellOf, creation: docId, at: new Date().toISOString(), by: getEditorName()
-          });
+          return documentToFormat4(migrateRows({ ...source, docId }), scriptCellOf);
         },
         async hash(bytes) {
           const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", Uint8Array.from(bytes)));

@@ -1,3 +1,4 @@
+import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -53,7 +54,7 @@ function split(native, beat, offset) {
   return written(native.commands.splitRow(at.range)).created;
 }
 
-async function enter(t, view, field, state = "live", failLanding = false) {
+async function enter(t, view, field, state = "live", failLanding = false, retainedLetters = false) {
   const fixture = entrySwitchFixture();
   const refuse = t.mock.fn();
   const ports = { ...fixture.ports, commandRefused: refuse };
@@ -66,7 +67,8 @@ async function enter(t, view, field, state = "live", failLanding = false) {
   adoptReplacement(migrateRows({ schema: 2, title: "Stale targets", rows }));
   let native;
   assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
-    const opened = openNativeEditor(ports, doc, failed);
+    const legacy = retainedLetters || state === "hidden" || state === "restored" || state === "drained fixture";
+    const opened = openNativeEditor(ports, doc, failed, legacy ? legacyNativeState(doc) : undefined);
     native = opened.native;
     if (!failLanding) return opened.backend;
     return { ...opened.backend, landing: () => {
@@ -162,7 +164,7 @@ for (const scenario of ["restored", "restored selection", "still removed", "chan
   test(`Split composition Leave: original target ${scenario}`, async t => {
     const selected = scenario === "same text replaced" || scenario === "restored selection";
     const field = selected ? "visual" : "narration", column = selected ? "visualText" : "audioText";
-    const f = await enter(t, "Split", field);
+    const f = await enter(t, "Split", field, "live", false, true);
     const original = structuredClone(currentDocument()), reader = clone(f.native, t);
     const updates = [];
     t.after(f.native.subscribeLocalUpdates(bytes => updates.push(bytes)));
@@ -284,7 +286,7 @@ for (const [field, offset, timing] of [
 
 for (const [scenario, offset] of [["unchanged", 0], ["empty visual", 0], ["moved", 5]]) {
   test(`Split composition Leave retains the original Visual caret after restoring the ${scenario} field`, async t => {
-    const f = await enter(t, "Split", "visual", scenario);
+    const f = await enter(t, "Split", "visual", scenario, false, true);
     const original = currentDocument().docId, updates = [];
     t.after(f.native.subscribeLocalUpdates(update => updates.push(update)));
     setCellSelection(f.editor(), offset);
@@ -314,7 +316,7 @@ for (const [scenario, offset] of [["unchanged", 0], ["empty visual", 0], ["moved
 
 for (const side of ["left", "right"]) {
   test(`Split composition Leave checks the middle caret's ${side} identity independently`, async t => {
-    const f = await enter(t, "Split", "visual"), offset = 2;
+    const f = await enter(t, "Split", "visual", "live", false, true), offset = 2;
     const target = { beat: f.id, cell: "visual" };
     const anchor = f.native.commands.anchorText(target, offset);
     assert.equal(anchor.kind, "anchored");
@@ -478,7 +480,7 @@ for (const [field, offset] of [["narration", 3], ["narration", 6], ["visual", 3]
 
 for (const recreated of [false, true]) {
   test(`Split composition Leave distinguishes a ${recreated ? "recreated" : "restored"} Visual container at the same beat ID`, async t => {
-    const f = await enter(t, "Split", "visual");
+    const f = await enter(t, "Split", "visual", "live", false, true);
     const target = { beat: f.id, cell: "visual" }, offset = 5;
     const map = f.native.ydoc.getMap("visuals"), visual = map.get(f.id);
     const identity = createRelativePositionFromTypeIndex(visual, offset);
@@ -519,7 +521,7 @@ for (const recreated of [false, true]) {
 }
 
 test("a successful composition retry emits one update even if the first Leave cannot land", async t => {
-  const f = await enter(t, "Split", "narration", "live", true);
+  const f = await enter(t, "Split", "narration", "live", true, true);
   const original = currentDocument().docId, reader = clone(f.native, t), updates = [];
   t.after(f.native.subscribeLocalUpdates(update => updates.push(update)));
   setCellSelection(f.editor(), 5);
@@ -619,12 +621,13 @@ for (const view of ["Split", "Writer"]) for (const field of ["narration", "visua
           return;
         }
         if (mode === "buffered typing" && (state === "removed" || state === "replaced")) {
-          const expected = peerOnly.map(row => row[0] === "r1" ? row.with(1, row[1] + "X") : row);
+          const expected = peerOnly.toSpliced(1, 0, [f.id, "X", ""]);
           send(f.native, f.peer);
           assert.deepEqual(shape(f.peer.document()), expected);
           assert.deepEqual(shape(f.native.document()), expected);
           assert.deepEqual(shape(currentDocument()), expected);
-          assert.equal(shown.isConnected, false);
+          assert.equal(shown.isConnected, view === "Writer");
+          assert.equal(text(f.editor()), "X");
           assert.deepEqual(reasons(f), []);
           assert.deepEqual(leaveRunningSharedSession(), { ok: true });
           assert.deepEqual(shape(currentDocument()), expected);
@@ -806,7 +809,7 @@ for (const field of ["narration", "visual"]) {
       assert.equal(shown.isConnected, false);
       send(f.native, f.peer);
       assert.deepEqual(shape(currentDocument()), shape(f.peer.document()));
-      assert.deepEqual(shape(currentDocument()), [["r1", "LeadX", "First"], ["r3", "Tail", "Final"]]);
+      assert.deepEqual(shape(currentDocument()), [["r1", "Lead", "First"], ["r2", "X", ""], ["r3", "Tail", "Final"]]);
       assert.deepEqual(reasons(f), []);
     }
     assert.deepEqual(f.errors, []);
@@ -939,10 +942,11 @@ for (const view of ["Split", "Writer"]) {
     assert.equal(split(), true);
     assert.deepEqual(reasons(f), []);
     send(f.native, f.peer);
-    const expected = [["r1", "LeadX", "First"], ["r3", "Tail", "Final"]];
+    const expected = [["r1", "Lead", "First"], ["r2", "X", ""], ["r3", "Tail", "Final"]];
     assert.deepEqual(shape(f.peer.document()), expected);
     assert.deepEqual(shape(currentDocument()), expected);
-    assert.equal(shown.isConnected, false);
+    assert.equal(shown.isConnected, view === "Writer");
+    assert.equal(text(f.editor()), "X");
     if (view === "Writer") {
       writerControls().closeWriter();
       assert.equal(document.getElementById("writer").hidden, true);

@@ -45,11 +45,12 @@ resolved edge (static imports, re-exports, literal `require`, literal dynamic
 | `server`, `desktop` | `server/`, `desktop/` | anything except tests |
 | `src-unknown` | any other `src/` folder, or a file directly under `src/` | anything, but each file is an `unknown-layer` violation |
 
-Imports of `yjs`, `lib0` and `isomorphic.js`, including types and subpaths, are restricted to
-`src/adapters/collab/native/` and tests (`collab-import`). This restriction also applies to bootstrap,
-other adapters, tools, desktop and static server code. The separate collaboration
-server may import Yjs to check the encoded size at admission. Bootstrap may import the
-collaboration adapter, which owns the runtime package imports.
+The `collab-import` rule permits `yjs`, `lib0`, `isomorphic.js` and `@hocuspocus/provider`
+in `src/adapters/collab/native/` and tests. It also permits `yjs` in
+`src/adapters/collab/format4/` for the document engine and in the collaboration
+server to check the encoded size at admission. The rule covers types and subpaths.
+Bootstrap may import the collaboration adapter and must leave runtime package
+imports to the adapter.
 
 A script under `src/` outside the folders above is an `unknown-layer`
 violation keyed by its top-level folder (`src/util/`, or `src/` for a file

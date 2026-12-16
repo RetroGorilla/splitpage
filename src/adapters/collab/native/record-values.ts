@@ -1,7 +1,7 @@
 import type * as Y from "yjs";
 import { cleanId } from "../../../core/document/text-policy.ts";
 import { transactNativeCommand } from "./script.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeEditingScript } from "./script.ts";
 import { nativeAvailability } from "./text-commands.ts";
 import type { NativeRefusal } from "./text-commands.ts";
 import { decodeNativeValue, encodeNativeValue, NATIVE_STORED_VALUE_DEPTH, nativeWellFormed, plainRecordArgument, recordBag, sameNativeValue } from "./values.ts";
@@ -25,7 +25,7 @@ export function copyArgument<T>(read: () => T): { value: T } | null {
 }
 
 export function transactRecord<T, R extends NativeRecordOutcome>(
-  script: NativeScript, copy: () => { value: T } | null, write: (input: T) => R, adds?: (input: T | undefined) => boolean
+  script: NativeEditingScript, copy: () => { value: T } | null, write: (input: T) => R, adds?: (input: T | undefined) => boolean
 ): R | Extract<NativeRecordOutcome, { kind: "refused" }> {
   const input = copy(), unavailable = nativeAvailability(script) ?? script.sizeRefusal?.(adds?.(input?.value));
   if (unavailable) return refuseRecord(unavailable);

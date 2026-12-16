@@ -38,7 +38,7 @@ function beatValue(field: string, value: unknown): boolean {
   }
 }
 
-function growsPastGalleryLimit(before: unknown, after: unknown): boolean {
+export function growsPastGalleryLimit(before: unknown, after: unknown): boolean {
   const previous = rowSlots(before), next = rowSlots(after);
   const extraLinks = (slots: ReturnType<typeof rowSlots>) =>
     slots.reduce((extra, slot) => extra + Math.max(0, galleryLinkCount(slot) - MAX_LINKS), 0);
@@ -82,6 +82,10 @@ function storedGallery(record: Y.Map<unknown>): Readonly<Record<string, unknown>
 function addsGalleryContent(script: NativeScript, id: string, after: unknown): boolean {
   const record = nativeLiveBeatRecord(script, id);
   const before = script.galleryOwnership ? script.reader.row(id)?.fields : record && storedGallery(record);
+  return galleryContentAdded(before, after);
+}
+
+export function galleryContentAdded(before: Readonly<Record<string, unknown>> | null | undefined, after: unknown) {
   if (!before || !recordBag(after) || sameNativeValue(before, after)) return false;
   const previous = galleryContents(before), remaining = galleryContents(after);
   return remaining.length >= previous.length || remaining.some(item => !previous.some(old => sameNativeValue(item, old)));

@@ -214,7 +214,9 @@ interface Reading {
   readonly landing: NativeReadBeat | null;
 }
 
-export function nativeBeatPlacements(reader: NativeScriptReader) {
+type NoticeReader = Pick<NativeScriptReader, "row" | "outline" | "noticeBeat" | "historyBeat" | "refreshNotice">;
+
+export function nativeBeatPlacements(reader: NoticeReader) {
   const placements = new Map<string, NativeBeatPlacement>(), headings = new Map<string, string>();
   let scene: string | null = null, previous: string | null = null;
   let sceneOrder: string[] = [];
@@ -239,7 +241,7 @@ export function nativeBeatPlacements(reader: NativeScriptReader) {
   return { placements, headings };
 }
 
-export function nativeHistoryOutline(reader: NativeScriptReader) {
+export function nativeHistoryOutline(reader: NoticeReader) {
   const { placements } = nativeBeatPlacements(reader);
   return reader.outline().flatMap<{ heading: string } | { beat: NativeSavedBeat }>(entry => {
     if (entry.kind === "heading") return [{ heading: entry.name }];
@@ -250,7 +252,7 @@ export function nativeHistoryOutline(reader: NativeScriptReader) {
   });
 }
 
-export function openNativePendingEdits(reader: NativeScriptReader, saved?: NativePendingEditsData, onChange?: () => void) {
+export function openNativePendingEdits(reader: NoticeReader, saved?: NativePendingEditsData, onChange?: () => void) {
   const restored = deepFrozen(structuredClone(saved));
   let through = restored?.through ?? 0, checkpoint = restored?.checkpoint;
   let journalRevision = 0;

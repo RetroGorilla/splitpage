@@ -24,8 +24,8 @@ function project(roots: NativeRoots) {
   });
 }
 
-export function validateJoinUpgradeSource(roots: NativeRoots): void {
-  project(roots);
+export function validateJoinUpgradeSource(roots: NativeRoots) {
+  return project(roots).problems;
 }
 
 function load(doc: Y.Doc, bytes: Uint8Array) {

@@ -1,3 +1,4 @@
+import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -55,10 +56,10 @@ async function until(predicate) {
 async function enter(t, comments = [], rows = [
   { id: "r1", status: "todo", audioText: "Hello", visualText: "Look" },
   { id: "r2", status: "shot", lengthSeconds: 42, audioText: "Second", imageRef: ref("a") }
-]) {
+], legacy = false) {
   adoptReplacement(migrateRows({ title: "Native records", rows, comments }));
   const show = t.mock.method(notices, "show", () => {});
-  assert.deepEqual(await hook.enter(), { ok: true });
+  assert.deepEqual(await (legacy ? hook.enterFrom(legacyNativeState()) : hook.enter()), { ok: true });
   t.after(() => { if (sharedSession()) hook.leave(); });
   return show;
 }
@@ -843,7 +844,7 @@ for (const caption of [false, true]) test("picture paste with a PDF from a joine
   const show = await enter(t, [], [
     { id: "r1", audioText: "Hello", imageRef: ref("b") },
     { id: "r2", audioText: "there", imageRef: ref("a"), imageLinks: links }
-  ]);
+  ], true);
   assert.equal(hook.nativePeer.join("r2", "r1", " ").kind, "written");
   await until(() => hook.read().app.rows.length === 1);
   fakeImageDecoder(t);
@@ -1061,7 +1062,7 @@ test("Use my version on a joined row replaces the whole shown cell as standalone
       { id: "r1", audioText: "Upper", visualText: "UpperVisual" }, { id: "r2", audioText: "Middle", visualText: "MiddleVisual" },
       { id: "r3", audioText: "Lower", visualText: "LowerVisual" }, { id: "r4", audioText: "Next", visualText: "" }
     ], comments: [{ id: "c", rowId: card, field, kind: "conflict", conflictField: "Field", author: "Editor", body: "My <em>own</em> version" }] })));
-    assert.deepEqual(await hook.enter(), { ok: true });
+    assert.deepEqual(await hook.enterFrom(legacyNativeState()), { ok: true });
     assert.equal(hook.nativePeer.join("r2", "r1").kind, "written");
     if (members === 3) assert.equal(hook.nativePeer.join("r3", "r2").kind, "written");
     await until(() => agreed() && hook.read().app.rows.length === 5 - members);

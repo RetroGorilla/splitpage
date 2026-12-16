@@ -10,7 +10,7 @@ import type { NativeCellView, NativeDeltaItem, NativeLeft, NativePreparedRun } f
 import { refuseRecord } from "./record-values.ts";
 import { planNativeProductionTag, writeAtomicNativeTagEntry } from "./registry-commands.ts";
 import { withNativeCommand } from "./script.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeEditingScript } from "./script.ts";
 import {
   anchorNativeText, captureNativeJoinedRange, captureNativeTextIdentity, encodeNativeEditStamp, nativeAvailability, nativeFlowPieces,
   nativeLiveRange, nativeRangeSnapshot, nativeSeparatorWrites, planNativeSeparatorEdit, writeNativeEditStamp
@@ -49,21 +49,21 @@ interface JoinedTarget {
 type Target = BeatTarget | JoinedTarget;
 
 interface Request {
-  readonly doc: NativeScript["doc"];
+  readonly doc: NativeEditingScript["doc"];
   readonly targets: readonly Target[];
   readonly check: NativeTagRangeCheck;
 }
 
 const captured = new WeakMap<NativeTagRanges, Request>();
 
-function rowRuns(script: NativeScript, row: string, cell: Target["cell"]): readonly Run[] | null {
+function rowRuns(script: NativeEditingScript, row: string, cell: Target["cell"]): readonly Run[] | null {
   const read = script.reader.row(row);
   return read ? cell === "visual" ? read.visual : read.narration : null;
 }
 
 // why: callers name ranges as the row shows them; each is anchored to its stored letters, so a co-writer's edit
 // elsewhere moves it and an edit inside it, or a change to a joined row's seams, makes the write skip it
-export function captureNativeTagRanges(script: NativeScript, targets: readonly NativeTagRangeTarget[], check: NativeTagRangeCheck): NativeTagRanges | null {
+export function captureNativeTagRanges(script: NativeEditingScript, targets: readonly NativeTagRangeTarget[], check: NativeTagRangeCheck): NativeTagRanges | null {
   if (nativeAvailability(script)) return null;
   const kept: Target[] = [];
   const views = new Map<readonly NativeDeltaItem[], NativeCellView>();
@@ -92,7 +92,7 @@ export function captureNativeTagRanges(script: NativeScript, targets: readonly N
   return receipt;
 }
 
-function shownRowSpan(script: NativeScript, target: BeatTarget, text: Text, from: number, until: number, span: readonly [number, number]) {
+function shownRowSpan(script: NativeEditingScript, target: BeatTarget, text: Text, from: number, until: number, span: readonly [number, number]) {
   if (target.cell === "narration") {
     const start = script.reader.narrationOffset(target.row, { type: text, index: from, assoc: 0 });
     const end = script.reader.narrationOffset(target.row, { type: text, index: until, assoc: -1 });
@@ -153,7 +153,7 @@ function selectable(selected: readonly Run[]): boolean {
   return !selected.some(run => run.marks.tag || run.marks.href || run.atom && !isMediaRun(run));
 }
 
-function planJoined(script: NativeScript, target: JoinedTarget, check: NativeTagRangeCheck, tag: string, taken: Taken): PlannedRange | null {
+function planJoined(script: NativeEditingScript, target: JoinedTarget, check: NativeTagRangeCheck, tag: string, taken: Taken): PlannedRange | null {
   const located = target.locate(), runs = rowRuns(script, target.row, target.cell);
   if (!located || !runs || !check(runs, located.start, located.end)) return null;
   const { start, end } = located, visual = target.cell === "visual", selected = sliceCell(runs, start, end);
@@ -190,7 +190,7 @@ function planContext(): PlanContext {
   return { runsOf: new Map(), views: new Map(), taken: [] };
 }
 
-function planTarget(script: NativeScript, target: Target, check: NativeTagRangeCheck, tag: string, { runsOf, views, taken }: PlanContext): PlannedRange | null {
+function planTarget(script: NativeEditingScript, target: Target, check: NativeTagRangeCheck, tag: string, { runsOf, views, taken }: PlanContext): PlannedRange | null {
   if ("locate" in target) return planJoined(script, target, check, tag, taken);
   if (!target.intact()) return null;
   const snapshot = nativeRangeSnapshot(target.range);
@@ -214,7 +214,7 @@ function planTarget(script: NativeScript, target: Target, check: NativeTagRangeC
     left: nativeLeftAt(view, live.from - live.start), glued: false, seams: [] };
 }
 
-function planRanges(script: NativeScript, request: Request, tag: string): PlannedRange[] {
+function planRanges(script: NativeEditingScript, request: Request, tag: string): PlannedRange[] {
   const context = planContext();
   return request.targets.flatMap(target => planTarget(script, target, request.check, tag, context) ?? []);
 }
@@ -227,7 +227,7 @@ function rewrittenRanges(planned: readonly PlannedRange[], cat: string, name: st
   return planned.filter(range => !refused.has(range.field)).map(range => ({ ...range, rewrite: differs(range.words) }));
 }
 
-function cutSeparators(script: NativeScript, range: PlannedRange, separators: NativeSeparatorEdits, inserting: boolean,
+function cutSeparators(script: NativeEditingScript, range: PlannedRange, separators: NativeSeparatorEdits, inserting: boolean,
   [from, to]: readonly [number, number] = range.shown): string | null {
   const own: NativeSeparatorEdits = new Map();
   const prefix = planNativeSeparatorEdit(script, own, range.row, range.cell === "visual", from, to, inserting);
@@ -240,7 +240,7 @@ function cutSeparators(script: NativeScript, range: PlannedRange, separators: Na
 }
 
 // why: a renamed mention across joined beats goes into the first beat with its separators cut, as Find's replace does
-function replacementRuns(script: NativeScript, range: ReturnType<typeof rewrittenRanges>[number], id: string, name: string,
+function replacementRuns(script: NativeEditingScript, range: ReturnType<typeof rewrittenRanges>[number], id: string, name: string,
   separators: NativeSeparatorEdits): readonly NativePreparedRun[] | null | undefined {
   if (!range.rewrite) return undefined;
   const runs: Run[] = [{ text: name, marks: withTagStack(range.marks, [id]) }];
@@ -251,7 +251,7 @@ function replacementRuns(script: NativeScript, range: ReturnType<typeof rewritte
 
 // why: a separator holds no marks, so its text moves to the end of the beat before it with the matched part tagged;
 // letters and pictures stay put, so it reads as one tag, as unshared, and Undo only removes what was added
-function glueRuns(script: NativeScript, range: ReturnType<typeof rewrittenRanges>[number], id: string,
+function glueRuns(script: NativeEditingScript, range: ReturnType<typeof rewrittenRanges>[number], id: string,
   separators: NativeSeparatorEdits): readonly (readonly NativePreparedRun[] | null)[] | null {
   if (range.rewrite || !range.seams.length) return [];
   const outer = [Math.min(range.shown[0], ...range.seams.map(seam => seam.outer[0])), Math.max(range.shown[1], ...range.seams.map(seam => seam.outer[1]))] as const;
@@ -260,7 +260,7 @@ function glueRuns(script: NativeScript, range: ReturnType<typeof rewrittenRanges
     prepareNativeRuns([...before, ...inside.map(run => ({ ...run, marks: withTagStack(run.marks, [id]) })), ...after]));
 }
 
-export function tagNativeRanges(script: NativeScript, receipt: NativeTagRanges, cat: string, name: string, stamp?: NativeEditStamp) {
+export function tagNativeRanges(script: NativeEditingScript, receipt: NativeTagRanges, cat: string, name: string, stamp?: NativeEditStamp) {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
