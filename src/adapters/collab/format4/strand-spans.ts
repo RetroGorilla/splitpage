@@ -22,6 +22,7 @@ export function strandIndex(narration: Format4Map<Format4Text>) {
     cache = new Map<string, StrandSpan[]>(),
     dirty = new Set<string>(),
     index = new Map<string, Map<string, StrandSpan[]>>();
+  const keysByText = new WeakMap<Format4Text, string>();
   let parses = 0;
   function attach(key: string) {
     const text = narration.get(key);
@@ -30,6 +31,7 @@ export function strandIndex(narration: Format4Map<Format4Text>) {
     watchers.delete(key);
     if (text) {
       const observe = () => dirty.add(key);
+      keysByText.set(text, key);
       text.observe(observe);
       watchers.set(key, { text, observe });
     }
@@ -109,6 +111,19 @@ export function strandIndex(narration: Format4Map<Format4Text>) {
       if (!byKey?.size) return [];
       if (byKey.size === 1) return byKey.values().next().value?.slice() ?? [];
       return [...byKey.keys()].sort().flatMap((k) => byKey.get(k) ?? []);
+    },
+    position(text: Format4Text, at: number) {
+      refresh();
+      const key = keysByText.get(text);
+      if (key === undefined || narration.get(key) !== text) return null;
+      const span = cache.get(key)?.find(p => p.start <= at && at <= p.end);
+      if (!span) return null;
+      let offset = at - span.start;
+      for (const prior of this.get(span.id)) {
+        if (prior === span) return { id: span.id, offset };
+        offset += prior.end - prior.start;
+      }
+      return null;
     },
     count(key: string) {
       refresh();
@@ -197,4 +212,16 @@ export function put(
 }
 export function copy(text: Format4Text, at: number, ops: readonly NativeDeltaItem[]) {
   for (const op of ops) at += put(text, at, op.insert, op.attributes);
+}
+export function validCut(ops: readonly NativeDeltaItem[], at: number) {
+  for (const { insert } of ops) {
+    const width = typeof insert === "string" ? insert.length : 1;
+    if (at <= width) {
+      if (!at || at === width || typeof insert !== "string") return true;
+      const code = insert.charCodeAt(at);
+      return code < 0xdc00 || code > 0xdfff;
+    }
+    at -= width;
+  }
+  return at === 0;
 }

@@ -1,3 +1,4 @@
+import type * as Y from "yjs";
 import { createFormat4Doc, trackFormat4Changes } from "./runtime.ts";
 import type { Format4Doc } from "./runtime.ts";
 import { declareFormat4Roots, FORMAT4_VERSION } from "./roots.ts";
@@ -10,10 +11,12 @@ export interface Format4Session {
   doc: Format4Doc;
   roots: ReturnType<typeof declareFormat4Roots>;
   spans: ReturnType<typeof strandIndex>;
+  visualId: (text: Y.Text) => string | undefined;
   order: ReturnType<typeof orderIndex>;
   gallery: ReturnType<typeof galleryIndex>;
   undoManager: ReturnType<typeof trackFormat4Changes>;
   rescueCounter: number;
+  stopCapturing: () => void;
   undo: () => ReturnType<typeof history>;
   redo: () => ReturnType<typeof history>;
 }
@@ -36,14 +39,25 @@ export function attachFormat4Session(
   undoManager: Format4Session["undoManager"],
 ): Format4Session {
   const spans = strandIndex(roots.narration);
+  const visualIds = new WeakMap<Y.Text, string>();
+  function indexVisual(id: string) {
+    const text = roots.visuals.get(id);
+    if (text) visualIds.set(text, id);
+  }
+  for (const id of roots.visuals.keys()) indexVisual(id);
+  roots.visuals.observe(event => {
+    for (const id of event.changes.keys.keys()) indexVisual(id);
+  });
   const s: Format4Session = {
     doc,
     roots,
     spans,
+    visualId: text => visualIds.get(text),
     order: orderIndex(roots.order, spans),
     gallery: galleryIndex(roots.fields),
     undoManager,
     rescueCounter: 0,
+    stopCapturing: () => undoManager.stopCapturing(),
     undo: () => history(s, "undo"),
     redo: () => history(s, "redo"),
   };

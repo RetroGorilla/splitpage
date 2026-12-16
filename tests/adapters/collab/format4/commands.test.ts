@@ -404,3 +404,29 @@ test("competing prefixes retain the surviving cut across client and Undo orders"
       }
     }
 });
+
+test("both mark entry points refuse invalid keys and values before writing", () => {
+  const [s] = pair();
+  const before = Y.encodeStateAsUpdate(s.doc);
+  for (const attrs of [
+    { bogus: { x: 1 } }, { b: false }, { i: "true" }, { b: true, unknown: null }, { "c:": true },
+    { "l:javascript:alert(1)": true }, { "l:https://example.test/": "url" }, { "t:bad": true },
+    { "t:t:prop:lamp\u001fbad": true }, { "c:q": 1 }, { "c:\ud800": true },
+  ]) {
+    assert(!f.insertText(s, "A", 0, "x", attrs));
+    assert(!f.formatRange(s, "A", 0, 1, attrs));
+  }
+  assert.deepEqual(Y.encodeStateAsUpdate(s.doc), before);
+  assert.equal(s.undoManager.undoStack.length, 0);
+});
+
+test("native plain, comment, link and production marks can be set and cleared", () => {
+  const [s] = pair();
+  for (const key of ["b", "i", "u", "s", "hl", "dir", "cue", "c:q", "l:https://example.test/", "t:t:prop:lamp\u001fa.1"]) {
+    assert(f.insertText(s, "A", 0, "x", { [key]: true }));
+    assert(f.formatRange(s, "A", 1, 1, { [key]: true }));
+    assert.equal(f.runs(s, "A")[0]?.attributes?.[key], true);
+    assert(f.formatRange(s, "A", 0, 2, { [key]: null }));
+    assert.equal(f.runs(s, "A")[0]?.attributes?.[key], undefined);
+  }
+});

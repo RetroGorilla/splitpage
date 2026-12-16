@@ -1,3 +1,4 @@
+import { cleanMarks, tagNameOf } from "../../../core/text/runs.ts";
 import { writeGallery } from "./gallery.ts";
 import { createFormat4Text } from "./runtime.ts";
 import type { Format4Text } from "./runtime.ts";
@@ -11,7 +12,7 @@ import { encodeNativeValue, nativeFieldKey, nativeWellFormed } from "../native/v
 import { get, visible, readSingleBeat, runs } from "./reader.ts";
 import type { Format4Field } from "./reader.ts";
 import type { Format4Session } from "./session.ts";
-import { size, delta, locate, range, partition, put, copy } from "./strand-spans.ts";
+import { size, delta, locate, validCut, range, partition, put, copy } from "./strand-spans.ts";
 import type { StrandSpan } from "./strand-spans.ts";
 import { ALLOC, LOCAL, structure, sliceGuard } from "./undo-guard.ts";
 import type { CopyGuard } from "./undo-guard.ts";
@@ -64,18 +65,6 @@ function materialize(s: Format4Session, id: string): StrandSpan[] {
   s.doc.transact(() => s.roots.narration.set(key, text), ALLOC);
   return [{ text, key, id, start: 1, end: 1, marker: 0, delta: [] }];
 }
-function validCut(ops: readonly NativeDeltaItem[], at: number) {
-  for (const { insert } of ops) {
-    const width = typeof insert === "string" ? insert.length : 1;
-    if (at <= width) {
-      if (!at || at === width || typeof insert !== "string") return true;
-      const code = insert.charCodeAt(at);
-      return code < 0xdc00 || code > 0xdfff;
-    }
-    at -= width;
-  }
-  return at === 0;
-}
 function edit(
   s: Format4Session,
   id: string,
@@ -107,6 +96,23 @@ function edit(
   }, LOCAL);
   return true;
 }
+function validAttributes(attrs: Record<string, unknown>) {
+  if (!attrs || typeof attrs !== "object" || Array.isArray(attrs)) return false;
+  let links = 0;
+  return Object.entries(attrs).every(([key, value]) => {
+    if ((value !== true && value !== null) || !nativeWellFormed(key)) return false;
+    if (["b", "i", "u", "s", "hl", "dir", "cue"].includes(key)) return true;
+    const id = key.slice(2);
+    if (!id) return false;
+    if (key.startsWith("c:")) return cleanMarks({ cmt: [id] }).cmt?.[0] === id;
+    if (key.startsWith("l:")) return cleanMarks({ href: id }).href === id && (!value || ++links === 1);
+    if (!key.startsWith("t:")) return false;
+    const [tag, suffix, extra] = id.split("\u001f");
+    return !!tag && !!tagNameOf(tag) && cleanMarks({ tag }).tag === tag && extra === undefined &&
+      (suffix === undefined || /^[a-z0-9]+\.[a-z0-9]+$/.test(suffix));
+  });
+}
+
 export function insertText(
   s: Format4Session,
   id: string,
@@ -115,7 +121,7 @@ export function insertText(
   attrs: NativeDeltaItem["attributes"] = {},
   field: Format4Field = "narration",
 ) {
-  if (!value) return false;
+  if (!value || !validAttributes(attrs)) return false;
   if (typeof value === "string") {
     if (!nativeTextAllowed(value)) return false;
   } else if (nativeBlockOf(value) || nativeUnitCounts([{ insert: value, attributes: attrs }]).hidden) {
@@ -140,7 +146,7 @@ export function formatRange(
   attrs: Record<string, unknown>,
   field: Format4Field = "narration",
 ) {
-  return len > 0 && edit(s, id, index, len, field, (t, i, n) => t.format(i, n, { ...attrs }));
+  return len > 0 && validAttributes(attrs) && edit(s, id, index, len, field, (t, i, n) => t.format(i, n, { ...attrs }));
 }
 function validIds(s: Format4Session, ids: readonly string[]) {
   return (

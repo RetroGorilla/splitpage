@@ -8,6 +8,39 @@ standard behaviour is the default. Every figure names its result file ([appendix
 counts from generated test histories, built to hit bad cases, so not rates in real use. Accounts, invitations,
 pictures and screen design are out of scope.
 
+## Format 4 and the F1-Hybrid schema
+
+Slice 3a locks the engine schema. Live shared sessions still use Format 3 until Slice 3b.
+
+A Y.Array orders beat and heading occurrences independently of text storage. Narration lives in
+Y.Text strands with embedded beat markers. Conversion starts a strand every 60 beats. A beat
+can span several marked ranges after concurrent edits. Each Visual and heading has its own Y.Text.
+Maps hold scalar fields, gallery ownership and rank, records and metadata. Splits and Visual
+assignments partition narration with markers. Moves change order. An adjacent join removes
+markers and inserts any glue in place.
+
+Decision 7 has two narrow exceptions. A join copies and deletes lower narration when the ranges
+are stored apart, and copies and deletes the lower Visual when it has content. Relative positions
+follow retained items through splits, moves and adjacent joins. A removed cell cannot supply a
+caret for a new copy.
+
+Local typing groups until an explicit word boundary or a structural command. For a copy join,
+Undo checks the copied destination and Redo checks the restored source. Relative bounds, length,
+formatted content and local authorship guard just those ranges. An edit elsewhere leaves the
+operation available. A failed guard consumes that entry and returns `skipped`. The next press can
+reach an older entry. Empty history items can be passed over in the same press. If two peers
+independently copy-join the same text and both undo, both restored copies can appear in the lower
+beat. These two outcomes are accepted.
+
+The upgrade reads a complete Format 1, 2 or 3 head once, projects it into a fresh Format 4
+document and checks the projection again after reopening. Metadata records conversionId,
+generation, sourceFormat, sourceStateVector and sourceBaseline. Keeping the full source update
+adds its byte length to the seed and lets a returning device prove content and deletions at its
+own snapshot, even with reused client clocks. Format 4 input is refused. A covered old copy can
+be retired. A divergent copy needs recovery with its original bytes and a file without the shared
+document ID. Invalid metadata, incomplete input or a different script cannot authorize retirement.
+Old updates never merge into the new generation.
+
 ## The desktop file copy (Stage 4 Part 8)
 
 Decision 10 adds a one-way copy for a script shared from a saved desktop

@@ -87,3 +87,38 @@ test("history listeners see the remaining Undo and Redo entries during a pop", (
   for (const action of [a.undo, a.undo, a.redo, a.redo]) assert.equal(action().kind, "written");
   assert.deepEqual(seen, [[true, true], [false, true], [true, true], [true, false]]);
 });
+
+test("explicit word boundaries and structural commands separate typing groups", () => {
+  const [s] = pair(seed([""]));
+  assert(f.insertText(s, "A", 0, "one "));
+  s.stopCapturing();
+  assert(f.insertText(s, "A", 4, "t"));
+  assert(f.insertText(s, "A", 5, "wo"));
+  assert(f.splitBeat(s, "A", 7, "B"));
+  assert(f.insertText(s, "B", 0, "three"));
+  for (const expected of [["one two", ""], ["one two"], ["one "], [""]]) {
+    assert.equal(s.undo().kind, "written");
+    assert.deepEqual(beats(s).map(row => row.audioText), expected);
+  }
+});
+
+test("independent copy joins and dual Undo keep both restored copies", () => {
+  const [a, b] = pair(seed(["abc", "def"], true));
+  for (const s of [a, b]) assert(f.joinBeats(s, "A", "B"));
+  assert.deepEqual(sync(a, b).map(row => row.audioText), ["abcdefdef"]);
+  for (const s of [a, b]) assert.equal(s.undo().kind, "written");
+  assert.deepEqual(sync(a, b).map(row => row.audioText), ["abc", "defdef"]);
+});
+
+test("a skipped join leaves the older word available to the next Undo", () => {
+  const [a, b] = pair(seed(["abc", "def"], true));
+  assert(f.insertText(a, "A", 0, "old "));
+  assert(f.joinBeats(a, "A", "B"));
+  sync(a, b);
+  assert(f.insertText(b, "A", 8, "!"));
+  sync(a, b);
+  assert.equal(a.undo().kind, "skipped");
+  assert.equal(beats(a)[0]?.audioText, "old abcd!ef");
+  assert.equal(a.undo().kind, "written");
+  assert.equal(sync(a, b)[0]?.audioText, "abcd!ef");
+});

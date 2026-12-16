@@ -5,15 +5,12 @@ import type { DocumentShape, DocumentRow } from "../../../core/document/validate
 import { toHtml } from "../../../core/text/html.ts";
 import { commentIds } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
-import { validateJoinUpgradeSource } from "../native/convert-joins.ts";
 import { createFormat4Doc, createFormat4Text, trackFormat4Changes } from "./runtime.ts";
 import type { Format4Doc, Format4Text } from "./runtime.ts";
 import { nativeFileRun, prepareNativeFileRuns } from "../native/convert.ts";
 import type { NativeOutlineEntry } from "../native/reader.ts";
 import { writeNativeRuns } from "../native/inline.ts";
 import { readNativeOnce } from "../native/reader.ts";
-import { declareNativeRoots } from "../native/roots.ts";
-import { hasNativeFormat } from "../native/session.ts";
 import { encodeNativeValue, NATIVE_GALLERY_FIELDS, sameNativeValue } from "../native/values.ts";
 import { beatKey, headingKey } from "./order.ts";
 import { get, readBlocks } from "./reader.ts";
@@ -22,6 +19,7 @@ import { declareFormat4Roots, FORMAT4_VERSION } from "./roots.ts";
 import type { Format4Roots } from "./roots.ts";
 import { attachFormat4Session, createFormat4Session } from "./session.ts";
 import type { Format4Session } from "./session.ts";
+import { withNativeSource, conversionMetadata } from "./upgrade.ts";
 import { LOCAL } from "./undo-guard.ts";
 
 type Cells = (row: DocumentRow) => { narration: readonly Run[]; visual: readonly Run[] };
@@ -176,7 +174,7 @@ export function format4ToDocument(s: Format4Session): DocumentShape {
   return document;
 }
 
-function convert(source: DocumentShape, cells: Cells, keys?: Iterable<[string, string]>, outline?: readonly NativeOutlineEntry[]) {
+function convert(source: DocumentShape, cells: Cells, keys?: Iterable<[string, string]>, outline?: readonly NativeOutlineEntry[], metadata?: ReturnType<typeof conversionMetadata>) {
   const doc = createFormat4Doc();
   try {
     const roots = declareFormat4Roots(doc);
@@ -185,6 +183,7 @@ function convert(source: DocumentShape, cells: Cells, keys?: Iterable<[string, s
     doc.once("update", (update: Uint8Array) => { state = update; });
     doc.transact(() => {
       write(doc, roots, source, cells, outline);
+      if (metadata) for (const [key, value] of Object.entries(metadata)) roots.meta.set(key, value);
       if (keys) for (const [id, key] of keys) roots.tagKeys.set(id, key);
     });
     const live = attachFormat4Session(doc, roots, trackFormat4Changes(doc, null, LOCAL));
@@ -215,21 +214,12 @@ export function documentToFormat4(source: DocumentShape, cells: (html: string) =
 }
 
 export function upgradeNativeToFormat4(bytes: Uint8Array): Uint8Array {
-  if (!hasNativeFormat(bytes)) throw new Error("Incomplete or invalid native script");
-  const doc = createFormat4Doc();
-  try {
-    const roots = declareNativeRoots(doc);
-    trackFormat4Changes(doc, bytes, LOCAL).destroy();
-    const problems = validateJoinUpgradeSource(roots);
-    if (problems.some(problem => problem.kind === "hidden-units")) throw new Error("Malformed native cell");
-    const title = roots.meta.get("title") as Format4Text;
-    if (title.toDelta().some((item: { insert: unknown }) => typeof item.insert !== "string")) {
-      throw new Error("Malformed native title");
-    }
+  return withNativeSource(bytes, (doc, roots) => {
+    const metadata = conversionMetadata(doc, bytes);
     return readNativeOnce(roots, reader => convert(reader.document(), row => {
       const visible = reader.row(row.id);
       if (!visible) throw new Error("Missing native row");
       return visible;
-    }, roots.tagKeys, reader.outline()));
-  } finally { doc.destroy(); }
+    }, roots.tagKeys, reader.outline(), metadata));
+  });
 }

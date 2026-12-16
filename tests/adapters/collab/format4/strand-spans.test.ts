@@ -76,3 +76,42 @@ test("cache invalidates only changed strands and detaches replaced and deleted t
     ["", "b"],
   );
 });
+
+test("selection ends follow their characters through a split, move and adjacent join on another replica", () => {
+  const [a, b] = pair();
+  const left = f.anchorPosition(a, "B", 2, "narration", -1);
+  const right = f.anchorPosition(a, "B", 2);
+  assert(left && right);
+  assert(f.splitBeat(b, "B", 2, "C"));
+  assert(f.moveBlocks(b, ["B", "C"], "A"));
+  sync(a, b);
+  assert.deepEqual(f.resolvePosition(a, left), { id: "B", field: "narration", offset: 2 });
+  assert.deepEqual(f.resolvePosition(a, right), { id: "C", field: "narration", offset: 0 });
+  assert(f.joinBeats(b, "B", "C", " "));
+  assert.deepEqual(f.resolvePosition(b, right), { id: "B", field: "narration", offset: 3 });
+  assert.equal(f.anchorPosition(a, "B", 3), null);
+  assert.equal(f.anchorPosition(a, "B", -1), null);
+});
+
+test("multi-span offsets round trip and a removed Visual has no stale caret", () => {
+  const [a, b] = pair();
+  for (const s of [a, b]) assert(f.joinBeats(s, "A", "B"));
+  sync(a, b);
+  for (const s of [a, b]) assert.equal(s.undo().kind, "written");
+  sync(a, b);
+  assert.equal(a.spans.get("B").length, 2);
+  assert(f.insertText(a, "B", 0, "x"));
+  for (let offset = 0; offset <= 7; offset++) {
+    const anchor = f.anchorPosition(a, "B", offset);
+    assert(anchor);
+    assert.deepEqual(f.resolvePosition(a, anchor), { id: "B", field: "narration", offset });
+  }
+  assert(f.insertText(a, "B", 0, "shot", {}, "visual"));
+  const caret = f.anchorPosition(a, "B", 2, "visual");
+  assert(caret);
+  assert(f.insertText(a, "B", 0, "!", {}, "visual"));
+  sync(a, b);
+  assert.deepEqual(f.resolvePosition(b, caret), { id: "B", field: "visual", offset: 3 });
+  assert(f.joinBeats(b, "A", "B"));
+  assert.equal(f.resolvePosition(b, caret), null);
+});
