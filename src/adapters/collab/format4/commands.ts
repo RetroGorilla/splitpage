@@ -39,7 +39,7 @@ export function addGallery(s: Format4Session, id: string, key: string, item: Slo
     rescue(s, id);
   });
 }
-function allocate(s: Format4Session, index: number, ids: string[], roll = false) {
+function allocate(s: Format4Session, index: number, ids: string[], roll = false, count = 0) {
   s.doc.transact(() => {
     for (const id of ids) {
       s.roots.visuals.set(id, createFormat4Text());
@@ -52,7 +52,7 @@ function allocate(s: Format4Session, index: number, ids: string[], roll = false)
     }
     s.roots.order.insert(
       index,
-      ids.map((id) => beatKey(id) + "#0"),
+      ids.map((id) => beatKey(id) + "#" + count),
     );
   }, ALLOC);
 }
@@ -165,7 +165,7 @@ export function splitBeat(s: Format4Session, id: string, at: number, next: strin
   if (missing) spans = materialize(s, id);
   const last = lastSpan(spans);
   const roll = at === size(spans) && last.end === last.text.length && s.spans.count(last.key) >= 60;
-  allocate(s, slot.index + 1, [next], roll);
+  allocate(s, slot.index + 1, [next], roll, slot.count);
   return structure(s, () => {
     if (missing) last.text.insertEmbed(0, { b: id }, {});
     if (!roll) partition(spans, id, [{ offset: at, id: next }]);
@@ -217,7 +217,7 @@ export function assignVisual(
     cuts.push({ offset: to, id: tail });
   }
   if (!validIds(s, ids)) return false;
-  allocate(s, slot.index + Number(from > 0), ids);
+  allocate(s, slot.index + Number(from > 0), ids, false, slot.count);
   return structure(s, () => {
     partition(spans, from ? id : chosen, cuts);
     if (!from && row.paraStart) {
@@ -329,10 +329,11 @@ export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: 
   const ids = blocks.map(block => blockKey(s, block));
   const before = target === null ? null : blockKey(s, target);
   const { winner } = s.order;
+  const moving = new Set(ids);
   if (
     !ids.length ||
-    new Set(ids).size !== ids.length ||
-    (before !== null && ids.includes(before)) ||
+    moving.size !== ids.length ||
+    (before !== null && moving.has(before)) ||
     ids.some((id) => !visible(s, id)) ||
     (before !== null && !visible(s, before))
   )
@@ -340,11 +341,16 @@ export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: 
   const rows = [...s.order.ids()].filter((id) => visible(s, id));
   const end = before === null ? rows.length : rows.indexOf(before);
   if (ids.every((id, i) => rows[end - ids.length + i] === id)) return false;
-  const at = before ? (winner.get(before)?.index ?? 0) : s.roots.order.length;
+  // why: A move divides a strand run. Keep preceding cuts on the left even when their array slots follow the target.
+  let at = s.roots.order.length;
+  for (const key of rows.slice(end)) {
+    if (!moving.has(key)) at = Math.min(at, winner.get(key)?.index ?? at);
+  }
+  const preceding = rows.slice(0, end).filter((key) => !moving.has(key) && (winner.get(key)?.index ?? -1) > at);
   return structure(s, () => {
     s.roots.order.insert(
       at,
-      ids.map((id) => id + "#" + ((winner.get(id)?.count ?? 0) + 1)),
+      [...preceding.map((id) => id + "#0"), ...ids.map((id) => id + "#" + ((winner.get(id)?.count ?? 0) + 1))],
     );
     for (const key of ids) if (key.startsWith("b:")) rescue(s, key.slice(2));
   });

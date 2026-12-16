@@ -1,4 +1,5 @@
 import type { Format4Order } from "../native/format4-runtime.ts";
+import type { strandIndex } from "./strand-spans.ts";
 
 export const beatKey = (id: string) => "b:" + id;
 export const headingKey = (id: string) => "h:" + id;
@@ -8,7 +9,7 @@ function parse(entry: string, index: number) {
   return { id: entry.slice(0, pos), count: Number(entry.slice(pos + 1)), index };
 }
 type Position = ReturnType<typeof parse>;
-export function orderIndex(order: Format4Order) {
+export function orderIndex(order: Format4Order, spans: ReturnType<typeof strandIndex>) {
   const positions = order.toArray().map(parse);
   const entries = new Map<string, Set<Position>>();
   const winner = new Map<string, Position>();
@@ -57,7 +58,23 @@ export function orderIndex(order: Format4Order) {
     winner,
     allIndices: (id: string) => Array.from(entries.get(id) ?? [], (p) => p.index).sort((a, b) => a - b),
     *ids() {
-      for (const p of positions) if (winner.get(p.id) === p) yield p.id;
+      // why: Concurrent cuts land in client order in the array, but their markers retain narration order.
+      const run: { id: string; start: number }[] = [];
+      let strand: string | undefined;
+      function* flush() {
+        run.sort((a, b) => a.start - b.start);
+        for (const entry of run) yield entry.id;
+        run.length = 0;
+      }
+      for (const p of positions) {
+        if (winner.get(p.id) !== p) continue;
+        const first = p.count === 0 && p.id.startsWith("b:") ? spans.get(p.id.slice(2))[0] : undefined;
+        if (first?.key !== strand) yield* flush();
+        strand = first?.key;
+        if (first) run.push({ id: p.id, start: first.start });
+        else yield p.id;
+      }
+      yield* flush();
     },
   };
 }

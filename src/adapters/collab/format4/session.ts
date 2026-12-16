@@ -35,11 +35,12 @@ export function attachFormat4Session(
   roots: Format4Session["roots"],
   undoManager: Format4Session["undoManager"],
 ): Format4Session {
+  const spans = strandIndex(roots.narration);
   const s: Format4Session = {
     doc,
     roots,
-    spans: strandIndex(roots.narration),
-    order: orderIndex(roots.order),
+    spans,
+    order: orderIndex(roots.order, spans),
     gallery: galleryIndex(roots.fields),
     undoManager,
     rescueCounter: 0,
