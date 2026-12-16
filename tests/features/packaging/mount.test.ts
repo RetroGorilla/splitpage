@@ -101,7 +101,7 @@ test("the board shows each thumbnail as a lettered tile with its name, note, fav
   assert.equal(s.tile("K2").querySelector(".pk-tile-kept")?.textContent, "1 kept");
   assert.equal(s.tile("K1").querySelector(".pk-tile-kept"), null);
   assert.ok(s.q(".pk-add-tile"));
-  assert.equal(s.q(".pk-count").textContent, "2");
+  assert.equal(s.q(".pk-thumbs-section .pk-count").textContent, "2");
 });
 
 test("a board a merge pushed past ten shows every thumbnail and refuses the next add with a notice", async (t) => {
@@ -350,6 +350,20 @@ test("titles reorder by dragging, and a title dropped on a thumbnail tries that 
   assert.equal(s.cardImage(), "blob:" + "b".repeat(64));
   assert.equal(s.cardTitle(), "First title");
   assert.equal(s.f.written.length, 1, "trying a pair writes nothing");
+});
+
+test("titles sit in the left board above thumbnails, and dropping a thumbnail on titles does not reorder thumbnails", (t) => {
+  const s = setup(t);
+  const board = s.q(".pk-board");
+  const thumbs = s.q(".pk-thumbs-section");
+  const titles = s.q(".pk-titles-section");
+  assert.equal(board.contains(thumbs), true);
+  assert.equal(board.contains(titles), true);
+  assert.equal(s.q(".pk-rail").contains(titles), false);
+  assert.ok(titles.compareDocumentPosition(thumbs) & win.Node.DOCUMENT_POSITION_FOLLOWING);
+  s.drag(s.q(`.pk-tile[data-id="K1"] .pk-tile-media`), s.titleRow("T1"));
+  assert.deepEqual(s.f.written, []);
+  assert.deepEqual(s.all(".pk-tile").map((el) => el.dataset.id), ["K1", "K2"]);
 });
 
 test("keeping the pair in the preview lists it by letter and number, and a kept pair loads back or goes", (t) => {
