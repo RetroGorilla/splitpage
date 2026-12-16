@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import * as f from "../../../../src/adapters/collab/format4/index.ts";
+import { beats, seed, pair, sync } from "./fixtures.ts";
+
+test("typing groups indefinitely and history crosses a peer-deleted item without a clear", () => {
+  const [a, b] = pair();
+  assert.equal(a.undoManager.captureTimeout, Infinity);
+  assert(f.splitBeat(a, "A", 1, "T"));
+  assert(f.insertText(a, "T", 0, "x"));
+  assert(f.insertText(a, "T", 1, "y"));
+  assert.equal(a.undoManager.undoStack.length, 2);
+  sync(a, b);
+  assert(f.deleteText(b, "T", 0, 2));
+  sync(a, b);
+  let clears = 0;
+  a.undoManager.on("stack-cleared", () => clears++);
+  assert.equal(a.undo().kind, "written");
+  assert.deepEqual(
+    sync(a, b).map((r) => r.audioText),
+    ["abc", "defghi"],
+  );
+  assert.equal(a.undo().kind, "unchanged");
+  assert.equal(a.redo().kind, "written");
+  assert.equal(clears, 0);
+});
+for (const apart of [true, false]) {
+  test("guard only covers copied ranges, separate strands " + apart, () => {
+    const [a, b] = pair(seed(["abc", "defghi"], apart));
+    assert(f.insertText(a, "A", 0, "old", {}, "visual"));
+    assert(f.insertText(a, "B", 0, "shot", {}, "visual"));
+    sync(a, b);
+    assert(f.joinBeats(a, "A", "B", " "));
+    sync(a, b);
+    assert(f.insertText(b, "A", apart ? 1 : 5, "!"));
+    assert(f.insertText(b, "A", 1, "?", {}, "visual"));
+    sync(a, b);
+    assert.equal(a.undo().kind, "written");
+    assert.deepEqual(
+      sync(a, b).map((r) => [r.audioText, r.visualText]),
+      [
+        [apart ? "a!bc" : "abc", "o?ld"],
+        [apart ? "defghi" : "d!efghi", "shot"],
+      ],
+    );
+    assert.equal(a.redo().kind, "written");
+    assert.deepEqual(
+      sync(a, b).map((r) => [r.audioText, r.visualText]),
+      [[apart ? "a!bc defghi" : "abc d!efghi", "o?ld\nshot"]],
+    );
+  });
+}
+for (const change of ["insert", "format", "replace", "redo"]) {
+  test("guard rejects peer " + change + " in copied text even below empty history", () => {
+    const [a, b] = pair(seed(["abc", "def"], true));
+    assert(f.joinBeats(a, "A", "B"));
+    sync(a, b);
+    if (change === "redo") {
+      assert.equal(a.undo().kind, "written");
+      sync(a, b);
+      assert(f.insertText(b, "B", 1, "!"));
+    } else {
+      assert(f.insertText(a, "A", 0, "x"));
+      sync(a, b);
+      assert(f.deleteText(b, "A", 0, 1));
+      if (change === "format") assert(f.formatRange(b, "A", 4, 1, { b: true }));
+      else {
+        if (change === "replace") assert(f.deleteText(b, "A", 4, 1));
+        assert(f.insertText(b, "A", 4, change === "replace" ? "e" : "!"));
+      }
+    }
+    sync(a, b);
+    const before = beats(a);
+    assert.deepEqual(change === "redo" ? a.redo() : a.undo(), { kind: "skipped", reason: "peer-modified" });
+    assert.deepEqual(beats(a), before);
+  });
+}

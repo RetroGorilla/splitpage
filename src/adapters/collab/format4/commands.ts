@@ -1,0 +1,344 @@
+import { createFormat4Text } from "../native/format4-runtime.ts";
+import type { Format4Text } from "../native/format4-runtime.ts";
+import { foldGallerySlots, galleryJoinRefusal } from "../../../core/document/gallery.ts";
+import type { Slot } from "../../../core/document/gallery.ts";
+import type { NativeDeltaItem } from "../native/inline.ts";
+import { nativeTextAllowed } from "../native/inline.ts";
+import { nativeWellFormed } from "../native/values.ts";
+import { get, visible, readSingleBeat, runs } from "./reader.ts";
+import type { Format4Field } from "./reader.ts";
+import type { Format4Session } from "./session.ts";
+import { size, delta, locate, range, partition, put, copy } from "./strand-spans.ts";
+import type { StrandSpan } from "./strand-spans.ts";
+import { ALLOC, LOCAL, structure, sliceGuard } from "./undo-guard.ts";
+import type { CopyGuard } from "./undo-guard.ts";
+function visual(s: Format4Session, id: string) {
+  const text = s.roots.visuals.get(id);
+  if (!text) throw new Error("Missing visual");
+  return text;
+}
+function lastSpan(spans: StrandSpan[]) {
+  const span = spans.at(-1);
+  if (!span) throw new Error("Missing strand");
+  return span;
+}
+const set = (s: Format4Session, id: string, key: string, value: unknown) => {
+  if (get(s, id, key) !== value) s.roots.fields.set(id + "/" + key, value);
+};
+function rescue(s: Format4Session, id: string) {
+  if (get(s, id, "removed")) set(s, id, "removed", false);
+}
+export function addGallery(s: Format4Session, id: string, key: string, item: Slot) {
+  if (!readSingleBeat(s, id) || !nativeWellFormed(key) || !key || get(s, key, "item")) return false;
+  return structure(s, () => {
+    set(s, key, "item", item);
+    set(s, key, "owner", id);
+    rescue(s, id);
+  });
+}
+function allocate(s: Format4Session, index: number, ids: string[], roll = false) {
+  s.doc.transact(() => {
+    for (const id of ids) {
+      s.roots.visuals.set(id, createFormat4Text());
+      set(s, id, "removed", true);
+      if (roll) {
+        const text = createFormat4Text();
+        s.roots.narration.set("roll/" + id, text);
+        text.insertEmbed(0, { b: id }, {});
+      }
+    }
+    s.roots.order.insert(
+      index,
+      ids.map((id) => id + "#0"),
+    );
+  }, ALLOC);
+}
+function materialize(s: Format4Session, id: string): StrandSpan[] {
+  let key;
+  do key = "rescue" + s.doc.clientID + "-" + ++s.rescueCounter + "/" + id;
+  while (s.roots.narration.has(key));
+  const text = createFormat4Text();
+  s.doc.transact(() => s.roots.narration.set(key, text), ALLOC);
+  return [{ text, key, id, start: 1, end: 1, marker: 0, delta: [] }];
+}
+function validCut(ops: readonly NativeDeltaItem[], at: number) {
+  for (const { insert } of ops) {
+    const width = typeof insert === "string" ? insert.length : 1;
+    if (at <= width) {
+      if (!at || at === width || typeof insert !== "string") return true;
+      const code = insert.charCodeAt(at);
+      return code < 0xdc00 || code > 0xdfff;
+    }
+    at -= width;
+  }
+  return at === 0;
+}
+function edit(
+  s: Format4Session,
+  id: string,
+  index: number,
+  length: number,
+  field: Format4Field,
+  fn: (text: Format4Text, at: number, n: number) => void,
+) {
+  if (!Number.isInteger(index) || index < 0 || !Number.isInteger(length) || length < 0) return false;
+  const v = s.roots.visuals.get(id);
+  if (!v || !visible(s, id)) return false;
+  let spans = field === "visual" ? [{ text: v, start: 0, end: v.length }] : s.spans.get(id);
+  const total = size(spans);
+  if (index + length > total) return false;
+  if ((index > 0 && index < total) || (length > 0 && index + length < total)) {
+    const ops = runs(s, id, field);
+    if (!validCut(ops, index) || !validCut(ops, index + length)) return false;
+  }
+  const missing = !spans.length;
+  if (missing) spans = materialize(s, id);
+  s.doc.transact(() => {
+    if (missing) locate(spans, 0).text.insertEmbed(0, { b: id }, {});
+    if (length) range(spans, index, length, fn);
+    else {
+      const { text, at } = locate(spans, index);
+      fn(text, at, 0);
+    }
+    rescue(s, id);
+  }, LOCAL);
+  return true;
+}
+export function insertText(
+  s: Format4Session,
+  id: string,
+  index: number,
+  value: NativeDeltaItem["insert"],
+  attrs: NativeDeltaItem["attributes"] = {},
+  field: Format4Field = "narration",
+) {
+  if (!value || (typeof value === "string" ? !nativeTextAllowed(value) : typeof value.b === "string"))
+    return false;
+  return edit(s, id, index, 0, field, (t, i) => put(t, i, value, attrs));
+}
+export function deleteText(
+  s: Format4Session,
+  id: string,
+  index: number,
+  len: number,
+  field: Format4Field = "narration",
+) {
+  return len > 0 && edit(s, id, index, len, field, (t, i, n) => t.delete(i, n));
+}
+export function formatRange(
+  s: Format4Session,
+  id: string,
+  index: number,
+  len: number,
+  attrs: Record<string, unknown>,
+  field: Format4Field = "narration",
+) {
+  return len > 0 && edit(s, id, index, len, field, (t, i, n) => t.format(i, n, { ...attrs }));
+}
+function validIds(s: Format4Session, ids: readonly string[]) {
+  return (
+    ids.every((id) => nativeWellFormed(id) && id && !s.roots.visuals.has(id) && !s.roots.headings.has(id)) &&
+    new Set(ids).size === ids.length
+  );
+}
+export function splitBeat(s: Format4Session, id: string, at: number, next: string, para = false) {
+  const slot = s.order.winner.get(id);
+  let spans = s.spans.get(id);
+  if (
+    !slot ||
+    !readSingleBeat(s, id) ||
+    !validIds(s, [next]) ||
+    !Number.isInteger(at) ||
+    at < 0 ||
+    at > size(spans) ||
+    !validCut(delta(spans), at)
+  )
+    return false;
+  const missing = !spans.length;
+  if (missing) spans = materialize(s, id);
+  const last = lastSpan(spans);
+  const roll = at === size(spans) && last.end === last.text.length && s.spans.count(last.key) >= 60;
+  allocate(s, slot.index + 1, [next], roll);
+  return structure(s, () => {
+    if (missing) last.text.insertEmbed(0, { b: id }, {});
+    if (!roll) partition(spans, id, [{ offset: at, id: next }]);
+    if (para) set(s, next, "paraStart", true);
+    rescue(s, id);
+    rescue(s, next);
+  });
+}
+export function assignVisual(
+  s: Format4Session,
+  id: string,
+  from: number,
+  to: number,
+  label: string,
+  newId: () => string,
+) {
+  const slot = s.order.winner.get(id),
+    row = readSingleBeat(s, id),
+    spans = s.spans.get(id),
+    len = size(spans);
+  if (
+    !slot ||
+    !row ||
+    !Number.isInteger(from) ||
+    !Number.isInteger(to) ||
+    from < 0 ||
+    from > to ||
+    to > len ||
+    !validCut(delta(spans), from) ||
+    !validCut(delta(spans), to) ||
+    !nativeWellFormed(label) ||
+    !nativeTextAllowed(label)
+  )
+    return false;
+  if (!from && to === len)
+    return structure(s, () => {
+      const v = visual(s, id);
+      if (v.length) v.delete(0, v.length);
+      put(v, 0, label);
+      rescue(s, id);
+    });
+  const chosen = newId(),
+    ids = [chosen],
+    cuts: { offset: number; id: string }[] = [];
+  if (from) cuts.push({ offset: from, id: chosen });
+  if (to < len) {
+    const tail = from ? newId() : id;
+    if (from) ids.push(tail);
+    cuts.push({ offset: to, id: tail });
+  }
+  if (!validIds(s, ids)) return false;
+  allocate(s, slot.index + Number(from > 0), ids);
+  return structure(s, () => {
+    partition(spans, from ? id : chosen, cuts);
+    if (!from && row.paraStart) {
+      set(s, chosen, "paraStart", true);
+      set(s, id, "paraStart", false);
+    }
+    put(visual(s, chosen), 0, label);
+    for (const key of [id, ...ids]) rescue(s, key);
+  });
+}
+export function joinBeats(s: Format4Session, upper: string, lower: string, glue = "") {
+  const rows = [...s.order.ids()].filter((id) => visible(s, id)),
+    i = rows.indexOf(upper);
+  if (
+    !nativeTextAllowed(glue) ||
+    i < 0 ||
+    rows[i + 1] !== lower ||
+    !readSingleBeat(s, upper) ||
+    !readSingleBeat(s, lower)
+  )
+    return false;
+  const items = s.gallery(lower);
+  if (galleryJoinRefusal(foldGallerySlots([...s.gallery(upper), ...items].map((e) => e.item)))) return false;
+  let a = s.spans.get(upper);
+  const b = s.spans.get(lower),
+    v = visual(s, upper),
+    w = visual(s, lower);
+  const missing = !a.length;
+  if (missing) a = materialize(s, upper);
+  const last = lastSpan(a);
+  let edge = last.end;
+  const adjacent = b.every((p) => {
+    const match = p.text === last.text && p.marker === edge;
+    edge = p.end;
+    return match;
+  });
+  const guard: CopyGuard = { undo: [], redo: [] };
+  if (!adjacent) for (const p of b) if (p.end > p.start) guard.redo.push(sliceGuard(p.text, p.start, p.end));
+  if (w.length) guard.redo.push(sliceGuard(w, 0, w.length));
+  return structure(
+    s,
+    () => {
+      if (missing) last.text.insertEmbed(0, { b: upper }, {});
+      if (adjacent) {
+        for (const p of b.slice().reverse()) p.text.delete(p.marker, 1);
+        put(last.text, last.end, glue);
+      } else {
+        let end = last.end;
+        range(b, 0, size(b), (t, start, n) => {
+          if (t === last.text && start < last.end) end -= n;
+          t.delete(start, n);
+        });
+        put(last.text, end, glue);
+        const start = end + glue.length;
+        copy(last.text, start, delta(b));
+        if (size(b)) guard.undo.push(sliceGuard(last.text, start, start + size(b)));
+      }
+      if (w.length) {
+        if (v.length) v.insert(v.length, "\n", {});
+        const start = v.length;
+        copy(v, start, w.toDelta() as NativeDeltaItem[]);
+        guard.undo.push(sliceGuard(v, start, v.length));
+        w.delete(0, w.length);
+      }
+      for (const { key } of items) set(s, key, "owner", upper);
+      rescue(s, upper);
+      set(s, lower, "removed", true);
+    },
+    guard,
+  );
+}
+export function deleteBeat(s: Format4Session, id: string, next?: string) {
+  if ((next !== undefined && (!readSingleBeat(s, next) || next === id)) || !readSingleBeat(s, id))
+    return false;
+  const spans = s.spans.get(id),
+    v = visual(s, id);
+  return structure(s, () => {
+    range(spans, 0, size(spans), (t, i, n) => t.delete(i, n));
+    if (v.length) v.delete(0, v.length);
+    for (const { key } of s.gallery(id)) s.roots.fields.delete(key + "/owner");
+    set(s, id, "removed", true);
+    if (next) set(s, next, "paraStart", true);
+  });
+}
+export function moveBlocks(s: Format4Session, ids: readonly string[], before: string | null) {
+  const { winner } = s.order;
+  if (
+    !ids.length ||
+    new Set(ids).size !== ids.length ||
+    (before !== null && ids.includes(before)) ||
+    ids.some((id) => !visible(s, id)) ||
+    (before !== null && !visible(s, before))
+  )
+    return false;
+  const at = before ? (winner.get(before)?.index ?? 0) : s.roots.order.length;
+  return structure(s, () => {
+    s.roots.order.insert(
+      at,
+      ids.map((id) => id + "#" + ((winner.get(id)?.count ?? 0) + 1)),
+    );
+    for (const id of ids) rescue(s, id);
+  });
+}
+
+export function createBeat(s: Format4Session, id: string, before: string | null = null) {
+  if (!validIds(s, [id]) || (before !== null && !visible(s, before))) return false;
+  allocate(s, before === null ? s.roots.order.length : (s.order.winner.get(before)?.index ?? 0), [id], true);
+  return structure(s, () => rescue(s, id));
+}
+export function createHeading(s: Format4Session, id: string, name: string, before: string | null = null) {
+  if (!validIds(s, [id]) || !nativeWellFormed(name) || (before !== null && !visible(s, before))) return false;
+  const index = before === null ? s.roots.order.length : (s.order.winner.get(before)?.index ?? 0);
+  s.doc.transact(() => {
+    s.roots.headings.set(id, createFormat4Text(name));
+    s.roots.order.insert(index, [id + "#0"]);
+    set(s, id, "removed", true);
+  }, ALLOC);
+  return structure(s, () => rescue(s, id));
+}
+export function renameHeading(s: Format4Session, id: string, name: string) {
+  const heading = s.roots.headings.get(id);
+  if (!heading || !visible(s, id) || !nativeWellFormed(name) || heading.toString() === name) return false;
+  return structure(s, () => {
+    heading.delete(0, heading.length);
+    put(heading, 0, name);
+  });
+}
+export function removeHeading(s: Format4Session, id: string) {
+  if (!s.roots.headings.has(id) || !visible(s, id)) return false;
+  return structure(s, () => set(s, id, "removed", true));
+}

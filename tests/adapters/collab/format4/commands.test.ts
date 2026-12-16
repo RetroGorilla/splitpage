@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as Y from "yjs";
+import * as f from "../../../../src/adapters/collab/format4/index.ts";
+import { beats, seed, pair, sync } from "./fixtures.ts";
+
+test("rejected operations leave no allocations", () => {
+  const [s] = pair();
+  const before = Y.encodeStateAsUpdate(s.doc);
+  assert(!f.assignVisual(s, "A", 1, 2, "x", () => "same"));
+  assert(!f.splitBeat(s, "A", 4, "new"));
+  assert(!f.splitBeat(s, "A", 2, "B"));
+  assert(!f.createHeading(s, "A", "dup"));
+  assert(!f.moveBlocks(s, ["A", "A"], null));
+  assert(!f.insertText(s, "A", 0, { b: "fake" }));
+  assert(!f.deleteText(s, "B", 0, 7));
+  assert.deepEqual(Y.encodeStateAsUpdate(s.doc), before);
+  assert.equal(s.undoManager.undoStack.length, 0);
+});
+test("only a split at the end rolls a full strand", () => {
+  const [a] = pair(seed(Array<string>(60).fill("x")));
+  assert.equal(a.roots.narration.size, 1);
+  assert(f.splitBeat(a, "A", 0, "inside"));
+  assert.equal(a.roots.narration.size, 1);
+  const last = String.fromCharCode(124);
+  assert(f.splitBeat(a, last, 1, "roll"));
+  assert.equal(a.roots.narration.size, 2);
+  assert.equal(a.undo().kind, "written");
+  assert.equal(f.readSingleBeat(a, "roll"), null);
+  assert.equal(a.redo().kind, "written");
+  assert.equal(beats(a).at(-1)?.id, "roll");
+});
+test("prefix, middle and whole assignments keep the original narration items", () => {
+  const [a] = pair(seed(["abcdef"]));
+  const p = a.spans.get("A")[0];
+  assert(p);
+  const pos = Y.createRelativePositionFromTypeIndex(p.text, p.start + 3);
+  assert(f.assignVisual(a, "A", 0, 2, "prefix", () => "P"));
+  let n = 0;
+  assert(f.assignVisual(a, "A", 1, 3, "middle", () => "M" + ++n));
+  assert(f.assignVisual(a, "A", 0, 1, "whole", () => assert.fail()));
+  assert.deepEqual(
+    beats(a).map((r) => [r.audioText, r.visualText]),
+    [
+      ["ab", "prefix"],
+      ["c", "whole"],
+      ["de", "middle"],
+      ["f", ""],
+    ],
+  );
+  assert.equal(Y.createAbsolutePositionFromRelativePosition(pos, a.doc)?.index, a.spans.get("M1")[0]?.start);
+  assert.equal(a.roots.narration.size, 1);
+});
+for (const client of [1, 2])
+  for (const desk of [true, false])
+    test("competing prefix Undo " + client + " " + desk, () => {
+      const [a, b] = pair(seed(["abcdefghi"]), client);
+      assert(f.assignVisual(a, "A", 0, 2, "Desk", () => "D"));
+      assert(f.assignVisual(b, "A", 0, 5, "Window", () => "W"));
+      const rows = sync(a, b);
+      assert.equal(rows.map((r) => r.audioText).join(""), "abcdefghi");
+      assert.deepEqual(rows.map((r) => r.visualText).sort(), ["", "Desk", "Window"]);
+      const first = desk ? a : b;
+      assert.equal(first.undo().kind, "written");
+      const expected = desk ? ["abcde", "fghi"] : ["ab", "cdefghi"];
+      assert.deepEqual(
+        sync(a, b).map((r) => r.audioText),
+        expected,
+      );
+      assert(f.splitBeat(first, "A", 0, "after"));
+      assert.deepEqual(
+        sync(a, b).map((r) => r.audioText),
+        [expected[0], "", expected[1]],
+      );
+    });
+test("headings and single, multiple and scene moves follow logical order", () => {
+  const [a] = pair(seed(["a", "b", "c"]));
+  assert(f.createHeading(a, "H", "Scene", "A"));
+  assert(f.renameHeading(a, "H", "Name"));
+  assert(f.moveBlocks(a, ["H", "A", "B"], null));
+  assert.deepEqual(
+    f.readRows(a).map((r) => r.id),
+    ["C", "H", "A", "B"],
+  );
+  assert.deepEqual(f.readRows(a)[1], { kind: "heading", id: "H", name: "Name" });
+  assert(f.moveBlocks(a, ["A", "B"], "C"));
+  assert(f.moveBlocks(a, ["B"], null));
+  assert(f.removeHeading(a, "H"));
+  assert.deepEqual(
+    f.readRows(a).map((r) => r.id),
+    ["A", "C", "B"],
+  );
+  assert.equal(a.undo().kind, "written");
+  assert.deepEqual(
+    f.readRows(a).map((r) => r.id),
+    ["A", "C", "H", "B"],
+  );
+});
+test("concurrent move tie chooses first and Undo reveals the peer move", () => {
+  const [a, b] = pair(seed(["a", "b", "c"]));
+  assert(f.moveBlocks(a, ["B"], "A"));
+  assert(f.moveBlocks(b, ["B"], null));
+  assert.deepEqual(
+    sync(a, b).map((r) => r.id),
+    ["B", "A", "C"],
+  );
+  assert.deepEqual(a.order.allIndices("B"), [0, 2, 4]);
+  assert.equal(a.undo().kind, "written");
+  assert.deepEqual(
+    sync(a, b).map((r) => r.id),
+    ["A", "C", "B"],
+  );
+  assert.equal(b.undo().kind, "written");
+  assert.deepEqual(
+    sync(a, b).map((r) => r.id),
+    ["A", "B", "C"],
+  );
+});
+test("removed beat remains visible with concurrent typing or an embed alone", () => {
+  for (const field of ["narration", "visual"] as const) {
+    const [a, b] = pair();
+    assert(f.deleteBeat(a, "B"));
+    assert(f.insertText(b, "B", 0, field === "visual" ? { w: "Kim" } : "!", {}, field));
+    assert.equal(sync(a, b).length, 2);
+    const row = f.readSingleBeat(a, "B");
+    assert(row);
+    if (field === "visual") assert.equal(row.visualRuns[0]?.atom, "who");
+    else assert.equal(row.audioText, "!");
+  }
+});
+test("rescue materializes a missing span only after validation", () => {
+  const [a, b] = pair();
+  assert(f.joinBeats(a, "A", "B"));
+  assert(f.insertText(b, "B", 0, "shot", {}, "visual"));
+  sync(a, b);
+  assert.equal(a.spans.get("B").length, 0);
+  assert(!f.insertText(a, "B", 1, "x"));
+  assert.equal(a.roots.narration.size, 1);
+  assert(f.insertText(a, "B", 0, "hello"));
+  assert.equal(a.roots.narration.size, 2);
+  assert.deepEqual(
+    sync(a, b).map((r) => r.audioText),
+    ["abcdefghi", "hello"],
+  );
+});
+test("INV-18 first visible mark follows splits, moves and removal", () => {
+  const [a] = pair();
+  assert(f.formatRange(a, "A", 1, 2, { "c:q": true }));
+  assert(f.insertText(a, "B", 0, "shot", { "c:q": true }, "visual"));
+  assert(f.splitBeat(a, "A", 1, "S"));
+  assert.deepEqual(f.commentAnchor(a, "q"), { id: "S", field: "narration", offset: 0 });
+  assert(f.moveBlocks(a, ["B"], "S"));
+  const last = f.commentAnchor(a, "q");
+  assert.deepEqual(last, { id: "B", field: "visual", offset: 0 });
+  assert(f.deleteBeat(a, "S"));
+  assert(f.deleteText(a, "B", 0, 4, "visual"));
+  assert.deepEqual(f.commentAnchor(a, "q", last), last);
+  assert(f.deleteBeat(a, "B"));
+  assert.equal(f.commentAnchor(a, "q", last), null);
+});
+test("6000 concurrent joins and formats do not leak to the following beat", () => {
+  const bytes = seed(["one", "two", "three"]);
+  for (let i = 0; i < 6000; i++) {
+    const [a, b] = pair(bytes, 1 + (i % 2));
+    assert(f.joinBeats(a, "A", "B", " "));
+    assert(f.formatRange(b, "B", 0, 3, { b: true }));
+    assert(f.formatRange(b, "A", 0, 3, { i: true }));
+    assert.deepEqual(
+      sync(a, b).map((r) => r.audioText),
+      ["one two", "three"],
+    );
+    assert.deepEqual(f.runs(a, "C"), [{ insert: "three" }]);
+    a.doc.destroy();
+    b.doc.destroy();
+  }
+});
+test("a cut through a surrogate pair is rejected before allocation", () => {
+  const [a] = pair(seed(["a😀b"]));
+  const before = Y.encodeStateAsUpdate(a.doc);
+  assert(!f.splitBeat(a, "A", 2, "S"));
+  assert(!f.assignVisual(a, "A", 0, 2, "shot", () => "P"));
+  assert(!f.deleteText(a, "A", 1, 1));
+  assert(!f.formatRange(a, "A", 2, 1, { b: true }));
+  assert(!f.insertText(a, "A", 2, "!"));
+  assert.deepEqual(Y.encodeStateAsUpdate(a.doc), before);
+  assert(f.splitBeat(a, "A", 3, "S"));
+  assert.deepEqual(
+    beats(a).map((r) => r.audioText),
+    ["a😀", "b"],
+  );
+});
+test("a concurrent gallery attachment alone keeps a deleted beat visible", () => {
+  const [a, b] = pair();
+  assert(f.deleteBeat(a, "B"));
+  const item = { name: "image", ref: null, links: [] };
+  assert(f.addGallery(b, "B", "gallery/B/0", item));
+  assert.deepEqual(
+    sync(a, b).map((r) => r.gallery),
+    [[], [item]],
+  );
+  assert(f.deleteBeat(a, "B"));
+  assert.equal(sync(a, b).length, 1);
+  assert.equal(a.undo().kind, "written");
+  assert.deepEqual(
+    sync(a, b).map((r) => r.gallery),
+    [[], [item]],
+  );
+});
