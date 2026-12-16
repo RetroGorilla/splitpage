@@ -19,6 +19,14 @@ Maps hold scalar fields, gallery ownership and rank, records and metadata. Split
 assignments partition narration with markers. Moves change order. An adjacent join removes
 markers and inserts any glue in place.
 
+The `order` array stores `b:<id>#<count>` for beats and `h:<id>#<count>` for headings.
+The initial count is zero and the run ID is empty. Moving a block increments its count and
+appends `@<runId>` with a fresh UUID for that block. Splits and Visual assignments inherit
+the parent's count and run ID. The highest count wins, with ties going to the first array slot.
+Within each contiguous run of winning beats sharing a strand and run ID, the reader sorts by
+the first marker's offset. Spanless beats keep their slots without interrupting the sort.
+Headings separate runs. Live documents use `gc: false` to retain deleted items.
+
 Decision 7 has two narrow exceptions. A join copies and deletes lower narration when the ranges
 are stored apart, and copies and deletes the lower Visual when it has content. Relative positions
 follow retained items through splits, moves and adjacent joins. A removed cell cannot supply a

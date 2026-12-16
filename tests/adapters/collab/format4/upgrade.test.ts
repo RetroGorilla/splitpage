@@ -73,3 +73,18 @@ test("unrelated scripts, malformed states, fresh Format 4 and invalid metadata a
     }
   } finally { current.doc.destroy(); fresh.doc.destroy(); }
 });
+
+test("hidden units refuse conversion but preserve a returning device copy for recovery", () => {
+  const source = seed(), session = open(source);
+  try {
+    const visual = session.ydoc.getMap<Y.Text>("visuals").get("A");
+    assert(visual);
+    visual.insert(0, "offline\u200b");
+    const device = session.encodeState();
+    assert.throws(() => f.upgradeNativeToFormat4(device), /Malformed native cell/);
+    const result = f.returningNativeCopyToFormat4(f.upgradeNativeToFormat4(source), device);
+    assert.equal(result.kind, "recovery");
+    assert.deepEqual(result.original, device);
+    assert.match(result.file, /offline/);
+  } finally { session.close(); }
+});

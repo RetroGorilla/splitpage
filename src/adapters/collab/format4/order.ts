@@ -4,9 +4,14 @@ import type { strandIndex } from "./strand-spans.ts";
 export const beatKey = (id: string) => "b:" + id;
 export const headingKey = (id: string) => "h:" + id;
 
+export function orderEntry(id: string, count = 0, runId = "") {
+  return id + "#" + count + (runId ? "@" + runId : "");
+}
+
 function parse(entry: string, index: number) {
   const pos = entry.lastIndexOf("#");
-  return { id: entry.slice(0, pos), count: Number(entry.slice(pos + 1)), index };
+  const [count, runId = ""] = entry.slice(pos + 1).split("@");
+  return { id: entry.slice(0, pos), count: Number(count), runId, index };
 }
 type Position = ReturnType<typeof parse>;
 export function orderIndex(order: Format4Order, spans: ReturnType<typeof strandIndex>) {
@@ -60,16 +65,28 @@ export function orderIndex(order: Format4Order, spans: ReturnType<typeof strandI
     *ids() {
       // why: Concurrent cuts land in client order in the array, but their markers retain narration order.
       const run: { id: string; start: number }[] = [];
-      let strand: string | undefined;
+      const spanless = new Map<number, string>();
+      let strand: string | undefined, runId = "";
+
       function* flush() {
         run.sort((a, b) => a.start - b.start);
-        for (const entry of run) yield entry.id;
+        let index = 0;
+        for (let i = 0; i < run.length + spanless.size; i++) {
+          const id = spanless.get(i) ?? run[index++]?.id;
+          if (id !== undefined) yield id;
+        }
+        spanless.clear();
         run.length = 0;
       }
       for (const p of positions) {
         if (winner.get(p.id) !== p) continue;
-        const first = p.count === 0 && p.id.startsWith("b:") ? spans.get(p.id.slice(2))[0] : undefined;
-        if (first?.key !== strand) yield* flush();
+        const first = p.id.startsWith("b:") ? spans.get(p.id.slice(2))[0] : undefined;
+        if (!first && p.id.startsWith("b:")) {
+          spanless.set(run.length + spanless.size, p.id);
+          continue;
+        }
+        if (!first || first.key !== strand || p.runId !== runId) yield* flush();
+        runId = p.runId;
         strand = first?.key;
         if (first) run.push({ id: p.id, start: first.start });
         else yield p.id;

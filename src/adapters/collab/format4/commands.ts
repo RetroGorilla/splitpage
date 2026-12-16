@@ -7,7 +7,7 @@ import type { Slot } from "../../../core/document/gallery.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";
 import { ROW_STATUS_IDS } from "../../../core/document/timing.ts";
 import { nativeBlockOf, nativeTextAllowed, nativeUnitCounts } from "../native/inline.ts";
-import { beatKey, headingKey } from "./order.ts";
+import { beatKey, headingKey, orderEntry } from "./order.ts";
 import { encodeNativeValue, nativeFieldKey, nativeWellFormed } from "../native/values.ts";
 import { get, visible, readSingleBeat, runs } from "./reader.ts";
 import type { Format4Field } from "./reader.ts";
@@ -40,7 +40,32 @@ export function addGallery(s: Format4Session, id: string, key: string, item: Slo
     rescue(s, id);
   });
 }
-function allocate(s: Format4Session, index: number, ids: string[], roll = false, count = 0) {
+function insertion(s: Format4Session, rows: string[], end: number, moving = new Set<string>()) {
+  const { winner } = s.order;
+  let index = s.roots.order.length;
+  for (const key of rows.slice(end)) {
+    if (!moving.has(key)) index = Math.min(index, winner.get(key)?.index ?? index);
+  }
+  // why: A new run divides concurrent cuts. Keep earlier cuts on the left even when stored after the target.
+  const preceding: string[] = [];
+  for (const key of rows.slice(0, end)) {
+    const slot = winner.get(key);
+    if (slot && slot.index > index && !moving.has(key)) preceding.push(orderEntry(key, slot.count, slot.runId));
+  }
+  return { index, preceding };
+}
+function beforeBlock(s: Format4Session, before: string | null) {
+  if (before === null) return { index: s.roots.order.length, preceding: [] };
+  const rows = [...s.order.ids()].filter(key => visible(s, key));
+  return insertion(s, rows, rows.indexOf(before));
+}
+function allocate(
+  s: Format4Session,
+  { index, preceding = [] }: { index: number; preceding?: string[] },
+  ids: string[],
+  roll = false,
+  parent?: { count: number; runId: string },
+) {
   s.doc.transact(() => {
     for (const id of ids) {
       s.roots.visuals.set(id, createFormat4Text());
@@ -53,7 +78,7 @@ function allocate(s: Format4Session, index: number, ids: string[], roll = false,
     }
     s.roots.order.insert(
       index,
-      ids.map((id) => beatKey(id) + "#" + count),
+      [...preceding, ...ids.map(id => orderEntry(beatKey(id), parent?.count, parent?.runId))],
     );
   }, ALLOC);
 }
@@ -171,7 +196,10 @@ export function splitBeat(s: Format4Session, id: string, at: number, next: strin
   if (missing) spans = materialize(s, id);
   const last = lastSpan(spans);
   const roll = at === size(spans) && last.end === last.text.length && s.spans.count(last.key) >= 60;
-  allocate(s, slot.index + 1, [next], roll, slot.count);
+  if (roll) {
+    const rows = [...s.order.ids()].filter(key => visible(s, key));
+    allocate(s, insertion(s, rows, rows.indexOf(beatKey(id)) + 1), [next], true, slot);
+  } else allocate(s, { index: slot.index + 1 }, [next], false, slot);
   return structure(s, () => {
     if (missing) last.text.insertEmbed(0, { b: id }, {});
     if (!roll) partition(spans, id, [{ offset: at, id: next }]);
@@ -223,7 +251,7 @@ export function assignVisual(
     cuts.push({ offset: to, id: tail });
   }
   if (!validIds(s, ids)) return false;
-  allocate(s, slot.index + Number(from > 0), ids, false, slot.count);
+  allocate(s, { index: slot.index + Number(from > 0) }, ids, false, slot);
   return structure(s, () => {
     partition(spans, from ? id : chosen, cuts);
     if (!from && row.paraStart) {
@@ -347,17 +375,10 @@ export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: 
   const rows = [...s.order.ids()].filter((id) => visible(s, id));
   const end = before === null ? rows.length : rows.indexOf(before);
   if (ids.every((id, i) => rows[end - ids.length + i] === id)) return false;
-  // why: A move divides a strand run. Keep preceding cuts on the left even when their array slots follow the target.
-  let at = s.roots.order.length;
-  for (const key of rows.slice(end)) {
-    if (!moving.has(key)) at = Math.min(at, winner.get(key)?.index ?? at);
-  }
-  const preceding = rows.slice(0, end).filter((key) => !moving.has(key) && (winner.get(key)?.index ?? -1) > at);
+  const { index, preceding } = insertion(s, rows, end, moving);
+  const moved = ids.map(id => orderEntry(id, (winner.get(id)?.count ?? 0) + 1, crypto.randomUUID()));
   return structure(s, () => {
-    s.roots.order.insert(
-      at,
-      [...preceding.map((id) => id + "#0"), ...ids.map((id) => id + "#" + ((winner.get(id)?.count ?? 0) + 1))],
-    );
+    s.roots.order.insert(index, [...preceding, ...moved]);
     for (const key of ids) if (key.startsWith("b:")) rescue(s, key.slice(2));
   });
 }
@@ -365,16 +386,16 @@ export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: 
 export function createBeat(s: Format4Session, id: string, target: Block | null = null) {
   const before = target === null ? null : blockKey(s, target);
   if (!validIds(s, [id]) || (before !== null && !visible(s, before))) return false;
-  allocate(s, before === null ? s.roots.order.length : (s.order.winner.get(before)?.index ?? 0), [id], true);
+  allocate(s, beforeBlock(s, before), [id], true);
   return structure(s, () => rescue(s, id));
 }
 export function createHeading(s: Format4Session, id: string, name: string, target: Block | null = null) {
   const before = target === null ? null : blockKey(s, target);
   if (!id || !nativeWellFormed(id) || s.roots.headings.has(id) || !nativeWellFormed(name) || (before !== null && !visible(s, before))) return false;
-  const index = before === null ? s.roots.order.length : (s.order.winner.get(before)?.index ?? 0);
+  const { index, preceding } = beforeBlock(s, before);
   s.doc.transact(() => {
     s.roots.headings.set(id, createFormat4Text(name));
-    s.roots.order.insert(index, [headingKey(id) + "#0"]);
+    s.roots.order.insert(index, [...preceding, orderEntry(headingKey(id))]);
     set(s, headingKey(id), "removed", true);
   }, ALLOC);
   return structure(s, () => set(s, headingKey(id), "removed", false));

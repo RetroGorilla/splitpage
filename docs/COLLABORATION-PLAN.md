@@ -13,7 +13,7 @@ guard the affected copies. Concurrent copy joins followed by two Undos can resto
 and a skipped Undo leaves older entries available on the next press.
 
 Slice 3a prepares conversion and offline recovery. Slice 3b switches live sessions. Convert the
-authoritative Format 3 head once into a fresh generation. Retire a returning Format 1?3 copy only
+authoritative Format 3 head once into a fresh generation. Retire a returning Formats 1–3 copy only
 after proving coverage or saving its recovery copy. Keep invalid input for investigation.
 
 ## Update 2026-11-19: the shared-document layer is rebuilt on standard Yjs

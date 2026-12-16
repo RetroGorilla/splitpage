@@ -11,14 +11,14 @@ function load(doc: Y.Doc, bytes: Uint8Array) {
   if (!Y.snapshotContainsUpdate(Y.snapshot(doc), bytes)) throw new Error("Incomplete script");
 }
 
-export function withNativeSource<T>(bytes: Uint8Array, read: (doc: Y.Doc, roots: NativeRoots) => T): T {
+export function withNativeSource<T>(bytes: Uint8Array, read: (doc: Y.Doc, roots: NativeRoots) => T, returning = false): T {
   const doc = new Y.Doc({ gc: false });
   try {
     const roots = declareNativeRoots(doc);
     load(doc, bytes);
     if (roots.meta.has("conversionId")) throw new Error("Already converted");
     const problems = validateJoinUpgradeSource(roots);
-    if (problems.some(problem => problem.kind === "hidden-units")) throw new Error("Malformed native cell");
+    if (!returning && problems.some(problem => problem.kind === "hidden-units")) throw new Error("Malformed native cell");
     const title = roots.meta.get("title") as Y.Text;
     if (title.toDelta().some((item: { insert: unknown }) => typeof item.insert !== "string")) {
       throw new Error("Malformed native title");
@@ -74,7 +74,7 @@ export function returningNativeCopyToFormat4(converted: Uint8Array, device: Uint
         const copy: Partial<typeof saved> = { ...saved };
         delete copy.docId;
         return { kind: "recovery", original: Uint8Array.from(device), file: JSON.stringify(copy, null, 2) } as const;
-      });
+      }, true);
     });
   } catch {
     return invalid;

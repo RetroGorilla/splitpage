@@ -9,7 +9,7 @@ export function createFormat4Text(value?: string) {
   return new Y.Text(value);
 }
 export function createFormat4Doc(clientId?: number) {
-  const doc = new Y.Doc();
+  const doc = new Y.Doc({ gc: false });
   if (clientId != null) doc.clientID = clientId;
   return doc;
 }
