@@ -3,6 +3,8 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { IDBObjectStore } from "fake-indexeddb";
+import { WebSocketServer } from "ws";
+import { scriptAccess } from "../../../../collab-server/access.ts";
 import { refsIn } from "../../../../shared/blob-policy.ts";
 import { bootApp, closeApp, rewireRunningApp } from "../../../../src/test/_app-boot.mjs";
 import { DB_NAME, REPLICAS, seedSession, STORE_OPTIONS, storedEntries, typeAt, type OpenReplica } from "./local-store-fixture.ts";
@@ -475,6 +477,87 @@ test("a picture held only in memory cannot complete a retained join", { timeout:
   finally { copy.session.close(); await copy.closed; }
 });
 
+test("a stalled Format 3 reopen preload times out and opens the retained copy", { timeout: 10_000 }, async t => {
+  const entry = identity("preload-timeout"), opened = capture();
+  const credential = invitation(), state = convertJoinHead(credential.state).state;
+  assert.deepEqual(await hook().enterRetained({ ...entry, invitation: { ...credential, state }, connect: opened.connect }), ok);
+  await rewireRunningApp({});
+  await finishStartup();
+  await opened.replica().closed;
+  const server = new WebSocketServer({ port: 0 });
+  await new Promise<void>(resolve => server.once("listening", resolve));
+  t.after(() => {
+    for (const socket of server.clients) socket.terminate();
+    server.close();
+  });
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const timeout = AbortSignal.timeout;
+  let preloadSignal: AbortSignal | undefined;
+  const deadlines: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    deadlines.push(ms);
+    preloadSignal = timeout(40);
+    return preloadSignal;
+  });
+  const started = performance.now();
+  assert.deepEqual(await hook().enterRetained({ ...entry, relayUrl: `ws://127.0.0.1:${address.port}`, signal: t.signal }), ok);
+  assert.deepEqual(deadlines, [5000]);
+  assert.equal(preloadSignal?.aborted, true);
+  assert.ok(performance.now() - started < 3000);
+  assert.equal(await currentText(), "Retained narration");
+  await rewireRunningApp({});
+  await finishStartup();
+  const saved = capture();
+  assert.deepEqual(await hook().enterRetained({ ...entry, connect: saved.connect }), ok);
+  assert.equal(saved.replica().session.ydoc.getMap("meta").get("format"), 3);
+  assert.equal(await saved.replica().membership?.token(), credential.token);
+  assert.deepEqual(await hook().leave(), ok);
+});
+
+for (const cachedSnapshot of [false, true]) {
+  test("a revoked saved owner falls back to a guest link" + (cachedSnapshot ? " with a snapshot" : ""),
+    { timeout: 15_000 }, async t => {
+      const kit = serverHarness(t), owner = kit.provision(NAME);
+      const state = convertJoinHead(kit.seed()).state;
+      let guestToken: string;
+      {
+        using db = openWriter(kit.directory);
+        db.prepare("UPDATE documents SET state = ? WHERE name = ?").run(state, NAME);
+        guestToken = scriptAccess(db).issue(NAME, "Guest link", "guest").token;
+        db.prepare("UPDATE invitations SET revoked = 1, revocation_reason = 'access-removed' WHERE id = ?").run(owner.id);
+      }
+      const entry = { deployment: cachedSnapshot ? "revoked-owner-cached" : "revoked-owner", script: NAME };
+      const opened = capture();
+      assert.deepEqual(await hook().enterRetained({ ...entry, connect: opened.connect,
+        invitation: { token: owner.token, accountLevel: "owner", state } }), ok);
+      await rewireRunningApp({});
+      await finishStartup();
+      await opened.replica().closed;
+      const port = await kit.launch().port(), online = eventResult<undefined>();
+      const attempted: unknown[] = [], attach = StateFirstProvider.prototype.attach;
+      t.mock.method(StateFirstProvider.prototype, "attach", function (this: StateFirstProvider) {
+        attempted.push(this.configuration.token);
+        return attach.call(this);
+      });
+      assert.deepEqual(await hook().enterRetained({ ...entry, relayUrl: `ws://127.0.0.1:${port}`, signal: t.signal,
+        invitation: { token: guestToken, ...(cachedSnapshot && { state }) },
+        onRelayConnected: connected => { if (connected) online.resolve(undefined); } }), ok);
+      await online.promise;
+      assert.deepEqual(attempted.slice(0, 2), [owner.token, guestToken]);
+      assert.ok(attempted.slice(2).length > 0);
+      assert.ok(attempted.slice(2).every(token => token === guestToken));
+      assert.equal(collaborationSnapshot().refusal, null);
+      assert.equal(await currentText(), "word");
+      await rewireRunningApp({});
+      await finishStartup();
+      const saved = capture();
+      assert.deepEqual(await hook().enterRetained({ ...entry, connect: saved.connect }), ok);
+      assert.deepEqual(await saved.replica().membership?.record(), { role: "guest", token: guestToken });
+      assert.deepEqual(await hook().leave(), ok);
+    });
+}
+
 for (const route of ["catalogue", "guest link", "divergent copy"]) {
   test("a saved Format 3 owner returns after a Format 4 upgrade via " + route, { timeout: 15_000 }, async t => {
     const link = route === "guest link", divergent = route === "divergent copy";
@@ -510,7 +593,8 @@ for (const route of ["catalogue", "guest link", "divergent copy"]) {
       onRelayConnected: value => { if (value) online.resolve(undefined); } }), ok);
     if (divergent) {
       while (!collaborationSnapshot().mergeTooLarge) await delay(10, undefined, { signal: t.signal });
-      assert.match(collaborationSnapshot().mergeTooLarge ?? "", /device copy is offline.*Save a separate copy/);
+      assert.equal(collaborationSnapshot().mergeTooLarge,
+        "This script was upgraded. This device copy is offline. Reopen this script to reconnect. If needed, save a separate copy to keep your local work.");
       assert.equal(collaborationSnapshot().relay.connected, false);
     } else await online.promise;
     assert.equal(await currentText(), divergent ? "Private word" : "word");

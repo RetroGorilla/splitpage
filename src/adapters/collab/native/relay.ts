@@ -452,7 +452,7 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
         if (publicationStopped) return;
         if (reason === "format4-upgrade") {
           stopPermanently();
-          emit({ kind: "join-recovery", message: "This script was upgraded. This device copy is offline. Save a separate copy to keep your local work." });
+          emit({ kind: "join-recovery", message: "This script was upgraded. This device copy is offline. Reopen this script to reconnect. If needed, save a separate copy to keep your local work." });
           return;
         }
         if (format !== 4 && format !== NATIVE_JOIN_FORMAT && (reason === "gallery-upgrade" && format !== 2 ||

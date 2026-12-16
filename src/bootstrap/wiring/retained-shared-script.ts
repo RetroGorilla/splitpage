@@ -347,7 +347,9 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       discardNewCopy = !replica.restored && record === null && !!(entry.created || entry.invitation);
       if (resuming && record && entry.relayUrl && replica.session.ydoc.getMap("meta").get("format") === 3) {
         // why: replace a covered copy before the editor binds to its Yjs document. Offline copies still open locally.
-        const seed = await readInvitationSeed(entry.relayUrl, entry.script, record.token, signal).catch(() => null);
+        const timeout = AbortSignal.timeout(5000);
+        const preloadSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+        const seed = await readInvitationSeed(entry.relayUrl, entry.script, record.token, preloadSignal).catch(() => null);
         signal?.throwIfAborted();
         if (seed && replica.seed(seed.state)) {
           nativeStoreSession(replica.session)?.rememberRestore(seed.lastRestore ?? 0);
@@ -361,13 +363,23 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         await membership.join(entry.created.membership);
         current = entry.created.membership;
       } else if (entry.invitation) {
-        const keepOwner = replica.restored && record?.role === "owner" && !entry.invitation.accountLevel;
-        const token = keepOwner ? record.token : entry.invitation.token;
+        let keepOwner = replica.restored && record?.role === "owner" && !entry.invitation.accountLevel;
+        let token = keepOwner && record ? record.token : entry.invitation.token;
         const { guestLinkToken } = entry.invitation;
         let readOnly = entry.invitation.readOnly === true;
         if (entry.relayUrl) {
-          const seed = state ? { ...entry.invitation, state }
-            : await readInvitationSeed(entry.relayUrl, entry.script, token, signal);
+          let seed: NativeInvitationSeed;
+          try {
+            seed = state && !keepOwner ? { ...entry.invitation, state }
+              : await readInvitationSeed(entry.relayUrl, entry.script, token, signal);
+          } catch (error) {
+            if (!keepOwner || !(error instanceof InvitationSnapshotError) ||
+                !["access-removed", "invitation-revoked", "permission-denied", "unauthorized"].includes(error.reason)) throw error;
+            signal?.throwIfAborted();
+            keepOwner = false;
+            token = entry.invitation.token;
+            seed = await readInvitationSeed(entry.relayUrl, entry.script, token, signal);
+          }
           state = seed.state;
           readOnly = seed.readOnly === true;
           let converting = false;
@@ -409,7 +421,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           const pictureProblem = await hydrate(replica, token, readOnly);
           if (pictureProblem) return pictureProblem;
         }
-        if (keepOwner) {
+        if (keepOwner && record) {
           prepared.membership = record;
           return null;
         }
