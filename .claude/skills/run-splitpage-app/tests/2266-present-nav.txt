@@ -25,6 +25,7 @@ expect typeof window.__nav.rows === 'function'
 # --- the nav stays, with Present current --------------------------------------
 jsclick #btn-flow-present
 wait !document.getElementById('prompter').hidden
+expect (function () { var b = document.querySelector('.topbar-left').getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !hit || !hit.closest('.topbar-left'); })()
 sleep 500
 expect document.body.classList.contains('pp-nav')
 expect document.getElementById('btn-flow-present').getAttribute('aria-current') == step
@@ -51,6 +52,12 @@ viewport 1520 900
 sleep 500
 expect __nav.rows() == 1
 expect __nav.hits('pp-hide-controls')
+jsclick #pp-scene-mode
+sleep 400
+expect __nav.rows() == 1
+expect __nav.hits('pp-scene-next')
+jsclick #pp-scroll-mode
+sleep 400
 viewport 1920 1000
 sleep 500
 expect __nav.rows() == 1
@@ -76,6 +83,12 @@ jsclick #pp-play
 sleep 500
 expect !document.body.classList.contains('pp-reading')
 expect __nav.hits('btn-split')
+eval window.__readAt = document.getElementById('prompter-scroll').scrollTop
+expect __readAt > 0
+click #btn-flow-present
+sleep 300
+expect !document.getElementById('prompter').hidden
+expect document.getElementById('prompter-scroll').scrollTop === __readAt
 
 # --- another step leaves Present and goes there -------------------------------
 click #btn-production

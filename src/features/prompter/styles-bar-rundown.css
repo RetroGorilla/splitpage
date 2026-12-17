@@ -319,6 +319,8 @@
   .pp-show-controls[hidden] { display: none; }
 
   .prompter.pp-bar-measure .prompter-bar, .prompter.pp-bar-measure .prompter-bar .pp-group { flex-wrap: nowrap; }
+  /* why: the stepper's 0fr-to-1fr reveal lets it clip while measured; count its full width so Beats mode fits too */
+  .prompter.pp-bar-measure .pp-mode.is-beats .pp-scene-step { min-width: max-content; }
   @media (min-width: 761px) {
     .prompter.pp-bar-compact .prompter-top { height: 44px; padding: 0 var(--space-24); }
     .prompter.pp-bar-compact .pp-elapsed { font-size: 22px; line-height: 28px; }

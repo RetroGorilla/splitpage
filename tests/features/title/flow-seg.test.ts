@@ -94,6 +94,7 @@ test("while presenting, Present is the current step and any other step leaves th
   assert.equal(s.h.el("btn-flow-present").hasAttribute("aria-pressed"), false);
   s.h.fire(s.h.el("btn-flow-present"), "click");
   assert.equal(s.present.closes(), 0, "Present while presenting stays");
+  assert.equal(s.calls.length, 0, "Present while presenting does not open it again and reset the reading place");
   s.h.fire(s.h.el("btn-split"), "click");
   assert.equal(s.present.closes(), 1);
   assert.deepEqual(s.calls.filter((call) => call.id !== "present"), [], "Split was already the workspace, so only the teleprompter closes");
