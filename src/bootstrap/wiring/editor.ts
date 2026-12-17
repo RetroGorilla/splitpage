@@ -74,7 +74,7 @@ import {
   screenIsStale,
   syncPageTitle,
   toggleCellFormat,
-  typeAtDirectionEdge,
+  typeAtAnnotationEdge,
   typePendingMarks,
   updateToolbarState
 } from "../../features/rows/render.ts";
@@ -750,8 +750,7 @@ const editorFocusPorts: EditorFocusPorts = {
   typeAtMarks: function (cellEl, data) {
     const marked: Element | null = typePendingMarks(cellEl, data);
     if (marked) return marked;
-    const edge: Element | null = typeAtDirectionEdge(cellEl, data);
-    return edge;
+    return typeAtAnnotationEdge(cellEl, data);
   },
   typed: function (cellEl, data) { onRootInput({ target: cellEl, inputType: "insertText", data: data } as RootInput); },
   focusedRow: function (rowId) {

@@ -1907,7 +1907,8 @@ for (const [name, kind] of Object.entries(views)) {
     kind.caret(view, "r1", 4, 8);
     typeKeys(kind.surface(), "x");
     await flushed();
-    assert.deepEqual([app(), peer()], ["Say x! now", "Say x! now"]);
+    const replaced = marked.replace("teh", "x").replace(" now", "! now");
+    assert.deepEqual([app(), peer()], [replaced, replaced]);
   });
 
   for (const payload of ["data", "dataTransfer"]) test(name + ": a spelling replacement via " + payload + " keeps typing marks, syncs and undoes", { timeout: 10000 }, async t => {

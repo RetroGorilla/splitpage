@@ -1195,26 +1195,31 @@ export function maybeCueShortcut(e: InputEvent, cellEl: Element): void {
   });
 }
 
-function holdsDirection(n: Node | undefined): boolean {
-  return !!(n && n.nodeType === 1 && ((n as Element).classList.contains("stage-dir") || (n as Element).querySelector(".stage-dir")));
+function holdsAnnotation(n: Node | undefined, selector: string): boolean {
+  return !!(n && n.nodeType === 1 && ((n as Element).matches(selector) || (n as Element).querySelector(selector)));
 }
 
-export function typeAtDirectionEdge(cellEl: Element, text: string): Element | null {
-  if (!text || !isDirectionCell(cellEl)) return null;
+export function typeAtAnnotationEdge(cellEl: Element, text: string): Element | null {
+  if (!text || !ports.draft.isScript(cellEl)) return null;
   const s = window.getSelection();
   if (!s || !s.rangeCount || !s.isCollapsed) return null;
   const range = s.getRangeAt(0);
   const node = range.startContainer, offset = range.startOffset;
   if (!cellEl.contains(node)) return null;
-  const el = (node.nodeType === 3 ? node.parentNode : node) as Element | null;
-  const inSpan = !!(el && el.closest && el.closest(".stage-dir"));
-  const between = node.nodeType === 1 && (holdsDirection(node.childNodes[offset - 1]) || holdsDirection(node.childNodes[offset]));
-  if (!inSpan && !between) return null;
+  if (node.nodeType === 3 && offset > 0 && offset < (node.nodeValue?.length ?? 0)) return null;
+  const el = node.nodeType === 1 ? node as Element : node.parentElement;
+  function touches(selector: string): boolean {
+    return !!el?.closest(selector) || node.nodeType === 1 &&
+      (holdsAnnotation(node.childNodes[offset - 1], selector) || holdsAnnotation(node.childNodes[offset], selector));
+  }
+  const comment = touches(".cmt-anchor");
+  if (!comment && !(isDirectionCell(cellEl) && touches(".stage-dir"))) return null;
   const at0 = cellSelection(cellEl);
-  if (!at0 || at0.from !== at0.to || insideDirection(ports.text.fromHtml(ports.text.storedHtmlFromDom(cellEl.innerHTML)), at0.from)) return null;
+  if (!at0 || at0.from !== at0.to) return null;
+  if (!comment && insideDirection(ports.text.fromHtml(ports.text.storedHtmlFromDom(cellEl.innerHTML)), at0.from)) return null;
   let typed = false;
   const fresh = throughModel(cellEl, function (cell, sel) {
-    if (!sel || sel.from !== sel.to || insideDirection(cell, sel.from)) return null;
+    if (!sel || sel.from !== sel.to || !comment && insideDirection(cell, sel.from)) return null;
     const from = clamp(cell, sel.from);
     const after = projection(cell).charAt(from);
     const t = / $/.test(text) && (after === "" || after === "\n") ? text.slice(0, -1) + " " : text;
@@ -1499,7 +1504,7 @@ export function startRowsRender(given: Ports) {
     toggleCellDirection: toggleCellDirection,
     maybeDirectionShortcut: maybeDirectionShortcut,
     maybeCueShortcut: maybeCueShortcut,
-    typeAtDirectionEdge: typeAtDirectionEdge,
+    typeAtAnnotationEdge: typeAtAnnotationEdge,
     cellFormatState: cellFormatState,
     insertLineBreak: insertLineBreak,
     updateToolbarState: updateToolbarState,

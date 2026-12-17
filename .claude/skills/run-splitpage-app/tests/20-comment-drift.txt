@@ -18,8 +18,8 @@ expect document.querySelector('.comment-quote').textContent.indexOf('word for wo
 
 # --- edit the anchored words: drift the live span text away from quotedText -
 caret #rows .row:nth-of-type(2) .audio-cell .cell-editable
-eval (function(){var mark=document.querySelector('.cmt-anchor mark');var t=mark.firstChild;var r=document.createRange();r.setStart(t,t.nodeValue.length);r.setEnd(t,t.nodeValue.length);var s=getSelection();s.removeAllRanges();s.addRange(r);return t.nodeValue;})()
-type -ish
+eval (function(){var mark=document.querySelector('.cmt-anchor mark');var t=mark.firstChild;var r=document.createRange();r.setStart(t,t.nodeValue.length-1);r.setEnd(t,t.nodeValue.length);var s=getSelection();s.removeAllRanges();s.addRange(r);return t.nodeValue;})()
+type d-ish
 sleep 300
 eval document.activeElement.blur()
 sleep 300
