@@ -199,6 +199,10 @@ Turn on **Follow My Voice** to scroll as you read aloud and pick an input under
 → **Present in browser…** (save first) for a read-only browser prompter while
 the desktop app listens.
 
+**Hide controls** (or <kbd>H</kbd>) gives the script the whole screen; the
+button in the corner, <kbd>H</kbd> or <kbd>Esc</kbd> brings them back. The
+controls also hide when **Follow My Voice** starts and come back when it stops.
+
 ## Save, import and export
 
 ### Saving your script
@@ -301,7 +305,7 @@ Standard file, find, zoom and desktop tab shortcuts apply
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd> | Hide filmed beats |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Tag the selected words, or the word at the cursor |
 | <kbd>Esc</kbd> | Close a suggestion, open tag, menu, dialog or the Find bar; once none is open, close the side panel |
-| <kbd>Space</kbd> / <kbd>↑</kbd><kbd>↓</kbd> / <kbd>←</kbd><kbd>→</kbd> / <kbd>M</kbd> / <kbd>F</kbd> | **Present**: play/pause, speed, beat step, mirror, flip |
+| <kbd>Space</kbd> / <kbd>↑</kbd><kbd>↓</kbd> / <kbd>←</kbd><kbd>→</kbd> / <kbd>M</kbd> / <kbd>F</kbd> / <kbd>H</kbd> | **Present**: play/pause, speed, beat step, mirror, flip, hide controls |
 | <kbd>P</kbd> / <kbd>H</kbd> / <kbd>T</kbd> / <kbd>E</kbd> | **Annotate**: pen, highlighter, text, eraser |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>F1</kbd> | **Present in browser…** / User guide (desktop) |
 

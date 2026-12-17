@@ -35,6 +35,7 @@ export interface PrompterPorts {
   readonly setPrompterMirror: (value: boolean) => void;
   readonly setPrompterFlip: (value: boolean) => void;
   readonly setPrompterBeatMode: (value: boolean) => void;
+  readonly setPrompterControlsHidden: (value: boolean) => void;
   readonly stepBeat: (value: number) => void;
   readonly voiceActive: () => boolean;
   readonly playing: () => boolean;
@@ -44,6 +45,7 @@ export interface PrompterPorts {
   readonly mirror: () => boolean;
   readonly flip: () => boolean;
   readonly beatMode: () => boolean;
+  readonly controlsHidden: () => boolean;
 }
 
 export interface PrompterOpenPorts extends Pick<ButtonActions, "runFromButton"> {

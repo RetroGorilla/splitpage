@@ -360,12 +360,14 @@ export function mountPrompterFeature(): ReturnType<typeof mountPrompter> {
       setPrompterMirror: (value) => { prompterControls()?.setPrompterMirror(value); },
       setPrompterFlip: (value) => { prompterControls()?.setPrompterFlip(value); },
       setPrompterBeatMode: (value) => { prompterControls()?.setPrompterBeatMode(value); },
+      setPrompterControlsHidden: (value) => { prompterControls()?.setPrompterControlsHidden(value); },
       stepBeat: (value) => { prompterControls()?.stepBeat(value); },
       voiceActive: prompterState.voiceFollowing, playing: prompterState.isPlaying, isOpen: prompterState.isOpen,
       skipShot: prompterState.skipsShot, setSkipShot: prompterState.setSkipShot,
       mirror: () => prompterControls()?.mirror() ?? false,
       flip: () => prompterControls()?.flip() ?? false,
-      beatMode: () => prompterControls()?.beatMode() ?? false
+      beatMode: () => prompterControls()?.beatMode() ?? false,
+      controlsHidden: () => prompterControls()?.controlsHidden() ?? false
     };
     return mountPrompter({ window: window, ports: ports });
   });

@@ -46,12 +46,12 @@ wait !document.getElementById('prompter').hidden
 sleep 300
 
 # --- 1400x864, the window it was reported at ---------------------------------
-# Under Windows' fonts the bar already wraps here; under the container's
-# narrower fallback it takes scene mode's Prev / readout / Next to wrap it.
+# The compact bar (up to 1500px wide) keeps one row here, scene mode's
+# Prev / readout / Next included.
 jsclick #pp-scene-mode
 sleep 300
 expect !document.getElementById('pp-scene-next').hidden
-expect __pb.rows() > 1
+expect __pb.rows() == 1
 expect __pb.misses() == ok
 expect __pb.fits() == ok
 expect __pb.guide() == ok
@@ -65,10 +65,10 @@ expect document.getElementById('pp-scene-next').hidden
 expect __pb.misses() == ok
 expect __pb.reach() == ok
 
-# --- 1000x864: the same height, wrapping with scene mode off ----------------
+# --- 1000x864: the same height, one row with scene mode off -----------------
 viewport 1000 864
 sleep 500
-expect __pb.rows() > 1
+expect __pb.rows() == 1
 expect __pb.misses() == ok
 expect __pb.fits() == ok
 expect __pb.guide() == ok
@@ -93,8 +93,8 @@ jsclick #pp-flip
 jsclick #pp-scene-mode
 sleep 300
 
-# --- 1100x700: shorter, so the old overflow reached the whole first row ------
-viewport 1100 700
+# --- 761x700: shorter, and narrow enough that the compact bar wraps ---------
+viewport 761 700
 sleep 500
 expect __pb.rows() > 1
 expect __pb.misses() == ok

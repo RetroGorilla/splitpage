@@ -700,6 +700,59 @@ test("Continuing beat-mode frames stay within five layout reads each", { timeout
   } finally { runtime.dispose(); }
 });
 
+function playingPrompter(t: TestContext) {
+  harness();
+  const words = Array.from({ length: 120 }, (_, i) => "word" + i).join(" ");
+  const h = fakePrompterPorts(migrateRows({ rows: [{ id: "r1", audioText: words }] }, fakeMigration().ports));
+  const runtime = startPrompter(h.ports);
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  runtime.openPrompter();
+  const rendered = Array.from(document.querySelectorAll<HTMLElement>("#prompter-content .w"));
+  for (let i = 0; i < rendered.length; i++) Object.defineProperty(rendered[i], "offsetTop", { value: 200 + Math.floor(i / 6) * 80 });
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  let scrollTop = 0;
+  Object.defineProperties(scroller, {
+    clientHeight: { value: 400 },
+    scrollHeight: { value: 400 + 200 + 20 * 80 + 200 },
+    scrollTop: { get: () => scrollTop, set: (position: number) => { scrollTop = Math.round(position); } }
+  });
+  const frames = (seconds: number) => {
+    let time = 0;
+    for (let i = 0; i <= Math.round(seconds * 60); i++) {
+      if (!runtime.playing()) break;
+      const next = frame.mock.calls.at(-1)?.arguments[0];
+      assert.ok(next);
+      next(time);
+      time += 1000 / 60;
+    }
+  };
+  return { runtime, scroller, frames, top: () => scrollTop, rendered };
+}
+
+test("Play at 1.0× reads the script in its read time, so the clock's elapsed time keeps pace with play", (t) => {
+  const p = playingPrompter(t);
+  try {
+    const total = Number((document.getElementById("pp-remaining")?.textContent ?? "").replace("−", "").split(":").reduce((m, s) => String(Number(m) * 60 + Number(s))));
+    assert.ok(total > 20, "read time " + total);
+    p.runtime.setPrompterPlaying(true);
+    p.frames(total / 2);
+    p.runtime.updatePrompterStatus();
+    const elapsed = Number((document.getElementById("pp-elapsed")?.textContent ?? "").split(":").reduce((m, s) => String(Number(m) * 60 + Number(s))));
+    assert.ok(Math.abs(elapsed - total / 2) <= 1, "elapsed " + elapsed + " of " + total);
+  } finally { p.runtime.dispose(); }
+});
+
+test("Play at 0.3× still moves when the browser rounds scrollTop to whole pixels", (t) => {
+  const p = playingPrompter(t);
+  try {
+    p.runtime.setPrompterSpeed(13);
+    p.runtime.setPrompterPlaying(true);
+    p.frames(5);
+    assert.equal(p.runtime.playing(), true);
+    assert.ok(p.top() > 20, "scrollTop " + p.top());
+  } finally { p.runtime.dispose(); }
+});
+
 test("voice restart after a trailing stage direction stays at the final spoken position", async () => {
   harness();
   const words = Array.from({ length: 220 }, (_, i) => "word" + i);
