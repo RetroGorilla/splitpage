@@ -318,9 +318,12 @@ test("a projected standalone owner that entered a shared session commits it and 
   } finally { bridge.stop(); }
 });
 
-test("a replacement leaves a projected standalone owner, restores standalone capabilities and ends projection", () => {
+test("a replacement leaves a projected standalone owner, restores the latest legacy capability override and ends projection", () => {
   const bridge = start();
   try {
+    const legacyOverride: CapabilityPort = { ...capabilities("standalone"), bundles: () => ({ allowed: false, reason: "no-bundles" }) };
+    adoptReplacement(migrateRows(projection("Override"), bridge.migration.ports), legacyOverride);
+    assert.deepEqual(currentCapabilities().bundles(), { allowed: false, reason: "no-bundles" });
     const narrow: CapabilityPort = { ...capabilities("standalone"), moves: () => ({ allowed: false, reason: "narrow" }) };
     const replica = fakeReplica(), clock = fakeClock();
     adoptProjectedStandalone(ports => createSharedSession({
@@ -333,7 +336,9 @@ test("a replacement leaves a projected standalone owner, restores standalone cap
     adoptReplacement(migrateRows(projection("Opened"), bridge.migration.ports));
     assert.deepEqual([projectedSession(), sharedSession(), currentDocument()?.title, heldDocument()?.title], [false, false, "Opened", "Opened"]);
     assert.deepEqual([liveSession().epoch(), liveSession().generation()], [before.epoch + 1, before.generation]);
-    for (const name of STANDALONE_NAMES) assert.deepEqual(currentCapabilities()[name](), { allowed: true }, name);
+    assert.deepEqual(currentCapabilities().moves(), { allowed: true });
+    assert.deepEqual(currentCapabilities().bundles(), { allowed: false, reason: "no-bundles" });
+    for (const name of STANDALONE_NAMES) if (name !== "bundles") assert.deepEqual(currentCapabilities()[name](), { allowed: true }, name);
     assert.equal(replica.observers(), 0, "the projected owner is disposed");
     assert.equal(bridge.heard.at(-1), "adopt");
   } finally { bridge.stop(); }
@@ -525,7 +530,14 @@ test("a running shared backend takes precedence over the installed one until the
     bindNativeWriterPaint(cell);
     assert.deepEqual(running.calls.filter(call => call.includes(":")), ["tag:running", "change:running", "paint:running"]);
     assert.deepEqual(installed.calls, []);
-    assert.deepEqual(leaveSharedSession(ports), { ok: true });
+    const seenAtLeave: unknown[] = [];
+    const stopLeave = onDocumentReplaced(() => {
+      if (!sharedSession()) seenAtLeave.push([nativeEditorRecords(), nativeEditorActive()]);
+    }, "session");
+    try {
+      assert.deepEqual(leaveSharedSession(ports), { ok: true });
+      assert.deepEqual(seenAtLeave, [[null, false]], "shared leave does not expose the outgoing shared backend");
+    } finally { stopLeave(); }
     assert.deepEqual([sharedSession(), projectedSession(), currentDocument()?.title], [false, false, "Shared"]);
     assert.equal(nativeEditorRecords(), null);
     assert.equal(nativeEditorActive(), false);

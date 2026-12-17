@@ -55,7 +55,7 @@ type Owner =
 interface Started {
   readonly numbering: DocumentNumberingReader;
   readonly ports: SessionBridgePorts;
-  readonly standaloneCapability: CapabilityPort;
+  standaloneCapability: CapabilityPort;
   current: Owner;
   capability: CapabilityPort;
   ended: boolean;
@@ -357,17 +357,19 @@ export function adoptReplacement(doc: ValidatedDocument, capability?: Capability
   const next = createSession(now.ports, { epoch: old.epoch(), generation: old.generation() }, now.numbering, nextCapability);
   now.current = { kind: "standalone", engine: "legacy", session: next };
   now.capability = nextCapability;
+  now.standaloneCapability = nextCapability;
   if (!reload) now.documentLifetime = {};
   old.dispose();
   next.adopt(unwrapped(doc));
   announceReplaced("document");
 }
 
-function swapBack(now: Started, previous: Owner, previousCapability: CapabilityPort, previousLifetime: object, replaced: CommonDocumentSession): () => void {
+function swapBack(now: Started, previous: Owner, previousCapability: CapabilityPort, previousLifetime: object, replaced: CommonDocumentSession, previousStandaloneCapability = now.standaloneCapability): () => void {
   return function () {
     if (now.current.session !== replaced) return;
     now.current = previous;
     now.capability = previousCapability;
+    now.standaloneCapability = previousStandaloneCapability;
     now.documentLifetime = previousLifetime;
     try { replaced.dispose(); } finally { announceReplaced("session"); }
   };
@@ -427,24 +429,26 @@ function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) =>
 export function landStandalone(doc: ValidatedDocument, capability: CapabilityPort): OwnerSwap {
   const now = running();
   if (now.current.kind !== "shared") throw new Error("Only a shared session lands a standalone copy");
-  const previous = now.current, previousCapability = now.capability, old = previous.session;
+  const previous = now.current, previousCapability = now.capability, previousStandaloneCapability = now.standaloneCapability, old = previous.session;
   const nextCapability = captureSessionCapabilities(capability);
   const next = createSession(now.ports, { epoch: old.epoch(), generation: old.generation() }, now.numbering, nextCapability);
   const previousLifetime = now.documentLifetime;
   now.current = { kind: "standalone", engine: "legacy", session: next };
   now.capability = nextCapability;
+  now.standaloneCapability = nextCapability;
   now.documentLifetime = {};
   try {
     next.adopt(unwrapped(doc));
   } catch (error) {
     now.current = previous;
     now.capability = previousCapability;
+    now.standaloneCapability = previousStandaloneCapability;
     now.documentLifetime = previousLifetime;
     next.dispose();
     throw error;
   }
   announceReplaced("session");
-  return { commit: () => { if (now.current.session === next) old.dispose(); }, restore: swapBack(now, previous, previousCapability, previousLifetime, next) };
+  return { commit: () => { if (now.current.session === next) old.dispose(); }, restore: swapBack(now, previous, previousCapability, previousLifetime, next, previousStandaloneCapability) };
 }
 
 export function sharedSession(): boolean {

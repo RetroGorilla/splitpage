@@ -120,7 +120,7 @@ export function installNativeBackend(backend: SharedEditorBackend): () => void {
 }
 
 function activeBackend(): SharedEditorBackend | null {
-  return running?.backend ?? (projectedSession() && !sharedSession() ? installedBackend : null);
+  return sharedSession() ? running?.backend ?? null : projectedSession() ? installedBackend : null;
 }
 
 export function nativeEditorRecords() {
