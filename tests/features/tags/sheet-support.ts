@@ -3,6 +3,7 @@ import { createProductionIndex } from "../../../src/application/production/produ
 import type { RecordCommandRun } from "../../../src/application/commands/shared-records.ts";
 import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import type { TagCategoryId } from "../../../src/core/document/tags.ts";
+import type { BrollEntry } from "../../../src/core/production/broll.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { WorkspaceScope } from "../../../src/features/common/workspace-scope.ts";
 import type { TagSheetPorts, TagSheetWriters } from "../../../src/features/tags/ports.ts";
@@ -23,7 +24,7 @@ function memoryStorage() {
   };
 }
 
-export function sheetFixture(options: { canPick?: boolean; picked?: string | null } = {}) {
+export function sheetFixture(options: { canPick?: boolean; picked?: string | null; shots?: readonly BrollEntry[] } = {}) {
   const win = jsdomWindow() as unknown as Window & typeof globalThis;
   const migration = fakeMigration();
   const tag = (cat: TagCategoryId, name: string) => ({ text: name, marks: { tag: "t:" + cat + ":" + name } });
@@ -74,6 +75,12 @@ export function sheetFixture(options: { canPick?: boolean; picked?: string | nul
     document: document.document,
     sessions: document.sessions,
     production: createProductionIndex(migration.ports.readers, deepFreeze),
+    footage: { entries: () => options.shots ?? [] },
+    overview: {
+      showView: id => { calls.push(["view", id]); },
+      inspect: id => { calls.push(["inspect", id]); },
+      script: () => { calls.push(["script"]); }
+    },
     text: { productionReaders: migration.ports.readers },
     columns,
     writers,

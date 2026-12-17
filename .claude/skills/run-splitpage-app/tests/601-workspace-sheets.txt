@@ -1,5 +1,5 @@
 # The full-width Production and Post workspaces (Slice 6): the top bar moves
-# Split -> Production (Items, B-roll, Prep, Shoot, People, Packing) -> Post
+# Split -> Production (Overview, Items, B-roll, Prep, Shoot, People, Packing) -> Post
 # (All post, VFX & graphics, Music & SFX, Assets & paths) -> Split; the page
 # fills the window with the script and any side panel out of the way; opening
 # the Beat sidekick or the writer leaves it; columns resize, reorder and reset;
@@ -25,13 +25,27 @@ eval (function(){ window.__ws = function () { var w = document.getElementById('w
 expect __step() === 'split' && !__ws()
 click #btn-production
 wait __ws() && __step() === 'production'
-expect __tabs() === 'Items|B-roll|Prep|Shoot|People|Packing'
-expect __tab() === 'items'
+expect __tabs() === 'Overview|Items|B-roll|Prep|Shoot|People|Packing'
+expect __tab() === 'overview'
 expect __full() && __rowsGone()
 expect document.getElementById('btn-production').getAttribute('aria-pressed') === 'true'
 expect !document.body.classList.contains('panel-open') && !__shown('production-panel')
 expect !document.getElementById('workspace').hasAttribute('role') && !document.getElementById('workspace').hasAttribute('aria-modal')
 expect document.documentElement.scrollHeight <= innerHeight && document.documentElement.clientWidth === innerWidth
+wait !!document.querySelector('#workspace .tag-sheet-overview .ov-ledger')
+expect document.querySelector('#workspace .ov-head h2').textContent === '3 things still to prep'
+expect document.querySelector('#workspace .ov-head p').textContent === '0 of 3 beats filmed · 4 items across 1 scene'
+expect Array.prototype.map.call(document.querySelectorAll('#workspace [data-ov-row]'), function (r) { return r.getAttribute('data-ov-row') + (r.querySelector('.ov-track') ? ':track' : ':how'); }).join('|') === 'prop:track|location:track|cast:how|gear:track|broll:track'
+expect document.querySelector('#workspace .sheet-search').hidden && Array.from(document.querySelectorAll('.sheet-bar button:not(.sheet-tab)')).filter(b => !b.closest('[hidden]')).map(b => b.textContent).join('|') === 'Print'
+expect Array.prototype.map.call(document.querySelectorAll('#workspace [data-ov-attention] .ov-what'), function (a) { return a.firstChild.textContent; }).join('|') === "3 items have nobody on them|Harbour isn't sorted"
+click #workspace [data-ov-row="gear"] [data-ov-view]
+wait __tab() === 'packing' && !!document.querySelector('#workspace tr.srow[data-key="gear tripod"]')
+click #workspace .sheet-tab[data-view-id="overview"]
+wait __tab() === 'overview' && !!document.querySelector('#workspace [data-ov-open="prop kettle"]')
+click #workspace [data-ov-open="prop kettle"]
+wait __tab() === 'items' && !!document.querySelector('#workspace .sheet-insp') && document.querySelector('#workspace tr.srow.active').getAttribute('data-key') === 'prop kettle'
+click #workspace [aria-label="Close inspector"]
+wait !document.querySelector('#workspace .sheet-insp')
 wait document.querySelectorAll('#workspace tr.srow[data-key]').length === 4
 click #workspace .sheet-tab[data-view-id="broll"]
 wait __tab() === 'broll' && !!brow('bs1') && !!brow('bs3')

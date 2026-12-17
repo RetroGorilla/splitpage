@@ -6,7 +6,7 @@ export const WORKSPACE_IDS: readonly WorkspaceId[] = Object.freeze(["split", "pr
 
 export const WORKSPACE_DEFAULT_VIEWS: Readonly<Record<WorkspaceId, string>> = Object.freeze({
   split: "script",
-  production: "items",
+  production: "overview",
   post: "all",
   packaging: "board"
 });

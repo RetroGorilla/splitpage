@@ -24,7 +24,9 @@ import { sharedRecordCommands } from "./ports/shared-commands.ts";
 import { shotHiding } from "./ports/shot-hiding.ts";
 import { tableColumnLayouts } from "./ports/table-columns.ts";
 import { text } from "./ports/text.ts";
-import { closeWorkspace, startWorkspaceScreen, workspacePort, workspaceScopeChanged } from "./ports/workspace.ts";
+import {
+  closeWorkspace, openWorkspace, openWorkspaceInspector, startWorkspaceScreen, workspacePort, workspaceScopeChanged
+} from "./ports/workspace.ts";
 import { viewFlags } from "./preferences-owner.ts";
 import { packagingViews } from "./packaging.ts";
 import { currentTagPanels } from "./production.ts";
@@ -66,6 +68,12 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
       document: fileDocumentReader,
       sessions: { switching: () => sessionEntryRefusal() === SHARED_SWITCHING },
       production,
+      footage: { entries: () => currentBrollRecords()?.brollEntries() ?? [] },
+      overview: {
+        showView: (viewId) => { openWorkspace("production", viewId); },
+        inspect: (id) => { openWorkspaceInspector(id); },
+        script: () => { actions.invoke("split", "button"); }
+      },
       text,
       columns,
       writers: sheetWriters,

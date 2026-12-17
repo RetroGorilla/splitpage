@@ -62,10 +62,18 @@ export interface TagSheetFiles {
   readonly canPick: () => boolean;
 }
 
+export interface TagSheetOverviewLinks {
+  readonly showView: (viewId: string) => void;
+  readonly inspect: (id: string) => void;
+  readonly script: () => void;
+}
+
 export interface TagSheetPorts {
   readonly document: Pick<DocumentReader, "current" | "numbering" | "onReplaced">;
   readonly sessions: { readonly switching: () => boolean };
   readonly production: Pick<ProductionIndexOwner, "entries">;
+  readonly footage: Pick<TagPanelPorts["footage"], "entries">;
+  readonly overview: TagSheetOverviewLinks;
   readonly text: Pick<TextServices<HTMLElement>, "productionReaders">;
   readonly columns: TableColumnLayouts;
   readonly writers: TagSheetWriters;
