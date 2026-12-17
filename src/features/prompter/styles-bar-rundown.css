@@ -235,6 +235,82 @@
     color: var(--text-dim);
   }
 
+  .prompter-bar .close-btn .pp-icon { display: none; }
+  .prompter.pp-controls-hidden .prompter-foot { display: none; }
+  .prompter.pp-controls-hidden .prompter-top {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    border-bottom-color: transparent;
+    background: transparent;
+    pointer-events: none;
+  }
+  .prompter.pp-controls-hidden .pp-where, .prompter.pp-controls-hidden .pp-clock { visibility: hidden; }
+  .pp-show-controls {
+    position: absolute;
+    right: var(--space-16);
+    bottom: calc(var(--space-16) + env(safe-area-inset-bottom));
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--pp-ground);
+    color: var(--text-dim);
+    opacity: 0.5;
+    cursor: pointer;
+  }
+  .pp-show-controls:hover, .pp-show-controls:focus-visible { opacity: 1; color: var(--text); }
+  .pp-show-controls[hidden] { display: none; }
+
+  @media (min-width: 761px) and (max-width: 1500px), (min-width: 761px) and (max-height: 820px) {
+    .prompter .prompter-top { height: 44px; padding: 0 var(--space-24); }
+    .prompter .pp-elapsed { font-size: 22px; line-height: 28px; }
+    .prompter .pp-remaining { font-size: 14px; }
+    .prompter .pp-voice-state { margin-top: var(--space-12); }
+    .prompter .pp-rundown { height: 20px; padding: 0 var(--space-24); }
+    .prompter .prompter-bar { gap: var(--space-6); min-height: 52px; padding: var(--space-6) var(--space-24); }
+    .prompter .prompter-bar .pp-group { flex-wrap: nowrap; gap: var(--space-6); }
+    .prompter .prompter-bar .div-sep { margin: 0 var(--space-4); }
+    .prompter .prompter-bar .pp-play { width: 40px; height: 40px; }
+    .prompter .pp-play .pp-icon { width: 18px; height: 18px; }
+    .prompter .pp-step, .prompter .pp-play + .pp-step { gap: var(--space-6); padding-left: var(--space-6); }
+    .prompter .prompter-bar .pp-stepper { height: 32px; }
+    .prompter .prompter-bar .pp-step-btn { width: 28px; height: 30px; }
+    .prompter .prompter-bar .pp-step-value { width: 44px; }
+    .prompter .prompter-bar .pp-btn { height: 32px; gap: var(--space-6); padding: 0 var(--space-8); }
+    .prompter .prompter-bar .pp-select { height: 32px; max-width: 10em; }
+    .prompter .prompter-bar .close-btn .pp-icon { display: block; }
+    .prompter .prompter-bar .pp-btn-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+  @media (min-width: 761px) and (max-width: 1100px) {
+    .prompter .prompter-bar .pp-step-label { display: none; }
+    .prompter .prompter-bar { padding-inline: var(--space-12); }
+    .prompter .pp-rundown { padding-inline: var(--space-12); }
+    .prompter .prompter-bar .pp-select { max-width: 8em; }
+  }
+  @media (min-width: 761px) and (max-width: 940px) {
+    .prompter .prompter-bar .pp-voice-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .prompter .prompter-bar .div-sep { display: none; }
+  }
+
   @media (max-width: 760px) {
     .prompter .prompter-top { height: 48px; padding: 0 var(--space-12); column-gap: var(--space-12); }
     .prompter .pp-scene-pos { font-size: 14px; }

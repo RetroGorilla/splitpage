@@ -111,6 +111,7 @@ export function mountFlowSeg(window: Window, ports: FlowSegPorts): { refresh: ()
 
   life.listen(document.getElementById("btn-split"), "click", function () { goTo("split", "split"); });
   life.listen(document.getElementById("btn-production"), "click", function () { goTo("production", "workspace-production"); });
+  life.listen(document.getElementById("btn-flow-present"), "click", function () { ports.actions.invoke("present", "button"); });
   life.listen(document.getElementById("btn-post"), "click", function () { goTo("post", "workspace-post"); });
   life.listen(document.getElementById("btn-packaging"), "click", function () { goTo("packaging", "workspace-packaging"); });
   life.release(ports.workspace.onChange(stepChanged));

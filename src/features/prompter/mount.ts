@@ -142,6 +142,8 @@ export function mountPrompter(mount: { window: Window; ports: PrompterPorts }): 
     if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); }
     else if (el.requestFullscreen) { el.requestFullscreen().catch(function () {}); }
   });
+  life.listen(element("pp-hide-controls"), "click", function () { ports.setPrompterControlsHidden(true); });
+  life.listen(element("pp-show-controls"), "click", function () { ports.setPrompterControlsHidden(false); });
 
   life.listen(document, "focusin", function (e) {
     if (!ports.isOpen()) return;
@@ -151,7 +153,7 @@ export function mountPrompter(mount: { window: Window; ports: PrompterPorts }): 
       if (!modal.contains(e.target)) modal.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled])')?.focus({ preventScroll: true });
       return;
     }
-    if (!e.target.closest?.('#prompter, #findbar.is-present:not([hidden])')) element("pp-play").focus({ preventScroll: true });
+    if (!e.target.closest?.('#prompter, #findbar.is-present:not([hidden])')) element(ports.controlsHidden() ? "pp-show-controls" : "pp-play").focus({ preventScroll: true });
   });
 
   life.listen(window, "keydown", function (e) {
@@ -164,6 +166,7 @@ export function mountPrompter(mount: { window: Window; ports: PrompterPorts }): 
     const chord = e.ctrlKey || e.metaKey || e.altKey;
     if (e.key === "Escape") {
       if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+      else if (ports.controlsHidden()) ports.setPrompterControlsHidden(false);
       else ports.closePrompter();
     }
     else if (e.key === " ") { if (!chord) { e.preventDefault(); ports.setPrompterPlaying(!ports.playing()); } }
@@ -171,6 +174,7 @@ export function mountPrompter(mount: { window: Window; ports: PrompterPorts }): 
     else if (e.key === "ArrowDown") { if (!chord) e.preventDefault(); ports.stepPrompterSpeed(-1); }
     else if (!chord && (e.key === "m" || e.key === "M")) { e.preventDefault(); ports.setPrompterMirror(!ports.mirror()); }
     else if (!chord && (e.key === "f" || e.key === "F")) { e.preventDefault(); ports.setPrompterFlip(!ports.flip()); }
+    else if (!chord && (e.key === "h" || e.key === "H")) { e.preventDefault(); ports.setPrompterControlsHidden(!ports.controlsHidden()); }
     else if (e.key === "ArrowLeft") { if (!chord) e.preventDefault(); ports.stepBeat(-1); }
     else if (e.key === "ArrowRight") { if (!chord) e.preventDefault(); ports.stepBeat(1); }
   });

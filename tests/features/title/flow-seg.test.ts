@@ -29,13 +29,16 @@ function setup() {
 const settle = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
 const quiet = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 450); });
 
-test("the production flow segment holds Write, Split, Production, Post and Packaging in order", () => {
+test("the production flow segment holds Write, Split, Production, Present, Post and Packaging in order", () => {
   const h = viewHarness();
   const seg = h.document.querySelector(".flow-seg");
   assert.ok(seg);
   assert.equal(seg.getAttribute("role"), "group");
   assert.equal(seg.getAttribute("aria-label"), "Production flow");
-  assert.deepEqual([...seg.querySelectorAll("button")].map((b) => b.id), ["btn-write", "btn-split", "btn-production", "btn-post", "btn-packaging"]);
+  assert.deepEqual([...seg.querySelectorAll("button")].map((b) => b.id), ["btn-write", "btn-split", "btn-production", "btn-flow-present", "btn-post", "btn-packaging"]);
+  assert.equal(h.el("btn-flow-present").querySelector("use")?.getAttribute("href"), "#i-prompter");
+  assert.ok(h.document.getElementById("i-prompter"), "the Present icon is in the sprite");
+  assert.equal(h.el("btn-flow-present").hasAttribute("aria-pressed"), false, "Present opens the teleprompter, it is not a step to stay on");
   assert.equal(h.el("btn-packaging").querySelector("use")?.getAttribute("href"), "#i-package");
   assert.ok(h.document.getElementById("i-package"), "the Packaging icon is in the sprite");
   assert.ok(h.el("btn-production").querySelector("#production-badge"));
@@ -95,6 +98,18 @@ test("Packaging runs its action from the button, shows as the current step and g
   ]);
   s.h.fire(s.h.el("btn-packaging"), "click");
   assert.equal(s.calls.length, 1, "the step already showing does nothing");
+});
+
+test("Present runs the present action from any step, and never shows as the current step", (t) => {
+  const s = setup();
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  s.h.fire(s.h.el("btn-flow-present"), "click");
+  s.ws.workspace.set("post");
+  s.h.fire(s.h.el("btn-flow-present"), "click");
+  s.ws.setWriter(true);
+  s.h.fire(s.h.el("btn-flow-present"), "click");
+  assert.deepEqual(s.calls, [{ id: "present", source: "button" }, { id: "present", source: "button" }, { id: "present", source: "button" }]);
+  assert.equal(s.h.el("btn-flow-present").hasAttribute("aria-pressed"), false);
 });
 
 test("from the writer every step but Write runs its action, Production included", (t) => {

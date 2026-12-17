@@ -106,7 +106,7 @@ const RESOURCE_ROWS = {
   preferenceWatch: ["document splitpage:pref/B", "window storage/B"],
   shortcuts: ["window keydown/B"],
   topbar: [
-    "#btn-split click/B", "#btn-post click/B", "#btn-packaging click/B",
+    "#btn-split click/B", "#btn-flow-present click/B", "#btn-post click/B", "#btn-packaging click/B",
     "#btn-gear pointerenter/B", "#btn-gear focus/B", "#btn-gear pointerleave/B",
     "#btn-broll pointerenter/B", "#btn-broll focus/B", "#btn-broll pointerleave/B",
     "#btn-comments pointerenter/B", "#btn-comments focus/B", "#btn-comments pointerleave/B",
@@ -122,6 +122,7 @@ const RESOURCE_ROWS = {
   tagOccurrence: ["document mousedown/C", "document click/B", "document selectionchange/B"],
   prompterFocus: ["document focusin/B"],
   prompterMicrophone: ["#pp-mic change/B"],
+  prompterControls: ["#pp-hide-controls click/B", "#pp-show-controls click/B"],
   sceneControls: ["document pointerdown/C", "document pointercancel/B", "window blur/B", "document click/B", "document dragstart/C", "document dragover/C", "document drop/C", "document dragend/C", "document keydown/B"],
   phoneBar: ["#phone-bar click/B"],
   commentBackdropFocus: ["#comment-modal mousedown/B"],

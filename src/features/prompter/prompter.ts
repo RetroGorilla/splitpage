@@ -1,6 +1,7 @@
 import { endsSentence } from "../../core/text/sentences.ts";
 import { flowOf } from "../../core/flow/flow.ts";
 import { numberHtml } from "../common/number-html.ts";
+import { VOICE_FLOW_MS, voiceJump } from "./voice-match.ts";
 import { formatTimecode, rowSeconds } from "../../core/production/timing.ts";
 import { withoutCues } from "../../core/text/cues.ts";
 import { withoutWho } from "../../core/text/who.ts";
@@ -50,10 +51,20 @@ type PrompterTestHooks = {
   updateStatus: () => void;
 };
 
+interface PlayBeat {
+  readonly guideEnd: number;
+  readonly half: number;
+  readonly pxPerSec: number;
+}
+
 interface PrompterState {
   prompterSpeed: number;
   prompterRAF: number | null;
   prompterLastTs: number | null;
+  playPx: number;
+  playScrollTop: number | null;
+  playBeat: PlayBeat | null;
+  voiceAdvancedAt: number | null;
   recognition: VoiceRecognition | null;
   voiceStarting: boolean;
   promptWords: PromptWord[];
@@ -94,6 +105,10 @@ function freshState(): PrompterState {
     prompterSpeed: 42,
     prompterRAF: null,
     prompterLastTs: null,
+    playPx: 0,
+    playScrollTop: null,
+    playBeat: null,
+    voiceAdvancedAt: null,
     recognition: null,
     voiceStarting: false,
     promptWords: [],
@@ -141,6 +156,9 @@ let searching = false;
 let voiceFromReadingLine = false;
 const viewListeners = new Set<() => void>();
 let prompterReturnFocus: HTMLElement | null = null;
+let controlsHidden = false;
+let controlsHiddenByVoice = false;
+let voiceHidSession = 0;
 
 export let prompterMirror: boolean;
 export let prompterFlip: boolean;
@@ -466,6 +484,26 @@ export function setPrompterFlip(on: boolean): void {
   applyPrompterOrientation();
 }
 
+export function setPrompterControlsHidden(on: boolean): void {
+  controlsHiddenByVoice = false;
+  applyControlsHidden(on);
+}
+
+function applyControlsHidden(on: boolean): void {
+  if (on === controlsHidden) return;
+  const el = document.getElementById("prompter") as HTMLElement;
+  const focusInControls = !!document.activeElement?.closest(".prompter-foot");
+  const show = document.getElementById("pp-show-controls") as HTMLElement;
+  const focusOnShow = document.activeElement === show;
+  controlsHidden = on;
+  el.classList.toggle("pp-controls-hidden", on);
+  show.hidden = !on;
+  updatePrompterStatus();
+  refreshBeatEnd();
+  if (on && focusInControls) show.focus({ preventScroll: true });
+  else if (!on && focusOnShow) document.getElementById("pp-play")?.focus({ preventScroll: true });
+}
+
 function beatPastReadingLine(scrollTop: number, wordTop: number, guideTop: number): boolean {
   return (wordTop - scrollTop) <= guideTop;
 }
@@ -505,8 +543,12 @@ function keepReadingPlace(anchor: ReadingAnchor | null): void {
 }
 
 function beatEndPassed(scroller: HTMLElement): boolean {
+  return beatEndPassedAt(scroller.scrollTop);
+}
+
+function beatEndPassedAt(scrollTop: number): boolean {
   const end = state.promptBeatEnd;
-  return !!state.promptBeatMode && end !== null && beatPastReadingLine(scroller.scrollTop, end.wordTop, end.guideTop);
+  return !!state.promptBeatMode && end !== null && beatPastReadingLine(scrollTop, end.wordTop, end.guideTop);
 }
 
 export function updateBeatReadout(): void {
@@ -723,6 +765,7 @@ export function openPrompter(): void {
 }
 
 export function closePrompter(): void {
+  setPrompterControlsHidden(false);
   cancelBeatRebuild();
   setPrompterPlaying(false);
   stopVoiceFollow();
@@ -762,6 +805,10 @@ export function setPrompterPlaying(on: boolean): void {
   if (on) {
     refreshBeatEnd();
     state.prompterLastTs = null;
+    const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+    state.playPx = scroller.scrollTop;
+    state.playBeat = measurePlayBeat(scroller, state.playPx);
+    state.playScrollTop = state.playPx;
     state.prompterRAF = requestAnimationFrame(prompterTick);
   } else if (state.prompterRAF) {
     cancelAnimationFrame(state.prompterRAF);
@@ -774,17 +821,42 @@ function prompterTick(ts: number): void {
   if (state.prompterLastTs == null) state.prompterLastTs = ts;
   const dt = (ts - state.prompterLastTs) / 1000;
   state.prompterLastTs = ts;
-  scroller.scrollTop += state.prompterSpeed * dt;
-  if (beatEndPassed(scroller)) {
+  const before = scroller.scrollTop;
+  if (state.playScrollTop === null || Math.abs(before - state.playScrollTop) > 1) {
+    state.playPx = before;
+    state.playBeat = null;
+  }
+  let beat = state.playBeat;
+  if (!beat || state.playPx + beat.half >= beat.guideEnd) beat = state.playBeat = measurePlayBeat(scroller, state.playPx);
+  state.playPx += state.prompterSpeed / PROMPTER_SPEED_BASE * beat.pxPerSec * dt;
+  scroller.scrollTop = state.playPx;
+  const now = scroller.scrollTop;
+  state.playScrollTop = now;
+  if (beatEndPassedAt(now)) {
     setPrompterPlaying(false);
     advanceBeatAfterAutoPause();
     return;
   }
-  if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
+  if (now + scroller.clientHeight >= scroller.scrollHeight - 2) {
     setPrompterPlaying(false);
     return;
   }
   state.prompterRAF = requestAnimationFrame(prompterTick);
+}
+
+function measurePlayBeat(scroller: HTMLElement, scrollTop: number): PlayBeat {
+  const half = scroller.clientHeight / 2;
+  const fallback = { guideEnd: Infinity, half, pxPerSec: PROMPTER_SPEED_BASE };
+  const words = state.promptWords;
+  if (!words.length || !state.beatRowIds.length) return fallback;
+  const beat = beatAtWord(readingPosition(scroller));
+  const start = state.beatWordStart[beat] as number, end = state.beatWordEnd[beat] as number;
+  const secs = state.beatSeconds[beat] as number;
+  if (end <= start || !(secs > 0)) return fallback;
+  const top = (words[start] as PromptWord).el.offsetTop;
+  const bottom = end < words.length ? (words[end] as PromptWord).el.offsetTop : (words[end - 1] as PromptWord).el.offsetTop + state.promptLinePx;
+  if (bottom <= top || scrollTop + half >= bottom) return fallback;
+  return { guideEnd: bottom, half, pxPerSec: (bottom - top) / secs };
 }
 
 export function applyPrompterSize(): void {
@@ -992,6 +1064,7 @@ function updateVoiceButtonUI(): void {
   const scroller = document.getElementById("prompter-scroll");
   if (scroller) scroller.classList.toggle("is-following", !!ports.state.voiceFollowing());
   syncVoiceState();
+  if (controlsHiddenByVoice && !ports.state.voiceFollowing()) setPrompterControlsHidden(false);
 }
 
 function applySpokenUpTo(idx: number): void {
@@ -1016,33 +1089,19 @@ function scrollWordIntoView(idx: number): void {
   scroller.scrollTo({ top: Math.max(0, w.el.offsetTop - scroller.clientHeight / 2), behavior: "smooth" });
 }
 
-function findBestMatch(recentWords: string[], scriptNorms: string[], searchStart: number, searchEnd: number): { index: number; score: number } {
-  const n = recentWords.length;
-  let bestScore = 0, bestIndex = -1;
-  for (let end = searchStart; end <= searchEnd; end++) {
-    let score = 0;
-    for (let k = 1; k <= n && (end - k + 1) >= 0; k++) {
-      if (scriptNorms[end - k + 1] === recentWords[n - k]) score++;
-      else break;
-    }
-    if (score > bestScore) { bestScore = score; bestIndex = end; }
-  }
-  return { index: bestIndex, score: bestScore };
-}
-
 function onSpeechTranscript(): void {
   const combined = (state.finalTranscript + " " + state.interimTranscript).trim();
   const words = combined.split(/\s+/).map(normalizeWord).filter(Boolean);
   const recent = words.slice(-8);
   if (!recent.length || !state.speakNorms.length) return;
 
-  const searchStart = Math.max(0, state.speakCursor - 40);
-  const searchEnd = Math.min(state.speakNorms.length - 1, state.speakCursor + 80);
-  const best = findBestMatch(recent, state.speakNorms, searchStart, searchEnd);
+  const now = performance.now();
+  const inFlow = state.voiceAdvancedAt !== null && now - state.voiceAdvancedAt < VOICE_FLOW_MS;
+  const next = voiceJump({ recent, script: state.speakNorms, cursor: state.speakCursor, inFlow });
 
-  if (best.index !== -1 && best.index !== state.speakCursor &&
-      best.score >= (best.index > state.speakCursor ? 2 : 3)) {
-    state.speakCursor = best.index;
+  if (next !== -1) {
+    if (next > state.speakCursor) state.voiceAdvancedAt = now;
+    state.speakCursor = next;
     state.wordCursor = state.speakable[state.speakCursor] as number;
     applySpokenUpTo(state.wordCursor);
     scrollWordIntoView(state.wordCursor);
@@ -1128,6 +1187,7 @@ export async function startVoiceFollow(): Promise<void> {
   state.speakCursor = readingWord < 0 ? -1 : restart < 0 ? state.speakable.length - 1 : restart;
   state.wordCursor = state.speakable[state.speakCursor] ?? -1;
   state.voiceRestarts = 0;
+  state.voiceAdvancedAt = null;
   state.voiceMicName = "";
   state.voiceMicFellBack = false;
   clearSpokenHighlights();
@@ -1216,6 +1276,11 @@ export async function startVoiceFollow(): Promise<void> {
     ports.state.setVoiceFollowing(true);
     updateVoiceButtonUI();
     setVoiceStatus(listeningStatus("Listening…"), "listening");
+    if (voiceHidSession !== mySession && !controlsHidden) {
+      applyControlsHidden(true);
+      controlsHiddenByVoice = true;
+    }
+    voiceHidSession = mySession;
   };
   state.recognition.onresult = function (e) {
     if (ports !== owner || mySession !== voiceSession) return;
@@ -1511,7 +1576,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
     setPrompterPlaying, setPrompterSpeed, applyPrompterSize, stepPrompterSpeed, stepPrompterSize,
     updatePrompterStatus, updatePrompterLayout, buildPrompterContent, updateVoiceAvailability,
     cueBeatForCurrentPosition, updateBeatReadout, setPrompterMirror, setPrompterFlip,
-    setPrompterBeatMode, stepBeat, acquireWakeLock, wireTagEntityContainer,
+    setPrompterBeatMode, setPrompterControlsHidden, stepBeat, acquireWakeLock, wireTagEntityContainer,
     disposeRuntime,
     voiceActive: function () { return ports.state.voiceFollowing(); },
     playing: function () { return ports.state.isPlaying(); },
@@ -1521,6 +1586,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
     mirror: function () { return prompterMirror; },
     flip: function () { return prompterFlip; },
     beatMode: function () { return !!state.promptBeatMode; },
+    controlsHidden: function () { return controlsHidden; },
     dispose: function () {
       stopDocumentChanges();
       if (ports !== nextPorts) return;
