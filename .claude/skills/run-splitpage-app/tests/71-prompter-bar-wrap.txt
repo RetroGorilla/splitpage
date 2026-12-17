@@ -46,8 +46,8 @@ wait !document.getElementById('prompter').hidden
 sleep 300
 
 # --- 1400x864, the window it was reported at ---------------------------------
-# The compact bar (up to 1500px wide) keeps one row here, scene mode's
-# Prev / readout / Next included.
+# The full bar does not fit here, so it goes compact and keeps one row,
+# scene mode's Prev / readout / Next included.
 jsclick #pp-scene-mode
 sleep 300
 expect !document.getElementById('pp-scene-next').hidden
@@ -59,7 +59,7 @@ jsclick #pp-scene-next
 sleep 300
 expect document.getElementById('pp-scene-readout').textContent == Beat A.2 of 2
 expect __pb.wordOnGuide() == ok
-jsclick #pp-scene-mode
+jsclick #pp-scroll-mode
 sleep 300
 expect document.getElementById('pp-scene-next').hidden
 expect __pb.misses() == ok
@@ -90,7 +90,7 @@ expect __pb.fits() == ok
 expect __pb.guide() == ok
 jsclick #pp-mirror
 jsclick #pp-flip
-jsclick #pp-scene-mode
+jsclick #pp-scroll-mode
 sleep 300
 
 # --- 761x700: shorter, and narrow enough that the compact bar wraps ---------
@@ -117,7 +117,7 @@ expect __pb.misses() == ok
 jsclick #pp-scene-next
 sleep 300
 expect __pb.wordOnGuide() == ok
-jsclick #pp-scene-mode
+jsclick #pp-scroll-mode
 sleep 300
 
 # --- 375x600: phone width, the bar at its tallest ----------------------------

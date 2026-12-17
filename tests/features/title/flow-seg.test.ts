@@ -11,18 +11,37 @@ function setup() {
   let posts = 0;
   let counts = 0;
   const documentListeners = new Set<() => void>();
+  const present = fakePresenting();
   const before = h.entries.length;
   const mounted = mountFlowSeg(h.window, {
     workspace: ws.workspace,
     actions,
     postCount: () => { counts++; return posts; },
-    onDocumentChange: (listener) => { documentListeners.add(listener); return () => { documentListeners.delete(listener); }; }
+    onDocumentChange: (listener) => { documentListeners.add(listener); return () => { documentListeners.delete(listener); }; },
+    presenting: present.presenting
   });
   const pressed = (): string[] => ["btn-write", "btn-split", "btn-production", "btn-post", "btn-packaging"].filter((id) => h.el(id).getAttribute("aria-pressed") === "true");
   return {
-    h, ws, calls, mounted, pressed, before, documentListeners,
+    h, ws, calls, mounted, pressed, before, documentListeners, present,
     countCalls: (): number => counts,
     setPosts: (n: number): void => { posts = n; for (const listener of [...documentListeners]) listener(); }
+  };
+}
+
+function fakePresenting() {
+  let open = false;
+  let closes = 0;
+  const listeners = new Set<() => void>();
+  const set = (value: boolean): void => { open = value; for (const listener of [...listeners]) listener(); };
+  return {
+    presenting: {
+      isOpen: (): boolean => open,
+      onChange: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      close: (): void => { closes++; set(false); }
+    },
+    set,
+    closes: (): number => closes,
+    listeners
   };
 }
 
@@ -64,6 +83,38 @@ test("the segment shows the current step and follows the workspace and the write
   assert.equal(s.h.document.body.getAttribute("data-flow-step"), "write");
   s.ws.setWriter(false);
   assert.deepEqual(s.pressed(), ["btn-post"]);
+});
+
+test("while presenting, Present is the current step and any other step leaves the teleprompter first", (t) => {
+  const s = setup();
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  s.present.set(true);
+  assert.deepEqual(s.pressed(), []);
+  assert.equal(s.h.el("btn-flow-present").getAttribute("aria-current"), "step");
+  assert.equal(s.h.el("btn-flow-present").hasAttribute("aria-pressed"), false);
+  s.h.fire(s.h.el("btn-flow-present"), "click");
+  assert.equal(s.present.closes(), 0, "Present while presenting stays");
+  assert.equal(s.calls.length, 0, "Present while presenting does not open it again and reset the reading place");
+  s.h.fire(s.h.el("btn-split"), "click");
+  assert.equal(s.present.closes(), 1);
+  assert.deepEqual(s.calls.filter((call) => call.id !== "present"), [], "Split was already the workspace, so only the teleprompter closes");
+  assert.deepEqual(s.pressed(), ["btn-split"]);
+  assert.equal(s.h.el("btn-flow-present").hasAttribute("aria-current"), false);
+  s.present.set(true);
+  s.h.fire(s.h.el("btn-production"), "click");
+  assert.equal(s.present.closes(), 2);
+  assert.deepEqual(s.calls.filter((call) => call.id !== "present"), [{ id: "workspace-production", source: "button" }]);
+  s.present.set(true);
+  s.h.fire(s.h.el("btn-write"), "click");
+  assert.equal(s.present.closes(), 3, "Write's own button handler runs after the teleprompter closes");
+});
+
+test("the segment stops hearing the teleprompter when it is disposed", () => {
+  const s = setup();
+  assert.equal(s.present.listeners.size, 1);
+  s.mounted.dispose();
+  assert.equal(s.present.listeners.size, 0);
+  s.h.window.close();
 });
 
 test("Production and Post run their actions from the button, and the step already showing does nothing", (t) => {
@@ -234,7 +285,7 @@ test("the pill glides when the step changes and snaps without a transition when 
   const { actions } = fakeActions();
   const widths: Record<string, number> = { "btn-write": 60, "btn-split": 50, "btn-production": 90, "btn-post": 55 };
   layOut(h, widths);
-  const mounted = mountFlowSeg(h.window, { workspace: ws.workspace, actions, postCount: () => 0, onDocumentChange: () => () => {} });
+  const mounted = mountFlowSeg(h.window, { workspace: ws.workspace, actions, postCount: () => 0, onDocumentChange: () => () => {}, presenting: fakePresenting().presenting });
   t.after(() => { mounted.dispose(); h.window.close(); });
   const pill = h.document.querySelector<HTMLElement>(".flow-seg-pill");
   assert.ok(pill);
@@ -352,7 +403,7 @@ test("dispose removes the pill, disconnects its observer and drops a step change
   t.after(() => { h.window.close(); });
   const ws = fakeWorkspace();
   const { actions } = fakeActions();
-  const mounted = mountFlowSeg(h.window, { workspace: ws.workspace, actions, postCount: () => 0, onDocumentChange: () => () => {} });
+  const mounted = mountFlowSeg(h.window, { workspace: ws.workspace, actions, postCount: () => 0, onDocumentChange: () => () => {}, presenting: fakePresenting().presenting });
   stageHosts(h);
   ws.workspace.set("production");
   mounted.dispose();

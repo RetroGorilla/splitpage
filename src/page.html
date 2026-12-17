@@ -96,6 +96,7 @@
     <symbol id="i-mirror" viewBox="0 0 24 24"><path d="M12 3v18M8.5 7.5L4 17h4.5zM15.5 7.5L20 17h-4.5z"/></symbol>
     <symbol id="i-flip" viewBox="0 0 24 24"><path d="M3 12h18M7.5 8.5L17 4v4.5zM7.5 15.5L17 20v-4.5z"/></symbol>
     <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></symbol>
+    <symbol id="i-scroll-mode" viewBox="0 0 24 24"><path d="M5 5h14M5 10h14M5 15h14M5 20h8"/></symbol>
     <symbol id="i-scene-mode" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="6" rx="1.5"/><rect x="3.5" y="13.5" width="17" height="6" rx="1.5"/></symbol>
     <symbol id="i-script" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M12 4.5v15"/></symbol>
     <symbol id="i-mark" viewBox="0 0 512 512"><rect x="12" y="12" width="488" height="488" rx="100" fill="#0F0E0C" stroke="#43423F" stroke-width="24"/><rect x="92" y="112" width="156" height="296" rx="36" fill="#80BDFB"/><rect x="264" y="112" width="156" height="296" rx="36" fill="#F9B64F"/><circle cx="404" cy="116" r="50" fill="#0F0E0C"/><circle cx="404" cy="116" r="38" fill="#D7352D"/><circle cx="404" cy="116" r="26" fill="#F45246"/></symbol>
@@ -585,11 +586,19 @@
       </div>
       <div class="div-sep" aria-hidden="true"></div>
       <div class="pp-group pp-modes">
-        <button id="pp-scene-mode" type="button" class="pp-btn" aria-pressed="false" title="Cue and auto-pause one beat at a time"><svg class="pp-icon" aria-hidden="true"><use href="#i-scene-mode"/></svg><span class="pp-btn-label">Beat mode</span></button>
-        <div class="pp-stepper pp-scene-step" id="pp-scene-step" hidden>
-          <button id="pp-scene-prev" type="button" class="pp-step-btn" aria-label="Previous beat" title="Previous beat (←)" hidden><svg class="pp-icon" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
-          <span id="pp-scene-readout" class="pp-scene-readout" hidden></span>
-          <button id="pp-scene-next" type="button" class="pp-step-btn" aria-label="Next beat" title="Next beat (→)" hidden><svg class="pp-icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
+        <div class="pp-mode" id="pp-mode" role="group" aria-label="Reading mode">
+          <div class="pp-mode-track">
+            <span class="pp-mode-thumb" aria-hidden="true"></span>
+            <button id="pp-scroll-mode" type="button" class="pp-mode-btn" aria-pressed="true" title="Scroll through the whole script"><svg class="pp-icon" aria-hidden="true"><use href="#i-scroll-mode"/></svg><span class="pp-btn-label">Scroll</span></button>
+            <button id="pp-scene-mode" type="button" class="pp-mode-btn" aria-pressed="false" title="Cue and auto-pause one beat at a time"><svg class="pp-icon" aria-hidden="true"><use href="#i-scene-mode"/></svg><span class="pp-btn-label">Beats</span></button>
+          </div>
+          <div class="pp-mode-more">
+            <div class="pp-scene-step" id="pp-scene-step">
+              <button id="pp-scene-prev" type="button" class="pp-step-btn" aria-label="Previous beat" title="Previous beat (←)" hidden><svg class="pp-icon" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
+              <span id="pp-scene-readout" class="pp-scene-readout" hidden></span>
+              <button id="pp-scene-next" type="button" class="pp-step-btn" aria-label="Next beat" title="Next beat (→)" hidden><svg class="pp-icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></button>
+            </div>
+          </div>
         </div>
         <button id="pp-voice" type="button" class="pp-btn"><svg class="pp-icon" aria-hidden="true"><use href="#i-mic"/></svg><span class="pp-lamp" aria-hidden="true"></span><span class="pp-voice-label">Follow My Voice</span></button>
         <select id="pp-mic" class="pp-select" aria-label="Microphone for Follow My Voice" title="Microphone for Follow My Voice" hidden></select>

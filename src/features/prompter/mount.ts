@@ -3,6 +3,8 @@ import { createViewLifetime } from "../common/view-lifetime.ts";
 import { IS_MAC, keyChipsHtml } from "../common/key-chips.ts";
 
 const PRESENT_IN_BROWSER_KEYS = "mod+shift+p";
+const NAV_PEEK_EDGE = 24;
+const NAV_PEEK_MARGIN = 16;
 
 export interface PrompterVisibilityPorts {
   readonly acquireWakeLock: (owns: () => boolean) => void;
@@ -132,9 +134,15 @@ export function mountPrompter(mount: { window: Window; ports: PrompterPorts }): 
   life.listen(element("pp-flip"), "click", function () {
     ports.setPrompterFlip(!ports.flip());
   });
-  life.listen(element("pp-scene-mode"), "click", function () {
-    ports.setPrompterBeatMode(!ports.beatMode());
-  });
+  life.listen(element("pp-scene-mode"), "click", function () { ports.setPrompterBeatMode(true); });
+  life.listen(element("pp-scroll-mode"), "click", function () { ports.setPrompterBeatMode(false); });
+  life.listen(window, "pointermove", function (e) {
+    const body = document.body;
+    if (!ports.isOpen() || !body.classList.contains("pp-reading")) return;
+    const nav = document.querySelector<HTMLElement>(".topbar-row");
+    const reach = (nav?.offsetHeight ?? 0) + NAV_PEEK_MARGIN;
+    body.classList.toggle("pp-nav-peek", e.clientY <= (body.classList.contains("pp-nav-peek") ? reach : NAV_PEEK_EDGE));
+  }, { passive: true });
   life.listen(element("pp-scene-prev"), "click", function () { ports.stepBeat(-1); });
   life.listen(element("pp-scene-next"), "click", function () { ports.stepBeat(1); });
   life.listen(element("pp-fullscreen"), "click", function () {
@@ -153,7 +161,7 @@ export function mountPrompter(mount: { window: Window; ports: PrompterPorts }): 
       if (!modal.contains(e.target)) modal.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled])')?.focus({ preventScroll: true });
       return;
     }
-    if (!e.target.closest?.('#prompter, #findbar.is-present:not([hidden])')) element(ports.controlsHidden() ? "pp-show-controls" : "pp-play").focus({ preventScroll: true });
+    if (!e.target.closest?.('#prompter, #findbar.is-present:not([hidden]), .topbar .flow-seg')) element(ports.controlsHidden() ? "pp-show-controls" : "pp-play").focus({ preventScroll: true });
   });
 
   life.listen(window, "keydown", function (e) {
@@ -162,6 +170,7 @@ export function mountPrompter(mount: { window: Window; ports: PrompterPorts }): 
     if (target?.closest?.('.toast') || document.querySelector('.modal-backdrop:not([hidden]), #cmdk:not([hidden])')) return;
     if (e.key === "Escape" && ports.closeFind()) { e.preventDefault(); return; }
     if (target?.closest?.('#findbar.is-present')) return;
+    if (e.key !== "Escape" && target?.closest?.('.topbar .flow-seg')) return;
     if (target && target.closest && !target.closest("#rows") && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
     const chord = e.ctrlKey || e.metaKey || e.altKey;
     if (e.key === "Escape") {

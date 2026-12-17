@@ -9,6 +9,7 @@ import { production } from "./ports/production.ts";
 import { screen } from "./ports/screen.ts";
 import { closeWorkspace, openWorkspace, workspacePort } from "./ports/workspace.ts";
 import { viewFlags } from "./preferences-owner.ts";
+import { prompterControls } from "./prompter.ts";
 import { writerControls } from "./writer.ts";
 
 const POST_CATEGORIES: readonly string[] = ["vfx", "sound"];
@@ -34,7 +35,12 @@ export function flowSegPorts(): FlowSegPorts {
     workspace: workspacePort,
     actions,
     postCount: postItemCount,
-    onDocumentChange: (listener) => documentReader.onChange(() => { listener(); })
+    onDocumentChange: (listener) => documentReader.onChange(() => { listener(); }),
+    presenting: {
+      isOpen: () => prompterControls()?.isOpen() ?? false,
+      onChange: (listener) => prompterControls()?.onViewChange(listener) ?? (() => {}),
+      close: () => { prompterControls()?.closePrompter(); }
+    }
   };
 }
 

@@ -155,6 +155,8 @@ let prompterLeaveSeq = 0;
 let searching = false;
 let voiceFromReadingLine = false;
 const viewListeners = new Set<() => void>();
+const PHONE_BAR_QUERY = "(max-width: 760px)";
+const SHORT_WINDOW_QUERY = "(max-height: 820px)";
 let prompterReturnFocus: HTMLElement | null = null;
 let controlsHidden = false;
 let controlsHiddenByVoice = false;
@@ -356,9 +358,11 @@ function readingAnchor(scroller: HTMLElement, pos: number): ReadingAnchor {
 
 function returnToReadingAnchor(scroller: HTMLElement, anchor: ReadingAnchor | null): void {
   if (!anchor || !state.promptWords.length) return;
-  if (anchor.edge === "start") scroller.scrollTop = 0;
-  else if (anchor.edge === "end") scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight;
-  else scroller.scrollTop = Math.max(0, guideAtPosition(anchor.pos) - scroller.clientHeight / 2);
+  const top = anchor.edge === "start" ? 0
+    : anchor.edge === "end" ? scroller.scrollHeight - scroller.clientHeight
+    : Math.max(0, guideAtPosition(anchor.pos) - scroller.clientHeight / 2);
+  // why: writing scrollTop cancels a smooth scroll in flight (Follow My Voice), so leave a place that has not moved
+  if (Math.abs(scroller.scrollTop - top) > 1) scroller.scrollTop = top;
 }
 
 function beatAtWord(pos: number): number {
@@ -498,6 +502,7 @@ function applyControlsHidden(on: boolean): void {
   controlsHidden = on;
   el.classList.toggle("pp-controls-hidden", on);
   show.hidden = !on;
+  if (!on) fitPrompterBar();
   updatePrompterStatus();
   refreshBeatEnd();
   if (on && focusInControls) show.focus({ preventScroll: true });
@@ -533,7 +538,38 @@ function refreshBeatEnd(scroller?: HTMLElement): void {
 }
 
 function updatePrompterLayout(): void {
+  fitPrompterBar();
   keepReadingPlace(state.readingAnchor);
+}
+
+function fitPrompterBar(): boolean {
+  if (!ports.state.isOpen()) return false;
+  const el = document.getElementById("prompter") as HTMLElement;
+  const was = el.classList.contains("pp-bar-compact");
+  el.classList.toggle("pp-bar-compact", barNeedsCompact(el));
+  return was !== el.classList.contains("pp-bar-compact");
+}
+
+function barNeedsCompact(el: HTMLElement): boolean {
+  const bar = el.querySelector<HTMLElement>(".prompter-bar");
+  if (!bar || typeof window.matchMedia !== "function" || window.matchMedia(PHONE_BAR_QUERY).matches) return false;
+  if (window.matchMedia(SHORT_WINDOW_QUERY).matches) return true;
+  if (controlsHidden) return el.classList.contains("pp-bar-compact");
+  el.classList.remove("pp-bar-compact");
+  el.classList.add("pp-bar-measure");
+  const contentRight = bar.getBoundingClientRect().right - (parseFloat(getComputedStyle(bar).paddingRight) || 0);
+  const overflows = bar.scrollWidth > bar.clientWidth + 1 || Array.prototype.some.call(bar.children, function (child: Element) {
+    return child.getBoundingClientRect().right > contentRight + 1;
+  });
+  el.classList.remove("pp-bar-measure");
+  return overflows;
+}
+
+function refitPrompterBar(): void {
+  if (!ports.state.isOpen()) return;
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  const anchor = state.promptWords.length ? readingAnchor(scroller, readingPosition(scroller)) : null;
+  if (fitPrompterBar()) keepReadingPlace(anchor);
 }
 
 function keepReadingPlace(anchor: ReadingAnchor | null): void {
@@ -554,17 +590,22 @@ function beatEndPassedAt(scrollTop: number): boolean {
 export function updateBeatReadout(): void {
   const el = document.getElementById("pp-scene-readout");
   if (!el) return;
-  if (!state.promptBeatMode || state.promptBeatIndex === -1 || !state.beatRowIds.length) { el.textContent = ""; return; }
-  el.textContent = "Beat " + (ports.document.numbering().beats[state.beatRowIds[state.promptBeatIndex] ?? ""]?.full ?? "") + " of " + (ports.document.current()?.rows.length ?? 0);
+  const before = el.textContent;
+  if (!state.promptBeatMode || state.promptBeatIndex === -1 || !state.beatRowIds.length) el.textContent = "";
+  else el.textContent = "Beat " + (ports.document.numbering().beats[state.beatRowIds[state.promptBeatIndex] ?? ""]?.full ?? "") + " of " + (ports.document.current()?.rows.length ?? 0);
+  if (el.textContent !== before) refitPrompterBar();
 }
 
 function updatePrompterBeatModeUI(): void {
   setToggle(document.getElementById("pp-scene-mode"), !!state.promptBeatMode);
-  ["pp-scene-step", "pp-scene-prev", "pp-scene-next", "pp-scene-readout"].forEach(function (id) {
+  setToggle(document.getElementById("pp-scroll-mode"), !state.promptBeatMode);
+  document.getElementById("pp-mode")?.classList.toggle("is-beats", !!state.promptBeatMode);
+  ["pp-scene-prev", "pp-scene-next", "pp-scene-readout"].forEach(function (id) {
     const el = document.getElementById(id);
     if (el) el.hidden = !state.promptBeatMode;
   });
   updateBeatReadout();
+  refitPrompterBar();
 }
 
 function findNonEmptyBeatIndex(from: number, dir: number): number {
@@ -747,13 +788,16 @@ export function openPrompter(): void {
   el.inert = false;
   el.hidden = false;
   ports.state.setOpen(true);
+  document.body.classList.add("pp-nav");
   hearMicrophones();
   lockPageScrollWhenArrived(el);
   (document.getElementById("prompter-scroll") as HTMLElement).scrollTop = 0;
+  state.readingAnchor = null;
   setPrompterPlaying(false);
   applyPrompterDefaultSize();
   applyPrompterSize();
   applyPrompterOrientation();
+  fitPrompterBar();
   updatePrompterBeatModeUI();
   if (state.promptBeatMode) cueBeatForCurrentPosition();
   updateVoiceAvailability();
@@ -784,7 +828,7 @@ export function closePrompter(): void {
     setTimeout(fade, 1000);
   }
   el.hidden = true;
-  document.body.classList.remove("prompter-open");
+  document.body.classList.remove("prompter-open", "pp-nav", "pp-reading", "pp-nav-peek");
   const origin = prompterReturnFocus;
   prompterReturnFocus = null;
   if (document.activeElement === document.body && origin?.isConnected && origin !== document.body &&
@@ -802,6 +846,7 @@ export function setPrompterPlaying(on: boolean): void {
   if (label) label.textContent = on ? "Pause" : "Play";
   else btn.textContent = on ? "Pause" : "Play";
   btn.classList.toggle("is-active", on);
+  syncReading();
   if (on) {
     refreshBeatEnd();
     state.prompterLastTs = null;
@@ -946,6 +991,7 @@ function renderMicrophoneChoices(select: HTMLSelectElement, choices: readonly Mi
     return option;
   }));
   select.value = ports.preferences.microphone();
+  refitPrompterBar();
 }
 
 function refreshMicrophoneChoices(): void {
@@ -964,6 +1010,7 @@ function syncMicrophoneSelect(): void {
   if (!select) return;
   select.hidden = ports.microphones.support() !== "yes";
   refreshMicrophoneChoices();
+  refitPrompterBar();
 }
 
 let hearingMicrophones: (() => void) | null = null;
@@ -1065,6 +1112,14 @@ function updateVoiceButtonUI(): void {
   if (scroller) scroller.classList.toggle("is-following", !!ports.state.voiceFollowing());
   syncVoiceState();
   if (controlsHiddenByVoice && !ports.state.voiceFollowing()) setPrompterControlsHidden(false);
+  syncReading();
+  refitPrompterBar();
+}
+
+function syncReading(): void {
+  const reading = ports.state.isOpen() && (ports.state.isPlaying() || ports.state.voiceFollowing());
+  document.body.classList.toggle("pp-reading", reading);
+  if (!reading) document.body.classList.remove("pp-nav-peek");
 }
 
 function applySpokenUpTo(idx: number): void {

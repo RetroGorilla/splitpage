@@ -177,6 +177,7 @@ const APP_LIFETIME_LISTENERS = [
   "window:paste",
   "window:pointercancel",
   "window:pointerdown",
+  "window:pointermove",
   "window:pointerup",
   "window:resize",
   "window:scroll",
