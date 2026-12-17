@@ -555,7 +555,10 @@ function barNeedsCompact(el: HTMLElement): boolean {
   if (controlsHidden) return el.classList.contains("pp-bar-compact");
   el.classList.remove("pp-bar-compact");
   el.classList.add("pp-bar-measure");
-  const overflows = bar.scrollWidth > bar.clientWidth + 1;
+  const contentRight = bar.getBoundingClientRect().right - (parseFloat(getComputedStyle(bar).paddingRight) || 0);
+  const overflows = bar.scrollWidth > bar.clientWidth + 1 || Array.prototype.some.call(bar.children, function (child: Element) {
+    return child.getBoundingClientRect().right > contentRight + 1;
+  });
   el.classList.remove("pp-bar-measure");
   return overflows;
 }
@@ -582,8 +585,10 @@ function beatEndPassedAt(scrollTop: number): boolean {
 export function updateBeatReadout(): void {
   const el = document.getElementById("pp-scene-readout");
   if (!el) return;
-  if (!state.promptBeatMode || state.promptBeatIndex === -1 || !state.beatRowIds.length) { el.textContent = ""; return; }
-  el.textContent = "Beat " + (ports.document.numbering().beats[state.beatRowIds[state.promptBeatIndex] ?? ""]?.full ?? "") + " of " + (ports.document.current()?.rows.length ?? 0);
+  const before = el.textContent;
+  if (!state.promptBeatMode || state.promptBeatIndex === -1 || !state.beatRowIds.length) el.textContent = "";
+  else el.textContent = "Beat " + (ports.document.numbering().beats[state.beatRowIds[state.promptBeatIndex] ?? ""]?.full ?? "") + " of " + (ports.document.current()?.rows.length ?? 0);
+  if (el.textContent !== before) refitPrompterBar();
 }
 
 function updatePrompterBeatModeUI(): void {

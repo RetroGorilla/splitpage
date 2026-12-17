@@ -62,6 +62,21 @@ viewport 1920 1000
 sleep 500
 expect __nav.rows() == 1
 expect !document.getElementById('prompter').classList.contains('pp-bar-compact')
+viewport 1720 900
+sleep 500
+jsclick #pp-scene-mode
+sleep 400
+expect __nav.rows() == 1
+jsclick #pp-scroll-mode
+sleep 400
+viewport 1830 900
+sleep 500
+jsclick #pp-scene-mode
+sleep 400
+expect __nav.rows() == 1
+expect __nav.hits('pp-hide-controls')
+jsclick #pp-scroll-mode
+sleep 400
 viewport 1600 900
 sleep 500
 
