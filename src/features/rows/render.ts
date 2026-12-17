@@ -25,7 +25,8 @@ import { safeHref } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
 import { localFileLabel, LOCAL_FILE_BROWSER_GUIDANCE, slotPoster } from "../common/gallery.ts";
 import { rowMotionKey, withRowMotion } from "./row-motion.ts";
-import { formatTimestamp } from "../common/comment-time.ts";
+import { formatEditAge } from "../common/comment-time.ts";
+import { formatTimestampAbsolute } from "../../../shared/clock.ts";
 import { idMap } from "../../core/document/id-map.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { estimatedSeconds, formatDuration, formatTimecode, rowSeconds } from "../../core/production/timing.ts";
@@ -222,13 +223,17 @@ function rowGutterHtml(row: Row): string {
       head +
       '<div class="row-controls">' + controls + '</div>' +
       (row.updatedBy
-        ? '<div class="row-meta" title="Last edited by ' + escapeHtml(row.updatedBy) + '">' +
+        ? '<div class="row-meta" title="' + escapeHtml(rowMetaTitle(row.updatedBy, row.updatedAt)) + '">' +
             '<span class="row-meta-who"><span class="person-dot" style="--person:' + ports.personColors.personColor(row.updatedBy) +
-              '" aria-hidden="true"></span>' + escapeHtml(String(row.updatedBy).split(/\s+/)[0]) + '</span><br>' +
-            formatTimestamp(row.updatedAt, ports.preferences().clock()) + '</div>'
+              '" aria-hidden="true"></span>' + escapeHtml(formatEditAge(row.updatedAt, ports.preferences().clock())) + '</span></div>'
         : '') +
     '</div>'
   );
+}
+
+function rowMetaTitle(who: unknown, at: unknown) {
+  const when = formatTimestampAbsolute(at, ports.preferences().clock());
+  return "Edited by " + String(who) + (when ? " on " + when : "");
 }
 
 export function paintRowTimes() {

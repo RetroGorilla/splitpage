@@ -36,6 +36,9 @@ What changed for a person using Splitpage, newest first. The format follows
   someone else has since changed.
 
 ### Changed
+- A beat's edit stamp is one short line: a dot in the editor's colour and the
+  time for an edit today, then hours, then days. Hover over it to see who
+  edited the beat and the full date and time.
 - Pressing **Tag** on a tagged word now changes its category or item in
   Writer's beats and in boxes that hold a picture or video, as it does in the
   table, in shared scripts too. It is one undo step, and the picture or video
