@@ -14,6 +14,7 @@ export function sharedCommandRefusalNotice(notices: Pick<NoticePort, "show">): N
     notices.show(reason === NATIVE_REMOVED_TYPING ? "Typing was discarded because a peer removed this beat."
       : reason === GALLERY_JOIN_REFUSALS.items || reason === GALLERY_JOIN_REFUSALS.links
         || reason === SHARED_SESSION_DISABLED.moves || reason === VIEWER_READ_ONLY ? reason : reason === REWRITE_CELL_CHANGED ? "This line changed. Try replacing again."
+      : reason.startsWith("legacy session only: ") ? "This action is not available here yet."
       : "This is not available in a shared session yet.", "warn");
   };
 }
@@ -26,11 +27,16 @@ export function sharedCommandReport(notices: Pick<NoticePort, "show">, report: (
   };
 }
 
-export function sharedCommandGuard(shared: () => boolean, notices: Pick<NoticePort, "show">): SharedCommandGuard {
+export function sharedCommandGuard(
+  active: () => boolean,
+  notices: Pick<NoticePort, "show">,
+  isShared: () => boolean = active
+): SharedCommandGuard {
   const refuse = sharedCommandRefusalNotice(notices);
   return { refuseUnsupported: () => {
-    if (!shared()) return false;
-    refuse("not shared");
+    if (!active()) return false;
+    if (isShared()) refuse("not shared");
+    else notices.show("This action is not available here yet.", "warn");
     return true;
   } };
 }

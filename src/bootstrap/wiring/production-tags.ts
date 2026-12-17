@@ -13,7 +13,7 @@ import { ids } from "./ports/identity.ts";
 import type { ProjectFileServices } from "../../application/formats/project-file-services.ts";
 import { currentPlainTags } from "./plain-tags.ts";
 import { sharedCommandGuard } from "./ports/shared-command-notices.ts";
-import { projectedSession } from "./session-owner.ts";
+import { projectedSession, sharedSession } from "./session-owner.ts";
 import { completeSharedBeat } from "./shared-session.ts";
 
 const production = owned<ReturnType<typeof productionTags.startProductionTags>>();
@@ -22,7 +22,7 @@ export function mountProductionTagsFeature() {
   return production.replace(() => {
     const ports: ProductionTagPorts = {
       completeSharedBeat,
-      sharedCommands: sharedCommandGuard(projectedSession, notices),
+      sharedCommands: sharedCommandGuard(projectedSession, notices, sharedSession),
       document: documentReader, edits, shared: sharedRecordCommands, refresh, stamping, text, production: productionOwner,
       editing: tagEditing, undo: undoControl, view: tagView, notices, ids
     };

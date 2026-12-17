@@ -22,6 +22,7 @@ import {
 } from "../../src/bootstrap/wiring/shared-session.ts";
 import type { SharedEditorBackend, SharedSwitchPorts } from "../../src/bootstrap/wiring/shared-session.ts";
 import { routeUndoReplays, startUndo, undoPorts, undoSessionPort } from "../../src/bootstrap/wiring/undo.ts";
+import { sharedCommandGuard, sharedCommandRefusalNotice } from "../../src/bootstrap/wiring/ports/shared-command-notices.ts";
 import type { NativeEditorRecords } from "../../src/bootstrap/wiring/native-shared-records.ts";
 import type { FindNativeAccess } from "../../src/features/find/ports.ts";
 import { fakeMigration } from "../core/migrate-ports.ts";
@@ -317,17 +318,44 @@ test("a projected standalone owner that entered a shared session commits it and 
   } finally { bridge.stop(); }
 });
 
-test("a replacement leaves a projected standalone owner without new capabilities and ends projection", () => {
+test("a replacement leaves a projected standalone owner, restores standalone capabilities and ends projection", () => {
   const bridge = start();
   try {
-    const made = hydrated();
+    const narrow: CapabilityPort = { ...capabilities("standalone"), moves: () => ({ allowed: false, reason: "narrow" }) };
+    const replica = fakeReplica(), clock = fakeClock();
+    adoptProjectedStandalone(ports => createSharedSession({
+      replica: replica.port, entry: ports.entry, undo: { record: () => {} },
+      effects: ports.effects, capability: ports.capability, report: error => { throw error; }, timers: clock, after: ports.after
+    }), narrow);
+    replica.write("hydration", projection("Projected", ["R1", "R2"]));
+    assert.deepEqual(currentCapabilities().moves(), { allowed: false, reason: "narrow" });
     const before = { epoch: liveSession().epoch(), generation: liveSession().generation() };
     adoptReplacement(migrateRows(projection("Opened"), bridge.migration.ports));
     assert.deepEqual([projectedSession(), sharedSession(), currentDocument()?.title, heldDocument()?.title], [false, false, "Opened", "Opened"]);
     assert.deepEqual([liveSession().epoch(), liveSession().generation()], [before.epoch + 1, before.generation]);
     for (const name of STANDALONE_NAMES) assert.deepEqual(currentCapabilities()[name](), { allowed: true }, name);
-    assert.equal(made.replica.observers(), 0, "the projected owner is disposed");
+    assert.equal(replica.observers(), 0, "the projected owner is disposed");
     assert.equal(bridge.heard.at(-1), "adopt");
+  } finally { bridge.stop(); }
+});
+
+test("command refusal notices do not claim a shared session on a projected standalone owner", () => {
+  const bridge = start();
+  const shown: string[] = [];
+  const notices = { show: (message: string) => { shown.push(message); return { isConnected: false, dismiss: () => {}, removeEventListener: () => {} }; } };
+  const guard = sharedCommandGuard(projectedSession, notices, sharedSession);
+  const refuse = sharedCommandRefusalNotice(notices);
+  try {
+    assert.equal(guard.refuseUnsupported(), false);
+    const solo = hydrated();
+    assert.equal(guard.refuseUnsupported(), true);
+    refuse("legacy session only: stamp");
+    assert.deepEqual(shown, ["This action is not available here yet.", "This action is not available here yet."]);
+    shown.length = 0;
+    solo.swap.restore();
+    hydrated(adoptShared, "shared");
+    assert.equal(guard.refuseUnsupported(), true);
+    assert.deepEqual(shown, ["This is not available in a shared session yet."]);
   } finally { bridge.stop(); }
 });
 
@@ -373,15 +401,17 @@ function backend(tag = "installed", extra: Partial<SharedEditorBackend> = {}): B
   };
 }
 
-test("an installed backend answers the native editor accessors except offline review and presence carets", () => {
+test("an installed backend answers only during a projected standalone owner and omits offline review and presence carets", () => {
+  const bridge = start();
   const cell = document.createElement("div");
   const installed = backend();
-  assert.deepEqual([nativeEditorRecords(), nativeEditorFind(), nativeEditorActive()], [null, null, false]);
-  assert.deepEqual([hasNativeWriterPreview("A"), completeSharedBeat(cell, { cat: "prop", name: "Cup", typed: "Cup" }), tagNativeVisual(cell)],
-    [false, false, false]);
-  assert.equal(changeSharedTag(cell, { kind: "remove" } as unknown as Parameters<typeof changeSharedTag>[1]), "refused");
   const uninstall = installNativeBackend(installed);
   try {
+    assert.deepEqual([nativeEditorRecords(), nativeEditorFind(), nativeEditorActive()], [null, null, false]);
+    assert.deepEqual([hasNativeWriterPreview("A"), completeSharedBeat(cell, { cat: "prop", name: "Cup", typed: "Cup" }), tagNativeVisual(cell)],
+      [false, false, false]);
+    assert.equal(changeSharedTag(cell, { kind: "remove" } as unknown as Parameters<typeof changeSharedTag>[1]), "refused");
+    hydrated();
     assert.equal(nativeEditorRecords(), installed.nativeRecords);
     assert.equal(nativeEditorFind(), installed.nativeFind);
     assert.equal(nativeEditorActive(), true);
@@ -392,25 +422,30 @@ test("an installed backend answers the native editor accessors except offline re
     assert.equal(bindNativeWriterPaint(cell), undefined);
     assert.deepEqual(installed.calls, ["preview:A", "complete:Cup", "tag:installed", "change:installed", "paint:installed"]);
     assert.deepEqual([nativeOfflineReview(), nativePresenceCarets()], [null, null]);
-  } finally { uninstall(); }
-  assert.deepEqual([nativeEditorRecords(), nativeEditorFind(), nativeEditorActive(), hasNativeWriterPreview("A")], [null, null, false, false]);
+    adoptReplacement(migrateRows(projection("Legacy"), bridge.migration.ports));
+    assert.deepEqual([nativeEditorRecords(), nativeEditorFind(), nativeEditorActive(), hasNativeWriterPreview("A")], [null, null, false, false]);
+  } finally { uninstall(); bridge.stop(); }
 });
 
 test("an installed backend without stopIngress leaves the native editor inactive", () => {
+  const bridge = start();
   const quiet = backend("quiet");
   Reflect.deleteProperty(quiet, "stopIngress");
   const uninstall = installNativeBackend(quiet);
   try {
+    hydrated();
     assert.equal(nativeEditorActive(), false);
     assert.notEqual(nativeEditorRecords(), null);
-  } finally { uninstall(); }
+  } finally { uninstall(); bridge.stop(); }
 });
 
 test("uninstalling is idempotent and never clears a backend installed later", () => {
+  const bridge = start();
   const first = backend("first"), second = backend("second");
   const uninstallFirst = installNativeBackend(first);
   const uninstallSecond = installNativeBackend(second);
   try {
+    hydrated();
     assert.equal(nativeEditorRecords(), second.nativeRecords);
     uninstallFirst();
     uninstallFirst();
@@ -421,7 +456,7 @@ test("uninstalling is idempotent and never clears a backend installed later", ()
     uninstallAgain();
     uninstallAgain();
     assert.equal(nativeEditorRecords(), null);
-  } finally { uninstallSecond(); }
+  } finally { uninstallSecond(); bridge.stop(); }
   assert.deepEqual([first.calls, second.calls], [[], []], "installing never binds, starts or disposes a backend");
 });
 
@@ -471,8 +506,15 @@ test("a running shared backend takes precedence over the installed one until the
       start: () => { replica.write("hydration", projection("Shared")); },
       landing: currentDocument
     });
-    const entered = await enterSharedSession(ports, () => running);
-    assert.deepEqual(entered, { ok: true });
+    const seenAtReplace: unknown[] = [];
+    const stopReplaced = onDocumentReplaced(() => {
+      if (sharedSession()) seenAtReplace.push(nativeEditorRecords());
+    }, "session");
+    try {
+      const entered = await enterSharedSession(ports, () => running);
+      assert.deepEqual(entered, { ok: true });
+      assert.deepEqual(seenAtReplace, [null], "shared entry does not expose the outgoing standalone backend");
+    } finally { stopReplaced(); }
     assert.deepEqual([sharedSession(), currentDocument()?.title], [true, "Shared"]);
     assert.equal(nativeEditorRecords(), running.nativeRecords);
     assert.equal(nativeEditorFind(), running.nativeFind);
@@ -485,7 +527,8 @@ test("a running shared backend takes precedence over the installed one until the
     assert.deepEqual(installed.calls, []);
     assert.deepEqual(leaveSharedSession(ports), { ok: true });
     assert.deepEqual([sharedSession(), projectedSession(), currentDocument()?.title], [false, false, "Shared"]);
-    assert.equal(nativeEditorRecords(), installed.nativeRecords);
+    assert.equal(nativeEditorRecords(), null);
+    assert.equal(nativeEditorActive(), false);
     assert.equal(nativeOfflineReview(), null);
   } finally { while (stops.length) stops.pop()?.(); }
 });

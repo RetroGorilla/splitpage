@@ -76,7 +76,7 @@ const panelState = owned<TagPanelMount>();
 export function mountTagPanelsFeature(): TagPanelMount {
   return panelState.replace(() => {
     const ports: TagPanelPorts = {
-      sharedCommands: sharedCommandGuard(projectedSession, portNotices),
+      sharedCommands: sharedCommandGuard(projectedSession, portNotices, sharedSession),
       focus: portFocus, footage: productionFootage,
       beats: { setFilmed: setBeatFilmed, reveal: (id) => { portActions.invoke("reveal-row", "button", id); } },
       view: portView, preferences: { panelGrouping: preferenceValues.panelGrouping }, changes, document: portDocument, lifetime: portLifetime, edits: portEdits, shared: sharedRecordCommands, text: portText,

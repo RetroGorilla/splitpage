@@ -55,6 +55,7 @@ type Owner =
 interface Started {
   readonly numbering: DocumentNumberingReader;
   readonly ports: SessionBridgePorts;
+  readonly standaloneCapability: CapabilityPort;
   current: Owner;
   capability: CapabilityPort;
   ended: boolean;
@@ -263,7 +264,7 @@ function standalone(member: string) {
   return now.session;
 }
 
-function refusedWhileShared(member: string): CommandOutcome | null {
+function refusedWhileProjected(member: string): CommandOutcome | null {
   const now = running().current;
   return now.engine === "projected" ? now.session.refuse(legacyOnly(now.kind, member)) : null;
 }
@@ -290,9 +291,9 @@ const session: DocumentSession = {
     }
     finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:end"); }
   },
-  replay: function (task: Replay) { return refusedWhileShared("replay") ?? swept(standalone("replay").replay(task)); },
-  amend: function (task: Replay) { return refusedWhileShared("amend") ?? swept(standalone("amend").amend(task)); },
-  stamp: function (task: Stamp) { return refusedWhileShared("stamp") ?? swept(standalone("stamp").stamp(task)); },
+  replay: function (task: Replay) { return refusedWhileProjected("replay") ?? swept(standalone("replay").replay(task)); },
+  amend: function (task: Replay) { return refusedWhileProjected("amend") ?? swept(standalone("amend").amend(task)); },
+  stamp: function (task: Stamp) { return refusedWhileProjected("stamp") ?? swept(standalone("stamp").stamp(task)); },
   noteEdit: function (changes?: ChangeSet) { standalone("noteEdit").noteEdit(changes); swept(null); },
   refresh: function (job: string) { owner().refresh(job); },
   cancelRefresh: function (jobs: readonly string[]) { owner().cancelRefresh(jobs); },
@@ -310,7 +311,7 @@ export function startSessionBridge(ports: SessionBridgePorts): () => void {
   if (started) throw new Error("The document session is already started; stop it first");
   const numbering = createNumberingReader();
   const capability = captureSessionCapabilities(ports.capability);
-  const mine: Started = { ports: ports, numbering, capability, current: { kind: "standalone", engine: "legacy", session: createSession(ports, { epoch: 0, generation: 0 }, numbering, capability) }, ended: false, mergeBase: null, documentLifetime: {} };
+  const mine: Started = { ports: ports, numbering, standaloneCapability: capability, capability, current: { kind: "standalone", engine: "legacy", session: createSession(ports, { epoch: 0, generation: 0 }, numbering, capability) }, ended: false, mergeBase: null, documentLifetime: {} };
   const releases: (() => void)[] = [];
   const release = (): void => {
     if (started === mine) started = null;
@@ -324,10 +325,10 @@ export function startSessionBridge(ports: SessionBridgePorts): () => void {
   try {
     releases.push(ports.undo.route(function (task) {
       if (started !== mine) return STALE;
-      return heldOutcome() ?? refusedWhileShared("replay") ?? swept(standalone("replay").replay(task));
+      return heldOutcome() ?? refusedWhileProjected("replay") ?? swept(standalone("replay").replay(task));
     }, sessionStamps, function (task) {
       if (started !== mine) return STALE;
-      return heldOutcome() ?? refusedWhileShared("amend") ?? swept(standalone("amend").amend(task));
+      return heldOutcome() ?? refusedWhileProjected("amend") ?? swept(standalone("amend").amend(task));
     }));
   } catch (error) {
     release();
@@ -350,7 +351,9 @@ export function adoptReplacement(doc: ValidatedDocument, capability?: Capability
   if (now.ended) return;
   const old = now.current.session;
   if (now.current.kind === "shared" && !capability) throw new Error("Leaving a shared session takes the standalone capabilities");
-  const nextCapability = capability ? captureSessionCapabilities(capability) : now.capability;
+  const nextCapability = capability
+    ? captureSessionCapabilities(capability)
+    : now.current.engine === "projected" ? now.standaloneCapability : now.capability;
   const next = createSession(now.ports, { epoch: old.epoch(), generation: old.generation() }, now.numbering, nextCapability);
   now.current = { kind: "standalone", engine: "legacy", session: next };
   now.capability = nextCapability;

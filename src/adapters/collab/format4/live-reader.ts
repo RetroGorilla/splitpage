@@ -73,16 +73,6 @@ function readLayout(s: Format4Session) {
   };
 }
 
-function galleryBeat(key: string) {
-  const end = key.lastIndexOf("/");
-  if (end <= 8) return null;
-  try {
-    const pair: unknown = JSON.parse(key.slice(8, end));
-    if (Array.isArray(pair) && typeof pair[0] === "string") return pair[0];
-    return null;
-  } catch { return null; }
-}
-
 function frozenRows<T>(ids: readonly string[], cache: ReadonlyMap<string, T>): T[] {
   const rows = ids.map(id => {
     const row = cache.get(id);
@@ -146,9 +136,7 @@ export function liveReader(s: Format4Session, isClosed: () => boolean) {
         const prop = key.slice(end + 1);
         if (prop === "removed" || prop === "archived") reshape();
       } else if (key.startsWith("gallery/")) {
-        const id = galleryBeat(key);
-        if (!id) return resetBeats();
-        dirty(id);
+        if (end <= 8) return resetBeats();
         const owner = roots.fields.get(key.slice(0, end) + "/owner");
         if (typeof owner === "string") dirty(owner);
         if (key.endsWith("/owner") && typeof change.oldValue === "string") dirty(change.oldValue);

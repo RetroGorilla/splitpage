@@ -16,7 +16,7 @@ import { prompterControls } from "./prompter.ts";
 import { prompterState } from "./ports/preferences.ts";
 import { writerControls } from "./writer.ts";
 import { sharedCommandGuard } from "./ports/shared-command-notices.ts";
-import { projectedSession } from "./session-owner.ts";
+import { projectedSession, sharedSession } from "./session-owner.ts";
 import { nativeEditorFind } from "./shared-session.ts";
 const find = owned<FindControls>();
 const events = owned<ReturnType<typeof mountFindEvents>>();
@@ -24,7 +24,7 @@ const events = owned<ReturnType<typeof mountFindEvents>>();
 export function mountFindFeature(): FindControls {
   return find.replace(() => {
     const ports: FindPorts = {
-      sharedCommands: sharedCommandGuard(projectedSession, portNotices),
+      sharedCommands: sharedCommandGuard(projectedSession, portNotices, sharedSession),
       writer: () => writerControls()?.writerFlowControl()?.find ?? null,
       native: nativeEditorFind,
       document: portDocument,

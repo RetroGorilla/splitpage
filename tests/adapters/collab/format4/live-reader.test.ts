@@ -346,7 +346,7 @@ test("gallery slots renamed, linked, reordered and emptied rebuild only their be
   assert.equal(h.reader.document().rows.find(row => row.id === "R9")?.imageRef, null);
 });
 
-test("gallery slots added to a beat and removed again keep parity", t => {
+test("gallery slots added to a beat and removed again rebuild only their beat", t => {
   const h = decorated(t), c = h.session.commands, target = { kind: "gallery", id: "R9" } as const;
   const steps: [string, Record<string, unknown>][] = [
     ["add", { imageRef: image, imageName: "Cup" }],
@@ -358,11 +358,17 @@ test("gallery slots added to a beat and removed again keep parity", t => {
     const before = h.reader.document();
     written(c.setField(target, value));
     const now = check(h, label);
-    assert.ok(notice(h).beats.includes("R9"), label + ": notice");
-    assert.equal(now.rows.length, before.rows.length);
+    assert.deepEqual(notice(h), { beats: ["R9"], layout: false }, label + ": notice");
+    onlyRowsChanged(before, now, ["R9"], label);
+    sameRecords(before, now, label);
   }
+  const beforeUndo = h.reader.document();
   written(c.undo());
-  assert.deepEqual(check(h, "undo").rows.find(row => row.id === "R9")?.imageRef, other);
+  const undone = check(h, "undo");
+  assert.deepEqual(notice(h), { beats: ["R9"], layout: false }, "undo: notice");
+  onlyRowsChanged(beforeUndo, undone, ["R9"], "undo");
+  sameRecords(beforeUndo, undone, "undo");
+  assert.deepEqual(undone.rows.find(row => row.id === "R9")?.imageRef, other);
 });
 
 test("a removed beat comes back when a peer gives it a picture, and when a peer types in it", t => {
