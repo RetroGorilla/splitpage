@@ -132,7 +132,7 @@ test("the Overview renders a row per category with tracks, chips and tab links t
   click(h.list.querySelector('[data-ov-open="gear drone"]'));
   click(h.list.querySelector('[data-ov-open="bs1"]'));
   click(h.list.querySelector("[data-ov-script]"));
-  assert.deepEqual(h.calls, [["view", "shoot"], ["inspect", "gear drone"], ["inspect", "bs1"], ["script"]]);
+  assert.deepEqual(h.calls, [["view", "shoot"], ["open-item", "gear drone"], ["open-item", "bs1"], ["script"]]);
   assert.deepEqual([...h.list.querySelectorAll<HTMLElement>("[data-ov-attention]")].map(li => [li.dataset["ovAttention"], li.querySelector(".ov-what")?.firstChild?.textContent]),
     [["owner", "4 items have nobody on them"], ["location", "Beach isn't sorted"]]);
   assert.deepEqual([...h.list.querySelectorAll(".ov-crew li")].map(li => li.textContent), ["AAda Crew1 item · 1 to prep", "?Nobody4 items · 4 to prep"]);

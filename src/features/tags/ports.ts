@@ -64,7 +64,7 @@ export interface TagSheetFiles {
 
 export interface TagSheetOverviewLinks {
   readonly showView: (viewId: string) => void;
-  readonly inspect: (id: string) => void;
+  readonly openItem: (id: string) => void;
   readonly script: () => void;
 }
 

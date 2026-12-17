@@ -171,7 +171,7 @@ export function createOverviewView(ports: OverviewPorts, hooks: OverviewViewHook
       life.listen(root, "click", event => {
         const target = event.target as Element;
         const open = target.closest<HTMLElement>("[data-ov-open]")?.dataset["ovOpen"];
-        if (open !== undefined) { ports.overview.inspect(open); return; }
+        if (open !== undefined) { ports.overview.openItem(open); return; }
         const go = target.closest<HTMLElement>("[data-ov-view]")?.dataset["ovView"];
         if (go !== undefined) { ports.overview.showView(go); return; }
         if (target.closest("[data-ov-script]")) { ports.overview.script(); return; }

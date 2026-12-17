@@ -71,7 +71,7 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
       footage: { entries: () => currentBrollRecords()?.brollEntries() ?? [] },
       overview: {
         showView: (viewId) => { openWorkspace("production", viewId); },
-        inspect: (id) => { openWorkspaceInspector(id); },
+        openItem: (id) => { openWorkspaceInspector(id); },
         script: () => { actions.invoke("split", "button"); }
       },
       text,

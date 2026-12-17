@@ -78,7 +78,7 @@ export function sheetFixture(options: { canPick?: boolean; picked?: string | nul
     footage: { entries: () => options.shots ?? [] },
     overview: {
       showView: id => { calls.push(["view", id]); },
-      inspect: id => { calls.push(["inspect", id]); },
+      openItem: id => { calls.push(["open-item", id]); },
       script: () => { calls.push(["script"]); }
     },
     text: { productionReaders: migration.ports.readers },
