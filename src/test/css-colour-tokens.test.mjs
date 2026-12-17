@@ -7,7 +7,7 @@ const { css } = readBuiltCss();
 const tokenBlocks = new Set([
   ":root",
   ':root:not([data-theme="light"])',
-  ':root[data-theme="dark"], .prompter, .prompter-line',
+  ':root[data-theme="dark"], .prompter, .prompter-line, body.pp-nav .topbar-row',
   ".prompter",
   ".prompter-scroll",
   ".broll-panel, .broll-page",

@@ -41,7 +41,7 @@ test("the title placeholders are drawn in the faint text colour, readable in bot
     const rule = new RegExp("\\" + cls + "::placeholder[^{]*\\{[^}]*color:\\s*var\\(--text-faint\\)[^}]*opacity:\\s*1");
     assert.match(css, rule, cls);
   }
-  for (const [name, block] of [["light", tokens(":root")], ["dark", tokens(':root[data-theme="dark"], .prompter, .prompter-line')]]) {
+  for (const [name, block] of [["light", tokens(":root")], ["dark", tokens(':root[data-theme="dark"], .prompter, .prompter-line, body.pp-nav .topbar-row')]]) {
     for (const ground of ["--bg", "--surface"]) {
       const ratio = contrast(block["--text-faint"], block[ground]);
       assert.ok(ratio >= 4.5, name + " on " + ground + ": " + ratio.toFixed(2));
