@@ -17,12 +17,14 @@ export function visible(s: Format4Session, key: string, includeArchived = false)
   if (!v || (!includeArchived && get(s, key, "archived"))) return false;
   return !get(s, key, "removed") || v.length > 0 || size(s.spans.get(id)) > 0 || s.gallery(id).length > 0;
 }
-export function runs(s: Format4Session, id: string, field: Format4Field = "narration"): NativeDeltaItem[] {
+export function runs(s: Format4Session, id: string, field: Format4Field = "narration",
+  claims?: ReturnType<typeof nativeBrollClaims>, multiBroll?: (id: string) => void): NativeDeltaItem[] {
   if (field === "narration") return delta(s.spans.get(id));
   const items = (s.roots.visuals.get(id)?.toDelta() ?? []) as NativeDeltaItem[];
   const layout = readNativeBrollLayout(items);
   if (layout.embeds.length < 2) return items;
-  const projected = projectNativeBrollCell(items, nativeBrollClaims(s.roots.shots), layout);
+  multiBroll?.(id);
+  const projected = projectNativeBrollCell(items, claims ?? nativeBrollClaims(s.roots.shots), layout);
   return projected.flatMap((item, index) => {
     const before = projected[index - 1];
     if (!before?.folded || typeof before.insert === "string" || !before.insert.gap ||
@@ -43,10 +45,11 @@ function visibleGallery(s: Format4Session, id: string) {
 export function readSingleBeat(s: Format4Session, id: string) {
   return readBeat(s, id, false);
 }
-function readBeat(s: Format4Session, id: string, includeArchived: boolean) {
+export function readBeat(s: Format4Session, id: string, includeArchived: boolean,
+  claims?: ReturnType<typeof nativeBrollClaims>, multiBroll?: (id: string) => void) {
   if (!visible(s, beatKey(id), includeArchived)) return null;
   const audio = runs(s, id),
-    visual = runs(s, id, "visual");
+    visual = runs(s, id, "visual", claims, multiBroll);
   return {
     kind: "beat" as const,
     id,

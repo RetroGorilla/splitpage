@@ -73,7 +73,7 @@ function fields(record: Format4Map<unknown>) {
   return Object.fromEntries(entries);
 }
 
-export function readRecords(roots: Format4Roots) {
+export function readCommentRecords(roots: Format4Roots): DocumentShape["comments"] {
   const replies = new Map<string, DocumentReply[]>();
   for (const [key, record] of ordered(roots.replies)) {
     const [parent, id] = JSON.parse(key) as [string, string];
@@ -81,16 +81,17 @@ export function readRecords(roots: Format4Roots) {
     group.push({ id, ...fields(record) });
     replies.set(parent, group);
   }
-  const comments: DocumentShape["comments"] = ordered(roots.comments).map(([id, record]) => {
+  return ordered(roots.comments).map(([id, record]) => {
     const group = replies.get(id);
     const comment = { id, ...fields(record) };
     if (!group && !record.has("replies")) return comment;
     return { ...comment, replies: group ?? (record.get("replies") ? [] : null) };
   });
+}
+
+export function readRegistryRecords(roots: Format4Roots) {
   const list = (root: Records) => ordered(root).map(([id, record]) => ({ id, ...fields(record) }));
-  const packaging = readNativePackaging(roots.packaging);
   return {
-    comments,
     people: list(roots.people) as DocumentShape["people"],
     productionTags: list(roots.tags) as DocumentShape["productionTags"],
     brollShots: ordered(roots.shots).map(([id, record]) => {
@@ -98,6 +99,14 @@ export function readRecords(roots: Format4Roots) {
       const props = nativeShotPropEntries(map).filter(entry => !entry.removed).map(entry => entry.prop);
       return { id, ...fields(record), ...(props.length || !record.get("omitEmptyProps") ? { props } : {}) };
     }),
-    ...(packaging ? { packaging } : {}),
   };
+}
+
+export function readPackagingRecord(roots: Format4Roots) {
+  const packaging = readNativePackaging(roots.packaging);
+  return packaging ? { packaging } : {};
+}
+
+export function readRecords(roots: Format4Roots) {
+  return { comments: readCommentRecords(roots), ...readRegistryRecords(roots), ...readPackagingRecord(roots) };
 }

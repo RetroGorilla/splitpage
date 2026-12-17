@@ -43,13 +43,14 @@ export interface SharedOwnerPorts {
   readonly entry: DocumentEntry;
   readonly capability: CapabilityPort;
   readonly after: SessionCounters;
+  readonly effects: EffectPort;
   readonly refresh: (jobs: ReadonlySet<string>) => void;
   readonly prepareCommand: (() => void) | undefined;
 }
 
 type Owner =
-  | { readonly kind: "standalone"; readonly session: DocumentSession }
-  | { readonly kind: "shared"; readonly session: SharedDocumentSession; readonly entered: WeakMap<object, ValidatedDocument> };
+  | { readonly kind: "standalone"; readonly engine: "legacy"; readonly session: DocumentSession }
+  | { readonly kind: "standalone" | "shared"; readonly engine: "projected"; readonly session: SharedDocumentSession; readonly entered: WeakMap<object, ValidatedDocument> };
 
 interface Started {
   readonly numbering: DocumentNumberingReader;
@@ -108,16 +109,20 @@ function refreshed(ports: SessionBridgePorts): (jobs: ReadonlySet<string>) => vo
   };
 }
 
+function standaloneEffects(ports: SessionBridgePorts): EffectPort {
+  return {
+    dirty: change => ports.effects.dirty(change),
+    draft: change => ports.effects.draft(change),
+    save: change => ports.effects.save(change),
+    refresh: refreshed(ports)
+  };
+}
+
 function createSession(ports: SessionBridgePorts, after: SessionCounters, numbering: DocumentNumberingReader, capability: CapabilityPort): DocumentSession {
   const made = createDocumentSession({
     entry: ports.entry,
     undo: ports.undo.adapter,
-    effects: {
-      dirty: function (change) { ports.effects.dirty(change); },
-      draft: function (change) { ports.effects.draft(change); },
-      save: function (change) { ports.effects.save(change); },
-      refresh: refreshed(ports)
-    },
+    effects: standaloneEffects(ports),
     capability: capability,
     reconcile: {
       anchors: function (doc) { return syncCommentAnchors(doc, cellOf); },
@@ -244,8 +249,8 @@ function swept<T>(outcome: T): T {
   return outcome;
 }
 
-function standaloneOnly(member: string): string {
-  return "standalone only while the session is shared: " + member;
+function legacyOnly(kind: Owner["kind"], member: string): string {
+  return kind === "shared" ? "standalone only while the session is shared: " + member : "legacy session only: " + member;
 }
 
 function owner(): CommonDocumentSession {
@@ -254,13 +259,13 @@ function owner(): CommonDocumentSession {
 
 function standalone(member: string) {
   const now = running().current;
-  if (now.kind === "shared") throw new Error(standaloneOnly(member));
+  if (now.engine !== "legacy") throw new Error(legacyOnly(now.kind, member));
   return now.session;
 }
 
 function refusedWhileShared(member: string): CommandOutcome | null {
   const now = running().current;
-  return now.kind === "shared" ? now.session.refuse(standaloneOnly(member)) : null;
+  return now.engine === "projected" ? now.session.refuse(legacyOnly(now.kind, member)) : null;
 }
 
 const session: DocumentSession = {
@@ -280,7 +285,7 @@ const session: DocumentSession = {
       const refused = heldOutcome();
       if (refused) return refused;
       const now = running();
-      if (now.current.kind === "standalone") now.ports.prepareCommand?.();
+      if (now.current.engine === "legacy") now.ports.prepareCommand?.();
       return swept(owner().run(command));
     }
     finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:end"); }
@@ -305,7 +310,7 @@ export function startSessionBridge(ports: SessionBridgePorts): () => void {
   if (started) throw new Error("The document session is already started; stop it first");
   const numbering = createNumberingReader();
   const capability = captureSessionCapabilities(ports.capability);
-  const mine: Started = { ports: ports, numbering, capability, current: { kind: "standalone", session: createSession(ports, { epoch: 0, generation: 0 }, numbering, capability) }, ended: false, mergeBase: null, documentLifetime: {} };
+  const mine: Started = { ports: ports, numbering, capability, current: { kind: "standalone", engine: "legacy", session: createSession(ports, { epoch: 0, generation: 0 }, numbering, capability) }, ended: false, mergeBase: null, documentLifetime: {} };
   const releases: (() => void)[] = [];
   const release = (): void => {
     if (started === mine) started = null;
@@ -347,7 +352,7 @@ export function adoptReplacement(doc: ValidatedDocument, capability?: Capability
   if (now.current.kind === "shared" && !capability) throw new Error("Leaving a shared session takes the standalone capabilities");
   const nextCapability = capability ? captureSessionCapabilities(capability) : now.capability;
   const next = createSession(now.ports, { epoch: old.epoch(), generation: old.generation() }, now.numbering, nextCapability);
-  now.current = { kind: "standalone", session: next };
+  now.current = { kind: "standalone", engine: "legacy", session: next };
   now.capability = nextCapability;
   if (!reload) now.documentLifetime = {};
   old.dispose();
@@ -366,12 +371,22 @@ function swapBack(now: Started, previous: Owner, previousCapability: CapabilityP
 }
 
 export function adoptShared(build: (ports: SharedOwnerPorts) => SharedDocumentSession, capability: CapabilityPort): OwnerSwap {
+  return adoptProjected("shared", build, capability);
+}
+
+export function adoptProjectedStandalone(build: (ports: SharedOwnerPorts) => SharedDocumentSession, capability: CapabilityPort): OwnerSwap {
+  return adoptProjected("standalone", build, capability);
+}
+
+function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) => SharedDocumentSession, capability: CapabilityPort): OwnerSwap {
   const now = running();
   if (now.ended) throw new Error("The document session has ended");
   if (now.current.kind === "shared") throw new Error("The document session is shared already");
   const previous = now.current, previousCapability = now.capability, previousLifetime = now.documentLifetime, old = previous.session;
   const nextCapability = captureSessionCapabilities(capability);
   const entered = new WeakMap<object, ValidatedDocument>();
+  const effects = kind === "standalone" ? standaloneEffects(now.ports)
+    : { dirty: () => {}, draft: () => {}, save: () => {}, refresh: refreshed(now.ports) };
   const made = build({
     entry: function (raw) {
       if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:document-entry:start");
@@ -383,22 +398,23 @@ export function adoptShared(build: (ports: SharedOwnerPorts) => SharedDocumentSe
     },
     capability: nextCapability,
     after: { epoch: old.epoch(), generation: old.generation() },
-    refresh: refreshed(now.ports),
+    effects,
+    refresh: effects.refresh,
     prepareCommand: now.ports.prepareCommand
   });
   if (made.read(doc => doc !== null)) {
     made.dispose();
     throw new Error("A shared owner is adopted before it is hydrated, so the app hears its first document");
   }
-  made.subscribe(({ kind, changes }) => {
+  made.subscribe(({ kind: changeKind, changes }) => {
     now.numbering.changed(changes);
     // why: the presence publisher must see the old selection before view listeners restore focus.
-    if (changes.rowsRemoved.length && kind === "remote" && made.isPeerProjection()) {
+    if (kind === "shared" && changes.rowsRemoved.length && changeKind === "remote" && made.isPeerProjection()) {
       for (const listener of beatRemovalListeners) listener(changes.rowsRemoved);
     }
   });
   changeListeners.forEach(function (entry) { made.subscribe(hearing(entry)); });
-  now.current = { kind: "shared", session: made, entered: entered };
+  now.current = { kind, engine: "projected", session: made, entered };
   now.capability = nextCapability;
   now.documentLifetime = {};
   announceReplaced("session");
@@ -412,7 +428,7 @@ export function landStandalone(doc: ValidatedDocument, capability: CapabilityPor
   const nextCapability = captureSessionCapabilities(capability);
   const next = createSession(now.ports, { epoch: old.epoch(), generation: old.generation() }, now.numbering, nextCapability);
   const previousLifetime = now.documentLifetime;
-  now.current = { kind: "standalone", session: next };
+  now.current = { kind: "standalone", engine: "legacy", session: next };
   now.capability = nextCapability;
   now.documentLifetime = {};
   try {
@@ -432,6 +448,10 @@ export function sharedSession(): boolean {
   return started !== null && started.current.kind === "shared";
 }
 
+export function projectedSession(): boolean {
+  return started !== null && started.current.engine === "projected";
+}
+
 export function sharedPeerProjection(): boolean {
   return started?.current.kind === "shared" && started.current.session.isPeerProjection();
 }
@@ -445,7 +465,7 @@ export function sharedRecoverySession(): Pick<SharedDocumentSession, "recovery" 
 function ownerDocument(): ValidatedDocument | null {
   if (!started) return null;
   const now = started.current;
-  if (now.kind === "standalone") return now.session.held();
+  if (now.engine === "legacy") return now.session.held();
   return now.session.read(function (view) {
     if (view === null) return null;
     const doc = now.entered.get(view);
@@ -455,7 +475,7 @@ function ownerDocument(): ValidatedDocument | null {
 }
 
 export function heldDocument(): ValidatedDocument | null {
-  if (started && started.current.kind === "shared") throw new Error(standaloneOnly("held"));
+  if (started && started.current.engine !== "legacy") throw new Error(legacyOnly(started.current.kind, "held"));
   return ownerDocument();
 }
 

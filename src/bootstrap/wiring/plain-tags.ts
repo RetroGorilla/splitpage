@@ -9,7 +9,7 @@ import { notices } from "./ports/effects.ts";
 import { sharedRecordCommands } from "./ports/shared-commands.ts";
 import { renameEditedOccurrence } from "../../features/tags/panels.ts";
 import { currentRowsRender } from "./render.ts";
-import { liveSession, sharedSession } from "./session-owner.ts";
+import { liveSession, projectedSession } from "./session-owner.ts";
 import { changeSharedTag, tagNativeVisual } from "./shared-session.ts";
 import { productionOwner } from "./ports/production.ts";
 import { sharedCommandGuard } from "./ports/shared-command-notices.ts";
@@ -21,7 +21,7 @@ export function mountPlainTagsFeature(): PlainTagMount {
   return plainTags.replace(() => {
     const ports: PlainTagPorts = {
       document: portDocument, cells: portCells, undo: undoControl, text: portText, panels: panelControl,
-      production: productionOwner, sharedCommands: sharedCommandGuard(sharedSession, notices), shared: sharedSession, openShared: tagNativeVisual,
+      production: productionOwner, sharedCommands: sharedCommandGuard(projectedSession, notices), shared: projectedSession, openShared: tagNativeVisual,
       changeShared: changeSharedTag,
       labels: { count: countPhraseMatches, everywhere: tagEveryMention, occurrence: tagOneOccurrence, change: changeTagOccurrence },
       occurrence: {

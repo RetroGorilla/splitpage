@@ -107,13 +107,28 @@ export interface SharedEditorBackend {
 type OpenBackend = (hydration: ValidatedDocument, failedClose: () => boolean, attempt: (step: () => void) => boolean) => SharedEditorBackend;
 
 let running: Running | null = null;
+let installedBackend: SharedEditorBackend | null = null;
+
+export function installNativeBackend(backend: SharedEditorBackend): () => void {
+  installedBackend = backend;
+  let installed = true;
+  return () => {
+    if (!installed) return;
+    installed = false;
+    if (installedBackend === backend) installedBackend = null;
+  };
+}
+
+function activeBackend(): SharedEditorBackend | null {
+  return running?.backend ?? installedBackend;
+}
 
 export function nativeEditorRecords() {
-  return running?.backend.nativeRecords ?? null;
+  return activeBackend()?.nativeRecords ?? null;
 }
 
 export function nativeEditorFind() {
-  return running?.backend.nativeFind ?? null;
+  return activeBackend()?.nativeFind ?? null;
 }
 
 export function nativeOfflineReview() {
@@ -125,27 +140,27 @@ export function nativePresenceCarets() {
 }
 
 export function nativeEditorActive(): boolean {
-  return !!running?.backend.stopIngress;
+  return !!activeBackend()?.stopIngress;
 }
 
 export function hasNativeWriterPreview(beat: string): boolean {
-  return running?.backend.hasWriterPreview?.(beat) ?? false;
+  return activeBackend()?.hasWriterPreview?.(beat) ?? false;
 }
 
 export function completeSharedBeat(cell: Element, pick: TypedTagPick): boolean {
-  return running?.backend.completeBeatTag?.(cell, pick) ?? false;
+  return activeBackend()?.completeBeatTag?.(cell, pick) ?? false;
 }
 
 export function tagNativeVisual(cell: Element): boolean {
-  return running?.backend.tagVisual?.(cell) ?? false;
+  return activeBackend()?.tagVisual?.(cell) ?? false;
 }
 
 export function changeSharedTag(cell: HTMLElement, change: SharedTagChange): SharedTagChangeResult {
-  return running?.backend.changeTag?.(cell, change) ?? "refused";
+  return activeBackend()?.changeTag?.(cell, change) ?? "refused";
 }
 
 export function bindNativeWriterPaint(root: HTMLElement): NativeWriterPaintBinding | undefined {
-  return running?.backend.bindWriterPaint?.(root);
+  return activeBackend()?.bindWriterPaint?.(root);
 }
 
 function copyOf(doc: ValidatedDocument): Record<string, unknown> {
@@ -269,7 +284,7 @@ async function enter(ports: SharedSwitchPorts, faults: Faults, prepared: { reado
     made.swap = collectReplacementErrors(faults.errors, () => adoptShared(owner => {
       const shared = createSharedSession({
         replica: backend.replica, entry: owner.entry, undo: { record: () => {} },
-        effects: { dirty: () => {}, draft: () => {}, save: () => {}, refresh: jobs => { if (alive) owner.refresh(jobs); } },
+        effects: { ...owner.effects, refresh: jobs => { if (alive) owner.refresh(jobs); } },
         capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after, refused: ports.commandRefused,
         prepareCommand: owner.prepareCommand,
         ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {}),
