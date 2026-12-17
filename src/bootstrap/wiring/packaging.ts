@@ -15,7 +15,7 @@ import { collaborationState } from "./collaboration-owner.ts";
 import { showFlowStep } from "./flow.ts";
 import { documentReader } from "./ports/document.ts";
 import { edits } from "./ports/editing.ts";
-import { notices } from "./ports/effects.ts";
+import { clipboard, notices } from "./ports/effects.ts";
 import { ids } from "./ports/identity.ts";
 import { pictures } from "./ports/pictures.ts";
 import { ownership } from "./ports/saving.ts";
@@ -91,6 +91,7 @@ export function mountPackagingFeature(): PackagingMount {
       ownership,
       collaboration: collaborationState(),
       notices,
+      clipboard,
       readSeconds
     };
     return startPackaging(ports);

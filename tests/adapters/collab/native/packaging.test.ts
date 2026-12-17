@@ -86,6 +86,32 @@ test("a pair marked ready for approval reaches the other copy and survives a rel
   }, undefined, source());
 });
 
+test("the same pair kept on both copies stays ready whichever copy was marked, and unmarking clears both", () => {
+  registryCopies((left, right, settle) => {
+    const one = write(left, { kind: "addPair", thumb: "K3", title: "T2" });
+    const two = write(right, { kind: "addPair", thumb: "K3", title: "T2" });
+    assert.ok(one && two && one !== two);
+    const later = [one, two].sort()[1] as string, marker = later === one ? left : right;
+    write(marker, { kind: "pairReady", id: later, on: true });
+    settle();
+    const shown = (script: NativeScript) => packagingOf(script)?.pairs.filter(pair => pair.thumb === "K3");
+    assert.deepEqual(shown(left)?.map(pair => pair.ready), [true]);
+    assert.deepEqual(shown(right)?.map(pair => pair.ready), [true]);
+    const again = convertedScript(registryReload(left.reader.document()), 3);
+    try { assert.equal(packagingOf(again)?.pairs.find(pair => pair.thumb === "K3")?.ready, true); } finally { again.doc.destroy(); }
+    const undo = openNativeUndo(right);
+    try {
+      undo.stopCapturing();
+      write(right, { kind: "pairReady", id: (shown(right)?.[0]?.id) as string, on: false });
+      settle();
+      assert.deepEqual([shown(left)?.[0]?.ready, shown(right)?.[0]?.ready], [undefined, undefined]);
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      assert.deepEqual([shown(left)?.[0]?.ready, shown(right)?.[0]?.ready], [true, true]);
+    } finally { undo.destroy(); }
+  }, undefined, source(), true);
+});
+
 test("two people marking the same thumbnail keep both layers", () => {
   registryCopies((left, right, settle) => {
     write(left, { kind: "layerMarks", id: "K2", person: "Ada", marks: [pen(0.2)] });

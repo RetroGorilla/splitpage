@@ -379,19 +379,40 @@ test("a kept pair shows its thumbnail and is ticked ready for approval, filtered
   assert.equal(copy.disabled, false);
   s.q('[data-filter="ready"]').click();
   assert.deepEqual(s.all(".pk-pair").map((el) => el.dataset.id), ["P1"]);
-  const copied: string[] = [];
-  Object.defineProperty(win.navigator, "clipboard", { configurable: true, value: { writeText: (text: string) => { copied.push(text); return Promise.resolve(); } } });
-  t.after(() => { Reflect.deleteProperty(win.navigator, "clipboard"); });
   copy.click();
   await settle();
-  assert.deepEqual(copied, ["B1 | First title | Thumbnail: Before"]);
+  assert.deepEqual(s.f.copied, ["B1 | First title | Thumbnail: Before"]);
   assert.equal(s.f.notices.shown.at(-1)?.message, "Copied 1 pair ready for approval.");
+  s.f.clipboardFails();
+  copy.click();
+  await settle();
+  assert.deepEqual([s.f.notices.shown.at(-1)?.message, s.f.notices.shown.at(-1)?.kind], ["Could not reach the clipboard.", "warn"]);
   s.q('.pk-pair[data-id="P1"] [data-act="ready"]').click();
   assert.deepEqual(s.f.written.at(-1), ["setPairReady", "P1", false]);
   assert.deepEqual(s.all(".pk-pair").map((el) => el.dataset.id), []);
   assert.equal(s.q(".pk-pairs .pk-empty").textContent, "No pairs are ready for approval yet. Tick a kept pair to mark it.");
   s.q('[data-filter="all"]').click();
   assert.deepEqual(s.all(".pk-pair").map((el) => el.dataset.id), ["P1", "P2"]);
+});
+
+test("a kept pair's thumbnail fills in when its picture arrives after the tab opened", async (t) => {
+  win.document.body.replaceChildren();
+  const f = fakePackagingPorts(win, sample());
+  const arrived = new Set<string>();
+  let deliver: () => void = () => {};
+  const mounted = startPackaging({ ...f.ports, pictures: { ...f.ports.pictures,
+    urlFor: (sha: string) => (arrived.has(sha) ? "blob:" + sha : null),
+    ensureBytes: (shas: readonly string[]) => new Promise((resolve) => { deliver = () => { shas.forEach((sha) => arrived.add(sha)); resolve([]); }; }) } });
+  const host = win.document.createElement("section");
+  win.document.body.append(host);
+  mounted.view.render(host);
+  t.after(() => { mounted.dispose(); });
+  const thumb = () => win.document.querySelector<HTMLImageElement>('.pk-pair[data-id="P1"] .pk-pair-thumb');
+  assert.equal(thumb()?.hidden, true);
+  deliver();
+  await settle();
+  assert.equal(thumb()?.getAttribute("src"), "blob:" + "b".repeat(64));
+  assert.equal(thumb()?.hidden, false);
 });
 
 test("keeping the pair in the preview lists it by letter and number, and a kept pair loads back or goes", (t) => {

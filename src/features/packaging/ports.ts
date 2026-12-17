@@ -1,5 +1,5 @@
 import type { CollaborationReads } from "../../application/collaboration/state.ts";
-import type { NoticePort } from "../../application/effects/ports.ts";
+import type { ClipboardPort, NoticePort } from "../../application/effects/ports.ts";
 import type { PictureStore } from "../../application/media/picture-store.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
 import type { Operations } from "../../application/session/operation.ts";
@@ -37,6 +37,7 @@ export interface PackagingPorts {
   readonly ownership: Operations;
   readonly collaboration: Pick<CollaborationReads, "snapshot" | "onChange">;
   readonly notices: Pick<NoticePort, "show">;
+  readonly clipboard: ClipboardPort;
   readonly readSeconds: () => number;
 }
 

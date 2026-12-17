@@ -6,6 +6,7 @@ import type { PackagingContext } from "./parts.ts";
 export interface PackagingRail {
   readonly root: HTMLElement;
   readonly render: () => void;
+  readonly redrawAll: () => void;
   readonly dispose: () => void;
 }
 
@@ -146,10 +147,9 @@ export function createPackagingRail(ctx: PackagingContext): PackagingRail {
     const text = packaging ? readyList(packaging) : "";
     if (!text) return;
     const count = text.split("\n").length;
-    const clipboard = window.navigator.clipboard;
     const failed = function (): void { ctx.ports.notices.show("Could not reach the clipboard.", "warn"); };
-    if (!clipboard) { failed(); return; }
-    clipboard.writeText(text).then(function () {
+    ctx.ports.clipboard.copyText(text).then(function (copied) {
+      if (!copied) { failed(); return; }
       ctx.ports.notices.show("Copied " + count + (count === 1 ? " pair" : " pairs") + " ready for approval.");
     }, failed);
   }
@@ -252,6 +252,7 @@ export function createPackagingRail(ctx: PackagingContext): PackagingRail {
   return {
     root,
     render,
+    redrawAll: function () { listed = null; render(); },
     dispose: function () {
       listeners.forEach(function ([target, type, listener]) { target.removeEventListener(type, listener); });
       root.remove();

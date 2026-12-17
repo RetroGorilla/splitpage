@@ -420,6 +420,13 @@ test("merge: ready for approval follows the side that changed it", () => {
   assert.equal((mergePackaging(value(false), value(false), value(true)) as Packaging).pairs[0]?.ready, true);
   assert.equal((mergePackaging(value(true), value(false), value(true)) as Packaging).pairs[0]?.ready, undefined);
   assert.equal((mergePackaging(undefined, value(true), value(false)) as Packaging).pairs[0]?.ready, undefined);
+  const copy = (id: string, ready: boolean) => pack({ thumbnails: [thumb("k1")], titles: [{ id: "t1", text: "One" }],
+    pairs: [ready ? { id, thumb: "k1", title: "t1", ready: true } : { id, thumb: "k1", title: "t1" }] });
+  const base = pack({ thumbnails: [thumb("k1")], titles: [{ id: "t1", text: "One" }] });
+  for (const [mine, theirs] of [[copy("p1", false), copy("p2", true)], [copy("p2", true), copy("p1", false)]]) {
+    const kept = mergePackaging(base, mine, theirs) as Packaging;
+    assert.deepEqual(kept.pairs.map((p) => [p.thumb, p.title, p.ready]), [["k1", "t1", true]], "a pair kept twice, ready on either copy, stays ready");
+  }
 });
 
 test("commands: a pair is removed by id", () => {

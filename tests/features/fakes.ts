@@ -737,6 +737,8 @@ export function fakePackagingPorts(window: Window & typeof globalThis, packaging
   const ownership = fakeOwnership();
   const collaboration = createCollaborationState();
   const ids = { id: (prefix: string): string => prefix + (++nextId) };
+  const copied: string[] = [];
+  let clipboardWorks = true;
   function run(name: string, args: readonly unknown[], command: Command): boolean {
     written.push([name, ...args]);
     return apply(command);
@@ -793,10 +795,12 @@ export function fakePackagingPorts(window: Window & typeof globalThis, packaging
     ownership: ownership.ownership,
     collaboration,
     notices: notices.notices,
+    clipboard: { copyText: (text) => { copied.push(text); return Promise.resolve(clipboardWorks); } },
     readSeconds: () => 522
   };
   return {
-    ports, written, compressed, notices, ownership, pictures, collaboration,
+    ports, written, compressed, notices, ownership, pictures, collaboration, copied,
+    clipboardFails: (): void => { clipboardWorks = false; },
     packaging: (): Packaging | undefined => normalizePackaging(held.packaging),
     refuse: (on: boolean): void => { refusing = on; },
     replace: (next: unknown): void => {

@@ -77,7 +77,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     ports.pictures.ensureBytes(missing).then(function () {
       if (disposed || !shown()) return;
       board.redrawAll();
-      rail.render();
+      rail.redrawAll();
     }, function () {});
   }
 

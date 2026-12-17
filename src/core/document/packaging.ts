@@ -157,7 +157,7 @@ export function normalizePackaging(v: unknown): Packaging | undefined {
   }));
   const thumbIds = new Set(thumbnails.map(function (t) { return t.id; }));
   const titleIds = new Set(titles.map(function (t) { return t.id; }));
-  const pairKeys = new Set<string>();
+  const pairKeys = new Map<string, PackagingPair>();
   const pairs = uniqueById(listOf(v.pairs).map(function (p): PackagingPair | null {
     const id = cleanId(p.id), thumb = cleanId(p.thumb), title = cleanId(p.title);
     if (!id || !thumbIds.has(thumb) || !titleIds.has(title)) return null;
@@ -165,10 +165,11 @@ export function normalizePackaging(v: unknown): Packaging | undefined {
     if (p.ready === true) pair.ready = true;
     return pair;
   })).filter(function (p) {
-    const key = p.thumb + "\u0000" + p.title;
-    if (pairKeys.has(key)) return false;
-    pairKeys.add(key);
-    return true;
+    const key = p.thumb + "\u0000" + p.title, kept = pairKeys.get(key);
+    if (!kept) { pairKeys.set(key, p); return true; }
+    // why: two copies of one pair show as one, so a ready mark on the hidden copy must not be lost
+    if (p.ready) kept.ready = true;
+    return false;
   });
   if (!thumbnails.length && !titles.length && !pairs.length) return undefined;
   return { thumbnails: thumbnails, titles: titles, pairs: pairs };

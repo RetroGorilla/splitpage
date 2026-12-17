@@ -145,14 +145,23 @@ function fieldWrites(map: Y.Map<unknown>, before: Record<string, unknown>, after
   return writes;
 }
 
-function pairCopies(root: Root, pair: { readonly thumb: string; readonly title: string } | undefined): Write[] {
-  const writes: Write[] = [];
+function pairCopies(root: Root, pair: { readonly thumb: string; readonly title: string } | undefined): Y.Map<unknown>[] {
+  const copies: Y.Map<unknown>[] = [];
   for (const [key, map] of root) {
     if (!pair || !key.startsWith("pair:") || !(map instanceof Y.Map) || map.get("removed") === true) continue;
     if (decodeNativeValue(map.get("thumb"))?.value !== pair.thumb || decodeNativeValue(map.get("title"))?.value !== pair.title) continue;
-    writes.push(() => { map.set("removed", true); });
+    copies.push(map);
   }
-  return writes;
+  return copies;
+}
+
+function readyWrites(copies: readonly Y.Map<unknown>[], on: boolean): Write[] {
+  const encoded = encodeNativeValue(true);
+  return copies.flatMap((map): Write[] => {
+    const ready = decodeNativeValue(map.get("ready"))?.value === true;
+    if (ready === on) return [];
+    return [on ? () => { map.set("ready", encoded); } : () => { map.delete("ready"); }];
+  });
 }
 
 function plan(script: NativeEditingScript, input: Input, before: Packaging | undefined, after: Packaging | undefined, created: string): Write[] | Result {
@@ -168,7 +177,9 @@ function plan(script: NativeEditingScript, input: Input, before: Packaging | und
   const type = TARGETS[kind] as SharedPackagingKind, id = String(input.id), map = root.get(sharedPackagingKey(type, id));
   if (!(map instanceof Y.Map)) return refuseRecord("stored");
   // why: concurrent adds of one pair show as one, so removing it must hide every copy or a hidden one reappears
-  if (kind === "removePair") return pairCopies(root, before?.pairs.find(pair => pair.id === id));
+  if (kind === "removePair") return pairCopies(root, before?.pairs.find(pair => pair.id === id)).map(copy => () => { copy.set("removed", true); });
+  // why: the shown pair is ready if any copy is, so its mark is set and cleared on every copy
+  if (kind === "pairReady") return readyWrites(pairCopies(root, before?.pairs.find(pair => pair.id === id)), input.on === true);
   if (REMOVALS.has(kind)) return [() => { map.set("removed", true); }];
   if (kind === "moveThumbnail" || kind === "moveTitle") {
     const slots = slotsOf(root, type, listOf(before, type).map(entry => entry.id));
