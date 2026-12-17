@@ -85,6 +85,16 @@ test("needs attention shows only the entries that apply and names more than one 
   assert.deepEqual(allFilmed.attention, []);
 });
 
+test("an unsorted location no longer in the script links to Items, since the Shoot tab leaves it out", () => {
+  const gone = { ...item("location", "Beach", "needed", "p1"), orphaned: true };
+  const alone = productionOverview([gone], [], SCRIPT);
+  assert.deepEqual(alone.attention.map(entry => [entry.title, entry.view, entry.viewLabel]), [["Beach isn't sorted", "items", "Items"]]);
+  const mixed = productionOverview([gone, item("location", "Quay", "needed", "p1", ["a3"])], [], SCRIPT);
+  assert.deepEqual(mixed.attention.map(entry => [entry.title, entry.view]), [["2 locations aren't sorted", "items"]]);
+  const inScript = productionOverview([item("location", "Quay", "needed", "p1", ["a3"])], [], SCRIPT);
+  assert.deepEqual(inScript.attention.map(entry => entry.view), ["shoot"]);
+});
+
 test("the crew lists every person's load and a Nobody line for items without a known owner", () => {
   const model = productionOverview(ITEMS, [], SCRIPT);
   assert.deepEqual(model.crew.map(line => [line.personId, line.name, line.items, line.toPrep]), [
@@ -183,6 +193,40 @@ test("with items, the crew Add opens the field, keeps the typed name across redr
   click(h.list.querySelector('[data-ov-crew="cancel"]'));
   assert.equal(h.list.querySelector("[data-ov-crew-form]"), null);
   assert.deepEqual(h.calls, []);
+  set.dispose();
+});
+
+test("a crew name typed on the empty Overview stays open when someone else's first tag ends the empty state", () => {
+  const h = sheetFixture();
+  const full = h.doc;
+  h.document.replace({ ...full, productionTags: [], rows: full.rows.map(row => ({ ...row, visualText: "Plain" })), people: [] });
+  const { set, view } = overviewView(h);
+  const ctx = { ...h.ctx, render: () => { view.render(h.list, ctx); } };
+  view.render(h.list, ctx);
+  const field = h.list.querySelector<HTMLInputElement>("[data-ov-crew-form] input[name='name']");
+  assert.ok(field);
+  field.value = "Jordan";
+  h.document.edit(full);
+  view.render(h.list, ctx);
+  assert.notEqual(h.list.querySelector(".ov-head h2")?.textContent, "Nothing tracked yet");
+  assert.equal(h.list.querySelector<HTMLInputElement>("[data-ov-crew-form] input[name='name']"), field);
+  assert.equal(field.value, "Jordan");
+  assert.ok(h.list.querySelector('[data-ov-crew="cancel"]'));
+  click(h.list.querySelector('[data-ov-crew="cancel"]'));
+  assert.equal(h.list.querySelector("[data-ov-crew-form]"), null);
+  set.dispose();
+});
+
+test("an empty crew field on the empty Overview closes quietly when the first tag arrives", () => {
+  const h = sheetFixture();
+  const full = h.doc;
+  h.document.replace({ ...full, productionTags: [], rows: full.rows.map(row => ({ ...row, visualText: "Plain" })), people: [] });
+  const { set, view } = overviewView(h);
+  view.render(h.list, h.ctx);
+  assert.ok(h.list.querySelector("[data-ov-crew-form]"));
+  h.document.edit(full);
+  view.render(h.list, h.ctx);
+  assert.equal(h.list.querySelector("[data-ov-crew-form]"), null);
   set.dispose();
 });
 

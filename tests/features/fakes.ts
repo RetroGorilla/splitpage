@@ -551,6 +551,9 @@ export function fakeDocument<Current extends DocumentView = DocumentView>(initia
       epoch++;
       for (const listener of [...replaced.listeners]) listener();
     },
+    edit: (doc: Current | null): void => {
+      held = doc;
+    },
     switchSession: (doc: Current | null, during: () => void): void => {
       switching = true;
       try {

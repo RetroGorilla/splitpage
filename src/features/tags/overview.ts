@@ -159,13 +159,21 @@ export function createOverviewView(ports: OverviewPorts, hooks: OverviewViewHook
         else { kept = null; adding = false; }
       }
       const view = model();
+      const draft = kept?.form.querySelector<HTMLInputElement>("input[name='name']")?.value.trim() ?? "";
+      // why: a peer's first tag ends the empty state mid-typing; keep the half-typed name as an open Add
+      if (draft && !view.empty) adding = true;
       const formShown = view.empty || adding;
       if (!formShown) kept = null;
       const root = hooks.freshRoot(host, "tag-sheet-overview");
       root.innerHTML = pageHtml(view, formShown);
       const form = root.querySelector<HTMLFormElement>("[data-ov-crew-form]");
-      if (form && kept) form.replaceWith(kept.form);
-      else if (form) kept = { docId, form };
+      if (form && kept) {
+        const cancel = form.querySelector('[data-ov-crew="cancel"]');
+        const keptCancel = kept.form.querySelector('[data-ov-crew="cancel"]');
+        if (cancel && !keptCancel) kept.form.append(cancel);
+        else if (!cancel) keptCancel?.remove();
+        form.replaceWith(kept.form);
+      } else if (form) kept = { docId, form };
       const life = hooks.scoped(root);
       if (!life) return;
       life.listen(root, "click", event => {

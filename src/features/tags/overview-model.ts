@@ -10,6 +10,7 @@ export interface OverviewItemInput {
   readonly status: TagStatusId;
   readonly owner: string;
   readonly mentions: readonly { readonly rowId: string }[];
+  readonly orphaned?: boolean | undefined;
 }
 
 export interface OverviewShotInput {
@@ -136,13 +137,15 @@ function locationAttention(items: readonly OverviewItemInput[]): OverviewAttenti
   const unsorted = items.filter(item => item.cat.id === "location" && open(item));
   const first = unsorted[0];
   if (!first) return [];
+  // why: the Shoot tab leaves out locations no longer in the script, so those are only reachable from Items
+  const link = unsorted.some(item => item.orphaned) ? { view: "items", viewLabel: "Items" } : { view: "shoot", viewLabel: "Shoot" };
   if (unsorted.length > 1) {
-    return [{ kind: "location", title: unsorted.length + " locations aren't sorted", detail: nameList(unsorted.map(item => item.name)), view: "shoot", viewLabel: "Shoot" }];
+    return [{ kind: "location", title: unsorted.length + " locations aren't sorted", detail: nameList(unsorted.map(item => item.name)), ...link }];
   }
   const beats = new Set(first.mentions.map(mention => mention.rowId)).size;
   return [{
     kind: "location", title: first.name + " isn't sorted", detail: beats ? plural(beats, "beat shoots", "beats shoot") + " there" : "Not in the script yet",
-    view: "shoot", viewLabel: "Shoot"
+    ...link
   }];
 }
 
