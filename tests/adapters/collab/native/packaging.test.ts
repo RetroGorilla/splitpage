@@ -112,6 +112,31 @@ test("the same pair kept on both copies stays ready whichever copy was marked, a
   }, undefined, source(), true);
 });
 
+test("clearing a ready pair also clears a removed copy, so undoing that removal does not bring the mark back", () => {
+  registryCopies((left, right, settle) => {
+    const first = write(left, { kind: "addPair", thumb: "K3", title: "T2" }) as string;
+    write(left, { kind: "pairReady", id: first, on: true });
+    settle();
+    const undo = openNativeUndo(right);
+    try {
+      undo.stopCapturing();
+      write(right, { kind: "removePair", id: first });
+      undo.stopCapturing();
+      settle();
+      const second = write(left, { kind: "addPair", thumb: "K3", title: "T2" }) as string;
+      write(left, { kind: "pairReady", id: second, on: true });
+      write(left, { kind: "pairReady", id: second, on: false });
+      settle();
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      const shown = packagingOf(left)?.pairs.filter(pair => pair.thumb === "K3") ?? [];
+      assert.equal(shown.length, 1);
+      assert.equal(shown[0]?.ready, undefined);
+      assert.deepEqual(packagingOf(right)?.pairs, packagingOf(left)?.pairs);
+    } finally { undo.destroy(); }
+  }, undefined, source(), true);
+});
+
 test("two people marking the same thumbnail keep both layers", () => {
   registryCopies((left, right, settle) => {
     write(left, { kind: "layerMarks", id: "K2", person: "Ada", marks: [pen(0.2)] });

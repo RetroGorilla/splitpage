@@ -415,6 +415,30 @@ test("a kept pair's thumbnail fills in when its picture arrives after the tab op
   assert.equal(thumb()?.hidden, false);
 });
 
+test("a kept pair's thumbnail that arrived while the tab was hidden shows when it opens again", async (t) => {
+  win.document.body.replaceChildren();
+  const f = fakePackagingPorts(win, sample());
+  const arrived = new Set<string>();
+  let deliver: () => void = () => {};
+  const mounted = startPackaging({ ...f.ports, pictures: { ...f.ports.pictures,
+    urlFor: (sha: string) => (arrived.has(sha) ? "blob:" + sha : null),
+    ensureBytes: (shas: readonly string[]) => new Promise((resolve) => { deliver = () => { shas.forEach((sha) => arrived.add(sha)); resolve([]); }; }) } });
+  const host = win.document.createElement("section");
+  win.document.body.append(host);
+  mounted.view.render(host);
+  t.after(() => { mounted.dispose(); });
+  const thumb = () => win.document.querySelector<HTMLImageElement>('.pk-pair[data-id="P1"] .pk-pair-thumb');
+  host.hidden = true;
+  deliver();
+  await settle();
+  assert.equal(thumb()?.hidden, true, "nothing drawn while hidden");
+  host.hidden = false;
+  mounted.view.render(host);
+  await settle();
+  assert.equal(thumb()?.getAttribute("src"), "blob:" + "b".repeat(64));
+  assert.equal(thumb()?.hidden, false);
+});
+
 test("keeping the pair in the preview lists it by letter and number, and a kept pair loads back or goes", (t) => {
   const s = setup(t);
   assert.deepEqual(s.all(".pk-pair-id").map((el) => el.textContent), ["B1"]);
