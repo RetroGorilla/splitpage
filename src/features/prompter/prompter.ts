@@ -358,9 +358,11 @@ function readingAnchor(scroller: HTMLElement, pos: number): ReadingAnchor {
 
 function returnToReadingAnchor(scroller: HTMLElement, anchor: ReadingAnchor | null): void {
   if (!anchor || !state.promptWords.length) return;
-  if (anchor.edge === "start") scroller.scrollTop = 0;
-  else if (anchor.edge === "end") scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight;
-  else scroller.scrollTop = Math.max(0, guideAtPosition(anchor.pos) - scroller.clientHeight / 2);
+  const top = anchor.edge === "start" ? 0
+    : anchor.edge === "end" ? scroller.scrollHeight - scroller.clientHeight
+    : Math.max(0, guideAtPosition(anchor.pos) - scroller.clientHeight / 2);
+  // why: writing scrollTop cancels a smooth scroll in flight (Follow My Voice), so leave a place that has not moved
+  if (Math.abs(scroller.scrollTop - top) > 1) scroller.scrollTop = top;
 }
 
 function beatAtWord(pos: number): number {
