@@ -3,7 +3,7 @@ import { sharedPackagingKey } from "../../../core/collab/projection/packaging.ts
 import type { SharedPackagingKind } from "../../../core/collab/projection/packaging.ts";
 import {
   addPair, addThumbnail, addTitle, clearLayer, editPackaging, editTitle, moveThumbnail, moveTitle, removePair,
-  removeThumbnail, removeTitle, renameThumbnail, setFavourite, setLayerMarks, setThumbnailNote, unclearLayer
+  removeThumbnail, removeTitle, renameThumbnail, setFavourite, setLayerMarks, setPairReady, setThumbnailNote, unclearLayer
 } from "../../../core/document/packaging.ts";
 import type { Packaging, PackagingEdit } from "../../../core/document/packaging.ts";
 import {
@@ -23,7 +23,7 @@ export type NativePackagingChange =
   | { readonly kind: "moveThumbnail" | "moveTitle"; readonly id: string; readonly to: number }
   | { readonly kind: "renameThumbnail"; readonly id: string; readonly name: unknown }
   | { readonly kind: "thumbnailNote"; readonly id: string; readonly note: unknown }
-  | { readonly kind: "favourite"; readonly id: string; readonly on: boolean }
+  | { readonly kind: "favourite" | "pairReady"; readonly id: string; readonly on: boolean }
   | { readonly kind: "layerMarks"; readonly id: string; readonly person: string; readonly marks: unknown }
   | { readonly kind: "markup"; readonly id: string; readonly person: string; readonly marks?: unknown; readonly note?: unknown }
   | { readonly kind: "clearLayer" | "unclearLayer"; readonly id: string; readonly person: string }
@@ -44,7 +44,7 @@ const CREATES: Readonly<Record<string, readonly [SharedPackagingKind, string]>> 
 const TARGETS: Readonly<Record<string, SharedPackagingKind>> = {
   removeThumbnail: "thumb", moveThumbnail: "thumb", renameThumbnail: "thumb", thumbnailNote: "thumb", favourite: "thumb",
   layerMarks: "thumb", markup: "thumb", clearLayer: "thumb", unclearLayer: "thumb", removeTitle: "title", moveTitle: "title", editTitle: "title",
-  removePair: "pair"
+  removePair: "pair", pairReady: "pair"
 };
 
 function listOf(packaging: Packaging | undefined, kind: SharedPackagingKind): readonly { readonly id: string }[] {
@@ -78,6 +78,7 @@ function editOf(input: Input, id: string): PackagingEdit | null {
     case "moveTitle": return moveTitle(target, Number(input.to));
     case "addPair": return addPair(id, String(input.thumb), String(input.title));
     case "removePair": return removePair(target);
+    case "pairReady": return setPairReady(target, input.on === true);
     default: return null;
   }
 }

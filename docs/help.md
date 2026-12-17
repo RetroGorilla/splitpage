@@ -176,8 +176,11 @@ script** until removed. Both **Production** and **Post** toolbars include
   amber past 70 characters, where feeds start to cut titles off. Click a
   thumbnail, or drop a title onto one, to preview that pair in a dark or light
   feed. **Keep this pair** adds it to Kept pairs, such as "B2" for thumbnail B
-  with title 2, and **Shuffle** tries another combination. In a shared script
-  everyone sees the same thumbnails, titles and kept pairs.
+  with title 2, and **Shuffle** tries another combination. Tick a kept pair's
+  check mark to mark it ready for approval; **Ready for approval** shows only
+  those pairs, and the copy button copies them as a list, one pair per line. In a
+  shared script everyone sees the same thumbnails, titles, kept pairs and ready
+  marks.
 
 ## Comment and review
 

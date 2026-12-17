@@ -63,7 +63,8 @@ export function projectSharedPackaging(records: readonly SharedPackagingRecord[]
     if (!parsed || record.removed) continue;
     const { kind, id } = parsed, fields = record.fields;
     lists[kind].push(kind === "thumb" ? thumbnailOf(id, fields)
-      : kind === "title" ? { id, text: fields.text } : { id, thumb: fields.thumb, title: fields.title });
+      : kind === "title" ? { id, text: fields.text }
+        : { id, thumb: fields.thumb, title: fields.title, ...(fields.ready === true ? { ready: true } : {}) });
   }
   return normalizePackaging({ thumbnails: lists.thumb, titles: lists.title, pairs: lists.pair });
 }

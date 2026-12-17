@@ -33,7 +33,7 @@ import type { SharedCommandGuard } from "../../src/application/session/document-
 import type { Workspace, WorkspaceChange, WorkspaceId } from "../../src/application/workspace.ts";
 import {
   addPairCommand, addThumbnailCommand, addTitleCommand, editTitleCommand, moveThumbnailCommand, moveTitleCommand, removePairCommand,
-  removeThumbnailCommand, removeTitleCommand, renameThumbnailCommand, setFavouriteCommand, setLayerMarksCommand, setThumbnailNoteCommand
+  removeThumbnailCommand, removeTitleCommand, renameThumbnailCommand, setFavouriteCommand, setLayerMarksCommand, setPairReadyCommand, setThumbnailNoteCommand
 } from "../../src/application/commands/packaging.ts";
 import { NO_CHANGES } from "../../src/application/session/change-set.ts";
 import type { SessionChange } from "../../src/application/session/change-set.ts";
@@ -768,7 +768,8 @@ export function fakePackagingPorts(window: Window & typeof globalThis, packaging
     removeTitle: (id) => run("removeTitle", [id], removeTitleCommand(id)),
     moveTitle: (id, to) => run("moveTitle", [id, to], moveTitleCommand(id, to)),
     addPair: (thumb, title) => run("addPair", [thumb, title], addPairCommand(thumb, title, ids)),
-    removePair: (id) => run("removePair", [id], removePairCommand(id))
+    removePair: (id) => run("removePair", [id], removePairCommand(id)),
+    setPairReady: (id, on) => run("setPairReady", [id, on], setPairReadyCommand(id, on))
   };
   const ports: PackagingPorts = {
     window,

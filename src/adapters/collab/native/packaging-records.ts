@@ -40,7 +40,7 @@ export function nativeTitleFields(title: PackagingTitle): Record<string, unknown
 }
 
 export function nativePairFields(pair: PackagingPair): Record<string, unknown> {
-  return { thumb: pair.thumb, title: pair.title };
+  return pair.ready ? { thumb: pair.thumb, title: pair.title, ready: true } : { thumb: pair.thumb, title: pair.title };
 }
 
 export function nativePackagingRecordsOf(packaging: Packaging | undefined): [SharedPackagingKind, string, Record<string, unknown>][][] {

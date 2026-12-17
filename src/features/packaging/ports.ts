@@ -20,6 +20,7 @@ export interface PackagingWriters {
   readonly moveTitle: (id: string, to: number) => boolean;
   readonly addPair: (thumb: string, title: string) => boolean;
   readonly removePair: (id: string) => boolean;
+  readonly setPairReady: (id: string, on: boolean) => boolean;
 }
 
 interface PackagingPictures extends Pick<PictureStore, "internDataUrl" | "urlFor" | "ensureBytes"> {

@@ -1,7 +1,7 @@
 import type { ActionDefinition } from "../../application/actions.ts";
 import {
   addPairCommand, addThumbnailCommand, addTitleCommand, editTitleCommand, moveThumbnailCommand, moveTitleCommand, removePairCommand,
-  removeThumbnailCommand, removeTitleCommand, renameThumbnailCommand, setFavouriteCommand, setLayerMarksCommand, setThumbnailNoteCommand
+  removeThumbnailCommand, removeTitleCommand, renameThumbnailCommand, setFavouriteCommand, setLayerMarksCommand, setPairReadyCommand, setThumbnailNoteCommand
 } from "../../application/commands/packaging.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import type { Command } from "../../application/session/document-session.ts";
@@ -59,7 +59,8 @@ const packagingWriters: PackagingWriters = {
   removeTitle: (id) => write((p) => p.removeTitle(id), () => removeTitleCommand(id)),
   moveTitle: (id, to) => write((p) => p.moveTitle(id, to), () => moveTitleCommand(id, to)),
   addPair: (thumb, title) => write((p) => p.addPair(thumb, title).run, () => addPairCommand(thumb, title, ids)),
-  removePair: (id) => write((p) => p.removePair(id), () => removePairCommand(id))
+  removePair: (id) => write((p) => p.removePair(id), () => removePairCommand(id)),
+  setPairReady: (id, on) => write((p) => p.setPairReady(id, on), () => setPairReadyCommand(id, on))
 };
 
 const packagingPictures: PackagingPorts["pictures"] = {

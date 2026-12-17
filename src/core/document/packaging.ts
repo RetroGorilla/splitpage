@@ -30,6 +30,7 @@ export interface PackagingPair {
   id: string;
   thumb: string;
   title: string;
+  ready?: true;
 }
 
 export interface Packaging {
@@ -159,7 +160,10 @@ export function normalizePackaging(v: unknown): Packaging | undefined {
   const pairKeys = new Set<string>();
   const pairs = uniqueById(listOf(v.pairs).map(function (p): PackagingPair | null {
     const id = cleanId(p.id), thumb = cleanId(p.thumb), title = cleanId(p.title);
-    return id && thumbIds.has(thumb) && titleIds.has(title) ? { id: id, thumb: thumb, title: title } : null;
+    if (!id || !thumbIds.has(thumb) || !titleIds.has(title)) return null;
+    const pair: PackagingPair = { id: id, thumb: thumb, title: title };
+    if (p.ready === true) pair.ready = true;
+    return pair;
   })).filter(function (p) {
     const key = p.thumb + "\u0000" + p.title;
     if (pairKeys.has(key)) return false;
@@ -339,6 +343,16 @@ export function addPair(id: string, thumb: string, title: string): PackagingEdit
     if (!thumbnailIn(p, thumb) || !titleIn(p, title)) return false;
     if (p.pairs.some(function (x) { return x.id === id || (x.thumb === thumb && x.title === title); })) return false;
     p.pairs.push({ id: id, thumb: thumb, title: title });
+    return true;
+  };
+}
+
+export function setPairReady(id: string, on: boolean): PackagingEdit {
+  return function (p) {
+    const pair = p.pairs.find(function (x) { return x.id === id; });
+    if (!pair) return false;
+    if (on) pair.ready = true;
+    else delete pair.ready;
     return true;
   };
 }

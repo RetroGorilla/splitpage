@@ -355,7 +355,8 @@ export function createNativeEditorRecords(
     removeTitle: (id: string) => changePackaging({ kind: "removeTitle", id }),
     moveTitle: (id: string, to: number) => changePackaging({ kind: "moveTitle", id, to }),
     addPair: (thumb: string, title: string) => createPackaging({ kind: "addPair", thumb, title }),
-    removePair: (id: string) => changePackaging({ kind: "removePair", id })
+    removePair: (id: string) => changePackaging({ kind: "removePair", id }),
+    setPairReady: (id: string, on: boolean) => changePackaging({ kind: "pairReady", id, on })
   };
 
   return {

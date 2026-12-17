@@ -72,6 +72,20 @@ test("edits on different fields of one thumbnail all survive", () => {
   }, undefined, source());
 });
 
+test("a pair marked ready for approval reaches the other copy and survives a reload", () => {
+  registryCopies((left, right, settle) => {
+    write(left, { kind: "pairReady", id: "P1", on: true });
+    write(right, { kind: "addPair", thumb: "K2", title: "T2" });
+    settle();
+    assert.deepEqual(packagingOf(right)?.pairs.map(pair => [pair.thumb, pair.title, pair.ready ?? false]),
+      [["K1", "T1", true], ["K2", "T2", false]]);
+    assert.deepEqual(packagingOf(left)?.pairs, packagingOf(right)?.pairs);
+    assert.equal(changeNativePackaging(right, { kind: "pairReady", id: "P1", on: true }).kind, "unchanged");
+    const again = convertedScript(registryReload(right.reader.document()), 3);
+    try { assert.deepEqual(packagingOf(again), packagingOf(right)); } finally { again.doc.destroy(); }
+  }, undefined, source());
+});
+
 test("two people marking the same thumbnail keep both layers", () => {
   registryCopies((left, right, settle) => {
     write(left, { kind: "layerMarks", id: "K2", person: "Ada", marks: [pen(0.2)] });
@@ -180,6 +194,8 @@ test("undo and redo restore each packaging operation", () => {
     { kind: "removeTitle", id: "T2" },
     { kind: "moveTitle", id: "T1", to: 1 },
     { kind: "addPair", thumb: "K2", title: "T1" },
+    { kind: "pairReady", id: "P1", on: true },
+    { kind: "pairReady", id: "P1", on: false },
     { kind: "removePair", id: "P1" }
   ];
   const script = convertedScript(source()), undo = openNativeUndo(script);

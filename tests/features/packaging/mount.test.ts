@@ -366,6 +366,34 @@ test("titles sit in the left board above thumbnails, and dropping a thumbnail on
   assert.deepEqual(s.all(".pk-tile").map((el) => el.dataset.id), ["K1", "K2"]);
 });
 
+test("a kept pair shows its thumbnail and is ticked ready for approval, filtered and copied as a list", async (t) => {
+  const s = setup(t, sample({ pairs: [{ id: "P1", thumb: "K2", title: "T1" }, { id: "P2", thumb: "K1", title: "T2" }] }));
+  assert.deepEqual(s.all(".pk-pair-thumb").map((img) => img.getAttribute("src")), ["blob:" + "b".repeat(64), "blob:" + "a".repeat(64)]);
+  const copy = s.q<HTMLButtonElement>('[data-act="copy-ready"]');
+  assert.equal(copy.disabled, true);
+  s.q('.pk-pair[data-id="P1"] [data-act="ready"]').click();
+  assert.deepEqual(s.f.written, [["setPairReady", "P1", true]]);
+  assert.equal(s.q('.pk-pair[data-id="P1"] [data-act="ready"]').getAttribute("aria-pressed"), "true");
+  assert.equal(s.q('.pk-pair[data-id="P1"]').classList.contains("is-ready"), true);
+  assert.equal(s.q('[data-filter="ready"]').textContent, "Ready for approval 1");
+  assert.equal(copy.disabled, false);
+  s.q('[data-filter="ready"]').click();
+  assert.deepEqual(s.all(".pk-pair").map((el) => el.dataset.id), ["P1"]);
+  const copied: string[] = [];
+  Object.defineProperty(win.navigator, "clipboard", { configurable: true, value: { writeText: (text: string) => { copied.push(text); return Promise.resolve(); } } });
+  t.after(() => { Reflect.deleteProperty(win.navigator, "clipboard"); });
+  copy.click();
+  await settle();
+  assert.deepEqual(copied, ["B1 | First title | Thumbnail: Before"]);
+  assert.equal(s.f.notices.shown.at(-1)?.message, "Copied 1 pair ready for approval.");
+  s.q('.pk-pair[data-id="P1"] [data-act="ready"]').click();
+  assert.deepEqual(s.f.written.at(-1), ["setPairReady", "P1", false]);
+  assert.deepEqual(s.all(".pk-pair").map((el) => el.dataset.id), []);
+  assert.equal(s.q(".pk-pairs .pk-empty").textContent, "No pairs are ready for approval yet. Tick a kept pair to mark it.");
+  s.q('[data-filter="all"]').click();
+  assert.deepEqual(s.all(".pk-pair").map((el) => el.dataset.id), ["P1", "P2"]);
+});
+
 test("keeping the pair in the preview lists it by letter and number, and a kept pair loads back or goes", (t) => {
   const s = setup(t);
   assert.deepEqual(s.all(".pk-pair-id").map((el) => el.textContent), ["B1"]);
