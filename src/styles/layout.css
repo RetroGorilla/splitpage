@@ -247,7 +247,7 @@ body[data-native-caret-unplaced=""] :is(#rows .cell-editable, .wr-flow-visual-te
   transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .row:hover .row-meta { opacity: 1; }
-.row-meta-who { display: inline-flex; align-items: center; gap: var(--space-4); max-width: 100%; }
+.row-meta-who { display: inline-flex; align-items: center; gap: var(--space-4); max-width: 100%; white-space: nowrap; }
 .row-meta-who .person-dot { width: 6px; height: 6px; }
 .row.just-merged { animation: row-merged var(--dur-highlight) var(--ease-standard); }
 .phone-bar, .btn-phone-icon { display: none; }

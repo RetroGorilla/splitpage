@@ -51,9 +51,9 @@ eval document.activeElement.blur()
 # typing repaints no gutter (#84); the next render shows who edited it
 eval window.__renderTest.render()
 wait window.__rowDot('r1') === '#CBA1FA'
-expect document.querySelector('#rows .row[data-id="r1"] .row-meta').textContent.indexOf('Adam') !== -1
+expect document.querySelector('#rows .row[data-id="r1"] .row-meta').textContent.indexOf('Adam') === -1
 expect document.querySelector('#rows .row[data-id="r1"] .row-meta .person-dot').getAttribute('aria-hidden') === 'true'
-expect document.querySelector('#rows .row[data-id="r1"] .row-meta').getAttribute('title') === 'Last edited by Adam'
+expect document.querySelector('#rows .row[data-id="r1"] .row-meta').getAttribute('title').indexOf('Edited by Adam on ') === 0
 wait F.state().personColors && F.state().personColors.Adam === '#CBA1FA'
 # Ctrl+Z takes the typing back, not the colour
 key ctrl KeyZ
