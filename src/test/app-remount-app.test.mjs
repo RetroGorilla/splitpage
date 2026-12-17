@@ -129,6 +129,7 @@ const RESOURCE_ROWS = {
   sharedTestHook: ["document compositionstart/C", "document compositionend/C"],
   presentChoices: ["#btn-present-more click/B", "#btn-present-more keydown/B", "#present-menu-browser click/B", "#present-menu keydown/B", "#present-split focusout/B"],  writerZoom: ["#writer wheel/B"],
   sharedBanners: [
+    "#collab-access-refresh click/B",
     "#collab-access-dismiss click/B", "#collab-access-export click/B", "#collab-access-leave click/B",
     "#collab-size-dismiss click/B", "#collab-size-export click/B", "#collab-size-leave click/B",
     "#writer-collab-status click/B"

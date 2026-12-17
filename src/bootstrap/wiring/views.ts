@@ -1,3 +1,4 @@
+import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { updateControls } from "./update.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import type { Disposable, Owned } from "../../features/routing/owned.ts";
@@ -104,6 +105,8 @@ export function mountSharedBannersFeature(): Disposable {
   return replaceViewMount("mountSharedBanners", function () {
     const mounted = createSharedBanners(window, {
       collaboration,
+      isDesktop: !!desktopPort(),
+      reload: () => window.location.reload(),
       reenterPassword: requestPasswordRecovery,
       retryPasswordRecovery,
       exportCopy: () => { void localFileMenuControls().exportAs("splitpage"); },

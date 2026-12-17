@@ -13,7 +13,7 @@ import { viewHarness } from "../view-harness.ts";
 
 const FORBIDDEN_SERVER_CLAIM = /saved\s+(to|on)\s+(the\s+)?(server|relay)/i;
 
-function setup() {
+function setup(isDesktop = false) {
   const h = viewHarness();
   const realm = globalThis as unknown as Record<string, unknown>;
   const prevWindow = realm.window;
@@ -39,6 +39,8 @@ function setup() {
 
   const banners = createSharedBanners(h.window, {
     collaboration: collab,
+    isDesktop,
+    reload: () => { actions.push("reload"); },
     exportCopy: () => { actions.push("exportCopy"); },
     leave: () => { actions.push("leave"); }
   });
@@ -64,6 +66,39 @@ function setup() {
     }
   };
 }
+
+test("a browser can export before refreshing an outdated shared script", t => {
+  const h = setup();
+  t.after(h.cleanup);
+  h.collab.enter({ localPending: true });
+  h.collab.setRefusal("unsupported-version");
+  assert.equal(h.el("collab-access-banner").hidden, false);
+  assert.equal(h.el("collab-access-title").textContent, "Splitpage was updated");
+  assert.equal(h.el("collab-access-text").textContent, "Refresh to continue syncing. Your copy on this device is still readable.");
+  const refresh = h.el("collab-access-refresh");
+  assert.equal(refresh.hidden, false);
+  assert.equal(refresh.textContent, "Refresh");
+  h.fire(h.el("collab-access-export"), "click");
+  h.fire(refresh, "click");
+  h.fire(h.el("collab-access-leave"), "click");
+  assert.deepEqual(h.actions, ["exportCopy", "reload", "leave"]);
+
+  h.collab.setRefusal("script-deleted");
+  assert.equal(refresh.hidden, true);
+  assert.equal(h.el("collab-access-title").textContent, "Access removed · local work kept");
+  assert.match(h.el("collab-access-text").textContent ?? "", /deleted or is no longer available/);
+});
+
+test("desktop keeps the app update guidance without Refresh", t => {
+  const h = setup(true);
+  t.after(h.cleanup);
+  h.collab.enter();
+  h.collab.setRefusal("unsupported-version");
+  assert.equal(h.el("collab-access-banner").hidden, false);
+  assert.equal(h.el("collab-access-text").textContent,
+    "This shared script needs a newer version of Splitpage to sync. Your copy on this device is still readable — export a copy before leaving.");
+  assert.equal(h.document.getElementById("collab-access-refresh"), null);
+});
 
 test("a file copy banner mounted after the title stays actionable in Writer", async t => {
   Reflect.set(globalThis, "SPLITPAGE_COLLAB_UI", true);
