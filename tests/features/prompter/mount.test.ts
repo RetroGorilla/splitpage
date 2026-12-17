@@ -102,6 +102,16 @@ const expected: readonly Registration[] = [
     "click"
   ],
   [
+    "pp-scroll-mode",
+    "click"
+  ],
+  [
+    "window",
+    "pointermove",
+    "B",
+    true
+  ],
+  [
     "pp-scene-prev",
     "click"
   ],
@@ -425,6 +435,65 @@ test("prompter: editable exclusions, chord handling and scene keys retain their 
     { name: "setPrompterMirror", args: [true] }, { name: "setPrompterFlip", args: [true] },
     { name: "stepScene", args: [-1] }, { name: "stepScene", args: [1] }, { name: "closePrompter", args: [] }
   ]);
+  owner.dispose();
+  h.window.close();
+});
+
+test("prompter: Scroll and Beats each set their own mode, so pressing the current one keeps it", () => {
+  const h = setup();
+  const owner = mountPrompter({ window: h.window, ports: { ...h.p2, isOpen: () => true } });
+  h.fire(h.el("pp-scene-mode"), "click");
+  h.fire(h.el("pp-scene-mode"), "click");
+  h.fire(h.el("pp-scroll-mode"), "click");
+  assert.deepEqual(h.calls, [
+    { name: "setPrompterSceneMode", args: [true] }, { name: "setPrompterSceneMode", args: [true] }, { name: "setPrompterSceneMode", args: [false] }
+  ]);
+  owner.dispose();
+  h.window.close();
+});
+
+test("prompter: while reading, the pointer at the top edge brings the flow nav back until it moves below it", () => {
+  const h = setup();
+  let open = true;
+  const owner = mountPrompter({ window: h.window, ports: { ...h.p2, isOpen: () => open } });
+  const body = h.document.body;
+  const move = (clientY: number): void => { h.window.dispatchEvent(new h.window.MouseEvent("pointermove", { clientY })); };
+  const row = h.document.querySelector<HTMLElement>(".topbar-row");
+  assert.ok(row);
+  Object.defineProperty(row, "offsetHeight", { configurable: true, value: 52 });
+  move(4);
+  assert.equal(body.classList.contains("pp-nav-peek"), false, "no peek while paused");
+  body.classList.add("pp-reading");
+  move(200);
+  assert.equal(body.classList.contains("pp-nav-peek"), false);
+  move(30);
+  assert.equal(body.classList.contains("pp-nav-peek"), false, "the edge is narrower than the nav");
+  move(10);
+  assert.equal(body.classList.contains("pp-nav-peek"), true);
+  move(60);
+  assert.equal(body.classList.contains("pp-nav-peek"), true, "the nav stays while the pointer is on it");
+  move(80);
+  assert.equal(body.classList.contains("pp-nav-peek"), false);
+  open = false;
+  move(4);
+  assert.equal(body.classList.contains("pp-nav-peek"), false);
+  owner.dispose();
+  body.classList.remove("pp-reading");
+  h.window.close();
+});
+
+test("prompter: the flow nav keeps focus and its own keys, and Escape there still closes Present", () => {
+  const h = setup();
+  const owner = mountPrompter({ window: h.window, ports: { ...h.p2, isOpen: () => true } });
+  h.el("prompter").hidden = false;
+  h.el("btn-split").focus();
+  assert.equal(h.document.activeElement, h.el("btn-split"));
+  for (const key of [" ", "ArrowLeft", "ArrowRight", "m", "h"]) {
+    assert.equal(h.fire(h.el("btn-split"), "keydown", { key }).defaultPrevented, false, key);
+  }
+  assert.deepEqual(h.calls, []);
+  h.fire(h.el("btn-split"), "keydown", { key: "Escape" });
+  assert.deepEqual(h.calls, [{ name: "closePrompter", args: [] }]);
   owner.dispose();
   h.window.close();
 });

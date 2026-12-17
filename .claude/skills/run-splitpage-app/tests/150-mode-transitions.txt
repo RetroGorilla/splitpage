@@ -112,8 +112,10 @@ wait document.body.classList.contains('prompter-open')
 # =============================================================================
 eval __space()
 expect __playing()
-# a REAL click on Close, so the focus is on the Close button when it runs
-click #pp-close
+# focus inside the prompter when Close runs (the bar's Close is hidden at
+# desktop widths, where the flow nav leaves Present)
+eval document.getElementById('pp-play').focus(), document.activeElement.id
+jsclick #pp-close
 eval (function(){window.__pout0=__fx('prompter');window.__pout0.playing=__playing();window.__pout0.wl=window.__wl.slice();window.__pout0.active=document.activeElement===document.body||!document.activeElement;return JSON.stringify(window.__pout0);})()
 expect window.__pout0.hidden === true
 expect window.__pout0.inert === true

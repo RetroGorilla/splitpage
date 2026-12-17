@@ -78,7 +78,7 @@ jsclick #btn-present
 wait !document.getElementById('prompter').hidden
 click #pp-fullscreen
 wait document.fullscreenElement === document.documentElement
-click #pp-close
+jsclick #pp-close
 wait document.fullscreenElement === null
 wait document.getElementById('prompter').hidden
 expect document.activeElement === __editorOrigin

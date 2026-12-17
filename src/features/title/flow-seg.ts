@@ -8,6 +8,11 @@ export interface FlowSegPorts {
   readonly actions: Pick<ActionRegistry, "invoke">;
   readonly postCount: () => number;
   readonly onDocumentChange: (listener: () => void) => () => void;
+  readonly presenting: {
+    readonly isOpen: () => boolean;
+    readonly onChange: (listener: () => void) => () => void;
+    readonly close: () => void;
+  };
 }
 
 const STEP_BUTTONS: readonly (readonly [FlowStep, string])[] = [
@@ -38,15 +43,30 @@ export function mountFlowSeg(window: Window, ports: FlowSegPorts): { refresh: ()
   function refresh(): void {
     if (!life.active()) return;
     const step = ports.workspace.current();
+    const presenting = ports.presenting.isOpen();
     for (const [id, buttonId] of STEP_BUTTONS) {
-      document.getElementById(buttonId)?.setAttribute("aria-pressed", id === step ? "true" : "false");
+      document.getElementById(buttonId)?.setAttribute("aria-pressed", !presenting && id === step ? "true" : "false");
     }
+    const present = document.getElementById("btn-flow-present");
+    if (presenting) present?.setAttribute("aria-current", "step");
+    else present?.removeAttribute("aria-current");
     body.setAttribute("data-flow-step", step);
+  }
+
+  function presentChanged(): void {
+    refresh();
+    placePill(true);
+  }
+
+  function leavePresent(event: Event): void {
+    const step = (event.target as Element | null)?.closest?.(".flow-step");
+    if (step && step.id !== "btn-flow-present" && ports.presenting.isOpen()) ports.presenting.close();
   }
 
   function placePill(glide: boolean): void {
     if (!life.active()) return;
-    const active = segment.querySelector<HTMLElement>('.flow-step[aria-pressed="true"]');
+    const active = segment.querySelector<HTMLElement>('.flow-step[aria-current="step"]') ??
+      segment.querySelector<HTMLElement>('.flow-step[aria-pressed="true"]');
     const width = active?.offsetWidth ?? 0;
     if (!active || width <= 0) {
       segment.classList.remove("has-pill");
@@ -109,6 +129,7 @@ export function mountFlowSeg(window: Window, ports: FlowSegPorts): { refresh: ()
     ports.actions.invoke(action, "button");
   }
 
+  life.listen(segment, "click", leavePresent, { capture: true });
   life.listen(document.getElementById("btn-split"), "click", function () { goTo("split", "split"); });
   life.listen(document.getElementById("btn-production"), "click", function () { goTo("production", "workspace-production"); });
   life.listen(document.getElementById("btn-flow-present"), "click", function () { ports.actions.invoke("present", "button"); });
@@ -116,6 +137,7 @@ export function mountFlowSeg(window: Window, ports: FlowSegPorts): { refresh: ()
   life.listen(document.getElementById("btn-packaging"), "click", function () { goTo("packaging", "workspace-packaging"); });
   life.release(ports.workspace.onChange(stepChanged));
   life.release(ports.onDocumentChange(scheduleBadge));
+  life.release(ports.presenting.onChange(presentChanged));
   life.release(function () { if (badgeTimer) window.clearTimeout(badgeTimer); badgeTimer = 0; });
   life.release(function () { body.removeAttribute("data-flow-step"); });
   life.release(function () { pill.remove(); segment.classList.remove("has-pill"); });

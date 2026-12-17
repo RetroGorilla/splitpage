@@ -39,8 +39,18 @@ What changed for a person using Splitpage, newest first. The format follows
   table, in shared scripts too. It is one undo step, and the picture or video
   stays where it is. A tag that continues past a picture or video can't be
   changed; the row is greyed out and says why.
+- Present keeps the flow tabs at the top, with Present shown as the current
+  step. Click any other step to leave Present and go there. While the script
+  plays or follows your voice the tabs slide away; move the pointer to the top
+  edge or pause to bring them back. Esc still closes Present.
+- Beat mode is now a **Scroll | Beats** switch, so the way back to scrolling is
+  always in view. The beat stepper opens out of the Beats side.
+- Opening Present eases the script and the control bar in.
 
 ### Fixed
+- Present's control bar no longer wraps **Close** or other buttons onto a
+  second row on windows a little wider than 1500 pixels. The bar now switches
+  to its compact size whenever the full one would not fit on one row.
 - A note being typed on the Production B-roll sheet is no longer saved early,
   and the box no longer loses the keyboard, when the sheet redraws, for
   example after a co-writer's edit. The same holds for the sheet's add-shot

@@ -118,6 +118,50 @@ test("prompter runtime uses fake document, preferences, panels and tag container
   }
 });
 
+test("Present marks the page while it is open and while it reads, so the flow nav can stay and step aside", () => {
+  const h = harness();
+  const runtime = startPrompter(h.ports);
+  const body = document.body;
+  const marks = (): string[] => ["pp-nav", "pp-reading", "pp-nav-peek"].filter((name) => body.classList.contains(name));
+  try {
+    runtime.openPrompter();
+    assert.deepEqual(marks(), ["pp-nav"]);
+    runtime.setPrompterPlaying(true);
+    assert.deepEqual(marks(), ["pp-nav", "pp-reading"]);
+    body.classList.add("pp-nav-peek");
+    runtime.setPrompterPlaying(false);
+    assert.deepEqual(marks(), ["pp-nav"], "pausing brings the nav back and ends a peek");
+    runtime.setPrompterPlaying(true);
+    runtime.closePrompter();
+    assert.deepEqual(marks(), []);
+  } finally {
+    runtime.dispose();
+  }
+});
+
+test("the Scroll and Beats switch shows which mode is on", () => {
+  const h = harness();
+  const runtime = startPrompter(h.ports);
+  const pressed = (id: string): string | null | undefined => document.getElementById(id)?.getAttribute("aria-pressed");
+  try {
+    runtime.openPrompter();
+    assert.equal(pressed("pp-scroll-mode"), "true");
+    assert.equal(pressed("pp-scene-mode"), "false");
+    assert.equal(document.getElementById("pp-mode")?.classList.contains("is-beats"), false);
+    runtime.setPrompterBeatMode(true);
+    assert.equal(pressed("pp-scroll-mode"), "false");
+    assert.equal(pressed("pp-scene-mode"), "true");
+    assert.equal(document.getElementById("pp-mode")?.classList.contains("is-beats"), true);
+    assert.equal(document.getElementById("pp-scene-next")?.hidden, false);
+    runtime.setPrompterBeatMode(false);
+    assert.equal(pressed("pp-scroll-mode"), "true");
+    assert.equal(document.getElementById("pp-scene-next")?.hidden, true);
+  } finally {
+    runtime.closePrompter();
+    runtime.dispose();
+  }
+});
+
 test("Beat mode counts every beat in the script while Skip filmed only changes which beats it steps through", () => {
   harness();
   const doc = migrateRows({ rows: [

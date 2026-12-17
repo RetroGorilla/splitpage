@@ -1,4 +1,4 @@
-:root[data-theme="dark"], .prompter, .prompter-line {
+:root[data-theme="dark"], .prompter, .prompter-line, body.pp-nav .topbar-row {
   --bg: #0F0E0C;
   --surface: #171614;
   --row-current: #1E1D1A;
