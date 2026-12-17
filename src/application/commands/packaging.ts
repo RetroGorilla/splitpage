@@ -1,6 +1,6 @@
 import {
   addPair, addThumbnail, addTitle, clearLayer, editPackaging, editTitle, moveThumbnail, moveTitle, removePair,
-  removeThumbnail, removeTitle, renameThumbnail, setFavourite, setLayerMarks, setThumbnailNote, unclearLayer
+  removeThumbnail, removeTitle, renameThumbnail, setFavourite, setLayerMarks, setPairReady, setThumbnailNote, unclearLayer
 } from "../../core/document/packaging.ts";
 import type { NewThumbnail, Packaging, PackagingEdit } from "../../core/document/packaging.ts";
 import type { IdSource } from "../../core/document/ports.ts";
@@ -81,6 +81,10 @@ export function moveTitleCommand(id: string, to: number): Command {
 
 export function addPairCommand(thumb: string, title: string, ids: Ids): Command {
   return packagingCommand("packaging-add-pair", addPair(ids.id("pp"), thumb, title));
+}
+
+export function setPairReadyCommand(id: string, on: boolean): Command {
+  return packagingCommand("packaging-pair-ready", setPairReady(id, on));
 }
 
 export function removePairCommand(id: string): Command {

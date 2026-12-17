@@ -72,6 +72,71 @@ test("edits on different fields of one thumbnail all survive", () => {
   }, undefined, source());
 });
 
+test("a pair marked ready for approval reaches the other copy and survives a reload", () => {
+  registryCopies((left, right, settle) => {
+    write(left, { kind: "pairReady", id: "P1", on: true });
+    write(right, { kind: "addPair", thumb: "K2", title: "T2" });
+    settle();
+    assert.deepEqual(packagingOf(right)?.pairs.map(pair => [pair.thumb, pair.title, pair.ready ?? false]),
+      [["K1", "T1", true], ["K2", "T2", false]]);
+    assert.deepEqual(packagingOf(left)?.pairs, packagingOf(right)?.pairs);
+    assert.equal(changeNativePackaging(right, { kind: "pairReady", id: "P1", on: true }).kind, "unchanged");
+    const again = convertedScript(registryReload(right.reader.document()), 3);
+    try { assert.deepEqual(packagingOf(again), packagingOf(right)); } finally { again.doc.destroy(); }
+  }, undefined, source());
+});
+
+test("the same pair kept on both copies stays ready whichever copy was marked, and unmarking clears both", () => {
+  registryCopies((left, right, settle) => {
+    const one = write(left, { kind: "addPair", thumb: "K3", title: "T2" });
+    const two = write(right, { kind: "addPair", thumb: "K3", title: "T2" });
+    assert.ok(one && two && one !== two);
+    const later = [one, two].sort()[1] as string, marker = later === one ? left : right;
+    write(marker, { kind: "pairReady", id: later, on: true });
+    settle();
+    const shown = (script: NativeScript) => packagingOf(script)?.pairs.filter(pair => pair.thumb === "K3");
+    assert.deepEqual(shown(left)?.map(pair => pair.ready), [true]);
+    assert.deepEqual(shown(right)?.map(pair => pair.ready), [true]);
+    const again = convertedScript(registryReload(left.reader.document()), 3);
+    try { assert.equal(packagingOf(again)?.pairs.find(pair => pair.thumb === "K3")?.ready, true); } finally { again.doc.destroy(); }
+    const undo = openNativeUndo(right);
+    try {
+      undo.stopCapturing();
+      write(right, { kind: "pairReady", id: (shown(right)?.[0]?.id) as string, on: false });
+      settle();
+      assert.deepEqual([shown(left)?.[0]?.ready, shown(right)?.[0]?.ready], [undefined, undefined]);
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      assert.deepEqual([shown(left)?.[0]?.ready, shown(right)?.[0]?.ready], [true, true]);
+    } finally { undo.destroy(); }
+  }, undefined, source(), true);
+});
+
+test("clearing a ready pair also clears a removed copy, so undoing that removal does not bring the mark back", () => {
+  registryCopies((left, right, settle) => {
+    const first = write(left, { kind: "addPair", thumb: "K3", title: "T2" }) as string;
+    write(left, { kind: "pairReady", id: first, on: true });
+    settle();
+    const undo = openNativeUndo(right);
+    try {
+      undo.stopCapturing();
+      write(right, { kind: "removePair", id: first });
+      undo.stopCapturing();
+      settle();
+      const second = write(left, { kind: "addPair", thumb: "K3", title: "T2" }) as string;
+      write(left, { kind: "pairReady", id: second, on: true });
+      write(left, { kind: "pairReady", id: second, on: false });
+      settle();
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      const shown = packagingOf(left)?.pairs.filter(pair => pair.thumb === "K3") ?? [];
+      assert.equal(shown.length, 1);
+      assert.equal(shown[0]?.ready, undefined);
+      assert.deepEqual(packagingOf(right)?.pairs, packagingOf(left)?.pairs);
+    } finally { undo.destroy(); }
+  }, undefined, source(), true);
+});
+
 test("two people marking the same thumbnail keep both layers", () => {
   registryCopies((left, right, settle) => {
     write(left, { kind: "layerMarks", id: "K2", person: "Ada", marks: [pen(0.2)] });
@@ -180,6 +245,8 @@ test("undo and redo restore each packaging operation", () => {
     { kind: "removeTitle", id: "T2" },
     { kind: "moveTitle", id: "T1", to: 1 },
     { kind: "addPair", thumb: "K2", title: "T1" },
+    { kind: "pairReady", id: "P1", on: true },
+    { kind: "pairReady", id: "P1", on: false },
     { kind: "removePair", id: "P1" }
   ];
   const script = convertedScript(source()), undo = openNativeUndo(script);

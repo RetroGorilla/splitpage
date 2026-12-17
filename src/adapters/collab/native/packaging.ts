@@ -3,7 +3,7 @@ import { sharedPackagingKey } from "../../../core/collab/projection/packaging.ts
 import type { SharedPackagingKind } from "../../../core/collab/projection/packaging.ts";
 import {
   addPair, addThumbnail, addTitle, clearLayer, editPackaging, editTitle, moveThumbnail, moveTitle, removePair,
-  removeThumbnail, removeTitle, renameThumbnail, setFavourite, setLayerMarks, setThumbnailNote, unclearLayer
+  removeThumbnail, removeTitle, renameThumbnail, setFavourite, setLayerMarks, setPairReady, setThumbnailNote, unclearLayer
 } from "../../../core/document/packaging.ts";
 import type { Packaging, PackagingEdit } from "../../../core/document/packaging.ts";
 import {
@@ -23,7 +23,7 @@ export type NativePackagingChange =
   | { readonly kind: "moveThumbnail" | "moveTitle"; readonly id: string; readonly to: number }
   | { readonly kind: "renameThumbnail"; readonly id: string; readonly name: unknown }
   | { readonly kind: "thumbnailNote"; readonly id: string; readonly note: unknown }
-  | { readonly kind: "favourite"; readonly id: string; readonly on: boolean }
+  | { readonly kind: "favourite" | "pairReady"; readonly id: string; readonly on: boolean }
   | { readonly kind: "layerMarks"; readonly id: string; readonly person: string; readonly marks: unknown }
   | { readonly kind: "markup"; readonly id: string; readonly person: string; readonly marks?: unknown; readonly note?: unknown }
   | { readonly kind: "clearLayer" | "unclearLayer"; readonly id: string; readonly person: string }
@@ -44,7 +44,7 @@ const CREATES: Readonly<Record<string, readonly [SharedPackagingKind, string]>> 
 const TARGETS: Readonly<Record<string, SharedPackagingKind>> = {
   removeThumbnail: "thumb", moveThumbnail: "thumb", renameThumbnail: "thumb", thumbnailNote: "thumb", favourite: "thumb",
   layerMarks: "thumb", markup: "thumb", clearLayer: "thumb", unclearLayer: "thumb", removeTitle: "title", moveTitle: "title", editTitle: "title",
-  removePair: "pair"
+  removePair: "pair", pairReady: "pair"
 };
 
 function listOf(packaging: Packaging | undefined, kind: SharedPackagingKind): readonly { readonly id: string }[] {
@@ -78,6 +78,7 @@ function editOf(input: Input, id: string): PackagingEdit | null {
     case "moveTitle": return moveTitle(target, Number(input.to));
     case "addPair": return addPair(id, String(input.thumb), String(input.title));
     case "removePair": return removePair(target);
+    case "pairReady": return setPairReady(target, input.on === true);
     default: return null;
   }
 }
@@ -144,14 +145,23 @@ function fieldWrites(map: Y.Map<unknown>, before: Record<string, unknown>, after
   return writes;
 }
 
-function pairCopies(root: Root, pair: { readonly thumb: string; readonly title: string } | undefined): Write[] {
-  const writes: Write[] = [];
+function pairCopies(root: Root, pair: { readonly thumb: string; readonly title: string } | undefined, withRemoved = false): Y.Map<unknown>[] {
+  const copies: Y.Map<unknown>[] = [];
   for (const [key, map] of root) {
-    if (!pair || !key.startsWith("pair:") || !(map instanceof Y.Map) || map.get("removed") === true) continue;
+    if (!pair || !key.startsWith("pair:") || !(map instanceof Y.Map) || (!withRemoved && map.get("removed") === true)) continue;
     if (decodeNativeValue(map.get("thumb"))?.value !== pair.thumb || decodeNativeValue(map.get("title"))?.value !== pair.title) continue;
-    writes.push(() => { map.set("removed", true); });
+    copies.push(map);
   }
-  return writes;
+  return copies;
+}
+
+function readyWrites(copies: readonly Y.Map<unknown>[], on: boolean): Write[] {
+  const encoded = encodeNativeValue(true);
+  return copies.flatMap((map): Write[] => {
+    const ready = decodeNativeValue(map.get("ready"))?.value === true;
+    if (ready === on) return [];
+    return [on ? () => { map.set("ready", encoded); } : () => { map.delete("ready"); }];
+  });
 }
 
 function plan(script: NativeEditingScript, input: Input, before: Packaging | undefined, after: Packaging | undefined, created: string): Write[] | Result {
@@ -167,7 +177,9 @@ function plan(script: NativeEditingScript, input: Input, before: Packaging | und
   const type = TARGETS[kind] as SharedPackagingKind, id = String(input.id), map = root.get(sharedPackagingKey(type, id));
   if (!(map instanceof Y.Map)) return refuseRecord("stored");
   // why: concurrent adds of one pair show as one, so removing it must hide every copy or a hidden one reappears
-  if (kind === "removePair") return pairCopies(root, before?.pairs.find(pair => pair.id === id));
+  if (kind === "removePair") return pairCopies(root, before?.pairs.find(pair => pair.id === id)).map(copy => () => { copy.set("removed", true); });
+  // why: the shown pair is ready if any copy is, so a clear also reaches removed copies an undo could bring back
+  if (kind === "pairReady") return readyWrites(pairCopies(root, before?.pairs.find(pair => pair.id === id), input.on !== true), input.on === true);
   if (REMOVALS.has(kind)) return [() => { map.set("removed", true); }];
   if (kind === "moveThumbnail" || kind === "moveTitle") {
     const slots = slotsOf(root, type, listOf(before, type).map(entry => entry.id));

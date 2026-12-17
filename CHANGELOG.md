@@ -6,6 +6,8 @@ What changed for a person using Splitpage, newest first. The format follows
 ## Unreleased
 
 ### Added
+- Packaging: mark a kept pair **Ready for approval**, show only the ready
+  pairs, and copy them as a list. Kept pairs now show their thumbnail.
 - More of the editor now works in a shared script, for everyone in it and
   with Undo:
   - Assign a comment thread to someone.

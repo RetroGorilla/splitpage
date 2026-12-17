@@ -50,6 +50,7 @@ export const builderOperationCoverage = [
   classified("serve", ["moveTitleCommand", "field-record", "record-set"]),
   classified("serve", ["addPairCommand", "field-record", "record-create"]),
   classified("serve", ["removePairCommand", "field-record", "record-delete,record-set"]),
+  classified("serve", ["setPairReadyCommand", "field-record", "record-set"]),
   classified("refuse", ["cellTextCommand", "text-mark", "record-create | whole-field today, needs package 9", [
     ["whole-field native runs / comment-anchor-only capability exception", ["whole-field today, needs package 9"]],
     ["new tag/shot records", ["record-create"]],

@@ -127,6 +127,15 @@ click #workspace .pk-keep
 wait P().pairs.length === 1 && P().pairs[0].thumb === P().thumbnails[2].id && P().pairs[0].title === P().titles[1].id
 wait document.querySelector('#workspace .pk-pair .pk-pair-id').textContent === 'C2' && document.querySelector('#workspace .pk-keep').textContent === 'Already kept'
 wait document.querySelector('#workspace .pk-tile:nth-child(3) .pk-tile-kept').textContent === '1 kept'
+wait document.querySelector('#workspace .pk-pair .pk-pair-thumb').src === document.querySelector('#workspace .pk-tile:nth-child(3) .pk-tile-media img').src
+expect document.querySelector('#workspace [data-act="copy-ready"]').disabled === true
+click #workspace .pk-pair [data-act="ready"]
+wait P().pairs[0].ready === true && document.querySelector('#workspace .pk-pair [data-act="ready"]').getAttribute('aria-pressed') === 'true'
+expect document.querySelector('#workspace [data-filter="ready"]').textContent === 'Ready for approval 1' && document.querySelector('#workspace [data-act="copy-ready"]').disabled === false
+click #workspace [data-filter="ready"]
+wait document.querySelector('#workspace [data-filter="ready"]').getAttribute('aria-pressed') === 'true' && document.querySelectorAll('#workspace .pk-pair').length === 1
+click #workspace [data-filter="all"]
+wait document.querySelector('#workspace [data-filter="all"]').getAttribute('aria-pressed') === 'true'
 click #workspace .pk-tile:nth-child(1) .pk-tile-media
 wait document.querySelector('#workspace .pk-keep').textContent === 'Keep this pair'
 click #workspace .pk-pair-load
@@ -161,7 +170,7 @@ wait P().thumbnails.length === 5 && __tiles().length === 5
 expect __names() === 'Wide harbour|blue|red|pasted|dropped'
 
 # ---- 9. Saved, reloaded, reopened: everything is back -----------------------
-eval (function(){ var p = P(); window.__want = JSON.stringify({ t: p.thumbnails.map(function (t) { return [t.name, t.note, !!t.favourite, t.imageRef.sha256, Object.keys(t.layers).map(function (k) { return [t.layers[k].by, t.layers[k].marks.length]; })]; }), ti: p.titles.map(function (t) { return t.text; }), pa: p.pairs.map(function (x) { return [p.thumbnails.findIndex(function (t) { return t.id === x.thumb; }), p.titles.findIndex(function (t) { return t.id === x.title; })]; }) }); sessionStorage.setItem('pk610want', __want); return true; })()
+eval (function(){ var p = P(); window.__want = JSON.stringify({ t: p.thumbnails.map(function (t) { return [t.name, t.note, !!t.favourite, t.imageRef.sha256, Object.keys(t.layers).map(function (k) { return [t.layers[k].by, t.layers[k].marks.length]; })]; }), ti: p.titles.map(function (t) { return t.text; }), pa: p.pairs.map(function (x) { return [p.thumbnails.findIndex(function (t) { return t.id === x.thumb; }), p.titles.findIndex(function (t) { return t.id === x.title; }), !!x.ready]; }) }); sessionStorage.setItem('pk610want', __want); return true; })()
 eval (async function(){ var b = F.buildSplitpage(); if (b && typeof b.then === 'function') b = await b; var text = typeof b === 'string' ? b : await new Response(b).text(); sessionStorage.setItem('pk610', text); return text.indexOf('data:image') !== -1; })()
 expect sessionStorage.getItem('pk610').indexOf('"packaging"') !== -1
 # the saved file opened over the edited copy, so the reload has nothing unsaved to ask about
@@ -169,9 +178,9 @@ eval (function(){ F.openFile(new File([sessionStorage.getItem('pk610')], 'packag
 wait P().thumbnails.length === 5 && !document.getElementById('save-status').textContent.match(/Unsaved/)
 goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
-eval (function(){ window.F = window.__splitpageFormats; window.P = function () { return F.state().packaging || { thumbnails: [], titles: [], pairs: [] }; }; window.__got = function () { var p = P(); return JSON.stringify({ t: p.thumbnails.map(function (t) { return [t.name, t.note, !!t.favourite, t.imageRef.sha256, Object.keys(t.layers).map(function (k) { return [t.layers[k].by, t.layers[k].marks.length]; })]; }), ti: p.titles.map(function (t) { return t.text; }), pa: p.pairs.map(function (x) { return [p.thumbnails.findIndex(function (t) { return t.id === x.thumb; }), p.titles.findIndex(function (t) { return t.id === x.title; })]; }) }); }; F.openFile(new File([sessionStorage.getItem('pk610')], 'packaging.splitpage')); return true; })()
+eval (function(){ window.F = window.__splitpageFormats; window.P = function () { return F.state().packaging || { thumbnails: [], titles: [], pairs: [] }; }; window.__got = function () { var p = P(); return JSON.stringify({ t: p.thumbnails.map(function (t) { return [t.name, t.note, !!t.favourite, t.imageRef.sha256, Object.keys(t.layers).map(function (k) { return [t.layers[k].by, t.layers[k].marks.length]; })]; }), ti: p.titles.map(function (t) { return t.text; }), pa: p.pairs.map(function (x) { return [p.thumbnails.findIndex(function (t) { return t.id === x.thumb; }), p.titles.findIndex(function (t) { return t.id === x.title; }), !!x.ready]; }) }); }; F.openFile(new File([sessionStorage.getItem('pk610')], 'packaging.splitpage')); return true; })()
 wait P().thumbnails.length === 5
-expect __got() === sessionStorage.getItem('pk610want')
+expect __got() === sessionStorage.getItem('pk610want') && P().pairs[0].ready === true
 eval (function(){ if (document.body.getAttribute('data-flow-step') !== 'packaging') document.getElementById('btn-packaging').click(); return true; })()
 wait document.body.getAttribute('data-flow-step') === 'packaging' && document.querySelectorAll('#workspace .pk-tile').length === 5
 wait Array.prototype.every.call(document.querySelectorAll('#workspace .pk-tile .pk-tile-media img'), function (i) { return i.complete && i.naturalWidth > 0; })

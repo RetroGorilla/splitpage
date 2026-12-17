@@ -1,5 +1,5 @@
 import type { CollaborationReads } from "../../application/collaboration/state.ts";
-import type { NoticePort } from "../../application/effects/ports.ts";
+import type { ClipboardPort, NoticePort } from "../../application/effects/ports.ts";
 import type { PictureStore } from "../../application/media/picture-store.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
 import type { Operations } from "../../application/session/operation.ts";
@@ -20,6 +20,7 @@ export interface PackagingWriters {
   readonly moveTitle: (id: string, to: number) => boolean;
   readonly addPair: (thumb: string, title: string) => boolean;
   readonly removePair: (id: string) => boolean;
+  readonly setPairReady: (id: string, on: boolean) => boolean;
 }
 
 interface PackagingPictures extends Pick<PictureStore, "internDataUrl" | "urlFor" | "ensureBytes"> {
@@ -36,6 +37,7 @@ export interface PackagingPorts {
   readonly ownership: Operations;
   readonly collaboration: Pick<CollaborationReads, "snapshot" | "onChange">;
   readonly notices: Pick<NoticePort, "show">;
+  readonly clipboard: ClipboardPort;
   readonly readSeconds: () => number;
 }
 

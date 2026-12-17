@@ -1,5 +1,5 @@
 import { normalizePackaging } from "../document/packaging.ts";
-import type { Packaging, PackagingLayer, PackagingThumbnail } from "../document/packaging.ts";
+import type { Packaging, PackagingLayer, PackagingPair, PackagingThumbnail } from "../document/packaging.ts";
 
 type Keyed = { id: string };
 
@@ -96,6 +96,10 @@ export function mergePackaging(base: unknown, mine: unknown, theirs: unknown): P
     titles: mergeById(b && b.titles, m.titles, t.titles, function (bt, mt, tt) {
       return { id: tt.id, text: changedSide(bt?.text, mt.text, tt.text, hasBase && !!bt) };
     }),
-    pairs: mergeById(b && b.pairs, m.pairs, t.pairs, function (_bp, _mp, tp) { return tp; })
+    pairs: mergeById(b && b.pairs, m.pairs, t.pairs, function (bp, mp, tp) {
+      const pair: PackagingPair = { id: tp.id, thumb: tp.thumb, title: tp.title };
+      if (changedSide(bp?.ready, mp.ready, tp.ready, hasBase && !!bp)) pair.ready = true;
+      return pair;
+    })
   });
 }

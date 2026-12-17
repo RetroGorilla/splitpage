@@ -34,6 +34,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
   let drag: PackagingDrag | null = null;
   let drawn: { raw: unknown; duration: number } | null = null;
   let disposed = false;
+  let arrivedUnseen = false;
   const requested = new Set<string>();
 
   function raw(): unknown {
@@ -63,9 +64,13 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
   function render(): void {
     if (disposed) return;
     drawn = { raw: raw(), duration: ports.readSeconds() };
-    board.render();
+    const redraw = arrivedUnseen;
+    arrivedUnseen = false;
+    if (redraw) board.redrawAll();
+    else board.render();
     titles.render();
-    rail.render();
+    if (redraw) rail.redrawAll();
+    else rail.render();
     fetchMissing();
   }
 
@@ -75,9 +80,10 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     if (!missing.length) return;
     missing.forEach(function (sha) { requested.add(sha); });
     ports.pictures.ensureBytes(missing).then(function () {
-      if (disposed || !shown()) return;
+      if (disposed) return;
+      if (!shown()) { arrivedUnseen = true; return; }
       board.redrawAll();
-      rail.render();
+      rail.redrawAll();
     }, function () {});
   }
 
