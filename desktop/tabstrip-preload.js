@@ -47,6 +47,7 @@ if (location.origin === "splitpage://tabstrip") {
   contextBridge.exposeInMainWorld("splitpageTabStrip", {
     windowId,
     platform: process.platform,
+    devBuild: process.argv.includes("--splitpage-dev-build"),
 
     getShellState() {
       return invoke("splitpage:tabstrip-get-state");

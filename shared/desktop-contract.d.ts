@@ -424,6 +424,7 @@ export type DesktopIpcReceiveArgs<C extends keyof DesktopIpcContract> = DesktopI
 export interface DesktopTabStripBridge {
   windowId: DesktopIpcResult<"splitpage:tabstrip-window-id-sync">;
   platform: string;
+  devBuild: boolean;
   getShellState: () => Promise<DesktopIpcResult<"splitpage:tabstrip-get-state">>;
   onShellStateChanged: (callback: (state: DesktopIpcArgs<"splitpage:tabstrip-state">[0]) => void) => void;
   newTab: (...args: DesktopIpcArgs<"splitpage:tabstrip-new-tab">) => DesktopIpcResult<"splitpage:tabstrip-new-tab">;
