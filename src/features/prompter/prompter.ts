@@ -564,7 +564,10 @@ function barNeedsCompact(el: HTMLElement): boolean {
 }
 
 function refitPrompterBar(): void {
-  if (fitPrompterBar()) keepReadingPlace(state.readingAnchor);
+  if (!ports.state.isOpen()) return;
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  const anchor = state.promptWords.length ? readingAnchor(scroller, readingPosition(scroller)) : null;
+  if (fitPrompterBar()) keepReadingPlace(anchor);
 }
 
 function keepReadingPlace(anchor: ReadingAnchor | null): void {
