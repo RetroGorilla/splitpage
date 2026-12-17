@@ -235,8 +235,11 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
       return;
     }
 
-    const query = search.value;
+    const printOnly = !!view?.printOnly;
+    const query = printOnly ? "" : search.value;
     const filterSummary = view?.filterSummary?.() ?? null;
+    searchBox.hidden = printOnly;
+    csv.hidden = printOnly;
     reset.hidden = !view?.isColsCustom?.();
     reset.disabled = !view?.resetCols;
     clearSearch.hidden = query.length === 0;
@@ -245,7 +248,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     filter.setAttribute("aria-label", filterSummary === null ? "Filter" : `Filter, ${filterSummary}`);
     select.hidden = !view?.supportsSelect;
     select.textContent = exitSelect ? "Done" : "Select";
-    activeBar.hidden = owned || (query.length === 0 && filterSummary === null && scope === null);
+    activeBar.hidden = owned || printOnly || (query.length === 0 && filterSummary === null && scope === null);
     scopeBadge.hidden = scope === null;
     scopeBadge.textContent = scope?.label ?? "";
     summary.textContent = [query && `“${query}”`, filterSummary].filter(Boolean).join(" · ");

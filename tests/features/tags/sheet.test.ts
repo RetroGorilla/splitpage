@@ -28,12 +28,12 @@ function views(h: ReturnType<typeof sheetFixture>) {
   return { set, byId };
 }
 
-test("production views are the five workspace views and fit the workspace contract", () => {
+test("production views are the six workspace views, Overview first, and fit the workspace contract", () => {
   const h = sheetFixture();
   const { set } = views(h);
   const asWorkspace: readonly WorkspaceView[] = set.views;
   assert.deepEqual(asWorkspace.map(view => [view.id, view.label]),
-    [["items", "Items"], ["prep", "Prep"], ["shoot", "Shoot"], ["people", "People"], ["packing", "Packing"]]);
+    [["overview", "Overview"], ["items", "Items"], ["prep", "Prep"], ["shoot", "Shoot"], ["people", "People"], ["packing", "Packing"]]);
   set.dispose();
 });
 

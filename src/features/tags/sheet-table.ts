@@ -31,6 +31,7 @@ export interface TagSheetView {
   readonly id: string;
   readonly label: string;
   readonly count?: () => number;
+  readonly printOnly?: boolean;
   readonly render: (host: HTMLElement, ctx: TagSheetRenderContext) => void;
   readonly hasItem?: (id: string, scope?: WorkspaceScope | null) => boolean;
   readonly canKeepInspector?: (id: string, scope?: WorkspaceScope | null) => boolean;

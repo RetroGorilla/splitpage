@@ -7,6 +7,7 @@ import { formatDuration, rowSeconds } from "../../core/production/timing.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { mentionsInScope, scopeEmptyText } from "../common/workspace-scope.ts";
 import type { WorkspaceScope } from "../common/workspace-scope.ts";
+import { createOverviewView } from "./overview.ts";
 import type { TagSheetPorts } from "./ports.ts";
 import { createTagSheetInspector } from "./sheet-inspector.ts";
 import type { TagSheetInspector } from "./sheet-inspector.ts";
@@ -363,8 +364,14 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     refreshInspector: (host, key) => { inspector.refresh(host, key); }
   };
 
+  const overview = createOverviewView(ports, {
+    freshRoot,
+    scoped,
+    onReplaced: clear => { clearDrafts.push(clear); }
+  });
+
   return Object.freeze({
-    views: Object.freeze([items, prep, shoot, people, packing]),
+    views: Object.freeze([overview, items, prep, shoot, people, packing]),
     dispose: () => {
       stopReplaced();
       for (const made of tables) made.dispose();

@@ -142,7 +142,8 @@ Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
 
 ### Production and Inspector
 
-**Production** groups on-set needs into six tabs: **Items** (all tags),
+**Production** opens on **Overview**: what is still to prep in each category,
+what needs attention, and who has what. Six more tabs follow: **Items** (all tags),
 **B-roll** (`B-roll:` lines or **Add a shot** — group by beat, location or prop;
 mark **Filmed** or **Reshoot**), **Prep**, **Shoot** (by location), **People**
 (**Add person**), and **Packing** (**Add off-script gear**, printable sign-off).
@@ -151,7 +152,8 @@ Click any item or shot in **Production** or **Post** to open its Inspector: set
 status (Needed → Sourcing → Have it → Returned), owner, notes or links, jump to
 beats, rename, or remove. Deleting a script tag leaves its entry marked **Not in
 script** until removed. Both **Production** and **Post** toolbars include
-**Search**, **Select** (bulk edits), **CSV**, **Print** and **Reset columns**.
+**Search**, **Select** (bulk edits), **CSV**, **Print** and **Reset columns**;
+**Overview** keeps only **Print**.
 
 ## Shoot and post
 

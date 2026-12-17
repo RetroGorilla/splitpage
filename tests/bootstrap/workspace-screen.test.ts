@@ -126,6 +126,37 @@ test("the views come in the approved tab order, whatever order the features hand
   assert.deepEqual(orderedViews([view("extra", "Extra"), view("prep", "Prep"), view("items", "Items")], PRODUCTION_VIEW_ORDER).map((v) => v.id), ["items", "prep"]);
 });
 
+test("Production lands on Overview, first in the tabs, until another view is chosen and remembered", (t) => {
+  const h = sheetFixture();
+  const host = h.win.document.createElement("section");
+  h.win.document.body.append(host);
+  const saved = new Map<WorkspaceId, string>();
+  const workspace = createWorkspace({
+    writerOpen: () => false, onWriterChange: () => () => {}, readView: (of) => saved.get(of) ?? null, saveView: (of, id) => { saved.set(of, id); }
+  });
+  const set = createProductionSheetViews(h.ports);
+  const views = orderedViews([...set.views, view("broll", "B-roll")], PRODUCTION_VIEW_ORDER);
+  const screen = createWorkspaceScreen({
+    host, workspace, document: h.document.document, scopeChanged() {}, views: () => views,
+    closeFind() {}, panels: { closeAll() {} }, writer: { isOpen: () => false, close() {} },
+    exportCsv() {}, print() {}, shell: createWorkspaceShell
+  });
+  t.after(() => { screen.dispose(); set.dispose(); workspace.dispose(); h.win.close(); });
+  const tabs = () => [...host.querySelectorAll(".sheet-tab")].map((tab) => tab.firstChild?.textContent ?? "").join("|");
+  const selected = () => host.querySelector('.sheet-tab[aria-selected="true"]')?.getAttribute("data-view-id");
+  screen.open("production");
+  assert.equal(tabs(), "Overview|Items|B-roll|Prep|Shoot|People|Packing");
+  assert.equal(selected(), "overview");
+  assert.ok(host.querySelector(".tag-sheet-overview .ov-ledger"));
+  assert.equal(host.querySelector<HTMLElement>(".sheet-search")?.hidden, true);
+  click(host.querySelector('.sheet-tab[data-view-id="packing"]'));
+  assert.equal(selected(), "packing");
+  screen.close();
+  screen.open("production");
+  assert.equal(selected(), "packing");
+  assert.equal(saved.get("production"), "packing");
+});
+
 test("Packaging opens as a workspace of its own, follows the workspace owner and takes no rundown filter", (t) => {
   const f = fixture(t);
   f.screen.open("production");
@@ -354,7 +385,10 @@ test("replacing an open script clears sheet selection and disarms a same-named i
   const h = sheetFixture();
   const host = h.win.document.createElement("section");
   h.win.document.body.append(host);
-  const workspace = createWorkspace({ writerOpen: () => false, onWriterChange: () => () => {}, readView: () => null, saveView: () => {} });
+  const saved = new Map<WorkspaceId, string>();
+  const workspace = createWorkspace({
+    writerOpen: () => false, onWriterChange: () => () => {}, readView: (of) => saved.get(of) ?? null, saveView: (of, id) => { saved.set(of, id); }
+  });
   const set = createProductionSheetViews(h.ports);
   const screen = createWorkspaceScreen({
     host, workspace, document: h.document.document, scopeChanged() {}, views: () => set.views,

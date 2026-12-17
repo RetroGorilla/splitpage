@@ -17,6 +17,7 @@ export interface WorkspaceView {
   label: string;
   count?: () => number;
   ownsScreen?: boolean;
+  printOnly?: boolean;
   render: (host: HTMLElement, ctx: WorkspaceRenderContext) => void;
   beforeRedraw?: () => void;
   afterRedraw?: () => void;
