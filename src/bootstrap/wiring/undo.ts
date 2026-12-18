@@ -21,17 +21,19 @@ export interface SharedUndoRoute {
   readonly latest?: () => unknown;
 }
 
-let sharedRoute: SharedUndoRoute | null = null;
+const routes: { route: SharedUndoRoute }[] = [];
 
 export function routeSharedUndo(route: SharedUndoRoute): () => void {
-  sharedRoute = route;
+  const entry = { route };
+  routes.push(entry);
   return function () {
-    if (sharedRoute === route) sharedRoute = null;
+    const at = routes.indexOf(entry);
+    if (at !== -1) routes.splice(at, 1);
   };
 }
 
 export function sharedUndoRoute(): SharedUndoRoute | null {
-  return sharedRoute;
+  return routes.at(-1)?.route ?? null;
 }
 
 export function stepSharedUndo(route: SharedUndoRoute, direction: UndoDirection, warn: (message: string) => void): SharedUndoOutcome {
@@ -45,6 +47,7 @@ export function stepSharedUndo(route: SharedUndoRoute, direction: UndoDirection,
 }
 
 export function breakUndoGroup(): void {
+  const sharedRoute = sharedUndoRoute();
   if (sharedRoute) sharedRoute.breakGroup();
   else undoOwner().breakCoalescing();
 }

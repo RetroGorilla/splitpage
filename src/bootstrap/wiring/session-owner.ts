@@ -27,6 +27,7 @@ export interface SessionUndoPorts {
 }
 
 export interface SessionBridgePorts {
+  readonly openSolo?: (doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, kind: ReplacementKind) => boolean;
   readonly entry: SessionPorts["entry"];
   readonly undo: SessionUndoPorts;
   readonly effects: EffectPort;
@@ -48,9 +49,14 @@ export interface SharedOwnerPorts {
   readonly prepareCommand: (() => void) | undefined;
 }
 
+export interface ProjectedEditorSession extends SharedDocumentSession {
+  readonly stampStandalone?: (task: Stamp) => CommandOutcome;
+  readonly suspendInput?: () => () => void;
+}
+
 type Owner =
   | { readonly kind: "standalone"; readonly engine: "legacy"; readonly session: DocumentSession }
-  | { readonly kind: "standalone" | "shared"; readonly engine: "projected"; readonly session: SharedDocumentSession; readonly entered: WeakMap<object, ValidatedDocument> };
+  | { readonly kind: "standalone" | "shared"; readonly engine: "projected"; readonly session: ProjectedEditorSession; readonly entered: WeakMap<object, ValidatedDocument> };
 
 interface Started {
   readonly numbering: DocumentNumberingReader;
@@ -142,7 +148,7 @@ function createSession(ports: SessionBridgePorts, after: SessionCounters, number
   return made;
 }
 
-type ReplacementKind = "document" | "session";
+export type ReplacementKind = "document" | "session";
 
 const replacedListeners: Array<(kind: ReplacementKind) => void> = [];
 
@@ -293,7 +299,13 @@ const session: DocumentSession = {
   },
   replay: function (task: Replay) { return refusedWhileProjected("replay") ?? swept(standalone("replay").replay(task)); },
   amend: function (task: Replay) { return refusedWhileProjected("amend") ?? swept(standalone("amend").amend(task)); },
-  stamp: function (task: Stamp) { return refusedWhileProjected("stamp") ?? swept(standalone("stamp").stamp(task)); },
+  stamp: function (task: Stamp) {
+    const current = running().current;
+    if (current.kind === "standalone" && current.engine === "projected" && current.session.stampStandalone) {
+      return swept(current.session.stampStandalone(task));
+    }
+    return refusedWhileProjected("stamp") ?? swept(standalone("stamp").stamp(task));
+  },
   noteEdit: function (changes?: ChangeSet) { standalone("noteEdit").noteEdit(changes); swept(null); },
   refresh: function (job: string) { owner().refresh(job); },
   cancelRefresh: function (jobs: readonly string[]) { owner().cancelRefresh(jobs); },
@@ -349,11 +361,16 @@ export function sessionStarted(): boolean {
 export function adoptReplacement(doc: ValidatedDocument, capability?: CapabilityPort, reload = false): void {
   const now = running();
   if (now.ended) return;
-  const old = now.current.session;
   if (now.current.kind === "shared" && !capability) throw new Error("Leaving a shared session takes the standalone capabilities");
   const nextCapability = capability
     ? captureSessionCapabilities(capability)
     : now.current.engine === "projected" ? now.standaloneCapability : now.capability;
+  if (now.ports.openSolo?.(unwrapped(doc), nextCapability, reload, "document")) return;
+  adoptLegacyReplacement(doc, nextCapability, reload);
+}
+
+export function adoptLegacyReplacement(doc: ValidatedDocument, nextCapability: CapabilityPort, reload = false): void {
+  const now = running(), old = now.current.session;
   const next = createSession(now.ports, { epoch: old.epoch(), generation: old.generation() }, now.numbering, nextCapability);
   now.current = { kind: "standalone", engine: "legacy", session: next };
   now.capability = nextCapability;
@@ -375,15 +392,22 @@ function swapBack(now: Started, previous: Owner, previousCapability: CapabilityP
   };
 }
 
+export function upgradeStandalone(doc: ValidatedDocument): void {
+  const now = running();
+  now.ports.openSolo?.(doc, now.standaloneCapability, true, "session");
+}
+
 export function adoptShared(build: (ports: SharedOwnerPorts) => SharedDocumentSession, capability: CapabilityPort): OwnerSwap {
   return adoptProjected("shared", build, capability);
 }
 
-export function adoptProjectedStandalone(build: (ports: SharedOwnerPorts) => SharedDocumentSession, capability: CapabilityPort): OwnerSwap {
-  return adoptProjected("standalone", build, capability);
+export function adoptProjectedStandalone(build: (ports: SharedOwnerPorts) => ProjectedEditorSession, capability: CapabilityPort,
+  options?: { reload?: boolean; replacementKind?: ReplacementKind }): OwnerSwap {
+  return adoptProjected("standalone", build, capability, options);
 }
 
-function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) => SharedDocumentSession, capability: CapabilityPort): OwnerSwap {
+function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) => SharedDocumentSession, capability: CapabilityPort,
+  options?: { reload?: boolean; replacementKind?: ReplacementKind }): OwnerSwap {
   const now = running();
   if (now.ended) throw new Error("The document session has ended");
   if (now.current.kind === "shared") throw new Error("The document session is shared already");
@@ -419,11 +443,20 @@ function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) =>
     }
   });
   changeListeners.forEach(function (entry) { made.subscribe(hearing(entry)); });
+  const resume = previous.engine === "projected" ? previous.session.suspendInput?.() : undefined;
   now.current = { kind, engine: "projected", session: made, entered };
   now.capability = nextCapability;
-  now.documentLifetime = {};
-  announceReplaced("session");
-  return { commit: () => { if (now.current.session === made) old.dispose(); }, restore: swapBack(now, previous, previousCapability, previousLifetime, made) };
+  const restore = swapBack(now, previous, previousCapability, previousLifetime, made);
+  if (options?.replacementKind === "document") now.standaloneCapability = nextCapability;
+  if (!options?.reload) now.documentLifetime = {};
+  announceReplaced(options?.replacementKind ?? "session");
+  return {
+    commit: () => { if (now.current.session === made) old.dispose(); },
+    restore: () => {
+      if (now.current.session !== made) return;
+      try { restore(); } finally { resume?.(); }
+    }
+  };
 }
 
 export function landStandalone(doc: ValidatedDocument, capability: CapabilityPort): OwnerSwap {

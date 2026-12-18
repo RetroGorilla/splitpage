@@ -2,12 +2,22 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import {
-  adoptReplacement, currentDocument, onDocumentReplaced, onRefresh, projectedSession, sharedSession
+  adoptReplacement, currentDocument, liveSession, stampDocument, onSessionChange, onDocumentReplaced, onRefresh, projectedSession, sharedSession
 } from "../bootstrap/wiring/session-owner.ts";
+import { setSoloFormat4Enabled, soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
+import { sharedEntry } from "../bootstrap/wiring/shared-entry.ts";
+import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
+import { changeSet } from "../application/session/change-set.ts";
+import { documentIdStamp, editStamp } from "../application/commands/save-stamps.ts";
+import { saveChanges, saveDoc, unsavedChanges, confirmSavedNow } from "../bootstrap/wiring/save-owners.ts";
+import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
+import { documentTransitions } from "../bootstrap/wiring/transition-owners.ts";
+import { documentLocation, setHome } from "../bootstrap/wiring/location-owner.ts";
+import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { forceLeaveSharedSession, nativeEditorActive } from "../bootstrap/wiring/shared-session.ts";
+import { activeBackend, forceLeaveSharedSession, nativeEditorActive } from "../bootstrap/wiring/shared-session.ts";
 import { mountSharedSessionFeature, stopSharedSessionFeature } from "../bootstrap/wiring/shared-startup.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { onPainted } from "../features/rows/render.ts";
@@ -69,13 +79,16 @@ test("enterSoloFormat4 rolls back cleanly when a replacement listener throws", t
   assert.deepEqual(hook.leaveSoloFormat4(), { ok: true });
 });
 
-test("shared entry refuses while solo Format 4 is active and replacement releases the solo backend", async t => {
+test("shared entry takes over solo Format 4 and replacement releases the solo backend", async t => {
   resetToLegacy();
   t.after(resetToLegacy);
   t.mock.method(notices, "show", () => {});
   assert.deepEqual(hook.enterSoloFormat4(), { ok: true });
   assert.equal(nativeEditorActive(), true);
-  assert.deepEqual(await hook.enter(), { ok: false, reason: "projected" });
+  assert.deepEqual(await hook.enter(), { ok: true });
+  assert.equal(sharedSession(), true);
+  assert.deepEqual(hook.leave(), { ok: true });
+  assert.deepEqual(hook.enterSoloFormat4(), { ok: true });
   assert.equal(projectedSession(), true);
   assert.equal(sharedSession(), false);
   adoptReplacement(migrateRows({ schema: 2, title: "Replaced", rows: [{ id: "r9", audioText: "New", visualText: "" }] }));
@@ -209,4 +222,157 @@ test("stopping the shared-session feature during solo Format 4 lands a legacy st
   assert.equal(projectedSession(), false);
   assert.equal(nativeEditorActive(), false);
   assert.equal(currentDocument()?.title, "Solo script");
+});
+
+function flagged(t) {
+  resetToLegacy();
+  setSoloFormat4Enabled(true);
+  t.after(() => {
+    setSoloFormat4Enabled(null);
+    setHome("none");
+    confirmSavedNow();
+    resetToLegacy();
+  });
+}
+
+test("opt-in opens solo Format 4, rolls back a failed share and lands a shared copy on Format 4", async t => {
+  flagged(t);
+  const hook = window.__sharedTest;
+  t.mock.method(console, "error", () => {});
+  t.mock.method(notices, "show", () => {});
+  adoptReplacement(migrateRows({ title: "Opt in", rows: [{ id: "r1", audioText: "Before", visualText: "" }] }));
+  assert.equal(projectedSession(), true);
+  const route = sharedUndoRoute();
+  assert.ok(route);
+  const cell = document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');
+  cell.focus();
+  typeInCell(cell, "x");
+  let started = false;
+  const result = await sharedEntry().enter(undefined, undefined, undefined, ports => (doc, failed) => {
+    const { backend } = openNativeEditor(ports, doc, failed);
+    return { ...backend, start() { backend.start(); started = true; throw new Error("shared setup failure"); } };
+  });
+  assert.equal(started, true);
+  assert.equal(result.ok, false);
+  assert.equal(projectedSession(), true);
+  assert.equal(sharedSession(), false);
+  assert.ok(document.querySelector("#rows[data-native-shared-input]"));
+  assert.equal(sharedUndoRoute(), route);
+  assert.equal(currentDocument().rows[0].audioText, "Beforex");
+  assert.equal(route.actions.undo().ok, true);
+  assert.equal(currentDocument().rows[0].audioText, "Before");
+  assert.deepEqual(await hook.enter(), { ok: true });
+  assert.deepEqual(hook.leave(), { ok: true });
+  assert.equal(sharedSession(), false);
+  assert.equal(projectedSession(), true);
+  assert.equal(nativeEditorActive(), true);
+  assert.notEqual(sharedUndoRoute(), route);
+});
+
+test("a failed flagged replacement falls back to legacy with the requested document", t => {
+  flagged(t);
+  const errors = t.mock.method(console, "error", () => {});
+  let fail = true;
+  t.after(onDocumentReplaced(() => {
+    if (fail) { fail = false; throw new Error("setup failure"); }
+  }));
+  adoptReplacement(migrateRows({ title: "Fallback", rows: [] }));
+  assert.equal(currentDocument().title, "Fallback");
+  assert.equal(projectedSession(), false);
+  assert.equal(nativeEditorActive(), false);
+  assert.equal(sharedUndoRoute(), null);
+  assert.match(errors.mock.calls[0].arguments[0], /falling back to legacy/);
+});
+
+test("solo stamps publish silently and preserve untouched cell bytes", t => {
+  flagged(t);
+  const html = 'Pour the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Camera" contenteditable="false">Ca<span class="cmt-anchor" data-cmt="c1">mer</span>a</span> slowly';
+  const doc = migrateRows({ schema: 2, title: "Stamp", rows: [{ id: "r1", audioText: html, visualText: "Look" }],
+    comments: [{ id: "c1", rowId: "r1", field: "audioText", anchorId: "c1", quotedText: "mer", kind: "anchor", text: "note", replies: [] }] });
+  adoptReplacement(doc);
+  assert.equal(projectedSession(), true);
+  const generation = liveSession().generation(), changes = saveChanges();
+  let events = 0, screens = 0;
+  t.after(onSessionChange(() => { events++; }));
+  t.after(onPainted(kind => { if (kind === "screen") screens++; }));
+  const id = "d" + "a".repeat(32);
+  assert.equal(stampDocument(documentIdStamp("wrong", id)).kind, "noop");
+  assert.equal(stampDocument(documentIdStamp(doc.docId, id)).kind, "applied");
+  assert.equal(stampDocument(editStamp({ rev: 12, lastEditedBy: "Jo", lastEditedAt: "2026-01-01" })).kind, "applied");
+  assert.equal(currentDocument().docId, id);
+  assert.equal(currentDocument().rev, 12);
+  assert.equal(currentDocument().lastEditedBy, "Jo");
+  assert.equal(currentDocument().rows[0].audioText, html);
+  assert.equal(liveSession().generation(), generation);
+  assert.equal(saveChanges(), changes);
+  assert.equal(events, 0);
+  assert.equal(screens, 0);
+  assert.equal(sharedUndoRoute().actions.undo().empty, true);
+});
+
+test("first save names the live script, ordinary save preserves undo and Save As forks and clears it", async t => {
+  flagged(t);
+  documentTransitions().startNew({ from: { raw: { title: "Untitled Script", rows: [{ id: "r1", audioText: "Hello", visualText: "" }] } },
+    destination: { kind: "none" }, reason: "solo save" });
+  documentLocation().markWrittenOut(false);
+  const file = createHeldFileHandle({ name: "Headset v3.splitpage", text: "" });
+  const copy = createHeldFileHandle({ name: "Copy.splitpage", text: "" });
+  const picker = window.showSaveFilePicker;
+  t.after(() => { window.showSaveFilePicker = picker; });
+  window.showSaveFilePicker = async () => file.handle;
+  assert.equal(projectedSession(), true);
+  await saveDoc();
+  assert.equal(currentDocument().title, "Headset");
+  assert.equal(currentDocument().titleVersion, "v3");
+  assert.equal(unsavedChanges(), false);
+  const route = sharedUndoRoute(), id = currentDocument().docId;
+  const cell = document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');
+  cell.focus();
+  typeInCell(cell, "x");
+  await saveDoc({ force: true });
+  const saved = JSON.parse(file.text());
+  assert.equal(saved.rows[0].audioText, "Hellox");
+  assert.equal(currentDocument().rev, saved.rev);
+  assert.equal(unsavedChanges(), false);
+  assert.equal(sharedUndoRoute(), route);
+  assert.equal(route.actions.undo().ok, true);
+  assert.equal(currentDocument().rows[0].audioText, "Hello");
+  assert.equal(currentDocument().rev, saved.rev);
+  window.showSaveFilePicker = async () => copy.handle;
+  await saveDoc({ saveAs: true });
+  assert.notEqual(currentDocument().docId, id);
+  assert.equal(JSON.parse(copy.text()).docId, currentDocument().docId);
+  assert.equal(unsavedChanges(), false);
+  assert.equal(route.actions.undo().empty, true);
+  assert.equal(route.actions.redo().empty, true);
+});
+
+test("solo rollout is off by default and a runtime override wins over storage", t => {
+  assert.equal(soloFormat4Enabled(), false);
+  t.after(() => { localStorage.removeItem("splitpage-solo-format4"); setSoloFormat4Enabled(null); });
+  localStorage.setItem("splitpage-solo-format4", "1");
+  assert.equal(soloFormat4Enabled(), true);
+  setSoloFormat4Enabled(false);
+  assert.equal(soloFormat4Enabled(), false);
+});
+
+test("standalone video relinking counts once and registry healing stays silent", t => {
+  flagged(t);
+  const link = { name: "take.mp4", size: 4, location: { kind: "bundled", name: "take.mp4" } };
+  adoptReplacement(migrateRows({ schema: 5, title: "Gallery", rows: [{ id: "r1", audioText: "Hi", visualText: "", imageLinks: [link] }] }));
+  const changes = saveChanges();
+  const links = [{ name: "take.mp4", path: "/media/take.mp4" }];
+  assert.equal(activeBackend().relinkVideoPaths(links), "applied");
+  assert.equal(currentDocument().rows[0].imageLinks[0].location.path, links[0].path);
+  assert.equal(activeBackend().relinkVideoPaths(links), "unchanged");
+  assert.equal(stampDocument({
+    name: "stamp-tag-registry",
+    plan: () => ({
+      changes: changeSet({ docFields: ["productionTags"] }),
+      apply: doc => { doc.productionTags.push({ id: "p1", cat: "prop", name: "Camera" }); }
+    })
+  }).kind, "applied");
+  assert.equal(currentDocument().productionTags[0].name, "Camera");
+  assert.equal(saveChanges(), changes + 1);
+  assert.equal(sharedUndoRoute().actions.undo().empty, true);
 });

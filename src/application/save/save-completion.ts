@@ -65,10 +65,10 @@ export function createSaveCompletion<B, P extends B = B>(ports: SaveCompletionPo
     if (write.landed) recordLanding(write.landed, write.published);
     adoptSavedCopyDocId(write.forkDocId, write.docIdAtSave, true);
     const links = write.links && write.links.length ? write.links : null;
-    const relinked = links ? ports.history.amendRows(function (rows) { return pathVideoLinks(rows, links); }) : "unchanged";
+    const relinked = links ? ports.history.relinkVideoPaths?.(links) ?? ports.history.amendRows(function (rows) { return pathVideoLinks(rows, links); }) : "unchanged";
     let named: boolean;
     try {
-      named = !write.naming || ports.edits.edit(fileTitleCommand(write.naming));
+      named = !write.naming || (ports.edits.setFileTitle?.(write.naming) ?? ports.edits.edit(fileTitleCommand(write.naming)));
     } finally {
       if (write.retargeted) ports.history.reset();
     }

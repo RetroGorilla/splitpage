@@ -16,38 +16,42 @@ export function identity(value: unknown): string {
   return value;
 }
 
+function put(root: Records, key: string, index: number, fields: Record<string, unknown>, record: Format4Map<unknown>) {
+  if (root.has(key)) throw new Error("Duplicate document record");
+  root.set(key, record);
+  record.set("rank", nativeInitialRank(index));
+  for (const [name, value] of Object.entries(fields)) {
+    if (name !== "id" && value !== undefined) record.set(nativeFieldKey(name), encodeNativeValue(value));
+  }
+  return record;
+}
+
+export function addTagRecord(roots: Format4Roots, tag: NonNullable<DocumentShape["productionTags"][number]>, index: number, record: Format4Map<unknown>) {
+  const id = identity(tag.id);
+  put(roots.tags, id, index, tag, record);
+  roots.tagKeys.set(id, registryKey(tag.cat, tag.name));
+}
+
 export function writeRecords(roots: Format4Roots, source: DocumentShape) {
   // why: Clone the empty fields map before any beats are written so each record gets an independent Y.Map.
   if (roots.fields.size) throw new Error("Expected empty Format 4 fields");
-  function put(root: Records, key: string, index: number, fields: Record<string, unknown>) {
-    if (root.has(key)) throw new Error("Duplicate document record");
-    const record = roots.fields.clone();
-    root.set(key, record);
-    record.set("rank", nativeInitialRank(index));
-    for (const [name, value] of Object.entries(fields)) {
-      if (name !== "id" && value !== undefined) record.set(nativeFieldKey(name), encodeNativeValue(value));
-    }
-    return record;
-  }
-  source.people.forEach((person, i) => put(roots.people, identity(person.id), i, person));
+  source.people.forEach((person, i) => put(roots.people, identity(person.id), i, person, roots.fields.clone()));
   source.brollShots.forEach(({ props, ...shot }, i) => {
-    const record = put(roots.shots, identity(shot.id), i, shot);
+    const record = put(roots.shots, identity(shot.id), i, shot, roots.fields.clone());
     record.set(NATIVE_SHOT_PROPS, newNativeShotProps(normalizeBrollProps(props, [])));
     if (props === undefined) record.set("omitEmptyProps", true);
   });
   source.productionTags.forEach((tag, i) => {
     if (!tag) throw new Error("Invalid production tag");
-    const id = identity(tag.id);
-    put(roots.tags, id, i, tag);
-    roots.tagKeys.set(id, registryKey(tag.cat, tag.name));
+    addTagRecord(roots, tag, i, roots.fields.clone());
   });
   source.comments.forEach(({ replies, ...comment }, i) => {
     const id = identity(comment.id);
-    const record = put(roots.comments, id, i, comment);
+    const record = put(roots.comments, id, i, comment, roots.fields.clone());
     if (replies !== undefined) record.set("replies", replies === null ? null : true);
     replies?.forEach((reply, j) => {
       const key = JSON.stringify([id, identity(reply.id)]);
-      put(roots.replies, key, j, reply).set("commentId", id);
+      put(roots.replies, key, j, reply, roots.fields.clone()).set("commentId", id);
     });
   });
   for (const group of nativePackagingRecordsOf(source.packaging)) {

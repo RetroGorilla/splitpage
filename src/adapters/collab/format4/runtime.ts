@@ -6,6 +6,11 @@ export type Format4Text = Y.Text;
 export type Format4Map<T> = Y.Map<T>;
 export type Format4Order = Y.Array<string>;
 
+export function format4Extras(value: unknown): Record<string, unknown> {
+  return value instanceof Y.Map ? value.toJSON() as Record<string, unknown>
+    : typeof value === "string" ? JSON.parse(value) as Record<string, unknown> : {};
+}
+
 export function createFormat4Text(value?: string) {
   return new Y.Text(value);
 }

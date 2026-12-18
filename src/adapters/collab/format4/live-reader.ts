@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { refsIn } from "../../../../shared/blob-policy.ts";
+import { format4Extras } from "./runtime.ts";
 import { archivedBeats, projectArchive } from "../../../core/document/archive.ts";
 import type { DocumentRow, DocumentShape } from "../../../core/document/validated.ts";
 import { commentIds } from "../../../core/text/runs.ts";
@@ -30,7 +31,7 @@ function unpack(value: unknown): Record<string, unknown> {
 }
 
 function readMeta({ meta }: Format4Session["roots"]) {
-  const fields = unpack(meta.get("extra"));
+  const fields = format4Extras(meta.get("extra"));
   const title = String(meta.get("title") ?? ""), opening = title.indexOf("<");
   if (opening >= 0 && title.includes(">", opening + 1)) fields.titleOrigin = "user";
   for (const key of ["docId", "rev", "schema", "wordsPerMinute", "targetSeconds"]) {

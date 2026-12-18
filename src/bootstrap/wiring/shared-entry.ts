@@ -1,7 +1,8 @@
+import { settleBeforeCapture } from "./settle-document-input.ts";
 import { mintDocId } from "../../adapters/identity/ids.ts";
 import { startupReady } from "../../application/startup-signal.ts";
 import { migrateRows } from "../document-ports.ts";
-import { currentCapabilities, projectedSession, sharedSession } from "./session-owner.ts";
+import { currentCapabilities, sharedSession } from "./session-owner.ts";
 import { SHARED_ALREADY, SHARED_NOT_RUNNING, SHARED_SWITCHING, enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "./shared-session.ts";
 import type { SharedSwitchOutcome, SharedSwitchPorts } from "./shared-session.ts";
 import type { Home } from "../../application/location/document-location.ts";
@@ -9,8 +10,6 @@ import { sharedCommandRefusalNotice } from "./ports/shared-command-notices.ts";
 import { notices } from "./ports/effects.ts";
 import { openingStatus } from "./ports/transitions.ts";
 import { getEditorName } from "./preferences-owner.ts";
-import { undoOwner } from "./undo.ts";
-import { writerControls } from "./writer.ts";
 import { draftResume, flushDraftNow, noteDraftChange } from "./recovery-owners.ts";
 import { draftSource } from "./drafts.ts";
 import { confirmSavedNow, noteSaveChange, unsavedChanges } from "./save-owners.ts";
@@ -80,7 +79,6 @@ function startSharedEntry(onLeft: () => void) {
     if (!live) return { ok: false, reason: APP_STOPPED };
     if (switching) return { ok: false, reason: SHARED_SWITCHING };
     if (sharedSession()) return { ok: false, reason: SHARED_ALREADY };
-    if (projectedSession()) return { ok: false, reason: "projected" };
     switching = true;
     detachRefused = null;
     try {
@@ -94,10 +92,7 @@ function startSharedEntry(onLeft: () => void) {
       const entering: SharedSwitchPorts = {
         refusal, commandRefused: sharedCommandRefusalNotice(notices),
         ...(handoff && { ownsEntry: handoff.owns }),
-        settle: () => {
-          if (writerControls()?.writerFlowControl()?.settle?.() === false) throw new Error("The Writer could not settle");
-          undoOwner().flush();
-        },
+        settle: settleBeforeCapture,
         prepare: () => keepDraftBeforeEntry(refusal),
         detach: () => {
           const draft = draftSource.detachSource();

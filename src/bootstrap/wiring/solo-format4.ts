@@ -1,0 +1,114 @@
+import type { ValidatedDocument } from "../../core/document/validated.ts";
+import type { CapabilityPort } from "../../application/session/ports.ts";
+import { openNativeEditor } from "./native-shared-session.ts";
+import { createSharedSession } from "../../application/session/shared-session.ts";
+import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
+import { migrateRows } from "../document-ports.ts";
+import { adoptProjectedStandalone, collectReplacementErrors } from "./session-owner.ts";
+import type { ReplacementKind, OwnerSwap, ProjectedEditorSession } from "./session-owner.ts";
+import { installNativeBackend } from "./shared-session.ts";
+import type { SharedSwitchPorts } from "./shared-session.ts";
+import { routeSharedUndo, undoOwner } from "./undo.ts";
+import { notices } from "./ports/effects.ts";
+import { openingStatus } from "./ports/transitions.ts";
+import { sharedCommandRefusalNotice } from "./ports/shared-command-notices.ts";
+import { getEditorName } from "./preferences-owner.ts";
+
+let override: boolean | null = null;
+
+export function setSoloFormat4Enabled(enabled: boolean | null): void {
+  override = enabled;
+}
+
+export function soloFormat4Enabled(): boolean {
+  if (override !== null) return override;
+  if (typeof window === "undefined") return false;
+  if (new URLSearchParams(window.location.search).get("solo-format4") === "1") return true;
+  try { return window.localStorage.getItem("splitpage-solo-format4") === "1"; }
+  catch { return false; }
+}
+
+export function trySoloFormat4(doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, kind: ReplacementKind): boolean {
+  return soloFormat4Enabled() && openSoloFormat4Document(doc, capability, reload, kind);
+}
+
+function soloFormat4Ports(docId: string, standalone: CapabilityPort): SharedSwitchPorts {
+  const report = (error: unknown): void => { console.error(error); };
+  return {
+    refusal: () => null, commandRefused: sharedCommandRefusalNotice(notices),
+    settle: () => {}, detach: () => {},
+    common: { edit: standalone.edit, comment: standalone.comment }, standalone,
+    migrate: migrateRows, docId: () => docId, editor: getEditorName, report,
+    timers: { now: () => Date.now(), start: (run, ms) => setTimeout(run, ms), stop: timer => { clearTimeout(timer as ReturnType<typeof setTimeout>); } },
+    now: () => Date.now(),
+    opening: openingStatus
+  };
+}
+
+export function openSoloFormat4Document(doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, replacementKind: ReplacementKind): boolean {
+  const errors: unknown[] = [];
+  const attempt = (step: () => void) => {
+    try { step(); return true; } catch (error) { errors.push(error); return false; }
+  };
+  let rollback: (() => void) | undefined, close: (() => void) | undefined;
+  try {
+    const ports = soloFormat4Ports(doc.docId, capability);
+    const { backend } = openNativeEditor(ports, doc, () => false, undefined, "standalone");
+    const made: { session: SharedDocumentSession | null } = { session: null };
+    let bound = false, disposed = false;
+    const stops: (() => void)[] = [];
+    const release = () => {
+      if (disposed) return;
+      disposed = true;
+      if (bound) attempt(backend.unbind);
+      for (const stop of stops) attempt(stop);
+      backend.dispose(attempt);
+      for (const error of errors.splice(0)) console.error(error);
+    };
+    close = release;
+    const admission = { admit: () => made.session ? made.session.admit() : { kind: "rejected" as const, reason: "session-switching" } };
+    stops.push(routeSharedUndo(backend.undo(admission)));
+    stops.unshift(installNativeBackend(backend));
+    const swap: OwnerSwap = collectReplacementErrors(errors, () => adoptProjectedStandalone(owner => {
+      const shared = createSharedSession({
+        replica: backend.replica, entry: owner.entry, undo: { record: () => {} },
+        effects: owner.effects, capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after,
+        refused: sharedCommandRefusalNotice(notices), prepareCommand: owner.prepareCommand,
+        ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {})
+      });
+      const route = backend.structure;
+      const session: ProjectedEditorSession = {
+        ...shared,
+        ...(backend.stampStandalone && { stampStandalone: backend.stampStandalone }),
+        run: command => route && command.structure ? route(command.structure) : shared.run(command),
+        suspendInput: () => {
+          backend.unbind();
+          bound = false;
+          return () => {
+            bound = true;
+            backend.bind(session);
+          };
+        },
+        dispose: () => { try { release(); } finally { shared.dispose(); } }
+      };
+      made.session = session;
+      return session;
+    }, capability, { reload, replacementKind }));
+    rollback = swap.restore;
+    if (errors.length) throw errors.shift();
+    if (!made.session) throw new Error("The solo Format 4 session was not built");
+    bound = true;
+    backend.bind(made.session);
+    backend.start();
+    undoOwner().adopt(null);
+    swap.commit();
+    return true;
+  } catch (error) {
+    const restore = rollback;
+    if (restore) attempt(() => collectReplacementErrors(errors, restore));
+    if (close) attempt(close);
+    console.error("Solo Format 4 open failed; falling back to legacy engine:", error);
+    for (const failure of errors) console.error(failure);
+    return false;
+  }
+}

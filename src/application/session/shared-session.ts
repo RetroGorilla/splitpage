@@ -20,6 +20,7 @@ export type ReplicaExecution = { readonly ok: true } | { readonly ok: false; rea
 
 export interface ReplicaPort {
   readonly revision: () => number;
+  readonly isStamp?: () => boolean;
   readonly isPeerProjection?: () => boolean;
   readonly project: () => unknown;
   readonly changes: () => SharedProjectionChanges;
@@ -188,6 +189,7 @@ export function createSharedSession(ports: SharedSessionPorts): SharedDocumentSe
     document = step.document;
     recovery = step.recovery;
     revision = at;
+    if (ports.replica.isStamp?.()) return;
     if (kind === "adopt") epoch++;
     if (kind === "edit" || kind === "replay") generation++;
     const declared = mine && kind === "edit" ? mine.plan.changes : null;

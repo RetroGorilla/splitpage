@@ -180,6 +180,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
   }
 
   function captureAndSendDraft(keepClean?: boolean): Promise<DraftFlush | null | undefined> {
+    if (draftWriterLive()) live().settleInput?.();
     const doc = draftWriterLive() ? currentDocument() : null;
     if (!doc || draftResume().restorePending()) {
       if (doc) schedule().keepPending();
