@@ -14,6 +14,7 @@ import { ROOT_CLICK_ORDER, ROOT_MOUSEDOWN_ORDER, createRootRouter } from "../../
 import type { RootClickSlot, RootMouseDownSlot, RootRoute } from "../../features/routing/root-router.ts";
 import { createCellEditing } from "../../application/editing/cell-editing.ts";
 import { notifiedUndo, undoControl, wholeFieldText } from "./ports/editing.ts";
+import { pictures } from "./ports/pictures.ts";
 import { capabilities, entryCapabilities } from "./ports/capabilities.ts";
 import { caretTextOffset, placeCaretAtTextOffset } from "../../features/common/caret.ts";
 import { createCellPage, isDraftBox, isScriptCell } from "../../features/editing/cell-page.ts";
@@ -408,7 +409,7 @@ const undoRoutePorts: { -readonly [K in keyof UndoRoutePorts]: UndoRoutePorts[K]
   writerStep: skipWriterUndo,
   stale: screenIsStale,
   scriptCell: isScriptCell,
-  latest: notifiedUndo.last,
+  latest: () => sharedSession() ? undoOwner().last() : notifiedUndo.last(),
   warn: function (message) { showToast(message, "warn"); },
   afterReplay: afterUndoApplied,
   install: configureUndo
@@ -822,6 +823,8 @@ function insertIntoScriptCell(cellEl: Element, html: string, text: string, files
 function attachSoloFiles(cellEl: Element, extra: ScriptClipboardExtra): PasteOutcome {
   const id = cellEl.getAttribute("data-id") ?? "";
   const rowIndex = numberedDocument.current()?.rows.findIndex(row => row.id === id) ?? -1;
+  const pictureShas = extra.attach.flatMap(item => item.kind === "image" && item.ref?.sha256 ? [item.ref.sha256] : []);
+  if (pictureShas.length) void pictures.persist(pictureShas);
   let attached: PasteAttached | null = null;
   const result = nativeEditorRecords()?.gallery(id, "", row => {
     const count = attachToGallery(row, extra.attach);
@@ -836,8 +839,10 @@ function insertIntoScriptCellNow(cellEl: Element, html: string, text: string, ex
     showToast("Could not paste — press Redraw first.", "error");
     return;
   }
-  const before = notifiedUndo.last();
-  const soloFiles = !fromPaste && extra && nativeEditorActive() && !sharedSession();
+  const before = sharedSession() ? undoOwner().last() : notifiedUndo.last();
+  const soloNative = !fromPaste && nativeEditorActive() && !sharedSession();
+  if (soloNative && !extra) return;
+  const soloFiles = soloNative && !!extra;
   const res: PasteOutcome = soloFiles ? attachSoloFiles(cellEl, extra) : pasteIntoCell(cellEl, html, text, extra, fromPaste);
   if (!res.done) return;
   const lost = res.lost + (extra ? extra.lost : 0);
@@ -892,7 +897,7 @@ function announceAttached(attached: PasteAttached, rowIndex: number, before: unk
   }
   const what = listed(parts);
   const msg = what.charAt(0).toUpperCase() + what.slice(1) + " added to beat " + beat + (hadCount ? " · " + hadCount + " already there" : "");
-  const entry = notifiedUndo.last();
+  const entry = sharedSession() ? undoOwner().last() : notifiedUndo.last();
   if (!entry || entry === before) { showToast(msg, "ok"); return; }
   const route = sharedUndoRoute();
   showActionToast(msg, "ok", "Undo", function () {

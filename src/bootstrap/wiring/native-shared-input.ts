@@ -2707,7 +2707,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (event.type === "drop" && target?.closest("#rows .row")) {
       if (rowDrag().dragging()) return;
       const files = (event as DragEvent).dataTransfer?.files;
-      if (!sharedSession() && files?.length && target.closest(".visual-cell, .audio-cell .cell-editable") && !stopped && !draft?.composing) return;
+      if (!sharedSession() && files?.length && Array.from(files).some(file => !file.type.startsWith("image/"))
+        && target.closest(".visual-cell, .audio-cell .cell-editable") && !stopped && !draft?.composing) return;
     }
     const button = event.type === "click" ? target?.closest("#rows .mini-toolbar button[data-cmd], #writer .wr-fmt[data-cmd]") ?? null : null;
     const cell = target?.closest(EDITABLE) ?? button?.closest(".field-wrap")?.querySelector(".cell-editable") ?? null;
