@@ -9,7 +9,6 @@ import type { GalleryVideoMount, GalleryVideoPorts } from "./ports.ts";
 import type { VideoLink } from "../../core/document/gallery.ts";
 import type { DesktopVideoThumbnail } from "../../application/media/desktop-video.ts";
 import type { UndoEntry } from "../../application/editing/undo/history.ts";
-import type { StepRow } from "../../core/text/steps.ts";
 
 interface VideoTestSettings {
   fetch: typeof fetch | null;
@@ -123,8 +122,8 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
       fetchThumbnailRecord(link.href as string).then(function (rec) {
         if (!rec || !ports.ownership.stillOwns(ctx) || ports.document.read(function (doc) { return rowIndexOf(doc, rowId); }) === -1) return;
         ports.undo.fold(entry as UndoEntry | null | undefined, touchesGallery(rowId), function (state) {
-          const idx = ports.document.read(function (doc) { return rowIndexOf(doc, rowId); });
-          return idx !== -1 && setVideoThumbnail(state.rows[idx] as StepRow, key, rec);
+          const row = state.rows.find(function (r) { return r.id === rowId; });
+          return !!row && setVideoThumbnail(row, key, rec);
         });
       });
     });

@@ -5,8 +5,8 @@ import { planStandaloneTagText } from "../native/tag-rename-text.ts";
 import { normalizeBrollProps } from "../../../core/document/broll.ts";
 import { NATIVE_SHOT_PROPS, newNativeShotProps } from "../native/shot-props.ts";
 import { nativeCellView, nativeStoredOffset } from "../native/inline.ts";
-import { rowSlots, pathVideoLinks } from "../../../core/document/gallery.ts";
-import type { BundledPathLink } from "../../../core/document/gallery.ts";
+import { rowSlots, pathVideoLinks, videoLinkKey } from "../../../core/document/gallery.ts";
+import type { BundledPathLink, Slot } from "../../../core/document/gallery.ts";
 import type { DocumentRow, ValidatedDocument } from "../../../core/document/validated.ts";
 import { enterSharedDocument } from "../../../core/migrate.ts";
 import type { Run } from "../../../core/text/runs.ts";
@@ -241,7 +241,7 @@ const edits: SessionEdits<LiveScript> = {
       script.standalone ? { at: new Date().toISOString(), by: script.actor } : undefined)
 };
 
-export type Format4StandaloneWrites = ReturnType<typeof standaloneWrites>;
+export type Format4StandaloneWrites = ReturnType<typeof standaloneWrites>["writes"];
 
 const STAMP = Symbol("format4-stamp");
 
@@ -279,7 +279,54 @@ function standaloneWrites(script: LiveScript) {
     return enterSharedDocument({ ...current, productionTags: current.productionTags.map(tag => tag ? { ...tag } : tag) });
   };
   const snapshot = () => enterSharedDocument(JSON.parse(JSON.stringify(script.reader.document())));
-  return {
+  const autoThumbs: Array<{ rowId: string; slotKey: string; posterKey: string; ref: NonNullable<Slot["ref"]> }> = [];
+  let pendingFills: Array<(draft: ValidatedDocument) => boolean> = [];
+  const hasPoster = (slotKey: string, posterKey: string) =>
+    !!(roots.fields.get(slotKey + "/link:" + encodeURIComponent(posterKey)) as { link?: { poster?: boolean } } | undefined)?.link?.poster;
+  const applyFill = (change: (draft: ValidatedDocument) => boolean, inCommand = false): boolean => {
+    if (inCommand ? script.closed() : available(script)) return false;
+    const stored = script.reader.document(), draft = snapshot();
+    if (!change(draft)) return false;
+    const rows = draft.rows.filter((row, index) => !sameNativeValue(nativeGalleryOf(row), nativeGalleryOf(stored.rows[index] ?? {})));
+    if (!rows.length) return false;
+    const added: typeof autoThumbs = [];
+    for (const row of rows) {
+      const before = engine.gallery(row.id);
+      rowSlots(row).forEach((slot, index) => {
+        const existing = before[index], poster = slot.links.find(link => link.poster);
+        if (existing && !existing.item.ref && slot.ref && poster) {
+          added.push({ rowId: row.id, slotKey: existing.key, posterKey: videoLinkKey(poster), ref: slot.ref });
+        }
+      });
+    }
+    // why: outside the undo stack the picture leaves with its pasted link in one Undo and returns with it on Redo.
+    doc.transact(() => {
+      for (const row of rows) replaceGallery(engine, row.id, rowSlots(row));
+    }, STAMP);
+    autoThumbs.push(...added);
+    return true;
+  };
+  undoManager.on("stack-item-added", ({ type, origin }) => {
+    if (origin !== undoManager && type === "undo" && !undoManager.redoStack.length) pendingFills = [];
+  });
+  function afterHistory(direction: "undo" | "redo") {
+    if (script.closed()) return;
+    if (direction === "undo") {
+      const stale = autoThumbs.filter(({ rowId, slotKey, posterKey, ref }) =>
+        roots.fields.get(slotKey + "/owner") === rowId && sameNativeValue(roots.fields.get(slotKey + "/ref"), ref) && !hasPoster(slotKey, posterKey));
+      if (stale.length) doc.transact(() => {
+        for (const { slotKey } of stale) roots.fields.set(slotKey + "/ref", null);
+      }, STAMP);
+      return;
+    }
+    const restore = autoThumbs.filter(({ rowId, slotKey, posterKey }) =>
+      roots.fields.get(slotKey + "/owner") === rowId && roots.fields.get(slotKey + "/ref") === null && hasPoster(slotKey, posterKey));
+    if (restore.length) doc.transact(() => {
+      for (const { slotKey, ref } of restore) roots.fields.set(slotKey + "/ref", ref);
+    }, STAMP);
+    if (pendingFills.length) pendingFills = pendingFills.filter(change => !applyFill(change, true));
+  }
+  const writes = {
     undoDepth: () => undoManager.undoStack.length,
     redoDepth: () => undoManager.redoStack.length,
     tagCell(plan: Plan, cells: (html: string) => readonly Run[]) {
@@ -431,19 +478,17 @@ function standaloneWrites(script: LiveScript) {
       return "applied" as const;
     },
     fillGallery(change: (draft: ValidatedDocument) => boolean): boolean {
-      if (available(script)) return false;
-      const stored = script.reader.document(), draft = snapshot();
-      if (!change(draft)) return false;
-      const rows = draft.rows.filter((row, index) => !sameNativeValue(nativeGalleryOf(row), nativeGalleryOf(stored.rows[index] ?? {})));
-      if (!rows.length) return false;
-      // why: outside the undo stack the picture leaves with its pasted link in one Undo and returns with it on Redo.
-      doc.transact(() => {
-        for (const row of rows) replaceGallery(engine, row.id, rowSlots(row));
-      }, STAMP);
-      return true;
+      if (applyFill(change)) return true;
+      if (!available(script) && undoManager.redoStack.length) pendingFills.push(change);
+      return false;
     },
-    clearUndo:() => { undoManager.clear(); }
+    clearUndo: () => {
+      autoThumbs.length = 0;
+      pendingFills = [];
+      undoManager.clear();
+    }
   };
+  return { writes, afterHistory };
 }
 
 export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { kind: "empty" }> | { kind: "loaded"; doc: Y.Doc }, options: NativeSessionOptions,
@@ -475,8 +520,13 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
         removedBeat: id => get(engine, beatKey(id), "removed") === true && !get(engine, beatKey(id), "archived"),
         isStoredScript: () => roots.meta.get("title") instanceof Y.Text && !!script.reader.document().docId
       };
-      if (standalone) standalone(standaloneWrites(script));
-      const undo = openEditingUndo(script, undoManager, direction => takeHistory(engine, direction));
+      const standaloneState = standalone ? standaloneWrites(script) : null;
+      if (standalone && standaloneState) standalone(standaloneState.writes);
+      const undo = openEditingUndo(script, undoManager, direction => {
+        const result = takeHistory(engine, direction);
+        if (result && !("kind" in result)) standaloneState?.afterHistory(direction);
+        return result;
+      });
       return { script, undo };
     } catch (error) {
       doc.destroy();

@@ -687,6 +687,59 @@ for (const rich of [false, true]) test(`solo Format 4 fetches a pasted ${rich ? 
   assert.deepEqual(slots().map(slot => [slot.ref, slot.links]), [[thumbnail, [{ href, poster: true }]]]);
 });
 
+test("solo Format 4 removes a pasted video's thumbnail on Undo when reusing an attachment slot", async t => {
+  openSolo(t, {
+    ...SOURCE,
+    rows: SOURCE.rows.map(row => row.id === "r4" ? { ...row, imageLinks: [{ name: "brief.pdf", size: 3 }] } : row)
+  });
+  const href = "https://youtu.be/dQw4w9WgXcQ";
+  const bytes = Uint8Array.from(Buffer.from(PNG.slice(PNG.indexOf(",") + 1), "base64"));
+  const held = createHeldFetch({ answer: () => ({ bytes, headers: { "content-type": "image/png" } }) });
+  window.__videoTest.setFetch(held.fetch);
+  t.after(() => window.__videoTest.setFetch(null));
+  const slots = () => rowSlots(currentDocument().rows[3]);
+  clipEvent("paste", select("r4", "audioText", 10, 10), clipboard({ "text/plain": href }));
+  for (let round = 0; round < 60 && !slots()[0].ref; round++) await new Promise(resolve => setTimeout(resolve, 5));
+  const thumbnail = slots()[0].ref;
+  assert.ok(thumbnail);
+  assert.deepEqual(slots()[0].links, [{ href, poster: true }, { name: "brief.pdf", size: 3 }]);
+  const { actions } = sharedUndoRoute();
+  assert.equal(actions.undo().ok, true);
+  assert.deepEqual(slots().map(slot => [slot.ref, slot.links]), [[null, [{ name: "brief.pdf", size: 3 }]]]);
+  assert.equal(actions.undo().empty, true);
+  assert.equal(actions.redo().ok, true);
+  assert.deepEqual(slots().map(slot => [slot.ref, slot.links]), [[thumbnail, [{ href, poster: true }, { name: "brief.pdf", size: 3 }]]]);
+  assert.equal(actions.undo().ok, true);
+  assert.deepEqual(slots().map(slot => [slot.ref, slot.links]), [[null, [{ name: "brief.pdf", size: 3 }]]]);
+});
+
+test("solo Format 4 restores a pasted video's thumbnail on Redo when the fetch finishes while undone", async t => {
+  openSolo(t, SOURCE);
+  const href = "https://youtu.be/dQw4w9WgXcQ";
+  const bytes = Uint8Array.from(Buffer.from(PNG.slice(PNG.indexOf(",") + 1), "base64"));
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const held = createHeldFetch({ answer: async () => { await gate; return { bytes, headers: { "content-type": "image/png" } }; } });
+  window.__videoTest.setFetch(held.fetch);
+  t.after(() => window.__videoTest.setFetch(null));
+  const slots = () => rowSlots(currentDocument().rows[3]);
+  clipEvent("paste", select("r4", "audioText", 10, 10), clipboard({ "text/plain": href }));
+  assert.deepEqual(slots().map(slot => [slot.ref, slot.links]), [[null, [{ href, poster: true }]]]);
+  const { actions } = sharedUndoRoute();
+  assert.equal(actions.undo().ok, true);
+  assert.deepEqual(slots(), []);
+  release();
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.deepEqual(slots(), []);
+  assert.equal(actions.redo().ok, true);
+  assert.equal(slots().length, 1);
+  assert.ok(slots()[0].ref);
+  assert.deepEqual(slots()[0].links, [{ href, poster: true }]);
+  assert.equal(actions.undo().ok, true);
+  assert.deepEqual(slots(), []);
+  assert.equal(actions.undo().empty, true);
+});
+
 test("solo Format 4 browser file drops have no desktop paths and undo as a batch", async t => {
   openSolo(t, SOURCE);
   await dropFiles([new window.File(["abc"], "take.mkv"), new window.File(["pdf"], "brief.pdf")], null, splitCell("r4"));
