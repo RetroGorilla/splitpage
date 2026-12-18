@@ -430,3 +430,14 @@ test("the parity audit reads what the script shows", t => {
   assert.equal(textOf("r2"), "Beta two");
   assert.equal(splitCell("r3", "visualText").textContent, "Another mug");
 });
+
+test("new script from selected beats preserves title across Undo and Redo in solo Format 4", t => {
+  openSolo(t, structuredClone(SOURCE));
+  beats(["r1", "r2"]);
+  newScriptFromSelection();
+  assert.equal(currentDocument().title, "Harbour — 2 beats");
+  assert.equal(sharedUndoRoute().actions.undo().ok, true);
+  assert.equal(currentDocument().title, "Untitled Script");
+  assert.equal(sharedUndoRoute().actions.redo().ok, true);
+  assert.equal(currentDocument().title, "Harbour — 2 beats");
+});

@@ -26,6 +26,7 @@ import type { NativeScript } from "./script.ts";
 import { nativeRowRemoval } from "./structure-commands.ts";
 import { encodeNativeEditStamp, nativeAvailability, nativeFlowPieces, nativeSeparatorWrites, planNativeDeletionEdges, planNativeSeparatorEdit, writeNativeEditStamp } from "./text-commands.ts";
 import type { NativeEditStamp, NativeLivePiece, NativeSeparatorEdits } from "./text-commands.ts";
+import { normalizeDocumentTitle } from "../../../core/document/file-title.ts";
 import { encodeNativeValue, mintNativeId, nativeWellFormed } from "./values.ts";
 
 interface FlowInsertion { readonly boundary?: string; readonly before?: boolean; readonly heading?: boolean; readonly runs: readonly Run[] }
@@ -519,13 +520,18 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     writes.push(() => { if (start) record.set("paragraphStart", encodeNativeValue(true)); else record.delete("paragraphStart"); });
   }
   for (const id of edit.stamped) writes.push(() => writeNativeEditStamp(script, id, encoded));
+  let titleChanged = false;
   if (edit.title !== undefined) {
     const title = roots.meta.get("title");
-    if (!(title instanceof Y.Text) || !nativeWellFormed(edit.title)) return null;
-    const nextTitle = edit.title;
-    writes.push(() => { title.delete(0, title.length); title.insert(0, nextTitle); });
+    if (!(title instanceof Y.Text) || typeof edit.title !== "string" || !nativeWellFormed(edit.title)
+        || /[\r\n]/.test(edit.title) || normalizeDocumentTitle(edit.title, "user") !== edit.title) return null;
+    if (title.toString() !== edit.title) {
+      const nextTitle = edit.title;
+      titleChanged = true;
+      writes.push(() => { title.delete(0, title.length); title.insert(0, nextTitle); });
+    }
   }
-  return { writes, caption, pictures, videos, gallery: media ? edit.stamped[0] : undefined, adds: media || edit.create.length > 0 || edit.splices.some(change => change.insert.some(chunk => chunk.runs.length > 0)) || edit.marks.length > 0 || !!edit.title };
+  return { writes, caption, pictures, videos, gallery: media ? edit.stamped[0] : undefined, adds: media || edit.create.length > 0 || edit.splices.some(change => change.insert.some(chunk => chunk.runs.length > 0)) || edit.marks.length > 0 || titleChanged };
 }
 
 export function applyNativeWriterEdit(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEditStamp, body?: NativeCommentBodyPorts) {

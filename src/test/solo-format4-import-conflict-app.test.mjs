@@ -208,7 +208,7 @@ for (const [name, { fields, label, read, value, was, image }] of Object.entries(
     const kept = await checkpoints(docId);
     assert.deepEqual(kept.map(entry => entry.label), [label]);
     const saved = await historyOwner().getHistorySnapshot({ docId, id: kept[0].id });
-    assert.ok(JSON.stringify(saved).includes(was), "the checkpoint holds the version that was replaced");
+    assert.equal(read(JSON.parse(saved.stateJson)), was, "the checkpoint holds the exact field that was replaced");
     assert.equal(undo().ok, true);
     assert.equal(read(currentDocument()), was);
     assert.deepEqual([gallery(), currentDocument().comments.map(comment => comment.id)], [before, ["c1"]]);

@@ -221,7 +221,7 @@ for (const [stage, arm] of [["binding the editor", bindFailure], ["announcing th
   });
 }
 
-test("a solo disk update that fails after it started is announced once and falls back to legacy editing", t => {
+test("a solo disk update that fails during Undo setup is announced once and falls back to legacy editing", t => {
   openSolo(t, source());
   const heard = [], undo = undoOwner(), real = undo.adopt;
   t.after(onSessionChange(change => heard.push(change.kind)));
@@ -235,6 +235,34 @@ test("a solo disk update that fails after it started is announced once and falls
   t.mock.restoreAll();
   assert.equal(failures, 1);
   assert.equal(currentDocument().title, "Fallback");
+  assert.deepEqual(heard, ["disk"]);
+  assertLegacyEditing();
+});
+
+test("a solo disk update that fails after Undo setup during initial hydration rolls back once and falls back to legacy editing", t => {
+  openSolo(t, source());
+  const heard = [], undo = undoOwner(), realAdopt = undo.adopt;
+  t.after(onSessionChange(change => heard.push(change.kind)));
+  t.mock.method(console, "error", () => {});
+  let adoptedNull = false, failedHydration = 0;
+  const realFreeze = Object.freeze;
+  t.mock.method(undo, "adopt", function (...args) {
+    if (args[0] === null) adoptedNull = true;
+    return realAdopt.apply(this, args);
+  });
+  t.mock.method(Object, "freeze", function (value) {
+    if (adoptedNull && !failedHydration && value && typeof value === "object" && "title" in value && value.title === "HydrateFail") {
+      failedHydration++;
+      throw new Error("hydration failed");
+    }
+    return realFreeze.call(Object, value);
+  });
+  noteDiskUpdate({ ...source(), title: "HydrateFail" });
+  t.mock.restoreAll();
+  assert.equal(failedHydration, 1);
+  assert.equal(projectedSession(), false);
+  assert.equal(sharedUndoRoute(), null);
+  assert.equal(currentDocument().title, "HydrateFail");
   assert.deepEqual(heard, ["disk"]);
   assertLegacyEditing();
 });

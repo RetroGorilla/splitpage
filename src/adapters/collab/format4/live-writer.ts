@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { normalizeDocumentTitle } from "../../../core/document/file-title.ts";
 import { addGalleryPicture, addGalleryVideo, rowSlots } from "../../../core/document/gallery.ts";
 import { planNativePastedComments } from "../native/comment-commands.ts";
 import type { NativeCommentBodyPorts } from "../native/comment-commands.ts";
@@ -167,9 +168,12 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
   if (encoded) for (const id of edit.stamped) writes.push(() => writeNativeEditStamp(script, id, encoded));
   if (edit.title !== undefined) {
     const title = roots.meta.get("title");
-    if (!(title instanceof Y.Text) || !nativeWellFormed(edit.title)) return null;
-    const nextTitle = edit.title;
-    writes.push(() => { title.delete(0, title.length); title.insert(0, nextTitle); });
+    if (!(title instanceof Y.Text) || typeof edit.title !== "string" || !nativeWellFormed(edit.title)
+        || /[\r\n]/.test(edit.title) || normalizeDocumentTitle(edit.title, "user") !== edit.title) return null;
+    if (title.toString() !== edit.title) {
+      const nextTitle = edit.title;
+      writes.push(() => { title.delete(0, title.length); title.insert(0, nextTitle); });
+    }
   }
   return () => {
     for (const allocate of allocations) allocate();
