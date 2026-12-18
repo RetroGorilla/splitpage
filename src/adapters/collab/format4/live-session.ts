@@ -276,8 +276,9 @@ function standaloneWrites(script: LiveScript) {
     tagCell(plan: Plan, cells: (html: string) => readonly Run[]) {
       const blocked = available(script);
       if (blocked) return blocked;
-      const target = plan.changes.cells[0];
-      if (!target || (target.field !== "visualText" && target.field !== "audioText") || plan.changes.docFields.some(key => key !== "productionTags")) return refused("range");
+      const textCells = plan.changes.cells.filter(cell => cell.field === "visualText" || cell.field === "audioText");
+      const target = textCells.length === 1 ? textCells[0] : null;
+      if (!target || plan.changes.docFields.some(key => key !== "productionTags")) return refused("range");
       const before = script.reader.document(), row = before.rows.find(item => item.id === target.rowId);
       if (!row) return refused("missing");
       const copy = { ...row }, next = enterSharedDocument({ ...before, rows: [copy], productionTags: [...before.productionTags] });

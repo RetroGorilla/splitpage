@@ -288,7 +288,7 @@ function preview(cell: Element, { from, to }: CellRange, text: string): void {
     cell.setSelectionRange(caret, caret);
     return;
   }
-  const keyword = from === to && currentPlainTags()?.isOpen(cell) ? cell.querySelector(".plain-tag-keyword") : null;
+  const keyword = from === to && !sharedSession() && currentPlainTags()?.isOpen(cell) ? cell.querySelector(".plain-tag-keyword") : null;
   const tail = keyword?.nextSibling;
   const at = tail instanceof Text && domToPos(cell, tail, 0) === from
     ? { node: tail, offset: tail.data.startsWith("\u200b") ? 1 : 0 } : null;
