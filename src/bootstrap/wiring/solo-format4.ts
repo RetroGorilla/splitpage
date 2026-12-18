@@ -37,7 +37,7 @@ export function trySoloFormat4(doc: ValidatedDocument, capability: CapabilityPor
 function soloFormat4Ports(docId: string, standalone: CapabilityPort): SharedSwitchPorts {
   const report = (error: unknown): void => { console.error(error); };
   return {
-    refusal: () => null, commandRefused: sharedCommandRefusalNotice(notices),
+    refusal: () => null, commandRefused: sharedCommandRefusalNotice(notices, () => false),
     settle: () => {}, detach: () => {},
     common: { edit: standalone.edit, comment: standalone.comment }, standalone,
     migrate: migrateRows, docId: () => docId, editor: getEditorName, report,
@@ -75,7 +75,7 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
       const shared = createProjectedStandaloneSession({
         replica: backend.replica, entry: owner.entry, undo: { record: () => {} },
         effects: owner.effects, capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after,
-        refused: sharedCommandRefusalNotice(notices), prepareCommand: owner.prepareCommand,
+        refused: sharedCommandRefusalNotice(notices, () => false), prepareCommand: owner.prepareCommand,
         ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {})
       }, initialKind);
       const route = backend.structure;
@@ -112,8 +112,8 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
     if (!made.session) throw new Error("The solo Format 4 session was not built");
     bound = true;
     backend.bind(made.session);
-    backend.start();
     undoOwner().adopt(null);
+    backend.start();
     committed = true;
     swap.commit();
     return true;

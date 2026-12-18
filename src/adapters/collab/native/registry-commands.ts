@@ -2,7 +2,7 @@ import * as Y from "yjs";
 import { BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_PROPS_MAX, BROLL_PROP_NAME_MAX, BROLL_TEXT_MAX, brollStatusId, newBrollShot, normalizeBrollProps } from "../../../core/document/broll.ts";
 import type { BrollProp } from "../../../core/document/broll.ts";
 import { isRuledTagCategory, isTagId, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagStatusId, tagStatusRank } from "../../../core/document/tags.ts";
-import { PATH_MAX, cappedLongText, cappedText, plainText } from "../../../core/document/text-policy.ts";
+import { PATH_MAX, cappedLongText, cappedName, cappedText, plainText } from "../../../core/document/text-policy.ts";
 import type { DocumentShape, DocumentShot, DocumentTag } from "../../../core/document/validated.ts";
 import { mergedTagNotes, PERSON_NAME_MAX } from "../../../core/production/records.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
@@ -454,13 +454,28 @@ export function planNativePastedProduction(script: NativeEditingScript, input: N
   const propIds = new Set(document.productionTags.flatMap(tag => tag?.cat === "prop" && tag.id && !projected.has(tag.id) ? [tag.id] : []));
   rank = shotOrder.at(-1)?.rank ?? null;
   const prefix = mintNativeId(script.doc, "bs");
+  const hasControl = (value: string): boolean => {
+    for (let i = 0; i < value.length; i++) {
+      const code = value.charCodeAt(i);
+      if (code <= 8 || code === 11 || code === 12 || (code >= 14 && code <= 31)) return true;
+    }
+    return false;
+  };
+  const scriptShotName = (value: unknown): value is string => typeof value === "string" && value !== "" && !hasControl(value) && cappedName(value, BROLL_NAME_MAX) === value;
+  const scriptShotLong = (value: unknown): value is string => typeof value === "string" && !hasControl(value) && cappedLongText(value, BROLL_TEXT_MAX) === value;
   for (const shot of input.shots) {
     if (!shot) return null;
     const { id, props = [], owner = "", ...rest } = shot;
     const fields = { ...rest, owner: owners.get(owner) ?? owner };
     const normalized = normalizeBrollProps(props, document.productionTags);
+    const checked = {
+      ...fields,
+      ...(scriptShotName(fields.name) ? { name: "x" } : {}),
+      ...(fields.desc !== undefined && scriptShotLong(fields.desc) ? { desc: "" } : {}),
+      ...(fields.audioRef !== undefined && scriptShotLong(fields.audioRef) ? { audioRef: "" } : {})
+    };
     if (!nativeRecordId(id) || shots.has(id) || fields.origin !== "script" ||
-      !fields.name || !allowed(script, "shots", fields, document, true) ||
+      !scriptShotName(fields.name) || !allowed(script, "shots", checked, document, true) ||
       !sameNativeValue(props, normalized) || normalized.some(prop => prop.id && !propIds.has(prop.id))) return null;
     if (roots.shots.has(id) && !(target(roots.shots, id, true) instanceof Y.Map)) return null;
     const fresh = prefix + "-" + shots.size.toString(36);

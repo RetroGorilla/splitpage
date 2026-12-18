@@ -147,7 +147,7 @@ test("the solo import dialog appends scanned B-roll and one Undo removes the row
 });
 
 for (const name of ["A < B", "Harbour <wide>"]) {
-  test("the solo import dialog accepts a B-roll line named " + name, { todo: name.includes(">") ? "Format 4 refuses a B-roll name that reads as a tag" : undefined }, async t => {
+  test("the solo import dialog accepts a B-roll line named " + name, async t => {
     const bring = async format4 => {
       openSolo(t, script(), { format4 });
       const told = [], show = t.mock.method(notices, "show", (...args) => { told.push(args.slice(0, 2)); }), dialog = importControls();

@@ -9,12 +9,15 @@ import { GALLERY_JOIN_REFUSALS } from "../../../core/document/gallery.ts";
 
 export const NATIVE_REMOVED_TYPING = "native-removed-typing";
 
-export function sharedCommandRefusalNotice(notices: Pick<NoticePort, "show">): NonNullable<SharedSessionPorts["refused"]> {
+export function sharedCommandRefusalNotice(
+  notices: Pick<NoticePort, "show">,
+  isShared: () => boolean = () => true
+): NonNullable<SharedSessionPorts["refused"]> {
   return reason => {
     notices.show(reason === NATIVE_REMOVED_TYPING ? "Typing was discarded because a peer removed this beat."
       : reason === GALLERY_JOIN_REFUSALS.items || reason === GALLERY_JOIN_REFUSALS.links
         || reason === SHARED_SESSION_DISABLED.moves || reason === VIEWER_READ_ONLY ? reason : reason === REWRITE_CELL_CHANGED ? "This line changed. Try replacing again."
-      : reason.startsWith("legacy session only: ") ? "This action is not available here yet."
+      : reason.startsWith("legacy session only: ") || !isShared() ? "This action is not available here yet."
       : "This is not available in a shared session yet.", "warn");
   };
 }

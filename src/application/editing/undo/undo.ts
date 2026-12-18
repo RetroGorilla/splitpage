@@ -165,7 +165,7 @@ export function createUndo(ports: UndoPorts): Undo {
     queuedSelection = selection;
     flushQueued = true;
     if (selection) { flush(); return; }
-    void Promise.resolve().then(flush);
+    void Promise.resolve().then(function () { if (flushQueued) flush(); });
   }
 
   function noteRemote(next: UndoState | null | undefined): void {

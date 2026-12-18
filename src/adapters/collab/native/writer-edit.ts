@@ -47,6 +47,7 @@ export interface NativeWriterEdit {
   readonly order: { kind: "beat" | "heading"; id: string }[];
   readonly paragraphs: { id: string; start: boolean }[];
   readonly stamped: string[];
+  readonly title?: string;
 }
 
 function blockKey(kind: "beat" | "heading", id: string): string {
@@ -518,7 +519,13 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     writes.push(() => { if (start) record.set("paragraphStart", encodeNativeValue(true)); else record.delete("paragraphStart"); });
   }
   for (const id of edit.stamped) writes.push(() => writeNativeEditStamp(script, id, encoded));
-  return { writes, caption, pictures, videos, gallery: media ? edit.stamped[0] : undefined, adds: media || edit.create.length > 0 || edit.splices.some(change => change.insert.some(chunk => chunk.runs.length > 0)) || edit.marks.length > 0 };
+  if (edit.title !== undefined) {
+    const title = roots.meta.get("title");
+    if (!(title instanceof Y.Text) || !nativeWellFormed(edit.title)) return null;
+    const nextTitle = edit.title;
+    writes.push(() => { title.delete(0, title.length); title.insert(0, nextTitle); });
+  }
+  return { writes, caption, pictures, videos, gallery: media ? edit.stamped[0] : undefined, adds: media || edit.create.length > 0 || edit.splices.some(change => change.insert.some(chunk => chunk.runs.length > 0)) || edit.marks.length > 0 || !!edit.title };
 }
 
 export function applyNativeWriterEdit(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEditStamp, body?: NativeCommentBodyPorts) {

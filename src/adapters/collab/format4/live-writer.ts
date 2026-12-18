@@ -1,3 +1,4 @@
+import * as Y from "yjs";
 import { addGalleryPicture, addGalleryVideo, rowSlots } from "../../../core/document/gallery.ts";
 import { planNativePastedComments } from "../native/comment-commands.ts";
 import type { NativeCommentBodyPorts } from "../native/comment-commands.ts";
@@ -164,6 +165,12 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
     writes.push(() => roots.fields.set(beatKey(id) + "/paraStart", start));
   }
   if (encoded) for (const id of edit.stamped) writes.push(() => writeNativeEditStamp(script, id, encoded));
+  if (edit.title !== undefined) {
+    const title = roots.meta.get("title");
+    if (!(title instanceof Y.Text) || !nativeWellFormed(edit.title)) return null;
+    const nextTitle = edit.title;
+    writes.push(() => { title.delete(0, title.length); title.insert(0, nextTitle); });
+  }
   return () => {
     for (const allocate of allocations) allocate();
     if (!writes.length) return false;

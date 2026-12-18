@@ -348,7 +348,7 @@ const PATHS = {
     const copied = buildBeatPayload(currentDocument(), ["r1", "r2"]);
     assert.equal(pasteBeatsAt(clipboard({ [BEATS_MIME]: copied.json, "text/html": copied.html, "text/plain": copied.text }), splitCell("r4")), true);
   },
-  "a new script from selected beats": { undo: false, todo: "Format 4 drops the pasted title: Untitled Script instead of Harbour", run: () => { beats(["r1", "r2"]); newScriptFromSelection(); } },
+  "a new script from selected beats": { undo: false, run: () => { beats(["r1", "r2"]); newScriptFromSelection(); } },
 
   "appending an import": () => assert.equal(runCommand(imported(false)).kind, "applied"),
   "replacing with an import": () => assert.equal(runCommand(imported(true)).kind, "applied")
@@ -400,7 +400,7 @@ async function perform(t, { run, source = {}, prepare, setup }, format4) {
 const problems = told => told.filter(([, kind]) => kind === "warn" || kind === "error");
 const refused = told => told.filter(([text]) => REFUSALS.some(pattern => pattern.test(String(text))));
 
-for (const [name, path] of Object.entries(PATHS)) test("solo Format 4 parity: " + name, { todo: path.todo }, async t => {
+for (const [name, path] of Object.entries(PATHS)) test("solo Format 4 parity: " + name, async t => {
   const scenario = typeof path === "function" ? { run: path } : path;
   const legacy = await perform(t, scenario, false);
   assert.notDeepEqual(legacy.done, legacy.before, "the gesture edits the script in legacy");

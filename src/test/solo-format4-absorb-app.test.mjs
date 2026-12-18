@@ -221,7 +221,7 @@ for (const [stage, arm] of [["binding the editor", bindFailure], ["announcing th
   });
 }
 
-test("a solo disk update that fails after it started is announced once and falls back to legacy editing", { todo: "the Format 4 start and the legacy fallback both announce the disk change" }, t => {
+test("a solo disk update that fails after it started is announced once and falls back to legacy editing", t => {
   openSolo(t, source());
   const heard = [], undo = undoOwner(), real = undo.adopt;
   t.after(onSessionChange(change => heard.push(change.kind)));
