@@ -82,8 +82,12 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
         ...(backend.stampStandalone && { stampStandalone: backend.stampStandalone }),
         run: command => route && command.structure ? route(command.structure) : shared.run(command),
         suspendInput: () => {
-          backend.unbind();
           bound = false;
+          try { backend.unbind(); } catch (error) {
+            bound = true;
+            try { backend.bind(session); } catch (rebindError) { ports.report(rebindError); }
+            throw error;
+          }
           return () => {
             bound = true;
             backend.bind(session);

@@ -3,7 +3,7 @@ import { mintDocId } from "../../adapters/identity/ids.ts";
 import { startupReady } from "../../application/startup-signal.ts";
 import { migrateRows } from "../document-ports.ts";
 import { currentCapabilities, sharedSession } from "./session-owner.ts";
-import { SHARED_ALREADY, SHARED_NOT_RUNNING, SHARED_SWITCHING, enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "./shared-session.ts";
+import { SHARED_ALREADY, SHARED_NOT_RUNNING, SHARED_SWITCHING, activeBackend, enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "./shared-session.ts";
 import type { SharedSwitchOutcome, SharedSwitchPorts } from "./shared-session.ts";
 import type { Home } from "../../application/location/document-location.ts";
 import { sharedCommandRefusalNotice } from "./ports/shared-command-notices.ts";
@@ -88,7 +88,7 @@ function startSharedEntry(onLeft: () => void) {
       const standalone = currentCapabilities();
       const common = { edit: standalone.edit, comment: standalone.edit };
       const refusal = (): string | null => (!live ? APP_STOPPED : null)
-        ?? (signal?.aborted ? "opening-pending" : null) ?? sharedEntryRefusal(ready, composing);
+        ?? (signal?.aborted ? "opening-pending" : null) ?? sharedEntryRefusal(ready, composing || !!activeBackend()?.isComposing?.());
       const entering: SharedSwitchPorts = {
         refusal, commandRefused: sharedCommandRefusalNotice(notices),
         ...(handoff && { ownsEntry: handoff.owns }),

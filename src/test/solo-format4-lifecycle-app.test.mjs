@@ -346,3 +346,50 @@ test("stopping the shared-session feature with the flag on keeps the live solo F
   stopSharedSessionFeature();
   assertFormat4Editing(settleBeforeCapture);
 });
+
+test("sharing during an IME composition on solo Format 4 refuses with buffer-composition and keeps the draft", async t => {
+  openSolo(t, source());
+  keepDrafts(t);
+  const cell = splitCell();
+  compose(cell, "!");
+  assert.deepEqual(await window.__sharedTest.enter(), { ok: false, reason: "buffer-composition" });
+  assert.equal(sharedSession(), false);
+  assert.equal(projectedSession(), true);
+  cell.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true, data: "!" }));
+  settleBeforeCapture();
+  assert.equal(textOf(), "Hello!");
+});
+
+test("a failed share whose solo input release throws re-binds the solo Format 4 input", async t => {
+  openSolo(t, source());
+  keepDrafts(t);
+  t.mock.method(console, "error", () => {});
+  t.mock.method(notices, "show", () => {});
+  const rows = document.getElementById("rows"), remove = rows.removeAttribute.bind(rows);
+  let failedOnce = false;
+  t.mock.method(rows, "removeAttribute", name => {
+    if (!failedOnce && name === "data-native-shared-input") {
+      failedOnce = true;
+      throw new Error("solo input release failed");
+    }
+    return remove(name);
+  });
+  assert.deepEqual(await window.__sharedTest.enter(), { ok: false, reason: "enter-failed" });
+  assert.equal(sharedSession(), false);
+  assert.equal(projectedSession(), true);
+  typeAt(splitCell(), 0, "Z");
+  settleBeforeCapture();
+  assert.equal(textOf(), "ZHello");
+});
+
+for (const format4 of [true, false]) {
+  test(`replacing a solo Format 4 script mid-composition clears stray composed DOM text when landing on ${format4 ? "Format 4" : "legacy"}`, t => {
+    openSolo(t, source());
+    compose(splitCell(), "!");
+    assert.equal(splitCell().textContent, "Hello!");
+    setSoloFormat4Enabled(format4);
+    adoptReplacement(migrateRows(source()));
+    assert.equal(textOf(), "Hello");
+    assert.equal(splitCell().textContent, "Hello");
+  });
+}

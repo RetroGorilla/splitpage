@@ -36,7 +36,7 @@ import { domToPos, posToDom, readSelection } from "../../features/common/cell-do
 import { openLinkPopover } from "../../features/common/link-popover.ts";
 import { cellSelection, setCellSelection } from "../../features/common/cell-selection.ts";
 import { placeDropCaret } from "../../features/rows/editor.ts";
-import { cueShortcutHint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
+import { cueShortcutHint, invalidateRowPaint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
 import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
 import { repaintTagFieldTrigger, showTagFieldOpen, TAG_REFUSAL_NOTICE, tagPickMemory } from "../../features/tags/plain-tags.ts";
 import { hideTagGhost, maybeAutoTagShortcut, tagEveryMention, tagGhost, tagGhostKeys, tagOneOccurrence, updateTagGhost } from "../../features/tags/production-tags.ts";
@@ -3354,6 +3354,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     active = false;
     clearTimeout(timer);
     clearTitleTrack();
+    if (draft?.cell && draft.field !== "title") invalidateRowPaint(draft.cell);
     draft?.compositionCaret?.dispose();
     draft?.paint?.dispose();
     draft = null;
@@ -3420,6 +3421,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       else native.endTypingGroup();
     },
     buffered: () => draft !== null || headingComposition !== null || (emptyWriter?.composing() ?? false),
+    composing: () => !!(draft?.composing || headingComposition || emptyWriter?.composing()),
     bufferedIn: (beat: string, field: "audioText" | "visualText") => draft?.beat === beat && draft.field === field,
     abandonComposition: () => {
       if (headingComposition) finishHeadingComposition("");
