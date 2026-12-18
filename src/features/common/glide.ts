@@ -39,9 +39,8 @@ export function glideIn(window: Window, target: Element | null | undefined, moti
   }
   const animation = target.animate([from, to], {
     duration: reduced ? motion.reducedDuration : motion.duration,
-    delay: reduced ? 0 : motion.delay ?? 0,
-    fill: "backwards",
-    easing: reduced ? "ease-out" : GLIDE_EASING
+    easing: reduced ? "ease-out" : GLIDE_EASING,
+    ...(motion.delay && !reduced ? { delay: motion.delay, fill: "backwards" as const } : {})
   });
   animation.id = motion.id;
   return animation;

@@ -342,6 +342,34 @@ test("each step change glides the entering view in from the side its step sits o
   }
 });
 
+test("leaving Present glides the next step in from Present's side, once its ground lifts, and lights no other step", async (t) => {
+  const s = setup();
+  const motion = fakeAnimations(s.h.window);
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  stageHosts(s.h);
+  s.h.el("btn-production").addEventListener("click", () => { s.ws.workspace.set("production"); });
+  s.h.el("btn-post").addEventListener("click", () => { s.ws.workspace.set("post"); });
+  for (const [id, shift] of [["btn-production", "translate3d(-16px, 0, 0)"], ["btn-post", "translate3d(16px, 0, 0)"]] as const) {
+    s.present.set(true);
+    motion.clear();
+    const lit: string[][] = [];
+    const stop = s.present.presenting.onChange(() => { lit.push(s.pressed()); });
+    s.h.fire(s.h.el(id), "click");
+    stop();
+    await settle();
+    assert.deepEqual(lit, [[id]], "the step behind Present stays unlit while Present closes");
+    assert.deepEqual(s.pressed(), [id]);
+    const run = motion.live().find((entry) => entry.target.classList.contains("sheet-split"));
+    assert.equal(run?.keyframes[0]?.transform, shift);
+    assert.deepEqual(run?.options, { duration: 320, easing: "cubic-bezier(0.16, 1, 0.3, 1)", delay: 80, fill: "backwards" });
+  }
+  s.present.set(true);
+  motion.clear();
+  s.h.fire(s.h.el("btn-write"), "click");
+  await settle();
+  assert.deepEqual(s.pressed(), ["btn-post"], "a step that refuses to open gives the mark back to the current one");
+});
+
 test("rapid switches settle as one glide, and a new switch cancels the glide still running", async (t) => {
   const s = setup();
   const motion = fakeAnimations(s.h.window);
