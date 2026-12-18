@@ -17,7 +17,7 @@ export interface NativeUndoInput {
 }
 
 export interface NativeUndoRoutePorts {
-  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "endTypingGroup" | "latestUndoEntry">;
+  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "endTypingGroup" | "latestUndoEntry"> & Partial<Pick<ReturnType<typeof openNativeSession>, "undoMarks">>;
   readonly standalone?: boolean;
   readonly admission: Pick<SharedDocumentSession, "admit">;
   readonly input: () => NativeUndoInput | null;
@@ -57,17 +57,33 @@ export function nativeUndoRoute({ native, standalone, admission, input, publish,
     if (result.selection) return { outcome, selection: result.selection };
     return result.narrationPlacementLost ? { outcome, narrationPlacementLost: true } : { outcome };
   }
+  function breakGroup(): void {
+    const typing = input();
+    if (typing) typing.endGroup();
+    else native.endTypingGroup();
+  }
+  function latest(): number | null {
+    input()?.beforePress();
+    return native.latestUndoEntry();
+  }
+  function entry(n: number | null) { return n === null ? null : { n }; }
+  const marks = standalone ? native.undoMarks : undefined;
   return Object.freeze({
+    ...(marks && { writerMarks: Object.freeze({
+      ready: () => !input()?.beforePress(),
+      last: () => entry(latest()),
+      nextRedo: () => entry(marks.nextRedo()),
+      lifetime: marks.lifetime,
+      serial: () => { input()?.beforePress(); return marks.mark(); },
+      mark: () => {
+        input()?.beforePress();
+        breakGroup();
+        return marks.mark();
+      }
+    }) }),
     actions: Object.freeze({ undo: () => press("undo").outcome, redo: () => press("redo").outcome }),
-    breakGroup: () => {
-      const typing = input();
-      if (typing) typing.endGroup();
-      else native.endTypingGroup();
-    },
-    latest: () => {
-      input()?.beforePress();
-      return native.latestUndoEntry();
-    },
+    breakGroup,
+    latest,
     replay: (direction: UndoDirection) => {
       if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:start");
       let notice: string | null;

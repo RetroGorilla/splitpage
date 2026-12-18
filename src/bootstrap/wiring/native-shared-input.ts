@@ -67,7 +67,7 @@ import { keepCaretInView } from "./editor.ts";
 import { titleCommand } from "../../application/commands/title.ts";
 import { editAllowed, sessionStamps, sharedSession } from "./session-owner.ts";
 import { sharedUndoRoute } from "./undo.ts";
-import { repaintWriterAfterPublish, writerControls, writerFlowPorts } from "./writer.ts";
+import { repaintWriterAfterPublish, stepWriterHistory, writerControls, writerFlowPorts } from "./writer.ts";
 import { currentWhoList } from "./who-list.ts";
 import { writerEditPlan } from "./native-writer-edit.ts";
 
@@ -258,6 +258,8 @@ function inputRange(input: InputEvent, cell: Element): CellRange | null {
   const range = input.getTargetRanges?.()[0];
   if (!range) return input.inputType.startsWith("delete") && selection.from === selection.to ? null : selection;
   const from = domToPos(cell, range.startContainer, range.startOffset), to = domToPos(cell, range.endContainer, range.endOffset);
+  // why: at the start of a beat the browser names the end of the beat before it, though the caret is in this one
+  if (from === null && to === null && input.inputType === "insertText" && range.collapsed && selection.from === 0 && selection.to === 0) return selection;
   if (from === null || to === null) return null;
   if (input.inputType === "insertText" && (from !== selection.from || to !== selection.to)) {
     const trailingBreak = cell.lastChild;
@@ -1066,20 +1068,23 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   function acceptSoloInput(cell: Element, input: InputEvent): boolean {
-    const text = input.data, selection = readCellSelection(cell);
-    const deleting = input.inputType === "deleteContentForward" && currentPlainTags()?.isOpen(cell);
+    const deleting = /^deleteContent(Backward|Forward)$/.test(input.inputType);
+    const text = deleting ? "" : input.data, selection = readCellSelection(cell);
     if ((!deleting && input.inputType !== "insertText") || input.isComposing || !selection || selection.from !== selection.to) return false;
     const from = selection.from - (text?.length ?? 0), to = selection.from;
     const row = documentReader.current()?.rows.find(item => item.id === cell.getAttribute("data-id"));
     if (!row || from < 0) return false;
-    const shown = scriptCellOf(textServices.storedHtmlFromDom(cell.innerHTML.replace(/\u200b/g, "")));
+    // why: the browser leaves a lone break in a cell it emptied, which is a caret spot and not a typed line
+    const emptied = deleting && cell.childNodes.length === 1 && cell.firstChild?.nodeName === "BR";
+    const shown = emptied ? [] : scriptCellOf(textServices.storedHtmlFromDom(cell.innerHTML.replace(/\u200b/g, "")));
     const visual = visualTextSurface.cellAt(cell) === cell;
     const before = scriptCellOf(visual ? row.visualText : row.audioText);
     if (!text && sameCell(shown, before)) return true;
-    if (deleting) {
-      if (!sameCell(shown, deleteRange(before, from, from + 1)) || sliceCell(before, from, from + 1).some(run => run.atom || run.marks.tag)) return false;
-    } else if (!text || projection(shown).slice(from, to) !== text || !sameCell(deleteRange(shown, from, to), before)) return false;
-    const next = begin(cell, { from, to: deleting ? from + 1 : from }, false, text ?? "");
+    const until = from + cellLength(before) + to - from - cellLength(shown);
+    if (until < from || !deleting && !text || projection(shown).slice(from, to) !== text ||
+      !sameCell(deleteRange(shown, from, to), deleteRange(before, from, until)) ||
+      sliceCell(before, from, until).some(run => run.atom || run.marks.tag)) return false;
+    const next = begin(cell, { from, to: until }, false, text ?? "");
     const anchored = anchor({ ...next, html: (visual ? row.visualText : row.audioText) ?? "", marks: sliceCell(shown, from, to)[0]?.marks ?? next.marks }, false, !!cell.closest("#writer"));
     if (typeof anchored === "string") return false;
     const plain = currentPlainTags();
@@ -2950,7 +2955,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (undoing && (visual?.closest("#writer") || titleInput)) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        sharedUndoRoute()?.replay?.(undoing);
+        if (!stepWriterHistory(undoing)) sharedUndoRoute()?.replay?.(undoing);
         return;
       }
       if (undoing && cell?.matches(UNDO_SURFACES)) { typedTag.cancel(); return; }
@@ -3049,7 +3054,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (visual?.closest("#writer") || titleInput) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        sharedUndoRoute()?.replay?.(inputType === "historyUndo" ? "undo" : "redo");
+        const direction = inputType === "historyUndo" ? "undo" : "redo";
+        if (!stepWriterHistory(direction)) sharedUndoRoute()?.replay?.(direction);
       }
       return;
     }

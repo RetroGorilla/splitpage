@@ -179,7 +179,7 @@ function validIds(s: Format4Session, ids: readonly string[]) {
     new Set(ids).size === ids.length
   );
 }
-export function splitBeat(s: Format4Session, id: string, at: number, next: string, para = false, until = at) {
+export function splitBeat(s: Format4Session, id: string, at: number, next: string, para = false, until = at, status?: string) {
   const slot = s.order.winner.get(beatKey(id));
   let spans = s.spans.get(id);
   if (
@@ -204,6 +204,7 @@ export function splitBeat(s: Format4Session, id: string, at: number, next: strin
     if (missing) last.text.insertEmbed(0, { b: id }, {});
     if (until > at) range(spans, at, until - at, (text, start, length) => text.delete(start, length));
     if (!roll) partition(spans, id, [{ offset: at, id: next }]);
+    if (status) set(s, beatKey(next), "status", status);
     if (para) set(s, beatKey(next), "paraStart", true);
     rescue(s, id);
     rescue(s, next);

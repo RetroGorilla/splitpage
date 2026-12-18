@@ -49,8 +49,9 @@ eval (function(){A.timing().idle = 400;A.timing().max = 5000;window.__written = 
 caret #rows .row .audio-cell .cell-editable
 press abcdefgh
 expect window.__written === 0
-expect A.pending() === true
-expect document.getElementById('save-status').textContent === 'Unsaved changes'
+wait A.pending() === true
+wait document.getElementById('save-status').textContent === 'Unsaved changes'
+expect window.__written === 0
 eval document.activeElement.blur()
 wait window.__written === 1
 expect window.__written === 1

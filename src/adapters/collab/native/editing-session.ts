@@ -522,6 +522,7 @@ export function openEditingSession<S extends NativeEditingScript>(
     endTypingGroup,
     stopCapturing: endTypingGroup,
     latestUndoEntry: (): number | null => undo.latest(),
+    undoMarks: Object.freeze({ nextRedo: undo.nextRedo, mark: undo.mark, lifetime: undo.lifetime }),
     clearUndoHistory,
     clearUndoAfterRestore(complete: () => void): void {
       if (closing) return;

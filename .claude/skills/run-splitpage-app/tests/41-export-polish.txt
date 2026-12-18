@@ -17,7 +17,9 @@ expect true
 # the seed ships with a sample comment thread — clear it so the round trip
 # below tests the scene table alone (reopening an export WITH comments is
 # the last section of this suite)
-eval (function(){F.state().comments = []; return true;})()
+eval (function(){ window.__reopen = function(change){ var doc = JSON.parse(JSON.stringify(F.state())); change(doc); return F.openFile(new File([JSON.stringify(doc)], 'export-setup.splitpage'), null); }; return true; })()
+eval __reopen(function(doc){ doc.comments = []; })
+wait F.state().comments.length === 0
 
 # a store-only zip walker, identical in shape to 03-exports.txt's — kept on
 # window so later eval statements in this suite can reuse it
@@ -121,7 +123,8 @@ eval document.activeElement.blur()
 
 # give every tracked item a long note, so a fixed-width table would visibly
 # starve the Notes column the way the old hard-coded widths did
-eval (function(){var tags=F.state().productionTags;tags.forEach(function(t){t.notes="This prop needs a same-day replacement sourced from the rental house before the morning call, and someone has to confirm it arrives before crew call.";});return tags.length;})()
+eval __reopen(function(doc){ doc.productionTags.forEach(function(t){t.notes="This prop needs a same-day replacement sourced from the rental house before the morning call, and someone has to confirm it arrives before crew call.";}); })
+wait F.state().productionTags.every(function(t){ return t.notes.indexOf('rental house') !== -1; })
 expect window.F.state().productionTags.length >= 2
 
 jsclick #btn-file
@@ -173,7 +176,8 @@ expect window.__md.indexOf('rental house') !== -1
 # embedding base64 exactly as before — that one must not change.
 # =============================================================================
 
-eval (function(){F.state().rows[0].visualImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='; return true;})()
+eval __reopen(function(doc){ doc.rows[0].visualImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='; })
+wait !!F.state().rows[0].imageRef
 
 jsclick #btn-file
 jsclick #file-menu [data-file-action="export-md"]
@@ -198,7 +202,8 @@ expect window.__mdTable.indexOf('| # | Start | Status | Visual | Audio | Read |'
 expect F.buildMarkdown().indexOf('| # | Visual | Audio | Status |') !== -1
 
 # a script with no picture still exports as a plain single .md file
-eval (function(){F.state().rows[0].visualImage = null; return true;})()
+eval __reopen(function(doc){ delete doc.rows[0].imageRef; delete doc.rows[0].visualImage; })
+wait !F.state().rows[0].imageRef && !F.state().rows[0].visualImage
 jsclick #btn-file
 jsclick #file-menu [data-file-action="export-md"]
 sleep 1200
@@ -218,7 +223,8 @@ expect window.__blobs[window.__blobs.length-1].type == text/markdown
 # canvas PNGs, so they go through the real PNG -> JPEG conversion.
 # =============================================================================
 
-eval (function(){ var c = document.createElement('canvas'); c.width = 60; c.height = 40; var g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, 60, 40); var P = c.toDataURL('image/png'); var L = function(n){ var a = []; for (var i = 1; i <= n; i++) a.push('Line ' + i); return a.join('<br>'); }; var spec = [[P, ''], [P, ''], [P, 'Short.'], [P, L(40)], [null, L(40)], [P, ''], [null, 'After.']]; F.state().rows = spec.map(function(s, i){ return { id: 'pdf-row-' + i, visualText: '', visualImage: s[0], audioText: s[1], status: 'todo' }; }); return F.state().rows.length; })()
+eval (function(){ var c = document.createElement('canvas'); c.width = 60; c.height = 40; var g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, 60, 40); var P = c.toDataURL('image/png'); var L = function(n){ var a = []; for (var i = 1; i <= n; i++) a.push('Line ' + i); return a.join('<br>'); }; var spec = [[P, ''], [P, ''], [P, 'Short.'], [P, L(40)], [null, L(40)], [P, ''], [null, 'After.']]; return __reopen(function(doc){ delete doc.sections; doc.rows = spec.map(function(s, i){ return { id: 'pdf-row-' + i, visualText: '', visualImage: s[0], audioText: s[1], status: 'todo' }; }); }); })()
+wait F.state().rows.length === 7 && F.state().rows.filter(function(r){ return r.imageRef; }).length === 5
 jsclick #btn-file
 jsclick #file-menu [data-file-action="export-pdf"]
 wait (function(){ var b = window.__blobs[window.__blobs.length - 1]; return !!b && b.type === 'text/html'; })()

@@ -14,7 +14,17 @@ const WITH_MEDIA = Object.freeze({ media: true });
 
 let started: Undo | null = null;
 
+export interface WriterUndoMarks {
+  readonly ready: () => boolean;
+  readonly last: () => { readonly n: number } | null;
+  readonly nextRedo: () => { readonly n: number } | null;
+  readonly lifetime: () => number;
+  readonly mark: () => number;
+  readonly serial: () => number;
+}
+
 export interface SharedUndoRoute {
+  readonly writerMarks?: WriterUndoMarks;
   readonly depth?: () => number;
   readonly redoDepth?: () => number;
   readonly actions: SharedUndoActions;

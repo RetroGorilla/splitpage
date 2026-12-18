@@ -147,7 +147,7 @@ import { showActionToast, showToast } from "./effects-owner.ts";
 import { viewFlags } from "./preferences-owner.ts";
 import { breakUndoGroup, configureUndo, sharedUndoRoute, undoOwner } from "./undo.ts";
 import { nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
-import { connectWriter } from "./writer.ts";
+import { connectWriter, stepWriterHistory } from "./writer.ts";
 import { mountSceneHeaders } from "./scene-headers.ts";
 import { sceneView } from "./editor-owners.ts";
 import { timingMarks } from "../../../shared/timing-marks.ts";
@@ -393,8 +393,7 @@ export function mountCellEditingFeature(): { readonly dispose: () => void } {
     return { dispose: installCellEditing(editing) };
   }, () => [() => connectWriter((control) => {
     scheduleWriterStats = control?.scheduleWriterStats ?? inactiveWriter;
-    const step = control?.writerUndoStep;
-    undoRoutePorts.writerStep = step ? dir => !sharedUndoRoute() && step(dir) : skipWriterUndo;
+    undoRoutePorts.writerStep = control ? stepWriterHistory : skipWriterUndo;
     writerReplayed = control?.writerReplayed ?? noWriterReplay;
     control?.connectFlowUndo((dir) => { undoRoutes.owner()?.step(dir); });
     writerRoutePorts.format = control?.onWriterFormat ?? inactiveWriter;

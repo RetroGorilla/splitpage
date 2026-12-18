@@ -13,7 +13,7 @@ expect work.noteWrites === 0
 expect work.statsWrites === 0
 expect work.fullScans === 0
 expect work.unrelatedDecorations === 0
-expect F.state().rows[450].audioText === 'Narration for beat 4z50 carries a camera past the quiet window and into the next room.'
+wait F.state().rows[450].audioText === 'Narration for beat 4z50 carries a camera past the quiet window and into the next room.'
 expect W.check().length === 0
 eval W.outsideVisual('r450','Changed visual');true
 expect document.querySelector('.wr-visual-note').textContent === 'Changed visual'

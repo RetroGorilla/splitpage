@@ -68,7 +68,7 @@ function split(script: LiveScript, range: NativeTextRange, remove: boolean) {
   const id = checked.target.beat, created = mintNativeId(script.doc, "r");
   const at = script.reader.narrationOffset(id, { type: live.text, index: live.from, assoc: 0 });
   const count = live.pieces.reduce((total, part) => total + part.until - part.from, 0);
-  return at !== null && splitBeat(script.engine, id, at, created, false, at + count)
+  return at !== null && splitBeat(script.engine, id, at, created, false, at + count, script.standalone ? "todo" : undefined)
     ? { kind: "written", created } as const : refused("range");
 }
 

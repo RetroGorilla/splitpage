@@ -25,7 +25,7 @@ eval window.fresh=F.state().rows[1].id; true
 expect row(fresh).audioText === 'Today we write. Something new.' && row(fresh).visualText === ''
 expect W.selection().head.rowId === fresh && W.selection().head.offset === 0
 press OK.
-expect row(fresh).audioText === 'OK.Today we write. Something new.'
+wait row(fresh).audioText === 'OK.Today we write. Something new.'
 eval at(fresh,0)
 key alt Backspace
 expect F.state().rows.length === 2 && row('a').audioText === 'Hello. OK.Today we write. Something new.'
