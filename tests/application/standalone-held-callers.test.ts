@@ -43,7 +43,7 @@ const BROLL_AND_UNDO = {
 };
 
 const TRANSITIONS_AND_MERGE = {
-  "bootstrap/wiring/ports/project-files.ts": 2,
+  "bootstrap/wiring/ports/project-files.ts": 3,
   "bootstrap/wiring/ports/session-merge.ts": 2,
   "bootstrap/wiring/startup.ts": 2
 };

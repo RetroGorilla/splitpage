@@ -5,7 +5,7 @@ import type { SharedUndoActions } from "../../application/editing/undo/shared-un
 import { sharedUndoNotice } from "../../application/editing/undo/shared-undo-notice.ts";
 import type { StampPorts, UndoPort } from "../../application/session/ports.ts";
 import { fromHtml } from "../richtext.ts";
-import { heldDocument, liveSession } from "./session-owner.ts";
+import { heldDocument, liveSession, projectedSession } from "./session-owner.ts";
 import { timingMarks } from "../../../shared/timing-marks.ts";
 
 declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
@@ -60,7 +60,7 @@ function announceCleared(count: number): void {
 
 export function undoPorts(): UndoPorts {
   return Object.freeze({
-    held: heldDocument,
+    held: () => projectedSession() ? null : heldDocument(),
     epoch: () => liveSession().epoch(),
     runs: function (html: unknown) { return fromHtml(html == null ? "" : html, WITH_MEDIA); },
     now: function () { return Date.now(); },

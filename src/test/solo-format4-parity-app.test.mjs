@@ -12,7 +12,7 @@ import { showFlowStep } from "../bootstrap/wiring/flow.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { pictures } from "../bootstrap/wiring/ports/pictures.ts";
 import { archiveBeat, handleImageFile, moveRow, removeImage, showArchive } from "../bootstrap/wiring/rows.ts";
-import { currentDocument, projectedSession, runCommand, sessionStamps } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument, onRefresh, projectedSession, runCommand, sessionStamps } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { promptForTarget, promptForWpm } from "../bootstrap/wiring/title-chrome.ts";
 import { breakUndoGroup, sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
@@ -440,4 +440,23 @@ test("new script from selected beats preserves title across Undo and Redo in sol
   assert.equal(currentDocument().title, "Untitled Script");
   assert.equal(sharedUndoRoute().actions.redo().ok, true);
   assert.equal(currentDocument().title, "Harbour — 2 beats");
+});
+
+test("filmed status and beat length trigger production and broll refreshes in solo Format 4", async t => {
+  openSolo(t, { ...structuredClone(SOURCE), rows: SOURCE.rows.map(row => ({ ...row, status: row.id === "r2" ? "shot" : "todo" })) });
+  t.after(closeViews);
+  openProductionPanel();
+  $('#production-modes [data-group="shoot"]').click();
+  assert.match($(".shoot-progress").textContent, /1 of 4 filmed/);
+  const waitJob = job => new Promise(resolve => {
+    const off = onRefresh(jobs => { if (jobs.has(job)) { off(); resolve(); } });
+  });
+  const prod = waitJob("production");
+  setBeatFilmed("r2", false);
+  await prod;
+  assert.match($(".shoot-progress").textContent, /0 of 4 filmed/);
+  const broll = waitJob("broll");
+  setBeatLength("r2", 30);
+  await broll;
+  assert.doesNotThrow(() => undoOwner().flush());
 });

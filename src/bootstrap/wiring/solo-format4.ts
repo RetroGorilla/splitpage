@@ -25,7 +25,9 @@ export function setSoloFormat4Enabled(enabled: boolean | null): void {
 export function soloFormat4Enabled(): boolean {
   if (override !== null) return override;
   if (typeof window === "undefined") return false;
-  if (new URLSearchParams(window.location.search).get("solo-format4") === "1") return true;
+  const query = new URLSearchParams(window.location.search).get("solo-format4");
+  if (query === "0") return false;
+  if (query === "1") return true;
   try { return window.localStorage.getItem("splitpage-solo-format4") === "1"; }
   catch { return false; }
 }
