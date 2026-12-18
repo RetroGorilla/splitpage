@@ -34,7 +34,8 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
   const nav = {
     rerender: () => { lastCtx?.render(); },
     reopen: (key: string) => { lastCtx?.openInspector(key); },
-    close: () => { lastCtx?.closeInspector(); }
+    close: () => { lastCtx?.closeInspector(); },
+    scope: () => lastCtx?.scope ?? null
   };
   const inspector: TagSheetInspector = createTagSheetInspector(ports, nav);
   const stopReplaced = ports.document.onReplaced(() => {
