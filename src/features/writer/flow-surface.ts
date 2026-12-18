@@ -1376,7 +1376,7 @@ export function createSurface(ports: SurfacePorts): Surface {
         const nextId = next.getAttribute("data-id");
         const nextRow = nextId ? rows.find(beat => beat.id === nextId) : undefined;
         if (nextRow) decorate(next, nextRow, next.getAttribute("data-num") ?? "");
-        if (!next.classList.contains("is-empty")) break;
+        if ((next.textContent || "").replace(ZWSP_ALL, "")) break;
       }
       if (headingCandidates.has(rowId)) headingLineEnds.set(el, projection(cellOf(row)).indexOf("\n"));
     },

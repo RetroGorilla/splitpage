@@ -151,10 +151,11 @@ test("solo Format 4 falls back to full screen paint when typing produces cue mar
   assert.deepEqual(hook.leaveSoloFormat4(), { ok: true });
 });
 
-test("shared Format 4 Split and Writer typing use the fast path and update no-gap past empty beats", async t => {
+test("shared Format 4 Split and Writer typing use the fast path and update no-gap past empty and break-only beats", async t => {
   resetToLegacy([
     { id: "r1", audioText: "Alpha", visualText: "" },
     { id: "r2", audioText: "", visualText: "" },
+    { id: "r2b", audioText: "<br>", visualText: "" },
     { id: "r3", audioText: "Beta", visualText: "" }
   ]);
   t.after(resetToLegacy);
