@@ -3,11 +3,15 @@
     transition: opacity var(--dur-enter) var(--ease-enter),
                 display var(--dur-enter) allow-discrete;
   }
-  .prompter[hidden], .writer[hidden] {
-    opacity: 0;
-    pointer-events: none;
+  .prompter[hidden], .writer[hidden] { opacity: 0; pointer-events: none; }
+  .writer[hidden] {
     transition: opacity var(--dur-exit) var(--ease-exit),
                 display var(--dur-exit) allow-discrete;
+  }
+  .prompter { --pp-lift: calc(var(--dur-exit) * 2.25); --pp-lift-ease: cubic-bezier(0.5, 0, 0.2, 1); }
+  .prompter[hidden] {
+    transition: opacity var(--pp-lift) var(--pp-lift-ease),
+                display var(--pp-lift) allow-discrete;
   }
   @starting-style {
     .prompter:not([hidden]), .writer:not([hidden]) { opacity: 0; }
@@ -18,6 +22,37 @@
   @starting-style {
     .prompter:not([hidden]) .prompter-viewport { opacity: 0; translate: 0 16px; }
     .prompter:not([hidden]) .prompter-foot { translate: 0 100%; }
+  }
+  /* why: the large white words must be gone before the page shows through, or the two texts overlap in grey */
+  .prompter[hidden]:not(.is-holding) :is(.prompter-top, .prompter-viewport, .prompter-foot) {
+    opacity: 0;
+    transition: opacity calc(var(--dur-exit) * 0.6) ease-out, transform 0s linear var(--pp-lift);
+  }
+  /* why: the Writer and the side panels share Present's layer and come later in the page, so they would cut it off */
+  body.pp-leaving .prompter { z-index: 146; }
+  @media (min-width: 761px) {
+    body.pp-leaving .topbar { z-index: 147; }
+    body.pp-leaving:not(.pp-nav) { --pp-lift: calc(var(--dur-exit) * 2.25); --pp-lift-ease: cubic-bezier(0.5, 0, 0.2, 1); }
+    /* why: the bar lies over the ground, so it has to follow the ground's own shade or it shows as a lighter band */
+    body.pp-leaving:not(.pp-nav) .topbar { animation: pp-bar-lift var(--pp-lift) cubic-bezier(0.2, 0.5, 0.3, 1); }
+    body.pp-leaving:not(.pp-nav) .topbar-row {
+      transition: border-color var(--pp-lift) var(--pp-lift-ease),
+                  transform var(--pp-lift) var(--ease-enter), opacity var(--pp-lift) var(--ease-standard);
+    }
+    body.pp-leaving:not(.pp-nav) :is(.topbar > :not(.topbar-row), .topbar-row > :not(.flow-seg)) {
+      animation: pp-chrome-in var(--pp-lift) var(--pp-lift-ease);
+    }
+    body.pp-leaving:not(.pp-nav) .flow-seg { transition: background-color var(--pp-lift) var(--pp-lift-ease); }
+    body.pp-leaving:not(.pp-nav) .flow-seg .flow-step { transition: color var(--pp-lift) var(--pp-lift-ease); }
+    body.pp-leaving:not(.pp-nav) .flow-seg-pill {
+      transition: transform var(--pp-lift) cubic-bezier(0.16, 1, 0.3, 1), width var(--pp-lift) cubic-bezier(0.16, 1, 0.3, 1),
+                  background-color var(--pp-lift) var(--pp-lift-ease);
+    }
+  }
+  @keyframes pp-chrome-in { from { opacity: 0; } }
+  @keyframes pp-bar-lift {
+    from { background-color: transparent; animation-timing-function: cubic-bezier(0.7, 0, 0.9, 0.5); }
+    30% { background-color: color-mix(in srgb, var(--bg) 25%, var(--black)); }
   }
   @media (prefers-reduced-motion: reduce) {
     .prompter-viewport, .prompter-foot { transition: none; }

@@ -730,6 +730,12 @@ them:
   the page, and a transform would make the container a containing block for
   anything fixed inside it.
 
+Present leaves in two steps inside one movement: its words and controls clear
+first, then the dark ground lifts. `body.pp-leaving` lasts until that fade ends
+and keeps the prompter over the Writer and side panels, and the flow nav over
+the prompter. `body.pp-nav` goes when the lift starts, so a fullscreen hold
+keeps the dark nav.
+
 Two exceptions to "CSS only": a fullscreen prompter is held opaque
 (`.is-holding`, the one rule that overrides the global `[hidden]`) until
 `exitFullscreen()` settles (or 1s), so the browser's own exit and our fade

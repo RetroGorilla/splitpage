@@ -121,6 +121,44 @@ click #btn-split
 wait document.getElementById('prompter').hidden
 expect document.getElementById('btn-split').getAttribute('aria-pressed') == true
 
+# --- leaving is one movement ----------------------------------------------------
+# why: each reading is taken inside the click's own task, before any frame of the departure is drawn.
+eval window.__leave = function (id) { var body = document.body, p = document.getElementById('prompter'), top = document.querySelector('.prompter-top'), line = document.querySelector('#prompter-content .prompter-line'), was = [top.getBoundingClientRect().top, line.getBoundingClientRect().top], lit = [], seg = document.querySelector('.flow-seg'), seen = new MutationObserver(function (all) { all.forEach(function (m) { if (m.target.getAttribute('aria-pressed') === 'true') lit.push(m.target.id); }); }); seen.observe(seg, { subtree: true, attributes: true, attributeFilter: ['aria-pressed'] }); document.getElementById(id).click(); return Promise.resolve().then(function () { seen.disconnect(); var z = function (el) { return Number(getComputedStyle(el).zIndex); }; return { moved: Math.abs(top.getBoundingClientRect().top - was[0]) + Math.abs(line.getBoundingClientRect().top - was[1]), over: z(p) > z(document.getElementById('writer')), nav: z(document.querySelector('.topbar')) > z(p), display: getComputedStyle(p).display, leaving: body.classList.contains('pp-leaving'), lit: lit.filter(function (x) { return x !== id; }).join(), glide: ['#rows', '#writer .writer-scroll', '#workspace .sheet-split'].map(function (s) { var a = document.querySelector(s).getAnimations().find(function (x) { return x.id === 'flow-stage'; }); return a ? new DOMMatrixReadOnly(a.effect.getKeyframes()[0].transform).m41 : 0; }).join() }; }); }, true
+jsclick #btn-flow-present
+wait !document.getElementById('prompter').hidden && !document.getElementById('prompter').getAnimations({ subtree: true }).some(function (a) { return a.playState === 'running' && a.transitionProperty; })
+eval __leave('btn-write').then(function (r) { window.__left = r; return JSON.stringify(r); })
+expect __left.moved < 1
+expect __left.over
+expect __left.nav
+expect __left.leaving
+expect __left.display == flex
+expect __left.lit === ''
+expect __left.glide == 0,-16,0
+wait !document.body.classList.contains('pp-leaving')
+expect getComputedStyle(document.getElementById('prompter')).display == none
+jsclick #btn-split
+wait document.getElementById('writer').hidden
+jsclick #btn-flow-present
+wait !document.getElementById('prompter').hidden && !document.getElementById('prompter').getAnimations({ subtree: true }).some(function (a) { return a.playState === 'running' && a.transitionProperty; })
+eval __leave('btn-post').then(function (r) { window.__left = r; return JSON.stringify(r); })
+expect __left.moved < 1
+expect __left.lit === ''
+expect __left.glide == 0,0,16
+wait !document.body.classList.contains('pp-leaving')
+jsclick #btn-split
+
+# why: a second click on Present during the departure must leave no half-finished exit behind.
+jsclick #btn-flow-present
+wait !document.getElementById('prompter').hidden
+eval document.getElementById('btn-split').click(), document.getElementById('btn-flow-present').click(), true
+expect !document.getElementById('prompter').hidden
+expect !document.body.classList.contains('pp-leaving')
+expect document.body.classList.contains('pp-nav')
+expect document.getElementById('btn-flow-present').getAttribute('aria-current') == step
+key Escape
+wait document.getElementById('prompter').hidden
+wait !document.body.classList.contains('pp-leaving')
+
 # --- Esc still closes -----------------------------------------------------------
 jsclick #btn-flow-present
 wait !document.getElementById('prompter').hidden
