@@ -1209,7 +1209,7 @@ function conflictCardHtml(c: CommentRenderRecord) {
       '</ol>' +
       '<div class="comment-actions comment-foot">' +
         '<button type="button" class="btn-outline" data-action="restore-conflict" data-id="' + c.id + '"' +
-          (nativeComments() && c.field === "visualImage" ? ' disabled' : '') + '>Use my version</button>' +
+          (nativeComments() && !nativeComments()?.restoresImages && c.field === "visualImage" ? ' disabled' : '') + '>Use my version</button>' +
         '<button type="button" class="btn-outline" data-action="toggle-resolve" data-id="' + c.id + '">' +
           (c.resolved ? "Unresolve" : "Keep theirs") + '</button>' +
         commentMoreHtml(c) +

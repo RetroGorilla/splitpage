@@ -89,7 +89,11 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
   let commandSession: Parameters<SharedEditorBackend["bind"]>[0] | null = null;
   let stopRecords: (() => void) | null = null;
   const records = createNativeEditorRecords(native, () => commandSession, actor, ports.now, ports.report,
-    () => input?.finish(undefined, false, true) ?? null);
+    () => input?.finish(undefined, false, true) ?? null, writes ? (...args) => {
+      const result = writes.restoreImage(...args);
+      if (result.kind === "written") publish();
+      return result;
+    } : undefined);
   let initial: ValidatedDocument | null = null;
   let lastPublished: DocumentShape | null = null;
   let published = native.revision();
@@ -188,6 +192,25 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
   };
   const backend: SharedEditorBackend = {
     ...(writes && mode === "standalone" ? {
+      importRows: (command, capability) => {
+        if (!commandSession) return { kind: "rejected", reason: "no-document" };
+        const refusal = commandSession.admit();
+        if (refusal) return refusal;
+        const can = capability.edit();
+        if (!can.allowed) return commandSession.refuse(can.reason);
+        try {
+          const pending = input?.finish(undefined, false, true);
+          if (pending) return commandSession.refuse(pending);
+          publish();
+          const plan = command.plan(enterSharedDocument(native.document()), capability);
+          if (!plan) return { kind: "noop" };
+          if ("refused" in plan) return commandSession.refuse(plan.refused);
+          const result = writes.importRows(plan, scriptCellOf);
+          if (result.kind === "refused") return commandSession.refuse(result.reason);
+          publish();
+          return { kind: "applied", generation: commandSession.generation(), changes: plan.changes };
+        } catch (error) { return { kind: "failed", error }; }
+      },
       stampStandalone: task => {
         try {
           if (!commandSession) return { kind: "rejected", reason: "no-document" };

@@ -1,11 +1,12 @@
 import * as Y from "yjs";
 import { joinGeneration } from "../../../../shared/collaboration-schema.ts";
-import { sceneBeforeBeat } from "../../../core/document/scenes.ts";
+import { scenesInOrder, sceneBeforeBeat } from "../../../core/document/scenes.ts";
 import { nativeCellView, nativeStoredOffset } from "../native/inline.ts";
 import { rowSlots, pathVideoLinks } from "../../../core/document/gallery.ts";
 import type { BundledPathLink } from "../../../core/document/gallery.ts";
 import { enterSharedDocument } from "../../../core/migrate.ts";
-import type { Stamp, CommandOutcome } from "../../../application/session/document-session.ts";
+import type { Run } from "../../../core/text/runs.ts";
+import type { Plan, Stamp, CommandOutcome } from "../../../application/session/document-session.ts";
 import { format4Extras } from "./runtime.ts";
 import { addTagRecord, updateTagRecord } from "./records.ts";
 import { gallerySize, galleryJoinRefusal, foldGallerySlots } from "../../../core/document/gallery.ts";
@@ -239,8 +240,36 @@ function standaloneWrites(script: LiveScript) {
   };
   const snapshot = () => enterSharedDocument(JSON.parse(JSON.stringify(script.reader.document())));
   return {
+    importRows(plan: Plan, cells: (html: string) => readonly Run[]) {
+      const next = snapshot();
+      const headings = plan.changes.docFields.includes("sections") ? scenesInOrder(next)?.map(section => section.id) ?? [] : [];
+      plan.apply(next);
+      const rows = next.rows.slice(-plan.changes.rowsInserted.length);
+      const first = rows[0];
+      if (!first) return refused("missing");
+      return writeFlow(engine, script, {
+        order: rows.map(({ id }) => ({ kind: "beat", id })),
+        create: rows.map(row => ({ id: row.id, narration: cells(row.audioText ?? ""), visual: cells(row.visualText ?? ""), fields: row })),
+        stamped: rows.map(row => row.id), removeBeats: [...plan.changes.rowsRemoved], removeHeadings: headings,
+        splices: [], marks: [], paragraphs: [], removeComments: []
+      }, { at: String(first.updatedAt), by: String(first.updatedBy) });
+    },
+    restoreImage(id: string, imageRef: unknown, stamp: NativeEditStamp) {
+      const current = script.reader.document();
+      const comment = current.comments.find(item => item.id === id && item.kind === "conflict" && item.field === "visualImage");
+      const row = comment && current.rows.find(item => item.id === comment.rowId);
+      const record = roots.comments.get(id), encoded = encodeNativeEditStamp(stamp);
+      if (!row || !record || !encoded) return refused("missing");
+      const slots = rowSlots({ ...row, visualImage: undefined, imageRef });
+      structure(engine, () => {
+        replaceGallery(engine, row.id, slots);
+        writeNativeEditStamp(script, row.id, encoded);
+        record.set("removed", true);
+      });
+      return written;
+    },
     stampStandalone(task: Stamp, generation: number): CommandOutcome {
-      if (!["stamp-edit", "stamp-document-id", "stamp-tag-registry"].includes(task.name)) return { kind: "rejected", reason: "unsupported-stamp" };
+      if (!["attribute", "stamp-edit", "stamp-document-id", "stamp-tag-registry"].includes(task.name)) return { kind: "rejected", reason: "unsupported-stamp" };
       const beforeTags = task.name === "stamp-tag-registry"
         ? new Map(script.reader.document().productionTags.flatMap(tag => tag ? [[tag.id, tag] as const] : []))
         : null;
@@ -256,6 +285,7 @@ function standaloneWrites(script: LiveScript) {
             else if (JSON.stringify(beforeTags?.get(tag.id)) !== JSON.stringify(tag)) updateTagRecord(roots, tag);
           });
         } else if (task.name === "stamp-document-id") meta.set("docId", encodeNativeValue(next.docId));
+        else if (task.name === "attribute") extra.set("personColors", next.personColors);
         else {
           if (plan.changes.docFields.includes("rev")) meta.set("rev", encodeNativeValue(next.rev));
           for (const key of ["lastEditedBy", "lastEditedAt"]) extra.set(key, next[key]);

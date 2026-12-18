@@ -4,7 +4,7 @@ import { stopNativeCaretWait } from "./native-switch-caret.ts";
 import { collaborationState, setSharedRetryLocalWrite } from "./collaboration-owner.ts";
 import type { OfflineBeatReading, OfflineSavedBeat } from "../../application/collaboration/offline-clashes.ts";
 import { waitDuringLifetime } from "../startup/page-lifetime.ts";
-import type { CommandOutcome, DocumentStructureIntent, Stamp } from "../../application/session/document-session.ts";
+import type { Command, CommandOutcome, DocumentStructureIntent, Stamp } from "../../application/session/document-session.ts";
 import { VIEWER_READ_ONLY } from "../../application/collaboration/state.ts";
 import { createSessionCapabilities } from "../../application/session/capabilities.ts";
 import type { CapabilityPort, ReportPort, TimerPort } from "../../application/session/ports.ts";
@@ -71,6 +71,7 @@ interface Running {
 }
 
 export interface SharedEditorBackend {
+  readonly importRows?: (command: Command, capability: CapabilityPort) => CommandOutcome;
   readonly stampStandalone?: (task: Stamp) => CommandOutcome;
   readonly setFileTitle?: (naming: FileTitleChange) => boolean;
   readonly relinkVideoPaths?: (links: readonly BundledPathLink[]) => "applied" | "unchanged" | "refused";

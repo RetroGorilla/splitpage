@@ -1,3 +1,4 @@
+import type { Format4StandaloneWrites } from "../../adapters/collab/format4/live-session.ts";
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativePackagingChange } from "../../adapters/collab/native/packaging.ts";
 import type { NativeRecordOutcome } from "../../adapters/collab/native/record-values.ts";
@@ -36,7 +37,7 @@ const STALE_BEAT = "That beat no longer exists.";
 
 export function createNativeEditorRecords(
   native: NativeRecordsSession, session: () => Admission | null, actor: string, now: () => number, report: ReportPort,
-  settle: () => string | null = () => null
+  settle: () => string | null = () => null, restoreImage?: Format4StandaloneWrites["restoreImage"]
 ) {
   const selections = new Map<string, readonly NativeTextRange[]>();
   const localAppends = new Map<string, { before: ReturnType<typeof nativeGalleryOf>; after: ReturnType<typeof nativeGalleryOf> }>();
@@ -393,6 +394,7 @@ export function createNativeEditorRecords(
       cancel: (id: string) => { selections.delete(id); },
       reply: (id: string, reply: DocumentReply) => run("comment", () =>
         commands.createReply(id, { author: actor, body: String(reply.body), createdAt: String(reply.createdAt) })),
+      restoresImages: !!restoreImage,
       author: actor,
       body: (id: string, reply: string | undefined, html: string) => run("edit", () =>
         commands.setCommentBody(reply === undefined ? { comment: id } : { comment: id, reply }, html)),
@@ -402,10 +404,11 @@ export function createNativeEditorRecords(
       assign: (id: string, name: string | null) => run("edit", () => commands.setCommentAssignee(id, cappedText(name ?? "", ASSIGNEE_MAX))),
       restore: (id: string, value: ConflictValue, done: string) => run("edit", () => {
         if (native.isClosingOrClosed()) return { kind: "refused", reason: "closed" };
-        if (value.kind === "image") return { kind: "refused", reason: "value" };
+        if (value.kind === "image" && !restoreImage) return { kind: "refused", reason: "value" };
         if (conflictCellChanged(id)) return { kind: "refused", reason: REWRITE_CELL_CHANGED };
         const pending = settle();
         if (pending) return { kind: "refused", reason: pending };
+        if (value.kind === "image") return restoreImage?.(id, value.imageRef, editAttribution()) ?? { kind: "refused", reason: "value" };
         if (value.kind === "title") return commands.restoreConflict(id, value, editAttribution());
         return commands.restoreConflict(id, { kind: "text", runs: scriptCellOf(value.html) }, editAttribution());
       }, done, true),

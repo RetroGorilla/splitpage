@@ -6,7 +6,7 @@ import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { WHOLE_DOCUMENT, changeSet } from "./change-set.ts";
 import type { ChangeSet, SessionChange, TransactionKind } from "./change-set.ts";
 import { DISPOSED, NO_DOCUMENT } from "./document-session.ts";
-import type { Command, CommandOutcome, CommandRefusal, CommonDocumentSession, DocumentView, Plan, SessionCounters, SessionListener, SharedPlan } from "./document-session.ts";
+import type { AbsorbedKind, StandaloneDocumentSession, Command, CommandOutcome, CommandRefusal, CommonDocumentSession, DocumentView, Plan, SessionCounters, SessionListener, SharedPlan } from "./document-session.ts";
 import { attempt, createEffectScheduler } from "./effects.ts";
 import type { RefreshTiming } from "./effects.ts";
 import type { CapabilityPort, DocumentEntry, EffectPort, ReportPort, TimerPort, UndoPort } from "./ports.ts";
@@ -114,6 +114,15 @@ function known(origin: unknown): origin is ReplicaOrigin {
 export const UNRECOGNISED_ORIGIN = "A shared transaction had an origin the session does not recognise";
 
 export function createSharedSession(ports: SharedSessionPorts): SharedDocumentSession {
+  return createProjection(ports).session;
+}
+
+export function createProjectedStandaloneSession(ports: SharedSessionPorts, initialKind: AbsorbedKind) {
+  const { session, standalone } = createProjection(ports, initialKind);
+  return { ...session, ...standalone };
+}
+
+function createProjection(ports: SharedSessionPorts, initialKind: AbsorbedKind = "adopt") {
   const scheduler = createEffectScheduler(ports.effects, ports.timers, ports.timing);
   const listeners: SessionListener[] = [];
   const admissions: (() => SharedAdmissionAnswer)[] = [];
@@ -184,13 +193,13 @@ export function createSharedSession(ports: SharedSessionPorts): SharedDocumentSe
     }
     missed = false;
     // why: An unrecognised origin still changed the document; remote is the kind that records and saves nothing.
-    const kind = document === null ? "adopt" : known(origin) ? ORIGIN_KINDS[origin] : "remote";
+    const kind = document === null ? initialKind : known(origin) ? ORIGIN_KINDS[origin] : "remote";
     if (!known(origin)) ports.report(new Error(UNRECOGNISED_ORIGIN + ": " + String(origin)));
     document = step.document;
     recovery = step.recovery;
     revision = at;
     if (ports.replica.isStamp?.()) return;
-    if (kind === "adopt") epoch++;
+    if (kind === "adopt" || kind === "recovery") epoch++;
     if (kind === "edit" || kind === "replay") generation++;
     const declared = mine && kind === "edit" ? mine.plan.changes : null;
     const changes = kind === "adopt" ? WHOLE_DOCUMENT
@@ -288,7 +297,18 @@ export function createSharedSession(ports: SharedSessionPorts): SharedDocumentSe
   const stop = ports.replica.observe(receive);
   if (ports.replica.revision() !== 0) receive("hydration");
 
-  return {
+  const standalone: Pick<StandaloneDocumentSession, "settle" | "noteEdit"> = {
+    settle(kind) {
+      if (disposed) return;
+      scheduler.pass(Object.freeze({ kind, epoch, generation, changes: WHOLE_DOCUMENT })).forEach(error => ports.report(error));
+    },
+    noteEdit(changes = WHOLE_DOCUMENT) {
+      if (disposed) return;
+      generation++;
+      deliver("edit", changes, WHOLE_PROJECTION, null, undefined);
+    }
+  };
+  const session: SharedDocumentSession = {
     epoch: function () { return epoch; },
     generation: function () { return generation; },
     revision: function () { return revision; },
@@ -344,4 +364,5 @@ export function createSharedSession(ports: SharedSessionPorts): SharedDocumentSe
       recovery = [];
     }
   };
+  return { session, standalone };
 }

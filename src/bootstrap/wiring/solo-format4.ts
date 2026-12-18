@@ -1,7 +1,8 @@
+import type { AbsorbedKind } from "../../application/session/document-session.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { CapabilityPort } from "../../application/session/ports.ts";
 import { openNativeEditor } from "./native-shared-session.ts";
-import { createSharedSession } from "../../application/session/shared-session.ts";
+import { createProjectedStandaloneSession } from "../../application/session/shared-session.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { migrateRows } from "../document-ports.ts";
 import { adoptProjectedStandalone, collectReplacementErrors, projectedSession } from "./session-owner.ts";
@@ -29,8 +30,8 @@ export function soloFormat4Enabled(): boolean {
   catch { return false; }
 }
 
-export function trySoloFormat4(doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, kind: ReplacementKind): boolean {
-  return soloFormat4Enabled() && openSoloFormat4Document(doc, capability, reload, kind);
+export function trySoloFormat4(doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, kind: ReplacementKind, initialKind?: AbsorbedKind): boolean {
+  return (!!initialKind || soloFormat4Enabled()) && openSoloFormat4Document(doc, capability, reload, kind, initialKind);
 }
 
 function soloFormat4Ports(docId: string, standalone: CapabilityPort): SharedSwitchPorts {
@@ -46,7 +47,7 @@ function soloFormat4Ports(docId: string, standalone: CapabilityPort): SharedSwit
   };
 }
 
-export function openSoloFormat4Document(doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, replacementKind: ReplacementKind): boolean {
+export function openSoloFormat4Document(doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, replacementKind: ReplacementKind, initialKind: AbsorbedKind = "adopt"): boolean {
   const errors: unknown[] = [];
   const attempt = (step: () => void) => {
     try { step(); return true; } catch (error) { errors.push(error); return false; }
@@ -71,17 +72,23 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
     stops.push(routeSharedUndo(backend.undo(admission)));
     stops.unshift(installNativeBackend(backend));
     const swap: OwnerSwap = collectReplacementErrors(errors, () => adoptProjectedStandalone(owner => {
-      const shared = createSharedSession({
+      const shared = createProjectedStandaloneSession({
         replica: backend.replica, entry: owner.entry, undo: { record: () => {} },
         effects: owner.effects, capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after,
         refused: sharedCommandRefusalNotice(notices), prepareCommand: owner.prepareCommand,
         ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {})
-      });
+      }, initialKind);
       const route = backend.structure;
       const session: ProjectedEditorSession = {
         ...shared,
+        flushForCapture: () => backend.flushForCapture ? backend.flushForCapture() : backend.settle(false),
         ...(backend.stampStandalone && { stampStandalone: backend.stampStandalone }),
-        run: command => route && command.structure ? route(command.structure) : shared.run(command),
+        run: command => {
+          if (backend.importRows && (command.name === "import-append-rows" || command.name === "import-replace-rows")) {
+            return backend.importRows(command, owner.capability);
+          }
+          return route && command.structure ? route(command.structure) : shared.run(command);
+        },
         suspendInput: () => {
           bound = false;
           try { backend.unbind(); } catch (error) {
@@ -99,7 +106,7 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
       };
       made.session = session;
       return session;
-    }, capability, { reload, replacementKind }));
+    }, capability, { reload, replacementKind, absorb: initialKind !== "adopt" }));
     rollback = swap.restore;
     if (errors.length) throw errors.shift();
     if (!made.session) throw new Error("The solo Format 4 session was not built");

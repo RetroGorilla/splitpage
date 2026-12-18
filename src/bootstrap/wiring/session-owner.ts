@@ -7,7 +7,8 @@ import type { RecordsReconciler } from "../../application/production/broll-recor
 import type { CapabilityPort, CellTextPorts, DocumentEntry, EditorPort, EffectPort, ReportPort, StampPorts, TimerPort, UndoPort } from "../../application/session/ports.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
-import { enterSharedDocument } from "../../core/migrate.ts";
+import { cloneState } from "../../core/document/clone.ts";
+import { isDocumentObject, enterSharedDocument } from "../../core/migrate.ts";
 import type { LiveDocumentPort } from "../../application/transitions/ports.ts";
 import { syncCommentAnchors } from "../../core/text/anchors.ts";
 import { systemClock } from "../../adapters/identity/ids.ts";
@@ -27,7 +28,7 @@ export interface SessionUndoPorts {
 }
 
 export interface SessionBridgePorts {
-  readonly openSolo?: (doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, kind: ReplacementKind) => boolean;
+  readonly openSolo?: (doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, kind: ReplacementKind, initialKind?: AbsorbedKind) => boolean;
   readonly entry: SessionPorts["entry"];
   readonly undo: SessionUndoPorts;
   readonly effects: EffectPort;
@@ -50,6 +51,9 @@ export interface SharedOwnerPorts {
 }
 
 export interface ProjectedEditorSession extends SharedDocumentSession {
+  readonly flushForCapture?: () => string | null;
+  readonly settle?: StandaloneDocumentSession["settle"];
+  readonly noteEdit?: StandaloneDocumentSession["noteEdit"];
   readonly stampStandalone?: (task: Stamp) => CommandOutcome;
   readonly suspendInput?: () => () => void;
 }
@@ -125,9 +129,9 @@ function standaloneEffects(ports: SessionBridgePorts): EffectPort {
   };
 }
 
-function createSession(ports: SessionBridgePorts, after: SessionCounters, numbering: DocumentNumberingReader, capability: CapabilityPort): DocumentSession {
+function createSession(ports: SessionBridgePorts, after: SessionCounters, numbering: DocumentNumberingReader, capability: CapabilityPort, initialKind: AbsorbedKind = "adopt"): DocumentSession {
   const made = createDocumentSession({
-    entry: ports.entry,
+    initialKind, entry: ports.entry,
     undo: ports.undo.adapter,
     effects: standaloneEffects(ports),
     capability: capability,
@@ -275,17 +279,83 @@ function refusedWhileProjected(member: string): CommandOutcome | null {
   return now.engine === "projected" ? now.session.refuse(legacyOnly(now.kind, member)) : null;
 }
 
+function soloOwner() {
+  const current = running().current;
+  return current.kind === "standalone" && current.engine === "projected" ? current.session : null;
+}
+
+export function settleSoloInput(): void {
+  const pending = soloOwner()?.flushForCapture?.();
+  if (pending) throw new Error(pending);
+}
+
+const localListeners = new WeakMap<CommonDocumentSession, Set<Hearing>>();
+
+function subscribeLocal(listener: SessionListener): () => void {
+  const current = owner();
+  if (!soloOwner()) return current.subscribe(listener);
+  const entries = localListeners.get(current) ?? new Set<Hearing>();
+  localListeners.set(current, entries);
+  const entry = { listener, on: true };
+  entries.add(entry);
+  const stop = current.subscribe(hearing(entry));
+  return () => { entry.on = false; entries.delete(entry); stop(); };
+}
+
+function carryListeners(old: CommonDocumentSession, next: CommonDocumentSession): void {
+  const entries = localListeners.get(old);
+  if (!entries) return;
+  localListeners.set(next, entries);
+  for (const entry of entries) next.subscribe(hearing(entry));
+}
+
+function absorbSolo(kind: Exclude<AbsorbedKind, "adopt">, raw: unknown, overflow?: ReportGalleryOverflow) {
+  const now = running();
+  if (now.ended) return null;
+  settleSoloInput();
+  const previous = ownerDocument();
+  if (kind === "reload") {
+    if (!previous) return null;
+    const content = raw as ReloadedContent;
+    raw = { ...previous, title: content.title, rows: content.rows };
+  }
+  if (raw != null && !isDocumentObject(raw)) return previous;
+  const next = raw == null ? null : now.ports.entry(cloneState(raw), overflow);
+  const capability = now.standaloneCapability;
+  if (next && now.ports.openSolo?.(next, capability, true, "session", kind)) return ownerDocument();
+  const old = now.current.session;
+  const legacy = createSession(now.ports, { epoch: old.epoch(), generation: old.generation() }, now.numbering, capability, kind);
+  now.current = { kind: "standalone", engine: "legacy", session: legacy };
+  carryListeners(old, legacy);
+  old.dispose();
+  const result = legacy.adopt(next);
+  announceReplaced("session");
+  return result;
+}
+
 const session: DocumentSession = {
   epoch: function () { return owner().epoch(); },
   generation: function () { return owner().generation(); },
   read: function <T>(select: (doc: DocumentView | null) => T): T { return owner().read(select); },
   held: function () { return standalone("held").held(); },
   adopt: function (raw: unknown) { return standalone("adopt").adopt(unwrapped(raw)); },
-  absorbDisk: function (raw: unknown) { return standalone("absorbDisk").absorbDisk(unwrapped(raw)); },
-  absorbRecovery: function (raw: unknown) { return standalone("absorbRecovery").absorbRecovery(unwrapped(raw)); },
-  absorbMerged: function (kind: "disk" | "recovery", merged: ValidatedDocument | null) { return standalone("absorbMerged").absorbMerged(kind, unwrapped(merged)); },
-  absorbReload: function (content: ReloadedContent, onGalleryOverflow?: ReportGalleryOverflow) { return standalone("absorbReload").absorbReload(unwrapped(content), onGalleryOverflow); },
-  settle: function (kind: AbsorbedKind) { standalone("settle").settle(kind); },
+  absorbDisk: function (raw: unknown) {
+    if (soloOwner() && running().ports.openSolo) return absorbSolo("disk", unwrapped(raw));
+    return standalone("absorbDisk").absorbDisk(unwrapped(raw));
+  },
+  absorbRecovery: function (raw: unknown) {
+    if (soloOwner() && running().ports.openSolo) return absorbSolo("recovery", unwrapped(raw));
+    return standalone("absorbRecovery").absorbRecovery(unwrapped(raw));
+  },
+  absorbMerged: function (kind: "disk" | "recovery", merged: ValidatedDocument | null) {
+    if (soloOwner() && running().ports.openSolo) return absorbSolo(kind, unwrapped(merged));
+    return standalone("absorbMerged").absorbMerged(kind, unwrapped(merged));
+  },
+  absorbReload: function (content: ReloadedContent, onGalleryOverflow?: ReportGalleryOverflow) {
+    if (soloOwner() && running().ports.openSolo) return absorbSolo("reload", unwrapped(content), onGalleryOverflow);
+    return standalone("absorbReload").absorbReload(unwrapped(content), onGalleryOverflow);
+  },
+  settle: function (kind: AbsorbedKind) { (soloOwner()?.settle ?? standalone("settle").settle)(kind); },
   run: function (command: Command) {
     if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:start");
     try {
@@ -306,10 +376,10 @@ const session: DocumentSession = {
     }
     return refusedWhileProjected("stamp") ?? swept(standalone("stamp").stamp(task));
   },
-  noteEdit: function (changes?: ChangeSet) { standalone("noteEdit").noteEdit(changes); swept(null); },
+  noteEdit: function (changes?: ChangeSet) { (soloOwner()?.noteEdit ?? standalone("noteEdit").noteEdit)(changes); swept(null); },
   refresh: function (job: string) { owner().refresh(job); },
   cancelRefresh: function (jobs: readonly string[]) { owner().cancelRefresh(jobs); },
-  subscribe: function (listener: SessionListener) { return owner().subscribe(listener); },
+  subscribe: subscribeLocal,
   dispose: function () {
     const now = running();
     now.ended = true;
@@ -402,12 +472,12 @@ export function adoptShared(build: (ports: SharedOwnerPorts) => SharedDocumentSe
 }
 
 export function adoptProjectedStandalone(build: (ports: SharedOwnerPorts) => ProjectedEditorSession, capability: CapabilityPort,
-  options?: { reload?: boolean; replacementKind?: ReplacementKind }): OwnerSwap {
+  options?: { reload?: boolean; replacementKind?: ReplacementKind; absorb?: boolean }): OwnerSwap {
   return adoptProjected("standalone", build, capability, options);
 }
 
 function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) => SharedDocumentSession, capability: CapabilityPort,
-  options?: { reload?: boolean; replacementKind?: ReplacementKind }): OwnerSwap {
+  options?: { reload?: boolean; replacementKind?: ReplacementKind; absorb?: boolean }): OwnerSwap {
   const now = running();
   if (now.ended) throw new Error("The document session has ended");
   if (now.current.kind === "shared") throw new Error("The document session is shared already");
@@ -443,6 +513,7 @@ function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) =>
     }
   });
   changeListeners.forEach(function (entry) { made.subscribe(hearing(entry)); });
+  if (options?.absorb) carryListeners(old, made);
   let resume: (() => void) | undefined;
   try {
     resume = previous.engine === "projected" ? previous.session.suspendInput?.() : undefined;
@@ -584,9 +655,9 @@ function attribute(): void {
   if (outcome.kind === "failed") throw outcome.error;
 }
 
-export function noteSessionEdit(): void {
+export function noteSessionEdit(changes?: ChangeSet): void {
   attribute();
-  session.noteEdit();
+  session.noteEdit(changes);
 }
 
 export function noteDiskUpdate(next: unknown): ValidatedDocument | null {

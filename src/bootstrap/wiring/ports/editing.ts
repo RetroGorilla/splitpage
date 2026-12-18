@@ -28,7 +28,7 @@ export const wholeFieldText = createWholeFieldTextCommit(edits);
 
 export const undoControl: UndoControl = {
   breakCoalescing: breakUndoGroup,
-  flush: () => { undoOwner().flush(); },
+  flush: () => { if (!sharedUndoRoute()) undoOwner().flush(); },
   undo: () => undoOwner().undo(),
   redo: () => undoOwner().redo(),
   last: () => undoOwner().last()

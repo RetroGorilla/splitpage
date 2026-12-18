@@ -5,7 +5,7 @@ import { startDocumentGuard } from "../../src/application/identity/document-guar
 import { createSessionCapabilities } from "../../src/application/session/capabilities.ts";
 import type { SessionChange } from "../../src/application/session/change-set.ts";
 import type { Replay, Stamp } from "../../src/application/session/document-session.ts";
-import { createSharedSession } from "../../src/application/session/shared-session.ts";
+import { createProjectedStandaloneSession, createSharedSession } from "../../src/application/session/shared-session.ts";
 import type { SharedDocumentSession } from "../../src/application/session/shared-session.ts";
 import type { CapabilityPort, StandaloneCapabilityName } from "../../src/application/session/ports.ts";
 import { enterSharedDocument, migrateRows } from "../../src/core/migrate.ts";
@@ -115,10 +115,11 @@ function project(adopt: Adopt = adoptProjectedStandalone, mode: "standalone" | "
   let given: SharedOwnerPorts | null = null, owner: SharedDocumentSession | null = null;
   const swap = adopt(ports => {
     given = ports;
-    owner = createSharedSession({
+    const make = mode === "standalone" ? createProjectedStandaloneSession : createSharedSession;
+    owner = make({
       replica: replica.port, entry: bridged ? ports.entry : enterSharedDocument, undo: { record: () => {} },
       effects: ports.effects, capability: ports.capability, report: error => { throw error; }, timers: clock, after: ports.after
-    });
+    }, "adopt");
     return owner;
   }, capabilities(mode));
   return {
@@ -250,7 +251,30 @@ const LEGACY_MEMBERS: readonly [string, () => unknown][] = [
 ];
 
 for (const [member, call] of LEGACY_MEMBERS) {
-  test(`the bridge's ${member} refuses as legacy-only on a projected standalone owner, never as shared, and changes nothing`, () => {
+  test(`the bridge's ${member} refuses on a shared owner without changing it`, () => {
+    const bridge = start();
+    try {
+      hydrated(adoptShared, "shared");
+      const before = [liveSession().epoch(), liveSession().generation(), currentDocument()?.title];
+      assert.throws(call, new RegExp("^Error: " + SHARED_ONLY + member + "$"));
+      assert.deepEqual([liveSession().epoch(), liveSession().generation(), currentDocument()?.title], before);
+    } finally { bridge.stop(); }
+  });
+  if (member === "settle" || member === "noteEdit") {
+    test(`the projected standalone bridge runs ${member} effects`, () => {
+      const bridge = start();
+      try {
+        hydrated();
+        const epoch = liveSession().epoch(), generation = liveSession().generation() + Number(member === "noteEdit");
+        call();
+        assert.deepEqual([liveSession().epoch(), liveSession().generation()], [epoch, generation]);
+        assert.deepEqual(bridge.effects, ["dirty:" + generation, "draft:" + generation, "save:" + generation]);
+        assert.equal(bridge.heard.at(-1), member === "noteEdit" ? "edit" : "adopt");
+      } finally { bridge.stop(); }
+    });
+    continue;
+  }
+  test(`the bridge's ${member} refuses without a standalone engine factory and changes nothing`, () => {
     const bridge = start();
     try {
       hydrated();
