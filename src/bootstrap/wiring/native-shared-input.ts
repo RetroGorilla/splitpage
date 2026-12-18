@@ -7,7 +7,7 @@ import type { ReportPort } from "../../application/session/ports.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { addBeatCommand, isBlankBeat, swapBeatsCommand } from "../../application/commands/rows.ts";
-import { videoLinksInText } from "../../features/clipboard/cell-clipboard.ts";
+import { hasMediaFiles, notAttachableText, videoLinksInText } from "../../features/clipboard/cell-clipboard.ts";
 import { galleryFullText } from "../../core/document/gallery.ts";
 import { sceneBeforeBeat, sceneForBeat, scenesInOrder, storedSceneName } from "../../core/document/scenes.ts";
 import type { SceneDocument } from "../../core/document/scenes.ts";
@@ -61,7 +61,7 @@ import { currentPlainTags } from "./plain-tags.ts";
 import { text as textServices } from "./ports/text.ts";
 import { notices } from "./ports/effects.ts";
 import { NATIVE_REMOVED_TYPING } from "./ports/shared-command-notices.ts";
-import { editAllowed, sessionStamps } from "./session-owner.ts";
+import { editAllowed, sessionStamps, sharedSession } from "./session-owner.ts";
 import { sharedUndoRoute } from "./undo.ts";
 import { repaintWriterAfterPublish, writerControls, writerFlowPorts } from "./writer.ts";
 import { currentWhoList } from "./who-list.ts";
@@ -265,8 +265,9 @@ function compositionSelection(cell: Element, { from, to }: CellRange): Run[] {
     : sliceCell(scriptCellOf(cell.innerHTML), from, to);
 }
 
-function touchesProtectedText(cell: Element, { from, to }: CellRange): boolean {
+function touchesProtectedText(cell: Element, { from, to }: CellRange, deletePerson = false): boolean {
   for (const atom of cell.querySelectorAll('[contenteditable="false"]')) {
+    if (deletePerson && atom.matches(".who-anchor")) continue;
     const parent = atom.parentNode;
     if (!parent) continue;
     const index = Array.prototype.indexOf.call(parent.childNodes, atom) as number;
@@ -2496,7 +2497,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       else if (atBatchBoundary(buffered)) finish();
       return;
     }
-    if (!isTitle && touchesProtectedText(cell, selection)) { session.refuse(UNSUPPORTED); return; }
+    if (!isTitle && touchesProtectedText(cell, selection, deletion && !sharedSession() && !!cell.closest("#rows .visual-cell"))) { session.refuse(UNSUPPORTED); return; }
     const shown = deletion ? readCellSelection(cell) : null;
     const directed = !isTitle && readSelection(cell, document.getSelection());
     const backward = !!directed && directed.anchor === selection.to && directed.head === selection.from && selection.from !== selection.to;
@@ -2703,7 +2704,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   function intercept(event: Event, remappedTarget?: WriterHeadingTarget | null): void {
     if (!active) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (event.type === "drop" && target?.closest("#rows .row") && rowDrag().dragging()) return;
+    if (event.type === "drop" && target?.closest("#rows .row")) {
+      if (rowDrag().dragging()) return;
+      const files = (event as DragEvent).dataTransfer?.files;
+      if (!sharedSession() && files?.length && target.closest(".visual-cell, .audio-cell .cell-editable") && !stopped && !draft?.composing) return;
+    }
     const button = event.type === "click" ? target?.closest("#rows .mini-toolbar button[data-cmd], #writer .wr-fmt[data-cmd]") ?? null : null;
     const cell = target?.closest(EDITABLE) ?? button?.closest(".field-wrap")?.querySelector(".cell-editable") ?? null;
     if (cell && currentPlainTags()?.draftingOccurrence(cell)) return;
@@ -3068,6 +3073,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (!drop && target.closest("#rows") && data?.files?.length && !data.types.includes("application/x-splitpage-scenes")) {
           const files = Array.from(data.files);
           const html = data.getData("text/html"), text = data.getData("text/plain").replace(/\r\n?/g, "\n");
+          if (!sharedSession() && !hasMediaFiles(files)) {
+            notices.show(notAttachableText(files.map(file => file.name)), "warn");
+            if (text || html) inlineText(target, { kind: "paste", text: cleanText(text), html });
+            return;
+          }
           if ((html || text) && files.every(file => file.type.startsWith("image/"))) {
             void pastePictureCaption(target, files, text, html).catch(error => { report(error); refuseCommand(UNSUPPORTED); });
             return;

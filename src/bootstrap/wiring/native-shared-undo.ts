@@ -7,6 +7,7 @@ import type { SharedDocumentSession } from "../../application/session/shared-ses
 import { timingMarks } from "../../../shared/timing-marks.ts";
 import { stopNativeCaretWait, waitForNativeCaret } from "./native-switch-caret.ts";
 import { documentReader } from "./ports/document.ts";
+import { undoOwner } from "./undo.ts";
 import type { SharedUndoRoute } from "./undo.ts";
 
 export interface NativeUndoInput {
@@ -17,6 +18,7 @@ export interface NativeUndoInput {
 
 export interface NativeUndoRoutePorts {
   readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "endTypingGroup" | "latestUndoEntry">;
+  readonly standalone?: boolean;
   readonly admission: Pick<SharedDocumentSession, "admit">;
   readonly input: () => NativeUndoInput | null;
   readonly publish: () => void;
@@ -33,8 +35,9 @@ declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 
 const NOTHING: SharedUndoOutcome = Object.freeze({ ok: false, empty: true });
 
-export function nativeUndoRoute({ native, admission, input, publish, warn }: NativeUndoRoutePorts): SharedUndoRoute {
+export function nativeUndoRoute({ native, standalone, admission, input, publish, warn }: NativeUndoRoutePorts): SharedUndoRoute {
   function press(direction: UndoDirection): NativePress {
+    if (standalone && undoOwner().isHeld()) return { outcome: NOTHING };
     const refused = admission.admit();
     if (refused?.kind === "failed") throw refused.error;
     if (refused) return { outcome: { ok: false, reason: refused.reason } };

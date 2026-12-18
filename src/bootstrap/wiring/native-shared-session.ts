@@ -284,7 +284,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       paintedMembers: id => paintedJoins.get(id)?.members ?? [id], publish, report: ports.report }),
     presenceCarets: createNativePresenceCarets(native, (beat, side) => input?.bufferedIn(beat, side) ?? false),
     undo: admission => nativeUndoRoute({
-      native, admission, input: () => input, publish: () => { publish(); }, warn: message => { notices.show(message, "warn"); }
+      native, standalone: mode === "standalone", admission, input: () => input, publish: () => { publish(); }, warn: message => { notices.show(message, "warn"); }
     }),
     bind: session => {
       commandSession = session;

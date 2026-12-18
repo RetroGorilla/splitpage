@@ -262,7 +262,10 @@ export function completeNativeTypedTag(script: NativeEditingScript, beat: string
     };
     if (cat !== "who") return writeLabel(script, cat, name, write);
     script.prepareWrite?.();
-    script.doc.transact(write, script.origin);
+    script.doc.transact(() => {
+      write();
+      if ("strandCells" in script) script.syncVisualOwners?.(beat);
+    }, script.origin);
     return RECORD_WRITTEN;
   });
 }

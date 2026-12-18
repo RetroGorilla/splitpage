@@ -51,10 +51,14 @@ export function updateTagRecord(roots: Format4Roots, tag: NonNullable<DocumentSh
   if (roots.tagKeys.get(id) !== tagKey) roots.tagKeys.set(id, tagKey);
 }
 
+export function addPersonRecord(roots: Format4Roots, person: DocumentShape["people"][number], index: number, record: Format4Map<unknown>) {
+  put(roots.people, identity(person.id), index, person, record);
+}
+
 export function writeRecords(roots: Format4Roots, source: DocumentShape) {
   // why: Clone the empty fields map before any beats are written so each record gets an independent Y.Map.
   if (roots.fields.size) throw new Error("Expected empty Format 4 fields");
-  source.people.forEach((person, i) => put(roots.people, identity(person.id), i, person, roots.fields.clone()));
+  source.people.forEach((person, i) => addPersonRecord(roots, person, i, roots.fields.clone()));
   source.brollShots.forEach(({ props, ...shot }, i) => {
     const record = put(roots.shots, identity(shot.id), i, shot, roots.fields.clone());
     record.set(NATIVE_SHOT_PROPS, newNativeShotProps(normalizeBrollProps(props, [])));

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
+import { currentWhoList } from "../bootstrap/wiring/who-list.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { openSolo, splitCell, textOf, typeAt } from "./_solo-format4.mjs";
 import { importRowsCommand } from "../application/commands/import-rows.ts";
@@ -23,6 +25,7 @@ import { armDeleteComment, openCommentsPanel, postReply, setCommentAssignee, tog
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { closeFindBar, findQueryChanged, openBulkTag, openFindBar, pickBulkTagCat, replaceAll, runBulkTag } from "../features/find/find.ts";
 import { setBeatLength } from "../features/rows/read-time.ts";
+import { closeGalleryOverlay, openGalleryOverlay } from "../features/gallery/overlay.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
 import { addPersonForTag, addTagItem, applyGearQuickAdd, armDeleteTag, armPersonDelete, armRemoveTag, bulkDeleteSelected, bulkSetOwner, bulkSetStatus,
   openGearPanel, openProductionPanel, saveTagRename, setTagNotes, setTagOwner, setTagPath, setTagStatus, tagAllMentions, toggleCardSelection } from "../features/tags/panels.ts";
@@ -459,4 +462,132 @@ test("filmed status and beat length trigger production and broll refreshes in so
   setBeatLength("r2", 30);
   await broll;
   assert.doesNotThrow(() => undoOwner().flush());
+});
+
+function typeVisual(text) {
+  for (const char of text) {
+    const cell = splitCell("r2", "visualText");
+    typeAt(cell, cell.textContent.length, char);
+  }
+  return splitCell("r2", "visualText");
+}
+
+for (const [pick, query, name] of [["Tab", "Robin", "Robin"], ["Enter", "An", "Ann"], ["click", "Bo", "Bob"]]) {
+  test("solo Format 4 pairs a person with the tag and undoes chip removal via " + pick, t => {
+    openSolo(t, SOURCE);
+    const cell = typeVisual(" @" + query);
+    assert.equal(currentWhoList().isOpen(cell), true);
+    if (pick === "click") $("#who-list .who-option").dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    else assert.equal(key(cell, pick), false);
+    assert.equal(currentWhoList().isOpen(), false);
+    const person = () => currentDocument().people.find(p => p.name === name);
+    const owner = () => currentDocument().productionTags.find(tag => tag.name === "Mug").owner;
+    const visual = () => textOf("r2", "visualText");
+    const chip = () => {
+      assert.ok(person());
+      assert.equal(owner(), person().id);
+      assert.ok(visual().includes('data-who="' + name + '"'));
+    };
+    chip();
+    const { actions } = sharedUndoRoute();
+    assert.equal(actions.undo().ok, true);
+    assert.equal(owner(), "");
+    assert.ok(visual().endsWith(" @" + query));
+    assert.equal(!!person(), name !== "Robin");
+    assert.equal(actions.redo().ok, true);
+    chip();
+    const live = splitCell("r2", "visualText");
+    const range = document.createRange();
+    range.selectNode(live.querySelector(".who-anchor"));
+    live.focus();
+    document.getSelection().removeAllRanges();
+    document.getSelection().addRange(range);
+    const remove = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "deleteContentBackward" });
+    Object.defineProperty(remove, "getTargetRanges", { value: () => [range] });
+    assert.equal(live.dispatchEvent(remove), false);
+    assert.doesNotMatch(visual(), /who-anchor/);
+    assert.equal(owner(), "");
+    assert.equal(actions.undo().ok, true);
+    chip();
+    assert.equal(actions.redo().ok, true);
+    assert.equal(owner(), "");
+    assert.doesNotMatch(visual(), /who-anchor/);
+  });
+}
+
+test("solo Format 4 keeps the person list out of words and Audio and dismisses on Escape or space", t => {
+  openSolo(t, SOURCE);
+  const list = currentWhoList();
+  assert.equal(key(typeVisual(" mail@x"), "Tab"), true);
+  assert.equal(list.isOpen(), false);
+  assert.equal(key(typeVisual(" @Sa"), "Escape"), false);
+  assert.equal(list.isOpen(), false);
+  typeVisual(" @Unknown ");
+  assert.equal(list.isOpen(), false);
+  typeAt(splitCell("r3"), 0, "@");
+  assert.equal(list.isOpen(), false);
+});
+
+async function dropFiles(files, folder, target = splitCell("r4", "visualText").closest(".visual-cell")) {
+  const event = new window.Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "dataTransfer", { value: { files, types: ["Files"], getData: () => "" } });
+  useDesktopForTest(folder ? { videoFilePath: file => folder + file.name, grantVideoFile: async () => null } : null);
+  try { assert.equal(target.dispatchEvent(event), false); } finally { restoreDesktop(); }
+  await settled();
+}
+
+test("solo Format 4 keeps desktop files together and undoes a moved video without duplicating it", async t => {
+  openSolo(t, SOURCE);
+  const links = () => rowSlots(currentDocument().rows[3]).flatMap(slot => slot.links);
+  const video = new window.File(["abc"], "take.mp4", { type: "video/mp4" });
+  const pdf = new window.File(["pdf"], "brief.pdf", { type: "application/pdf" });
+  const doc = new window.File(["doc"], "notes.docx");
+  await dropFiles([video, pdf, doc], "C:\\A\\");
+  const first = links();
+  assert.deepEqual(first.map(link => link.location.path).sort(), ["C:\\A\\brief.pdf", "C:\\A\\notes.docx", "C:\\A\\take.mp4"]);
+  const moved = new window.File(["xyz"], "take.mp4", { type: "video/mp4" });
+  await dropFiles([moved], "C:\\B\\", splitCell("r4", "visualText"));
+  assert.equal(links().length, 3);
+  assert.equal(links().find(link => link.poster).location.path, "C:\\B\\take.mp4");
+  t.mock.method(URL, "createObjectURL", file => file === moved ? "blob:moved" : "blob:original");
+  t.mock.method(URL, "revokeObjectURL", () => {});
+  openGalleryOverlay("r4", 0);
+  t.after(closeGalleryOverlay);
+  $('#gallery-body [data-gact="play"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  const playing = () => document.querySelector("#gallery-body .scene-gallery-player")?.getAttribute("src");
+  assert.equal(playing(), "blob:moved");
+  const { actions } = sharedUndoRoute();
+  const release = undoOwner().hold();
+  try {
+    assert.deepEqual(actions.undo(), { ok: false, empty: true });
+    assert.equal(links().find(link => link.poster).location.path, "C:\\B\\take.mp4");
+  } finally { release(); }
+  assert.equal(actions.undo().ok, true);
+  await settled();
+  assert.deepEqual(links(), first);
+  assert.notEqual(playing(), "blob:moved");
+  closeGalleryOverlay();
+  assert.equal(actions.redo().ok, true);
+  assert.equal(links().find(link => link.poster).location.path, "C:\\B\\take.mp4");
+  $('#rows .row[data-id="r4"] [data-action="gallery-link-remove"][data-key="f:take.mp4:3"]').click();
+  await settled();
+  assert.deepEqual(links().map(link => link.name).sort(), ["brief.pdf", "notes.docx"]);
+});
+
+test("solo Format 4 browser file drops have no desktop paths and undo as a batch", async t => {
+  openSolo(t, SOURCE);
+  await dropFiles([new window.File(["abc"], "take.mkv"), new window.File(["pdf"], "brief.pdf")], null, splitCell("r4"));
+  const links = () => rowSlots(currentDocument().rows[3]).flatMap(slot => slot.links);
+  assert.equal(links().length, 2);
+  assert.ok(links().every(link => !link.location));
+  assert.equal(sharedUndoRoute().actions.undo().ok, true);
+  assert.deepEqual(links(), []);
+});
+
+for (const count of [19, 20]) test("solo Format 4 drops respect the gallery limit with a PDF and " + count + " counted links", async t => {
+  const existing = [...Array.from({ length: count }, (_, i) => ({ href: "https://example.test/" + i })), { name: "existing.pdf", size: 12 }];
+  openSolo(t, { ...SOURCE, rows: SOURCE.rows.map(row => row.id === "r4" ? { ...row, imageRef: ref("c"), imageLinks: existing } : row) });
+  await dropFiles([new window.File(["pdf"], "new.pdf", { type: "application/pdf" })], null, $('#rows .row[data-id="r4"] .visual-media'));
+  const links = rowSlots(currentDocument().rows[3]).flatMap(slot => slot.links);
+  assert.deepEqual(links, count === 19 ? [...existing, { name: "new.pdf", size: 3 }] : existing);
 });

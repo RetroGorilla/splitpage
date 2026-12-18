@@ -4,10 +4,10 @@ import { NATIVE_GALLERY_FIELDS, decodeNativeValue, encodeNativeValue, nativeGall
 const NO_IMAGES = { known: () => null, fromDataUrl: () => null };
 const EMPTY_GALLERY = Object.freeze({ imageRef: null });
 
-export function normalizeNativeGallery(fields: Readonly<Record<string, unknown>>): Record<string, unknown> {
+export function normalizeNativeGallery(fields: Readonly<Record<string, unknown>>, keepLocations = false): Record<string, unknown> {
   const gallery = { ...fields };
   normalizeRowGallery(gallery, NO_IMAGES, { limitMalformed: false });
-  withoutVideoLocations([gallery]);
+  if (!keepLocations) withoutVideoLocations([gallery]);
   return gallery;
 }
 

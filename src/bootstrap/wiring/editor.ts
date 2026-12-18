@@ -13,7 +13,7 @@ import { owned } from "../../features/routing/owned.ts";
 import { ROOT_CLICK_ORDER, ROOT_MOUSEDOWN_ORDER, createRootRouter } from "../../features/routing/root-router.ts";
 import type { RootClickSlot, RootMouseDownSlot, RootRoute } from "../../features/routing/root-router.ts";
 import { createCellEditing } from "../../application/editing/cell-editing.ts";
-import { undoControl, wholeFieldText } from "./ports/editing.ts";
+import { notifiedUndo, undoControl, wholeFieldText } from "./ports/editing.ts";
 import { capabilities, entryCapabilities } from "./ports/capabilities.ts";
 import { caretTextOffset, placeCaretAtTextOffset } from "../../features/common/caret.ts";
 import { createCellPage, isDraftBox, isScriptCell } from "../../features/editing/cell-page.ts";
@@ -47,7 +47,9 @@ import type { LiveDocumentPort } from "../../application/transitions/ports.ts";
 import { captureOperation, stillOwns } from "./transition-owners.ts";
 import { cellEditing, focusMemory, installCellEditing, installPicturePicker, mergeUndo, paintGuard, rowDrag, undoGuard } from "./editor-owners.ts";
 import { selectedBeatIds } from "./clipboard.ts";
-import { liveDocumentPort, liveSession, runCommand, sessionTextPorts } from "./session-owner.ts";
+import { RECORD_REFUSED } from "../../application/commands/shared-records.ts";
+import { attachToGallery } from "../../application/commands/clipboard.ts";
+import { liveDocumentPort, liveSession, runCommand, sessionTextPorts, sharedSession } from "./session-owner.ts";
 import { fromHtml } from "../richtext.ts";
 import { cycleRowStatus } from "./beat-status.ts";
 import { expandHiddenShotStrip } from "./hide-shot.ts";
@@ -78,7 +80,7 @@ import {
   typePendingMarks,
   updateToolbarState
 } from "../../features/rows/render.ts";
-import { copyFromCell, hasMediaFiles, pasteIntoCell, readClipboardFiles } from "../../features/clipboard/cell-clipboard.ts";
+import { copyFromCell, hasMediaFiles, notAttachableText, pasteIntoCell, readClipboardFiles } from "../../features/clipboard/cell-clipboard.ts";
 import { pasteBeatsAt } from "../../features/clipboard/beat-select.ts";
 import { offerBundleAfterDrop, thumbnailsAfterPaste } from "./gallery.ts";
 import {
@@ -142,7 +144,7 @@ import {
 import { showActionToast, showToast } from "./effects-owner.ts";
 import { viewFlags } from "./preferences-owner.ts";
 import { breakUndoGroup, configureUndo, sharedUndoRoute, undoOwner } from "./undo.ts";
-import { nativeEditorActive } from "./shared-session.ts";
+import { nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
 import { connectWriter } from "./writer.ts";
 import { mountSceneHeaders } from "./scene-headers.ts";
 import { sceneView } from "./editor-owners.ts";
@@ -406,7 +408,7 @@ const undoRoutePorts: { -readonly [K in keyof UndoRoutePorts]: UndoRoutePorts[K]
   writerStep: skipWriterUndo,
   stale: screenIsStale,
   scriptCell: isScriptCell,
-  latest: () => undoOwner().last(),
+  latest: notifiedUndo.last,
   warn: function (message) { showToast(message, "warn"); },
   afterReplay: afterUndoApplied,
   install: configureUndo
@@ -573,11 +575,6 @@ const rowsEditorPorts: RowsEditorPorts = {
 
 function showNotAttached(files: FileList | readonly File[] | null | undefined): void {
   showToast(notAttachableText(Array.prototype.map.call(files || [], function (f: File) { return String(f.name || ""); }) as string[]), "warn");
-}
-
-function notAttachableText(names: readonly string[]): string {
-  const what = names.length > 1 ? names.length + " files weren't attached." : names[0] ? "“" + names[0] + "” wasn't attached." : "That file wasn't attached.";
-  return what + " Splitpage doesn't attach programs, scripts, shortcuts or files without an extension.";
 }
 
 export function mountRowsEditingFeature(): ReturnType<typeof mountRowsEditor> {
@@ -822,13 +819,26 @@ function insertIntoScriptCell(cellEl: Element, html: string, text: string, files
   if (clipboard) clipboard.insert(cellEl, html, text, files);
 }
 
+function attachSoloFiles(cellEl: Element, extra: ScriptClipboardExtra): PasteOutcome {
+  const id = cellEl.getAttribute("data-id") ?? "";
+  const rowIndex = numberedDocument.current()?.rows.findIndex(row => row.id === id) ?? -1;
+  let attached: PasteAttached | null = null;
+  const result = nativeEditorRecords()?.gallery(id, "", row => {
+    const count = attachToGallery(row, extra.attach);
+    attached = count;
+    return !!(count.pictures || count.videos || count.files);
+  });
+  return { done: !!result && result !== RECORD_REFUSED, attached, rowIndex, cellEl, lost: 0, movedComments: false };
+}
+
 function insertIntoScriptCellNow(cellEl: Element, html: string, text: string, extra: ScriptClipboardExtra | null, fromPaste: boolean): void {
   if (screenIsStale()) {
     showToast("Could not paste — press Redraw first.", "error");
     return;
   }
-  const before = undoOwner().last();
-  const res: PasteOutcome = pasteIntoCell(cellEl, html, text, extra, fromPaste);
+  const before = notifiedUndo.last();
+  const soloFiles = !fromPaste && extra && nativeEditorActive() && !sharedSession();
+  const res: PasteOutcome = soloFiles ? attachSoloFiles(cellEl, extra) : pasteIntoCell(cellEl, html, text, extra, fromPaste);
   if (!res.done) return;
   const lost = res.lost + (extra ? extra.lost : 0);
   if (lost) showToast((lost === 1 ? "A picture" : lost + " pictures") + " couldn't be added — only a link to it was copied. Save it, then paste or drop the file.", "warn");
@@ -847,7 +857,7 @@ function insertIntoScriptCellNow(cellEl: Element, html: string, text: string, ex
         ? [{ name: item.name, size: item.size, path: item.path }] : [];
     });
     if (attachedRowId && (res.attached.videos || res.attached.files) && located.length) {
-      const entry = undoOwner().last();
+      const entry = soloFiles ? null : undoOwner().last();
       offerBundleAfterDrop(attachedRowId, located, entry === before ? null : entry);
     }
   }
@@ -856,7 +866,7 @@ function insertIntoScriptCellNow(cellEl: Element, html: string, text: string, ex
     captureReplyDrafts();
     renderComments();
   }
-  afterScriptCellChange(res.cellEl);
+  if (!soloFiles) afterScriptCellChange(res.cellEl);
 }
 
 function announceAttached(attached: PasteAttached, rowIndex: number, before: unknown): void {
@@ -882,11 +892,11 @@ function announceAttached(attached: PasteAttached, rowIndex: number, before: unk
   }
   const what = listed(parts);
   const msg = what.charAt(0).toUpperCase() + what.slice(1) + " added to beat " + beat + (hadCount ? " · " + hadCount + " already there" : "");
-  const entry = undoOwner().last();
+  const entry = notifiedUndo.last();
   if (!entry || entry === before) { showToast(msg, "ok"); return; }
+  const route = sharedUndoRoute();
   showActionToast(msg, "ok", "Undo", function () {
-    const undoOwner = undoRoutes.owner();
-    if (undoOwner) undoOwner.undoIfLatest(entry);
+    if (route === sharedUndoRoute()) undoRoutes.owner()?.undoIfLatest(entry);
   });
 }
 

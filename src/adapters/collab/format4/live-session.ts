@@ -9,7 +9,12 @@ import { enterSharedDocument } from "../../../core/migrate.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import type { Plan, Stamp, CommandOutcome } from "../../../application/session/document-session.ts";
 import { format4Extras } from "./runtime.ts";
-import { addTagRecord, updateTagRecord } from "./records.ts";
+import { applyOwnerSync, planOwnerSync, snapshotOwners } from "../../../core/production/owners.ts";
+import { createProductionReaders } from "../../../core/production/readers.ts";
+import { noFreeze } from "../../../core/document/freeze.ts";
+import type { ProductionReaders } from "../../../core/production/ports.ts";
+import { toHtml } from "../../../core/text/html.ts";
+import { addPersonRecord, addTagRecord, updateTagRecord } from "./records.ts";
 import { gallerySize, galleryJoinRefusal, foldGallerySlots } from "../../../core/document/gallery.ts";
 import { HEADING_MARKER, SCENE_NAME_MAX, startsParagraph } from "../../../core/flow/flow.ts";
 import { headingLine } from "../../../core/text/edits.ts";
@@ -32,14 +37,14 @@ import { replaceGallery, changeField } from "./live-fields.ts";
 import { liveReader } from "./live-reader.ts";
 import { writeFlow } from "./live-writer.ts";
 import { beatKey, headingKey } from "./order.ts";
-import { get, visible } from "./reader.ts";
+import { get, runs, visible } from "./reader.ts";
 import { declareFormat4Roots, FORMAT4_VERSION } from "./roots.ts";
 import { attachFormat4Session, createFormat4Session } from "./session.ts";
 import type { Format4Session } from "./session.ts";
 import { copy, validCut } from "./strand-spans.ts";
 import { LOCAL, structure, takeHistory } from "./undo-guard.ts";
 
-type LiveScript = StrandEditingScript & { engine: Format4Session };
+type LiveScript = StrandEditingScript & { engine: Format4Session; standalone: boolean };
 const written = { kind: "written" } as const, unchanged = { kind: "unchanged" } as const;
 const refused = <T extends string>(reason: T) => ({ kind: "refused", reason } as const);
 
@@ -220,7 +225,7 @@ const edits: SessionEdits<LiveScript> = {
   setNativeField(script, target, value) {
     const before = target.kind === "gallery" ? script.reader.row(target.id)?.fields : undefined;
     return available(script, target.kind !== "gallery" || galleryContentAdded(before, value)) ??
-      changeField(script.engine, target, value, false, before);
+      changeField(script.engine, target, value, false, before, script.standalone);
   },
   clearNativeField: (script, target) => available(script, false) ?? changeField(script.engine, target, undefined, true)
 };
@@ -228,6 +233,22 @@ const edits: SessionEdits<LiveScript> = {
 export type Format4StandaloneWrites = ReturnType<typeof standaloneWrites>;
 
 const STAMP = Symbol("format4-stamp");
+
+function syncVisualOwners(script: LiveScript, beat: string, readers: ProductionReaders) {
+  const before = script.reader.document();
+  const visualText = toHtml(nativeCellView(runs(script.engine, beat, "visual")).runs);
+  const plan = planOwnerSync(snapshotOwners(before, readers), before, readers, { rows: [{ id: beat, visualText }], removed: [] });
+  if (!plan.fields.length) return;
+  const next = { ...before, people: [...before.people], productionTags: before.productionTags.map(tag => tag && { ...tag }) };
+  applyOwnerSync(plan, next, { id: prefix => mintNativeId(script.doc, prefix), docId: () => before.docId });
+  const { roots } = script.engine;
+  next.people.forEach((person, index) => {
+    if (index >= before.people.length) addPersonRecord(roots, person, index, new Y.Map());
+  });
+  next.productionTags.forEach((tag, index) => {
+    if (tag && tag.owner !== before.productionTags[index]?.owner) updateTagRecord(roots, tag);
+  });
+}
 
 function standaloneWrites(script: LiveScript) {
   const { engine } = script, { doc, roots, undoManager } = engine, { meta } = roots;
@@ -342,8 +363,10 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
       useNativeWriterClientId(doc);
       let closed = false;
       const isClosed = () => closed || doc.isDestroyed;
+      const readers = standalone && source.kind === "document" && createProductionReaders(source.conversion.cells, noFreeze);
       const script: LiveScript = {
-        engine, doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
+        ...(readers && { syncVisualOwners: (beat: string) => syncVisualOwners(script, beat, readers) }),
+        engine, standalone: !!standalone, doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
         guardSharedCallback: nativeCallbackGuard(doc), close: () => { closed = true; },
         ...liveReader(engine, isClosed),
         removedBeat: id => get(engine, beatKey(id), "removed") === true && !get(engine, beatKey(id), "archived"),

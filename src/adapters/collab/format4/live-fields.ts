@@ -52,12 +52,12 @@ export function replaceGallery(s: Format4Session, id: string, slots: Slot[]) {
 }
 
 export function changeField(s: Format4Session, target: NativeFieldTarget, value: unknown, clear: boolean,
-  before?: Readonly<Record<string, unknown>>) {
+  before?: Readonly<Record<string, unknown>>, standalone = false) {
   const id = target.id, key = beatKey(id);
   if (!visible(s, key, true)) return refuseRecord("missing");
   if (target.kind === "gallery") {
     if (clear || !before || !recordBag(value) || Object.keys(value).some(key => !NATIVE_GALLERY_FIELDS.has(key))) return refuseRecord("value");
-    const gallery = normalizeNativeGallery(value), previous = nativeGalleryOf(before);
+    const gallery = normalizeNativeGallery(value, standalone), previous = nativeGalleryOf(before);
     if (!sameNativeValue(value, gallery) || growsPastGalleryLimit(previous, gallery)) return refuseRecord("value");
     if (sameNativeValue(previous, gallery)) return RECORD_UNCHANGED;
     structure(s, () => replaceGallery(s, id, rowSlots(gallery)));
