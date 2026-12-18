@@ -305,6 +305,25 @@ test("Shoot shows each location with filmed count, beat links and on-set needs o
   set.dispose();
 });
 
+test("the inspector shows a production item's beat, steps through its beats and follows the beat filter", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  const items = byId("items");
+  const shown = () => [".beat-head", '[data-beat-col="visual"] .beat-col-text', '[data-beat-col="audio"] .beat-col-text']
+    .map(selector => h.inspectorHost.querySelector(selector)?.textContent);
+  items.render(h.list, h.ctx);
+  items.inspectItem?.(h.inspectorHost, "location beach");
+  assert.deepEqual(shown(), ["Beat A.1‹1 of 2›", "Hat at Beach", "One"]);
+  click(h.inspectorHost.querySelector('[data-act="beat-prev"]'));
+  assert.deepEqual(shown(), ["Beat A.2‹2 of 2›", "Beach Ada", "Two words here"]);
+  h.shell.scope = beatScope("Beat A.1", "r1");
+  items.refreshInspector?.(h.inspectorHost, "location beach");
+  assert.deepEqual(shown(), ["Beat A.1", "Hat at Beach", "One"]);
+  items.inspectItem?.(h.inspectorHost, "gear tripod");
+  assert.equal(h.inspectorHost.querySelector(".beat-preview"), null);
+  set.dispose();
+});
+
 test("the inspector shows status, owner, notes with links, mentions and the untagged notice", () => {
   const h = sheetFixture();
   const { set, byId } = views(h);

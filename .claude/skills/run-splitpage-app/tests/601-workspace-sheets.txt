@@ -249,6 +249,7 @@ click #btn-production
 wait __ws() && __tab() === 'items'
 click #workspace tr.srow[data-key="prop kettle"]
 wait !!document.querySelector('#workspace .sheet-insp [data-act="jump"][data-row="r2"]')
+expect document.querySelector('#workspace .beat-head').textContent === 'Beat A.2' && document.querySelector('#workspace [data-beat-col="audio"] .beat-col-text').textContent === 'Inside, the cafe has been open since five.'
 click #workspace .sheet-insp [data-act="jump"][data-row="r2"]
 wait !__ws() && __step() === 'split'
 wait !!document.activeElement && !!document.activeElement.closest('#rows .row[data-id="r2"]')

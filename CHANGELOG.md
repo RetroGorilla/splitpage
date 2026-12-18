@@ -6,9 +6,9 @@ What changed for a person using Splitpage, newest first. The format follows
 ## Unreleased
 
 ### Added
-- Clicking an item in **Post** now shows its beat in the Inspector, with the
-  Visual and Audio text side by side. If the item is in several beats, the
-  arrows step through them.
+- Clicking an item in **Production** or **Post** now shows its beat in the
+  Inspector, with the Visual and Audio text side by side. If the item is in
+  several beats, the arrows step through them.
 - Packaging: mark a kept pair **Ready for approval**, show only the ready
   pairs, and copy them as a list. Kept pairs now show their thumbnail.
 - More of the editor now works in a shared script, for everyone in it and

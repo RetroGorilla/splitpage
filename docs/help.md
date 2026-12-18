@@ -153,8 +153,8 @@ status (Needed → Sourcing → Have it → Returned), owner, notes or links, ju
 beats, rename, or remove. Deleting a script tag leaves its entry marked **Not in
 script** until removed. Both **Production** and **Post** toolbars include
 **Search**, **Select** (bulk edits), **CSV**, **Print** and **Reset columns**;
-**Overview** keeps only **Print**. In **Post**, the Inspector also shows the
-item's beat, **Visual** and **Audio** side by side.
+**Overview** keeps only **Print**. An item's Inspector also shows its beat,
+**Visual** and **Audio** side by side.
 
 ## Shoot and post
 

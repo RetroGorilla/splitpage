@@ -14,7 +14,7 @@ export interface TagSheetNavigation {
   readonly rerender: () => void;
   readonly reopen: (key: string) => void;
   readonly close: () => void;
-  readonly scope?: () => WorkspaceScope | null;
+  readonly scope: () => WorkspaceScope | null;
 }
 
 export interface TagSheetInspector {
@@ -80,7 +80,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
 
   function beatIds(item: PresentedProductionEntry): string[] {
     const ids = [...new Set([...item.mentions].sort((a, b) => a.rowIndex - b.rowIndex).map(mention => mention.rowId))];
-    const scope = nav.scope?.();
+    const scope = nav.scope();
     const inScope = scope ? ids.filter(id => scope.rowIds.has(id)) : ids;
     return inScope.length ? inScope : ids;
   }
@@ -129,7 +129,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
           : '<h3 class="insp-title">' + escapeHtml(item.name) + '</h3>') +
       '</div>' +
       unmergedHtml(item) +
-      (post ? beatHtml(item) : "") +
+      beatHtml(item) +
       '<div class="fld"><span class="fld-lbl" id="' + uid + '-status">Status</span><div class="st-seg" role="group" aria-labelledby="' + uid + '-status">' +
         TAG_STATUSES.map(s => '<button type="button" data-act="status" data-status="' + escapeHtml(s.id) + '" aria-pressed="' +
           (s.id === st?.id) + '">' + tagStatusLampHtml(s.id) + escapeHtml(s.label) + '</button>').join("") +
