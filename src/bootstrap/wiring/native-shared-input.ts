@@ -64,6 +64,7 @@ import { text as textServices } from "./ports/text.ts";
 import { notices } from "./ports/effects.ts";
 import { NATIVE_REMOVED_TYPING } from "./ports/shared-command-notices.ts";
 import { keepCaretInView } from "./editor.ts";
+import { thumbnailsAfterPaste } from "./gallery.ts";
 import { titleCommand } from "../../application/commands/title.ts";
 import { editAllowed, sessionStamps, sharedSession } from "./session-owner.ts";
 import { sharedUndoRoute } from "./undo.ts";
@@ -2061,6 +2062,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (arm) cutNonce = arm.nonce;
         if (consume) cutNonce = null;
       }
+      if (videos && !sharedSession()) thumbnailsAfterPaste(beat, videos, null);
       return;
     }
     const nativeStart = native.resolveTextSelection(range ?? before)?.anchor.offset ?? offset;

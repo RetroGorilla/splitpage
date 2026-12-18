@@ -32,7 +32,7 @@ import type { SessionEdits, NativeSessionOptions, NativeSessionSource } from "..
 import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot, encodeNativeEditStamp, writeNativeEditStamp } from "../native/text-commands.ts";
 import type { NativeTextRange, NativeEditStamp } from "../native/text-commands.ts";
 import { openEditingUndo } from "../native/undo-commands.ts";
-import { encodeNativeValue, mintNativeId } from "../native/values.ts";
+import { encodeNativeValue, mintNativeId, nativeGalleryOf, sameNativeValue } from "../native/values.ts";
 import type { NativeWriterEdit } from "../native/writer-edit.ts";
 import { allocate, beforeBlock, createHeading, joinBeats, moveBlocks, removeHeading, splitBeat } from "./commands.ts";
 import { startFormat4Document } from "./convert.ts";
@@ -430,7 +430,19 @@ function standaloneWrites(script: LiveScript) {
       }, STAMP);
       return "applied" as const;
     },
-    clearUndo: () => { undoManager.clear(); }
+    fillGallery(change: (draft: ValidatedDocument) => boolean): boolean {
+      if (available(script)) return false;
+      const stored = script.reader.document(), draft = snapshot();
+      if (!change(draft)) return false;
+      const rows = draft.rows.filter((row, index) => !sameNativeValue(nativeGalleryOf(row), nativeGalleryOf(stored.rows[index] ?? {})));
+      if (!rows.length) return false;
+      // why: outside the undo stack the picture leaves with its pasted link in one Undo and returns with it on Redo.
+      doc.transact(() => {
+        for (const row of rows) replaceGallery(engine, row.id, rowSlots(row));
+      }, STAMP);
+      return true;
+    },
+    clearUndo:() => { undoManager.clear(); }
   };
 }
 

@@ -3,6 +3,7 @@ import { after, test } from "node:test";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
 import { currentWhoList } from "../bootstrap/wiring/who-list.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { createHeldFetch } from "./_m4-matrix.mjs";
 import { openSolo, splitCell, textOf, typeAt } from "./_solo-format4.mjs";
 import { importRowsCommand } from "../application/commands/import-rows.ts";
 import { addGalleryVideo, rowSlots } from "../core/document/gallery.ts";
@@ -663,6 +664,27 @@ test("solo Format 4 keeps desktop files together and undoes a moved video withou
   $('#rows .row[data-id="r4"] [data-action="gallery-link-remove"][data-key="f:take.mp4:3"]').click();
   await settled();
   assert.deepEqual(links().map(link => link.name).sort(), ["brief.pdf", "notes.docx"]);
+});
+
+for (const rich of [false, true]) test(`solo Format 4 fetches a pasted ${rich ? "rich" : "plain"} video link's thumbnail and undoes it with the paste`, async t => {
+  openSolo(t, SOURCE);
+  const href = "https://youtu.be/dQw4w9WgXcQ";
+  const bytes = Uint8Array.from(Buffer.from(PNG.slice(PNG.indexOf(",") + 1), "base64"));
+  const held = createHeldFetch({ answer: () => ({ bytes, headers: { "content-type": "image/png" } }) });
+  window.__videoTest.setFetch(held.fetch);
+  t.after(() => window.__videoTest.setFetch(null));
+  const slots = () => rowSlots(currentDocument().rows[3]);
+  clipEvent("paste", select("r4", "audioText", 10, 10), clipboard({ "text/plain": href, ...(rich && { "text/html": `<a href="${href}">${href}</a>` }) }));
+  assert.deepEqual(slots().map(slot => slot.links), [[{ href, poster: true }]]);
+  for (let round = 0; round < 60 && !slots()[0].ref; round++) await new Promise(resolve => setTimeout(resolve, 5));
+  const thumbnail = slots()[0].ref;
+  assert.ok(thumbnail);
+  const { actions } = sharedUndoRoute();
+  assert.equal(actions.undo().ok, true);
+  assert.deepEqual(slots(), []);
+  assert.equal(actions.undo().empty, true);
+  assert.equal(actions.redo().ok, true);
+  assert.deepEqual(slots().map(slot => [slot.ref, slot.links]), [[thumbnail, [{ href, poster: true }]]]);
 });
 
 test("solo Format 4 browser file drops have no desktop paths and undo as a batch", async t => {

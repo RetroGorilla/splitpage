@@ -78,6 +78,7 @@ export interface SharedEditorBackend {
   readonly stampStandalone?: (task: Stamp) => CommandOutcome;
   readonly setFileTitle?: (naming: FileTitleChange) => boolean;
   readonly relinkVideoPaths?: (links: readonly BundledPathLink[]) => "applied" | "unchanged" | "refused";
+  readonly fillGallery?: (change: (draft: ValidatedDocument) => boolean) => boolean;
   readonly clearUndo?: () => void;
   readonly replica: ReplicaPort;
   readonly undo: (admission: Pick<SharedDocumentSession, "admit">) => SharedUndoRoute;

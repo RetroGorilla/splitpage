@@ -327,6 +327,18 @@ function readSession(userDataDir) {
   try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; }
 }
 
+async function typeOver(cdp, fieldExpr, text) {
+  const ready = await evalPage(cdp, "(function(){ var el = " + fieldExpr + "; if (!el) return false; el.focus(); " +
+    "if (el instanceof HTMLInputElement) el.select(); else getSelection().selectAllChildren(el); return document.activeElement === el; })()");
+  if (!ready) return false;
+  await cdp.send("Input.insertText", { text });
+  return true;
+}
+
+function editLastCell(cdp, marker) {
+  return typeOver(cdp, "Array.from(document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]')).pop()", marker);
+}
+
 async function addMarkerRow(cdp, marker) {
   const countExpr = "document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]').length";
   let before = await evalPage(cdp, countExpr);
@@ -345,10 +357,7 @@ async function addMarkerRow(cdp, marker) {
     if (now < before) before = now;
   }
   await poll(cdp, countExpr + " > " + before, 2000);
-  const expr = "(function(){ var cells = document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]'); " +
-    "var cell = cells[cells.length - 1]; if (!cell) return false; cell.textContent = " + JSON.stringify(marker) + "; " +
-    "cell.dispatchEvent(new Event('input', { bubbles: true })); return true; })()";
-  const ok = await evalPage(cdp, expr, { awaitPromise: false });
+  const ok = await editLastCell(cdp, marker);
   await poll(cdp, "(function(){ var b = document.getElementById('btn-save'); return !!(b && b.dataset.dirty === 'true' && b.dataset.state !== 'busy'); })()", 10000);
   return ok;
 }
@@ -1122,7 +1131,7 @@ async function caseOpenSaveConflictExport(target, fixturesDir) {
     const rowCount = await evalPage(cdp, "window.__splitpageFormats.state().rows.length");
     record(tag + ": argv-opened file's row count matches", rowCount === 2, "rows=" + rowCount);
 
-    await evalPage(cdp, "window.__splitpageFormats.state().title = " + JSON.stringify(savedTitle) + "; true");
+    await typeOver(cdp, "document.getElementById('doc-title')", savedTitle);
     await evalPage(cdp, "window.__splitpageFormats.save()");
     let onDisk = null;
     for (let i = 0; i < 20 && onDisk === null; i++) {
@@ -3994,7 +4003,8 @@ async function caseHistoryEditorRestoreRelaunch(target, fixturesDir) {
   const edited = "Saved narration — durable history";
   let app = null;
   async function editNarration(cdp, text) {
-    await evalPage(cdp, "(function(){var el=document.querySelector('#rows .row .audio-cell .cell-editable');el.focus();el.innerHTML='<p>'+" + JSON.stringify(text) + "+'</p>';el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText'}));el.blur();return true;})()");
+    await typeOver(cdp, "document.querySelector('#rows .row .audio-cell .cell-editable')", text);
+    await evalPage(cdp, "document.activeElement.blur()");
     await poll(cdp, "window.__splitpageFormats.state().rows[0].audioText.includes(" + JSON.stringify(text) + ")", 10000);
   }
   async function openHistory(cdp) {
@@ -6736,12 +6746,6 @@ function questionsAsked(app) {
   return out;
 }
 
-function editLastCell(cdp, marker) {
-  return evalPage(cdp, "(function(){ var cells = document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]'); " +
-    "var cell = cells[cells.length - 1]; if (!cell) return false; cell.textContent = " + JSON.stringify(marker) + "; " +
-    "cell.dispatchEvent(new Event('input', { bubbles: true })); return true; })()", { awaitPromise: false });
-}
-
 async function caseTabEditedDuringCloseCheck(target, fixturesDir, how) {
   const leave = how === "quit";
   const tag = target.name + " close check: a tab edited while a " + how + " waits for a kept copy is asked about again, and " +
@@ -6846,11 +6850,7 @@ async function caseDraftCrashMidWrite(target) {
     const gen1 = fs.existsSync(tabDir) ? fs.readdirSync(tabDir) : [];
     record(tag + ": the first write lands normally", gen1.indexOf("current.draft") !== -1, JSON.stringify(gen1));
 
-    await evalPage(cdp,
-      "(function(){ var cells = document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]'); " +
-      "var cell = cells[cells.length - 1]; cell.textContent = " + JSON.stringify(markerGen2) + "; " +
-      "cell.dispatchEvent(new Event('input', { bubbles: true })); return true; })()",
-      { awaitPromise: false });
+    await editLastCell(cdp, markerGen2);
     await fireEval(cdp, "window.__desktopTest.drafts.flushNow()", { awaitPromise: false });
 
     const exited = await waitForExit(app.proc, 30000);
@@ -6887,11 +6887,7 @@ async function caseDraftCorrupt(target) {
 
     await addMarkerRow(cdp, "MARKER-CORRUPT-1");
     await flushDraft(cdp);
-    await evalPage(cdp,
-      "(function(){ var cells = document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]'); " +
-      "var cell = cells[cells.length - 1]; cell.textContent = 'MARKER-CORRUPT-2'; " +
-      "cell.dispatchEvent(new Event('input', { bubbles: true })); return true; })()",
-      { awaitPromise: false });
+    await editLastCell(cdp, "MARKER-CORRUPT-2");
     await flushDraft(cdp);
 
     await crashApp(app);

@@ -264,6 +264,12 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
         if (outcome === "applied") publish();
         return outcome;
       },
+      fillGallery: change => {
+        if (!commandSession || commandSession.admit()) return false;
+        const filled = writes.fillGallery(change);
+        if (filled) publish();
+        return filled;
+      },
       clearUndo: writes.clearUndo
     } : {}),
     replica: publication.replica,
