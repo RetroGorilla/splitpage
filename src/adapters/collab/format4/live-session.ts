@@ -32,7 +32,7 @@ import type { SessionEdits, NativeSessionOptions, NativeSessionSource } from "..
 import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot, encodeNativeEditStamp, writeNativeEditStamp } from "../native/text-commands.ts";
 import type { NativeTextRange, NativeEditStamp } from "../native/text-commands.ts";
 import { openEditingUndo } from "../native/undo-commands.ts";
-import { encodeNativeValue, mintNativeId, nativeFieldKey } from "../native/values.ts";
+import { encodeNativeValue, mintNativeId } from "../native/values.ts";
 import type { NativeWriterEdit } from "../native/writer-edit.ts";
 import { allocate, beforeBlock, createHeading, joinBeats, moveBlocks, removeHeading, splitBeat } from "./commands.ts";
 import { startFormat4Document } from "./convert.ts";
@@ -292,24 +292,22 @@ function standaloneWrites(script: LiveScript) {
           const row = rows.get(id);
           if (row) roots.edited.set(id, encodeNativeValue({ updatedAt: row.updatedAt, updatedBy: row.updatedBy }));
         }
+        const oldShots = new Map(before.brollShots.map(shot => [shot.id, shot]));
         for (const old of before.productionTags) {
           if (!old?.id) continue;
           const tag = tags.get(old.id);
           const record = roots.tags.get(old.id);
           if (!tag) record?.set("removed", true);
-          else if (record) {
-            for (const key of ["name", "owner", "notes", "status"] as const) {
-              if (old[key] !== tag[key]) record.set(nativeFieldKey(key), encodeNativeValue(tag[key]));
-            }
-          } else if (old.name !== tag.name || old.owner !== tag.owner || old.notes !== tag.notes || old.status !== tag.status) {
-            addTagRecord(roots, tag, next.productionTags.indexOf(tag), new Y.Map());
+          else if (old.name !== tag.name || old.owner !== tag.owner || old.notes !== tag.notes || old.status !== tag.status) {
+            if (record) updateTagRecord(roots, tag);
+            else addTagRecord(roots, tag, next.productionTags.indexOf(tag), new Y.Map());
           }
         }
-        next.brollShots.forEach((shot, index) => {
-          if (shot.props !== before.brollShots[index]?.props) {
+        for (const shot of next.brollShots) {
+          if (shot.props !== oldShots.get(shot.id)?.props) {
             roots.shots.get(shot.id)?.set(NATIVE_SHOT_PROPS, newNativeShotProps(normalizeBrollProps(shot.props, [])));
           }
-        });
+        }
       });
       return written;
     },

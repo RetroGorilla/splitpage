@@ -72,6 +72,7 @@ interface Running {
 
 export interface SharedEditorBackend {
   readonly importRows?: (command: Command, capability: CapabilityPort) => CommandOutcome;
+  readonly renameTag?: (command: Command, capability: CapabilityPort) => CommandOutcome;
   readonly stampStandalone?: (task: Stamp) => CommandOutcome;
   readonly setFileTitle?: (naming: FileTitleChange) => boolean;
   readonly relinkVideoPaths?: (links: readonly BundledPathLink[]) => "applied" | "unchanged" | "refused";

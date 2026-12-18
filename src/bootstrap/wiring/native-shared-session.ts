@@ -3,6 +3,7 @@ import type { Format4StandaloneWrites } from "../../adapters/collab/format4/live
 import { openFormat4LiveSession } from "../../adapters/collab/format4/live-session.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativeJoinedRowPaint } from "../../adapters/collab/native/reader.ts";
+import type { CommandOutcome } from "../../application/session/document-session.ts";
 import type { ReplicaOrigin, ReplicaPort } from "../../application/session/shared-session.ts";
 import { WHOLE_PROJECTION } from "../../application/session/shared-session.ts";
 import { changesBetween } from "../../application/session/projection-changes.ts";
@@ -203,7 +204,9 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     const recovered = openNativeSession({ kind: "state", state: terminal }, options);
     try { return enterSharedDocument(recovered.document()); } finally { recovered.close(); }
   };
-  const standaloneCommand: ReplicaPort["renameStandaloneTag"] = (command, capability) => {
+  function standaloneCommand(command: Parameters<NonNullable<SharedEditorBackend["importRows"]>>[0],
+    capability: Parameters<NonNullable<SharedEditorBackend["importRows"]>>[1],
+    apply: (plan: Exclude<ReturnType<typeof command.plan>, null | { readonly refused: string }>) => { readonly kind: "written" } | { readonly kind: "unchanged" } | { readonly kind: "refused"; readonly reason: string }): CommandOutcome {
     if (!writes) return { kind: "rejected", reason: UNSUPPORTED };
     if (!commandSession) return { kind: "rejected", reason: "no-document" };
     const refusal = commandSession.admit();
@@ -217,20 +220,21 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       const plan = command.plan(enterSharedDocument(native.document()), capability);
       if (!plan) return { kind: "noop" };
       if ("refused" in plan) return commandSession.refuse(plan.refused);
-      const result = command.name === "rename-tag" ? writes.renameTag(plan, scriptCellOf) : writes.importRows(plan, scriptCellOf, (next, rows) => {
-        const ids = new Set(rows.map(row => row.id));
-        const shots = planBrollRecords(next, textPorts.productionReaders, randomIds, textPorts.htmlToPlainText, id => ids.has(id));
-        if (hasBrollRecordWork(shots)) applyBrollRecords(next.brollShots, shots);
-      });
+      const result = apply(plan);
       if (result.kind === "refused") return commandSession.refuse(result.reason);
       if (result.kind === "unchanged") return { kind: "noop" };
       publish();
       return { kind: "applied", generation: commandSession.generation(), changes: plan.changes };
     } catch (error) { return { kind: "failed", error }; }
-  };
+  }
   const backend: SharedEditorBackend = {
     ...(writes && mode === "standalone" ? {
-      importRows: standaloneCommand,
+      importRows: (command, capability) => standaloneCommand(command, capability, plan => writes.importRows(plan, scriptCellOf, (next, rows) => {
+        const ids = new Set(rows.map(row => row.id));
+        const shots = planBrollRecords(next, textPorts.productionReaders, randomIds, textPorts.htmlToPlainText, id => ids.has(id));
+        if (hasBrollRecordWork(shots)) applyBrollRecords(next.brollShots, shots);
+      })),
+      renameTag: (command, capability) => standaloneCommand(command, capability, plan => writes.renameTag(plan, scriptCellOf)),
       stampStandalone: task => {
         try {
           if (!commandSession) return { kind: "rejected", reason: "no-document" };
@@ -259,7 +263,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       },
       clearUndo: writes.clearUndo
     } : {}),
-    replica: writes && mode === "standalone" ? { ...publication.replica, renameStandaloneTag: standaloneCommand } : publication.replica,
+    replica: publication.replica,
     unsupportedCommands: UNSUPPORTED,
     nativeRecords: records,
     nativeFind: createNativeEditorFind({ native, session: () => commandSession, input: () => input, editAttribution, publish, report: ports.report }),

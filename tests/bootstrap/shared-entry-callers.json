@@ -180,7 +180,7 @@
       "kind": "bookkeeping",
       "count": 1
     },
-    "bootstrap/wiring/native-shared-session.ts#importRows:capability.edit": {
+    "bootstrap/wiring/native-shared-session.ts#standaloneCommand:capability.edit": {
       "kind": "bookkeeping",
       "count": 1
     },

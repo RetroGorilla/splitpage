@@ -89,6 +89,9 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
           if (backend.importRows && (command.name === "import-append-rows" || command.name === "import-replace-rows")) {
             return backend.importRows(command, owner.capability);
           }
+          if (backend.renameTag && command.name === "rename-tag") {
+            return backend.renameTag(command, owner.capability);
+          }
           return route && command.structure ? route(command.structure) : shared.run(command);
         },
         suspendInput: () => {
