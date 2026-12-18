@@ -269,6 +269,10 @@ click .sheet-add-path
 type edit/graphics.mov
 click tr[data-key="vfx lower third"] .sheet-item-name
 wait !!document.querySelector('#workspace .sheet-insp')
+expect document.querySelector('#workspace .beat-head').textContent === 'Beat B.1' && document.querySelector('#workspace [data-beat-col="visual"] .beat-col-text').textContent === 'Interview, two shot. lower third gulls'
+expect document.querySelector('#workspace [data-beat-col="audio"] .beat-col-text').textContent === 'Mara has mended nets on this quay for thirty years.'
+click #workspace .beat-preview .tag-sample
+expect __ws() && !__shown('production-panel') && !!document.querySelector('#workspace .beat-preview')
 expect document.querySelector('.sheet-add-name').value === 'New lower third' && document.querySelector('.sheet-add-path').value === 'edit/graphics.mov'
 click #workspace [data-add="cancel"]
 key ctrl KeyF

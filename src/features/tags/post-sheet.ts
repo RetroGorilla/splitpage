@@ -44,7 +44,8 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
   const nav = {
     rerender: () => { lastCtx?.render(); },
     reopen: (key: string) => { lastCtx?.openInspector(key); },
-    close: () => { lastCtx?.closeInspector(); }
+    close: () => { lastCtx?.closeInspector(); },
+    scope: () => lastCtx?.scope ?? null
   };
   const inspector = createTagSheetInspector(ports, nav);
   const isPost = inCategories(POST_CATEGORIES);

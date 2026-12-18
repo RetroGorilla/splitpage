@@ -693,6 +693,20 @@
   .tag-insp .insp-rename input, .tag-insp .path-row input { flex: 1; min-width: 0; }
   .tag-insp .fld { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .tag-insp .fld-lbl { color: var(--text-dim); font: 600 12px var(--font-body); }
+  .tag-insp .beat-head { display: flex; min-height: 24px; align-items: center; justify-content: space-between; gap: 8px; }
+  .tag-insp .beat-steps { display: flex; align-items: center; gap: 4px; color: var(--text-faint); font: 500 12px var(--font-body); font-variant-numeric: tabular-nums; }
+  .tag-insp .beat-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+  .tag-insp .beat-col { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 11px 11px; }
+  .tag-insp .beat-col + .beat-col { border-left: 1px solid var(--border); }
+  .tag-insp .beat-col-lbl { color: var(--visual); font: 600 11.5px var(--font-body); }
+  .tag-insp [data-beat-col="audio"] .beat-col-lbl { color: var(--audio); }
+  .tag-insp .beat-col-text { color: var(--text); font: 400 13.5px/1.5 var(--font-script); overflow-wrap: anywhere; white-space: pre-wrap; }
+  .tag-insp .beat-col-text img { display: block; max-width: 100%; height: auto; margin-top: 6px; border-radius: 5px; }
+  .tag-insp .beat-col-text .stage-dir { color: var(--text-faint); font-style: italic; }
+  .tag-insp .beat-col-text .stage-dir::before { content: "("; }
+  .tag-insp .beat-col-text .stage-dir::after { content: ")"; }
+  .tag-insp .beat-col-text .audio-cue { color: var(--tag-sound); font-size: .9em; }
+  .tag-insp .beat-col-none { color: var(--text-faint); }
   .tag-insp textarea[data-field="notes"] { min-height: 72px; resize: vertical; }
   .tag-insp .st-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px; border-radius: 8px; background: var(--surface-2); }
   .tag-insp .st-seg button {

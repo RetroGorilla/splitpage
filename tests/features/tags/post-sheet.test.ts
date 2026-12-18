@@ -71,6 +71,47 @@ test("path cells open links in the browser and local paths in the file manager w
   set.dispose();
 });
 
+test("the inspector shows the item's beat with its Visual and Audio text", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  const all = byId("all");
+  all.render(h.list, h.ctx);
+  const column = (kind: string) => h.inspectorHost.querySelector('[data-beat-col="' + kind + '"] .beat-col-text');
+  all.inspectItem?.(h.inspectorHost, "vfx explosion");
+  assert.equal(h.inspectorHost.querySelector(".beat-head")?.textContent, "Beat A.3");
+  assert.equal(column("visual")?.textContent, "Explosion Drone");
+  assert.equal(column("audio")?.textContent, "Three");
+  assert.equal(h.inspectorHost.querySelectorAll(".tag-sample").length, 2);
+  assert.equal(h.inspectorHost.querySelector(".tag-anchor"), null);
+  all.inspectItem?.(h.inspectorHost, "vfx title card");
+  assert.equal(h.inspectorHost.querySelector(".beat-preview"), null);
+  set.dispose();
+});
+
+test("an item in several beats steps through them, and a beat filter picks the beat shown", () => {
+  const h = sheetFixture();
+  const explosion = h.doc.rows[2]?.visualText;
+  const doc = { ...h.doc, rows: h.doc.rows.map(row => row.id === "r1" && explosion !== undefined ? { ...row, visualText: explosion } : row) };
+  const set = createPostSheetViews({ ...h.ports, document: { ...h.ports.document, current: () => doc } });
+  const all = set.views[0];
+  assert.ok(all);
+  const head = () => h.inspectorHost.querySelector(".beat-head")?.textContent;
+  const audio = () => h.inspectorHost.querySelector('[data-beat-col="audio"] .beat-col-text')?.textContent;
+  all.render(h.list, h.ctx);
+  all.inspectItem?.(h.inspectorHost, "vfx explosion");
+  assert.deepEqual([head(), audio()], ["Beat A.1‹1 of 2›", "One"]);
+  click(h.inspectorHost.querySelector('[data-act="beat-next"]'));
+  assert.deepEqual([head(), audio()], ["Beat A.3‹2 of 2›", "Three"]);
+  all.refreshInspector?.(h.inspectorHost, "vfx explosion");
+  assert.equal(audio(), "Three");
+  click(h.inspectorHost.querySelector('[data-act="beat-next"]'));
+  assert.equal(audio(), "One");
+  h.shell.scope = beatScope("Beat A.3", "r3");
+  all.refreshInspector?.(h.inspectorHost, "vfx explosion");
+  assert.deepEqual([head(), audio()], ["Beat A.3", "Three"]);
+  set.dispose();
+});
+
 test("the inspector path field writes live, syncs the table cell and routes Open by kind", () => {
   const h = sheetFixture();
   const { set, byId } = views(h);

@@ -81,7 +81,7 @@ export function sheetFixture(options: { canPick?: boolean; picked?: string | nul
       openItem: id => { calls.push(["open-item", id]); },
       script: () => { calls.push(["script"]); }
     },
-    text: { productionReaders: migration.ports.readers },
+    text: { productionReaders: migration.ports.readers, scriptCellOf: html => migration.ports.readers.cellOf(String(html ?? "")) },
     columns,
     writers,
     beats: { reveal: id => { calls.push(["jump", id]); } },
