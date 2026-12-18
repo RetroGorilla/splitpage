@@ -255,17 +255,24 @@ export function mountWriterRuntimeFeature() {
             newCommentId: () => randomIds.id("c"),
             openComment: at => { actions.invoke("comment-on-selection", "button", at); }
           });
-          const binding = bindNativeWriterPaint(root);
+          let binding = bindNativeWriterPaint(root);
+          nativePaint.binding = binding;
+          const rebind = () => {
+            binding?.dispose();
+            binding = bindNativeWriterPaint(root);
+            nativePaint.binding = binding;
+          };
+          activeWriterRebind = rebind;
           const dispose = () => {
             if (flow.dispose() === false) return false;
+            if (activeWriterRebind === rebind) activeWriterRebind = null;
             stopNativeCaretWait("writer");
             binding?.dispose();
             return true;
           };
           if (!binding) return { ...flow, dispose };
-          nativePaint.binding = binding;
-          return { ...flow, settle: () => binding.settle() && flow.settle?.() !== false, finish: () => {
-            binding.finish();
+          return { ...flow, settle: () => (binding?.settle() ?? true) && flow.settle?.() !== false, finish: () => {
+            binding?.finish();
             return flow.finish();
           }, dispose };
         }
@@ -320,6 +327,11 @@ interface WriterScreenPaint {
 
 let screenWriterPaint: WriterScreenPaint | null = null;
 let shownWriterPublish = false;
+let activeWriterRebind: (() => void) | null = null;
+
+export function rebindNativeWriterPaint(): void {
+  activeWriterRebind?.();
+}
 
 export function whileWriterShown<T>(run: () => T): T {
   const outer = shownWriterPublish;

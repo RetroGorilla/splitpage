@@ -20,3 +20,13 @@ export function settleBeforeCapture(): void {
   writerControls()?.writerFlowControl()?.settle?.();
   undoOwner().flush();
 }
+
+export function settleBeforeHandoff(): void {
+  if (projectedSession()) {
+    const backend = activeBackend();
+    const refused = backend?.flushForCapture ? backend.flushForCapture() : backend?.settle(false) ?? null;
+    if (refused) throw new Error(refused);
+    return;
+  }
+  settleBeforeCapture();
+}

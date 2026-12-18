@@ -1,4 +1,4 @@
-import { settleBeforeCapture } from "./settle-document-input.ts";
+import { settleBeforeHandoff } from "./settle-document-input.ts";
 import { mintDocId } from "../../adapters/identity/ids.ts";
 import { startupReady } from "../../application/startup-signal.ts";
 import { migrateRows } from "../document-ports.ts";
@@ -92,7 +92,7 @@ function startSharedEntry(onLeft: () => void) {
       const entering: SharedSwitchPorts = {
         refusal, commandRefused: sharedCommandRefusalNotice(notices),
         ...(handoff && { ownsEntry: handoff.owns }),
-        settle: settleBeforeCapture,
+        settle: settleBeforeHandoff,
         prepare: () => keepDraftBeforeEntry(refusal),
         detach: () => {
           const draft = draftSource.detachSource();

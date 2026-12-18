@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import { Doc } from "yjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
-import { assertFormat4Editing, assertLegacyEditing, compose, openSolo, splitCell, textOf, typeAt } from "./_solo-format4.mjs";
+import { assertFormat4Editing, assertLegacyEditing, compose, openSolo, splitCell, standaloneCapabilities, textOf, typeAt } from "./_solo-format4.mjs";
 import { makeDesktopHandle } from "../adapters/desktop/desktop-handle.ts";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
 import { changeSet } from "../application/session/change-set.ts";
@@ -23,6 +23,7 @@ import { mountSharedSessionFeature, stopSharedSessionFeature } from "../bootstra
 import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { documentTransitions, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
+import { writerControls } from "../bootstrap/wiring/writer.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -351,20 +352,119 @@ test("sharing during an IME composition on solo Format 4 refuses with buffer-com
   openSolo(t, source());
   keepDrafts(t);
   const cell = splitCell();
-  compose(cell, "!");
+  const finish = compose(cell, "!");
   assert.deepEqual(await window.__sharedTest.enter(), { ok: false, reason: "buffer-composition" });
   assert.equal(sharedSession(), false);
   assert.equal(projectedSession(), true);
-  cell.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true, data: "!" }));
+  finish();
   settleBeforeCapture();
   assert.equal(textOf(), "Hello!");
 });
 
-test("a failed share whose solo input release throws re-binds the solo Format 4 input", async t => {
+test("sharing refuses with buffer-composition when composition starts during the async draft flush", async t => {
+  openSolo(t, source());
+  let releaseDraft;
+  const draftStarted = new Promise(resolve => {
+    useDesktopForTest({
+      writeDraft: payload => {
+        resolve();
+        return new Promise(done => { releaseDraft = () => done({ ok: true, seq: payload.seq }); });
+      },
+      discardDraft: async () => ({ ok: true }),
+      setDocumentState: () => {}, draftRestoreDone: () => {}, openFileDialog: async () => null, listRecents: async () => []
+    });
+  });
+  t.after(async () => {
+    releaseDraft?.();
+    try { await flushDraftNow(); } finally { restoreDesktop(); }
+  });
+  typeAt(splitCell(), 5, "x");
+  settleBeforeCapture();
+  const entering = window.__sharedTest.enter();
+  await draftStarted;
+  const finish = compose(splitCell(), "!");
+  releaseDraft();
+  assert.deepEqual(await entering, { ok: false, reason: "buffer-composition" });
+  assert.equal(sharedSession(), false);
+  finish();
+  settleBeforeCapture();
+  assert.equal(textOf(), "Hellox!");
+});
+
+test("sharing refuses with buffer-composition during Writer heading or empty-Writer composition", async t => {
+  openSolo(t, { title: "Solo", rows: [{ id: "r1", audioText: "Hello", visualText: "" }], sections: [{ id: "s1", name: "Intro", firstSceneId: "r1" }] });
+  keepDrafts(t);
+  writerControls().openWriter();
+  const heading = document.querySelector('#writer-doc .wr-heading[data-scene="s1"]');
+  assert.ok(heading);
+  const finishHeading = compose(heading, "!");
+  assert.deepEqual(await window.__sharedTest.enter(), { ok: false, reason: "buffer-composition" });
+  finishHeading();
+  writerControls().closeWriter();
+
+  openSolo(t, { title: "Solo", rows: [] });
+  keepDrafts(t);
+  writerControls().openWriter();
+  const emptyInput = document.querySelector(".empty-script-input");
+  assert.ok(emptyInput);
+  emptyInput.focus();
+  emptyInput.dispatchEvent(new window.CompositionEvent("compositionstart", { bubbles: true, cancelable: true, data: "" }));
+  assert.deepEqual(await window.__sharedTest.enter(), { ok: false, reason: "buffer-composition" });
+  emptyInput.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true, data: "" }));
+});
+
+test("a failed share whose solo input release throws before listener removal still removes old handlers and re-binds cleanly", async t => {
   openSolo(t, source());
   keepDrafts(t);
   t.mock.method(console, "error", () => {});
   t.mock.method(notices, "show", () => {});
+  const remove = window.removeEventListener.bind(window);
+  let failedOnce = false;
+  t.mock.method(window, "removeEventListener", (type, listener, options) => {
+    if (!failedOnce && type === "pagehide") {
+      failedOnce = true;
+      throw new Error("pagehide removal failed");
+    }
+    return remove(type, listener, options);
+  });
+  assert.deepEqual(await window.__sharedTest.enter(), { ok: false, reason: "enter-failed" });
+  assert.equal(sharedSession(), false);
+  assert.equal(projectedSession(), true);
+  typeAt(splitCell(), 0, "Z");
+  settleBeforeCapture();
+  assert.equal(textOf(), "ZHello");
+});
+
+test("a failed share with paused editing refuses before suspending input and never discards the pending draft", async t => {
+  let allowed = true;
+  openSolo(t, source(), { capability: standaloneCapabilities(() => allowed ? { allowed: true } : { allowed: false, reason: "paused" }) });
+  keepDrafts(t);
+  t.mock.method(console, "error", () => {});
+  t.mock.method(notices, "show", () => {});
+  typeAt(splitCell(), 5, "x");
+  allowed = false;
+  settleBeforeCapture();
+  assert.equal(splitCell().textContent, "Hellox");
+  const rows = document.getElementById("rows"), remove = rows.removeAttribute.bind(rows);
+  let suspended = false;
+  t.mock.method(rows, "removeAttribute", name => {
+    if (name === "data-native-shared-input") suspended = true;
+    return remove(name);
+  });
+  assert.deepEqual(await window.__sharedTest.enter(), { ok: false, reason: "enter-failed" });
+  assert.equal(suspended, false);
+  assert.equal(sharedSession(), false);
+  assert.equal(projectedSession(), true);
+  assert.equal(splitCell().textContent, "Hellox");
+});
+
+test("re-binding after a failed suspension keeps an open empty Writer bound and able to type the first beat", async t => {
+  openSolo(t, { title: "Solo", rows: [] });
+  keepDrafts(t);
+  t.mock.method(console, "error", () => {});
+  t.mock.method(notices, "show", () => {});
+  writerControls().openWriter();
+  assert.ok(document.querySelector(".empty-script-input"));
   const rows = document.getElementById("rows"), remove = rows.removeAttribute.bind(rows);
   let failedOnce = false;
   t.mock.method(rows, "removeAttribute", name => {
@@ -375,11 +475,14 @@ test("a failed share whose solo input release throws re-binds the solo Format 4 
     return remove(name);
   });
   assert.deepEqual(await window.__sharedTest.enter(), { ok: false, reason: "enter-failed" });
-  assert.equal(sharedSession(), false);
-  assert.equal(projectedSession(), true);
-  typeAt(splitCell(), 0, "Z");
+  const emptyInput = document.querySelector(".empty-script-input");
+  assert.ok(emptyInput);
+  emptyInput.focus();
+  emptyInput.value = "First beat";
+  emptyInput.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "First beat" }));
   settleBeforeCapture();
-  assert.equal(textOf(), "ZHello");
+  assert.equal(currentDocument().rows.length, 1);
+  assert.equal(currentDocument().rows[0].audioText, "First beat");
 });
 
 for (const format4 of [true, false]) {
@@ -389,7 +492,33 @@ for (const format4 of [true, false]) {
     assert.equal(splitCell().textContent, "Hello!");
     setSoloFormat4Enabled(format4);
     adoptReplacement(migrateRows(source()));
+    assert.equal(projectedSession(), format4);
     assert.equal(textOf(), "Hello");
     assert.equal(splitCell().textContent, "Hello");
+    if (format4) assertFormat4Editing(settleBeforeCapture);
+    else assertLegacyEditing();
   });
+}
+
+for (const titleId of ["doc-title", "writer-title"]) {
+  for (const format4 of [true, false]) {
+    test(`replacing a solo Format 4 script during ${titleId} composition clears abandoned title text on ${format4 ? "Format 4" : "legacy"}`, t => {
+      openSolo(t, source());
+      if (titleId === "writer-title") writerControls().openWriter();
+      const input = document.getElementById(titleId);
+      assert.ok(input);
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      input.dispatchEvent(new window.CompositionEvent("compositionstart", { bubbles: true, cancelable: true, data: "" }));
+      input.dispatchEvent(new window.CompositionEvent("compositionupdate", { bubbles: true, data: "!" }));
+      input.value = "Solo!";
+      input.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertCompositionText", isComposing: true, data: "!" }));
+      assert.equal(input.value, "Solo!");
+      setSoloFormat4Enabled(format4);
+      adoptReplacement(migrateRows(source()));
+      assert.equal(projectedSession(), format4);
+      assert.equal(currentDocument().title, "Solo");
+      assert.equal(input.value, "Solo");
+    });
+  }
 }

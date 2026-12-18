@@ -13,6 +13,7 @@ import { notices } from "./ports/effects.ts";
 import { openingStatus } from "./ports/transitions.ts";
 import { sharedCommandRefusalNotice } from "./ports/shared-command-notices.ts";
 import { getEditorName } from "./preferences-owner.ts";
+import { rebindNativeWriterPaint } from "./writer.ts";
 
 let override: boolean | null = null;
 
@@ -85,12 +86,13 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
           bound = false;
           try { backend.unbind(); } catch (error) {
             bound = true;
-            try { backend.bind(session); } catch (rebindError) { ports.report(rebindError); }
+            try { backend.bind(session); rebindNativeWriterPaint(); } catch (rebindError) { ports.report(rebindError); }
             throw error;
           }
           return () => {
             bound = true;
             backend.bind(session);
+            rebindNativeWriterPaint();
           };
         },
         dispose: () => { try { release(); } finally { shared.dispose(); } }

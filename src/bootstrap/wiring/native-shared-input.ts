@@ -2701,6 +2701,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   function intercept(event: Event, remappedTarget?: WriterHeadingTarget | null): void {
+    if (!active) return;
     const target = event.target instanceof Element ? event.target : null;
     if (event.type === "drop" && target?.closest("#rows .row") && rowDrag().dragging()) return;
     const button = event.type === "click" ? target?.closest("#rows .mini-toolbar button[data-cmd], #writer .wr-fmt[data-cmd]") ?? null : null;
@@ -3352,26 +3353,45 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   let stopUnload: (() => void) | undefined;
   const dispose = (): void => {
     active = false;
-    clearTimeout(timer);
-    clearTitleTrack();
-    if (draft?.cell && draft.field !== "title") invalidateRowPaint(draft.cell);
-    draft?.compositionCaret?.dispose();
-    draft?.paint?.dispose();
+    let firstError: unknown;
+    let hasError = false;
+    const run = (step: () => void): void => {
+      try { step(); } catch (error) {
+        if (!hasError) { firstError = error; hasError = true; }
+      }
+    };
+    const dirty = draft;
     draft = null;
-    forgetEmptiedHeadings();
-    stopWriterPaint?.();
-    if (currentWhoList()?.isOpen()) currentWhoList()?.cancel();
-    typedTag.cancel();
-    if (tagGhost && visualTextSurface.cellAt(tagGhost.cellEl)) hideTagGhost();
-    closeTagField(false);
-    closeLink?.();
-    stopPaint();
-    stopSize();
-    stopUnload?.();
-    window.removeEventListener("pagehide", pageHide);
-    document.removeEventListener("visibilitychange", visibility);
-    for (const type of EVENTS) window.removeEventListener(type, intercept, true);
-    rows?.removeAttribute("data-native-shared-input");
+    const steps: (() => void)[] = [
+      () => { clearTimeout(timer); },
+      () => { clearTitleTrack(); },
+      () => {
+        if (!dirty?.cell) return;
+        if (dirty.field === "title" && dirty.cell instanceof HTMLInputElement) {
+          dirty.cell.value = native.isClosingOrClosed() ? "" : native.document().title;
+        } else if (dirty.field !== "title") {
+          invalidateRowPaint(dirty.cell);
+        }
+      },
+      () => { dirty?.compositionCaret?.dispose(); },
+      () => { dirty?.paint?.dispose(); },
+      () => { forgetEmptiedHeadings(); },
+      () => { stopWriterPaint?.(); },
+      () => { if (currentWhoList()?.isOpen()) currentWhoList()?.cancel(); },
+      () => { typedTag.cancel(); },
+      () => { if (tagGhost && visualTextSurface.cellAt(tagGhost.cellEl)) hideTagGhost(); },
+      () => { closeTagField(false); },
+      () => { closeLink?.(); },
+      () => { stopPaint(); },
+      () => { stopSize(); },
+      () => { stopUnload?.(); },
+      () => { window.removeEventListener("pagehide", pageHide); },
+      () => { document.removeEventListener("visibilitychange", visibility); },
+      ...EVENTS.map(type => () => { window.removeEventListener(type, intercept, true); }),
+      () => { rows?.removeAttribute("data-native-shared-input"); }
+    ];
+    for (const step of steps) run(step);
+    if (hasError) throw firstError;
   };
   try {
     stopUnload = guardUnload(window, () => !!finish());
