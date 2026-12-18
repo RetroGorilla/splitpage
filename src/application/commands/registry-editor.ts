@@ -50,5 +50,6 @@ interface RegistryCreation {
 }
 
 export interface EditorRegistryCommands extends SharedRecordCommands {
+  readonly standalone?: () => boolean;
   readonly native?: () => RegistryEditor | null;
 }

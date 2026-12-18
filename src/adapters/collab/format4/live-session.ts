@@ -1,6 +1,9 @@
 import * as Y from "yjs";
 import { joinGeneration } from "../../../../shared/collaboration-schema.ts";
 import { scenesInOrder, sceneBeforeBeat } from "../../../core/document/scenes.ts";
+import { planStandaloneTagText } from "../native/tag-rename-text.ts";
+import { normalizeBrollProps } from "../../../core/document/broll.ts";
+import { NATIVE_SHOT_PROPS, newNativeShotProps } from "../native/shot-props.ts";
 import { nativeCellView, nativeStoredOffset } from "../native/inline.ts";
 import { rowSlots, pathVideoLinks } from "../../../core/document/gallery.ts";
 import type { BundledPathLink } from "../../../core/document/gallery.ts";
@@ -29,7 +32,7 @@ import type { SessionEdits, NativeSessionOptions, NativeSessionSource } from "..
 import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot, encodeNativeEditStamp, writeNativeEditStamp } from "../native/text-commands.ts";
 import type { NativeTextRange, NativeEditStamp } from "../native/text-commands.ts";
 import { openEditingUndo } from "../native/undo-commands.ts";
-import { encodeNativeValue, mintNativeId } from "../native/values.ts";
+import { encodeNativeValue, mintNativeId, nativeFieldKey } from "../native/values.ts";
 import type { NativeWriterEdit } from "../native/writer-edit.ts";
 import { allocate, beforeBlock, createHeading, joinBeats, moveBlocks, removeHeading, splitBeat } from "./commands.ts";
 import { startFormat4Document } from "./convert.ts";
@@ -262,6 +265,54 @@ function standaloneWrites(script: LiveScript) {
   };
   const snapshot = () => enterSharedDocument(JSON.parse(JSON.stringify(script.reader.document())));
   return {
+    undoDepth: () => undoManager.undoStack.length,
+    renameTag(plan: Plan, cells: (html: string) => readonly Run[]) {
+      const blocked = available(script);
+      if (blocked) return blocked;
+      const before = script.reader.document(), next = tagCopy();
+      next.rows = before.rows.map(row => ({ ...row }));
+      next.brollShots = before.brollShots.map(shot => ({ ...shot }));
+      plan.apply(next);
+      const rows = new Map(next.rows.map(row => [row.id, row]));
+      const changes = plan.changes.cells.flatMap(({ rowId, field }) => {
+        const row = rowId && rows.get(rowId);
+        return row && (field === "audioText" || field === "visualText")
+          ? [{ row: row.id, visual: field === "visualText", runs: cells(row[field] ?? "") }] : [];
+      });
+      const writes = planStandaloneTagText(script, changes);
+      if (typeof writes === "string") return refused(writes);
+      const tags = new Map(next.productionTags.flatMap(tag => tag?.id ? [[tag.id, tag] as const] : []));
+      structure(engine, () => {
+        for (const change of changes) {
+          const entry = engine.untouched.get((change.visual ? "visualText" : "audioText") + change.row);
+          if (entry) entry.keepForUndo = true;
+        }
+        for (const write of writes) write();
+        for (const id of new Set(changes.map(change => change.row))) {
+          const row = rows.get(id);
+          if (row) roots.edited.set(id, encodeNativeValue({ updatedAt: row.updatedAt, updatedBy: row.updatedBy }));
+        }
+        for (const old of before.productionTags) {
+          if (!old?.id) continue;
+          const tag = tags.get(old.id);
+          const record = roots.tags.get(old.id);
+          if (!tag) record?.set("removed", true);
+          else if (record) {
+            for (const key of ["name", "owner", "notes", "status"] as const) {
+              if (old[key] !== tag[key]) record.set(nativeFieldKey(key), encodeNativeValue(tag[key]));
+            }
+          } else if (old.name !== tag.name || old.owner !== tag.owner || old.notes !== tag.notes || old.status !== tag.status) {
+            addTagRecord(roots, tag, next.productionTags.indexOf(tag), new Y.Map());
+          }
+        }
+        next.brollShots.forEach((shot, index) => {
+          if (shot.props !== before.brollShots[index]?.props) {
+            roots.shots.get(shot.id)?.set(NATIVE_SHOT_PROPS, newNativeShotProps(normalizeBrollProps(shot.props, [])));
+          }
+        });
+      });
+      return written;
+    },
     importRows(plan: Plan, cells: (html: string) => readonly Run[], reconcile?: (next: ValidatedDocument, rows: readonly DocumentRow[]) => void) {
       const blocked = available(script);
       if (blocked) return blocked;

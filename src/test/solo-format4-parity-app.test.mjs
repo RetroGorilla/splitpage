@@ -46,7 +46,7 @@ const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const $ = selector => { const found = document.querySelector(selector); assert.ok(found, selector); return found; };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const ref = letter => ({ sha256: letter.repeat(64), width: 10, height: 10, mime: "image/png" });
-const tagged = (cat, name) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}" contenteditable="false">${name}</span>`;
+const tagged = (cat, name, words = name) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}" contenteditable="false">${words}</span>`;
 
 const SOURCE = {
   schema: 5, title: "Harbour", paragraphsDecided: true, wordsPerMinute: 150,
@@ -426,6 +426,98 @@ for (const [name, path] of Object.entries(PATHS)) test("solo Format 4 parity: " 
     back.productionTags = solo.before.productionTags;
   }
   assert.deepEqual(back, solo.before, "one Undo takes the whole edit back");
+});
+
+test("solo Format 4 renames marked mentions in both columns and preserves case-only and sound words", async t => {
+  const source = structuredClone(SOURCE);
+  source.rows[0].audioText = '<span class="cmt-anchor" data-cmt="c1">Take ' + tagged("prop", "Mug", "<strong>the cup</strong>") + " now</span>";
+  source.rows[1].audioText = tagged("sound", "Rain", "soft tapping");
+  source.productionTags.push({ id: "t_rain", cat: "sound", name: "Rain" });
+  openSolo(t, source);
+  const route = sharedUndoRoute(), before = shape();
+  saveTagRename("prop mug", "MUG");
+  await settled();
+  assert.match(textOf(), /data-tag-name="MUG"[^>]*><strong>the cup<\/strong>/);
+  assert.equal(route.actions.undo().ok, true);
+  await settled();
+  assert.deepEqual(shape(), before);
+  saveTagRename("prop mug", "Glass");
+  await settled();
+  assert.equal(textOf(), source.rows[0].audioText.replace("Mug", "Glass").replace("the cup", "Glass"));
+  assert.equal(textOf("r2", "visualText"), "Close on " + tagged("prop", "Glass"));
+  assert.equal(currentDocument().comments[0].anchorId, "c1");
+  const changed = shape();
+  saveTagRename("sound rain", "Storm");
+  await settled();
+  assert.equal(textOf("r2"), source.rows[1].audioText.replace("Rain", "Storm"));
+  assert.equal(currentDocument().productionTags.find(tag => tag.id === "t_rain").name, "Storm");
+  assert.equal(route.actions.undo().ok, true);
+  await settled();
+  assert.deepEqual(shape(), changed);
+  assert.equal(route.actions.undo().ok, true);
+  await settled();
+  assert.deepEqual(shape(), before);
+});
+
+test("solo Format 4 merges sound labels without rewriting their words and retitles the matching audio cue", async t => {
+  const source = structuredClone(SOURCE);
+  source.rows[1].audioText = tagged("sound", "Rain", "soft taps") + '<br><span class="audio-cue">SFX: Rain</span>';
+  source.rows[2].visualText = tagged("sound", "Storm", "dark clouds");
+  source.productionTags.push({ id: "t_rain", cat: "sound", name: "Rain" }, { id: "t_storm", cat: "sound", name: "Storm" });
+  openSolo(t, source);
+  const route = sharedUndoRoute(), before = shape();
+  saveTagRename("sound rain", "Storm");
+  await settled();
+  assert.equal(textOf("r2"), source.rows[1].audioText.replaceAll("Rain", "Storm"));
+  assert.equal(textOf("r3", "visualText"), source.rows[2].visualText);
+  assert.deepEqual(currentDocument().productionTags.filter(tag => tag.cat === "sound").map(tag => tag.id), ["t_storm"]);
+  assert.equal(route.actions.undo().ok, true);
+  await settled();
+  assert.deepEqual(shape(), before);
+});
+
+test("solo Format 4 merges a prop into the kept spelling and restores the shot and both records in one Undo", async t => {
+  const source = structuredClone(SOURCE);
+  const mug = source.productionTags[0];
+  Object.assign(mug, { owner: "p1", notes: "chipped", status: "have" });
+  source.productionTags.push({ id: "t_glass", cat: "prop", name: "Blue glass", notes: "tall" });
+  source.brollShots[0].props = [{ id: mug.id, name: mug.name }];
+  openSolo(t, source);
+  const route = sharedUndoRoute(), before = shape();
+  saveTagRename("prop mug", "blue GLASS");
+  await settled();
+  assert.equal(textOf("r2", "visualText"), "Close on " + tagged("prop", "Blue glass"));
+  assert.deepEqual(currentDocument().brollShots[0].props, [{ id: "t_glass", name: "Blue glass" }]);
+  const props = currentDocument().productionTags.filter(tag => tag.cat === "prop");
+  assert.deepEqual(props.map(tag => [tag.id, tag.name, tag.owner, tag.status]), [["t_glass", "Blue glass", "p1", "have"]]);
+  assert.match(props[0].notes, /tall/);
+  assert.match(props[0].notes, /chipped/);
+  const done = shape();
+  assert.equal(route.actions.undo().ok, true);
+  await settled();
+  assert.deepEqual(shape(), before);
+  assert.equal(route.actions.redo().ok, true);
+  await settled();
+  assert.deepEqual(shape(), done);
+});
+
+test("solo Format 4 gear rename keeps its ID and rejects a blank name without an Undo step", async t => {
+  const source = structuredClone(SOURCE);
+  source.rows[2].visualText = tagged("gear", "Drone");
+  openSolo(t, source);
+  openGearPanel();
+  const route = sharedUndoRoute(), before = shape();
+  saveTagRename("gear drone", "   ");
+  await settled();
+  assert.deepEqual(shape(), before);
+  assert.equal(route.depth(), 0);
+  saveTagRename("gear drone", "Camera");
+  await settled();
+  assert.equal(currentDocument().productionTags.find(tag => tag.id === source.productionTags[1].id).name, "Camera");
+  assert.equal(textOf("r3", "visualText"), tagged("gear", "Camera"));
+  assert.equal(route.actions.undo().ok, true);
+  await settled();
+  assert.deepEqual(shape(), before);
 });
 
 test("the parity audit reads what the script shows", t => {

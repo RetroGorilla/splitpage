@@ -15,6 +15,7 @@ const WITH_MEDIA = Object.freeze({ media: true });
 let started: Undo | null = null;
 
 export interface SharedUndoRoute {
+  readonly depth?: () => number;
   readonly actions: SharedUndoActions;
   readonly breakGroup: SharedUndo["breakGroup"];
   readonly replay?: (direction: UndoDirection) => void;

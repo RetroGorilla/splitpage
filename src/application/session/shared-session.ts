@@ -19,6 +19,7 @@ export interface ReplicaFailure { readonly error: unknown }
 export type ReplicaExecution = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 export interface ReplicaPort {
+  readonly renameStandaloneTag?: (command: Command, capability: CapabilityPort) => CommandOutcome;
   readonly revision: () => number;
   readonly isStamp?: () => boolean;
   readonly isPeerProjection?: () => boolean;
@@ -119,7 +120,9 @@ export function createSharedSession(ports: SharedSessionPorts): SharedDocumentSe
 
 export function createProjectedStandaloneSession(ports: SharedSessionPorts, initialKind: AbsorbedKind) {
   const { session, standalone } = createProjection(ports, initialKind);
-  return { ...session, ...standalone };
+  return { ...session, ...standalone, run: (command: Command) =>
+    command.name === "rename-tag" && ports.replica.renameStandaloneTag
+      ? ports.replica.renameStandaloneTag(command, ports.capability) : session.run(command) };
 }
 
 function createProjection(ports: SharedSessionPorts, initialKind: AbsorbedKind = "adopt") {

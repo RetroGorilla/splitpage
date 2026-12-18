@@ -834,7 +834,11 @@ function keepingTyped(shared: object, rootIds: readonly string[], draw: () => vo
   const roots = rootIds.map(id => "#" + id), boxes = typedBoxesIn(rootIds);
   if (!sameLife) {
     // why: a draw that renders nothing leaves the boxes standing, and their text belongs to the lifetime before
-    for (const el of boxes) el.value = el.defaultValue;
+    for (const el of boxes) {
+      if ((ports as TagPanelPorts).shared.standalone?.() && el.classList.contains("tag-rename-input") &&
+          el.getAttribute("data-document-epoch") === String(epoch)) continue;
+      el.value = el.defaultValue;
+    }
     draw(); showTagOrphans(rootIds); return;
   }
   const kept = boxes.flatMap(el => {
@@ -1632,7 +1636,7 @@ function runTagRename(
   const p = ports as TagPanelPorts;
   p.undo.breakCoalescing();
   let wrote: TypedWrite = "saved";
-  const native = p.shared.native?.();
+  const native = p.shared.standalone?.() ? null : p.shared.native?.();
   const from = native ? null : registryEntry(item.cat.id, item.name), into = from && clean ? registryEntry(item.cat.id, clean) : null;
   const shortened = !!(from && into && into !== from && !mergedTagNotes(into.notes ?? "", from.notes ?? "").whole);
   const recordRename = (run: RecordCommandRun) => {
