@@ -27,7 +27,6 @@ import type { FlowDoc, FlowPorts, FlowRow } from "../../core/flow/flow.ts";
 import { pastedTagWords } from "../../core/production/tag-rename.ts";
 import { OBJ, projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
-import { brollMarkerLines } from "../../core/production/broll.ts";
 import { paintGuard, sceneView, undoGuard } from "./editor-owners.ts";
 import { screenIsStale } from "../../features/rows/render.ts";
 import { breakUndoGroup, sharedUndoRoute, undoOwner } from "./undo.ts";
@@ -325,8 +324,7 @@ export function stopWriterRuntimeFeature(): boolean {
 export const writerControls = writer.owner;
 
 function holdsPlainLabel(): boolean {
-  const cell = document.activeElement?.closest(".wr-flow-visual-text");
-  return !!cell && brollMarkerLines(text.scriptCellOf(cell.innerHTML)).some(({ marker }) => !marker.key);
+  return !!document.activeElement?.closest(".wr-flow-visual-text");
 }
 
 export function stepWriterHistory(direction: UndoDirection): boolean {

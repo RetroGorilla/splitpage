@@ -252,6 +252,16 @@ function reviseDraft(draft: Draft, selection: CellRange, text: string): void {
   draft.previewCaret = selection.from + text.length;
 }
 
+function isAdjacentWriterBoundary(cell: Element, container: Node): boolean {
+  const root = cell.closest("#writer-doc");
+  if (!root || !root.contains(container)) return false;
+  const source = (container instanceof Element ? container : container.parentElement)?.closest(".wr-beat, .wr-heading");
+  if (!source || source === cell) return false;
+  const blocks = Array.from(root.querySelectorAll(".wr-beat, .wr-heading"));
+  const at = blocks.indexOf(cell);
+  return at > 0 && blocks[at - 1] === source;
+}
+
 function inputRange(input: InputEvent, cell: Element): CellRange | null {
   const selection = cellSelection(cell);
   if (!selection) return null;
@@ -259,7 +269,7 @@ function inputRange(input: InputEvent, cell: Element): CellRange | null {
   if (!range) return input.inputType.startsWith("delete") && selection.from === selection.to ? null : selection;
   const from = domToPos(cell, range.startContainer, range.startOffset), to = domToPos(cell, range.endContainer, range.endOffset);
   // why: at the start of a beat the browser names the end of the beat before it, though the caret is in this one
-  if (from === null && to === null && input.inputType === "insertText" && range.collapsed && selection.from === 0 && selection.to === 0) return selection;
+  if (from === null && to === null && input.inputType === "insertText" && range.collapsed && selection.from === 0 && selection.to === 0 && isAdjacentWriterBoundary(cell, range.startContainer)) return selection;
   if (from === null || to === null) return null;
   if (input.inputType === "insertText" && (from !== selection.from || to !== selection.to)) {
     const trailingBreak = cell.lastChild;
@@ -1069,8 +1079,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
 
   function acceptSoloInput(cell: Element, input: InputEvent): boolean {
     const deleting = /^deleteContent(Backward|Forward)$/.test(input.inputType);
+    const inserting = input.inputType === "insertText" || input.inputType === "insertReplacementText";
     const text = deleting ? "" : input.data, selection = readCellSelection(cell);
-    if ((!deleting && input.inputType !== "insertText") || input.isComposing || !selection || selection.from !== selection.to) return false;
+    if ((!deleting && !inserting) || input.isComposing || !selection || selection.from !== selection.to) return false;
     const from = selection.from - (text?.length ?? 0), to = selection.from;
     const row = documentReader.current()?.rows.find(item => item.id === cell.getAttribute("data-id"));
     if (!row || from < 0) return false;

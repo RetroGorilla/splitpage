@@ -201,7 +201,7 @@ expect cell(4).querySelectorAll('.tag-anchor').length == 0
 caret #rows .row:nth-of-type(5) .visual-cell .cell-editable
 press  VFX: rain
 wait kw() == 1
-eval (function(){ var doc = F.clone(F.state()), r = doc.rows[4]; r.visualText = r.visualText.replace(/&nbsp;/g, ' ').replace('VFX: rain', 'VFX: rain (edited elsewhere)'); F.adoptRestoredState(doc); window.__renderTest.render(); return true; })()
+eval (function(){ var r = F.state().rows[4]; window.__writerFlowTest.outsideVisual(r.id, r.visualText.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace('VFX: rain', 'VFX: rain (edited elsewhere)')); window.__renderTest.render(); return true; })()
 wait kw() == 0 && hint() === '' && hl('vfx') === null
 expect st(4).indexOf('plain-tag') === -1
 expect cell(4).querySelectorAll('.tag-anchor').length == 0
