@@ -69,6 +69,7 @@ import {
   insertLineBreak,
   maybeCueShortcut,
   maybeDirectionShortcut,
+  maybeLinkShortcut,
   noteFieldPainted,
   paintingScreen as renderPaintingScreen,
   screenIsStale,
@@ -635,6 +636,7 @@ export function onRootInput(e: RootInput, insertion?: TextInsertion): void {
   }
   maybeDirectionShortcut(e as InputEvent, cellEl);
   maybeCueShortcut(e as InputEvent, cellEl);
+  maybeLinkShortcut(e as InputEvent, cellEl);
   maybeCaptureBroll(e, cellEl);
   plain?.maybeOpen(e as InputEvent, cellEl);
   cellEditing().sync(cellEl, insertion);
