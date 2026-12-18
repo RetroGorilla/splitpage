@@ -11,7 +11,8 @@ import { createSharedSession } from "../../application/session/shared-session.ts
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { migrateRows } from "../document-ports.ts";
 import {
-  adoptProjectedStandalone, adoptReplacement, currentCapabilities, currentDocument, onDocumentReplaced, projectedSession, sharedSession
+  adoptProjectedStandalone, adoptReplacement, collectReplacementErrors, currentCapabilities, currentDocument,
+  onDocumentReplaced, projectedSession, sharedSession
 } from "./session-owner.ts";
 import type { OwnerSwap } from "./session-owner.ts";
 import { installNativeBackend } from "./shared-session.ts";
@@ -92,10 +93,11 @@ function createSoloFormat4() {
     }
     const made: { session: SharedDocumentSession | null; swap: OwnerSwap | null; stopRoute: (() => void) | null;
       uninstall: (() => void) | null; bound: boolean } = { session: null, swap: null, stopRoute: null, uninstall: null, bound: false };
+    const replacementErrors: unknown[] = [];
     try {
       const admission = { admit: () => made.session ? made.session.admit() : { kind: "rejected" as const, reason: "session-switching" } };
       made.stopRoute = routeSharedUndo(backend.undo(admission));
-      made.swap = adoptProjectedStandalone(owner => {
+      made.swap = collectReplacementErrors(replacementErrors, () => adoptProjectedStandalone(owner => {
         const shared = createSharedSession({
           replica: backend.replica, entry: owner.entry, undo: { record: () => {} },
           effects: owner.effects, capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after,
@@ -108,32 +110,33 @@ function createSoloFormat4() {
         } : shared;
         made.session = session;
         return session;
-      }, currentCapabilities());
+      }, currentCapabilities()));
       if (!made.session) throw new Error("The solo Format 4 session was not built");
+      if (replacementErrors.length) throw replacementErrors.shift();
       made.uninstall = installNativeBackend(backend);
       made.bound = true;
       backend.bind(made.session);
       backend.start();
-      made.swap.commit();
       undoOwner().adopt(null);
+      made.swap.commit();
     } catch (error) {
       const swap = made.swap;
-      const errors = runAll([
+      const errors = [...replacementErrors, ...runAll([
         ...(made.bound ? [backend.unbind] : []),
-        ...(swap ? [swap.restore] : []),
+        ...(swap ? [() => { collectReplacementErrors(replacementErrors, swap.restore); }] : []),
         ...(made.uninstall ? [made.uninstall] : []),
         ...(made.stopRoute ? [made.stopRoute] : []),
         () => { undoOwner().track(); },
         () => { backend.dispose(step => runAll([step]).length === 0); }
-      ]);
-      for (const failure of [error, ...errors]) console.error(failure);
+      ]), ...replacementErrors];
+      for (const failure of [error, ...new Set(errors)]) console.error(failure);
       return { ok: false, reason: "enter-failed" };
     }
     const solo: SoloFormat4 = {
       backend, session: made.session, stopRoute: made.stopRoute, uninstall: made.uninstall,
       stopReplaced: onDocumentReplaced(() => {
-        // why: another transition replaced the projected owner, so the dark backend must not outlive it
-        if (active === solo && !projectedSession()) release(solo, true).forEach(error => { console.error(error); });
+        // why: any replacement while this solo owner is active supersedes it, so release its dark backend
+        if (active === solo) release(solo, true).forEach(error => { console.error(error); });
       })
     };
     active = solo;
@@ -156,8 +159,11 @@ function createSoloFormat4() {
       return { ok: false, reason: "leave-failed" };
     }
     active = null;
-    const errors = runAll([() => { adoptReplacement(migrateRows(JSON.parse(JSON.stringify(landed)))); }]);
-    errors.push(...release(solo, false));
+    const replacementErrors: unknown[] = [];
+    const errors = runAll([() => {
+      collectReplacementErrors(replacementErrors, () => { adoptReplacement(migrateRows(JSON.parse(JSON.stringify(landed)))); });
+    }]);
+    errors.push(...replacementErrors, ...release(solo, false));
     errors.forEach(error => { console.error(error); });
     return errors.length ? { ok: false, reason: "leave-failed" } : { ok: true };
   }
@@ -166,7 +172,21 @@ function createSoloFormat4() {
     enter, leave,
     dispose: () => {
       const solo = active;
-      if (solo) release(solo, true).forEach(error => { console.error(error); });
+      if (!solo) return;
+      active = null;
+      let unbound = false;
+      const replacementErrors: unknown[] = [];
+      const errors = runAll([
+        () => {
+          solo.backend.settle(true);
+          solo.backend.unbind();
+          unbound = true;
+          const landed = solo.backend.landing() ?? currentDocument();
+          if (landed) collectReplacementErrors(replacementErrors, () => { adoptReplacement(migrateRows(JSON.parse(JSON.stringify(landed)))); });
+        }
+      ]);
+      errors.push(...replacementErrors, ...release(solo, !unbound));
+      errors.forEach(error => { console.error(error); });
     }
   };
 }
