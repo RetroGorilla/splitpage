@@ -342,6 +342,49 @@ test("a projected standalone owner that entered a shared session commits it and 
   } finally { bridge.stop(); }
 });
 
+for (const kind of ["standalone", "shared"] as const) {
+  const enter = kind === "shared" ? adoptShared : adoptProjectedStandalone;
+
+  function suspendable(suspendInput: () => () => void) {
+    const replica = fakeReplica();
+    adoptProjectedStandalone(ports => ({ ...createSharedSession({
+      replica: replica.port, entry: ports.entry, undo: { record: () => {} },
+      effects: ports.effects, capability: ports.capability, report: error => { throw error; }, timers: fakeClock(), after: ports.after
+    }), suspendInput }), capabilities("standalone")).commit();
+    replica.write("hydration", projection("Solo", ["R1", "R2"]));
+    return replica;
+  }
+
+  test(`a ${kind} candidate is disposed, unannounced, when the solo owner cannot suspend its input`, () => {
+    const bridge = start(), candidate = fakeReplica();
+    try {
+      const solo = suspendable(() => { throw new Error("suspend failed"); });
+      const lifetime = saveDocumentLifetime(), capability = currentCapabilities(), replaced = bridge.replaced();
+      assert.throws(() => enter(ports => createSharedSession({
+        replica: candidate.port, entry: ports.entry, undo: { record: () => {} },
+        effects: ports.effects, capability: ports.capability, report: error => { throw error; }, timers: fakeClock(), after: ports.after
+      }), capabilities(kind)), /^Error: suspend failed$/);
+      assert.equal(candidate.observers(), 0);
+      assert.deepEqual([projectedSession(), sharedSession(), currentDocument()?.title], [true, false, "Solo"]);
+      assert.deepEqual([saveDocumentLifetime() === lifetime, currentCapabilities() === capability, bridge.replaced()], [true, true, replaced]);
+      solo.write("remote", projection("Still heard", ["R1", "R2"]));
+      assert.equal(currentDocument()?.title, "Still heard");
+    } finally { bridge.stop(); }
+  });
+
+  test(`a ${kind} owner suspends the solo input once, and restoring resumes it once`, () => {
+    const bridge = start(), calls: string[] = [];
+    try {
+      suspendable(() => { calls.push("suspend"); return () => { calls.push("resume " + String(currentDocument()?.title)); }; });
+      const next = hydrated(enter, kind, "Next");
+      assert.deepEqual(calls, ["suspend"]);
+      next.swap.restore();
+      next.swap.restore();
+      assert.deepEqual(calls, ["suspend", "resume Solo"]);
+    } finally { bridge.stop(); }
+  });
+}
+
 test("a replacement leaves a projected standalone owner, restores the latest legacy capability override and ends projection", () => {
   const bridge = start();
   try {
