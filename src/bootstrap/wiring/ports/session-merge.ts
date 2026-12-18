@@ -1,5 +1,7 @@
+import { cloneState } from "../../../core/document/clone.ts";
+import { enterSharedDocument } from "../../../core/migrate.ts";
 import type { SessionMergeOwnerPorts } from "../../../application/session/session-merge-ports.ts";
-import { heldDocument, holdMergeBase, noteAbsorbedDirty, noteDiskUpdate, noteMerged, noteRecovery } from "../session-owner.ts";
+import { settleSoloInput, projectedSession, sharedSession, heldDocument, holdMergeBase, noteAbsorbedDirty, noteDiskUpdate, noteMerged, noteRecovery } from "../session-owner.ts";
 import { migrateRows, withDocumentPorts } from "../../document-ports.ts";
 import { captureRestore, stillRestoring } from "../recovery-owners.ts";
 import { autoSavePolicy, confirmBaseline, saveChanges } from "../save-owners.ts";
@@ -19,7 +21,14 @@ export function sessionMergeOwnerPorts(onRestored: SessionMergeOwnerPorts["onRes
   return {
     capability: entryCapabilities,
     document: documentReader,
-    session: { held: heldDocument, holdMergeBase, noteAbsorbedDirty, noteMerged, noteRecovery, noteDiskUpdate },
+    session: {
+      held: () => {
+        if (!projectedSession() || sharedSession()) return heldDocument();
+        settleSoloInput();
+        return documentReader.read(doc => doc && enterSharedDocument(cloneState(doc)));
+      },
+      holdMergeBase, noteAbsorbedDirty, noteMerged, noteRecovery, noteDiskUpdate
+    },
     entry: { migrate: migrateRows, withPorts: withDocumentPorts },
     text, ids, clock,
     preferences: { editorName: getEditorName },

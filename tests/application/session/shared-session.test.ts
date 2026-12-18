@@ -110,7 +110,7 @@ test("a remote change records no undo entry, runs no effect, arms no refresh, is
 });
 
 test("the kind of every origin the port names is literal data; any other origin is reported and published as remote, with no undo entry or effect", () => {
-  assert.deepEqual(ORIGIN_KINDS, { "hydration": "adopt", "local-command": "edit", "local-undo": "replay", "remote": "remote", "cleanup": "remote" });
+  assert.deepEqual(ORIGIN_KINDS, { "hydration": "adopt", "local": "edit", "local-command": "edit", "local-undo": "replay", "remote": "remote", "cleanup": "remote" });
   assert.ok(Object.isFrozen(ORIGIN_KINDS));
   const replica = fakeReplica(script()), h = sharedHarness(replica.port);
   replica.write(null, timed(7));
@@ -132,6 +132,31 @@ test("the kind of every origin the port names is literal data; any other origin 
   empty.write(null, script());
   assert.deepEqual(first.published, [{ kind: "adopt", epoch: 1, generation: 0, changes: { ...NOTHING, whole: true } }]);
   assert.deepEqual(first.log, ["project", "report", "publish:adopt"]);
+});
+
+test("a local publication outside any command is an edit: it advances the generation, runs dirty, draft and save, and is not a peer projection", () => {
+  const replica = fakeReplica(script()), h = sharedHarness({ ...replica.port, isPeerProjection: () => false });
+  replica.write("local", timed(7));
+  replica.write("local", timed(9));
+  assert.deepEqual(h.published, [
+    { kind: "edit", epoch: 1, generation: 1, changes: LENGTH_CELL },
+    { kind: "edit", epoch: 1, generation: 2, changes: LENGTH_CELL }
+  ]);
+  assert.deepEqual(h.log, [
+    "project",
+    "project", "undo.record", "dirty:1", "draft:1", "save:1", "publish:edit",
+    "project", "undo.record", "dirty:2", "draft:2", "save:2", "publish:edit"
+  ]);
+  assert.deepEqual(h.undo.map(entry => entry.selection), [undefined, undefined]);
+  assert.deepEqual([h.executed, h.reported, h.session.generation(), h.session.isPeerProjection()], [[], [], 2, false]);
+});
+
+test("a local publication that lands while a command runs is not that command's result", () => {
+  const replica = fakeReplica(script()), h = sharedHarness(replica.port);
+  replica.script(() => { replica.write("local", timed(7)); return { ok: true }; });
+  assert.deepEqual(h.session.run(sharedCommand("length", [LENGTH], { derive: ["timing"] })), { kind: "noop" });
+  assert.deepEqual(h.published, [{ kind: "edit", epoch: 1, generation: 1, changes: LENGTH_CELL }]);
+  assert.equal(h.clock.armed(), 0);
 });
 
 test("a remote change to the title, the comments, the headings or a record names that document field and no cell", () => {

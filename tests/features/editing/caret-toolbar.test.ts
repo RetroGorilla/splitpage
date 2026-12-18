@@ -263,6 +263,26 @@ test("caret toolbar mount: phones keep the strip above the box", () => {
   p.dispose();
 });
 
+test("caret toolbar mount: beforeinput stopped during document capture still hides the toolbar with no layout reads", () => {
+  const p = page();
+  p.caret("cell1", 5);
+  const block = (event: Event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  p.doc.addEventListener("beforeinput", block, true);
+  try {
+    const before = p.reads();
+    p.type("cell1");
+    p.type("cell1");
+    assert.equal(p.byId("bar1").hasAttribute("data-typing"), true);
+    assert.equal(p.reads(), before);
+  } finally {
+    p.doc.removeEventListener("beforeinput", block, true);
+    p.dispose();
+  }
+});
+
 test("caret toolbar mount: dispose removes its listeners, its frame and the typing mark", () => {
   const p = page();
   p.caret("cell1", 5);

@@ -1,3 +1,4 @@
+import { format4Extras } from "./runtime.ts";
 import { archivedBeats, expandArchived, projectArchive } from "../../../core/document/archive.ts";
 import { writeGallery } from "./gallery.ts";
 import { rowSlots, setRowSlots, videoLinkKey } from "../../../core/document/gallery.ts";
@@ -125,6 +126,14 @@ export function projectBeat(s: Format4Session, block: Extract<ReturnType<typeof 
     ...unpack(get(s, beatKey(id), "extra")), ...unpack(s.roots.edited.get(id)), id,
     audioText: toHtml(block.audioRuns), visualText: toHtml(block.visualRuns),
   };
+  if (s.untouched.size) {
+    for (const field of ["audioText", "visualText"] as const) {
+      const key = field + id, entry = s.untouched.get(key);
+      if (!entry) continue;
+      if (row[field] === entry.canonical) row[field] = entry.raw;
+      else s.untouched.delete(key);
+    }
+  }
   if (block.paraStart) row.paragraphStart = true;
   if (block.status !== undefined) row.status = block.status;
   if (block.duration !== undefined) row.lengthSeconds = block.duration;
@@ -169,7 +178,7 @@ export function format4ToDocument(s: Format4Session): DocumentShape {
     const anchor = anchors.get(comment.anchorId || comment.id);
     if (anchor) Object.assign(comment, anchor);
   }
-  const fields = unpack(meta.get("extra"));
+  const fields = format4Extras(meta.get("extra"));
   const title = String(meta.get("title") ?? ""), opening = title.indexOf("<");
   if (opening >= 0 && title.includes(">", opening + 1)) fields.titleOrigin = "user";
   for (const key of namedMeta) if (meta.has(key)) fields[key] = JSON.parse(String(meta.get(key))) as unknown;
@@ -212,13 +221,19 @@ function verified({ state, live }: ReturnType<typeof initialize>) {
   } finally { live.doc.destroy(); }
 }
 
-function fromDocument(source: DocumentShape, cells: (html: string) => readonly Run[]) {
+function fromDocument(source: DocumentShape, cells: (html: string) => readonly Run[], preserve = false) {
+  const untouched: Format4Session["untouched"] = new Map();
   const decoded = new Map<string, ReturnType<Cells>>();
   function decode(row: DocumentRow) {
     const narration = cells(row.audioText ?? ""), visual = cells(row.visualText ?? "");
     decoded.set(row.id, { narration, visual });
     const html = (runs: readonly Run[]) => toHtml(runs.map(run => nativeFileRun(run).run));
-    return { ...row, audioText: html(narration), visualText: html(visual) };
+    const result = { ...row, audioText: html(narration), visualText: html(visual) };
+    if (preserve) for (const field of ["audioText", "visualText"] as const) {
+      const raw = row[field], canonical = result[field];
+      if (typeof raw === "string" && raw !== canonical) untouched.set(field + row.id, { raw, canonical });
+    }
+    return result;
   }
   let canonical: DocumentShape = { ...source, rows: source.rows.map(decode) };
   if (source.archivedBeats) {
@@ -227,15 +242,18 @@ function fromDocument(source: DocumentShape, cells: (html: string) => readonly R
     canonical = expandArchived(canonical);
     projectArchive(canonical, new Set(archive.map(row => row.id)));
   }
-  return initialize(canonical, row => {
+  const initialized = initialize(canonical, row => {
     const runs = decoded.get(row.id);
     if (!runs) throw new Error("Missing decoded row");
     return runs;
   });
+  initialized.live.untouched = untouched;
+  return initialized;
 }
 
 export function startFormat4Document(source: DocumentShape, cells: (html: string) => readonly Run[]) {
-  return fromDocument(source, cells).live;
+  const { live } = fromDocument(source, cells, true);
+  return live;
 }
 
 export function documentToFormat4(source: DocumentShape, cells: (html: string) => readonly Run[]): Uint8Array {

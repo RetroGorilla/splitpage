@@ -42,6 +42,7 @@ interface Started {
   readonly operations: Operations;
   readonly sources: LegacyDocumentSources;
   readonly history: HistoryPort;
+  readonly settle: () => void;
   readonly openings: Set<PendingOpening>;
   readonly openingLifetime: { controller: AbortController | null };
   readonly beforeFileReplacement: () => void;
@@ -54,7 +55,7 @@ function running(): Started {
   return started;
 }
 
-export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplacement?: () => void): () => void {
+export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplacement?: () => void, settle = (): void => {}): () => void {
   if (started) throw new Error("The document transitions are already started; stop them first");
   const operations = createOperations({
     session: {
@@ -104,6 +105,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     operations: operations,
     sources: createDocumentSources<LegacyOpening>(),
     history: ports.history,
+    settle,
     openings: new Set<PendingOpening>(),
     openingLifetime: { controller: null },
     beforeFileReplacement: () => { beforeFileReplacement?.(); }
@@ -184,5 +186,6 @@ export const documentOpenings: DocumentOpeningActivity = {
 };
 
 export function keepSnapshot(label: string, doc?: DocumentView | null): unknown {
+  if (!doc) running().settle();
   return running().history.keep(label, doc);
 }

@@ -221,7 +221,8 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
   }
 
   const bindings: ReadonlyArray<readonly [EventTarget, string, (e: Event) => void, AddEventListenerOptions | undefined]> = [
-    [rows, "beforeinput", onBeforeInput, undefined],
+    // why: native input stops beforeinput during document capture, so window capture still sees typing in #rows
+    [win, "beforeinput", onBeforeInput, { capture: true }],
     [rows, "keydown", onKeyDown, undefined],
     [rows, "mousedown", onMouseDown, undefined],
     [doc, "selectionchange", onSelectionChange, undefined],

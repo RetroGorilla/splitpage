@@ -20,7 +20,9 @@ const NAMED: NoteEditContracts = {
 };
 
 const NOTE_EDIT_TYPES = {
+  "application/session/shared-session.ts": 1,
   "bootstrap/wiring/ports/document.ts": 1,
+  "bootstrap/wiring/session-owner.ts": 1,
   "features/imports/ports.ts": 1
 };
 
@@ -42,10 +44,11 @@ const IMPORT_DIALOG_WRAPPER = {
 const NOTE_EDIT = {
   "application/editing/undo/undo.ts": 4,
   "application/session/document-session.ts": 2,
+  "application/session/shared-session.ts": 1,
   "bootstrap/wiring/desktop.ts": 1,
   "bootstrap/wiring/imports.ts": 2,
   "bootstrap/wiring/ports/document.ts": 1,
-  "bootstrap/wiring/session-owner.ts": 3,
+  "bootstrap/wiring/session-owner.ts": 5,
   "bootstrap/wiring/undo.ts": 1,
   "features/imports/imports.ts": 1,
   "features/imports/ports.ts": 1

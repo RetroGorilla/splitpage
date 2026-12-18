@@ -180,6 +180,10 @@
       "kind": "bookkeeping",
       "count": 1
     },
+    "bootstrap/wiring/native-shared-session.ts#importRows:capability.edit": {
+      "kind": "bookkeeping",
+      "count": 1
+    },
     "bootstrap/wiring/ports/capabilities.ts#autosave:currentCapabilities().autosave": {
       "kind": "bookkeeping",
       "count": 1

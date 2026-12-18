@@ -206,7 +206,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           if (!edit || !first || !edit.create.some(row => row.id === first)) return owner.refuse(UNAVAILABLE);
           const attribution = { by: sessionStamps.editor.name(), at: sessionStamps.clock.nowIso() };
           step = native.commands.writerEdit.withSelection(pasteVisual ?? after ?? anchor(intent.id, 0), {
-            ...edit, ...records
+            ...edit, ...records, ...(next.title !== doc.title ? { title: next.title } : {})
           }, attribution);
           if (step.result.kind === "written") after = anchor(first, 0);
           break;

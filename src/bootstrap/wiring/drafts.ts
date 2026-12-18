@@ -1,3 +1,4 @@
+import { settleBeforeCapture } from "./settle-document-input.ts";
 import { presence } from "./ports/desktop-presence.ts";
 import { startDrafts as mountDrafts } from "../../application/recovery/drafts.ts";
 import type { DraftsMount, DraftsPorts } from "../../application/recovery/drafts-ports.ts";
@@ -38,6 +39,7 @@ function draftsPorts(): DraftsPorts {
     },
     report: (error) => { if (window.console && window.console.error) window.console.error(error); },
     document: portDocument,
+    settleInput: settleBeforeCapture,
     session: { mergeBase: () => mergeBase(), noteAbsorbedDirty: (reason) => { noteAbsorbedDirty(reason as Parameters<typeof noteAbsorbedDirty>[0]); } },
     place: portPlace,
     markWrittenOut: (on) => { documentLocation().markWrittenOut(on); },

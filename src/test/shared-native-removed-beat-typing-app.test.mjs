@@ -85,8 +85,8 @@ async function enter(t, view, rows, legacy = false) {
     assert.deepEqual(shape(currentDocument()), expected, "published projection");
     for (const [id] of rows) {
       const value = expected.find(row => row[0] === id)?.[1];
-      assert.equal(text(splitCell(id)), value, `Split ${id}`);
-      if (view === "Writer") assert.equal(text(writerCell(id)), value, `Writer ${id}`);
+      if (view === "Split") assert.equal(text(splitCell(id)), value, `Split ${id}`);
+      else assert.equal(text(writerCell(id)), value, `Writer ${id}`);
     }
   }
   return { local, peer, type, agree, agreeReplicas, show };

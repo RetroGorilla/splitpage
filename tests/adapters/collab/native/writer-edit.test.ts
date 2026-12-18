@@ -518,3 +518,24 @@ test("writer edit no-op does not create an undo entry", t => {
   assert.deepEqual(writer.commands.writerEdit(edit, stamp), { kind: "unchanged" });
   assert.deepEqual(writer.commands.undo(), { kind: "unchanged" });
 });
+
+test("writer edit validates title against the document title policy and skips unchanged titles", t => {
+  const writer = noticeCopy(compoundSeed({ A: "abcdef" }), 2);
+  t.after(writer.close);
+  const original = writer.encodeState();
+  const base = { splices: [], marks: [], removeBeats: [], removeHeadings: [], removeComments: [], create: [], order: [], paragraphs: [], stamped: [] };
+  const currentTitle = writer.document().title;
+  assert.deepEqual(writer.commands.writerEdit({ ...base, title: currentTitle }, stamp), { kind: "unchanged" });
+  assert.deepEqual(writer.commands.undo(), { kind: "unchanged" });
+  const withBeat = {
+    ...base,
+    order: [{ kind: "beat" as const, id: "A" }, { kind: "beat" as const, id: "B" }],
+    create: [{ id: "B", narration: [{ text: "Extra", marks: {} }], visual: [], fields: {} }],
+    stamped: ["B"]
+  };
+  for (const invalidTitle of ["x".repeat(301), "Line\nBreak", "bad\u0007title"]) {
+    assert.deepEqual(writer.commands.writerEdit({ ...withBeat, title: invalidTitle }, stamp), { kind: "refused", reason: "range" });
+    assert.deepEqual(writer.encodeState(), original);
+    assert.deepEqual(writer.commands.undo(), { kind: "unchanged" });
+  }
+});

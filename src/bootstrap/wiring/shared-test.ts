@@ -7,14 +7,31 @@ import type { RetainedSharedScript } from "./retained-shared-script.ts";
 import { captureDocumentOpeningLifetime } from "./transition-owners.ts";
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { sharedEntry } from "./shared-entry.ts";
+import { migrateRows } from "../document-ports.ts";
+import { adoptLegacyReplacement, currentCapabilities, projectedSession, sharedSession } from "./session-owner.ts";
+import { openSoloFormat4Document, soloFormat4Enabled } from "./solo-format4.ts";
+import { settleDocumentInput } from "./settle-document-input.ts";
 
 declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
+
+type SoloFormat4Outcome = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 function sharedTestBytes(state: string | Uint8Array | ArrayBuffer): Uint8Array {
   if (typeof state === "string") return Uint8Array.from(atob(state), character => character.charCodeAt(0));
   return state instanceof ArrayBuffer ? new Uint8Array(state.slice(0)) : Uint8Array.from(state);
 }
 
+function switchSolo(enter: boolean, force = false): SoloFormat4Outcome {
+  if (sharedSession()) return { ok: false, reason: "shared" };
+  if (projectedSession() === enter) return { ok: false, reason: enter ? "already-solo-format4" : "not-solo-format4" };
+  const holding = settleDocumentInput(!enter);
+  if (holding && !force) return { ok: false, reason: holding };
+  const current = documentReader.read(doc => doc ? migrateRows(JSON.parse(JSON.stringify(doc))) : null);
+  if (!current) return { ok: false, reason: "no-document" };
+  if (enter) return openSoloFormat4Document(current, currentCapabilities(), false, "session") ? { ok: true } : { ok: false, reason: "enter-failed" };
+  adoptLegacyReplacement(current, currentCapabilities());
+  return { ok: true };
+}
 
 function mountHook(invitationStatus: () => { readonly connected: boolean; readonly settled: boolean }) {
   let nativePeer: ReturnType<typeof createNativeTestPeer> | null = null;
@@ -43,6 +60,8 @@ function mountHook(invitationStatus: () => { readonly connected: boolean; readon
     enterFrom: (state: string | Uint8Array | ArrayBuffer) => enter(sharedTestBytes(state)),
     snapshot: () => nativePeer?.snapshot(),
     leave: () => entry()?.leave() ?? stopped,
+    enterSoloFormat4: (): SoloFormat4Outcome => lifetime.signal.aborted ? stopped : switchSolo(true),
+    leaveSoloFormat4: (): SoloFormat4Outcome => lifetime.signal.aborted ? stopped : switchSolo(false),
     enterRetained: (retained: RetainedSharedScript, cancellation?: AbortSignal) => {
       const session = entry();
       if (!session) return Promise.resolve(stopped);
@@ -105,6 +124,7 @@ function mountHook(invitationStatus: () => { readonly connected: boolean; readon
     left,
     dispose() {
       lifetime.abort();
+      if (!soloFormat4Enabled() && projectedSession() && !sharedSession()) switchSolo(false, true);
       left();
       withdraw();
     }

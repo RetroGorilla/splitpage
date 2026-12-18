@@ -31,7 +31,7 @@ import { paintGuard, sceneView, undoGuard } from "./editor-owners.ts";
 import { screenIsStale } from "../../features/rows/render.ts";
 import { breakUndoGroup, undoOwner } from "./undo.ts";
 import { initializeFlowParagraphs } from "../../application/commands/flow.ts";
-import { liveSession, sharedSession, standaloneSession } from "./session-owner.ts";
+import { liveSession, projectedSession, standaloneSession } from "./session-owner.ts";
 import { bindNativeWriterPaint, hasNativeWriterPreview, nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
 import { stopNativeCaretWait } from "./native-switch-caret.ts";
 import type { WholeFieldTextCommit } from "../../application/editing/ports.ts";
@@ -117,14 +117,14 @@ export function mountWriterRuntimeFeature() {
         create: (root, selectionMoved, undoStep) => {
           const openedDocument = documentReader.current() as unknown as FlowDoc;
           // why: rule 78: opening the Writer in a shared session writes no paragraphs
-          if (!sharedSession()) {
+          if (!projectedSession()) {
             undoOwner().flush();
             const initialized = standaloneSession().amend(initializeFlowParagraphs(writerFlowPorts, edits.allowed, starts => { undoOwner().settleAfterApply(starts); }));
             if (initialized.kind === "failed") throw initialized.error;
           }
           const nativePaint: { binding?: ReturnType<typeof bindNativeWriterPaint> } = {};
           const flow = createFlowWriter({
-            insertionSession: () => sharedSession() ? null : liveSession(),
+            insertionSession: () => projectedSession() ? null : liveSession(),
             ...(nativeEditorActive() ? {
               nativeHeadingCandidate: (beat: string) => nativePaint.binding?.headingCandidate(beat) ?? false,
               captureVisualSelection: range => nativePaint.binding?.captureVisualSelection(range) ?? null,
@@ -140,8 +140,8 @@ export function mountWriterRuntimeFeature() {
             closeFind: () => { actions.invoke("find", "button", "close"); },
             pictures,
             visualBeforeWrite: cell => currentPlainTags()?.beforeWrite(cell) ?? null,
-            ...(!sharedSession() ? { visualClipboard: { copy: copyFromCell, comments: visualPasteComments } } : {}),
-            visualPasteTags: runs => sharedSession() ? runs : pastedTagWords(runs, documentReader.current()?.productionTags ?? []),
+            ...(!projectedSession() ? { visualClipboard: { copy: copyFromCell, comments: visualPasteComments } } : {}),
+            visualPasteTags: runs => projectedSession() ? runs : pastedTagWords(runs, documentReader.current()?.productionTags ?? []),
             visualDrafting: cell => currentPlainTags()?.draftingOccurrence(cell) ?? false,
             visualInput: (event, cell) => {
               const plain = currentPlainTags();
@@ -255,17 +255,24 @@ export function mountWriterRuntimeFeature() {
             newCommentId: () => randomIds.id("c"),
             openComment: at => { actions.invoke("comment-on-selection", "button", at); }
           });
-          const binding = bindNativeWriterPaint(root);
+          let binding = bindNativeWriterPaint(root);
+          nativePaint.binding = binding;
+          const rebind = () => {
+            binding?.dispose();
+            binding = bindNativeWriterPaint(root);
+            nativePaint.binding = binding;
+          };
+          activeWriterRebind = rebind;
           const dispose = () => {
             if (flow.dispose() === false) return false;
+            if (activeWriterRebind === rebind) activeWriterRebind = null;
             stopNativeCaretWait("writer");
             binding?.dispose();
             return true;
           };
           if (!binding) return { ...flow, dispose };
-          nativePaint.binding = binding;
-          return { ...flow, settle: () => binding.settle() && flow.settle?.() !== false, finish: () => {
-            binding.finish();
+          return { ...flow, settle: () => (binding?.settle() ?? true) && flow.settle?.() !== false, finish: () => {
+            binding?.finish();
             return flow.finish();
           }, dispose };
         }
@@ -319,6 +326,19 @@ interface WriterScreenPaint {
 }
 
 let screenWriterPaint: WriterScreenPaint | null = null;
+let shownWriterPublish = false;
+let activeWriterRebind: (() => void) | null = null;
+
+export function rebindNativeWriterPaint(): void {
+  activeWriterRebind?.();
+}
+
+export function whileWriterShown<T>(run: () => T): T {
+  const outer = shownWriterPublish;
+  shownWriterPublish = true;
+  try { return run(); }
+  finally { shownWriterPublish = outer; }
+}
 
 function writerTitleFocused(): boolean {
   return !!document.activeElement && document.activeElement.id === "writer-title";
@@ -346,6 +366,7 @@ function samePaint(mark: WriterScreenPaint | null, draw: { readonly title: strin
 export function repaintWriterAfterPublish(): void {
   const mark = screenWriterPaint;
   screenWriterPaint = null;
+  if (shownWriterPublish) return;
   const control = writerControls();
   if (!control) return;
   if (samePaint(mark, control.drawWriter())) {

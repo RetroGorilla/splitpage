@@ -9,7 +9,9 @@ import { suppressUnloadWarning } from "../startup/page-entry.ts";
 import { updateHideShotSwitch } from "./hide-shot.ts";
 import { documentIdentity } from "./ports/document-identity-controls.ts";
 import { loadInitialState } from "../startup/document-entry.ts";
-import { heldDocument } from "./session-owner.ts";
+import { migrateRows } from "../document-ports.ts";
+import { documentReader } from "./ports/document.ts";
+import { heldDocument, projectedSession, sharedSession } from "./session-owner.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import { LEGACY_SNAPSHOTS_KEY } from "../../application/recovery/legacy-snapshots.ts";
 import { toastLastEditor } from "./history-panel.ts";
@@ -44,7 +46,10 @@ export function startupPorts(): StartupPorts<unknown, ValidatedDocument, Validat
         const result: StashResult<ValidatedDocument | null, MergedStates> = applied;
         return result;
       },
-      liveDocument: function () { return heldDocument(); },
+      liveDocument: function () {
+        if (!projectedSession() || sharedSession()) return heldDocument();
+        return documentReader.read(doc => doc ? migrateRows(JSON.parse(JSON.stringify(doc))) : null);
+      },
       open: function (doc, reason) {
         if (doc === null) throw new Error("The stashed work opened at startup left no document to open");
         documentTransitions().open({ from: { document: doc }, reason: reason });

@@ -1,4 +1,5 @@
 import { archiveAt, archivedBeats, expandArchived, projectArchive } from "../../../../src/core/document/archive.ts";
+import { startFormat4Document } from "../../../../src/adapters/collab/format4/convert.ts";
 import { writeGalleryLink } from "../../../../src/adapters/collab/format4/gallery.ts";
 import { newNativeShotProp } from "../../../../src/adapters/collab/native/shot-props.ts";
 import assert from "node:assert/strict";
@@ -392,4 +393,27 @@ test("documents with archived beats convert after surrounding beats are inserted
       assert.deepEqual(f.format4ToDocument(s), expected, label);
     } finally { s.doc.destroy(); }
   }
+});
+
+test("live conversion preserves each original cell only until its first edit and stores canonical runs alone", () => {
+  const source = migrateRows({ schema: 2, title: "Original cells", rows: [{ id: "A", audioText: "One", visualText: "Two" }] });
+  const row = source.rows[0];
+  assert.ok(row);
+  row.audioText = "&#79;ne";
+  row.visualText = "&#84;wo";
+  const live = startFormat4Document(source, cells);
+  try {
+    assert.deepEqual(f.format4ToDocument(live), source);
+    const reopened = f.createFormat4Session(Y.encodeStateAsUpdate(live.doc));
+    try {
+      assert.equal(f.format4ToDocument(reopened).rows[0]?.audioText, "One");
+      assert.equal(f.format4ToDocument(reopened).rows[0]?.visualText, "Two");
+    } finally { reopened.doc.destroy(); }
+    assert.ok(f.insertText(live, "A", 3, "!"));
+    assert.equal(f.format4ToDocument(live).rows[0]?.audioText, "One!");
+    live.undo();
+    const afterUndo = f.format4ToDocument(live).rows[0];
+    assert.equal(afterUndo?.audioText, "One");
+    assert.equal(afterUndo?.visualText, row.visualText);
+  } finally { live.doc.destroy(); }
 });

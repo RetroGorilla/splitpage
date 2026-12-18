@@ -15,6 +15,7 @@ export interface Format4Session {
   order: ReturnType<typeof orderIndex>;
   gallery: ReturnType<typeof galleryIndex>;
   undoManager: ReturnType<typeof trackFormat4Changes>;
+  untouched: Map<string, { raw: string; canonical: string }>;
   rescueCounter: number;
   stopCapturing: () => void;
   undo: () => ReturnType<typeof history>;
@@ -62,6 +63,7 @@ export function attachFormat4Session(
     order: orderIndex(roots.order, spans),
     gallery: galleryIndex(roots.fields),
     undoManager,
+    untouched: new Map(),
     rescueCounter: 0,
     stopCapturing: () => undoManager.stopCapturing(),
     undo: () => history(s, "undo"),

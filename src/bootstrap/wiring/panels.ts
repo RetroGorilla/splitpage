@@ -1,5 +1,5 @@
 import { syncAnchorResolvedClasses } from "../../features/common/comment-anchors.ts";
-import { onRefresh, onSessionChange } from "./session-owner.ts";
+import { onRefresh, onSessionChange, requestRefresh } from "./session-owner.ts";
 import { documentReader } from "./ports/document.ts";
 import { onPreferenceChange, preferences, viewFlags } from "./preferences-owner.ts";
 import { onScriptStats, statsFollowChange, updateScriptStats } from "./beat-status.ts";
@@ -85,7 +85,7 @@ export function mountPanelListenersFeature(): void {
     onSessionChange(refreshAnnotator),
     onSessionChange(({ changes }) => {
       if (!nativeEditorActive()) return;
-      const { docFields } = changes;
+      const { cells, docFields } = changes;
       const people = docFields.includes("people"), tags = docFields.includes("productionTags"), shots = docFields.includes("brollShots");
       if ((people || shots) && !tags) {
         updateTagBadges();
@@ -95,6 +95,13 @@ export function mountPanelListenersFeature(): void {
         runBrollRefresh();
         renderWorkspace();
       }
+      let status = false, length = false;
+      for (const cell of cells) {
+        if (cell.field === "status") status = true;
+        else if (cell.field === "lengthSeconds") length = true;
+      }
+      if (status || length) requestRefresh("production");
+      if (length) requestRefresh("broll");
     }),
     onRefresh((jobs) => {
       if (!documentReader.current()) return;

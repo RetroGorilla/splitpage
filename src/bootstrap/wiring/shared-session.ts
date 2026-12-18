@@ -1,8 +1,10 @@
+import type { FileTitleChange } from "../../core/document/file-title.ts";
+import type { BundledPathLink } from "../../core/document/gallery.ts";
 import { stopNativeCaretWait } from "./native-switch-caret.ts";
 import { collaborationState, setSharedRetryLocalWrite } from "./collaboration-owner.ts";
 import type { OfflineBeatReading, OfflineSavedBeat } from "../../application/collaboration/offline-clashes.ts";
 import { waitDuringLifetime } from "../startup/page-lifetime.ts";
-import type { CommandOutcome, DocumentStructureIntent } from "../../application/session/document-session.ts";
+import type { Command, CommandOutcome, DocumentStructureIntent, Stamp } from "../../application/session/document-session.ts";
 import { VIEWER_READ_ONLY } from "../../application/collaboration/state.ts";
 import { createSessionCapabilities } from "../../application/session/capabilities.ts";
 import type { CapabilityPort, ReportPort, TimerPort } from "../../application/session/ports.ts";
@@ -10,7 +12,7 @@ import { createSharedSession } from "../../application/session/shared-session.ts
 import type { DocumentOpeningActivity } from "../../application/transitions/ports.ts";
 import type { ReplicaPort, SharedDocumentSession, SharedSessionPorts } from "../../application/session/shared-session.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
-import { adoptReplacement, adoptShared, collectReplacementErrors, currentDocument, holdMergeBase, holdSessionCommands, landStandalone, mergeBase, sessionEntryRefusal, sessionStarted, sharedRecoverySession, sharedSession } from "./session-owner.ts";
+import { upgradeStandalone, adoptReplacement, adoptShared, collectReplacementErrors, currentDocument, holdMergeBase, holdSessionCommands, landStandalone, mergeBase, projectedSession, sessionEntryRefusal, sessionStarted, sharedRecoverySession, sharedSession } from "./session-owner.ts";
 import type { OwnerSwap } from "./session-owner.ts";
 import type { SharedUndoRoute } from "./undo.ts";
 import { routeSharedUndo, undoOwner } from "./undo.ts";
@@ -69,11 +71,18 @@ interface Running {
 }
 
 export interface SharedEditorBackend {
+  readonly importRows?: (command: Command, capability: CapabilityPort) => CommandOutcome;
+  readonly stampStandalone?: (task: Stamp) => CommandOutcome;
+  readonly setFileTitle?: (naming: FileTitleChange) => boolean;
+  readonly relinkVideoPaths?: (links: readonly BundledPathLink[]) => "applied" | "unchanged" | "refused";
+  readonly clearUndo?: () => void;
   readonly replica: ReplicaPort;
   readonly undo: (admission: Pick<SharedDocumentSession, "admit">) => SharedUndoRoute;
   readonly bind: (session: SharedDocumentSession) => void;
   readonly unbind: () => void;
   readonly settle: (explicitLeave?: boolean) => string | null;
+  readonly flushForCapture?: () => string | null;
+  readonly isComposing?: () => boolean;
   readonly beforeDocumentSwitch?: () => string | null;
   readonly beforeExplicitLeave?: () => void;
   readonly captureSelection?: (entering: boolean) => { readonly dispose: () => void; readonly restore: () => void } | null;
@@ -107,13 +116,27 @@ export interface SharedEditorBackend {
 type OpenBackend = (hydration: ValidatedDocument, failedClose: () => boolean, attempt: (step: () => void) => boolean) => SharedEditorBackend;
 
 let running: Running | null = null;
+const installedBackends: { backend: SharedEditorBackend }[] = [];
+
+export function installNativeBackend(backend: SharedEditorBackend): () => void {
+  const entry = { backend };
+  installedBackends.push(entry);
+  return () => {
+    const index = installedBackends.indexOf(entry);
+    if (index !== -1) installedBackends.splice(index, 1);
+  };
+}
+
+export function activeBackend(): SharedEditorBackend | null {
+  return sharedSession() ? running?.backend ?? null : projectedSession() ? installedBackends.at(-1)?.backend ?? null : null;
+}
 
 export function nativeEditorRecords() {
-  return running?.backend.nativeRecords ?? null;
+  return activeBackend()?.nativeRecords ?? null;
 }
 
 export function nativeEditorFind() {
-  return running?.backend.nativeFind ?? null;
+  return activeBackend()?.nativeFind ?? null;
 }
 
 export function nativeOfflineReview() {
@@ -125,27 +148,27 @@ export function nativePresenceCarets() {
 }
 
 export function nativeEditorActive(): boolean {
-  return !!running?.backend.stopIngress;
+  return !!activeBackend()?.stopIngress;
 }
 
 export function hasNativeWriterPreview(beat: string): boolean {
-  return running?.backend.hasWriterPreview?.(beat) ?? false;
+  return activeBackend()?.hasWriterPreview?.(beat) ?? false;
 }
 
 export function completeSharedBeat(cell: Element, pick: TypedTagPick): boolean {
-  return running?.backend.completeBeatTag?.(cell, pick) ?? false;
+  return activeBackend()?.completeBeatTag?.(cell, pick) ?? false;
 }
 
 export function tagNativeVisual(cell: Element): boolean {
-  return running?.backend.tagVisual?.(cell) ?? false;
+  return activeBackend()?.tagVisual?.(cell) ?? false;
 }
 
 export function changeSharedTag(cell: HTMLElement, change: SharedTagChange): SharedTagChangeResult {
-  return running?.backend.changeTag?.(cell, change) ?? "refused";
+  return activeBackend()?.changeTag?.(cell, change) ?? "refused";
 }
 
 export function bindNativeWriterPaint(root: HTMLElement): NativeWriterPaintBinding | undefined {
-  return running?.backend.bindWriterPaint?.(root);
+  return activeBackend()?.bindWriterPaint?.(root);
 }
 
 function copyOf(doc: ValidatedDocument): Record<string, unknown> {
@@ -218,6 +241,7 @@ async function enterAvailableSession(ports: SharedSwitchPorts, releaseEntries: (
   holdEntries();
   const second = refusedNow(ports, faults);
   if (second) return failed(ports, faults, second);
+  if (projectedSession() && !faults.attempt(ports.settle)) return failed(ports, faults, SHARED_ENTER_FAILED);
   const current = currentDocument();
   if (!current) return { ok: false, reason: SHARED_NO_DOCUMENT };
   // why: nothing may be accepted between the capture of the kept copy and the landing of one session or the other
@@ -269,7 +293,7 @@ async function enter(ports: SharedSwitchPorts, faults: Faults, prepared: { reado
     made.swap = collectReplacementErrors(faults.errors, () => adoptShared(owner => {
       const shared = createSharedSession({
         replica: backend.replica, entry: owner.entry, undo: { record: () => {} },
-        effects: { dirty: () => {}, draft: () => {}, save: () => {}, refresh: jobs => { if (alive) owner.refresh(jobs); } },
+        effects: { ...owner.effects, refresh: jobs => { if (alive) owner.refresh(jobs); } },
         capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after, refused: ports.commandRefused,
         prepareCommand: owner.prepareCommand,
         ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {}),
@@ -316,7 +340,7 @@ async function enter(ports: SharedSwitchPorts, faults: Faults, prepared: { reado
     if (made.bound) faults.attempt(backend.unbind);
     backend.live(false);
     if (made.swap) { const swap = made.swap; faults.attempt(() => { collectReplacementErrors(faults.errors, swap.restore); }); }
-    faults.attempt(() => { undoOwner().track(); });
+    if (!projectedSession()) faults.attempt(() => { undoOwner().track(); });
     if (made.stopRoute) faults.attempt(made.stopRoute);
     faults.attempt(() => { holdMergeBase(base); });
     let recovered = false;
@@ -413,13 +437,17 @@ function leaveAvailableSession(ports: SharedSwitchPorts, preserveSelection: bool
   }
   // why: an interrupted write schedules its close notification for a microtask, but disposal removes the listener first
   const recovered = documentSwitch && now.backend.isClosingOrClosed?.();
-  const landedDocument = documentReader.current();
+  let landedDocument = documentReader.current();
   running = null;
   now.end();
   faults.attempt(() => { setSharedRetryLocalWrite(null); collaborationState().leave(); });
   faults.attempt(() => { swap.commit(); });
   faults.attempt(now.stopRoute);
   now.backend.dispose(step => faults.attempt(step));
+  if (landedDocument && documentReader.current() === landedDocument) {
+    faults.attempt(() => { upgradeStandalone(landed); });
+    landedDocument = documentReader.current();
+  }
   holds.commands();
   faults.attempt(stopNativeCaretWait);
   if (selection) {

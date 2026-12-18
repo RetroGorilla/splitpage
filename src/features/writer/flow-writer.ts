@@ -350,6 +350,8 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     isCurrent,
     finish: () => { visual?.close(false); return isCurrent() ? surface.finish() : null; },
     repaint: restore => { if (isCurrent()) { surface.repaint(restore); visual?.refresh(restore); } },
+    canKeepShownBeat: (rowId, el, row) => isCurrent() && surface.canKeepShownBeat(rowId, el, row),
+    markShownBeat: (rowId, el, row) => { if (isCurrent()) surface.markShownBeat(rowId, el, row); },
     placeVisualAside: () => { if (isCurrent()) visual?.refresh(); },
     caret,
     format,

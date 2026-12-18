@@ -1,0 +1,462 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { bootApp, closeApp } from "./_app-boot.mjs";
+import { openSolo, splitCell, textOf, typeAt } from "./_solo-format4.mjs";
+import { importRowsCommand } from "../application/commands/import-rows.ts";
+import { addGalleryVideo, rowSlots } from "../core/document/gallery.ts";
+import { beatPos } from "../core/flow/flow.ts";
+import { migrateRows } from "../bootstrap/document-ports.ts";
+import { setBeatFilmed } from "../bootstrap/wiring/beat-status.ts";
+import { cellEditing } from "../bootstrap/wiring/editor-owners.ts";
+import { showFlowStep } from "../bootstrap/wiring/flow.ts";
+import { notices } from "../bootstrap/wiring/ports/effects.ts";
+import { pictures } from "../bootstrap/wiring/ports/pictures.ts";
+import { archiveBeat, handleImageFile, moveRow, removeImage, showArchive } from "../bootstrap/wiring/rows.ts";
+import { currentDocument, onRefresh, projectedSession, runCommand, sessionStamps } from "../bootstrap/wiring/session-owner.ts";
+import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
+import { promptForTarget, promptForWpm } from "../bootstrap/wiring/title-chrome.ts";
+import { breakUndoGroup, sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
+import { writerControls } from "../bootstrap/wiring/writer.ts";
+import { BEATS_MIME, buildBeatPayload } from "../features/clipboard/beat-clip.ts";
+import { deleteSelectedBeats, moveSelectedBeats, newScriptFromSelection, pasteBeatsAt } from "../features/clipboard/beat-select.ts";
+import { armDeleteComment, openCommentsPanel, postReply, setCommentAssignee, toggleReplyComposer, toggleResolve } from "../features/comments/comments.ts";
+import { setCellSelection } from "../features/common/cell-selection.ts";
+import { closeFindBar, findQueryChanged, openBulkTag, openFindBar, pickBulkTagCat, replaceAll, runBulkTag } from "../features/find/find.ts";
+import { setBeatLength } from "../features/rows/read-time.ts";
+import { openBrollPanel } from "../features/broll/panel.ts";
+import { addPersonForTag, addTagItem, applyGearQuickAdd, armDeleteTag, armPersonDelete, armRemoveTag, bulkDeleteSelected, bulkSetOwner, bulkSetStatus,
+  openGearPanel, openProductionPanel, saveTagRename, setTagNotes, setTagOwner, setTagPath, setTagStatus, tagAllMentions, toggleCardSelection } from "../features/tags/panels.ts";
+import { findOrAddPerson, registerProductionTag, tagEveryMention, tagOneOccurrence } from "../features/tags/production-tags.ts";
+
+window.Element.prototype.scrollBy = () => {};
+window.Element.prototype.scrollIntoView = () => {};
+window.Range.prototype.getClientRects = () => [];
+window.scrollTo = () => {};
+window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event("close")); };
+localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
+await bootApp();
+after(closeApp);
+
+const REFUSALS = [/not available in a shared session/i, /not available here yet/i, /native-command-unavailable/, /legacy session only/];
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const $ = selector => { const found = document.querySelector(selector); assert.ok(found, selector); return found; };
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const ref = letter => ({ sha256: letter.repeat(64), width: 10, height: 10, mime: "image/png" });
+const tagged = (cat, name) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}" contenteditable="false">${name}</span>`;
+
+const SOURCE = {
+  schema: 5, title: "Harbour", paragraphsDecided: true, wordsPerMinute: 150,
+  rows: [
+    { id: "r1", audioText: 'Alpha <span class="cmt-anchor" data-cmt="c1">one</span> here', visualText: "Wide mug shot", status: "todo", paragraphStart: true,
+      imageRef: ref("a"), imageName: "One", moreImages: [{ imageRef: ref("b"), name: "Two" }] },
+    { id: "r2", audioText: "Beta two", visualText: "Close on " + tagged("prop", "Mug"), status: "todo", paragraphStart: true },
+    { id: "r3", audioText: "Gamma three", visualText: "Another mug", status: "todo", paragraphStart: true },
+    { id: "r4", audioText: "Delta four", visualText: "", status: "todo", paragraphStart: true }
+  ],
+  sections: [{ id: "s1", name: "Start", firstSceneId: "r1" }, { id: "s2", name: "Later", firstSceneId: "r3" }],
+  comments: [{ id: "c1", rowId: "r1", field: "audioText", anchorId: "c1", quotedText: "one", author: "Ann", body: "Why?",
+    createdAt: "2026-01-01T00:00:00.000Z", resolved: false, resolvedAt: null, resolvedBy: null, replies: [] }],
+  people: [{ id: "p1", name: "Ann" }, { id: "p2", name: "Bob" }],
+  productionTags: [{ id: "t_1okou1ndmeusp", cat: "prop", name: "Mug", owner: "", notes: "", status: "needed" },
+    { id: "t_i9fk0si5uyzl", cat: "gear", name: "Drone", owner: "p1", notes: "", status: "needed" }],
+  brollShots: [{ id: "b1", name: "City", desc: "", status: "unshot", reshoot: false, notes: "", owner: "", audioRef: "", location: "", props: [], origin: "list" }]
+};
+
+const SCRIPTED_SHOT = {
+  rows: SOURCE.rows.map(row => row.id === "r4" ? { ...row, visualText: '<span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> Wide' } : row),
+  brollShots: [{ ...SOURCE.brollShots[0], id: "bs1", name: "Wide", origin: "script" }]
+};
+
+function titleOriginStays(solo, legacy) {
+  assert.equal(legacy.titleOrigin, "user");
+  assert.notEqual(solo.titleOrigin, "user");
+  solo.titleOrigin = legacy.titleOrigin;
+}
+
+function deletedCommentMarkStays(solo, legacy) {
+  assert.match(solo.rows[0].audioText, /^Alpha <span class="cmt-anchor" data-cmt="[^"]+">one<\/span> here$/);
+  assert.equal(legacy.rows[0].audioText, "Alpha one here");
+  solo.rows[0].audioText = legacy.rows[0].audioText;
+}
+
+const VOLATILE = new Set(["updatedAt", "updatedBy", "createdAt", "resolvedAt", "resolvedBy", "rev", "docId", "lastEditedAt", "lastEditedBy", "personColors", "titleVersion"]);
+
+function shape() {
+  const ids = new Map(), counts = {};
+  const name = (kind, value) => {
+    if (typeof value !== "string" || !value) return value;
+    if (!ids.has(value)) ids.set(value, kind + (counts[kind] = (counts[kind] ?? 0) + 1));
+    return ids.get(value);
+  };
+  const doc = JSON.parse(JSON.stringify(currentDocument()));
+  for (const [kind, list] of Object.entries({ row: doc.rows, scene: doc.sections, comment: doc.comments, person: doc.people, tag: doc.productionTags, shot: doc.brollShots,
+    thumb: doc.packaging?.thumbnails, title: doc.packaging?.titles, pair: doc.packaging?.pairs })) for (const item of list ?? []) name(kind, item?.id);
+  for (const comment of doc.comments) for (const reply of comment.replies ?? []) name("reply", reply.id);
+  const clean = value => {
+    if (Array.isArray(value)) return value.map(clean);
+    if (typeof value === "string") {
+      let text = value;
+      for (const [id, label] of ids) text = text === id ? label : text.replaceAll(`"${id}"`, `"${label}"`);
+      return text;
+    }
+    if (!value || typeof value !== "object") return value;
+    return Object.fromEntries(Object.keys(value).filter(key => !VOLATILE.has(key)).sort()
+      .map(key => [key, clean(value[key])]).filter(([, item]) => item !== null && item !== "" && !(Array.isArray(item) && !item.length)));
+  };
+  for (const row of doc.rows) row.status ||= "todo";
+  return clean(doc);
+}
+
+async function settled() {
+  for (let round = 0; round < 3; round++) {
+    if (projectedSession()) settleBeforeCapture();
+    else undoOwner().flush();
+    await tick();
+  }
+}
+
+const select = (id, field, from, to) => { const cell = splitCell(id, field); cell.focus(); setCellSelection(cell, from, to); return cell; };
+const key = (target, name, modifiers = {}) => target.dispatchEvent(new window.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...modifiers }));
+const toolbar = (cell, cmd) => cell.closest(".field-wrap").querySelector(`[data-cmd="${cmd}"]`);
+const twice = (arm, ...args) => { const button = document.createElement("button"); arm(button, ...args); arm(button, ...args); };
+const rowButton = (id, action) => $(`#rows .row[data-id="${id}"] [data-action="${action}"]`);
+const beats = ids => window.__sceneSelectTest.select(ids[0], ids.at(-1));
+const clipboard = (data = {}) => ({ data, getData: type => data[type] ?? "", setData: (type, value) => { data[type] = value; }, types: Object.keys(data), files: [], items: [] });
+const clipEvent = (type, target, clipboardData) => {
+  const event = new window.Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: clipboardData });
+  target.dispatchEvent(event);
+  return event;
+};
+const fill = (box, value, type = "input") => { box.focus(); box.value = value; box.dispatchEvent(new window.Event(type, { bubbles: true })); };
+const until = async (done, what) => { for (let round = 0; round < 80 && !done(); round++) await tick(); assert.ok(done(), what); };
+
+function writer() {
+  const controls = writerControls();
+  controls.openWriter();
+  const root = $("#writer-doc");
+  root.focus();
+  return { root, place: (id, from, to = from) => {
+    controls.writerFlowControl().place({ anchor: beatPos(id, from), head: beatPos(id, to) });
+    document.dispatchEvent(new window.Event("selectionchange"));
+  } };
+}
+
+function postComment(text) {
+  const name = $("#comment-name");
+  if (!name.readOnly) name.value = "Ann";
+  $("#comment-body-editable").textContent = text;
+  $("#comment-post").click();
+}
+
+function scene(id, action) { $(`#rows .section-header[data-section-id="${id}"] [data-section-action="${action}"]`).click(); }
+function nameScene(name) { const input = $("#rows .section-rename input"); input.value = name; input.form.requestSubmit(); }
+
+function find(words, replacement = "") {
+  openFindBar();
+  $("#find-input").value = words;
+  $("#replace-input").value = replacement;
+  findQueryChanged();
+}
+
+const broll = {
+  open: (id = "b1") => { openBrollPanel(); if (!document.querySelector(`#broll-list .broll-card[data-id="${id}"]`)) broll.press("expand", id); },
+  press: (action, id = "b1") => $(`#broll-list [data-action="broll-${action}"][data-id="${id}"]`).click(),
+  enter: (box, value, id = "b1") => { const input = $(`#broll-list .broll-${box}-input[data-id="${id}"]`); input.focus(); input.value = value; key(input, "Enter"); }
+};
+
+function decodePictures(t) {
+  const real = globalThis.Image;
+  globalThis.Image = class { width = 1; height = 1; set src(value) { if (value) queueMicrotask(() => this.onload()); } };
+  t.after(() => { globalThis.Image = real; });
+  t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({ drawImage() {}, clearRect() {}, save() {}, restore() {} }));
+  t.mock.method(window.HTMLCanvasElement.prototype, "toDataURL", () => PNG);
+  t.mock.method(pictures, "isDurable", () => true);
+  t.mock.method(pictures, "persist", async () => []);
+}
+const file = name => new window.File(["x"], name, { type: "image/png" });
+
+async function packaging() {
+  showFlowStep("packaging");
+  await until(() => document.querySelector("#workspace .pk-board"), "Packaging opened");
+}
+const packTitle = text => { const input = $("#workspace .pk-title-input"); fill(input, text); key(input, "Enter"); };
+
+const PATHS = {
+  "Split narration typing": () => typeAt(splitCell("r2"), 4, " typed"),
+  "Split visual typing": () => typeAt(splitCell("r1", "visualText"), 4, " open"),
+  "bold with the keyboard": () => key(select("r2", "audioText", 0, 4), "b", { ctrlKey: true }),
+  "italic with the keyboard": () => key(select("r2", "audioText", 0, 4), "i", { ctrlKey: true }),
+  "underline with the keyboard": () => key(select("r2", "audioText", 0, 4), "u", { ctrlKey: true }),
+  "bold with the toolbar": () => { const cell = select("r2", "audioText", 0, 4); toolbar(cell, "bold").click(); },
+  "highlight with the toolbar": () => { const cell = select("r2", "audioText", 0, 4); toolbar(cell, "highlight").click(); },
+  "a link": () => {
+    const cell = select("r2", "audioText", 0, 4), wrap = cell.closest(".field-wrap");
+    toolbar(cell, "link").click();
+    wrap.querySelector(".link-popover input").value = "https://example.test/page";
+    wrap.querySelector('[data-action="link-confirm"]').click();
+  },
+  "a line break": () => key(select("r2", "audioText", 4, 4), "Enter", { shiftKey: true }),
+  "adding a beat from the menu": () => rowButton("r2", "insert-below").click(),
+  "adding a beat from the bar": () => $(".add-row-bar [data-action=add-row]").click(),
+  "adding a beat with the keyboard": () => key(select("r2", "audioText", 8, 8), "Enter", { ctrlKey: true }),
+  "splitting narration": () => key(select("r2", "audioText", 4, 4), "Enter", { altKey: true }),
+  "splitting a visual": () => key(select("r3", "visualText", 7, 7), "Enter", { altKey: true }),
+  "swapping with Alt+Up": () => key(select("r2", "audioText", 0, 0), "ArrowUp", { altKey: true }),
+  "swapping with Alt+Down": () => key(select("r3", "audioText", 0, 0), "ArrowDown", { altKey: true }),
+  "moving a beat from the menu": () => rowButton("r1", "move-down").click(),
+  "moving a beat": () => moveRow("r4", -1),
+  "dragging one beat": () => cellEditing().moveRow("r1", "r3", true),
+  "deleting a beat": () => { rowButton("r4", "delete-row").click(); rowButton("r4", "delete-row").click(); },
+  "archiving a beat": () => archiveBeat("r4"),
+  "restoring an archived beat": { setup: () => archiveBeat("r4"), run: () => { showArchive(); $(".beat-archive .btn-outline").click(); } },
+  "deleting selected beats": () => { beats(["r3", "r4"]); deleteSelectedBeats(); },
+  "moving selected beats": () => { beats(["r3", "r4"]); moveSelectedBeats(-1); },
+  "adding a scene": () => { rowButton("r2", "add-section").click(); nameScene("Cold open"); },
+  "renaming a scene": () => { scene("s2", "rename"); nameScene("Finale"); },
+  "moving a scene up": () => scene("s2", "up"),
+  "moving a scene down": () => scene("s1", "down"),
+  "removing a scene": () => scene("s2", "remove"),
+  "cycling a beat status": () => rowButton("r2", "cycle-status").click(),
+  "marking a beat filmed": () => setBeatFilmed("r2", true),
+  "unmarking a filmed beat": { source: { rows: SOURCE.rows.map(row => ({ ...row, status: "shot" })) }, run: () => setBeatFilmed("r2", false) },
+  "a beat length": () => setBeatLength("r2", 42),
+  "clearing a beat length": { source: { rows: SOURCE.rows.map(row => ({ ...row, lengthSeconds: 5 })) }, run: () => setBeatLength("r2", null) },
+  "the script title": { known: titleOriginStays, run: () => {
+    const title = $("#doc-title");
+    title.focus();
+    title.setSelectionRange?.(title.value.length, title.value.length);
+    const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: " wakes" });
+    if (!title.dispatchEvent(event)) return;
+    title.value += " wakes";
+    title.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: " wakes" }));
+  } },
+  "a target length": () => { promptForTarget(); $("#target-input").value = "5:00"; $("#target-save").click(); },
+  "clearing the target length": { source: { targetSeconds: 300 }, run: () => { promptForTarget(); $("#target-clear").click(); } },
+  "the reading speed": () => { promptForWpm(); $("#wpm-input").value = "175"; $("#wpm-save").click(); },
+
+  "Writer narration typing": () => { const { root, place } = writer(); place("r2", 4); typeInto(root, "r2", 4, " typed"); },
+  "Writer Enter splits a beat": () => { const { root, place } = writer(); place("r2", 4); key(root, "Enter"); },
+  "Writer Alt+Backspace joins beats": () => { const { root, place } = writer(); place("r2", 0); key(root, "Backspace", { altKey: true }); },
+  "Writer bold": () => { const { root, place } = writer(); place("r2", 0, 4); key(root, "b", { ctrlKey: true }); },
+  "a Writer comment": () => { const { place } = writer(); place("r2", 0, 4); $('.writer-bar .wr-fmt[data-cmd="comment"]').click(); postComment("From Writer"); },
+  "a Writer visual": () => {
+    const { place } = writer();
+    place("r4", 0, 5);
+    $("#wr-visual").click();
+    const box = $(".wr-flow-visual-text");
+    box.textContent = "Dawn";
+    box.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "Dawn" }));
+    $(".wr-flow-visual-close").click();
+  },
+
+  "adding a comment": () => { const cell = select("r2", "audioText", 0, 4); toolbar(cell, "comment").click(); postComment("New thread"); },
+  "replying to a comment": () => {
+    openCommentsPanel();
+    toggleReplyComposer("c1");
+    const card = $('.reply-composer[data-for="c1"]'), name = card.querySelector(".reply-name-input");
+    if (!name.readOnly) name.value = "Ann";
+    card.querySelector(".cell-editable").textContent = "Because";
+    postReply("c1");
+  },
+  "resolving a comment": () => toggleResolve("c1"),
+  "assigning a comment": () => setCommentAssignee("c1", "Bob"),
+  "deleting a comment": { known: deletedCommentMarkStays, run: () => { openCommentsPanel(); twice(armDeleteComment, "c1"); } },
+
+  "tagging a selection": { registers: true, run: () => {
+    const cell = select("r3", "visualText", 8, 11);
+    toolbar(cell, "tag").click();
+    const field = $(".tag-field"), input = field.querySelector(".tag-field-input");
+    input.value = "Mug";
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    (field.querySelector(".tag-field-option") ?? field.querySelector('.tag-field-new[data-tag-cat="prop"]')).click();
+  } },
+  "tagging every mention from the panel": () => tagAllMentions("prop mug"),
+  "tagging every mention of a phrase": () => { assert.equal(tagEveryMention("mug", "prop", "Mug"), 2); },
+  "tagging one occurrence": () => {
+    assert.equal(tagOneOccurrence({ rowId: "r3", field: "visualText", words: "mug", from: 8, to: 11, cellText: "Another mug" }, "prop", "Mug"), true);
+  },
+  "changing a tag's category": { registers: true, run: () => {
+    const cell = select("r2", "visualText", 10, 10);
+    toolbar(cell, "tag").click();
+    $('.tag-field .tag-field-kind[data-tag-cat="gear"]').click();
+  } },
+  "creating a tag": { registers: "only", run: () => { assert.equal(registerProductionTag("prop", "Lens"), true); } },
+  "adding a production item": { registers: true, run: () => { openProductionPanel(); assert.equal(addTagItem("prop", "Rope", "D:/props/rope.txt").changed, true); } },
+  "a production item's status": () => { openProductionPanel(); setTagStatus("prop mug", "sourcing"); },
+  "a production item's owner": () => { openProductionPanel(); setTagOwner("prop mug", "p2"); },
+  "a production item's notes": () => { openProductionPanel(); setTagNotes("prop mug", "Blue one"); },
+  "a production item's path": () => { openProductionPanel(); setTagPath("prop mug", "https://example.test/mug"); },
+  "renaming an in-use tag": () => { openProductionPanel(); saveTagRename("prop mug", "Cup"); },
+  "renaming an unused tag": () => { openGearPanel(); saveTagRename("gear drone", "Kite"); },
+  "removing a tag from the script": () => twice(armRemoveTag, "prop mug"),
+  "deleting a tag": () => twice(armDeleteTag, "gear drone"),
+  "the gear quick-add list": { registers: "only", run: () => { openGearPanel(); $("#gear-quickadd-input").value = "Drone\nTripod"; applyGearQuickAdd(); } },
+  "setting several items' status": () => { openProductionPanel(); toggleCardSelection("prop mug"); bulkSetStatus("sourcing"); toggleCardSelection("prop mug"); },
+  "setting several items' owner": () => { openProductionPanel(); toggleCardSelection("prop mug"); bulkSetOwner("p2"); toggleCardSelection("prop mug"); },
+  "deleting several items": () => { openProductionPanel(); toggleCardSelection("prop mug"); bulkDeleteSelected(); },
+
+  "adding a person": () => { assert.ok(findOrAddPerson("Cam")); },
+  "assigning a new person": () => { openProductionPanel(); addPersonForTag("prop mug", "Cam"); },
+  "deleting a person": () => twice(armPersonDelete, "p1"),
+
+  "adding a B-roll shot": () => { openBrollPanel(); const box = $("#broll-add-input"); box.value = "Pier"; key(box, "Enter"); },
+  "renaming a B-roll shot": { source: SCRIPTED_SHOT, run: () => {
+    broll.open("bs1");
+    broll.press("menu", "bs1");
+    broll.press("rename", "bs1");
+    broll.enter("rename", "Skyline", "bs1");
+  } },
+  "a B-roll shot's status": () => { broll.open(); broll.press("status-toggle"); },
+  "a B-roll reshoot": () => { broll.open(); broll.press("reshoot-toggle"); },
+  "a B-roll shot's notes": () => { broll.open(); const box = $('#broll-list .broll-notes-input[data-id="b1"]'); box.focus(); box.value = "Second take"; box.blur(); },
+  "a B-roll shot's new person": () => { broll.open(); broll.press("person-new"); broll.enter("person", "Cam"); },
+  "a B-roll shot's prop": { registers: true, run: () => { broll.open(); broll.enter("prop", "Lens"); } },
+  "deleting a B-roll shot": () => { broll.open(); broll.press("menu"); broll.press("delete"); },
+
+  "adding a picture": { prepare: decodePictures, run: async () => {
+    handleImageFile("r3", file("pier.png"));
+    await until(() => rowSlots(currentDocument().rows.find(row => row.id === "r3")).length === 1, "the picture arrived");
+  } },
+  "removing a picture": () => removeImage("r1", 0),
+  "adding a video link": () => { assert.equal(cellEditing().editGallery("r3", "Added a video", row => addGalleryVideo(row, { href: "https://youtu.be/abc" }) >= 0).changed, true); },
+
+  "a packaging title": async () => { await packaging(); packTitle("How the harbour wakes"); },
+  "a packaging thumbnail": { prepare: decodePictures, run: async () => {
+    await packaging();
+    const input = $("#workspace .pk-file");
+    Object.defineProperty(input, "files", { configurable: true, value: [file("Cover.png")] });
+    input.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await until(() => currentDocument().packaging?.thumbnails?.length === 1, "the thumbnail arrived");
+  } },
+
+  "replacing one match": () => { find("Beta", "Omega"); $("#find-replace").click(); },
+  "replacing every match": () => { find("a", "o"); replaceAll(); },
+  "bulk tagging from Find": { registers: true, run: () => { find("Wide"); openBulkTag(); pickBulkTagCat("prop"); runBulkTag(); } },
+
+  "cutting text": () => { const cell = select("r2", "audioText", 0, 5), board = clipboard(); clipEvent("cut", cell, board); },
+  "pasting text": () => { clipEvent("paste", select("r2", "audioText", 4, 4), clipboard({ "text/plain": " pasted", "text/html": " <b>pasted</b>" })); },
+  "cutting selected beats": () => {
+    beats(["r3", "r4"]);
+    document.activeElement?.blur();
+    const board = clipboard();
+    clipEvent("cut", document.body, board);
+    assert.ok(board.data[BEATS_MIME]);
+  },
+  "pasting copied beats": () => {
+    const copied = buildBeatPayload(currentDocument(), ["r1", "r2"]);
+    assert.equal(pasteBeatsAt(clipboard({ [BEATS_MIME]: copied.json, "text/html": copied.html, "text/plain": copied.text }), splitCell("r4")), true);
+  },
+  "a new script from selected beats": { undo: false, run: () => { beats(["r1", "r2"]); newScriptFromSelection(); } },
+
+  "appending an import": () => assert.equal(runCommand(imported(false)).kind, "applied"),
+  "replacing with an import": () => assert.equal(runCommand(imported(true)).kind, "applied")
+};
+
+function imported(replace) {
+  const rows = migrateRows({ schema: 5, rows: [{ id: "i1", audioText: "In one", visualText: "Plain" }, { id: "i2", audioText: "In two" }] }).rows;
+  return importRowsCommand({ replace, rows, scan: () => "" }, sessionStamps).command;
+}
+
+function typeInto(root, id, at, text) {
+  const beat = root.querySelector(`.wr-beat[data-id="${id}"]`), range = document.getSelection().getRangeAt(0).cloneRange();
+  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: text });
+  Object.defineProperty(event, "getTargetRanges", { value: () => [range.cloneRange()] });
+  if (!root.dispatchEvent(event)) return;
+  const node = document.createTextNode(text);
+  range.insertNode(node);
+  document.getSelection().setBaseAndExtent(node, text.length, node, text.length);
+  assert.ok(beat.contains(node) && at >= 0);
+  root.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+}
+
+function closeViews() {
+  closeFindBar();
+  window.__sceneSelectTest.clear();
+  showFlowStep("split");
+  writerControls().closeWriter();
+  document.querySelector(".beat-archive")?.close();
+  document.activeElement?.blur?.();
+}
+
+async function perform(t, { run, source = {}, prepare, setup }, format4) {
+  openSolo(t, { ...structuredClone(SOURCE), ...structuredClone(source) }, { format4 });
+  t.after(closeViews);
+  prepare?.(t);
+  await settled();
+  if (setup) { setup(); await settled(); }
+  breakUndoGroup();
+  const before = shape(), told = [], failed = [];
+  const show = t.mock.method(notices, "show", (...args) => { told.push(args.slice(0, 2)); });
+  const error = t.mock.method(console, "error", (...args) => { failed.push(args.map(String).join(" ")); });
+  try {
+    await run();
+    await settled();
+  } finally { show.mock.restore(); error.mock.restore(); }
+  return { before, done: shape(), told, failed };
+}
+
+const problems = told => told.filter(([, kind]) => kind === "warn" || kind === "error");
+const refused = told => told.filter(([text]) => REFUSALS.some(pattern => pattern.test(String(text))));
+
+for (const [name, path] of Object.entries(PATHS)) test("solo Format 4 parity: " + name, async t => {
+  const scenario = typeof path === "function" ? { run: path } : path;
+  const legacy = await perform(t, scenario, false);
+  assert.notDeepEqual(legacy.done, legacy.before, "the gesture edits the script in legacy");
+  closeViews();
+  const solo = await perform(t, scenario, true);
+  assert.equal(projectedSession(), true, "the script stays on Format 4");
+  assert.deepEqual(refused(solo.told), [], "no solo edit is refused");
+  assert.deepEqual(solo.failed, []);
+  assert.deepEqual(solo.before, legacy.before);
+  const edited = structuredClone(solo.done);
+  scenario.known?.(solo.done, legacy.done);
+  assert.deepEqual(solo.done, legacy.done);
+  assert.deepEqual(problems(solo.told), problems(legacy.told));
+  if (scenario.undo === false) return;
+  assert.equal(sharedUndoRoute().actions.undo().ok, scenario.registers !== "only");
+  await settled();
+  const back = shape();
+  if (scenario.registers) {
+    assert.deepEqual(back.productionTags.map(tag => [tag.cat, tag.name]), edited.productionTags.map(tag => [tag.cat, tag.name]), "the Production entry stays after Undo");
+    back.productionTags = solo.before.productionTags;
+  }
+  assert.deepEqual(back, solo.before, "one Undo takes the whole edit back");
+});
+
+test("the parity audit reads what the script shows", t => {
+  openSolo(t, structuredClone(SOURCE));
+  assert.equal(textOf("r2"), "Beta two");
+  assert.equal(splitCell("r3", "visualText").textContent, "Another mug");
+});
+
+test("new script from selected beats preserves title across Undo and Redo in solo Format 4", t => {
+  openSolo(t, structuredClone(SOURCE));
+  beats(["r1", "r2"]);
+  newScriptFromSelection();
+  assert.equal(currentDocument().title, "Harbour — 2 beats");
+  assert.equal(sharedUndoRoute().actions.undo().ok, true);
+  assert.equal(currentDocument().title, "Untitled Script");
+  assert.equal(sharedUndoRoute().actions.redo().ok, true);
+  assert.equal(currentDocument().title, "Harbour — 2 beats");
+});
+
+test("filmed status and beat length trigger production and broll refreshes in solo Format 4", async t => {
+  openSolo(t, { ...structuredClone(SOURCE), rows: SOURCE.rows.map(row => ({ ...row, status: row.id === "r2" ? "shot" : "todo" })) });
+  t.after(closeViews);
+  openProductionPanel();
+  $('#production-modes [data-group="shoot"]').click();
+  assert.match($(".shoot-progress").textContent, /1 of 4 filmed/);
+  const waitJob = job => new Promise(resolve => {
+    const off = onRefresh(jobs => { if (jobs.has(job)) { off(); resolve(); } });
+  });
+  const prod = waitJob("production");
+  setBeatFilmed("r2", false);
+  await prod;
+  assert.match($(".shoot-progress").textContent, /0 of 4 filmed/);
+  const broll = waitJob("broll");
+  setBeatLength("r2", 30);
+  await broll;
+  assert.doesNotThrow(() => undoOwner().flush());
+});

@@ -1,6 +1,6 @@
 import { changeSet } from "../session/change-set.ts";
 import type { ChangeSet } from "../session/change-set.ts";
-import type { Command, Plan } from "../session/document-session.ts";
+import type { Command, Plan, Stamp } from "../session/document-session.ts";
 import type { FileTitleChange } from "../../core/document/file-title.ts";
 import { isUntitledTitle } from "../../core/document/file-title.ts";
 
@@ -8,7 +8,7 @@ function titleChange(): ChangeSet {
   return changeSet({ docFields: ["title", "titleOrigin"] });
 }
 
-export function fileTitleCommand(naming: FileTitleChange): Command {
+export function fileTitleCommand(naming: FileTitleChange): Command & Stamp {
   return {
     name: "title-from-file",
     needs: "edit",

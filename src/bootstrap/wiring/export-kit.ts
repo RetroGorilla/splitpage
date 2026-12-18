@@ -1,3 +1,4 @@
+import { settleBeforeCapture } from "./settle-document-input.ts";
 import { createExportKit } from "../../application/save/export-kit.ts";
 import type { ExportKit, ExportAnchorBody } from "../../application/save/export-kit.ts";
 import type { DocumentEntry } from "../../application/session/ports.ts";
@@ -12,7 +13,7 @@ import { loadSharedExportPictures } from "./shared-picture-session.ts";
 
 export function wireExportKit(entry: DocumentEntry): { readonly owner: ExportKit; readonly stop: () => void } {
   const made = createExportKit({
-    read: documentReader.read,
+    read: select => { settleBeforeCapture(); return documentReader.read(select); },
     preferences: preferenceValues,
     clock: systemClock,
     ids: randomIds,

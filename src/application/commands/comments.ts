@@ -9,6 +9,7 @@ import type { RewritePlanner } from "./document-edit.ts";
 import type { RecordCommandRun } from "./shared-records.ts";
 
 export interface CommentRecordWriter {
+  readonly restoresImages?: boolean;
   readonly author: string;
   readonly add: (comment: DocumentComment) => RecordCommandRun;
   readonly cancel: (id: string) => void;

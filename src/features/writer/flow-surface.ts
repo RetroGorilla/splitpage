@@ -2,7 +2,7 @@ import { beginInsertion } from "../common/insertion.ts";
 import type { InsertionSession, PendingInsertion } from "../common/insertion.ts";
 import type { TextInsertion } from "../../application/session/ports.ts";
 import {
-  backspaceAt, beatPos, caretAt, comparePos, deleteForwardAt, enterAt, enterInHeading, finalizeHeading, flowOf, headingPos, inlineMarkdown,
+  backspaceAt, beatPos, caretAt, comparePos, deleteForwardAt, enterAt, enterInHeading, finalizeHeading, flowOf, HEADING_MARKER, headingPos, inlineMarkdown,
   isCollapsed, isPendingHeading, joinWithPrevious, lineBreakAt, logicalText, orderedRange, pasteText, renameHeading, replaceRange,
   setMarkAcross, selectionToOwnBeat, startParagraph, stepFrom, typeWithMarks, withinOneBeat
 } from "../../core/flow/flow.ts";
@@ -75,6 +75,8 @@ export interface Surface {
   readonly paint: () => void;
   readonly repaint: (restore?: boolean) => void;
   readonly refreshBeat: (rowId: string) => void;
+  readonly canKeepShownBeat: (rowId: string, el: HTMLElement, row: FlowRow) => boolean;
+  readonly markShownBeat: (rowId: string, el: HTMLElement, row: FlowRow) => void;
   readonly focusBack: () => void;
   readonly selection: () => FlowRange | null;
   readonly place: (range: FlowRange, scroll?: boolean) => void;
@@ -1354,6 +1356,29 @@ export function createSurface(ports: SurfacePorts): Surface {
       const el = beatEl(rowId);
       const row = ports.doc().rows.find(beat => beat.id === rowId);
       if (el && row) decorate(el, row, el.getAttribute("data-num") ?? "");
+    },
+    canKeepShownBeat: (rowId: string, el: HTMLElement, row: FlowRow): boolean => {
+      if (composing || syncingComposition || repaintOwed) return false;
+      if (!root.contains(el) || !el.classList.contains("wr-beat") || el.getAttribute("data-id") !== rowId) return false;
+      const runs = cellOf(row);
+      const text = projection(runs);
+      if (!text || el.classList.contains("is-empty")) return false;
+      if (text.startsWith(HEADING_MARKER) || el.classList.contains("is-pending-heading")) return false;
+      const before = textBefore(el);
+      const noGap = before === null || /\s$/.test(before) || /^\s/.test(text);
+      if (el.classList.contains("no-gap") !== noGap) return false;
+      return el.innerHTML.replace(ZWSP_ALL, "") === beatHtml(runs).replace(ZWSP_ALL, "");
+    },
+    markShownBeat: (rowId: string, el: HTMLElement, row: FlowRow): void => {
+      rendered.set(el, beatHtml(cellOf(row)));
+      const rows = ports.doc().rows;
+      for (let next = el.nextElementSibling; next instanceof HTMLElement && next.classList.contains("wr-beat"); next = next.nextElementSibling) {
+        const nextId = next.getAttribute("data-id");
+        const nextRow = nextId ? rows.find(beat => beat.id === nextId) : undefined;
+        if (nextRow) decorate(next, nextRow, next.getAttribute("data-num") ?? "");
+        if ((next.textContent || "").replace(ZWSP_ALL, "")) break;
+      }
+      if (headingCandidates.has(rowId)) headingLineEnds.set(el, projection(cellOf(row)).indexOf("\n"));
     },
     focusBack,
     selection: () => selection() ?? heldRange(),

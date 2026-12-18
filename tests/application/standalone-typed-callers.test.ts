@@ -17,7 +17,7 @@ const ACCESSES = {
   noteEdit: {
     "bootstrap/wiring/desktop.ts": 1,
     "bootstrap/wiring/imports.ts": 1,
-    "bootstrap/wiring/session-owner.ts": 2,
+    "bootstrap/wiring/session-owner.ts": 3,
     "features/imports/imports.ts": 1
   },
   held: {
@@ -40,10 +40,11 @@ const POSITIONS = {
   "application/session/document-merge.ts": 2,
   "application/session/document-session.ts": 14,
   "application/session/session-merge-ports.ts": 10,
+  "application/session/shared-session.ts": 2,
   "application/transitions/local-files-ports.ts": 4,
   "application/transitions/ports.ts": 2,
   "bootstrap/wiring/ports/document.ts": 4,
-  "bootstrap/wiring/session-owner.ts": 9,
+  "bootstrap/wiring/session-owner.ts": 13,
   "features/imports/ports.ts": 2,
   "features/tags/ports.ts": 2,
   "features/tags/production-tags.ts": 5

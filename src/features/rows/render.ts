@@ -544,6 +544,11 @@ export function noteFieldPainted(cellEl: Element, field: string, row: Row): void
   sig[field as TextField] = rowFieldHtml(row, field as TextField);
 }
 
+export function invalidateRowPaint(cellEl: Element): void {
+  const rowEl: SignedRow | null = cellEl.closest(".row");
+  if (rowEl) delete rowEl.__splitpageRowSig;
+}
+
 export function paintedFromRow(cellEl: Element, field: string, row: Row): boolean {
   const rowEl: SignedRow | null = cellEl.closest(".row");
   const sig = rowEl ? rowEl[ROW_SIG] : undefined;
