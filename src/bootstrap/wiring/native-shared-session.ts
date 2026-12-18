@@ -4,10 +4,12 @@ import { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativeJoinedRowPaint } from "../../adapters/collab/native/reader.ts";
 import type { ReplicaOrigin, ReplicaPort } from "../../application/session/shared-session.ts";
 import { WHOLE_PROJECTION } from "../../application/session/shared-session.ts";
+import { changesBetween } from "../../application/session/projection-changes.ts";
 import { enterSharedDocument } from "../../core/migrate.ts";
-import type { ValidatedDocument } from "../../core/document/validated.ts";
+import type { DocumentShape, ValidatedDocument } from "../../core/document/validated.ts";
 import { scriptCellOf, sanitizeHtml } from "../richtext.ts";
 import { paintRowTimes } from "../../features/rows/render.ts";
+import { scheduleUntaggedScan } from "../../features/tags/production-tags.ts";
 import { keepNativeFieldPaint, mountNativeSharedInput } from "./native-shared-input.ts";
 import { captureNativeSwitchSelection } from "./native-narration-surfaces.ts";
 import { createNativeEditorRecords } from "./native-shared-records.ts";
@@ -16,7 +18,9 @@ import { mountNativeRecordEvents } from "./native-shared-record-events.ts";
 import { createNativeEditorStructure } from "./native-shared-structure.ts";
 import { nativeUndoRoute } from "./native-shared-undo.ts";
 import { createNativePresenceCarets } from "./native-presence-carets.ts";
+import { paintGuard } from "./editor-owners.ts";
 import { notices } from "./ports/effects.ts";
+import { viewFlags } from "./preferences-owner.ts";
 import { currentRowsRender } from "./render.ts";
 import { editAllowed, requestRefresh } from "./session-owner.ts";
 import type { SharedEditorBackend, SharedSwitchPorts } from "./shared-session.ts";
@@ -62,6 +66,15 @@ export function openNativeEditor(ports: SharedSwitchPorts, source: ValidatedDocu
   return bindNativeEditor(ports, native, failedClose, actor, mode);
 }
 
+function isShownCellChange(previous: DocumentShape | null, snapshot: DocumentShape,
+  buffered: Parameters<typeof keepNativeFieldPaint>[0]): boolean {
+  if (!previous || buffered.field === "title" || !buffered.cell.isConnected) return false;
+  const changes = changesBetween(previous, snapshot);
+  if (changes.whole || changes.rowsInserted.length || changes.rowsRemoved.length || changes.rowsMoved || changes.docFields.length) return false;
+  return changes.cells.every(({ rowId, field }) => rowId === buffered.beat
+    && (field === buffered.field || field === "updatedAt" || field === "updatedBy"));
+}
+
 export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<typeof openNativeSession>, failedClose: () => boolean, actor = ports.editor(),
   mode: NativeEditorMode = "shared") {
   const options = { actor, sanitize: sanitizeHtml };
@@ -73,6 +86,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
   const records = createNativeEditorRecords(native, () => commandSession, actor, ports.now, ports.report,
     () => input?.finish(undefined, false, true) ?? null);
   let initial: ValidatedDocument | null = null;
+  let lastPublished: DocumentShape | null = null;
   let published = native.revision();
   let paintedJoins: ReadonlyMap<string, NativeJoinedRowPaint> = new Map();
   let shotAlternatives: ReturnType<typeof native.shotAlternatives>;
@@ -83,11 +97,33 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     const fromPeer = native.peerRevision() > published;
     const restoreTags = fromPeer ? input?.beforePeerTagPaint() : null;
     const snapshot = readPaint();
-    if (buffered) keepNativeFieldPaint(buffered, snapshot.rows.find(row => row.id === buffered.beat));
+    const row = buffered ? snapshot.rows.find(candidate => candidate.id === buffered.beat) : undefined;
+    const writerOpen = !!buffered && !fromPeer && viewFlags().writerOpen();
+    const writerFlow = writerOpen ? writerControls()?.writerFlowControl() : null;
+    const shownCell = !fromPeer && !!buffered && !!row && isShownCellChange(lastPublished, snapshot, buffered);
+    const splitShown = shownCell && !writerOpen && !!buffered.cell.closest("#rows") && buffered.field !== "title"
+      && row[buffered.field] === buffered.cell.innerHTML;
+    const writerShown = shownCell && writerOpen && buffered.field === "audioText" && !!writerFlow?.canKeepShownBeat
+      && buffered.cell instanceof HTMLElement && !!buffered.cell.closest("#writer-doc")
+      && writerFlow.canKeepShownBeat(buffered.beat, buffered.cell, row);
     input?.clearMovePaint();
     published = revision;
-    if (mode === "standalone") publication.publish(snapshot, "local", false);
-    else publication.publish(snapshot, "remote", fromPeer);
+    lastPublished = snapshot;
+    const emit = () => {
+      if (mode === "standalone") publication.publish(snapshot, "local", false);
+      else publication.publish(snapshot, "remote", fromPeer);
+    };
+    if (splitShown || writerShown) {
+      if (splitShown && buffered) keepNativeFieldPaint(buffered, row);
+      paintGuard().whileShown(emit);
+      if (writerShown && buffered && row && buffered.cell instanceof HTMLElement) writerFlow?.markShownBeat?.(buffered.beat, buffered.cell, row);
+      requestRefresh("production");
+      if (writerShown) requestRefresh("writerStats");
+      else scheduleUntaggedScan();
+    } else {
+      if (buffered) keepNativeFieldPaint(buffered, row);
+      emit();
+    }
     restoreTags?.(snapshot);
     input?.settleEmptiedHeadings();
     const nextAlternatives = native.shotAlternatives();
@@ -195,6 +231,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     drop: () => { writerControls()?.writerFlowControl()?.discardVisual?.(); },
     start: () => {
       initial = enterSharedDocument(readPaint());
+      lastPublished = initial;
       shotAlternatives = native.shotAlternatives();
       published = native.revision();
       publication.publish(initial, "hydration");

@@ -346,6 +346,7 @@ function samePaint(mark: WriterScreenPaint | null, draw: { readonly title: strin
 export function repaintWriterAfterPublish(): void {
   const mark = screenWriterPaint;
   screenWriterPaint = null;
+  if (paintGuard().shown()) return;
   const control = writerControls();
   if (!control) return;
   if (samePaint(mark, control.drawWriter())) {

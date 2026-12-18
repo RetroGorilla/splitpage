@@ -38,6 +38,8 @@ export interface FlowWriter {
   readonly isCurrent: () => boolean;
   readonly finish: () => FlowRange | null;
   readonly repaint: (restore?: boolean) => void;
+  readonly canKeepShownBeat?: (rowId: string, el: HTMLElement, row: FlowRow) => boolean;
+  readonly markShownBeat?: (rowId: string, el: HTMLElement, row: FlowRow) => void;
   readonly placeVisualAside: () => void;
   readonly caret: (rowId: string, offset: number | "end") => void;
   readonly format: (command: string) => void;

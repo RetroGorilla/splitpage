@@ -447,7 +447,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       : field === "title" ? native.titleOffset({ from: placed.caret }, -1)
       : native.narrationOffset(beat, { from: placed.caret }, -1);
     if (offset === null) return;
-    surface.place(fresh, beat, offset, offset, false);
+    const focused = surface === writerNarration ? document.activeElement === document.querySelector("#writer-doc") : document.activeElement === fresh;
+    const current = fresh === cell && focused ? readCellSelection(fresh) : null;
+    if (!current || current.from !== offset || current.to !== offset) surface.place(fresh, beat, offset, offset, false);
     if (field === "audioText" && tagGhost?.cellEl === cell) {
       updateTagGhost(fresh, { ...tagGhost, cellEl: fresh });
       if (surface === splitNarration) audioListCaret = typeof placed.caret === "number" ? null : placed.caret;
