@@ -4,8 +4,9 @@ import { normalizeBeatLength, rowStatusId } from "../../../core/document/timing.
 import { normalizeNativeGallery } from "../native/gallery.ts";
 import { growsPastGalleryLimit } from "../native/record-commands.ts";
 import type { NativeFieldTarget } from "../native/record-commands.ts";
+import type { NativeEditStamp } from "../native/text-commands.ts";
 import { RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord } from "../native/record-values.ts";
-import { NATIVE_GALLERY_FIELDS, nativeGalleryOf, recordBag, sameNativeValue } from "../native/values.ts";
+import { encodeNativeValue, NATIVE_GALLERY_FIELDS, nativeGalleryOf, recordBag, sameNativeValue } from "../native/values.ts";
 import { writeGallery, writeGalleryLink } from "./gallery.ts";
 import { beatKey } from "./order.ts";
 import { visible } from "./reader.ts";
@@ -52,7 +53,7 @@ export function replaceGallery(s: Format4Session, id: string, slots: Slot[]) {
 }
 
 export function changeField(s: Format4Session, target: NativeFieldTarget, value: unknown, clear: boolean,
-  before?: Readonly<Record<string, unknown>>, standalone = false) {
+  before?: Readonly<Record<string, unknown>>, standalone = false, stamp?: NativeEditStamp) {
   const id = target.id, key = beatKey(id);
   if (!visible(s, key, true)) return refuseRecord("missing");
   if (target.kind === "gallery") {
@@ -74,6 +75,9 @@ export function changeField(s: Format4Session, target: NativeFieldTarget, value:
   structure(s, () => {
     if (clear) s.roots.fields.delete(path);
     else s.roots.fields.set(path, value);
+    if (stamp && (name === "status" || name === "duration")) {
+      s.roots.edited.set(id, encodeNativeValue({ updatedAt: stamp.at, updatedBy: stamp.by }));
+    }
   });
   return RECORD_WRITTEN;
 }

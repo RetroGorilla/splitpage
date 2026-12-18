@@ -3071,7 +3071,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return;
     }
     event.preventDefault();
-    event.stopImmediatePropagation();
+    if (event.type === "keydown") event.stopPropagation();
+    else event.stopImmediatePropagation();
     try {
       if (native.isClosingOrClosed()) return;
       if (stopped && (bufferedTarget || heading || writer)) {

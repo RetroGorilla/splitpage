@@ -47,7 +47,7 @@ import type { Format4Session } from "./session.ts";
 import { copy, validCut } from "./strand-spans.ts";
 import { LOCAL, structure, takeHistory } from "./undo-guard.ts";
 
-type LiveScript = StrandEditingScript & { engine: Format4Session; standalone: boolean };
+type LiveScript = StrandEditingScript & { engine: Format4Session; standalone: boolean; actor: string };
 const written = { kind: "written" } as const, unchanged = { kind: "unchanged" } as const;
 const refused = <T extends string>(reason: T) => ({ kind: "refused", reason } as const);
 
@@ -232,10 +232,13 @@ const edits: SessionEdits<LiveScript> = {
   },
   setNativeField(script, target, value) {
     const before = target.kind === "gallery" ? script.reader.row(target.id)?.fields : undefined;
+    const stamp = script.standalone ? { at: new Date().toISOString(), by: script.actor } : undefined;
     return available(script, target.kind !== "gallery" || galleryContentAdded(before, value)) ??
-      changeField(script.engine, target, value, false, before, script.standalone);
+      changeField(script.engine, target, value, false, before, script.standalone, stamp);
   },
-  clearNativeField: (script, target) => available(script, false) ?? changeField(script.engine, target, undefined, true)
+  clearNativeField: (script, target) => available(script, false) ??
+    changeField(script.engine, target, undefined, true, undefined, script.standalone,
+      script.standalone ? { at: new Date().toISOString(), by: script.actor } : undefined)
 };
 
 export type Format4StandaloneWrites = ReturnType<typeof standaloneWrites>;
@@ -454,7 +457,7 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
             if (entry) entry.keepForUndo = true;
           }
         }),
-        engine, standalone: !!standalone, doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
+        engine, standalone: !!standalone, actor: options.actor, doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
         guardSharedCallback: nativeCallbackGuard(doc), close: () => { closed = true; },
         ...liveReader(engine, isClosed, standalone && source.kind === "document" ? source.document : undefined),
         removedBeat: id => get(engine, beatKey(id), "removed") === true && !get(engine, beatKey(id), "archived"),

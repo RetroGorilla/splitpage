@@ -198,6 +198,7 @@ const FIELDS: readonly Site[] = [
   ["adapters/collab/format4/convert.ts#format4ToDocument", "docId 1, field 1, rev 1, rowId 1", "capture-read", "stored-read", "anchor-repair"],
   ["adapters/collab/format4/convert.ts#projectBeat", "paragraphStart 1", "stored-read"],
   ["adapters/collab/format4/convert.ts#write", "updatedAt 1, updatedBy 1", "beat-stamp"],
+  ["adapters/collab/format4/live-fields.ts#changeField", "updatedAt 1, updatedBy 1", "beat-stamp"],
   ["adapters/collab/format4/live-reader.ts#liveReader", "docId 1, field 1, rev 1, rowId 1", "capture-read", "stored-read", "anchor-repair"],
   ["adapters/collab/format4/live-reader.ts#readMeta", "rev 1", "capture-read"],
   ["adapters/collab/format4/live-session.ts#standaloneWrites", "updatedAt 1, updatedBy 1", "beat-stamp"],
