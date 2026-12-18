@@ -133,6 +133,8 @@ test("solo Format 4 Writer typing skips full screen and Writer repaints while up
   await delay(250);
   assert.ok(refreshed.includes("production"));
   assert.ok(refreshed.includes("writerStats"));
+  control.closeWriter();
+  assert.equal(document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]')?.textContent, "Hello world ");
   assert.deepEqual(hook.leaveSoloFormat4(), { ok: true });
 });
 
