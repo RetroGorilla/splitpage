@@ -778,6 +778,13 @@ function lockPageScrollWhenArrived(el: HTMLElement): void {
   Promise.all(arriving.map(function (a) { return a.finished; })).then(lock, function () {});
 }
 
+function clearLeavingWhenGone(el: HTMLElement, seq: number): void {
+  const clear = function () { if (seq === prompterLeaveSeq) document.body.classList.remove("pp-leaving"); };
+  const leaving = el.getAnimations ? el.getAnimations() : [];
+  if (!leaving.length) { clear(); return; }
+  Promise.all(leaving.map(function (a) { return a.finished; })).then(clear, clear);
+}
+
 export function openPrompter(): void {
   if (!ports.state.isOpen()) prompterReturnFocus = document.activeElement as HTMLElement | null;
   ports.panels.closeAll();
@@ -785,6 +792,7 @@ export function openPrompter(): void {
   const el = document.getElementById("prompter") as HTMLElement;
   prompterLeaveSeq++;
   el.classList.remove("is-holding");
+  document.body.classList.remove("pp-leaving");
   el.inert = false;
   el.hidden = false;
   ports.state.setOpen(true);
@@ -821,14 +829,21 @@ export function closePrompter(): void {
   if (el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
   el.inert = true;
   const seq = ++prompterLeaveSeq;
+  const body = document.body;
+  const lift = function () {
+    if (seq !== prompterLeaveSeq || !body.classList.contains("pp-nav")) return;
+    el.classList.remove("is-holding");
+    body.classList.remove("pp-nav");
+    clearLeavingWhenGone(el, seq);
+  };
+  el.hidden = true;
+  body.classList.add("pp-leaving");
+  body.classList.remove("prompter-open", "pp-reading", "pp-nav-peek");
   if (document.fullscreenElement) {
     el.classList.add("is-holding");
-    const fade = function () { if (seq === prompterLeaveSeq) el.classList.remove("is-holding"); };
-    document.exitFullscreen().then(fade, fade);
-    setTimeout(fade, 1000);
-  }
-  el.hidden = true;
-  document.body.classList.remove("prompter-open", "pp-nav", "pp-reading", "pp-nav-peek");
+    document.exitFullscreen().then(lift, lift);
+    setTimeout(lift, 1000);
+  } else lift();
   const origin = prompterReturnFocus;
   prompterReturnFocus = null;
   if (document.activeElement === document.body && origin?.isConnected && origin !== document.body &&

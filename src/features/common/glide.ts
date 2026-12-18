@@ -3,6 +3,7 @@ export interface GlideMotion {
   readonly shift: number;
   readonly from: number;
   readonly duration: number;
+  readonly delay?: number;
   readonly reducedFrom: number;
   readonly reducedDuration: number;
 }
@@ -38,6 +39,8 @@ export function glideIn(window: Window, target: Element | null | undefined, moti
   }
   const animation = target.animate([from, to], {
     duration: reduced ? motion.reducedDuration : motion.duration,
+    delay: reduced ? 0 : motion.delay ?? 0,
+    fill: "backwards",
     easing: reduced ? "ease-out" : GLIDE_EASING
   });
   animation.id = motion.id;

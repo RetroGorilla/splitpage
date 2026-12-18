@@ -39,13 +39,17 @@ export function mountFlowSeg(window: Window, ports: FlowSegPorts): { refresh: ()
   let pillBox = "";
   let shownStep = ports.workspace.current();
   let stepQueued = false;
+  let wasPresenting = ports.presenting.isOpen();
+  let leftPresent = false;
+  let headingTo: FlowStep | null = null;
 
   function refresh(): void {
     if (!life.active()) return;
     const step = ports.workspace.current();
     const presenting = ports.presenting.isOpen();
+    const shown = headingTo ?? step;
     for (const [id, buttonId] of STEP_BUTTONS) {
-      document.getElementById(buttonId)?.setAttribute("aria-pressed", !presenting && id === step ? "true" : "false");
+      document.getElementById(buttonId)?.setAttribute("aria-pressed", !presenting && id === shown ? "true" : "false");
     }
     const present = document.getElementById("btn-flow-present");
     if (presenting) present?.setAttribute("aria-current", "step");
@@ -56,11 +60,27 @@ export function mountFlowSeg(window: Window, ports: FlowSegPorts): { refresh: ()
   function presentChanged(): void {
     refresh();
     placePill(true);
+    const presenting = ports.presenting.isOpen();
+    leftPresent = wasPresenting && !presenting;
+    wasPresenting = presenting;
+    if (!leftPresent) return;
+    const step = ports.workspace.current();
+    if (headingTo === null || headingTo === step) enterFlowStep(window, "present", step);
+    window.setTimeout(function () {
+      leftPresent = false;
+      if (headingTo === null || !life.active()) return;
+      headingTo = null;
+      refresh();
+      placePill(true);
+    }, 0);
   }
 
   function leavePresent(event: Event): void {
     const step = (event.target as Element | null)?.closest?.(".flow-step");
-    if (step && step.id !== "btn-flow-present" && ports.presenting.isOpen()) ports.presenting.close();
+    if (!step || step.id === "btn-flow-present" || !ports.presenting.isOpen()) return;
+    // why: Present closes before its button picks the step, and the step behind Present must not light up in between.
+    headingTo = STEP_BUTTONS.find(([, buttonId]) => buttonId === step.id)?.[0] ?? null;
+    ports.presenting.close();
   }
 
   function placePill(glide: boolean): void {
@@ -95,7 +115,7 @@ export function mountFlowSeg(window: Window, ports: FlowSegPorts): { refresh: ()
     const moved = step !== shownStep;
     placePill(moved);
     if (!moved) return;
-    const from = shownStep;
+    const from = leftPresent ? "present" : shownStep;
     shownStep = step;
     enterFlowStep(window, from, step);
   }
