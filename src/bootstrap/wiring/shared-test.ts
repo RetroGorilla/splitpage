@@ -7,18 +7,175 @@ import type { RetainedSharedScript } from "./retained-shared-script.ts";
 import { captureDocumentOpeningLifetime } from "./transition-owners.ts";
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { sharedEntry } from "./shared-entry.ts";
+import { createSharedSession } from "../../application/session/shared-session.ts";
+import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
+import { migrateRows } from "../document-ports.ts";
+import {
+  adoptProjectedStandalone, adoptReplacement, currentCapabilities, currentDocument, onDocumentReplaced, projectedSession, sharedSession
+} from "./session-owner.ts";
+import type { OwnerSwap } from "./session-owner.ts";
+import { installNativeBackend } from "./shared-session.ts";
+import type { SharedEditorBackend, SharedSwitchPorts } from "./shared-session.ts";
+import { routeSharedUndo, undoOwner } from "./undo.ts";
+import { writerControls } from "./writer.ts";
+import { notices } from "./ports/effects.ts";
+import { openingStatus } from "./ports/transitions.ts";
+import { sharedCommandRefusalNotice } from "./ports/shared-command-notices.ts";
+import { getEditorName } from "./preferences-owner.ts";
 
 declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
+
+type SoloFormat4Outcome = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+
+interface SoloFormat4 {
+  readonly backend: SharedEditorBackend;
+  readonly session: SharedDocumentSession;
+  readonly stopRoute: () => void;
+  readonly uninstall: () => void;
+  readonly stopReplaced: () => void;
+}
 
 function sharedTestBytes(state: string | Uint8Array | ArrayBuffer): Uint8Array {
   if (typeof state === "string") return Uint8Array.from(atob(state), character => character.charCodeAt(0));
   return state instanceof ArrayBuffer ? new Uint8Array(state.slice(0)) : Uint8Array.from(state);
 }
 
+function soloFormat4Ports(docId: string): SharedSwitchPorts {
+  const report = (error: unknown): void => { console.error(error); };
+  const standalone = currentCapabilities();
+  return {
+    refusal: () => null, commandRefused: sharedCommandRefusalNotice(notices),
+    settle: () => {}, detach: () => {},
+    common: { edit: standalone.edit, comment: standalone.comment }, standalone,
+    migrate: migrateRows, docId: () => docId, editor: getEditorName, report,
+    timers: { now: () => Date.now(), start: (run, ms) => setTimeout(run, ms), stop: timer => { clearTimeout(timer as ReturnType<typeof setTimeout>); } },
+    now: () => Date.now(),
+    opening: openingStatus
+  };
+}
+
+function runAll(steps: readonly (() => void)[]): unknown[] {
+  const errors: unknown[] = [];
+  for (const step of steps) { try { step(); } catch (error) { errors.push(error); } }
+  return errors;
+}
+
+function createSoloFormat4() {
+  let active: SoloFormat4 | null = null;
+
+  function release(solo: SoloFormat4, unbind: boolean): unknown[] {
+    if (active === solo) active = null;
+    return runAll([
+      solo.stopReplaced,
+      ...(unbind ? [solo.backend.unbind] : []),
+      solo.uninstall,
+      solo.stopRoute,
+      () => { solo.backend.dispose(step => runAll([step]).length === 0); }
+    ]);
+  }
+
+  function enter(): SoloFormat4Outcome {
+    if (active) return { ok: false, reason: "already-solo-format4" };
+    if (sharedSession()) return { ok: false, reason: "shared" };
+    if (projectedSession()) return { ok: false, reason: "projected" };
+    const current = currentDocument();
+    if (!current) return { ok: false, reason: "no-document" };
+    if (writerControls()?.writerFlowControl()?.settle?.() === false) return { ok: false, reason: "writer-unsettled" };
+    undoOwner().flush();
+    const ports = soloFormat4Ports(current.docId);
+    let backend: SharedEditorBackend;
+    try {
+      backend = openNativeEditor(ports, current, () => false, undefined, "standalone").backend;
+    } catch (error) {
+      console.error(error);
+      return { ok: false, reason: "enter-failed" };
+    }
+    const made: { session: SharedDocumentSession | null; swap: OwnerSwap | null; stopRoute: (() => void) | null;
+      uninstall: (() => void) | null; bound: boolean } = { session: null, swap: null, stopRoute: null, uninstall: null, bound: false };
+    try {
+      const admission = { admit: () => made.session ? made.session.admit() : { kind: "rejected" as const, reason: "session-switching" } };
+      made.stopRoute = routeSharedUndo(backend.undo(admission));
+      made.swap = adoptProjectedStandalone(owner => {
+        const shared = createSharedSession({
+          replica: backend.replica, entry: owner.entry, undo: { record: () => {} },
+          effects: owner.effects, capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after,
+          refused: sharedCommandRefusalNotice(notices), prepareCommand: owner.prepareCommand,
+          ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {})
+        });
+        const route = backend.structure;
+        const session: SharedDocumentSession = route ? { ...shared,
+          run: command => command.structure ? route(command.structure) : shared.run(command)
+        } : shared;
+        made.session = session;
+        return session;
+      }, currentCapabilities());
+      if (!made.session) throw new Error("The solo Format 4 session was not built");
+      made.uninstall = installNativeBackend(backend);
+      made.bound = true;
+      backend.bind(made.session);
+      backend.start();
+      made.swap.commit();
+      undoOwner().adopt(null);
+    } catch (error) {
+      const swap = made.swap;
+      const errors = runAll([
+        ...(made.bound ? [backend.unbind] : []),
+        ...(swap ? [swap.restore] : []),
+        ...(made.uninstall ? [made.uninstall] : []),
+        ...(made.stopRoute ? [made.stopRoute] : []),
+        () => { undoOwner().track(); },
+        () => { backend.dispose(step => runAll([step]).length === 0); }
+      ]);
+      for (const failure of [error, ...errors]) console.error(failure);
+      return { ok: false, reason: "enter-failed" };
+    }
+    const solo: SoloFormat4 = {
+      backend, session: made.session, stopRoute: made.stopRoute, uninstall: made.uninstall,
+      stopReplaced: onDocumentReplaced(() => {
+        // why: another transition replaced the projected owner, so the dark backend must not outlive it
+        if (active === solo && !projectedSession()) release(solo, true).forEach(error => { console.error(error); });
+      })
+    };
+    active = solo;
+    return { ok: true };
+  }
+
+  function leave(): SoloFormat4Outcome {
+    const solo = active;
+    if (!solo) return { ok: false, reason: "not-solo-format4" };
+    const holding = solo.backend.settle(true);
+    if (holding) return { ok: false, reason: holding };
+    let landed: ReturnType<SharedEditorBackend["landing"]>;
+    try {
+      solo.backend.unbind();
+      landed = solo.backend.landing();
+      if (!landed) throw new Error("The solo Format 4 backend has no document to land");
+    } catch (error) {
+      runAll([() => { solo.backend.bind(solo.session); }]).forEach(failure => { console.error(failure); });
+      console.error(error);
+      return { ok: false, reason: "leave-failed" };
+    }
+    active = null;
+    const errors = runAll([() => { adoptReplacement(migrateRows(JSON.parse(JSON.stringify(landed)))); }]);
+    errors.push(...release(solo, false));
+    errors.forEach(error => { console.error(error); });
+    return errors.length ? { ok: false, reason: "leave-failed" } : { ok: true };
+  }
+
+  return {
+    enter, leave,
+    dispose: () => {
+      const solo = active;
+      if (solo) release(solo, true).forEach(error => { console.error(error); });
+    }
+  };
+}
+
 
 function mountHook(invitationStatus: () => { readonly connected: boolean; readonly settled: boolean }) {
   let nativePeer: ReturnType<typeof createNativeTestPeer> | null = null;
   let withdraw = (): void => {};
+  const solo = createSoloFormat4();
   const lifetime = new AbortController();
   const stopped = { ok: false, reason: "app-stopped" } as const;
   const entry = () => lifetime.signal.aborted ? undefined : sharedEntry();
@@ -43,6 +200,8 @@ function mountHook(invitationStatus: () => { readonly connected: boolean; readon
     enterFrom: (state: string | Uint8Array | ArrayBuffer) => enter(sharedTestBytes(state)),
     snapshot: () => nativePeer?.snapshot(),
     leave: () => entry()?.leave() ?? stopped,
+    enterSoloFormat4: (): SoloFormat4Outcome => lifetime.signal.aborted ? stopped : solo.enter(),
+    leaveSoloFormat4: (): SoloFormat4Outcome => solo.leave(),
     enterRetained: (retained: RetainedSharedScript, cancellation?: AbortSignal) => {
       const session = entry();
       if (!session) return Promise.resolve(stopped);
@@ -105,6 +264,7 @@ function mountHook(invitationStatus: () => { readonly connected: boolean; readon
     left,
     dispose() {
       lifetime.abort();
+      solo.dispose();
       left();
       withdraw();
     }

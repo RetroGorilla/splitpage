@@ -12,7 +12,7 @@ import type { RefreshTiming } from "./effects.ts";
 import type { CapabilityPort, DocumentEntry, EffectPort, ReportPort, TimerPort, UndoPort } from "./ports.ts";
 import { changesBetween } from "./projection-changes.ts";
 
-export type ReplicaOrigin = "local-command" | "local-undo" | "hydration" | "remote" | "cleanup";
+export type ReplicaOrigin = "local" | "local-command" | "local-undo" | "hydration" | "remote" | "cleanup";
 
 export interface ReplicaFailure { readonly error: unknown }
 
@@ -99,6 +99,7 @@ interface Running {
 
 export const ORIGIN_KINDS: Readonly<Record<ReplicaOrigin, TransactionKind>> = Object.freeze({
   "hydration": "adopt",
+  "local": "edit",
   "local-command": "edit",
   "local-undo": "replay",
   "remote": "remote",

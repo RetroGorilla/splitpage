@@ -21,6 +21,7 @@ import {
   nativeEditorActive, nativeEditorFind, nativeEditorRecords, nativeOfflineReview, nativePresenceCarets, tagNativeVisual
 } from "../../src/bootstrap/wiring/shared-session.ts";
 import type { SharedEditorBackend, SharedSwitchPorts } from "../../src/bootstrap/wiring/shared-session.ts";
+import { nativePublication } from "../../src/bootstrap/wiring/native-shared-session.ts";
 import { routeUndoReplays, startUndo, undoPorts, undoSessionPort } from "../../src/bootstrap/wiring/undo.ts";
 import { sharedCommandGuard, sharedCommandRefusalNotice } from "../../src/bootstrap/wiring/ports/shared-command-notices.ts";
 import type { NativeEditorRecords } from "../../src/bootstrap/wiring/native-shared-records.ts";
@@ -185,6 +186,29 @@ test("a projected standalone owner gets the bridge's dirty, draft, save and refr
     assert.deepEqual(bridge.refreshed, [["counts"], ["direct"]]);
     made.replica.write("remote", projection("Remote", ["R1", "R2"]));
     assert.equal(bridge.effects.length, 3, "a remote change records and saves nothing");
+  } finally { bridge.stop(); }
+});
+
+test("a native publication with the local origin advances a projected standalone owner and runs the bridge's dirty, draft and save", () => {
+  const bridge = start();
+  try {
+    const publication = nativePublication();
+    const swap = adoptProjectedStandalone(ports => createSharedSession({
+      replica: publication.replica, entry: ports.entry, undo: { record: () => {} },
+      effects: ports.effects, capability: ports.capability, report: error => { throw error; }, timers: fakeClock(), after: ports.after
+    }), capabilities("standalone"));
+    swap.commit();
+    publication.publish(projection("Hydrated", ["R1", "R2"]), "hydration");
+    const hydratedAt = liveSession().generation();
+    assert.deepEqual(bridge.effects, [], "hydration is not an edit");
+    publication.publish(projection("Typed", ["R1", "R2"]), "local", false);
+    const generation = liveSession().generation();
+    assert.equal(generation, hydratedAt + 1);
+    assert.deepEqual(bridge.effects, ["dirty:" + generation, "draft:" + generation, "save:" + generation]);
+    assert.deepEqual(bridge.heard.slice(-2), ["adopt", "edit"]);
+    assert.deepEqual([currentDocument()?.title, projectedSession(), sharedSession(), sharedPeerProjection()], ["Typed", true, false, false]);
+    publication.publish(projection("Theirs", ["R1", "R2"]), "remote");
+    assert.deepEqual([liveSession().generation(), bridge.effects.length], [generation, 3], "a remote publication records and saves nothing");
   } finally { bridge.stop(); }
 });
 

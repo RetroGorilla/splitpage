@@ -38,7 +38,7 @@ export function nativePublication() {
   };
   return {
     replica,
-    publish: (snapshot: unknown, origin: "hydration" | "remote", fromPeer = origin === "remote") => {
+    publish: (snapshot: unknown, origin: "hydration" | "remote" | "local", fromPeer = origin === "remote") => {
       document = snapshot;
       peerProjection = fromPeer;
       revision++;
@@ -47,7 +47,10 @@ export function nativePublication() {
   };
 }
 
-export function openNativeEditor(ports: SharedSwitchPorts, source: ValidatedDocument, failedClose: () => boolean, stored?: Uint8Array) {
+type NativeEditorMode ="shared" | "standalone";
+
+export function openNativeEditor(ports: SharedSwitchPorts, source: ValidatedDocument, failedClose: () => boolean, stored?: Uint8Array,
+  mode: NativeEditorMode = "shared") {
   const actor = ports.editor(), at = new Date(ports.now()).toISOString();
   const options = { actor, sanitize: sanitizeHtml, noticeJournal: true as const };
   const native = stored ? openNativeSession({ kind: "stored-script", state: stored }, options) : openFormat4LiveSession({
@@ -56,10 +59,11 @@ export function openNativeEditor(ports: SharedSwitchPorts, source: ValidatedDocu
   try {
     if (stored && !native.isStoredScript()) throw new Error("The stored state does not hold a well-formed native script");
   } catch (error) { native.close(); throw error; }
-  return bindNativeEditor(ports, native, failedClose, actor);
+  return bindNativeEditor(ports, native, failedClose, actor, mode);
 }
 
-export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<typeof openNativeSession>, failedClose: () => boolean, actor = ports.editor()) {
+export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<typeof openNativeSession>, failedClose: () => boolean, actor = ports.editor(),
+  mode: NativeEditorMode = "shared") {
   const options = { actor, sanitize: sanitizeHtml };
   const publication = nativePublication();
   const editAttribution = () => ({ at: new Date(ports.now()).toISOString(), by: actor });
@@ -82,7 +86,8 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     if (buffered) keepNativeFieldPaint(buffered, snapshot.rows.find(row => row.id === buffered.beat));
     input?.clearMovePaint();
     published = revision;
-    publication.publish(snapshot, "remote", fromPeer);
+    if (mode === "standalone") publication.publish(snapshot, "local", false);
+    else publication.publish(snapshot, "remote", fromPeer);
     restoreTags?.(snapshot);
     input?.settleEmptiedHeadings();
     const nextAlternatives = native.shotAlternatives();
