@@ -268,6 +268,8 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       try { unmountRecords?.(); } finally { unmountInput?.dispose(); }
     },
     settle: explicitLeave => input?.settle(!!explicitLeave) ?? null,
+    // why: background captures flush buffered typing quietly without forcing an active heading rename to leave
+    flushForCapture: () => input?.finish(undefined, true, true) ?? null,
     captureSelection: entering => native.isClosingOrClosed() ? null
       : captureNativeSwitchSelection(native, entering, () => !native.isClosingOrClosed() && published === native.revision()),
     abandon: () => { input?.abandonComposition(); },

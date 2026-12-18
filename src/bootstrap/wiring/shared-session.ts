@@ -80,6 +80,7 @@ export interface SharedEditorBackend {
   readonly bind: (session: SharedDocumentSession) => void;
   readonly unbind: () => void;
   readonly settle: (explicitLeave?: boolean) => string | null;
+  readonly flushForCapture?: () => string | null;
   readonly beforeDocumentSwitch?: () => string | null;
   readonly beforeExplicitLeave?: () => void;
   readonly captureSelection?: (entering: boolean) => { readonly dispose: () => void; readonly restore: () => void } | null;

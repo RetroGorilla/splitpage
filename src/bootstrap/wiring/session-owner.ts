@@ -443,7 +443,13 @@ function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) =>
     }
   });
   changeListeners.forEach(function (entry) { made.subscribe(hearing(entry)); });
-  const resume = previous.engine === "projected" ? previous.session.suspendInput?.() : undefined;
+  let resume: (() => void) | undefined;
+  try {
+    resume = previous.engine === "projected" ? previous.session.suspendInput?.() : undefined;
+  } catch (error) {
+    made.dispose();
+    throw error;
+  }
   now.current = { kind, engine: "projected", session: made, entered };
   now.capability = nextCapability;
   const restore = swapBack(now, previous, previousCapability, previousLifetime, made);

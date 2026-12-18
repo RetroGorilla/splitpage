@@ -32,6 +32,25 @@ export function addTagRecord(roots: Format4Roots, tag: NonNullable<DocumentShape
   roots.tagKeys.set(id, registryKey(tag.cat, tag.name));
 }
 
+export function updateTagRecord(roots: Format4Roots, tag: NonNullable<DocumentShape["productionTags"][number]>) {
+  const id = identity(tag.id);
+  const record = roots.tags.get(id);
+  if (!record) return;
+  const keep = new Set<string>();
+  for (const [name, value] of Object.entries(tag)) {
+    if (name === "id" || value === undefined) continue;
+    const key = nativeFieldKey(name);
+    keep.add(key);
+    const encoded = encodeNativeValue(value);
+    if (record.get(key) !== encoded) record.set(key, encoded);
+  }
+  for (const key of [...record.keys()]) {
+    if (nativeFieldName(key) !== null && !keep.has(key)) record.delete(key);
+  }
+  const tagKey = registryKey(tag.cat, tag.name);
+  if (roots.tagKeys.get(id) !== tagKey) roots.tagKeys.set(id, tagKey);
+}
+
 export function writeRecords(roots: Format4Roots, source: DocumentShape) {
   // why: Clone the empty fields map before any beats are written so each record gets an independent Y.Map.
   if (roots.fields.size) throw new Error("Expected empty Format 4 fields");

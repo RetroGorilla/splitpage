@@ -11,6 +11,12 @@ export function settleDocumentInput(explicitLeave = false): string | null {
 }
 
 export function settleBeforeCapture(): void {
-  const reason = settleDocumentInput();
-  if (reason) throw new Error(reason);
+  if (projectedSession()) {
+    const backend = activeBackend();
+    if (backend?.flushForCapture) backend.flushForCapture();
+    else backend?.settle(false);
+    return;
+  }
+  writerControls()?.writerFlowControl()?.settle?.();
+  undoOwner().flush();
 }

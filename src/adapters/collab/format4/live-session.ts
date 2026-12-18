@@ -7,7 +7,7 @@ import type { BundledPathLink } from "../../../core/document/gallery.ts";
 import { enterSharedDocument } from "../../../core/migrate.ts";
 import type { Stamp, CommandOutcome } from "../../../application/session/document-session.ts";
 import { format4Extras } from "./runtime.ts";
-import { addTagRecord } from "./records.ts";
+import { addTagRecord, updateTagRecord } from "./records.ts";
 import { gallerySize, galleryJoinRefusal, foldGallerySlots } from "../../../core/document/gallery.ts";
 import { HEADING_MARKER, SCENE_NAME_MAX, startsParagraph } from "../../../core/flow/flow.ts";
 import { headingLine } from "../../../core/text/edits.ts";
@@ -233,18 +233,27 @@ function standaloneWrites(script: LiveScript) {
   const extra = new Y.Map<unknown>(Object.entries(format4Extras(meta.get("extra"))));
   doc.transact(() => meta.set("extra", extra), STAMP);
   const metadataCopy = () => enterSharedDocument({ ...script.reader.document() });
+  const tagCopy = () => {
+    const current = script.reader.document();
+    return enterSharedDocument({ ...current, productionTags: current.productionTags.map(tag => tag ? { ...tag } : tag) });
+  };
   const snapshot = () => enterSharedDocument(JSON.parse(JSON.stringify(script.reader.document())));
   return {
     stampStandalone(task: Stamp, generation: number): CommandOutcome {
       if (!["stamp-edit", "stamp-document-id", "stamp-tag-registry"].includes(task.name)) return { kind: "rejected", reason: "unsupported-stamp" };
-      const next = task.name === "stamp-tag-registry" ? snapshot() : metadataCopy();
+      const beforeTags = task.name === "stamp-tag-registry"
+        ? new Map(script.reader.document().productionTags.flatMap(tag => tag ? [[tag.id, tag] as const] : []))
+        : null;
+      const next = task.name === "stamp-tag-registry" ? tagCopy() : metadataCopy();
       const plan = task.plan(next);
       if (!plan) return { kind: "noop" };
       plan.apply(next);
       doc.transact(() => {
         if (task.name === "stamp-tag-registry") {
           next.productionTags.forEach((tag, index) => {
-            if (tag?.id && !roots.tags.has(tag.id)) addTagRecord(roots, tag, index, new Y.Map());
+            if (!tag?.id) return;
+            if (!roots.tags.has(tag.id)) addTagRecord(roots, tag, index, new Y.Map());
+            else if (JSON.stringify(beforeTags?.get(tag.id)) !== JSON.stringify(tag)) updateTagRecord(roots, tag);
           });
         } else if (task.name === "stamp-document-id") meta.set("docId", encodeNativeValue(next.docId));
         else {

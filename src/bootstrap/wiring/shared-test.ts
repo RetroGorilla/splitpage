@@ -21,11 +21,11 @@ function sharedTestBytes(state: string | Uint8Array | ArrayBuffer): Uint8Array {
   return state instanceof ArrayBuffer ? new Uint8Array(state.slice(0)) : Uint8Array.from(state);
 }
 
-function switchSolo(enter: boolean): SoloFormat4Outcome {
+function switchSolo(enter: boolean, force = false): SoloFormat4Outcome {
   if (sharedSession()) return { ok: false, reason: "shared" };
   if (projectedSession() === enter) return { ok: false, reason: enter ? "already-solo-format4" : "not-solo-format4" };
   const holding = settleDocumentInput(!enter);
-  if (holding) return { ok: false, reason: holding };
+  if (holding && !force) return { ok: false, reason: holding };
   const current = documentReader.read(doc => doc ? migrateRows(JSON.parse(JSON.stringify(doc))) : null);
   if (!current) return { ok: false, reason: "no-document" };
   if (enter) return openSoloFormat4Document(current, currentCapabilities(), false, "session") ? { ok: true } : { ok: false, reason: "enter-failed" };
@@ -124,7 +124,7 @@ function mountHook(invitationStatus: () => { readonly connected: boolean; readon
     left,
     dispose() {
       lifetime.abort();
-      if (!soloFormat4Enabled() && projectedSession() && !sharedSession()) switchSolo(false);
+      if (!soloFormat4Enabled() && projectedSession() && !sharedSession()) switchSolo(false, true);
       left();
       withdraw();
     }

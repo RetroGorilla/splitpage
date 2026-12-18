@@ -4,7 +4,7 @@ import { openNativeEditor } from "./native-shared-session.ts";
 import { createSharedSession } from "../../application/session/shared-session.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { migrateRows } from "../document-ports.ts";
-import { adoptProjectedStandalone, collectReplacementErrors } from "./session-owner.ts";
+import { adoptProjectedStandalone, collectReplacementErrors, projectedSession } from "./session-owner.ts";
 import type { ReplacementKind, OwnerSwap, ProjectedEditorSession } from "./session-owner.ts";
 import { installNativeBackend } from "./shared-session.ts";
 import type { SharedSwitchPorts } from "./shared-session.ts";
@@ -50,7 +50,7 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
   const attempt = (step: () => void) => {
     try { step(); return true; } catch (error) { errors.push(error); return false; }
   };
-  let rollback: (() => void) | undefined, close: (() => void) | undefined;
+  let rollback: (() => void) | undefined, close: (() => void) | undefined, committed = false;
   try {
     const ports = soloFormat4Ports(doc.docId, capability);
     const { backend } = openNativeEditor(ports, doc, () => false, undefined, "standalone");
@@ -101,11 +101,13 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
     backend.bind(made.session);
     backend.start();
     undoOwner().adopt(null);
+    committed = true;
     swap.commit();
     return true;
   } catch (error) {
-    const restore = rollback;
+    const restore = committed ? undefined : rollback;
     if (restore) attempt(() => collectReplacementErrors(errors, restore));
+    if (!projectedSession()) attempt(() => { undoOwner().track(); });
     if (close) attempt(close);
     console.error("Solo Format 4 open failed; falling back to legacy engine:", error);
     for (const failure of errors) console.error(failure);
