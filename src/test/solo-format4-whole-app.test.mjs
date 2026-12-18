@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
+import { compose, openSolo, splitCell, textOf, typeAt } from "./_solo-format4.mjs";
+import { migrateRows } from "../bootstrap/document-ports.ts";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { importControls } from "../bootstrap/wiring/imports.ts";
 import { restoreConflictValue } from "../features/comments/comments.ts";
@@ -202,8 +203,13 @@ test("the solo import dialog scans B-roll and restores replaced rows on Undo", t
   assert.equal(currentDocument().rows.length, 1);
   assert.equal(currentDocument().rows[0].audioText, "A new line");
   assert.match(currentDocument().rows[0].visualText, /data-broll/);
+  assert.equal(currentDocument().brollShots.length, 1);
+  assert.equal(currentDocument().brollShots[0].name, "Track me");
+  assert.equal(currentDocument().brollShots[0].status, "unshot");
+  assert.equal(currentDocument().brollShots[0].origin, "script");
   assert.equal(sharedUndoRoute().actions.undo().ok, true);
   assert.equal(currentDocument().rows[0].audioText, "Hello");
+  assert.equal(currentDocument().brollShots.length, 0);
 });
 
 for (const field of ["title", "audioText"]) test("solo restores the " + field + " conflict", async t => {
@@ -236,4 +242,17 @@ test("solo reload forwards gallery overflow while migrating incoming rows", t =>
   assert.equal(projectedSession(), true);
   assert.equal(currentDocument().rows[0].imageLinks.length, 200);
   assert.deepEqual(overflow[0].links, [{ kept: 200, dropped: 20 }]);
+});
+
+test("solo merge read and disk absorb stay quiet during an active IME composition", t => {
+  openSolo(t, source());
+  compose(splitCell(), "!");
+  assert.equal(splitCell().textContent, "Hello!");
+  const current = sessionMergePorts().current();
+  assert.equal(current.rows[0].audioText, "Hello");
+  noteDiskUpdate(migrateRows({ ...source(), title: "Disk" }));
+  assert.equal(projectedSession(), true);
+  assert.equal(currentDocument().title, "Disk");
+  assert.equal(textOf(), "Hello");
+  assert.equal(splitCell().textContent, "Hello");
 });

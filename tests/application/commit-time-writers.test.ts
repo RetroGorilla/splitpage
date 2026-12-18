@@ -369,6 +369,7 @@ const ENGINES: readonly Site[] = [
   ["application/session/shared-session.ts#createProjection", "Plan.shared 4, ReplicaPort.execute 1", "shared-execute", "recovery-write"],
   ["bootstrap/wiring/broll.ts#mountBrollFeature", "anchorBrollInGivenRows 1", "broll-key"],
   ["bootstrap/wiring/clipboard.ts#mountCopyPasteFeature", "recordPastedBroll 1", "record-with-text"],
+  ["bootstrap/wiring/native-shared-session.ts#bindNativeEditor", "applyBrollRecords 1, planBrollRecords 1", "record-with-text"],
   ["bootstrap/wiring/native-shared-session.ts#nativePublication", "ReplicaPort.execute (provided) 1", "native-execute-refusal"],
   ["bootstrap/wiring/ports/imports.ts#importFormats", "anchorBrollInRows 1", "file-entry"],
   ["bootstrap/wiring/ports/production.ts#production", "ProductionIndexOwner.recordsPlan 1, ProductionIndexOwner.recordsPlan (provided) 1", "tag-from-text", "cue-retitle"],

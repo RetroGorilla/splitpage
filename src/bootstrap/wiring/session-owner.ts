@@ -285,8 +285,7 @@ function soloOwner() {
 }
 
 export function settleSoloInput(): void {
-  const pending = soloOwner()?.flushForCapture?.();
-  if (pending) throw new Error(pending);
+  soloOwner()?.flushForCapture?.();
 }
 
 const localListeners = new WeakMap<CommonDocumentSession, Set<Hearing>>();

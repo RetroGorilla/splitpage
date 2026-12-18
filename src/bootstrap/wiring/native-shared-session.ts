@@ -26,6 +26,9 @@ import { currentRowsRender } from "./render.ts";
 import { editAllowed, requestRefresh } from "./session-owner.ts";
 import type { SharedEditorBackend, SharedSwitchPorts } from "./shared-session.ts";
 import { fileTitleCommand } from "../../application/commands/title.ts";
+import { applyBrollRecords, hasBrollRecordWork, planBrollRecords } from "../../core/production/broll.ts";
+import { randomIds } from "../../adapters/identity/ids.ts";
+import { text as textPorts } from "./ports/text.ts";
 
 const UNSUPPORTED = "native-command-unavailable";
 
@@ -205,8 +208,13 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
           const plan = command.plan(enterSharedDocument(native.document()), capability);
           if (!plan) return { kind: "noop" };
           if ("refused" in plan) return commandSession.refuse(plan.refused);
-          const result = writes.importRows(plan, scriptCellOf);
+          const result = writes.importRows(plan, scriptCellOf, (next, rows) => {
+            const ids = new Set(rows.map(row => row.id));
+            const shots = planBrollRecords(next, textPorts.productionReaders, randomIds, textPorts.htmlToPlainText, id => ids.has(id));
+            if (hasBrollRecordWork(shots)) applyBrollRecords(next.brollShots, shots);
+          });
           if (result.kind === "refused") return commandSession.refuse(result.reason);
+          if (result.kind === "unchanged") return { kind: "noop" };
           publish();
           return { kind: "applied", generation: commandSession.generation(), changes: plan.changes };
         } catch (error) { return { kind: "failed", error }; }

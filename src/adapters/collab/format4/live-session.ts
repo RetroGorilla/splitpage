@@ -4,6 +4,7 @@ import { scenesInOrder, sceneBeforeBeat } from "../../../core/document/scenes.ts
 import { nativeCellView, nativeStoredOffset } from "../native/inline.ts";
 import { rowSlots, pathVideoLinks } from "../../../core/document/gallery.ts";
 import type { BundledPathLink } from "../../../core/document/gallery.ts";
+import type { DocumentRow, ValidatedDocument } from "../../../core/document/validated.ts";
 import { enterSharedDocument } from "../../../core/migrate.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import type { Plan, Stamp, CommandOutcome } from "../../../application/session/document-session.ts";
@@ -240,21 +241,31 @@ function standaloneWrites(script: LiveScript) {
   };
   const snapshot = () => enterSharedDocument(JSON.parse(JSON.stringify(script.reader.document())));
   return {
-    importRows(plan: Plan, cells: (html: string) => readonly Run[]) {
+    importRows(plan: Plan, cells: (html: string) => readonly Run[], reconcile?: (next: ValidatedDocument, rows: readonly DocumentRow[]) => void) {
+      const blocked = available(script);
+      if (blocked) return blocked;
       const next = snapshot();
+      const beforePeople = next.people.length, beforeTags = next.productionTags.length, beforeShots = next.brollShots.length;
       const headings = plan.changes.docFields.includes("sections") ? scenesInOrder(next)?.map(section => section.id) ?? [] : [];
       plan.apply(next);
       const rows = next.rows.slice(-plan.changes.rowsInserted.length);
       const first = rows[0];
       if (!first) return refused("missing");
+      reconcile?.(next, rows);
+      const people = next.people.slice(beforePeople);
+      const tags = next.productionTags.slice(beforeTags);
+      const shots = next.brollShots.slice(beforeShots);
       return writeFlow(engine, script, {
         order: rows.map(({ id }) => ({ kind: "beat", id })),
         create: rows.map(row => ({ id: row.id, narration: cells(row.audioText ?? ""), visual: cells(row.visualText ?? ""), fields: row })),
         stamped: rows.map(row => row.id), removeBeats: [...plan.changes.rowsRemoved], removeHeadings: headings,
+        ...(people.length || tags.length || shots.length ? { pastedProduction: { people, tags, shots } } : {}),
         splices: [], marks: [], paragraphs: [], removeComments: []
       }, { at: String(first.updatedAt), by: String(first.updatedBy) });
     },
     restoreImage(id: string, imageRef: unknown, stamp: NativeEditStamp) {
+      const blocked = available(script);
+      if (blocked) return blocked;
       const current = script.reader.document();
       const comment = current.comments.find(item => item.id === id && item.kind === "conflict" && item.field === "visualImage");
       const row = comment && current.rows.find(item => item.id === comment.rowId);

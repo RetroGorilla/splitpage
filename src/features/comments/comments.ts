@@ -1227,7 +1227,11 @@ export function restoreConflictValue(commentId: string | null) {
   const native = nativeComments();
   if (c.field === "title") {
     const title: ConflictValue = { kind: "title", title: c.emptyValue ? "" : (c.titleValue || "") };
-    if (native) { native.restore(commentId as string, title, "Restored your version of the title"); return; }
+    if (native) {
+      if (native.restoresImages) (ports as CommentsRuntimePorts).history.keep("Before using your version of the title");
+      native.restore(commentId as string, title, "Restored your version of the title");
+      return;
+    }
     (ports as CommentsRuntimePorts).history.keep("Before using your version of the title");
     (ports as CommentsRuntimePorts).edits.edit(restoreConflictCommand(commentId as string, title, (ports as CommentsRuntimePorts).edits.stamps));
     (ports as CommentsRuntimePorts).notices.show("Restored your version of the title", "ok");
@@ -1240,7 +1244,11 @@ export function restoreConflictValue(commentId: string | null) {
     ? { kind: "image", imageRef: c.emptyValue ? null : (normalizeImageRef(c.imageValue) || null) }
     : { kind: "text", html: c.emptyValue ? "" : (ports as CommentsRuntimePorts).text.sanitizeHtml(c.body) };
   const done = "Restored your version of " + (c.conflictField || "the field");
-  if (native) { native.restore(commentId as string, value, done); return; }
+  if (native) {
+    if (native.restoresImages) (ports as CommentsRuntimePorts).history.keep("Before using your version of " + (c.conflictField || "a field"));
+    native.restore(commentId as string, value, done);
+    return;
+  }
   (ports as CommentsRuntimePorts).history.keep("Before using your version of " + (c.conflictField || "a field"));
   (ports as CommentsRuntimePorts).edits.edit(restoreConflictCommand(commentId as string, value, (ports as CommentsRuntimePorts).edits.stamps));
   (ports as CommentsRuntimePorts).notices.show(done, "ok");
