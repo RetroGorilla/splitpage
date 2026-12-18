@@ -114,7 +114,7 @@ const RESOURCE_ROWS = {
   ],
   cellReach: ["#rows mousedown/B"],
   insertionCaret: ["#rows beforeinput/B"],
-  caretToolbar: ["#rows beforeinput/B", "#rows keydown/B", "#rows mousedown/B", "document selectionchange/B", "window scroll/C", "window resize/B"],
+  caretToolbar: ["window beforeinput/C", "#rows keydown/B", "#rows mousedown/B", "document selectionchange/B", "window scroll/C", "window resize/B"],
   titleUndo: [
     "#doc-title keydown/B", "#writer-title keydown/B", "#doc-title beforeinput/B", "#writer-title beforeinput/B",
     "#doc-title blur/B", "#writer-title blur/B"

@@ -11,7 +11,7 @@ import { createSharedSession } from "../../application/session/shared-session.ts
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { migrateRows } from "../document-ports.ts";
 import {
-  adoptProjectedStandalone, adoptReplacement, collectReplacementErrors, currentCapabilities, currentDocument,
+  adoptProjectedStandalone, adoptReplacement, collectReplacementErrors, currentCapabilities,
   onDocumentReplaced, projectedSession, sharedSession
 } from "./session-owner.ts";
 import type { OwnerSwap } from "./session-owner.ts";
@@ -79,7 +79,7 @@ function createSoloFormat4() {
     if (active) return { ok: false, reason: "already-solo-format4" };
     if (sharedSession()) return { ok: false, reason: "shared" };
     if (projectedSession()) return { ok: false, reason: "projected" };
-    const current = currentDocument();
+    const current = documentReader.read(doc => doc ? migrateRows(JSON.parse(JSON.stringify(doc))) : null);
     if (!current) return { ok: false, reason: "no-document" };
     if (writerControls()?.writerFlowControl()?.settle?.() === false) return { ok: false, reason: "writer-unsettled" };
     undoOwner().flush();
@@ -181,7 +181,7 @@ function createSoloFormat4() {
         () => { solo.backend.settle(true); },
         () => { solo.backend.unbind(); unbound = true; },
         () => {
-          const landed = solo.backend.landing() ?? currentDocument();
+          const landed = solo.backend.landing() ?? documentReader.current();
           if (landed) collectReplacementErrors(replacementErrors, () => { adoptReplacement(migrateRows(JSON.parse(JSON.stringify(landed)))); });
         }
       ]);

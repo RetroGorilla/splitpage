@@ -8,10 +8,10 @@ import { changesBetween } from "../../application/session/projection-changes.ts"
 import { enterSharedDocument } from "../../core/migrate.ts";
 import type { DocumentShape, ValidatedDocument } from "../../core/document/validated.ts";
 import { scriptCellOf, sanitizeHtml } from "../richtext.ts";
-import { paintRowTimes } from "../../features/rows/render.ts";
+import { noteFieldPainted, paintRowTimes } from "../../features/rows/render.ts";
 import { scheduleUntaggedScan } from "../../features/tags/production-tags.ts";
 import { keepNativeFieldPaint, mountNativeSharedInput } from "./native-shared-input.ts";
-import { captureNativeSwitchSelection } from "./native-narration-surfaces.ts";
+import { captureNativeSwitchSelection, splitNarration } from "./native-narration-surfaces.ts";
 import { createNativeEditorRecords } from "./native-shared-records.ts";
 import { createNativeEditorFind } from "./native-shared-find.ts";
 import { mountNativeRecordEvents } from "./native-shared-record-events.ts";
@@ -122,7 +122,15 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       if (splitShown && buffered) keepNativeFieldPaint(buffered, row);
       if (writerShown) whileWriterShown(() => { paintGuard().whileShown(emit); });
       else paintGuard().whileShown(emit);
-      if (writerShown && buffered && row && buffered.cell instanceof HTMLElement) writerFlow?.markShownBeat?.(buffered.beat, buffered.cell, row);
+      if (writerShown && buffered && row && buffered.cell instanceof HTMLElement) {
+        writerFlow?.markShownBeat?.(buffered.beat, buffered.cell, row);
+        const splitCell = splitNarration.cell(buffered.beat);
+        if (splitCell) {
+          const audio = row.audioText ?? "";
+          if (splitCell.innerHTML !== audio) splitCell.innerHTML = audio;
+          noteFieldPainted(splitCell, "audioText", row);
+        }
+      }
       requestRefresh("production");
       if (writerShown) requestRefresh("writerStats");
       else {
