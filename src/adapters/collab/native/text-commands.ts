@@ -887,9 +887,10 @@ export function replaceNativeText(script: NativeEditingScript, range: NativeText
     const end = writeNativeRuns(script.doc, live.text, live.from, prepared, nativeLeftAt(view, live.from - live.start));
     const added = end - live.from;
     deleteNativePieces(live, added, view.foldedUnits);
-    if (checked.target.cell === "visual" && live.until > live.from && "strandCells" in script && script.syncVisualOwners) {
-      const span = nativeShownSpan(view, live.from - live.start, live.until - live.start);
-      if (span && sliceCell(view.runs, ...span).some(run => run.atom === "who")) script.syncVisualOwners(checked.target.beat);
+    if (checked.target.cell === "visual" && "strandCells" in script && script.syncVisualOwners) {
+      const span = live.until > live.from && nativeShownSpan(view, live.from - live.start, live.until - live.start);
+      if (prepared.some(run => run.stack.length || run.atom && typeof run.insert !== "string" && run.insert.w) ||
+        span && sliceCell(view.runs, ...span).some(run => run.atom === "who" || run.marks.tag)) script.syncVisualOwners([checked.target.beat]);
     }
     for (const write of edges) write();
     if (dormant?.markedInsertion) live.text.format(live.from, added, { cue: null });

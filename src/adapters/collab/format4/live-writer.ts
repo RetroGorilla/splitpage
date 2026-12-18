@@ -1,4 +1,7 @@
 import * as Y from "yjs";
+import type { DocumentTag } from "../../../core/document/validated.ts";
+import { tagIds, tagNameOf } from "../../../core/text/runs.ts";
+import { newRegistryTag } from "../../../core/production/tags.ts";
 import { normalizeDocumentTitle } from "../../../core/document/file-title.ts";
 import { addGalleryPicture, addGalleryVideo, rowSlots } from "../../../core/document/gallery.ts";
 import { planNativePastedComments } from "../native/comment-commands.ts";
@@ -46,7 +49,17 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
     if (!threads) return null;
     writes.push(...threads);
   }
-  const shots = edit.pastedProduction ? planNativePastedProduction(script, edit.pastedProduction, writes) : new Map<string, string>();
+  let production = edit.pastedProduction;
+  if (script.standalone && !production) {
+    const tags: DocumentTag[] = [];
+    for (const change of edit.splices) for (const chunk of change.insert) for (const id of tagIds(chunk.runs)) {
+      const name = tagNameOf(id);
+      const tag = name && newRegistryTag([...script.reader.document().productionTags, ...tags], name.cat, name.name);
+      if (tag) tags.push(tag);
+    }
+    if (tags.length) production = { people: [], tags, shots: [] };
+  }
+  const shots = production ? planNativePastedProduction(script, production, writes) : new Map<string, string>();
   if (!shots) return null;
   if (edit.pastedPictures || edit.pastedVideos) {
     const id = edit.stamped[0], row = id && script.reader.row(id);
@@ -178,7 +191,13 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
   return () => {
     for (const allocate of allocations) allocate();
     if (!writes.length) return false;
-    return structure(s, () => { for (const write of writes) write(); });
+    return structure(s, () => {
+      for (const write of writes) write();
+      script.syncVisualOwners?.([
+        ...edit.splices.filter(change => change.visual).map(change => change.id),
+        ...edit.create.filter(row => row.name === undefined).map(row => row.id)
+      ], edit.removeBeats);
+    });
   };
 }
 

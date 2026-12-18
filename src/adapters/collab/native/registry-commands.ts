@@ -426,7 +426,7 @@ export function planNativePastedProduction(script: NativeEditingScript, input: N
     if (!nativeRecordId(id) || owners.has(id) || existing.people.some(item => item.id === id) || !fields.name ||
       !allowed(script, "people", fields, document, true) ||
       document.people.some(item => normalizeTagName(item.name) === normalizeTagName(fields.name))) return null;
-    const fresh = personPrefix + "-" + owners.size.toString(36);
+    const fresh = "strandCells" in script && script.standalone ? id : personPrefix + "-" + owners.size.toString(36);
     if (roots.people.has(fresh)) return null;
     owners.set(id, fresh);
     rank = nativeRankBetween(rank, null);
@@ -446,7 +446,8 @@ export function planNativePastedProduction(script: NativeEditingScript, input: N
     rank = nativeRankBetween(rank, null);
     const entries: Write[] = [];
     appendTag(script, entries, fresh, { ...defaults("tags"), cat, name }, rank);
-    writes.push(() => writeAtomicNativeTagEntry(script, () => { runWrites(entries); return roots.tags.get(fresh); }));
+    if ("strandCells" in script && script.standalone) writes.push(...entries);
+    else writes.push(() => writeAtomicNativeTagEntry(script, () => { runWrites(entries); return roots.tags.get(fresh); }));
     planCreatedTagFields(writes, roots.tags, fresh, fields);
     document.productionTags.push(tag);
   }
@@ -778,7 +779,9 @@ function untag(script: NativeEditingScript, tags: unknown, ids: unknown, attribu
   if (!("writes" in removal)) return removal;
   const text = planNativeUntagText(script, items);
   const stamps = encoded ? text.rows.map(row => () => writeNativeEditStamp(script, row, encoded)) : [];
-  return planWrites([...removal.writes, ...text.writes, ...stamps]);
+  const writes = [...removal.writes, ...text.writes, ...stamps];
+  if (text.rows.length && "strandCells" in script && script.syncVisualOwners) writes.push(() => script.syncVisualOwners?.(text.rows));
+  return planWrites(writes);
 }
 
 function move(root: Root, id: string, before: string | null, canonical?: (id: string) => string): RegistryPlan {

@@ -260,11 +260,14 @@ export function completeNativeTypedTag(script: NativeEditingScript, beat: string
       }
       for (const cut of cuts) cut();
     };
-    if (cat !== "who") return writeLabel(script, cat, name, write);
+    if (cat !== "who") return writeLabel(script, cat, name, () => {
+      write();
+      if (visual && "strandCells" in script) script.syncVisualOwners?.([beat]);
+    });
     script.prepareWrite?.();
     script.doc.transact(() => {
       write();
-      if ("strandCells" in script) script.syncVisualOwners?.(beat);
+      if ("strandCells" in script) script.syncVisualOwners?.([beat]);
     }, script.origin);
     return RECORD_WRITTEN;
   });
@@ -308,6 +311,7 @@ export function labelNativeVisual(script: NativeEditingScript, range: NativeText
         live.text.delete(end, words.length);
       } else if (plan) plan();
       if (prefix) live.text.delete(live.from, prefix.length);
+      if ("strandCells" in script) script.syncVisualOwners?.([snapshot.target.beat]);
     });
   });
 }
@@ -519,7 +523,10 @@ export function changeNativeTag(script: NativeEditingScript, target: NativeTextT
     if (record && typeof record !== "function") return record;
     script.prepareWrite?.();
     script.doc.transact(() => {
-      if (record) writeAtomicNativeTagEntry(script, record);
+      if (record) {
+        if ("strandCells" in script && script.standalone) record();
+        else writeAtomicNativeTagEntry(script, record);
+      }
       for (const { piece, hidden } of pieces) {
         for (const stretch of hidden) {
           piece.text.format(piece.start + stretch.from, stretch.until - stretch.from, Object.fromEntries(stretch.keys.map(old => [old, null])));
@@ -529,12 +536,14 @@ export function changeNativeTag(script: NativeEditingScript, target: NativeTextT
         for (const { piece, cleared } of pieces) {
           piece.text.format(piece.from, piece.until - piece.from, { ...Object.fromEntries([...cleared].map(old => [old, null])), [key]: true });
         }
+        if (cell === "visual" && "strandCells" in script) script.syncVisualOwners?.([beat]);
         return;
       }
       for (const { piece } of pieces.slice(1).reverse()) piece.text.delete(piece.from, piece.until - piece.from);
       const [first] = pieces as [ChangedPiece];
       first.piece.text.insert(first.piece.from, completion, { ...keptAttributes(first.piece.items, first.from, first.cleared), [key]: true });
       first.piece.text.delete(first.piece.from + completion.length, first.piece.until - first.piece.from);
+      if (cell === "visual" && "strandCells" in script) script.syncVisualOwners?.([beat]);
     }, script.origin);
     return RECORD_WRITTEN;
   });

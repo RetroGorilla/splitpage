@@ -280,7 +280,7 @@ const PATHS = {
   "tagging one occurrence": () => {
     assert.equal(tagOneOccurrence({ rowId: "r3", field: "visualText", words: "mug", from: 8, to: 11, cellText: "Another mug" }, "prop", "Mug"), true);
   },
-  "changing a tag's category": { registers: true, run: () => {
+  "changing a tag's category": { run: () => {
     const cell = select("r2", "visualText", 10, 10);
     toolbar(cell, "tag").click();
     $('.tag-field .tag-field-kind[data-tag-cat="gear"]').click();
@@ -682,4 +682,163 @@ for (const count of [19, 20]) test("solo Format 4 drops respect the gallery limi
   await dropFiles([new window.File(["pdf"], "new.pdf", { type: "application/pdf" })], null, $('#rows .row[data-id="r4"] .visual-media'));
   const links = rowSlots(currentDocument().rows[3]).flatMap(slot => slot.links);
   assert.deepEqual(links, count === 19 ? [...existing, { name: "new.pdf", size: 3 }] : existing);
+});
+
+for (const surface of ["visualText", "audioText", "writer"]) {
+  test("solo Format 4 converts a closed wrap and undoes to the typed symbols in " + surface, t => {
+    openSolo(t, SOURCE);
+    t.after(closeViews);
+    const field = surface === "writer" ? "audioText" : surface;
+    const flow = surface === "writer" ? writer() : null;
+    const typed = "{Pier}";
+    for (const [at, letter] of [...typed].entries()) {
+      if (flow) { flow.place("r2", 8 + at); typeInto(flow.root, "r2", 8 + at, letter); }
+      else typeAt(splitCell("r4", field), at, letter);
+    }
+    const read = () => flow ? textOf("r2") : textOf("r4", field);
+    const prefix = flow ? "Beta two" : "";
+    const suffix = surface === "audioText" ? "Delta four" : "";
+    assert.equal(read(), prefix + tagged("location", "Pier") + suffix);
+    assert.ok(currentDocument().productionTags.some(tag => tag.cat === "location" && tag.name === "Pier"));
+    assert.equal(sharedUndoRoute().actions.undo().ok, true);
+    assert.equal(read(), prefix + typed + suffix);
+  });
+}
+
+test("solo Format 4 immediate Tab keeps mixed emphasis and stops before the link", t => {
+  const source = structuredClone(SOURCE);
+  const words = "glow <strong>across</strong> <em>the</em> <u>logo</u>";
+  const link = '<a href="https://example.com/" target="_blank" rel="noopener">next</a>';
+  source.rows[3].visualText = " " + words + " " + link;
+  openSolo(t, source);
+  for (const [at, letter] of [..."VFX:"].entries()) typeAt(splitCell("r4", "visualText"), at, letter);
+  assert.equal(key(splitCell("r4", "visualText"), "Tab"), false);
+  assert.equal(textOf("r4", "visualText"), tagged("vfx", "glow across the logo", words) + " " + link);
+  assert.equal(sharedUndoRoute().actions.undo().ok, true);
+  assert.equal(textOf("r4", "visualText"), "VFX:" + source.rows[3].visualText);
+});
+
+test("solo Format 4 pastes a cut tag under its ruled name with its comment in one step", t => {
+  const source = structuredClone(SOURCE);
+  source.rows[0].audioText = '<span class="cmt-anchor" data-cmt="c1">' + tagged("prop", "Mug", "cup") + "</span>";
+  openSolo(t, source);
+  const cut = clipboard();
+  clipEvent("cut", select("r1", "audioText", 0, 3), cut);
+  const before = shape();
+  clipEvent("paste", select("r2", "audioText", 8, 8), clipboard(cut.data));
+  assert.equal(textOf("r2"), 'Beta two<span class="cmt-anchor" data-cmt="c1">' + tagged("prop", "Mug") + "</span>");
+  assert.equal(currentDocument().comments[0].rowId, "r2");
+  assert.equal(sharedUndoRoute().actions.undo().ok, true);
+  assert.deepEqual(shape(), before);
+});
+
+const whoAnn = '<span class="who-anchor" data-who="Ann" contenteditable="false">@Ann</span>';
+const mugOwner = () => currentDocument().productionTags.find(tag => tag.name === "Mug").owner;
+
+test("solo Format 4 adds and removes a Visual tag beside a person in the same owner undo step", async t => {
+  const source = structuredClone(SOURCE);
+  source.rows[2].visualText += " " + whoAnn;
+  openSolo(t, source);
+  const cell = select("r3", "visualText", 8, 11);
+  toolbar(cell, "tag").click();
+  $('.tag-field .tag-field-new[data-tag-cat="prop"]').click();
+  assert.equal(mugOwner(), "p1");
+  const { actions } = sharedUndoRoute();
+  assert.equal(actions.undo().ok, true);
+  assert.equal(mugOwner(), "");
+  assert.equal(actions.redo().ok, true);
+  twice(armRemoveTag, "prop mug");
+  await settled();
+  assert.equal(mugOwner(), "");
+  assert.equal(actions.undo().ok, true);
+  assert.equal(mugOwner(), "p1");
+});
+
+for (const remove of ["beat", "tagged words"]) {
+  test("solo Format 4 clears the last Visual owner pair when deleting the " + remove, async t => {
+    openSolo(t, SOURCE);
+    clipEvent("paste", select("r2", "visualText", 12, 12), clipboard({ "text/html": " " + whoAnn, "text/plain": " @Ann" }));
+    assert.equal(mugOwner(), "p1");
+    const { actions } = sharedUndoRoute();
+    assert.equal(actions.undo().ok, true);
+    assert.equal(mugOwner(), "");
+    assert.equal(actions.redo().ok, true);
+    if (remove === "beat") { beats(["r2"]); deleteSelectedBeats(); }
+    else {
+      const cell = select("r2", "visualText", 9, 12);
+      const range = document.getSelection().getRangeAt(0).cloneRange();
+      const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "deleteContentBackward" });
+      Object.defineProperty(event, "getTargetRanges", { value: () => [range] });
+      cell.dispatchEvent(event);
+      assert.equal(textOf("r2", "visualText"), "Close on  " + whoAnn);
+    }
+    await settled();
+    assert.equal(mugOwner(), "");
+    assert.equal(actions.undo().ok, true);
+    assert.equal(mugOwner(), "p1");
+    assert.equal(textOf("r2", "visualText"), "Close on " + tagged("prop", "Mug") + " " + whoAnn);
+  });
+}
+
+test("solo Format 4 nests a completed wrap in an open plain tag and undoes the outer tag alone", t => {
+  openSolo(t, SOURCE);
+  const text = "VFX: glow [Lamp]";
+  for (const [at, letter] of [...text].entries()) typeAt(splitCell("r4", "visualText"), at, letter);
+  const inner = tagged("prop", "Lamp");
+  assert.equal(textOf("r4", "visualText"), "VFX: glow " + inner);
+  assert.equal(key(splitCell("r4", "visualText"), "Tab"), false);
+  assert.equal(textOf("r4", "visualText"), tagged("vfx", "glow Lamp", "glow " + inner));
+  assert.equal(sharedUndoRoute().actions.undo().ok, true);
+  assert.equal(textOf("r4", "visualText"), "VFX: glow " + inner);
+});
+
+test("solo Format 4 paste creates a missing registry item, pairs it and undoes all three changes", t => {
+  openSolo(t, SOURCE);
+  const data = clipboard({ "text/html": tagged("prop", "Blue lamp", "light") + " " + whoAnn, "text/plain": "light @Ann" });
+  clipEvent("paste", select("r4", "visualText", 0, 0), data);
+  const lamp = () => currentDocument().productionTags.find(tag => tag.name === "Blue lamp");
+  assert.equal(textOf("r4", "visualText"), tagged("prop", "Blue lamp") + " " + whoAnn);
+  assert.equal(lamp()?.owner, "p1");
+  assert.equal(sharedUndoRoute().actions.undo().ok, true);
+  assert.equal(textOf("r4", "visualText"), "");
+  assert.equal(lamp(), undefined);
+  assert.equal(sharedUndoRoute().actions.redo().ok, true);
+  assert.equal(lamp()?.owner, "p1");
+});
+
+test("solo Format 4 refuses immediate Tab across a comment boundary without an undo step", t => {
+  const source = structuredClone(SOURCE);
+  source.rows[0].audioText = "Alpha one here";
+  source.rows[0].visualText = ' <span class="cmt-anchor" data-cmt="c1">one</span> here';
+  source.comments[0].field = "visualText";
+  openSolo(t, source);
+  for (const [at, letter] of [..."VFX:"].entries()) typeAt(splitCell("r1", "visualText"), at, letter);
+  const depth = sharedUndoRoute().depth();
+  key(splitCell("r1", "visualText"), "Tab");
+  assert.equal(textOf("r1", "visualText"), "VFX:" + source.rows[0].visualText);
+  assert.equal(sharedUndoRoute().depth(), depth);
+  assert.equal(splitCell("r1", "visualText").querySelector(".plain-tag-keyword"), null);
+});
+
+test("solo Format 4 pastes a nested beat with both records and their owner from another script", t => {
+  const nested = tagged("sound", "Rain on umbrella", "rain on " + tagged("prop", "Umbrella", "umbrella"));
+  const other = migrateRows({
+    schema: 5, rows: [{ id: "rain", visualText: nested, audioText: nested }],
+    people: [{ id: "p3", name: "Sam" }],
+    productionTags: [
+      { id: "t_rain", cat: "sound", name: "Rain on umbrella", status: "have", notes: "Record separately", owner: "p3" },
+      { id: "t_umbrella", cat: "prop", name: "Umbrella", status: "sourcing", notes: "Blue", owner: "p3" }
+    ]
+  });
+  openSolo(t, SOURCE);
+  const before = shape(), copied = buildBeatPayload(other, ["rain"]);
+  assert.equal(pasteBeatsAt(clipboard({ [BEATS_MIME]: copied.json }), splitCell("r4")), true);
+  const doc = currentDocument();
+  assert.equal(doc.rows.at(-1).visualText, nested);
+  assert.equal(doc.rows.at(-1).audioText, nested);
+  assert.deepEqual(doc.people.at(-1), other.people[0]);
+  const metadata = records => records.map(({ cat, name, status, notes, owner }) => ({ cat, name, status, notes, owner }));
+  assert.deepEqual(metadata(doc.productionTags.slice(-2)), metadata(other.productionTags));
+  assert.equal(sharedUndoRoute().actions.undo().ok, true);
+  assert.deepEqual(shape(), before);
 });

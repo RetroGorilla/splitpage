@@ -285,6 +285,7 @@ const RECORDS: readonly Site[] = [
   ["adapters/collab/format4/convert.ts#format4ToDocument", "brollShots 1, comments 1, people 1, productionTags 1", "stored-read"],
   ["adapters/collab/format4/live-reader.ts#liveReader", "brollShots 1, people 1, productionTags 1", "stored-read"],
   ["adapters/collab/format4/live-session.ts#standaloneWrites", "brollShots 1", "record-stated"],
+  ["adapters/collab/format4/live-writer.ts#plan", "productionTags 1", "record-with-text"],
   ["adapters/collab/format4/records.ts#readCommentRecords", "replies 1", "stored-read"],
   ["adapters/collab/native/registry-commands.ts#planNativePastedProduction", "people 1, productionTags 1", "record-with-text"],
   ["adapters/collab/native/registry-projection.ts#projectNativeRegistries", "brollShots 2, people 2, productionTags 1", "stored-read", "tag-from-text", "shot-from-line"],

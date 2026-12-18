@@ -435,7 +435,7 @@ function applyTagChange(pick: { cat: TagCategoryId; name: string }): boolean {
   closeTagField(false);
   const cellEl = open.cellEl;
   editableHost(cellEl).focus({ preventScroll: true });
-  if (given.shared()) {
+  if (given.nativeChange?.() ?? given.shared()) {
     const result = given.changeShared(cellEl, { text: open.text, span, cat: pick.cat, name: shown, completion: rewrite });
     if (result === "stale") notices.show("That tag changed. Click in it and press Tag again.", "warn");
     if (result !== "written") return false;
@@ -988,7 +988,7 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
           given.undo.breakCoalescing();
           given.panels.closeIfOverlayingScript("production-panel");
         },
-        shared: given.shared,
+        shared: given.nativeChange ?? given.shared,
         draft: (cell, tag) => openOccurrenceDraft(given, cell, tag),
         clipboard: (cell, data, cut) => editOccurrenceClipboard(given, cell, data, cut)
       });

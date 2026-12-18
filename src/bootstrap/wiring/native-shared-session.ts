@@ -107,7 +107,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       const result = writes.restoreImage(...args);
       if (result.kind === "written") publish();
       return result;
-    } : undefined);
+    } : undefined, writes ? () => publish() : undefined);
   let initial: ValidatedDocument | null = null;
   let lastPublished: DocumentShape | null = null;
   let published = native.revision();
@@ -234,6 +234,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
         const shots = planBrollRecords(next, textPorts.productionReaders, randomIds, textPorts.htmlToPlainText, id => ids.has(id));
         if (hasBrollRecordWork(shots)) applyBrollRecords(next.brollShots, shots);
       })),
+      tagCell: command => standaloneCommand(command, ports.standalone, plan => writes.tagCell(plan, scriptCellOf)),
       renameTag: (command, capability) => standaloneCommand(command, capability, plan => writes.renameTag(plan, scriptCellOf)),
       stampStandalone: task => {
         try {

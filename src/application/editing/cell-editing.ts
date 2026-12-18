@@ -80,7 +80,7 @@ export type CellEdit = (cell: Run[], sel: CellRange | null) => CellEditResult | 
 export interface CellEditing<E, Html = never> {
   readonly open: (cell: E, separate?: boolean) => OpenCell | null;
   readonly close: (cell: E, html: string | Html, sel: CellRange | null | undefined) => E;
-  readonly edit: (cell: E, change: CellEdit) => E | null;
+  readonly edit: (cell: E, change: CellEdit, run?: CommonDocumentSession["run"]) => E | null;
   readonly sync: (cell: E, insertion?: TextInsertion) => void;
   readonly leave: (cell: E) => void;
   readonly editGallery: (rowId: string, message: string, edit: GalleryEdit) => RecordCommandRun;
@@ -150,11 +150,11 @@ export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Ht
     return cell;
   }
 
-  function edit(cell: E, change: CellEdit): E | null {
-    return ports.shown(function () { return editShown(cell, change); });
+  function edit(cell: E, change: CellEdit, run = ports.run): E | null {
+    return ports.shown(function () { return editShown(cell, change, run); });
   }
 
-  function editShown(cell: E, change: CellEdit): E | null {
+  function editShown(cell: E, change: CellEdit, run: CommonDocumentSession["run"]): E | null {
     if (ports.drafting?.(cell)) {
       const next = change(ports.decode.withMedia(page.html(cell)), page.selection(cell));
       if (!next) return null;
@@ -169,7 +169,7 @@ export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Ht
     ports.undo.breakCoalescing();
     const next = toHtml(out.cell);
     if (next !== opened.html) {
-      const outcome = ports.run(cellTextCommand(opened.rowId, opened.field, cellRuns(out.cell), ports.text, out.records));
+      const outcome = run(cellTextCommand(opened.rowId, opened.field, cellRuns(out.cell), ports.text, out.records));
       if (outcome.kind === "failed") throw outcome.error;
       if (outcome.kind === "rejected") return null;
     }

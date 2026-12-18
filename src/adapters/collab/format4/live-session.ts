@@ -17,7 +17,7 @@ import { createProductionReaders } from "../../../core/production/readers.ts";
 import { noFreeze } from "../../../core/document/freeze.ts";
 import type { ProductionReaders } from "../../../core/production/ports.ts";
 import { toHtml } from "../../../core/text/html.ts";
-import { addPersonRecord, addTagRecord, updateTagRecord } from "./records.ts";
+import { addPersonRecord, addTagRecord, readRegistryRecords, updateTagRecord } from "./records.ts";
 import { gallerySize, galleryJoinRefusal, foldGallerySlots } from "../../../core/document/gallery.ts";
 import { HEADING_MARKER, SCENE_NAME_MAX, startsParagraph } from "../../../core/flow/flow.ts";
 import { headingLine } from "../../../core/text/edits.ts";
@@ -237,10 +237,17 @@ export type Format4StandaloneWrites = ReturnType<typeof standaloneWrites>;
 
 const STAMP = Symbol("format4-stamp");
 
-function syncVisualOwners(script: LiveScript, beat: string, readers: ProductionReaders) {
-  const before = script.reader.document();
-  const visualText = toHtml(nativeCellView(runs(script.engine, beat, "visual")).runs);
-  const plan = planOwnerSync(snapshotOwners(before, readers), before, readers, { rows: [{ id: beat, visualText }], removed: [] });
+function syncVisualOwners(script: LiveScript, beats: readonly string[], readers: ProductionReaders, removed: readonly string[] = []) {
+  if (!beats.length && !removed.length) return;
+  const stored = script.reader.document();
+  const affected = new Set([...beats, ...removed]), deleted = new Set(removed);
+  const rows = [...affected].filter(id => !deleted.has(id)).map(id => ({
+    id, visualText: toHtml(nativeCellView(runs(script.engine, id, "visual")).runs)
+  }));
+  if (!rows.some(row => row.visualText.includes("who-anchor")) &&
+    !stored.rows.some(row => affected.has(row.id) && row.visualText?.includes("who-anchor"))) return;
+  const before = { ...stored, ...readRegistryRecords(script.engine.roots) };
+  const plan = planOwnerSync(snapshotOwners(stored, readers), before, readers, { rows, removed });
   if (!plan.fields.length) return;
   const next = { ...before, people: [...before.people], productionTags: before.productionTags.map(tag => tag && { ...tag }) };
   applyOwnerSync(plan, next, { id: prefix => mintNativeId(script.doc, prefix), docId: () => before.docId });
@@ -266,6 +273,25 @@ function standaloneWrites(script: LiveScript) {
   const snapshot = () => enterSharedDocument(JSON.parse(JSON.stringify(script.reader.document())));
   return {
     undoDepth: () => undoManager.undoStack.length,
+    tagCell(plan: Plan, cells: (html: string) => readonly Run[]) {
+      const blocked = available(script);
+      if (blocked) return blocked;
+      const target = plan.changes.cells[0];
+      if (!target || (target.field !== "visualText" && target.field !== "audioText") || plan.changes.docFields.some(key => key !== "productionTags")) return refused("range");
+      const before = script.reader.document(), row = before.rows.find(item => item.id === target.rowId);
+      if (!row) return refused("missing");
+      const copy = { ...row }, next = enterSharedDocument({ ...before, rows: [copy], productionTags: [...before.productionTags] });
+      plan.apply(next);
+      const tags = next.productionTags.slice(before.productionTags.length);
+      const visual = target.field === "visualText", id = row.id;
+      const from = cells(row[target.field] ?? ""), to = cells(copy[target.field] ?? "");
+      return writeFlow(engine, script, {
+        order: [], create: [], stamped: [id], removeBeats: [], removeHeadings: [], removeComments: [],
+        ...(tags.length ? { pastedProduction: { people: [], tags, shots: [] } } : {}),
+        splices: [{ id, name: false, visual, from: 0, to: cellLength(from), insert: [{ runs: to }] }],
+        marks: [], paragraphs: []
+      }, { at: String(copy.updatedAt), by: String(copy.updatedBy) });
+    },
     renameTag(plan: Plan, cells: (html: string) => readonly Run[]) {
       const blocked = available(script);
       if (blocked) return blocked;
@@ -284,8 +310,7 @@ function standaloneWrites(script: LiveScript) {
       const tags = new Map(next.productionTags.flatMap(tag => tag?.id ? [[tag.id, tag] as const] : []));
       structure(engine, () => {
         for (const change of changes) {
-          const entry = engine.untouched.get((change.visual ? "visualText" : "audioText") + change.row);
-          if (entry) entry.keepForUndo = true;
+          script.preserveTagSource?.(change.row, change.visual);
         }
         for (const write of writes) write();
         for (const id of new Set(changes.map(change => change.row))) {
@@ -414,7 +439,13 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
       const isClosed = () => closed || doc.isDestroyed;
       const readers = standalone && source.kind === "document" && createProductionReaders(source.conversion.cells, noFreeze);
       const script: LiveScript = {
-        ...(readers && { syncVisualOwners: (beat: string) => syncVisualOwners(script, beat, readers) }),
+        ...(readers && {
+          syncVisualOwners: (beats, removed) => syncVisualOwners(script, beats, readers, removed),
+          preserveTagSource: (row, visual) => {
+            const entry = engine.untouched.get((visual ? "visualText" : "audioText") + row);
+            if (entry) entry.keepForUndo = true;
+          }
+        }),
         engine, standalone: !!standalone, doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
         guardSharedCallback: nativeCallbackGuard(doc), close: () => { closed = true; },
         ...liveReader(engine, isClosed),

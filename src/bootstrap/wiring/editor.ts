@@ -48,6 +48,7 @@ import type { LiveDocumentPort } from "../../application/transitions/ports.ts";
 import { captureOperation, stillOwns } from "./transition-owners.ts";
 import { cellEditing, focusMemory, installCellEditing, installPicturePicker, mergeUndo, paintGuard, rowDrag, undoGuard } from "./editor-owners.ts";
 import { selectedBeatIds } from "./clipboard.ts";
+import { storesSameText } from "../../core/text/html.ts";
 import { RECORD_REFUSED } from "../../application/commands/shared-records.ts";
 import { attachToGallery } from "../../application/commands/clipboard.ts";
 import { liveDocumentPort, liveSession, runCommand, sessionTextPorts, sharedSession } from "./session-owner.ts";
@@ -363,7 +364,15 @@ export function mountCellEditingFeature(): { readonly dispose: () => void } {
       document: liveDocument.current,
       run: runCommand,
       text: sessionTextPorts,
-      wholeFieldText,
+      wholeFieldText: {
+        commit: (id, field, runs, insertion) => {
+          if (nativeEditorActive() && !sharedSession()) {
+            const row = liveDocument.current()?.rows.find(item => item.id === id);
+            if (row && storesSameText(row[field], runs, html => fromHtml(html, MEDIA_CELL))) return { kind: "noop" };
+          }
+          return wholeFieldText.commit(id, field, runs, insertion);
+        }
+      },
       decode: {
         text: function (html) { return fromHtml(html); },
         withMedia: function (html) { return fromHtml(html, MEDIA_CELL); }
