@@ -1,4 +1,4 @@
-import { writerControls } from "./writer.ts";
+import { whileWriterShown, writerControls } from "./writer.ts";
 import { openFormat4LiveSession } from "../../adapters/collab/format4/live-session.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativeJoinedRowPaint } from "../../adapters/collab/native/reader.ts";
@@ -100,7 +100,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     const row = buffered ? snapshot.rows.find(candidate => candidate.id === buffered.beat) : undefined;
     const writerOpen = !!buffered && !fromPeer && viewFlags().writerOpen();
     const writerFlow = writerOpen ? writerControls()?.writerFlowControl() : null;
-    const shownCell = !fromPeer && !!buffered && !!row && isShownCellChange(lastPublished, snapshot, buffered);
+    const shownCell = !fromPeer && !paintGuard().shown() && !!buffered && !!row && isShownCellChange(lastPublished, snapshot, buffered);
     const splitShown = shownCell && !writerOpen && !!buffered.cell.closest("#rows") && buffered.field !== "title"
       && row[buffered.field] === buffered.cell.innerHTML;
     const writerShown = shownCell && writerOpen && buffered.field === "audioText" && !!writerFlow?.canKeepShownBeat
@@ -108,18 +108,27 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       && writerFlow.canKeepShownBeat(buffered.beat, buffered.cell, row);
     input?.clearMovePaint();
     published = revision;
-    lastPublished = snapshot;
     const emit = () => {
-      if (mode === "standalone") publication.publish(snapshot, "local", false);
-      else publication.publish(snapshot, "remote", fromPeer);
+      try {
+        if (mode === "standalone") publication.publish(snapshot, "local", false);
+        else publication.publish(snapshot, "remote", fromPeer);
+        lastPublished = snapshot;
+      } catch (error) {
+        lastPublished = null;
+        throw error;
+      }
     };
     if (splitShown || writerShown) {
       if (splitShown && buffered) keepNativeFieldPaint(buffered, row);
-      paintGuard().whileShown(emit);
+      if (writerShown) whileWriterShown(() => { paintGuard().whileShown(emit); });
+      else paintGuard().whileShown(emit);
       if (writerShown && buffered && row && buffered.cell instanceof HTMLElement) writerFlow?.markShownBeat?.(buffered.beat, buffered.cell, row);
       requestRefresh("production");
       if (writerShown) requestRefresh("writerStats");
-      else scheduleUntaggedScan();
+      else {
+        if (buffered?.field === "visualText") requestRefresh("broll");
+        scheduleUntaggedScan();
+      }
     } else {
       if (buffered) keepNativeFieldPaint(buffered, row);
       emit();
@@ -231,10 +240,10 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     drop: () => { writerControls()?.writerFlowControl()?.discardVisual?.(); },
     start: () => {
       initial = enterSharedDocument(readPaint());
-      lastPublished = initial;
       shotAlternatives = native.shotAlternatives();
       published = native.revision();
       publication.publish(initial, "hydration");
+      lastPublished = initial;
     },
     failedEntry: () => {
       if (!terminal) return null;

@@ -319,6 +319,14 @@ interface WriterScreenPaint {
 }
 
 let screenWriterPaint: WriterScreenPaint | null = null;
+let shownWriterPublish = false;
+
+export function whileWriterShown<T>(run: () => T): T {
+  const outer = shownWriterPublish;
+  shownWriterPublish = true;
+  try { return run(); }
+  finally { shownWriterPublish = outer; }
+}
 
 function writerTitleFocused(): boolean {
   return !!document.activeElement && document.activeElement.id === "writer-title";
@@ -346,7 +354,7 @@ function samePaint(mark: WriterScreenPaint | null, draw: { readonly title: strin
 export function repaintWriterAfterPublish(): void {
   const mark = screenWriterPaint;
   screenWriterPaint = null;
-  if (paintGuard().shown()) return;
+  if (shownWriterPublish) return;
   const control = writerControls();
   if (!control) return;
   if (samePaint(mark, control.drawWriter())) {

@@ -151,6 +151,48 @@ test("solo Format 4 falls back to full screen paint when typing produces cue mar
   assert.deepEqual(hook.leaveSoloFormat4(), { ok: true });
 });
 
+test("shared Format 4 Split and Writer typing use the fast path and update no-gap past empty beats", async t => {
+  resetToLegacy([
+    { id: "r1", audioText: "Alpha", visualText: "" },
+    { id: "r2", audioText: "", visualText: "" },
+    { id: "r3", audioText: "Beta", visualText: "" }
+  ]);
+  t.after(resetToLegacy);
+  t.mock.method(notices, "show", () => {});
+  assert.deepEqual(await hook.enter(), { ok: true });
+  let screens = 0;
+  t.after(onPainted(kind => { if (kind === "screen") screens++; }));
+  const cell = document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');
+  assert.ok(cell);
+  cell.focus();
+  typeInCell(cell, " ");
+  assert.equal(screens, 0);
+  assert.equal(currentDocument()?.rows[0]?.audioText, "Alpha ");
+  const control = writerControls();
+  control.openWriter();
+  t.after(() => { control.closeWriter(); });
+  await Promise.resolve();
+  const flow = control.writerFlowControl();
+  const repaints = t.mock.method(flow, "repaint");
+  screens = 0;
+  const root = document.getElementById("writer-doc");
+  const beat1 = root.querySelector('.wr-beat[data-id="r1"]');
+  const beat3 = root.querySelector('.wr-beat[data-id="r3"]');
+  assert.ok(beat1 && beat3);
+  assert.equal(beat3.classList.contains("no-gap"), true);
+  root.focus();
+  typeInCell(beat1, "x");
+  await delay(50);
+  assert.equal(screens, 0);
+  assert.equal(repaints.mock.callCount(), 0);
+  assert.equal(beat3.classList.contains("no-gap"), false);
+  typeInCell(beat1, " ");
+  assert.equal(screens, 0);
+  assert.equal(repaints.mock.callCount(), 0);
+  assert.equal(beat3.classList.contains("no-gap"), true);
+  assert.deepEqual(hook.leave(), { ok: true });
+});
+
 test("stopping the shared-session feature during solo Format 4 lands a legacy standalone owner", t => {
   resetToLegacy();
   t.after(() => {

@@ -121,15 +121,16 @@ function createSoloFormat4() {
       made.swap.commit();
     } catch (error) {
       const swap = made.swap;
+      const restoreErrors: unknown[] = [];
       const errors = [...replacementErrors, ...runAll([
         ...(made.bound ? [backend.unbind] : []),
-        ...(swap ? [() => { collectReplacementErrors(replacementErrors, swap.restore); }] : []),
+        ...(swap ? [() => { collectReplacementErrors(restoreErrors, swap.restore); }] : []),
         ...(made.uninstall ? [made.uninstall] : []),
         ...(made.stopRoute ? [made.stopRoute] : []),
         () => { undoOwner().track(); },
         () => { backend.dispose(step => runAll([step]).length === 0); }
-      ]), ...replacementErrors];
-      for (const failure of [error, ...new Set(errors)]) console.error(failure);
+      ]), ...restoreErrors];
+      for (const failure of [error, ...errors]) console.error(failure);
       return { ok: false, reason: "enter-failed" };
     }
     const solo: SoloFormat4 = {
@@ -177,10 +178,9 @@ function createSoloFormat4() {
       let unbound = false;
       const replacementErrors: unknown[] = [];
       const errors = runAll([
+        () => { solo.backend.settle(true); },
+        () => { solo.backend.unbind(); unbound = true; },
         () => {
-          solo.backend.settle(true);
-          solo.backend.unbind();
-          unbound = true;
           const landed = solo.backend.landing() ?? currentDocument();
           if (landed) collectReplacementErrors(replacementErrors, () => { adoptReplacement(migrateRows(JSON.parse(JSON.stringify(landed)))); });
         }

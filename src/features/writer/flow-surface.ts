@@ -1367,15 +1367,16 @@ export function createSurface(ports: SurfacePorts): Surface {
       const before = textBefore(el);
       const noGap = before === null || /\s$/.test(before) || /^\s/.test(text);
       if (el.classList.contains("no-gap") !== noGap) return false;
-      return el.innerHTML.replace(ZWSP_ALL, "") === beatHtml(runs);
+      return el.innerHTML.replace(ZWSP_ALL, "") === beatHtml(runs).replace(ZWSP_ALL, "");
     },
     markShownBeat: (rowId: string, el: HTMLElement, row: FlowRow): void => {
       rendered.set(el, beatHtml(cellOf(row)));
-      const nextEl = el.nextElementSibling as HTMLElement | null;
-      if (nextEl?.classList.contains("wr-beat")) {
-        const nextId = nextEl.getAttribute("data-id");
-        const nextRow = nextId ? ports.doc().rows.find(beat => beat.id === nextId) : undefined;
-        if (nextRow) decorate(nextEl, nextRow, nextEl.getAttribute("data-num") ?? "");
+      const rows = ports.doc().rows;
+      for (let next = el.nextElementSibling; next instanceof HTMLElement && next.classList.contains("wr-beat"); next = next.nextElementSibling) {
+        const nextId = next.getAttribute("data-id");
+        const nextRow = nextId ? rows.find(beat => beat.id === nextId) : undefined;
+        if (nextRow) decorate(next, nextRow, next.getAttribute("data-num") ?? "");
+        if (!next.classList.contains("is-empty")) break;
       }
       if (headingCandidates.has(rowId)) headingLineEnds.set(el, projection(cellOf(row)).indexOf("\n"));
     },
