@@ -16,6 +16,7 @@ let started: Undo | null = null;
 
 export interface SharedUndoRoute {
   readonly depth?: () => number;
+  readonly redoDepth?: () => number;
   readonly actions: SharedUndoActions;
   readonly breakGroup: SharedUndo["breakGroup"];
   readonly replay?: (direction: UndoDirection) => void;

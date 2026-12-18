@@ -11,7 +11,7 @@ const { useDesktopForTest, restoreDesktop } = await import("../adapters/desktop/
 const { makeFakeDesktopBackend } = await import("../adapters/desktop/fake-desktop.ts");
 const { localFilesOwner } = await import("../bootstrap/wiring/local-files.ts");
 const { historyOwner } = await import("../bootstrap/wiring/history.ts");
-const { heldDocument } = await import("../bootstrap/wiring/session-owner.ts");
+const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts");
 
 after(() => { restoreDesktop(); closeApp(); });
 
@@ -38,8 +38,8 @@ async function until(check) {
 }
 
 async function assertOpenedOnce(docId) {
-  assert.equal(heldDocument().title, "Scene");
-  assert.equal(heldDocument().docId, docId);
+  assert.equal(currentDocument().title, "Scene");
+  assert.equal(currentDocument().docId, docId);
   assert.equal(opened().length, 1, opened().join(" / "));
   const listed = await historyOwner().listDocHistory(docId);
   assert.deepEqual(listed.entries.filter((entry) => /^Before opening/.test(entry.label)), [], "no snapshot of the file in its own history");
@@ -53,7 +53,7 @@ test("a blank tab answered this tab whose read fails tells the shell it holds no
   await localFilesOwner().openLocalFile().catch(() => {});
   assert.deepEqual(fake._lastRoute, { kind: "file", fileId: id });
   assert.equal(fake._lastDocState?.fileId, null);
-  assert.notEqual(heldDocument().title, "Scene");
+  assert.notEqual(currentDocument().title, "Scene");
 });
 
 test("a file the desktop shell sends to a blank tab opens once", async () => {

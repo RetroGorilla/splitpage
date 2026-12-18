@@ -38,7 +38,7 @@ const STALE_BEAT = "That beat no longer exists.";
 export function createNativeEditorRecords(
   native: NativeRecordsSession, session: () => Admission | null, actor: string, now: () => number, report: ReportPort,
   settle: () => string | null = () => null, restoreImage?: Format4StandaloneWrites["restoreImage"],
-  publishTags?: () => void
+  publishStandalone?: () => void
 ) {
   const selections = new Map<string, readonly NativeTextRange[]>();
   const localAppends = new Map<string, { before: ReturnType<typeof nativeGalleryOf>; after: ReturnType<typeof nativeGalleryOf> }>();
@@ -68,6 +68,7 @@ export function createNativeEditorRecords(
       const result = write();
       if (result.kind === "refused") return refuse(result.reason, owner, beat);
       if (result.kind === "unchanged") return NOTHING_RAN;
+      publishStandalone?.();
       if (done) notices.show(done, "ok");
       return RECORD_CHANGED;
     } catch (error) {
@@ -112,7 +113,7 @@ export function createNativeEditorRecords(
       const receipt = capture();
       if (!receipt) return { kind: "refused", reason: "value" };
       const outcome = commands.tagRanges(receipt, cat, name, editAttribution());
-      if (outcome.kind === "written") { hits = outcome.hits; publishTags?.(); }
+      if (outcome.kind === "written") { hits = outcome.hits; publishStandalone?.(); }
       return outcome;
     });
     return { run: result, hits };
@@ -383,18 +384,19 @@ export function createNativeEditorRecords(
       return { kind: "written" };
     }).changed,
     comments: {
+      standalone: !!publishStandalone,
       add: (comment: DocumentComment) => run("comment", () => {
         const { id, rowId, field, body, quotedText, createdAt } = comment;
         const range = selections.get(id);
-        if ((field !== "audioText" && field !== "visualText") || !rowId || !range) return { kind: "refused", reason: "anchor" };
+        if ((field !== "audioText" && field !== "visualText") || !rowId || (!range && !publishStandalone)) return { kind: "refused", reason: "anchor" };
         const result = commands.createComment({ field, rowId, anchorId: id, quotedText: plainText(quotedText),
-          author: actor, body: String(body), createdAt: String(createdAt), range });
+          author: publishStandalone ? String(comment.author) : actor, body: String(body), createdAt: String(createdAt), ...(range && { range }) });
         if (result.kind === "written") selections.delete(id);
         return result;
       }),
       cancel: (id: string) => { selections.delete(id); },
       reply: (id: string, reply: DocumentReply) => run("comment", () =>
-        commands.createReply(id, { author: actor, body: String(reply.body), createdAt: String(reply.createdAt) })),
+        commands.createReply(id, { author: publishStandalone ? String(reply.author) : actor, body: String(reply.body), createdAt: String(reply.createdAt) })),
       restoresImages: !!restoreImage,
       author: actor,
       body: (id: string, reply: string | undefined, html: string) => run("edit", () =>

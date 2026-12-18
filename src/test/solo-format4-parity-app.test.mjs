@@ -77,10 +77,9 @@ function titleOriginStays(solo, legacy) {
   solo.titleOrigin = legacy.titleOrigin;
 }
 
-function deletedCommentMarkStays(solo, legacy) {
-  assert.match(solo.rows[0].audioText, /^Alpha <span class="cmt-anchor" data-cmt="[^"]+">one<\/span> here$/);
+function deletedCommentMarkClears(solo, legacy) {
+  assert.equal(solo.rows[0].audioText, "Alpha one here");
   assert.equal(legacy.rows[0].audioText, "Alpha one here");
-  solo.rows[0].audioText = legacy.rows[0].audioText;
 }
 
 const VOLATILE = new Set(["updatedAt", "updatedBy", "createdAt", "resolvedAt", "resolvedBy", "rev", "docId", "lastEditedAt", "lastEditedBy", "personColors", "titleVersion"]);
@@ -265,7 +264,7 @@ const PATHS = {
   },
   "resolving a comment": () => toggleResolve("c1"),
   "assigning a comment": () => setCommentAssignee("c1", "Bob"),
-  "deleting a comment": { known: deletedCommentMarkStays, run: () => { openCommentsPanel(); twice(armDeleteComment, "c1"); } },
+  "deleting a comment": { known: deletedCommentMarkClears, run: () => { openCommentsPanel(); twice(armDeleteComment, "c1"); } },
 
   "tagging a selection": { registers: true, run: () => {
     const cell = select("r3", "visualText", 8, 11);

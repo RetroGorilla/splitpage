@@ -1089,7 +1089,7 @@ function editRecords(build: SharedRecordBuild, quiet = false) {
 
 function sharedRegistryLife() {
   const shared = (ports as TagPanelPorts).shared;
-  return shared.native?.() ?? shared.ports();
+  return shared.standalone?.() ? null : shared.native?.() ?? shared.ports();
 }
 
 function removeTags(items: readonly PresentedProductionEntry[], rewrites: boolean, build: SharedRecordBuild): RecordCommandRun {

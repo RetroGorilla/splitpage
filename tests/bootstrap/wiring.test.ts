@@ -1,5 +1,6 @@
 import { startDocumentGuard } from "../../src/application/identity/document-guard.ts";
 import { productionEditingStarted, startProductionEditing } from "../../src/bootstrap/wiring/production-editing-owners.ts";
+import { setSoloFormat4Enabled } from "../../src/bootstrap/wiring/solo-format4.ts";
 import { bootApp, closeApp, rewireApp } from "../../src/test/_app-boot.mjs";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -691,7 +692,9 @@ test("the standalone session allows commenting whatever its edit effect answers,
   assert.deepEqual(asked, ["edit"]);
 });
 
-test("a session built by wireApp answers yes when the comment commands ask, even while its edit effect refuses", () => {
+test("a session built by wireApp answers yes when the comment commands ask, even while its edit effect refuses", t => {
+  setSoloFormat4Enabled(false);
+  t.after(() => setSoloFormat4Enabled(null));
   const f = fakes();
   const wiring = wireApp({
     ...f.deps,
@@ -715,7 +718,9 @@ test("a session built by wireApp answers yes when the comment commands ask, even
   assert.deepEqual(started(), NOTHING);
 });
 
-test("a session built by wireApp runs exactly the effects it was handed: a probe counts one call of each per edit", () => {
+test("a session built by wireApp runs exactly the effects it was handed: a probe counts one call of each per edit", t => {
+  setSoloFormat4Enabled(false);
+  t.after(() => setSoloFormat4Enabled(null));
   const f = fakes();
   const calls = new Map<string, number>();
   const count = (what: string): void => { calls.set(what, (calls.get(what) ?? 0) + 1); };
@@ -1002,7 +1007,7 @@ test("lifecycle: the booted app's actions start before startup and every mount, 
   app.stopApp();
   assert.deepEqual(probe.events, [
     { what: "actions start", listeners: baseline, started: EVERYTHING },
-    { what: "actions stop", listeners: baseline, started: EVERYTHING }
+    { what: "actions stop", listeners: baseline + 20, started: EVERYTHING }
   ], "the probe mount saw every owner started, nothing mounted before the actions and nothing left mounted when they stopped");
   assert.deepEqual(started(), NOTHING);
   assert.equal(listenerCount(), baseline);

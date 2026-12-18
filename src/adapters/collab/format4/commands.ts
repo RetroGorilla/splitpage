@@ -416,7 +416,10 @@ export function renameHeading(s: Format4Session, id: string, name: string) {
     put(heading, 0, name);
   });
 }
-export function removeHeading(s: Format4Session, id: string) {
+export function removeHeading(s: Format4Session, id: string, firstBeat?: string) {
   if (!s.roots.headings.has(id) || !visible(s, headingKey(id))) return false;
-  return structure(s, () => set(s, headingKey(id), "removed", true));
+  return structure(s, () => {
+    if (firstBeat) set(s, beatKey(firstBeat), "paraStart", true);
+    set(s, headingKey(id), "removed", true);
+  });
 }

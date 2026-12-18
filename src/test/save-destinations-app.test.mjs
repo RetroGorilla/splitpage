@@ -9,7 +9,7 @@ const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 const flushEdits = () => undoOwner().flush();
 const saves = await import("../bootstrap/wiring/save-owners.ts");
 const { currentHome, setHome } = await import("../bootstrap/wiring/location-owner.ts");
-const { heldDocument } = await import("../bootstrap/wiring/session-owner.ts");
+const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts");
 const { loadTestDocument } = await import("./_document.mjs");
 
 after(closeApp);
@@ -29,7 +29,7 @@ function throwawayDestination() {
       autoSaveTarget: () => "file",
       write: async (job) => {
         const seq = saves.saveChanges();
-        written.push({ kind: job.request.kind, title: heldDocument().title });
+        written.push({ kind: job.request.kind, title: currentDocument().title });
         if (job.request.kind === "saveAs") {
           setHome("file", { handle, format: "md", name: handle.name });
           job.moved();

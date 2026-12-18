@@ -72,6 +72,7 @@ interface Running {
 
 export interface SharedEditorBackend {
   readonly importRows?: (command: Command, capability: CapabilityPort) => CommandOutcome;
+  readonly setTitle?: (command: Command, capability: CapabilityPort) => CommandOutcome;
   readonly tagCell?: (command: Command) => CommandOutcome;
   readonly renameTag?: (command: Command, capability: CapabilityPort) => CommandOutcome;
   readonly stampStandalone?: (task: Stamp) => CommandOutcome;

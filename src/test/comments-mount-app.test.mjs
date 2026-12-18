@@ -13,7 +13,7 @@ const { mountCommentsFeature } = await import("../bootstrap/wiring/comments.ts")
 const { documentTransitions } = await import("../bootstrap/wiring/transition-owners.ts");
 const { render } = await import("../features/rows/render.ts");
 const { openCommentComposer, openCommentsPanel, closeCommentComposer } = await import("../features/comments/comments.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+import { soloUndo } from "./_solo-undo.mjs";
 after(closeApp);
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -256,8 +256,8 @@ test("comments app: deleting an overlapped comment unwraps every span in every b
   assert.equal(marks("C1"), 4);
   const owner = mount();
   try {
-    undoOwner().flush();
-    const undoBefore = undoOwner().sizes().undo;
+    soloUndo.flush();
+    const undoBefore = soloUndo.sizes().undo;
     openCommentsPanel();
     fire(document.querySelector('[data-action="comment-menu"][data-id="C1"]'), "click");
     fire(document.querySelector('[data-action="delete-comment"][data-id="C1"]'), "click");
@@ -267,9 +267,9 @@ test("comments app: deleting an overlapped comment unwraps every span in every b
     assert.equal(marks("C0"), 1, "the other comment keeps its mark");
     assert.deepEqual(cells().map((pair) => pair.map(text)), beforeCells.map((pair) => pair.map(text)), "the text is untouched");
     assert.equal(document.querySelectorAll('#rows .cmt-anchor[data-cmt="C1"]').length, 0);
-    undoOwner().flush();
-    assert.equal(undoOwner().sizes().undo, undoBefore + 1, "the delete is one undo step");
-    assert.equal(undoOwner().undo().ok, true);
+    soloUndo.flush();
+    assert.equal(soloUndo.sizes().undo, undoBefore + 1, "the delete is one undo step");
+    assert.equal(soloUndo.undo().ok, true);
     assert.deepEqual(cells(), beforeCells);
     assert.equal(JSON.stringify(currentDocument().comments), beforeComments);
   } finally { owner.dispose(); }

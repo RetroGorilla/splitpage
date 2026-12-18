@@ -272,7 +272,7 @@ function forgetCaretScroll(): void {
   if (kept) window.cancelAnimationFrame(kept.frame);
 }
 
-function keepCaretInView(cellEl: Element): void {
+export function keepCaretInView(cellEl: Element): void {
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount) return;
   const caret = sel.getRangeAt(0).getBoundingClientRect();

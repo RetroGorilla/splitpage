@@ -249,6 +249,8 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
           return result;
         } catch (error) { return { kind: "failed", error }; }
       },
+      setTitle: (command, capability) => standaloneCommand(command, capability, plan =>
+        writes.setFileTitle({ name: command.name, plan: () => plan }) ? { kind: "written" } : { kind: "unchanged" }),
       setFileTitle: naming => {
         if (!commandSession || commandSession.admit()) return false;
         const command = fileTitleCommand(naming);
@@ -292,7 +294,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       paintedMembers: id => paintedJoins.get(id)?.members ?? [id], publish, report: ports.report }),
     presenceCarets: createNativePresenceCarets(native, (beat, side) => input?.bufferedIn(beat, side) ?? false),
     undo: admission => ({
-      ...(writes && { depth: writes.undoDepth }),
+      ...(writes && { depth: writes.undoDepth, redoDepth: writes.redoDepth }),
       ...nativeUndoRoute({
         native, standalone: mode === "standalone", admission, input: () => input, publish: () => { publish(); }, warn: message => { notices.show(message, "warn"); }
       })

@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import { bootApp, closeApp, rewireRunningApp } from "./_app-boot.mjs";
 import { after } from "node:test";
 import assert from "node:assert/strict";

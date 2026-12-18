@@ -203,7 +203,12 @@ const edits: SessionEdits<LiveScript> = {
       ...(heading && { heading }), ...(notice && { notice }) };
   },
   renameNativeHeading,
-  removeNativeHeading: (script, id) => available(script, false) ?? (removeHeading(script.engine, id) ? written : refused("missing")),
+  removeNativeHeading(script, id) {
+    const denied = available(script, false);
+    if (denied) return denied;
+    const first = script.standalone ? scenesInOrder(script.reader.document())?.find(scene => scene.id === id)?.firstSceneId : undefined;
+    return removeHeading(script.engine, id, first) ? written : refused("missing");
+  },
   restoreNativeHeading(script, id) {
     const denied = available(script);
     if (denied) return denied;
@@ -273,6 +278,7 @@ function standaloneWrites(script: LiveScript) {
   const snapshot = () => enterSharedDocument(JSON.parse(JSON.stringify(script.reader.document())));
   return {
     undoDepth: () => undoManager.undoStack.length,
+    redoDepth: () => undoManager.redoStack.length,
     tagCell(plan: Plan, cells: (html: string) => readonly Run[]) {
       const blocked = available(script);
       if (blocked) return blocked;
@@ -285,7 +291,8 @@ function standaloneWrites(script: LiveScript) {
       plan.apply(next);
       const tags = next.productionTags.slice(before.productionTags.length);
       const visual = target.field === "visualText", id = row.id;
-      const from = cells(row[target.field] ?? ""), to = cells(copy[target.field] ?? "");
+      const field = visual ? "visualText" : "audioText";
+      const from = cells(row[field] ?? ""), to = cells(copy[field] ?? "");
       return writeFlow(engine, script, {
         order: [], create: [], stamped: [id], removeBeats: [], removeHeadings: [], removeComments: [],
         ...(tags.length ? { pastedProduction: { people: [], tags, shots: [] } } : {}),
@@ -449,7 +456,7 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
         }),
         engine, standalone: !!standalone, doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
         guardSharedCallback: nativeCallbackGuard(doc), close: () => { closed = true; },
-        ...liveReader(engine, isClosed),
+        ...liveReader(engine, isClosed, standalone && source.kind === "document" ? source.document : undefined),
         removedBeat: id => get(engine, beatKey(id), "removed") === true && !get(engine, beatKey(id), "archived"),
         isStoredScript: () => roots.meta.get("title") instanceof Y.Text && !!script.reader.document().docId
       };

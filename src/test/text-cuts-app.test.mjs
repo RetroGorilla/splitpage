@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import "./_identity-started.mjs";
 import { documentIdentityOwner } from "../bootstrap/wiring/document-identity.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";

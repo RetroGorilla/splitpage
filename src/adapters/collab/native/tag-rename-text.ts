@@ -322,7 +322,13 @@ export function planNativeTagOccurrenceText(script: NativeEditingScript, cat: st
   if (addsLabels(occurrence)) return "text";
   const field = rowField(script, occurrence.rowId, occurrence.field === "visualText", false);
   if (!field || !currentOccurrence(script, field, cat, name, occurrence)) return "range";
-  const found = editedOccurrence(field.runs, cat, name, occurrence.ordinal, occurrence.edited);
+  let found = editedOccurrence(field.runs, cat, name, occurrence.ordinal, occurrence.edited);
+  if ("strandCells" in script && script.standalone && !occurrence.edited.length && occurrence.offset !== undefined) {
+    const from = occurrence.offset, to = from + explode(occurrence.before).length;
+    const held = explode(field.runs).slice(from, to);
+    if (projection(implode(held)) !== projection(occurrence.before) || !editedOccurrence(implode(held), cat, name, 0, [])) return "range";
+    found = { from, to, words: [] };
+  }
   if (!found) return "range";
   const planned: Planned[] = [];
   const before = explode(field.runs);
@@ -337,5 +343,6 @@ export function planNativeTagOccurrenceText(script: NativeEditingScript, cat: st
     }
   }
   const refused = planRegion(script.doc, field, found, before.slice(found.from, found.to), found.words, planned);
+  if (!refused && planned.length && "strandCells" in script) script.preserveTagSource?.(field.row, field.visual);
   return refused ?? [...ordered(planned), ...separators];
 }

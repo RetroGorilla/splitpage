@@ -27,7 +27,7 @@ window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
-after(closeApp);
+after(() => { setSoloFormat4Enabled(null); closeApp(); });
 
 const hook = window.__sharedTest;
 
@@ -35,6 +35,7 @@ function resetToLegacy(rows = [
   { id: "r1", audioText: "Hello", visualText: "Look" },
   { id: "r2", audioText: "There", visualText: "" }
 ]) {
+  setSoloFormat4Enabled(false);
   if (sharedSession() && !hook.leave().ok) forceLeaveSharedSession();
   if (projectedSession() && !sharedSession()) hook.leaveSoloFormat4();
   const allowed = () => ({ allowed: true });
@@ -347,10 +348,19 @@ test("first save names the live script, ordinary save preserves undo and Save As
   assert.equal(route.actions.redo().empty, true);
 });
 
-test("solo rollout is off by default and a runtime override wins over storage", t => {
+test("solo rollout defaults on and a runtime override wins over storage", t => {
+  setSoloFormat4Enabled(null);
+  assert.equal(soloFormat4Enabled(), true);
+  localStorage.setItem("splitpage-solo-format4", "0");
   assert.equal(soloFormat4Enabled(), false);
   t.after(() => { localStorage.removeItem("splitpage-solo-format4"); setSoloFormat4Enabled(null); });
+  window.history.replaceState(null, "", "?solo-format4=1");
+  t.after(() => window.history.replaceState(null, "", "/"));
+  assert.equal(soloFormat4Enabled(), true);
   localStorage.setItem("splitpage-solo-format4", "1");
+  window.history.replaceState(null, "", "?solo-format4=0");
+  assert.equal(soloFormat4Enabled(), false);
+  window.history.replaceState(null, "", "/");
   assert.equal(soloFormat4Enabled(), true);
   setSoloFormat4Enabled(false);
   assert.equal(soloFormat4Enabled(), false);

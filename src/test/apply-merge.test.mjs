@@ -320,8 +320,9 @@ test("awaitUndoPoint answers a Promise even with no undo point to wait for", asy
 
   const p = applyMerge({ theirs: theirs, source: "stash", unchanged: true, awaitUndoPoint: true, report: false });
   assert.equal(typeof p.then, "function");
-  await p.then(null, () => {});
-  assert.equal(currentDocument(), theirs);
+  const out = await p;
+  assert.equal(currentDocument(), out.state);
+  assert.deepEqual(currentDocument(), theirs);
   assert.deepEqual(mergeBase(), { sentinel: "base" });
 });
 

@@ -13,13 +13,13 @@ const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts")
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { BEATS_MIME } = await import("../features/clipboard/beat-clip.ts");
 const { pasteBeatsAt } = await import("../features/clipboard/beat-select.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+import { soloUndo } from "./_solo-undo.mjs";
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 const { writerControls } = await import("../bootstrap/wiring/writer.ts");
-const undo = () => undoOwner().undo();
-const redo = () => undoOwner().redo();
-const undoSizes = () => undoOwner().sizes();
-const flushEdits = () => undoOwner().flush();
+const undo = () => soloUndo.undo();
+const redo = () => soloUndo.redo();
+const undoSizes = () => soloUndo.sizes();
+const flushEdits = () => soloUndo.flush();
 
 after(closeApp);
 

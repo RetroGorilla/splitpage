@@ -84,7 +84,18 @@ function frozenRows<T>(ids: readonly string[], cache: ReadonlyMap<string, T>): T
   return rows;
 }
 
-export function liveReader(s: Format4Session, isClosed: () => boolean) {
+function inFileOrder<T extends object>(value: T, keys?: readonly string[]): T {
+  if (!keys) return value;
+  const ordered = Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key as keyof T]]));
+  return { ...ordered, ...value };
+}
+
+export function liveReader(s: Format4Session, isClosed: () => boolean, source?: DocumentShape) {
+  const fileKeys = source && Object.keys(source);
+  const rowKeys = source && new Map(source.rows.map(row => [row.id, Object.keys(row)]));
+  const tagKeys = source && new Map(source.productionTags.flatMap(tag => tag ? [[tag.id, Object.keys(tag)] as const] : []));
+  const shotKeys = source && new Map(source.brollShots.map(shot => [shot.id, Object.keys(shot)]));
+  const commentKeys = source && new Map(source.comments.map(comment => [comment.id, Object.keys(comment)]));
   const { roots, spans } = s;
   const hasBeatMarker = (id: string) => visible(s, beatKey(id));
   const showsHeading = (id: string) => visible(s, headingKey(id));
@@ -220,7 +231,7 @@ export function liveReader(s: Format4Session, isClosed: () => boolean) {
         registryCache = shotLines = undefined;
       }
     }
-    docRows.set(id, deepFrozen(docRow));
+    docRows.set(id, deepFrozen(inFileOrder(docRow, rowKeys?.get(id))));
     const marks: Anchor[] = [];
     for (const [field, runs] of [["visualText", next.visual], ["audioText", next.narration]] as const) {
       for (const anchor of commentIds(runs)) marks.push({ id: anchor, field });
@@ -289,9 +300,9 @@ export function liveReader(s: Format4Session, isClosed: () => boolean) {
   function comments() {
     const raw = rawCommentsCache ??= readCommentRecords(roots);
     return anchoredCommentsCache ??= deepFrozen(raw.map(comment => {
-      if (comment.kind === "conflict" || comment.field === "title") return comment;
+      if (comment.kind === "conflict" || comment.field === "title") return inFileOrder(comment, commentKeys?.get(comment.id));
       const at = commentAnchors().get(comment.anchorId || comment.id);
-      return at ? { ...comment, ...at } : comment;
+      return inFileOrder(at ? { ...comment, ...at } : comment, commentKeys?.get(comment.id));
     }));
   }
 
@@ -312,7 +323,9 @@ export function liveReader(s: Format4Session, isClosed: () => boolean) {
         return shotLines.plan;
       }
     });
-    const { people, productionTags, brollShots } = document;
+    const { people } = document;
+    const productionTags = tagKeys ? document.productionTags.map(tag => tag ? inFileOrder(tag, tagKeys.get(tag.id)) : tag) : document.productionTags;
+    const brollShots = shotKeys ? document.brollShots.map(shot => inFileOrder(shot, shotKeys.get(shot.id))) : document.brollShots;
     return { ...projected, records: deepFrozen({ people, productionTags, brollShots }) };
   }
 
@@ -328,8 +341,11 @@ export function liveReader(s: Format4Session, isClosed: () => boolean) {
     if (archivedRowIds.length) {
       state.archivedBeats = archivedCache ??= frozenRows(archivedRowIds, docRows);
     }
-    registryCache ??= registries(state);
-    return documentCache = Object.freeze(state);
+    if (!registryCache) {
+      registryCache = registries(state);
+      Object.assign(state, registryCache.records);
+    }
+    return documentCache = Object.freeze(inFileOrder(state, fileKeys));
   }
 
   const pictureRefs = new WeakMap<DocumentRow, readonly string[]>();

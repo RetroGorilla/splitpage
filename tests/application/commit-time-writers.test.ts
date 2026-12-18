@@ -283,7 +283,7 @@ const FIELDS: readonly Site[] = [
 
 const RECORDS: readonly Site[] = [
   ["adapters/collab/format4/convert.ts#format4ToDocument", "brollShots 1, comments 1, people 1, productionTags 1", "stored-read"],
-  ["adapters/collab/format4/live-reader.ts#liveReader", "brollShots 1, people 1, productionTags 1", "stored-read"],
+  ["adapters/collab/format4/live-reader.ts#liveReader", "brollShots 2, people 2, productionTags 2", "stored-read"],
   ["adapters/collab/format4/live-session.ts#standaloneWrites", "brollShots 1", "record-stated"],
   ["adapters/collab/format4/live-writer.ts#plan", "productionTags 1", "record-with-text"],
   ["adapters/collab/format4/records.ts#readCommentRecords", "replies 1", "stored-read"],
@@ -352,6 +352,7 @@ const FROM_TEXT = ["tag-from-text", "cue-retitle", "shot-from-line", "shot-name-
 
 const ENGINES: readonly Site[] = [
   ["adapters/collab/format4/live-session.ts#syncVisualOwners", "applyOwnerSync 1, planOwnerSync 1", "owner-from-name", "person-from-name"],
+  ["adapters/collab/native/registry-commands.ts#closeNativeBroll", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/collab/native/registry-commands.ts#renameScriptShot", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/collab/native/registry-projection.ts#nativeShotLinePlan", "planBrollRecordsInState 1", "shot-from-line", "shot-name-from-line"],
   ["adapters/collab/native/registry-projection.ts#projectNativeRegistries", "applyBrollRecords 1", "shot-from-line", "shot-name-from-line"],

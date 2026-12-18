@@ -9,7 +9,7 @@ await bootApp();
 const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts");
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { loadTestDocument } = await import("./_document.mjs");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+import { soloUndo } from "./_solo-undo.mjs";
 const { currentPlainTags } = await import("../bootstrap/wiring/plain-tags.ts");
 const { tagPickMemory } = await import("../features/tags/plain-tags.ts");
 const { notices } = await import("../bootstrap/wiring/ports/effects.ts");
@@ -23,7 +23,7 @@ function fixture(visualText = "Before  after", audioText = "Audio ") {
   currentPlainTags().cancelCategory();
   currentPlainTags().cancel();
   loadTestDocument(migrateRows({ schema: 2, title: "Tag button", rows: [{ id: "r1", visualText, audioText, status: "todo" }] }));
-  undoOwner().flush();
+  soloUndo.flush();
   const cell = document.querySelector('#rows .visual-cell .cell-editable');
   const button = cell.closest(".field-wrap").querySelector(".tb-tag");
   return { cell, button };
@@ -80,7 +80,7 @@ function pickCategory(cell, category) { picker(cell).querySelector(`[data-tag-ca
 test("Tag at a Visual caret chooses a category and inserts one undoable open keyword at the saved position", () => {
   const { cell, button } = fixture();
   caret(cell, cell.firstChild, 7);
-  const before = undoOwner().sizes().undo;
+  const before = soloUndo.sizes().undo;
   button.click();
   assert.equal(fieldShown(), false);
   assert.equal(button.getAttribute("aria-expanded"), "true");
@@ -96,8 +96,8 @@ test("Tag at a Visual caret chooses a category and inserts one undoable open key
   assert.equal(document.activeElement, cell);
   assert.equal(window.getSelection().anchorNode, span.nextSibling);
   assert.equal(window.getSelection().anchorOffset, 1);
-  assert.equal(undoOwner().sizes().undo, before + 1);
-  undoOwner().undo();
+  assert.equal(soloUndo.sizes().undo, before + 1);
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].visualText, "Before  after");
 });
 
@@ -117,7 +117,7 @@ for (const dismiss of ["Escape", "outside", "toggle"]) {
     const { cell, button } = fixture();
     caret(cell, cell.firstChild, 7);
     const before = JSON.stringify(currentDocument());
-    const steps = undoOwner().sizes().undo;
+    const steps = soloUndo.sizes().undo;
     button.click();
     if (dismiss === "Escape") key(document.activeElement, "Escape");
     else if (dismiss === "outside") document.getElementById("doc-title").focus();
@@ -132,7 +132,7 @@ for (const dismiss of ["Escape", "outside", "toggle"]) {
       assert.equal(window.getSelection().anchorOffset, 7);
     }
     assert.equal(JSON.stringify(currentDocument()), before);
-    assert.equal(undoOwner().sizes().undo, steps);
+    assert.equal(soloUndo.sizes().undo, steps);
   });
 }
 
@@ -180,7 +180,7 @@ function notice() {
 
 function snapshot(cell) {
   const sel = window.getSelection();
-  return { html: cell.innerHTML, doc: currentDocument().rows[0].visualText, steps: undoOwner().sizes(), node: sel.anchorNode, offset: sel.anchorOffset };
+  return { html: cell.innerHTML, doc: currentDocument().rows[0].visualText, steps: soloUndo.sizes(), node: sel.anchorNode, offset: sel.anchorOffset };
 }
 
 function openStrip(cell, marks = {}) {
@@ -268,14 +268,14 @@ test("a name of only invisible characters still offers the categories, and Enter
   tagPickMemory().lastCat = "prop";
   caret(cell, cell.firstChild, 13);
   button.click();
-  const before = { doc: currentDocument().rows[0].visualText, steps: undoOwner().sizes() };
+  const before = { doc: currentDocument().rows[0].visualText, steps: soloUndo.sizes() };
   typeInField(String.fromCharCode(0x200b, 0x20, 0x200d));
   assert.equal(fieldRows().find((row) => row.startsWith(">")), ">new prop");
   enterInField();
   assert.match(notice(), /Give the label a name first\./);
   assert.equal(fieldShown(), true);
   assert.equal(currentDocument().rows[0].visualText, before.doc);
-  assert.deepEqual(undoOwner().sizes(), before.steps);
+  assert.deepEqual(soloUndo.sizes(), before.steps);
   key(fieldInput(), "Escape");
 });
 
@@ -291,7 +291,7 @@ for (const [label, html, node, offset, tail] of STUCK) {
     assert.notEqual(picker(h.cell)?.getAttribute("aria-hidden"), "false");
     assert.equal(h.cell.innerHTML, before.html);
     assert.equal(currentDocument().rows[0].visualText, before.doc);
-    assert.deepEqual(undoOwner().sizes(), before.steps);
+    assert.deepEqual(soloUndo.sizes(), before.steps);
     key(fieldInput(), "Escape");
     assert.equal(fieldShown(), false);
     assert.equal(window.getSelection().isCollapsed, true);
@@ -315,7 +315,7 @@ for (const [label, html, node, offset, tail] of STUCK) {
     assert.equal(h.cell.querySelector(".plain-tag-keyword").nextSibling.data, "\u200b" + tail);
     assert.equal(h.cell.textContent.replace(/\u200b/g, ""), plain);
     assert.equal(currentDocument().rows[0].visualText, before.doc);
-    assert.deepEqual(undoOwner().sizes(), before.steps);
+    assert.deepEqual(soloUndo.sizes(), before.steps);
   });
 }
 
@@ -333,7 +333,7 @@ for (const [label, html, node, offset] of STUCK) {
       assert.equal(currentPlainTags().isOpen(), false);
       assert.equal(h.cell.innerHTML, before.html);
       assert.equal(currentDocument().rows[0].visualText, before.doc);
-      assert.deepEqual(undoOwner().sizes(), before.steps);
+      assert.deepEqual(soloUndo.sizes(), before.steps);
       if (end === "Escape") {
         assert.equal(window.getSelection().anchorNode, before.node);
         assert.equal(window.getSelection().anchorOffset, before.offset);
@@ -380,7 +380,7 @@ test("The category strip after a word with Bold pending: Escape removes the keyw
   currentPlainTags().refresh();
   assert.equal(h.cell.innerHTML, before.html);
   assert.equal(currentDocument().rows[0].visualText, before.doc);
-  assert.deepEqual(undoOwner().sizes(), before.steps);
+  assert.deepEqual(soloUndo.sizes(), before.steps);
   h.cell.closest(".field-wrap").querySelector('[data-cmd="bold"]').click();
 });
 
@@ -400,7 +400,7 @@ test("The category strip inside a word: Enter with nothing typed cancels and bre
   const before = snapshot(h.cell);
   pickProp(h);
   assert.equal(currentDocument().rows[0].visualText, before.doc);
-  assert.deepEqual(undoOwner().sizes(), before.steps);
+  assert.deepEqual(soloUndo.sizes(), before.steps);
   press(h.cell, "Enter");
   currentPlainTags().refresh();
   assert.equal(currentPlainTags().isOpen(), false);
@@ -413,7 +413,7 @@ test("The category strip inside a word: Enter after a name keeps the name and br
   const before = snapshot(h.cell);
   pickProp(h);
   assert.equal(currentDocument().rows[0].visualText, before.doc);
-  assert.deepEqual(undoOwner().sizes(), before.steps);
+  assert.deepEqual(soloUndo.sizes(), before.steps);
   type(h.cell, "Lamp");
   press(h.cell, "Enter");
   currentPlainTags().refresh();
@@ -427,13 +427,13 @@ test("The category strip inside a word: Bold then Escape with nothing typed leav
   const before = snapshot(h.cell);
   pickProp(h);
   assert.equal(currentDocument().rows[0].visualText, before.doc);
-  assert.deepEqual(undoOwner().sizes(), before.steps);
+  assert.deepEqual(soloUndo.sizes(), before.steps);
   press(h.cell, "b", { ctrlKey: true });
   key(h.cell, "Escape");
   currentPlainTags().refresh();
   assert.equal(currentPlainTags().isOpen(), false);
   assert.equal(currentDocument().rows[0].visualText, "Words");
-  assert.deepEqual(undoOwner().sizes(), before.steps);
+  assert.deepEqual(soloUndo.sizes(), before.steps);
 });
 
 test("The category strip inside a word: Alt+Enter with nothing typed splits the row at the caret", () => {
@@ -442,7 +442,7 @@ test("The category strip inside a word: Alt+Enter with nothing typed splits the 
   const before = snapshot(h.cell);
   pickProp(h);
   assert.equal(currentDocument().rows[0].visualText, before.doc);
-  assert.deepEqual(undoOwner().sizes(), before.steps);
+  assert.deepEqual(soloUndo.sizes(), before.steps);
   press(h.cell, "Enter", { altKey: true });
   currentPlainTags().refresh();
   assert.equal(currentPlainTags().isOpen(), false);
@@ -524,9 +524,9 @@ for (const route of ["button", "keyword"]) {
       if (html.includes("strong")) assert.equal(h.cell.querySelector("strong")?.textContent, "Chair");
       key(h.cell, "Tab");
       assert.equal(currentDocument().rows[0].visualText, stored);
-      undoOwner().undo();
+      soloUndo.undo();
       assert.equal(currentDocument().rows[0].visualText, route === "button" ? "WoRed rds" : "Wo prop:Red rds");
-      undoOwner().redo();
+      soloUndo.redo();
       assert.equal(currentDocument().rows[0].visualText, stored);
     });
   }
@@ -544,18 +544,18 @@ test("formatted tag creation keeps conversion and the formatting edit's own undo
   key(h.cell, "Tab");
   const tagged = currentDocument().rows[0].visualText;
   assert.match(tagged, /data-tag-name="Lamp"/);
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].visualText, named);
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].visualText, "Words<strong>L</strong>");
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].visualText, "Words");
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].visualText, "");
-  undoOwner().redo();
-  undoOwner().redo();
-  undoOwner().redo();
-  undoOwner().redo();
+  soloUndo.redo();
+  soloUndo.redo();
+  soloUndo.redo();
+  soloUndo.redo();
   assert.equal(currentDocument().rows[0].visualText, tagged);
 });
 
@@ -568,7 +568,7 @@ for (const pick of [false, true]) {
     else openStrip(h.cell);
     key(document.activeElement, "Escape");
     type(h.cell, "Lamp");
-    undoOwner().undo();
+    soloUndo.undo();
     assert.equal(currentDocument().rows[0].visualText, "");
   });
 }
@@ -587,9 +587,9 @@ test("a first Delete in an open silent tag separates undo even when the caret st
   h.cell.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentForward", data: null }));
   assert.equal(currentDocument().rows[0].visualText, "Wods");
   key(h.cell, "Escape");
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].visualText, "Words");
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].visualText, "");
 });
 
@@ -603,7 +603,7 @@ test("an unchanged input in an open silent tag preserves the earlier typing grou
   key(h.cell, "Escape");
   type(h.cell, "Lamp");
   assert.equal(currentDocument().rows[0].visualText, "WoLamprds");
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].visualText, "");
 });
 
@@ -697,7 +697,7 @@ test("The category strip in a word: Backspace with nothing typed cancels, is swa
   assert.equal(currentPlainTags().isOpen(), false);
   assert.equal(h.cell.innerHTML, before.html);
   assert.equal(currentDocument().rows[0].visualText, before.doc);
-  assert.deepEqual(undoOwner().sizes(), before.steps);
+  assert.deepEqual(soloUndo.sizes(), before.steps);
 });
 
 test("The category strip in a word: Backspace after a name was typed is left to the browser", () => {
@@ -742,13 +742,13 @@ test("The category strip in a word: undo and redo of the tag never hold the keyw
   key(h.cell, "Tab");
   const tagged = currentDocument().rows[0].visualText;
   assert.match(tagged, /data-tag-name="Lamp"/);
-  undoOwner().undo();
+  soloUndo.undo();
   never(currentDocument().rows[0].visualText);
   assert.equal(currentDocument().rows[0].visualText, "WoLamprds");
-  undoOwner().redo();
+  soloUndo.redo();
   assert.equal(currentDocument().rows[0].visualText, tagged);
-  undoOwner().undo();
-  undoOwner().undo();
+  soloUndo.undo();
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].visualText, "Words");
 });
 
@@ -759,7 +759,7 @@ test("The category strip after typing: the name does not merge into the typing b
   pickProp(h);
   type(h.cell, "Lamp");
   assert.equal(currentDocument().rows[0].visualText, "WordsLamp");
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].visualText, "Words");
 });
 test("typing a keyword right after a word still starts no tag", () => {
@@ -797,7 +797,7 @@ for (const audio of [false, true]) {
     const field = audio ? "audioText" : "visualText";
     const before = currentDocument().rows[0][field];
     caret(cell, cell.firstChild, audio ? 8 : 13);
-    const steps = undoOwner().sizes().undo;
+    const steps = soloUndo.sizes().undo;
     cell.closest(".field-wrap").querySelector(".tb-tag").click();
     assert.equal(fieldShown(), true);
     assert.equal(fieldInput().value, "mugs");
@@ -806,10 +806,10 @@ for (const audio of [false, true]) {
     assert.equal(fieldShown(), false);
     const tagged = currentDocument().rows[0][field];
     assert.match(tagged, /<span class="tag-anchor" data-tag-cat="prop" data-tag-name="mugs"[^>]*>mugs<\/span> here$/);
-    assert.equal(undoOwner().sizes().undo, steps + 1);
-    undoOwner().undo();
+    assert.equal(soloUndo.sizes().undo, steps + 1);
+    soloUndo.undo();
     assert.equal(currentDocument().rows[0][field], before);
-    undoOwner().redo();
+    soloUndo.redo();
     assert.equal(currentDocument().rows[0][field], tagged);
   });
 }
@@ -824,7 +824,7 @@ function changeFixture(field, text) {
     rows: [{ id: "r1", [field]: text, [other]: "Other ", status: "todo" }],
     comments: [{ id: "c1", rowId: "r1", field, anchorId: "c1", quotedText: "", kind: "anchor", text: "note", replies: [] }]
   }));
-  undoOwner().flush();
+  soloUndo.flush();
   return document.querySelector(`#rows .${field === "visualText" ? "visual" : "audio"}-cell .cell-editable`);
 }
 
@@ -851,7 +851,7 @@ for (const field of ["visualText", "audioText"]) {
       if (route === "button") cell.closest(".field-wrap").querySelector(".tb-tag").click();
       else press(cell, "L", { ctrlKey: true, shiftKey: true });
       assert.deepEqual(changeShown(), { cat: "gear", name: "Pentax K1000" });
-      const steps = undoOwner().sizes().undo;
+      const steps = soloUndo.sizes().undo;
       if (route === "button") document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]').click();
       else {
         press(fieldInput(), "ArrowDown");
@@ -861,14 +861,14 @@ for (const field of ["visualText", "audioText"]) {
       assert.equal(fieldShown(), false);
       const changed = currentDocument().rows[0][field];
       assert.equal(changed, before.replace('data-tag-cat="gear"', 'data-tag-cat="prop"'));
-      assert.equal(undoOwner().sizes().undo, steps + 1);
+      assert.equal(soloUndo.sizes().undo, steps + 1);
       assert.equal(notice(), toasts, "a change shows no notice");
       assert.deepEqual(items(), [...known, "prop:Pentax K1000"].sort(), "the old item stays and the new one is added");
-      undoOwner().undo();
+      soloUndo.undo();
       assert.equal(currentDocument().rows[0][field], before);
       assert.equal(JSON.stringify(currentDocument().productionTags), tagsBefore, "undo takes the new item out again");
       assert.equal(notice(), toasts, "undoing it shows no notice");
-      undoOwner().redo();
+      soloUndo.redo();
       assert.equal(currentDocument().rows[0][field], changed);
     });
   }
@@ -884,9 +884,9 @@ test("changing a Music/SFX tag into Prop rewrites its words to the name, and one
   const changed = currentDocument().rows[0].audioText;
   assert.equal(changed, 'hear <span class="tag-anchor" data-tag-cat="prop" data-tag-name="rain on umbrella" contenteditable="false"><em>rain on umbrella</em></span> fall');
   assert.ok(items().includes("sound:rain on umbrella"), "the old item stays with no mentions left");
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].audioText, before);
-  undoOwner().redo();
+  soloUndo.redo();
   assert.equal(currentDocument().rows[0].audioText, changed);
 });
 
@@ -903,7 +903,7 @@ test("a rewrite inside a comment that runs past the tag keeps the comment over t
   assert.equal(comments.map(node => node.textContent).join(""), "the rain on umbrella falls", "the comment still covers the words before, the tag and the words after");
   assert.equal(holder.querySelector('.tag-anchor[data-tag-cat="prop"]').closest('[data-cmt="c1"]') !== null ||
     holder.querySelector('.tag-anchor[data-tag-cat="prop"] [data-cmt="c1"]') !== null, true, "the whole tag is under the comment");
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].audioText, before);
 });
 
@@ -911,12 +911,14 @@ const MEDIA = [["picture", '<img class="comment-img" data-blob="' + "cd".repeat(
   ["video", '<a class="video-embed-card" href="https://youtu.be/abc" target="_blank" rel="noopener"><span class="vec-play">▶</span><span>Watch video</span><span class="vec-host">· youtu.be</span></a>']];
 
 function mediaBox(field, html, media) {
-  const cell = changeFixture(field, html);
+  changeFixture(field, html);
+  const doc = structuredClone(currentDocument());
+  doc.rows[0][field] = media + html;
+  loadTestDocument(doc);
+  const cell = document.querySelector(`#rows .cell-editable[data-field="${field}"]`);
   cell.focus();
-  cell.innerHTML = media + cell.innerHTML;
-  cell.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "" }));
-  undoOwner().flush();
-  undoOwner().breakCoalescing();
+  soloUndo.flush();
+  soloUndo.breakCoalescing();
   return cell;
 }
 
@@ -933,22 +935,22 @@ for (const [kind, media] of MEDIA) {
       caret(cell, cell.querySelector(".tag-anchor").firstChild, 2);
       cell.closest(".field-wrap").querySelector(".tb-tag").click();
       assert.deepEqual(changeShown(), { cat: "gear", name: "Pentax K1000" });
-      const steps = undoOwner().sizes().undo;
+      const steps = soloUndo.sizes().undo;
       document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]').click();
       assert.equal(fieldShown(), false);
       const changed = currentDocument().rows[0][field];
       assert.equal(changed, before.replace('data-tag-cat="gear"', 'data-tag-cat="prop"'));
       assert.ok(changed.startsWith(held), "the " + kind + " stays first in the box");
-      assert.equal(undoOwner().sizes().undo, steps + 1);
+      assert.equal(soloUndo.sizes().undo, steps + 1);
       assert.equal(notice(), toasts, "a change shows no notice");
       assert.deepEqual(items(), [...known, "prop:Pentax K1000"].sort());
       const shown = document.querySelector(`#rows .${field === "visualText" ? "visual" : "audio"}-cell .cell-editable`);
       assert.equal(shown.querySelectorAll("img, .video-embed-card").length, 1, "the box still shows the " + kind);
       assert.equal(shown.querySelector(".tag-anchor").getAttribute("data-tag-cat"), "prop");
-      undoOwner().undo();
+      soloUndo.undo();
       assert.equal(currentDocument().rows[0][field], before);
       assert.deepEqual(items(), known, "undo takes the new item out again");
-      undoOwner().redo();
+      soloUndo.redo();
       assert.equal(currentDocument().rows[0][field], changed);
       assert.deepEqual(items(), [...known, "prop:Pentax K1000"].sort());
     });
@@ -962,9 +964,9 @@ for (const [kind, media] of MEDIA) {
     document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]').click();
     const changed = currentDocument().rows[0].visualText;
     assert.equal(changed, before.slice(0, before.indexOf("hear ")) + 'hear <span class="tag-anchor" data-tag-cat="prop" data-tag-name="rain on umbrella" contenteditable="false"><em>rain on umbrella</em></span> fall');
-    undoOwner().undo();
+    soloUndo.undo();
     assert.equal(currentDocument().rows[0].visualText, before);
-    undoOwner().redo();
+    soloUndo.redo();
     assert.equal(currentDocument().rows[0].visualText, changed);
   });
 }
@@ -972,7 +974,7 @@ for (const [kind, media] of MEDIA) {
 test("a change that would join a touching tag of the same item is greyed out and leaves the script as it was", () => {
   const cell = changeFixture("visualText", "see " + tagSpan("prop", "hat", "hat") + '<span class="cmt-anchor" data-cmt="c1">' + tagSpan("sound", "hat", "hat") + "</span> here");
   const before = currentDocument().rows[0].visualText;
-  const steps = undoOwner().sizes();
+  const steps = soloUndo.sizes();
   caret(cell, cell.querySelectorAll(".tag-anchor")[1].firstChild, 1);
   cell.closest(".field-wrap").querySelector(".tb-tag").click();
   assert.deepEqual(changeShown(), { cat: "sound", name: "hat" });
@@ -980,14 +982,14 @@ test("a change that would join a touching tag of the same item is greyed out and
   assert.ok(prop.classList.contains("is-blocked"));
   prop.click();
   assert.equal(currentDocument().rows[0].visualText, before);
-  assert.deepEqual(undoOwner().sizes(), steps);
+  assert.deepEqual(soloUndo.sizes(), steps);
   press(fieldInput(), "Escape");
 });
 
 test("Enter on the current category and Esc leave the script and the undo list as they were", () => {
   const cell = changeFixture("visualText", "see " + tagSpan("prop", "lamp", "lamp") + " here");
   const before = currentDocument().rows[0].visualText;
-  const steps = undoOwner().sizes();
+  const steps = soloUndo.sizes();
   for (const close of ["Enter", "Escape"]) {
     const text = cell.querySelector(".tag-anchor").firstChild;
     caret(cell, text, 1);
@@ -996,7 +998,7 @@ test("Enter on the current category and Esc leave the script and the undo list a
     press(fieldInput(), close);
     assert.equal(fieldShown(), false);
     assert.equal(currentDocument().rows[0].visualText, before);
-    assert.deepEqual(undoOwner().sizes(), steps);
+    assert.deepEqual(soloUndo.sizes(), steps);
     assert.equal(window.getSelection().anchorNode, text);
     assert.equal(window.getSelection().anchorOffset, 1);
   }
@@ -1034,13 +1036,13 @@ test("a Visual selection is tagged from the toolbar's tag field in one undoable 
   assert.equal(fieldShown(), true);
   assert.equal(fieldInput().value, "Lamp");
   assert.equal(button.getAttribute("aria-expanded"), "true");
-  const before = undoOwner().sizes().undo;
+  const before = soloUndo.sizes().undo;
   tagFieldAs("gear");
   assert.equal(fieldShown(), false);
   assert.equal(button.getAttribute("aria-expanded"), "false");
   assert.match(currentDocument().rows[0].visualText, /data-tag-cat="gear" data-tag-name="Lamp"/);
-  assert.equal(undoOwner().sizes().undo, before + 1);
-  undoOwner().undo();
+  assert.equal(soloUndo.sizes().undo, before + 1);
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].visualText, "Lamp");
 });
 
@@ -1114,10 +1116,10 @@ function labelAudioSelection(audioText, pick) {
   const [node, from, to] = pick(cell);
   caret(cell, node, from);
   window.getSelection().getRangeAt(0).setEnd(node, to);
-  const before = undoOwner().sizes().undo;
+  const before = soloUndo.sizes().undo;
   cell.closest(".field-wrap").querySelector(".tb-tag").click();
   if (fieldShown()) enterInField();
-  return { html: currentDocument().rows[0].audioText, steps: undoOwner().sizes().undo - before };
+  return { html: currentDocument().rows[0].audioText, steps: soloUndo.sizes().undo - before };
 }
 
 test("Audio: labelling a linked word never labels a later plain mention of it", () => {
@@ -1139,7 +1141,7 @@ test("Audio: the selected mention is the one labelled, in one undoable edit", ()
   const { html, steps } = labelAudioSelection("mug mug mug", (cell) => [cell.firstChild, 4, 8]);
   assert.match(html, /^mug <span class="tag-anchor"[^>]*>mug<\/span> mug$/);
   assert.equal(steps, 1);
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].audioText, "mug mug mug");
 });
 
@@ -1152,16 +1154,12 @@ function audioRows(rows) {
   closeWriter();
   currentPlainTags().cancelCategory();
   currentPlainTags().cancel();
-  const media = (html) => /<img|video-embed-card/.test(html);
-  loadTestDocument(migrateRows({ schema: 2, title: "Tag button", rows: rows.map(([id, audioText, visualText = ""]) => ({ id, visualText, audioText: media(audioText) ? "" : audioText, status: "todo" })) }));
+  const doc = migrateRows({ schema: 2, title: "Tag button", rows: rows.map(([id, audioText, visualText = ""]) => ({ id, visualText, audioText, status: "todo" })) });
   for (const [id, audioText] of rows) {
-    if (!media(audioText)) continue;
-    const cell = audioCell(id);
-    cell.focus();
-    cell.innerHTML = audioText;
-    cell.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "" }));
+    if (/<img|video-embed-card/.test(audioText)) doc.rows.find(row => row.id === id).audioText = audioText;
   }
-  undoOwner().flush();
+  loadTestDocument(doc);
+  soloUndo.flush();
   document.querySelectorAll("#toasts .toast, .toast").forEach((el) => el.remove());
 }
 
@@ -1242,16 +1240,16 @@ test("Audio: undoing an edit while the tag field is open labels nothing", () => 
   const cell = audioCell();
   caret(cell, cell.firstChild, 0);
   type(cell, "mug ");
-  undoOwner().flush();
+  soloUndo.flush();
   assert.equal(currentDocument().rows[0].audioText, "mug mug mug mug");
   openTagOn(cell, wordSpans(cell, "mug")[2]);
-  while (currentDocument().rows[0].audioText !== "mug mug mug" && undoOwner().sizes().undo) undoOwner().undo();
+  while (currentDocument().rows[0].audioText !== "mug mug mug" && soloUndo.sizes().undo) soloUndo.undo();
   assert.equal(currentDocument().rows[0].audioText, "mug mug mug");
   assert.equal(fieldShown(), true);
-  const steps = undoOwner().sizes().undo;
+  const steps = soloUndo.sizes().undo;
   enterInField();
   assert.equal(currentDocument().rows[0].audioText, "mug mug mug");
-  assert.equal(undoOwner().sizes().undo, steps);
+  assert.equal(soloUndo.sizes().undo, steps);
   assert.match(notice(), /Could not find that text any more\./);
 });
 
@@ -1292,11 +1290,11 @@ for (const [name, audio, pick] of [
     const cell = audioCell();
     const spans = wordSpans(cell, "mug");
     openTagOn(cell, spans[pick]);
-    const steps = undoOwner().sizes().undo;
+    const steps = soloUndo.sizes().undo;
     enterInField();
     const html = currentDocument().rows[0].audioText;
     assert.deepEqual(labelled(html), [[spans[pick].from, spans[pick].to]]);
-    assert.equal(undoOwner().sizes().undo, steps + 1);
+    assert.equal(soloUndo.sizes().undo, steps + 1);
     assert.equal((html.match(/video-embed-card/g) || []).length, (audio.match(/video-embed-card/g) || []).length);
     assert.equal((html.match(/<img/g) || []).length, (audio.match(/<img/g) || []).length);
   });
@@ -1342,12 +1340,12 @@ test("Audio: a generated whole-word selection is labelled exactly where it is, o
     const span = pick(spans);
     const linked = !!span.node.parentElement.closest("a");
     selectSpan(cell, span);
-    const steps = undoOwner().sizes().undo;
+    const steps = soloUndo.sizes().undo;
     cell.closest(".field-wrap").querySelector(".tb-tag").click();
     assert.equal(fieldShown(), !linked, `round ${round}: ${audio}`);
     if (!linked) enterInField();
     assert.deepEqual(labelled(currentDocument().rows[0].audioText), linked ? [] : [[span.from, span.to]], `round ${round}: ${audio}`);
-    assert.equal(undoOwner().sizes().undo, steps + (linked ? 0 : 1), `round ${round}: ${audio}`);
+    assert.equal(soloUndo.sizes().undo, steps + (linked ? 0 : 1), `round ${round}: ${audio}`);
   }
 });
 
@@ -1358,22 +1356,22 @@ for (const [what, audio] of [["five newlines", "mug\n\n\n\n\nmug mug"], ["four c
     const cell = audioCell();
     assert.equal(cell.firstChild.nodeValue.slice(8, 11), "mug");
     openTagOn(cell, { node: cell.firstChild, start: 8, end: 11 });
-    const steps = undoOwner().sizes().undo;
+    const steps = soloUndo.sizes().undo;
     enterInField();
     assert.match(currentDocument().rows[0].audioText, /^mug[^<a-z]+<span class="tag-anchor"[^>]*>mug<\/span> mug$/);
-    assert.equal(undoOwner().sizes().undo, steps + 1);
+    assert.equal(soloUndo.sizes().undo, steps + 1);
     assert.doesNotMatch(notice(), /Could not find|Those words changed/);
   });
 
   test(`Audio: with ${what} before the selection, Tag then Esc leaves the saved cell as it was`, () => {
     audioRows([["r1", audio]]);
     const cell = audioCell();
-    const sizes = undoOwner().sizes();
+    const sizes = soloUndo.sizes();
     openTagOn(cell, { node: cell.firstChild, start: 8, end: 11 });
     key(fieldInput(), "Escape");
     assert.equal(fieldShown(), false);
     assert.equal(currentDocument().rows[0].audioText, audio);
-    assert.deepEqual(undoOwner().sizes(), sizes);
+    assert.deepEqual(soloUndo.sizes(), sizes);
   });
 }
 
@@ -1381,7 +1379,7 @@ function boldFirstWord(cell) {
   caret(cell, cell.firstChild, 0);
   window.getSelection().getRangeAt(0).setEnd(cell.firstChild, 3);
   cell.closest(".field-wrap").querySelector('[data-cmd="bold"]').click();
-  undoOwner().flush();
+  soloUndo.flush();
   assert.match(currentDocument().rows[0].audioText, /^<strong>mug<\/strong> mug mug$/);
 }
 
@@ -1390,21 +1388,21 @@ for (const route of ["directly", "through redo"]) {
     audioRows([["r1", "mug mug mug"]]);
     if (route === "through redo") {
       boldFirstWord(audioCell());
-      undoOwner().undo();
+      soloUndo.undo();
       assert.equal(currentDocument().rows[0].audioText, "mug mug mug");
     }
     const cell = audioCell();
     openTagOn(cell, wordSpans(cell, "mug")[1]);
     if (route === "directly") boldFirstWord(cell);
     else {
-      undoOwner().redo();
+      soloUndo.redo();
       assert.match(currentDocument().rows[0].audioText, /^<strong>mug<\/strong> mug mug$/);
     }
-    const steps = undoOwner().sizes().undo;
+    const steps = soloUndo.sizes().undo;
     enterInField();
     assert.deepEqual(labelled(currentDocument().rows[0].audioText), [[4, 7]]);
     assert.match(currentDocument().rows[0].audioText, /^<strong>mug<\/strong> /);
-    assert.equal(undoOwner().sizes().undo, steps + 1);
+    assert.equal(soloUndo.sizes().undo, steps + 1);
     assert.doesNotMatch(notice(), /Could not find|Those words changed/);
   });
 }
@@ -1415,12 +1413,12 @@ test("Audio: typing after the selection while the tag box is open labels nothing
   openTagOn(cell, wordSpans(cell, "mug")[1]);
   caret(cell, cell.firstChild, cell.firstChild.nodeValue.length);
   type(cell, " x");
-  undoOwner().flush();
+  soloUndo.flush();
   const typed = currentDocument().rows[0].audioText;
   assert.equal(typed, "mug mug mug x");
-  const steps = undoOwner().sizes().undo;
+  const steps = soloUndo.sizes().undo;
   enterInField();
   assert.equal(currentDocument().rows[0].audioText, typed);
-  assert.equal(undoOwner().sizes().undo, steps);
+  assert.equal(soloUndo.sizes().undo, steps);
   assert.match(notice(), /Could not find that text any more\./);
 });

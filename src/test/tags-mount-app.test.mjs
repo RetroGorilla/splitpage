@@ -1,6 +1,7 @@
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 
 window.Element.prototype.scrollBy = function () {};
@@ -13,7 +14,7 @@ const { openProductionPanel, saveTagRename } = await import("../features/tags/pa
 const { notices } = await import("../bootstrap/wiring/ports/effects.ts");
 const { tagKey } = await import("../core/document/tags.ts");
 const { selectedKeys, clearProductionSelection } = await import("../bootstrap/wiring/production-editing-owners.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+import { soloUndo } from "./_solo-undo.mjs";
 const { liveSession } = await import("../bootstrap/wiring/session-owner.ts");
 const { renameTag } = await import("../application/commands/production-actions.ts");
 const { renameRewrites } = await import("../application/commands/tag-rewrites.ts");
@@ -65,7 +66,7 @@ function openMentions(fields = rows, productionTags = items, docId) {
     reason: "tag-edit"
   });
   render();
-  undoOwner().flush();
+  soloUndo.flush();
 }
 
 function editMention(selector = "#rows .visual-cell .tag-anchor") {
@@ -105,7 +106,7 @@ test("finishing a prop mention edit renames the item and every mention", { timeo
   ], [...items, ...free.map(cat => ({ cat, name: "Rain" }))]);
   const before = content();
   const generation = liveSession().generation();
-  const size = undoOwner().sizes().undo;
+  const size = soloUndo.sizes().undo;
   const edit = editMention();
   edit.input("Ca");
   edit.input("Cap");
@@ -118,9 +119,9 @@ test("finishing a prop mention edit renames the item and every mention", { timeo
   assert.match(currentDocument().rows[0].visualText, />Cap</);
   assert.match(currentDocument().rows[0].audioText, />Cap</);
   assert.match(currentDocument().rows[1].visualText, /Bring .*?>Cap</);
-  undoOwner().flush();
+  soloUndo.flush();
   assert.equal(liveSession().generation(), generation + 1);
-  assert.equal(undoOwner().sizes().undo, size + 1);
+  assert.equal(soloUndo.sizes().undo, size + 1);
   const after = content();
   assert.equal(after.rows[0][0], tagSpan("prop", "Cap") + before.rows[0][0].slice(hat().length));
   assert.equal(after.rows[1][1], before.rows[1][1]);
@@ -170,13 +171,13 @@ for (const { what, fields, tags, selector, words, notice } of refusals) {
     openMentions(fields, tags);
     const seen = t.mock.method(notices, "show", () => {});
     const before = bytes();
-    const sizes = undoOwner().sizes();
+    const sizes = soloUndo.sizes();
     const edit = editMention(selector);
     edit.input(words);
     edit.done();
-    undoOwner().flush();
+    soloUndo.flush();
     assert.equal(bytes(), before);
-    assert.deepEqual(undoOwner().sizes(), sizes);
+    assert.deepEqual(soloUndo.sizes(), sizes);
     assert.match(seen.mock.calls.at(-1).arguments[0], notice);
     assert.match(edit.cell.innerHTML, /contenteditable="false"/);
   });
@@ -187,12 +188,12 @@ test("a picture or video inside the edited words refuses the whole draft", { tim
     openMentions();
     const seen = t.mock.method(notices, "show", () => {});
     const before = bytes();
-    const sizes = undoOwner().sizes();
+    const sizes = soloUndo.sizes();
     const edit = editMention();
     edit.tag.innerHTML = "Ca" + media + "p";
     edit.done();
     assert.equal(bytes(), before);
-    assert.deepEqual(undoOwner().sizes(), sizes);
+    assert.deepEqual(soloUndo.sizes(), sizes);
     assert.deepEqual(seen.mock.calls.at(-1).arguments, ["A tag's name cannot cross a picture or video.", "warn"]);
     seen.mock.restore();
   }
@@ -207,14 +208,14 @@ test("case-only, partial deletion, removing all words and Escape use the occurre
   assert.match(currentDocument().rows[0].visualText, />hAT</);
   assert.match(currentDocument().rows[0].audioText, />HAT</);
   const before = bytes();
-  undoOwner().flush();
-  const sizes = undoOwner().sizes();
+  soloUndo.flush();
+  const sizes = soloUndo.sizes();
   edit = editMention();
   edit.input("Cap");
   key(edit.cell, "Escape");
   assert.equal(bytes(), before);
   assert.match(edit.cell.innerHTML, />hAT</);
-  assert.deepEqual(undoOwner().sizes(), sizes);
+  assert.deepEqual(soloUndo.sizes(), sizes);
   edit = editMention();
   edit.input("AT", "deleteContentBackward");
   key(edit.cell, "Enter");
@@ -257,8 +258,8 @@ test("cutting or deleting a mention's whole text keeps Edit tag open, so a repla
   assert.equal(currentDocument().productionTags[0].name, "Cap");
   assert.equal(currentDocument().rows[0].visualText, tagSpan("prop", "Cap"));
   assert.match(currentDocument().rows[0].audioText, />Cap</);
-  undoOwner().flush();
-  assert.equal(undoOwner().undo().ok, true);
+  soloUndo.flush();
+  assert.equal(soloUndo.undo().ok, true);
   assert.deepEqual(content(), shown, "one undo step puts it all back");
 
   openMentions();
@@ -307,7 +308,7 @@ test("emptying one of two touching mentions of one item removes it and leaves th
         const about = JSON.stringify({ pair, which, how });
         openMentions([[pair.join(""), ""]]);
         const before = content();
-        const sizes = undoOwner().sizes();
+        const sizes = soloUndo.sizes();
         const edit = editMention("#rows .visual-cell .tag-anchor:nth-of-type(" + (which + 1) + ")");
         if (how === "cut") cutAll(edit);
         else {
@@ -316,12 +317,12 @@ test("emptying one of two touching mentions of one item removes it and leaves th
           edit.cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
         }
         edit.done();
-        undoOwner().flush();
+        soloUndo.flush();
         assert.equal(document.querySelector("#rows [data-tag-editing]"), null, about);
         assert.equal(currentDocument().rows[0].visualText, pair[1 - which], about);
         assert.deepEqual(currentDocument().productionTags.map(item => item.name), ["Hat"], about);
-        assert.equal(undoOwner().sizes().undo, sizes.undo + 1, about);
-        assert.equal(undoOwner().undo().ok, true, about);
+        assert.equal(soloUndo.sizes().undo, sizes.undo + 1, about);
+        assert.equal(soloUndo.undo().ok, true, about);
         assert.deepEqual(content(), before, about);
       }
     }
@@ -333,13 +334,13 @@ test("emptying a mention inside a ruled mention is refused, leaving both; inside
   openMentions([[tagSpan("prop", "Tom's van", tagSpan("cast", "Tom") + "'s van"), ""]], items);
   const seen = t.mock.method(notices, "show", () => {});
   const before = bytes();
-  const sizes = undoOwner().sizes();
+  const sizes = soloUndo.sizes();
   const edit = editMention('#rows [data-tag-cat="cast"]');
   edit.input("", "deleteContentBackward");
   edit.done();
-  undoOwner().flush();
+  soloUndo.flush();
   assert.equal(bytes(), before);
-  assert.deepEqual(undoOwner().sizes(), sizes);
+  assert.deepEqual(soloUndo.sizes(), sizes);
   assert.deepEqual(seen.mock.calls.at(-1).arguments, ["Give the label a name first.", "warn"]);
   openMentions([[tagSpan("sound", "Tom's song", tagSpan("cast", "Tom") + "'s song"), ""]], [{ cat: "sound", name: "Tom's song" }, items[1]]);
   const free = editMention('#rows [data-tag-cat="cast"]');
@@ -386,9 +387,9 @@ test("Edit tag uses Production's inner-label placement and also renames the encl
     assert.equal(row.visualText, tagSpan("location", "Hall of Sam", "Hall of " + tagSpan("cast", "Sam")));
   }
   const after = content();
-  assert.equal(undoOwner().undo().ok, true);
+  assert.equal(soloUndo.undo().ok, true);
   assert.deepEqual(content(), before);
-  assert.equal(undoOwner().redo().ok, true);
+  assert.equal(soloUndo.redo().ok, true);
   assert.deepEqual(content(), after);
 });
 
@@ -401,7 +402,7 @@ test("an inner label added during a rename stays in the edited mention in the sa
   assert.equal(currentDocument().rows[0].visualText, tagSpan("prop", "Hat of Silk", "Hat of " + tagSpan("gear", "Silk")));
   assert.equal(currentDocument().rows[0].audioText, tagSpan("prop", "Hat of Silk"));
   assert.ok(currentDocument().productionTags.some(tag => tag.cat === "gear" && tag.name === "Silk"));
-  assert.equal(undoOwner().undo().ok, true);
+  assert.equal(soloUndo.undo().ok, true);
   assert.deepEqual(content(), before);
 });
 
@@ -451,7 +452,9 @@ test("closing the Writer Visual box finishes its ruled mention edit", { timeout:
   }
 });
 
-test("a Writer Visual draft and a same-cell command both survive the next input", { timeout: 5000 }, () => {
+test("a Writer Visual draft and a same-cell command both survive the next input", { timeout: 5000 }, t => {
+  setSoloFormat4Enabled(false);
+  t.after(() => setSoloFormat4Enabled(null));
   openMentions();
   const writer = writerControls();
   writer.openWriter();
@@ -508,7 +511,9 @@ test("Split Replace All still shows existing tag rename refusals", { timeout: 50
   }
 });
 
-test("opening a script keeps the finished Split draft in the outgoing history snapshot", { timeout: 5000 }, async () => {
+test("opening a script keeps the finished Split draft in the outgoing history snapshot", { timeout: 5000 }, async t => {
+  setSoloFormat4Enabled(false);
+  t.after(() => setSoloFormat4Enabled(null));
   const docId = "dcccccccccccccccccccccccccccccccc";
   openMentions(rows, items, docId);
   assert.equal(edits.edit(rewriteCellsCommand("write narration", () => [{
@@ -543,9 +548,9 @@ for (const words of ["Blue <strong>mug</strong>", "<strong>Blue</strong> mug"]) 
     assert.equal(currentDocument().rows[0].visualText, mug(words.replace("Blue", "Pink"), "Pink mug"));
     assert.equal(currentDocument().rows[0].audioText, mug("Pink mug", "Pink mug"));
     const after = content();
-    assert.equal(undoOwner().undo().ok, true);
+    assert.equal(soloUndo.undo().ok, true);
     assert.deepEqual(content(), before);
-    assert.equal(undoOwner().redo().ok, true);
+    assert.equal(soloUndo.redo().ok, true);
     assert.deepEqual(content(), after);
   });
 }
@@ -565,10 +570,10 @@ test("generated edits match the Production rename command and opening without an
       const tags = [{ cat, name }];
       openMentions(fields, tags);
       const before = bytes();
-      const size = undoOwner().sizes();
+      const size = soloUndo.sizes();
       editMention().done();
       assert.equal(bytes(), before);
-      assert.deepEqual(undoOwner().sizes(), size);
+      assert.deepEqual(soloUndo.sizes(), size);
       assert.equal(renameTag(cat, name, next, { run: edits.edit, stamps: edits.stamps, renames: (tag, to) => renameRewrites(text, tag, to) }), true);
       const expected = content();
       openMentions(fields, tags);

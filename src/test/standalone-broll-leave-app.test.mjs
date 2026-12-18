@@ -3,7 +3,9 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { undoOwner } from "../bootstrap/wiring/undo.ts";
+import { soloUndo } from "./_solo-undo.mjs";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
@@ -66,58 +68,86 @@ const ROWS = [
     left: { rows: [[KEY("B-roll:") + " ", "Pour the coffee"], OTHER], shots: [] }, undone: { rows: [["", "Pour the coffee"], OTHER], shots: [] } }
 ];
 
-for (const row of ROWS) test(`standalone leave: ${row.name}`, () => {
-  writerControls().closeWriter();
-  adoptReplacement(migrateRows({ schema: 2, title: "Standalone leave", paragraphsDecided: true, rows: [
-    { id: "r1", audioText: "Pour the coffee", visualText: row.visual, status: "todo" }, { id: "r2", audioText: "Other", visualText: "Wide", status: "todo" }
-  ] }));
-  undoOwner().flush();
-  const before = undoOwner().sizes();
-  type(cellOf(row.field), row.at, row.typed);
-  cellOf("audioText", "r2").focus();
-  undoOwner().flush();
-  const left = read(), after = undoOwner().sizes();
-  undoOwner().undo(); undoOwner().flush();
-  assert.deepEqual({ left, entries: after.undo - before.undo, undone: read() }, { left: row.left, entries: 1, undone: row.undone });
-});
+for (const legacy of [false, true]) {
+  const engine = legacy ? "legacy" : "Format 4";
+  function selectEngine(t) {
+    if (legacy) {
+      setSoloFormat4Enabled(false);
+      t.after(() => setSoloFormat4Enabled(null));
+    }
+    return legacy ? undoOwner() : soloUndo;
+  }
 
-for (const breaks of [1, 2]) test(`standalone leave: a name below an empty key with ${breaks} line break(s) round-trips inline`, () => {
-  adoptReplacement(migrateRows({ title: "Standalone B-roll", paragraphsDecided: true, rows: [
-    { id: "r1", audioText: "Pour the coffee" }, { id: "r2", audioText: "Other" }
-  ] }));
-  const other = cellOf("audioText", "r2"), visual = () => cellOf("visualText");
-  type(visual(), 0, "B-roll: ");
-  other.focus();
-  visual().focus();
-  const point = posToDom(visual(), 2);
-  document.getSelection().setBaseAndExtent(point.node, point.offset, point.node, point.offset);
-  const event = new window.InputEvent("beforeinput", { inputType: "insertLineBreak", bubbles: true, cancelable: true });
-  Object.defineProperty(event, "getTargetRanges", { value: () => [document.getSelection().getRangeAt(0).cloneRange()] });
-  assert.equal(visual().dispatchEvent(event), true);
-  for (let i = 0; i < breaks; i++) document.getSelection().getRangeAt(0).insertNode(document.createElement("br"));
-  visual().dispatchEvent(new window.InputEvent("input", { inputType: "insertLineBreak", bubbles: true }));
-  type(visual(), 2 + breaks, "Desk");
-  other.focus();
-  const stored = parseSplitpageFile(buildSplitpageFile(captureExportDocument()));
-  const reopened = migrateRows(structuredClone(stored));
-  const expected = KEY("B-roll:", visual().querySelector(".broll-key").dataset.brollId) + " Desk" + "<br>".repeat(breaks - 1);
-  assert.deepEqual({
-    editor: currentDocument().rows[0].visualText,
-    saved: stored.rows[0].visualText,
-    reopened: reopened.rows[0].visualText,
-    names: reopened.brollShots.map(shot => shot.name)
-  }, { editor: expected, saved: expected, reopened: expected, names: ["Desk"] });
-});
+  for (const row of ROWS) test(`${engine} standalone leave: ${row.name}`, async t => {
+    const undo = selectEngine(t);
+    writerControls().closeWriter();
+    adoptReplacement(migrateRows({ schema: 2, title: "Standalone leave", paragraphsDecided: true, rows: [
+      { id: "r1", audioText: "Pour the coffee", visualText: row.visual, status: "todo" }, { id: "r2", audioText: "Other", visualText: "Wide", status: "todo" }
+    ] }));
+    undo.flush();
+    const before = undo.sizes();
+    type(cellOf(row.field), row.at, row.typed);
+    cellOf("audioText", "r2").focus();
+    await Promise.resolve();
+    undo.flush();
+    const left = read(), after = undo.sizes();
+    const entries = legacy || row.field === "audioText" ? 1 : row.typed === "b roll - " ? 4 : 2;
+    assert.equal(after.undo - before.undo, entries);
+    for (let i = 0; i < entries; i++) {
+      undo.undo();
+      undo.flush();
+    }
+    assert.deepEqual({ left, undone: read() }, { left: row.left, undone: row.undone });
+  });
+
+  for (const breaks of [1, 2]) test(`${engine} standalone leave: a name below an empty key with ${breaks} line break(s) round-trips inline`, async t => {
+    selectEngine(t);
+    adoptReplacement(migrateRows({ title: "Standalone B-roll", paragraphsDecided: true, rows: [
+      { id: "r1", audioText: "Pour the coffee" }, { id: "r2", audioText: "Other" }
+    ] }));
+    const other = cellOf("audioText", "r2"), visual = () => cellOf("visualText");
+    type(visual(), 0, "B-roll: ");
+    other.focus();
+    await Promise.resolve();
+    visual().focus();
+    const point = posToDom(visual(), 2);
+    document.getSelection().setBaseAndExtent(point.node, point.offset, point.node, point.offset);
+    const event = new window.InputEvent("beforeinput", { inputType: "insertLineBreak", bubbles: true, cancelable: true });
+    Object.defineProperty(event, "getTargetRanges", { value: () => [document.getSelection().getRangeAt(0).cloneRange()] });
+    if (legacy) {
+      assert.equal(visual().dispatchEvent(event), true);
+      for (let i = 0; i < breaks; i++) document.getSelection().getRangeAt(0).insertNode(document.createElement("br"));
+      visual().dispatchEvent(new window.InputEvent("input", { inputType: "insertLineBreak", bubbles: true }));
+    } else {
+      for (let i = 0; i < breaks; i++) assert.equal(visual().dispatchEvent(event), false);
+      assert.equal(visual().querySelectorAll("br").length, breaks + 1);
+    }
+    type(visual(), 2 + breaks, "Desk");
+    other.focus();
+    await Promise.resolve();
+    const stored = parseSplitpageFile(buildSplitpageFile(captureExportDocument()));
+    const reopened = migrateRows(structuredClone(stored));
+    const expected = KEY("B-roll:", visual().querySelector(".broll-key").dataset.brollId) + " Desk" + "<br>".repeat(legacy ? breaks - 1 : breaks);
+    assert.deepEqual({
+      editor: currentDocument().rows[0].visualText,
+      saved: stored.rows[0].visualText,
+      reopened: reopened.rows[0].visualText,
+      names: reopened.brollShots.map(shot => shot.name)
+    }, { editor: expected, saved: expected, reopened: expected, names: ["Desk"] });
+  });
+
+}
 
 for (const [label, marker] of [["bold", "<strong>" + KEY("B-roll:", "bs1") + "</strong>"], ["typed prefix", "B-roll: " + KEY("B-roll:", "bs1")]]) {
-  test("standalone script edit keeps the filmed shot with " + label + " markup", () => {
+  test("standalone script edit keeps the filmed shot with " + label + " markup", async () => {
     adoptReplacement(migrateRows({ schema: 2, title: "Gulls", paragraphsDecided: true, rows: [
       { id: "r1", audioText: "Sea", visualText: marker + " gulls" }, { id: "r2", audioText: "Other" }
     ], brollShots: [{ id: "bs1", name: "gulls", status: "shot", notes: "Dawn", origin: "script" }] }));
     const visual = cellOf("visualText");
     type(visual, visual.textContent.length - "B-roll:".length + 1, "!");
     cellOf("audioText", "r2").focus();
-    undoOwner().flush();
+    await Promise.resolve();
+    soloUndo.flush();
     assert.deepEqual(currentDocument().brollShots.map(({ id, name, status, notes }) => [id, name, status, notes]),
       [["bs1", "gulls!", "shot", "Dawn"]]);
     assert.equal(currentDocument().rows[0].visualText, marker + " gulls!");

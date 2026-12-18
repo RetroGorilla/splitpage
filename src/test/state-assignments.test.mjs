@@ -85,7 +85,11 @@ test("03-sync applyMerge's adopt, after a merge: the session absorbs the merged 
   assert.equal(fixedPoint(currentDocument()), true);
 });
 
-test("03-sync applyMerge's adopt, nothing to merge: the session absorbs theirs as handed over, migrated in place as it enters, with no replacement", async () => {
+test("03-sync applyMerge's adopt, nothing to merge: legacy migrates theirs in place with no replacement", async t => {
+  const { setSoloFormat4Enabled } = await import("../bootstrap/wiring/solo-format4.ts");
+  setSoloFormat4Enabled(false);
+  t.after(() => setSoloFormat4Enabled(null));
+  adoptRestoredState(rawDoc("Prior"));
   const fromMigrated = await drive(() => applyMerge({ theirs: migrated("Same"), source: "stash", unchanged: true, report: false }));
   assert.deepEqual(fromMigrated.records, [], String(fromMigrated.thrown || ""));
   assert.equal(currentDocument().title, "Same");

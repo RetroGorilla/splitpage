@@ -410,6 +410,8 @@ function advanceWriterAfterReplace(match: WriterSearchMatch, replacement: string
 }
 
 function replaceNativeMatches(all: boolean) {
+  if (all && document.getElementById("findbar")?.hidden && findNeedle()) refreshFindMatches(false);
+  if (!all && !writerFind) revealFindMatch();
   if (!nativeReplace || !findNeedle() || !all && findIndex < 0) return;
   const replacement = (document.getElementById("replace-input") as HTMLInputElement).value || "";
   const inTags = findInTags;
