@@ -15,7 +15,7 @@ const { buildSplitpageFile, buildMarkdownProject, parseMarkdownProject } = await
 const { beatFacts, breakdownRows, brollTable } = await import("../adapters/formats/export-projections.ts");
 const { moveBeatCommand } = await import("../application/commands/rows.ts");
 const { moveSceneCommand } = await import("../application/commands/scenes.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+import { soloUndo } from "./_solo-undo.mjs";
 const { renderRundown } = await import("../features/rundown/rundown.ts");
 const { openBrollPanel } = await import("../features/broll/panel.ts");
 const { openProductionPanel } = await import("../features/tags/panels.ts");
@@ -25,7 +25,7 @@ const present = await import("../features/prompter/prompter.ts");
 
 async function open(text, name) {
   await openDocument({ kind: "file", file: new File([text], name), handle: null, options: { skipSnapshot: true } });
-  undoOwner().flush();
+  soloUndo.flush();
 }
 
 function nextProductionRefresh() {
@@ -109,7 +109,7 @@ test("Remove scene header acts immediately, retains beats, and undoes the first 
     sections: [{ id: "first", name: "Named A", firstSceneId: "r1" }] }), "remove.splitpage");
   const before = JSON.parse(JSON.stringify(currentDocument()));
   const rows = JSON.parse(JSON.stringify(currentDocument().rows));
-  const count = undoOwner().sizes().undo;
+  const count = soloUndo.sizes().undo;
   const button = document.querySelector('#rows [data-section-id="first"] [data-section-action="remove"]');
   assert.equal(button.textContent, "Remove scene header");
   button.click();
@@ -117,9 +117,9 @@ test("Remove scene header acts immediately, retains beats, and undoes the first 
   assert.deepEqual(currentDocument().rows, rows.map((row, at) => at === 0 ? { ...row, paragraphStart: true } : row));
   assert.equal(documentReader.numbering().scenes[0].id, null);
   assert.deepEqual(Array.from(document.querySelectorAll("#rows .row-num"), el => el.textContent), ["A1", "A2"]);
-  undoOwner().flush();
-  assert.equal(undoOwner().sizes().undo, count + 1);
-  undoOwner().undo();
+  soloUndo.flush();
+  assert.equal(soloUndo.sizes().undo, count + 1);
+  soloUndo.undo();
   assert.deepEqual(currentDocument(), before);
   assert.equal(document.querySelector('#rows [data-section-id="first"] .section-letter').textContent, "A");
 });

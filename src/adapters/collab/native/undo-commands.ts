@@ -53,6 +53,7 @@ export function openEditingUndo(
   const entries = new WeakMap<NativeUndoItem, number>();
   const selectionKey = Symbol();
   let disposed = false;
+  let lifetime = ++nextEntry;
   let capture: SelectionCapture | null = null;
   let pending: { readonly capture: SelectionCapture; readonly selection: RecordedSelection } | null = null;
 
@@ -152,11 +153,22 @@ export function openEditingUndo(
       pending = null;
       manager.stopCapturing();
       manager.clear();
+      lifetime = ++nextEntry;
     },
     latest(): number | null {
       const top = manager.undoStack.at(-1);
       return top ? entryOf(top) : null;
     },
+    nextRedo(): number | null {
+      const top = manager.redoStack.at(-1);
+      return top ? entryOf(top) : null;
+    },
+    // why: numbers are given on first reading, so every waiting step needs one before later steps can compare higher
+    mark(): number {
+      for (const item of [...manager.undoStack, ...manager.redoStack]) entryOf(item);
+      return nextEntry;
+    },
+    lifetime: () => lifetime,
     get undoStack() { return Object.freeze(manager.undoStack.map(entryOf)); },
     get redoStack() { return Object.freeze(manager.redoStack.map(entryOf)); },
     destroy() {

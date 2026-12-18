@@ -23,7 +23,7 @@ import { presence } from "./ports/desktop-presence.ts";
 import { currentHome, locationStarted } from "./location-owner.ts";
 import { place } from "./ports/location.ts";
 import { capabilities as portCapabilities } from "./ports/capabilities.ts";
-import { nativeEditorRecords } from "./shared-session.ts";
+import { activeBackend, nativeEditorRecords } from "./shared-session.ts";
 import { sharedMedia } from "./ports/shared-media.ts";
 
 const galleryPictures: GalleryPorts["pictures"] = {
@@ -98,7 +98,9 @@ export function mountGalleryVideoFeature(): GalleryVideoMount {
       document: portDocument,
       pictures: galleryPictures,
       ownership: portOwnership,
-      undo: { fold: (entry, touches, change) => undoOwner().foldIntoEdit(entry, touches, change) },
+      undo: {
+        fold: (entry, touches, change) => activeBackend()?.fillGallery?.(change) ?? undoOwner().foldIntoEdit(entry, touches, change)
+      },
       thumbnailsAllowed: () => preferences().videoThumbs(),
       desktop: desktopVideo,
       cells: { editGallery: (...a) => cellEditing().editGallery(...a) },

@@ -32,6 +32,13 @@ test("only a split at the end rolls a full strand", () => {
   assert.equal(a.redo().kind, "written");
   assert.equal(beats(a).at(-1)?.id, "roll");
 });
+test("a split gives the new beat the status it is handed, and Undo takes it away with the beat", () => {
+  const [a] = pair(seed(["abcdef"]));
+  assert(f.splitBeat(a, "A", 3, "S", false, 3, "todo"));
+  assert.equal(f.readSingleBeat(a, "S")?.status, "todo");
+  assert.equal(a.undo().kind, "written");
+  assert.equal(f.readSingleBeat(a, "S"), null);
+});
 test("prefix, middle and whole assignments keep the original narration items", () => {
   const [a] = pair(seed(["abcdef"]));
   const p = a.spans.get("A")[0];

@@ -21,7 +21,7 @@ const SCRIPT_TOOLBAR_BUTTONS =
   '<button type="button" data-cmd="link" title="Add link" aria-label="Link">' + tbIcon("i-link") + '</button>' +
   COMMENT_BUTTON_HTML +
   '<span class="tb-sep"></span>' +
-  '<button type="button" data-cmd="tag" class="tb-tag" title="Label as a prop, location, cast member or effect" aria-label="Tag as…">' +
+  '<button type="button" data-cmd="tag" class="tb-tag" aria-expanded="false" title="Label as a prop, location, cast member or effect" aria-label="Tag as…">' +
     tbIcon("i-tag") + '<svg class="tb-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>';
 
 export const DIRECTION_BUTTON_TITLE = "Stage direction — shown in the teleprompter, not read aloud. Or type ((…))";

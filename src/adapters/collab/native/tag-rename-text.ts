@@ -7,7 +7,7 @@ import type { RegistryList } from "../../../core/production/tags.ts";
 import { explode, implode } from "../../../core/text/edits.ts";
 import type { Char } from "../../../core/text/edits.ts";
 import { projection, sameMarks, tagIds, tagNameOf, tagStack, withTagStack } from "../../../core/text/runs.ts";
-import type { Run } from "../../../core/text/runs.ts";
+import type { Marks, Run } from "../../../core/text/runs.ts";
 import { nativeCellView, nativeItemLength, nativeLeftAt, nativeMarkName, nativeRangeUnits, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
 import type { NativeEditingScript } from "./script.ts";
@@ -91,9 +91,9 @@ function sameChar(a: Char | undefined, b: Char | undefined): boolean {
   return a.ch === b.ch && sameMarks(a.marks, b.marks);
 }
 
-function regionsOf(chars: readonly Char[], moved: (id: string) => boolean): Span[] {
+function regionsOf(chars: readonly Char[], moved: (marks: Marks) => boolean): Span[] {
   const out: Span[] = [];
-  const inside = (c: Char | undefined) => !!c && !c.atom && tagStack(c.marks).some(moved);
+  const inside = (c: Char | undefined) => !!c && !c.atom && moved(c.marks);
   for (let at = 0; at < chars.length; at++) {
     if (!inside(chars[at])) continue;
     let end = at + 1;
@@ -104,7 +104,7 @@ function regionsOf(chars: readonly Char[], moved: (id: string) => boolean): Span
   return out;
 }
 
-function pairedRegions(before: readonly Char[], after: readonly Char[], moved: (id: string) => boolean): [Span, Span][] | null {
+function pairedRegions(before: readonly Char[], after: readonly Char[], moved: (marks: Marks) => boolean): [Span, Span][] | null {
   const a = regionsOf(before, moved), b = regionsOf(after, moved);
   if (a.length !== b.length) return null;
   let left = 0, right = 0;
@@ -246,7 +246,7 @@ function planRegion(doc: Y.Doc, field: Field, old: Span, was: readonly Char[], n
   return "range";
 }
 
-function planField(doc: Y.Doc, field: Field, cell: readonly Run[], moved: (id: string) => boolean, out: Planned[]): Refusal | null {
+function planField(doc: Y.Doc, field: Field, cell: readonly Run[], moved: (marks: Marks) => boolean, out: Planned[]): Refusal | null {
   const before = explode(field.runs), after = explode(cell);
   const pairs = pairedRegions(before, after, moved);
   if (!pairs) return "range";
@@ -261,6 +261,17 @@ function ordered(planned: readonly Planned[]): readonly (() => void)[] {
   const order = new Map<Y.Text, Planned[]>();
   for (const plan of planned) order.set(plan.text, [...order.get(plan.text) ?? [], plan]);
   return [...order.values()].flatMap(list => list.sort((a, b) => b.at - a.at).map(plan => plan.write));
+}
+
+export function planStandaloneTagText(script: NativeEditingScript, changes: readonly { row: string; visual: boolean; runs: readonly Run[] }[]) {
+  const planned: Planned[] = [];
+  for (const change of changes) {
+    const field = rowField(script, change.row, change.visual, false);
+    if (!field) return "range";
+    const refusal = planField(script.doc, field, change.runs, marks => !!marks.cue || tagStack(marks).length > 0, planned);
+    if (refusal) return refusal;
+  }
+  return ordered(planned);
 }
 
 function addsLabels(occurrence: TagRenameOccurrence): boolean {
@@ -299,7 +310,7 @@ export function planNativeTagRenameText(script: NativeEditingScript, registry: R
     const cell = cells[index] as readonly Run[];
     if (cell === field.runs) continue;
     const count = planned.length;
-    const refused = planField(script.doc, field, cell, moved, planned);
+    const refused = planField(script.doc, field, cell, marks => tagStack(marks).some(moved), planned);
     if (refused) return refused;
     if (planned.length > count) rows.add(field.row);
   }
@@ -311,7 +322,13 @@ export function planNativeTagOccurrenceText(script: NativeEditingScript, cat: st
   if (addsLabels(occurrence)) return "text";
   const field = rowField(script, occurrence.rowId, occurrence.field === "visualText", false);
   if (!field || !currentOccurrence(script, field, cat, name, occurrence)) return "range";
-  const found = editedOccurrence(field.runs, cat, name, occurrence.ordinal, occurrence.edited);
+  let found = editedOccurrence(field.runs, cat, name, occurrence.ordinal, occurrence.edited);
+  if ("strandCells" in script && script.standalone && !occurrence.edited.length && occurrence.offset !== undefined) {
+    const from = occurrence.offset, to = from + explode(occurrence.before).length;
+    const held = explode(field.runs).slice(from, to);
+    if (projection(implode(held)) !== projection(occurrence.before) || !editedOccurrence(implode(held), cat, name, 0, [])) return "range";
+    found = { from, to, words: [] };
+  }
   if (!found) return "range";
   const planned: Planned[] = [];
   const before = explode(field.runs);
@@ -326,5 +343,6 @@ export function planNativeTagOccurrenceText(script: NativeEditingScript, cat: st
     }
   }
   const refused = planRegion(script.doc, field, found, before.slice(found.from, found.to), found.words, planned);
+  if (!refused && planned.length && "strandCells" in script) script.preserveTagSource?.(field.row, field.visual);
   return refused ?? [...ordered(planned), ...separators];
 }

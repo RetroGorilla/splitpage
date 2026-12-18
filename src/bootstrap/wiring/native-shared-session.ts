@@ -3,6 +3,7 @@ import type { Format4StandaloneWrites } from "../../adapters/collab/format4/live
 import { openFormat4LiveSession } from "../../adapters/collab/format4/live-session.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativeJoinedRowPaint } from "../../adapters/collab/native/reader.ts";
+import type { CommandOutcome } from "../../application/session/document-session.ts";
 import type { ReplicaOrigin, ReplicaPort } from "../../application/session/shared-session.ts";
 import { WHOLE_PROJECTION } from "../../application/session/shared-session.ts";
 import { changesBetween } from "../../application/session/projection-changes.ts";
@@ -106,7 +107,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       const result = writes.restoreImage(...args);
       if (result.kind === "written") publish();
       return result;
-    } : undefined);
+    } : undefined, writes ? () => publish() : undefined);
   let initial: ValidatedDocument | null = null;
   let lastPublished: DocumentShape | null = null;
   let published = native.revision();
@@ -203,32 +204,38 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     const recovered = openNativeSession({ kind: "state", state: terminal }, options);
     try { return enterSharedDocument(recovered.document()); } finally { recovered.close(); }
   };
+  function standaloneCommand(command: Parameters<NonNullable<SharedEditorBackend["importRows"]>>[0],
+    capability: Parameters<NonNullable<SharedEditorBackend["importRows"]>>[1],
+    apply: (plan: Exclude<ReturnType<typeof command.plan>, null | { readonly refused: string }>) => { readonly kind: "written" } | { readonly kind: "unchanged" } | { readonly kind: "refused"; readonly reason: string }): CommandOutcome {
+    if (!writes) return { kind: "rejected", reason: UNSUPPORTED };
+    if (!commandSession) return { kind: "rejected", reason: "no-document" };
+    const refusal = commandSession.admit();
+    if (refusal) return refusal;
+    const can = capability.edit();
+    if (!can.allowed) return commandSession.refuse(can.reason);
+    try {
+      const pending = input?.finish(undefined, false, true);
+      if (pending) return commandSession.refuse(pending);
+      publish();
+      const plan = command.plan(enterSharedDocument(native.document()), capability);
+      if (!plan) return { kind: "noop" };
+      if ("refused" in plan) return commandSession.refuse(plan.refused);
+      const result = apply(plan);
+      if (result.kind === "refused") return commandSession.refuse(result.reason);
+      if (result.kind === "unchanged") return { kind: "noop" };
+      publish();
+      return { kind: "applied", generation: commandSession.generation(), changes: plan.changes };
+    } catch (error) { return { kind: "failed", error }; }
+  }
   const backend: SharedEditorBackend = {
     ...(writes && mode === "standalone" ? {
-      importRows: (command, capability) => {
-        if (!commandSession) return { kind: "rejected", reason: "no-document" };
-        const refusal = commandSession.admit();
-        if (refusal) return refusal;
-        const can = capability.edit();
-        if (!can.allowed) return commandSession.refuse(can.reason);
-        try {
-          const pending = input?.finish(undefined, false, true);
-          if (pending) return commandSession.refuse(pending);
-          publish();
-          const plan = command.plan(enterSharedDocument(native.document()), capability);
-          if (!plan) return { kind: "noop" };
-          if ("refused" in plan) return commandSession.refuse(plan.refused);
-          const result = writes.importRows(plan, scriptCellOf, (next, rows) => {
-            const ids = new Set(rows.map(row => row.id));
-            const shots = planBrollRecords(next, textPorts.productionReaders, randomIds, textPorts.htmlToPlainText, id => ids.has(id));
-            if (hasBrollRecordWork(shots)) applyBrollRecords(next.brollShots, shots);
-          });
-          if (result.kind === "refused") return commandSession.refuse(result.reason);
-          if (result.kind === "unchanged") return { kind: "noop" };
-          publish();
-          return { kind: "applied", generation: commandSession.generation(), changes: plan.changes };
-        } catch (error) { return { kind: "failed", error }; }
-      },
+      importRows: (command, capability) => standaloneCommand(command, capability, plan => writes.importRows(plan, scriptCellOf, (next, rows) => {
+        const ids = new Set(rows.map(row => row.id));
+        const shots = planBrollRecords(next, textPorts.productionReaders, randomIds, textPorts.htmlToPlainText, id => ids.has(id));
+        if (hasBrollRecordWork(shots)) applyBrollRecords(next.brollShots, shots);
+      })),
+      tagCell: command => standaloneCommand(command, ports.standalone, plan => writes.tagCell(plan, scriptCellOf)),
+      renameTag: (command, capability) => standaloneCommand(command, capability, plan => writes.renameTag(plan, scriptCellOf)),
       stampStandalone: task => {
         try {
           if (!commandSession) return { kind: "rejected", reason: "no-document" };
@@ -242,6 +249,8 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
           return result;
         } catch (error) { return { kind: "failed", error }; }
       },
+      setTitle: (command, capability) => standaloneCommand(command, capability, plan =>
+        writes.setFileTitle({ name: command.name, plan: () => plan }) ? { kind: "written" } : { kind: "unchanged" }),
       setFileTitle: naming => {
         if (!commandSession || commandSession.admit()) return false;
         const command = fileTitleCommand(naming);
@@ -255,9 +264,16 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
         if (outcome === "applied") publish();
         return outcome;
       },
+      fillGallery: change => {
+        if (!commandSession || commandSession.admit()) return false;
+        const filled = writes.fillGallery(change);
+        if (filled) publish();
+        return filled;
+      },
       clearUndo: writes.clearUndo
     } : {}),
-    replica: publication.replica, unsupportedCommands: UNSUPPORTED,
+    replica: publication.replica,
+    unsupportedCommands: UNSUPPORTED,
     nativeRecords: records,
     nativeFind: createNativeEditorFind({ native, session: () => commandSession, input: () => input, editAttribution, publish, report: ports.report }),
     offlineReview: {
@@ -283,8 +299,11 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     structure: createNativeEditorStructure({ native, session: () => commandSession, input: () => input,
       paintedMembers: id => paintedJoins.get(id)?.members ?? [id], publish, report: ports.report }),
     presenceCarets: createNativePresenceCarets(native, (beat, side) => input?.bufferedIn(beat, side) ?? false),
-    undo: admission => nativeUndoRoute({
-      native, admission, input: () => input, publish: () => { publish(); }, warn: message => { notices.show(message, "warn"); }
+    undo: admission => ({
+      ...(writes && { depth: writes.undoDepth, redoDepth: writes.redoDepth }),
+      ...nativeUndoRoute({
+        native, standalone: mode === "standalone", admission, input: () => input, publish: () => { publish(); }, warn: message => { notices.show(message, "warn"); }
+      })
     }),
     bind: session => {
       commandSession = session;

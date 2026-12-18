@@ -231,13 +231,16 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
     });
     const joins = new Map([...candidates].filter(([, { from, to }]) =>
       nativeStoredOffset(view, to) - nativeStoredOffset(view, from) === to - from));
-    if (!joins.size && !lines.some(({ marker }) => !marker.key || claims.get(marker.id)?.state === "unnamed")) return RECORD_UNCHANGED;
+    const solo = "strandCells" in script && script.standalone;
+    if (!solo && !joins.size && !lines.some(({ marker }) => !marker.key || claims.get(marker.id)?.state === "unnamed")) return RECORD_UNCHANGED;
     const found = brollInCell(inlineBrollNames(view.runs, joins)), rows = script.reader.rows();
     const { readers, plainTextOf } = nativeRegistryProduction(rows);
     const row = rows.find(row => row.id === beat), order = slots(root, true);
     if (!order) return refuseRecord("stored");
     let rank = order.at(-1)?.rank ?? null;
     const writes: Write[] = [], splices: Write[] = [];
+    const anchors = solo && lines.some(({ marker }) => !marker.key)
+      ? planBrollAnchorsInState(script.reader.document(), readers, { id: () => "", docId: () => "" }) : null;
     const writer = mintNativeId(script.doc, "");
     for (const [ordinal, { line, marker }] of lines.entries()) {
       const shot = found[ordinal], source = view.text.slice(line.start, line.end);
@@ -246,7 +249,7 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
         nativeStoredOffset(view, join.blankEnd > join.from + 1 ? join.after : join.to));
       if (join && !breakRange) return refuseRecord("anchor");
       if (marker.key) {
-        if (claims.get(marker.id)?.state === "unnamed" && shot?.name) {
+        if ((claims.get(marker.id)?.state === "unnamed" || solo && root.has(marker.id)) && shot?.name) {
           const record = target(root, marker.id);
           if (!(record instanceof Y.Map)) return record;
           if (!planFields(writes, record, { name: shot.name, desc: shot.desc })) return refuseRecord("stored");
@@ -271,12 +274,16 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
         if (!point) continue;
         markerSource = `${point.client.toString(36)}-${point.clock.toString(36)}`;
       }
-      const id = `bs-visual-${markerSource}-${writer}-${ordinal.toString(36)}`;
-      if (root.has(id)) return refuseRecord("taken");
-      rank = nativeRankBetween(rank, null);
-      appendShot(writes, root, id, { ...defaults("shots"), origin: "script", name: shot?.name ?? "", desc: shot?.desc ?? "",
-        audioRef: brollSeedRef(row, plainTextOf), location: brollSeedLocation(row, readers) }, rank);
-      writes.push(() => { root.get(id)?.set(NATIVE_BROLL_SOURCE, markerSource); });
+      const existing = anchors?.[brollLineKey(beat, ordinal)];
+      const id = existing || (solo ? "bs" + mintNativeTagId(script.doc, ordinal).slice(2).replace("-", "")
+        : `bs-visual-${markerSource}-${writer}-${ordinal.toString(36)}`);
+      if (!existing && root.has(id)) return refuseRecord("taken");
+      if (!existing) {
+        rank = nativeRankBetween(rank, null);
+        appendShot(writes, root, id, { ...defaults("shots"), origin: "script", name: shot?.name ?? "", desc: shot?.desc ?? "",
+          audioRef: brollSeedRef(row, plainTextOf), location: brollSeedLocation(row, readers) }, rank);
+        writes.push(() => { root.get(id)?.set(NATIVE_BROLL_SOURCE, markerSource); });
+      }
       splices.push(() => {
         if (join && breakRange) deleteNativeBrollBreak(breakRange.text, items, view, join, breakRange.base);
         const gap = match[0] === match[0].trimEnd();
@@ -426,7 +433,7 @@ export function planNativePastedProduction(script: NativeEditingScript, input: N
     if (!nativeRecordId(id) || owners.has(id) || existing.people.some(item => item.id === id) || !fields.name ||
       !allowed(script, "people", fields, document, true) ||
       document.people.some(item => normalizeTagName(item.name) === normalizeTagName(fields.name))) return null;
-    const fresh = personPrefix + "-" + owners.size.toString(36);
+    const fresh = "strandCells" in script && script.standalone ? id : personPrefix + "-" + owners.size.toString(36);
     if (roots.people.has(fresh)) return null;
     owners.set(id, fresh);
     rank = nativeRankBetween(rank, null);
@@ -446,7 +453,8 @@ export function planNativePastedProduction(script: NativeEditingScript, input: N
     rank = nativeRankBetween(rank, null);
     const entries: Write[] = [];
     appendTag(script, entries, fresh, { ...defaults("tags"), cat, name }, rank);
-    writes.push(() => writeAtomicNativeTagEntry(script, () => { runWrites(entries); return roots.tags.get(fresh); }));
+    if ("strandCells" in script && script.standalone) writes.push(...entries);
+    else writes.push(() => writeAtomicNativeTagEntry(script, () => { runWrites(entries); return roots.tags.get(fresh); }));
     planCreatedTagFields(writes, roots.tags, fresh, fields);
     document.productionTags.push(tag);
   }
@@ -533,12 +541,13 @@ function checkRename(script: NativeEditingScript, collection: Collection, map: R
 
 function occurrenceOf(value: unknown): TagRenameOccurrence | null {
   if (!recordBag(value)) return null;
-  const { rowId, field, ordinal, before, edited, original } = value;
+  const { rowId, field, ordinal, before, edited, original, offset } = value;
+  if (offset !== undefined && (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)) return null;
   if (original !== undefined && typeof original !== "string") return null;
   if (!nativeRecordId(rowId) || field !== "visualText" && field !== "audioText" || typeof ordinal !== "number" ||
     !Number.isSafeInteger(ordinal) || ordinal < 0) return null;
   if (!Array.isArray(before) || !Array.isArray(edited) || !prepareNativeRuns(before) || !prepareNativeRuns(edited)) return null;
-  return { rowId, field, ordinal, before, edited, ...(original !== undefined && { original }) };
+  return { rowId, field, ordinal, before, edited, ...(offset !== undefined && { offset }), ...(original !== undefined && { original }) };
 }
 
 function planRuledRename(script: NativeEditingScript, id: string, fields: Fields, document: DocumentShape, writes: Write[], entries: Write[],
@@ -778,7 +787,9 @@ function untag(script: NativeEditingScript, tags: unknown, ids: unknown, attribu
   if (!("writes" in removal)) return removal;
   const text = planNativeUntagText(script, items);
   const stamps = encoded ? text.rows.map(row => () => writeNativeEditStamp(script, row, encoded)) : [];
-  return planWrites([...removal.writes, ...text.writes, ...stamps]);
+  const writes = [...removal.writes, ...text.writes, ...stamps];
+  if (text.rows.length && "strandCells" in script && script.syncVisualOwners) writes.push(() => script.syncVisualOwners?.(text.rows));
+  return planWrites(writes);
 }
 
 function move(root: Root, id: string, before: string | null, canonical?: (id: string) => string): RegistryPlan {

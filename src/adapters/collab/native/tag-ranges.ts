@@ -287,8 +287,9 @@ export function tagNativeRanges(script: NativeEditingScript, receipt: NativeTagR
       if (record) writeAtomicNativeTagEntry(script, record);
       const edited = new Set<string>(), texts = new Map<Text, number>();
       const moves: { readonly piece: NativeLivePiece; readonly runs: readonly NativePreparedRun[] | null; readonly left: NativeLeft | null }[] = [];
-      for (const [index, { row, pieces, left, seams }] of ranges.entries()) {
+      for (const [index, { row, cell, pieces, left, seams }] of ranges.entries()) {
         edited.add(row);
+        if ("strandCells" in script) script.preserveTagSource?.(row, cell === "visual");
         const runs = replacements[index], mark = runs ? {} : { [nativeTagKey(script.doc, id)]: true };
         for (const [at, piece] of pieces.entries()) {
           if (!texts.has(piece.text)) texts.set(piece.text, texts.size);
@@ -308,6 +309,7 @@ export function tagNativeRanges(script: NativeEditingScript, receipt: NativeTagR
         if (piece.until > piece.from) piece.text.delete(end, piece.until - piece.from);
       }
       for (const cut of cuts) cut();
+      if ("strandCells" in script) script.syncVisualOwners?.(ranges.filter(range => range.cell === "visual").map(range => range.row));
       if (encoded) for (const row of edited) writeNativeEditStamp(script, row, encoded);
       return { kind: "written", hits: ranges.length } as const;
     }, script.origin);

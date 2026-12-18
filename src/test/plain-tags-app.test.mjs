@@ -10,7 +10,7 @@ const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+import { soloUndo } from "./_solo-undo.mjs";
 after(closeApp);
 
 async function open(html, comments = []) {
@@ -30,7 +30,7 @@ async function open(html, comments = []) {
     selected.addRange(range);
     cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: ch }));
   }
-  undoOwner().flush();
+  soloUndo.flush();
   return cell;
 }
 
@@ -41,11 +41,11 @@ function close(cell) {
 test("one undo restores mixed bold formatting after immediate Tab", async () => {
   const cell = await open(" glow <strong>across</strong> the logo");
   const before = currentDocument().rows[0].visualText;
-  const size = undoOwner().sizes().undo;
+  const size = soloUndo.sizes().undo;
   close(cell);
   assert.equal(cell.querySelector(".tag-anchor").textContent, "glow across the logo");
-  assert.equal(undoOwner().sizes().undo, size + 1);
-  undoOwner().undo();
+  assert.equal(soloUndo.sizes().undo, size + 1);
+  soloUndo.undo();
   assert.equal(currentDocument().rows[0].visualText, before);
   assert.equal(document.querySelector('#rows .cell-editable[data-field="visualText"] strong').textContent, "across");
 });
@@ -73,13 +73,13 @@ test("immediate Tab makes no tag when the following words have different comment
     { id: "c1", rowId: "r1", field: "visualText", anchorId: "c1", quotedText: "glow across", kind: "anchor", text: "Keep this anchor", replies: [] }
   ]);
   const before = currentDocument().rows[0].visualText;
-  const size = undoOwner().sizes().undo;
+  const size = soloUndo.sizes().undo;
   close(cell);
   assert.equal(cell.querySelector(".tag-anchor"), null);
   assert.equal(cell.querySelector(".plain-tag-keyword"), null);
   assert.equal(currentDocument().rows[0].visualText, before);
   assert.equal(cell.querySelector('[data-cmt="c1"]').textContent, "glow across");
-  assert.equal(undoOwner().sizes().undo, size);
+  assert.equal(soloUndo.sizes().undo, size);
   assert.match(cell.textContent, /^VFX: /);
 });
 
@@ -135,13 +135,13 @@ test("immediate Tab stops before a change in stage-direction marks", async () =>
 test("immediate Tab makes no tag when the first following words are a stage direction", async () => {
   const cell = await open(' <span class="stage-dir">glow across</span> the logo');
   const before = currentDocument().rows[0].visualText;
-  const size = undoOwner().sizes().undo;
+  const size = soloUndo.sizes().undo;
   close(cell);
   assert.equal(cell.querySelector(".tag-anchor"), null);
   assert.equal(cell.querySelector(".plain-tag-keyword"), null);
   assert.equal(currentDocument().rows[0].visualText, before);
   assert.equal(cell.querySelector(".stage-dir").textContent, "glow across");
-  assert.equal(undoOwner().sizes().undo, size);
+  assert.equal(soloUndo.sizes().undo, size);
   assert.match(cell.textContent, /^VFX: /);
 });
 

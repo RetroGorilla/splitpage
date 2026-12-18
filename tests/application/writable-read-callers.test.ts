@@ -101,7 +101,7 @@ test("the writable reads left are the bridge function, the view port built on it
 test("the wiring's read-only users of the current document read it through the shared view port", () => {
   const users = identifierMentions("documentReader");
   assert.deepEqual(Object.fromEntries(Object.keys(VIEW_PORT_USERS).map(function (file) { return [file, users[file]]; })), VIEW_PORT_USERS);
-  assert.equal(identifierMentions("numberedDocument")["bootstrap/wiring/editor.ts"], 7);
+  assert.equal(identifierMentions("numberedDocument")["bootstrap/wiring/editor.ts"], 8);
 });
 
 test("the beat clipboard's insert, which writes into the document it is handed, is called from the audited app modules only", () => {

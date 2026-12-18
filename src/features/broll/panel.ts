@@ -59,7 +59,7 @@ function editShots(build: SharedRecordBuild, quiet = false) {
 
 function sharedRegistryLife() {
   const shared = (ports as PanelPortUse).shared;
-  return shared.native?.() ?? shared.ports();
+  return shared.standalone?.() ? null : shared.native?.() ?? shared.ports();
 }
 
 function setShots(ids: readonly string[], fields: ShotFields, owner?: OwnerChoice, quiet = false): RecordCommandRun {

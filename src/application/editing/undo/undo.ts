@@ -53,6 +53,7 @@ export interface Undo {
   readonly foldIntoEdit: (entry: UndoEntry | null | undefined, touches: (step: Step) => boolean, change: (draft: UndoState) => boolean) => boolean;
   readonly amendRows: (fix: RowsFix) => AmendOutcome;
   readonly hold: () => () => void;
+  readonly isHeld: () => boolean;
   readonly breakCoalescing: () => void;
   readonly sizes: () => { undo: number; redo: number };
   readonly last: () => UndoEntry | null;
@@ -372,6 +373,7 @@ export function createUndo(ports: UndoPorts): Undo {
     foldIntoEdit: foldIntoEdit,
     amendRows: amendRows,
     hold: hold,
+    isHeld,
     breakCoalescing: function () {
       flush();
       history.breakCoalescing();

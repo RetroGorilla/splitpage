@@ -15,7 +15,7 @@ export interface Format4Session {
   order: ReturnType<typeof orderIndex>;
   gallery: ReturnType<typeof galleryIndex>;
   undoManager: ReturnType<typeof trackFormat4Changes>;
-  untouched: Map<string, { raw: string; canonical: string }>;
+  untouched: Map<string, { raw: string; canonical: string; keepForUndo?: boolean }>;
   rescueCounter: number;
   stopCapturing: () => void;
   undo: () => ReturnType<typeof history>;

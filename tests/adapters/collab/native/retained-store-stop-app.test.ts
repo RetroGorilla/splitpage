@@ -13,6 +13,7 @@ import { sharedEntry } from "../../../../src/bootstrap/wiring/shared-entry.ts";
 import { documentTransitions } from "../../../../src/bootstrap/wiring/transition-owners.ts";
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { notices } from "../../../../src/bootstrap/wiring/ports/effects.ts";
+import { settleBeforeCapture } from "../../../../src/bootstrap/wiring/settle-document-input.ts";
 import { currentDocument, sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
 import { collaborationSnapshot, retrySharedLocalWrite } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
 import { setCellSelection } from "../../../../src/features/common/cell-selection.ts";
@@ -113,13 +114,9 @@ for (const reason of ["stopped", "failed"] as const) {
     setCellSelection(cell, 0);
     const selection = window.getSelection();
     assert.ok(selection);
-    const range = selection.getRangeAt(0).cloneRange();
     const later = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "Z" });
-    assert.equal(cell.dispatchEvent(later), true);
-    const text = document.createTextNode("Z");
-    range.insertNode(text);
-    selection.setBaseAndExtent(text, 1, text, 1);
-    cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "Z" }));
+    assert.equal(cell.dispatchEvent(later), false);
+    settleBeforeCapture();
     assert.equal(currentDocument()?.rows[0]?.audioText, "ZKept Shared narration");
   });
 }
@@ -193,8 +190,12 @@ for (const trigger of ["close", "versionchange"] as const) {
     assert.equal(collaborationSnapshot().active, false);
     assert.equal(currentDocument()?.rows[0]?.audioText, "Buffered Retained narration");
     const later = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "Z" });
+    narrationCell().focus();
+    setCellSelection(narrationCell(), 0);
     narrationCell().dispatchEvent(later);
-    assert.equal(later.defaultPrevented, false);
+    assert.equal(later.defaultPrevented, true);
+    settleBeforeCapture();
+    assert.equal(currentDocument()?.rows[0]?.audioText, "ZBuffered Retained narration");
     await retrySharedLocalWrite();
     assert.equal(collaborationSnapshot().active, false);
     assert.deepEqual(await hook().leave(), { ok: false, reason: "not-shared" });

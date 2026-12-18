@@ -9,7 +9,7 @@ await bootApp();
 const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts");
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { loadTestDocument } = await import("./_document.mjs");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+import { soloUndo } from "./_solo-undo.mjs";
 const { currentWhoList } = await import("../bootstrap/wiring/who-list.ts");
 
 after(closeApp);
@@ -24,7 +24,7 @@ function fixture(visualText = "Fill the " + KETTLE + " for ") {
     productionTags: [{ id: "t1", cat: "prop", name: "Kettle", owner: "", notes: "", status: "needed" }],
     rows: [{ id: "r1", visualText, audioText: "Say hi.", status: "todo" }]
   }));
-  undoOwner().flush();
+  soloUndo.flush();
   const cell = document.querySelector("#rows .visual-cell .cell-editable");
   caretAtEnd(cell);
   return cell;
@@ -82,17 +82,17 @@ test("typing @ opens the People list, and Tab turns the pick into a chip that ow
   assert.deepEqual(options(), [["Sam", "true"], ["Sandy", "false"]]);
   type(cell, "sa");
   assert.deepEqual(options(), [["Sam", "true"], ["Sandy", "false"], ["sa", "false"]]);
-  undoOwner().flush();
-  const steps = undoOwner().sizes().undo;
+  soloUndo.flush();
+  const steps = soloUndo.sizes().undo;
   assert.equal(key(cell, "Tab").defaultPrevented, true);
   assert.equal(currentWhoList().isOpen(), false);
   assert.match(currentDocument().rows[0].visualText, /for <span class="who-anchor" data-who="Sam" contenteditable="false">@Sam<\/span>$/);
   assert.equal(owner(), "pSam");
-  assert.equal(undoOwner().sizes().undo, steps + 1);
-  undoOwner().undo();
+  assert.equal(soloUndo.sizes().undo, steps + 1);
+  soloUndo.undo();
   assert.match(currentDocument().rows[0].visualText, /for @sa$/);
   assert.equal(owner(), "", "one undo takes back the chip and the owner together");
-  undoOwner().redo();
+  soloUndo.redo();
   assert.equal(owner(), "pSam");
 });
 
@@ -114,7 +114,7 @@ test("a name not in People yet is added when its chip is made", () => {
   const robin = currentDocument().people.find((p) => p.name === "Robin");
   assert.ok(robin);
   assert.equal(owner(), robin.id);
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(currentDocument().people.some((p) => p.name === "Robin"), false);
 });
 
@@ -154,9 +154,14 @@ test("deleting the chip clears the owner it set, and one undo brings both back",
   type(cell, "@Sam");
   key(cell, "Tab");
   assert.equal(owner(), "pSam");
-  cell.querySelector(".who-anchor").remove();
-  cell.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+  caretAtEnd(cell);
+  const remove = new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "deleteContentBackward" });
+  const range = document.createRange();
+  range.selectNode(cell.querySelector(".who-anchor"));
+  remove.getTargetRanges = () => [range];
+  assert.equal(cell.dispatchEvent(remove), false);
+  soloUndo.flush();
   assert.equal(owner(), "");
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(owner(), "pSam");
 });

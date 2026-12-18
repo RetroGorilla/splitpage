@@ -135,6 +135,7 @@ export interface PlainTagPorts {
   readonly sharedCommands: SharedCommandGuard;
   readonly shared: () => boolean;
   readonly openShared: (cellEl: HTMLElement) => boolean;
+  readonly nativeChange?: () => boolean;
   readonly changeShared: (cellEl: HTMLElement, change: SharedTagChange) => SharedTagChangeResult;
   readonly labels: TagSelectionLabels;
   readonly occurrence: {

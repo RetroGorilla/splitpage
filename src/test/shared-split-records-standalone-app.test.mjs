@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../bootstrap/document-ports.ts";

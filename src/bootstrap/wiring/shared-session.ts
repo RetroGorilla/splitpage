@@ -72,9 +72,13 @@ interface Running {
 
 export interface SharedEditorBackend {
   readonly importRows?: (command: Command, capability: CapabilityPort) => CommandOutcome;
+  readonly setTitle?: (command: Command, capability: CapabilityPort) => CommandOutcome;
+  readonly tagCell?: (command: Command) => CommandOutcome;
+  readonly renameTag?: (command: Command, capability: CapabilityPort) => CommandOutcome;
   readonly stampStandalone?: (task: Stamp) => CommandOutcome;
   readonly setFileTitle?: (naming: FileTitleChange) => boolean;
   readonly relinkVideoPaths?: (links: readonly BundledPathLink[]) => "applied" | "unchanged" | "refused";
+  readonly fillGallery?: (change: (draft: ValidatedDocument) => boolean) => boolean;
   readonly clearUndo?: () => void;
   readonly replica: ReplicaPort;
   readonly undo: (admission: Pick<SharedDocumentSession, "admit">) => SharedUndoRoute;

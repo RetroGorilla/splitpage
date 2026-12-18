@@ -504,8 +504,13 @@ function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) =>
     made.dispose();
     throw new Error("A shared owner is adopted before it is hydrated, so the app hears its first document");
   }
+  let hydrating = kind === "standalone" && options?.replacementKind === "document";
   made.subscribe(({ kind: changeKind, changes }) => {
     now.numbering.changed(changes);
+    if (hydrating) {
+      hydrating = false;
+      announceReplaced(options?.replacementKind ?? "session");
+    }
     // why: the presence publisher must see the old selection before view listeners restore focus.
     if (kind === "shared" && changes.rowsRemoved.length && changeKind === "remote" && made.isPeerProjection()) {
       for (const listener of beatRemovalListeners) listener(changes.rowsRemoved);
@@ -525,7 +530,7 @@ function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) =>
   const restore = swapBack(now, previous, previousCapability, previousLifetime, made);
   if (options?.replacementKind === "document") now.standaloneCapability = nextCapability;
   if (!options?.reload) now.documentLifetime = {};
-  announceReplaced(options?.replacementKind ?? "session");
+  if (!hydrating) announceReplaced(options?.replacementKind ?? "session");
   return {
     commit: () => { if (now.current.session === made) old.dispose(); },
     restore: () => {

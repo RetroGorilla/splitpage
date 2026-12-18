@@ -4,6 +4,7 @@ import { registryEntryOf } from "../../core/production/records.ts";
 import { deleteRange, insertCell, sliceCell } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { namedTagId, normalizeCell, projection, withTagStack } from "../../core/text/runs.ts";
+import { domToPos } from "../common/cell-dom.ts";
 import { ZWSP_RE } from "./plain-tag-text.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
 import { clipboardContent, clipboardEndsInBlock, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
@@ -57,6 +58,7 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
   const index = doc.rows.findIndex(row => row.id === rowId);
   const row = doc.rows[index];
   if (!row) return null;
+  const offset = domToPos(cell, tag, 0);
   const original = row[field];
   const before = ports.text.fromHtml(tag.innerHTML);
   const key = tagKey(cat, name);
@@ -90,7 +92,7 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
       notices.show(edit.refused === "long" ? "That is too long to be a tag's name." : "Give the label a name first.", "warn");
       return;
     }
-    const occurrence = { rowId, field, ordinal, before, edited: inner, original: original ?? "" } as const;
+    const occurrence = { rowId, field, ordinal, ...(offset !== null && { offset }), before, edited: inner, original: original ?? "" } as const;
     if (edit.name) {
       const taken = registryEntryOf(current, cat, edit.name);
       if (taken && taken !== entry) {
@@ -104,7 +106,7 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
     if (kept) {
       if (kept.changed) {
         ports.undo.breakCoalescing();
-        repaint();
+        if (ports.shared?.() || isRuledTagCategory(cat)) repaint();
       }
       return;
     }
@@ -118,6 +120,7 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
   };
 
   return {
+    live: !ports.shared?.() && !isRuledTagCategory(cat),
     onChange: session.subscribe,
     changedHtml(): string | null | undefined {
       const current = ports.document.current();

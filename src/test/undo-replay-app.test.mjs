@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import { getEditorName } from "../bootstrap/wiring/preferences-owner.ts";
 import { bootApp, closeApp, rewireRunningApp } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";
