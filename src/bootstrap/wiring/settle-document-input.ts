@@ -28,5 +28,6 @@ export function settleBeforeHandoff(): void {
     if (refused) throw new Error(refused);
     return;
   }
-  settleBeforeCapture();
+  if (writerControls()?.writerFlowControl()?.settle?.() === false) throw new Error("The Writer could not settle");
+  undoOwner().flush();
 }

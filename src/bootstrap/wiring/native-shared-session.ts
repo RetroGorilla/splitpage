@@ -60,17 +60,27 @@ export function nativePublication() {
 
 type NativeEditorMode ="shared" | "standalone";
 
-export function openNativeEditor(ports: SharedSwitchPorts, source: ValidatedDocument, failedClose: () => boolean, stored?: Uint8Array,
-  mode: NativeEditorMode = "shared") {
+export function openNativeStandaloneEditor(ports: SharedSwitchPorts, source: ValidatedDocument, failedClose: () => boolean) {
   const actor = ports.editor(), at = new Date(ports.now()).toISOString();
   const options = { actor, sanitize: sanitizeHtml, noticeJournal: true as const };
   let writes: Format4StandaloneWrites | undefined;
+  const native = openFormat4LiveSession({
+    kind: "document", document: source, conversion: { cells: scriptCellOf, creation: source.docId, at, by: actor }
+  }, options, value => { writes = value; });
+  try {
+    return bindNativeEditor(ports, native, failedClose, actor, "standalone", writes);
+  } catch (error) { native.close(); throw error; }
+}
+
+export function openNativeEditor(ports: SharedSwitchPorts, source: ValidatedDocument, failedClose: () => boolean, stored?: Uint8Array) {
+  const actor = ports.editor(), at = new Date(ports.now()).toISOString();
+  const options = { actor, sanitize: sanitizeHtml, noticeJournal: true as const };
   const native = stored ? openNativeSession({ kind: "stored-script", state: stored }, options) : openFormat4LiveSession({
     kind: "document", document: source, conversion: { cells: scriptCellOf, creation: source.docId, at, by: actor }
-  }, options, mode === "standalone" ? value => { writes = value; } : undefined);
+  }, options);
   try {
     if (stored && !native.isStoredScript()) throw new Error("The stored state does not hold a well-formed native script");
-    return bindNativeEditor(ports, native, failedClose, actor, mode, writes);
+    return bindNativeEditor(ports, native, failedClose, actor, "shared");
   } catch (error) { native.close(); throw error; }
 }
 

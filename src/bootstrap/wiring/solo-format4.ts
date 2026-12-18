@@ -1,7 +1,7 @@
 import type { AbsorbedKind } from "../../application/session/document-session.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { CapabilityPort } from "../../application/session/ports.ts";
-import { openNativeEditor } from "./native-shared-session.ts";
+import { openNativeStandaloneEditor } from "./native-shared-session.ts";
 import { createProjectedStandaloneSession } from "../../application/session/shared-session.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { migrateRows } from "../document-ports.ts";
@@ -57,7 +57,7 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
   let rollback: (() => void) | undefined, close: (() => void) | undefined, committed = false;
   try {
     const ports = soloFormat4Ports(doc.docId, capability);
-    const { backend } = openNativeEditor(ports, doc, () => false, undefined, "standalone");
+    const { backend } = openNativeStandaloneEditor(ports, doc, () => false);
     const made: { session: SharedDocumentSession | null } = { session: null };
     let bound = false, disposed = false;
     const stops: (() => void)[] = [];
