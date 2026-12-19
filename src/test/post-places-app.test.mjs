@@ -11,7 +11,9 @@ import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { openingStatus } from "../bootstrap/wiring/ports/transitions.ts";
-import { closeWorkspace, openWorkspace } from "../bootstrap/wiring/ports/workspace.ts";
+import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
+import { tagKey } from "../core/document/tags.ts";
+import { openProductionPanel } from "../features/tags/panels.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -131,6 +133,27 @@ for (const mode of ["solo", "shared"]) {
     need('#workspace [data-act="remove"]').click();
     await shows("beats", ["A.2", "A.3", "Not in script"]);
     assert.equal(currentDocument().rows[0].visualText, "a rapid zoom here");
+  });
+
+  test(`${mode}: a beat with its own details opens from the side panel and shows no stored key anywhere`, { timeout: 20000 }, async t => {
+    await start(t);
+    click(1, "[data-status-key]");
+    await shows("status", ["Needed", "Sourcing", "Needed", "Needed"]);
+    const item = currentDocument().productionTags.find(tag => tag.name.includes(" ~"));
+    assert.ok(item, "the second beat has its own item");
+    openWorkspaceInspector(tagKey("vfx", item.name));
+    assert.match(need("#workspace .tag-insp").textContent, /A\.2/);
+    closeWorkspace();
+    openProductionPanel();
+    need('#production-panel [data-group="cat"]').click();
+    const listed = [...document.querySelectorAll("#production-list .tag-entity-name")].map(name => name.textContent);
+    assert.deepEqual(listed.filter(name => name === "rapid zoom").length, 2, "two items, both named by their words");
+    const key = item.name.split(" ~")[1];
+    for (const group of ["cat", "scene", "person", "shoot", "prep"]) {
+      need(`#production-panel [data-group="${group}"]`).click();
+      const spoken = [...document.querySelectorAll("*")].flatMap(node => ["title", "aria-label", "placeholder"].map(name => node.getAttribute(name) ?? ""));
+      assert.equal((document.body.textContent + spoken.join(" ")).includes(key), false, group);
+    }
   });
 
   test(`${mode}: editing the tagged words in the script changes that row and keeps its status`, { timeout: 20000 }, async t => {

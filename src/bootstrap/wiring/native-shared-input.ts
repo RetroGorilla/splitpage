@@ -21,7 +21,7 @@ import { cueShortcutRange } from "../../core/text/cues.ts";
 import { breakLine, deleteRange, firstReplacementMarks, markThroughout, replaceText, sliceCell, typingMarks } from "../../core/text/edits.ts";
 import { cellLength, cleanText, holdsMedia, projection, sameCell, tagNameOf, tagStack } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
-import { isRuledTagCategory } from "../../core/document/tags.ts";
+import { isRuledTagCategory, isTagPlaceName } from "../../core/document/tags.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { ProductionIndexOwner } from "../../core/production/index.ts";
 import { tagCategory } from "../../core/production/looks.ts";
@@ -1817,7 +1817,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     };
     const viewedEntries = productionOwner().entries as (doc: ReturnType<typeof documentReader.current>) => ReturnType<ProductionIndexOwner["entries"]>;
     const handle = openTagField(document, {
-      items: () => viewedEntries(documentReader.current()).map(entry => ({ cat: entry.cat.id, name: entry.name, mentions: entry.mentions.length })),
+      items: () => viewedEntries(documentReader.current()).filter(entry => !isTagPlaceName(entry.name)).map(entry => ({ cat: entry.cat.id, name: entry.name, mentions: entry.mentions.length })),
       apply,
       close: restoreSelection => { if (tagField?.handle === handle) closeTagField(restoreSelection); },
       memory: tagPickMemory(),

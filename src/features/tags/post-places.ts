@@ -1,21 +1,19 @@
 import { tagPlaceWords } from "../../core/document/tags.ts";
-import type { TagCategoryId } from "../../core/document/tags.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
-import { productionPlaces, trackPlaces } from "../../core/production/places.ts";
+import { PLACE_CATEGORIES, isPlaceCategory, productionPlaces, trackPlaces } from "../../core/production/places.ts";
 import type { TrackedPlaces } from "../../core/production/places.ts";
 import type { TagSheetPorts, TagSheetWriters } from "./ports.ts";
 import { POST_CATEGORIES, sheetEntries } from "./sheet-table.ts";
 
-export const PLACE_CATEGORIES: readonly TagCategoryId[] = Object.freeze(["vfx"]);
-
 export interface PostPlaces {
   readonly entries: () => readonly PresentedProductionEntry[];
   readonly writers: TagSheetWriters;
+  readonly idOf: (key: string) => string | null;
   readonly forget: () => void;
 }
 
 export function isPlaceEntry(item: PresentedProductionEntry): boolean {
-  return PLACE_CATEGORIES.includes(item.cat.id);
+  return isPlaceCategory(item.cat.id);
 }
 
 export function createPostPlaces(ports: Pick<TagSheetPorts, "document" | "production" | "text" | "writers">): PostPlaces {
@@ -47,6 +45,11 @@ export function createPostPlaces(ports: Pick<TagSheetPorts, "document" | "produc
   const { writers } = ports;
   return Object.freeze({
     entries,
+    idOf: (key: string) => {
+      entries();
+      for (const [id, current] of keys) if (current === key) return id;
+      return null;
+    },
     forget: () => { tracked = null; read = null; },
     writers: Object.freeze({
       ...writers,

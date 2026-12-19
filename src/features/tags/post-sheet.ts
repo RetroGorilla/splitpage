@@ -110,6 +110,7 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
       label: spec.label,
       count: () => pool().length,
       supportsSelect: true,
+      itemId: places.idOf,
       render(host, ctx) {
         lastCtx = ctx;
         const doc = ports.document.current();

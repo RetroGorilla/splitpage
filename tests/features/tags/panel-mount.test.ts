@@ -163,6 +163,16 @@ test("renaming a prop says how many mentions it rewrote; a sound says nothing ab
   } finally { sound.mounted.dispose(); }
 });
 
+test("saving the shown words of an effect unchanged renames nothing and does not merge it into a namesake", () => {
+  const h = renameFixture([[{ text: "plain", marks: {} }]], [{ cat: "vfx", name: "zoom ~abcdefgh1" }, { cat: "vfx", name: "zoom" }]);
+  try {
+    const key = h.keyOf("vfx", "zoom ~abcdefgh1");
+    assert.equal(saveTagRename(key, "zoom"), key);
+    assert.deepEqual(h.shown().filter(([message]) => /Renamed|Merged|abcdefgh1/.test(String(message))), []);
+    assert.deepEqual(h.doc.productionTags.map(t => t?.name), ["zoom ~abcdefgh1", "zoom"]);
+  } finally { h.mounted.dispose(); }
+});
+
 test("a rename that would drop an inner label is refused with a notice naming it, and the typed name is kept", () => {
   const h = renameFixture([[tagged("location", "Maya's kitchen", "Maya", "t:cast:Maya"), tagged("location", "Maya's kitchen", "'s kitchen")]],
     [{ cat: "location", name: "Maya's kitchen" }, { cat: "cast", name: "Maya" }]);

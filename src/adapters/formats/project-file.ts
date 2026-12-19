@@ -7,7 +7,8 @@ import { cloneState } from "../../core/document/clone.ts";
 import { normalizeDocumentTitle } from "../../core/document/file-title.ts";
 import { docIdEmbeddedIn } from "../../core/document/ids.ts";
 import { canonicalSourceJson } from "../../core/document/load-ids.ts";
-import { legacyMdToHtml, safeImageSrc } from "../../core/document/text-policy.ts";
+import { tagPlaceWords } from "../../core/document/tags.ts";
+import { escapeHtml, legacyMdToHtml, safeImageSrc } from "../../core/document/text-policy.ts";
 import { isDocumentObject } from "../../core/migrate.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { inlineStateImages, internDataUrl, missingInlineImages, queuePersist, rowImageDataUrl } from "../storage/02c-blobs.ts";
@@ -141,23 +142,24 @@ function markdownHeadingTitle(text: string): string | null {
   return heading ? (heading[1] ?? "").trim() : null;
 }
 
-function markdownCellToHtml(s: ValidatedDocument, md: unknown, services: ProjectFileServices): string {
+function markdownCellToHtml(s: ValidatedDocument, md: unknown, was: string, services: ProjectFileServices): string {
   let html = services.sanitizeHtml(legacyMdToHtml(String(md == null ? "" : md).replace(/\u00A0/g, " ")));
-  const names = (s.productionTags || []).slice().sort(function (a, b) {
-    return String((b as DocumentTag).name || "").length - String((a as DocumentTag).name || "").length;
+  const names = (s.productionTags || []).map(function (t) {
+    const tag = t as DocumentTag, name = String(tag.name || "").trim(), words = tagPlaceWords(name);
+    return { cat: tag.cat, name, words, held: was.includes('data-tag-name="' + escapeHtml(name) + '"') };
   });
-  names.forEach(function (t) {
-    const tag = t as DocumentTag;
-    const name = String(tag.name || "").trim();
+  // why: several beats' effects can share their words, so a cell keeps the one it already had
+  names.sort(function (a, b) { return b.words.length - a.words.length || Number(b.held) - Number(a.held); });
+  names.forEach(function ({ cat, name, words }) {
     if (!name) return;
-    const res = services.tagFieldOccurrences(html, name, tag.cat, name, false);
+    const res = services.tagFieldOccurrences(html, words, cat, name, false);
     if (res.hits) html = res.html;
   });
   return services.sanitizeHtml(html);
 }
 
-function markdownAudioCellToHtml(s: ValidatedDocument, md: unknown, services: ProjectFileServices): string {
-  return audioDirectionsHtml(markdownCellToHtml(s, md, services));
+function markdownAudioCellToHtml(s: ValidatedDocument, md: unknown, was: string, services: ProjectFileServices): string {
+  return audioDirectionsHtml(markdownCellToHtml(s, md, was, services));
 }
 
 function applyMarkdownVisualCell(s: ValidatedDocument, row: DocumentRow, md: unknown, services: ProjectFileServices): void {
@@ -174,7 +176,7 @@ function applyMarkdownVisualCell(s: ValidatedDocument, row: DocumentRow, md: unk
     if (!rec || rec.sha256 !== was) delete row["imageAnnotation"];
   }
   if (m) text = text.slice(m[0].length);
-  row.visualText = markdownCellToHtml(s, text, services);
+  row.visualText = markdownCellToHtml(s, text, row.visualText ?? "", services);
 }
 
 interface OldRowComparison {
@@ -336,7 +338,7 @@ function rowsFromMarkdownTable(s: ValidatedDocument, table: readonly MarkdownTab
       applyMarkdownVisualCell(s, row, cells.visualText, services);
     }
     if (edits.audio) {
-      row.audioText = markdownAudioCellToHtml(s, cells.audioText, services);
+      row.audioText = markdownAudioCellToHtml(s, cells.audioText, row.audioText ?? "", services);
     }
     return row;
   });

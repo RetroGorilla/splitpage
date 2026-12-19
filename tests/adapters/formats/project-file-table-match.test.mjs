@@ -686,3 +686,16 @@ test("seeded duplicate-heavy edits never cross alignment gaps or reverse identic
     }
   }
 });
+
+test("editing a saved table's cell keeps each beat's own effect on its words", { timeout: 10000 }, async () => {
+  const label = name => `<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="${name}">zoom</span>`;
+  const names = ["zoom ~abcdefgh1", "zoom ~abcdefgh2", "zoom"];
+  const source = migrateRows({ schema: 2, title: "Effects",
+    rows: names.map((name, i) => ({ id: "r" + i, visualText: "Start " + label(name), audioText: "Line " + i, status: "todo" })),
+    productionTags: names.map((name, i) => ({ id: "t_" + i, cat: "vfx", name, status: ["have", "sourcing", "needed"][i] })) });
+  const parts = splitTableDoc(buildMarkdownProject(exportDocumentOf(source)));
+  assert.equal(parts.rows.join("\n").includes("abcdefgh"), false, "the table shows words only");
+  const doc = await applyMarkdownProject(parseMarkdownProject(joinTableDoc(parts, parts.rows.map(row => row.replace("Start", "Open on")))), {}, acceptTableServices());
+  assert.deepEqual(doc.rows.map(row => /data-tag-name="([^"]+)"/.exec(row.visualText)?.[1]), names);
+  assert.ok(doc.rows.every(row => row.visualText.startsWith("Open on ")));
+});

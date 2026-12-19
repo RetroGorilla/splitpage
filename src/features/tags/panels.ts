@@ -6,9 +6,8 @@ import type { TagPanelPorts } from "./ports.ts";
 import type { RemoveTagPorts, RenameTagPorts } from "../../application/commands/production-actions.ts";
 import type { TagChange, OwnerChoice } from "../../application/commands/production-records.ts";
 import type { RegistryEditor, SharedTagRenameRun, TagPlaceRef } from "../../application/commands/registry-editor.ts";
-import { productionPlaces } from "../../core/production/places.ts";
+import { PLACE_CATEGORIES, isPlaceCategory, productionPlaces, shownTagName } from "../../core/production/places.ts";
 import type { ProductionPlace } from "../../core/production/places.ts";
-import { PLACE_CATEGORIES } from "./post-places.ts";
 import type { DeepReadonly, DocumentView } from "../../application/session/document-session.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
 import type { TagCategoryLook } from "../../core/production/looks.ts";
@@ -31,7 +30,7 @@ type PanelNullableArgs<A extends readonly unknown[], K extends keyof A> = { [P i
 type PanelNullableCall<F extends (...args: never[]) => unknown, K extends keyof Parameters<F>> =
   (...args: PanelNullableArgs<Parameters<F>, K>) => ReturnType<F>;
 import { tagStatusLampHtml } from "../common/tag-status.ts";
-import { nextTagStatus, normalizeTagName, tagKey, tagPlaceName, tagPlaceWords } from "../../core/document/tags.ts";
+import { nextTagStatus, normalizeTagName, tagKey, tagPlaceName } from "../../core/document/tags.ts";
 import { formatDuration, rowSeconds } from "../../core/production/timing.ts";
 import { ROW_STATUSES, rowStatus, TAG_CATEGORIES, TAG_STATUSES, groupTagsByCategory, tagStatus } from "../../core/production/looks.ts";
 import { cssAttr } from "../common/dom.ts";
@@ -329,6 +328,14 @@ function iconHtml(id: string, cls?: string) {
   return '<svg' + (cls ? ' class="' + cls + '"' : '') + ' aria-hidden="true" focusable="false"><use href="#' + id + '"/></svg>';
 }
 
+function shownName(item: PresentedProductionEntry): string {
+  return shownTagName(item.cat.id, item);
+}
+
+function namedInScript(item: PresentedProductionEntry): boolean {
+  return isPlaceCategory(item.cat.id) && item.mentions.length > 0;
+}
+
 function untaggedMentionCount(item: PresentedProductionEntry) {
   if (!(ports as TagPanelPorts).document.current() || !item.name) return 0;
   const native = (ports as TagPanelPorts).shared.native?.();
@@ -337,11 +344,11 @@ function untaggedMentionCount(item: PresentedProductionEntry) {
 }
 
 function untaggedMentionsHtml(item: PresentedProductionEntry) {
-  const n = untaggedMentionCount(item);
+  const n = namedInScript(item) ? 0 : untaggedMentionCount(item);
   if (!n) return "";
   return '<dt>Untagged</dt><dd class="tag-untagged-dd">' +
     '<button type="button" class="btn-outline is-small" data-action="tag-all-mentions" data-key="' +
-      escapeHtml(item.key) + '" title="Tag every plain-text mention of ' + escapeHtml(item.name) +
+      escapeHtml(item.key) + '" title="Tag every plain-text mention of ' + escapeHtml(shownName(item)) +
       ' in the Visual column">Tag all ' + n + ' mention' + (n === 1 ? '' : 's') + '</button></dd>';
 }
 
@@ -354,11 +361,11 @@ export function tagAllMentions(key: string | null) {
   const hits = native ? native.tagMentions(tagRef(item)) : tagAllMentionsAlone(item);
   if (hits.run.held) return;
   if (!hits.hits) {
-    (ports as TagPanelPorts).notices.show("No untagged mentions of " + item.name + " left.", "warn");
+    (ports as TagPanelPorts).notices.show("No untagged mentions of " + shownName(item) + " left.", "warn");
     return;
   }
   (ports as TagPanelPorts).undo.breakCoalescing();
-  (ports as TagPanelPorts).notices.show("Tagged " + hits.hits + " mention" + (hits.hits === 1 ? "" : "s") + " of " + item.name, "ok");
+  (ports as TagPanelPorts).notices.show("Tagged " + hits.hits + " mention" + (hits.hits === 1 ? "" : "s") + " of " + shownName(item), "ok");
 }
 
 function tagAllMentionsAlone(item: PresentedProductionEntry): { readonly run: RecordCommandRun; readonly hits: number } {
@@ -380,7 +387,7 @@ function unmergedTagEditsHtml(item: PresentedProductionEntry): string {
 function tagEntityDetailHtml(item: PresentedProductionEntry, renaming: boolean, gear: boolean, detailId: string, prep = false, idKey = item.key) {
   if (sharedRegistryLife() && typed().draft("tag-rename-input", item.id ?? "") !== null) renaming = true;
   const k = escapeHtml(item.key);
-  const name = escapeHtml(item.name);
+  const name = escapeHtml(shownName(item)), renames = !gear && !namedInScript(item);
   const st = tagStatus(item.status) || (TAG_STATUSES[0] as PanelTagStatus);
   const ownerId = tagFieldId("owner", gear, idKey);
   const notesId = tagFieldId("notes", gear, idKey);
@@ -434,10 +441,10 @@ function tagEntityDetailHtml(item: PresentedProductionEntry, renaming: boolean, 
     '<div class="tag-menu-wrap tag-more">' +
       '<button type="button" class="tag-more-btn tag-menu-btn' + (gear ? ' tag-icon-btn' : ' btn-outline is-small is-icon') +
         '" aria-haspopup="menu" aria-expanded="false" title="More" aria-label="' +
-        escapeHtml("More actions for " + item.name + ": " + (gear ? "" : "Rename, ") +
+        escapeHtml("More actions for " + shownName(item) + ": " + (renames ? "Rename, " : "") +
           (item.orphaned ? "Delete from list" : "Remove label")) + '">' + iconHtml("i-more") + '</button>' +
-      '<div class="tag-menu" role="menu" aria-label="' + escapeHtml("Actions for " + item.name) + '" hidden>' +
-        (gear ? '' :
+      '<div class="tag-menu" role="menu" aria-label="' + escapeHtml("Actions for " + shownName(item)) + '" hidden>' +
+        (!renames ? '' :
           '<button type="button" role="menuitem" class="tag-menu-item" data-action="tag-rename" data-key="' + k + '">' +
             iconHtml("i-pen") + '<span class="tag-menu-label">Rename</span></button>') +
         (item.orphaned
@@ -516,7 +523,7 @@ function tagEntityHtml(item: PresentedProductionEntry, opts?: { gear?: boolean; 
       '<button type="button" class="tag-entity-head" data-action="tag-expand" data-key="' + k +
         '" aria-expanded="' + (expanded ? 'true' : 'false') + '"' +
         (expanded ? ' aria-controls="' + detailId + '"' : '') + '>' +
-        (opts.dot ? dot : '') + '<span class="tag-entity-name">' + escapeHtml(item.name) + '</span>' +
+        (opts.dot ? dot : '') + '<span class="tag-entity-name">' + escapeHtml(shownName(item)) + '</span>' +
       '</button>' +
       statusCellHtml(item) +
       '<span class="tag-scenes">' +
@@ -563,7 +570,7 @@ function renderProductionByBeat(all: readonly PresentedProductionEntry[]) {
         items.map(function (item) {
           return '<li class="tag-pill" style="--dot:' + item.cat.color + '">' +
             '<span class="tag-cat-dot" data-tag-cat="' + item.cat.id + '" aria-hidden="true"></span>' +
-            escapeHtml(item.name) + '</li>';
+            escapeHtml(shownName(item)) + '</li>';
         }).join("") +
       '</ul>' +
     '</section>';
@@ -679,7 +686,7 @@ function renderProductionByShoot(entries?: readonly PresentedProductionEntry[]) 
                 const nst = tagStatus(item.status) || (TAG_STATUSES[0] as PanelTagStatus);
                 return '<li class="shoot-need" style="--dot:' + item.cat.color + '">' +
                   '<span class="tag-cat-dot" data-tag-cat="' + item.cat.id + '" aria-hidden="true"></span>' +
-                  '<span class="shoot-need-name">' + escapeHtml(item.name) + '</span>' +
+                  '<span class="shoot-need-name">' + escapeHtml(shownName(item)) + '</span>' +
                   '<span class="shoot-need-status">' + tagStatusLampHtml(nst.id) + escapeHtml(nst.label) + '</span>' +
                   ownerCellHtml(owner) +
                 '</li>';
@@ -729,7 +736,7 @@ function tagUnsavedLabel(draft: TypedDraft): string {
   const what = TAG_UNSAVED_WHAT[draft.box] ?? "text";
   if (!draft.record) return "Unsaved " + what;
   const target = targetByRecord(draft.record);
-  if (target) return (target.place?.text ?? tagPlaceWords(target.item.name)) + ": unsaved " + what;
+  if (target) return (target.place?.text ?? shownName(target.item)) + ": unsaved " + what;
   return draft.record ? "The item was removed, so its " + what + " was not saved" : "The selected items were removed, so the " + what + " was not saved";
 }
 
@@ -1203,7 +1210,7 @@ export function removeTagLabel(key: string | null): void {
   const n = native ? removeLabelsShared(native, item) : removeTag(item.cat.id, item.name, tagEditPorts as RemoveTagPorts);
   if (n === null) return;
   (ports as TagPanelPorts).undo.breakCoalescing();
-  (ports as TagPanelPorts).notices.show("Removed " + item.name + " from " + n + " mention" + (n === 1 ? "" : "s"), "ok");
+  (ports as TagPanelPorts).notices.show("Removed " + shownName(item) + " from " + n + " mention" + (n === 1 ? "" : "s"), "ok");
 }
 
 function removeLabelsShared(native: RegistryEditor, item: PresentedProductionEntry): number | null {
@@ -1218,7 +1225,7 @@ export function deleteTagFromList(key: string | null): void {
   const item = findTagByKey(key);
   if (!item) return;
   if (removeTags([item], false, shared => deleteTagsCommand([{ cat: item.cat.id, name: item.name, unlabel: false }], function () { return []; }, (ports as TagPanelPorts).edits.stamps, shared)).held) return;
-  (ports as TagPanelPorts).notices.show("Deleted " + item.name + " from the production list", "ok");
+  (ports as TagPanelPorts).notices.show("Deleted " + shownName(item) + " from the production list", "ok");
 }
 
 export function armRemoveTag(btn: Element, key: string | null) {
@@ -1660,7 +1667,9 @@ function renameOnce(key: string | null, renamed: string, quiet: boolean): { read
   }
   const p = ports as TagPanelPorts;
   const previousExpanded = p.view.tagExpandedKey();
-  const clean = cappedText(renamed, 80);
+  const typedName = cappedText(renamed, 80);
+  // why: a hidden key shows only its words, and saving them unchanged must not merge the item into a namesake
+  const clean = typedName === shownName(item) ? item.name : typedName;
   const nextKey = clean ? tagKey(item.cat.id, clean) : key;
   if (previousExpanded === key) p.view.setTagExpanded(nextKey);
   const prep = p.view.prep();
@@ -1670,7 +1679,7 @@ function renameOnce(key: string | null, renamed: string, quiet: boolean): { read
   const renaming = (ports as TagPanelPorts).view.tagRenamingKey();
   const shared = sharedRegistryLife() !== null;
   if (!shared) (ports as TagPanelPorts).view.setTagRenaming(null);
-  const { wrote, changed } = runTagRename(item, clean, renamed, quiet);
+  const { wrote, changed } = runTagRename(item, clean, clean === typedName ? renamed : clean, quiet);
   const held = isHeld(wrote);
   if (held) p.view.setTagRenaming(quiet ? renaming : key);
   else if (shared) p.view.setTagRenaming(null);

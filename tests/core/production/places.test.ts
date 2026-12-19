@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import { dom } from "../../../src/test/_dom.mjs";
 import { migrateRows } from "../../../src/bootstrap/document-ports.ts";
 import { text } from "../../../src/bootstrap/wiring/ports/text.ts";
-import { productionPlaces, trackPlaces } from "../../../src/core/production/places.ts";
+import { placeRows, productionPlaces, shownTagName, trackPlaces } from "../../../src/core/production/places.ts";
 import { deriveProductionIndex } from "../../../src/core/production/tags.ts";
 
 after(() => { dom.window.close(); });
@@ -80,4 +80,25 @@ test("when one of several like-named places in a cell goes, no remaining row tak
   const [first = [], after = []] = follow(
     { A: cell(["zoom", "one"], ["zoom", "two"], ["zoom", "three"]) }, { A: cell(["zoom", "two"], ["zoom", "three"]) });
   assert.equal(after.some(id => first.includes(id)), false);
+});
+
+test("a list by place gives each repeat its own row in script order, and one item's shown name is its words, never its key", () => {
+  const mention = (rowId: string, rowIndex: number, field: string, text: string) => ({ rowId, rowIndex, field, text });
+  const zoom = { key: "vfx zoom", name: "zoom", mentions: [mention("A", 0, "audioText", "zoom in"), mention("C", 2, "visualText", "zoom out"), mention("C", 2, "visualText", "zoom")] };
+  const split = { key: "vfx rapi ~abcdefgh1", name: "rapi ~abcdefgh1", mentions: [mention("A", 0, "visualText", "rapid flips")] };
+  const spare = { key: "vfx lut ~abcdefgh2", name: "LUT ~abcdefgh2", mentions: [] };
+  const rows = placeRows([zoom, spare, split]);
+  assert.deepEqual(rows.map(row => [row.name, row.mentions.map(({ rowId }) => rowId)]),
+    [["rapid flips", ["A"]], ["zoom in", ["A"]], ["zoom out", ["C"]], ["zoom", ["C"]], ["LUT", []]]);
+  assert.equal(new Set(rows.map(row => row.key)).size, rows.length);
+  assert.deepEqual([shownTagName("vfx", split), shownTagName("vfx", spare), shownTagName("prop", { name: "Mug", mentions: [mention("A", 0, "visualText", "mug")] })],
+    ["rapid flips", "LUT", "Mug"]);
+});
+
+test("a list by place and the Post places agree on every key", () => {
+  const zoom = tag("vfx", "zoom", "zoom in");
+  const rows = [{ id: "A", audioText: zoom, visualText: zoom + " and " + zoom }, { id: "B", audioText: "", visualText: tag("vfx", "flare", "lens flare") }];
+  const places = read(rows, []).placed;
+  const items = [...new Map(places.map(place => [place.item.key, place.item])).values()];
+  assert.deepEqual(placeRows(items).map(row => row.key).sort(), places.map(place => place.key).sort());
 });

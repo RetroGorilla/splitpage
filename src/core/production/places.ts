@@ -1,9 +1,40 @@
-import { registryKey, tagCategoryId } from "../document/tags.ts";
+import { registryKey, tagCategoryId, tagPlaceWords } from "../document/tags.ts";
 import type { TagCategoryId } from "../document/tags.ts";
 import type { ProductionReaders, ProductionRow } from "./ports.ts";
 import { TAG_FIELDS } from "./tags.ts";
 
+export const PLACE_CATEGORIES: readonly TagCategoryId[] = Object.freeze(["vfx"]);
+
 type PlacedItem = { readonly key: string; readonly name: string; readonly mentions: readonly unknown[] };
+type PlacedMention = { readonly rowId: string; readonly rowIndex: number; readonly field: string; readonly text: string };
+type NamedItem = { readonly name: string; readonly mentions: readonly PlacedMention[] };
+
+export function isPlaceCategory(cat: string): boolean {
+  return (PLACE_CATEGORIES as readonly string[]).includes(cat);
+}
+
+export function shownTagName(cat: string, item: NamedItem): string {
+  return isPlaceCategory(cat) ? item.mentions[0]?.text || tagPlaceWords(item.name) : item.name;
+}
+
+function placeKey(itemKey: string, rowId: string, field: string, ordinal: number): string {
+  return JSON.stringify([itemKey, rowId, field, ordinal]);
+}
+
+export function placeRows<T extends NamedItem & { readonly key: string }>(items: readonly T[]): T[] {
+  const placed = items.flatMap(item => {
+    const ordinals = new Map<string, number>();
+    return item.mentions.map(mention => {
+      const cell = JSON.stringify([mention.rowId, mention.field]), ordinal = ordinals.get(cell) ?? 0;
+      ordinals.set(cell, ordinal + 1);
+      const key = item.mentions.length > 1 ? placeKey(item.key, mention.rowId, mention.field, ordinal) : item.key;
+      return { mention, row: { ...item, key, name: mention.text || tagPlaceWords(item.name), mentions: [mention] } };
+    });
+  });
+  const fields: readonly string[] = TAG_FIELDS;
+  placed.sort((a, b) => a.mention.rowIndex - b.mention.rowIndex || fields.indexOf(a.mention.field) - fields.indexOf(b.mention.field));
+  return [...placed.map(({ row }) => row), ...items.filter(item => !item.mentions.length).map(item => ({ ...item, name: tagPlaceWords(item.name) }))];
+}
 
 export type ProductionPlace<T> = {
   readonly key: string;
@@ -83,7 +114,7 @@ export function productionPlaces<T extends PlacedItem>(
         const ordinal = ordinals.get(item.key) ?? 0, repeated = item.mentions.length > 1;
         ordinals.set(item.key, ordinal + 1);
         placed.push({
-          key: repeated ? JSON.stringify([item.key, row.id, field, ordinal]) : item.key,
+          key: repeated ? placeKey(item.key, row.id, field, ordinal) : item.key,
           item, text: found.text || item.name, rowId: row.id, rowIndex, field, ordinal, repeated
         });
       }

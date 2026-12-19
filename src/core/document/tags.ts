@@ -121,6 +121,10 @@ export function tagPlaceWords(name: string): string {
   return name.replace(PLACE_SUFFIX_RE, "");
 }
 
+export function isTagPlaceName(name: string): boolean {
+  return PLACE_SUFFIX_RE.test(name);
+}
+
 export function tagPlaceName(cat: string, name: string, seed: string): string {
   return Array.from(tagPlaceWords(name)).slice(0, PLACE_WORDS_MAX).join("").trimEnd() + " ~" + mintTagId(cat, seed).slice(2);
 }
