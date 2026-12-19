@@ -75,7 +75,7 @@ test("collectTagsFromRows groups mentions by category and name, visual column fi
         { rowId: "r2", rowIndex: 1, field: "audioText", text: "KETTLE" }
       ]
     },
-    { key: "sound whistle", catId: "sound", name: "whistle", mentions: [{ rowId: "r2", rowIndex: 1, field: "visualText", text: "SFX: whistle" }] }
+    { key: "sound whistle", catId: "sound", name: "whistle", mentions: [{ rowId: "r2", rowIndex: 1, field: "visualText", text: "SFX: whistle", cue: true }] }
   ]);
   assert.deepEqual(collectTagsFromRows(null, readers), []);
 });

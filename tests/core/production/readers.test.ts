@@ -43,8 +43,8 @@ test("nested tags retain each occurrence and its complete text", () => {
 
 test("tagsInField adds each cue line as a sound, its name cut at 80 characters", () => {
   assert.deepEqual(readers.tagsInField(CUED), [
-    { catId: "sound", name: "door slam", text: "SFX: door slam" },
-    { catId: "sound", name: "x".repeat(79), text: "Music: " + "x".repeat(79) + " yy" }
+    { catId: "sound", name: "door slam", text: "SFX: door slam", cue: true },
+    { catId: "sound", name: "x".repeat(79), text: "Music: " + "x".repeat(79) + " yy", cue: true }
   ]);
   assert.deepEqual(readers.cueNamesInField(CUED), ["door slam", "x".repeat(79)]);
   assert.deepEqual(readers.cueNamesInField(TAGGED), [], "no cue markup, no cue names");

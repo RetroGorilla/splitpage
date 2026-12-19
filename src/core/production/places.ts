@@ -3,14 +3,19 @@ import type { TagCategoryId } from "../document/tags.ts";
 import type { ProductionReaders, ProductionRow } from "./ports.ts";
 import { TAG_FIELDS } from "./tags.ts";
 
-export const PLACE_CATEGORIES: readonly TagCategoryId[] = Object.freeze(["vfx"]);
+export const PLACE_CATEGORIES: readonly TagCategoryId[] = Object.freeze(["vfx", "sound"]);
 
-type PlacedItem = { readonly key: string; readonly name: string; readonly mentions: readonly unknown[] };
-type PlacedMention = { readonly rowId: string; readonly rowIndex: number; readonly field: string; readonly text: string };
+type PlacedItem = { readonly key: string; readonly name: string; readonly mentions: readonly { readonly cue?: true }[] };
+type PlacedMention = { readonly rowId: string; readonly rowIndex: number; readonly field: string; readonly text: string; readonly cue?: true };
 type NamedItem = { readonly name: string; readonly mentions: readonly PlacedMention[] };
 
 export function isPlaceCategory(cat: string): boolean {
   return (PLACE_CATEGORIES as readonly string[]).includes(cat);
+}
+
+// why: a sound cue line carries no label to hold details of its own, so it stays with its item
+export function isPlacedItem(cat: string, item: { readonly mentions: readonly { readonly cue?: true }[] }): boolean {
+  return isPlaceCategory(cat) && item.mentions.some(mention => !mention.cue);
 }
 
 function shownWords(text: string, name: string): string {
@@ -18,7 +23,7 @@ function shownWords(text: string, name: string): string {
 }
 
 export function shownTagName(cat: string, item: NamedItem): string {
-  return isPlaceCategory(cat) ? shownWords(item.mentions[0]?.text ?? "", item.name) : item.name;
+  return isPlaceCategory(cat) ? shownWords(item.mentions.find(mention => !mention.cue)?.text ?? "", item.name) : item.name;
 }
 
 // why: a held edit must not move to another repeat in the cell, so a repeat's key goes stale when the repeats change
@@ -26,9 +31,16 @@ function placeKey(itemKey: string, rowId: string, field: string, ordinal: number
   return JSON.stringify([itemKey, rowId, field, ...(words.length > 1 ? [ordinal, words.length, words[ordinal]] : [])]);
 }
 
+function unplacedItems<T extends PlacedItem>(items: readonly T[]): T[] {
+  return items.flatMap(item => {
+    const cues = item.mentions.filter(mention => mention.cue);
+    return cues.length || !item.mentions.length ? [cues.length === item.mentions.length ? item : { ...item, mentions: cues }] : [];
+  });
+}
+
 export function placeRows<T extends NamedItem & { readonly key: string }>(items: readonly T[]): T[] {
   const placed = items.flatMap(item => {
-    const cells = grouped(item.mentions, mention => JSON.stringify([mention.rowId, mention.field]));
+    const cells = grouped(item.mentions.filter(mention => !mention.cue), mention => JSON.stringify([mention.rowId, mention.field]));
     return [...cells.values()].flatMap(mentions => {
       const words = mentions.map(mention => shownWords(mention.text, item.name));
       return mentions.map((mention, ordinal) => {
@@ -38,8 +50,10 @@ export function placeRows<T extends NamedItem & { readonly key: string }>(items:
     });
   });
   const fields: readonly string[] = TAG_FIELDS;
-  placed.sort((a, b) => a.mention.rowIndex - b.mention.rowIndex || fields.indexOf(a.mention.field) - fields.indexOf(b.mention.field));
-  return [...placed.map(({ row }) => row), ...items.filter(item => !item.mentions.length).map(item => ({ ...item, name: tagPlaceWords(item.name) }))];
+  const rest = unplacedItems(items).map(item => ({ ...item, name: tagPlaceWords(item.name) }));
+  const rows = [...placed, ...rest.flatMap(row => row.mentions[0] ? [{ mention: row.mentions[0], row }] : [])];
+  rows.sort((a, b) => a.mention.rowIndex - b.mention.rowIndex || fields.indexOf(a.mention.field) - fields.indexOf(b.mention.field));
+  return [...rows.map(({ row }) => row), ...rest.filter(item => !item.mentions.length)];
 }
 
 export type ProductionPlace<T> = {
@@ -142,7 +156,7 @@ export function productionPlaces<T extends PlacedItem>(
     for (const field of TAG_FIELDS) {
       const ordinals = new Map<string, number>();
       const found = readers.tagsInField(row[field]).flatMap(tag => {
-        const cat = tagCategoryId(tag.catId), item = cat && cats.includes(cat) ? byKey.get(registryKey(cat, tag.name)) : undefined;
+        const cat = tag.cue ? null : tagCategoryId(tag.catId), item = cat && cats.includes(cat) ? byKey.get(registryKey(cat, tag.name)) : undefined;
         return item ? [{ item, text: shownWords(tag.text, item.name) }] : [];
       });
       const words = grouped(found, ({ item }) => item.key);
@@ -156,5 +170,5 @@ export function productionPlaces<T extends PlacedItem>(
       }
     }
   });
-  return { placed, unplaced: items.filter(item => !item.mentions.length) };
+  return { placed, unplaced: unplacedItems(items) };
 }

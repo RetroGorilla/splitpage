@@ -88,11 +88,6 @@ test("the inspector shows the item's beat with its Visual and Audio text", () =>
   set.dispose();
 });
 
-function repeatedIn(h: ReturnType<typeof sheetFixture>, from: number, ...rowIds: string[]) {
-  const cell = h.doc.rows[from]?.visualText ?? "";
-  return { ...h.doc, rows: h.doc.rows.map(row => rowIds.includes(row.id) ? { ...row, visualText: cell } : row) };
-}
-
 test("a VFX item in several beats is one row per beat, showing the words tagged there, and each row writes to its own place", () => {
   const h = sheetFixture();
   const doc = { ...h.doc, rows: h.doc.rows.map(row => row.id === "r1" ? { ...row, visualText: h.tagged("vfx", "Explosion", "a big explosion") } : row) };
@@ -118,9 +113,9 @@ test("a VFX item in several beats is one row per beat, showing the words tagged 
   set.dispose();
 });
 
-test("an item in several beats steps through them, and a beat filter picks the beat shown", () => {
+test("a sound cue in several beats steps through them, and a beat filter picks the beat shown", () => {
   const h = sheetFixture();
-  const doc = repeatedIn(h, 3, "r1");
+  const doc = { ...h.doc, rows: h.doc.rows.map(row => ["r1", "r4"].includes(row.id) ? { ...row, visualText: h.cue("SFX: Boom") } : row) };
   const set = createPostSheetViews({ ...h.ports, document: { ...h.ports.document, current: () => doc } });
   const all = set.views[0];
   assert.ok(all);

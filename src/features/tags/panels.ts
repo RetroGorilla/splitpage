@@ -6,7 +6,7 @@ import type { TagPanelPorts } from "./ports.ts";
 import type { RemoveTagPorts, RenameTagPorts } from "../../application/commands/production-actions.ts";
 import type { TagChange, OwnerChoice } from "../../application/commands/production-records.ts";
 import type { RegistryEditor, SharedTagRenameRun, TagPlaceRef } from "../../application/commands/registry-editor.ts";
-import { PLACE_CATEGORIES, isPlaceCategory, productionPlaces, shownTagName } from "../../core/production/places.ts";
+import { PLACE_CATEGORIES, isPlacedItem, productionPlaces, shownTagName } from "../../core/production/places.ts";
 import type { ProductionPlace } from "../../core/production/places.ts";
 import type { DeepReadonly, DocumentView } from "../../application/session/document-session.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
@@ -333,7 +333,7 @@ function shownName(item: PresentedProductionEntry): string {
 }
 
 function namedInScript(item: PresentedProductionEntry): boolean {
-  return isPlaceCategory(item.cat.id) && item.mentions.length > 0;
+  return isPlacedItem(item.cat.id, item);
 }
 
 function untaggedMentionCount(item: PresentedProductionEntry) {
@@ -1552,7 +1552,7 @@ export function addTagItem(cat: TagCategoryId, name: string, path: string): Reco
   const typedName = cappedText(name, 80);
   if (!typedName) return NOTHING_RAN;
   const p = ports as TagPanelPorts, known = findTagByKey(tagKey(cat, typedName));
-  const placed = !!known?.mentions.length && PLACE_CATEGORIES.includes(cat);
+  const placed = !!known && isPlacedItem(cat, known);
   if (known && !placed) {
     p.notices.show(typedName + " is already in the list", "warn");
     return NOTHING_RAN;

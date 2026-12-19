@@ -125,7 +125,7 @@ export function createNativeEditorRecords(
   // why: a shared script repaints a moment after a write, so the place on screen can already have its own item
   function latestPlace({ cat, name, rowId, field, ordinal }: TagPlaceRef): TagPlaceRef | null {
     if (native.isClosingOrClosed()) return null;
-    const placesIn = (html: string | null | undefined) => text.productionReaders.tagsInField(html).filter(tag => tag.catId === cat)
+    const placesIn = (html: string | null | undefined) => text.productionReaders.tagsInField(html).filter(tag => tag.catId === cat && !tag.cue)
       .map(tag => ({ key: registryKey(cat, tag.name), name: tag.name, text: tag.text }));
     const rows = { before: documentReader.current()?.rows ?? [], now: native.document().rows };
     const countIn = (beats: readonly DocumentRow[]) => countPlaces(beats.flatMap(row => [...placesIn(row.visualText), ...placesIn(row.audioText)].map(({ key }) => key)));

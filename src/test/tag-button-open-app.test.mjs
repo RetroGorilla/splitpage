@@ -874,16 +874,16 @@ for (const field of ["visualText", "audioText"]) {
   }
 }
 
-test("changing a Music/SFX tag into Prop rewrites its words to the name, and one undo gives them back", () => {
-  const cell = changeFixture("audioText", "hear " + tagSpan("sound", "rain on umbrella", "<em>Rain</em>") + " fall");
+test("changing a Gear tag into Prop rewrites its words to the name, and one undo gives them back", () => {
+  const cell = changeFixture("audioText", "hear " + tagSpan("gear", "rain on umbrella", "<em>Rain</em>") + " fall");
   const before = currentDocument().rows[0].audioText;
   caret(cell, cell.querySelector(".tag-anchor em").firstChild, 2);
   cell.closest(".field-wrap").querySelector(".tb-tag").click();
-  assert.deepEqual(changeShown(), { cat: "sound", name: "rain on umbrella" });
+  assert.deepEqual(changeShown(), { cat: "gear", name: "rain on umbrella" });
   document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]').click();
   const changed = currentDocument().rows[0].audioText;
   assert.equal(changed, 'hear <span class="tag-anchor" data-tag-cat="prop" data-tag-name="rain on umbrella" contenteditable="false"><em>rain on umbrella</em></span> fall');
-  assert.ok(items().includes("sound:rain on umbrella"), "the old item stays with no mentions left");
+  assert.ok(items().includes("gear:rain on umbrella"), "the old item stays with no mentions left");
   soloUndo.undo();
   assert.equal(currentDocument().rows[0].audioText, before);
   soloUndo.redo();
@@ -891,7 +891,7 @@ test("changing a Music/SFX tag into Prop rewrites its words to the name, and one
 });
 
 test("a rewrite inside a comment that runs past the tag keeps the comment over the whole range, and undo restores it", () => {
-  const cell = changeFixture("audioText", 'hear <span class="cmt-anchor" data-cmt="c1">the ' + tagSpan("sound", "rain on umbrella", "Rain") + " falls</span> now");
+  const cell = changeFixture("audioText", 'hear <span class="cmt-anchor" data-cmt="c1">the ' + tagSpan("gear", "rain on umbrella", "Rain") + " falls</span> now");
   const before = currentDocument().rows[0].audioText;
   caret(cell, cell.querySelector(".tag-anchor").firstChild, 2);
   cell.closest(".field-wrap").querySelector(".tb-tag").click();
@@ -956,8 +956,8 @@ for (const [kind, media] of MEDIA) {
     });
   }
 
-  test(`in a box with a ${kind} changing a Music/SFX tag into Prop rewrites its words and keeps the ${kind}; one undo gives them back`, () => {
-    const cell = mediaBox("visualText", "hear " + tagSpan("sound", "rain on umbrella", "<em>Rain</em>") + " fall", media);
+  test(`in a box with a ${kind} changing a Gear tag into Prop rewrites its words and keeps the ${kind}; one undo gives them back`, () => {
+    const cell = mediaBox("visualText", "hear " + tagSpan("gear", "rain on umbrella", "<em>Rain</em>") + " fall", media);
     const before = currentDocument().rows[0].visualText;
     caret(cell, cell.querySelector(".tag-anchor em").firstChild, 2);
     cell.closest(".field-wrap").querySelector(".tb-tag").click();

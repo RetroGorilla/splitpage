@@ -52,7 +52,7 @@ test("a cue line whose name has an emoji across 80 is renamed with its tag (#344
 
 test("cue names read from a cell are cut by code point (#344)", () => {
   const html = cells.html([cue("Music: " + x(79) + GRIN + " yy")]);
-  assert.deepEqual(readers.tagsInField(html), [{ catId: "sound", name: x(79) + GRIN, text: "Music: " + x(79) + GRIN + " yy" }]);
+  assert.deepEqual(readers.tagsInField(html), [{ catId: "sound", name: x(79) + GRIN, text: "Music: " + x(79) + GRIN + " yy", cue: true }]);
   assert.deepEqual(readers.cueNamesInField(html), [x(79) + GRIN]);
   const doc = { rows: [{ id: "r1", visualText: EMPTY, audioText: html }] };
   assert.deepEqual(missingRegistryTags(doc.rows, [], readers).map((t) => t.name), [x(79) + GRIN]);
