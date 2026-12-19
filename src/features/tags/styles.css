@@ -127,7 +127,6 @@
   .tag-typed-list .tag-field-list { border-top: 0; padding-top: 4px; }
   .tag-field-head { display: flex; align-items: baseline; gap: var(--space-6); padding: 8px 10px 0; font-size: 12px; line-height: 16px; color: var(--text-faint); }
   .tag-field-head b { color: var(--text-dim); font-weight: 600; }
-  .tag-field-inside { margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .tag-field-inputwrap { position: relative; margin: 6px 8px 8px; }
   .tag-field-input, .tag-field-ghost {
     width: 100%; min-height: 36px; padding: 7px var(--space-10);

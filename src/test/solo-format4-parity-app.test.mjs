@@ -854,16 +854,15 @@ for (const remove of ["beat", "tagged words"]) {
   });
 }
 
-test("solo Format 4 nests a completed wrap in an open plain tag and undoes the outer tag alone", t => {
+test("solo Format 4 keeps a finished tag and the typed words when the open plain tag around it is refused", t => {
   openSolo(t, SOURCE);
   const text = "VFX: glow [Lamp]";
   for (const [at, letter] of [...text].entries()) typeAt(splitCell("r4", "visualText"), at, letter);
   const inner = tagged("prop", "Lamp");
   assert.equal(textOf("r4", "visualText"), "VFX: glow " + inner);
   assert.equal(key(splitCell("r4", "visualText"), "Tab"), false);
-  assert.equal(textOf("r4", "visualText"), tagged("vfx", "glow Lamp", "glow " + inner));
-  assert.equal(sharedUndoRoute().actions.undo().ok, true);
   assert.equal(textOf("r4", "visualText"), "VFX: glow " + inner);
+  assert.match(document.body.textContent, /A tag can't go around another tag\./);
 });
 
 test("solo Format 4 paste creates a missing registry item, pairs it and undoes all three changes", t => {

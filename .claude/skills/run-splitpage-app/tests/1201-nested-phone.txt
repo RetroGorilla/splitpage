@@ -2,25 +2,28 @@ open
 viewport 390 844 mobile
 goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
-eval window.F=window.__splitpageFormats;F.openFile(new File([JSON.stringify({schema:5,title:'Nested phone',paragraphsDecided:true,productionTags:[{id:'t_umbrella',cat:'prop',name:'umbrella',notes:'Red',status:'have',owner:''}],rows:[{id:'r0',visualText:'',audioText:'First'}],comments:[]})],'phone.splitpage'))
+eval window.F=window.__splitpageFormats;F.openFile(new File([JSON.stringify({schema:5,title:'Nested phone',paragraphsDecided:true,productionTags:[{id:'t_umbrella',cat:'prop',name:'umbrella',notes:'Red',status:'have',owner:''}],rows:[{id:'r0',visualText:'',audioText:'First'},{id:'r1',visualText:'<span class="tag-anchor" data-tag-cat="sound" data-tag-name="rain on umbrella" contenteditable="false">rain on <span class="tag-anchor" data-tag-cat="prop" data-tag-name="umbrella" contenteditable="false">umbrella</span></span>',audioText:'Second'}],comments:[]})],'phone.splitpage'))
 wait F.state().title === 'Nested phone'
+eval window.toast=text=>[...document.querySelectorAll('#toast-host .toast:not(.is-leaving)')].some(t=>t.textContent.includes(text));true
+eval window.first=()=>document.querySelector('#rows .row[data-id="r0"] .visual-cell .cell-editable');window.old=q=>document.querySelector('#rows .row[data-id="r1"] '+q);true
 caret #rows .visual-cell .cell-editable
 press sfx: rain on [umb
 wait document.getElementById('tag-ghost').classList.contains('is-visible')
 mouse click (function(){var r=document.querySelector('#tag-ghost .tag-field-row.is-on').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()
 expect document.querySelector('#rows .plain-tag-keyword') !== null
-expect document.querySelector('#rows [data-tag-cat="prop"]').textContent === 'umbrella'
+expect first().querySelector('[data-tag-cat="prop"]').textContent === 'umbrella'
 mouse click (function(){var r=document.getElementById('tag-open-hint').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()
-expect document.querySelector('#rows [data-tag-cat="sound"] [data-tag-cat="prop"]') !== null
-expect document.querySelector('#rows .cell-editable').textContent.replace(/\u200b/g,'') === 'rain on umbrella'
-mouse click (function(){var r=document.querySelector('#rows [data-tag-cat="sound"]').getBoundingClientRect();return {x:r.left+3,y:r.top+r.height/2};})()
+expect toast('A tag can\'t go around another tag.') && first().querySelector('[data-tag-cat="sound"]') === null
+expect first().textContent.replace(/\u200b/g,'') === 'sfx: rain on umbrella' && first().querySelector('[data-tag-cat="prop"]').textContent === 'umbrella'
+eval old('[data-tag-cat="sound"]').scrollIntoView({block:'center',behavior:'instant'});true
+mouse click (function(){var r=old('[data-tag-cat="sound"]').getBoundingClientRect();return {x:r.left+3,y:r.top+r.height/2};})()
 expect !document.getElementById('production-panel').hidden
 click #tag-edit-action
 wait document.getElementById('production-panel').getAnimations().every(animation=>animation.playState!=='running')
 expect document.getElementById('production-panel').hidden
-expect document.querySelector('#rows [data-tag-cat="sound"]').getAttribute('contenteditable') === 'true'
-expect document.querySelector('#rows [data-tag-cat="prop"]').getAttribute('contenteditable') === 'false'
-eval window.soundTag=()=>document.querySelector('#rows [data-tag-cat="sound"]')
+expect old('[data-tag-cat="sound"]').getAttribute('contenteditable') === 'true'
+expect old('[data-tag-cat="prop"]').getAttribute('contenteditable') === 'false'
+eval window.soundTag=()=>old('[data-tag-cat="sound"]')
 mouse click (function(){const text=document.createRange();text.selectNodeContents(soundTag().firstChild);const r=text.getBoundingClientRect();return {x:r.left+1,y:r.top+r.height/2};})()
 expect getSelection().isCollapsed && soundTag().contains(getSelection().anchorNode)
 press heavy
@@ -28,5 +31,5 @@ key Space
 expect soundTag().textContent.replaceAll('\u200b','').replaceAll('\u00a0',' ') === 'heavy rain on umbrella'
 expect soundTag().querySelector('[data-tag-cat="prop"]').textContent === 'umbrella'
 click #tag-edit-action
-expect document.querySelector('#rows [data-tag-cat="sound"]').getAttribute('contenteditable') === 'false'
+expect old('[data-tag-cat="sound"]').getAttribute('contenteditable') === 'false'
 quit

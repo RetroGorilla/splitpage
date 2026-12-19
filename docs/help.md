@@ -134,10 +134,9 @@ Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
   script reads `blue mug`; the field shows this before you press
   <kbd>Enter</kbd>. Renaming an item rewrites every mention. Music/SFX and VFX
   keep your words.
-- *Nested tags:* wrap inside an open prefix tag (`SFX: rain on [umbrella]` +
-  <kbd>Tab</kbd>), or click a tag → **Edit tag** → add inner labels. Changing
-  a Cast, Prop, Gear or Location mention's words in **Edit tag** renames the
-  item.
+- *Editing a tag:* click it → **Edit tag** to change its words. For Cast, Prop,
+  Gear and Location that renames the item. A tag can't go inside or around
+  another tag.
 - *Owners:* type `@` in **Visual** to assign production tags in that sentence
   (or a `B-roll:` line) to a person.
 

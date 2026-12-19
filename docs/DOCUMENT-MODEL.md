@@ -228,9 +228,9 @@ path edits combine with independent text and formatting edits. Competing
 path changes keep the other side's complete path and report a mark conflict
 through the existing review mechanism; they never invent a nesting order
 by unioning labels. Undo uses the same model comparison and three-way merge.
-Bracket shortcuts can create inner labels while an outer keyword draft stays
-open. Edit tag temporarily opens one finished occurrence; Done protects it
-again. The temporary editing state is never part of the stored HTML.
+The editor never makes a new nested tag; the model keeps the ones older
+scripts hold. Edit tag temporarily opens one finished occurrence; Done
+protects it again. The temporary editing state is never part of the stored HTML.
 The model's `setMark(..., "tag", id)` validates every affected occurrence
 before writing: a complete contained occurrence stays beneath the new
 label, a selection inside a tag gets an inner label, and a crossing range

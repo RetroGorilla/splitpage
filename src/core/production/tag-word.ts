@@ -28,13 +28,11 @@ export function tagWordAt(text: string, at: number): TextSpan | null {
   return null;
 }
 
-function charKeys(cell: readonly Run[], base: readonly string[]): CharKey[] {
+function charKeys(cell: readonly Run[]): CharKey[] {
   const keys: CharKey[] = [];
   normalizeCell(cell).forEach(run => {
     if (run.atom) { keys.push(OUTSIDE); return; }
-    const stack = tagStack(run.marks);
-    const within = stack.length >= base.length && base.every((id, i) => stack[i] === id);
-    const key: CharKey = !within ? OUTSIDE : stack.length > base.length ? TAGGED
+    const key: CharKey = run.marks.tag ? TAGGED
       : (run.marks.cmt ?? []).slice().sort().join("\u0001") + "\u0002" + (run.marks.href ?? "");
     for (const char of run.text) {
       const unit: CharKey = char === "\n" && key !== TAGGED ? OUTSIDE : key;
@@ -48,8 +46,8 @@ function plain(key: CharKey | undefined): key is string {
   return typeof key === "string" && key.endsWith("\u0002");
 }
 
-export function tagWordAtCaret(cell: readonly Run[], at: number, base: readonly string[] = []): TextSpan | "tagged" | "link" | null {
-  const keys = charKeys(cell, base);
+export function tagWordAtCaret(cell: readonly Run[], at: number): TextSpan | "tagged" | "link" | null {
+  const keys = charKeys(cell);
   const word = tagWordAt(projection(cell), at);
   if (!word) return keys[at - 1] === TAGGED && keys[at] === TAGGED ? "tagged" : null;
   const after = at < word.to ? at : at - 1;
@@ -65,8 +63,8 @@ export function tagWordAtCaret(cell: readonly Run[], at: number, base: readonly 
   return { from, to };
 }
 
-export function untaggedStretch(cell: readonly Run[], from: number, to: number, base: readonly string[] = []): TextSpan | null {
-  const keys = charKeys(cell, base);
+export function untaggedStretch(cell: readonly Run[], from: number, to: number): TextSpan | null {
+  const keys = charKeys(cell);
   if (from >= to || to > keys.length) return null;
   const key = keys[from];
   if (key === undefined || key === TAGGED || key === OUTSIDE) return null;

@@ -288,10 +288,10 @@ which drives migration and merge policy.
 ### 3.3 Finished tags are protected
 
 Canonical `.tag-anchor` spans carry `contenteditable="false"`. Edit tag
-temporarily opens one occurrence so its words can be selected, edited and
-given fully contained inner labels; Done protects it again. The model
-stores ordered enclosing tag marks, and the temporary editing state never
-enters saved HTML. Other text operations retain their tag protection rules:
+temporarily opens one occurrence so its words can be selected and edited;
+Done protects it again. New tags never nest, but older scripts hold nested
+ones, so the model stores ordered enclosing tag marks. The temporary editing
+state never enters saved HTML. Other text operations retain their tag protection rules:
 [INV-03](architecture/invariants.md).
 
 ### 3.4 Tags are derived; the *registry* is not

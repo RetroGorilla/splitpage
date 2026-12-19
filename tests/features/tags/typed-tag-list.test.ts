@@ -107,6 +107,24 @@ test("typing [blu lists only Props, in the script first, the first one highlight
   } finally { h.dispose(); }
 });
 
+test("inside an opened tag a typed symbol offers no list and makes no tag of its own", { timeout: 5000 }, () => {
+  const h = harness();
+  try {
+    h.cell.innerHTML = tag("sound", "Weather", "rain on ").replace('contenteditable="false"', 'contenteditable="true" data-tag-editing=""');
+    const words = h.cell.querySelector(".tag-anchor")?.firstChild as Text;
+    for (const ch of "[blue mug]") {
+      words.data += ch;
+      window.getSelection()?.setBaseAndExtent(words, words.length, words, words.length);
+      maybeAutoTagShortcut(new window.InputEvent("input", { inputType: "insertText", data: ch }), h.cell);
+      updateTagGhost(h.cell);
+      assert.deepEqual(h.rows(), []);
+    }
+    assert.equal(h.cell.textContent, "rain on [blue mug]");
+    assert.equal(h.cell.querySelectorAll(".tag-anchor").length, 1);
+    assert.deepEqual(h.ran, []);
+  } finally { h.dispose(); }
+});
+
 test("the typed list's New row shows the same category mark as its item rows", { timeout: 5000 }, () => {
   const h = harness();
   try {
