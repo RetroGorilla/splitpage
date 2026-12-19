@@ -2,19 +2,30 @@ import * as Y from "yjs";
 import type { StoredImageRef } from "../../../core/document/text-policy.ts";
 import { OBJ, cleanMarks, cleanText, normalizeCell, orderedMarks, sameMarks, tagStack, withTagStack } from "../../../core/text/runs.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
-import { nativeWellFormed } from "./values.ts";
+import { decodeNativeValue, nativeFieldKey, nativeWellFormed } from "./values.ts";
 
 export type NativeAttributes = Record<string, true>;
 
-export function hideRemovedNativeCommentMarks(runs: Run[], comments: Y.Map<Y.Map<unknown>>): Run[] {
+export function removedNativeCommentAnchors(comments: Y.Map<Y.Map<unknown>>): ReadonlySet<string> {
+  const removed = new Set<string>(), active = new Set<string>();
+  for (const [id, record] of comments) {
+    if (!(record instanceof Y.Map)) continue;
+    const anchor = decodeNativeValue(record.get(nativeFieldKey("anchorId")))?.value;
+    const anchors = record.get("removed") === true ? removed : active;
+    anchors.add(id);
+    if (typeof anchor === "string") anchors.add(anchor);
+  }
+  for (const anchor of active) removed.delete(anchor);
+  return removed;
+}
+
+export function hideRemovedNativeCommentMarks(runs: Run[], removed: ReadonlySet<string>): Run[] {
+  if (!removed.size) return runs;
   let changed = false;
   for (const [index, run] of runs.entries()) {
     const anchors = run.marks.cmt;
     if (!anchors?.length) continue;
-    const visible = anchors.filter(anchor => {
-      const record = comments.get(anchor);
-      return !(record instanceof Y.Map && record.get("removed") === true);
-    });
+    const visible = anchors.filter(anchor => !removed.has(anchor));
     if (visible.length === anchors.length) continue;
     const marks = { ...run.marks, cmt: visible };
     runs[index] = { ...run, marks };

@@ -197,16 +197,18 @@ for (const order of ["forward", "reverse"]) {
       if (action === "delete") {
         expected.comments = [];
         assert.match(start.rows[0][1], /data-cmt="C1"/);
+        expected.rows[0][1] = "abcdef";
       }
       await agree(expected, standalone);
       if (action === "delete") {
         const cell = $('#rows .cell-editable[data-id="r1"][data-field="audioText"]');
-        assert.equal(cell.querySelector('.cmt-anchor[data-cmt="C1"]')?.textContent, "bc");
+        assert.equal(cell.querySelector('.cmt-anchor[data-cmt="C1"]'), null);
+        assert.equal(cell.textContent, "abcdef");
         const html = buildPublishHtml(JSON.stringify(hook.read().app));
         const saved = new window.DOMParser().parseFromString(html, "text/html").getElementById("state-data");
         const reopened = migrateRows(JSON.parse(saved.textContent));
         assert.deepEqual(reopened.comments, []);
-        assert.equal(reopened.rows[0].audioText, start.rows[0][1]);
+        assert.equal(reopened.rows[0].audioText, "abcdef");
       }
       peer.hold("updates");
       assert.equal(undo(), true);

@@ -2,7 +2,7 @@ import * as Y from "yjs";
 import { nativeBrollClaims, projectNativeBrollCell, readNativeBrollLayout } from "../native/broll-claims.ts";
 import { foldGallerySlots } from "../../../core/document/gallery.ts";
 import { beatKey } from "./order.ts";
-import { hideRemovedNativeCommentMarks, nativeRunsOf } from "../native/inline.ts";
+import { hideRemovedNativeCommentMarks, nativeRunsOf, removedNativeCommentAnchors } from "../native/inline.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";
 import { delta, plain, size, locate, validCut } from "./strand-spans.ts";
 import type { Format4Session } from "./session.ts";
@@ -46,7 +46,8 @@ export function readSingleBeat(s: Format4Session, id: string) {
   return readBeat(s, id, false);
 }
 export function readBeat(s: Format4Session, id: string, includeArchived: boolean,
-  claims?: ReturnType<typeof nativeBrollClaims>, multiBroll?: (id: string) => void) {
+  claims?: ReturnType<typeof nativeBrollClaims>, multiBroll?: (id: string) => void,
+  removed = removedNativeCommentAnchors(s.roots.comments)) {
   if (!visible(s, beatKey(id), includeArchived)) return null;
   const audio = runs(s, id),
     visual = runs(s, id, "visual", claims, multiBroll);
@@ -55,8 +56,8 @@ export function readBeat(s: Format4Session, id: string, includeArchived: boolean
     id,
     audioText: plain(audio),
     visualText: plain(visual),
-    audioRuns: hideRemovedNativeCommentMarks(nativeRunsOf(audio), s.roots.comments),
-    visualRuns: hideRemovedNativeCommentMarks(nativeRunsOf(visual), s.roots.comments),
+    audioRuns: hideRemovedNativeCommentMarks(nativeRunsOf(audio), removed),
+    visualRuns: hideRemovedNativeCommentMarks(nativeRunsOf(visual), removed),
     paraStart: !!get(s, beatKey(id), "paraStart"),
     status: get(s, beatKey(id), "status"),
     duration: get(s, beatKey(id), "duration"),
@@ -70,13 +71,14 @@ export function readRows(s: Format4Session) {
 }
 export function readBlocks(s: Format4Session, includeArchived: boolean) {
   const rows: Format4Row[] = [];
+  const removed = removedNativeCommentAnchors(s.roots.comments);
   for (const key of s.order.ids()) {
     const id = key.slice(2);
     if (key.startsWith("h:")) {
       const heading = s.roots.headings.get(id);
       if (heading && visible(s, key)) rows.push({ kind: "heading", id, name: heading.toString() });
     } else {
-      const row = readBeat(s, id, includeArchived);
+      const row = readBeat(s, id, includeArchived, undefined, undefined, removed);
       if (row) rows.push(row);
     }
   }

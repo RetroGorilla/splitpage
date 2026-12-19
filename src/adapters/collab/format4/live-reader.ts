@@ -5,14 +5,14 @@ import { archivedBeats, projectArchive } from "../../../core/document/archive.ts
 import type { DocumentRow, DocumentShape } from "../../../core/document/validated.ts";
 import { commentIds } from "../../../core/text/runs.ts";
 import { nativeBrollClaimField, nativeBrollClaims } from "../native/broll-claims.ts";
-import { nativeCellView } from "../native/inline.ts";
+import { nativeCellView, removedNativeCommentAnchors } from "../native/inline.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";
 import { readNativeOnce } from "../native/reader.ts";
 import type { NativeReadRow, NativeOutlineEntry } from "../native/reader.ts";
 import { NativeRegistryLabels } from "../native/registry-labels.ts";
 import { foldNativeBrollRecords, nativeShotLinePlan, nativeShotLinesChanged, projectNativeRegistries, projectNativeTags } from "../native/registry-projection.ts";
 import type { StrandEditingScript } from "../native/script.ts";
-import { deepFrozen, sameNativeValue } from "../native/values.ts";
+import { deepFrozen, nativeFieldKey, sameNativeValue } from "../native/values.ts";
 import { projectBeat } from "./convert.ts";
 import { beatKey, headingKey } from "./order.ts";
 import { get, readBeat, runs, visible } from "./reader.ts";
@@ -109,6 +109,7 @@ export function liveReader(s: Format4Session, isClosed: () => boolean, source?: 
   let documentCache: DocumentShape | undefined, archivedCache: DocumentRow[] | undefined;
   let metaCache: ReturnType<typeof readMeta> | undefined, packagingCache: ReturnType<typeof readPackagingRecord> | undefined;
   let rawCommentsCache: DocumentShape["comments"] | undefined, anchoredCommentsCache: DocumentShape["comments"] | undefined;
+  let removedCommentAnchors: ReadonlySet<string> | undefined;
   let anchors: Map<string, { rowId: string; field: Anchor["field"] }> | undefined;
   let claimsCache: ReturnType<typeof nativeBrollClaims> | undefined;
   let registryCache: Registry | undefined, registryLabels: NativeRegistryLabels | undefined;
@@ -169,17 +170,12 @@ export function liveReader(s: Format4Session, isClosed: () => boolean, source?: 
   }
   roots.comments.observeDeep(events => {
     invalidateComments();
-    const removalChanged = events.some(event => {
-      if (event.path.length === 1) return event.keys.has("removed");
-      if (event.path.length > 0) return false;
-      for (const [id, change] of event.keys) {
-        if (change.action !== "add") return true;
-        const record = roots.comments.get(id);
-        if (record instanceof Y.Map && record.get("removed") === true) return true;
-      }
-      return false;
-    });
-    if (removalChanged) {
+    const before = removedCommentAnchors;
+    if (!before || !events.some(event => event.path.length === 0 || event.path.length === 1 &&
+      (event.keys.has("removed") || event.keys.has(nativeFieldKey("anchorId"))))) return;
+    const after = removedNativeCommentAnchors(roots.comments);
+    removedCommentAnchors = after;
+    if (before.size !== after.size || [...before].some(anchor => !after.has(anchor))) {
       for (const id of docRows.keys()) dirty(id);
     }
   });
@@ -229,7 +225,8 @@ export function liveReader(s: Format4Session, isClosed: () => boolean, source?: 
 
   function rebuildBeat(id: string, layout: ReturnType<typeof readLayout>) {
     multiBrollBeats.delete(id);
-    const block = readBeat(s, id, true, brollClaims(), beat => multiBrollBeats.add(beat));
+    const removed = removedCommentAnchors ??= removedNativeCommentAnchors(roots.comments);
+    const block = readBeat(s, id, true, brollClaims(), beat => multiBrollBeats.add(beat), removed);
     if (!block) return;
     const docRow = projectBeat(s, block);
     const { id: rowId, audioText, visualText, ...fields } = docRow;

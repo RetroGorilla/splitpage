@@ -12,7 +12,7 @@ import type { GalleryJoinRefusal } from "../../../core/document/gallery.ts";
 import type { DocumentShape } from "../../../core/document/validated.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import type { Run } from "../../../core/text/runs.ts";
-import { hideRemovedNativeCommentMarks, nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts } from "./inline.ts";
+import { hideRemovedNativeCommentMarks, nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts, removedNativeCommentAnchors } from "./inline.ts";
 import { NativeVisualSpans } from "./visual-spans.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { isNativeSeparatorKey, NATIVE_JOIN, SPLIT_FROM, SPLIT_SOURCE, nativeJoinOf, nativeSeparatorOf, nativeSeparatorRetained, storedNativeSeparator } from "./join-separators.ts";
@@ -464,6 +464,7 @@ export class NativeScriptReader {
   private readonly dirtyVisuals: Set<string>;
   private readonly visualLayouts = new WeakMap<Y.Text, NativeBrollCellLayout>();
   private readonly visualClaimRows = new Set<string>();
+  private removedCommentAnchors?: ReadonlySet<string>;
   private readonly anchorsByRow = new Map<string, Set<string>>();
   private readonly rowsByAnchor = new Map<string, Map<string, CommentCell>>();
   private narration = new Map<string, readonly NativeSpanPlace[]>();
@@ -538,13 +539,14 @@ export class NativeScriptReader {
     });
     observe(roots.edited, events => { for (const event of events) for (const key of event.keys.keys()) this.dirtyBeats.add(key); });
     observe(roots.comments, events => {
-      for (const event of events) {
-        const [id] = event.path;
-        const affected = event.path.length === 0 ? event.keys.keys() :
-          typeof id === "string" && event.path.length === 1 && event.keys.has("removed") ? [id] : [];
-        for (const anchor of affected) {
-          for (const row of this.rowsByAnchor.get(anchor)?.keys() ?? []) this.dirtyBeats.add(row);
-        }
+      const before = this.removedCommentAnchors;
+      if (!before || !events.some(event => event.path.length === 0 || event.path.length === 1 &&
+        (event.keys.has("removed") || event.keys.has(nativeFieldKey("anchorId"))))) return;
+      const after = removedNativeCommentAnchors(roots.comments);
+      this.removedCommentAnchors = after;
+      for (const anchor of new Set([...before, ...after])) {
+        if (before.has(anchor) === after.has(anchor)) continue;
+        for (const row of this.rowsByAnchor.get(anchor)?.keys() ?? []) this.dirtyBeats.add(row);
       }
     });
     const invalidateTags = () => { this.registryCache = null; this.tagProjection = null; this.shotFold = undefined; };
@@ -1047,8 +1049,9 @@ export class NativeScriptReader {
     const audioRuns = this.projectCell(id, audio, audioSeams, this.narrationSeamsByRow);
     const projectedVisual = this.projectCell(id, visual, visualSeams, this.visualSeamsByRow);
     this.indexCommentAnchors(id, projectedVisual, audioRuns);
-    const narration = hideRemovedNativeCommentMarks(audioRuns, this.roots.comments);
-    const visualRuns = hideRemovedNativeCommentMarks(projectedVisual, this.roots.comments);
+    const removed = this.removedCommentAnchors ??= removedNativeCommentAnchors(this.roots.comments);
+    const narration = hideRemovedNativeCommentMarks(audioRuns, removed);
+    const visualRuns = hideRemovedNativeCommentMarks(projectedVisual, removed);
     const members = Object.freeze(id === this.stray ? [] : group.map(member => member.id));
     if (audioSeams) {
       const seams = Object.freeze((this.narrationSeamsByRow.get(id) ?? []).map(({ start, end }) => Object.freeze([start, end] as const)));
