@@ -128,7 +128,7 @@ export function createNativeEditorRecords(
     const placesIn = (html: string | null | undefined) => text.productionReaders.tagsInField(html).filter(tag => tag.catId === cat)
       .map(tag => ({ key: registryKey(cat, tag.name), name: tag.name, text: tag.text }));
     const rows = { before: documentReader.current()?.rows ?? [], now: native.document().rows };
-    const countIn = (held: readonly DocumentRow[]) => countPlaces(held.flatMap(row => [...placesIn(row.visualText), ...placesIn(row.audioText)].map(({ key }) => key)));
+    const countIn = (beats: readonly DocumentRow[]) => countPlaces(beats.flatMap(row => [...placesIn(row.visualText), ...placesIn(row.audioText)].map(({ key }) => key)));
     const latest = placesIn(rows.now.find(row => row.id === rowId)?.[field]);
     const shown = placesIn(rows.before.find(row => row.id === rowId)?.[field]), wanted = registryKey(cat, name);
     const at = shown.flatMap(({ key }, index) => key === wanted ? [index] : [])[ordinal], now = at === undefined ? undefined : latest[at];
