@@ -221,7 +221,6 @@ body[data-native-caret-unplaced=""] :is(#rows .cell-editable, .wr-flow-visual-te
 }
 .visual-cell .cell-editable, .audio-cell .cell-editable { font-family: var(--font-script); font-weight: 400; }
 .visual-cell .cell-editable { color: var(--text-visual); }
-.row:hover .image-clip, .row:focus-within .image-clip { display: inline-flex; }
 .visual-cell.drag-over {
   outline: 2px dashed var(--visual);
   outline-offset: 5px;

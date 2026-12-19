@@ -1,0 +1,89 @@
+open
+viewport 1280 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; var long = 'Adam walks along the harbour wall at dusk, the crane lights coming on one by one behind him. He stops, looks back at the camera and holds the old brass key up to the light so we can read the number on it.'; var beat = function(id, v, a, x){ return Object.assign({ id: id, visualText: v, audioText: a, status: 'todo' }, x || {}); }; var doc = { schema: 2, title: 'Attach button', rows: [beat('r1', 'Wide shot of the harbour', 'Short line.'), beat('r2', 'Wide shot of the harbour at dusk, crane lights coming on one by one behind him', 'Two Visual lines.'), beat('r3', long, 'The Visual is the tallest cell.'), beat('r4', long, 'Full text on both sides of the rule.'), beat('r5', 'Key close-up', long), beat('r6', '', 'An empty Visual cell.'), beat('r7', long, 'Only a link.', { imageRef: null, imageLinks: [{ href: 'https://www.loom.com/share/abc' }] }), beat('r8', long, 'Last beat.')], comments: [] }; F.openFile(new File([JSON.stringify(doc)], 'attach-button.splitpage')); return true; })()
+wait F.state().title === 'Attach button' && document.querySelector('#rows .row[data-id="r8"]')
+eval (function(){ window.IDS = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8']; window.q = function(id, s){ return document.querySelector('#rows .row[data-id="' + id + '"]' + (s ? ' ' + s : '')); }; window.clip = function(id){ return q(id, '.image-clip'); }; window.mid = function(el){ var r = el.getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; }; window.origin = function(){ return q('r1').getBoundingClientRect().top; }; window.tops = function(){ var o = origin(); return IDS.map(function(id){ var r = q(id).getBoundingClientRect(); return (r.top - o).toFixed(2) + '+' + r.height.toFixed(2); }).join(' '); }; window.overNumber = function(id){ q(id).scrollIntoView({ block: 'center' }); return mid(q(id, '.row-num')); }; window.shown = function(id){ var c = getComputedStyle(clip(id)); return c.display !== 'none' && c.visibility === 'visible' && c.opacity === '1'; }; window.gone = function(id){ var c = getComputedStyle(clip(id)); return c.display === 'none' || c.visibility === 'hidden'; }; window.hits = function(id){ var p = mid(clip(id)); return clip(id).contains(document.elementFromPoint(p.x, p.y)); }; return true; })()
+eval (function(){ window.textBoxes = function(id){ var n = IDS.indexOf(id), out = []; [id, IDS[n + 1]].forEach(function(r){ if (!r) return; q(r).querySelectorAll('.cell-editable, .scene-gallery-caption').forEach(function(el){ var range = document.createRange(); range.selectNodeContents(el); out.push.apply(out, range.getClientRects()); }); }); return out; }; window.covers = function(id){ var b = clip(id).getBoundingClientRect(); return textBoxes(id).filter(function(t){ return t.width > 1 && t.height > 1 && t.left < b.right - 0.5 && t.right > b.left + 0.5 && t.top < b.bottom - 0.5 && t.bottom > b.top + 0.5; }).length; }; window.watch = function(){ window.seen = {}; window.boxes = {}; window.watching = true; (function tick(){ if (!watching) return; seen[tops()] = 1; IDS.forEach(function(id){ if (gone(id)) return; var r = clip(id).getBoundingClientRect(); (boxes[id] = boxes[id] || {})[[r.left, r.top - origin(), r.width, r.height].map(function(n){ return n.toFixed(2); }).join()] = 1; }); requestAnimationFrame(tick); })(); return true; }; window.blur = function(){ if (document.activeElement) document.activeElement.blur(); return true; }; return true; })()
+eval Promise.all(document.getAnimations().map(function(a){ return a.finished.catch(function(){}); })).then(function(){ return document.fonts.ready; }).then(function(){ document.querySelectorAll('#toast-host .toast').forEach(function(t){ t.remove(); }); return blur(); })
+
+expect matchMedia('(hover: hover)').matches
+mouse hover ({ x: 5, y: 5 })
+wait IDS.every(gone)
+eval window.REST = tops()
+
+eval watch()
+mouse hover overNumber('r1')
+wait shown('r1')
+mouse hover overNumber('r2')
+wait shown('r2') && gone('r1')
+mouse hover overNumber('r3')
+wait shown('r3') && gone('r2')
+mouse hover overNumber('r5')
+wait shown('r5') && gone('r3')
+mouse hover overNumber('r6')
+wait shown('r6') && gone('r5')
+mouse hover overNumber('r7')
+wait shown('r7') && gone('r6')
+mouse hover overNumber('r8')
+wait shown('r8') && gone('r7')
+mouse hover ({ x: 5, y: 5 })
+wait IDS.every(gone)
+eval watching = false
+expect Object.keys(seen).length === 1 && Object.keys(seen)[0] === REST
+expect Object.keys(boxes).length >= 7 && Object.keys(boxes).every(function(id){ return Object.keys(boxes[id]).length === 1; })
+
+eval clip('r3').focus()
+expect document.activeElement !== clip('r3')
+expect IDS.every(function(id){ return !hits(id); })
+
+eval watch()
+focus #rows .row[data-id="r3"] .audio-cell .cell-editable
+expect getComputedStyle(clip('r3')).visibility === 'visible'
+wait shown('r3')
+type  More words.
+caret #rows .row[data-id="r3"] .visual-cell .cell-editable
+key Tab
+expect document.activeElement === clip('r3') && getComputedStyle(clip('r3')).visibility === 'visible'
+expect clip('r3').matches(':focus-visible')
+eval watching = false
+expect Object.keys(seen).length === 1 && Object.keys(seen)[0] === REST
+eval blur()
+wait IDS.every(gone)
+
+eval (function(){ window.asked = 0; window.realClick = HTMLInputElement.prototype.click; HTMLInputElement.prototype.click = function(){ if (this.type === 'file') { asked++; return; } return realClick.call(this); }; window.showOpenFilePicker = function(){ asked++; return Promise.reject(new DOMException('', 'AbortError')); }; return true; })()
+mouse hover overNumber('r3')
+wait shown('r3')
+eval window.HELD = JSON.stringify(mid(clip('r3')))
+mouse hover mid(clip('r3'))
+expect JSON.stringify(mid(clip('r3'))) === HELD && hits('r3')
+mouse click mid(clip('r3'))
+wait asked === 1
+eval (function(){ HTMLInputElement.prototype.click = realClick; return blur(); })()
+
+eval (function(){ window.drag = function(type, el){ var d = new DataTransfer(); d.items.add(new File(['x'], 'notes.pdf', { type: 'application/pdf' })); var p = mid(el); var e = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: d, clientX: p.x, clientY: p.y }); el.dispatchEvent(e); return e.defaultPrevented; }; return true; })()
+expect drag('dragover', q('r1', '.visual-media')) && q('r1', '.visual-cell').classList.contains('drag-over')
+expect drag('dragover', clip('r3')) && q('r3', '.visual-cell').classList.contains('drag-over')
+eval document.querySelectorAll('.drag-over').forEach(function(c){ c.classList.remove('drag-over'); })
+
+mouse hover ({ x: 5, y: 5 })
+eval (function(){ window.scaled = function(v){ document.getElementById('root').style.setProperty('--script-scale', String(v)); return IDS.map(function(id){ return id + ':' + covers(id); }).join(' '); }; return true; })()
+expect !/[1-9]\b/.test(scaled(0.7).replace(/r\d:/g, ''))
+expect !/[1-9]\b/.test(scaled(0.9).replace(/r\d:/g, ''))
+expect !/[1-9]\b/.test(scaled(1.25).replace(/r\d:/g, ''))
+expect !/[1-9]\b/.test(scaled(2).replace(/r\d:/g, ''))
+expect !/[1-9]\b/.test(scaled(1).replace(/r\d:/g, ''))
+
+viewport 740 900
+eval window.REST = tops()
+mouse hover overNumber('r3')
+wait shown('r3')
+expect tops() === REST
+expect IDS.every(function(id){ return covers(id) === 0; })
+expect clip('r3').getBoundingClientRect().bottom <= q('r3', '.visual-cell .cell-editable').getBoundingClientRect().top + 6
+
+viewport 390 844 mobile
+wait matchMedia('(hover: none)').matches
+wait IDS.every(shown)
+expect IDS.every(function(id){ return getComputedStyle(clip(id)).position === 'static' && clip(id).getBoundingClientRect().height === 32; })
+viewport reset
