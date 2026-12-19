@@ -294,7 +294,7 @@ function touchesProtectedText(cell: Element, { from, to }: CellRange, replacing 
     const index = Array.prototype.indexOf.call(parent.childNodes, atom) as number;
     const start = domToPos(cell, parent, index), end = domToPos(cell, parent, index + 1);
     if (start !== null && end !== null && from < end && to > start) {
-      if (replacing && from <= start && to >= end && (!sharedSession() || !atom.matches(".broll-key"))) continue;
+      if (replacing && from <= start && to >= end) continue;
       return true;
     }
   }

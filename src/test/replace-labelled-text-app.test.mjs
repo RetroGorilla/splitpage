@@ -86,27 +86,13 @@ for (const mode of ["solo", "shared"]) {
     });
   }
 
-  for (const [name, expected] of [["typing", "x"], ["deleting", ""]]) {
-    test(`${mode}: ${name} over a whole Visual cell that names a person applies and undoes in one step`, async t => {
-      const show = await open(t, mode, "visualText", ANN);
+  for (const [holds, html] of [["names a person", ANN], ["has a B-roll label", BROLL]]) for (const [name, expected] of [["typing", "x"], ["deleting", ""]]) {
+    test(`${mode}: ${name} over a whole Visual cell that ${holds} applies and undoes in one step`, async t => {
+      const show = await open(t, mode, "visualText", html);
+      const shots = JSON.stringify(currentDocument().brollShots);
       await press("visualText", name, 0, splitCell("r1", "visualText").textContent.length);
-      await replaced(mode, "visualText", ANN, expected, name, show);
+      await replaced(mode, "visualText", html, expected, name, show);
+      assert.equal(JSON.stringify(currentDocument().brollShots), shots);
     });
   }
-}
-
-for (const name of ["typing", "deleting"]) {
-  test(`solo: ${name} over a whole Visual cell with a B-roll label applies and undoes in one step`, async t => {
-    const show = await open(t, "solo", "visualText", BROLL);
-    await press("visualText", name, 0, splitCell("r1", "visualText").textContent.length);
-    await replaced("solo", "visualText", BROLL, name === "typing" ? "x" : "", name, show);
-  });
-
-  test(`shared: ${name} over a B-roll label is refused with one message`, async t => {
-    const show = await open(t, "shared", "visualText", BROLL);
-    await press("visualText", name, 0, splitCell("r1", "visualText").textContent.length);
-    assert.equal(textOf("r1", "visualText"), BROLL);
-    assert.equal(hook.read().peer.rows[0].visualText, BROLL);
-    assert.equal(show.mock.callCount(), 1);
-  });
 }
