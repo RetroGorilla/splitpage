@@ -91,7 +91,8 @@ beat, <kbd>Enter</kbd> again starts a paragraph,
 Click **Attach** under **Visual**, or drop/paste images, videos, PDFs, audio or
 YouTube/Vimeo links (macro-enabled Office files are refused). Click any tile to
 open the gallery: reorder, **Make cover**, view full size, or click **▶** to
-play web links and session-dropped videos. Pictures embed in the script file;
+play web links and session-dropped videos. The desktop app also fetches the
+thumbnail of a Dropbox video link anyone can open. Pictures embed in the script file;
 local videos and files differ on desktop vs browser (see
 [Desktop vs browser](#desktop-vs-browser)).
 

@@ -5598,6 +5598,9 @@ async function caseGalleryVideoThumbnail(target) {
       res.end(JSON.stringify({ type: "video", thumbnail_url: base + "/vimeoThumbs/video/1-abc-d_640" }));
       return;
     }
+    if (req.url.startsWith("/dropbox/temp_thumb_from_token/c/abcdefghij?rlkey=klmnopqrst&")) { res.writeHead(302, { location: base + "/dropboxThumbs/p/thumb/a" }); res.end(); return; }
+    if (req.url.startsWith("/dropbox/temp_thumb_from_token/c/abcdefghij?rlkey=loginlogin&")) { res.writeHead(302, { location: base + "/dropbox/login" }); res.end(); return; }
+    if (req.url === "/dropboxThumbs/p/thumb/a") { res.writeHead(200, { "content-type": "image/jpeg" }); res.end(jpeg); return; }
     if (req.url === "/vimeoThumbs/video/1-abc-d_640") { res.writeHead(200, { "content-type": "image/png" }); res.end(png); return; }
     res.writeHead(404); res.end();
   });
@@ -5617,6 +5620,11 @@ async function caseGalleryVideoThumbnail(target) {
     record(tag + ": a YouTube id's thumbnail comes back as bytes", !!yt && yt.ok === true && yt.mime === "image/jpeg" && yt.isView === true && yt.length === jpeg.length && yt.first === 0xFF, JSON.stringify(yt));
     const vm = await evalPage(cdp, call("vimeo", "76979871"));
     record(tag + ": a Vimeo id's thumbnail comes through its oEmbed answer", !!vm && vm.ok === true && vm.mime === "image/png", JSON.stringify(vm));
+    const db = await evalPage(cdp, call("dropbox", "abcdefghij:klmnopqrst"));
+    record(tag + ": a Dropbox link's thumbnail comes through its one redirect", !!db && db.ok === true && db.mime === "image/jpeg" && db.length === jpeg.length, JSON.stringify(db));
+    const login = await evalPage(cdp, call("dropbox", "abcdefghij:loginlogin"));
+    record(tag + ": a Dropbox redirect to anything but a preview is not followed",
+      !!login && login.ok === false && login.code === "BAD_REDIRECT" && !seen.some((s) => s.url === "/dropbox/login"), JSON.stringify(login));
     const oembed = seen.filter((s) => s.url.startsWith("/vimeoOembed/"))[0];
     record(tag + ": the oEmbed question names the video's page on vimeo.com and nothing else",
       !!oembed && oembed.url === "/vimeoOembed/api/oembed.json?url=" + encodeURIComponent("https://vimeo.com/76979871") + "&width=640", JSON.stringify(oembed));

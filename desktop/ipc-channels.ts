@@ -14,7 +14,7 @@ const TAB_OR_WINDOW_ID_RE = /^[0-9a-f]{32}$/;
 const DOC_ID_RE = /^d[0-9a-f]{32}$/;
 const HISTORY_SNAP_ID_RE = /^[a-z0-9][a-z0-9_-]{2,63}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
-const VIDEO_REF_RE = /^(?:[A-Za-z0-9_-]{11}|[0-9]{1,12}(?::[0-9a-f]{6,32})?)$/;
+const VIDEO_REF_RE = /^(?:[A-Za-z0-9_-]{11}|[0-9]{1,12}(?::[0-9a-f]{6,32})?|[a-z0-9]{10,64}:[a-z0-9]{10,64})$/;
 const MICROPHONE_ID_RE = /^\{0\.0\.1\.00000000\}\.\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}$/i;
 
 const TYPES: Record<string, ((value: unknown) => boolean) | undefined> = {
@@ -31,7 +31,7 @@ const TYPES: Record<string, ((value: unknown) => boolean) | undefined> = {
   docId: (v) => typeof v === "string" && DOC_ID_RE.test(v),
   snapshotId: (v) => typeof v === "string" && HISTORY_SNAP_ID_RE.test(v),
   sha256: (v) => typeof v === "string" && SHA256_RE.test(v),
-  videoHost: (v) => v === "youtube" || v === "vimeo",
+  videoHost: (v) => v === "youtube" || v === "vimeo" || v === "dropbox",
   videoRef: (v) => typeof v === "string" && VIDEO_REF_RE.test(v),
   microphoneId: (v) => typeof v === "string" && MICROPHONE_ID_RE.test(v)
 };
