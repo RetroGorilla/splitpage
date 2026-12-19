@@ -4,7 +4,7 @@ import { startWriter } from "../../features/writer/writer.ts";
 import { writerActions as definitions } from "../../features/writer/actions.ts";
 import type { WriterFeaturePorts } from "../../features/writer/ports.ts";
 import { owned } from "../../features/routing/owned.ts";
-import { documentLifetime, documentReader, refresh } from "./ports/document.ts";
+import { documentLifetime, documentReader, refresh, stamping } from "./ports/document.ts";
 import { edits, wholeFieldText, writerEditing, writerUndo } from "./ports/editing.ts";
 import { text } from "./ports/text.ts";
 import { writerPanels } from "./ports/panels.ts";
@@ -32,7 +32,7 @@ import { screenIsStale } from "../../features/rows/render.ts";
 import { breakUndoGroup, sharedUndoRoute, undoOwner } from "./undo.ts";
 import type { UndoDirection } from "../../application/editing/undo/undo.ts";
 import { initializeFlowParagraphs } from "../../application/commands/flow.ts";
-import { liveSession, projectedSession, standaloneSession } from "./session-owner.ts";
+import { liveSession, projectedSession, sharedSession, standaloneSession } from "./session-owner.ts";
 import { activeBackend, bindNativeWriterPaint, hasNativeWriterPreview, nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
 import { stopNativeCaretWait } from "./native-switch-caret.ts";
 import type { WholeFieldTextCommit } from "../../application/editing/ports.ts";
@@ -121,6 +121,9 @@ export function mountWriterRuntimeFeature() {
           if (!projectedSession()) {
             undoOwner().flush();
             const initialized = standaloneSession().amend(initializeFlowParagraphs(writerFlowPorts, edits.allowed, starts => { undoOwner().settleAfterApply(starts); }));
+            if (initialized.kind === "failed") throw initialized.error;
+          } else if (!sharedSession()) {
+            const initialized = stamping.stamp(initializeFlowParagraphs(writerFlowPorts, edits.allowed, () => {}));
             if (initialized.kind === "failed") throw initialized.error;
           }
           const nativePaint: { binding?: ReturnType<typeof bindNativeWriterPaint> } = {};

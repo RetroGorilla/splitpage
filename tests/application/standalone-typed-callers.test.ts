@@ -8,6 +8,7 @@ const ACCESSES = {
     "bootstrap/wiring/file-saving.ts": 1,
     "bootstrap/wiring/ports/document-identity.ts": 1,
     "bootstrap/wiring/session-owner.ts": 3,
+    "bootstrap/wiring/writer.ts": 1,
     "features/tags/production-tags.ts": 1
   },
   amend: {

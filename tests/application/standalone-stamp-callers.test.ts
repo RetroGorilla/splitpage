@@ -48,7 +48,8 @@ const SHARED_PORT = {
   "bootstrap/wiring/file-saving.ts": 2,
   "bootstrap/wiring/ports/document-identity.ts": 2,
   "bootstrap/wiring/ports/document.ts": 1,
-  "bootstrap/wiring/production-tags.ts": 2
+  "bootstrap/wiring/production-tags.ts": 2,
+  "bootstrap/wiring/writer.ts": 2
 };
 
 const STAMP_IN_WIRING = {
@@ -57,11 +58,13 @@ const STAMP_IN_WIRING = {
   "bootstrap/wiring/native-shared-session.ts": 3,
   "bootstrap/wiring/ports/document-identity.ts": 1,
   "bootstrap/wiring/ports/document.ts": 1,
-  "bootstrap/wiring/session-owner.ts": 4
+  "bootstrap/wiring/session-owner.ts": 4,
+  "bootstrap/wiring/writer.ts": 1
 };
 
 const STAMP_BUILDERS = {
   "adapters/collab/format4/live-session.ts": 3,
+  "application/commands/flow.ts": 2,
   "application/commands/save-stamps.ts": 3,
   "application/commands/title.ts": 2,
   "application/session/document-session.ts": 3,
@@ -79,13 +82,13 @@ test("every port that carries the session's stamp names the standalone session",
   assert.deepEqual(standaloneTypeMentions("stamp"), STAMP_TYPES);
 });
 
-test("the wiring reaches the session's stamp through one shared port with three audited users", () => {
+test("the wiring reaches the session's stamp through one shared port with four audited users", () => {
   assert.deepEqual(under(identifierMentions("stampDocument"), "bootstrap/"), BRIDGE_FUNCTION);
   assert.deepEqual(under(identifierMentions("stamping"), "bootstrap/"), SHARED_PORT);
   assert.deepEqual(under(identifierMentions("stamp"), "bootstrap/"), STAMP_IN_WIRING);
   for (const [file, members] of Object.entries(liveSessionMembers())) assert.ok(!members.includes("stamp"), file);
 });
 
-test("the modules that can build a stamp are the audited four", () => {
+test("the modules that can build a stamp are the audited five", () => {
   assert.deepEqual(identifierMentions("Stamp"), STAMP_BUILDERS);
 });

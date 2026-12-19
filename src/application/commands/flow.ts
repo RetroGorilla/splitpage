@@ -5,12 +5,12 @@ import type { FlowDoc, FlowOutcome, FlowRange, FlowRow } from "../../core/flow/f
 import { sentenceParagraphs } from "../../core/flow/flow.ts";
 import type { FlowPorts } from "../../core/flow/flow.ts";
 import { changeSet } from "../session/change-set.ts";
-import type { Command, DocumentView, Replay } from "../session/document-session.ts";
+import type { Command, DocumentView, Replay, Stamp } from "../session/document-session.ts";
 import type { CellTextPorts } from "../session/ports.ts";
-export function initializeFlowParagraphs(ports: FlowPorts, allowed: () => boolean, settled: (starts: readonly string[]) => void): Replay {
+export function initializeFlowParagraphs(ports: FlowPorts, allowed: () => boolean, settled: (starts: readonly string[]) => void): Replay & Stamp {
   return {
     name: "initialize-flow-paragraphs",
-    plan: doc => {
+    plan: (doc: DocumentView) => {
       if (doc.paragraphsDecided || !allowed()) return null;
       const rows = sentenceParagraphs(doc, ports);
       const starts = rows.filter((row, index) => row.paragraphStart === true && !doc.rows[index]?.paragraphStart).map(row => row.id);

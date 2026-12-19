@@ -6,8 +6,13 @@ import { VIEWER_READ_ONLY } from "../../../application/collaboration/state.ts";
 import { SHARED_SESSION_DISABLED } from "../../../application/session/ports.ts";
 import { REWRITE_CELL_CHANGED } from "../../../application/commands/document-edit.ts";
 import { GALLERY_JOIN_REFUSALS } from "../../../core/document/gallery.ts";
+import { FLOW_REFUSALS } from "../../../core/flow/flow.ts";
 
 export const NATIVE_REMOVED_TYPING = "native-removed-typing";
+
+const PLAIN_REFUSALS: ReadonlySet<string> = new Set([
+  ...Object.values(GALLERY_JOIN_REFUSALS), ...Object.values(FLOW_REFUSALS), SHARED_SESSION_DISABLED.moves, VIEWER_READ_ONLY
+]);
 
 export function sharedCommandRefusalNotice(
   notices: Pick<NoticePort, "show">,
@@ -15,8 +20,7 @@ export function sharedCommandRefusalNotice(
 ): NonNullable<SharedSessionPorts["refused"]> {
   return reason => {
     notices.show(reason === NATIVE_REMOVED_TYPING ? "Typing was discarded because a peer removed this beat."
-      : reason === GALLERY_JOIN_REFUSALS.items || reason === GALLERY_JOIN_REFUSALS.links
-        || reason === SHARED_SESSION_DISABLED.moves || reason === VIEWER_READ_ONLY ? reason : reason === REWRITE_CELL_CHANGED ? "This line changed. Try replacing again."
+      : PLAIN_REFUSALS.has(reason) ? reason : reason === REWRITE_CELL_CHANGED ? "This line changed. Try replacing again."
       : reason.startsWith("legacy session only: ") || !isShared() ? "This action is not available here yet."
       : "This is not available in a shared session yet.", "warn");
   };

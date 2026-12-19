@@ -438,16 +438,22 @@ function standaloneWrites(script: LiveScript) {
       return written;
     },
     stampStandalone(task: Stamp, generation: number): CommandOutcome {
-      if (!["attribute", "stamp-edit", "stamp-document-id", "stamp-tag-registry"].includes(task.name)) return { kind: "rejected", reason: "unsupported-stamp" };
+      if (!["attribute", "stamp-edit", "stamp-document-id", "stamp-tag-registry", "initialize-flow-paragraphs"].includes(task.name)) return { kind: "rejected", reason: "unsupported-stamp" };
       const beforeTags = task.name === "stamp-tag-registry"
         ? new Map(script.reader.document().productionTags.flatMap(tag => tag ? [[tag.id, tag] as const] : []))
         : null;
       const next = task.name === "stamp-tag-registry" ? tagCopy() : metadataCopy();
+      if (task.name === "initialize-flow-paragraphs") next.rows = next.rows.map(row => ({ ...row }));
       const plan = task.plan(next);
       if (!plan) return { kind: "noop" };
       plan.apply(next);
       doc.transact(() => {
-        if (task.name === "stamp-tag-registry") {
+        if (task.name === "initialize-flow-paragraphs") {
+          for (const { rowId, field } of plan.changes.cells) {
+            if (rowId && field === "paragraphStart") roots.fields.set(beatKey(rowId) + "/paraStart", true);
+          }
+          extra.set("paragraphsDecided", next.paragraphsDecided);
+        } else if (task.name === "stamp-tag-registry") {
           next.productionTags.forEach((tag, index) => {
             if (!tag?.id) return;
             if (!roots.tags.has(tag.id)) addTagRecord(roots, tag, index, new Y.Map());
