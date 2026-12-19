@@ -31,6 +31,7 @@ import { idMap } from "../../core/document/id-map.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { estimatedSeconds, formatDuration, formatTimecode, rowSeconds } from "../../core/production/timing.ts";
 import { cueShortcut } from "../../core/text/cues.ts";
+import { autoLinkBefore } from "../../core/text/links.ts";
 import { directionRangeAt, directionShortcut, directionToggleRange, toggleDirection } from "../../core/text/directions.ts";
 import {
   breakLine,
@@ -1205,6 +1206,19 @@ export function maybeCueShortcut(e: InputEvent, cellEl: Element): void {
   });
 }
 
+export function maybeLinkShortcut(e: InputEvent, cellEl: Element): void {
+  if (e.inputType !== "insertText" || !e.data || !/[\s\u00a0]/.test(e.data)) return;
+  if (!ports.draft.isScript(cellEl)) return;
+  const s = window.getSelection();
+  if (!s || !s.rangeCount || !s.isCollapsed) return;
+  ports.editing.cells().edit(cellEl, function (cell, sel) {
+    if (!sel || sel.from !== sel.to) return null;
+    const span = autoLinkBefore(cell, sel.from);
+    if (!span) return null;
+    return { cell: setMark(cell, span.from, span.to, "href", span.href), sel };
+  });
+}
+
 function holdsAnnotation(n: Node | undefined, selector: string): boolean {
   return !!(n && n.nodeType === 1 && ((n as Element).matches(selector) || (n as Element).querySelector(selector)));
 }
@@ -1514,6 +1528,7 @@ export function startRowsRender(given: Ports) {
     toggleCellDirection: toggleCellDirection,
     maybeDirectionShortcut: maybeDirectionShortcut,
     maybeCueShortcut: maybeCueShortcut,
+    maybeLinkShortcut: maybeLinkShortcut,
     typeAtAnnotationEdge: typeAtAnnotationEdge,
     cellFormatState: cellFormatState,
     insertLineBreak: insertLineBreak,

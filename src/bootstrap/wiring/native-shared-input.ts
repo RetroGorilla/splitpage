@@ -18,6 +18,7 @@ import { backspaceAt, beatPos, deleteForwardAt, enterAt, enterInHeading, FLOW_RE
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
+import { autoLinkBefore, autoLinkCell } from "../../core/text/links.ts";
 import { breakLine, deleteRange, firstReplacementMarks, markThroughout, replaceText, sliceCell, typingMarks } from "../../core/text/edits.ts";
 import { cellLength, cleanText, holdsMedia, projection, sameCell, tagNameOf, tagStack } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
@@ -924,6 +925,39 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (step.result.kind === "written") step.recordAfter(caret);
   }
 
+  function linkTypedUrl(beat: string, visual: boolean, point: RelativePoint): void {
+    if (visual) {
+      const resolved = native.resolveTextSelection({ target: { beat, cell: "visual" }, from: point, to: point });
+      const shown = shownVisualSelection(resolved, beat);
+      const html = native.document().rows.find(row => row.id === beat)?.visualText;
+      if (!shown || html == null) return;
+      const offset = shown.to;
+      const span = autoLinkBefore(scriptCellOf(html), offset);
+      if (!span) return;
+      const range = visualRange(beat, span.from, span.to);
+      const caret = visualRange(beat, offset);
+      if (!range || !caret) return;
+      // why: the first Undo removes the automatic link and leaves the typed URL text in place
+      const step = native.commands.formatText.withSelection(caret, range, { kind: "link", href: span.href });
+      if (step.result.kind === "written") step.recordAfter(caret);
+      return;
+    }
+    const offset = native.narrationOffset(beat, { from: point }, -1), html = native.narrationHtml(beat);
+    if (offset === null || html == null) return;
+    const span = autoLinkBefore(scriptCellOf(html), offset);
+    if (!span) return;
+    const start = native.narrationCaret(beat, span.from, true);
+    const end = native.narrationCaret(beat, span.to);
+    const at = native.narrationCaret(beat, offset);
+    if (!start || !end || start.beat !== end.beat || !at) return;
+    const range = native.commands.anchorText({ beat: start.beat, cell: "narration" }, start.offset, end.offset);
+    const caret = caretAnchor(at.beat, at.offset);
+    if (range.kind !== "anchored" || !caret) return;
+    // why: the first Undo removes the automatic link and leaves the typed URL text in place
+    const step = native.commands.formatText.withSelection(caret, range.range, { kind: "link", href: span.href });
+    if (step.result.kind === "written") step.recordAfter(caret);
+  }
+
   function finish(selection?: SelectionCapture, moveCaret = true, quiet = false, composed = false): string | null {
     const buffered = draft, revision = selection?.pasteRevision;
     // why: a late peer edit must leave the pending draft and its normal flush timer intact
@@ -987,6 +1021,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         lastWrite = at;
         const cuePoint = selection?.indices[2] ? result.selection?.[1] : null;
         if (cuePoint) markTypedCue(buffered.beat, cuePoint);
+        const linkPoint = !buffered.deletion && /[\s\u00a0]/.test(buffered.text) &&
+          (buffered.field === "audioText" || buffered.field === "visualText")
+          ? result.selection?.[1] ?? result.caret ?? null
+          : null;
+        if (linkPoint) linkTypedUrl(buffered.beat, buffered.field === "visualText", linkPoint);
         const caret = cuePoint ?? result.caret;
         const visual = visualCaret !== null && buffered.range && native.visualPoint(buffered.range.target.beat, visualCaret);
         if (moveCaret && caret) placement = { buffered, caret: visual ? visual.offset : caret };
@@ -2047,6 +2086,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       insert = sliceCell(next, offset, offset + added);
       landing = broken?.pos ?? offset + added;
     }
+    if (edit.kind === "paste" && !edit.html && insert.length) insert = autoLinkCell(insert);
     // why: replacing identical runs would give them new identities and undo a peer's concurrent deletion.
     if (edit.kind === "paste" && !pictures && !videos && !consume && offset < endOffset &&
       cellLength(insert) === endOffset - offset && sameCell(sliceCell(model, offset, endOffset), insert)) {

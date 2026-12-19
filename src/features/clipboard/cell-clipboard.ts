@@ -43,6 +43,7 @@ import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
 import { pastedTagWords } from "../../core/production/tag-rename.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
+import { autoLinkCell } from "../../core/text/links.ts";
 import { toHtml } from "../../core/text/html.ts";
 import {
   attachToGallery,
@@ -201,7 +202,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
     lost = prep.lost;
     attach = prep.attach;
     const textPort = (ports as CellClipboardPorts).text;
-    cell = textPort.fromHtml(prep.html, { hasComment: fromCut ? (opts.hasComment || always) : never });
+    cell = autoLinkCell(textPort.fromHtml(prep.html, { hasComment: fromCut ? (opts.hasComment || always) : never }));
     if (opts.cleanLinks !== false) cell = textPort.cleanPastedCell(cell);
     endsInBlock = prep.endsInBlock;
     spaces = prep.spaces;
@@ -214,7 +215,10 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
     return vt.text;
   }, spaces);
   const keptCut = content.text === null && fromCut;
-  return { ...content, lines: content.text === null ? lines : null, media: media, lost: lost, attach: attach, fromCut: keptCut, comments: keptCut ? commentIds(content.cell) : [] };
+  const outCell = content.text === null ? content.cell : autoLinkCell([{ text: content.text, marks: {} }]);
+  const linked = content.text !== null && outCell.some(r => !!r.marks.href);
+  const finalCell = linked ? (opts.cleanLinks !== false ? (ports as CellClipboardPorts).text.cleanPastedCell(outCell) : outCell) : content.cell;
+  return { ...content, cell: finalCell, text: linked ? null : content.text, lines: content.text === null ? lines : null, media: media, lost: lost, attach: attach, fromCut: keptCut, comments: keptCut ? commentIds(finalCell) : [] };
 }
 
 export function brollIdsTaken(state: BrollScope | null, rowId: PasteRequest["rowId"], field: PasteRequest["field"], rest: readonly Run[] | null, fromCut: boolean) {
