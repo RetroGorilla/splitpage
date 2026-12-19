@@ -1,0 +1,69 @@
+# Post lists an effect once for each beat it is tagged in, by the words in the
+# script; each row keeps its own status, a copy of one under way starts Needed
+# and a cut one keeps its status, in a local and then a shared script.
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.load=title=>F.openFile(new File([JSON.stringify({schema:2,title,paragraphsDecided:true,rows:['r1','r2','r3'].map(id=>({id,audioText:'Line '+id,visualText:'a <span class="tag-anchor" data-tag-cat="vfx" data-tag-name="rapi">rapid zoom</span> here'})),productionTags:[{id:'t_rapi',cat:'vfx',name:'rapi',notes:'Keep it fast'}]})],title+'.splitpage'));window.col=id=>Array.from(document.querySelectorAll('#workspace tr.srow [data-col="'+id+'"]'),c=>c.textContent).join('|');window.cell=id=>Q('#rows .cell-editable[data-id="'+id+'"][data-field="visualText"]');window.pick=id=>{const c=cell(id),r=document.createRange();c.focus();r.selectNode(c.querySelector('.tag-anchor'));const s=getSelection();s.removeAllRanges();s.addRange(r);return s.toString()};window.end=id=>{const c=cell(id),r=document.createRange();c.focus();r.selectNodeContents(c);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);return true};load('Local effects')
+wait F.state().title==='Local effects' && !!cell('r3')
+
+# ---- 1. one row per beat, each marked by itself ---------------------------
+click #btn-post
+click #workspace .sheet-tab[data-view-id="vfx"]
+wait col('element')==='rapid zoom|rapid zoom|rapid zoom' && col('beats')==='A.1|A.2|A.3'
+click #workspace tr.srow [data-status-key]
+wait col('status')==='Sourcing|Needed|Needed'
+
+# ---- 2. copy and paste: the copy starts Needed and keeps the notes --------
+click #btn-split
+wait Q('#workspace').hidden
+expect pick('r1')==='rapid zoom'
+key ctrl KeyC
+eval end('r2')
+key ctrl KeyV
+wait cell('r2').querySelectorAll('.tag-anchor').length===2
+click #btn-post
+wait col('beats')==='A.1|A.2|A.2|A.3' && col('status')==='Sourcing|Needed|Needed|Needed'
+expect col('notes')==='Keep it fast|Keep it fast|Keep it fast|Keep it fast'
+
+# ---- 3. cut and paste: the effect takes its status with it ----------------
+click #btn-split
+wait Q('#workspace').hidden
+eval pick('r1')
+key ctrl KeyX
+wait !cell('r1').querySelector('.tag-anchor')
+eval end('r3')
+key ctrl KeyV
+wait cell('r3').querySelectorAll('.tag-anchor').length===2
+click #btn-post
+wait col('beats')==='A.2|A.2|A.3|A.3' && col('status')==='Needed|Needed|Needed|Sourcing'
+click #btn-split
+wait Q('#workspace').hidden
+
+# ---- 4. the same in a shared script, and the other copy agrees ------------
+eval load('Shared effects')
+wait F.state().title==='Shared effects' && !!cell('r3')
+eval S.enter()
+wait S.read().peer!==null
+eval window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);true
+click #btn-post
+wait col('beats')==='A.1|A.2|A.3'
+click #workspace tr.srow [data-status-key]
+wait col('status')==='Sourcing|Needed|Needed'
+click #btn-split
+wait Q('#workspace').hidden
+eval pick('r1')
+key ctrl KeyC
+eval end('r2')
+key ctrl KeyV
+wait same() && cell('r2').querySelectorAll('.tag-anchor').length===2
+click #btn-post
+wait col('beats')==='A.1|A.2|A.2|A.3' && col('status')==='Sourcing|Needed|Needed|Needed'
+click #btn-split
+wait Q('#workspace').hidden
+eval end('r2')
+key ctrl KeyZ
+wait same() && cell('r2').querySelectorAll('.tag-anchor').length===1
+click #btn-post
+wait col('beats')==='A.1|A.2|A.3' && col('status')==='Sourcing|Needed|Needed'
+click #btn-split
+eval S.leave()

@@ -14,6 +14,8 @@ import { openingStatus } from "../bootstrap/wiring/ports/transitions.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
 import { tagKey } from "../core/document/tags.ts";
 import { openProductionPanel } from "../features/tags/panels.ts";
+import { BEATS_MIME, buildBeatPayload } from "../features/clipboard/beat-clip.ts";
+import { setCellSelection } from "../features/common/cell-selection.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -71,6 +73,31 @@ function typeInto(selector, value) {
     live.value = value.slice(0, end);
     live.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText" }));
   }
+}
+
+const visualCell = id => need(`#rows .cell-editable[data-id="${id}"][data-field="visualText"]`);
+
+function selectWords(id, from, to = from) {
+  const cell = visualCell(id);
+  cell.focus();
+  setCellSelection(cell, from, to);
+  return cell;
+}
+
+function transfer(node, type, data) {
+  const event = new window.Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: {
+    types: [...data.keys()], items: [], files: [], getData: kind => data.get(kind) ?? "", setData: (kind, value) => { data.set(kind, value); }
+  } });
+  node.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true, type);
+  return data;
+}
+
+async function markFirst() {
+  click(0, "[data-status-key]");
+  await shows("status", ["Sourcing", "Needed", "Needed", "Needed"]);
+  closeWorkspace();
 }
 
 for (const mode of ["solo", "shared"]) {
@@ -154,6 +181,71 @@ for (const mode of ["solo", "shared"]) {
       const spoken = [...document.querySelectorAll("*")].flatMap(node => ["title", "aria-label", "placeholder"].map(name => node.getAttribute(name) ?? ""));
       assert.equal((document.body.textContent + spoken.join(" ")).includes(key), false, group);
     }
+  });
+
+  test(`${mode}: a pasted copy of an effect under way starts as Needed with its notes, and Undo removes it`, { timeout: 20000 }, async t => {
+    await start(t);
+    await markFirst();
+    const before = currentDocument().rows[1].visualText;
+    const data = transfer(selectWords("r1", 2, 12), "copy", new Map());
+    transfer(selectWords("r2", 17), "paste", data);
+    openWorkspace("post", "vfx");
+    await shows("element", ["rapid zoom", "rapid zoom", "rapid zoom", "rapid zoom", "LUT grade"]);
+    await shows("beats", ["A.1", "A.2", "A.2", "A.3", "Not in script"]);
+    await shows("status", ["Sourcing", "Needed", "Needed", "Needed", "Needed"]);
+    await shows("notes", ["Keep it fast", "Keep it fast", "Keep it fast", "Keep it fast", ""]);
+    click(2, "[data-status-key]");
+    await shows("status", ["Sourcing", "Needed", "Sourcing", "Needed", "Needed"]);
+    undo();
+    undo();
+    await shows("beats", ["A.1", "A.2", "A.3", "Not in script"]);
+    await shows("status", ["Sourcing", "Needed", "Needed", "Needed"]);
+    assert.equal(currentDocument().rows[1].visualText, before);
+  });
+
+  test(`${mode}: an effect cut from one beat and pasted into another keeps its status`, { timeout: 20000 }, async t => {
+    await start(t);
+    await markFirst();
+    const data = transfer(selectWords("r1", 2, 12), "cut", new Map());
+    transfer(selectWords("r2", 17), "paste", data);
+    transfer(selectWords("r3", 17), "paste", data);
+    openWorkspace("post", "vfx");
+    await shows("beats", ["A.2", "A.2", "A.3", "A.3", "Not in script"]);
+    await shows("status", ["Needed", "Sourcing", "Needed", "Needed", "Needed"]);
+  });
+
+  test(`${mode}: a pasted copy of a beat starts its effect as Needed, and the copied beat keeps its status`, { timeout: 20000 }, async t => {
+    await start(t);
+    await markFirst();
+    const payload = buildBeatPayload(currentDocument(), ["r1"], {});
+    transfer(selectWords("r3", 0), "paste", new Map([[BEATS_MIME, payload.json], ["text/html", payload.html], ["text/plain", payload.text]]));
+    assert.equal(currentDocument().rows.length, 4);
+    const copied = currentDocument().rows.findIndex(row => !["r1", "r2", "r3"].includes(row.id));
+    openWorkspace("post", "vfx");
+    await shows("beats", ["A.1", "A.2", "A.3", "A.4", "Not in script"]);
+    await shows("status", ["Sourcing", "Needed", "Needed", "Needed", "Needed"]);
+    await shows("notes", ["Keep it fast", "Keep it fast", "Keep it fast", "Keep it fast", ""]);
+    click(copied, "[data-status-key]");
+    await shows("status", ["Sourcing", "Needed", "Needed", "Needed", "Needed"].with(copied, "Sourcing"));
+  });
+
+  test(`${mode}: new words tagged with an effect already under way start as Needed`, { timeout: 20000 }, async t => {
+    await start(t);
+    for (const row of [0, 1, 2]) click(row, "[data-status-key]");
+    await shows("status", ["Sourcing", "Sourcing", "Sourcing", "Needed"]);
+    closeWorkspace();
+    selectWords("r2", 13, 17).closest(".field-wrap").querySelector('[data-cmd="tag"]').click();
+    const input = need(".tag-field .tag-field-input");
+    input.value = "rapi";
+    input.setSelectionRange(4, 4);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    assert.match(need(".tag-field .tag-field-row.is-on").textContent, /rapi/);
+    input.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" }));
+    assert.equal(document.querySelector(".tag-field"), null);
+    openWorkspace("post", "vfx");
+    await shows("element", ["rapid zoom", "rapid zoom", "here", "rapid zoom", "LUT grade"]);
+    await shows("status", ["Sourcing", "Sourcing", "Needed", "Sourcing", "Needed"]);
+    await shows("notes", ["Keep it fast", "Keep it fast", "Keep it fast", "Keep it fast", ""]);
   });
 
   test(`${mode}: editing the tagged words in the script changes that row and keeps its status`, { timeout: 20000 }, async t => {

@@ -41,6 +41,8 @@ import type { DocumentShape, DocumentComment, DocumentTag, DocumentShot, Validat
 import type { Run } from "../../core/text/runs.ts";
 import { normalizeBrollProps } from "../../core/document/broll.ts";
 import { mintTagId, normalizeTagName, registryKey } from "../../core/document/tags.ts";
+import { isPlaceCategory } from "../../core/production/places.ts";
+import { mentionedTagKeys, separatePlaces } from "../../core/production/separate-places.ts";
 import { pastedTagWords } from "../../core/production/tag-rename.ts";
 import type { RegistryList } from "../../core/production/tags.ts";
 import { isSha256Hex, refsIn } from "../../../shared/blob-policy.ts";
@@ -440,6 +442,9 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
       if (tag) into.add(registryKey(tag.cat, tag.name));
     });
   }
+  const places = separatePlaces(list("productionTags"), function () {
+    return mentionedTagKeys((state as ValidatedDocument).rows.flatMap(function (r) { return [r.visualText, r.audioText].map(function (html) { return (ports as BeatClipPorts).text.cellOf(html || ""); }); }));
+  }, function () { return mint("t"); });
   const rows = clip.rows.map(function (r) {
     const row = clone(r);
     row.id = rowMap[r.id] as string;
@@ -455,9 +460,10 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
         noteMentions(read, mentioned.before);
         noteMentions(cell, mentioned.after);
       } else noteMentions(read, mentioned.after);
-      const fresh = freshBrollIds(normalizeCell(cell), takenKeys, function () { return mint("bs"); });
+      const placed = move ? cell : places.separate([], cell);
+      const fresh = freshBrollIds(normalizeCell(placed), takenKeys, function () { return mint("bs"); });
       if (opts.preserveBrollDetails) {
-        const before = normalizeCell(cell);
+        const before = normalizeCell(placed);
         fresh.cell.forEach((run, index) => {
           const old = before[index];
           if (run.atom && run.id && old?.atom && old.id && fresh.minted.includes(run.id)) copiedBroll.set(run.id, old.id);
@@ -523,8 +529,9 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
     if (mentioned.before.has(key) && !mentioned.after.has(key) && !shotProps.has(String(t.id)) &&!shotProps.has(normalizeTagName(t.name))) return;
     haveTag[key] = true;
     registry.push({ id: mintTagId(t.cat, t.name, registry), cat: t.cat, name: t.name,
-                    owner: ownerFor(t.owner), notes: t.notes || "", status: t.status, ...(t.path ? { path: t.path } : {}) });
+                    owner: ownerFor(t.owner), notes: t.notes || "", status: !move && isPlaceCategory(t.cat) ? "needed" : t.status, ...(t.path ? { path: t.path } : {}) });
   });
+  registry.push(...places.tags());
 
   const shots = list("brollShots");
   const haveShot = Object.create(null) as Record<string, boolean>;

@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mentionedTagKeys, separatePlaces } from "../../../src/core/production/separate-places.ts";
+import { projection, tagIds } from "../../../src/core/text/runs.ts";
+import type { Run } from "../../../src/core/text/runs.ts";
+
+const tagged = (text: string, name: string, cat = "vfx", innerTags: string[] = []): Run =>
+  ({ text, marks: { tag: `t:${cat}:${name}`, ...(innerTags.length ? { innerTags } : {}) } });
+const plain = (text: string): Run => ({ text, marks: {} });
+const registry = [
+  { id: "t_zoom", cat: "vfx", name: "zoom", status: "have", owner: "p1", notes: "Fast", path: "fx/zoom.mov" },
+  { id: "t_flare", cat: "vfx", name: "flare", status: "needed" },
+  { id: "t_mug", cat: "prop", name: "Mug", status: "have" }
+];
+
+function places(script: readonly (readonly Run[])[] = [[tagged("zoom in", "zoom")], [tagged("flare", "flare")], [tagged("Mug", "Mug", "prop")]]) {
+  let serial = 0;
+  return separatePlaces(registry, () => mentionedTagKeys(script), () => "seed" + ++serial);
+}
+
+test("another mention of an effect already under way gets its own item: same details, still needed", () => {
+  const made = places(), after = [plain("then "), tagged("zoom in", "zoom")];
+  const cell = made.separate([plain("then ")], after);
+  assert.equal(projection(cell), projection(after));
+  const tag = made.tags()[0];
+  assert.ok(tag);
+  assert.match(tag.name, /^zoom ~[a-z0-9]{8,16}$/);
+  assert.deepEqual(tagIds(cell), ["t:vfx:" + tag.name]);
+  assert.deepEqual([tag.cat, tag.owner, tag.notes, tag.path, tag.status], ["vfx", "p1", "Fast", "fx/zoom.mov", "needed"]);
+});
+
+test("the mention that was already in the cell keeps its item, and one added inside another tag keeps the outer tag", () => {
+  const made = places(), before = [tagged("zoom in", "zoom"), plain(" and ")];
+  const cell = made.separate(before, [...before, tagged("zoom", "Big zoom", "location", ["t:vfx:zoom"])]);
+  const name = made.tags()[0]?.name;
+  assert.deepEqual(tagIds(cell), ["t:vfx:zoom", "t:location:Big zoom", "t:vfx:" + name]);
+});
+
+test("nothing is separated for an effect still needed, one no longer in the script, another category, or words typed inside a tag", () => {
+  const same = (made: ReturnType<typeof places>, before: readonly Run[], after: readonly Run[]) => {
+    assert.equal(made.separate(before, after), after);
+    assert.deepEqual(made.tags(), []);
+  };
+  same(places(), [], [tagged("flare", "flare")]);
+  same(places([[plain("nothing")]]), [], [tagged("zoom in", "zoom")]);
+  same(places(), [], [tagged("Mug", "Mug", "prop")]);
+  same(places(), [tagged("zoom in", "zoom")], [tagged("zoom right in", "zoom")]);
+  same(places(), [tagged("zoom in", "zoom")], [tagged("zoom out", "zoom")]);
+});
+
+test("several mentions added at once share one new item", () => {
+  const made = places();
+  const cells = [made.separate([], [tagged("zoom in", "zoom")]), made.separate([], [tagged("zoom out", "zoom")])];
+  assert.equal(made.tags().length, 1);
+  assert.deepEqual(tagIds(cells[0] ?? []), tagIds(cells[1] ?? []));
+});

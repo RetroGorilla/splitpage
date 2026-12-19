@@ -1,7 +1,8 @@
 import * as Y from "yjs";
 import { BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_PROPS_MAX, BROLL_PROP_NAME_MAX, BROLL_TEXT_MAX, brollStatusId, newBrollShot, normalizeBrollProps } from "../../../core/document/broll.ts";
 import type { BrollProp } from "../../../core/document/broll.ts";
-import { isRuledTagCategory, isTagId, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagStatusId, tagStatusRank } from "../../../core/document/tags.ts";
+import { isRuledTagCategory, isTagId, isTagPlaceName, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagPlaceName, tagStatusId, tagStatusRank } from "../../../core/document/tags.ts";
+import { isPlaceCategory } from "../../../core/production/places.ts";
 import { PATH_MAX, cappedLongText, cappedName, cappedText, plainText } from "../../../core/document/text-policy.ts";
 import type { DocumentShape, DocumentShot, DocumentTag } from "../../../core/document/validated.ts";
 import { mergedTagNotes, PERSON_NAME_MAX } from "../../../core/production/records.ts";
@@ -152,6 +153,12 @@ export function writeAtomicNativeTagEntry(script: NativeEditingScript, write: ()
   if (!clocks) { clocks = new Set(); clients.set(client, clocks); }
   // why: Undo removes only the label applications, so a peer can keep editing the new Production entry
   for (let clock = start; clock < end; clock++) clocks.add(clock);
+}
+
+// why: one place's own item has no use without its words, so Undo takes both; any other new entry stays for peers
+export function writeNativeTagRecord(script: NativeEditingScript, name: string, write: () => RecordMap | undefined): void {
+  if (isTagPlaceName(name)) write();
+  else writeAtomicNativeTagEntry(script, write);
 }
 
 function planFields(writes: Write[], map: RecordMap, fields: Fields): boolean {
@@ -459,7 +466,7 @@ export function planNativePastedProduction(script: NativeEditingScript, input: N
     const entries: Write[] = [];
     appendTag(script, entries, fresh, { ...defaults("tags"), cat, name }, rank);
     if ("strandCells" in script && script.standalone) writes.push(...entries);
-    else writes.push(() => writeAtomicNativeTagEntry(script, () => { runWrites(entries); return roots.tags.get(fresh); }));
+    else writes.push(() => writeNativeTagRecord(script, name, () => { runWrites(entries); return roots.tags.get(fresh); }));
     planCreatedTagFields(writes, roots.tags, fresh, fields);
     document.productionTags.push(tag);
   }
@@ -823,7 +830,14 @@ function untagPlace(script: NativeEditingScript, value: unknown, attribution: un
   return planWrites(writes);
 }
 
-export function planNativeProductionTag(script: NativeEditingScript, cat: string, name: string): (() => RecordMap | undefined) | Refused | null {
+// why: an effect is done once per beat, so a new mention of one already under way starts as its own, still needed
+export function nativePlaceTagName(script: NativeEditingScript, cat: string, name: string): string {
+  const prior = isPlaceCategory(cat) ? namedTag(script.reader.document(), cat, name) : null;
+  if (!prior || (prior.status ?? "needed") === "needed" || !countNativeTagPlaces(script, cat, name)) return name;
+  return tagPlaceName(cat, prior.name, mintNativeId(script.doc, "t"));
+}
+
+export function planNativeProductionTag(script: NativeEditingScript, cat: string, name: string, like = name): (() => RecordMap | undefined) | Refused | null {
   if (!tagCategoryId(cat) || !trimmed(name, 80)) return refuseRecord("value");
   const prior = namedTag(script.reader.document(), cat, name);
   const existing = prior?.id ? script.roots.tags.get(prior.id) : undefined;
@@ -831,9 +845,10 @@ export function planNativeProductionTag(script: NativeEditingScript, cat: string
     if (!(existing instanceof Y.Map)) return refuseRecord("stored");
     if (existing.get("removed") !== true) return null;
   }
-  const writes: Write[] = [];
+  const writes: Write[] = [], source = like === name ? null : namedTag(script.reader.document(), cat, like);
   const id = planNew(script, writes, "tags", { ...defaults("tags"), cat, name });
   if (typeof id !== "string") return id;
+  if (source) planCreatedTagFields(writes, script.roots.tags, id, { owner: source.owner ?? "", notes: source.notes ?? "", ...(source.path ? { path: source.path } : {}) });
   return () => { runWrites(writes); return script.roots.tags.get(id); };
 }
 

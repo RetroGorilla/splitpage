@@ -50,14 +50,14 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
     writes.push(...threads);
   }
   let production = edit.pastedProduction;
-  if (script.standalone && !production) {
-    const tags: DocumentTag[] = [];
+  if (script.standalone) {
+    const tags: (DocumentTag | null | undefined)[] = [...production?.tags ?? []], given = tags.length;
     for (const change of edit.splices) for (const chunk of change.insert) for (const id of tagIds(chunk.runs)) {
       const name = tagNameOf(id);
       const tag = name && newRegistryTag([...script.reader.document().productionTags, ...tags], name.cat, name.name);
       if (tag) tags.push(tag);
     }
-    if (tags.length) production = { people: [], tags, shots: [] };
+    if (tags.length > given) production = { people: production?.people ?? [], tags, shots: production?.shots ?? [] };
   }
   const shots = production ? planNativePastedProduction(script, production, writes) : new Map<string, string>();
   if (!shots) return null;

@@ -23,6 +23,7 @@ import { cellLength, cleanText, holdsMedia, projection, sameCell, tagNameOf, tag
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory, isTagPlaceName } from "../../core/document/tags.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
+import type { DocumentTag } from "../../core/document/validated.ts";
 import type { ProductionIndexOwner } from "../../core/production/index.ts";
 import { tagCategory } from "../../core/production/looks.ts";
 import { registryEntryOf } from "../../core/production/records.ts";
@@ -51,7 +52,7 @@ import { migrateRows } from "../document-ports.ts";
 import { scriptCellOf } from "../richtext.ts";
 import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
-import { readSharedCellPaste, readSharedWriterPaste, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
+import { readSharedCellPaste, readSharedWriterPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
 import { narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { currentRowsRender } from "./render.ts";
@@ -2016,7 +2017,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     const model = scriptCellOf(html ?? "");
     let arm: { nonce: string | null } | false = false;
-    let consume = false;
+    let consume = false, tags: readonly DocumentTag[] | undefined;
     if (edit.kind === "cut") {
       if (!range && !selected.joined) return;
       if (surface === writerNarration) {
@@ -2054,11 +2055,15 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (fresh) surface.place(fresh, beat, landing, landing, false);
       return;
     }
-    if (selected.joined || pictures || videos || !sharedSession() && edit.kind === "paste" && insert.some(run => run.marks.tag)) {
+    if (edit.kind === "paste" && !consume && !pictures && !videos) {
+      const placed = separatePastedPlaces(native.document(), deleteRange(model, offset, endOffset), offset, insert);
+      if (placed) { insert = placed.runs; tags = placed.tags; }
+    }
+    if (selected.joined || tags || pictures || videos || !sharedSession() && edit.kind === "paste" && insert.some(run => run.marks.tag)) {
       const field = before.target.cell === "visual" ? "visualText" : "audioText";
       const original = selected.joined ?? backward ?? range ?? before;
       const reverse = selected.joined ? selected.joined.anchor !== before : !!backward;
-      if (commitRowSplice({ beat, field, surface }, { from: offset, to: endOffset }, original, insert, landing, { pictures, videos, reverse })) {
+      if (commitRowSplice({ beat, field, surface }, { from: offset, to: endOffset }, original, insert, landing, { pictures, videos, reverse, tags })) {
         if (arm) cutNonce = arm.nonce;
         if (consume) cutNonce = null;
       }
@@ -2524,13 +2529,15 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
 
   function commitRowSplice(next: Pick<Draft, "beat" | "field" | "surface">, { from, to }: CellRange, before: NativeUndoSelectionInput,
     runs: readonly Run[], offset: number, media?: {
-      pictures: NativeWriterEdit["pastedPictures"]; videos: NativeWriterEdit["pastedVideos"]; reverse: boolean
+      pictures: NativeWriterEdit["pastedPictures"]; videos: NativeWriterEdit["pastedVideos"]; reverse: boolean;
+      tags?: readonly DocumentTag[] | undefined;
     }): boolean {
     const { beat } = next, visual = next.field === "visualText";
     const keepSelection = !!media?.videos && !runs.length;
     const step = native.commands.writerEdit.withSelection(before, {
       ...(media?.pictures && { pastedPictures: media.pictures }),
       ...(media?.videos && { pastedVideos: media.videos }),
+      ...(media?.tags && { pastedProduction: { people: [], tags: media.tags, shots: [] } }),
       splices: keepSelection ? [] : [{ id: beat, name: false, visual, from, to, insert: runs.length ? [{ runs }] : [] }],
       marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: [beat]
     }, editAttribution());

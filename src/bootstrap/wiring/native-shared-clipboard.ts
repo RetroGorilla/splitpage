@@ -6,11 +6,13 @@ import type { FlowEdit, FlowPorts, FlowRange } from "../../core/flow/flow.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import { copyFlowClipboard, pasteFlowClipboard } from "../../features/clipboard/flow-clip.ts";
 import { migrateRows } from "../document-ports.ts";
+import { isPlaceCategory } from "../../core/production/places.ts";
+import { mentionedTagKeys, separatePlaces } from "../../core/production/separate-places.ts";
 import { pastedTagWords } from "../../core/production/tag-rename.ts";
 import { flattenCues } from "../../core/text/cues.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
 import { insertOnOwnLines, sliceCell } from "../../core/text/edits.ts";
-import { cellLength, commentIds, holdsMedia } from "../../core/text/runs.ts";
+import { cellLength, commentIds, holdsMedia, tagIds, tagNameOf } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { clipboardOfCell, readCellPaste } from "../../features/clipboard/cell-clipboard.ts";
 import { inheritOpenedTags } from "../../features/common/clipboard-tags.ts";
@@ -53,7 +55,8 @@ export function writeSharedWriterCut(data: DataTransfer, doc: DocumentView, beat
 
 export function writeSharedTextCut(data: DataTransfer, piece: readonly Run[]) {
   if (holdsMedia(piece)) return false;
-  const nonce = commentIds(piece).length || piece.some(run => run.atom === "broll") ? randomHexBytes(16) : null;
+  const keeps = commentIds(piece).length || piece.some(run => run.atom === "broll") || tagIds(piece).some(id => isPlaceCategory(tagNameOf(id)?.cat ?? ""));
+  const nonce = keeps ? randomHexBytes(16) : null;
   const value = clipboardOfCell(piece, { keepComments: true, nonce });
   data.setData("text/html", value.html);
   data.setData("text/plain", value.text);
@@ -66,6 +69,14 @@ export function writeSharedTextCopy(data: DataTransfer, piece: readonly Run[]): 
   data.setData("text/html", value.html);
   data.setData("text/plain", value.text);
   return true;
+}
+
+export function separatePastedPlaces(doc: DocumentShape, rest: readonly Run[], from: number, pasted: readonly Run[]) {
+  const places = separatePlaces(doc.productionTags,
+    () => mentionedTagKeys(doc.rows.flatMap(row => [scriptCellOf(row.visualText), scriptCellOf(row.audioText)])), () => randomIds.id("t"));
+  const after = [...sliceCell(rest, 0, from), ...pasted, ...sliceCell(rest, from)];
+  const runs = sliceCell(places.separate(rest, after), from, from + cellLength(pasted));
+  return places.tags().length ? { runs, tags: places.tags() } : null;
 }
 
 export function readSharedCellPaste(html: string, plain: string, cell: Element, from: number, to: number, rest: readonly Run[],

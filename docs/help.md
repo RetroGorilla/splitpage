@@ -168,7 +168,9 @@ script** until removed. Both **Production** and **Post** toolbars include
 - *Post-production* (**Post**): tracks VFX and sound across **All post**,
   **VFX & graphics**, **Music & SFX** and **Assets & paths**. Add paths in
   **File path / link** (**Open** reveals local files; desktop adds **Browse…**)
-  and use **Add post asset / edit note** for untagged deliverables.
+  and use **Add post asset / edit note** for untagged deliverables. VFX has one
+  row per beat it is tagged in, showing the words in the script, with its own
+  status, owner, file and notes. Edit the words in the script, not in the list.
 - *Packaging* (**Packaging**, after Post): choose the video's thumbnail and
   title. Drop images on the board, paste them with <kbd>Ctrl</kbd>+<kbd>V</kbd>
   or click **Add images** (up to ten); drag to reorder, and give each a name or
