@@ -1,5 +1,5 @@
 import type { CellRange } from "../../application/editing/cell-editing.ts";
-import { namedTagId, tagStack, withTagStack } from "../../core/text/runs.ts";
+import { namedTagId, withTagStack } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { domToPos } from "./cell-dom.ts";
 
@@ -15,6 +15,6 @@ export function inheritOpenedTags(cell: Element, selection: CellRange | null, pi
   }
   return piece.map(run => run.atom ? run : {
     ...run,
-    marks: withTagStack(run.marks, [...enclosing, ...tagStack(run.marks).filter(id => !enclosing.includes(id))])
+    marks: withTagStack(run.marks, enclosing)
   });
 }

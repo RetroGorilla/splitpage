@@ -558,24 +558,53 @@ for (const [open, close, cat] of [["[", "]", "prop"], ["{", "}", "location"], ["
   });
 }
 
-test("shared toolbar tags can be nested and adjacent", async t => {
+test("shared toolbar tags can be adjacent, and a selection around a tag is refused", async t => {
   const { native, peer } = await start(t, "red lampcamera");
   toolbar(4, 8, "prop");
-  toolbar(0, 8, "vfx");
+  refusesSelection(t, native, 0, 8);
   toolbar(8, 14, "gear");
   await exchange(native, peer);
-  assert.deepEqual(tags(), [["vfx", "red lamp", "red lamp"], ["prop", "lamp", "lamp"], ["gear", "camera", "camera"]]);
-  assert.equal(visual().querySelector('[data-tag-cat="prop"]').parentElement.dataset.tagCat, "vfx");
-  assert.equal(native.commands.undo().kind, "written");
-  await exchange(native, peer);
+  assert.deepEqual(tags(), [["prop", "lamp", "lamp"], ["gear", "camera", "camera"]]);
   assert.equal(native.commands.undo().kind, "written");
   await exchange(native, peer);
   assert.deepEqual(tags(), [["prop", "lamp", "lamp"]]);
+  assert.equal(native.commands.undo().kind, "written");
+  await exchange(native, peer);
+  assert.deepEqual(tags(), []);
   assert.equal(native.commands.redo().kind, "written");
   await exchange(native, peer);
   assert.equal(native.commands.redo().kind, "written");
   await exchange(native, peer);
-  assert.equal(tags().length, 3);
+  assert.equal(tags().length, 2);
+});
+
+function refusesSelection(t, native, from, to) {
+  const show = t.mock.method(notices, "show", () => {});
+  const before = native?.encodeState(), html = visual().innerHTML;
+  select(from, to);
+  tagButton();
+  assert.equal(document.querySelector(".tag-field"), null);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments),
+    [["That selection touches an existing tag. Select only untagged words, or click in the tag and press Tag to change it.", "warn"]]);
+  assert.equal(visual().innerHTML, html);
+  assert.deepEqual(native?.encodeState(), before);
+  show.mock.restore();
+}
+
+test("words someone else tags while the field is open are not tagged a second time around", async t => {
+  const { native, peer } = await start(t, "red lamp here");
+  select(0, 8);
+  tagButton();
+  const point = peer.visualCaret("r1", 4), end = peer.visualCaret("r1", 8);
+  const anchor = peer.commands.anchorText({ beat: point.beat, cell: "visual" }, point.offset, end.offset);
+  assert.equal(anchor.kind, "anchored");
+  assert.equal(peer.commands.labelVisual(anchor.range, { cat: "prop", name: "lamp", words: "lamp" }).kind, "written");
+  await exchange(native, peer);
+  assert.deepEqual(tags(), [["prop", "lamp", "lamp"]]);
+  fieldType("red lamp");
+  asNew("vfx");
+  await exchange(native, peer);
+  assert.deepEqual(tags(), [["prop", "lamp", "lamp"]]);
 });
 
 test("typed shared tags offer the existing name and can keep the typed spelling instead", async t => {
@@ -1305,16 +1334,11 @@ for (const side of ["start", "end"]) {
   }
 }
 
-test("a selection around another tag offers no other mentions, in a shared script as in one that is not shared", async t => {
+test("a selection around another tag is refused, in a shared script as in one that is not shared", async t => {
   const visualText = "Grab the " + lamp("cup") + " and the cup";
   for (const shared of [false, true]) {
-    if (shared) await start(t, visualText);
-    else adoptScript(visualText);
-    select(5, 12);
-    tagButton();
-    assert.equal(document.querySelector(".tag-field-all").hidden, true, shared ? "shared" : "not shared");
-    fieldKey("Escape");
-    assert.equal(document.querySelector(".tag-field"), null);
+    const opened = shared ? await start(t, visualText) : adoptScript(visualText);
+    refusesSelection(t, shared ? opened.native : null, 5, 12);
   }
 });
 
@@ -1378,26 +1402,12 @@ for (const [name, from, to] of [["the words", 9, 13], ["part of the words", 10, 
   });
 }
 
-test("in the shared field a rewrite over words that hold a tag is greyed out, and keeping the words still tags them", async t => {
+test("in a shared script words that hold a tag, or run into one, can't be tagged again", async t => {
   const { native, peer } = await start(t, "red lamp here", BLUE_MUG);
   toolbar(4, 8, "prop");
-  select(0, 8);
-  tagButton();
-  fieldType("blue");
-  const row = document.querySelector(".tag-field-row");
-  assert.ok(row.classList.contains("is-blocked"));
-  assert.match(row.textContent, /would change the Prop inside it/);
-  assert.equal(row.title, "This would change the Prop inside it.");
-  const onIndex = () => document.querySelector(".tag-field-row.is-on")?.dataset.index;
-  for (let step = 0; step < 8 && onIndex() !== "0"; step++) fieldKey("ArrowUp");
-  assert.equal(onIndex(), "0");
-  fieldKey("Enter");
-  assert.ok(document.querySelector(".tag-field"), "a greyed pick does nothing");
-  fieldType("red lamp");
-  asNew("vfx");
   await exchange(native, peer);
-  assert.equal(shownVisual(), "red lamp here");
-  assert.deepEqual(tags(), [["vfx", "red lamp", "red lamp"], ["prop", "lamp", "lamp"]]);
+  for (const [from, to] of [[0, 8], [0, 6], [0, 13]]) refusesSelection(t, native, from, to);
+  assert.deepEqual(tags(), [["prop", "lamp", "lamp"]]);
 });
 
 test("typing then tagging in a shared Visual cell leaves the typing as its own undo step", async t => {
@@ -1523,7 +1533,7 @@ test("inside a mention opened with Edit tag, tagging more words stays refused in
   document.getSelection().addRange(range);
   visual().dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "L", ctrlKey: true, shiftKey: true }));
   assert.equal(document.querySelector(".tag-field"), null);
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["This is not available in a shared session yet.", "warn"]]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Finish editing the open tag first, then click in a tag and press Tag to change it.", "warn"]]);
   assert.deepEqual(native.encodeState(), before);
 });
 

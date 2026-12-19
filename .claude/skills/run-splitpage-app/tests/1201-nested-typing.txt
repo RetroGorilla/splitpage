@@ -1,7 +1,8 @@
 open
 wait document.querySelectorAll('#rows .row').length > 0
-eval window.F=window.__splitpageFormats; window.U=window.__undoTest; window.W=window.__writerFlowTest; F.openFile(new File([JSON.stringify({schema:5,title:'Nested typing',paragraphsDecided:true,productionTags:[{id:'t_umbrella',cat:'prop',name:'umbrella',owner:'',notes:'Red one',status:'have'},{id:'t_rain',cat:'sound',name:'rain on umbrella roof',owner:'',notes:'Outdoor',status:'have'}],rows:Array.from({length:10},function(_,i){return {id:'r'+i,audioText:'Beat '+i,visualText:''};}),comments:[]})],'nested.splitpage'))
+eval window.F=window.__splitpageFormats; window.U=window.__undoTest; window.W=window.__writerFlowTest; F.openFile(new File([JSON.stringify({schema:5,title:'Nested typing',paragraphsDecided:true,productionTags:[{id:'t_umbrella',cat:'prop',name:'umbrella',owner:'',notes:'Red one',status:'have'},{id:'t_rain',cat:'sound',name:'rain on umbrella roof',owner:'',notes:'Outdoor',status:'have'}],rows:Array.from({length:11},function(_,i){return {id:'r'+i,audioText:'Beat '+i,visualText:i===10?'<span class="tag-anchor" data-tag-cat="sound" data-tag-name="rain on umbrella" contenteditable="false">rain on <span class="tag-anchor" data-tag-cat="prop" data-tag-name="umbrella" contenteditable="false">umbrella</span></span>':''};}),comments:[]})],'nested.splitpage'))
 wait F.state().title === 'Nested typing'
+eval window.toast=text=>[...document.querySelectorAll('#toast-host .toast:not(.is-leaving)')].some(t=>t.textContent.includes(text));true
 eval window.c=function(i){return document.querySelectorAll('#rows .row')[i].querySelector('.visual-cell .cell-editable');}; window.go=function(i){var el=c(i);el.focus();var r=document.createRange();r.selectNodeContents(el);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);}; window.kw=function(el){return !!el.querySelector('.plain-tag-keyword');}; window.clean=function(el){return el.textContent.replace(/\u200b/g,'');}; go(0)
 press sfx: rain on [umbrella]
 expect kw(c(0))
@@ -9,18 +10,14 @@ expect c(0).querySelector('[data-tag-cat="prop"]').textContent === 'umbrella'
 expect document.getElementById('tag-open-hint').classList.contains('is-visible')
 key Tab
 expect !kw(c(0))
-expect clean(c(0)) === 'rain on umbrella'
-expect c(0).querySelector('[data-tag-cat="sound"] [data-tag-cat="prop"]').textContent === 'umbrella'
-expect c(0).querySelector('[data-tag-cat="sound"]').dataset.tagName === 'rain on umbrella'
-expect getComputedStyle(c(0).querySelector('[data-tag-cat="sound"]')).outlineStyle === 'solid'
-expect getComputedStyle(c(0).querySelector('[data-tag-cat="prop"]')).getPropertyValue('--tag-color') !== getComputedStyle(c(0).querySelector('[data-tag-cat="sound"]')).getPropertyValue('--tag-color')
-expect getComputedStyle(c(0).querySelector('[data-tag-cat="prop"]')).boxShadow !== getComputedStyle(c(0).querySelector('[data-tag-cat="sound"]')).boxShadow
+expect toast('A tag can\'t go around another tag.')
+expect clean(c(0)) === 'sfx: rain on umbrella'
+expect c(0).querySelector('[data-tag-cat="sound"]') === null && c(0).querySelector('[data-tag-cat="prop"]').textContent === 'umbrella'
+expect !F.state().productionTags.some(function(t){return t.name==='rain on umbrella';})
+expect getComputedStyle(c(10).querySelector('[data-tag-cat="sound"]')).outlineStyle === 'solid'
+expect getComputedStyle(c(10).querySelector('[data-tag-cat="prop"]')).getPropertyValue('--tag-color') !== getComputedStyle(c(10).querySelector('[data-tag-cat="sound"]')).getPropertyValue('--tag-color')
+expect getComputedStyle(c(10).querySelector('[data-tag-cat="prop"]')).boxShadow !== getComputedStyle(c(10).querySelector('[data-tag-cat="sound"]')).boxShadow
 shot 1201-nested-tags
-key ctrl KeyZ
-expect c(0).querySelector('[data-tag-cat="sound"]') === null
-expect c(0).querySelector('[data-tag-cat="prop"]').textContent === 'umbrella'
-key ctrl KeyY
-expect c(0).querySelector('[data-tag-cat="sound"] [data-tag-cat="prop"]') !== null
 eval go(1)
 press sfx: rain on [umb
 wait document.getElementById('tag-ghost').classList.contains('is-visible')
@@ -28,8 +25,8 @@ key Tab
 expect kw(c(1))
 expect c(1).querySelector('[data-tag-cat="prop"]').textContent === 'umbrella'
 mouse click (function(){var r=document.getElementById('tag-open-hint').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()
-expect c(1).querySelector('[data-tag-cat="sound"] [data-tag-cat="prop"]') !== null
-expect clean(c(1)) === 'rain on umbrella'
+expect !kw(c(1)) && c(1).querySelector('[data-tag-cat="sound"]') === null
+expect clean(c(1)) === 'sfx: rain on umbrella' && c(1).querySelector('[data-tag-cat="prop"]').textContent === 'umbrella'
 eval go(2)
 press sfx: rain on [umb
 wait document.getElementById('tag-ghost').classList.contains('is-visible')
@@ -46,11 +43,12 @@ expect clean(c(3)) === 'sfx: rain on umbrella'
 eval go(4)
 press sfx: rain vfx: flash {park} ~glow~ <camera>
 key Tab
-expect c(4).querySelector('[data-tag-cat="sound"]').textContent.replace(/\u00a0/g,' ') === 'rain vfx: flash park glow camera'
-expect c(4).querySelectorAll('[data-tag-cat="sound"] .tag-anchor').length === 3
+expect clean(c(4)).replace(/\u00a0/g,' ') === 'sfx: rain vfx: flash park glow camera'
+expect c(4).querySelectorAll('.tag-anchor').length === 3 && c(4).querySelector('[data-tag-cat="sound"]') === null
 eval go(5)
-press sfx: rain on [umbrella] roof
+press sfx: rain on umbrella roof
 key Tab
+expect c(5).querySelector('[data-tag-cat="sound"]').textContent === 'rain on umbrella roof'
 expect F.state().productionTags.filter(function(t){return t.cat==='sound'&&t.name==='rain on umbrella roof';}).length === 1
 expect F.state().productionTags.find(function(t){return t.id==='t_rain';}).notes === 'Outdoor'
 expect F.state().productionTags.find(function(t){return t.id==='t_umbrella';}).status === 'have'
@@ -69,8 +67,8 @@ key Tab
 eval 'tab1 ' + JSON.stringify(window.__tabDiag)
 expect kw(v()) && v().querySelector('[data-tag-cat="prop"]').textContent === 'umbrella'
 key Tab
-expect v().querySelector('[data-tag-cat="sound"] [data-tag-cat="prop"]') !== null
-expect clean(v()) === 'rain on umbrella'
+expect !kw(v()) && v().querySelector('[data-tag-cat="sound"]') === null
+expect clean(v()) === 'sfx: rain on umbrella' && v().querySelector('[data-tag-cat="prop"]').textContent === 'umbrella'
 eval document.querySelector('.wr-flow-visual-close').click(); W.openVisual('r7'); true
 press sfx: rain on [umbrella]
 key Escape

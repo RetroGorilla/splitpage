@@ -19,17 +19,16 @@ import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
 import { breakLine, deleteRange, firstReplacementMarks, markThroughout, replaceText, sliceCell, typingMarks } from "../../core/text/edits.ts";
-import { cellLength, cleanText, holdsMedia, projection, sameCell, tagNameOf, tagStack } from "../../core/text/runs.ts";
+import { cellLength, cleanText, holdsMedia, projection, sameCell } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory, isTagPlaceName } from "../../core/document/tags.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { DocumentTag } from "../../core/document/validated.ts";
 import type { ProductionIndexOwner } from "../../core/production/index.ts";
-import { tagCategory } from "../../core/production/looks.ts";
 import { registryEntryOf } from "../../core/production/records.ts";
 import { isBlankTagName, tagOccurrences } from "../../core/production/tags.ts";
 import { tagPickOutcome } from "../../core/production/tag-field.ts";
-import { nameRunAround, taggedSpanCovering, tagWordAtCaret } from "../../core/production/tag-word.ts";
+import { nameRunAround, tagWordAtCaret } from "../../core/production/tag-word.ts";
 import type { NativePlainMark, NativeVisualLabel } from "../../adapters/collab/native/format-commands.ts";
 import { pasteBeatsAt } from "../../features/clipboard/beat-select.ts";
 import { copyFlowClipboard, hasFlowClipboardData } from "../../features/clipboard/flow-clip.ts";
@@ -1682,15 +1681,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     return range;
   }
 
-  function keptTagAround(model: readonly Run[], from: number, to: number): string | null {
-    const inside = new Set(sliceCell(model, from, to).flatMap(run => tagStack(run.marks)));
-    if (!inside.size) return null;
-    const edges = [...sliceCell(model, from - 1, from), ...sliceCell(model, to, to + 1)].flatMap(run => tagStack(run.marks));
-    const around = edges.find(id => inside.has(id));
-    const tag = tagNameOf(around ?? [...inside][0]);
-    return "would change the " + (tagCategory(tag?.cat)?.label ?? "") + (around ? " around it" : " inside it");
-  }
-
   function otherMentions(model: readonly Run[], words: string, from: number, to: number): number {
     const media = holdsMedia(model);
     const counted = tagOccurrences(model, words).some(span => span.from >= from && span.to <= to && (media || span.from === from));
@@ -1755,13 +1745,12 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     };
     const back = collapsed ? caret.before : null;
     const from = offset + phrase.lead, to = endOffset - phrase.trail;
-    if (taggedSpanCovering(model, from, to)) { session.refuse(UNSUPPORTED); return; }
-    const keepWords = keptTagAround(model, from, to);
+    if (sliceCell(model, from, to).some(run => run.marks.tag)) { notices.show(TAG_REFUSAL_NOTICE["tag-selection"], "warn"); return; }
     const runs = new Map<string, string>();
     const wordsFor = (name: string): string => {
       const known = runs.get(name);
       if (known !== undefined) return known;
-      const run = keepWords ? null : nameRunAround(model, from, to, name);
+      const run = nameRunAround(model, from, to, name);
       const shown = run ? projection(model).slice(run.from, run.to) : phrase.text;
       runs.set(name, shown);
       return shown;
@@ -1791,13 +1780,13 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const live = liveSelection(), shownHtml = native.document().rows.find(row => row.id === beat)?.visualText;
       const current = shownHtml === undefined ? null : scriptCellOf(shownHtml);
       const start = live ? Math.min(live.from, live.to) + phrase.lead : 0, end = live ? Math.max(live.from, live.to) - phrase.trail : 0;
-      if (!live || !current || projection(current).slice(start, end) !== phrase.text) {
+      if (!live || !current || projection(current).slice(start, end) !== phrase.text || sliceCell(current, start, end).some(run => run.marks.tag)) {
         closeTagField(false);
         notices.show("Those words changed. Select them again.", "warn");
         return false;
       }
       const shown = registryEntryOf(native.document(), pick.cat, name)?.name || name;
-      const run = keepWords ? null : nameRunAround(current, start, end, shown);
+      const run = nameRunAround(current, start, end, shown);
       const labelFrom = run ? run.from : start, labelTo = run ? run.to : end;
       const words = projection(current).slice(labelFrom, labelTo);
       const outcome = tagPickOutcome(words, pick.cat, shown);
@@ -1824,7 +1813,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       memory: tagPickMemory(),
       clock: now
     }, {
-      words: phrase.text, others: keepWords ? 0 : otherMentions(model, phrase.text, from, to), inside: null, keepWords, wordsFor,
+      words: phrase.text, others: otherMentions(model, phrase.text, from, to), wordsFor,
       anchor: () => (saved.startContainer.isConnected ? saved : marked())?.getBoundingClientRect() ?? null
     });
     if (!handle) return;

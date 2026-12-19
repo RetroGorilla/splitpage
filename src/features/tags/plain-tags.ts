@@ -1,10 +1,10 @@
 import { tagCategory } from "../../core/production/looks.ts";
 import { domToPos, posToDom } from "../common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
-import { cssAttr, isInsideProtectedTagOrLink as isInsideTagOrLink } from "../common/dom.ts";
-import { deleteRange, insertText, marksAt, replaceText, setMark, sliceCell, typingMarks } from "../../core/text/edits.ts";
+import { cssAttr, isInsideTagOrLink } from "../common/dom.ts";
+import { insertText, marksAt, replaceText, setMark, sliceCell, typingMarks } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
-import { holdsMedia, namedTagId, projection, tagNameOf, tagStack, withTagStack } from "../../core/text/runs.ts";
+import { holdsMedia, namedTagId, projection, tagNameOf } from "../../core/text/runs.ts";
 import { registryEntryOf } from "../../core/production/records.ts";
 import { isBlankTagName, tagOccurrences } from "../../core/production/tags.ts";
 import { tagChangeOutcome, tagPickOutcome } from "../../core/production/tag-field.ts";
@@ -85,6 +85,7 @@ function tagCaret(cellEl: Element): Range | TagCaretRefusal {
   const node = range.startContainer;
   if (!cellEl.contains(node) || !cellEl.contains(range.endContainer)) return "elsewhere";
   const element = node.nodeType === 1 ? node as Element : node.parentElement;
+  if (element?.closest("[data-tag-editing]")) return "tag-editing";
   if (isInsideTagOrLink(element) && !element?.closest("a")) return "tag";
   if (element?.closest("a")) return "link";
   if (!range.collapsed) return "elsewhere";
@@ -102,8 +103,6 @@ interface OpenTagField {
   readonly from: number;
   readonly to: number;
   readonly words: string;
-  readonly whole: boolean;
-  readonly alone: boolean;
   readonly handle: TagFieldHandle;
   readonly change?: TaggedSpan;
 }
@@ -161,14 +160,6 @@ function closeTagField(restore: boolean): void {
   sel?.addRange(open.back ?? open.range);
 }
 
-function runAround(open: Pick<OpenTagField, "alone" | "cell" | "from" | "to">, name: string): { from: number; to: number } | null {
-  return open.alone ? null : nameRunAround(open.cell, open.from, open.to, name);
-}
-
-function heldTag(cellEl: Element, range: Range, opened: Element | null): Element | null {
-  return Array.from(cellEl.querySelectorAll(".tag-anchor")).find(tag => tag !== opened && !tag.contains(range.commonAncestorContainer) &&
-    range.intersectsNode(tag)) ?? null;
-}
 
 function openTagFieldAt(cellEl: HTMLElement): TagCaretRefusal | null {
   const given = tagPorts();
@@ -188,25 +179,15 @@ function openTagFieldAt(cellEl: HTMLElement): TagCaretRefusal | null {
   if (element?.closest("a") || Array.from(cellEl.querySelectorAll("a")).some(link => range.intersectsNode(link))) return "link";
   const cell = given.text.fromHtml(given.text.storedHtmlFromDom(cellEl.innerHTML), { media: true });
   const text = projection(cell);
-  const opened = cellEl.querySelector("[data-tag-editing]");
-  const inside = opened && opened.contains(range.commonAncestorContainer) ? opened : null;
-  const wholeTag = inside ? null : wholeTagSelected(cellEl, text, cell);
+  if (cellEl.querySelector("[data-tag-editing]")?.contains(range.commonAncestorContainer)) return "tag-editing";
+  const wholeTag = wholeTagSelected(cellEl, text, cell);
   if (wholeTag) return openTagChange(cellEl, cell, wholeTag, range.cloneRange());
-  if (isInsideTagOrLink(element)) return "tag-selection";
-  const held = heldTag(cellEl, range, inside);
+  const marked = cellSelection(cellEl);
+  if (!marked) return "elsewhere";
+  if (isInsideTagOrLink(element) || sliceCell(cell, marked.from, marked.to).some(run => run.marks.tag)) return "tag-selection";
   // why: Audio and beats keep stored positions; the live cell's text can differ from what is saved there.
-  // Words inside an opened tag, or around a whole tag, are wrapped in place through the cell.
-  const kept = beat || holdsMedia(cell);
-  if (held && !inside && kept) return "tag-selection";
-  const route = !inside && !held && (kept || field === "audioText");
-  const selection = route ? null : cellSelection(cellEl);
-  if (!route) {
-    if (!selection) return "elsewhere";
-    const existing = new Set(cell.flatMap(run => tagStack(run.marks)));
-    let probe = namedTagId("prop", "selection probe");
-    while (existing.has(probe)) probe += "x";
-    if (toHtml(setMark(cell, selection.from, selection.to, "tag", probe)) === toHtml(cell)) return "tag-selection";
-  }
+  const route = beat || holdsMedia(cell) || field === "audioText";
+  const selection = route ? null : marked;
   const selected = selection ? text.slice(selection.from, selection.to) : range.toString();
   if (selected.indexOf("\n") !== -1) return "line";
   const phrase = plainTagPhrase(selected);
@@ -214,24 +195,17 @@ function openTagFieldAt(cellEl: HTMLElement): TagCaretRefusal | null {
   const stored = route ? storedSelection(given.text, cellEl, range) : null;
   const from = selection ? selection.from + phrase.lead : stored?.from ?? 0;
   const to = selection ? selection.to - phrase.trail : stored?.to ?? 0;
-  const sharedRoute = given.shared() && field === "audioText" && !!stored && !inside && !held &&
+  const sharedRoute = given.shared() && field === "audioText" && !!stored &&
     !sliceCell(cell, from, to).some(run => run.atom || run.marks.href);
   if (!sharedRoute && given.sharedCommands.refuseUnsupported()) return null;
   cancelCategory(false);
   closeTagField(false);
   const words = phrase.text;
-  const insideCat = inside?.getAttribute("data-tag-cat") as TagCategoryId | undefined;
-  const keepWords = inside && isRuledTagCategory(insideCat)
-    ? "would change the " + (tagCategory(insideCat)?.label ?? "") + " around it"
-    : held ? "would change the " + (tagCategory(held.getAttribute("data-tag-cat"))?.label ?? "") + " inside it" : null;
-  const whole = !!inside && domToPos(cellEl, inside, 0) === from && domToPos(cellEl, inside, inside.childNodes.length) === to;
   const items = suggestedItems(given);
-  const alone = !!inside || !!held;
-  const total = alone ? 0 : given.labels.count(words);
+  const total = given.labels.count(words);
   const counted = tagOccurrences(cell, words).some(span => span.from >= from && span.to <= to && (stored !== null || span.from === from));
-  const others = alone ? 0 : Math.max(0, total - (counted ? 1 : 0));
+  const others = Math.max(0, total - (counted ? 1 : 0));
   const saved = range.cloneRange();
-  const around = { alone, cell, from, to };
   const runs = new Map<string, string>();
   const handle = openTagField(document, {
     items: () => items,
@@ -240,20 +214,18 @@ function openTagFieldAt(cellEl: HTMLElement): TagCaretRefusal | null {
     memory: tagFieldMemory,
     clock: () => Date.now()
   }, {
-    words, others, keepWords, anchor: () => saved.getBoundingClientRect(),
-    inside: inside && insideCat
-      ? { cat: insideCat, name: (isPlaceCategory(insideCat) ? inside.textContent : inside.getAttribute("data-tag-name")) ?? "" } : null,
+    words, others, anchor: () => saved.getBoundingClientRect(),
     wordsFor: name => {
       const known = runs.get(name);
       if (known !== undefined) return known;
-      const run = runAround(around, name);
+      const run = nameRunAround(cell, from, to, name);
       const shown = run ? text.slice(run.from, run.to) : words;
       runs.set(name, shown);
       return shown;
     }
   });
   if (!handle) return "elsewhere";
-  tagField = { cellEl, stored, range: saved, back: null, html: cellEl.innerHTML, cell, text, from, to, words, whole, alone, handle };
+  tagField = { cellEl, stored, range: saved, back: null, html: cellEl.innerHTML, cell, text, from, to, words, handle };
   showTagFieldOpen(cellEl, saved);
   return null;
 }
@@ -270,7 +242,7 @@ function applyTagField(pick: { cat: TagCategoryId; name: string }, all: boolean)
   const name = cappedText(pick.name, 80);
   if (isBlankTagName(name)) { notices.show("Give the label a name first.", "warn"); return false; }
   const shown = registryEntryOf(given.document.current(), pick.cat, name)?.name || name;
-  const run = all ? null : runAround(open, shown);
+  const run = all ? null : nameRunAround(open.cell, open.from, open.to, shown);
   const words = run ? open.text.slice(run.from, run.to) : open.words;
   const from = run ? run.from : open.from, to = run ? run.to : open.to;
   const outcome = tagPickOutcome(words, pick.cat, shown);
@@ -310,8 +282,8 @@ function applyTagField(pick: { cat: TagCategoryId; name: string }, all: boolean)
     if (outcome === "rewrite") {
       const filled = replaceText(cell, from, to, shown);
       end = from + insertedLength(cell, filled, from, to);
-      next = labelSelection(cellEl, filled, from, end, id, open.whole);
-    } else next = labelSelection(cellEl, cell, from, to, id, open.whole);
+      next = setMark(filled, from, end, "tag", id);
+    } else next = setMark(cell, from, to, "tag", id);
     return { cell: next, sel: { from: end, to: end }, records: { tags: [{ cat: pick.cat, name: shown }] } };
   });
   given.undo.breakCoalescing();
@@ -367,7 +339,7 @@ function sharedTagChange(cellEl: HTMLElement): TagCaretRefusal | null | undefine
   const element = node.nodeType === 1 ? node as Element : node.parentElement;
   const at = domToPos(cellEl, node, range.startOffset);
   if (at === null || element?.closest("a")) return undefined;
-  const word = tagWordAtCaret(cell, at, []);
+  const word = tagWordAtCaret(cell, at);
   if (word && typeof word !== "string" || word === "link") return undefined;
   const span = word === "tagged" || isInsideTagOrLink(element) ? taggedSpanAt(cell, at) : null;
   return span ? openTagChange(cellEl, cell, span, range.cloneRange()) : undefined;
@@ -400,7 +372,7 @@ function openTagChange(cellEl: HTMLElement, cell: readonly Run[], span: TaggedSp
     memory: tagFieldMemory,
     clock: () => Date.now()
   }, {
-    words, others: 0, inside: null, keepWords: null, anchor: () => saved.getBoundingClientRect(),
+    words, others: 0, anchor: () => saved.getBoundingClientRect(),
     current: { cat, name: isPlaceCategory(cat) ? cappedText(words, 80) : name },
     refuses: pick => {
       const target = changeTarget(pick.cat, cappedText(pick.name, 80), words, { cat, name });
@@ -410,7 +382,7 @@ function openTagChange(cellEl: HTMLElement, cell: readonly Run[], span: TaggedSp
     }
   });
   if (!handle) return "elsewhere";
-  tagField = { cellEl, stored: null, range: saved, back, html: cellEl.innerHTML, cell, text, from: span.from, to: span.to, words, whole: false, alone: true, handle, change: span };
+  tagField = { cellEl, stored: null, range: saved, back, html: cellEl.innerHTML, cell, text, from: span.from, to: span.to, words, handle, change: span };
   showTagFieldOpen(cellEl, saved);
   return null;
 }
@@ -575,13 +547,6 @@ function openSilentTag(saved: TagCaretSnapshot, cat: TagCategoryId, keyword: str
     silent: { marks: saved.marks, wrappers: wrappers, pending: true, initialHtml: toHtml(current) } }));
 }
 
-function openedPath(opened: Element): string[] {
-  const path: string[] = [];
-  for (let tag: Element | null = opened; tag; tag = tag.parentElement?.closest(".tag-anchor") ?? null) {
-    path.unshift(namedTagId(tag.getAttribute("data-tag-cat") as string, tag.getAttribute("data-tag-name") as string));
-  }
-  return path;
-}
 
 function openAtCaret(cellEl: HTMLElement, marks: Marks): TagCaretRefusal | null {
   if (categoryCaret?.cellEl === cellEl) { cancelCategory(); return null; }
@@ -609,8 +574,7 @@ function openWordAtCaret(cellEl: HTMLElement): TagCaretRefusal | null {
   const at = domToPos(cellEl, node, caret.startOffset);
   if (at === null) return "elsewhere";
   const cell = given.text.fromHtml(given.text.storedHtmlFromDom(cellEl.innerHTML), { media: true });
-  const opened = cellEl.querySelector("[data-tag-editing]");
-  const word = tagWordAtCaret(cell, at, opened?.contains(node) ? openedPath(opened) : []);
+  const word = tagWordAtCaret(cell, at);
   if (!word || typeof word === "string") {
     if (word === "link" || element?.closest("a")) return "link";
     const span = word === "tagged" || isInsideTagOrLink(element) ? taggedSpanAt(cell, at) : null;
@@ -629,13 +593,6 @@ function openWordAtCaret(cellEl: HTMLElement): TagCaretRefusal | null {
   return null;
 }
 
-function labelSelection(cellEl: Element, cell: readonly Run[], from: number, to: number, id: string, whole: boolean): Run[] {
-  const opened = cellEl.querySelector("[data-tag-editing]");
-  if (!opened || !whole) return setMark(cell, from, to, "tag", id);
-  // why: the temporary boundary keeps an equal-extent label inside the opened occurrence using model containment
-  const bounded = insertText(cell, from, " ", withTagStack(marksAt(cell, from + 1), openedPath(opened)));
-  return deleteRange(setMark(bounded, from + 1, to + 1, "tag", id), from, from + 1);
-}
 
 function chooseCategory(cat: string | null): boolean {
   const saved = categoryCaret;
@@ -941,12 +898,15 @@ export function closePlainTag() {
   }
   const phrase = at === null ? null : plainTagPhrase(typed);
   if (!phrase) { cancelPlainTag(); return true; }
-  const baseDepth = start === null ? 0 : tagStack(marksAt(current, start)).length;
-  const nested = start !== null && to !== null && sliceCell(current, start, to).some(run => tagStack(run.marks).length > baseDepth);
+  if (start !== null && to !== null && sliceCell(current, start, to).some(run => run.marks.tag)) {
+    cancelPlainTag();
+    tagPorts().occurrence.notices.show("A tag can't go around another tag.", "warn");
+    return true;
+  }
   draft.accept(o, {
     typed,
     fallbackName: phrase.name,
-    shown: nested ? null : o.suggestion,
+    shown: o.suggestion,
     readRegistry: () => tagPorts().document.current(),
     refreshStale: () => paint(o),
     commit: (name, accepted) => commitPlainTag(o, to, typed, phrase.lead, name, accepted)
