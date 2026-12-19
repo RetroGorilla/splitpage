@@ -286,15 +286,14 @@ function compositionSelection(cell: Element, { from, to }: CellRange): Run[] {
     : sliceCell(scriptCellOf(cell.innerHTML), from, to);
 }
 
-function touchesProtectedText(cell: Element, { from, to }: CellRange, allowSoloDeletion = false): boolean {
+function touchesProtectedText(cell: Element, { from, to }: CellRange, replacing = false): boolean {
   for (const atom of cell.querySelectorAll('[contenteditable="false"]')) {
-    if (allowSoloDeletion && atom.matches(".who-anchor")) continue;
     const parent = atom.parentNode;
     if (!parent) continue;
     const index = Array.prototype.indexOf.call(parent.childNodes, atom) as number;
     const start = domToPos(cell, parent, index), end = domToPos(cell, parent, index + 1);
     if (start !== null && end !== null && from < end && to > start) {
-      if (allowSoloDeletion && atom.matches(".tag-anchor") && from <= start && to >= end) continue;
+      if (replacing && from <= start && to >= end) continue;
       return true;
     }
   }
@@ -1407,7 +1406,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (!directed || !selected && directed.anchor !== directed.head) { session.refuse(UNSUPPORTED); return null; }
     const backward = directed.anchor > directed.head;
     const selection = { from: Math.min(directed.anchor, directed.head), to: Math.max(directed.anchor, directed.head) };
-    if (!tag && touchesProtectedText(cell, selection)) { session.refuse(UNSUPPORTED); return null; }
+    if (!tag && touchesProtectedText(cell, selection, selected)) { session.refuse(UNSUPPORTED); return null; }
     const current = flushForInput(cell, selection, false, directed.anchor === directed.head);
     if (!current) return null;
     const beat = current.cell.getAttribute("data-id") ?? "";
@@ -2592,7 +2591,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       else if (atBatchBoundary(buffered)) finish();
       return;
     }
-    if (!isTitle && touchesProtectedText(cell, selection, deletion && !sharedSession() && !!cell.closest("#rows .visual-cell"))) { session.refuse(UNSUPPORTED); return; }
+    if (!isTitle && touchesProtectedText(cell, selection, true)) { session.refuse(UNSUPPORTED); return; }
     const shown = deletion ? readCellSelection(cell) : null;
     const directed = !isTitle && readSelection(cell, document.getSelection());
     const backward = !!directed && directed.anchor === selection.to && directed.head === selection.from && selection.from !== selection.to;

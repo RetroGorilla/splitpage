@@ -47,7 +47,7 @@ eval W.openVisual('a')
 key ctrl KeyA
 press prop:
 eval (function(){var dt=new DataTransfer();dt.setData('text/plain','Lamp');dt.setData('text/html','<p>La<em>mp</em></p>');c().dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));return true;})()
-expect F.state().rows[0].visualText === 'prop:La<em>mp</em>'
+expect F.state().rows[0].visualText === '<strong>prop:</strong>La<em>mp</em>'
 expect c().querySelector('.plain-tag-keyword') !== null
 key Tab
 expect c().querySelector('.tag-anchor[data-tag-cat="prop"][data-tag-name="Lamp"]')?.textContent === 'Lamp'
