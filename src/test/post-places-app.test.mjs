@@ -314,4 +314,15 @@ test("a change made from a row that another person has since moved is refused, n
   change();
   assert.deepEqual(changes.map(({ places }) => places[0].name), ["rapi", own]);
   assert.deepEqual(refused, ["missing", "missing"]);
+  const split = source();
+  split.rows[0].visualText = label(own, "rapid zoom");
+  openSolo(t, split);
+  Object.assign(live, structuredClone(currentDocument()));
+  const ownChange = () => registry.updatePlaces([{ cat: "vfx", name: own, rowId: "r1", field: "visualText", ordinal: 0 }], [], { path: "rapi.mov" });
+  live.rows[0].visualText = label("rapi", "rapid zoom");
+  ownChange();
+  live.rows.slice(1).find(row => row.visualText.includes('"rapi"')).visualText = "";
+  ownChange();
+  assert.deepEqual(changes.map(({ places }) => places[0].name), ["rapi", own, "rapi"], "an Undo is followed, a moved repeat is not");
+  assert.deepEqual(refused, ["missing", "missing", "missing"]);
 });

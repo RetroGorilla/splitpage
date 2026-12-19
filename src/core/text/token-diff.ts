@@ -9,9 +9,9 @@ export function mergeDiffTokenize(s: unknown): string[] {
   return String(s == null ? "" : s).split(/(\s+)/).filter(function (t) { return t !== ""; });
 }
 
-export function mergeDiffOps(a: readonly string[], b: readonly string[]): DiffOp[] | null {
+export function mergeDiffOps(a: readonly string[], b: readonly string[], cap = MERGE_DIFF_TOKEN_CAP): DiffOp[] | null {
   const n = a.length, m = b.length;
-  if (n > MERGE_DIFF_TOKEN_CAP || m > MERGE_DIFF_TOKEN_CAP) return null;
+  if (n > cap || m > cap) return null;
   const w = m + 1;
   const lcs = new Int32Array((n + 1) * w);
   for (let i = n - 1; i >= 0; i--) {

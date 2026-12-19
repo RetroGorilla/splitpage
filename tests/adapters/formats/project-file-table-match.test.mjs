@@ -734,6 +734,30 @@ test("a moved effect lands on the words its new cell gained, and an edit elsewhe
     [[["zoom ~abcdefgh1", "zoom slowly in"]]]);
 });
 
+test("edits at both ends of a long table cell leave its label where it is, and text too long to compare gains none", async () => {
+  const zoom = ["zoom ~abcdefgh1", "zoom"];
+  for (const [count, kept] of [[620, true], [3200, false]]) {
+    const words = (from, to) => Array.from({ length: to - from }, (_, at) => "w" + (from + at)).join(" ");
+    const cell = ["First " + words(0, 10) + " zoom " + words(10, count - 10) + " ", zoom, " " + words(count - 10, count) + " last"];
+    const [html] = await reopenedCells([cell], rows => rows.map(row => row.replace("First", "Opening").replace(" last", " closing")));
+    const before = html.slice(0, html.indexOf("<span"));
+    assert.equal(html.includes("<span"), kept, String(count));
+    if (kept) assert.ok(before.includes(" w9 zoom w10 "), "the earlier plain mention stays plain");
+  }
+});
+
+test("moved text takes its labels along: one inside another, and one on part of a word", async () => {
+  const label = (name, words) => `<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="${name}">${words}</span>`;
+  const zoom = label("zoom ~abcdefgh1", "zoom"), nested = label("other ~abcdefgh2", zoom + " in");
+  const move = words => rows => [rows[0].replace(words, "still"), rows[1].replace("Wide", "Wide " + words)];
+  const nestedName = /data-tag-name="other ~abcdefgh2"[^>]*><span[^>]*data-tag-name="zoom ~abcdefgh1"[^>]*>zoom<\/span> in<\/span>/;
+  const [left, moved] = await reopenedCells([["Start " + nested], ["Wide"]], move("zoom in"));
+  assert.equal(left.includes("<span"), false);
+  assert.match(moved, nestedName);
+  assert.deepEqual(await editedEffects([["Start " + zoom + "ing"], ["Wide"]], move("zooming")), [[], [["zoom ~abcdefgh1", "zoom"]]]);
+  assert.deepEqual(await editedEffects([["Start " + zoom], ["Wide"]], rows => [rows[0].replace("zoom", "still"), rows[1].replace("Wide", "Wide zooming")]), [[], []]);
+});
+
 test("an edit elsewhere in a table cell keeps an effect inside another one", async () => {
   const label = (name, words) => `<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="${name}">${words}</span>`;
   const nested = label("other ~abcdefgh2", "hold " + label("zoom ~abcdefgh1", "zoom") + " now");

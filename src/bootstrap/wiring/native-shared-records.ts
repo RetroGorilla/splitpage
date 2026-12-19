@@ -17,7 +17,7 @@ import type { ReportPort } from "../../application/session/ports.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { PATH_MAX, cappedName, cappedText, plainText } from "../../core/document/text-policy.ts";
 import { PERSON_NAME_MAX, personNamed } from "../../core/production/records.ts";
-import { samePlaces } from "../../core/production/places.ts";
+import { countPlaces, samePlaces } from "../../core/production/places.ts";
 import { isBlankTagName } from "../../core/production/tags.ts";
 import { normalizeTagName, registryKey } from "../../core/document/tags.ts";
 import { BROLL_PROP_NAME_MAX } from "../../core/document/broll.ts";
@@ -128,11 +128,11 @@ export function createNativeEditorRecords(
     const placesIn = (html: string | null | undefined) => text.productionReaders.tagsInField(html).filter(tag => tag.catId === cat)
       .map(tag => ({ key: registryKey(cat, tag.name), name: tag.name, text: tag.text }));
     const rows = { before: documentReader.current()?.rows ?? [], now: native.document().rows };
-    const keysIn = (held: readonly DocumentRow[]) => new Set(held.flatMap(row => [...placesIn(row.visualText), ...placesIn(row.audioText)].map(({ key }) => key)));
+    const countIn = (held: readonly DocumentRow[]) => countPlaces(held.flatMap(row => [...placesIn(row.visualText), ...placesIn(row.audioText)].map(({ key }) => key)));
     const latest = placesIn(rows.now.find(row => row.id === rowId)?.[field]);
     const shown = placesIn(rows.before.find(row => row.id === rowId)?.[field]), wanted = registryKey(cat, name);
     const at = shown.flatMap(({ key }, index) => key === wanted ? [index] : [])[ordinal], now = at === undefined ? undefined : latest[at];
-    if (!now || !samePlaces(shown, latest, { before: keysIn(rows.before), now: keysIn(rows.now) })) return null;
+    if (!now || !samePlaces(shown, latest, { before: countIn(rows.before), now: countIn(rows.now) })) return null;
     return { cat, name: now.name, rowId, field, ordinal: latest.slice(0, at).filter(({ key }) => key === now.key).length };
   }
 
