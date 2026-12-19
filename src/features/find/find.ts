@@ -210,7 +210,7 @@ function revealFindMatch(navigate = true) {
     const updating = writerFindUpdating;
     writerFindUpdating = true;
     let range: Range | null;
-    try { range = match && (navigate || match.kind === "narration") ? writerFind.reveal(match) : null; }
+    try { range = match && (navigate || match.kind === "narration") ? writerFind.reveal(match, navigate) : null; }
     finally { writerFindUpdating = updating; }
     if (active && document.getElementById("findbar")?.contains(active)) active.focus({ preventScroll: true });
     if (highlightsSupported()) {
@@ -694,7 +694,7 @@ export function openFindBar() {
         queued = false;
         if (!active || writerFind || findingInPresent() || !findNeedle()) return;
         refreshFindMatches(true);
-        revealFindMatch();
+        revealFindMatch(bar.contains(document.activeElement));
       });
     });
     stopSplitFindChanges = () => { active = false; stop(); stopRefresh(); };
