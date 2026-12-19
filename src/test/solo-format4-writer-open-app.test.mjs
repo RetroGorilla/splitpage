@@ -24,13 +24,20 @@ const beats = () => [
 const starts = () => currentDocument().rows.map(row => row.paragraphStart === true);
 const shownParagraphs = () => document.querySelectorAll("#writer-doc .wr-par").length;
 
-test("solo Format 4: a script with undecided paragraphs opens in the Writer split by sentence, with nothing to undo or save", t => {
+test("solo Format 4: a script with undecided paragraphs opens in the Writer split by sentence, with nothing to undo, and the split is saved", async t => {
   openSolo(t, { schema: 2, title: "Undecided", rows: beats() });
+  const file = createHeldFileHandle({ name: "Undecided.splitpage", text: "" });
+  setHome("file", { handle: file.handle, format: "splitpage", name: "Undecided.splitpage" });
   writerControls().openWriter();
   assert.deepEqual(starts(), [false, true, false]);
   assert.equal(currentDocument().paragraphsDecided, true);
   assert.equal(shownParagraphs(), 2);
   assert.equal(sharedUndoRoute().actions.undo().empty, true);
+  assert.equal(unsavedChanges(), true);
+  await saveDoc();
+  const saved = JSON.parse(file.text());
+  assert.equal(saved.paragraphsDecided, true);
+  assert.deepEqual(saved.rows.map(row => row.paragraphStart === true), [false, true, false]);
   assert.equal(unsavedChanges(), false);
 });
 
@@ -52,6 +59,7 @@ test("solo Format 4: paragraphs already decided stay as they were, and stay so a
 test("solo Format 4: a script that cannot be edited keeps its undecided paragraphs", t => {
   const blocked = () => ({ allowed: false, reason: "read-only" });
   openSolo(t, { schema: 2, title: "Read only", rows: beats() }, { capability: standaloneCapabilities(blocked) });
+  writerControls().openWriter();
   assert.deepEqual(starts(), [false, false, false]);
   assert.equal(currentDocument().paragraphsDecided, undefined);
 });

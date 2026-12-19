@@ -150,7 +150,7 @@ const WRITERS = {
   },
   "paragraph-start": {
     family: "other", shared: "undetermined",
-    reason: "Opening the Writer on a script whose paragraphs were never decided marks sentence paragraphs, through the amend door or, for a solo script on Format 4, the stamp door. No rule says whether undecided paragraphs are derived or written by the first copy that opens the Writer."
+    reason: "Opening the Writer on a script whose paragraphs were never decided marks sentence paragraphs through the amend door. No rule says whether undecided paragraphs are derived or written by the first copy that opens the Writer."
   },
   "standalone-door": {
     family: "other", shared: "not applicable",
@@ -401,7 +401,6 @@ const DOORS: Readonly<Record<"stamp" | "amend" | "noteEdit", readonly (readonly 
     ["bootstrap/wiring/file-saving.ts", "save-stamp", "document-id"],
     ["bootstrap/wiring/ports/document-identity.ts", "document-id"],
     ["bootstrap/wiring/session-owner.ts", "standalone-door", "person-colour"],
-    ["bootstrap/wiring/writer.ts", "paragraph-start"],
     ["features/tags/production-tags.ts", "registry-heal-on-draw"]
   ],
   amend: [
