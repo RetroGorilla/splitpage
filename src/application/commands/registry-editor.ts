@@ -6,12 +6,20 @@ import type { BrollUnmergedEdit } from "../../core/document/broll.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../core/production/tag-rename.ts";
 
+export interface TagPlaceRef extends TagRef {
+  readonly rowId: string;
+  readonly field: "visualText" | "audioText";
+  readonly ordinal: number;
+}
+
 export interface RegistryEditor {
   readonly addPerson: (name: string) => RegistryCreation;
   readonly removePerson: (id: string) => RecordCommandRun;
   readonly registerTag: (cat: string, name: unknown) => RecordCommandRun;
   readonly canonicalTagId: (id: string) => string;
   readonly updateTags: (tags: readonly (TagRef & { readonly id: string | null })[], change: TagChange) => RecordCommandRun;
+  readonly updatePlaces: (places: readonly TagPlaceRef[], tags: readonly TagRef[], change: TagChange) => RecordCommandRun;
+  readonly untagPlace: (place: TagPlaceRef) => RecordCommandRun;
   readonly renameTag: (id: string | null, name: string, occurrence?: TagRenameOccurrence) => SharedTagRenameRun;
   readonly keepTagOccurrence: (tag: TagRef, occurrence: TagRenameOccurrence) => RecordCommandRun;
   readonly removeTags: (ids: readonly string[]) => RecordCommandRun;

@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import { dom } from "../../../src/test/_dom.mjs";
 import { migrateRows } from "../../../src/bootstrap/document-ports.ts";
 import { text } from "../../../src/bootstrap/wiring/ports/text.ts";
-import { productionPlaces } from "../../../src/core/production/places.ts";
+import { productionPlaces, trackPlaces } from "../../../src/core/production/places.ts";
 import { deriveProductionIndex } from "../../../src/core/production/tags.ts";
 
 after(() => { dom.window.close(); });
@@ -42,4 +42,42 @@ test("an item with no place in the script is kept apart with its details", () =>
   const { placed, unplaced } = read([{ id: "A", audioText: "plain", visualText: "" }], [{ id: "t_l", cat: "vfx", name: "LUT grade", path: "edit/lut.cube" }]);
   assert.deepEqual(placed, []);
   assert.deepEqual(unplaced.map(item => [item.name, item.path]), [["LUT grade", "edit/lut.cube"]]);
+});
+
+const cell = (...labels: readonly (readonly [string, string])[]) => labels.map(([name, words]) => tag("vfx", name, words)).join(" ");
+const script = (rows: Readonly<Record<string, string>>) =>
+  read(Object.entries(rows).map(([id, visualText]) => ({ id, audioText: "", visualText })), []);
+
+function follow(...steps: readonly Readonly<Record<string, string>>[]) {
+  let tracked: ReturnType<typeof trackPlaces<ReturnType<typeof script>["unplaced"][number]>> | null = null;
+  return steps.map(step => {
+    tracked = trackPlaces(tracked, script(step));
+    const ids = tracked.placed.map(({ id }) => id);
+    assert.equal(new Set(ids).size, ids.length, "every row has its own id");
+    return ids;
+  });
+}
+
+test("a row keeps its id when its place gets its own item, when the other repeat is the last one, and when its words change", () => {
+  const [first, split, typed] = follow(
+    { A: cell(["zoom", "zoom in"]), B: cell(["zoom", "zoom in"]) },
+    { A: cell(["zoom ~abcdefgh1", "zoom in"]), B: cell(["zoom", "zoom in"]) },
+    { A: cell(["zoom ~abcdefgh1", "zoom in fast"]), B: cell(["zoom", "zoom in"]) });
+  assert.deepEqual([split, typed], [first, first]);
+});
+
+test("a row keeps its id when its beat is split off, and a new repeat gets a new id", () => {
+  const [first = [], moved = [], added = []] = follow(
+    { A: cell(["flare", "flare"], ["zoom", "zoom in"]) },
+    { A: cell(["flare", "flare"]), B: cell(["zoom", "zoom in"]) },
+    { A: cell(["zoom", "zoom in"], ["flare", "flare"]), B: cell(["zoom", "zoom in"]) });
+  assert.deepEqual(moved, first);
+  assert.deepEqual([added[1], added[2]], first);
+  assert.equal(first.includes(added[0] ?? ""), false);
+});
+
+test("when one of several like-named places in a cell goes, no remaining row takes over an earlier row's id", () => {
+  const [first = [], after = []] = follow(
+    { A: cell(["zoom", "one"], ["zoom", "two"], ["zoom", "three"]) }, { A: cell(["zoom", "two"], ["zoom", "three"]) });
+  assert.equal(after.some(id => first.includes(id)), false);
 });

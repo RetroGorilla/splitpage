@@ -48,12 +48,16 @@ function place(session: Session, beat: string) {
   return { key, from, to };
 }
 
+function at(beat: string, ordinal = 0) {
+  return { cat: "vfx", name: OLD, rowId: beat, field: "visualText", ordinal } as const;
+}
+
 function give(session: Session, beat: string, change: Details, strategy: Strategy): string {
   if (strategy === "derived") {
-    const result = written(session.commands.changeRegistry({ kind: "updatePlace", cat: "vfx", name: OLD, rowId: beat, field: "visualText", ordinal: 0, fields: change }));
-    const made = "created" in result ? session.document().productionTags.find(tag => tag?.id === result.created) : undefined;
-    assert.ok(made?.name);
-    return made.name;
+    written(session.commands.changeRegistry({ kind: "updatePlaces", places: [at(beat)], tags: [], fields: change }));
+    const name = shown(session, beat).names.map(label => label.slice("t:vfx:".length)).find(label => label !== OLD);
+    assert.ok(name);
+    return name;
   }
   const { key, from, to } = place(session, beat), suffix = key.slice(key.indexOf(APPLICATION) + 1);
   assert.notEqual(suffix, key, "the stored mark carries an application suffix");
@@ -199,8 +203,7 @@ test("changing one repeat is one undo step that also takes back its item", () =>
 test("the last repeat keeps the first item, so no item is left without a place", () => {
   alone(session => {
     give(session, "A", { status: "have" }, "derived");
-    const result = written(session.commands.changeRegistry({ kind: "updatePlace", cat: "vfx", name: OLD, rowId: "B", field: "visualText", ordinal: 0, fields: {}, cycle: true }));
-    assert.equal("created" in result, false);
+    written(session.commands.changeRegistry({ kind: "updatePlaces", places: [at("B")], tags: [], fields: {}, cycle: true }));
     assert.deepEqual(shown(session, "B").names, ["t:vfx:" + OLD]);
     assert.deepEqual([item(session, OLD)?.status, session.document().productionTags.length], ["sourcing", 2]);
   });
@@ -211,7 +214,9 @@ test("two parts of one label that sit apart in a cell get different keys", () =>
     const { key, from, to } = place(session, "A");
     session.ydoc.transact(() => { visual(session, "A").insert(to, " gap ", {}); visual(session, "A").insert(to + 5, "again", { [key]: true }); });
     assert.equal(from > 0, true);
-    const first = give(session, "A", { status: "have" }, "derived"), second = give(session, "A", { status: "sourcing" }, "derived");
+    written(session.commands.changeRegistry({ kind: "updatePlaces", places: [at("A")], tags: [], fields: { status: "have" } }));
+    written(session.commands.changeRegistry({ kind: "updatePlaces", places: [at("A")], tags: [], fields: { status: "sourcing" } }));
+    const [first = "", second = ""] = shown(session, "A").names.map(label => label.slice("t:vfx:".length));
     assert.notEqual(first, second);
     assert.deepEqual([item(session, first)?.status, item(session, second)?.status, item(session, OLD)?.status], ["have", "sourcing", "needed"]);
     assert.deepEqual(shown(session, "A").names, ["t:vfx:" + first, "t:vfx:" + second]);
@@ -220,10 +225,53 @@ test("two parts of one label that sit apart in a cell get different keys", () =>
 
 test("a place that is gone, or a category named by its item, is refused without a write", () => {
   alone(session => {
-    const before = session.document(), common = { kind: "updatePlace", name: OLD, rowId: "A", field: "visualText", fields: { status: "have" } } as const;
-    for (const change of [{ ...common, cat: "vfx", ordinal: 1 }, { ...common, cat: "prop", ordinal: 0 }, { ...common, cat: "vfx", ordinal: -1 }]) {
-      assert.equal(session.commands.changeRegistry(change).kind, "refused");
+    const before = session.document();
+    for (const places of [[at("A", 1)], [{ ...at("A"), cat: "prop" }], [at("A", -1)], [at("A"), at("A")], [at("A"), at("B", 1)]]) {
+      assert.equal(session.commands.changeRegistry({ kind: "updatePlaces", places, tags: [], fields: { status: "have" } }).kind, "refused");
     }
+    assert.equal(session.commands.changeRegistry({ kind: "untagPlace", place: at("A", 1) }).kind, "refused");
+    assert.deepEqual(session.document(), before);
+  });
+});
+
+function repeated(run: (session: Session) => void): void {
+  alone(session => {
+    const { key, to } = place(session, "A");
+    session.ydoc.transact(() => { visual(session, "A").insert(to, " gap ", {}); visual(session, "A").insert(to + 5, "again", { [key]: true }); });
+    run(session);
+  });
+}
+
+test("several repeats and an item with no place change together in one undo step", () => {
+  repeated(session => {
+    written(session.commands.changeRegistry({ kind: "create", collection: "tags", fields: { cat: "vfx", name: "LUT grade" } }));
+    const before = session.document();
+    written(session.commands.changeRegistry({ kind: "updatePlaces", places: [at("A", 0), at("A", 1)], tags: [{ cat: "vfx", name: "LUT grade" }], fields: { status: "have" } }));
+    const names = shown(session, "A").names.map(label => label.slice("t:vfx:".length));
+    assert.equal(new Set(names).size, 2);
+    assert.deepEqual([...names, "LUT grade", OLD].map(name => item(session, name)?.status), ["have", "have", "have", "needed"]);
+    assert.equal(session.document().productionTags.length, 4);
+    written(session.commands.undo());
+    assert.deepEqual(session.document(), before);
+  });
+});
+
+test("changing every repeat at once changes the one item, so nothing is split", () => {
+  repeated(session => {
+    written(session.commands.changeRegistry({ kind: "updatePlaces", places: [at("A", 0), at("A", 1), at("B")], tags: [], fields: { status: "have" } }));
+    assert.deepEqual([shown(session, "A").names, shown(session, "B").names], [["t:vfx:" + OLD], ["t:vfx:" + OLD]]);
+    assert.deepEqual([item(session, OLD)?.status, session.document().productionTags.length], ["have", 1]);
+  });
+});
+
+test("removing the label from one repeat leaves the other repeats and the words, in one undo step", () => {
+  repeated(session => {
+    const before = session.document();
+    written(session.commands.changeRegistry({ kind: "untagPlace", place: at("A", 0) }));
+    assert.deepEqual(shown(session, "A"), { text: "again", names: ["t:vfx:" + OLD] });
+    assert.deepEqual(shown(session, "B").names, ["t:vfx:" + OLD]);
+    assert.ok(visual(session, "A").toString().includes("zoom in fast gap again"));
+    written(session.commands.undo());
     assert.deepEqual(session.document(), before);
   });
 });

@@ -1,5 +1,5 @@
 import type * as Y from "yjs";
-import { isRuledTagCategory, mintTagId, normalizeTagName } from "../../../core/document/tags.ts";
+import { isRuledTagCategory, normalizeTagName, tagPlaceName } from "../../../core/document/tags.ts";
 import type { TagRenameOccurrence } from "../../../application/commands/tag-rewrites.ts";
 import { editedOccurrence, keepEditedOccurrence, renameTagCascade } from "../../../core/production/tag-rename.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
@@ -343,25 +343,23 @@ export interface NativeTagPlace {
   readonly ordinal: number;
 }
 
-const PLACE_KEY_RE = / ~[a-z0-9]+$/;
-const PLACE_WORDS_MAX = 60;
-
 function placeKeyName(target: NativeTagPlace, application: string, taken: (name: string) => boolean): string {
-  const words = Array.from(target.name.replace(PLACE_KEY_RE, "")).slice(0, PLACE_WORDS_MAX).join("").trimEnd();
   for (let turn = 0; ; turn++) {
-    const name = words + " ~" + mintTagId(target.cat, JSON.stringify([application, target.rowId, target.visual, turn])).slice(2);
+    const name = tagPlaceName(target.cat, target.name, JSON.stringify([application, target.rowId, target.visual, turn]));
     if (!taken(name)) return name;
   }
 }
 
+export function countNativeTagPlaces(script: NativeEditingScript, cat: string, name: string): number {
+  return script.reader.rows().reduce((sum, row) =>
+    sum + mentionSpans(row.visual, cat, name).length + mentionSpans(row.narration, cat, name).length, 0);
+}
+
 export function planNativeTagPlace(script: NativeEditingScript, target: NativeTagPlace, taken: (name: string) => boolean):
-  { readonly name: string; readonly repeated: boolean; readonly writes: readonly (() => void)[] } | Refusal {
+  { readonly name: string; readonly rekey: readonly (() => void)[]; readonly clear: readonly (() => void)[] } | Refusal {
   const { cat, name, rowId, visual, ordinal } = target;
   const field = rowField(script, rowId, visual, false), span = field && mentionSpans(field.runs, cat, name)[ordinal];
   if (!field || !span) return "range";
-  const count = script.reader.rows().reduce((sum, row) =>
-    sum + mentionSpans(row.visual, cat, name).length + mentionSpans(row.narration, cat, name).length, 0);
-  if (count < 2) return { name, repeated: false, writes: [] };
   const pieces: { readonly place: Place; readonly key: string; readonly mark: string; readonly from: number; readonly length: number }[] = [];
   for (const place of field.places) {
     const from = Math.max(span.from, place.offset), to = Math.min(span.to, place.offset + place.view.length);
@@ -381,9 +379,13 @@ export function planNativeTagPlace(script: NativeEditingScript, target: NativeTa
   const application = pieces.map(({ key, mark }) => key.slice(mark.length)).sort()[0];
   if (application === undefined) return "range";
   const next = placeKeyName(target, application, taken), id = namedTagId(cat, next);
-  return { name: next, repeated: true, writes: pieces.map(({ place, key, mark, from, length }) => () => {
-    place.text.format(from, length, { [key]: null, ["t:" + id + key.slice(mark.length)]: true });
-  }) };
+  return {
+    name: next,
+    rekey: pieces.map(({ place, key, mark, from, length }) => () => {
+      place.text.format(from, length, { [key]: null, ["t:" + id + key.slice(mark.length)]: true });
+    }),
+    clear: pieces.map(({ place, key, from, length }) => () => place.text.format(from, length, { [key]: null }))
+  };
 }
 
 export function planNativeTagOccurrenceText(script: NativeEditingScript, cat: string, name: string, occurrence: TagRenameOccurrence):

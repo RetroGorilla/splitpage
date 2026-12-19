@@ -114,6 +114,17 @@ export function mintTagId(cat: string, name: unknown, taken?: readonly (TagIdHol
   for (let n = 2; ; n++) if (!used[base + "-" + n]) return base + "-" + n;
 }
 
+const PLACE_SUFFIX_RE = / ~[a-z0-9]{8,16}$/;
+const PLACE_WORDS_MAX = 60;
+
+export function tagPlaceWords(name: string): string {
+  return name.replace(PLACE_SUFFIX_RE, "");
+}
+
+export function tagPlaceName(cat: string, name: string, seed: string): string {
+  return Array.from(tagPlaceWords(name)).slice(0, PLACE_WORDS_MAX).join("").trimEnd() + " ~" + mintTagId(cat, seed).slice(2);
+}
+
 export function ensureTagIds<T extends TagRecord | null | undefined>(registry: T[] | null | undefined): T[] | null | undefined {
   const seen: Record<string, boolean> = Object.create(null);
   const need: TagRecord[] = [];

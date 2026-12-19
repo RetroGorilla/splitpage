@@ -6,10 +6,11 @@ import { TAG_CATEGORIES } from "../../core/production/looks.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { mentionsInScope, scopeEmptyText } from "../common/workspace-scope.ts";
 import type { TagSheetPorts } from "./ports.ts";
+import { createPostPlaces, isPlaceEntry } from "./post-places.ts";
 import { createTagSheetInspector } from "./sheet-inspector.ts";
 import {
-  POST_CATEGORIES, beatRefsText, createTagSheetTable, inCategories, itemNameHtml, matchesSheetQuery, ownerCellHtml, pathCellHtml,
-  renderSheetBulkBar, sheetEntries, sheetIconHtml, statusButtonHtml, toPrepCount
+  POST_CATEGORIES, beatRefsText, createTagSheetTable, itemNameHtml, matchesSheetQuery, ownerCellHtml, pathCellHtml,
+  renderSheetBulkBar, sheetIconHtml, statusButtonHtml, toPrepCount
 } from "./sheet-table.ts";
 import type { TagSheetGroup, TagSheetRenderContext, TagSheetView, TagSheetViewSet } from "./sheet-table.ts";
 
@@ -37,7 +38,9 @@ const POST_VIEW_SPECS: readonly PostViewSpec[] = Object.freeze([
   { id: "assets", label: "Assets & paths", keep: (item: PresentedProductionEntry) => !!item.path?.trim(), grouped: false, addCategory: null }
 ]);
 
-export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
+export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
+  const places = createPostPlaces(given), postItems = places.entries;
+  const ports: TagSheetPorts = { ...given, writers: places.writers };
   let lastCtx: TagSheetRenderContext | null = null;
   let life: ReturnType<typeof createViewLifetime> | null = null;
   const clearDrafts: (() => void)[] = [];
@@ -47,14 +50,9 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
     close: () => { lastCtx?.closeInspector(); },
     scope: () => lastCtx?.scope ?? null
   };
-  const inspector = createTagSheetInspector(ports, nav);
-  const isPost = inCategories(POST_CATEGORIES);
+  const inspector = createTagSheetInspector(ports, nav, postItems, item => isPlaceEntry(item) && item.mentions.length > 0);
   let inspectedAsset: string | null = null;
-  const stopAssetReplacement = ports.document.onReplaced(() => { inspectedAsset = null; });
-
-  function postItems(): PresentedProductionEntry[] {
-    return sheetEntries(ports).filter(isPost);
-  }
+  const stopAssetReplacement = ports.document.onReplaced(() => { inspectedAsset = null; places.forget(); });
 
   function cell(colId: string, item: PresentedProductionEntry): string {
     switch (colId) {
@@ -71,11 +69,15 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
   const sheet = createTagSheetTable(ports, { tableId: "post", defs: POST_SHEET_COLUMNS, label: "Post", cell });
 
   function groups(spec: PostViewSpec, items: readonly PresentedProductionEntry[]): TagSheetGroup[] {
-    if (!spec.grouped) return [{ label: null, items }];
-    return TAG_CATEGORIES.filter(cat => POST_CATEGORIES.includes(cat.id)).flatMap(cat => {
-      const group = items.filter(item => item.cat.id === cat.id);
-      return group.length ? [{ label: cat.plural + " (" + group.length + " · " + toPrepCount(group) + " remaining)", items: group }] : [];
-    });
+    if (spec.id === "assets") return [{ label: null, items }];
+    const group = (label: string, held: readonly PresentedProductionEntry[]): TagSheetGroup[] =>
+      held.length ? [{ label: label + " (" + held.length + " · " + toPrepCount(held) + " remaining)", items: held }] : [];
+    const inScript = items.filter(item => item.mentions.length > 0);
+    return [
+      ...(spec.grouped ? TAG_CATEGORIES.filter(cat => POST_CATEGORIES.includes(cat.id))
+        .flatMap(cat => group(cat.plural, inScript.filter(item => item.cat.id === cat.id))) : [{ label: null, items: inScript }]),
+      ...group("Not in the script", items.filter(item => !item.mentions.length))
+    ];
   }
 
   function addHtml(spec: PostViewSpec, adding: boolean): string {
@@ -167,7 +169,7 @@ export function createPostSheetViews(ports: TagSheetPorts): TagSheetViewSet {
       isColsCustom: () => sheet.isCustom(),
       resetCols: () => { sheet.reset(); },
       onExitSelect: () => { sheet.clearSelection(); },
-      renderBulkBar: (host, bar) => { renderSheetBulkBar(ports, sheet, host, bar.exitSelect, nav.rerender, shown); }
+      renderBulkBar: (host, bar) => { renderSheetBulkBar(ports, sheet, host, bar.exitSelect, nav.rerender, shown, postItems); }
     };
   }
 

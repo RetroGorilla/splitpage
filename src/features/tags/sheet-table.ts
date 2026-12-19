@@ -269,11 +269,11 @@ export function bulkBarHtml(count: number, notShown = 0): string {
 }
 
 export function renderSheetBulkBar(ports: TagSheetPorts, table: TagSheetTable, host: HTMLElement, exitSelect: () => void, rerender: () => void,
-  shown: ReadonlySet<string> | null): void {
+  shown: ReadonlySet<string> | null, entries = () => sheetEntries(ports)): void {
   const doc = host.ownerDocument;
   const bar = doc.createElement("div");
   bar.className = "sheet-bulk";
-  const live = new Set(sheetEntries(ports).map(item => item.key));
+  const live = new Set(entries().map(item => item.key));
   const keys = table.selected().filter(key => live.has(key));
   const notShown = shown ? keys.filter(key => !shown.has(key)).length : 0;
   bar.innerHTML = bulkBarHtml(keys.length, notShown);
