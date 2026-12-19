@@ -1049,9 +1049,8 @@ export class NativeScriptReader {
     const audioRuns = this.projectCell(id, audio, audioSeams, this.narrationSeamsByRow);
     const projectedVisual = this.projectCell(id, visual, visualSeams, this.visualSeamsByRow);
     this.indexCommentAnchors(id, projectedVisual, audioRuns);
-    const removed = this.removedCommentAnchors ??= removedNativeCommentAnchors(this.roots.comments);
-    const narration = hideRemovedNativeCommentMarks(audioRuns, removed);
-    const visualRuns = hideRemovedNativeCommentMarks(projectedVisual, removed);
+    const narration = this.projectCommentMarks(audioRuns);
+    const visualRuns = this.projectCommentMarks(projectedVisual);
     const members = Object.freeze(id === this.stray ? [] : group.map(member => member.id));
     if (audioSeams) {
       const seams = Object.freeze((this.narrationSeamsByRow.get(id) ?? []).map(({ start, end }) => Object.freeze([start, end] as const)));
@@ -1062,6 +1061,11 @@ export class NativeScriptReader {
       narration: frozenRuns(narration), visual: frozenRuns(visualRuns), audioText: toHtml(narration), visualText: toHtml(visualRuns),
       fields: deepFrozen(this.rowFields(id, null))
     });
+  }
+
+  private projectCommentMarks(runs: Run[]): Run[] {
+    const removed = this.removedCommentAnchors ??= removedNativeCommentAnchors(this.roots.comments);
+    return hideRemovedNativeCommentMarks(runs, removed);
   }
 
   private projectCell(id: string, items: readonly NativeDeltaItem[], boundaries: Map<number, { member: string; glue: string }> | null,
@@ -1098,7 +1102,7 @@ export class NativeScriptReader {
     }
     if (!first?.separator || first.separator !== this.inlineJoins.get(id) || typeof first.insert !== "string" ||
         first.attributes || !items.some(item => item.beatStart === id)) return beat;
-    return deepFrozen({ ...beat, joined: { ...beat.joined, glue: first.insert }, narration: frozenRuns(nativeRunsOf(items.slice(1))) });
+    return deepFrozen({ ...beat, joined: { ...beat.joined, glue: first.insert }, narration: frozenRuns(this.projectCommentMarks(nativeRunsOf(items.slice(1)))) });
   }
 
   noticeBeat(id: string): NativeReadBeat | null {
@@ -1112,8 +1116,8 @@ export class NativeScriptReader {
     };
     return Object.freeze({
       id, row,
-      narration: single?.narration ?? frozenRuns(nativeRunsOf(this.narrationItems(this.narration.get(id) ?? EMPTY_SPANS))),
-      visual: single?.visual ?? frozenRuns(nativeRunsOf(this.visualItems(id))),
+      narration: single?.narration ?? frozenRuns(this.projectCommentMarks(nativeRunsOf(this.narrationItems(this.narration.get(id) ?? EMPTY_SPANS)))),
+      visual: single?.visual ?? frozenRuns(this.projectCommentMarks(nativeRunsOf(this.visualItems(id)))),
       fields: single?.fields ?? deepFrozen(this.beatFields(id, null, this.memberFields.get(id))),
       joined: joined ? deepFrozen(joined.visualGlue === "\n" ? { into: joined.into, glue: joined.glue } : joined) : null
     });
