@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { FLOW_REFUSALS, SCENE_NAME_MAX } from "../../../core/flow/flow.ts";
 import { isTypedCuePrefix } from "../../../core/text/cues.ts";
 import { firstReplacementMarks, replacementInsert, sliceCell } from "../../../core/text/edits.ts";
 import { CUE_LINE_RE, cellLength, isCueRun, OBJ, projection } from "../../../core/text/runs.ts";
@@ -73,7 +74,7 @@ export interface NativeRangeData {
   readonly seen: ReadonlyMap<number, number>;
 }
 
-export type NativeRefusal = "missing" | "range" | "text" | "busy" | "closed" | "full";
+export type NativeRefusal = "missing" | "range" | "text" | "busy" | "closed" | "full" | typeof FLOW_REFUSALS.sceneName;
 
 export type NativeAnchoring =
   | { readonly kind: "anchored"; readonly range: NativeTextRange }
@@ -1126,7 +1127,8 @@ function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeRepl
     if (names.has(text)) {
       let name = text.toString();
       for (const { from, until } of pieces) name = name.slice(0, from) + replacement + name.slice(until);
-      if (!name.trim() || /[\r\n]/.test(name) || [...name].length > 200) return "text";
+      if ([...name].length > SCENE_NAME_MAX) return FLOW_REFUSALS.sceneName;
+      if (!name.trim() || /[\r\n]/.test(name)) return "text";
     }
   }
   const writes = nativeSeparatorWrites(separators);

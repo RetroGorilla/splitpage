@@ -122,7 +122,7 @@ export function mountWriterRuntimeFeature() {
             undoOwner().flush();
             const initialized = standaloneSession().amend(initializeFlowParagraphs(writerFlowPorts, edits.allowed, starts => { undoOwner().settleAfterApply(starts); }));
             if (initialized.kind === "failed") throw initialized.error;
-          }
+          } else activeBackend()?.decideParagraphs?.(initializeFlowParagraphs(writerFlowPorts, edits.allowed, () => {}));
           const nativePaint: { binding?: ReturnType<typeof bindNativeWriterPaint> } = {};
           const flow = createFlowWriter({
             insertionSession: () => projectedSession() ? null : liveSession(),

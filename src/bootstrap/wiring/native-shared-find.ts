@@ -4,6 +4,7 @@ import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.t
 import type { ReportPort } from "../../application/session/ports.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { storedSceneName } from "../../core/document/scenes.ts";
+import { FLOW_REFUSALS, SCENE_NAME_MAX } from "../../core/flow/flow.ts";
 import { brollCellLines } from "../../core/production/broll.ts";
 import { replacementInsert } from "../../core/text/edits.ts";
 import { projection } from "../../core/text/runs.ts";
@@ -199,7 +200,8 @@ export function createNativeEditorFind({ native, session, input, editAttribution
               index === null ? undefined : editAttribution());
           } else if (target.cell === "name") {
             const name = source.text.slice(0, start) + text + source.text.slice(end);
-            if (!name.trim() || [...name].length > 200) { owner.refuse(UNAVAILABLE); return null; }
+            if ([...name].length > SCENE_NAME_MAX) { owner.refuse(FLOW_REFUSALS.sceneName); return null; }
+            if (!name.trim()) { owner.refuse(UNAVAILABLE); return null; }
             step = native.commands.renameHeading.withSelection(range, range, text);
           } else {
             const insert = replacementInsert(source.cell, start, end, text);

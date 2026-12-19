@@ -10,7 +10,7 @@ import type { BundledPathLink, Slot } from "../../../core/document/gallery.ts";
 import type { DocumentRow, ValidatedDocument } from "../../../core/document/validated.ts";
 import { enterSharedDocument } from "../../../core/migrate.ts";
 import type { Run } from "../../../core/text/runs.ts";
-import type { Plan, Stamp, CommandOutcome } from "../../../application/session/document-session.ts";
+import type { Plan, Replay, Stamp, CommandOutcome } from "../../../application/session/document-session.ts";
 import { format4Extras } from "./runtime.ts";
 import { applyOwnerSync, planOwnerSync, snapshotOwners } from "../../../core/production/owners.ts";
 import { createProductionReaders } from "../../../core/production/readers.ts";
@@ -481,6 +481,18 @@ function standaloneWrites(script: LiveScript) {
         for (const row of rows) replaceGallery(engine, row.id, rowSlots(row));
       }, STAMP);
       return "applied" as const;
+    },
+    decideParagraphs(task: Replay) {
+      const next = snapshot(), plan = task.plan(next);
+      if (!plan || "refused" in plan) return false;
+      plan.apply(next);
+      doc.transact(() => {
+        for (const { rowId, field } of plan.changes.cells) {
+          if (rowId && field === "paragraphStart") roots.fields.set(beatKey(rowId) + "/paraStart", true);
+        }
+        extra.set("paragraphsDecided", next.paragraphsDecided);
+      }, STAMP);
+      return true;
     },
     fillGallery(change: (draft: ValidatedDocument) => boolean): boolean {
       if (applyFill(change)) return true;

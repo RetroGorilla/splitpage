@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { bootApp, closeApp } from "./_app-boot.mjs";
+import { createHeldFileHandle } from "./_m4-matrix.mjs";
+import { openSolo, standaloneCapabilities } from "./_solo-format4.mjs";
+import { setHome } from "../bootstrap/wiring/location-owner.ts";
+import { saveDoc, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
+import { writerControls } from "../bootstrap/wiring/writer.ts";
+
+window.Element.prototype.scrollBy = () => {};
+window.Element.prototype.scrollIntoView = () => {};
+window.Range.prototype.getClientRects = () => [];
+localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
+await bootApp();
+after(closeApp);
+
+const beats = () => [
+  { id: "a", audioText: "A sentence.", visualText: "" },
+  { id: "b", audioText: "A continuation", visualText: "" },
+  { id: "c", audioText: "without a stop", visualText: "" }
+];
+const starts = () => currentDocument().rows.map(row => row.paragraphStart === true);
+const shownParagraphs = () => document.querySelectorAll("#writer-doc .wr-par").length;
+
+test("solo Format 4: a script with undecided paragraphs opens in the Writer split by sentence, with nothing to undo, and the split is saved", async t => {
+  openSolo(t, { schema: 2, title: "Undecided", rows: beats() });
+  const file = createHeldFileHandle({ name: "Undecided.splitpage", text: "" });
+  setHome("file", { handle: file.handle, format: "splitpage", name: "Undecided.splitpage" });
+  writerControls().openWriter();
+  assert.deepEqual(starts(), [false, true, false]);
+  assert.equal(currentDocument().paragraphsDecided, true);
+  assert.equal(shownParagraphs(), 2);
+  assert.equal(sharedUndoRoute().actions.undo().empty, true);
+  assert.equal(unsavedChanges(), true);
+  await saveDoc();
+  const saved = JSON.parse(file.text());
+  assert.equal(saved.paragraphsDecided, true);
+  assert.deepEqual(saved.rows.map(row => row.paragraphStart === true), [false, true, false]);
+  assert.equal(unsavedChanges(), false);
+});
+
+test("solo Format 4: paragraphs already decided stay as they were, and stay so after a save and reopen", async t => {
+  openSolo(t, { schema: 2, title: "Decided", paragraphsDecided: true, rows: beats() });
+  writerControls().openWriter();
+  assert.deepEqual(starts(), [false, false, false]);
+  assert.equal(shownParagraphs(), 1);
+  const file = createHeldFileHandle({ name: "Decided.splitpage", text: "" });
+  setHome("file", { handle: file.handle, format: "splitpage", name: "Decided.splitpage" });
+  await saveDoc({ force: true });
+  const saved = JSON.parse(file.text());
+  assert.equal(saved.paragraphsDecided, true);
+  openSolo(t, saved);
+  writerControls().openWriter();
+  assert.deepEqual(starts(), [false, false, false]);
+});
+
+test("solo Format 4: a script that cannot be edited keeps its undecided paragraphs", t => {
+  const blocked = () => ({ allowed: false, reason: "read-only" });
+  openSolo(t, { schema: 2, title: "Read only", rows: beats() }, { capability: standaloneCapabilities(blocked) });
+  writerControls().openWriter();
+  assert.deepEqual(starts(), [false, false, false]);
+  assert.equal(currentDocument().paragraphsDecided, undefined);
+});
+
+test("solo Format 4: replacing a scene name past its limit says so and changes nothing", t => {
+  openSolo(t, {
+    schema: 2, title: "Long name", paragraphsDecided: true, sections: [{ id: "scene", name: "fox", firstSceneId: "a" }],
+    rows: [{ id: "a", audioText: "fox", visualText: "" }]
+  });
+  writerControls().openWriter();
+  document.querySelectorAll("#toast-host .toast").forEach(toast => toast.remove());
+  const before = JSON.stringify([currentDocument().sections, currentDocument().rows]);
+  document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "f", code: "KeyF", ctrlKey: true, bubbles: true, cancelable: true }));
+  const find = document.getElementById("find-input");
+  find.value = "fox";
+  find.dispatchEvent(new window.Event("input", { bubbles: true }));
+  document.getElementById("replace-input").value = "x".repeat(201);
+  document.getElementById("find-replace-all").click();
+  const said = [...document.querySelectorAll("#toast-host .toast")].map(toast => toast.textContent).join("\n");
+  assert.equal(JSON.stringify([currentDocument().sections, currentDocument().rows]), before);
+  assert.match(said, /A scene name can be up to 200 characters\./);
+});

@@ -14,7 +14,7 @@ import type { SceneDocument } from "../../core/document/scenes.ts";
 import { titleInsertion } from "../../core/document/file-title.ts";
 import { enterSharedDocument } from "../../core/migrate.ts";
 import { brollMarkerLines, brollNameJoins } from "../../core/production/broll.ts";
-import { backspaceAt, beatPos, deleteForwardAt, enterAt, enterInHeading, HEADING_MARKER, headingPos, inlineMarkdown, isCollapsed, lineBreakAt, orderedRange, pasteText, replaceRange, setMarkAcross, startsParagraph, withinOneBeat } from "../../core/flow/flow.ts";
+import { backspaceAt, beatPos, deleteForwardAt, enterAt, enterInHeading, FLOW_REFUSALS, HEADING_MARKER, headingPos, inlineMarkdown, isCollapsed, lineBreakAt, orderedRange, pasteText, replaceRange, SCENE_NAME_MAX, setMarkAcross, startsParagraph, withinOneBeat } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
@@ -2292,8 +2292,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (text && live && name !== null) {
       const refusal = admissionRefusal();
       const next = name.slice(0, live.anchor.offset) + text + name.slice(live.head.offset);
-      if (refusal || !next.trim() || [...next].length > 200 || cleanText(text) !== text || /[\r\n]/.test(text)) {
-        refuseCommand(refusal ?? UNSUPPORTED);
+      const tooLong = [...next].length > SCENE_NAME_MAX;
+      if (refusal || !next.trim() || tooLong || cleanText(text) !== text || /[\r\n]/.test(text)) {
+        refuseCommand(refusal ?? (tooLong ? FLOW_REFUSALS.sceneName : UNSUPPORTED));
       } else {
         const step = native.commands.renameHeading.withSelection(composition.before, composition.range, text);
         if (step.result.kind === "refused") refuseCommand(step.result.reason);
@@ -2454,7 +2455,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (!range || text === null || input.isComposing || /[\r\n]/.test(text)) { session.refuse(UNSUPPORTED); return; }
     const painted = emptied?.shown ?? previousName, name = painted.slice(0, range.from) + text + painted.slice(range.to);
     const offset = range.from + text.length, at = headingPos(id, offset);
-    if ([...name].length > 200 || !name.trim() && !control) { session.refuse(UNSUPPORTED); return; }
+    if ([...name].length > SCENE_NAME_MAX) { session.refuse(FLOW_REFUSALS.sceneName); return; }
+    if (!name.trim() && !control) { session.refuse(UNSUPPORTED); return; }
     if (!name.trim()) {
       if (!emptied) {
         const whole = native.commands.anchorText(target, 0, previousName.length);
@@ -2486,7 +2488,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const from = Math.min(range.anchor.offset, range.head.offset), to = Math.max(range.anchor.offset, range.head.offset);
     const name = emptied.shown.slice(0, from) + text + emptied.shown.slice(to), at = headingPos(id, from + text.length);
     if (!text) return;
-    if (stored === null || /[\r\n]/.test(text) || cleanText(text) !== text || [...name].length > 200) { session.refuse(UNSUPPORTED); return; }
+    if ([...name].length > SCENE_NAME_MAX) { session.refuse(FLOW_REFUSALS.sceneName); return; }
+    if (stored === null || /[\r\n]/.test(text) || cleanText(text) !== text) { session.refuse(UNSUPPORTED); return; }
     if (name.trim()) { nameEmptiedHeading(id, emptied.range, name, from + text.length, stored.length); return; }
     writerControls()?.writerFlowControl()?.holdEmptyHeading(id, name);
     writerControls()?.restoreWriterPaint();

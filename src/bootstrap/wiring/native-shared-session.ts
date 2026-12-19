@@ -264,6 +264,9 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
         if (outcome === "applied") publish();
         return outcome;
       },
+      decideParagraphs: task => {
+        if (commandSession && !commandSession.admit() && writes.decideParagraphs(task)) publish();
+      },
       fillGallery: change => {
         if (!commandSession || commandSession.admit()) return false;
         const filled = writes.fillGallery(change);
