@@ -24,17 +24,17 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@hocuspocus/server": "4.9.0",
-    "@types/node": "24.19.4",
+    "@hocuspocus/server": "4.10.0",
+    "@types/node": "24.19.5",
     "@types/ws": "8.18.2",
     "esbuild": "0.28.2",
     "eslint": "10.16.0",
-    "fake-indexeddb": "6.2.8",
+    "fake-indexeddb": "6.2.9",
     "globals": "17.15.0",
-    "jsdom": "31.0.1",
+    "jsdom": "31.2.0",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.74.0",
-    "ws": "8.23.1",
+    "typescript-eslint": "8.75.0",
+    "ws": "8.23.2",
     "y-indexeddb": "9.0.12",
     "yaml": "2.9.1"
   },
@@ -42,7 +42,7 @@
     "minimatch": "^11.0.5"
   },
   "dependencies": {
-    "@hocuspocus/provider": "4.9.0",
+    "@hocuspocus/provider": "4.10.0",
     "lib0": "0.2.120",
     "markdown-it": "15.0.3",
     "y-protocols": "1.0.7",
