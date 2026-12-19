@@ -293,6 +293,7 @@ const RECORDS: readonly Site[] = [
   ["adapters/collab/native/registry-projection.ts#projectNativeRegistries", "brollShots 2, people 2, productionTags 1", "stored-read", "tag-from-text", "shot-from-line"],
   ["adapters/collab/native/registry-projection.ts#propNormalizer", "productionTags 1", "stored-read"],
   ["adapters/formats/csv.ts#scriptTable", "comments 2", "no-document"],
+  ["adapters/formats/project-file.ts#markdownCellToHtml", "productionTags 1", "file-entry"],
   ["application/commands/cell-text.ts#cellTextCommand", "brollShots 1, productionTags 1", "record-with-text"],
   ["application/commands/cell-text.ts#newShots", "brollShots 1", "record-with-text"],
   ["application/commands/cell-text.ts#newTags", "productionTags 1", "record-with-text"],
