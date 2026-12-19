@@ -21,6 +21,7 @@ export interface WorkspaceView {
   render: (host: HTMLElement, ctx: WorkspaceRenderContext) => void;
   beforeRedraw?: () => void;
   afterRedraw?: () => void;
+  itemId?: (key: string) => string | null;
   hasItem?: (id: string, scope?: WorkspaceScope | null) => boolean;
   canKeepInspector?: (id: string, scope?: WorkspaceScope | null) => boolean;
   inspectItem?: (host: HTMLElement, id: string) => void;

@@ -33,7 +33,7 @@ import { rowIndexOf } from "../../core/document/rows.ts";
 import { domRangeFor } from "../common/find-dom.ts";
 import { escapeHtml, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import { TAG_CATEGORIES, tagCategory } from "../../core/production/looks.ts";
-import { isRuledTagCategory, registryKey } from "../../core/document/tags.ts";
+import { isRuledTagCategory, isTagPlaceName, registryKey } from "../../core/document/tags.ts";
 import { compareTagSuggestions, typedTagList } from "../../core/production/tag-field.ts";
 import {
   bulkTagCell as bulkTagCellWith,
@@ -396,7 +396,7 @@ function tagCompletionBeats(a: TagCompletion, b: TagCompletion | null | undefine
 
 function typedListItems(cat: TagCategoryId): TagListItem[] {
   const recent = tagPickMemory().recent;
-  return productionEntries().filter(function (t) { return t.cat.id === cat; }).map(function (t) {
+  return productionEntries().filter(function (t) { return t.cat.id === cat && !isTagPlaceName(t.name); }).map(function (t) {
     return { name: t.name, mentions: t.mentions.length, recent: recent.get(registryKey(cat, t.name)) ?? 0 };
   });
 }
@@ -523,7 +523,7 @@ function buildUntaggedIndex(entries: readonly TagCompletion[]): UntaggedIndex | 
   const names: string[] = [], byName: Record<string, TagCompletion> = Object.create(null);
   entries.forEach(function (e) {
     const n = (e.name || "").trim();
-    if (!n) return;
+    if (!n || isTagPlaceName(n)) return;
     const k = n.toLowerCase();
     if (byName[k]) {
       if (tagCompletionBeats(e, byName[k])) byName[k] = e;

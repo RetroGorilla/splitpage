@@ -15,7 +15,7 @@ import { production } from "./ports/production.ts";
 import { screen } from "./ports/screen.ts";
 
 const sidekick = owned<SidekickMount>();
-const POST_KEY = /^(vfx|sound) /;
+const POST_KEY = /^(\[")?(vfx|sound) /;
 
 export function mountSidekickFeature(): SidekickMount {
   return sidekick.replace(() => startSidekick(window, {

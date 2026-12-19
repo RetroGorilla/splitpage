@@ -110,7 +110,8 @@ export function sheetFixture(options: { canPick?: boolean; picked?: string | nul
     closeInspector: () => { shell.closed++; shell.inspectedId = null; },
     render: () => { shell.renders++; }
   };
-  return { win, doc, document, ports, writers, calls, notShown, drafts, storage, columns, list, inspectorHost, bulkHost, shell, ctx, picks: () => picks };
+  const tagged = (cat: TagCategoryId, name: string, words: string) => migration.cell([{ ...tag(cat, name), text: words }]);
+  return { win, doc, tagged, document, ports, writers, calls, notShown, drafts, storage, columns, list, inspectorHost, bulkHost, shell, ctx, picks: () => picks };
 }
 
 export function beatScope(label: string, ...rowIds: string[]): WorkspaceScope {

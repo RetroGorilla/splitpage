@@ -1,7 +1,7 @@
 import { BROLL_PROPS_MAX, brollPropKey } from "../document/broll.ts";
 import type { BrollProp } from "../document/broll.ts";
 import { idMap } from "../document/id-map.ts";
-import { TAG_STATUS_IDS, normalizeTagName, registryKey, tagStatusId, tagStatusRank, unmergedTagEdits } from "../document/tags.ts";
+import { TAG_STATUS_IDS, isTagPlaceName, isTagSplitFrom, normalizeTagName, registryKey, tagStatusId, tagStatusRank, unmergedTagEdits } from "../document/tags.ts";
 import type { UnmergedTagEdit } from "../document/validated.ts";
 
 export interface PersonEntry {
@@ -146,9 +146,26 @@ export function repointOwners(lists: readonly unknown[], remap: Readonly<Record<
   });
 }
 
+// why: both copies can give one place its own item, which starts from the item the place had in the base
+function placeBases(baseTags: TagList, mineTags: TagList, theirTags: TagList): Map<string, TagInput> {
+  const keysOf = (tags: TagList) => new Set((tags ?? []).flatMap(tag => tag?.name && isTagPlaceName(tag.name) ? [registryKey(tag.cat as string, tag.name)] : []));
+  const prior = keysOf(baseTags), mine = keysOf(mineTags), out = new Map<string, TagInput>();
+  for (const tag of theirTags ?? []) {
+    if (!tag?.name || !isTagPlaceName(tag.name)) continue;
+    const key = registryKey(tag.cat as string, tag.name), name = tag.name;
+    if (prior.has(key) || !mine.has(key)) continue;
+    const source = (baseTags ?? []).find(old => old?.name && old.cat === tag.cat && isTagSplitFrom(name, old.name));
+    if (source) out.set(key, source);
+  }
+  return out;
+}
+
 export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirTags: TagList, survives?: PersonSurvives): TagEntry[] {
-  const live = survives || everyoneSurvives;
-  const idOf = function (t: TagInput): string { return t.id || (t.name ? "key:" + registryKey(t.cat as string, t.name) : ""); };
+  const live = survives || everyoneSurvives, places = placeBases(baseTags, mineTags, theirTags);
+  const idOf = function (t: TagInput): string {
+    const key = t.name ? registryKey(t.cat as string, t.name) : "";
+    return places.has(key) ? "place:" + key : t.id || (key && "key:" + key);
+  };
   const tagPrint = function (t: TagInput): string {
     return JSON.stringify([t.cat || "", t.name || "", t.owner || "", t.notes || "",
                            tagStatusId(t.status) || TAG_STATUS_IDS[0], t.unmergedEdits, t.path || ""]);
@@ -156,6 +173,7 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
   const dropped = droppedListKeys(baseTags, mineTags, theirTags, idOf, tagPrint);
   const baseById = idMap<TagInput>();
   (baseTags || []).forEach(function (t) { if (t && t.name) baseById[idOf(t)] = t; });
+  for (const [key, source] of places) baseById["place:" + key] = source;
   const out: TagEntry[] = [], byId = idMap<TagEntry>(), theirKeys = idMap<boolean>();
   // why: the same-name fold must decide owner and status alternatives using the original fold inputs.
   const mergedNotes = new Map<TagEntry, string>();

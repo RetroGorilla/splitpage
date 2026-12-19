@@ -39,6 +39,11 @@ What changed for a person using Splitpage, newest first. The format follows
   someone else has since changed.
 
 ### Changed
+- **Post** now lists VFX beat by beat. Each row shows the words tagged in that
+  beat as they read now, so editing them in the script updates the list. An
+  effect used in three beats is three rows, each with its own status, owner,
+  file and notes, so you mark it done once per beat. A pasted copy of an effect
+  already under way keeps its owner, file and notes, and starts as **Needed**.
 - A beat's edit stamp is one short line: a dot in the editor's colour and the
   time for an edit today, then hours, then days. Hover over it to see who
   edited the beat and the full date and time.

@@ -175,7 +175,7 @@ function updateFindCount() {
   if (!needle) { el.textContent = ""; el.classList.remove("none"); return; }
   if (!matchCount()) {
     el.textContent = noMatchLabel(findInTags);
-    if (findInTags) el.title = "Find never changes a tag's words — rename it in Production instead.";
+    if (findInTags) el.title = "Find never changes a tag's words — change the tag in the script or in Production.";
     el.classList.add("none");
     return;
   }
@@ -361,11 +361,11 @@ export function replaceAll() {
                countInTags(read(row.audioText as string), needle, (ports as FindRuntimePorts).options.matchesCase());
   }, 0);
   const tagNote = inTags
-    ? " · " + inTags + " left inside tag" + (inTags === 1 ? "" : "s") + " — rename those in Production"
+    ? " · " + inTags + " left inside tag" + (inTags === 1 ? "" : "s") + " — change those in the script or in Production"
     : "";
   if (!total || !applySplitReplacement("replace-all", doc => replacedAll(doc).rewrites)) {
     (ports as FindRuntimePorts).notices.show(inTags
-      ? "Only found inside tags — rename it in Production instead."
+      ? "Only found inside tags — change the tag in the script or in Production."
       : "Nothing to replace.", "warn");
     return;
   }
@@ -428,10 +428,10 @@ function replaceNativeMatches(all: boolean) {
   revealFindMatch();
   if (!all) return;
   if (!changed) {
-    (ports as FindRuntimePorts).notices.show(inTags ? "Only found inside tags — rename it in Production instead." : "Nothing to replace.", "warn");
+    (ports as FindRuntimePorts).notices.show(inTags ? "Only found inside tags — change the tag in the script or in Production." : "Nothing to replace.", "warn");
     return;
   }
-  const tagNote = !writerFind && inTags ? " · " + inTags + " left inside tag" + (inTags === 1 ? "" : "s") + " — rename those in Production" : "";
+  const tagNote = !writerFind && inTags ? " · " + inTags + " left inside tag" + (inTags === 1 ? "" : "s") + " — change those in the script or in Production" : "";
   (ports as FindRuntimePorts).notices.show("Replaced " + changed + " match" + (changed === 1 ? "" : "es") + tagNote, "ok");
 }
 

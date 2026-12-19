@@ -18,6 +18,12 @@ export function nativeTagCounter(record: Y.Map<unknown> | undefined, field: Nati
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : 0;
 }
 
+export const NATIVE_TAG_COPIED = "tag-copied";
+
+export function nativeTagCopied(record: Y.Map<unknown> | undefined): boolean {
+  return record?.get(NATIVE_TAG_COPIED) === true;
+}
+
 export function nativeTagAlternativesKey(field: NativeTagField): string {
   return "tag-alternatives:" + field;
 }

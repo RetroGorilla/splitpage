@@ -1,6 +1,6 @@
 import { BROLL_PROP_NAME_MAX, BROLL_PROPS_MAX, brollPropKey, normalizeBrollProps } from "../document/broll.ts";
 import type { IdSource } from "../document/ports.ts";
-import { normalizeTagName, registryKey, tagStatusRank } from "../document/tags.ts";
+import { isTagPlaceName, normalizeTagName, registryKey, tagStatusRank } from "../document/tags.ts";
 import { cappedLongText, cappedText, codePointPrefix, plainText } from "../document/text-policy.ts";
 import type { DocumentShot, DocumentTag } from "../document/validated.ts";
 import { brollPropsRenamed } from "./broll.ts";
@@ -54,7 +54,7 @@ export function registryCompletion(doc: RegistryHolder | null, cat: string, type
   const exact = normalizeTagName(needle);
   let best: RegistryCompletion | null = null;
   for (const t of doc.productionTags) {
-    if (!t || t.cat !== cat) continue;
+    if (!t || t.cat !== cat || isTagPlaceName(t.name)) continue;
     if (normalizeTagName(t.name) === exact) return null;
     const rest = completionRest(needle, t.name);
     if (rest === null) continue;

@@ -9,13 +9,15 @@ import { ASSIGNEE_MAX } from "../../application/commands/comments.ts";
 import type { CommentRecordWriter, ConflictValue } from "../../application/commands/comments.ts";
 import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.ts";
 import type { DocumentSetting } from "../../application/commands/document-settings.ts";
-import type { RegistryEditor, SharedTagRenameRun } from "../../application/commands/registry-editor.ts";
+import type { RegistryEditor, SharedTagRenameRun, TagPlaceRef } from "../../application/commands/registry-editor.ts";
+import type { TagChange } from "../../application/commands/production-records.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import { NOTHING_RAN, RECORD_CHANGED, RECORD_REFUSED } from "../../application/commands/shared-records.ts";
 import type { ReportPort } from "../../application/session/ports.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { PATH_MAX, cappedName, cappedText, plainText } from "../../core/document/text-policy.ts";
 import { PERSON_NAME_MAX, personNamed } from "../../core/production/records.ts";
+import { countPlaces, samePlaces } from "../../core/production/places.ts";
 import { isBlankTagName } from "../../core/production/tags.ts";
 import { normalizeTagName, registryKey } from "../../core/document/tags.ts";
 import { BROLL_PROP_NAME_MAX } from "../../core/document/broll.ts";
@@ -30,6 +32,7 @@ import { capabilities } from "./ports/capabilities.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { pictures } from "./ports/pictures.ts";
+import { text } from "./ports/text.ts";
 
 type NativeRecordsSession = ReturnType<typeof openNativeSession>;
 type Admission = Pick<SharedDocumentSession, "admit" | "refuse">;
@@ -119,6 +122,31 @@ export function createNativeEditorRecords(
     return { run: result, hits };
   }
 
+  // why: a shared script repaints a moment after a write, so the place on screen can already have its own item
+  function latestPlace({ cat, name, rowId, field, ordinal }: TagPlaceRef): TagPlaceRef | null {
+    if (native.isClosingOrClosed()) return null;
+    const placesIn = (html: string | null | undefined) => text.productionReaders.tagsInField(html).filter(tag => tag.catId === cat)
+      .map(tag => ({ key: registryKey(cat, tag.name), name: tag.name, text: tag.text }));
+    const rows = { before: documentReader.current()?.rows ?? [], now: native.document().rows };
+    const countIn = (beats: readonly DocumentRow[]) => countPlaces(beats.flatMap(row => [...placesIn(row.visualText), ...placesIn(row.audioText)].map(({ key }) => key)));
+    const latest = placesIn(rows.now.find(row => row.id === rowId)?.[field]);
+    const shown = placesIn(rows.before.find(row => row.id === rowId)?.[field]), wanted = registryKey(cat, name);
+    const at = shown.flatMap(({ key }, index) => key === wanted ? [index] : [])[ordinal], now = at === undefined ? undefined : latest[at];
+    if (!now || !samePlaces(shown, latest, { before: countIn(rows.before), now: countIn(rows.now) })) return null;
+    return { cat, name: now.name, rowId, field, ordinal: latest.slice(0, at).filter(({ key }) => key === now.key).length };
+  }
+
+  function tagFieldWrite({ owner, notes, path, status }: TagChange) {
+    const ownerName = owner && "name" in owner ? cappedText(owner.name, PERSON_NAME_MAX) : undefined;
+    if (ownerName === "") return null;
+    return {
+      fields: { ...(owner && "id" in owner ? { owner: owner.id } : {}),
+        ...(notes === undefined ? {} : { notes }), ...(path === undefined ? {} : { path: cappedText(path, PATH_MAX) }),
+        ...(typeof status === "string" ? { status } : {}) },
+      ...(ownerName === undefined ? {} : { ownerName }), ...(typeof status === "object" ? { cycle: true as const } : {})
+    };
+  }
+
   const registry: RegistryEditor = {
     canonicalTagId: id => native.tagGroup(id)?.[0] ?? id,
     shotUnmergedEdits: id => native.shotAlternatives()?.get(id) ?? [],
@@ -137,17 +165,23 @@ export function createNativeEditorRecords(
       const name = cappedName(String(raw ?? ""), 80);
       return isBlankTagName(name) ? NOTHING_RAN : changeRegistry({ kind: "create", collection: "tags", fields: { cat, name } });
     },
-    updateTags: (tags, { owner, notes, path, status }) => {
-      const ownerName = owner && "name" in owner ? cappedText(owner.name, PERSON_NAME_MAX) : undefined;
-      if (ownerName === "") return NOTHING_RAN;
-      return changeRegistry({
-        kind: "updateTags",
-        tags: tags.map(({ cat, name }) => ({ cat, name })),
-        fields: { ...(owner && "id" in owner ? { owner: owner.id } : {}),
-          ...(notes === undefined ? {} : { notes }), ...(path === undefined ? {} : { path: cappedText(path, PATH_MAX) }),
-          ...(typeof status === "string" ? { status } : {}) },
-        ...(ownerName === undefined ? {} : { ownerName }), ...(typeof status === "object" ? { cycle: true } : {})
-      }, () => {
+    updatePlaces: (places, tags, change) => {
+      const write = tagFieldWrite(change);
+      return write ? writeRegistry(() => {
+        const latest = places.flatMap(place => latestPlace(place) ?? []);
+        return latest.length === places.length
+          ? commands.changeRegistry({ kind: "updatePlaces", places: latest, tags: tags.map(({ cat, name }) => ({ cat, name })), ...write })
+          : { kind: "refused", reason: "missing" };
+      }) : NOTHING_RAN;
+    },
+    untagPlace: shown => writeRegistry(() => {
+      const place = latestPlace(shown);
+      return place ? commands.changeRegistry({ kind: "untagPlace", place, attribution: editAttribution() }) : { kind: "refused", reason: "missing" };
+    }),
+    updateTags: (tags, change) => {
+      const write = tagFieldWrite(change);
+      if (!write) return NOTHING_RAN;
+      return changeRegistry({ kind: "updateTags", tags: tags.map(({ cat, name }) => ({ cat, name })), ...write }, () => {
         if (native.isClosingOrClosed()) return false;
         const current = new Map(native.document().productionTags.map(tag => [tag?.id, tag]));
         return tags.every(({ id, cat, name }) => {

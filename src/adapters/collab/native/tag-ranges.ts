@@ -8,7 +8,7 @@ import type { Marks, Run } from "../../../core/text/runs.ts";
 import { nativeCellView, nativeLeftAt, nativeRangeUnits, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem, NativeLeft, NativePreparedRun } from "./inline.ts";
 import { refuseRecord } from "./record-values.ts";
-import { planNativeProductionTag, writeAtomicNativeTagEntry } from "./registry-commands.ts";
+import { nativePlaceTagName, planNativeProductionTag, writeNativeTagRecord } from "./registry-commands.ts";
 import { withNativeCommand } from "./script.ts";
 import type { NativeEditingScript } from "./script.ts";
 import {
@@ -271,20 +271,20 @@ export function tagNativeRanges(script: NativeEditingScript, receipt: NativeTagR
     }
     const size = script.sizeRefusal?.(true);
     if (size) return refuseRecord(size);
-    const id = namedTagId(cat, clean);
-    const ranges = rewrittenRanges(planRanges(script, request, id), cat, clean);
+    const ranges = rewrittenRanges(planRanges(script, request, namedTagId(cat, clean)), cat, clean);
     if (!ranges.length) return { kind: "unchanged" } as const;
+    const stored = nativePlaceTagName(script, cat, clean), id = namedTagId(cat, stored);
     const separators: NativeSeparatorEdits = new Map();
     const replacements = ranges.map(range => replacementRuns(script, range, id, clean, separators));
     const glues = ranges.map(range => glueRuns(script, range, id, separators));
     const cuts = nativeSeparatorWrites(separators);
     if (replacements.some(runs => runs === null) || glues.some(runs => !runs || runs.some(run => !run)) || !cuts) return refuseRecord("value");
-    const record = planNativeProductionTag(script, cat, clean);
+    const record = planNativeProductionTag(script, cat, stored, clean);
     if (record && typeof record !== "function") return record;
     script.prepareWrite?.();
     return script.doc.transact(() => {
       if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
-      if (record) writeAtomicNativeTagEntry(script, record);
+      if (record) writeNativeTagRecord(script, stored, record);
       const edited = new Set<string>(), texts = new Map<Text, number>();
       const moves: { readonly piece: NativeLivePiece; readonly runs: readonly NativePreparedRun[] | null; readonly left: NativeLeft | null }[] = [];
       for (const [index, { row, cell, pieces, left, seams }] of ranges.entries()) {

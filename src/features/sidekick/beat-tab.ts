@@ -5,6 +5,7 @@ import { escapeHtml } from "../../core/document/text-policy.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
 import { tagStatus } from "../../core/production/looks.ts";
+import { isPlaceCategory, placeRows } from "../../core/production/places.ts";
 
 const POST_CATEGORIES: readonly string[] = ["vfx", "sound"];
 
@@ -160,7 +161,9 @@ export function beatView(sources: BeatSources): BeatView | null {
   if (!row) return null;
   const mentioned = entries.filter(entry => entry.mentions.some(mention => mention.rowId === row.id));
   const onset = mentioned.filter(entry => !POST_CATEGORIES.includes(entry.cat.id)).map(entry => tagItem(doc, numbering, entry));
-  const post = mentioned.filter(entry => POST_CATEGORIES.includes(entry.cat.id)).map(entry => tagItem(doc, numbering, entry));
+  const places = placeRows(mentioned.filter(entry => isPlaceCategory(entry.cat.id))).filter(entry => entry.mentions[0]?.rowId === row.id);
+  const post = [...places, ...mentioned.filter(entry => POST_CATEGORIES.includes(entry.cat.id) && !isPlaceCategory(entry.cat.id))]
+    .map(entry => tagItem(doc, numbering, entry));
   const beatShots = shots.filter(shot => shot.rowId === row.id).map(shot => shotItem(doc, shot));
   const allOpen = doc.comments.filter(openComment);
   const comments = allOpen.filter(comment => comment.rowId === row.id).map(comment => commentItem(comment, plain));

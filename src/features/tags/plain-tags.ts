@@ -12,7 +12,8 @@ import { changeTaggedSpan, nameRunAround, tagChangeBlock, taggedSpanAt, taggedSp
 import type { TagChangeBlock, TaggedSpan } from "../../core/production/tag-word.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
-import { isRuledTagCategory } from "../../core/document/tags.ts";
+import { isRuledTagCategory, isTagPlaceName } from "../../core/document/tags.ts";
+import { isPlaceCategory } from "../../core/production/places.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import type { PlainTagMount, PlainTagPorts, TagCaretRefusal } from "./ports.ts";
 import { showToolbarTagPicker } from "./toolbar-picker.ts";
@@ -224,8 +225,7 @@ function openTagFieldAt(cellEl: HTMLElement): TagCaretRefusal | null {
     ? "would change the " + (tagCategory(insideCat)?.label ?? "") + " around it"
     : held ? "would change the " + (tagCategory(held.getAttribute("data-tag-cat"))?.label ?? "") + " inside it" : null;
   const whole = !!inside && domToPos(cellEl, inside, 0) === from && domToPos(cellEl, inside, inside.childNodes.length) === to;
-  const entries = given.production().entries as (doc: ReturnType<PlainTagPorts["document"]["current"]>) => ReturnType<ProductionIndexOwner["entries"]>;
-  const items = entries(given.document.current()).map(entry => ({ cat: entry.cat.id, name: entry.name, mentions: entry.mentions.length }));
+  const items = suggestedItems(given);
   const alone = !!inside || !!held;
   const total = alone ? 0 : given.labels.count(words);
   const counted = tagOccurrences(cell, words).some(span => span.from >= from && span.to <= to && (stored !== null || span.from === from));
@@ -241,7 +241,8 @@ function openTagFieldAt(cellEl: HTMLElement): TagCaretRefusal | null {
     clock: () => Date.now()
   }, {
     words, others, keepWords, anchor: () => saved.getBoundingClientRect(),
-    inside: inside && insideCat ? { cat: insideCat, name: inside.getAttribute("data-tag-name") ?? "" } : null,
+    inside: inside && insideCat
+      ? { cat: insideCat, name: (isPlaceCategory(insideCat) ? inside.textContent : inside.getAttribute("data-tag-name")) ?? "" } : null,
     wordsFor: name => {
       const known = runs.get(name);
       if (known !== undefined) return known;
@@ -372,6 +373,12 @@ function sharedTagChange(cellEl: HTMLElement): TagCaretRefusal | null | undefine
   return span ? openTagChange(cellEl, cell, span, range.cloneRange()) : undefined;
 }
 
+function suggestedItems(given: PlainTagPorts) {
+  const entries = given.production().entries as (doc: ReturnType<PlainTagPorts["document"]["current"]>) => ReturnType<ProductionIndexOwner["entries"]>;
+  return entries(given.document.current()).filter(entry => !isTagPlaceName(entry.name))
+    .map(entry => ({ cat: entry.cat.id, name: entry.name, mentions: entry.mentions.length }));
+}
+
 function openTagChange(cellEl: HTMLElement, cell: readonly Run[], span: TaggedSpan, back: Range): TagCaretRefusal | null {
   const given = tagPorts();
   if (cellEl.querySelector("[data-tag-editing]")) return "tag-editing";
@@ -384,8 +391,7 @@ function openTagChange(cellEl: HTMLElement, cell: readonly Run[], span: TaggedSp
   const text = projection(cell);
   const words = text.slice(span.from, span.to);
   const name = registryEntryOf(given.document.current(), cat, tag.name)?.name || tag.name;
-  const entries = given.production().entries as (doc: ReturnType<PlainTagPorts["document"]["current"]>) => ReturnType<ProductionIndexOwner["entries"]>;
-  const items = entries(given.document.current()).map(entry => ({ cat: entry.cat.id, name: entry.name, mentions: entry.mentions.length }));
+  const items = suggestedItems(given);
   const saved = tagRange(cellEl, span.from, span.to);
   const handle = openTagField(document, {
     items: () => items,
@@ -394,7 +400,8 @@ function openTagChange(cellEl: HTMLElement, cell: readonly Run[], span: TaggedSp
     memory: tagFieldMemory,
     clock: () => Date.now()
   }, {
-    words, others: 0, inside: null, keepWords: null, anchor: () => saved.getBoundingClientRect(), current: { cat, name },
+    words, others: 0, inside: null, keepWords: null, anchor: () => saved.getBoundingClientRect(),
+    current: { cat, name: isPlaceCategory(cat) ? cappedText(words, 80) : name },
     refuses: pick => {
       const target = changeTarget(pick.cat, cappedText(pick.name, 80), words, { cat, name });
       if (target.outcome === "unchanged") return null;

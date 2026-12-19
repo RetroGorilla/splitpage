@@ -14,6 +14,7 @@ import type { Plan, Stamp, CommandOutcome } from "../../../application/session/d
 import { format4Extras } from "./runtime.ts";
 import { applyOwnerSync, planOwnerSync, snapshotOwners } from "../../../core/production/owners.ts";
 import { createProductionReaders } from "../../../core/production/readers.ts";
+import { mentionedTagKeys, separatePlaces } from "../../../core/production/separate-places.ts";
 import { noFreeze } from "../../../core/document/freeze.ts";
 import type { ProductionReaders } from "../../../core/production/ports.ts";
 import { toHtml } from "../../../core/text/html.ts";
@@ -342,7 +343,11 @@ function standaloneWrites(script: LiveScript) {
       const tags = next.productionTags.slice(before.productionTags.length);
       const visual = target.field === "visualText", id = row.id;
       const field = visual ? "visualText" : "audioText";
-      const from = cells(row[field] ?? ""), to = cells(copy[field] ?? "");
+      const from = cells(row[field] ?? "");
+      const places = separatePlaces(before.productionTags, () => mentionedTagKeys(script.reader.rows().flatMap(item => [item.visual, item.narration])),
+        () => mintNativeId(doc, "t"));
+      const to = places.separate(from, cells(copy[field] ?? ""));
+      tags.push(...places.tags());
       return writeFlow(engine, script, {
         order: [], create: [], stamped: [id], removeBeats: [], removeHeadings: [], removeComments: [],
         ...(tags.length ? { pastedProduction: { people: [], tags, shots: [] } } : {}),

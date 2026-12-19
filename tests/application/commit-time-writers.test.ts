@@ -273,6 +273,7 @@ const FIELDS: readonly Site[] = [
   ["core/production/owners.ts#applyOwnerSync", "owner 2", "owner-from-name"],
   ["core/production/records.ts#removePerson", "owner 2", "record-stated"],
   ["core/production/records.ts#renameRegistryTag", "name 1, owner 1", "record-stated"],
+  ["core/production/separate-places.ts#separatePlaces", "name 1, owner 1", "record-with-text"],
   ["core/text/anchors.ts#syncCommentAnchors", "field 1, rowId 1", "anchor-repair"],
   ["features/clipboard/beat-clip.ts#buildBeatPayload", "paragraphStart 1", "no-document"],
   ["features/clipboard/beat-clip.ts#insertBeats", "anchorId 1, name 1, owner 3, rowId 3", "record-with-text", "anchor-repair"],
@@ -285,7 +286,7 @@ const FIELDS: readonly Site[] = [
 const RECORDS: readonly Site[] = [
   ["adapters/collab/format4/convert.ts#format4ToDocument", "brollShots 1, comments 1, people 1, productionTags 1", "stored-read"],
   ["adapters/collab/format4/live-reader.ts#liveReader", "brollShots 2, people 2, productionTags 2", "stored-read"],
-  ["adapters/collab/format4/live-session.ts#standaloneWrites", "brollShots 1", "record-stated"],
+  ["adapters/collab/format4/live-session.ts#standaloneWrites", "brollShots 1, productionTags 1", "record-stated", "record-with-text"],
   ["adapters/collab/format4/live-writer.ts#plan", "productionTags 1", "record-with-text"],
   ["adapters/collab/format4/records.ts#readCommentRecords", "replies 1", "stored-read"],
   ["adapters/collab/native/registry-commands.ts#planNativePastedProduction", "people 1, productionTags 1", "record-with-text"],
@@ -319,9 +320,10 @@ const RECORDS: readonly Site[] = [
   ["core/production/records.ts#removePerson", "people 1", "record-stated"],
   ["core/production/records.ts#removeRegistryTag", "productionTags 1", "record-stated"],
   ["core/production/records.ts#renameRegistryTag", "productionTags 1", "record-stated"],
+  ["core/production/separate-places.ts#separatePlaces", "productionTags 1", "record-with-text"],
   ["core/production/tags.ts#planQuickAdd", "productionTags 1", "record-stated"],
   ["core/production/tags.ts#planRegistryHealing", "productionTags 1", "tag-from-text", "cue-retitle"],
-  ["features/clipboard/beat-clip.ts#insertBeats", "brollShots 3, comments 4, people 2, productionTags 2, replies 1", "record-with-text"]
+  ["features/clipboard/beat-clip.ts#insertBeats", "brollShots 3, comments 4, people 2, productionTags 3, replies 1", "record-with-text"]
 ];
 
 const COMPUTED: readonly Site[] = [

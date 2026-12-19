@@ -729,7 +729,9 @@ for (const [order, html, from, to] of [
     assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
     await exchange(native, peer);
     // why: tags on exactly the same letters may nest either way in a shared script; the word keeps both tags
-    assert.deepEqual(tags().sort(), [shownBefore[0], [to, ...shownBefore[1].slice(1)]].sort());
+    // why: a VFX tag goes by the words it covers, so its new item takes those words as its name
+    const name = from === "vfx" ? shownBefore[1][2] : shownBefore[1][1];
+    assert.deepEqual(tags().sort(), [shownBefore[0], [to, name, shownBefore[1][2]]].sort());
     assert.equal(shownVisual(), "see Hat now");
     assert.equal(native.commands.undo().kind, "written");
     await exchange(native, peer);

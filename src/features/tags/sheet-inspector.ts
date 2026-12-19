@@ -49,7 +49,8 @@ function isTextField(el: Element | null): el is TextField {
   return !!el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT");
 }
 
-export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavigation): TagSheetInspector {
+export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavigation, entries = () => sheetEntries(ports),
+  namedInScript: (item: PresentedProductionEntry) => boolean = () => false): TagSheetInspector {
   const uid = "tag-insp-" + ++nextInspectorId;
   let root: HTMLElement | null = null;
   let lifetime: ReturnType<typeof createViewLifetime> | null = null;
@@ -58,7 +59,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   let shownBeat: string | null = null;
 
   function find(key: string): PresentedProductionEntry | null {
-    return sheetEntries(ports).find(item => item.key === key) ?? null;
+    return entries().find(item => item.key === key) ?? null;
   }
 
   function currentKey(): string {
@@ -117,7 +118,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
       rows.set(mention.rowId, row);
     }
     const mentions = [...rows.values()].sort((a, b) => a.rowIndex - b.rowIndex);
-    const untagged = ports.writers.untagged(item.key);
+    const scriptNamed = namedInScript(item);
+    const untagged = scriptNamed ? 0 : ports.writers.untagged(item.key);
     const isArmed = armed === item.key;
     return '<div class="insp-body">' +
       '<div class="insp-title-block"><div class="insp-cat-line"><span class="tag-cat-dot" data-tag-cat="' + escapeHtml(item.cat.id) +
@@ -167,7 +169,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
         ? '<div class="notice-box"><span>' + untagged + ' untagged mention' + (untagged === 1 ? "" : "s") + ' in script</span>' +
           '<button type="button" class="btn-outline is-small" data-act="tag-all">Tag all ' + untagged + '</button></div>'
         : "") +
-      '<div class="insp-foot"><button type="button" class="tag-quiet-btn" data-act="rename">Rename</button>' +
+      '<div class="insp-foot">' + (scriptNamed ? "" : '<button type="button" class="tag-quiet-btn" data-act="rename">Rename</button>') +
         '<button type="button" class="btn-outline is-small danger' + (isArmed ? " armed" : "") + '" data-act="remove">' +
           (isArmed ? "Confirm remove" : item.orphaned ? "Delete from list" : "Remove label") + '</button></div>' +
     '</div>';

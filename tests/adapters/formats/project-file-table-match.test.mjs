@@ -686,3 +686,88 @@ test("seeded duplicate-heavy edits never cross alignment gaps or reverse identic
     }
   }
 });
+
+test("editing a saved table's cell keeps each beat's own effect on its words", { timeout: 10000 }, async () => {
+  const label = name => `<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="${name}">zoom</span>`;
+  const names = ["zoom ~abcdefgh1", "zoom ~abcdefgh2", "zoom"];
+  const source = migrateRows({ schema: 2, title: "Effects",
+    rows: names.map((name, i) => ({ id: "r" + i, visualText: "Start " + label(name), audioText: "Line " + i, status: "todo" })),
+    productionTags: names.map((name, i) => ({ id: "t_" + i, cat: "vfx", name, status: ["have", "sourcing", "needed"][i] })) });
+  const parts = splitTableDoc(buildMarkdownProject(exportDocumentOf(source)));
+  assert.equal(parts.rows.join("\n").includes("abcdefgh"), false, "the table shows words only");
+  const doc = await applyMarkdownProject(parseMarkdownProject(joinTableDoc(parts, parts.rows.map(row => row.replace("Start", "Open on")))), {}, acceptTableServices());
+  assert.deepEqual(doc.rows.map(row => /data-tag-name="([^"]+)"/.exec(row.visualText)?.[1]), names);
+  assert.ok(doc.rows.every(row => row.visualText.startsWith("Open on ")));
+});
+
+async function reopenedCells(cells, change) {
+  const label = (name, words) => `<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="${name}">${words}</span>`;
+  const names = [...new Set(cells.flat().flatMap(part => typeof part === "string" ? [...part.matchAll(/data-tag-name="([^"]+)"/g)].map(found => found[1]) : [part[0]]))];
+  const source = migrateRows({ schema: 2, title: "Effects",
+    rows: cells.map((cell, at) => ({ id: "r" + at, audioText: "Line " + at, status: "todo", visualText: cell.map(part => typeof part === "string" ? part : label(...part)).join("") })),
+    productionTags: names.map((name, at) => ({ id: "t_" + at, cat: "vfx", name, status: "have", notes: "note " + at })) });
+  const parts = splitTableDoc(buildMarkdownProject(exportDocumentOf(source)));
+  const restored = await applyMarkdownProject(parseMarkdownProject(joinTableDoc(parts, change(parts.rows))), {}, acceptTableServices());
+  return restored.rows.map(row => row.visualText);
+}
+
+async function editedEffects(cells, change) {
+  return (await reopenedCells(cells, change)).map(html => [...html.matchAll(/data-tag-name="([^"]+)"[^>]*>([^<]*)</g)].map(found => [found[1], found[2]]));
+}
+
+test("editing table cells keeps each effect on its own beat and words, and tags no other mention of them", async () => {
+  const first = ["rapi ~abcdefgh1", "rapid zoom"], second = ["rapi ~abcdefgh2", "rapid zoom"];
+  const reopen = rows => rows.map(row => row.replace("Start", "Open on"));
+  assert.deepEqual(await editedEffects([["Start ", first], ["Start rapi"], ["Start ", second]], reopen), [[first], [], [second]]);
+  assert.deepEqual(await editedEffects([["Start rapid zoom, ", first, " and ", second]], reopen), [[first, second]]);
+  assert.deepEqual(await editedEffects([["Start ", first], ["Start rapid zoom"]], reopen), [[first], []]);
+});
+
+test("a moved effect lands on the words its new cell gained, and an edit elsewhere in a cell keeps a label on part of a word", async () => {
+  const zoom = ["zoom ~abcdefgh1", "zoom"], plain = "Keep plain zoom here";
+  const move = rows => [rows[0].replace("Move zoom now", "Move now"), rows[1].replace(plain, plain + ", then zoom")];
+  const restored = await reopenedCells([["Move ", zoom, " now"], [plain]], move);
+  assert.equal(restored[0], "Move now");
+  assert.ok(restored[1].startsWith(plain + ", then <span"), restored[1]);
+  assert.deepEqual(await editedEffects([["Start ", zoom, "ing now"]], rows => rows.map(row => row.replace("Start", "Open"))), [[zoom]]);
+  assert.deepEqual(await editedEffects([["Start ", ["zoom ~abcdefgh1", "zoom in"]]], rows => rows.map(row => row.replace("zoom in", "zoom slowly in"))),
+    [[["zoom ~abcdefgh1", "zoom slowly in"]]]);
+});
+
+test("edits at both ends of a long table cell leave its label where it is, and text too long to compare gains none", async () => {
+  const zoom = ["zoom ~abcdefgh1", "zoom"];
+  for (const [count, kept] of [[620, true], [3200, false]]) {
+    const words = (from, to) => Array.from({ length: to - from }, (_, at) => "w" + (from + at)).join(" ");
+    const cell = ["First " + words(0, 10) + " zoom " + words(10, count - 10) + " ", zoom, " " + words(count - 10, count) + " last"];
+    const [html] = await reopenedCells([cell], rows => rows.map(row => row.replace("First", "Opening").replace(" last", " closing")));
+    const before = html.slice(0, html.indexOf("<span"));
+    assert.equal(html.includes("<span"), kept, String(count));
+    if (kept) assert.ok(before.includes(" w9 zoom w10 "), "the earlier plain mention stays plain");
+  }
+});
+
+test("moved text takes its labels along: one inside another, and one on part of a word", async () => {
+  const label = (name, words) => `<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="${name}">${words}</span>`;
+  const zoom = label("zoom ~abcdefgh1", "zoom"), nested = label("other ~abcdefgh2", zoom + " in");
+  const move = words => rows => [rows[0].replace(words, "still"), rows[1].replace("Wide", "Wide " + words)];
+  const nestedName = /data-tag-name="other ~abcdefgh2"[^>]*><span[^>]*data-tag-name="zoom ~abcdefgh1"[^>]*>zoom<\/span> in<\/span>/;
+  const [left, moved] = await reopenedCells([["Start " + nested], ["Wide"]], move("zoom in"));
+  assert.equal(left.includes("<span"), false);
+  assert.match(moved, nestedName);
+  assert.deepEqual(await editedEffects([["Start " + zoom + "ing"], ["Wide"]], move("zooming")), [[], [["zoom ~abcdefgh1", "zoom"]]]);
+  assert.deepEqual(await editedEffects([["Start " + zoom], ["Wide"]], rows => [rows[0].replace("zoom", "still"), rows[1].replace("Wide", "Wide zooming")]), [[], []]);
+});
+
+test("an edit elsewhere in a table cell keeps an effect inside another one", async () => {
+  const label = (name, words) => `<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="${name}">${words}</span>`;
+  const nested = label("other ~abcdefgh2", "hold " + label("zoom ~abcdefgh1", "zoom") + " now");
+  const [before] = await reopenedCells([["Start " + nested]], rows => rows), [after] = await reopenedCells([["Start " + nested]], rows => rows.map(row => row.replace("Start", "Open")));
+  assert.equal((before.match(/data-tag-name/g) ?? []).length, 2);
+  assert.equal(after, before.replace("Start", "Open"));
+});
+
+test("an effect whose words left its table cell follows them to the one cell that gained them", async () => {
+  const zoom = ["rapi ~abcdefgh1", "rapid zoom"];
+  const move = rows => [rows[0].replace("rapid zoom", "still"), rows[1].replace("Wide", "Wide rapid zoom"), rows[2]];
+  assert.deepEqual(await editedEffects([["Start ", zoom], ["Wide"], ["Plain rapid zoom"]], move), [[], [zoom], []]);
+});
