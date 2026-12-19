@@ -227,14 +227,14 @@ expect audio(14).querySelector('.tag-anchor').textContent === 'Rain'
 eval (function(){ U.flush(); inTag(audio(14)); window.r={ sa: sa(14), steps: U.sizes().undo }; return true; })()
 key ctrl+shift KeyL
 wait change() !== null
-expect kind() === 'sound' && document.querySelector('.tag-field-input').value === 'rain on umbrella'
+expect kind() === 'sound' && document.querySelector('.tag-field-input').value === 'Rain'
 key ArrowDown
 key ArrowDown
 expect kind() === 'prop'
 key Enter
 wait noField() && audio(14).querySelector('.tag-anchor[data-tag-cat="prop"]') !== null
-expect audio(14).querySelector('.tag-anchor').textContent === 'rain on umbrella' && U.sizes().undo === window.r.steps + 1
-expect F.state().productionTags.some(function(t){return t.cat==='sound'&&t.name==='rain on umbrella';}) && F.state().productionTags.some(function(t){return t.cat==='prop'&&t.name==='rain on umbrella';})
+expect audio(14).querySelector('.tag-anchor').textContent === 'Rain' && U.sizes().undo === window.r.steps + 1
+expect F.state().productionTags.some(function(t){return t.cat==='sound'&&t.name==='rain on umbrella';}) && F.state().productionTags.some(function(t){return t.cat==='prop'&&t.name==='Rain';})
 key ctrl KeyZ
 wait sa(14) === window.r.sa
 expect audio(14).querySelector('.tag-anchor[data-tag-cat="sound"]').textContent === 'Rain'
@@ -272,17 +272,17 @@ wait wb() !== null && wb().querySelector('.tag-anchor[data-tag-cat="sound"]') !=
 eval (function(){ U.flush(); var t=wb().querySelector('.tag-anchor').firstChild; document.getElementById('writer-doc').focus(); var r=document.createRange(); r.setStart(t,2); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); window.b={ sa: sa(14), steps: U.sizes().undo }; return true; })()
 key ctrl+shift KeyL
 wait change() !== null
-expect kind() === 'sound' && document.querySelector('.tag-field-input').value === 'rain on umbrella'
+expect kind() === 'sound' && document.querySelector('.tag-field-input').value === 'Rain'
 key ArrowDown
 key ArrowDown
 expect kind() === 'prop'
 key Enter
 wait noField() && wb().querySelector('.tag-anchor[data-tag-cat="prop"]') !== null
-expect wb().querySelector('.tag-anchor').textContent === 'rain on umbrella' && wb().textContent.replace(/​/g,'') === 'rain on umbrella falls'
-expect /data-tag-cat="prop" data-tag-name="rain on umbrella"[^>]*>rain on umbrella<\/span> falls$/.test(sa(14)) && U.sizes().undo === window.b.steps + 1
+expect wb().querySelector('.tag-anchor').textContent === 'Rain' && wb().textContent.replace(/​/g,'') === 'Rain falls'
+expect /data-tag-cat="prop" data-tag-name="Rain"[^>]*>Rain<\/span> falls$/.test(sa(14)) && U.sizes().undo === window.b.steps + 1
 expect !Array.from(document.querySelectorAll('#toast-host .toast')).some(function(t){return /umbrella|Writer/.test(t.textContent);})
-expect F.state().productionTags.some(function(t){return t.cat==='prop'&&t.name==='rain on umbrella';})
-expect (function(){ var s=W.selection(); return !!s && s.head.kind==='beat' && s.head.rowId===F.state().rows[14].id && s.head.offset===16 && s.anchor.offset===16; })()
+expect F.state().productionTags.some(function(t){return t.cat==='prop'&&t.name==='Rain';})
+expect (function(){ var s=W.selection(); return !!s && s.head.kind==='beat' && s.head.rowId===F.state().rows[14].id && s.head.offset===4 && s.anchor.offset===4; })()
 key ctrl KeyZ
 wait sa(14) === window.b.sa && wb().querySelector('.tag-anchor[data-tag-cat="sound"]')?.textContent === 'Rain'
 expect W.check().length === 0
@@ -292,6 +292,6 @@ expect W.check().length === 0
 eval (function(){ var t=wb().querySelector('.tag-anchor'); var r=document.createRange(); r.selectNodeContents(t); getSelection().removeAllRanges(); getSelection().addRange(r); return true; })()
 key ctrl+shift KeyL
 wait change() !== null
-expect kind() === 'prop' && document.querySelector('.tag-field-input').value === 'rain on umbrella'
+expect kind() === 'prop' && document.querySelector('.tag-field-input').value === 'Rain'
 key Escape
 wait noField()
