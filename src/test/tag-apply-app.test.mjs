@@ -216,7 +216,7 @@ test("Label every matching mention leaves words that sit inside another tag alon
   ]);
 });
 
-test("a selection around a whole tag opens the field and writes nothing before a pick", () => {
+test("a selection around a whole tag is refused before the field opens and writes nothing", () => {
   load([["r1", "Maya " + span("location", "kitchen", "kitchen") + " now"]], [{ cat: "location", name: "kitchen" }]);
   const cell = audioCell();
   nothingWritten(() => {
@@ -224,10 +224,9 @@ test("a selection around a whole tag opens the field and writes nothing before a
     const range = window.getSelection().getRangeAt(0);
     range.setEnd(cell.lastChild, 2);
     cell.closest(".field-wrap").querySelector(".tb-tag").click();
-    assert.ok(tagField());
-    tagField().querySelector(".tag-field-input").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     assert.equal(tagField(), null);
   });
+  assert.match(notice(), /That selection touches an existing tag\./);
 });
 
 test("a selection that ends inside a tag is refused before the field opens and writes nothing", () => {
