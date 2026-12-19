@@ -66,6 +66,10 @@ What changed for a person using Splitpage, newest first. The format follows
 - Opening Present eases the script and the control bar in.
 
 ### Fixed
+- Editing the words of a `SFX:` or `Music:` line keeps its item's status, owner
+  and notes in Production and Post. The edit used to leave the old item behind
+  and start a new one at Needed. Undo brings the old words and name back
+  together.
 - Present's control bar no longer wraps **Close** or other buttons onto a
   second row on windows a little wider than 1500 pixels. The bar now switches
   to its compact size whenever the full one would not fit on one row.

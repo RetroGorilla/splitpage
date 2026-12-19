@@ -191,8 +191,10 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
   return () => {
     for (const allocate of allocations) allocate();
     if (!writes.length) return false;
+    const keepCues = script.keepCueItems(edit.splices.filter(change => !change.visual && !change.name).map(change => change.id));
     return structure(s, () => {
       for (const write of writes) write();
+      keepCues?.();
       script.syncVisualOwners?.([
         ...edit.splices.filter(change => change.visual).map(change => change.id),
         ...edit.create.filter(row => row.name === undefined).map(row => row.id)

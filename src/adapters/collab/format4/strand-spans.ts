@@ -134,6 +134,10 @@ export function strandIndex(narration: Format4Map<Format4Text>) {
       refresh();
       return cache.get(key)?.length ?? 0;
     },
+    // why: observers run only after a transaction, so a read inside one must parse the strands again
+    reread(ids: readonly string[]) {
+      for (const id of ids) for (const key of index.get(id)?.keys() ?? []) dirty.add(key);
+    },
     get parses() {
       return parses;
     },

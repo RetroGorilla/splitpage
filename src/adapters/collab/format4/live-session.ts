@@ -37,6 +37,7 @@ import { encodeNativeValue, mintNativeId, nativeGalleryOf, sameNativeValue } fro
 import type { NativeWriterEdit } from "../native/writer-edit.ts";
 import { allocate, beforeBlock, createHeading, joinBeats, moveBlocks, removeHeading, splitBeat } from "./commands.ts";
 import { startFormat4Document } from "./convert.ts";
+import { cueItems } from "./cue-items.ts";
 import { replaceGallery, changeField } from "./live-fields.ts";
 import { liveReader } from "./live-reader.ts";
 import { writeFlow } from "./live-writer.ts";
@@ -533,6 +534,7 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
         }),
         engine, standalone: !!standalone, actor: options.actor, doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
         guardSharedCallback: nativeCallbackGuard(doc), close: () => { closed = true; },
+        keepCueItems: cueItems(engine, () => script.reader.rows()),
         ...liveReader(engine, isClosed, standalone && source.kind === "document" ? source.document : undefined),
         removedBeat: id => get(engine, beatKey(id), "removed") === true && !get(engine, beatKey(id), "archived"),
         isStoredScript: () => roots.meta.get("title") instanceof Y.Text && !!script.reader.document().docId
