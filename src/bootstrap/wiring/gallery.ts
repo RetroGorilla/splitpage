@@ -77,6 +77,7 @@ export function mountGalleryOverlayFeature(): GalleryOverlayMount {
         embedRefusal: (v) => video.owner()?.embedRefusal(v) ?? "",
         playerSrc: (v) => video.owner()?.playerSrc(v) ?? null,
         thumbnailsAllowed: () => video.owner()?.thumbnailsAllowed() ?? false,
+        canFetchThumbnail: (href) => video.owner()?.canFetchThumbnail(href) ?? false,
         fetchThumbnail: (href) => video.owner()?.fetchThumbnail(href) ?? Promise.resolve(null),
         hostLabel: videoHostLabel
       },

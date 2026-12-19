@@ -6,6 +6,7 @@ import { ATTACHABLE_FILE, VIDEO_FILE_EXT, bundleFolderName, bundledNameProblem, 
 import type { VideoPathStyle } from "./video-path.ts";
 
 type VideoEmbedReference = { host: "youtube" | "vimeo"; id: string; hash?: string; start?: number };
+type VideoThumbnailReference = VideoEmbedReference | { host: "dropbox"; id: string; key: string };
 type VideoEmbedFields = Partial<Record<keyof VideoEmbedReference, unknown>>;
 type VideoEmbedResponse = Pick<Response, "status" | "headers" | "body" | "arrayBuffer">;
 type VideoEmbedFetch = (url: string, init: RequestInit) => VideoEmbedResponse | PromiseLike<VideoEmbedResponse>;
@@ -14,12 +15,13 @@ type VideoEmbedThumbnail = { ok: false; code: string } | {
   ok: true; bytes: Uint8Array; mime: NonNullable<ReturnType<typeof blobPolicy.sniffImageMime>>;
 };
 type VideoEmbedRequestCode = "NETWORK" | "REDIRECT" | "NOT_FOUND" | "REFUSED" | "TIMEOUT" | `HTTP_${string}`;
-type VideoEmbedRequestResult = { code: VideoEmbedRequestCode; res?: undefined } | { code?: undefined; res: VideoEmbedResponse };
+type VideoEmbedRequestResult = { code: VideoEmbedRequestCode; location?: string | null; res?: undefined } | { code?: undefined; res: VideoEmbedResponse };
 
 const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const VIMEO_ID_RE = /^[0-9]{1,12}$/;
 const VIMEO_HASH_RE = /^[0-9a-f]{6,32}$/;
-const VIDEO_REF_RE = /^(?:[A-Za-z0-9_-]{11}|[0-9]{1,12}(?::[0-9a-f]{6,32})?)$/;
+const DROPBOX_PART_RE = /^[a-z0-9]{10,64}$/;
+const VIDEO_REF_RE = /^(?:[A-Za-z0-9_-]{11}|[0-9]{1,12}(?::[0-9a-f]{6,32})?|[a-z0-9]{10,64}:[a-z0-9]{10,64})$/;
 
 const THUMB_MAX_BYTES = 1024 * 1024;
 const THUMB_MIMES = ["image/jpeg", "image/png", "image/webp"];
@@ -31,13 +33,16 @@ const VIDEO_HOSTS = {
   youtubeThumbs: "https://i.ytimg.com",
   vimeoPlayer: "https://player.vimeo.com",
   vimeoOembed: "https://vimeo.com",
-  vimeoThumbs: "https://i.vimeocdn.com"
+  vimeoThumbs: "https://i.vimeocdn.com",
+  dropbox: "https://www.dropbox.com",
+  dropboxThumbs: "https://previews.dropboxusercontent.com"
 };
 
 const PLAYER_ORIGINS = [VIDEO_HOSTS.youtubePlayer, VIDEO_HOSTS.vimeoPlayer];
 
 const YOUTUBE_HOST_RE = /^(?:www\.|m\.|music\.)?youtube\.com$|^(?:www\.)?youtube-nocookie\.com$/i;
 const VIMEO_HOST_RE = /^(?:www\.)?vimeo\.com$/i;
+const DROPBOX_HOST_RE = /^(?:(?:www\.|dl\.)?dropbox\.com|dl\.dropboxusercontent\.com)$/i;
 
 function parseStart(v: unknown) {
   if (typeof v !== "string" || !v) return 0;
@@ -90,16 +95,34 @@ function parseVideoLink(href: unknown): VideoEmbedReference | null {
   return out;
 }
 
-function videoRef(v: VideoEmbedReference | null | undefined) {
+function parseThumbnailLink(href: unknown): VideoThumbnailReference | null {
+  const playable = parseVideoLink(href);
+  if (playable) return playable;
+  if (typeof href !== "string" || href.length > 2048) return null;
+  let u: URL;
+  try { u = new URL(href); } catch (e) { return null; }
+  if ((u.protocol !== "https:" && u.protocol !== "http:") || !DROPBOX_HOST_RE.test(u.hostname)) return null;
+  const m = /^\/scl\/fi\/([a-z0-9]+)\/[^/]+$/.exec(u.pathname);
+  return m && VIDEO_FILE_EXT.test(u.pathname) ? dropboxReference(m[1], u.searchParams.get("rlkey")) : null;
+}
+
+function dropboxReference(id: unknown, key: unknown): VideoThumbnailReference | null {
+  if (typeof id !== "string" || typeof key !== "string" || !DROPBOX_PART_RE.test(id) || !DROPBOX_PART_RE.test(key)) return null;
+  return { host: "dropbox", id: id, key: key };
+}
+
+function videoRef(v: VideoThumbnailReference | null | undefined) {
   if (!v) return "";
+  if (v.host === "dropbox") return v.id + ":" + v.key;
   return v.host === "vimeo" && v.hash ? v.id + ":" + v.hash : v.id;
 }
 
-function parseVideoRef(host: unknown, ref: unknown): VideoEmbedReference | null {
+function parseVideoRef(host: unknown, ref: unknown): VideoThumbnailReference | null {
   if (typeof ref !== "string" || !VIDEO_REF_RE.test(ref)) return null;
   if (host === "youtube") return YOUTUBE_ID_RE.test(ref) ? { host: "youtube", id: ref } : null;
-  if (host !== "vimeo") return null;
   const parts = ref.split(":");
+  if (host === "dropbox") return dropboxReference(parts[0], parts[1]);
+  if (host !== "vimeo" || (parts[1] && !VIMEO_HASH_RE.test(parts[1]))) return null;
   if (!VIMEO_ID_RE.test(parts[0] as string)) return null;
   const out: VideoEmbedReference = { host: "vimeo", id: parts[0] as string };
   if (parts[1]) out.hash = parts[1];
@@ -127,7 +150,7 @@ function playerUrl(v: unknown, bases?: object | null) {
   return null;
 }
 
-function thumbnailRequest(v: VideoEmbedReference | null | undefined, bases?: object | null) {
+function thumbnailRequest(v: VideoThumbnailReference | null | undefined, bases?: object | null) {
   const h = hostsOr(bases);
   if (!v) return null;
   if (v.host === "youtube" && YOUTUBE_ID_RE.test(v.id)) {
@@ -137,7 +160,20 @@ function thumbnailRequest(v: VideoEmbedReference | null | undefined, bases?: obj
     const page = "https://vimeo.com/" + v.id + (v.hash && VIMEO_HASH_RE.test(v.hash) ? "/" + v.hash : "");
     return { kind: "oembed", url: h.vimeoOembed + "/api/oembed.json?url=" + encodeURIComponent(page) + "&width=640" };
   }
+  if (v.host === "dropbox" && dropboxReference(v.id, v.key)) {
+    return { kind: "redirect", url: h.dropbox + "/temp_thumb_from_token/c/" + v.id + "?rlkey=" + v.key + "&size=1024x768&size_mode=2" };
+  }
   return null;
+}
+
+function dropboxThumbnailUrl(location: unknown, bases?: object | null) {
+  if (typeof location !== "string" || location.length > 4096) return null;
+  let u: URL;
+  try { u = new URL(location); } catch (e) { return null; }
+  const base = new URL(hostsOr(bases).dropboxThumbs);
+  if (u.username || u.password || u.protocol !== base.protocol) return null;
+  if (u.host !== base.host && !u.host.endsWith("." + base.host)) return null;
+  return u.pathname.indexOf(base.pathname.replace(/\/$/, "") + "/p/thumb/") === 0 ? u.href : null;
 }
 
 function oembedThumbnailUrl(json: unknown, bases?: object | null) {
@@ -194,18 +230,18 @@ function readCapped(res: VideoEmbedResponse, cap: number): Promise<Uint8Array | 
   });
 }
 
-function request(fetchImpl: VideoEmbedFetch, url: string, timeoutMs: number | undefined): Promise<VideoEmbedRequestResult> {
+function request(fetchImpl: VideoEmbedFetch, url: string, timeoutMs: number | undefined, redirect: RequestRedirect = "error"): Promise<VideoEmbedRequestResult> {
   const ctl = typeof AbortController === "function" ? new AbortController() : null;
   let timedOut = false;
   const timer = setTimeout(function () { timedOut = true; if (ctl) ctl.abort(); }, timeoutMs);
-  const init: RequestInit = { method: "GET", redirect: "error", credentials: "omit", referrerPolicy: "no-referrer" };
+  const init: RequestInit = { method: "GET", redirect: redirect, credentials: "omit", referrerPolicy: "no-referrer" };
   if (ctl) init.signal = ctl.signal;
   let p: Promise<VideoEmbedResponse>;
   try { p = Promise.resolve(fetchImpl(url, init)); } catch (e) { p = Promise.reject(e); }
   return p.then(function (res): VideoEmbedRequestResult {
     clearTimeout(timer);
     if (!res || typeof res.status !== "number") return { code: "NETWORK" };
-    if (res.status >= 300 && res.status < 400) return { code: "REDIRECT" };
+    if (res.status >= 300 && res.status < 400) return { code: "REDIRECT", location: res.headers.get("location") };
     if (res.status === 404 || res.status === 410) return { code: "NOT_FOUND" };
     if (res.status === 403 || res.status === 401) return { code: "REFUSED" };
     if (res.status < 200 || res.status >= 300) return { code: "HTTP_" + res.status as `HTTP_${string}` };
@@ -216,7 +252,7 @@ function request(fetchImpl: VideoEmbedFetch, url: string, timeoutMs: number | un
   });
 }
 
-function fetchVideoThumbnail(v: VideoEmbedReference | null | undefined, opts?: VideoEmbedOptions | null): Promise<VideoEmbedThumbnail> {
+function fetchVideoThumbnail(v: VideoThumbnailReference | null | undefined, opts?: VideoEmbedOptions | null): Promise<VideoEmbedThumbnail> {
   opts = opts || {};
   const fetchImpl = opts.fetch;
   if (typeof fetchImpl !== "function") return Promise.resolve(fail("NO_FETCH"));
@@ -235,6 +271,12 @@ function fetchVideoThumbnail(v: VideoEmbedReference | null | undefined, opts?: V
     }).then(null, function () { return fail("NETWORK"); });
   }
   if (first.kind === "image") return image(first.url);
+  if (first.kind === "redirect") {
+    return request(fetchImpl, first.url, timeoutMs, "manual").then(function (r) {
+      const url = r.code === "REDIRECT" ? dropboxThumbnailUrl(r.location, opts.bases) : null;
+      return url ? image(url) : fail(r.code && r.code !== "REDIRECT" ? r.code : "BAD_REDIRECT");
+    });
+  }
   return request(fetchImpl, first.url, timeoutMs).then(function (r) {
     if (r.code) return fail(r.code);
     return readCapped(r.res, OEMBED_MAX_BYTES).then(function (bytes) {
@@ -388,6 +430,7 @@ export {
   oembedThumbnailUrl,
   openableVideoPath,
   parseStart,
+  parseThumbnailLink,
   parseVideoLink,
   parseVideoRef,
   playerUrl,

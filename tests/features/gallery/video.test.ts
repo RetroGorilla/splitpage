@@ -13,7 +13,9 @@ import { fakeCapabilities, fakeDocument, fakeNotices, fakeOwnership, fakePicture
 
 const VIMEO = "https://vimeo.com/123456789";
 
-function setup(opts: { allowed?: boolean; thumbnail?: (host: string, ref: string) => Promise<DesktopVideoThumbnail | null> | null; rows?: object[]; registry?: Record<string, ImageRef> } = {}) {
+const DROPBOX = "https://www.dropbox.com/scl/fi/abcdefghij0123456789a/take.mp4?rlkey=klmnopqrst0123456789b&dl=0";
+
+function setup(opts: { allowed?: boolean; desktop?: boolean; thumbnail?: (host: string, ref: string) => Promise<DesktopVideoThumbnail | null> | null; rows?: object[]; registry?: Record<string, ImageRef> } = {}) {
   const doc = migrateRows({ title: "Video", rows: opts.rows ?? [{ id: "r1", visualText: "", audioText: "", imageLinks: [{ href: VIMEO, poster: true }] }] }, fakeMigration(opts.registry).ports);
   const pictures = fakePictures();
   const ownership = fakeOwnership();
@@ -43,7 +45,7 @@ function setup(opts: { allowed?: boolean; thumbnail?: (host: string, ref: string
     },
     viewer: { refresh: () => { refreshed.push(1); } },
     desktop: {
-      present: () => true,
+      present: () => opts.desktop !== false,
       thumbnail: opts.thumbnail ?? ((host, ref) => {
         asked.push(host + ":" + ref);
         return Promise.resolve({ ok: true, bytes: new Uint8Array([1, 2, 3]), mime: "image/jpeg" });
@@ -111,6 +113,43 @@ test("gallery video: a pasted link's thumbnail folds into the paste's undo entry
   assert.equal(folds[0]?.touches({ op: "deleteRow", index: 0, row: { id: "r1" } }), true);
   assert.match(JSON.stringify(doc.rows[0]), /"sha256"/);
   owner.dispose();
+});
+
+test("gallery video: a Dropbox video link gets its thumbnail on paste and on a beat click, on the desktop", async () => {
+  const rows = () => [{ id: "r1", visualText: "", audioText: "", imageLinks: [{ href: DROPBOX, poster: true }] }];
+  const ref = "dropbox:abcdefghij0123456789a:klmnopqrst0123456789b";
+  const pasted = setup({ rows: rows() });
+  assert.equal(pasted.owner.canFetchThumbnail(DROPBOX), true);
+  pasted.owner.thumbnailsAfterPaste("r1", [DROPBOX], "entry");
+  await settle();
+  assert.deepEqual(pasted.asked, [ref]);
+  assert.equal(pasted.folds[0]?.changed, true);
+  pasted.owner.dispose();
+  const clicked = setup({ rows: rows() });
+  clicked.owner.thumbnailsOnBeatClick("r1");
+  await settle();
+  assert.deepEqual(clicked.asked, [ref]);
+  assert.deepEqual(clicked.edits, [{ rowId: "r1", message: "Thumbnail added", changed: true }]);
+  clicked.owner.dispose();
+});
+
+test("gallery video: in a browser tab a Dropbox link asks for nothing and cannot be retried", async () => {
+  const requests: unknown[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((...args: unknown[]) => { requests.push(args); return Promise.reject(new Error("no network")); }) as typeof fetch;
+  const { asked, folds, edits, owner } = setup({ desktop: false, rows: [{ id: "r1", visualText: "", audioText: "", imageLinks: [{ href: DROPBOX, poster: true }] }] });
+  try {
+    assert.equal(owner.canFetchThumbnail(DROPBOX), false);
+    assert.equal(owner.canFetchThumbnail(VIMEO), true);
+    owner.thumbnailsAfterPaste("r1", [DROPBOX], "entry");
+    owner.thumbnailsOnBeatClick("r1");
+    assert.equal(await owner.fetchThumbnail(DROPBOX), null);
+    await settle();
+    assert.deepEqual([requests, asked, folds, edits], [[], [], [], []]);
+  } finally {
+    globalThis.fetch = realFetch;
+    owner.dispose();
+  }
 });
 
 test("gallery video: no thumbnail when thumbnails are off, the link is not a video, or the document was replaced", async () => {

@@ -580,11 +580,15 @@ tabs**.
   embed and Vimeo's player — needed no second edit here; `TABSTRIP_CSP`
   keeps `frame-src 'none'`. Three things main does for it: (1)
   `splitpage:video-thumbnail(host, ref)` — typed `videoHost`
-  (`youtube`|`vimeo`) and `videoRef` (an 11-character YouTube id, or Vimeo
-  digits with `:hash`), never a URL — fetches the thumbnail with Node's
-  fetch from the fixed hosts, no redirect, no cookie, no referrer,
-  JPEG/PNG/WebP ≤ 1 MiB, answering `{ok, bytes, mime}` or `{ok:false,
-  code}`; (2) YouTube's player refuses a request with no Referer ("Error
+  (`youtube`|`vimeo`|`dropbox`) and `videoRef` (an 11-character YouTube id,
+  Vimeo digits with `:hash`, or a Dropbox file id with `:rlkey`), never a
+  URL — fetches the thumbnail with Node's fetch from the fixed hosts, no
+  redirect, no cookie, no referrer, JPEG/PNG/WebP ≤ 1 MiB, answering `{ok,
+  bytes, mime}` or `{ok:false, code}`. Dropbox answers with one redirect,
+  followed only to `*.previews.dropboxusercontent.com/p/thumb/`; it sends no
+  CORS header, so a browser tab cannot fetch it, and the link gets a
+  thumbnail but no player. Its thumbnail address is undocumented: if it
+  changes, the fetch fails and the tile stays plain; (2) YouTube's player refuses a request with no Referer ("Error
   153", checked server-side — confirmed with curl 2026-09-24), and a
   `splitpage://` page sends none, so `installPlayerReferer` adds
   `Referer: https://com.retrogorilla.splitpage/` (the app id, as YouTube
