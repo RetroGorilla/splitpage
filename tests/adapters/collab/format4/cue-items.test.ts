@@ -91,6 +91,79 @@ test("Replace All over the same cue in two beats renames their one item", t => {
   assert.deepEqual(sounds(session), ["door slam/have"]);
 });
 
+const exchange = (first: Session, second: Session) => {
+  Y.applyUpdate(second.ydoc, first.encodeState(), "peer");
+  Y.applyUpdate(first.ydoc, second.encodeState(), "peer");
+  assert.deepEqual(second.document(), first.document());
+};
+
+test("a co-writer's change to the item while a cue passes through another name is kept", t => {
+  const first = open(t, { A: cue("SFX: win") }, [item("t_win", "win", "have"), item("t_wind", "wind", "sourcing")]);
+  const peer = open(t, {}, [], 9, first.encodeState());
+  type(first, "A", 8, "d");
+  exchange(first, peer);
+  written(peer.commands.changeRegistry({ kind: "set", collection: "tags", ids: ["t_win"], fields: { notes: "peer notes" } }));
+  exchange(first, peer);
+  type(first, "A", 9, "o");
+  exchange(first, peer);
+  assert.equal(peer.document().productionTags.find(tag => tag?.id === "t_win")?.notes, "peer notes");
+  assert.deepEqual(sounds(peer), ["windo/have", "wind/sourcing"]);
+});
+
+test("a line a co-writer adds under the old words keeps the item while the first cue moves on", t => {
+  const first = open(t, { A: cue("SFX: win"), B: cue("SFX: wi") }, [item("t_win", "win", "have"), item("t_wind", "wind", "sourcing")]);
+  const peer = open(t, {}, [], 9, first.encodeState());
+  type(first, "A", 8, "d");
+  exchange(first, peer);
+  type(peer, "B", 7, "n");
+  exchange(first, peer);
+  type(first, "A", 9, "o");
+  assert.equal(first.document().productionTags.find(tag => tag?.id === "t_win")?.name, "win");
+});
+
+test("Undo between letters keeps a cue from taking the item whose name it passed", t => {
+  const session = open(t, { A: cue("SFX: win") }, [item("t_win", "win", "have"), item("t_wind", "wind", "sourcing")]);
+  type(session, "A", 8, "d");
+  session.endTypingGroup();
+  type(session, "A", 9, "o");
+  written(session.commands.undo());
+  type(session, "A", 9, "y");
+  assert.deepEqual(sounds(session), ["windy/have", "wind/sourcing"]);
+});
+
+test("a cue typed through the name of another cue in its own beat keeps its item", t => {
+  const session = open(t, { A: cue("SFX: win") + "<br>" + cue("Music: wind") }, [item("t_win", "win", "have"), item("t_wind", "wind", "sourcing")]);
+  type(session, "A", 8, "do");
+  assert.deepEqual(sounds(session), ["windo/have", "wind/sourcing"]);
+});
+
+test("typing past the 80 characters an item's name can hold does not lose the item on the next edit", t => {
+  const long = "a".repeat(80);
+  const session = open(t, { A: cue("SFX: " + long) }, [item("t_long", long, "have")]);
+  type(session, "A", 85, "b");
+  type(session, "A", 5, "x");
+  assert.deepEqual(sounds(session), ["x" + "a".repeat(79) + "/have"]);
+});
+
+const edit = (parts: Partial<Parameters<Session["commands"]["writerEdit"]>[0]>) => ({ order: [], create: [], stamped: [], removeBeats: [], removeHeadings: [],
+  removeComments: [], splices: [], marks: [], paragraphs: [], ...parts });
+const stamp = { by: "Ann", at: "2026-12-19T10:00:00.000Z" };
+const splice = (id: string, at: number, text: string) => ({ id, name: false, visual: false, from: at, to: at, insert: [{ runs: [{ text, marks }] }] });
+
+test("one Writer edit of two cues holds the place of the one that passes through another item's name", t => {
+  const session = open(t, { A: cue("SFX: win"), B: cue("SFX: rain") },
+    [item("t_win", "win", "have"), item("t_rain", "rain", "have"), item("t_wind", "wind", "sourcing")]);
+  assert.equal(session.commands.writerEdit(edit({ splices: [splice("A", 8, "d"), splice("B", 9, "s")] }), stamp).kind, "written");
+  type(session, "A", 9, "o");
+  assert.deepEqual(sounds(session), ["windo/have", "rains/have", "wind/sourcing"]);
+});
+
+test("one Writer edit that changes a cue and removes the other beat that said the same keeps the item", t => {
+  const session = open(t, { A: cue("SFX: door slam"), B: cue("SFX: door slam") }, [item("t_door", "door slam", "have")]);
+  assert.equal(session.commands.writerEdit(edit({ splices: [splice("A", 14, "s")], removeBeats: ["B"] }), stamp).kind, "written");
+  assert.deepEqual(sounds(session), ["door slams/have"]);
+});
+
 test("a peer sees the renamed item and both copies agree", t => {
   const first = open(t, { A: cue("SFX: door slam"), B: "plain" }, [item("t_door", "door slam", "have")]);
   const peer = open(t, {}, [], 9, first.encodeState());
