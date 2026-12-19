@@ -1,4 +1,4 @@
-import { registryKey, sameTagPlaceStem, tagCategoryId, tagPlaceWords } from "../document/tags.ts";
+import { isTagSplitFrom, registryKey, tagCategoryId, tagPlaceWords } from "../document/tags.ts";
 import type { TagCategoryId } from "../document/tags.ts";
 import type { ProductionReaders, ProductionRow } from "./ports.ts";
 import { TAG_FIELDS } from "./tags.ts";
@@ -69,15 +69,16 @@ function grouped<V>(values: readonly V[], keyOf: (value: V) => string): Map<stri
 
 export type SeenPlace = { readonly key: string; readonly name: string; readonly text: string };
 
-// why: a place keeps its item, or changes item as a split or its Undo does; two places that swapped do neither
-export function samePlaces(before: readonly SeenPlace[], now: readonly SeenPlace[]): boolean {
-  const held = (places: readonly SeenPlace[], key: string) => places.filter(place => place.key === key).length;
+export type KeysInScript = { readonly before: ReadonlySet<string>; readonly now: ReadonlySet<string> };
+
+// why: a place keeps its item, or a split or its Undo changes it; an item already elsewhere in the script moved here
+export function samePlaces(before: readonly SeenPlace[], now: readonly SeenPlace[], keys: KeysInScript): boolean {
   return before.length === now.length && before.every((old, at) => {
     const place = now[at];
     if (!place) return false;
     if (old.key === place.key) return old.text === place.text || !before.some(({ key, text }) => key === place.key && text === place.text);
-    return old.text === place.text && sameTagPlaceStem(old.name, place.name) &&
-      held(now, old.key) < held(before, old.key) && held(now, place.key) > held(before, place.key);
+    return old.text === place.text && (isTagSplitFrom(place.name, old.name) && !keys.before.has(place.key) ||
+      isTagSplitFrom(old.name, place.name) && !keys.now.has(old.key));
   });
 }
 
@@ -90,8 +91,9 @@ export function trackPlaces<T extends PlacedItem>(before: TrackedPlaces<T> | nul
   const ids = new Map<ProductionPlace<T>, string>(), left = new Set(before?.placed ?? []);
   const cellOf = (place: ProductionPlace<T>) => JSON.stringify([place.rowId, place.field]);
   const pair = (old: TrackedPlace<T>, place: ProductionPlace<T>) => { ids.set(place, old.id); left.delete(old); };
+  const keys = { before: new Set((before?.placed ?? []).map(({ place }) => place.item.key)), now: new Set(now.placed.map(({ item }) => item.key)) };
   const lineUp = (old: readonly TrackedPlace<T>[], places: readonly ProductionPlace<T>[]) =>
-    samePlaces(old.map(({ place }) => seenPlace(place)), places.map(seenPlace));
+    samePlaces(old.map(({ place }) => seenPlace(place)), places.map(seenPlace), keys);
   const cells = grouped(before?.placed ?? [], ({ place }) => cellOf(place));
   for (const [cell, places] of grouped(now.placed, cellOf)) {
     const old = cells.get(cell) ?? [];

@@ -2,10 +2,10 @@ import { mintTagId, registryKey, tagCategoryId, tagPlaceName } from "../document
 import type { DocumentTag } from "../document/validated.ts";
 import { explode, implode } from "../text/edits.ts";
 import type { Char } from "../text/edits.ts";
-import { namedTagId, projection, tagIds, tagNameOf, tagStack, withTagStack } from "../text/runs.ts";
+import { namedTagId, tagIds, tagNameOf, tagStack, withTagStack } from "../text/runs.ts";
 import type { Run } from "../text/runs.ts";
 import { isPlaceCategory } from "./places.ts";
-import { foldCaseKeepLength, registryEntry } from "./tags.ts";
+import { registryEntry } from "./tags.ts";
 import type { RegistryList } from "./tags.ts";
 
 type PlaceSpan = { readonly from: number; readonly to: number };
@@ -42,32 +42,6 @@ function spansOf(chars: readonly Char[], key: string): PlaceSpan[] {
     else out.push({ from: at, to: at + 1 });
   });
   return out;
-}
-
-export interface CellPlace {
-  readonly cat: string;
-  readonly name: string;
-  readonly words: string;
-  readonly turn: number;
-}
-
-export function wordSpans(cell: readonly Run[], words: string): PlaceSpan[] {
-  const text = foldCaseKeepLength(projection(cell)), wanted = foldCaseKeepLength(words), out: PlaceSpan[] = [];
-  for (let at = wanted ? text.indexOf(wanted) : -1; at >= 0; at = text.indexOf(wanted, at + 1)) out.push({ from: at, to: at + wanted.length });
-  return out;
-}
-
-// why: a table cell holds only words, so an effect is found again by its words and which of them it was on
-export function placesInCell(cell: readonly Run[]): CellPlace[] {
-  const chars = explode(cell), text = projection(cell);
-  return tagIds(cell).flatMap(id => {
-    const tag = tagNameOf(id);
-    if (!tag || !isPlaceCategory(tag.cat)) return [];
-    return spansOf(chars, registryKey(tag.cat, tag.name)).flatMap(span => {
-      const words = text.slice(span.from, span.to), turn = wordSpans(cell, words).findIndex(found => found.from === span.from);
-      return words.trim() ? [{ cat: tag.cat, name: tag.name, words, turn }] : [];
-    });
-  });
 }
 
 function changedSpan(before: readonly Char[], after: readonly Char[]): PlaceSpan {

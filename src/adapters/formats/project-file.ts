@@ -7,9 +7,10 @@ import { cloneState } from "../../core/document/clone.ts";
 import { normalizeDocumentTitle } from "../../core/document/file-title.ts";
 import { docIdEmbeddedIn } from "../../core/document/ids.ts";
 import { canonicalSourceJson } from "../../core/document/load-ids.ts";
-import { registryKey } from "../../core/document/tags.ts";
-import { isPlaceCategory } from "../../core/production/places.ts";
-import { placesInCell, wordSpans } from "../../core/production/separate-places.ts";
+import { isPlaceCategory, PLACE_CATEGORIES } from "../../core/production/places.ts";
+import { keepTags, lostPlaces, moveLostPlaces } from "../../core/production/table-places.ts";
+import { toHtml } from "../../core/text/html.ts";
+import type { Run } from "../../core/text/runs.ts";
 import { exportServices } from "../../application/export/services.ts";
 import { legacyMdToHtml, safeImageSrc } from "../../core/document/text-policy.ts";
 import { isDocumentObject } from "../../core/migrate.ts";
@@ -145,23 +146,26 @@ function markdownHeadingTitle(text: string): string | null {
   return heading ? (heading[1] ?? "").trim() : null;
 }
 
-function cellRuns(html: string) {
-  return exportServices().cellOf(html);
+function cellRuns(html: string): Run[] {
+  return exportServices().fromHtml(html, { media: true });
+}
+
+function holdsPlaces(html: string): boolean {
+  return PLACE_CATEGORIES.some(cat => html.includes('data-tag-cat="' + cat + '"'));
 }
 
 // why: several beats' effects can share their words, so a cell takes back only the effects it already had
 function markdownCellToHtml(s: ValidatedDocument, md: unknown, was: string, services: ProjectFileServices): string {
   let html = services.sanitizeHtml(legacyMdToHtml(String(md == null ? "" : md).replace(/\u00A0/g, " ")));
-  const names: { readonly cat: string; readonly name: string; readonly words: string; readonly turn?: number }[] = (s.productionTags || []).flatMap(function (t) {
-    const tag = t as DocumentTag, name = String(tag.name || "").trim();
-    return name && !isPlaceCategory(tag.cat) ? [{ cat: tag.cat, name, words: name }] : [];
+  if (holdsPlaces(was)) html = toHtml(keepTags({ was: cellRuns(was), now: cellRuns(html) }).cell);
+  const names = (s.productionTags || []).slice().sort(function (a, b) {
+    return String((b as DocumentTag).name || "").length - String((a as DocumentTag).name || "").length;
   });
-  names.push(...placesInCell(cellRuns(was)));
-  names.sort(function (a, b) { return b.words.length - a.words.length; });
-  names.forEach(function ({ cat, name, words, turn }) {
-    const spans = turn === undefined ? [] : wordSpans(cellRuns(html), words), within = turn === undefined ? undefined : spans[turn] ?? spans.at(-1);
-    if (turn !== undefined && !within) return;
-    const res = services.tagFieldOccurrences(html, words, cat, name, false, within);
+  names.forEach(function (t) {
+    const tag = t as DocumentTag;
+    const name = String(tag.name || "").trim();
+    if (!name || isPlaceCategory(tag.cat)) return;
+    const res = services.tagFieldOccurrences(html, name, tag.cat, name, false);
     if (res.hits) html = res.html;
   });
   return services.sanitizeHtml(html);
@@ -173,22 +177,14 @@ interface EditedCell {
   readonly was: string;
 }
 
-// why: an effect whose words left its cell follows them only into the one edited cell that gained those words
 function placeMovedEffects(left: readonly string[], edited: readonly EditedCell[], services: ProjectFileServices): void {
-  const now = (cell: EditedCell) => cellRuns(cell.row[cell.field] ?? "");
-  const kept = new Set(edited.flatMap(cell => placesInCell(now(cell)).map(({ cat, name }) => registryKey(cat, name))));
-  const homeless = [...left, ...edited.map(cell => cell.was)].flatMap(html => placesInCell(cellRuns(html)))
-    .filter(({ cat, name }) => !kept.has(registryKey(cat, name)));
-  for (const { cat, name, words } of homeless) {
-    const [cell, other] = edited.filter(cell => wordSpans(now(cell), words).length > wordSpans(cellRuns(cell.was), words).length);
-    if (!cell || other) continue;
-    for (const span of wordSpans(now(cell), words)) {
-      const res = services.tagFieldOccurrences(cell.row[cell.field] ?? "", words, cat, name, false, span);
-      if (!res.hits) continue;
-      cell.row[cell.field] = services.sanitizeHtml(res.html);
-      break;
-    }
-  }
+  if (!edited.length || ![...left, ...edited.map(cell => cell.was)].some(holdsPlaces)) return;
+  const changed = edited.map(cell => ({ was: cellRuns(cell.was), now: cellRuns(cell.row[cell.field] ?? "") }));
+  const lost = [...left.flatMap(html => lostPlaces(cellRuns(html))), ...changed.flatMap(cell => keepTags(cell).lost)];
+  moveLostPlaces(lost, changed).forEach((cell, at) => {
+    const edit = edited[at] as EditedCell;
+    if (cell !== changed[at]?.now) edit.row[edit.field] = services.sanitizeHtml(toHtml(cell));
+  });
 }
 
 function markdownAudioCellToHtml(s: ValidatedDocument, md: unknown, was: string, services: ProjectFileServices): string {

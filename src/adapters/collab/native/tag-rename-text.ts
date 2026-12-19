@@ -345,7 +345,7 @@ export interface NativeTagPlace {
 
 function placeKeyName(target: NativeTagPlace, application: string, taken: (name: string) => boolean): string {
   for (let turn = 0; ; turn++) {
-    const name = tagPlaceName(target.cat, target.name, JSON.stringify([application, target.rowId, target.visual, turn]));
+    const name = tagPlaceName(target.cat, target.name, JSON.stringify([application, target.rowId, target.visual, turn]), target.name);
     if (!taken(name)) return name;
   }
 }

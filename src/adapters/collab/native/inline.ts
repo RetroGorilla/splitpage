@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 import type { StoredImageRef } from "../../../core/document/text-policy.ts";
-import { isTagPlaceName, sameTagPlaceStem } from "../../../core/document/tags.ts";
+import { isTagPlaceName, isTagSplitFrom, sameTagPlaceStem } from "../../../core/document/tags.ts";
 import { OBJ, cleanMarks, cleanText, normalizeCell, orderedMarks, sameMarks, tagNameOf, tagStack, withTagStack } from "../../../core/text/runs.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
 import { nativeWellFormed } from "./values.ts";
@@ -227,6 +227,7 @@ function hidesMark(key: string, other: string): boolean {
   if (key === other || at < 0 || !other.endsWith(suffix)) return false;
   const tag = tagNameOf(key.slice(2, at)), old = tagNameOf(other.slice(2, -suffix.length));
   if (!tag || !old || tag.cat !== old.cat || !isTagPlaceName(tag.name) || !sameTagPlaceStem(tag.name, old.name)) return false;
+  if (isTagSplitFrom(tag.name, old.name) || isTagSplitFrom(old.name, tag.name)) return isTagSplitFrom(tag.name, old.name);
   return !isTagPlaceName(old.name) || key < other;
 }
 

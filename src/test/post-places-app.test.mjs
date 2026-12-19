@@ -4,6 +4,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { openSolo } from "./_solo-format4.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { fromHtml } from "../bootstrap/richtext.ts";
+import { tagPlaceName } from "../core/document/tags.ts";
 import { currentCapabilities, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { enterSharedSession, leaveRunningSharedSession, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { createNativeEditorRecords } from "../bootstrap/wiring/native-shared-records.ts";
@@ -137,7 +138,7 @@ for (const mode of ["solo", "shared"]) {
     assert.equal(currentDocument().productionTags.length, 3);
   });
 
-  test(`${mode}: marking two beats at once is one Undo, and marking every beat marks each one`, { timeout: 20000 }, async t => {
+  test(`${mode}: marking two beats at once is one Undo, and marking every beat keeps the one item`, { timeout: 20000 }, async t => {
     await start(t);
     const select = [...document.querySelectorAll("#workspace .sheet-bar button")].find(button => button.textContent === "Select");
     select.click();
@@ -152,6 +153,7 @@ for (const mode of ["solo", "shared"]) {
     need('#workspace [data-bulk="have"]').click();
     await shows("status", ["Have it", "Have it", "Have it", "Needed"]);
     await shows("notes", ["Keep it fast", "Keep it fast", "Keep it fast", ""]);
+    assert.equal(currentDocument().productionTags.length, 2);
     undo();
     await shows("status", ["Needed", "Needed", "Needed", "Needed"]);
   });
@@ -304,8 +306,12 @@ test("a change made from a row that another person has since moved is refused, n
   change();
   live.rows[0].visualText = label("flare", "lens flare") + " plus " + label("rapi", "rapid zoom");
   change();
-  live.rows[0].visualText = label("rapi ~abcdefgh1", "rapid zoom") + " plus " + label("flare", "lens flare");
+  const own = tagPlaceName("vfx", "rapi", "r1", "rapi");
+  live.rows[0].visualText = label(own, "rapid zoom") + " plus " + label("flare", "lens flare");
   change();
-  assert.deepEqual(changes.map(({ places }) => places[0].name), ["rapi", "rapi ~abcdefgh1"]);
-  assert.deepEqual(refused, ["missing"]);
+  live.rows[0].visualText = label("rapi ~abcdefgh1", "rapid zoom") + " plus " + label("flare", "lens flare");
+  live.rows[2].visualText = "";
+  change();
+  assert.deepEqual(changes.map(({ places }) => places[0].name), ["rapi", own]);
+  assert.deepEqual(refused, ["missing", "missing"]);
 });

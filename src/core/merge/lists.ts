@@ -1,7 +1,7 @@
 import { BROLL_PROPS_MAX, brollPropKey } from "../document/broll.ts";
 import type { BrollProp } from "../document/broll.ts";
 import { idMap } from "../document/id-map.ts";
-import { TAG_STATUS_IDS, isTagPlaceName, normalizeTagName, registryKey, sameTagPlaceStem, tagStatusId, tagStatusRank, unmergedTagEdits } from "../document/tags.ts";
+import { TAG_STATUS_IDS, isTagPlaceName, isTagSplitFrom, normalizeTagName, registryKey, tagStatusId, tagStatusRank, unmergedTagEdits } from "../document/tags.ts";
 import type { UnmergedTagEdit } from "../document/validated.ts";
 
 export interface PersonEntry {
@@ -154,9 +154,8 @@ function placeBases(baseTags: TagList, mineTags: TagList, theirTags: TagList): M
     if (!tag?.name || !isTagPlaceName(tag.name)) continue;
     const key = registryKey(tag.cat as string, tag.name), name = tag.name;
     if (prior.has(key) || !mine.has(key)) continue;
-    const alike = (baseTags ?? []).flatMap(old => old?.name && old.cat === tag.cat && sameTagPlaceStem(old.name, name) ? [old] : []);
-    const first = alike.filter(old => !isTagPlaceName(old.name as string)), [source, other] = first.length ? first : alike;
-    if (source && !other) out.set(key, source);
+    const source = (baseTags ?? []).find(old => old?.name && old.cat === tag.cat && isTagSplitFrom(name, old.name));
+    if (source) out.set(key, source);
   }
   return out;
 }

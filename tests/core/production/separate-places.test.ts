@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mentionedTagKeys, placesInCell, separatePlaces } from "../../../src/core/production/separate-places.ts";
+import { mentionedTagKeys, separatePlaces } from "../../../src/core/production/separate-places.ts";
 import { projection, tagIds } from "../../../src/core/text/runs.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
 
@@ -73,9 +73,4 @@ test("an effect from another script keeps its own details beside one of the same
   };
   assert.deepEqual(bring({ owner: "p2", notes: "Theirs", path: "fx/flare.mov" }), [{ status: "needed", owner: "p2", notes: "Theirs", path: "fx/flare.mov" }]);
   assert.deepEqual(bring({ owner: "", notes: "", path: "" }), []);
-});
-
-test("an effect in a cell is described by its words and which of them it is on", () => {
-  assert.deepEqual(placesInCell([plain("Zoom then "), tagged("zoom", "a ~abcdefgh1"), plain(" and "), tagged("mug", "Mug", "prop")]),
-    [{ cat: "vfx", name: "a ~abcdefgh1", words: "zoom", turn: 1 }]);
 });

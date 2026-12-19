@@ -127,10 +127,12 @@ export function createNativeEditorRecords(
     if (native.isClosingOrClosed()) return null;
     const placesIn = (html: string | null | undefined) => text.productionReaders.tagsInField(html).filter(tag => tag.catId === cat)
       .map(tag => ({ key: registryKey(cat, tag.name), name: tag.name, text: tag.text }));
-    const latest = placesIn(native.document().rows.find(row => row.id === rowId)?.[field]);
-    const shown = placesIn(documentReader.current()?.rows.find(row => row.id === rowId)?.[field]), wanted = registryKey(cat, name);
+    const rows = { before: documentReader.current()?.rows ?? [], now: native.document().rows };
+    const keysIn = (held: readonly DocumentRow[]) => new Set(held.flatMap(row => [...placesIn(row.visualText), ...placesIn(row.audioText)].map(({ key }) => key)));
+    const latest = placesIn(rows.now.find(row => row.id === rowId)?.[field]);
+    const shown = placesIn(rows.before.find(row => row.id === rowId)?.[field]), wanted = registryKey(cat, name);
     const at = shown.flatMap(({ key }, index) => key === wanted ? [index] : [])[ordinal], now = at === undefined ? undefined : latest[at];
-    if (!now || !samePlaces(shown, latest)) return null;
+    if (!now || !samePlaces(shown, latest, { before: keysIn(rows.before), now: keysIn(rows.now) })) return null;
     return { cat, name: now.name, rowId, field, ordinal: latest.slice(0, at).filter(({ key }) => key === now.key).length };
   }
 

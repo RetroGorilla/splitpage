@@ -22,8 +22,7 @@ export interface ProjectFileServices {
   readonly migrateRows: (raw: unknown) => ValidatedDocument;
   readonly migrateDocument: (raw: unknown, origin: DocumentOrigin, onGalleryOverflow?: ReportGalleryOverflow) => ValidatedDocument;
   readonly sanitizeHtml: (html: string) => string;
-  readonly tagFieldOccurrences: (html: string, phrase: string, cat: string, name: string, countOnly: boolean,
-    onlyWithin?: { readonly from: number; readonly to: number }) => { readonly hits: number; readonly html: string };
+  readonly tagFieldOccurrences: (html: string, phrase: string, cat: string, name: string, countOnly: boolean) => { readonly hits: number; readonly html: string };
   readonly inertBody: (html: string) => InertPage;
   readonly askMarkdownRows: (blockRows: number, tableRows: number) => Promise<MarkdownRowChoice>;
 }

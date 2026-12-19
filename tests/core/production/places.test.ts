@@ -3,6 +3,7 @@ import { after, test } from "node:test";
 import { dom } from "../../../src/test/_dom.mjs";
 import { migrateRows } from "../../../src/bootstrap/document-ports.ts";
 import { text } from "../../../src/bootstrap/wiring/ports/text.ts";
+import { tagPlaceName } from "../../../src/core/document/tags.ts";
 import { placeRows, productionPlaces, shownTagName, trackPlaces } from "../../../src/core/production/places.ts";
 import { deriveProductionIndex } from "../../../src/core/production/tags.ts";
 
@@ -48,6 +49,8 @@ const cell = (...labels: readonly (readonly [string, string])[]) => labels.map((
 const script = (rows: Readonly<Record<string, string>>) =>
   read(Object.entries(rows).map(([id, visualText]) => ({ id, audioText: "", visualText })), []);
 
+const own = tagPlaceName("vfx", "zoom", "A", "zoom");
+
 function follow(...steps: readonly Readonly<Record<string, string>>[]) {
   let tracked: ReturnType<typeof trackPlaces<ReturnType<typeof script>["unplaced"][number]>> | null = null;
   return steps.map(step => {
@@ -61,8 +64,8 @@ function follow(...steps: readonly Readonly<Record<string, string>>[]) {
 test("a row keeps its id when its place gets its own item, when the other repeat is the last one, and when its words change", () => {
   const [first, split, typed] = follow(
     { A: cell(["zoom", "zoom in"]), B: cell(["zoom", "zoom in"]) },
-    { A: cell(["zoom ~abcdefgh1", "zoom in"]), B: cell(["zoom", "zoom in"]) },
-    { A: cell(["zoom ~abcdefgh1", "zoom in fast"]), B: cell(["zoom", "zoom in"]) });
+    { A: cell([own, "zoom in"]), B: cell(["zoom", "zoom in"]) },
+    { A: cell([own, "zoom in fast"]), B: cell(["zoom", "zoom in"]) });
   assert.deepEqual([split, typed], [first, first]);
 });
 
@@ -113,11 +116,20 @@ test("effects with the same words that swap places keep their own row ids, with 
 });
 
 test("a row follows the Undo of its own item, and not another effect that took its words", () => {
-  const own = { A: cell(["zoom ~abcdefgh1", "zoom"], ["zoom", "zoom"]) }, shared = { A: cell(["zoom", "zoom"], ["zoom", "zoom"]) };
-  const [first, undone] = follow(own, shared);
+  const split = { A: cell([own, "zoom"], ["zoom", "zoom"]) }, shared = { A: cell(["zoom", "zoom"], ["zoom", "zoom"]) };
+  const [first, undone] = follow(split, shared);
   assert.deepEqual(undone, first);
   const [old = [], replaced = []] = follow({ A: cell(["zoom", "zoom"]) }, { A: cell(["flare", "zoom"]) });
   assert.equal(old.includes(replaced[0] ?? ""), false);
+});
+
+test("a row does not follow a like-named effect that moved into its cell, even one split from the same item", () => {
+  for (const name of [own, "zoom ~abcdefgh1"]) {
+    const [first = [], moved = []] = follow(
+      { A: cell(["zoom", "zoom"]), B: cell(["zoom", "zoom"]), C: cell([name, "zoom"]) },
+      { A: cell([name, "zoom"]), B: cell(["zoom", "zoom"]), C: "" });
+    assert.deepEqual(moved, [first[2], first[1]], name);
+  }
 });
 
 test("a repeat's key changes when the repeats beside it change, so a held edit cannot land on another one", () => {

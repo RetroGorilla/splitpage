@@ -133,8 +133,17 @@ export function sameTagPlaceStem(a: string, b: string): boolean {
   return normalizeTagName(placeStem(a)) === normalizeTagName(placeStem(b));
 }
 
-export function tagPlaceName(cat: string, name: string, seed: string): string {
-  return placeStem(name) + " ~" + mintTagId(cat, seed).slice(2);
+function keyDigest(key: string, length: number): string {
+  return tagKeyHash(key).slice(-length).padStart(length, "0");
+}
+
+export function tagPlaceName(cat: string, name: string, seed: string, splitFrom = ""): string {
+  return placeStem(name) + " ~" + keyDigest(registryKey(cat, seed), 10) + keyDigest(normalizeTagName(splitFrom), 6);
+}
+
+// why: a key ends with a digest of the item its place had before, so which item it came from is read, not guessed
+export function isTagSplitFrom(name: string, from: string): boolean {
+  return /~[a-z0-9]{16}$/.test(name) && isTagPlaceName(name) && name.endsWith(keyDigest(normalizeTagName(from), 6));
 }
 
 export function ensureTagIds<T extends TagRecord | null | undefined>(registry: T[] | null | undefined): T[] | null | undefined {

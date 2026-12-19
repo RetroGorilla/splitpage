@@ -5,6 +5,7 @@ import { dom } from "../../../../src/test/_dom.mjs";
 import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
 import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { NATIVE_TAG_COPIED } from "../../../../src/adapters/collab/native/tag-fields.ts";
+import { tagPlaceName } from "../../../../src/core/document/tags.ts";
 import { projection, tagStack } from "../../../../src/core/text/runs.ts";
 import { cells } from "../native/helpers.ts";
 import { seed, written } from "../native/restore-harness.ts";
@@ -256,14 +257,12 @@ test("several repeats and an item with no place change together in one undo step
   });
 });
 
-test("changing every repeat at once gives each its own item and leaves no item without a place, in one undo step", () => {
+test("changing every repeat at once changes the one item, so nothing is split, in one undo step", () => {
   repeated(session => {
     const before = session.document();
     written(session.commands.changeRegistry({ kind: "updatePlaces", places: [at("A", 0), at("A", 1), at("B")], tags: [], fields: { status: "have" } }));
-    const names = [...shown(session, "A").names, ...shown(session, "B").names].map(label => label.slice("t:vfx:".length));
-    assert.equal(new Set(names).size, 3);
-    assert.deepEqual(names.map(name => [item(session, name)?.status, item(session, name)?.notes]), [["have", "keep"], ["have", "keep"], ["have", "keep"]]);
-    assert.equal(session.document().productionTags.length, 3);
+    assert.deepEqual([shown(session, "A").names, shown(session, "B").names], [["t:vfx:" + OLD], ["t:vfx:" + OLD]]);
+    assert.deepEqual([item(session, OLD)?.status, session.document().productionTags.length], ["have", 1]);
     written(session.commands.undo());
     assert.deepEqual(session.document(), before);
   });
@@ -292,16 +291,53 @@ test("derived keys: deleting the words while they get a key leaves no label", ()
   });
 });
 
-test("marking every repeat done while another person edits one repeat's notes keeps both changes on that repeat", () => {
+test("marking every repeat done keeps the notes another person writes meanwhile, on the shared item or on one repeat", () => {
+  const all = { kind: "updatePlaces", places: [at("A"), at("B")], tags: [], fields: { status: "have" } } as const;
+  race({}, (left, right, settle) => {
+    written(left.commands.changeRegistry({ kind: "updateTags", tags: [{ cat: "vfx", name: OLD }], fields: { notes: "new notes" } }));
+    written(right.commands.changeRegistry(all));
+    settle();
+    assert.deepEqual([item(left, OLD)?.notes, item(left, OLD)?.status, left.document().productionTags.length], ["new notes", "have", 1]);
+  });
   race({}, (left, right, settle) => {
     const name = give(left, "A", { notes: "new notes" }, "derived");
-    written(right.commands.changeRegistry({ kind: "updatePlaces", places: [at("A"), at("B")], tags: [], fields: { status: "have" } }));
+    written(right.commands.changeRegistry(all));
     settle();
-    assert.deepEqual([item(left, name)?.notes, item(left, name)?.status], ["new notes", "have"]);
-    const other = shown(left, "B").names.map(label => label.slice("t:vfx:".length))[0] ?? "";
-    assert.deepEqual([item(left, other)?.notes, item(left, other)?.status], ["keep", "have"]);
+    assert.deepEqual([item(left, name)?.notes, item(left, name)?.status], ["new notes", "needed"]);
+    assert.deepEqual([item(left, OLD)?.notes, item(left, OLD)?.status], ["keep", "have"]);
   });
 });
+
+test("when two people split a repeat that already had a key of its own, one person's Undo leaves the other's item shown", () => {
+  for (let turn = 0; turn < 8; turn++) {
+    const old = tagPlaceName("vfx", OLD, "copy " + String(turn));
+    const label = WORDS.replace(`"${OLD}"`, `"${old}"`);
+    const state = upgradeNativeToFormat4(seedDocument(old, label));
+    const open = (client: number) => {
+      const session = openFormat4LiveSession({ kind: "state", state }, { actor: "Ann", sanitize: value => String(value), noticeJournal: true });
+      session.ydoc.clientID = client;
+      return session;
+    };
+    const left = open(turn % 2 ? 9 : 4), right = open(turn % 2 ? 4 : 9);
+    try {
+      const place = { ...at("A"), name: old };
+      written(left.commands.changeRegistry({ kind: "updatePlaces", places: [place], tags: [], fields: { notes: "left" } }));
+      written(right.commands.changeRegistry({ kind: "updatePlaces", places: [place], tags: [], fields: { status: "have" } }));
+      const expected = shown(right, "A").names;
+      Y.applyUpdate(left.ydoc, right.encodeState(), "peer");
+      written(left.commands.undo());
+      Y.applyUpdate(right.ydoc, left.encodeState(), "peer");
+      assert.deepEqual([shown(left, "A").names, shown(right, "A").names], [expected, expected], old);
+    } finally { left.close(); right.close(); }
+  }
+});
+
+function seedDocument(name: string, label: string) {
+  return seed({
+    rows: [{ id: "A", audioText: "one", visualText: "see " + label + " now" }, { id: "B", audioText: "two", visualText: label }],
+    productionTags: [{ id: "t_copy", cat: "vfx", name }]
+  });
+}
 
 test("when two people gave one repeat its own item, one person's Undo leaves the other's label, and removing it brings no label back", () => {
   race({}, (left, right, settle) => {

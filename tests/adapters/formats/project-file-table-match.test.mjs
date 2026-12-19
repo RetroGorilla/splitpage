@@ -700,15 +700,19 @@ test("editing a saved table's cell keeps each beat's own effect on its words", {
   assert.ok(doc.rows.every(row => row.visualText.startsWith("Open on ")));
 });
 
-async function editedEffects(cells, change) {
+async function reopenedCells(cells, change) {
   const label = (name, words) => `<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="${name}">${words}</span>`;
-  const names = [...new Set(cells.flatMap(cell => cell.flatMap(part => typeof part === "string" ? [] : [part[0]])))];
+  const names = [...new Set(cells.flat().flatMap(part => typeof part === "string" ? [...part.matchAll(/data-tag-name="([^"]+)"/g)].map(found => found[1]) : [part[0]]))];
   const source = migrateRows({ schema: 2, title: "Effects",
     rows: cells.map((cell, at) => ({ id: "r" + at, audioText: "Line " + at, status: "todo", visualText: cell.map(part => typeof part === "string" ? part : label(...part)).join("") })),
     productionTags: names.map((name, at) => ({ id: "t_" + at, cat: "vfx", name, status: "have", notes: "note " + at })) });
   const parts = splitTableDoc(buildMarkdownProject(exportDocumentOf(source)));
   const restored = await applyMarkdownProject(parseMarkdownProject(joinTableDoc(parts, change(parts.rows))), {}, acceptTableServices());
-  return restored.rows.map(row => [...row.visualText.matchAll(/data-tag-name="([^"]+)"[^>]*>([^<]*)</g)].map(found => [found[1], found[2]]));
+  return restored.rows.map(row => row.visualText);
+}
+
+async function editedEffects(cells, change) {
+  return (await reopenedCells(cells, change)).map(html => [...html.matchAll(/data-tag-name="([^"]+)"[^>]*>([^<]*)</g)].map(found => [found[1], found[2]]));
 }
 
 test("editing table cells keeps each effect on its own beat and words, and tags no other mention of them", async () => {
@@ -717,6 +721,25 @@ test("editing table cells keeps each effect on its own beat and words, and tags 
   assert.deepEqual(await editedEffects([["Start ", first], ["Start rapi"], ["Start ", second]], reopen), [[first], [], [second]]);
   assert.deepEqual(await editedEffects([["Start rapid zoom, ", first, " and ", second]], reopen), [[first, second]]);
   assert.deepEqual(await editedEffects([["Start ", first], ["Start rapid zoom"]], reopen), [[first], []]);
+});
+
+test("a moved effect lands on the words its new cell gained, and an edit elsewhere in a cell keeps a label on part of a word", async () => {
+  const zoom = ["zoom ~abcdefgh1", "zoom"], plain = "Keep plain zoom here";
+  const move = rows => [rows[0].replace("Move zoom now", "Move now"), rows[1].replace(plain, plain + ", then zoom")];
+  const restored = await reopenedCells([["Move ", zoom, " now"], [plain]], move);
+  assert.equal(restored[0], "Move now");
+  assert.ok(restored[1].startsWith(plain + ", then <span"), restored[1]);
+  assert.deepEqual(await editedEffects([["Start ", zoom, "ing now"]], rows => rows.map(row => row.replace("Start", "Open"))), [[zoom]]);
+  assert.deepEqual(await editedEffects([["Start ", ["zoom ~abcdefgh1", "zoom in"]]], rows => rows.map(row => row.replace("zoom in", "zoom slowly in"))),
+    [[["zoom ~abcdefgh1", "zoom slowly in"]]]);
+});
+
+test("an edit elsewhere in a table cell keeps an effect inside another one", async () => {
+  const label = (name, words) => `<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="${name}">${words}</span>`;
+  const nested = label("other ~abcdefgh2", "hold " + label("zoom ~abcdefgh1", "zoom") + " now");
+  const [before] = await reopenedCells([["Start " + nested]], rows => rows), [after] = await reopenedCells([["Start " + nested]], rows => rows.map(row => row.replace("Start", "Open")));
+  assert.equal((before.match(/data-tag-name/g) ?? []).length, 2);
+  assert.equal(after, before.replace("Start", "Open"));
 });
 
 test("an effect whose words left its table cell follows them to the one cell that gained them", async () => {
