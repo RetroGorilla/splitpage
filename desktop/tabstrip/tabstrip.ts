@@ -24,6 +24,13 @@ import type { DesktopTabStripBridge, DesktopWireShellState } from "../../shared/
   });
   (stripEl as HTMLElement).appendChild(newTabBtn);
 
+  if (bridge.devBuild) {
+    const buildEl = document.createElement("span");
+    buildEl.className = "tabstrip__build";
+    buildEl.textContent = "Development Build";
+    (stripEl as HTMLElement).appendChild(buildEl);
+  }
+
   let draggedTabId: string | null = null;
 
   function windowId() {

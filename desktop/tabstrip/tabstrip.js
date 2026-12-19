@@ -24,6 +24,13 @@
   });
   (stripEl               ).appendChild(newTabBtn);
 
+  if (bridge.devBuild) {
+    const buildEl = document.createElement("span");
+    buildEl.className = "tabstrip__build";
+    buildEl.textContent = "Development Build";
+    (stripEl               ).appendChild(buildEl);
+  }
+
   let draggedTabId                = null;
 
   function windowId() {

@@ -235,6 +235,7 @@ const STATIC_ALLOWLIST: NonNullable<Parameters<typeof createVoiceComposition>[0]
 const rawArgv = app.isPackaged ? process.argv.slice(1) : process.argv.slice(2);
 
 const handoffScheme = desktopHandoffScheme(app.isPackaged, app.getName());
+const DEV_BUILD_LABEL = app.isPackaged && app.getName() !== "Splitpage";
 const argvFilesToOpen = launchFilesFrom(rawArgv, process.cwd());
 
 function launchFilesFrom(argv: string[], cwd: string) {
@@ -1168,6 +1169,7 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "tabstrip-preload.js"),
+      additionalArguments: DEV_BUILD_LABEL ? ["--splitpage-dev-build"] : [],
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,

@@ -11,13 +11,13 @@ const state = {
   ]
 };
 
-async function page({ bridge = true, overlay = null } = {}) {
+async function page({ bridge = true, overlay = null, devBuild = false } = {}) {
   const dom = new JSDOM('<!doctype html><div id="tabstrip"></div>', { runScripts: "outside-only" });
   const calls = [];
   let changed;
   if (bridge) {
     dom.window.splitpageTabStrip = {
-      windowId: state.windowId, platform: "win32",
+      windowId: state.windowId, platform: "win32", devBuild,
       getShellState: () => Promise.resolve(state),
       onShellStateChanged: callback => { changed = callback; }
     };
@@ -133,6 +133,18 @@ function drag(window, target, type, data, fields = {}) {
 }
 
 {
+  const release = await page();
+  try { assert.equal(release.dom.window.document.querySelector(".tabstrip__build"), null); }
+  finally { release.dom.window.close(); }
+  const dev = await page({ devBuild: true });
+  try {
+    const strip = dev.dom.window.document.querySelector("#tabstrip");
+    assert.equal(strip.lastElementChild.className, "tabstrip__build");
+    assert.equal(strip.lastElementChild.textContent, "Development Build");
+  } finally { dev.dom.window.close(); }
+}
+
+{
   const css = readFileSync(new URL("../tabstrip/tabstrip.css", import.meta.url), "utf8");
   const rule = selector => css.match(new RegExp("\\n" + selector.replace(".", "\\.") + " \\{([^}]*)\\}"))[1];
   assert.match(rule(".tab__slot"), /flex: 0 0 12px;/);
@@ -155,4 +167,4 @@ function drag(window, target, type, data, fields = {}) {
   } finally { dom.window.close(); }
 }
 
-console.log("ALL PASS (tab strip rendering, in-place updates, controls, drop forwarding, tear-off and titlebar geometry)");
+console.log("ALL PASS (tab strip rendering, in-place updates, controls, drop forwarding, tear-off, dev build label and titlebar geometry)");

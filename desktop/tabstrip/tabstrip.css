@@ -7,6 +7,7 @@
   --text: #171613;
   --visual: #2863AB;
   --danger: #C4302A;
+  --dev-build: #B4530A;
   --titlebar-inset: 150px;
 }
 
@@ -221,4 +222,19 @@ body {
   .tabstrip__new:hover {
     background: rgba(255, 255, 255, 0.1);
   }
+}
+
+.tabstrip__build {
+  flex: 0 0 auto;
+  align-self: center;
+  margin: 0 12px 0 auto;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--dev-build);
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
