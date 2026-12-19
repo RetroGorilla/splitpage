@@ -65,6 +65,13 @@ function typeChar(el, ch) {
 
 function type(el, text) { for (const ch of text) typeChar(el, ch); }
 
+function beforeinput(cell, text) {
+  for (const data of text) {
+    const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data });
+    assert.equal(cell().dispatchEvent(event), false);
+  }
+}
+
 function key(el, name, mods) {
   const event = new window.KeyboardEvent("keydown", Object.assign({ key: name, bubbles: true, cancelable: true }, mods || {}));
   el.dispatchEvent(event);
@@ -301,6 +308,26 @@ for (const where of ["split", "writer"]) {
       assert.equal(el.textContent, "Grab the [zeb");
     });
   }
+}
+
+for (const column of ["visualText", "audioText"]) {
+  test(`in ${column}, Escape hides the typed list for that wrap only, and the next wrap offers it again`, async () => {
+    const el = await typedListBox("split", column);
+    const cell = () => cellOf(el.getAttribute("data-id"), column);
+    el.focus();
+    caretAt(el, 0);
+    withCaretRects(() => {
+      beforeinput(cell, "[Mug] [zeb");
+      assert.ok(typedListShown(), "the list offers the typed name");
+      key(cell(), "Escape");
+      assert.equal(typedListShown(), false);
+      beforeinput(cell, "ra");
+      assert.equal(typedListShown(), false, "Escape holds for the rest of that wrap");
+      beforeinput(cell, "]");
+      beforeinput(cell, " [quokka");
+      assert.ok(typedListShown(), "the next wrap has its own list");
+    });
+  });
 }
 
 test("[dial |up|] with the closing bracket right after the pipe makes one prop tag, and one Ctrl+Z gives the typed text back", async () => {

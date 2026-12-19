@@ -4,9 +4,9 @@ eval window.F=window.__splitpageFormats; F.openFile(new File([JSON.stringify({sc
 wait F.state().title === 'Adjacent directions' && document.querySelector('#rows .row[data-id="b"]')
 caret #rows .row[data-id="a"] .cell-editable[data-field="audioText"]
 press Hi ((wave))((nod)) there
-expect F.state().rows[0].audioText.replace(/&nbsp;/g, ' ') === 'Hi <span class="stage-dir">wave</span> <span class="stage-dir">nod</span> there'
+wait F.state().rows[0].audioText.replace(/&nbsp;/g, ' ') === 'Hi <span class="stage-dir">wave</span> <span class="stage-dir">nod</span> there'
 expect Array.from(document.querySelectorAll('#rows .row[data-id="a"] .stage-dir'), el => el.textContent).join(',') === 'wave,nod'
 caret #rows .row[data-id="b"] .cell-editable[data-field="audioText"]
 press ((wave)) ((nod))
-expect F.state().rows[1].audioText.replace(/&nbsp;/g, ' ') === '<span class="stage-dir">wave</span> <span class="stage-dir">nod</span>'
+wait F.state().rows[1].audioText.replace(/&nbsp;/g, ' ') === '<span class="stage-dir">wave</span> <span class="stage-dir">nod</span>'
 quit

@@ -1162,11 +1162,13 @@ export function toggleCellDirection(cellEl: Element): Element | null {
     return { cell: toggleDirection(cell, sel.from, sel.to), sel: span.off || span.from === span.to ? sel : span };
   });
   if (said || !fresh) {
-    ports.notices.show("Select the words of a stage direction first — or type ((like this)).", "warn");
+    ports.notices.show(DIRECTION_HINT, "warn");
     return null;
   }
   return fresh;
 }
+
+export const DIRECTION_HINT = "Select the words of a stage direction first — or type ((like this)).";
 
 export function maybeDirectionShortcut(e: InputEvent, cellEl: Element): void {
   if (e.inputType !== "insertText" || !e.data || e.data.charAt(e.data.length - 1) !== ")") return;

@@ -18,6 +18,7 @@ import { backspaceAt, beatPos, deleteForwardAt, enterAt, enterInHeading, FLOW_RE
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
+import { directionRangeAt, directionShortcut, directionShortcutAt, directionToggleRange } from "../../core/text/directions.ts";
 import { breakLine, deleteRange, firstReplacementMarks, markThroughout, replaceText, sliceCell, typingMarks } from "../../core/text/edits.ts";
 import { cellLength, cleanText, holdsMedia, projection, sameCell } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
@@ -37,7 +38,7 @@ import { openLinkPopover } from "../../features/common/link-popover.ts";
 import { cellSelection, setCellSelection } from "../../features/common/cell-selection.ts";
 import { ensureTrailingCaretSpot } from "../../features/common/dom.ts";
 import { placeDropCaret } from "../../features/rows/editor.ts";
-import { cueShortcutHint, invalidateRowPaint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
+import { cueShortcutHint, DIRECTION_HINT, invalidateRowPaint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
 import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
 import { repaintTagFieldTrigger, showTagFieldOpen, TAG_REFUSAL_NOTICE, tagPickMemory } from "../../features/tags/plain-tags.ts";
 import { hideTagGhost, maybeAutoTagShortcut, tagEveryMention, tagGhost, tagGhostKeys, tagOneOccurrence, updateTagGhost } from "../../features/tags/production-tags.ts";
@@ -1201,6 +1202,52 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     finish({ indices: [null, buffered.previewCaret - buffered.selection.from, true] });
   }
 
+  function finishTypedDirection(buffered: Draft, text: string): boolean {
+    if (buffered.field !== "audioText" || !text.endsWith(")")) return false;
+    const typed = projection(scriptCellOf(buffered.cell.innerHTML)).slice(0, buffered.previewCaret);
+    // why: the preview after a direction still shows that direction's mark, so only the written text can be judged
+    if (!typed.endsWith("))") || !typed.includes("((")) return false;
+    if (finish()) return true;
+    const { surface, beat: id } = buffered, cell = surface.cell(id), selected = cell && readCellSelection(cell);
+    if (!selected || selected.from !== selected.to) return true;
+    const live = scriptCellOf(native.narrationHtml(id)), pos = selected.to;
+    const at = directionShortcutAt(live, pos), converted = directionShortcut(live, pos);
+    if (!at || !converted) return true;
+    const space = (shown: boolean, offset: number) => shown ? [{ runs: sliceCell(converted.cell, offset, offset + 1) }] : [];
+    // why: the first Undo takes off the direction and leaves the typed brackets in place
+    editDirection(surface, id, { from: pos, to: pos }, { from: converted.end, to: converted.end }, {
+      splices: [{ id, name: false, from: at.open, to: at.open + 2, insert: space(at.spaceBefore, at.open) },
+        { id, name: false, from: pos - 2, to: pos, insert: space(at.spaceAfter, converted.end) }],
+      marks: [{ id, from: at.from, to: at.to, mark: "dir", on: true }]
+    });
+    return true;
+  }
+
+  function editDirection(surface: NativeTextSurface, id: string, before: CellRange, after: CellRange,
+    change: Pick<NativeWriterEdit, "splices" | "marks">): void {
+    const selection = ({ from, to }: CellRange) => writerSelection({ anchor: beatPos(id, from), head: beatPos(id, to) });
+    const step = native.commands.writerEdit.withSelection(selection(before), {
+      ...change, create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: [id]
+    }, editAttribution());
+    if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
+    if (step.result.kind === "unchanged") return;
+    step.recordAfter(selection(after));
+    publish();
+    const fresh = surface.cell(id);
+    if (fresh) surface.place(fresh, id, after.from, after.to, false);
+  }
+
+  function toggleDirection(surface: NativeTextSurface, id: string, from: number, to: number, backward: boolean): void {
+    const cell = scriptCellOf(native.narrationHtml(id));
+    const selected = backward ? { from: to, to: from } : { from, to };
+    const span = from === to ? directionRangeAt(cell, from) : directionToggleRange(cell, from, to);
+    if (!span) { notices.show(DIRECTION_HINT, "warn"); return; }
+    if (span.from === span.to) return;
+    const on = "off" in span && !span.off;
+    const after = !on ? selected : backward ? { from: span.to, to: span.from } : { from: span.from, to: span.to };
+    editDirection(surface, id, selected, after, { splices: [], marks: [{ id, from: span.from, to: span.to, mark: "dir", on }] });
+  }
+
   function finishWriterMarkdown(buffered: Draft, text: string): boolean {
     if (buffered.surface !== writerNarration || !/[*~]$/.test(text)) return false;
     if (!inlineMarkdown(scriptCellOf(buffered.cell.innerHTML), buffered.previewCaret)) return false;
@@ -1565,6 +1612,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (cell.id === "writer-doc" && formatWriterSelection(mark)) return;
     const selected = structureCaret(cell, true, false, true);
     if (!selected) return;
+    if (mark === "dir" && selected.surface !== visualTextSurface) {
+      const backward = selected.joined ? selected.joined.anchor !== selected.before : !!selected.backward;
+      toggleDirection(selected.surface, selected.beat, selected.offset, selected.endOffset, backward);
+      return;
+    }
     if (selected.joined) {
       const { surface, beat, offset, endOffset, joined } = selected;
       const step = native.commands.formatJoinedText.withSelection(joined, beat, surface === visualTextSurface, offset, endOffset, mark);
@@ -2585,7 +2637,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (!correction && buffered && !buffered.deletion && insideDraft(buffered, cell, selection)) {
       reviseDraft(buffered, selection, text);
       preview(cell, selection, text);
-      if (finishWriterMarkdown(buffered, text)) return;
+      if (finishWriterMarkdown(buffered, text) || finishTypedDirection(buffered, text)) return;
       if (buffered.field === "audioText" && previewNarrationTags(input, cell)) return;
       if (text.endsWith(":") && buffered.field === "audioText") finishTypedCue(buffered);
       else if (atBatchBoundary(buffered)) finish();
@@ -2621,7 +2673,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       anchored.endsGroup = prior.b !== next.marks.b || prior.i !== next.marks.i || prior.u !== next.marks.u;
     }
     draft = anchored;
-    if (finishWriterMarkdown(anchored, text)) return;
+    if (finishWriterMarkdown(anchored, text) || finishTypedDirection(anchored, text)) return;
     if (anchored.field === "audioText" && previewNarrationTags(input, current.cell)) return;
     if (text.endsWith(":") && anchored.field === "audioText") { finishTypedCue(anchored); return; }
     if (correction || anchored.field === "visualText" || anchored.marks.cmt?.length || atBatchBoundary(anchored)) {

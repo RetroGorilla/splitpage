@@ -66,6 +66,11 @@ What changed for a person using Splitpage, newest first. The format follows
 - Opening Present eases the script and the control bar in.
 
 ### Fixed
+- In a shared script, typing `((words))` in the Audio column or the Writer now
+  makes a stage direction, and one Undo gives the brackets back. With only the
+  cursor in a direction, the **Direction** button takes that direction off.
+- After Escape closes the list of names for a typed tag, the list opens again
+  for the next tag typed right after it.
 - Editing the words of a `SFX:` or `Music:` line keeps its item's status, owner
   and notes in Production and Post. The edit used to leave the old item behind
   and start a new one at Needed. Undo brings the old words and name back

@@ -5,6 +5,12 @@ import type { EditedCell, TextSpan, Char, TextChar } from "./edits.ts";
 
 type DirectionToggle = { from: number; to: number; off: boolean };
 
+interface DirectionShortcut extends TextSpan {
+  readonly open: number;
+  readonly spaceBefore: boolean;
+  readonly spaceAfter: boolean;
+}
+
 export const DIRECTION_MAX = 200;
 
 export function directionRangeAt(cell: CellInput, pos: number): TextSpan | null {
@@ -34,7 +40,7 @@ export function directionToggleRange(cell: CellInput, from: number, to: number):
   return { from: from, to: to, off: false };
 }
 
-export function directionShortcut(cell: CellInput, pos: number): EditedCell | null {
+export function directionShortcutAt(cell: CellInput, pos: number): DirectionShortcut | null {
   const chars = explode(cell);
   pos = clamp(cell, pos);
   const p = projection(cell);
@@ -50,15 +56,23 @@ export function directionShortcut(cell: CellInput, pos: number): EditedCell | nu
   }
   const lead = inner.length - inner.replace(/^\s+/, "").length;
   const trail = inner.length - inner.replace(/\s+$/, "").length;
-  let next = deleteRange(deleteRange(cell, pos - 2, pos), open, open + 2);
-  let from = open + lead, end = pos - 4;
-  if (!trail && isDirChar(chars[pos])) next = insertText(next, end, " ");
-  if (!lead && isDirChar(chars[open - 1])) {
-    next = insertText(next, from, " ");
-    from++;
+  return { open, from: open + 2 + lead, to: pos - 2 - trail,
+    spaceBefore: !lead && isDirChar(chars[open - 1]), spaceAfter: !trail && isDirChar(chars[pos]) };
+}
+
+export function directionShortcut(cell: CellInput, pos: number): EditedCell | null {
+  pos = clamp(cell, pos);
+  const at = directionShortcutAt(cell, pos);
+  if (!at) return null;
+  let next = deleteRange(deleteRange(cell, pos - 2, pos), at.open, at.open + 2);
+  let shift = 2, end = pos - 4;
+  if (at.spaceAfter) next = insertText(next, end, " ");
+  if (at.spaceBefore) {
+    next = insertText(next, at.open, " ");
+    shift--;
     end++;
   }
-  return { cell: setMark(next, from, end - trail, "dir", true), end };
+  return { cell: setMark(next, at.from - shift, at.to - shift, "dir", true), end };
 }
 
 export function importDirections(cell: CellInput): Run[] {
