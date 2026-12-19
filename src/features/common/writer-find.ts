@@ -13,7 +13,7 @@ export interface WriterFindAccess {
   readonly visuals: () => boolean;
   readonly setVisuals: (value: boolean) => void;
   readonly search: (needle: string, matchCase: boolean) => WriterSearchResults;
-  readonly reveal: (match: WriterSearchMatch) => Range | null;
+  readonly reveal: (match: WriterSearchMatch, scroll?: boolean) => Range | null;
   readonly replace: (matches: readonly WriterSearchMatch[], text: string) => boolean;
   readonly leave: (match?: WriterSearchMatch) => void;
   readonly selection: () => FlowRange | null;
