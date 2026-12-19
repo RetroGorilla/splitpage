@@ -49,9 +49,15 @@ function place(session: Session, beat: string) {
 }
 
 function give(session: Session, beat: string, change: Details, strategy: Strategy): string {
+  if (strategy === "derived") {
+    const result = written(session.commands.changeRegistry({ kind: "updatePlace", cat: "vfx", name: OLD, rowId: beat, field: "visualText", ordinal: 0, fields: change }));
+    const made = "created" in result ? session.document().productionTags.find(tag => tag?.id === result.created) : undefined;
+    assert.ok(made?.name);
+    return made.name;
+  }
   const { key, from, to } = place(session, beat), suffix = key.slice(key.indexOf(APPLICATION) + 1);
   assert.notEqual(suffix, key, "the stored mark carries an application suffix");
-  const name = OLD + " ~" + (strategy === "derived" ? suffix : String(session.ydoc.clientID));
+  const name = OLD + " ~" + String(session.ydoc.clientID);
   const before = session.document().productionTags.find(tag => tag?.name === OLD);
   assert.ok(before);
   const { cat, owner = "", notes = "", status = "needed", path = "" } = before;
@@ -172,6 +178,55 @@ for (const [where, offset] of [["inside", 4], ["at the end of", 12]] as const) {
     });
   });
 }
+
+function alone(run: (session: Session) => void): void {
+  const session = openFormat4LiveSession({ kind: "state", state: source() }, { actor: "Ann", sanitize: value => String(value), noticeJournal: true });
+  try { run(session); } finally { session.close(); }
+}
+
+test("changing one repeat is one undo step that also takes back its item", () => {
+  alone(session => {
+    const before = session.document(), name = give(session, "A", { status: "have" }, "derived");
+    const after = session.document();
+    written(session.commands.undo());
+    assert.deepEqual(session.document(), before);
+    written(session.commands.redo());
+    assert.deepEqual(session.document(), after);
+    assert.equal(item(session, name)?.status, "have");
+  });
+});
+
+test("the last repeat keeps the first item, so no item is left without a place", () => {
+  alone(session => {
+    give(session, "A", { status: "have" }, "derived");
+    const result = written(session.commands.changeRegistry({ kind: "updatePlace", cat: "vfx", name: OLD, rowId: "B", field: "visualText", ordinal: 0, fields: {}, cycle: true }));
+    assert.equal("created" in result, false);
+    assert.deepEqual(shown(session, "B").names, ["t:vfx:" + OLD]);
+    assert.deepEqual([item(session, OLD)?.status, session.document().productionTags.length], ["sourcing", 2]);
+  });
+});
+
+test("two parts of one label that sit apart in a cell get different keys", () => {
+  alone(session => {
+    const { key, from, to } = place(session, "A");
+    session.ydoc.transact(() => { visual(session, "A").insert(to, " gap ", {}); visual(session, "A").insert(to + 5, "again", { [key]: true }); });
+    assert.equal(from > 0, true);
+    const first = give(session, "A", { status: "have" }, "derived"), second = give(session, "A", { status: "sourcing" }, "derived");
+    assert.notEqual(first, second);
+    assert.deepEqual([item(session, first)?.status, item(session, second)?.status, item(session, OLD)?.status], ["have", "sourcing", "needed"]);
+    assert.deepEqual(shown(session, "A").names, ["t:vfx:" + first, "t:vfx:" + second]);
+  });
+});
+
+test("a place that is gone, or a category named by its item, is refused without a write", () => {
+  alone(session => {
+    const before = session.document(), common = { kind: "updatePlace", name: OLD, rowId: "A", field: "visualText", fields: { status: "have" } } as const;
+    for (const change of [{ ...common, cat: "vfx", ordinal: 1 }, { ...common, cat: "prop", ordinal: 0 }, { ...common, cat: "vfx", ordinal: -1 }]) {
+      assert.equal(session.commands.changeRegistry(change).kind, "refused");
+    }
+    assert.deepEqual(session.document(), before);
+  });
+});
 
 test("derived keys: deleting the words while they get a key leaves no label", () => {
   race({}, (left, right, settle) => {
