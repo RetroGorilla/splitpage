@@ -295,6 +295,15 @@ test("cutting or deleting a mention's whole text keeps Edit tag open, so a repla
   openMentions();
   edit = editMention();
   cutAll(edit);
+  const tagged = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(tagged, "clipboardData", { value: { getData: f => (f === "text/html" ? tagSpan("cast", "Maya") + " cap" : "Maya cap") } });
+  assert.equal(edit.cell.dispatchEvent(tagged), false);
+  edit.done();
+  assert.equal(currentDocument().rows[0].visualText, tagSpan("prop", "Maya cap"), "tagged words pasted into an open tag keep only that tag");
+
+  openMentions();
+  edit = editMention();
+  cutAll(edit);
   edit.done();
   assert.equal(currentDocument().rows[0].visualText, "", "a mention still empty when the edit finishes is removed");
   assert.equal(currentDocument().productionTags[0].name, "Hat");

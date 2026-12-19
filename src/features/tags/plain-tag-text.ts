@@ -5,7 +5,7 @@ import { deleteRange, marksAt, replaceText, setMark } from "../../core/text/edit
 import { FORMAT_MARKS, namedTagId, projection } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { domToPos } from "../common/cell-dom.ts";
-import { isInsideProtectedTagOrLink } from "../common/dom.ts";
+import { isInsideTagOrLink } from "../common/dom.ts";
 import type { PlainTagPorts } from "./ports.ts";
 
 type KeywordText = () => Pick<PlainTagPorts["text"], "fromHtml" | "storedHtmlFromDom">;
@@ -77,7 +77,7 @@ export function plainTagKeywordAtCaret(cellEl: Element, text: KeywordText) {
   const node = range.startContainer as Text;
   const offset = range.startOffset;
   if (node.nodeType !== 3 || !cellEl.contains(node)) return null;
-  if (isInsideProtectedTagOrLink(node.parentElement)) return null;
+  if (isInsideTagOrLink(node.parentElement)) return null;
 
   const raw = node.data.slice(0, offset);
   const tail = KEYWORD_AT_END_RE.exec(raw);

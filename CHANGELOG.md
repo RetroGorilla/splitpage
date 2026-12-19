@@ -39,6 +39,10 @@ What changed for a person using Splitpage, newest first. The format follows
   someone else has since changed.
 
 ### Changed
+- A tag can no longer go inside or around another tag, in your own scripts or
+  shared ones. Splitpage says so and leaves the words as they were. Tagged
+  words pasted into a tag you are editing take that tag only. Nested tags
+  already in a script stay as they are.
 - **Post** now lists VFX beat by beat. Each row shows the words tagged in that
   beat as they read now, so editing them in the script updates the list. An
   effect used in three beats is three rows, each with its own status, owner,
