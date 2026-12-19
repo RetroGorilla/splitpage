@@ -6,7 +6,7 @@ import type { DocumentComment, DocumentRow, DocumentShot, DocumentTag, Validated
 
 export type ExportPerson = { id: string; name: string; [key: string]: unknown };
 
-type ExportTagMention = { rowId: string; rowIndex: number; field: string; text: string };
+type ExportTagMention = { rowId: string; rowIndex: number; field: string; text: string; cue?: true };
 
 type ExportTagEntry = {
   key: string;

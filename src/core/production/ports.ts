@@ -3,7 +3,7 @@ import type { CellDecoder } from "../text/ports.ts";
 
 export type FieldHtml = string | null | undefined;
 
-export type FieldTag = { catId: string; name: string; text: string };
+export type FieldTag = { catId: string; name: string; text: string; cue?: true };
 
 export type BrollItem = { id: string; name: string; desc: string };
 

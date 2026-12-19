@@ -50,7 +50,7 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
     close: () => { lastCtx?.closeInspector(); },
     scope: () => lastCtx?.scope ?? null
   };
-  const inspector = createTagSheetInspector(ports, nav, postItems, item => isPlaceEntry(item) && item.mentions.length > 0);
+  const inspector = createTagSheetInspector(ports, nav, postItems, isPlaceEntry);
   let inspectedAsset: string | null = null;
   const stopAssetReplacement = ports.document.onReplaced(() => { inspectedAsset = null; places.forget(); });
 

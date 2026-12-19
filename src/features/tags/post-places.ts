@@ -1,7 +1,8 @@
 import { tagPlaceWords } from "../../core/document/tags.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
-import { PLACE_CATEGORIES, isPlaceCategory, productionPlaces, trackPlaces } from "../../core/production/places.ts";
+import { PLACE_CATEGORIES, isPlacedItem, productionPlaces, trackPlaces } from "../../core/production/places.ts";
 import type { TrackedPlaces } from "../../core/production/places.ts";
+import { TAG_FIELDS } from "../../core/production/tags.ts";
 import type { TagSheetPorts, TagSheetWriters } from "./ports.ts";
 import { POST_CATEGORIES, sheetEntries } from "./sheet-table.ts";
 
@@ -13,7 +14,12 @@ export interface PostPlaces {
 }
 
 export function isPlaceEntry(item: PresentedProductionEntry): boolean {
-  return isPlaceCategory(item.cat.id);
+  return isPlacedItem(item.cat.id, item);
+}
+
+function scriptOrder(a: PresentedProductionEntry, b: PresentedProductionEntry): number {
+  const [from] = a.mentions, [to] = b.mentions;
+  return from && to ? from.rowIndex - to.rowIndex || TAG_FIELDS.indexOf(from.field) - TAG_FIELDS.indexOf(to.field) : Number(!from) - Number(!to);
 }
 
 export function createPostPlaces(ports: Pick<TagSheetPorts, "document" | "production" | "text" | "writers">): PostPlaces {
@@ -25,14 +31,14 @@ export function createPostPlaces(ports: Pick<TagSheetPorts, "document" | "produc
     const doc = ports.document.current(), source = sheetEntries(ports);
     if (read && read.doc === doc && read.source === source) return read.entries;
     const items = source.filter(item => POST_CATEGORIES.includes(item.cat.id));
-    tracked = trackPlaces(tracked, productionPlaces(doc?.rows ?? [], items.filter(isPlaceEntry), PLACE_CATEGORIES, ports.text.productionReaders));
+    tracked = trackPlaces(tracked, productionPlaces(doc?.rows ?? [], items, PLACE_CATEGORIES, ports.text.productionReaders));
     keys = new Map([...tracked.placed.map(({ id, place }) => [id, place.key] as const), ...tracked.unplaced.map(({ id, item }) => [id, item.key] as const)]);
     const placed = tracked.placed.map(({ id, place }) => ({
       ...place.item, key: id, name: place.text,
-      mentions: place.item.mentions.filter(mention => mention.rowId === place.rowId && mention.field === place.field).slice(0, 1)
+      mentions: place.item.mentions.filter(mention => mention.rowId === place.rowId && mention.field === place.field && !mention.cue).slice(0, 1)
     }));
     const unplaced = tracked.unplaced.map(({ id, item }) => ({ ...item, key: id, name: tagPlaceWords(item.name) }));
-    const made = [...placed, ...unplaced, ...items.filter(item => !isPlaceEntry(item))];
+    const made = [...placed, ...unplaced].sort(scriptOrder);
     read = { source, doc, entries: made };
     return made;
   }

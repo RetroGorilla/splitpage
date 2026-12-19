@@ -1,9 +1,11 @@
 import type * as Y from "yjs";
+import { cappedName } from "../../../core/document/text-policy.ts";
 import { isRuledTagCategory, normalizeTagName, sameTagPlaceStem, tagPlaceName } from "../../../core/document/tags.ts";
 import type { TagRenameOccurrence } from "../../../application/commands/tag-rewrites.ts";
 import { editedOccurrence, keepEditedOccurrence, renameTagCascade } from "../../../core/production/tag-rename.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
 import type { RegistryList } from "../../../core/production/tags.ts";
+import { cuesInCell } from "../../../core/text/cues.ts";
 import { explode, implode } from "../../../core/text/edits.ts";
 import type { Char } from "../../../core/text/edits.ts";
 import { namedTagId, projection, sameMarks, tagIds, tagNameOf, tagStack, withTagStack } from "../../../core/text/runs.ts";
@@ -360,8 +362,10 @@ function savedApplication(runs: readonly Run[], cat: string, name: string, at: S
 }
 
 export function countNativeTagPlaces(script: NativeEditingScript, cat: string, name: string): number {
-  return script.reader.rows().reduce((sum, row) =>
-    sum + mentionSpans(row.visual, cat, name).length + mentionSpans(row.narration, cat, name).length, 0);
+  const wanted = normalizeTagName(name);
+  const cues = (runs: readonly Run[]) => cat === "sound" ? cuesInCell(runs).filter(cue => normalizeTagName(cappedName(cue.name, 80)) === wanted).length : 0;
+  return script.reader.rows().reduce((sum, row) => sum + [row.visual, row.narration]
+    .reduce((found, runs) => found + mentionSpans(runs, cat, name).length + cues(runs), 0), 0);
 }
 
 export function planNativeTagPlace(script: NativeEditingScript, target: NativeTagPlace, taken: (name: string) => boolean):

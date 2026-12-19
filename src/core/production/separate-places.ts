@@ -1,5 +1,7 @@
+import { cappedName } from "../document/text-policy.ts";
 import { mintTagId, registryKey, tagCategoryId, tagPlaceName } from "../document/tags.ts";
 import type { DocumentTag } from "../document/validated.ts";
+import { cuesInCell } from "../text/cues.ts";
 import { explode, implode } from "../text/edits.ts";
 import type { Char } from "../text/edits.ts";
 import { namedTagId, tagIds, tagNameOf, tagStack, withTagStack } from "../text/runs.ts";
@@ -26,7 +28,8 @@ function keyOf(id: string): string | null {
 }
 
 export function mentionedTagKeys(cells: readonly (readonly Run[])[]): Set<string> {
-  return new Set(cells.flatMap(cell => tagIds(cell).flatMap(id => keyOf(id) ?? [])));
+  return new Set(cells.flatMap(cell => [...tagIds(cell).flatMap(id => keyOf(id) ?? []),
+    ...cuesInCell(cell).map(cue => registryKey("sound", cappedName(cue.name, 80)))]));
 }
 
 function keysOf(char: Char): (string | null)[] {
