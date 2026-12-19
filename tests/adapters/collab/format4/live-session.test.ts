@@ -172,8 +172,10 @@ test("anchored threads follow a split, support replies, assignment and resolutio
   written(c.removeComment({ comment, reply }));
   written(c.removeComment({ comment }));
   assert.deepEqual(s.document().comments, []);
+  assert.ok(s.document().rows.every(row => !row.audioText?.includes("cmt-anchor")));
   written(c.undo());
   assert.equal(s.document().comments[0]?.id, comment);
+  assert.ok(s.document().rows.some(row => row.audioText?.includes("cmt-anchor")));
 });
 
 test("gallery edits, Visual B-roll gap and concurrent close survive reopen without unsupported marks", t => {

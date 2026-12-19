@@ -504,8 +504,8 @@ export function changeNativeTag(script: NativeEditingScript, target: NativeTextT
     const checked = input && readTagChange(input.value.change);
     if (!checked) return refuseRecord("value");
     const { span, cat, name, words, completion, added, removed } = checked;
-    const row = script.reader.row(beat), runs = cell === "visual" ? row?.visual : row?.narration;
-    if (!runs) return refuseRecord("missing");
+    if (!script.reader.row(beat)) return refuseRecord("missing");
+    const runs = changedRow(script, beat, cell === "visual", [], "", null);
     const expected = projection(runs).slice(span.from, span.to) === words ? changeTaggedSpan(runs, span, added, completion) : null;
     const pieces = expected && changedPieces(script, { beat, cell }, span.from, span.to, removed);
     if (!expected || !pieces?.length || pieces.map(({ view, shown }) => view.text.slice(...shown)).join("") !== words) return refuseRecord("range");

@@ -1373,7 +1373,8 @@ test("a comment and its anchor, a reply, each body edit, resolve, reopen and rem
     select('[data-action="comment-menu"]').click();
     select('[data-action="delete-comment"]').click();
     select('[data-action="delete-comment"]').click();
-  }, project, () => select(".comment-card") === null, expected(null, false, []));
+  }, project, () => select(".comment-card") === null && cell("audioText").querySelector(".cmt-anchor") === null,
+  expected(null, false, [], false));
 });
 
 test("cancel discards a provisional selection and a non-author cannot edit a comment body", async t => {

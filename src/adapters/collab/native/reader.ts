@@ -12,7 +12,7 @@ import type { GalleryJoinRefusal } from "../../../core/document/gallery.ts";
 import type { DocumentShape } from "../../../core/document/validated.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import type { Run } from "../../../core/text/runs.ts";
-import { nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts } from "./inline.ts";
+import { hideRemovedNativeCommentMarks, nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts, removedNativeCommentAnchors } from "./inline.ts";
 import { NativeVisualSpans } from "./visual-spans.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { isNativeSeparatorKey, NATIVE_JOIN, SPLIT_FROM, SPLIT_SOURCE, nativeJoinOf, nativeSeparatorOf, nativeSeparatorRetained, storedNativeSeparator } from "./join-separators.ts";
@@ -464,6 +464,7 @@ export class NativeScriptReader {
   private readonly dirtyVisuals: Set<string>;
   private readonly visualLayouts = new WeakMap<Y.Text, NativeBrollCellLayout>();
   private readonly visualClaimRows = new Set<string>();
+  private removedCommentAnchors?: ReadonlySet<string>;
   private readonly anchorsByRow = new Map<string, Set<string>>();
   private readonly rowsByAnchor = new Map<string, Map<string, CommentCell>>();
   private narration = new Map<string, readonly NativeSpanPlace[]>();
@@ -537,6 +538,17 @@ export class NativeScriptReader {
       }
     });
     observe(roots.edited, events => { for (const event of events) for (const key of event.keys.keys()) this.dirtyBeats.add(key); });
+    observe(roots.comments, events => {
+      const before = this.removedCommentAnchors;
+      if (!before || !events.some(event => event.path.length === 0 || event.path.length === 1 &&
+        (event.keys.has("removed") || event.keys.has(nativeFieldKey("anchorId"))))) return;
+      const after = removedNativeCommentAnchors(roots.comments);
+      this.removedCommentAnchors = after;
+      for (const anchor of new Set([...before, ...after])) {
+        if (before.has(anchor) === after.has(anchor)) continue;
+        for (const row of this.rowsByAnchor.get(anchor)?.keys() ?? []) this.dirtyBeats.add(row);
+      }
+    });
     const invalidateTags = () => { this.registryCache = null; this.tagProjection = null; this.shotFold = undefined; };
     for (const root of [roots.people, roots.tags]) observe(root, invalidateTags);
     observe(roots.tagKeys, invalidateTags);
@@ -645,7 +657,6 @@ export class NativeScriptReader {
       }
       if (row.fields.beatArchived === true || previous?.fields.beatArchived === true) this.archiveLayout = undefined;
       this.rowCache.set(id, row);
-      if (!previous || row.audioText !== previous.audioText || row.visualText !== previous.visualText) this.indexCommentAnchors(row);
       if (!previous || JSON.stringify(previous) !== JSON.stringify(row)) {
         this.pendingGone.delete(id); this.pendingRows.add(id);
       }
@@ -1035,8 +1046,11 @@ export class NativeScriptReader {
       }
       for (const item of delta) visual.push(item);
     }
-    const narration = this.projectCell(id, audio, audioSeams, this.narrationSeamsByRow);
-    const visualRuns = this.projectCell(id, visual, visualSeams, this.visualSeamsByRow);
+    const audioRuns = this.projectCell(id, audio, audioSeams, this.narrationSeamsByRow);
+    const projectedVisual = this.projectCell(id, visual, visualSeams, this.visualSeamsByRow);
+    this.indexCommentAnchors(id, projectedVisual, audioRuns);
+    const narration = this.projectCommentMarks(audioRuns);
+    const visualRuns = this.projectCommentMarks(projectedVisual);
     const members = Object.freeze(id === this.stray ? [] : group.map(member => member.id));
     if (audioSeams) {
       const seams = Object.freeze((this.narrationSeamsByRow.get(id) ?? []).map(({ start, end }) => Object.freeze([start, end] as const)));
@@ -1047,6 +1061,11 @@ export class NativeScriptReader {
       narration: frozenRuns(narration), visual: frozenRuns(visualRuns), audioText: toHtml(narration), visualText: toHtml(visualRuns),
       fields: deepFrozen(this.rowFields(id, null))
     });
+  }
+
+  private projectCommentMarks(runs: Run[]): Run[] {
+    const removed = this.removedCommentAnchors ??= removedNativeCommentAnchors(this.roots.comments);
+    return hideRemovedNativeCommentMarks(runs, removed);
   }
 
   private projectCell(id: string, items: readonly NativeDeltaItem[], boundaries: Map<number, { member: string; glue: string }> | null,
@@ -1083,7 +1102,7 @@ export class NativeScriptReader {
     }
     if (!first?.separator || first.separator !== this.inlineJoins.get(id) || typeof first.insert !== "string" ||
         first.attributes || !items.some(item => item.beatStart === id)) return beat;
-    return deepFrozen({ ...beat, joined: { ...beat.joined, glue: first.insert }, narration: frozenRuns(nativeRunsOf(items.slice(1))) });
+    return deepFrozen({ ...beat, joined: { ...beat.joined, glue: first.insert }, narration: frozenRuns(this.projectCommentMarks(nativeRunsOf(items.slice(1)))) });
   }
 
   noticeBeat(id: string): NativeReadBeat | null {
@@ -1097,8 +1116,8 @@ export class NativeScriptReader {
     };
     return Object.freeze({
       id, row,
-      narration: single?.narration ?? frozenRuns(nativeRunsOf(this.narrationItems(this.narration.get(id) ?? EMPTY_SPANS))),
-      visual: single?.visual ?? frozenRuns(nativeRunsOf(this.visualItems(id))),
+      narration: single?.narration ?? frozenRuns(this.projectCommentMarks(nativeRunsOf(this.narrationItems(this.narration.get(id) ?? EMPTY_SPANS)))),
+      visual: single?.visual ?? frozenRuns(this.projectCommentMarks(nativeRunsOf(this.visualItems(id)))),
       fields: single?.fields ?? deepFrozen(this.beatFields(id, null, this.memberFields.get(id))),
       joined: joined ? deepFrozen(joined.visualGlue === "\n" ? { into: joined.into, glue: joined.glue } : joined) : null
     });
@@ -1378,20 +1397,19 @@ export class NativeScriptReader {
   }
 
   // why: the file reattaches an anchor to its first projected row and checks the visual cell before narration
-  private indexCommentAnchors(row: NativeReadRow): void {
-    this.dropCommentAnchors(row.id);
+  private indexCommentAnchors(id: string, visual: readonly Run[], narration: readonly Run[]): void {
+    this.dropCommentAnchors(id);
     const anchors = new Set<string>();
-    for (const [field, runs] of [["visualText", row.visual], ["audioText", row.narration]] as const) {
-      if (!row[field].includes("cmt-anchor")) continue;
+    for (const [field, runs] of [["visualText", visual], ["audioText", narration]] as const) {
       for (const run of runs) for (const anchor of run.marks.cmt ?? []) {
         if (anchors.has(anchor)) continue;
         anchors.add(anchor);
         const rows = this.rowsByAnchor.get(anchor) ?? new Map<string, CommentCell>();
-        rows.set(row.id, field);
+        rows.set(id, field);
         this.rowsByAnchor.set(anchor, rows);
       }
     }
-    if (anchors.size) this.anchorsByRow.set(row.id, anchors);
+    if (anchors.size) this.anchorsByRow.set(id, anchors);
   }
 
   commentAnchor(id: string, visibleOnly = false): { readonly rowId: string; readonly field: CommentCell } | null {
