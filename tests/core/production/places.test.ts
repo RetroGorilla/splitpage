@@ -15,8 +15,8 @@ function tag(cat: string, name: string, words: string): string {
 
 function read(rows: readonly Record<string, string>[], productionTags: readonly Record<string, string>[]) {
   const doc = migrateRows({ schema: 2, docId: "d0123456789abcdef0123456789abcdef", title: "Places", rows, comments: [], people: [], productionTags, brollShots: [] });
-  const items = deriveProductionIndex(doc, text.productionReaders).entries.filter(entry => entry.catId === "vfx");
-  return productionPlaces(doc.rows, items, ["vfx"], text.productionReaders);
+  const items = deriveProductionIndex(doc, text.productionReaders).entries.filter(entry => entry.catId === "vfx" || entry.catId === "sound");
+  return productionPlaces(doc.rows, items, ["vfx", "sound"], text.productionReaders);
 }
 
 test("a place shows the words in the script, not the name the tag was made with", () => {
@@ -43,6 +43,20 @@ test("an item with no place in the script is kept apart with its details", () =>
   const { placed, unplaced } = read([{ id: "A", audioText: "plain", visualText: "" }], [{ id: "t_l", cat: "vfx", name: "LUT grade", path: "edit/lut.cube" }]);
   assert.deepEqual(placed, []);
   assert.deepEqual(unplaced.map(item => [item.name, item.path]), [["LUT grade", "edit/lut.cube"]]);
+});
+
+test("tagged sounds are separate places, and cue lines of the same name stay one item with only their own beats", () => {
+  const cue = '<span class="audio-cue">SFX: rain</span>', rain = tag("sound", "rain", "soft rain");
+  const { placed, unplaced } = read([
+    { id: "A", audioText: cue, visualText: rain }, { id: "B", audioText: "plain", visualText: rain }, { id: "C", audioText: cue, visualText: "" }
+  ], [{ id: "t_r", cat: "sound", name: "rain", status: "have" }]);
+  assert.deepEqual(placed.map(place => [place.rowId, place.text, place.ordinal]), [["A", "soft rain", 0], ["B", "soft rain", 0]]);
+  assert.deepEqual(unplaced.map(item => [item.name, item.mentions.map(mention => mention.rowId)]), [["rain", ["A", "C"]]]);
+  assert.equal(new Set([...placed.map(place => place.key), ...unplaced.map(item => item.key)]).size, 3);
+  const listed = placeRows(unplaced.concat(placed.slice(0, 1).map(place => place.item)).slice(-1));
+  assert.deepEqual(listed.map(item => [item.name, item.mentions.map(mention => mention.rowId)]),
+    [["soft rain", ["A"]], ["rain", ["A", "C"]], ["soft rain", ["B"]]]);
+  assert.equal(shownTagName("sound", { name: "rain", mentions: unplaced[0]?.mentions ?? [] }), "rain");
 });
 
 const cell = (...labels: readonly (readonly [string, string])[]) => labels.map(([name, words]) => tag("vfx", name, words)).join(" ");

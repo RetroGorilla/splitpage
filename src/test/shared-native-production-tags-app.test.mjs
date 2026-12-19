@@ -772,7 +772,7 @@ const steps = (cat, words) => `<span class="tag-anchor" data-tag-cat="${cat}" da
 
 test("a shared Audio tag joined from two rows by Backspace, with a VFX tag inside its second piece, changes to VFX and keeps the inner tag", async t => {
   const echo = '<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="echo">Step</span>';
-  const rows = [{ id: "r1", audioText: "hear " + steps("sound", "Step "), visualText: "A" }, { id: "r2", audioText: steps("sound", echo) + " now", visualText: "B" }];
+  const rows = [{ id: "r1", audioText: "hear " + steps("gear", "Step "), visualText: "A" }, { id: "r2", audioText: steps("gear", echo) + " now", visualText: "B" }];
   const { native, peer } = await start(t, "A", { rows });
   const show = t.mock.method(notices, "show", () => {});
   const second = document.querySelector('#rows .cell-editable[data-id="r2"][data-field="audioText"]');
@@ -786,11 +786,11 @@ test("a shared Audio tag joined from two rows by Backspace, with a VFX tag insid
   cell.focus();
   setCellSelection(cell, 5, 14);
   shortcut(cell);
-  assert.deepEqual(changeShown(), { cat: "sound", name: "footstep" });
+  assert.deepEqual(changeShown(), { cat: "gear", name: "footstep" });
   pickKind("vfx");
   assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
   await exchange(native, peer);
-  assert.equal(currentDocument().rows[0].audioText, joined.replace('data-tag-cat="sound"', 'data-tag-cat="vfx"'));
+  assert.equal(currentDocument().rows[0].audioText, joined.replace('data-tag-cat="gear"', 'data-tag-cat="vfx"'));
   assert.equal(audioCell().textContent.replaceAll(String.fromCharCode(0x200b), ""), "hear Step Step now");
   assert.equal(native.commands.undo().kind, "written");
   await exchange(native, peer);
@@ -799,7 +799,7 @@ test("a shared Audio tag joined from two rows by Backspace, with a VFX tag insid
 
 for (const [to, reads] of [["vfx", "Step Step"], ["prop", "footstep"]]) {
   test(`a shared Audio tag joined from two rows by Backspace changes to ${to} as the one tag it shows, in one step`, async t => {
-    const rows = [{ id: "r1", audioText: "hear " + steps("sound", "Step "), visualText: "A" }, { id: "r2", audioText: steps("sound", "Step") + " now", visualText: "B" }];
+    const rows = [{ id: "r1", audioText: "hear " + steps("gear", "Step "), visualText: "A" }, { id: "r2", audioText: steps("gear", "Step") + " now", visualText: "B" }];
     const { native, peer } = await start(t, "A", { rows });
     const show = t.mock.method(notices, "show", () => {});
     const second = document.querySelector('#rows .cell-editable[data-id="r2"][data-field="audioText"]');
@@ -815,7 +815,7 @@ for (const [to, reads] of [["vfx", "Step Step"], ["prop", "footstep"]]) {
     cell.focus();
     setCellSelection(cell, 8);
     shortcut(cell);
-    assert.deepEqual(changeShown(), { cat: "sound", name: "footstep" });
+    assert.deepEqual(changeShown(), { cat: "gear", name: "footstep" });
     pickKind(to);
     assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
     await exchange(native, peer);
@@ -829,13 +829,13 @@ for (const [to, reads] of [["vfx", "Step Step"], ["prop", "footstep"]]) {
   });
 }
 
-test("changing a shared Music/SFX tag into Prop rewrites its words to the name on both copies, and one Undo gives them back", async t => {
-  const rain = '<span class="tag-anchor" data-tag-cat="sound" data-tag-name="rain on umbrella"><em>Rain</em></span>';
+test("changing a shared Gear tag into Prop rewrites its words to the name on both copies, and one Undo gives them back", async t => {
+  const rain = '<span class="tag-anchor" data-tag-cat="gear" data-tag-name="rain on umbrella"><em>Rain</em></span>';
   const { native, peer } = await start(t, "hear " + rain + " fall");
   const before = currentDocument().rows[0].visualText;
   select(7);
   tagButton();
-  assert.deepEqual(changeShown(), { cat: "sound", name: "rain on umbrella" });
+  assert.deepEqual(changeShown(), { cat: "gear", name: "rain on umbrella" });
   pickKind("prop");
   await exchange(native, peer);
   assert.equal(shownVisual(), "hear rain on umbrella fall");
@@ -1001,10 +1001,10 @@ for (const [entry, from, to] of [["a caret in the tag", 6, 6], ["the whole tag s
   });
 }
 
-test("in a shared script a Writer beat's Music/SFX tag changed into Prop reads the name on both copies, and greyed picks write nothing", async t => {
-  const rain = '<span class="tag-anchor" data-tag-cat="sound" data-tag-name="rain on umbrella"><em>Rain</em></span>';
+test("in a shared script a Writer beat's Gear tag changed into Prop reads the name on both copies, and greyed picks write nothing", async t => {
+  const rain = '<span class="tag-anchor" data-tag-cat="gear" data-tag-name="rain on umbrella"><em>Rain</em></span>';
   const kettle = '<span class="tag-anchor" data-tag-cat="location" data-tag-name="Maya\'s kitchen">' +
-    '<span class="tag-anchor" data-tag-cat="sound" data-tag-name="kettle whistle">kettle</span>\'s kitchen</span>';
+    '<span class="tag-anchor" data-tag-cat="gear" data-tag-name="kettle whistle">kettle</span>\'s kitchen</span>';
   const { native, peer } = await start(t, "see", { rows: [{ id: "r1", audioText: "hear " + rain + " fall", visualText: "see" },
     { id: "r2", audioText: "at " + kettle, visualText: "see" }] });
   const show = t.mock.method(notices, "show", () => {});
@@ -1016,7 +1016,7 @@ test("in a shared script a Writer beat's Music/SFX tag changed into Prop reads t
     document.getSelection().collapse(second.querySelector(".tag-anchor .tag-anchor").firstChild, 2);
     const state = native.encodeState();
     shortcut(second);
-    assert.deepEqual(changeShown(), { cat: "sound", name: "kettle whistle" });
+    assert.deepEqual(changeShown(), { cat: "gear", name: "kettle whistle" });
     const prop = document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]');
     assert.ok(prop.classList.contains("is-blocked"));
     assert.equal(prop.title, "This would change the Location around it.");
@@ -1028,7 +1028,7 @@ test("in a shared script a Writer beat's Music/SFX tag changed into Prop reads t
     beat.focus();
     setCellSelection(beat, 7);
     shortcut(beat);
-    assert.deepEqual(changeShown(), { cat: "sound", name: "rain on umbrella" });
+    assert.deepEqual(changeShown(), { cat: "gear", name: "rain on umbrella" });
     pickKind("prop");
     await exchange(native, peer);
     assert.equal(shownBeat("r1"), "hear rain on umbrella fall");
@@ -1046,7 +1046,7 @@ test("in a shared script a Writer beat's Music/SFX tag changed into Prop reads t
 });
 
 test("in a shared script a tag in a Writer beat joined from two rows changes as the one tag it shows, in one step", async t => {
-  const rows = [{ id: "r1", audioText: "hear " + steps("sound", "Step "), visualText: "A" }, { id: "r2", audioText: steps("sound", "Step") + " now", visualText: "B" }];
+  const rows = [{ id: "r1", audioText: "hear " + steps("gear", "Step "), visualText: "A" }, { id: "r2", audioText: steps("gear", "Step") + " now", visualText: "B" }];
   const { native, peer } = await start(t, "A", { rows });
   const show = t.mock.method(notices, "show", () => {});
   const second = document.querySelector('#rows .cell-editable[data-id="r2"][data-field="audioText"]');
@@ -1063,12 +1063,12 @@ test("in a shared script a tag in a Writer beat joined from two rows changes as 
     beat.focus();
     setCellSelection(beat, 12);
     shortcut(beat);
-    assert.deepEqual(changeShown(), { cat: "sound", name: "footstep" });
+    assert.deepEqual(changeShown(), { cat: "gear", name: "footstep" });
     pickKind("vfx");
     assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
     await exchange(native, peer);
-    assert.equal(currentDocument().rows[0].audioText, joined.replace('data-tag-cat="sound"', 'data-tag-cat="vfx"'));
-    assert.equal(peer.document().rows[0].audioText, joined.replace('data-tag-cat="sound"', 'data-tag-cat="vfx"'));
+    assert.equal(currentDocument().rows[0].audioText, joined.replace('data-tag-cat="gear"', 'data-tag-cat="vfx"'));
+    assert.equal(peer.document().rows[0].audioText, joined.replace('data-tag-cat="gear"', 'data-tag-cat="vfx"'));
     assert.equal(shownBeat("r1"), "hear Step Step now");
     assert.equal(native.commands.undo().kind, "written");
     await exchange(native, peer);

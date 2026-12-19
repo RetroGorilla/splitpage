@@ -25,11 +25,11 @@ localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, 
 await bootApp();
 after(closeApp);
 
-const label = (name, words) => `<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="${name}">${words}</span>`;
-const source = () => ({
+const label = (name, words, cat = "vfx") => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}">${words}</span>`;
+const source = (cat = "vfx") => ({
   schema: 2, title: "Places", paragraphsDecided: true,
-  rows: ["r1", "r2", "r3"].map(id => ({ id, audioText: "Line " + id, visualText: "a " + label("rapi", "rapid zoom") + " here" })),
-  productionTags: [{ id: "t_rapi", cat: "vfx", name: "rapi", notes: "Keep it fast" }, { id: "t_lut", cat: "vfx", name: "LUT grade" }]
+  rows: ["r1", "r2", "r3"].map(id => ({ id, audioText: "Line " + id, visualText: "a " + label("rapi", "rapid zoom", cat) + " here" })),
+  productionTags: [{ id: "t_rapi", cat, name: "rapi", notes: "Keep it fast" }, { id: "t_lut", cat, name: "LUT grade" }]
 });
 
 async function share(t) {
@@ -102,15 +102,15 @@ async function markFirst() {
   closeWorkspace();
 }
 
-for (const mode of ["solo", "shared"]) {
+for (const [mode, cat] of [["solo", "vfx"], ["shared", "vfx"], ["solo", "sound"], ["shared", "sound"]]) {
   const start = async t => {
-    openSolo(t, source());
+    openSolo(t, source(cat));
     t.after(closeWorkspace);
     if (mode === "shared") await share(t);
-    openWorkspace("post", "vfx");
+    openWorkspace("post", cat);
   };
 
-  test(`${mode}: one effect in three beats is marked done three times, and one Undo takes back one mark`, { timeout: 20000 }, async t => {
+  test(`${mode} ${cat}: one effect in three beats is marked done three times, and one Undo takes back one mark`, { timeout: 20000 }, async t => {
     await start(t);
     await shows("element", ["rapid zoom", "rapid zoom", "rapid zoom", "LUT grade"]);
     await shows("beats", ["A.1", "A.2", "A.3", "Not in script"]);
@@ -126,7 +126,7 @@ for (const mode of ["solo", "shared"]) {
     await shows("status", ["Sourcing", "Sourcing", "Needed", "Needed"]);
   });
 
-  test(`${mode}: notes typed for one beat stay with it, letter by letter, and the other beats keep theirs`, { timeout: 20000 }, async t => {
+  test(`${mode} ${cat}: notes typed for one beat stay with it, letter by letter, and the other beats keep theirs`, { timeout: 20000 }, async t => {
     await start(t);
     click(1, '[data-col="element"]');
     const box = '#workspace .tag-insp [data-field="notes"]', inspector = document.querySelector("#workspace .tag-insp");
@@ -138,7 +138,7 @@ for (const mode of ["solo", "shared"]) {
     assert.equal(currentDocument().productionTags.length, 3);
   });
 
-  test(`${mode}: marking two beats at once is one Undo, and marking every beat keeps the one item`, { timeout: 20000 }, async t => {
+  test(`${mode} ${cat}: marking two beats at once is one Undo, and marking every beat keeps the one item`, { timeout: 20000 }, async t => {
     await start(t);
     const select = [...document.querySelectorAll("#workspace .sheet-bar button")].find(button => button.textContent === "Select");
     select.click();
@@ -158,7 +158,7 @@ for (const mode of ["solo", "shared"]) {
     await shows("status", ["Needed", "Needed", "Needed", "Needed"]);
   });
 
-  test(`${mode}: removing the label from one beat leaves the words and the other beats`, { timeout: 20000 }, async t => {
+  test(`${mode} ${cat}: removing the label from one beat leaves the words and the other beats`, { timeout: 20000 }, async t => {
     await start(t);
     click(0, '[data-col="element"]');
     need('#workspace [data-act="remove"]').click();
@@ -167,13 +167,13 @@ for (const mode of ["solo", "shared"]) {
     assert.equal(currentDocument().rows[0].visualText, "a rapid zoom here");
   });
 
-  test(`${mode}: a beat with its own details opens from the side panel and shows no stored key anywhere`, { timeout: 20000 }, async t => {
+  test(`${mode} ${cat}: a beat with its own details opens from the side panel and shows no stored key anywhere`, { timeout: 20000 }, async t => {
     await start(t);
     click(1, "[data-status-key]");
     await shows("status", ["Needed", "Sourcing", "Needed", "Needed"]);
     const item = currentDocument().productionTags.find(tag => tag.name.includes(" ~"));
     assert.ok(item, "the second beat has its own item");
-    openWorkspaceInspector(tagKey("vfx", item.name));
+    openWorkspaceInspector(tagKey(cat, item.name));
     assert.match(need("#workspace .tag-insp").textContent, /A\.2/);
     closeWorkspace();
     openProductionPanel();
@@ -188,13 +188,13 @@ for (const mode of ["solo", "shared"]) {
     }
   });
 
-  test(`${mode}: a pasted copy of an effect under way starts as Needed with its notes, and Undo removes it`, { timeout: 20000 }, async t => {
+  test(`${mode} ${cat}: a pasted copy of an effect under way starts as Needed with its notes, and Undo removes it`, { timeout: 20000 }, async t => {
     await start(t);
     await markFirst();
     const before = currentDocument().rows[1].visualText;
     const data = transfer(selectWords("r1", 2, 12), "copy", new Map());
     transfer(selectWords("r2", 17), "paste", data);
-    openWorkspace("post", "vfx");
+    openWorkspace("post", cat);
     await shows("element", ["rapid zoom", "rapid zoom", "rapid zoom", "rapid zoom", "LUT grade"]);
     await shows("beats", ["A.1", "A.2", "A.2", "A.3", "Not in script"]);
     await shows("status", ["Sourcing", "Needed", "Needed", "Needed", "Needed"]);
@@ -208,35 +208,35 @@ for (const mode of ["solo", "shared"]) {
     assert.equal(currentDocument().rows[1].visualText, before);
   });
 
-  test(`${mode}: a copy pasted right against its original is its own Needed row`, { timeout: 20000 }, async t => {
+  test(`${mode} ${cat}: a copy pasted right against its original is its own Needed row`, { timeout: 20000 }, async t => {
     await start(t);
     await markFirst();
     const data = transfer(selectWords("r1", 2, 12), "copy", new Map());
     transfer(selectWords("r1", 12), "paste", data);
-    openWorkspace("post", "vfx");
+    openWorkspace("post", cat);
     await shows("element", ["rapid zoom", "rapid zoom", "rapid zoom", "rapid zoom", "LUT grade"]);
     await shows("status", ["Sourcing", "Needed", "Needed", "Needed", "Needed"]);
   });
 
-  test(`${mode}: an effect cut from one beat and pasted into another keeps its status`, { timeout: 20000 }, async t => {
+  test(`${mode} ${cat}: an effect cut from one beat and pasted into another keeps its status`, { timeout: 20000 }, async t => {
     await start(t);
     await markFirst();
     const data = transfer(selectWords("r1", 2, 12), "cut", new Map());
     transfer(selectWords("r2", 17), "paste", data);
     transfer(selectWords("r3", 17), "paste", data);
-    openWorkspace("post", "vfx");
+    openWorkspace("post", cat);
     await shows("beats", ["A.2", "A.2", "A.3", "A.3", "Not in script"]);
     await shows("status", ["Needed", "Sourcing", "Needed", "Needed", "Needed"]);
   });
 
-  test(`${mode}: a pasted copy of a beat starts its effect as Needed, and the copied beat keeps its status`, { timeout: 20000 }, async t => {
+  test(`${mode} ${cat}: a pasted copy of a beat starts its effect as Needed, and the copied beat keeps its status`, { timeout: 20000 }, async t => {
     await start(t);
     await markFirst();
     const payload = buildBeatPayload(currentDocument(), ["r1"], {});
     transfer(selectWords("r3", 0), "paste", new Map([[BEATS_MIME, payload.json], ["text/html", payload.html], ["text/plain", payload.text]]));
     assert.equal(currentDocument().rows.length, 4);
     const copied = currentDocument().rows.findIndex(row => !["r1", "r2", "r3"].includes(row.id));
-    openWorkspace("post", "vfx");
+    openWorkspace("post", cat);
     await shows("beats", ["A.1", "A.2", "A.3", "A.4", "Not in script"]);
     await shows("status", ["Sourcing", "Needed", "Needed", "Needed", "Needed"]);
     await shows("notes", ["Keep it fast", "Keep it fast", "Keep it fast", "Keep it fast", ""]);
@@ -244,7 +244,7 @@ for (const mode of ["solo", "shared"]) {
     await shows("status", ["Sourcing", "Needed", "Needed", "Needed", "Needed"].with(copied, "Sourcing"));
   });
 
-  test(`${mode}: new words tagged with an effect already under way start as Needed`, { timeout: 20000 }, async t => {
+  test(`${mode} ${cat}: new words tagged with an effect already under way start as Needed`, { timeout: 20000 }, async t => {
     await start(t);
     for (const row of [0, 1, 2]) click(row, "[data-status-key]");
     await shows("status", ["Sourcing", "Sourcing", "Sourcing", "Needed"]);
@@ -257,13 +257,13 @@ for (const mode of ["solo", "shared"]) {
     assert.match(need(".tag-field .tag-field-row.is-on").textContent, /rapi/);
     input.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" }));
     assert.equal(document.querySelector(".tag-field"), null);
-    openWorkspace("post", "vfx");
+    openWorkspace("post", cat);
     await shows("element", ["rapid zoom", "rapid zoom", "here", "rapid zoom", "LUT grade"]);
     await shows("status", ["Sourcing", "Sourcing", "Needed", "Sourcing", "Needed"]);
     await shows("notes", ["Keep it fast", "Keep it fast", "Keep it fast", "Keep it fast", ""]);
   });
 
-  test(`${mode}: editing the tagged words in the script changes that row and keeps its status`, { timeout: 20000 }, async t => {
+  test(`${mode} ${cat}: editing the tagged words in the script changes that row and keeps its status`, { timeout: 20000 }, async t => {
     await start(t);
     click(0, "[data-status-key]");
     await shows("status", ["Sourcing", "Needed", "Needed", "Needed"]);
@@ -272,9 +272,32 @@ for (const mode of ["solo", "shared"]) {
     const occurrence = {
       rowId: "r1", field: "visualText", ordinal: 0, original, before: fromHtml("rapid zoom"), edited: fromHtml("rapid-fire zoom")
     };
-    assert.equal(nativeEditorRecords().registry.keepTagOccurrence({ cat: "vfx", name }, occurrence).changed, true);
+    assert.equal(nativeEditorRecords().registry.keepTagOccurrence({ cat, name }, occurrence).changed, true);
     await shows("element", ["rapid-fire zoom", "rapid zoom", "rapid zoom", "LUT grade"]);
     await shows("status", ["Sourcing", "Needed", "Needed", "Needed"]);
+  });
+}
+
+for (const mode of ["solo", "shared"]) {
+  test(`${mode}: a sound cue line stays one row per item, and marking tagged words of the same name leaves it alone`, { timeout: 20000 }, async t => {
+    const doc = source("sound"), cue = '<span class="audio-cue">SFX: rapi</span>';
+    for (const row of doc.rows.slice(0, 2)) Object.assign(row, { audioText: cue, visualText: "" });
+    openSolo(t, doc);
+    t.after(closeWorkspace);
+    if (mode === "shared") await share(t);
+    openWorkspace("post", "sound");
+    await shows("element", ["rapi", "rapid zoom", "LUT grade"]);
+    await shows("beats", ["A.1, A.2", "A.3", "Not in script"]);
+    click(1, "[data-status-key]");
+    await shows("status", ["Needed", "Sourcing", "Needed"]);
+    click(0, "[data-status-key]");
+    click(0, "[data-status-key]");
+    await shows("status", ["Have it", "Sourcing", "Needed"]);
+    assert.equal(currentDocument().rows[0].audioText, cue);
+    undo();
+    undo();
+    undo();
+    await shows("status", ["Needed", "Needed", "Needed"]);
   });
 }
 

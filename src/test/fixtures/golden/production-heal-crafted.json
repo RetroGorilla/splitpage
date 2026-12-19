@@ -207,7 +207,8 @@
           "rowId": "r2",
           "rowIndex": 1,
           "field": "audioText",
-          "text": "SFX: whistle"
+          "text": "SFX: whistle",
+          "cue": true
         },
         {
           "rowId": "r3",
@@ -554,7 +555,8 @@
           "rowId": "r2",
           "rowIndex": 1,
           "field": "audioText",
-          "text": "SFX: whistle"
+          "text": "SFX: whistle",
+          "cue": true
         },
         {
           "rowId": "r3",

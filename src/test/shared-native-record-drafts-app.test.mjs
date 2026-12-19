@@ -549,8 +549,8 @@ test("tag notes follow the record ID through a peer rename and reuse of the orig
     [id, "For the original mug", replacement.created, ""]);
 });
 
-test("an inline-tag rename refusal preserves the draft and selection through redraw", async t => {
-  const visualText = '<span class="tag-anchor" data-tag-cat="sound" data-tag-name="Rain" contenteditable="false">Rain</span>';
+test("a sound cue rename refusal preserves the draft and selection through redraw", async t => {
+  const visualText = '<span class="audio-cue">SFX: Rain</span>';
   const show = await enter(t, { rows: [{ id: "r1", audioText: "One", visualText }], productionTags: [{ cat: "sound", name: "Rain" }] });
   openTags();
   expandTag("sound rain");

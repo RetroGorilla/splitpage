@@ -911,7 +911,8 @@ test("solo Format 4 pastes a nested beat with both records and their owner from 
   assert.equal(doc.rows.at(-1).audioText, nested);
   assert.deepEqual(doc.people.at(-1), other.people[0]);
   const metadata = records => records.map(({ cat, name, status, notes, owner }) => ({ cat, name, status, notes, owner }));
-  assert.deepEqual(metadata(doc.productionTags.slice(-2)), metadata(other.productionTags));
+  assert.deepEqual(metadata(doc.productionTags.slice(-2)),
+    metadata(other.productionTags.map(tag => tag.cat === "sound" ? { ...tag, status: "needed" } : tag)), "a pasted sound starts as Needed");
   assert.equal(sharedUndoRoute().actions.undo().ok, true);
   assert.deepEqual(shape(), before);
 });

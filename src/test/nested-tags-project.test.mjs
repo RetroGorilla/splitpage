@@ -84,7 +84,8 @@ test("copies and cuts retain nested HTML; scene clipboard carries both records, 
   insertBeats(pasted, { state: currentDocument(), afterRowId: "target" });
   assert.equal(currentDocument().rows[1].visualText, nested);
   const metadata = records => records.map(t => [t.cat, t.name, t.status, t.notes, t.owner]);
-  assert.deepEqual(metadata(currentDocument().productionTags), metadata(doc.productionTags));
+  assert.deepEqual(metadata(currentDocument().productionTags),
+    metadata(doc.productionTags.map(tag => tag.cat === "sound" ? { ...tag, status: "needed" } : tag)), "a pasted sound starts as Needed");
   assert.equal(new Set(currentDocument().productionTags.map(t => t.id)).size, 2);
   assert.deepEqual(currentDocument().people, doc.people);
 });
