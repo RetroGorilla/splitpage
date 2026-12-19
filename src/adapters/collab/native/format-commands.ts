@@ -6,7 +6,7 @@ import { toHtml } from "../../../core/text/html.ts";
 import { isTagPlaceName, tagCategoryId } from "../../../core/document/tags.ts";
 import type { TagCategoryId } from "../../../core/document/tags.ts";
 import { changeTaggedSpan } from "../../../core/production/tag-word.ts";
-import { nativeCellView, nativeItemLength, nativeMarkName, nativeRangeUnits, nativeRunsOf, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import { nativeCellView, nativeItemLength, nativeMarkKeys, nativeRangeUnits, nativeRunsOf, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem, NativeRangeUnits } from "./inline.ts";
 import { nativePlaceTagName, planNativeProductionTag, writeNativeTagEntries, writeNativeTagRecord } from "./registry-commands.ts";
 import { copyArgument, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
@@ -109,7 +109,7 @@ function checkedChange(change: NativeMarkChange): CheckedChange | null {
 }
 
 function seenApplications(keys: ReadonlySet<string>, name: string): string[] {
-  return [...keys].filter(key => nativeMarkName(key) === name).sort();
+  return nativeMarkKeys(keys, shown => shown === name);
 }
 
 // why: design section 2: plain kinds, comments and links write one plain key; a tag writes a fresh application key and

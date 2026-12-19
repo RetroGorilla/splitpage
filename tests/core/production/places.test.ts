@@ -102,3 +102,33 @@ test("a list by place and the Post places agree on every key", () => {
   const items = [...new Map(places.map(place => [place.item.key, place.item])).values()];
   assert.deepEqual(placeRows(items).map(row => row.key).sort(), places.map(place => place.key).sort());
 });
+
+test("effects with the same words that swap places keep their own row ids, with their own items or as repeats of one", () => {
+  const [before = [], swapped] = follow(
+    { A: cell(["zoom ~abcdefgh1", "zoom"], ["zoom ~abcdefgh2", "zoom"]) },
+    { A: cell(["zoom ~abcdefgh2", "zoom"], ["zoom ~abcdefgh1", "zoom"]) });
+  assert.deepEqual(swapped, [...before].reverse());
+  const [first = [], moved] = follow({ A: cell(["zoom", "one"], ["zoom", "two"]) }, { A: cell(["zoom", "two"], ["zoom", "one"]) });
+  assert.deepEqual(moved, [...first].reverse());
+});
+
+test("a row follows the Undo of its own item, and not another effect that took its words", () => {
+  const own = { A: cell(["zoom ~abcdefgh1", "zoom"], ["zoom", "zoom"]) }, shared = { A: cell(["zoom", "zoom"], ["zoom", "zoom"]) };
+  const [first, undone] = follow(own, shared);
+  assert.deepEqual(undone, first);
+  const [old = [], replaced = []] = follow({ A: cell(["zoom", "zoom"]) }, { A: cell(["flare", "zoom"]) });
+  assert.equal(old.includes(replaced[0] ?? ""), false);
+});
+
+test("a repeat's key changes when the repeats beside it change, so a held edit cannot land on another one", () => {
+  const keys = (...labels: readonly (readonly [string, string])[]) => script({ A: cell(...labels) }).placed.map(place => place.key);
+  const three = keys(["zoom", "one"], ["zoom", "two"], ["zoom", "three"]), two = keys(["zoom", "two"], ["zoom", "three"]);
+  assert.equal(two.some(key => three.includes(key)), false);
+});
+
+test("a tag on spaces alone shows its item's words, never its stored key", () => {
+  const { placed } = read([{ id: "A", audioText: "", visualText: "a" + tag("vfx", "zoom ~abcdefgh1", " ") + "b" }],
+    [{ id: "t_a", cat: "vfx", name: "zoom ~abcdefgh1" }]);
+  assert.deepEqual(placed.map(place => place.text), ["zoom"]);
+  assert.deepEqual(placeRows(placed.map(place => place.item)).map(row => row.name), ["zoom"]);
+});

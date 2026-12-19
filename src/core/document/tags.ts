@@ -125,8 +125,16 @@ export function isTagPlaceName(name: string): boolean {
   return PLACE_SUFFIX_RE.test(name);
 }
 
+function placeStem(name: string): string {
+  return Array.from(tagPlaceWords(name)).slice(0, PLACE_WORDS_MAX).join("").trimEnd();
+}
+
+export function sameTagPlaceStem(a: string, b: string): boolean {
+  return normalizeTagName(placeStem(a)) === normalizeTagName(placeStem(b));
+}
+
 export function tagPlaceName(cat: string, name: string, seed: string): string {
-  return Array.from(tagPlaceWords(name)).slice(0, PLACE_WORDS_MAX).join("").trimEnd() + " ~" + mintTagId(cat, seed).slice(2);
+  return placeStem(name) + " ~" + mintTagId(cat, seed).slice(2);
 }
 
 export function ensureTagIds<T extends TagRecord | null | undefined>(registry: T[] | null | undefined): T[] | null | undefined {

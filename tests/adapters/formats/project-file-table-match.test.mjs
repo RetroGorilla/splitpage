@@ -699,3 +699,28 @@ test("editing a saved table's cell keeps each beat's own effect on its words", {
   assert.deepEqual(doc.rows.map(row => /data-tag-name="([^"]+)"/.exec(row.visualText)?.[1]), names);
   assert.ok(doc.rows.every(row => row.visualText.startsWith("Open on ")));
 });
+
+async function editedEffects(cells, change) {
+  const label = (name, words) => `<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="${name}">${words}</span>`;
+  const names = [...new Set(cells.flatMap(cell => cell.flatMap(part => typeof part === "string" ? [] : [part[0]])))];
+  const source = migrateRows({ schema: 2, title: "Effects",
+    rows: cells.map((cell, at) => ({ id: "r" + at, audioText: "Line " + at, status: "todo", visualText: cell.map(part => typeof part === "string" ? part : label(...part)).join("") })),
+    productionTags: names.map((name, at) => ({ id: "t_" + at, cat: "vfx", name, status: "have", notes: "note " + at })) });
+  const parts = splitTableDoc(buildMarkdownProject(exportDocumentOf(source)));
+  const restored = await applyMarkdownProject(parseMarkdownProject(joinTableDoc(parts, change(parts.rows))), {}, acceptTableServices());
+  return restored.rows.map(row => [...row.visualText.matchAll(/data-tag-name="([^"]+)"[^>]*>([^<]*)</g)].map(found => [found[1], found[2]]));
+}
+
+test("editing table cells keeps each effect on its own beat and words, and tags no other mention of them", async () => {
+  const first = ["rapi ~abcdefgh1", "rapid zoom"], second = ["rapi ~abcdefgh2", "rapid zoom"];
+  const reopen = rows => rows.map(row => row.replace("Start", "Open on"));
+  assert.deepEqual(await editedEffects([["Start ", first], ["Start rapi"], ["Start ", second]], reopen), [[first], [], [second]]);
+  assert.deepEqual(await editedEffects([["Start rapid zoom, ", first, " and ", second]], reopen), [[first, second]]);
+  assert.deepEqual(await editedEffects([["Start ", first], ["Start rapid zoom"]], reopen), [[first], []]);
+});
+
+test("an effect whose words left its table cell follows them to the one cell that gained them", async () => {
+  const zoom = ["rapi ~abcdefgh1", "rapid zoom"];
+  const move = rows => [rows[0].replace("rapid zoom", "still"), rows[1].replace("Wide", "Wide rapid zoom"), rows[2]];
+  assert.deepEqual(await editedEffects([["Start ", zoom], ["Wide"], ["Plain rapid zoom"]], move), [[], [zoom], []]);
+});

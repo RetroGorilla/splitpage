@@ -7,8 +7,11 @@ import { cloneState } from "../../core/document/clone.ts";
 import { normalizeDocumentTitle } from "../../core/document/file-title.ts";
 import { docIdEmbeddedIn } from "../../core/document/ids.ts";
 import { canonicalSourceJson } from "../../core/document/load-ids.ts";
-import { tagPlaceWords } from "../../core/document/tags.ts";
-import { escapeHtml, legacyMdToHtml, safeImageSrc } from "../../core/document/text-policy.ts";
+import { registryKey } from "../../core/document/tags.ts";
+import { isPlaceCategory } from "../../core/production/places.ts";
+import { placesInCell, wordSpans } from "../../core/production/separate-places.ts";
+import { exportServices } from "../../application/export/services.ts";
+import { legacyMdToHtml, safeImageSrc } from "../../core/document/text-policy.ts";
 import { isDocumentObject } from "../../core/migrate.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { inlineStateImages, internDataUrl, missingInlineImages, queuePersist, rowImageDataUrl } from "../storage/02c-blobs.ts";
@@ -142,20 +145,50 @@ function markdownHeadingTitle(text: string): string | null {
   return heading ? (heading[1] ?? "").trim() : null;
 }
 
+function cellRuns(html: string) {
+  return exportServices().cellOf(html);
+}
+
+// why: several beats' effects can share their words, so a cell takes back only the effects it already had
 function markdownCellToHtml(s: ValidatedDocument, md: unknown, was: string, services: ProjectFileServices): string {
   let html = services.sanitizeHtml(legacyMdToHtml(String(md == null ? "" : md).replace(/\u00A0/g, " ")));
-  const names = (s.productionTags || []).map(function (t) {
-    const tag = t as DocumentTag, name = String(tag.name || "").trim(), words = tagPlaceWords(name);
-    return { cat: tag.cat, name, words, held: was.includes('data-tag-name="' + escapeHtml(name) + '"') };
+  const names: { readonly cat: string; readonly name: string; readonly words: string; readonly turn?: number }[] = (s.productionTags || []).flatMap(function (t) {
+    const tag = t as DocumentTag, name = String(tag.name || "").trim();
+    return name && !isPlaceCategory(tag.cat) ? [{ cat: tag.cat, name, words: name }] : [];
   });
-  // why: several beats' effects can share their words, so a cell keeps the one it already had
-  names.sort(function (a, b) { return b.words.length - a.words.length || Number(b.held) - Number(a.held); });
-  names.forEach(function ({ cat, name, words }) {
-    if (!name) return;
-    const res = services.tagFieldOccurrences(html, words, cat, name, false);
+  names.push(...placesInCell(cellRuns(was)));
+  names.sort(function (a, b) { return b.words.length - a.words.length; });
+  names.forEach(function ({ cat, name, words, turn }) {
+    const spans = turn === undefined ? [] : wordSpans(cellRuns(html), words), within = turn === undefined ? undefined : spans[turn] ?? spans.at(-1);
+    if (turn !== undefined && !within) return;
+    const res = services.tagFieldOccurrences(html, words, cat, name, false, within);
     if (res.hits) html = res.html;
   });
   return services.sanitizeHtml(html);
+}
+
+interface EditedCell {
+  readonly row: DocumentRow;
+  readonly field: "visualText" | "audioText";
+  readonly was: string;
+}
+
+// why: an effect whose words left its cell follows them only into the one edited cell that gained those words
+function placeMovedEffects(left: readonly string[], edited: readonly EditedCell[], services: ProjectFileServices): void {
+  const now = (cell: EditedCell) => cellRuns(cell.row[cell.field] ?? "");
+  const kept = new Set(edited.flatMap(cell => placesInCell(now(cell)).map(({ cat, name }) => registryKey(cat, name))));
+  const homeless = [...left, ...edited.map(cell => cell.was)].flatMap(html => placesInCell(cellRuns(html)))
+    .filter(({ cat, name }) => !kept.has(registryKey(cat, name)));
+  for (const { cat, name, words } of homeless) {
+    const [cell, other] = edited.filter(cell => wordSpans(now(cell), words).length > wordSpans(cellRuns(cell.was), words).length);
+    if (!cell || other) continue;
+    for (const span of wordSpans(now(cell), words)) {
+      const res = services.tagFieldOccurrences(cell.row[cell.field] ?? "", words, cat, name, false, span);
+      if (!res.hits) continue;
+      cell.row[cell.field] = services.sanitizeHtml(res.html);
+      break;
+    }
+  }
 }
 
 function markdownAudioCellToHtml(s: ValidatedDocument, md: unknown, was: string, services: ProjectFileServices): string {
@@ -328,20 +361,25 @@ function rowsFromMarkdownTable(s: ValidatedDocument, table: readonly MarkdownTab
     return { row: row, index: index, was: mdBeatCellSource(row, index), model: null };
   });
   const tableEntries: TableRowComparison[] = table.map(tableRowComparison);
-  const matchedOld = matchMarkdownTableRows(oldEntries, tableEntries);
-  return table.map(function (cells, i) {
+  const matchedOld = matchMarkdownTableRows(oldEntries, tableEntries), edited: EditedCell[] = [];
+  const left = s.rows.flatMap((row, index) => matchedOld.includes(index) ? [] : [row.visualText ?? "", row.audioText ?? ""]);
+  const rows = table.map(function (cells, i) {
     const oldIndex = matchedOld[i] ?? -1;
     const oldEntry = oldIndex >= 0 ? (oldEntries[oldIndex] ?? null) : null;
     const row: DocumentRow = oldEntry ? oldEntry.row : { id: "", status: "todo", imageRef: null, updatedAt: "", updatedBy: null };
     const edits: CellEdits = oldEntry ? comparedCellEdits(oldEntry, tableEntries[i] as TableRowComparison) : { visual: true, audio: true };
     if (edits.visual) {
+      edited.push({ row, field: "visualText", was: row.visualText ?? "" });
       applyMarkdownVisualCell(s, row, cells.visualText, services);
     }
     if (edits.audio) {
+      edited.push({ row, field: "audioText", was: row.audioText ?? "" });
       row.audioText = markdownAudioCellToHtml(s, cells.audioText, row.audioText ?? "", services);
     }
     return row;
   });
+  placeMovedEffects(left, edited, services);
+  return rows;
 }
 
 export async function applyMarkdownProject(proj: MarkdownProject, opts?: ProjectFileOptions | null, services: ProjectFileServices = projectFileServices()): Promise<ValidatedDocument> {

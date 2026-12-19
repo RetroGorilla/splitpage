@@ -6,6 +6,7 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { fromHtml } from "../bootstrap/richtext.ts";
 import { currentCapabilities, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { enterSharedSession, leaveRunningSharedSession, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
+import { createNativeEditorRecords } from "../bootstrap/wiring/native-shared-records.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
@@ -136,7 +137,7 @@ for (const mode of ["solo", "shared"]) {
     assert.equal(currentDocument().productionTags.length, 3);
   });
 
-  test(`${mode}: marking two beats at once is one Undo, and marking every beat keeps the one item`, { timeout: 20000 }, async t => {
+  test(`${mode}: marking two beats at once is one Undo, and marking every beat marks each one`, { timeout: 20000 }, async t => {
     await start(t);
     const select = [...document.querySelectorAll("#workspace .sheet-bar button")].find(button => button.textContent === "Select");
     select.click();
@@ -150,7 +151,9 @@ for (const mode of ["solo", "shared"]) {
     click(1, "[data-select-key]");
     need('#workspace [data-bulk="have"]').click();
     await shows("status", ["Have it", "Have it", "Have it", "Needed"]);
-    assert.equal(currentDocument().productionTags.length, 2);
+    await shows("notes", ["Keep it fast", "Keep it fast", "Keep it fast", ""]);
+    undo();
+    await shows("status", ["Needed", "Needed", "Needed", "Needed"]);
   });
 
   test(`${mode}: removing the label from one beat leaves the words and the other beats`, { timeout: 20000 }, async t => {
@@ -201,6 +204,16 @@ for (const mode of ["solo", "shared"]) {
     await shows("beats", ["A.1", "A.2", "A.3", "Not in script"]);
     await shows("status", ["Sourcing", "Needed", "Needed", "Needed"]);
     assert.equal(currentDocument().rows[1].visualText, before);
+  });
+
+  test(`${mode}: a copy pasted right against its original is its own Needed row`, { timeout: 20000 }, async t => {
+    await start(t);
+    await markFirst();
+    const data = transfer(selectWords("r1", 2, 12), "copy", new Map());
+    transfer(selectWords("r1", 12), "paste", data);
+    openWorkspace("post", "vfx");
+    await shows("element", ["rapid zoom", "rapid zoom", "rapid zoom", "rapid zoom", "LUT grade"]);
+    await shows("status", ["Sourcing", "Needed", "Needed", "Needed", "Needed"]);
   });
 
   test(`${mode}: an effect cut from one beat and pasted into another keeps its status`, { timeout: 20000 }, async t => {
@@ -262,3 +275,37 @@ for (const mode of ["solo", "shared"]) {
     await shows("status", ["Sourcing", "Needed", "Needed", "Needed"]);
   });
 }
+
+test("a beat pasted from another script brings its effect's own details beside one of the same name", { timeout: 20000 }, t => {
+  const script = (owner, notes, path) => {
+    const doc = source();
+    doc.people = [{ id: "p_" + notes, name: owner }];
+    Object.assign(doc.productionTags[0], { owner: "p_" + notes, notes, path, status: "have" });
+    return doc;
+  };
+  openSolo(t, script("Ann", "theirs", "theirs.mov"));
+  const payload = buildBeatPayload(currentDocument(), ["r1"], {});
+  openSolo(t, script("Ben", "ours", "ours.mov"));
+  transfer(selectWords("r3", 0), "paste", new Map([[BEATS_MIME, payload.json], ["text/html", payload.html], ["text/plain", payload.text]]));
+  const doc = currentDocument(), copied = doc.rows.find(row => !["r1", "r2", "r3"].includes(row.id));
+  const name = /data-tag-name="([^"]+)"/.exec(copied.visualText)[1], item = doc.productionTags.find(tag => tag.name === name);
+  assert.deepEqual([item.status, item.notes, item.path, doc.people.find(person => person.id === item.owner)?.name], ["needed", "theirs", "theirs.mov", "Ann"]);
+  assert.deepEqual(doc.productionTags.filter(tag => tag.name === "rapi").map(tag => [tag.notes, tag.status]), [["ours", "have"]]);
+});
+
+test("a change made from a row that another person has since moved is refused, not given to the effect now there", t => {
+  const doc = source();
+  doc.rows[0].visualText = label("rapi", "rapid zoom") + " plus " + label("flare", "lens flare");
+  openSolo(t, doc);
+  const live = structuredClone(currentDocument()), changes = [], refused = [];
+  const native = { isClosingOrClosed: () => false, document: () => live, commands: { changeRegistry: change => { changes.push(change); return { kind: "written" }; } } };
+  const { registry } = createNativeEditorRecords(native, () => ({ admit: () => null, refuse: reason => refused.push(reason) }), "Ann", () => 0, assert.fail);
+  const change = () => registry.updatePlaces([{ cat: "vfx", name: "rapi", rowId: "r1", field: "visualText", ordinal: 0 }], [], { path: "rapi.mov" });
+  change();
+  live.rows[0].visualText = label("flare", "lens flare") + " plus " + label("rapi", "rapid zoom");
+  change();
+  live.rows[0].visualText = label("rapi ~abcdefgh1", "rapid zoom") + " plus " + label("flare", "lens flare");
+  change();
+  assert.deepEqual(changes.map(({ places }) => places[0].name), ["rapi", "rapi ~abcdefgh1"]);
+  assert.deepEqual(refused, ["missing"]);
+});

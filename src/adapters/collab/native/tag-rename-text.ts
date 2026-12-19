@@ -1,5 +1,5 @@
 import type * as Y from "yjs";
-import { isRuledTagCategory, normalizeTagName, tagPlaceName } from "../../../core/document/tags.ts";
+import { isRuledTagCategory, normalizeTagName, sameTagPlaceStem, tagPlaceName } from "../../../core/document/tags.ts";
 import type { TagRenameOccurrence } from "../../../application/commands/tag-rewrites.ts";
 import { editedOccurrence, keepEditedOccurrence, renameTagCascade } from "../../../core/production/tag-rename.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
@@ -8,7 +8,7 @@ import { explode, implode } from "../../../core/text/edits.ts";
 import type { Char } from "../../../core/text/edits.ts";
 import { namedTagId, projection, sameMarks, tagIds, tagNameOf, tagStack, withTagStack } from "../../../core/text/runs.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
-import { nativeCellView, nativeItemLength, nativeLeftAt, nativeMarkName, nativeRangeUnits, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import { nativeCellView, nativeItemLength, nativeLeftAt, nativeMarkKeys, nativeMarkName, nativeRangeUnits, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
 import type { NativeEditingScript } from "./script.ts";
 import { nativeJoinOf, retainNativeSeparator } from "./join-separators.ts";
@@ -199,7 +199,7 @@ function relabel(doc: Y.Doc, place: Place, from: number, before: readonly Char[]
   }
   return () => {
     for (const id of dropped) for (const s of stretches(stacks.length, k => stacks[k]?.[0].includes(id) === true && !stacks[k]?.[1].includes(id))) {
-      const keys = [...nativeRangeUnits(place.items, local + s.from, local + s.to, null, {}).keys].filter(key => nativeMarkName(key) === "t:" + id);
+      const keys = nativeMarkKeys(nativeRangeUnits(place.items, local + s.from, local + s.to, null, {}).keys, name => name === "t:" + id);
       if (keys.length) place.text.format(from + s.from, s.to - s.from, Object.fromEntries(keys.map(key => [key, null])));
     }
     // why: on the same letters a later application reads as the outer, so every label on exactly the new label's
@@ -350,6 +350,15 @@ function placeKeyName(target: NativeTagPlace, application: string, taken: (name:
   }
 }
 
+// why: two copies of a saved file give one label different applications, so there its position in the cell names it
+function savedApplication(runs: readonly Run[], cat: string, name: string, at: Span): string {
+  const alike = [...new Set(tagIds(runs))].flatMap(id => {
+    const tag = tagNameOf(id);
+    return tag?.cat === cat && sameTagPlaceStem(tag.name, name) ? mentionSpans(runs, cat, tag.name) : [];
+  });
+  return normalizeTagName(name) + " " + String(alike.filter(span => span.from < at.from).length);
+}
+
 export function countNativeTagPlaces(script: NativeEditingScript, cat: string, name: string): number {
   return script.reader.rows().reduce((sum, row) =>
     sum + mentionSpans(row.visual, cat, name).length + mentionSpans(row.narration, cat, name).length, 0);
@@ -361,14 +370,19 @@ export function planNativeTagPlace(script: NativeEditingScript, target: NativeTa
   const field = rowField(script, rowId, visual, false), span = field && mentionSpans(field.runs, cat, name)[ordinal];
   if (!field || !span) return "range";
   const pieces: { readonly place: Place; readonly key: string; readonly mark: string; readonly from: number; readonly length: number }[] = [];
+  const wanted = (mark: string) => {
+    const tag = tagNameOf(mark.slice(2));
+    return tag?.cat === cat && normalizeTagName(tag.name) === normalizeTagName(name);
+  };
   for (const place of field.places) {
     const from = Math.max(span.from, place.offset), to = Math.min(span.to, place.offset + place.view.length);
     if (from >= to) continue;
     const at = placed(place, { from, to });
     if (!at) return "range";
+    const held = new Set(nativeMarkKeys(nativeRangeUnits(place.items, at.from - place.start, at.until - place.start, null, {}).keys, wanted));
     for (const [key, extent] of keyExtents(place.items)) {
-      const mark = nativeMarkName(key), tag = tagNameOf(mark.slice(2));
-      if (tag?.cat !== cat || normalizeTagName(tag.name) !== normalizeTagName(name)) continue;
+      if (!held.has(key)) continue;
+      const mark = nativeMarkName(key);
       for (const part of extent.parts) {
         const start = Math.max(at.from, place.start + part.from), end = Math.min(at.until, place.start + part.to);
         if (start < end) pieces.push({ place, key, mark, from: start, length: end - start });
@@ -378,7 +392,8 @@ export function planNativeTagPlace(script: NativeEditingScript, target: NativeTa
   // why: both copies of a script hold the same application, so two writers splitting one repeat derive the same key
   const application = pieces.map(({ key, mark }) => key.slice(mark.length)).sort()[0];
   if (application === undefined) return "range";
-  const next = placeKeyName(target, application, taken), id = namedTagId(cat, next);
+  const saved = "strandCells" in script && script.standalone;
+  const next = placeKeyName(target, saved ? savedApplication(field.runs, cat, name, span) : application, taken), id = namedTagId(cat, next);
   return {
     name: next,
     rekey: pieces.map(({ place, key, mark, from, length }) => () => {

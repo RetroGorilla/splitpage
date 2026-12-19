@@ -17,6 +17,7 @@ import type { ReportPort } from "../../application/session/ports.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { PATH_MAX, cappedName, cappedText, plainText } from "../../core/document/text-policy.ts";
 import { PERSON_NAME_MAX, personNamed } from "../../core/production/records.ts";
+import { samePlaces } from "../../core/production/places.ts";
 import { isBlankTagName } from "../../core/production/tags.ts";
 import { normalizeTagName, registryKey } from "../../core/document/tags.ts";
 import { BROLL_PROP_NAME_MAX } from "../../core/document/broll.ts";
@@ -124,13 +125,13 @@ export function createNativeEditorRecords(
   // why: a shared script repaints a moment after a write, so the place on screen can already have its own item
   function latestPlace({ cat, name, rowId, field, ordinal }: TagPlaceRef): TagPlaceRef | null {
     if (native.isClosingOrClosed()) return null;
-    const { tagsInField } = text.productionReaders, keysOf = (tags: ReturnType<typeof tagsInField>) => tags.map(tag => registryKey(tag.catId, tag.name));
-    const latestTags = tagsInField(native.document().rows.find(row => row.id === rowId)?.[field]), latest = keysOf(latestTags);
-    const shown = keysOf(tagsInField(documentReader.current()?.rows.find(row => row.id === rowId)?.[field])), wanted = registryKey(cat, name);
-    const at = shown.flatMap((key, index) => key === wanted ? [index] : [])[ordinal];
-    const now = at === undefined || shown.length !== latest.length ? undefined : latestTags[at];
-    if (at === undefined || !now || now.catId !== cat) return null;
-    return { cat, name: now.name, rowId, field, ordinal: latest.slice(0, at).filter(key => key === latest[at]).length };
+    const placesIn = (html: string | null | undefined) => text.productionReaders.tagsInField(html).filter(tag => tag.catId === cat)
+      .map(tag => ({ key: registryKey(cat, tag.name), name: tag.name, text: tag.text }));
+    const latest = placesIn(native.document().rows.find(row => row.id === rowId)?.[field]);
+    const shown = placesIn(documentReader.current()?.rows.find(row => row.id === rowId)?.[field]), wanted = registryKey(cat, name);
+    const at = shown.flatMap(({ key }, index) => key === wanted ? [index] : [])[ordinal], now = at === undefined ? undefined : latest[at];
+    if (!now || !samePlaces(shown, latest)) return null;
+    return { cat, name: now.name, rowId, field, ordinal: latest.slice(0, at).filter(({ key }) => key === now.key).length };
   }
 
   function tagFieldWrite({ owner, notes, path, status }: TagChange) {

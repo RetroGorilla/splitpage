@@ -71,11 +71,12 @@ export function writeSharedTextCopy(data: DataTransfer, piece: readonly Run[]): 
   return true;
 }
 
-export function separatePastedPlaces(doc: DocumentShape, rest: readonly Run[], from: number, pasted: readonly Run[]) {
+export function separatePastedPlaces(doc: DocumentShape, rest: readonly Run[], from: number, pasted: readonly Run[], brought?: ReadonlySet<string>) {
   const places = separatePlaces(doc.productionTags,
     () => mentionedTagKeys(doc.rows.flatMap(row => [scriptCellOf(row.visualText), scriptCellOf(row.audioText)])), () => randomIds.id("t"));
   const after = [...sliceCell(rest, 0, from), ...pasted, ...sliceCell(rest, from)];
-  const runs = sliceCell(places.separate(rest, after), from, from + cellLength(pasted));
+  const to = from + cellLength(pasted);
+  const runs = sliceCell(places.separate(rest, after, brought?.size ? { from, to, keys: brought } : undefined), from, to);
   return places.tags().length ? { runs, tags: places.tags() } : null;
 }
 
@@ -96,9 +97,10 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element, 
     if (!options.videoLinks || !videos.length || videos.length !== pasted.attach.length || pasted.lost
       || inertBody(html).querySelector("img, video, picture")) return null;
   }
-  if (!cellLength(pasted.cell)) return videos.length ? { runs: [], end: from, fromCut: false, videos } : null;
+  if (!cellLength(pasted.cell)) return videos.length ? { runs: [], end: from, fromCut: false, videos, brought: undefined } : null;
   const named = pasted.cell.some(run => run.marks.tag) ? pastedTagWords(pasted.cell, live().productionTags) : pasted.cell;
   let runs = inheritOpenedTags(cell, { from, to }, named);
+  const brought = runs === named ? mentionedTagKeys([named]) : undefined;
   if (runs.some(run => run.atom === "broll")) {
     const taken = takenBrollIds(live(), beat, field, rest, pasted.fromCut, scriptCellOf);
     runs = freshBrollIds(runs, taken, () => randomIds.id("bs")).cell;
@@ -107,7 +109,7 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element, 
   if (pasted.lines) {
     const placed = insertOnOwnLines(rest, from, runs, pasted.lines);
     const added = cellLength(placed.cell) - cellLength(rest);
-    return { runs: sliceCell(placed.cell, from, from + added), end: placed.end, fromCut: pasted.fromCut, videos };
+    return { runs: sliceCell(placed.cell, from, from + added), end: placed.end, fromCut: pasted.fromCut, videos, brought };
   }
-  return { runs, end: from + cellLength(runs), fromCut: pasted.fromCut, videos };
+  return { runs, end: from + cellLength(runs), fromCut: pasted.fromCut, videos, brought };
 }

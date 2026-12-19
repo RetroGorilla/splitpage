@@ -2017,7 +2017,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     const model = scriptCellOf(html ?? "");
     let arm: { nonce: string | null } | false = false;
-    let consume = false, tags: readonly DocumentTag[] | undefined;
+    let consume = false, tags: readonly DocumentTag[] | undefined, brought: ReadonlySet<string> | undefined;
     if (edit.kind === "cut") {
       if (!range && !selected.joined) return;
       if (surface === writerNarration) {
@@ -2037,6 +2037,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         { pictures: !!pictures, videoLinks: !!edit.videoLinks, drop: !!edit.drop });
       if (!got) { refuseCommand(UNSUPPORTED); return; }
       insert = got.runs;
+      brought = got.brought;
       landing = got.end;
       consume = got.fromCut;
       if (got.videos.length) videos = got.videos;
@@ -2056,7 +2057,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return;
     }
     if (edit.kind === "paste" && !consume && !pictures && !videos) {
-      const placed = separatePastedPlaces(native.document(), deleteRange(model, offset, endOffset), offset, insert);
+      const placed = separatePastedPlaces(native.document(), deleteRange(model, offset, endOffset), offset, insert, brought);
       if (placed) { insert = placed.runs; tags = placed.tags; }
     }
     if (selected.joined || tags || pictures || videos || !sharedSession() && edit.kind === "paste" && insert.some(run => run.marks.tag)) {

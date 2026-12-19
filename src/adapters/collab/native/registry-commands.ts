@@ -775,7 +775,9 @@ function updatePlaces(script: NativeEditingScript, change: Fields, entries: Writ
     groups.set(key, [...groups.get(key) ?? [], place]);
   }
   const whole: unknown[] = [...tags as unknown[]], writes: Write[] = [], names = new Set<string>();
-  const splits: { readonly place: NativeTagPlace; readonly name: string; readonly rekey: readonly Write[] }[] = [];
+  const splits: { readonly place: NativeTagPlace; readonly name: string; readonly rekey: readonly Write[] }[] = [], moved = new Set<string>();
+  // why: a peer can give one of these places its own item meanwhile, so each gets the change under its own key
+  const emptied: { readonly cat: string; readonly name: string }[] = [];
   for (const group of groups.values()) {
     const planned = [];
     for (const place of group) {
@@ -784,10 +786,11 @@ function updatePlaces(script: NativeEditingScript, change: Fields, entries: Writ
       names.add(registryKey(place.cat, plan.name));
       planned.push({ place, ...plan });
     }
-    const { cat, name } = group[0] as NativeTagPlace;
-    // why: when every place of an item changes, the item keeps its own record instead of being left without a place
-    if (group.length === countNativeTagPlaces(script, cat, name)) whole.push({ cat, name });
+    const { cat, name } = group[0] as NativeTagPlace, all = group.length === countNativeTagPlaces(script, cat, name);
+    // why: the last place of an item keeps the item's own record instead of leaving it without a place
+    if (all && group.length === 1) whole.push({ cat, name });
     else splits.push(...planned);
+    if (all && group.length > 1) emptied.push({ cat, name });
   }
   if (!splits.length) return updateTags(script, whole, fields, ownerName, cycle, entries);
   if (ownerName !== undefined && splits.length + whole.length > 1) return refuseRecord("value");
@@ -811,8 +814,16 @@ function updatePlaces(script: NativeEditingScript, change: Fields, entries: Writ
       record?.set(NATIVE_TAG_COPIED, true);
       for (const key of changed) record?.set(nativeTagCounterKey(key), 1);
     }, ...rekey);
+    moved.add(registryKey(cat, name));
     if ("strandCells" in script) script.preserveTagSource?.(rowId, visual);
   }
+  const left = emptied.flatMap(({ cat, name }) => {
+    const id = moved.has(registryKey(cat, name)) ? namedTag(document, cat, name)?.id : undefined;
+    return id ? tagTargets(script, [id]).filter(member => script.roots.tags.get(member)?.get("removed") !== true && script.roots.tags.has(member)) : [];
+  });
+  const removal = removeOrRestore(script, "tags", left, false);
+  if (!("writes" in removal) && removal.kind === "refused") return removal;
+  if ("writes" in removal) writes.push(...removal.writes);
   return planWrites([...writes, ..."writes" in rest ? rest.writes : []]);
 }
 

@@ -366,3 +366,15 @@ test("ids and names like Object.prototype members merge like any other (#278)", 
   }
   assert.equal(Object.prototype.hasOwnProperty.call(Object.prototype, "notes"), false);
 });
+
+test("production tags: one place given its own item on both sides keeps each side's change to the item it came from (#2277)", () => {
+  const fx = (id: string, name: string, extra?: TagInput) => tag(id, name, { cat: "vfx", notes: "was", path: "old.mov", ...extra });
+  const base = [fx("t_b", "zoom")], own = "zoom ~abcdefgh1";
+  const mine = [...base, fx("t_m", own, { notes: "mine", status: "have" })], theirs = [...base, fx("t_t", own, { owner: "p1", path: "new.mov" })];
+  for (const [left, right] of [[mine, theirs], [theirs, mine]] as const) {
+    const merged = mergeProductionTags(base, left, right, () => true);
+    assert.equal(merged.length, 2);
+    const { owner, notes, status, path, unmergedEdits } = merged.find(entry => entry.name === own) ?? {};
+    assert.deepEqual({ owner, notes, status, path, unmergedEdits }, { owner: "p1", notes: "mine", status: "have", path: "new.mov", unmergedEdits: undefined });
+  }
+});

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mentionedTagKeys, separatePlaces } from "../../../src/core/production/separate-places.ts";
+import { mentionedTagKeys, placesInCell, separatePlaces } from "../../../src/core/production/separate-places.ts";
 import { projection, tagIds } from "../../../src/core/text/runs.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
 
@@ -53,4 +53,29 @@ test("several mentions added at once share one new item", () => {
   const cells = [made.separate([], [tagged("zoom in", "zoom")]), made.separate([], [tagged("zoom out", "zoom")])];
   assert.equal(made.tags().length, 1);
   assert.deepEqual(tagIds(cells[0] ?? []), tagIds(cells[1] ?? []));
+});
+
+test("a copy pasted against the words it came from is a new place, and words pasted inside a tag are not", () => {
+  const keys = mentionedTagKeys([[tagged("zoom in", "zoom")]]), before = [tagged("zoom in", "zoom")], joined = [tagged("zoom inzoom in", "zoom")];
+  const made = places(), cell = made.separate(before, joined, { from: 7, to: 14, keys });
+  assert.equal(projection(cell), "zoom inzoom in");
+  assert.deepEqual(tagIds(cell), ["t:vfx:zoom", "t:vfx:" + made.tags()[0]?.name]);
+  assert.equal(made.tags()[0]?.status, "needed");
+  assert.equal(places().separate(before, joined, { from: 3, to: 10, keys }), joined);
+  assert.equal(places().separate(before, joined, { from: 7, to: 14, keys: new Set() }), joined);
+});
+
+test("an effect from another script keeps its own details beside one of the same name, and shares when they agree", () => {
+  const bring = (details: { owner: string; notes: string; path: string }) => {
+    const made = separatePlaces(registry, () => mentionedTagKeys([[tagged("flare", "flare")]]), () => "seed", () => details);
+    made.separate([], [tagged("flare", "flare")]);
+    return made.tags().map(({ status, owner, notes, path }) => ({ status, owner, notes, path }));
+  };
+  assert.deepEqual(bring({ owner: "p2", notes: "Theirs", path: "fx/flare.mov" }), [{ status: "needed", owner: "p2", notes: "Theirs", path: "fx/flare.mov" }]);
+  assert.deepEqual(bring({ owner: "", notes: "", path: "" }), []);
+});
+
+test("an effect in a cell is described by its words and which of them it is on", () => {
+  assert.deepEqual(placesInCell([plain("Zoom then "), tagged("zoom", "a ~abcdefgh1"), plain(" and "), tagged("mug", "Mug", "prop")]),
+    [{ cat: "vfx", name: "a ~abcdefgh1", words: "zoom", turn: 1 }]);
 });

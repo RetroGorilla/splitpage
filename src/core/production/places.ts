@@ -1,4 +1,4 @@
-import { registryKey, tagCategoryId, tagPlaceWords } from "../document/tags.ts";
+import { registryKey, sameTagPlaceStem, tagCategoryId, tagPlaceWords } from "../document/tags.ts";
 import type { TagCategoryId } from "../document/tags.ts";
 import type { ProductionReaders, ProductionRow } from "./ports.ts";
 import { TAG_FIELDS } from "./tags.ts";
@@ -13,22 +13,28 @@ export function isPlaceCategory(cat: string): boolean {
   return (PLACE_CATEGORIES as readonly string[]).includes(cat);
 }
 
-export function shownTagName(cat: string, item: NamedItem): string {
-  return isPlaceCategory(cat) ? item.mentions[0]?.text || tagPlaceWords(item.name) : item.name;
+function shownWords(text: string, name: string): string {
+  return text.trim() ? text : tagPlaceWords(name);
 }
 
-function placeKey(itemKey: string, rowId: string, field: string, ordinal: number): string {
-  return JSON.stringify([itemKey, rowId, field, ordinal]);
+export function shownTagName(cat: string, item: NamedItem): string {
+  return isPlaceCategory(cat) ? shownWords(item.mentions[0]?.text ?? "", item.name) : item.name;
+}
+
+// why: a held edit must not move to another repeat in the cell, so a repeat's key goes stale when the repeats change
+function placeKey(itemKey: string, rowId: string, field: string, ordinal: number, words: readonly string[]): string {
+  return JSON.stringify([itemKey, rowId, field, ...(words.length > 1 ? [ordinal, words.length, words[ordinal]] : [])]);
 }
 
 export function placeRows<T extends NamedItem & { readonly key: string }>(items: readonly T[]): T[] {
   const placed = items.flatMap(item => {
-    const ordinals = new Map<string, number>();
-    return item.mentions.map(mention => {
-      const cell = JSON.stringify([mention.rowId, mention.field]), ordinal = ordinals.get(cell) ?? 0;
-      ordinals.set(cell, ordinal + 1);
-      const key = item.mentions.length > 1 ? placeKey(item.key, mention.rowId, mention.field, ordinal) : item.key;
-      return { mention, row: { ...item, key, name: mention.text || tagPlaceWords(item.name), mentions: [mention] } };
+    const cells = grouped(item.mentions, mention => JSON.stringify([mention.rowId, mention.field]));
+    return [...cells.values()].flatMap(mentions => {
+      const words = mentions.map(mention => shownWords(mention.text, item.name));
+      return mentions.map((mention, ordinal) => {
+        const key = item.mentions.length > 1 ? placeKey(item.key, mention.rowId, mention.field, ordinal, words) : item.key;
+        return { mention, row: { ...item, key, name: shownWords(mention.text, item.name), mentions: [mention] } };
+      });
     });
   });
   const fields: readonly string[] = TAG_FIELDS;
@@ -61,24 +67,45 @@ function grouped<V>(values: readonly V[], keyOf: (value: V) => string): Map<stri
   return out;
 }
 
+export type SeenPlace = { readonly key: string; readonly name: string; readonly text: string };
+
+// why: a place keeps its item, or changes item as a split or its Undo does; two places that swapped do neither
+export function samePlaces(before: readonly SeenPlace[], now: readonly SeenPlace[]): boolean {
+  const held = (places: readonly SeenPlace[], key: string) => places.filter(place => place.key === key).length;
+  return before.length === now.length && before.every((old, at) => {
+    const place = now[at];
+    if (!place) return false;
+    if (old.key === place.key) return old.text === place.text || !before.some(({ key, text }) => key === place.key && text === place.text);
+    return old.text === place.text && sameTagPlaceStem(old.name, place.name) &&
+      held(now, old.key) < held(before, old.key) && held(now, place.key) > held(before, place.key);
+  });
+}
+
+function seenPlace<T extends PlacedItem>({ item, text }: ProductionPlace<T>): SeenPlace {
+  return { key: item.key, name: item.name, text };
+}
+
 // why: a place's item changes when it gets its own details, so an open row follows the place, not the item
 export function trackPlaces<T extends PlacedItem>(before: TrackedPlaces<T> | null, now: ProductionPlaces<T>): TrackedPlaces<T> {
   const ids = new Map<ProductionPlace<T>, string>(), left = new Set(before?.placed ?? []);
   const cellOf = (place: ProductionPlace<T>) => JSON.stringify([place.rowId, place.field]);
   const pair = (old: TrackedPlace<T>, place: ProductionPlace<T>) => { ids.set(place, old.id); left.delete(old); };
+  const lineUp = (old: readonly TrackedPlace<T>[], places: readonly ProductionPlace<T>[]) =>
+    samePlaces(old.map(({ place }) => seenPlace(place)), places.map(seenPlace));
   const cells = grouped(before?.placed ?? [], ({ place }) => cellOf(place));
   for (const [cell, places] of grouped(now.placed, cellOf)) {
     const old = cells.get(cell) ?? [];
-    if (old.length === places.length && old.every(({ place }, at) => place.item.key === places[at]?.item.key || place.text === places[at]?.text)) {
-      old.forEach((entry, at) => { pair(entry, places[at] as ProductionPlace<T>); });
-    }
+    if (lineUp(old, places)) old.forEach((entry, at) => { pair(entry, places[at] as ProductionPlace<T>); });
   }
   const pairItems = (within: (place: ProductionPlace<T>) => string) => {
     const keyOf = (place: ProductionPlace<T>) => within(place) + " " + place.item.key;
     const old = grouped([...left], ({ place }) => keyOf(place));
     for (const [key, places] of grouped(now.placed.filter(place => !ids.has(place)), keyOf)) {
-      const entries = old.get(key);
-      if (entries?.length === places.length) entries.forEach((entry, at) => { pair(entry, places[at] as ProductionPlace<T>); });
+      const entries = old.get(key) ?? [], byText = new Map(entries.map(entry => [entry.place.text, entry]));
+      if (lineUp(entries, places)) entries.forEach((entry, at) => { pair(entry, places[at] as ProductionPlace<T>); });
+      else if (byText.size === places.length && entries.length === places.length && new Set(places.map(place => place.text)).size === places.length) {
+        for (const place of places) { const entry = byText.get(place.text); if (entry) pair(entry, place); }
+      }
     }
   };
   pairItems(cellOf);
@@ -106,16 +133,17 @@ export function productionPlaces<T extends PlacedItem>(
   rows.forEach((row, rowIndex) => {
     for (const field of TAG_FIELDS) {
       const ordinals = new Map<string, number>();
-      for (const found of readers.tagsInField(row[field])) {
-        const cat = tagCategoryId(found.catId);
-        if (!cat || !cats.includes(cat)) continue;
-        const item = byKey.get(registryKey(cat, found.name));
-        if (!item) continue;
+      const found = readers.tagsInField(row[field]).flatMap(tag => {
+        const cat = tagCategoryId(tag.catId), item = cat && cats.includes(cat) ? byKey.get(registryKey(cat, tag.name)) : undefined;
+        return item ? [{ item, text: shownWords(tag.text, item.name) }] : [];
+      });
+      const words = grouped(found, ({ item }) => item.key);
+      for (const { item, text } of found) {
         const ordinal = ordinals.get(item.key) ?? 0, repeated = item.mentions.length > 1;
         ordinals.set(item.key, ordinal + 1);
         placed.push({
-          key: repeated ? placeKey(item.key, row.id, field, ordinal) : item.key,
-          item, text: found.text || item.name, rowId: row.id, rowIndex, field, ordinal, repeated
+          key: repeated ? placeKey(item.key, row.id, field, ordinal, (words.get(item.key) ?? []).map(entry => entry.text)) : item.key,
+          item, text, rowId: row.id, rowIndex, field, ordinal, repeated
         });
       }
     }
