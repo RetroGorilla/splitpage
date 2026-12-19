@@ -6,6 +6,23 @@ import { nativeWellFormed } from "./values.ts";
 
 export type NativeAttributes = Record<string, true>;
 
+export function hideRemovedNativeCommentMarks(runs: Run[], comments: Y.Map<Y.Map<unknown>>): Run[] {
+  let changed = false;
+  for (const [index, run] of runs.entries()) {
+    const anchors = run.marks.cmt;
+    if (!anchors?.length) continue;
+    const visible = anchors.filter(anchor => {
+      const record = comments.get(anchor);
+      return !(record instanceof Y.Map && record.get("removed") === true);
+    });
+    if (visible.length === anchors.length) continue;
+    const marks = { ...run.marks, cmt: visible };
+    runs[index] = { ...run, marks };
+    changed = true;
+  }
+  return changed ? normalizeCell(runs) : runs;
+}
+
 export interface NativeDeltaItem {
   readonly insert: string | Readonly<Record<string, unknown>>;
   readonly attributes?: Readonly<Record<string, unknown>>;

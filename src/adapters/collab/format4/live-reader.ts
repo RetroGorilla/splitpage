@@ -167,7 +167,22 @@ export function liveReader(s: Format4Session, isClosed: () => boolean, source?: 
   function invalidateComments() {
     rawCommentsCache = anchoredCommentsCache = undefined;
   }
-  roots.comments.observeDeep(invalidateComments);
+  roots.comments.observeDeep(events => {
+    invalidateComments();
+    const removalChanged = events.some(event => {
+      if (event.path.length === 1) return event.keys.has("removed");
+      if (event.path.length > 0) return false;
+      for (const [id, change] of event.keys) {
+        if (change.action !== "add") return true;
+        const record = roots.comments.get(id);
+        if (record instanceof Y.Map && record.get("removed") === true) return true;
+      }
+      return false;
+    });
+    if (removalChanged) {
+      for (const id of docRows.keys()) dirty(id);
+    }
+  });
   roots.replies.observeDeep(invalidateComments);
   function invalidateTags() {
     registryCache = tagProjection = shotFold = undefined;

@@ -2,7 +2,7 @@ import * as Y from "yjs";
 import { nativeBrollClaims, projectNativeBrollCell, readNativeBrollLayout } from "../native/broll-claims.ts";
 import { foldGallerySlots } from "../../../core/document/gallery.ts";
 import { beatKey } from "./order.ts";
-import { nativeRunsOf } from "../native/inline.ts";
+import { hideRemovedNativeCommentMarks, nativeRunsOf } from "../native/inline.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";
 import { delta, plain, size, locate, validCut } from "./strand-spans.ts";
 import type { Format4Session } from "./session.ts";
@@ -55,8 +55,8 @@ export function readBeat(s: Format4Session, id: string, includeArchived: boolean
     id,
     audioText: plain(audio),
     visualText: plain(visual),
-    audioRuns: nativeRunsOf(audio),
-    visualRuns: nativeRunsOf(visual),
+    audioRuns: hideRemovedNativeCommentMarks(nativeRunsOf(audio), s.roots.comments),
+    visualRuns: hideRemovedNativeCommentMarks(nativeRunsOf(visual), s.roots.comments),
     paraStart: !!get(s, beatKey(id), "paraStart"),
     status: get(s, beatKey(id), "status"),
     duration: get(s, beatKey(id), "duration"),

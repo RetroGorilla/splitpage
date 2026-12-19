@@ -453,6 +453,22 @@ test("non-iterable replacement input throws without changing encoded state", t =
   }
 });
 
+test("a removed shared thread has no inline mark in live or reopened rows", t => {
+  const session = fromRows({ A: "alpha" });
+  t.after(() => session.close());
+  const input = commentInput("a1");
+  const created = session.commands.createComment({ ...input, range: anchor(session, 0, 2) });
+  assert.equal(created.kind, "written");
+  if (created.kind !== "written") throw new Error("Expected a comment");
+  assert.match(session.document().rows[0]?.audioText ?? "", /cmt-anchor/);
+  assert.equal(session.commands.removeComment({ comment: created.created }).kind, "written");
+  assert.equal(session.document().comments.length, 0);
+  assert.equal(session.document().rows[0]?.audioText, "alpha");
+  const reopened = fromState(bytes(session));
+  t.after(() => reopened.close());
+  assert.equal(reopened.document().rows[0]?.audioText, "alpha");
+});
+
 test("removals, zero-text runs, undo, redo and export work at full below the ceiling", t => {
   const seed = fromRows({ A: "alpha", B: "beta", C: "gamma" });
   assert.equal(seed.commands.createHeading(anchor(seed, 0), "H1", "Scene 1").kind, "written");

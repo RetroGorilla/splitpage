@@ -12,7 +12,7 @@ import type { GalleryJoinRefusal } from "../../../core/document/gallery.ts";
 import type { DocumentShape } from "../../../core/document/validated.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import type { Run } from "../../../core/text/runs.ts";
-import { nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts } from "./inline.ts";
+import { hideRemovedNativeCommentMarks, nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts } from "./inline.ts";
 import { NativeVisualSpans } from "./visual-spans.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import { isNativeSeparatorKey, NATIVE_JOIN, SPLIT_FROM, SPLIT_SOURCE, nativeJoinOf, nativeSeparatorOf, nativeSeparatorRetained, storedNativeSeparator } from "./join-separators.ts";
@@ -537,6 +537,16 @@ export class NativeScriptReader {
       }
     });
     observe(roots.edited, events => { for (const event of events) for (const key of event.keys.keys()) this.dirtyBeats.add(key); });
+    observe(roots.comments, events => {
+      for (const event of events) {
+        const [id] = event.path;
+        const affected = event.path.length === 0 ? event.keys.keys() :
+          typeof id === "string" && event.path.length === 1 && event.keys.has("removed") ? [id] : [];
+        for (const anchor of affected) {
+          for (const row of this.rowsByAnchor.get(anchor)?.keys() ?? []) this.dirtyBeats.add(row);
+        }
+      }
+    });
     const invalidateTags = () => { this.registryCache = null; this.tagProjection = null; this.shotFold = undefined; };
     for (const root of [roots.people, roots.tags]) observe(root, invalidateTags);
     observe(roots.tagKeys, invalidateTags);
@@ -645,7 +655,6 @@ export class NativeScriptReader {
       }
       if (row.fields.beatArchived === true || previous?.fields.beatArchived === true) this.archiveLayout = undefined;
       this.rowCache.set(id, row);
-      if (!previous || row.audioText !== previous.audioText || row.visualText !== previous.visualText) this.indexCommentAnchors(row);
       if (!previous || JSON.stringify(previous) !== JSON.stringify(row)) {
         this.pendingGone.delete(id); this.pendingRows.add(id);
       }
@@ -1035,8 +1044,11 @@ export class NativeScriptReader {
       }
       for (const item of delta) visual.push(item);
     }
-    const narration = this.projectCell(id, audio, audioSeams, this.narrationSeamsByRow);
-    const visualRuns = this.projectCell(id, visual, visualSeams, this.visualSeamsByRow);
+    const audioRuns = this.projectCell(id, audio, audioSeams, this.narrationSeamsByRow);
+    const projectedVisual = this.projectCell(id, visual, visualSeams, this.visualSeamsByRow);
+    this.indexCommentAnchors(id, projectedVisual, audioRuns);
+    const narration = hideRemovedNativeCommentMarks(audioRuns, this.roots.comments);
+    const visualRuns = hideRemovedNativeCommentMarks(projectedVisual, this.roots.comments);
     const members = Object.freeze(id === this.stray ? [] : group.map(member => member.id));
     if (audioSeams) {
       const seams = Object.freeze((this.narrationSeamsByRow.get(id) ?? []).map(({ start, end }) => Object.freeze([start, end] as const)));
@@ -1378,20 +1390,19 @@ export class NativeScriptReader {
   }
 
   // why: the file reattaches an anchor to its first projected row and checks the visual cell before narration
-  private indexCommentAnchors(row: NativeReadRow): void {
-    this.dropCommentAnchors(row.id);
+  private indexCommentAnchors(id: string, visual: readonly Run[], narration: readonly Run[]): void {
+    this.dropCommentAnchors(id);
     const anchors = new Set<string>();
-    for (const [field, runs] of [["visualText", row.visual], ["audioText", row.narration]] as const) {
-      if (!row[field].includes("cmt-anchor")) continue;
+    for (const [field, runs] of [["visualText", visual], ["audioText", narration]] as const) {
       for (const run of runs) for (const anchor of run.marks.cmt ?? []) {
         if (anchors.has(anchor)) continue;
         anchors.add(anchor);
         const rows = this.rowsByAnchor.get(anchor) ?? new Map<string, CommentCell>();
-        rows.set(row.id, field);
+        rows.set(id, field);
         this.rowsByAnchor.set(anchor, rows);
       }
     }
-    if (anchors.size) this.anchorsByRow.set(row.id, anchors);
+    if (anchors.size) this.anchorsByRow.set(id, anchors);
   }
 
   commentAnchor(id: string, visibleOnly = false): { readonly rowId: string; readonly field: CommentCell } | null {
