@@ -26,19 +26,19 @@ wait /fall<a class="video-embed-card" href="https:\/\/youtu\.be\/abc"/.test(st(1
 eval (function(){ U.flush(); window.v={ st: st(1), steps: U.sizes().undo }; inTag(cell(1)); return true; })()
 key ctrl+shift KeyL
 wait change() !== null
-expect kind() === 'sound' && Q('.tag-field-input').value === 'rain on umbrella'
+expect kind() === 'sound' && Q('.tag-field-input').value === 'Rain'
 key ArrowDown
 key ArrowDown
 expect kind() === 'prop'
 key Enter
 wait noField() && cell(1).querySelector('.tag-anchor[data-tag-cat="prop"]') !== null
-expect cell(1).querySelector('.tag-anchor').textContent === 'rain on umbrella' && U.sizes().undo === window.v.steps + 1
-expect st(1) === window.v.st.replace('data-tag-cat="sound"', 'data-tag-cat="prop"').replace('<em>Rain</em>', '<em>rain on umbrella</em>')
-expect cell(1).querySelectorAll('.video-embed-card').length === 1 && has('prop','rain on umbrella') && quiet()
+expect cell(1).querySelector('.tag-anchor').textContent === 'Rain' && U.sizes().undo === window.v.steps + 1
+expect st(1) === window.v.st.replace('data-tag-cat="sound" data-tag-name="rain on umbrella"', 'data-tag-cat="prop" data-tag-name="Rain"')
+expect cell(1).querySelectorAll('.video-embed-card').length === 1 && has('prop','Rain') && quiet()
 shot 330-video-box-changed
 key ctrl KeyZ
 wait st(1) === window.v.st
 expect cell(1).querySelectorAll('.video-embed-card').length === 1 && cell(1).querySelector('.tag-anchor[data-tag-cat="sound"]').textContent === 'Rain'
 key ctrl+shift KeyZ
-wait cell(1).querySelector('.tag-anchor[data-tag-cat="prop"]') !== null && /<em>rain on umbrella<\/em>/.test(st(1))
+wait cell(1).querySelector('.tag-anchor[data-tag-cat="prop"]') !== null && /<em>Rain<\/em>/.test(st(1))
 expect cell(1).querySelectorAll('.video-embed-card').length === 1

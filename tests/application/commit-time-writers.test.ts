@@ -93,8 +93,8 @@ const WRITERS = {
     reason: "A tag found in text with no registry entry gets one. Shared: record-create by the copy whose command introduced the tag (built for Writer typing); a tag without an entry projects untagged and is never registered on receipt."
   },
   "cue-retitle": {
-    family: "records", shared: "undetermined",
-    reason: "A sound cue's registry entry is renamed when its cue text is edited, found by comparing this copy's text before and after. No rule says whether a cue entry follows its text or is renamed by an operation."
+    family: "records", shared: "operation",
+    reason: "A sound cue's registry entry is renamed when its cue text is edited, found by comparing this copy's text before and after. In Format 4 the edit that changes the words renames the entry in the same transaction."
   },
   "shot-from-line": {
     family: "records", shared: "operation",
@@ -198,6 +198,7 @@ const FIELDS: readonly Site[] = [
   ["adapters/collab/format4/convert.ts#format4ToDocument", "docId 1, field 1, rev 1, rowId 1", "capture-read", "stored-read", "anchor-repair"],
   ["adapters/collab/format4/convert.ts#projectBeat", "paragraphStart 1", "stored-read"],
   ["adapters/collab/format4/convert.ts#write", "updatedAt 1, updatedBy 1", "beat-stamp"],
+  ["adapters/collab/format4/cue-items.ts#cueItems", "name 1", "cue-retitle"],
   ["adapters/collab/format4/live-fields.ts#changeField", "updatedAt 1, updatedBy 1", "beat-stamp"],
   ["adapters/collab/format4/live-reader.ts#liveReader", "docId 1, field 1, rev 1, rowId 1", "capture-read", "stored-read", "anchor-repair"],
   ["adapters/collab/format4/live-reader.ts#readMeta", "rev 1", "capture-read"],
@@ -417,9 +418,9 @@ const DOORS: Readonly<Record<"stamp" | "amend" | "noteEdit", readonly (readonly 
 
 const CLASS_COUNTS: Readonly<Record<Shared, number>> = {
   "derivation": 6,
-  "operation": 12,
+  "operation": 13,
   "not applicable": 10,
-  "undetermined": 4
+  "undetermined": 3
 };
 
 let inventory: WriterInventory | null = null;

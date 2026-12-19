@@ -880,6 +880,7 @@ export function replaceNativeText(script: NativeEditingScript, range: NativeText
     const updateStamp = encoded && script.reader.beatBoundary(checked.target.beat);
     const edges = prepared.length ? [] : memberDeletionEdges(script, checked.target, live.pieces);
     beforeWrite?.(checked.target, live);
+    const keepCues = checked.target.cell === "narration" && "strandCells" in script ? script.keepCueItems([checked.target.beat]) : undefined;
     const view = nativeCellView(live.items);
     const dormant = points?.[2] && points[1] !== null && !stray && checked.target.cell === "narration"
       ? dormantCuePieces(script, checked.target.beat, live, prepared, points[1]) : null;
@@ -895,6 +896,7 @@ export function replaceNativeText(script: NativeEditingScript, range: NativeText
     }
     for (const write of edges) write();
     if (dormant?.markedInsertion) live.text.format(live.from, added, { cue: null });
+    keepCues?.();
     if (encoded && updateStamp) writeNativeEditStamp(script, checked.target.beat, encoded);
     if (afterWrite) {
       const anchor = undoEndpoint(checked.target, live.text, end, stray || "strandCells" in script && live.until === live.start + view.length ? -1 : 0);
@@ -1164,12 +1166,15 @@ export function replaceAllNativeText(script: NativeEditingScript, ranges: readon
     const plan = planReplaceAll(script, ranges, replacement);
     if (typeof plan === "string") return refuseReplaceAll(plan);
     let changed = plan.separators.length > 0;
+    const keepCues = "strandCells" in script
+      ? script.keepCueItems(ranges.filter(range => range.cell === "narration").map(range => range.row)) : undefined;
     for (const [text, pieces] of plan.plans) for (const { from, until, runs, left } of pieces) {
       const end = writeNativeRuns(script.doc, text, from, runs, left);
       if (until > from) text.delete(end, until - from);
       changed ||= end > from || until > from;
     }
     for (const write of plan.separators) write();
+    keepCues?.();
     if (changed && stamp) for (const row of new Set(ranges.filter(range => range.projected).map(range => range.row))) writeNativeEditStamp(script, row, stamp);
     return changed ? WRITTEN : UNCHANGED;
   }, refuseReplaceAll, ({ ranges, validText }) => !!ranges?.length && validText && !!replacement, true);
