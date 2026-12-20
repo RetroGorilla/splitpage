@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { menuItem } from "./_row-menu.mjs";
 import { adoptReplacement, liveSession, onSessionChange, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { focusMemory } from "../bootstrap/wiring/editor-owners.ts";
@@ -2832,7 +2833,7 @@ for (const [name, kind] of Object.entries(views)) {
 
 test("Split: removing a beat with a simultaneous peer insertion preserves the peer letters and undoes the removal", async t => {
   const show = await enter(t, twoBeats);
-  const remove = () => document.querySelector('#rows .row[data-id="r1"] [data-action="delete-row"]').click();
+  const remove = () => menuItem("r1", "delete-row").click();
   views.Split.caret(null, "r1", 2);
   hook.nativePeer.hold();
   remove();
@@ -2861,7 +2862,7 @@ test("Split: scene controls add, rename and remove one heading in three undo ste
     field.value = value;
     field.form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
   };
-  document.querySelector('#rows [data-action="add-section"][data-id="r2"]').click();
+  menuItem("r2", "add-section").click();
   name("Scene");
   const added = hook.read().app.sections[0];
   assert.equal(added.firstSceneId, "r2");
@@ -3076,13 +3077,13 @@ async function keepAdjacentAfterPeerMove(t, open, move) {
 
 test("Split: the move-down menu accepts the same neighbour after an unseen peer move", t => {
   return keepAdjacentAfterPeerMove(t, views.Split.open, () => {
-    document.querySelector('#rows [data-action="move-down"][data-id="r1"]').click();
+    menuItem("r1", "move-down").click();
   });
 });
 
 test("Split: move-down and a row drag use native history", async t => {
   const show = await enter(t, threeBeats());
-  document.querySelector('#rows [data-action="move-down"][data-id="r1"]').click();
+  menuItem("r1", "move-down").click();
   assert.deepEqual(rowOrder(), ["r2", "r1", "r3"]);
   dragBeat("r2", "r3");
   assert.deepEqual(rowOrder(), ["r1", "r3", "r2"]);
@@ -3104,7 +3105,7 @@ function dragBeat(source, destination) {
 }
 
 for (const [route, move] of [
-  ["menu move", () => document.querySelector('#rows [data-action="move-down"][data-id="r1"]').click()],
+  ["menu move", () => menuItem("r1", "move-down").click()],
   ["drag", () => dragBeat("r1", "r2")]
 ]) test("Split: a " + route + " refuses an unseen change to its destination", async t => {
   const show = await enter(t, threeBeats());

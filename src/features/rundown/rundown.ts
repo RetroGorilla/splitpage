@@ -27,6 +27,18 @@ type RundownBlock = {
   showNumber: boolean;
   showLength: boolean;
 };
+type BlockView = {
+  readonly id: string;
+  readonly status: string;
+  readonly statusLabel: string;
+  readonly number: string;
+  readonly short: string;
+  readonly length: string;
+  readonly snippet: string;
+  readonly brolls: number;
+  readonly current: boolean;
+  readonly tabStop: boolean;
+};
 type TimeMap = (seconds: number) => number;
 type RestLayout = {
   pxPerSecond: number;
@@ -375,8 +387,8 @@ function gapX(knots: readonly number[], g: number): number {
 interface RundownState {
   extraSeconds: number;
   currentRowId: string | null;
-  lastBlocksHtml: string;
-  lastBlocksShape: string;
+  lastSegmentsHtml: string;
+  blockViews: readonly BlockView[];
   lastRulerHtml: string;
   lastRulerShape: string;
   lastScenesHtml: string;
@@ -397,8 +409,8 @@ function freshState(): RundownState {
   return {
     extraSeconds: 0,
     currentRowId: null,
-    lastBlocksHtml: "",
-    lastBlocksShape: "",
+    lastSegmentsHtml: "",
+    blockViews: [],
     lastRulerHtml: "",
     lastRulerShape: "",
     lastScenesHtml: "",
@@ -482,8 +494,7 @@ function beatSnippet(row: BeatRow): string {
   return state.snippetOf(row.audioText || "") || state.snippetOf(row.visualText || "");
 }
 
-function brollTicksHtml(row: BeatRow): string {
-  const n = brollCountIn(row, ports.text.productionReaders);
+function brollTicksHtml(n: number): string {
   let out = "";
   for (let i = 0; i < n; i++) {
     out += '<span class="rd-broll" style="left:calc(' + tenth((i + 1) / (n + 1) * 100) + '% - 1px)"></span>';
@@ -491,24 +502,149 @@ function brollTicksHtml(row: BeatRow): string {
   return out;
 }
 
-function blockHtml(row: BeatRow, b: RundownBlock, isCurrent: boolean, focusable: boolean): string {
+function blockView(row: BeatRow, b: RundownBlock, current: boolean, tabStop: boolean): BlockView {
   const st = rowStatus(row.status) || ROW_STATUSES[0] as StatusLook;
-  const num = ports.document.numbering().beats[row.id]?.full ?? "";
-  const len = formatDuration(b.seconds);
-  const label = "Beat " + num + ", " + len + ", " + st.label.toLowerCase() + (isCurrent ? " — current beat" : "");
-  const snip = beatSnippet(row);
-  return '<button type="button" class="rd-block is-' + escapeHtml(st.id) + (isCurrent ? ' is-current' : '') +
-    '" data-row="' + escapeHtml(row.id) + '" data-i="' + b.index + '" tabindex="' + (focusable ? '0' : '-1') + '"' +
-    (isCurrent ? ' aria-current="true"' : '') +
-    ' style="left:' + b.left + 'px;width:' + b.width + 'px" aria-label="' + escapeHtml(label) +
-    '" title="Beat ' + num + ' · ' + len + ' · ' + escapeHtml(st.label) + '">' +
-    '<span class="rd-in"><span class="rd-num">' + (ports.document.numbering().beats[row.id]?.short ?? "") + '</span>' +
-    (st.id === "shot" ? CHECK_SVG : '') +
-    '<span class="rd-len">' + len + '</span>' +
-    '<span class="rd-stat">' + escapeHtml(st.label) + '</span>' +
-    (snip ? '<span class="rd-snip">' + escapeHtml(snip) + '</span>' : '') +
-    '</span>' + brollTicksHtml(row) +
+  const number = ports.document.numbering().beats[row.id];
+  return {
+    id: row.id, status: st.id, statusLabel: st.label, number: number?.full ?? "", short: number?.short ?? "",
+    length: formatDuration(b.seconds), snippet: beatSnippet(row), brolls: brollCountIn(row, ports.text.productionReaders), current, tabStop
+  };
+}
+
+function blockLabel(v: BlockView): string {
+  return "Beat " + v.number + ", " + v.length + ", " + v.statusLabel.toLowerCase() + (v.current ? " — current beat" : "");
+}
+
+function blockTitle(v: BlockView): string {
+  return "Beat " + v.number + " · " + v.length + " · " + v.statusLabel;
+}
+
+function blockHtml(v: BlockView, b: RundownBlock): string {
+  return '<button type="button" class="rd-block is-' + escapeHtml(v.status) + (v.current ? ' is-current' : '') +
+    '" data-row="' + escapeHtml(v.id) + '" data-i="' + b.index + '" tabindex="' + (v.tabStop ? '0' : '-1') + '"' +
+    (v.current ? ' aria-current="true"' : '') +
+    ' style="left:' + b.left + 'px;width:' + b.width + 'px" aria-label="' + escapeHtml(blockLabel(v)) +
+    '" title="' + escapeHtml(blockTitle(v)) + '">' +
+    '<span class="rd-in"><span class="rd-num">' + v.short + '</span>' +
+    (v.status === "shot" ? CHECK_SVG : '') +
+    '<span class="rd-len">' + v.length + '</span>' +
+    '<span class="rd-stat">' + escapeHtml(v.statusLabel) + '</span>' +
+    (v.snippet ? '<span class="rd-snip">' + escapeHtml(v.snippet) + '</span>' : '') +
+    '</span>' + brollTicksHtml(v.brolls) +
     '</button>';
+}
+
+function sameContent(a: BlockView, b: BlockView): boolean {
+  return a.status === b.status && a.statusLabel === b.statusLabel && a.snippet === b.snippet && a.brolls === b.brolls;
+}
+
+function sameView(a: BlockView, b: BlockView): boolean {
+  return sameContent(a, b) && a.id === b.id && a.number === b.number && a.short === b.short && a.length === b.length &&
+    a.current === b.current && a.tabStop === b.tabStop;
+}
+
+function keptBlocks(was: readonly BlockView[], views: readonly BlockView[]): number[] | null {
+  const at = new Map(was.map((v, i) => [v.id, i]));
+  let last = -1, survivors = 0, reused = 0;
+  const kept: number[] = [];
+  for (const v of views) {
+    const i = at.get(v.id) ?? -1;
+    if (i !== -1) {
+      if (i <= last) return null;
+      last = i;
+      survivors++;
+    }
+    const keep = i !== -1 && sameContent(was[i] as BlockView, v);
+    if (keep) reused++;
+    kept.push(keep ? i : -1);
+  }
+  return reused * 2 < views.length || survivors * 2 < was.length ? null : kept;
+}
+
+function patchBlock(el: HTMLElement, was: BlockView, v: BlockView): void {
+  if (was.short !== v.short) (el.querySelector(".rd-num") as Element).textContent = v.short;
+  if (was.length !== v.length) (el.querySelector(".rd-len") as Element).textContent = v.length;
+  if (was.current !== v.current) {
+    el.classList.toggle("is-current", v.current);
+    if (v.current) el.setAttribute("aria-current", "true");
+    else el.removeAttribute("aria-current");
+  }
+  if (was.number !== v.number || was.length !== v.length) el.title = blockTitle(v);
+  if (was.number !== v.number || was.length !== v.length || was.current !== v.current) el.setAttribute("aria-label", blockLabel(v));
+}
+
+function placeBlock(i: number, b: RundownBlock): void {
+  const el = state.base.els[i] as HTMLElement;
+  if (state.base.lefts[i] !== b.left) { el.style.left = b.left + "px"; state.base.lefts[i] = b.left; }
+  if (state.base.widths[i] !== b.width) { el.style.width = b.width + "px"; state.base.widths[i] = b.width; }
+}
+
+function holdBlocks(els: HTMLElement[], blocks: readonly RundownBlock[]): void {
+  state.base.els = els;
+  state.base.lefts = blocks.map(function (b) { return b.left; });
+  state.base.widths = blocks.map(function (b) { return b.width; });
+  state.base.keep = [];
+}
+
+function updateBlocks(blocksEl: HTMLElement, blocks: readonly RundownBlock[], views: readonly BlockView[], kept: readonly number[]): void {
+  const { els, lefts, widths, keep } = state.base;
+  const reused = new Set(kept);
+  const fresh = document.createElement("div");
+  fresh.innerHTML = views.map((v, i) => kept[i] === -1 ? blockHtml(v, blocks[i] as RundownBlock) : "").join("");
+  const added = Array.from(fresh.children) as HTMLElement[];
+  els.forEach((el, i) => { if (!reused.has(i)) el.remove(); });
+  let next = 0;
+  state.base.els = kept.map((from) => from === -1 ? added[next++] as HTMLElement : els[from] as HTMLElement);
+  state.base.lefts = kept.map((from, i) => from === -1 ? (blocks[i] as RundownBlock).left : lefts[from] as number);
+  state.base.widths = kept.map((from, i) => from === -1 ? (blocks[i] as RundownBlock).width : widths[from] as number);
+  state.base.keep = kept.map((from) => from === -1 ? "" : keep[from] ?? "");
+  let before: HTMLElement | null = null;
+  for (let i = kept.length - 1; i >= 0; i--) {
+    const el = state.base.els[i] as HTMLElement, v = views[i] as BlockView, from = kept[i] as number;
+    if (from === -1) blocksEl.insertBefore(el, before);
+    else {
+      patchBlock(el, state.blockViews[from] as BlockView, v);
+      if (from !== i) el.setAttribute("data-i", String(i));
+      const stop = v.tabStop ? "0" : "-1";
+      if (el.getAttribute("tabindex") !== stop) el.setAttribute("tabindex", stop);
+    }
+    before = el;
+  }
+}
+
+function paintBlocks(blocksEl: HTMLElement, blocks: readonly RundownBlock[], views: readonly BlockView[]): void {
+  const was = state.blockViews, els = state.base.els;
+  const intact = was.length > 0 && els.length === was.length && blocksEl.childElementCount === els.length && els.every((el) => el.parentNode === blocksEl);
+  const changed = !intact || was.length !== views.length || views.some((v, i) => !sameView(was[i] as BlockView, v));
+  const rest = state.base.blocks;
+  const moved = changed || blocks.some((b, i) => b.left !== rest[i]?.left || b.width !== rest[i]?.width);
+  if (changed) {
+    const active = document.activeElement;
+    const hadFocus = active && blocksEl.contains(active) ? active.getAttribute("data-row") : null;
+    const kept = intact ? keptBlocks(was, views) : null;
+    if (kept) updateBlocks(blocksEl, blocks, views, kept);
+    else {
+      blocksEl.innerHTML = views.map((v, i) => blockHtml(v, blocks[i] as RundownBlock)).join("");
+      holdBlocks(Array.from(blocksEl.children) as HTMLElement[], blocks);
+    }
+    state.blockViews = views;
+    state.lastSegmentsHtml = "";
+    paintScope();
+    if (hadFocus && !blocksEl.contains(document.activeElement)) {
+      blocksEl.querySelector<HTMLElement>('.rd-block[data-row="' + cssAttr(hadFocus) + '"]')?.focus({ preventScroll: true });
+    }
+  }
+  if (moved) blocks.forEach(function (b, i) { placeBlock(i, b); });
+}
+
+function paintSegments(blocksEl: HTMLElement, rows: readonly BeatRow[], blocks: readonly RundownBlock[], current: string | null): void {
+  const html = blocks.map((b, i) => segmentHtml(rows[i] as BeatRow, b, (rows[i] as BeatRow).id === current)).join("");
+  if (html === state.lastSegmentsHtml) return;
+  blocksEl.innerHTML = html;
+  state.lastSegmentsHtml = html;
+  paintScope();
+  state.blockViews = [];
+  holdBlocks([], blocks);
 }
 
 function placeLength(strip: HTMLElement, total: number, trackWidth: number): number {
@@ -613,36 +749,8 @@ export function renderRundown(): void {
   const current = state.currentRowId && rows.some(function (r) { return r.id === state.currentRowId; }) ? state.currentRowId : null;
   const keyed = blocksEl.contains(document.activeElement) ? blocksEl.querySelector('.rd-block[tabindex="0"]')?.getAttribute("data-row") : null;
   const tabRow = (keyed && rows.some(function (r) { return r.id === keyed; }) ? keyed : null) || current || (rows[0] as BeatRow).id;
-  let html = "";
-  blocks.forEach(function (b, i) {
-    html += state.minimized
-      ? segmentHtml(rows[i] as BeatRow, b, (rows[i] as BeatRow).id === current)
-      : blockHtml(rows[i] as BeatRow, b, (rows[i] as BeatRow).id === current, (rows[i] as BeatRow).id === tabRow);
-  });
-  let rewritten = false;
-  let repositioned = false;
-  if (html !== state.lastBlocksHtml) {
-    const shape = html.replace(GEOMETRY_STYLE, "");
-    const els = state.base.els;
-    if (!state.minimized && shape === state.lastBlocksShape && els.length === blocks.length && els[0]?.parentElement === blocksEl) {
-      blocks.forEach(function (b, i) {
-        (els[i] as HTMLElement).style.left = b.left + "px";
-        (els[i] as HTMLElement).style.width = b.width + "px";
-      });
-      repositioned = true;
-    } else {
-      const hadFocus = blocksEl.contains(document.activeElement) ? (document.activeElement as Element).getAttribute("data-row") : null;
-      blocksEl.innerHTML = html;
-      state.lastBlocksShape = shape;
-      rewritten = true;
-      paintScope();
-      if (hadFocus) {
-        const again = blocksEl.querySelector<HTMLElement>('.rd-block[data-row="' + cssAttr(hadFocus) + '"]');
-        if (again) again.focus({ preventScroll: true });
-      }
-    }
-    state.lastBlocksHtml = html;
-  }
+  if (state.minimized) paintSegments(blocksEl, rows, blocks, current);
+  else paintBlocks(blocksEl, blocks, rows.map((row, i) => blockView(row, blocks[i] as RundownBlock, row.id === current, row.id === tabRow)));
 
   if (!state.minimized) {
     const ticks = rundownTicks(span, s, width, lay.x);
@@ -678,15 +786,6 @@ export function renderRundown(): void {
   state.base.pps = s;
   state.base.X = lay.knots;
   state.base.current = at;
-  if (rewritten || countChanged) {
-    state.base.els = state.minimized ? [] : Array.prototype.slice.call(blocksEl.querySelectorAll(".rd-block"));
-    state.base.lefts = blocks.map(function (b) { return b.left; });
-    state.base.widths = blocks.map(function (b) { return b.width; });
-    state.base.keep = [];
-  } else if (repositioned) {
-    state.base.lefts = blocks.map(function (b) { return b.left; });
-    state.base.widths = blocks.map(function (b) { return b.width; });
-  }
   state.base.shot = rows.map(function (r) { const st = rowStatus(r.status); return !!st && st.id === "shot"; });
 
   if (playhead) {

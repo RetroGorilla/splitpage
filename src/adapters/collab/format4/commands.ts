@@ -264,6 +264,11 @@ export function assignVisual(
     for (const key of [id, ...ids]) rescue(s, key);
   });
 }
+function sharedGlueMarks(a: readonly StrandSpan[], b: readonly StrandSpan[]): NativeDeltaItem["attributes"] {
+  const before = delta(a).at(-1)?.attributes ?? {}, after = delta(b)[0]?.attributes ?? {};
+  return Object.fromEntries(Object.entries(before).filter(([key, value]) =>
+    value === true && after[key] === true && (key === "dir" || key.startsWith("c:") || key.startsWith("l:"))));
+}
 export function joinBeats(s: Format4Session, upper: string, lower: string, glue = "") {
   const rows = [...s.order.ids()].filter((id) => visible(s, id)),
     i = rows.indexOf(beatKey(upper));
@@ -294,7 +299,7 @@ export function joinBeats(s: Format4Session, upper: string, lower: string, glue 
     edge = p.end;
     return match;
   });
-  const guard: CopyGuard = { undo: [], redo: [] };
+  const glueMarks = sharedGlueMarks(a, b), guard: CopyGuard = { undo: [], redo: [] };
   if (!adjacent) for (const p of b) if (p.end > p.start) guard.redo.push(sliceGuard(p.text, p.start, p.end));
   if (w.length) guard.redo.push(sliceGuard(w, 0, w.length));
   return structure(
@@ -303,14 +308,14 @@ export function joinBeats(s: Format4Session, upper: string, lower: string, glue 
       if (missing) last.text.insertEmbed(0, { b: upper }, {});
       if (adjacent) {
         for (const p of b.slice().reverse()) p.text.delete(p.marker, 1);
-        put(last.text, last.end, glue);
+        put(last.text, last.end, glue, glueMarks);
       } else {
         let end = last.end;
         range(b, 0, size(b), (t, start, n) => {
           if (t === last.text && start < last.end) end -= n;
           t.delete(start, n);
         });
-        put(last.text, end, glue);
+        put(last.text, end, glue, glueMarks);
         const start = end + glue.length;
         copy(last.text, start, delta(b));
         if (size(b)) guard.undo.push(sliceGuard(last.text, start, start + size(b)));

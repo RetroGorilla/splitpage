@@ -1,7 +1,32 @@
+import { escapeHtml } from "../../core/document/text-policy.ts";
+import { closeOnDemand } from "../common/on-demand.ts";
+import { armDeleteButton } from "./delete-button.ts";
+
+type BeatArmed = (rowId: string) => boolean;
+
+function itemHtml(rowId: string, action: string, icon: string, label: string, title: string, danger?: boolean): string {
+  return '<button class="gutter-btn row-menu-item' + (danger ? ' danger' : '') + '" type="button" role="menuitem" data-action="' +
+    action + '" data-id="' + escapeHtml(rowId) + '" title="' + title + '">' +
+    '<svg class="mi-icon" aria-hidden="true"><use href="#' + icon + '"/></svg>' +
+    '<span class="row-menu-label">' + label + '</span></button>';
+}
+
+function fillMenu(menu: HTMLElement, rowId: string, armed: BeatArmed | undefined): void {
+  if (menu.firstElementChild) return;
+  menu.innerHTML =
+    itemHtml(rowId, "move-up", "i-arrow-up", "Move up", "Move this beat up (Alt+Up)") +
+    itemHtml(rowId, "move-down", "i-arrow-down", "Move down", "Move this beat down (Alt+Down)") +
+    itemHtml(rowId, "insert-below", "i-plus", "Insert beat", "Insert an empty beat below this one") +
+    itemHtml(rowId, "add-section", "i-plus", "Add Scene Header", "Insert a scene header above this beat") +
+    itemHtml(rowId, "archive-row", "i-history", "Archive", "Move this beat to Archived beats") +
+    itemHtml(rowId, "delete-row", "i-trash", "Delete", "Delete this beat", true);
+  if (armed?.(rowId)) armDeleteButton(menu.lastElementChild as Element);
+}
+
 export function closeRowMenus(except?: Element | null) {
-  document.querySelectorAll<HTMLElement>("#rows .row-menu:not([hidden])").forEach(function (menu) {
+  document.querySelectorAll<HTMLElement>("#rows .row-menu:not([hidden]), #rows .row-menu:not(:empty)").forEach(function (menu) {
     if (menu === except) return;
-    menu.hidden = true;
+    closeOnDemand(menu);
     const btn = (menu.parentNode as ParentNode).querySelector<HTMLElement>(".row-more");
     if (btn) btn.setAttribute("aria-expanded", "false");
     const row = menu.closest(".row");
@@ -9,11 +34,12 @@ export function closeRowMenus(except?: Element | null) {
   });
 }
 
-export function toggleRowMenu(btn: Element, focusFirst?: boolean) {
+export function toggleRowMenu(btn: Element, focusFirst?: boolean, armed?: BeatArmed) {
   const menu = (btn.parentNode as ParentNode).querySelector<HTMLElement>(".row-menu");
   if (!menu) return;
   const opening = menu.hidden;
   closeRowMenus(opening ? menu : null);
+  if (opening) fillMenu(menu, btn.getAttribute("data-id") ?? "", armed);
   menu.hidden = !opening;
   btn.setAttribute("aria-expanded", opening ? "true" : "false");
   const row = btn.closest(".row");
@@ -30,13 +56,13 @@ export function toggleRowMenu(btn: Element, focusFirst?: boolean) {
   }
 }
 
-export function rowMenuKeydown(e: KeyboardEvent) {
+export function rowMenuKeydown(e: KeyboardEvent, armed?: BeatArmed) {
   const t = e.target as HTMLElement | null;
   if (!t || !t.closest) return false;
   if (t.classList.contains("row-more") && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
     e.preventDefault();
     const m = (t.parentNode as ParentNode).querySelector<HTMLElement>(".row-menu");
-    if (m && m.hidden) toggleRowMenu(t, true);
+    if (m && m.hidden) toggleRowMenu(t, true, armed);
     return true;
   }
   const menu = t.closest<HTMLElement>(".row-menu");

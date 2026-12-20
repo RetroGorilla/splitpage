@@ -82,7 +82,8 @@ eval calm()
 eval splitMorning()
 key alt Enter
 wait F.state().rows.length === 7
-eval (function(){ window.R2b = F.state().rows[2].id; document.activeElement.blur(); U.flush(); window.__u = U.sizes().undo; var sel = '#rows .row[data-id="r2"] [data-action="delete-row"]'; document.querySelector(sel).click(); document.querySelector(sel).click(); return true; })()
+eval window.beatMenu=(at,action)=>{const row=typeof at==='number'?document.querySelectorAll('#rows .row')[at]:document.querySelector('#rows .row[data-id="'+at+'"]');if(!row)return null;if(row.querySelector('.row-menu').hidden)row.querySelector('.row-more').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));return row.querySelector('.row-menu [data-action="'+action+'"]')};true
+eval (function(){ window.R2b = F.state().rows[2].id; document.activeElement.blur(); U.flush(); window.__u = U.sizes().undo; beatMenu('r2','delete-row').click(); beatMenu('r2','delete-row').click(); return true; })()
 wait F.state().rows.length === 6
 expect c1().rowId === R2b
 eval U.flush()

@@ -500,7 +500,7 @@ export function applyStepsLive(runs: HtmlRunDecoder, state: UndoState, steps: re
   return planned.ok ? writePlanned(state, planned, out) : planned;
 }
 
-export function replayChanges(runs: HtmlRunDecoder, steps: readonly Step[], planned: PlannedSteps): ChangeSet {
+export function replayChanges(runs: HtmlRunDecoder, steps: readonly Step[], planned: PlannedSteps, options = { stamp: false }): ChangeSet {
   const cells: { rowId: string; field: string }[] = [], inserted: string[] = [], removed: string[] = [], docFields: string[] = [];
   let moved = false, runsMoved = false;
   function field(rowId: string, key: string): void {
@@ -510,7 +510,7 @@ export function replayChanges(runs: HtmlRunDecoder, steps: readonly Step[], plan
   steps.forEach(function (s) {
     if (s.op === "rowField") {
       field(s.rowId, s.key);
-      if (s.key !== "paragraphStart") {
+      if (options.stamp && s.key !== "paragraphStart") {
         field(s.rowId, "updatedAt");
         field(s.rowId, "updatedBy");
       }

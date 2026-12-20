@@ -113,6 +113,7 @@ import {
   updateDragScroll
 } from "./rows.ts";
 import { closeRowMenus, rowMenuKeydown, toggleRowMenu } from "../../features/rows/row-menu.ts";
+import { deleteConfirmation } from "./production-editing-owners.ts";
 import { videoFirstFrame } from "../../features/rows/beat-media.ts";
 import { compressImageFile } from "../../features/common/image-compress.ts";
 import { videoFiles } from "./video-files.ts";
@@ -219,6 +220,10 @@ export function routeRootMouseDown(slot: RootMouseDownSlot, handler: RootRoute<M
 
 export function rootRoutesTaken(): { click: readonly RootClickSlot[]; mousedown: readonly RootMouseDownSlot[] } {
   return { click: rootClicks.routed(), mousedown: rootMouseDowns.routed() };
+}
+
+function beatArmed(rowId: string): boolean {
+  return deleteConfirmation().armedId("row") === rowId;
 }
 
 function refocusRowMenu(rowId: string): void {
@@ -527,7 +532,7 @@ const rowRoutePorts: RowRoutePorts = {
     moveRow(rowId, dir);
     refocusRowMenu(rowId);
   },
-  toggleMenu: toggleRowMenu,
+  toggleMenu: function (button, focusFirst) { toggleRowMenu(button, focusFirst, beatArmed); },
   archive: archiveBeat,
   armDelete: armDelete,
   cycleStatus: cycleRowStatus,
@@ -916,7 +921,7 @@ export function mountVideoFeature(): ReturnType<typeof mountVideoPopover> {
 export const stopVideoFeature = videoPopover.stop;
 
 export function onRootKeydown(e: KeyboardEvent): void {
-  if (rowMenuKeydown(e)) return;
+  if (rowMenuKeydown(e, beatArmed)) return;
   const toolbar = editorToolbar.owner();
   if (toolbar && toolbar.keydown(e)) return;
   const video = videoPopover.owner();

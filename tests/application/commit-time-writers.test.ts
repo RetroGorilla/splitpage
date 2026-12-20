@@ -58,7 +58,7 @@ const WRITERS = {
   },
   "undo-stamp": {
     family: "attribution", shared: "not applicable",
-    reason: "Standalone undo and redo stamp a beat they change through a field step other than paragraphStart, never a beat they put back. Shared: undo leaves the stamp as it is; the executor leaves stamp scalars out of the undo record (assumed rule 35)."
+    reason: "Solo undo and redo preserve attribution. A new edit folded into an existing entry stamps changed beat fields except paragraphStart. Shared: undo leaves the stamp as it is; the executor leaves stamp scalars out of the undo record (assumed rule 35)."
   },
   "comment-stamp": {
     family: "attribution", shared: "operation",

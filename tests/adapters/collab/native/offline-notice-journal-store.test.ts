@@ -408,6 +408,43 @@ test("desktop keeps updates log bounded across 600+ commands with a large stuck 
   assert.equal(journalStat.size > 100_000 && journalStat.size < 256_000, true, `journal size ${journalStat.size} should hold one copy`);
 });
 
+test("desktop writes one journal for a backlog and writes again when the pending edits change", async t => {
+  const desktop = await desktopFixture(t, false);
+  const name = "deployment/backlog-journal";
+  const replica = await desktop.store.open(name, JOURNAL_OPTIONS);
+  assert.equal(replica.kind, "opened");
+  seedReplica(replica.session, { A: "alpha", B: "beta" });
+  assert.deepEqual(await replica.flush(), stored(1));
+  const journalWrites = () => desktop.phases.filter(phase => phase === "journal.new:rename").length;
+  const storedEdits = async () => {
+    const opened = await desktop.restart().store.open(name, JOURNAL_OPTIONS);
+    assert.equal(opened.kind, "opened");
+    const data = opened.session.pendingEdits?.data();
+    opened.session.close();
+    await opened.closed;
+    return data;
+  };
+
+  const before = journalWrites();
+  for (let i = 0; i < 20; i++) typeAt(replica.session, 0, "a", "B");
+  assert.deepEqual(await replica.flush(), stored(21));
+  assert.equal(journalWrites() - before, 1);
+  assert.deepEqual(await storedEdits(), replica.session.pendingEdits?.data());
+
+  typeAt(replica.session, 0, "z", "A");
+  assert.deepEqual(await replica.flush(), stored(22));
+  assert.equal(journalWrites() - before, 2);
+  assert.deepEqual(await storedEdits(), replica.session.pendingEdits?.data());
+
+  desktop.intercept("journal.new:rename", async () => { throw Object.assign(new Error("injected journal failure"), { code: "EIO" }); });
+  typeAt(replica.session, 0, "y", "A");
+  typeAt(replica.session, 0, "x", "A");
+  assert.equal((await replica.flush()).kind, "failed");
+  assert.deepEqual(await replica.flush(), stored(24));
+  assert.deepEqual(await storedEdits(), replica.session.pendingEdits?.data());
+  replica.session.close();
+  await replica.closed;
+});
 for (const kind of ["browser", "desktop"] as const) {
   test(`${kind}: oversized >16MB journal clears stale stored journal without blocking edit persistence`, { timeout: 30_000 }, async t => {
     const backend = await createBackend(t, kind);

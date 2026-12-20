@@ -1,3 +1,4 @@
+import { fillCellToolbar } from "../common/editable-cell.ts";
 import { tagCategory } from "../../core/production/looks.ts";
 import { domToPos, posToDom } from "../common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
@@ -120,6 +121,7 @@ function fieldToolbar(cellEl: Element): HTMLElement | null {
 }
 
 export function showTagFieldOpen(cellEl: Element, range: Range | null, open = !!range): void {
+  if (open) fillCellToolbar(cellEl);
   const toolbar = fieldToolbar(cellEl);
   cellEl.closest(".field-wrap")?.classList.toggle("is-tagging", open);
   toolbar?.setAttribute("data-tags-open", String(open));

@@ -1,6 +1,6 @@
-import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { REPO } from "./source-scan.mjs";
 import { isMain } from "./main-module.mjs";
 import { buildArgs, parsePerf } from "./perf-record.mjs";
@@ -19,22 +19,27 @@ export function parseArgs(argv) {
   const refs = [];
   let rounds = null;
   let only = null;
+  let raw = null;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--rounds") rounds = wholeNumber(argv[++i] ?? "", "--rounds");
     else if (arg === "--only") only = argv[++i] ?? "";
+    else if (arg === "--raw") {
+      raw = argv[++i] ?? "";
+      if (!raw || raw.startsWith("-")) throw new Error("--raw needs a folder");
+    }
     else if (arg.startsWith("-")) throw new Error(`unknown option: ${arg}`);
     else refs.push(arg);
   }
   if (refs.length < 1 || refs.length > 2) {
-    throw new Error("usage: node tools/perf-ab.mjs <base> [head=HEAD] [--only short,long,images,shared,shared-long] [--rounds 3]");
+    throw new Error("usage: node tools/perf-ab.mjs <base> [head=HEAD] [--only short,long,images,large,mixed,shared,shared-long] [--rounds 3] [--raw folder]");
   }
   const allowed = ["short", "long", "images"];
   only ??= allowed.join(",");
   const fixtures = only.split(",");
-  allowed.push("shared", "shared-long");
+  allowed.push("large", "mixed", "shared", "shared-long");
   if (fixtures.some((f) => !allowed.includes(f)) || new Set(fixtures).size !== fixtures.length) throw new Error(`--only needs distinct fixtures from ${allowed.join(",")}`);
-  return { base: refs[0], head: refs[1] ?? "HEAD", rounds: rounds ?? 3, only };
+  return { base: refs[0], head: refs[1] ?? "HEAD", rounds: rounds ?? 3, only, ...(raw && { raw }) };
 }
 
 export function writeRecord(path, record) {
@@ -97,6 +102,47 @@ export function measurements(text) {
   return rows;
 }
 
+export function readings(text) {
+  const found = new Map();
+  let section = "";
+  let titles = [];
+  const add = (label, raw) => {
+    const value = Number(raw);
+    if (!raw || !Number.isFinite(value)) throw new Error(`invalid reading: ${label} is ${raw}`);
+    if (found.has(label)) throw new Error(`duplicate reading: ${label}`);
+    found.set(label, value);
+  };
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith("## ")) section = line;
+    if (!line.startsWith("| ")) continue;
+    const cells = line.split("|").slice(1, -1).map((c) => c.trim());
+    if (cells[0] === "---") continue;
+    if (cells[0] === "Case" || cells[0] === "Edit") { titles = cells; continue; }
+    if (section.startsWith("## Input latency")) add(`${cells[0]}: long tasks`, cells[5]);
+    else if (section.startsWith("## Open a script")) add(`${cells[0]} (ms)`, cells[3]);
+    else if (section.startsWith("## JS heap")) add(`${cells[0]} (MiB)`, cells[2].replace(" (not collected)", ""));
+    else if (section.startsWith("## Render work")) cells.slice(1).forEach((cell, i) => add(`${cells[0]}: ${titles[i + 1]}`, cell));
+  }
+  return found;
+}
+
+export function readingsReport(runs) {
+  const labels = [...new Set([...runs.base, ...runs.head].flatMap((run) => [...run.keys()]))];
+  if (!labels.length) return "";
+  if ([...runs.base, ...runs.head].some((run) => run.size !== labels.length)) throw new Error("readings differ between runs");
+  const every = (side, label) => runs[side].map((run) => run.get(label));
+  return [
+    "Other readings, median then every run. Readings that are zero in every run are left out.",
+    "",
+    "| Reading | Base median | Head median | Base runs | Head runs |",
+    "| --- | --- | --- | --- | --- |",
+    ...labels.filter((label) => [...every("base", label), ...every("head", label)].some((value) => value !== 0)).map((label) => {
+      const base = every("base", label), head = every("head", label);
+      return `| ${label} | ${+median(base).toFixed(3)} | ${+median(head).toFixed(3)} | ${base.join(", ")} | ${head.join(", ")} |`;
+    })
+  ].join("\n");
+}
+
 export function report(base, head, runs) {
   const signature = (run) => JSON.stringify(run.map((r) => [r.label, r.p95 === null]));
   if (!runs.base.length || runs.base.length !== runs.head.length || [...runs.base, ...runs.head].some((r) => signature(r) !== signature(runs.base[0]))) {
@@ -108,14 +154,15 @@ export function report(base, head, runs) {
   const lines = [
     `Input latency: median of ${runs.base.length} runs (ms). Export/image medians use the p50 columns; their p95 is unavailable.`,
     "",
-    `| Case | Base p50 (${base.slice(0, 8)}) | Head p50 (${head.slice(0, 8)}) | Change | Base p95 | Head p95 | Change | Base runs (p50 / p95) | Head runs (p50 / p95) |`,
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+    `| Case | Base p50 (${base.slice(0, 8)}) | Head p50 (${head.slice(0, 8)}) | Change | Base p95 | Head p95 | Change | Base runs (p50 / p95) | Head runs (p50 / p95) | Pairs with a faster head p50 |`,
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
   ];
   labels.forEach((label, i) => {
     const stats = (side, key) => runs[side][0][i][key] === null ? null : median(runs[side].map((r) => r[i][key]));
     const b50 = stats("base", "p50"), h50 = stats("head", "p50"), b95 = stats("base", "p95"), h95 = stats("head", "p95");
     const every = (side) => ["p50", "p95"].map((key) => runs[side].map((r) => value(r[i][key])).join(", ")).join(" / ");
-    lines.push(`| ${label} | ${value(b50)} | ${value(h50)} | ${change(b50, h50)} | ${value(b95)} | ${value(h95)} | ${change(b95, h95)} | ${every("base")} | ${every("head")} |`);
+    const faster = runs.base.filter((run, n) => runs.head[n][i].p50 < run[i].p50).length;
+    lines.push(`| ${label} | ${value(b50)} | ${value(h50)} | ${change(b50, h50)} | ${value(b95)} | ${value(h95)} | ${change(b95, h95)} | ${every("base")} | ${every("head")} | ${faster} of ${runs.base.length} |`);
   });
   if (runs.base[0].some((r) => r.rects !== undefined)) {
     lines.push("", "Range.getClientRects calls per run (base / head):", "");
@@ -148,12 +195,18 @@ export async function main(argv, repo = REPO) {
       cpSync(join(dirs.head, path), join(dirs.base, path), { recursive: true });
     }
     const runs = { base: [], head: [] };
+    const others = { base: [], head: [] };
+    const raw = args.raw ? resolve(args.raw) : null;
+    if (raw) mkdirSync(raw, { recursive: true });
     const standalone = fixtures.filter(fixture => !fixture.startsWith("shared")).join(",");
     for (let round = 1; round <= args.rounds; round++) {
-      for (const side of ["base", "head"]) {
+      for (const side of abbaOrder(round)) {
         console.error(`perf-ab: round ${round}/${args.rounds} ${side}`);
-        const rows = standalone ? measurements(await run(process.execPath,
-          ["tools/perf-record.mjs", "--built", "--only", standalone], dirs[side])) : [];
+        const recorded = standalone ? await run(process.execPath,
+          ["tools/perf-record.mjs", "--built", "--only", standalone], dirs[side]) : "";
+        if (raw && recorded) writeFileSync(join(raw, `${round}-${side}-${shas[side].slice(0, 8)}.md`), recorded);
+        const rows = recorded ? measurements(recorded) : [];
+        others[side].push(readings(recorded));
         for (const fixture of fixtures.filter(name => name.startsWith("shared"))) {
           const flag = fixture === "shared-long" ? "--perf-long" : "--perf";
           const shared = parsePerf(await run(process.execPath, ["tools/run-presence-browser.mjs", flag], dirs[side]));
@@ -167,6 +220,8 @@ export async function main(argv, repo = REPO) {
       }
     }
     console.log(report(shas.base, shas.head, runs));
+    const more = readingsReport(others);
+    if (more) console.log("\n" + more);
   });
 }
 

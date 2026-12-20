@@ -1,3 +1,5 @@
+import { fillCellToolbar } from "../common/editable-cell.ts";
+
 export interface CaretAnchor {
   readonly left: number;
   readonly top: number;
@@ -159,6 +161,8 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
       resize.observe(wrap);
       watched = wrap;
     }
+    // why: a page in the background moves activeElement without a focusin, and the width is read below
+    fillCellToolbar(cell);
     if (ports.narrow()) { bar.removeAttribute("data-caret-below"); return false; }
     const selection = win.getSelection();
     const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
@@ -178,6 +182,11 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     if (typing !== null) return;
     keyFrame = true;
     schedule();
+  }
+
+  function onFocusIn(e: Event): void {
+    const cell = scriptCell(e.target);
+    if (cell) fillCellToolbar(cell);
   }
 
   function onBeforeInput(e: Event): void {
@@ -223,6 +232,7 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
   const bindings: ReadonlyArray<readonly [EventTarget, string, (e: Event) => void, AddEventListenerOptions | undefined]> = [
     // why: native input stops beforeinput during document capture, so window capture still sees typing in #rows
     [win, "beforeinput", onBeforeInput, { capture: true }],
+    [rows, "focusin", onFocusIn, { capture: true }],
     [rows, "keydown", onKeyDown, undefined],
     [rows, "mousedown", onMouseDown, undefined],
     [doc, "selectionchange", onSelectionChange, undefined],

@@ -321,9 +321,10 @@ The shared undo executor records no part for a stamp operation;
 `tests/collab/buffer-stamps.test.ts` pins that two stamped keystrokes form one
 group and that undoing it leaves the stamp on every copy.
 
-In a normal script, undo and redo stamp a beat they change through a field step,
-except a `paragraphStart` step, with the person and time of the undo. A beat that
-undo puts back is not stamped.
+Solo Undo and Redo also keep the author and time of the last edit. Changing
+a beat's content through history leaves its current stamp in place, even across
+several steps. A restored beat keeps the stamp it had when removed. The next
+edit updates the stamp as usual.
 
 ## Comment stamps
 

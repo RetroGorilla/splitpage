@@ -208,10 +208,7 @@ export function createUndo(ports: UndoPorts): Undo {
         if (p.refused !== undefined) return { refused: p.refused };
         return {
           changes: p.changes,
-          apply: function (live) {
-            p.write();
-            stamp(asState(live), p.steps);
-          },
+          apply: function () { p.write(); },
           settle: function () {
             const next = clone(state);
             seen.result = p.finish();
@@ -274,7 +271,7 @@ export function createUndo(ports: UndoPorts): Undo {
         const planned = planSteps(runs, state, steps);
         if (!planned.ok) return { refused: planned.reason };
         return {
-          changes: replayChanges(runs, steps, planned),
+          changes: replayChanges(runs, steps, planned, { stamp: replays.stamps !== null }),
           apply: function (live) {
             writePlanned(asState(live), planned);
             stamp(asState(live), steps);

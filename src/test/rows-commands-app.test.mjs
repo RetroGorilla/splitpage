@@ -1,5 +1,6 @@
 import "./_legacy-solo.mjs";
 import { bootApp, closeApp, rewireRunningApp } from "./_app-boot.mjs";
+import { menuItem } from "./_row-menu.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
@@ -112,7 +113,7 @@ beforeEach(() => { clock += 10_000; });
 
 test("rows: Insert below in the scene menu adds the scene through the session", async () => {
   await open();
-  const changes = await throughSession(() => click(rowEl("r2").querySelector('[data-action="insert-below"]')));
+  const changes = await throughSession(() => click(menuItem("r2", "insert-below")));
   assert.equal(changes.rowsInserted.length, 1);
   const made = currentDocument().rows[2];
   assert.equal(made.id, changes.rowsInserted[0]);
@@ -144,7 +145,7 @@ test("rows: Ctrl+Enter in a script cell adds the scene below through the session
 
 test("rows: Move down in the scene menu reorders through the session and saves at once", async () => {
   await open();
-  const changes = await throughSession(() => click(rowEl("r1").querySelector('[data-action="move-down"]')));
+  const changes = await throughSession(() => click(menuItem("r1", "move-down")));
   assert.equal(changes.rowsMoved, true);
   assert.equal(changes.saveNow, true, "a reorder asks for an immediate save, as it always queued one");
   assert.deepEqual(ids(), ["r2", "r1", "r3", "r4"]);
@@ -188,7 +189,7 @@ test("rows: a drop that leaves the order as it was makes no edit", async () => {
 
 test("rows: deleting a blank scene goes through the session in one click", async () => {
   await open();
-  const changes = await throughSession(() => click(rowEl("r4").querySelector('[data-action="delete-row"]')));
+  const changes = await throughSession(() => click(menuItem("r4", "delete-row")));
   assert.deepEqual(changes.rowsRemoved, ["r4"]);
   assert.deepEqual(ids(), ["r1", "r2", "r3"]);
   await undoesInOneStep(["r1", "r2", "r3", "r4"]);
@@ -197,11 +198,11 @@ test("rows: deleting a blank scene goes through the session in one click", async
 test("rows: deleting a scene with words arms first, then deletes through the session", async () => {
   await open();
   const generation = liveSession().generation();
-  click(rowEl("r2").querySelector('[data-action="delete-row"]'));
+  click(menuItem("r2", "delete-row"));
   await settle();
   assert.equal(liveSession().generation(), generation, "the first click only arms the button");
   assert.deepEqual(ids(), ["r1", "r2", "r3", "r4"]);
-  const changes = await throughSession(() => click(rowEl("r2").querySelector('[data-action="delete-row"]')));
+  const changes = await throughSession(() => click(menuItem("r2", "delete-row")));
   assert.deepEqual(changes.rowsRemoved, ["r2"]);
   assert.deepEqual(ids(), ["r1", "r3", "r4"]);
   await undoesInOneStep(["r1", "r2", "r3", "r4"]);

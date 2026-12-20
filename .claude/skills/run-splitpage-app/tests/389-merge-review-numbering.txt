@@ -2,7 +2,8 @@ open
 eval window.F=window.__splitpageFormats; window.openNumberingBase=async function(title){window.base={schema:2,title:title,docId:'d'+'1'.repeat(32),rows:[{id:'a',visualText:'',audioText:'A',status:'todo'},{id:'c',visualText:'',audioText:'Original',status:'todo'}],comments:[]};window.t0=Date.now()-100000;window.disk={name:'numbering.splitpage',_body:JSON.stringify(base),_mtime:t0,writes:0,getFile:async function(){return new File([this._body],this.name,{lastModified:this._mtime});},createWritable:async function(){disk.writes++;return {write:async function(b){disk._body=b;},close:async function(){}};}};await F.openFile(await disk.getFile(),disk);if(F.autosave.enabled())document.getElementById('menu-autosave').click();return true;}; openNumberingBase('Inserted beat numbering')
 wait F.state().title === 'Inserted beat numbering' && F.hasDiskBase()
 expect !F.autosave.enabled()
-eval document.querySelector('#rows .row[data-id="a"] [data-action="insert-below"]').click(); true
+eval window.beatMenu=(at,action)=>{const row=typeof at==='number'?document.querySelectorAll('#rows .row')[at]:document.querySelector('#rows .row[data-id="'+at+'"]');if(!row)return null;if(row.querySelector('.row-menu').hidden)row.querySelector('.row-more').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));return row.querySelector('.row-menu [data-action="'+action+'"]')};true
+eval beatMenu('a','insert-below').click();true
 wait F.state().rows.length === 3
 eval window.inserted=F.state().rows[1].id; true
 caret #rows .row:nth-of-type(2) .audio-cell .cell-editable

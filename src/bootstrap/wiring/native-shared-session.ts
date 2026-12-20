@@ -35,11 +35,12 @@ const UNSUPPORTED = "native-command-unavailable";
 
 export function nativePublication() {
   let document: unknown, revision = 0;
-  let peerProjection = false, stamp = false;
+  let peerProjection = false, stamp = false, saveNow = false;
   let observe: ((origin: ReplicaOrigin) => void) | null = null;
   const replica: ReplicaPort = {
     revision: () => revision,
     isStamp: () => stamp,
+    saveNow: () => saveNow,
     isPeerProjection: () => peerProjection,
     project: () => document,
     changes: () => WHOLE_PROJECTION,
@@ -49,11 +50,12 @@ export function nativePublication() {
   };
   return {
     replica,
-    publish: (snapshot: unknown, origin: "hydration" | "remote" | "local" | "stamp", fromPeer = origin === "remote") => {
+    publish: (snapshot: unknown, origin: "hydration" | "remote" | "local" | "stamp", fromPeer = origin === "remote", now = false) => {
       document = snapshot;
       peerProjection = fromPeer;
       revision++;
       stamp = origin === "stamp";
+      saveNow = now;
       observe?.(origin === "stamp" ? "local" : origin);
     }
   };
@@ -105,16 +107,16 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
   const records = createNativeEditorRecords(native, () => commandSession, actor, ports.now, ports.report,
     () => input?.finish(undefined, false, true) ?? null, writes ? (...args) => {
       const result = writes.restoreImage(...args);
-      if (result.kind === "written") publish();
+      if (result.kind === "written") publish(undefined, true);
       return result;
-    } : undefined, writes ? () => publish() : undefined);
+    } : undefined, writes ? saveNow => { publish(undefined, saveNow); } : undefined);
   let initial: ValidatedDocument | null = null;
   let lastPublished: DocumentShape | null = null;
   let published = native.revision();
   let paintedJoins: ReadonlyMap<string, NativeJoinedRowPaint> = new Map();
   let shotAlternatives: ReturnType<typeof native.shotAlternatives>;
   const readPaint = () => native.document(joins => { paintedJoins = joins; });
-  function publish(buffered?: Parameters<typeof keepNativeFieldPaint>[0]): void {
+  function publish(buffered?: Parameters<typeof keepNativeFieldPaint>[0], saveNow = false): void {
     const revision = native.revision();
     if (published === revision) return;
     const fromPeer = native.peerRevision() > published;
@@ -133,7 +135,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     published = revision;
     const emit = () => {
       try {
-        if (mode === "standalone") publication.publish(snapshot, "local", false);
+        if (mode === "standalone") publication.publish(snapshot, "local", false, saveNow);
         else publication.publish(snapshot, "remote", fromPeer);
         lastPublished = snapshot;
       } catch (error) {
@@ -223,7 +225,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       const result = apply(plan);
       if (result.kind === "refused") return commandSession.refuse(result.reason);
       if (result.kind === "unchanged") return { kind: "noop" };
-      publish();
+      publish(undefined, plan.changes.saveNow);
       return { kind: "applied", generation: commandSession.generation(), changes: plan.changes };
     } catch (error) { return { kind: "failed", error }; }
   }
@@ -300,7 +302,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     completeBeatTag: (cell, pick) => input?.completeBeatTag(cell, pick) ?? false,
     bindWriterPaint: root => input?.bindWriterPaint(root),
     structure: createNativeEditorStructure({ native, session: () => commandSession, input: () => input,
-      paintedMembers: id => paintedJoins.get(id)?.members ?? [id], publish, report: ports.report }),
+      paintedMembers: id => paintedJoins.get(id)?.members ?? [id], publish: saveNow => { publish(undefined, saveNow); }, report: ports.report }),
     presenceCarets: createNativePresenceCarets(native, (beat, side) => input?.bufferedIn(beat, side) ?? false),
     undo: admission => ({
       ...(writes && { depth: writes.undoDepth, redoDepth: writes.redoDepth }),
