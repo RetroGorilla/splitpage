@@ -581,6 +581,8 @@
   .image-clip {
     --clip-height: min(24px, calc(32px * var(--script-scale)));
     --clip-wait: var(--dur-press);
+    --clip-lag: 0s;
+    --clip-exit: var(--dur-exit);
     position: absolute;
     top: calc(14px - var(--clip-height) / 2);
     right: var(--space-16);
@@ -595,18 +597,18 @@
     visibility: hidden;
     pointer-events: none;
     clip-path: inset(-6px calc(100% - 24px) -6px -6px);
-    transition: opacity var(--clip-exit, var(--dur-exit)) var(--ease-standard),
-                visibility 0s linear var(--clip-exit, var(--dur-exit)),
-                clip-path 0s linear var(--clip-exit, var(--dur-exit));
+    transition: opacity var(--clip-exit) var(--ease-standard),
+                visibility 0s linear var(--clip-exit),
+                clip-path 0s linear var(--clip-exit);
   }
   .row:hover .image-clip, .row:focus-within .image-clip {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
     clip-path: inset(-6px);
-    transition: opacity var(--dur-enter) var(--ease-enter) calc(var(--clip-wait) + var(--clip-lag, 0s)),
+    transition: opacity var(--dur-enter) var(--ease-enter) calc(var(--clip-wait) + var(--clip-lag)),
                 visibility 0s linear var(--clip-wait),
-                clip-path var(--dur-enter) var(--ease-standard) calc(var(--clip-wait) + var(--clip-lag, 0s));
+                clip-path var(--dur-enter) var(--ease-standard) calc(var(--clip-wait) + var(--clip-lag));
   }
   /* why: Tab must land on the button at once; only a passing pointer waits, so a sweep down the script stays still */
   .row:focus-within .image-clip { --clip-wait: 0s; }
