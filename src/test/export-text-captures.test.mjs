@@ -2,6 +2,7 @@ import "./_dom.mjs";
 import "./_export-services-started.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import markdownit from "markdown-it";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import "./_preferences-started.mjs";
 import { preferences } from "../bootstrap/wiring/preferences-owner.ts";
@@ -14,12 +15,44 @@ import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { htmlToPlainScript, toMarkdownDoc, toMarkdownTableDoc } from "../adapters/formats/export-text.ts";
 import { LONG_DEMO } from "../starters/index.ts";
 import { loadTestDocument } from "./_document.mjs";
+import { parseImportRows } from "../adapters/formats/import-text.ts";
 
 initTags();
 
 const jpegBytes = (w, h, salt) => new Uint8Array([0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, salt || 0, 0xFF, 0xD9]);
 const copy = (o) => JSON.parse(JSON.stringify(o));
 const MARKS_PM = /\b[AP]M\b/i;
+
+test("both Markdown exports and the plain script carry Post asset references in their breakdown, without private folders", () => {
+  const path = "music\\end`title.wav";
+  const url = "https://example.org/fx?a=1|2&b=3";
+  const doc = exportDocumentOf(migrateRows({
+    rows: [{ id: "r0" }, { id: "r1", audioText: "Credits" }],
+    brollShots: [{ id: "b1", name: "Titles", origin: "list", notes: "Pan left\nHold a beat" }],
+    productionTags: [
+      { cat: "vfx", name: "Title", path: url },
+      { cat: "sound", name: "Theme", path },
+      { cat: "sound", name: "Wind", path: "Z:\\private-client\\wind.wav", unmergedEdits: [{ field: "path", value: "/Users/private-client/old wind.wav" }] },
+      { cat: "prop", name: "Pen", path: "prop-only.png" }
+    ]
+  }));
+  for (const md of [toMarkdownDoc(doc), toMarkdownTableDoc(doc, { export: true })]) {
+    const page = document.createElement("div");
+    page.innerHTML = markdownit().render(md);
+    assert.deepEqual([...page.querySelectorAll("td code")].map(cell => cell.textContent).sort(), [path, url, "wind.wav"].sort());
+    assert.ok(!md.includes("prop-only.png"));
+    assert.ok(!md.includes("private-client"));
+    assert.ok(md.includes("old wind.wav"));
+    assert.match(md, /Note: Pan left {2}\n {2}Hold a beat/);
+    assert.deepEqual(parseImportRows(md, "twocolumn").map(row => row.audioText), ["", "Credits"]);
+  }
+  const plain = htmlToPlainScript(doc);
+  assert.ok(plain.includes("File path / link: " + path));
+  assert.ok(plain.includes("File path / link: " + url));
+  assert.ok(plain.includes("File path / link: wind.wav"));
+  assert.ok(!plain.includes("private-client"));
+  assert.ok(!plain.includes("prop-only.png"));
+});
 
 function withPicture(salt, visualText) {
   const rec = intern(jpegBytes(30, 20, salt));

@@ -247,7 +247,7 @@ last export (including **Production** and **Post** CSVs).
 | Format | Files | Notes |
 | --- | --- | --- |
 | PDF | `.pdf` | Full script, colours, comments, breakdown, B-roll (bookmarks on desktop; print dialog in browser) |
-| Word | `.docx` | Full script, pictures, Post paths, B-roll notes; preserves empty beat numbers and filenames on re-import |
+| Word | `.docx` | Full script, pictures, Post paths and B-roll notes. Re-import restores attachments and skips empty beats. |
 | Markdown | `.md`, `.zip` | Stacked (`.zip` with images) or Two columns (re-importable via **Paste a script…**) |
 | Spreadsheet | `.xlsx`, `.csv` | Beat rows, times, tags, B-roll, open comments (`.csv` reopens in Splitpage) |
 | SplitShare | `.html` | Script and full Splitpage app in one offline file; edits stay inside it |
@@ -256,6 +256,10 @@ last export (including **Production** and **Post** CSVs).
 | Breakdown | `.xlsx`, `.csv` | Tagged items, status, beats, owner, notes |
 | Packing list | `.pdf` | Printable Gear or Props sign-off checklist |
 | B-roll list | `.pdf`, `.xlsx`, `.csv` | Shots, beat, props, reshoot flags, note lines (PDF keeps current grouping) |
+
+PDF, Word, Markdown and plain text show Post links and relative paths in full.
+For absolute file paths, they show only the file name.
+**Breakdown** spreadsheets and **Splitpage** copies keep the full path.
 
 ## Collaboration
 

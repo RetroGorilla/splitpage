@@ -357,7 +357,7 @@ test("app data export reads legacy storage, history and preferences in the same 
     assert.deepEqual(calls[0]?.args, ["splitpage-snapshots"]);
     const extra = calls[2]?.args[0] as readonly { readonly name: string }[];
     assert.equal(extra[0]?.name, "theme");
-    assert.deepEqual(extra.slice(-2).map((spec) => spec.name), ["scriptScale", "tableColumnLayouts"]);
+    assert.deepEqual(extra.slice(-3).map((spec) => spec.name), ["scriptScale", "tableColumnLayouts", "workspaceViews"]);
   } finally {
     storage.getItem = getItem;
     mounted.dispose();

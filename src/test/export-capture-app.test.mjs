@@ -17,8 +17,11 @@ const flushEdits = () => undoOwner().flush();
 const { exportMetaLine, toMarkdownDoc, toMarkdownTableDoc } = await import("../adapters/formats/export-text.ts");
 const { captureExportDocument } = await import("../bootstrap/wiring/export-capture.ts");
 const { exportFacts } = await import("../adapters/formats/export-kit.ts");
-const { buildMarkdownProject, buildSplitpageCopy, buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
+const { buildMarkdownProject, buildSplitpageCopy, buildSplitpageFile, parseProjectFileState } = await import("../adapters/formats/project-file.ts");
 const { loadTestDocument } = await import("./_document.mjs");
+const { exportAssetsNow } = await import("../adapters/formats/export-assets.ts");
+const { exportFormats } = await import("../bootstrap/wiring/export-registry.ts");
+const { blobStore, intern } = await import("../adapters/storage/02c-blobs.ts");
 
 const FILE_NAME = "e15-private-plan.md";
 
@@ -73,4 +76,37 @@ test("a capture is taken from the live document at once and is frozen; the live 
   assert.throws(() => { doc.document.rows[0].audioText = "x"; }, TypeError);
   currentDocument().rows[0].audioText = "Still writable";
   assert.equal(currentDocument().rows[0].audioText, "Still writable");
+});
+
+test("Splitpage exports and bundled copies reopen with captured gallery pictures and workspace records", async () => {
+  const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+  const [cover, flat, original, thumbnail] = [1, 2, 3, 4].map(n => intern(Buffer.concat([gif, Buffer.from([n])])));
+  const marks = [{ kind: "text", x: 0.5, y: 0.5, size: 0.1, color: "#ffffff", text: "Here" }];
+  loadTestDocument(migrateRows({
+    rows: [{ id: "r1", imageRef: cover, moreImages: [{ imageRef: flat, annotation: { imageRef: original, marks } }] }],
+    productionTags: [{ cat: "sound", name: "Theme", path: "mix/theme.wav" }, { cat: "prop", name: "Lamp" }],
+    brollShots: [{ id: "s1", name: "Close-up", origin: "list", notes: "First angle\nReverse", props: [{ name: "Lamp" }] }],
+    packaging: { thumbnails: [{ id: "k1", imageRef: thumbnail, name: "A", note: "", layers: {} }] }
+  }));
+  const doc = captureExportDocument();
+  const exporter = exportFormats.byAction("export-splitpage");
+  const assets = exportAssetsNow(doc);
+  assert.deepEqual(assets.shas, [cover.sha256, flat.sha256, original.sha256, thumbnail.sha256]);
+  blobStore.forgetMemory();
+  const missing = exportAssetsNow(doc);
+  for (const files of [false, true]) {
+    blobStore.forgetMemory();
+    const built = exporter.build({ doc, assets, options: { files } }, "Gallery");
+    assert.deepEqual(built.diagnostics, { imagesLeftOut: 0 });
+    assert.equal(built.withFiles?.scriptName, files ? "Gallery.splitpage" : undefined);
+    assert.equal(built.data.includes('"imageRef"'), false);
+    const { state } = await parseProjectFileState(new File([built.data], "Gallery.splitpage"));
+    assert.deepEqual(state.rows, doc.beats);
+    assert.deepEqual(state.productionTags, doc.tags);
+    assert.deepEqual(state.brollShots, doc.shots);
+    assert.deepEqual(state.packaging, doc.document.packaging);
+  }
+  const late = exporter.build({ doc, assets: missing, options: {} }, "Gallery");
+  assert.deepEqual(late.diagnostics, { imagesLeftOut: 4 });
+  assert.equal(late.data.includes("data:image/"), false);
 });

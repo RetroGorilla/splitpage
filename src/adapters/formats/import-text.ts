@@ -169,13 +169,11 @@ function parseTwoColumnText(text: string) {
   const signedTable = signedAsTableCommonMark(String(text || ""));
   text = markdownExportScript(text);
   const detected = detectTwoColumnFormat(text);
-  let rows;
   if (detected === "stacked") return parseStackedMarkdownExport(text, false);
-  if (detected === "table") rows = signedTable ? parseMarkdownTable(text).map(row => ({ ...row, commonMark: true, brTags: true })) : parseMarkdownTable(text);
-  else if (detected === "tab") rows = parseTabDelimited(text);
-  else if (detected === "labels") rows = parseLabeledLines(text);
-  else rows = parseAlternatingLines(text);
-  return rows.filter(function (r) { return r.visualText || r.audioText; });
+  if (detected === "table") return signedTable ? parseMarkdownTable(text).map(row => ({ ...row, commonMark: true, brTags: true })) : parseMarkdownTable(text);
+  if (detected === "tab") return parseTabDelimited(text);
+  if (detected === "labels") return parseLabeledLines(text);
+  return parseAlternatingLines(text);
 }
 
 export function parseImportRows(text: string, mode: string) {

@@ -24,7 +24,7 @@ import {
 import { buildBreakdownCsv, buildBrollCsv, buildCsv } from "../../adapters/formats/csv.ts";
 import { buildBreakdownXlsx, buildBrollXlsx, buildScriptXlsx } from "../../adapters/formats/xlsx.ts";
 import { buildBreakdownPrintPage, buildPackingListPrintPage, buildScriptWithListsPrintPage, buildShotListPrintPage } from "../../adapters/formats/list-print.ts";
-import { buildSplitpageCopy, fileImagesMissing } from "../../adapters/formats/project-file.ts";
+import { buildSplitpageCopy } from "../../adapters/formats/project-file.ts";
 import { exportFilesText } from "../../features/gallery/video-bundles.ts";
 import { presence } from "./ports/desktop-presence.ts";
 import { captureExportDocument } from "./export-capture.ts";
@@ -185,8 +185,8 @@ const EXPORTERS: readonly BuiltInExporter[] = [
     words: "splitpage script project copy share send zip bundle files videos folder",
     fileName: (base) => withScriptFiles() ? base + " (with files).zip" : base + ".splitpage",
     build: (ctx, base) => {
-      const body = buildSplitpageCopy(ctx.doc);
-      const diagnostics = { imagesLeftOut: fileImagesMissing(ctx.doc).length };
+      const body = buildSplitpageCopy(ctx.doc, undefined, ctx.assets);
+      const diagnostics = { imagesLeftOut: ctx.assets.missing.length };
       return ctx.options.files ? { data: body, diagnostics, withFiles: { scriptName: base + ".splitpage" } } : { data: body, diagnostics };
     } },
   { id: "narration-docx", action: "export-narration-docx", card: "narration",

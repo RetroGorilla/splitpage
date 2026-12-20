@@ -1,3 +1,4 @@
+import { createWorkspaceViewStore } from "../application/preferences/workspace.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -16,8 +17,8 @@ const nodeCustomEvent = globalThis.CustomEvent;
 globalThis.CustomEvent = window.CustomEvent;
 after(async () => { globalThis.CustomEvent = nodeCustomEvent; await closeApp(); });
 
-const EXPORTED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":"recent","panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null,"tableColumnLayouts":null}';
-const PARSED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"commentsSort":"recent","panelGrouping":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null,"tableColumnLayouts":null}';
+const EXPORTED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":"recent","panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}';
+const PARSED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"commentsSort":"recent","panelGrouping":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}';
 
 test("app data: comments sort round trip keeps the exported and parsed preference bytes", async () => {
   localStorage.clear();
@@ -47,6 +48,21 @@ test("app data: panel choices survive export and import", async () => {
   assert.equal(commentSorting.current(), "by-scene");
   localStorage.clear();
   commentSorting.choose("position");
+});
+
+test("app data restores missing workspace views and keeps existing choices", async () => {
+  localStorage.clear();
+  const views = createWorkspaceViewStore({ storage: () => localStorage });
+  views.save("post", "assets");
+  views.save("production", "packing");
+  const exported = await window.__appDataTest.build();
+  localStorage.clear();
+  views.save("production", "items");
+  assert.deepEqual((await window.__appDataTest.importText(JSON.stringify(exported))).prefs, ["workspaceViews"]);
+  assert.equal(views.read("post"), "assets");
+  assert.equal(views.read("production"), "items");
+  assert.deepEqual((await window.__appDataTest.importText(JSON.stringify(exported))).prefs, []);
+  localStorage.clear();
 });
 
 test("app data: custom table column order and widths survive a backup round trip", async () => {
