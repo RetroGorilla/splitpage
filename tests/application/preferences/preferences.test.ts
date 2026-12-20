@@ -326,7 +326,8 @@ test("the settings carried by Export app data keep their names, keys, order and 
     ["videoThumbs", "splitpage-video-thumbs"],
     ["tagIcons", "splitpage-tag-icons"],
     ["scriptScale", "splitpage-script-scale"],
-    ["tableColumnLayouts", TABLE_COLUMN_LAYOUTS_KEY]
+    ["tableColumnLayouts", TABLE_COLUMN_LAYOUTS_KEY],
+    ["workspaceViews", "splitpage-workspace-views"]
   ]);
   const valid = (name: string, value: string): boolean => settingsAppData().filter((p) => p.name === name)[0]?.valid(value) ?? false;
   assert.deepEqual(["system", "light", "dark", "dim"].map((v) => valid("theme", v)), [true, true, true, false]);
@@ -576,7 +577,7 @@ test("comments writes still announce when storage is unavailable", () => {
 
 test("app data owns comments sort validation, announces imports and preserves the export bytes", () => {
   const { prefs, storage, announced } = setup();
-  assert.equal(JSON.stringify(prefs.appDataExport(settingsAppData())), '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":null,"panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null,"tableColumnLayouts":null}');
+  assert.equal(JSON.stringify(prefs.appDataExport(settingsAppData())), '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":null,"panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}');
   for (const commentsSort of ["unknown", "Recent", "", 1, null]) {
     assert.deepEqual(prefs.appDataImport({ commentsSort }, []), []);
   }

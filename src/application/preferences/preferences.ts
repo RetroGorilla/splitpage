@@ -2,6 +2,7 @@ import { paletteColor } from "../../core/document/person-colors.ts";
 import { cappedLongText } from "../../core/document/text-policy.ts";
 import type { KeyValueStorage } from "../recovery/conflict-stash.ts";
 import { parseAppDataTableColumnLayouts, TABLE_COLUMN_LAYOUTS_KEY } from "./table-column-layout.ts";
+import { parseAppDataWorkspaceViews, WORKSPACE_VIEWS_KEY } from "./workspace.ts";
 
 export const WRITER_SIZE_MIN = 16;
 export const WRITER_SIZE_MAX = 34;
@@ -172,7 +173,8 @@ export function settingsAppData(): readonly AppDataPref[] {
     { name: "videoThumbs", key: KEYS.videoThumbs, valid: isFlag },
     { name: "tagIcons", key: KEYS.tagIcons, valid: isFlag },
     { name: "scriptScale", key: KEYS.scriptScale, valid: isScriptScale },
-    { name: "tableColumnLayouts", key: TABLE_COLUMN_LAYOUTS_KEY, valid: (value) => parseAppDataTableColumnLayouts(value) !== null }
+    { name: "tableColumnLayouts", key: TABLE_COLUMN_LAYOUTS_KEY, valid: (value) => parseAppDataTableColumnLayouts(value) !== null },
+    { name: "workspaceViews", key: WORKSPACE_VIEWS_KEY, valid: (value) => parseAppDataWorkspaceViews(value) !== null }
   ];
 }
 
@@ -321,13 +323,12 @@ export function createPreferences(ports: PreferencePorts): Preferences {
     return changed && put(KEYS.panelGrouping, JSON.stringify(merged));
   }
 
-  function mergeTableColumnLayouts(incoming: string): boolean {
-    const added = parseAppDataTableColumnLayouts(incoming);
+  function mergeMissingEntries(key: string, added: Record<string, unknown> | null): boolean {
     if (!added) return false;
-    const local = read(TABLE_COLUMN_LAYOUTS_KEY) === null ? {} : readJson(TABLE_COLUMN_LAYOUTS_KEY);
+    const local = read(key) === null ? {} : readJson(key);
     if (!isPlainObject(local)) return false;
-    const missing = Object.entries(added).filter(([tableId]) => !Object.hasOwn(local, tableId));
-    return missing.length > 0 && put(TABLE_COLUMN_LAYOUTS_KEY, JSON.stringify({ ...local, ...Object.fromEntries(missing) }));
+    const missing = Object.entries(added).filter(([id]) => !Object.hasOwn(local, id));
+    return missing.length > 0 && put(key, JSON.stringify({ ...local, ...Object.fromEntries(missing) }));
   }
 
   return Object.freeze({
@@ -463,7 +464,11 @@ export function createPreferences(ports: PreferencePorts): Preferences {
         const value = prefs[spec.name];
         if (typeof value !== "string") return;
         if (spec.key === TABLE_COLUMN_LAYOUTS_KEY) {
-          if (mergeTableColumnLayouts(value)) written.push(spec.name);
+          if (mergeMissingEntries(spec.key, parseAppDataTableColumnLayouts(value))) written.push(spec.name);
+          return;
+        }
+        if (spec.key === WORKSPACE_VIEWS_KEY) {
+          if (mergeMissingEntries(spec.key, parseAppDataWorkspaceViews(value))) written.push(spec.name);
           return;
         }
         if (!spec.valid(value)) return;
