@@ -302,12 +302,12 @@ export function createNativeEditorRecords(
         await pictures.ensureBytes([...hashes]);
         for (const sha of hashes) {
           const ref = pictures.recordFor(sha);
-          if (!ref || !pictures.has(sha)) throw new Error("Missing clipboard picture");
-          refs.push({ ref, name: "" });
+          if (ref && pictures.has(sha)) refs.push({ ref, name: "" });
         }
+        if (refs.length < hashes.size) notices.show("A picture couldn't be added because the image data is unavailable.", "warn");
       }
       const shas = refs.map(({ ref }) => ref.sha256);
-      if (!await storePictures(shas)) {
+      if (shas.length && !await storePictures(shas)) {
         notices.show("Could not store the picture, so it was not added.", "warn");
         return;
       }

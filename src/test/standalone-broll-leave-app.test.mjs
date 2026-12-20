@@ -153,3 +153,22 @@ for (const [label, marker] of [["bold", "<strong>" + KEY("B-roll:", "bs1") + "</
     assert.equal(currentDocument().rows[0].visualText, marker + " gulls!");
   });
 }
+
+test("leaving a duplicate B-roll key keeps its formatting and the first shot's history", async () => {
+  const key = KEY("B-roll:", "bs1");
+  adoptReplacement(migrateRows({ schema: 2, title: "Twins", rows: [
+    { id: "r1", audioText: "Sea", visualText: key + " gulls" },
+    { id: "r2", audioText: "Sky", visualText: "<strong>" + key + "</strong> clouds" }
+  ], brollShots: [{ id: "bs1", name: "gulls", status: "shot", notes: "Dawn", origin: "script" }] }));
+  cellOf("visualText", "r2").focus();
+  cellOf("audioText").focus();
+  await Promise.resolve();
+  soloUndo.flush();
+  const { rows, brollShots } = currentDocument();
+  assert.equal(brollShots.length, 2);
+  const second = brollShots.find(shot => shot.name === "clouds");
+  assert.ok(second && second.id !== "bs1");
+  assert.equal(rows[1].visualText, "<strong>" + KEY("B-roll:", second.id) + "</strong> clouds");
+  assert.equal(rows[0].visualText, key + " gulls");
+  assert.equal(brollShots.find(shot => shot.id === "bs1").notes, "Dawn");
+});
