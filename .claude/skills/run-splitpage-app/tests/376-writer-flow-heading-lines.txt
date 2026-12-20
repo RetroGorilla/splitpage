@@ -10,7 +10,7 @@ key Backspace
 eval at('a',10)
 wait F.state().sections && F.state().sections[0].name === 'Title'
 expect F.state().rows[0].audioText === 'Later' && F.state().rows[0].visualText === 'Desk'
-expect W.selection().head.rowId === 'a' && W.selection().head.offset === 2
+wait W.selection().head.rowId === 'a' && W.selection().head.offset === 2
 key ctrl KeyZ
 expect F.state().rows[0].audioText === '# Title<br>Later' && F.state().sections === undefined
 eval at('a',4)

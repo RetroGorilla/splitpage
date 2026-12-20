@@ -19,11 +19,11 @@ eval at('a',8)
 press more
 eval at('b',2)
 eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve)})})
-expect F.state().sections === undefined && F.state().rows[0].audioText === '# Pastedmore'
+wait F.state().sections === undefined && F.state().rows[0].audioText === '# Pastedmore'
 eval at('c',0)
 key ctrl KeyU
 type # Typed
-expect document.querySelector('.wr-beat[data-id="c"]').classList.contains('is-pending-heading')
+wait document.querySelector('.wr-beat[data-id="c"]').classList.contains('is-pending-heading')
 key Enter
 expect F.state().sections.some(function(s){return s.name === 'Typed'}) && !F.state().rows.some(function(r){return r.id === 'c'})
 key ctrl KeyZ

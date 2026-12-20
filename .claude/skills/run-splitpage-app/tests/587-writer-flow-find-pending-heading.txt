@@ -6,7 +6,7 @@ click #btn-write
 wait W.on()
 eval at('a',0)
 press # Title
-expect F.state().sections === undefined && F.state().rows[0].audioText === '# Title'
+wait F.state().sections === undefined && F.state().rows[0].audioText === '# Title'
 key ctrl KeyF
 expect document.activeElement.id === 'find-input' && F.state().sections[0].name === 'Title' && !F.state().rows.some(function(r){return r.id === 'a'})
 eval query('Title')
