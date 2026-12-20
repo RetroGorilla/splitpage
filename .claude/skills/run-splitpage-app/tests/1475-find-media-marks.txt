@@ -2,7 +2,9 @@ open
 wait document.querySelectorAll('#rows .row').length > 0
 eval window.F=window.__splitpageFormats;F.openFile(new File([JSON.stringify({schema:2,title:'Find beside media',rows:[{id:'a',audioText:'cup cup'}]})],'marks.splitpage'))
 wait F.state().title==='Find beside media'&&document.querySelector('#rows .row[data-id="a"] .audio-cell .cell-editable')
-eval window.img='<img class="comment-img" data-blob="'+'a'.repeat(64)+'" data-w="10" data-h="10" data-mime="image/png">';window.html=()=>F.state().rows[0].audioText;window.start='<strong>cu</strong>p'+img+'<em>c</em>up';window.el=document.querySelector('#rows .row[data-id="a"] .audio-cell .cell-editable');el.focus();el.innerHTML=start;el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:''}))
+eval window.S=window.__sharedTest;S.enter()
+wait S.read().peer!==null
+eval window.img='<img class="comment-img" data-blob="'+'a'.repeat(64)+'" data-w="10" data-h="10" data-mime="image/png">';window.html=()=>S.read().app.rows[0].audioText;window.start='<strong>cu</strong>p'+img+'<em>c</em>up';S.nativePeer.replaceHtml({beat:'a',cell:'narration'},0,7,start)
 wait html()===start
 key ctrl KeyF
 wait !document.getElementById('findbar').hidden

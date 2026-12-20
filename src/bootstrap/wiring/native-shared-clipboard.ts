@@ -97,7 +97,7 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element, 
     if (!options.videoLinks || !videos.length || videos.length !== pasted.attach.length || pasted.lost
       || inertBody(html).querySelector("img, video, picture")) return null;
   }
-  if (!cellLength(pasted.cell)) return videos.length ? { runs: [], end: from, fromCut: false, videos, brought: undefined } : null;
+  if (!cellLength(pasted.cell)) return videos.length || options.pictures ? { runs: [], end: from, fromCut: false, videos, brought: undefined } : null;
   const named = pasted.cell.some(run => run.marks.tag) ? pastedTagWords(pasted.cell, live().productionTags) : pasted.cell;
   let runs = inheritOpenedTags(cell, { from, to }, named);
   const brought = runs === named ? mentionedTagKeys([named]) : undefined;

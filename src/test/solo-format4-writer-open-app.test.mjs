@@ -7,6 +7,7 @@ import { setHome } from "../bootstrap/wiring/location-owner.ts";
 import { saveDoc, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
+import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -15,6 +16,28 @@ window.Range.prototype.getClientRects = () => [];
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
 after(closeApp);
+
+test("Writer updates the open Visual box after Replace All", t => {
+  openSolo(t, { schema: 2, title: "Find", paragraphsDecided: true, rows: [
+    { id: "a", audioText: "Alpha", visualText: "Red sky" }, { id: "b", audioText: "Bravo", visualText: "Red view" }
+  ] });
+  writerControls().openWriter();
+  assert.equal(appActions.invoke("find", "menu").kind, "ran");
+  t.after(() => document.getElementById("find-close").click());
+  const field = document.getElementById("find-input");
+  field.value = "Red";
+  field.dispatchEvent(new window.Event("input", { bubbles: true }));
+  document.getElementById("replace-input").value = "Blue";
+  document.getElementById("find-visuals").click();
+  const shown = () => document.querySelector(".wr-flow-visual-text").textContent;
+  assert.equal(shown(), "Red sky");
+  const replace = document.getElementById("find-replace-all");
+  replace.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
+  replace.click();
+  assert.equal(document.querySelector(".wr-flow-visual-box").hidden, false);
+  assert.deepEqual(currentDocument().rows.map(row => row.visualText), ["Blue sky", "Blue view"]);
+  assert.equal(shown(), "Blue sky");
+});
 
 const beats = () => [
   { id: "a", audioText: "A sentence.", visualText: "" },

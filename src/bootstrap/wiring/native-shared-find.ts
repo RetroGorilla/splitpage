@@ -3,7 +3,7 @@ import type { NativeEditStamp, NativeReplaceAllRange, NativeTextRange, NativeTex
 import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.ts";
 import type { ReportPort } from "../../application/session/ports.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
-import { storedSceneName } from "../../core/document/scenes.ts";
+import { normalizeScenes, storedSceneName } from "../../core/document/scenes.ts";
 import { FLOW_REFUSALS, SCENE_NAME_MAX } from "../../core/flow/flow.ts";
 import { brollCellLines } from "../../core/production/broll.ts";
 import { replacementInsert } from "../../core/text/edits.ts";
@@ -92,9 +92,7 @@ export function createNativeEditorFind({ native, session, input, editAttribution
       const shownRows = new Map(shown?.rows.map(row => [row.id, row]));
       const currentRows = new Map(current.rows.map(row => [row.id, row]));
       const projected = new Map<string, string>();
-      const found = matches.map((match): FoundMatch => {
-        const hit = matchRange(match);
-        if (!hit) return "unsupported";
+      const capturePiece = (hit: MatchRange): FoundMatch => {
         const { target, start, end } = hit, key = JSON.stringify(target);
         let text = projected.get(key);
         if (text === undefined) {
@@ -139,8 +137,47 @@ export function createNativeEditorFind({ native, session, input, editAttribution
           } };
         }
         return target.cell === "visual" && anchor.reason === "range" ? "unsupported" : null;
+      };
+      let positions: Map<string, number> | undefined;
+      const found = matches.map((match): FoundMatch[] => {
+        const single = matchRange(match);
+        if (single) return [capturePiece(single)];
+        if (match.kind !== "narration") return ["unsupported"];
+        const { anchor, head } = match.range;
+        if (anchor.kind !== "beat" || head.kind !== "beat") return ["unsupported"];
+        positions ??= new Map(current.rows.map((row, i) => [row.id, i]));
+        const first = positions.get(anchor.rowId), last = positions.get(head.rowId);
+        if (first === undefined || last === undefined || first >= last) return [null];
+        const span = current.rows.slice(first, last + 1);
+        if (span.some(row => shownRows.get(row.id)?.audioText !== row.audioText)) return [null];
+        return span.filter(row => row.audioText).map(row => capturePiece({
+          target: { cell: "narration", beat: row.id },
+          start: row.id === anchor.rowId ? anchor.offset : 0,
+          end: row.id === head.rowId ? head.offset : projection(scriptCellOf(row.audioText)).length
+        }));
       });
-      return (index, text) => {
+      function indexIn(index: number, next: readonly WriterSearchMatch[]) {
+        const group = found[index];
+        const hit = group?.[0];
+        if (!hit || hit === "unsupported" || native.isClosingOrClosed()) return -1;
+        const position = hit.locate();
+        if (!position) return -1;
+        if (group && group.length > 1) {
+          const tail = group.at(-1);
+          if (!tail || tail === "unsupported") return -1;
+          const last = tail.locate();
+          if (!last) return -1;
+          return next.findIndex(match => match.kind === "narration" && match.range.anchor.kind === "beat" &&
+            match.range.head.kind === "beat" && match.range.anchor.rowId === hit.target.beat &&
+            match.range.head.rowId === tail.target.beat && match.range.anchor.offset === position.start && match.range.head.offset === last.end);
+        }
+        return next.findIndex(match => {
+          const at = matchRange(match);
+          return at?.target.beat === hit.target.beat && at.target.cell === hit.target.cell &&
+            at.start === position.start && at.end === position.end;
+        });
+      }
+      return Object.assign((index: number | null, text: string) => {
         const owner = session(), typing = input();
         if (!owner || !typing || native.isClosingOrClosed()) return null;
         try {
@@ -149,15 +186,15 @@ export function createNativeEditorFind({ native, session, input, editAttribution
           if (admission) { if (!admission.notified) typing.refuseCommand(admission.reason); return null; }
           if (!editAllowed()) { owner.refuse(UNAVAILABLE); return null; }
           if (typing.beforePress()) return null;
-          const hits = index === null ? found : [found[index]];
-          if (hits.some(hit => hit === "unsupported")) {
+          const hits = index === null ? found : [found[index] ?? []];
+          if (hits.some(group => group.includes("unsupported"))) {
             owner.refuse(UNAVAILABLE);
             return null;
           }
 
           const doc = native.document(), rows = new Map(doc.rows.map(row => [row.id, row]));
           const read = new Map<string, MatchSource>();
-          const valid = hits.flatMap(hit => {
+          const locate = (hit: FoundMatch) => {
             if (!hit || hit === "unsupported") return [];
             const current = hit.locate();
             if (!current) return [];
@@ -180,13 +217,35 @@ export function createNativeEditorFind({ native, session, input, editAttribution
             if (source.text.slice(start, end) !== hit.text ||
               target.cell !== "name" && !source.free.some(piece => piece.start <= start && end <= piece.start + piece.text.length)) return [];
             return [{ target, source, ...current }];
+          };
+          const order = hits.some(group => group.length > 1) ? new Map(doc.rows.map((row, i) => [row.id, i])) : null;
+          const headings = new Set(order ? normalizeScenes(doc.sections)?.map(scene => scene.firstSceneId) : []);
+          const groups = hits.flatMap(group => {
+            const parts = group.flatMap(locate);
+            if (!parts[0] || parts.length !== group.length) return [];
+            if (!order || parts.length === 1) return [parts];
+            let at = order.get(parts[0].target.beat);
+            if (at === undefined) return [];
+            for (const [i, { target, start, end, source }] of parts.entries()) {
+              if (i < parts.length - 1 && end !== source.text.length) return [];
+              if (!i) continue;
+              if (start !== 0) return [];
+              for (;;) {
+                const row = doc.rows[++at];
+                if (!row || row.paragraphStart || headings.has(row.id)) return [];
+                if (row.id === target.beat) break;
+                if (row.audioText) return [];
+              }
+            }
+            return [parts];
           });
+          const valid = groups.flat();
           if (valid.some(({ source, start, end }) => source.keyedLines.some(line => start < line.end && end > line.start))) {
             owner.refuse(UNAVAILABLE);
             return null;
           }
-          const first = valid[0];
-          if (!first) {
+          const leading = groups[0], first = leading?.[0];
+          if (!leading || !first) {
             if (index !== null) owner.refuse(REWRITE_CELL_CHANGED);
             publish();
             return 0;
@@ -194,9 +253,18 @@ export function createNativeEditorFind({ native, session, input, editAttribution
           const { target, start, end, source, range, before, edit } = first;
           let length = text.length;
           let step;
-          if (index === null || !range) {
+          if (index === null || !range || leading.length > 1) {
             if (edit.projected) length = replacementInsert(source.cell, start, end, text).length;
-            step = native.commands.replaceAll.withSelection(before, valid.map(({ edit }) => edit), text,
+            let selection = before;
+            if (leading.length > 1) {
+              const last = leading.at(-1) ?? first;
+              const anchor = native.anchorProjectedCaret(target.beat, false, start);
+              const head = native.anchorProjectedCaret(last.target.beat, false, last.end);
+              if (!anchor || !head) { owner.refuse(REWRITE_CELL_CHANGED); return null; }
+              selection = { anchor, head };
+            }
+            const edits = groups.flatMap(group => group.map(({ edit }, i) => i ? { ...edit, continuation: true as const } : edit));
+            step = native.commands.replaceAll.withSelection(selection, edits, text,
               index === null ? undefined : editAttribution());
           } else if (target.cell === "name") {
             const name = source.text.slice(0, start) + text + source.text.slice(end);
@@ -227,13 +295,13 @@ export function createNativeEditorFind({ native, session, input, editAttribution
             if (selection) typing.show(selection);
             if (active instanceof HTMLElement && active.closest("#findbar")) active.focus({ preventScroll: true });
           }
-          return valid.length;
+          return groups.length;
         } catch (error) {
           report(error);
           owner.refuse(UNAVAILABLE);
           return null;
         }
-      };
+      }, { indexIn });
     }
   };
 }

@@ -1,6 +1,24 @@
 import { protectedTagAt } from "./dom.ts";
 import { domToPos } from "./cell-dom.ts";
 
+export function caretOutOfLinkEnd(cellEl: Element): void {
+  const sel = window.getSelection() as Selection;
+  if (!sel.rangeCount || !sel.isCollapsed) return;
+  const r = sel.getRangeAt(0);
+  const node = (r.startContainer.nodeType === 3 ? r.startContainer.parentNode : r.startContainer) as Element | null;
+  const a = node && node.closest ? node.closest("a") : null;
+  if (!a || !cellEl.contains(a)) return;
+  const rest = document.createRange();
+  rest.selectNodeContents(a);
+  rest.setStart(r.startContainer, r.startOffset);
+  if (rest.toString().replace(/\u200B/g, "")) return;
+  const after = document.createRange();
+  after.setStartAfter(a);
+  after.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(after);
+}
+
 export function caretTextOffset(el: Element): number {
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount) return 0;

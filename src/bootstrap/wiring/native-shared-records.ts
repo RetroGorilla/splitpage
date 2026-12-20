@@ -27,7 +27,8 @@ import type { RowStatusId } from "../../core/document/timing.ts";
 import { addGalleryPicture, galleryFullText, replaceGalleryPicture, rowSlots } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
 import { compressImageFile } from "../../features/common/image-compress.ts";
-import { scriptCellOf } from "../richtext.ts";
+import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
+import { imageRefOf, inertBody, scriptCellOf } from "../richtext.ts";
 import { capabilities } from "./ports/capabilities.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
@@ -55,7 +56,7 @@ export function createNativeEditorRecords(
   }
 
   function run(
-    permission: "edit" | "comment", write: () => NativeRecordOutcome | { readonly kind: "refused"; readonly reason: string }, done?: string,
+    permission: "edit" | "comment", write: () => NativeRecordOutcome | { readonly kind: "refused"; readonly reason: string }, done?: () => void,
     beat = false, flush?: () => string | null
   ): RecordCommandRun {
     const owner = session();
@@ -72,7 +73,7 @@ export function createNativeEditorRecords(
       if (result.kind === "refused") return refuse(result.reason, owner, beat);
       if (result.kind === "unchanged") return NOTHING_RAN;
       publishStandalone?.();
-      if (done) notices.show(done, "ok");
+      done?.();
       return RECORD_CHANGED;
     } catch (error) {
       report(error);
@@ -266,7 +267,12 @@ export function createNativeEditorRecords(
         queueMicrotask(() => { if (localAppends.get(rowId) === local) localAppends.delete(rowId); });
       }
       return result;
-    }, message, true);
+    }, () => {
+      // why: read without settling, so words still being typed don't become the step this notice undoes
+      const entry = native.latestUndoEntry();
+      if (message && entry !== null) offerGalleryUndo(message, entry);
+      else if (message) notices.show(message, "ok");
+    }, true);
   }
 
   async function storePictures(shas: readonly string[]): Promise<boolean> {
@@ -275,7 +281,7 @@ export function createNativeEditorRecords(
     return !missing.length && shas.every(sha => pictures.isDurable(sha));
   }
 
-  async function preparePictures(files: readonly File[]) {
+  async function preparePictures(files: readonly File[], html = "") {
     try {
       const urls = await Promise.all(files.map(file => compressImageFile(file, 1000, 0.78)));
       const refs = urls.map((url, index) => {
@@ -283,6 +289,23 @@ export function createNativeEditorRecords(
         if (!ref) throw new Error("not a picture the registry takes");
         return { ref, name: files[index]?.name ?? "" };
       });
+      if (!files.length && html) {
+        const hashes = new Set<string>();
+        for (const image of inertBody(html).querySelectorAll("img")) {
+          const ref = imageRefOf(image);
+          if (!ref) {
+            notices.show("A picture couldn't be added because only a link was copied. Save it, then paste or drop the file.", "warn");
+            return;
+          }
+          hashes.add(ref.sha256);
+        }
+        await pictures.ensureBytes([...hashes]);
+        for (const sha of hashes) {
+          const ref = pictures.recordFor(sha);
+          if (!ref || !pictures.has(sha)) throw new Error("Missing clipboard picture");
+          refs.push({ ref, name: "" });
+        }
+      }
       const shas = refs.map(({ ref }) => ref.sha256);
       if (!await storePictures(shas)) {
         notices.show("Could not store the picture, so it was not added.", "warn");
@@ -448,7 +471,7 @@ export function createNativeEditorRecords(
         if (value.kind === "image") return restoreImage?.(id, value.imageRef, editAttribution()) ?? { kind: "refused", reason: "value" };
         if (value.kind === "title") return commands.restoreConflict(id, value, editAttribution());
         return commands.restoreConflict(id, { kind: "text", runs: scriptCellOf(value.html) }, editAttribution());
-      }, done, true),
+      }, () => { notices.show(done, "ok"); }, true),
       remove: (id: string) => run("edit", () => commands.removeComment({ comment: id }))
     } satisfies CommentRecordWriter
   };

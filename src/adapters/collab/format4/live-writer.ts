@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { attachToGallery } from "../../../application/commands/clipboard.ts";
 import type { DocumentTag } from "../../../core/document/validated.ts";
 import { tagIds, tagNameOf } from "../../../core/text/runs.ts";
 import { newRegistryTag } from "../../../core/production/tags.ts";
@@ -61,12 +62,13 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
   }
   const shots = production ? planNativePastedProduction(script, production, writes) : new Map<string, string>();
   if (!shots) return null;
-  if (edit.pastedPictures || edit.pastedVideos) {
+  if (edit.pastedPictures || edit.pastedVideos || edit.pastedVideoFiles) {
     const id = edit.stamped[0], row = id && script.reader.row(id);
     if (!row || edit.stamped.length !== 1) return null;
     const gallery = nativeGalleryOf(row.fields);
     for (const { ref, name } of edit.pastedPictures ?? []) if (addGalleryPicture(gallery, ref, name) < 0) return "gallery-full";
     for (const href of edit.pastedVideos ?? []) if (addGalleryVideo(gallery, { href }) < 0) return "gallery-full";
+    if (edit.pastedVideoFiles && attachToGallery(gallery, edit.pastedVideoFiles).full) return "gallery-full";
     writes.push(() => replaceGallery(s, row.id, rowSlots(gallery)));
   }
   for (const mark of edit.marks) {

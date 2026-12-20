@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { adoptReplacement, liveSession, onSessionChange, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
+import { focusMemory } from "../bootstrap/wiring/editor-owners.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { domToPos, posToDom, readSelection } from "../features/common/cell-dom.ts";
@@ -1436,6 +1437,54 @@ for (const [name, offset, states, edits] of splitDeletionHistories) {
   });
 }
 
+for (const all of [false, true]) test("Writer: Find replaces a phrase across beats once per match, all=" + all, async t => {
+  const rows = [
+    { id: "r1", audioText: "Red fox" }, { id: "r2", audioText: "jumps red", visualText: "Desk" },
+    { id: "r3", audioText: "fox jumps", paragraphStart: true }
+  ];
+  await enter(t, rows);
+  writer(t);
+  const field = search(t, "fox jumps", "cat");
+  assert.equal(document.getElementById("find-count").textContent, "1 of 2");
+  document.getElementById(all ? "find-replace-all" : "find-replace").click();
+  const words = () => hook.read().app.rows.map(row => row.audioText);
+  assert.deepEqual(words(), ["Red cat", " red", all ? "cat" : "fox jumps"]);
+  assert.equal(hook.read().app.rows[1].visualText, "Desk");
+  await flushed();
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  field.blur();
+  assert.equal(press(document.body, "z"), true);
+  assert.deepEqual(words(), rows.map(row => row.audioText));
+  assert.equal(press(document.activeElement, "y"), true);
+  assert.deepEqual(words(), ["Red cat", " red", all ? "cat" : "fox jumps"]);
+});
+
+test("Writer: Find replaces across an empty beat without editing its Visual", async t => {
+  await enter(t, [{ id: "r1", audioText: "Red fox" }, { id: "r2", audioText: "", visualText: "Desk" },
+    { id: "r3", audioText: "jumps" }]);
+  writer(t);
+  search(t, "fox jumps", "cat");
+  assert.equal(document.getElementById("find-count").textContent, "1 of 1");
+  document.getElementById("find-replace").click();
+  await flushed();
+  const { app, peer } = hook.read();
+  assert.deepEqual(app.rows.map(row => row.audioText), ["Red cat", "", ""]);
+  assert.equal(app.rows[1].visualText, "Desk");
+  assert.deepEqual(app, peer);
+});
+
+test("Writer: Find skips an entire cross-beat match when a peer inserts at its seam", async t => {
+  await enter(t, [{ id: "r1", audioText: "Red fox" }, { id: "r2", audioText: "jumps" },
+    { id: "r3", audioText: "fox jumps", paragraphStart: true }]);
+  writer(t);
+  search(t, "fox jumps", "cat");
+  assert.equal(hook.nativePeer.type("r2", 0, "also ").kind, "written");
+  document.getElementById("find-replace-all").click();
+  await flushed();
+  assert.deepEqual(hook.read().app.rows.map(row => row.audioText), ["Red fox", "also jumps", "cat"]);
+  assert.deepEqual(hook.read().app, hook.read().peer);
+});
+
 test("Writer: Find replaces heading and narration matches in one undo step", async t => {
   const show = await enter(t, [{ id: "r1", audioText: "cup" }], null, [{ id: "s1", name: "cup cup", firstSceneId: "r1" }]);
   writer(t);
@@ -1723,6 +1772,7 @@ for (const [name, kind] of Object.entries(views)) {
       const linked = prefix + 'See Red F<a href="https://example.org/script" target="_blank" rel="noopener">ox</a> now';
       assert.deepEqual([app(), peer()], [linked, linked]);
       assert.deepEqual(at(), [last, last]);
+      assert.equal(document.getSelection().anchorNode.parentElement.closest("a") === null, true);
       assert.equal(press(kind.surface(), "z"), true);
       await flushed();
       assert.deepEqual(hook.read().app, before.app);
@@ -2031,6 +2081,24 @@ for (const [name, kind] of Object.entries(views)) {
     }
   });
 
+  test(name + ": Find follows the selected match after typing a prefix", async t => {
+    await enter(t, [{ id: "r1", audioText: "cup cup cup" }]);
+    const view = kind.open(t);
+    search(t, "cup", "mug");
+    document.getElementById("find-next").click();
+    const count = () => document.getElementById("find-count").textContent;
+    assert.equal(count(), "2 of 3");
+    kind.surface().focus();
+    kind.caret(view, "r1", 0);
+    assert.equal(beforeInput(kind.surface(), "insertText", "cup "), true);
+    for (let tries = 0; tries < 30 && count() !== "3 of 4"; tries++) await flushed();
+    assert.equal(count(), "3 of 4");
+    document.getElementById("find-replace").click();
+    assert.equal(app(), "cup cup mug cup");
+    await flushed();
+    assert.equal(peer(), app());
+  });
+
   test(name + ": Replace and Replace all undo independently and keep a concurrent peer prefix", async t => {
     const show = await enter(t, [{ id: "r1", audioText: "a cup of tea" }, { id: "r2", audioText: "one cup" }]);
     show.mock.mockImplementation(renderNotice);
@@ -2203,6 +2271,7 @@ for (const [name, kind] of Object.entries(views)) {
     assert.equal(visual(), "mug and cup");
     document.getElementById("find-replace-all").click();
     assert.equal(visual(), "mug and mug");
+    if (name === "Writer") assert.equal(document.querySelector(".wr-flow-visual-text").textContent, "mug and mug");
     field.blur();
     assert.equal(press(document.body, "z"), true);
     assert.equal(visual(), "mug and cup");
@@ -5282,8 +5351,51 @@ for (const field of ["audioText", "visualText"]) for (const caption of [false, t
   });
 }
 
+for (const end of [2, 4]) test("Visual paste keeps a whole emoji at a partial selection ending at " + end, async t => {
+  const face = String.fromCodePoint(0x1f600);
+  await enter(t, [{ id: "r1", audioText: "Line", visualText: "a" + face + "bc" }]);
+  const visual = document.querySelector('#rows .cell-editable[data-id="r1"][data-field="visualText"]');
+  visual.focus();
+  document.getSelection().setBaseAndExtent(visual.firstChild, 2, visual.firstChild, end);
+  assert.equal(pastePlain(visual, "P"), true);
+  await flushed();
+  assert.equal(hook.read().app.rows[0].visualText, end === 2 ? "a" + face + "Pbc" : "aPc");
+  assert.deepEqual(hook.read().peer, hook.read().app);
+  assert.equal(press(document.activeElement, "z"), true);
+  assert.equal(hook.read().app.rows[0].visualText, "a" + face + "bc");
+});
+
+test("typing in a Visual cell re-enables the dismissed tag suggestion", async t => {
+  await enter(t);
+  const visual = document.querySelector('#rows .cell-editable[data-id="r1"][data-field="visualText"]');
+  visual.focus();
+  setCellSelection(visual, 4, 4);
+  focusMemory().mutePrompt(visual);
+  typeKeys(visual, "!");
+  assert.equal(hook.read().app.rows[0].visualText, "Look!");
+  assert.equal(focusMemory().promptMutedFor(), null);
+});
+
+test("Gallery Undo keeps newer typing and the pasted video", async t => {
+  const show = await enter(t);
+  const action = t.mock.method(notices, "showAction", () => {});
+  views.Split.caret(null, "r1", 0);
+  const href = "https://example.org/clip.mp4";
+  assert.equal(pastePlain(cell(), href), true);
+  assert.equal(action.mock.callCount(), 1);
+  views.Split.caret(null, "r1", 0);
+  typeKeys(cell(), "X");
+  action.mock.calls[0].arguments[3]();
+  assert.match(show.mock.calls.at(-1).arguments[0], /Something else has changed/);
+  await flushed();
+  assert.equal(app(), "XHello");
+  assert.deepEqual(hook.read().app.rows[0].imageLinks, [{ href, poster: true }]);
+  assert.deepEqual(hook.read().peer, hook.read().app);
+});
+
 for (const caption of [false, true]) test("Split pastes a video hyperlink with a named caption=" + caption, async t => {
   await enter(t);
+  const action = t.mock.method(notices, "showAction", () => {});
   const href = "https://example.org/clip.mp4", label = caption ? "Desk" : href;
   const html = '<a href="' + href + '">' + label + '</a>';
   const target = cell();
@@ -5296,6 +5408,7 @@ for (const caption of [false, true]) test("Split pastes a video hyperlink with a
   await flushed();
   const expected = caption ? 'H<a href="' + href + '" target="_blank" rel="noopener">Desk</a>o' : "Hello";
   assert.equal(app(), expected);
+  assert.deepEqual(action.mock.calls.map(call => call.arguments.slice(0, 3)), [["Video added to beat A.1", "ok", "Undo"]]);
   assert.deepEqual(hook.read().app.rows[0].imageLinks, [{ href, poster: true }]);
   assert.deepEqual(hook.read().peer, hook.read().app);
   assert.equal(press(cell(), "z"), true);

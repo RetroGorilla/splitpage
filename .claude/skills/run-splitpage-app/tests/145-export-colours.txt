@@ -52,7 +52,8 @@ expect window.__pdfCol.cats.gear.dot && window.__pdfCol.cats.gear.label && windo
 
 # --- .docx -------------------------------------------------------------------
 # a highlighted phrase, so the export has a Word highlight to keep yellow
-eval (function(){var s=F.state();s.rows[0].audioText=s.rows[0].audioText.replace('Hey','<mark>Hey</mark>');return s.rows[0].audioText.indexOf('<mark>Hey</mark>')!==-1;})()
+eval (function(){var s=JSON.parse(F.buildSplitpage());s.rows[0].audioText=s.rows[0].audioText.replace('Hey','<mark>Hey</mark>');return F.openFile(new File([JSON.stringify(s)],'colours.splitpage')).then(function(){return true;});})()
+wait F.state().rows[0].audioText.indexOf('<mark>Hey</mark>') !== -1
 jsclick #btn-file
 jsclick #file-menu [data-file-action="export-docx"]
 sleep 2000

@@ -75,6 +75,8 @@ function mountHook(invitationStatus: () => { readonly connected: boolean; readon
     invitationSettled: () => invitationStatus().settled,
     nativePeer: {
       type: (...args: Parameters<ReturnType<typeof createNativeTestPeer>["type"]>) => nativePeer?.type(...args),
+      latestLocalUndo: () => nativePeer?.latestLocalUndo(),
+      replaceHtml: (...args: Parameters<ReturnType<typeof createNativeTestPeer>["replaceHtml"]>) => nativePeer?.replaceHtml(...args),
       field: (...args: Parameters<NonNullable<typeof nativePeer>["field"]>) => nativePeer?.field(...args),
       join: (lower: string, upper: string, glue?: string) => nativePeer?.join(lower, upper, glue),
       unjoin: (lower: string) => nativePeer?.unjoin(lower),

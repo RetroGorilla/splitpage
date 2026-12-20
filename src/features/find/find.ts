@@ -127,7 +127,8 @@ export function replaceInHtml(html: string, needle: string, replacement: unknown
   return { html: toHtml(cell, hooks), changed: matches.length };
 }
 
-function refreshFindMatches(keepIndex: boolean) {
+function refreshFindMatches(keepIndex: boolean, follow = false) {
+  const previous = follow ? nativeReplace : null;
   splitFindDirty = false;
   const native = (ports as FindRuntimePorts).native?.();
   const needle = findNeedle(), matchCase = (ports as FindRuntimePorts).options.matchesCase();
@@ -135,6 +136,8 @@ function refreshFindMatches(keepIndex: boolean) {
   if (writerFind) {
     const found = writerFind.search(needle, matchCase);
     writerMatches = found.matches;
+    const moved = previous?.indexIn?.(findIndex, writerMatches) ?? -1;
+    if (moved >= 0) findIndex = moved;
     nativeReplace = native?.capture(writerMatches, needle, matchCase) ?? null;
     findInTags = found.inTags;
     findIndex = writerMatches.length ? keepIndex ? Math.max(0, Math.min(findIndex, writerMatches.length - 1)) : 0 : -1;
@@ -157,6 +160,8 @@ function refreshFindMatches(keepIndex: boolean) {
   const rows = (ports as FindRuntimePorts).document.current()?.rows ?? [];
   const hits = native ? [] as WriterSearchMatch[] : undefined;
   const found = findInRows(rows, needle, matchCase, hits);
+  const moved = hits ? previous?.indexIn?.(findIndex, hits) ?? -1 : -1;
+  if (moved >= 0) findIndex = moved;
   if (native && hits) nativeReplace = native.capture(hits, needle, matchCase);
   findMatches = found.matches;
   findInTags = found.inTags;
@@ -165,6 +170,7 @@ function refreshFindMatches(keepIndex: boolean) {
   else if (findIndex >= findMatches.length) findIndex = findMatches.length - 1;
   updateFindCount();
   refreshBulkTagRow();
+  return moved;
 }
 
 function updateFindCount() {
@@ -276,8 +282,8 @@ function flushSplitFind() {
   if (!splitFindDirty || writerFind || findingInPresent()) return;
   const match = findMatches[findIndex];
   const before = splitMatchHtml;
-  refreshFindMatches(true);
-  if (match && findMatches.length) {
+  const moved = refreshFindMatches(true, true);
+  if (match && findMatches.length && moved === -1) {
     const after = splitMatchSource(match);
     let from = match.from;
     if (before !== null && after !== null && before !== after) {
@@ -458,7 +464,7 @@ function mountWriterFindEvents() {
   function flush() {
     if (!active || !queued) return;
     queued = false;
-    refreshFindMatches(!!(ports as FindRuntimePorts).native?.());
+    refreshFindMatches(!!(ports as FindRuntimePorts).native?.(), true);
     const navigate = !!bar?.contains(document.activeElement);
     writerRevealOwed = !navigate && writerMatches[findIndex]?.kind === "visual";
     revealFindMatch(navigate);
@@ -693,8 +699,8 @@ export function openFindBar() {
       queueMicrotask(() => {
         queued = false;
         if (!active || writerFind || findingInPresent() || !findNeedle()) return;
-        refreshFindMatches(true);
-        revealFindMatch(bar.contains(document.activeElement));
+        splitFindDirty = true;
+        flushSplitFind();
       });
     });
     stopSplitFindChanges = () => { active = false; stop(); stopRefresh(); };

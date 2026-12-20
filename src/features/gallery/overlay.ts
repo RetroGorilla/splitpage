@@ -434,7 +434,11 @@ function revealPicked(grid: Element | null) {
 export function announceGalleryEdit(msg: string, before: unknown) {
   const entry = (ports as OverlayPortUse).undo.last();
   (ports as OverlayPortUse).undo.breakCoalescing();
-  if (!entry || entry === before) { (ports as OverlayPortUse).notices.show(msg, "ok"); return; }
+  if (!entry || entry === before) (ports as OverlayPortUse).notices.show(msg, "ok");
+  else offerGalleryUndo(msg, entry);
+}
+
+export function offerGalleryUndo(msg: string, entry: unknown) {
   const edited = view ? { rowId: view.rowId, sel: view.sel } : null;
   (ports as OverlayPortUse).notices.showAction(msg, "ok", "Undo", function () {
     const undone = (ports as OverlayPortUse).undo.last() === entry;

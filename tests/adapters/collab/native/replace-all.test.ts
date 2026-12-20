@@ -144,6 +144,8 @@ test("invalid inputs refuse before writing any valid range", t => {
   Object.defineProperty(listGetter, "1", { get() { called++; return range("B", 1, 2); } });
   const nonplainList = Object.setPrototypeOf([one], {}), nonplainRange = Object.setPrototypeOf({ ...one }, {});
   for (const ranges of [undefined, null, 1, {}, nonplainList, [nonplainRange], [one, null], [one, {}],
+    [{ ...range("B", 0, 2), continuation: true }], [one, { ...range("B", 1, 2), continuation: true }],
+    [one, { ...range("B", 0, 2), cell: "visual", continuation: true }], [one, { ...one, continuation: false }],
     [one, { ...one, extra: 1 }], [one, { ...one, row: 3 }],
     [one, { ...one, cell: "title" }], [one, { ...one, start: undefined }], [one, { ...one, end: undefined }],
     [one, { ...one, start: 1.5 }], [one, range("B", 3, 2)], [one, range("B", -1, 3)],

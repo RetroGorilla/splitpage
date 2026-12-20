@@ -13,8 +13,9 @@ expect getSelection().toString()==='door'
 press VFX: rain
 wait read()==='Near VFX: rain' && Q('.plain-tag-keyword')
 key ctrl KeyZ
-wait read()==='Near VFX: ' && Q('.wr-flow-visual-box').hidden
-expect tags().length===0 && document.activeElement===Q('#writer-doc')
+wait read()==='Near VFX: ' && !Q('.wr-flow-visual-box').hidden
+expect tags().length===0 && document.activeElement===box()
+expect getSelection().isCollapsed && box().contains(getSelection().anchorNode) && getSelection().getRangeAt(0).endOffset===getSelection().anchorNode.textContent.length
 key ctrl KeyY
 wait read()==='Near VFX: rain'
 expect tags().length===0 && !Q('#toast-host .toast.warn')
