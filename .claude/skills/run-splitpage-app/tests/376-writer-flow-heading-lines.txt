@@ -7,6 +7,7 @@ wait W.on()
 eval at('a',0)
 press # X
 key Backspace
+wait F.state().rows[0].audioText === '# Title<br>Later'
 eval at('a',10)
 wait F.state().sections && F.state().sections[0].name === 'Title'
 expect F.state().rows[0].audioText === 'Later' && F.state().rows[0].visualText === 'Desk'

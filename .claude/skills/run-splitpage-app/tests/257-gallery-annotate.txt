@@ -321,7 +321,10 @@ expect A().marks[1].text === 'x'.repeat(499) + String.fromCodePoint(0x1F600)
 click #annotate-cancel
 click #annotate-cancel
 wait AM().hidden
-eval (function(){ row().moreImages[0].annotation.marks = [{ kind: 'text', color: '#e5383b', size: 0.045, x: 0.1, y: 0.1, text: ' ' + String.fromCharCode(0xd83d) }]; return true; })()
+eval document.getElementById('gallery-close').click(); window.edited=JSON.parse(F.buildSplitpage());edited.rows.find(r=>r.id==='a1').moreImages[0].annotation.marks=[{kind:'text',color:'#e5383b',size:0.045,x:0.1,y:0.1,text:' '+String.fromCharCode(0xd83d)}]; F.openFile(new File([JSON.stringify(edited)],'odd.splitpage'))
+eval document.querySelector('#rows .row[data-id="a1"] .scene-gallery-tile').click()
+wait !M().hidden
+eval M().querySelector('.scene-gallery-grid-tile[data-slot="1"]').click()
 click [data-gact="annotate"]
 wait !AM().hidden && A() && A().ready && A().marks.length === 1
 expect A().marks[0].text === ' ' + String.fromCharCode(0xd83d)

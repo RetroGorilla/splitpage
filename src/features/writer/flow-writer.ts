@@ -356,6 +356,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     placeVisualAside: () => { if (isCurrent()) visual?.refresh(); },
     caret,
     format,
+    inputTarget: surface.inputTarget,
     formatAtCaret: surface.format,
     takeTypingMarks: surface.takeTypingMarks,
     holdEmptyHeading: surface.holdEmptyHeading,

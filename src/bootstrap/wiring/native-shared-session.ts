@@ -24,7 +24,7 @@ import { paintGuard } from "./editor-owners.ts";
 import { notices } from "./ports/effects.ts";
 import { viewFlags } from "./preferences-owner.ts";
 import { currentRowsRender } from "./render.ts";
-import { editAllowed, requestRefresh } from "./session-owner.ts";
+import { editAllowed, pendingAttribution, requestRefresh } from "./session-owner.ts";
 import type { SharedEditorBackend, SharedSwitchPorts } from "./shared-session.ts";
 import { fileTitleCommand } from "../../application/commands/title.ts";
 import { applyBrollRecords, hasBrollRecordWork, planBrollRecords } from "../../core/production/broll.ts";
@@ -100,7 +100,8 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
   mode: NativeEditorMode = "shared", writes?: Format4StandaloneWrites) {
   const options = { actor, sanitize: sanitizeHtml };
   const publication = nativePublication();
-  const editAttribution = () => ({ at: new Date(ports.now()).toISOString(), by: actor });
+  const currentEditor = mode === "standalone" ? () => ports.editor() : () => actor;
+  const editAttribution = () => ({ at: new Date(ports.now()).toISOString(), by: currentEditor() });
   let input: ReturnType<typeof mountNativeSharedInput> | null = null, terminal: Uint8Array | null = null;
   let commandSession: Parameters<SharedEditorBackend["bind"]>[0] | null = null;
   let stopRecords: (() => void) | null = null;
@@ -109,7 +110,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       const result = writes.restoreImage(...args);
       if (result.kind === "written") publish(undefined, true);
       return result;
-    } : undefined, writes ? saveNow => { publish(undefined, saveNow); } : undefined);
+    } : undefined, writes ? saveNow => { publish(undefined, saveNow); } : undefined, currentEditor);
   let initial: ValidatedDocument | null = null;
   let lastPublished: DocumentShape | null = null;
   let published = native.revision();
@@ -117,8 +118,12 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
   let shotAlternatives: ReturnType<typeof native.shotAlternatives>;
   const readPaint = () => native.document(joins => { paintedJoins = joins; });
   function publish(buffered?: Parameters<typeof keepNativeFieldPaint>[0], saveNow = false): void {
+    if (published === native.revision()) return;
+    if (writes && commandSession && mode === "standalone") {
+      const attribution = pendingAttribution();
+      if (attribution) writes.stampStandalone({ name: "attribute", plan: () => attribution }, commandSession.generation());
+    }
     const revision = native.revision();
-    if (published === revision) return;
     const fromPeer = native.peerRevision() > published;
     const restoreTags = fromPeer ? input?.beforePeerTagPaint() : null;
     const snapshot = readPaint();

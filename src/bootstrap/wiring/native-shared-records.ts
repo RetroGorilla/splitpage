@@ -42,7 +42,7 @@ const STALE_BEAT = "That beat no longer exists.";
 export function createNativeEditorRecords(
   native: NativeRecordsSession, session: () => Admission | null, actor: string, now: () => number, report: ReportPort,
   settle: () => string | null = () => null, restoreImage?: Format4StandaloneWrites["restoreImage"],
-  publishStandalone?: (saveNow: boolean) => void
+  publishStandalone?: (saveNow: boolean) => void, currentEditor: () => string = () => actor
 ) {
   const selections = new Map<string, readonly NativeTextRange[]>();
   const localAppends = new Map<string, { before: ReturnType<typeof nativeGalleryOf>; after: ReturnType<typeof nativeGalleryOf> }>();
@@ -82,7 +82,7 @@ export function createNativeEditorRecords(
   }
 
   const commands = native.commands;
-  const editAttribution = () => ({ by: actor, at: new Date(now()).toISOString() });
+  const editAttribution = () => ({ by: currentEditor(), at: new Date(now()).toISOString() });
   function conflictCellChanged(id: string): boolean {
     const shown = documentReader.current(), latest = native.document();
     const comment = latest.comments.find(item => item.id === id);
@@ -459,7 +459,7 @@ export function createNativeEditorRecords(
       body: (id: string, reply: string | undefined, html: string) => run("edit", () =>
         commands.setCommentBody(reply === undefined ? { comment: id } : { comment: id, reply }, html)),
       resolve: (id: string, resolved: boolean) => run("edit", () => resolved
-        ? commands.resolveComment({ comment: id }, { by: actor, at: new Date(now()).toISOString() })
+        ? commands.resolveComment({ comment: id }, editAttribution())
         : commands.reopenComment({ comment: id })),
       assign: (id: string, name: string | null) => run("edit", () => commands.setCommentAssignee(id, cappedText(name ?? "", ASSIGNEE_MAX))),
       restore: (id: string, value: ConflictValue, done: string) => run("edit", () => {

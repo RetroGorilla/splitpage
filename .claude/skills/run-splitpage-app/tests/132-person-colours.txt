@@ -61,18 +61,18 @@ sleep 200
 expect F.state().personColors.Adam === '#CBA1FA'
 
 # --- somebody else: their name's colour, unless they picked one -----------
-eval (function(){var r=F.state().rows[1];r.updatedBy='Priya Malhotra';r.updatedAt=new Date().toISOString();window.__renderTest.render();return true;})()
+eval window.reopen=mutate=>{const doc=JSON.parse(F.buildSplitpage());mutate(doc);return F.openFile(new File([JSON.stringify(doc)],'colours.splitpage'))}; reopen(doc=>{doc.rows[1].updatedBy='Priya Malhotra';doc.rows[1].updatedAt=new Date().toISOString()})
 expect window.__eight.indexOf(window.__rowDot('r2')) !== -1
 # two editors, two dots
 expect window.__rowDot('r2') !== window.__rowDot('r1')
 # the document's map says what Priya picked
-eval (function(){var pc=F.state().personColors;pc['Priya Malhotra']='#73D4AC';window.__renderTest.render();return true;})()
+eval reopen(doc=>{doc.personColors['Priya Malhotra']='#73D4AC'})
 expect window.__rowDot('r2') === '#73D4AC'
 # and nobody's pick changes anybody else's colour
 expect window.__rowDot('r1') === '#CBA1FA'
 
 # --- comments and History use the same colour ------------------------------
-eval (function(){F.state().comments.forEach(function(c){c.author='Adam';});window.__renderTest.render();return true;})()
+eval reopen(doc=>doc.comments.forEach(c=>{c.author='Adam'}))
 jsclick #btn-comments
 wait document.querySelector('#comments-list .comment-avatar')
 expect document.querySelector('#comments-list .comment-avatar').style.getPropertyValue('--presence').trim() === '#CBA1FA'

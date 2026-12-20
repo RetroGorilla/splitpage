@@ -14,7 +14,7 @@ import type { SceneDocument } from "../../core/document/scenes.ts";
 import { titleInsertion } from "../../core/document/file-title.ts";
 import { enterSharedDocument } from "../../core/migrate.ts";
 import { brollMarkerLines, brollNameJoins } from "../../core/production/broll.ts";
-import { backspaceAt, beatPos, deleteForwardAt, enterAt, enterInHeading, FLOW_REFUSALS, HEADING_MARKER, headingPos, inlineMarkdown, isCollapsed, lineBreakAt, orderedRange, pasteText, replaceRange, SCENE_NAME_MAX, setMarkAcross, startsParagraph, withinOneBeat } from "../../core/flow/flow.ts";
+import { backspaceAt, beatPos, comparePos, deleteForwardAt, enterAt, enterInHeading, FLOW_REFUSALS, HEADING_MARKER, headingPos, inlineMarkdown, isCollapsed, lineBreakAt, orderedRange, pasteText, replaceRange, SCENE_NAME_MAX, setMarkAcross, startsParagraph, withinOneBeat } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
@@ -1420,7 +1420,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (!cell || finish(undefined, false, true)) return;
       const current = writerNarration.cell(beat);
       if (!current || !paintIsCurrent() || !shownWriterBeat(current, beat)) { refuseCommand(STALE); return; }
-      const keep = control?.selection() ?? range;
+      // why: finishing a solo draft can restore the old typing caret over the selection that left the heading
+      const keep = sharedSession() ? control?.selection() ?? range : range;
       const offset = keep?.head.kind === "beat" && keep.head.rowId === beat ? keep.head.offset : 0;
       const before = writerSelection(keep);
       const step = native.commands.finalizeHeading.withSelection(before, beat, offset, false);
@@ -1977,6 +1978,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     visualListCaret = null;
     const cell = visualTextSurface.cell(beat);
     if (cell && cell === document.activeElement && !typedTag.isOpen() && !currentWhoList()?.isOpen(cell)) {
+      if (input && !sharedSession()) keepCaretInView(cell);
       if (input && maybeAutoTagShortcut(input, cell)) return;
       updateTagGhost(cell, previous && { ...previous, cellEl: cell });
       const caret = tagGhost?.cellEl === cell && readCellSelection(cell);
@@ -3248,6 +3250,25 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       }
       const deletedInto = heading && inputType === "deleteContentForward" && commandInput && emptiedDelete(heading);
       if (deletedInto) { removeEmptiedHeading(deletedInto, "below"); return; }
+      if (writer && input && commandInput && !draft && !sharedSession() && input.getTargetRanges?.().length &&
+        (mark || /^delete(Content|Word)(Backward|Forward)$/.test(input.inputType))) {
+        const control = writerControls()?.writerFlowControl();
+        const range = control?.selection(), target = control?.inputTarget(input);
+        if (range && target && !isCollapsed(target) && target.anchor.kind === "beat" && target.head.kind === "beat") {
+          if (mark && mark !== "dir" && mark !== "cue") {
+            applyWriterFlow(range, (doc, ports) => {
+              const selected = orderedRange(doc, range), intended = orderedRange(doc, target);
+              const same = comparePos(doc, selected.from, intended.from) === 0 && comparePos(doc, selected.to, intended.to) === 0;
+              return setMarkAcross(doc, same ? range : target, mark, ports);
+            });
+            return;
+          }
+          if (!mark && isCollapsed(range) && (!withinOneBeat(target) || range.head.kind === "beat" && target.head.rowId !== range.head.rowId)) {
+            applyWriterFlow(range, (doc, ports) => replaceRange(doc, target, [], ports));
+            return;
+          }
+        }
+      }
       if (writer && (splitting || event.type === "paste" || !narration && (line || event.type === "cut" || commandInput && !mark))) {
         const range = writerControls()?.writerFlowControl()?.selection();
         if (range && writerRangeGesture(event, range, narration, !!splitting, !!line)) return;
@@ -3330,7 +3351,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if ((text || rich && !writer) && !(draft?.composing && rich)) {
           const html = rich && !writer ? data.getData("text/html") : "";
           const videoLinks = !writer && !data?.files?.length && !!target.closest("#rows");
-          if (videoLinks && !drop && /<img\b/i.test(html)) {
+          if (videoLinks && (!drop || !sharedSession()) && /<img\b/i.test(html)) {
             void pastePictureCaption(target, [], text, html).catch(error => { report(error); refuseCommand(UNSUPPORTED); });
             return;
           }

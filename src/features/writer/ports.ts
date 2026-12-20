@@ -43,6 +43,7 @@ export interface FlowWriter {
   readonly placeVisualAside: () => void;
   readonly caret: (rowId: string, offset: number | "end") => void;
   readonly format: (command: string) => void;
+  readonly inputTarget: (event: InputEvent) => FlowRange | null;
   readonly formatAtCaret: (mark: MarkName) => void;
   readonly takeTypingMarks: (beat: string, offset: number) => Marks | null;
   readonly holdEmptyHeading: (id: string, name: string | null) => void;

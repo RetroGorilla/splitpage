@@ -81,6 +81,8 @@ wait document.querySelector('.tag-field') === null
 key Delete
 expect st() === 'Wods'
 key ctrl KeyZ
+expect st() === 'Words'
+key ctrl KeyZ
 expect st() === ''
 eval fresh()
 press prop:

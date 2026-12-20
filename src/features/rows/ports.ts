@@ -28,6 +28,7 @@ interface CellSelectionPort {
 }
 
 export interface BeatPorts {
+  readonly settleBeforeDelete: () => boolean;
   readonly document: Pick<DocumentReader, "current" | "read">;
   readonly edits: Pick<DocumentEdits, "run" | "stamps" | "text">;
   readonly notices: Pick<NoticePort, "show">;

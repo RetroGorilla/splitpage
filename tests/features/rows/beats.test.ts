@@ -37,6 +37,7 @@ function setup(moving: string | null = null) {
   let minted = 0;
   const reader = fakeDocument(doc).document;
   const ports: BeatPorts = {
+    settleBeforeDelete: () => true,
     document: {
       ...reader,
       read: (select) => { order.push("read"); return reader.read(select); },

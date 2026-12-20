@@ -188,6 +188,7 @@ function rowElement(id: string) {
 }
 
 function armDelete(btn: Element, id: string) {
+  if (!(ports as BeatPortUse).settleBeforeDelete()) return;
   const idx = (ports as BeatPortUse).document.read(function (doc) { return rowIndexOf(doc, id); });
   const rowEl = rowElement(id);
   if (rowEl) rowEl.querySelectorAll(".cell-editable").forEach(function (cellEl) { (ports as BeatPortUse).cells.sync(cellEl); });
