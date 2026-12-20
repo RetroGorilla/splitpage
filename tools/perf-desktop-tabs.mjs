@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { cpus, release, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -209,6 +209,7 @@ async function measure(build, directory, config, sample, live, signal) {
   await Promise.all([mkdir(profile), mkdir(launcher)]);
   const { name, productName, version } = await readJson(join(build.desktop, "package.json"));
   await Promise.all([
+    symlink(build.desktop, join(directory, "desktop"), "junction"),
     copyFile(entry, join(launcher, "entry.cjs")),
     writeFile(join(launcher, "package.json"), JSON.stringify({ name, productName, version, main: "entry.cjs" }))
   ]);

@@ -16,4 +16,4 @@ app.on("browser-window-created", (_, window) => {
   });
 });
 
-require(desktop);
+require("../desktop/main.ts");
