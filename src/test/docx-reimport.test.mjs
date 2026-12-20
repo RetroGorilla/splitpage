@@ -326,14 +326,6 @@ function roundTripState(pic) {
 const PIC = intern(jpegBytes(320, 180, 7));
 const loadRoundTrip = () => { loadTestDocument(migrateRows(roundTripState(PIC))); };
 
-test("Word keeps a numbered empty beat between written beats while skipping scene headings", async () => {
-  loadTestDocument(migrateRows({ rows: [
-    { id: "a", audioText: "Before" }, { id: "b" }, { id: "c", audioText: "After" }
-  ] }));
-  const { rows } = await docxToRows(asFile(buildDocx(...liveWithAssets())));
-  assert.deepEqual(plainRows(rows), [{ v: "", a: "Before" }, { v: "", a: "" }, { v: "", a: "After" }]);
-});
-
 test("Post paths and multiline B-roll notes appear in the Word appendix and stay out of imported beats", async () => {
   const state = roundTripState(PIC);
   const path = "assets/plates & mattes/title.exr";

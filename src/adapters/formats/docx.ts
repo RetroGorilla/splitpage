@@ -1229,7 +1229,6 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
         return r.map(function (h) { return exportServices().htmlToPlainText(h); });
       }));
       if (!mapping) return;
-      const beatTable = tableStyleName(node) === EXPORT_TABLE_STYLE && mapping.skipHeader && mapping.vi === 1 && mapping.ai === 2;
 
       for (let i = mapping.skipHeader ? 1 : 0; i < cellHtml.length; i++) {
         const v = required(cellHtml[i])[mapping.vi] || "";
@@ -1241,9 +1240,7 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
             if (target && targets.indexOf(target) === -1) targets.push(target);
           });
         }
-        const beatCells = required(cellEls[i]);
-        const hasBeatNumber = beatTable && beatCells.length === 4 && !!beatCells[0]?.textContent.trim();
-        if (!hasBeatNumber && !exportServices().htmlToPlainText(v) && !exportServices().htmlToPlainText(a) && !targets.length && !required(cellLinks[i]).length) continue;
+        if (!exportServices().htmlToPlainText(v) && !exportServices().htmlToPlainText(a) && !targets.length && !required(cellLinks[i]).length) continue;
         rows.push(newRow({
           visualText: v, audioText: a,
           _pendingImage: targets[0] || null,
