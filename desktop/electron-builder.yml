@@ -45,6 +45,7 @@ files:
   - recents.ts
   - window-appearance.ts
   - tab-registry.ts
+  - tab-suspension.ts
   - restore-notice.ts
   - unsaved-dialog.ts
   - handoff-registration.ts

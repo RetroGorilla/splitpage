@@ -38,6 +38,21 @@ async function open(sections) {
   soloUndo.flush();
 }
 
+test("each beat control references a single-shape decorative icon", async () => {
+  await open(SECTIONS);
+  for (const [control, id] of [
+    [".row-grip", "i-grip"],
+    [".row-more", "i-more"],
+    [".image-clip", "i-file-plus"]
+  ]) {
+    const icon = part("a", control + " svg");
+    const symbol = document.getElementById(id);
+    assert.equal(icon.getAttribute("aria-hidden"), "true");
+    assert.equal(icon.querySelector("use").getAttribute("href"), "#" + id);
+    assert.deepEqual(Array.from(symbol.children, child => child.localName), ["path"]);
+  }
+});
+
 function run(command) {
   const outcome = liveSession().run(command);
   assert.equal(outcome.kind, "applied", command.name);

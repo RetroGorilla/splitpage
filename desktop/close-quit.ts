@@ -252,7 +252,7 @@ function createCloseQuit({
       if (draftStore()) { try { (draftStore() as NonNullable<ReturnType<typeof draftStore>>).markSessionEnd(); } catch { } }
       const flushes: ReturnType<typeof requestDraftFlush>[] = [];
       for (const tab of tabs.values()) {
-        if (tab.view.webContents.isDestroyed()) continue;
+        if (!tab.view || tab.view.webContents.isDestroyed()) continue;
         if (tab.dirty || !tabHasFile(tab)) {
           flushes.push(requestDraftFlush(tab, DRAFT_FLUSH_BUDGET_MS));
           continue;
@@ -388,6 +388,7 @@ function createCloseQuit({
 
   return {
     isQuitConfirmed: () => quitConfirmed,
+    isClosing: () => quitConfirmed || quitKeepingDrafts || holdingForCopies || sessionEnding,
     isSessionEnding: () => sessionEnding,
     sessionWritesAreFrozen: () => sessionWritesFrozen,
     closeConfirmedWindows,

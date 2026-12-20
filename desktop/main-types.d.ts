@@ -20,7 +20,7 @@ export interface DesktopMainTab {
   source: { kind: "file"; absPath: unknown } | { kind: "blank" } | ({ kind: "shared" } & SharedScriptIdentity);
   sharedAttached?: boolean;
   ready: boolean;
-  webContentsId: number;
+  webContentsId: number | null;
   reloadTimes: number[];
   keepDraftOnClose?: boolean;
   keepHolders?: Set<object>;
@@ -28,9 +28,10 @@ export interface DesktopMainTab {
   closeKeepingDraft?: boolean;
   pendingPayload: { kind: "open-file"; absPath: unknown } | null;
   openRequestId?: number;
+  openedLocalFile?: boolean;
   launchIntent: DesktopWireLaunch;
   firstTabOfLaunch?: boolean;
-  view: Electron.WebContentsView;
+  view: Electron.WebContentsView | null;
 }
 
 export interface DesktopMainWindow {
