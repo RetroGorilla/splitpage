@@ -107,6 +107,7 @@ export class RelayLink {
   closed = false;
   private readonly client: WebSocket;
   private readonly upstream: WebSocket;
+  private halfOpen = false;
   private readonly retired = new AbortController();
   readonly signal = this.retired.signal;
 
@@ -137,7 +138,7 @@ export class RelayLink {
       socket.once("close", () => {
         this.closed = true;
         this.retired.abort();
-        this.cut();
+        if (!this.halfOpen) this.cut();
         signals.notify();
       });
     }
@@ -146,6 +147,11 @@ export class RelayLink {
   cut(): void {
     this.client.terminate();
     this.upstream.terminate();
+  }
+
+  strand(): void {
+    this.halfOpen = true;
+    this.client.terminate();
   }
 
   deliver(frame: Uint8Array): void {

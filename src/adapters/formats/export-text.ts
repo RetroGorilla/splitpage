@@ -24,6 +24,7 @@ import { beatFacts, scriptSceneFacts, breakdownRows, commentBodyText, commentEnt
 import { exportServices } from "../../application/export/services.ts";
 import { base64Encode } from "../../core/document/media.ts";
 import { pad2 } from "../../core/production/timing.ts";
+import { sendableAssetPath } from "../../core/production/asset-path.ts";
 import { escapeCommonMark, toCommonMark, toMarkdown, toPlainText } from "../../core/text/projections.ts";
 import { MD_BEAT_MEDIA_RE, signStackedMarkdown, signTableMarkdown } from "./stacked-markdown.ts";
 
@@ -156,7 +157,7 @@ function mdBrollTask(r: ShotRecord): string {
   if (r.owner) parts.push(mdLine(r.owner));
   if (r.props.length) parts.push("Props: " + r.props.map(mdLine).join(", "));
   if (r.flagged) parts.push("**Flagged**");
-  if (r.note) parts.push("Note: " + mdLine(r.note));
+  if (r.note) parts.push("Note: " + r.note.trim().replace(/\r\n|\r|\n/g, "  \n  "));
   return "- [" + (r.shot ? "x" : " ") + "] " + mdLine(r.name) + (parts.length ? " — " + parts.join(" · ") : "");
 }
 
@@ -168,10 +169,15 @@ function appendExportTail(lines: string[], doc: ExportDocument, services: Export
     groups.forEach(function (g) {
       lines.push("### " + g.label + " (" + g.items.length + ")");
       lines.push("");
-      lines.push("| Item | Status | Beats | Assigned to | Notes |");
-      lines.push("| --- | --- | --- | --- | --- |");
+      const hasPath = g.items.some(r => r.path);
+      const columns = ["Item", "Status", "Beats", "Assigned to", "Notes"];
+      if (hasPath) columns.push("File path / link");
+      lines.push("| " + columns.join(" | ") + " |");
+      lines.push("| " + columns.map(() => "---").join(" | ") + " |");
       g.items.forEach(function (r) {
-        lines.push("| " + [r.name, r.statusLabel, r.beats.join(", "), r.owner || "—", r.notes].map(mdCell).join(" | ") + " |");
+        const cells = [r.name, r.statusLabel, r.beats.join(", "), r.owner || "—", r.notes].map(mdCell);
+        if (hasPath) cells.push(r.path ? markdownPathCell(r.path) : "");
+        lines.push("| " + cells.join(" | ") + " |");
       });
       lines.push("");
     });
@@ -216,6 +222,11 @@ function appendExportTail(lines: string[], doc: ExportDocument, services: Export
       lines.push("");
     });
   }
+}
+
+function markdownPathCell(path: string): string {
+  const fence = "`".repeat(1 + Math.max(0, ...(path.match(/`+/g) ?? []).map(run => run.length)));
+  return fence + " " + mdCell(path) + " " + fence;
 }
 
 function dataUrlImageExt(dataUrl: string | null | undefined): string {
@@ -444,6 +455,8 @@ export function htmlToPlainScript(doc: ExportDocument, services: ExportServices 
         "  [" + r.statusLabel + "]" +
         (r.owner ? "  —  " + r.owner : "") +
         "  (" + where + ")");
+      const path = r.path && sendableAssetPath(r.path);
+      if (path) lines.push("    File path / link: " + path);
       if (r.notes) {
         r.notes.split(/\r\n|\r|\n/).forEach(function (l) { lines.push("    " + l); });
       }

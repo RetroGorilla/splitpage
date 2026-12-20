@@ -179,13 +179,15 @@ function parseCsv(text: string): string[][] {
   return rows.filter(function (r) { return r.some(function (c) { return c.trim(); }); });
 }
 
+const BEAT_NUMBER = /^(?:[A-Z]+\.\d+|\d{1,4}[a-z]?)$/i;
+
 function looksLikeIndexColumn(table: readonly (readonly string[])[], from: number): boolean {
   let checked = 0;
   for (let i = from; i < table.length && checked < 8; i++) {
     const cell = (table[i]?.[0] || "").trim();
     if (!cell) continue;
     checked++;
-    if (!/^[0-9]{1,4}[a-z]?$/i.test(cell)) return false;
+    if (!BEAT_NUMBER.test(cell)) return false;
   }
   return checked > 0;
 }
@@ -222,7 +224,7 @@ export function csvToRows(text: unknown): ImportedRow[] {
     if (!r) throw new Error("Missing CSV row");
     if (ours && (r[0] || "").trim() === "Comments" && r.slice(1).every(function (c) { return !c.trim(); })) break;
     const v = csvImportCell(r[vi], guarded), a = csvImportCell(r[ai], guarded);
-    if (!v && !a) continue;
+    if (!v && !a && !(ours && BEAT_NUMBER.test((r[0] || "").trim()))) continue;
     out.push({
       id: makeId(),
       visualText: escapeHtml(v).replace(/\n/g, "<br>"),

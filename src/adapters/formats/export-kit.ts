@@ -7,6 +7,7 @@ import { TAG_CATEGORIES, rowStatus } from "../../core/production/looks.ts";
 import { formatDuration, rowSeconds as rowSecondsIn, targetClock } from "../../core/production/timing.ts";
 import { tagPrintColor } from "./print-colors.ts";
 import { shotRecordForFile } from "../../core/production/broll-view.ts";
+import { sendableAssetPath } from "../../core/production/asset-path.ts";
 import { breakdownRows, commentEntries, beatFacts } from "./export-projections.ts";
 import type { ShotRecord } from "../../core/production/broll-view.ts";
 import type { CommentEntry, CommentOptions } from "./export-projections.ts";
@@ -199,6 +200,7 @@ export function breakdownGroups(doc: ExportDocument) {
       label: cat.plural,
       color: tagPrintColor(cat.id),
       items: rows.filter(function (r) { return r.catId === cat.id; })
+        .map(function (r) { return r.path ? { ...r, path: sendableAssetPath(r.path) } : r; })
     };
   }).filter(function (g) { return g.items.length; });
 }

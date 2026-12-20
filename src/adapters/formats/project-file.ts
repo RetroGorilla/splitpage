@@ -1,5 +1,6 @@
 import type { InertElement, OpenedProjectState, ProjectFileServices } from "../../application/formats/project-file-services.ts";
 import { projectFileServices } from "../../application/formats/project-file-services.ts";
+import type { ExportAssets } from "../../application/export/assets.ts";
 import type { GalleryOverflow, ReportGalleryOverflow } from "../../core/document/gallery.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
 import type { DocumentRow, DocumentTag, ValidatedDocument } from "../../core/document/validated.ts";
@@ -15,7 +16,8 @@ import { exportServices } from "../../application/export/services.ts";
 import { legacyMdToHtml, safeImageSrc } from "../../core/document/text-policy.ts";
 import { isDocumentObject } from "../../core/migrate.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
-import { inlineStateImages, internDataUrl, missingInlineImages, queuePersist, rowImageDataUrl } from "../storage/02c-blobs.ts";
+import { internDataUrl, missingInlineImages, queuePersist, rowImageDataUrl } from "../storage/02c-blobs.ts";
+import { inlineExportImages } from "./export-assets.ts";
 import { audioDirectionsHtml } from "./docx.ts";
 import { markdownTitleLine, mdBeatCellSource, toMarkdownTableDoc } from "./export-text.ts";
 import { MD_IMAGE_PREFIX_RE } from "./markdown-image.ts";
@@ -68,9 +70,9 @@ const MD_DATA_NOTE = "<!-- splitpage: everything below is Splitpage's own record
   "script. Edit the text above freely; leave this block alone. -->";
 const RAW_TEXT_ELEMENTS: Readonly<Record<string, number>> = Object.freeze({ script: 1, style: 1, textarea: 1, title: 1, xmp: 1, iframe: 1, noembed: 1, noframes: 1 });
 
-function fileStateFor(doc: ExportDocument, services: ProjectFileServices): ValidatedDocument {
+function fileStateFor(doc: ExportDocument, services: ProjectFileServices, assets?: ExportAssets): ValidatedDocument {
   const copy = services.migrateRows(cloneState(doc.document));
-  inlineStateImages(copy);
+  inlineExportImages(copy, assets);
   return copy;
 }
 
@@ -78,8 +80,8 @@ export function buildSplitpageFile(doc: ExportDocument, services: ProjectFileSer
   return JSON.stringify(fileStateFor(doc, services), null, 2);
 }
 
-export function buildSplitpageCopy(doc: ExportDocument, services: ProjectFileServices = projectFileServices()): string {
-  const copy: Partial<ValidatedDocument> = fileStateFor(doc, services);
+export function buildSplitpageCopy(doc: ExportDocument, services: ProjectFileServices = projectFileServices(), assets?: ExportAssets): string {
+  const copy: Partial<ValidatedDocument> = fileStateFor(doc, services, assets);
   delete copy.docId;
   return JSON.stringify(copy, null, 2);
 }

@@ -104,6 +104,16 @@ What changed for a person using Splitpage, newest first. The format follows
   shows that place, also while the page scrolls during the drag. Before, a
   drop in the gap above a scene heading or below the last beat was ignored,
   and the line could show a different place from where the scene landed.
+- Importing a CSV or two-column Markdown file that Splitpage exported keeps
+  its empty beats. Word files bring attached files back as attachments instead
+  of beat text, and CSV files without a header row recognize beat numbers such
+  as `B.8`.
+- Word, PDF, Markdown and plain text exports now include Post links and
+  relative paths. For absolute file paths, they show only the file name.
+  Word and Markdown keep the line breaks in B-roll notes.
+- **Export app data** includes the last sheet you had open in **Production**
+  and **Post**. Importing it never replaces a choice already made on this
+  device.
 
 ### For relay operators
 - The relay upgrades its storage to version 18 the first time the new version

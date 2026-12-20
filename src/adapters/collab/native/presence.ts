@@ -92,6 +92,14 @@ export function bindNativePresence(provider: HocuspocusProvider, receive: (peers
   }
 
   awareness?.on("change", changed);
+  // why: the provider drops peers on close but keeps their clocks, which would reject the relay's unchanged snapshot.
+  provider.on("close", () => {
+    for (const id of awareness?.meta.keys() ?? []) if (id !== awareness?.clientID) awareness?.meta.delete(id);
+  });
+  // why: the relay keeps our clock after removing us, so an unchanged profile needs a newer one to be shown again.
+  provider.on("authenticated", () => {
+    if (last) provider.setAwarenessField(PRESENCE_FIELD, last);
+  });
   provider.on("destroy", () => {
     clearTimeout(timer);
     awareness?.off("change", changed);

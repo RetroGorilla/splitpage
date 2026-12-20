@@ -111,6 +111,13 @@ test("CSV formula prefixes are protected on export and restored on reimport", ()
     beats.map(row => row.map(escapeHtml)));
 });
 
+test("CSV import keeps numbered empty beats and recognizes scene-qualified indexes", () => {
+  loadTestDocument(migrateRows({ rows: [{ id: "r0" }, { id: "r1", audioText: "Credits" }] }));
+  const values = csv => csvToRows(csv).map(row => [row.visualText, row.audioText]);
+  assert.deepEqual(values(buildCsv(liveDoc())), [["", ""], ["", "Credits"]]);
+  assert.deepEqual(values("Z.7,Wide,Hello\nAA.1,Close,Goodbye"), [["Wide", "Hello"], ["Close", "Goodbye"]]);
+});
+
 test("CSV import preserves leading apostrophes in external and older Splitpage sheets", () => {
   for (const csv of ["Visual,Audio\n'- Wide,'=2+3", HEAD.join(",") + "\r\n1,,Ready,,,'- Wide,'=2+3,,,"]) {
     assert.deepEqual(csvToRows(csv).map(row => [row.visualText, row.audioText]),

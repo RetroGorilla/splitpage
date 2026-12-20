@@ -13,7 +13,8 @@ const VISUAL_HEADER_RE = /^(visual|video|scene|shot|b-?roll|image|screen)s?$/i;
 const AUDIO_HEADER_RE = /^(audio|vo|voiceover|voice-over|narration|dialogue|script)s?$/i;
 
 export const MD_EXPORT_TAIL_RE = /^\s*##\s+(Production breakdown|B-roll shot list|Comments)\s*$/;
-const MD_OWN_TABLE_HEADERS: readonly string[] = Object.freeze(["#|visual|audio|status", "#|start|status|visual|audio|read"]);
+const MD_EXPORT_TABLE_HEADER = "#|start|status|visual|audio|read";
+const MD_OWN_TABLE_HEADERS: readonly string[] = Object.freeze(["#|visual|audio|status", MD_EXPORT_TABLE_HEADER]);
 const MD_SECTION_HEADING_RE = /^## (?:\\[\\`*_[\]<>#|]|[^\\`*_[\]<>#|])+ · (?:[1-9]\d*:)?[0-5]?\d:[0-5]\d$/;
 
 export function isStackedSectionHeading(lines: readonly string[], at: number): boolean {
@@ -82,11 +83,13 @@ export function parseMarkdownTable(text: unknown, opts?: { readonly keepEmpty?: 
     statusIdx = header.findIndex(function (c) { return c.trim() === "status"; });
   }
   const out: MarkdownTableRow[] = [];
+  const layout = header.join("|");
+  const exported = layout === MD_EXPORT_TABLE_HEADER;
   for (let i = startIdx; i < rows.length; i++) {
     const row = rows[i] ?? [];
-    if (MD_OWN_TABLE_HEADERS.includes(header.join("|")) && row.map(c => c.toLowerCase()).join("|") === header.join("|")) continue;
+    if (MD_OWN_TABLE_HEADERS.includes(layout) && row.map(c => c.toLowerCase()).join("|") === layout) continue;
     const v = row[visualIdx] || "", a = row[audioIdx] || "";
-    if (!v && !a && !keepEmpty) continue;
+    if (!v && !a && !keepEmpty && !(exported && /^(?:[A-Z]+\.)?\d+$/.test(row[0] ?? ""))) continue;
     out.push({
       visualText: v,
       audioText: a,

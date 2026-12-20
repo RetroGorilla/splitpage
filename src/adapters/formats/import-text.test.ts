@@ -72,3 +72,11 @@ test("detection keeps its label and delimiter thresholds", () => {
   assert.equal(detectTwoColumnFormat("one | two\nthree | four"), "table");
   assert.equal(detectTwoColumnFormat("one\ttwo\nthree\tfour"), "tab");
 });
+
+test("generic two-column pastes skip empty cells even when a notes column is filled", () => {
+  const table = "| Visual | Audio | Notes |\n| --- | --- | --- |\n| | | scratch |\n| wide | words | |";
+  const tabs = "Visual\tAudio\tNotes\n\t\tscratch\nwide\twords\t";
+  for (const text of [table, tabs]) {
+    assert.deepEqual(parseImportRows(text, "twocolumn")?.map(row => [row.visualText, row.audioText]), [["wide", "words"]]);
+  }
+});
