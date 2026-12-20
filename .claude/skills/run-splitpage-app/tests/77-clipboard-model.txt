@@ -119,7 +119,7 @@ expect st('r1', 'visualText') === 'one see  here '
 expect st('r1', 'visualText').indexOf('data-blob') === -1
 
 # ---- 5. a drop goes in through the model -----------------------------------
-eval (function(){ var el = cell('r3', 'visualText'); el.scrollIntoView({ block: 'center' }); var r = el.getBoundingClientRect(); var dt = new DataTransfer(); dt.setData('text/html', '<b>dropped</b><img src="' + PIC + '">'); dt.setData('text/plain', 'dropped'); var ev = new DragEvent('drop', { bubbles: true, cancelable: true, clientX: r.right - 4, clientY: r.bottom - 4, dataTransfer: dt }); el.dispatchEvent(ev); return ev.defaultPrevented; })()
+eval (function(){ var el = cell('r3', 'visualText'); el.scrollIntoView({ block: 'center' }); var point = document.createRange(); point.selectNodeContents(el); var r = point.getBoundingClientRect(); var dt = new DataTransfer(); dt.setData('text/html', '<b>dropped</b><img src="' + PIC + '">'); dt.setData('text/plain', 'dropped'); var ev = new DragEvent('drop', { bubbles: true, cancelable: true, clientX: r.right - 1, clientY: r.top + r.height / 2, dataTransfer: dt }); el.dispatchEvent(ev); return ev.defaultPrevented; })()
 wait st('r3', 'visualText').indexOf('<strong>dropped</strong>') !== -1
 expect st('r3', 'visualText').indexOf('<img') === -1
 

@@ -10,7 +10,7 @@ type Y
 expect F.state().rows[0].audioText === marked.replace('cat','Y')
 eval selectComment('#rows',1,1)
 type Z
-expect F.state().rows[0].audioText === marked.replace('cat','Y').replace('</span>','</span>Z')
+wait F.state().rows[0].audioText === marked.replace('cat','Y').replace('</span>','</span>Z')
 click #btn-write
 wait W.on()
 eval window.placeComment=(a,b)=>W.place({anchor:{kind:'beat',rowId:'r1',offset:a},head:{kind:'beat',rowId:'r1',offset:b}});placeComment(4,5)

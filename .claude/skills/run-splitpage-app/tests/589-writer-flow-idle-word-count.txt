@@ -5,10 +5,11 @@ eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; F.ope
 wait F.state().title === 'Idle totals'
 click #btn-write
 wait W.on() && document.getElementById('wr-words').textContent === '1,800'
-eval W.place({anchor:{kind:'beat',rowId:'r0',offset:11},head:{kind:'beat',rowId:'r0',offset:11}}); window.syncWords=null; document.getElementById('writer-doc').addEventListener('input',()=>{syncWords=document.getElementById('wr-words').textContent},{once:true})
+eval W.place({anchor:{kind:'beat',rowId:'r0',offset:11},head:{kind:'beat',rowId:'r0',offset:11}})
 type  extra
-expect F.state().rows[0].audioText === 'Alpha bravo extra'
-expect syncWords === '1,800'
+expect document.querySelector('.wr-beat[data-id="r0"]').textContent.replace(/\u200B/g,'') === 'Alpha bravo extra'
+expect document.getElementById('wr-words').textContent === '1,800'
+wait F.state().rows[0].audioText === 'Alpha bravo extra'
 wait document.getElementById('wr-words').textContent === '1,801'
 eval W.place({anchor:{kind:'beat',rowId:'r0',offset:0},head:{kind:'beat',rowId:'r0',offset:5}})
 expect document.getElementById('wr-words').textContent === '1'

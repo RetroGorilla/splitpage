@@ -227,7 +227,7 @@ shot 150-writer-arriving
 press  Typed mid-fade.
 expect __glide('#writer .writer-scroll').playState === 'paused' && __fx('writer').opacity === 1
 expect document.querySelector('#writer-doc .wr-beat[data-id="' + window.__win0.lastId + '"]').textContent.indexOf('Typed mid-fade.') >= 0
-expect __st().rows[__st().rows.length-1].audioText.indexOf('Typed mid-fade.') >= 0
+wait __st().rows[__st().rows.length-1].audioText.indexOf('Typed mid-fade.') >= 0
 eval __glide('#writer .writer-scroll').play()
 wait !__glide('#writer .writer-scroll')
 expect getComputedStyle(document.querySelector('#writer .writer-scroll')).opacity === '1' && getComputedStyle(document.querySelector('#writer .writer-scroll')).transform === 'none'
@@ -235,17 +235,12 @@ expect getComputedStyle(document.querySelector('#writer .writer-scroll')).opacit
 # =============================================================================
 # The Writer closing: the save comes first, before anything about leaving
 # =============================================================================
-# Words that are on screen but not yet in the document: put straight into the
-# paragraph with no input event, the way an unfinished composition or the
-# last keystrokes before a focusout sit there. Then record, at each step of
-# the close, whether the document already had them: the focusout the close
-# gives the paragraph, and the moment `hidden` is set (an own accessor on the
-# element wraps the real one).
-eval (function(){var p=document.querySelector('#writer-doc .wr-beat[data-id="' + window.__win0.lastId + '"]');p.appendChild(document.createTextNode(' Unsynced tail.'));window.__order=[];var id=window.__win0.lastId;var has=function(){return __st().rows.find(function(r){return r.id===id;}).audioText.indexOf('Unsynced tail.')>=0;};window.__hasTail=has;document.getElementById('writer-doc').addEventListener('focusout',function(){window.__order.push('focusout:'+has());},{once:true});var w=document.getElementById('writer');var d=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'hidden');Object.defineProperty(w,'hidden',{configurable:true,get:function(){return d.get.call(this);},set:function(v){if(v)window.__order.push('hide:'+has()+':fading='+this.getAnimations().length);d.set.call(this,v);}});return has();})()
-expect window.__hasTail() === false
-expect document.activeElement.id === 'writer-doc'
-# why: A scripted click keeps focus in the paragraph until the close runs, as Escape does.
-eval (function(){document.getElementById('wr-close').click();return Promise.resolve().then(function(){window.__split=__middleGlide('#rows');return JSON.stringify(window.__split);});})()
+# why: The pending edit flushes on a timer, so close in the same task to exercise the close handler.
+eval (function(){window.__order=[];var id=window.__win0.lastId;var has=function(){return __st().rows.find(function(r){return r.id===id;}).audioText.indexOf('Unsynced tail.')>=0;};window.__hasTail=has;document.getElementById('writer-doc').addEventListener('focusout',function(){window.__order.push('focusout:'+has());},{once:true});var w=document.getElementById('writer');var d=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'hidden');Object.defineProperty(w,'hidden',{configurable:true,get:function(){return d.get.call(this);},set:function(v){if(v)window.__order.push('hide:'+has()+':fading='+this.getAnimations().length);d.set.call(this,v);}});return true;})()
+eval (function(){var p=document.querySelector('#writer-doc .wr-beat[data-id="' + window.__win0.lastId + '"]');getSelection().collapse(p,p.childNodes.length);document.getElementById('writer-doc').dispatchEvent(new InputEvent('beforeinput',{inputType:'insertText',data:' Unsynced tail.',cancelable:true,bubbles:true}));window.__tailShown=p.textContent.includes('Unsynced tail.');window.__tailBeforeClose=window.__hasTail();window.__focusBeforeClose=document.activeElement.id;document.getElementById('wr-close').click();return Promise.resolve().then(function(){window.__split=__middleGlide('#rows');return JSON.stringify(window.__split);});})()
+expect window.__tailShown === true
+expect window.__tailBeforeClose === false
+expect window.__focusBeforeClose === 'writer-doc'
 eval JSON.stringify(window.__order)
 # saved before the focus left, saved before the hide, and no fade had begun
 expect window.__order[0] == focusout:true

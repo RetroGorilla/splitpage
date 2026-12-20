@@ -2492,6 +2492,7 @@ async function caseRestoreStoredServerTabs(target, fixturesDir) {
 
     app = await launchApp(target, { label: "restore-stored-server", userDataDir });
     cdpB = await connectTab(app, tabB);
+    await poll(cdpB, "typeof window.splitpageDesktop?.__testShell === 'function'", 20000);
     const atLaunch = (await shell(cdpB, "listTargets", {})).windows.find((w) => w.windowId === win1Id);
     record(tag + ": the active file tab is still active", !!atLaunch && atLaunch.activeTabId === tabB, JSON.stringify(atLaunch && atLaunch.activeTabId));
     await shell(cdpB, "activateTab", { tabId: tabA });

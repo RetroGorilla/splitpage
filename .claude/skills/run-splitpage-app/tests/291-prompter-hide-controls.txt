@@ -25,7 +25,8 @@ key KeyH
 sleep 200
 expect __hc.hidden()
 expect getComputedStyle(document.querySelector('.prompter-foot')).display == none
-expect Math.abs(__hc.vp().height - window.innerHeight) < 1
+eval window.navBottom=document.querySelector('.topbar-row').getBoundingClientRect().bottom
+expect Math.abs(__hc.vp().top-navBottom)<1 && Math.abs(__hc.vp().bottom-window.innerHeight)<1
 expect __hc.guideOk()
 expect document.getElementById('prompter-scroll').scrollTop === window.__top
 expect !__hc.show().hidden

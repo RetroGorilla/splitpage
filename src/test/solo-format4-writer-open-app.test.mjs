@@ -105,3 +105,30 @@ test("solo Format 4: replacing a scene name past its limit says so and changes n
   assert.equal(JSON.stringify([currentDocument().sections, currentDocument().rows]), before);
   assert.match(said, /A scene name can be up to 200 characters\./);
 });
+
+for (const pending of [false, true]) for (const committed of ["", "Word"]) {
+  test(`Writer keeps a paste across composition with pending=${pending}, committed=${committed}`, t => {
+    openSolo(t, { schema: 2, title: "Paste", paragraphsDecided: true, rows: [
+      { id: "a", audioText: "Alpha", visualText: "" }
+    ] });
+    writerControls().openWriter();
+    const root = document.getElementById("writer-doc");
+    root.focus();
+    const point = { kind: "beat", rowId: "a", offset: 5 };
+    writerControls().writerFlowControl().place({ anchor: point, head: point });
+    if (pending) {
+      root.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "X" }));
+      assert.equal(root.querySelector(".wr-beat").textContent, "AlphaX");
+      assert.equal(currentDocument().rows[0].audioText, "Alpha");
+    }
+    root.dispatchEvent(new window.CompositionEvent("compositionstart", { bubbles: true }));
+    const paste = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: {
+      types: ["text/plain"], files: [], getData: type => type === "text/plain" ? "Paste" : ""
+    } });
+    root.dispatchEvent(paste);
+    assert.equal(paste.defaultPrevented, true);
+    root.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true, data: committed }));
+    assert.equal(currentDocument().rows[0].audioText, "Alpha" + (pending ? "X" : "") + committed + "Paste");
+  });
+}

@@ -82,6 +82,7 @@ export interface Surface {
   readonly place: (range: FlowRange, scroll?: boolean) => void;
   readonly restoreAfterReplay: (range: FlowRange) => void;
   readonly prepareVisual: (range: FlowRange) => FlowRange | null;
+  readonly inputTarget: (event: InputEvent) => FlowRange | null;
   readonly format: (mark: MarkName) => void;
   readonly pendingMarks: () => Marks | null;
   readonly takeTypingMarks: (beat: string, offset: number) => Marks | null;
@@ -1381,6 +1382,15 @@ export function createSurface(ports: SurfacePorts): Surface {
       if (headingCandidates.has(rowId)) headingLineEnds.set(el, projection(cellOf(row)).indexOf("\n"));
     },
     focusBack,
+    inputTarget(event) {
+      const target = range0(event);
+      if (!target || isCollapsed(target)) return null;
+      if (event.inputType.startsWith("delete") && withinOneBeat(target)) {
+        const caret = selection();
+        if (!caret || !isCollapsed(caret) || caret.head.kind !== "beat" || target.head.kind !== "beat" || caret.head.rowId === target.head.rowId) return null;
+      }
+      return rangeFits(target) && !onlyBoundary(target) ? target : null;
+    },
     selection: () => selection() ?? heldRange(),
     place,
     restoreAfterReplay: range => {

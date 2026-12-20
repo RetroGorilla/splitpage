@@ -44,7 +44,7 @@ expect has('c1') && del('c1').classList.contains('armed')
 expect !del('l1').classList.contains('armed')
 
 # ---- words typed but not yet synced count ------------------------------------------------
-eval (function(){ var c = document.querySelector('#rows .row[data-id="u1"] .audio-cell .cell-editable'); c.textContent = 'Just typed'; return F.state().rows.filter(function(r){ return r.id === 'u1'; })[0].audioText; })()
+eval (function(){ var c = document.querySelector('#rows .row[data-id="u1"] .audio-cell .cell-editable'); c.focus(); document.getSelection().collapse(c,0); c.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertText',data:'Just typed',bubbles:true,cancelable:true})); return F.state().rows.filter(function(r){ return r.id === 'u1'; })[0].audioText; })()
 eval del('u1').click()
 expect has('u1') && del('u1').classList.contains('armed')
 expect F.state().rows.filter(function(r){ return r.id === 'u1'; })[0].audioText.indexOf('Just typed') !== -1

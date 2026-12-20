@@ -38,7 +38,7 @@ eval (function(){window.__replacement=JSON.stringify(F.state());__held.release()
 wait P.pages.length === 7
 expect P.pages[6].html.includes('gaffer') && !P.pages[6].html.includes('Replacement words') && P.pages[6].closed
 expect JSON.stringify(F.state()) === __replacement && __downloads.length === 0
-eval (function(){P.state.holdFonts=false;P.state.failImages=true;var c=document.createElement('canvas');c.width=20;c.height=10;F.state().rows[0].visualImage=c.toDataURL('image/png');document.querySelector('[data-file-action="export-pdf"]').click();return true;})()
+eval (function(){P.state.holdFonts=false;P.state.failImages=true;var c=document.createElement('canvas');c.width=20;c.height=10;F.fixture(doc=>{doc.rows[0].visualImage=c.toDataURL('image/png');});document.querySelector('[data-file-action="export-pdf"]').click();return true;})()
 wait document.getElementById('toast-host').textContent.includes('Could not prepare the print page')
 expect P.pages.length === 7 && P.pending[P.pending.length-1].closed && __downloads.length === 0
 eval (function(){P.restore();return true;})()

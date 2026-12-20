@@ -11,9 +11,9 @@ function isTarget(pos: FlowPos, id: string, heading: boolean): boolean {
   return pos.kind === "heading" ? heading && pos.sceneId === id : !heading && pos.rowId === id;
 }
 
-export function writerEditPlan(before: FlowDoc, result: FlowEdit, range: FlowRange, ports: FlowPorts): NativeWriterEdit | null {
+export function writerEditPlan(before: FlowDoc, result: FlowEdit, range: FlowRange, ports: FlowPorts, solo = false): NativeWriterEdit | null {
   // why: moving a suffix out of a heading's text cell would copy characters a peer may have concurrently deleted
-  if (!result.ops || result.ops.some(op => op.kind === "split" && op.target.field === "heading")) return null;
+  if (!result.ops || !solo && result.ops.some(op => op.kind === "split" && op.target.field === "heading")) return null;
   const original = new Map(before.rows.map(row => [row.id, row])), surviving = new Map(result.rows.map(row => [row.id, row]));
   const scenes = new Map((scenesInOrder(before) ?? []).map(scene => [scene.id, scene])), nextScenes = result.sections ?? [];
   const plan: NativeWriterEdit = { splices: [], marks: [], removeBeats: [], removeHeadings: [], removeComments: [...result.removedComments],

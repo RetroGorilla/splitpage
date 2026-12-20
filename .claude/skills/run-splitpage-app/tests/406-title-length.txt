@@ -2,9 +2,9 @@ open
 wait document.querySelectorAll('#rows .row').length > 0
 eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; window.splitTitle=document.getElementById('doc-title'); window.openTitle=(title)=>F.openFile(new File([JSON.stringify({schema:2,title,rows:[{id:'a',audioText:'Hello.',visualText:'Shot',status:'todo'}]})],'title.splitpage')); openTitle('Pilot.'); true
 wait F.state().title === 'Pilot.'
-eval splitTitle.focus(); splitTitle.select(); window.pasteType=''; splitTitle.addEventListener('input', event=>{if(event.inputType==='insertFromPaste') pasteType=event.inputType;}); navigator.clipboard.writeText('a'.repeat(350) + '.').then(()=>true)
+eval splitTitle.focus(); splitTitle.select(); navigator.clipboard.writeText('a'.repeat(350) + '.').then(()=>true)
 key ctrl KeyV
-expect pasteType === 'insertFromPaste'
+expect document.activeElement === splitTitle && splitTitle.selectionStart === 300 && splitTitle.selectionEnd === 300
 expect splitTitle.value === 'a'.repeat(300)
 expect F.state().title === 'a'.repeat(300)
 expect JSON.parse(F.buildSplitpage()).title === F.state().title

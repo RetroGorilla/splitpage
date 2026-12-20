@@ -117,6 +117,7 @@ interface RenderCounts {
 }
 
 interface RenderTest {
+  rowMediaHtml: typeof rowMediaHtml;
   render: () => void;
   counts: () => RenderCounts | null;
   reset: () => void;
@@ -1478,6 +1479,7 @@ export function startRowsRender(given: Ports) {
   activeRender = mine;
   let withdrawHook: (() => void) | null = null;
   exposeTestHook("__renderTest", (): RenderTest => ({
+    rowMediaHtml,
     render: function () { if (!disposed) render(); },
     counts: function () {
       if (disposed) return null;

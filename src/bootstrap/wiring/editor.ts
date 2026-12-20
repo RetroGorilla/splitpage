@@ -281,6 +281,12 @@ export function keepCaretInView(cellEl: Element): void {
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount) return;
   const caret = sel.getRangeAt(0).getBoundingClientRect();
+  if (cellEl.classList.contains("wr-flow-visual-text")) {
+    const box = cellEl.getBoundingClientRect();
+    if (caret.height && caret.bottom > box.bottom) scrollForCaret(cellEl, Math.ceil(caret.bottom - box.bottom));
+    else if (caret.height && caret.top < box.top) scrollForCaret(cellEl, Math.floor(caret.top - box.top));
+    return;
+  }
   let cellBox: DOMRect | null = null;
   let chrome: number | null = null;
   const cell = (): DOMRect => cellBox ??= cellEl.getBoundingClientRect();
@@ -291,6 +297,10 @@ export function keepCaretInView(cellEl: Element): void {
   // why: the top bar sits over the page's top edge; an inner scroller keeps the window's own margins, as before
   const delta = scroller === pageScroller() ? underChrome : plain;
   if (!delta) return;
+  scrollForCaret(scroller, delta);
+}
+
+function scrollForCaret(scroller: Element, delta: number): void {
   const before = scroller.scrollTop;
   // why: an instant scroll is done before the typed list is placed and is reported as one scroll event,
   // which scrolledToCaret can tell from a scroll the person makes

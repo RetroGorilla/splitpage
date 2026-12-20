@@ -654,6 +654,10 @@ export function editAllowed(): boolean {
   return running().capability.edit().allowed;
 }
 
+export function pendingAttribution(): Plan | null {
+  return readSession(doc => doc && running().ports.attribution.attribute(doc));
+}
+
 function attribute(): void {
   const outcome = session.stamp({ name: "attribute", plan: function (doc) { return running().ports.attribution.attribute(doc); } });
   if (outcome.kind === "failed") throw outcome.error;
