@@ -561,7 +561,7 @@
 .visual-media { margin-top: var(--space-12); }
 .visual-media.is-empty { margin-top: 0; }
 .image-clip {
-  display: none;
+  display: inline-flex;
   align-items: center;
   gap: var(--space-6);
   height: 32px;
@@ -576,8 +576,79 @@
   line-height: 16px;
   cursor: pointer;
 }
-@media (hover: none) {
-  .image-clip { display: inline-flex; }
+@media (hover: hover) {
+  .visual-cell { position: relative; }
+  .image-clip {
+    --clip-height: min(24px, calc(32px * var(--script-scale)));
+    --clip-wait: var(--dur-press);
+    --clip-lag: 0s;
+    --clip-exit: var(--dur-exit);
+    position: absolute;
+    top: calc(14px - var(--clip-height) / 2);
+    right: var(--space-16);
+    height: var(--clip-height);
+    margin: 0;
+    padding: 0 var(--space-8) 0 var(--space-6);
+    gap: var(--space-4);
+    border-style: solid;
+    background: var(--surface);
+    white-space: nowrap;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    clip-path: inset(-6px calc(100% - 24px) -6px -6px);
+    transition: opacity var(--clip-exit) var(--ease-standard),
+                visibility 0s linear var(--clip-exit),
+                clip-path 0s linear var(--clip-exit);
+  }
+  .row:hover .image-clip, .row:focus-within .image-clip {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    clip-path: inset(-6px);
+    transition: opacity var(--dur-enter) var(--ease-enter) calc(var(--clip-wait) + var(--clip-lag)),
+                visibility 0s linear var(--clip-wait),
+                clip-path var(--dur-enter) var(--ease-standard) calc(var(--clip-wait) + var(--clip-lag));
+  }
+  /* why: Tab must land on the button at once; only a passing pointer waits, so a sweep down the script stays still */
+  .row:focus-within .image-clip { --clip-wait: 0s; }
+}
+@media (hover: hover) and (min-width: 761px) {
+  .visual-cell { display: flex; flex-direction: column; position: static; }
+  /* why: a flex item keeps the text's negative margins inside, which would move what is placed against this box */
+  .visual-cell > .field-wrap { margin-block: calc(-1 * var(--space-6)); padding-block: var(--space-6); }
+  /* why: the button is placed inside the second grid row, so a link caption in the first is never covered */
+  .visual-media.is-empty {
+    --clip-height: min(24px, calc(32px * var(--script-scale)));
+    --row-pad: calc(18px * var(--script-scale));
+    position: relative;
+    flex: 1 0 auto;
+    display: grid;
+    grid-template-rows: auto 1fr;
+  }
+  .visual-media.is-empty > .scene-gallery-caption { grid-row: 1; }
+  /* why: holds open only the height the beat lacks for the button, so a beat with room never moves the ones below */
+  .visual-media.is-empty::after {
+    content: "";
+    grid-row: 2;
+    min-height: 0;
+    transition: min-height var(--dur-move) var(--ease-standard) var(--dur-press);
+  }
+  .row:hover .visual-media.is-empty::after, .row:focus-within .visual-media.is-empty::after {
+    min-height: max(0px, calc(var(--clip-height) + 14px - var(--row-pad)));
+    transition: min-height var(--dur-move) var(--ease-standard) var(--dur-press);
+  }
+  .row:focus-within .visual-media.is-empty::after { transition-delay: 0s; }
+  .image-clip {
+    /* why: the beat opens before the button shows and closes after it is gone, so it is never seen across the line */
+    --clip-exit: var(--dur-press);
+    --clip-lag: calc(var(--dur-press) / 2);
+    --room: calc(100% + var(--row-pad));
+    grid-row: 2;
+    right: auto;
+    left: 0;
+    top: min(var(--space-10), calc((var(--room) - var(--clip-height)) / 2));
+  }
 }
 .image-clip:hover { color: var(--text); border-color: var(--text-faint); background: var(--hover); }
 .image-clip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
