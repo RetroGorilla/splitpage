@@ -604,9 +604,9 @@
     visibility: visible;
     pointer-events: auto;
     clip-path: inset(-6px);
-    transition: opacity var(--dur-enter) var(--ease-enter) var(--clip-wait),
+    transition: opacity var(--dur-enter) var(--ease-enter) calc(var(--clip-wait) + var(--clip-lag, 0s)),
                 visibility 0s linear var(--clip-wait),
-                clip-path var(--dur-enter) var(--ease-standard) var(--clip-wait);
+                clip-path var(--dur-enter) var(--ease-standard) calc(var(--clip-wait) + var(--clip-lag, 0s));
   }
   /* why: Tab must land on the button at once; only a passing pointer waits, so a sweep down the script stays still */
   .row:focus-within .image-clip { --clip-wait: 0s; }
@@ -616,20 +616,35 @@
   /* why: a flex item keeps the text's negative margins inside, which would move what is placed against this box */
   .visual-cell > .field-wrap { margin-block: calc(-1 * var(--space-6)); padding-block: var(--space-6); }
   /* why: the button is placed inside the second grid row, so a link caption in the first is never covered */
-  .visual-media.is-empty { position: relative; flex: 1; display: grid; grid-template-rows: auto minmax(0, 1fr); }
-  .visual-media.is-empty > .scene-gallery-caption { grid-row: 1; }
-  .image-clip {
+  .visual-media.is-empty {
+    --clip-height: min(24px, calc(32px * var(--script-scale)));
     --row-pad: calc(18px * var(--script-scale));
+    position: relative;
+    flex: 1 0 auto;
+    display: grid;
+    grid-template-rows: auto 1fr;
+  }
+  .visual-media.is-empty > .scene-gallery-caption { grid-row: 1; }
+  /* why: holds open only the height the beat lacks for the button, so a beat with room never moves the ones below */
+  .visual-media.is-empty::after {
+    content: "";
+    grid-row: 2;
+    min-height: 0;
+    transition: min-height var(--dur-move) var(--ease-standard);
+  }
+  .row:hover .visual-media.is-empty::after, .row:focus-within .visual-media.is-empty::after {
+    min-height: max(0px, calc(var(--clip-height) + 14px - var(--row-pad)));
+    transition: min-height var(--dur-move) var(--ease-standard) var(--dur-press);
+  }
+  .row:focus-within .visual-media.is-empty::after { transition-delay: 0s; }
+  .image-clip {
+    /* why: the beat opens first, so the button is never seen across the line while it grows */
+    --clip-lag: calc(var(--dur-press) / 2);
     --room: calc(100% + var(--row-pad));
-    --on-rule: calc(var(--room) - var(--clip-height) / 2);
-    --in-beat: min(var(--space-10), calc((var(--room) - var(--clip-height)) / 2));
-    --room-short: calc(var(--clip-height) + var(--space-8) - var(--room));
-    z-index: 1;
     grid-row: 2;
     right: auto;
     left: 0;
-    /* why: under the text when the beat has room, else centred on the rule below; 999 turns the test into a switch */
-    top: min(var(--on-rule), max(var(--in-beat), var(--room-short) * 999));
+    top: min(var(--space-10), calc((var(--room) - var(--clip-height)) / 2));
   }
 }
 .image-clip:hover { color: var(--text); border-color: var(--text-faint); background: var(--hover); }

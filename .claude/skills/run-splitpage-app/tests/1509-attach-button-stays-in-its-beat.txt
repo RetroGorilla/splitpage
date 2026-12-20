@@ -5,6 +5,7 @@ eval (function(){ window.F = window.__splitpageFormats; var long = 'Adam walks a
 wait F.state().title === 'Attach button' && document.querySelector('#rows .row[data-id="r8"]')
 eval (function(){ window.IDS = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8']; window.q = function(id, s){ return document.querySelector('#rows .row[data-id="' + id + '"]' + (s ? ' ' + s : '')); }; window.clip = function(id){ return q(id, '.image-clip'); }; window.mid = function(el){ var r = el.getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; }; window.origin = function(){ return q('r1').getBoundingClientRect().top; }; window.tops = function(){ var o = origin(); return IDS.map(function(id){ var r = q(id).getBoundingClientRect(); return (r.top - o).toFixed(2) + '+' + r.height.toFixed(2); }).join(' '); }; window.overNumber = function(id){ q(id).scrollIntoView({ block: 'center' }); return mid(q(id, '.row-num')); }; window.shown = function(id){ var c = getComputedStyle(clip(id)); return c.display !== 'none' && c.visibility === 'visible' && c.opacity === '1'; }; window.gone = function(id){ var c = getComputedStyle(clip(id)); return c.display === 'none' || c.visibility === 'hidden'; }; window.hits = function(id){ var p = mid(clip(id)); return clip(id).contains(document.elementFromPoint(p.x, p.y)); }; return true; })()
 eval (function(){ window.textBoxes = function(id){ var n = IDS.indexOf(id), out = []; [id, IDS[n + 1]].forEach(function(r){ if (!r) return; q(r).querySelectorAll('.cell-editable, .scene-gallery-caption').forEach(function(el){ var range = document.createRange(); range.selectNodeContents(el); out.push.apply(out, range.getClientRects()); }); }); return out; }; window.covers = function(id){ var b = clip(id).getBoundingClientRect(); return textBoxes(id).filter(function(t){ return t.width > 1 && t.height > 1 && t.left < b.right - 0.5 && t.right > b.left + 0.5 && t.top < b.bottom - 0.5 && t.bottom > b.top + 0.5; }).length; }; window.watch = function(){ window.seen = {}; window.boxes = {}; window.watching = true; (function tick(){ if (!watching) return; seen[tops()] = 1; IDS.forEach(function(id){ if (gone(id)) return; var r = clip(id).getBoundingClientRect(); (boxes[id] = boxes[id] || {})[[r.left, r.top - origin(), r.width, r.height].map(function(n){ return n.toFixed(2); }).join()] = 1; }); requestAnimationFrame(tick); })(); return true; }; window.blur = function(){ if (document.activeElement) document.activeElement.blur(); return true; }; return true; })()
+eval (function(){ window.settled = function(id){ return !q(id).getAnimations({ subtree: true }).length; }; window.below = function(id){ return q(id).getBoundingClientRect().bottom - clip(id).getBoundingClientRect().bottom; }; window.track = function(id){ window.frames = []; window.tracking = true; (function tick(){ if (!tracking) return; frames.push({ h: q(id).getBoundingClientRect().height, seen: !gone(id) && Number(getComputedStyle(clip(id)).opacity) > 0.1, covers: covers(id), below: below(id) }); requestAnimationFrame(tick); })(); return true; }; window.between = function(){ var a = frames[0].h, z = frames[frames.length - 1].h; return frames.filter(function(f){ return f.h > Math.min(a, z) + 0.5 && f.h < Math.max(a, z) - 0.5; }).length; }; window.oneWay = function(sign){ return frames.every(function(f, i){ return !i || (f.h - frames[i - 1].h) * sign >= -0.05; }); }; window.clear = function(){ return frames.every(function(f){ return !f.seen || (f.covers === 0 && f.below >= 0); }); }; return true; })()
 eval Promise.all(document.getAnimations().map(function(a){ return a.finished.catch(function(){}); })).then(function(){ return document.fonts.ready; }).then(function(){ document.querySelectorAll('#toast-host .toast').forEach(function(t){ t.remove(); }); return blur(); })
 
 expect matchMedia('(hover: hover)').matches
@@ -15,41 +16,50 @@ eval window.REST = tops()
 eval watch()
 mouse hover overNumber('r1')
 wait shown('r1')
-mouse hover overNumber('r2')
-wait shown('r2') && gone('r1')
-mouse hover overNumber('r3')
-wait shown('r3') && gone('r2')
 mouse hover overNumber('r5')
-wait shown('r5') && gone('r3')
+wait shown('r5') && gone('r1')
 mouse hover overNumber('r6')
 wait shown('r6') && gone('r5')
-mouse hover overNumber('r7')
-wait shown('r7') && gone('r6')
-mouse hover overNumber('r8')
-wait shown('r8') && gone('r7')
 mouse hover ({ x: 5, y: 5 })
 wait IDS.every(gone)
 eval watching = false
 expect Object.keys(seen).length === 1 && Object.keys(seen)[0] === REST
-expect Object.keys(boxes).length >= 7 && Object.keys(boxes).every(function(id){ return Object.keys(boxes[id]).length === 1; })
+expect Object.keys(boxes).length === 3 && Object.keys(boxes).every(function(id){ return Object.keys(boxes[id]).length === 1; })
+
+eval window.AT = overNumber('r3')
+eval track('r3')
+mouse hover AT
+wait shown('r3') && settled('r3')
+eval tracking = false
+expect between() > 0 && oneWay(1) && clear()
+expect frames[frames.length - 1].h - frames[0].h > 10 && frames[frames.length - 1].h - frames[0].h <= 24
+expect covers('r3') === 0 && below('r3') >= 4
+eval track('r3')
+mouse hover ({ x: 5, y: 5 })
+wait gone('r3') && settled('r3')
+eval tracking = false
+expect between() > 0 && oneWay(-1) && clear()
+expect tops() === REST
 
 eval clip('r3').focus()
 expect document.activeElement !== clip('r3')
 expect IDS.every(function(id){ return !hits(id); })
 
-eval watch()
 focus #rows .row[data-id="r3"] .audio-cell .cell-editable
 expect getComputedStyle(clip('r3')).visibility === 'visible'
-wait shown('r3')
+wait shown('r3') && settled('r3')
+eval window.OPEN = tops()
+eval watch()
 type  More words.
 caret #rows .row[data-id="r3"] .visual-cell .cell-editable
 key Tab
 expect document.activeElement === clip('r3') && getComputedStyle(clip('r3')).visibility === 'visible'
 expect clip('r3').matches(':focus-visible')
 eval watching = false
-expect Object.keys(seen).length === 1 && Object.keys(seen)[0] === REST
+expect Object.keys(seen).length === 1 && Object.keys(seen)[0] === OPEN
 eval blur()
-wait IDS.every(gone)
+wait IDS.every(gone) && settled('r3')
+expect tops() === REST
 
 eval (function(){ window.asked = 0; window.realClick = HTMLInputElement.prototype.click; HTMLInputElement.prototype.click = function(){ if (this.type === 'file') { asked++; return; } return realClick.call(this); }; window.showOpenFilePicker = function(){ asked++; return Promise.reject(new DOMException('', 'AbortError')); }; return true; })()
 mouse hover overNumber('r3')
@@ -67,12 +77,13 @@ expect drag('dragover', clip('r3')) && q('r3', '.visual-cell').classList.contain
 eval document.querySelectorAll('.drag-over').forEach(function(c){ c.classList.remove('drag-over'); })
 
 mouse hover ({ x: 5, y: 5 })
-eval (function(){ window.scaled = function(v){ document.getElementById('root').style.setProperty('--script-scale', String(v)); return IDS.map(function(id){ return id + ':' + covers(id); }).join(' '); }; return true; })()
-expect !/[1-9]\b/.test(scaled(0.7).replace(/r\d:/g, ''))
-expect !/[1-9]\b/.test(scaled(0.9).replace(/r\d:/g, ''))
-expect !/[1-9]\b/.test(scaled(1.25).replace(/r\d:/g, ''))
-expect !/[1-9]\b/.test(scaled(2).replace(/r\d:/g, ''))
-expect !/[1-9]\b/.test(scaled(1).replace(/r\d:/g, ''))
+eval (function(){ window.scaled = function(v){ document.getElementById('root').style.setProperty('--script-scale', String(v)); var bad = IDS.filter(function(id){ q(id, '.audio-cell .cell-editable').focus({ preventScroll: true }); q(id).getAnimations({ subtree: true }).forEach(function(a){ a.finish(); }); return !shown(id) || covers(id) > 0 || below(id) < 0; }); blur(); return bad.join(); }; return true; })()
+expect scaled(0.7) === ''
+expect scaled(0.9) === ''
+expect scaled(1.25) === ''
+expect scaled(2) === ''
+expect scaled(1) === ''
+wait IDS.every(gone) && IDS.every(settled)
 
 viewport 740 900
 eval window.REST = tops()
