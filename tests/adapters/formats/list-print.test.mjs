@@ -12,6 +12,20 @@ import { listFixture } from "./fixtures/list-print-fixture.mjs";
 function page(html) { return new JSDOM(html).window.document; }
 function texts(dom, selector) { return [...dom.querySelectorAll(selector)].map((el) => el.textContent); }
 
+test("Post paths are printable text in the Post breakdown and the script appendix", () => {
+  const { input, source, models } = listFixture();
+  const path = "assets/<matte>/rain & fog.exr";
+  models.production.push({ ...models.production[0], id: "plate", key: "vfx plate", catId: "vfx", name: "Plate", path },
+    { ...models.production[0], id: "wind", key: "sound wind", catId: "sound", name: "Wind", path: "/Users/private-client/wind.wav" });
+  const doc = buildExportDocument(source, input.doc.capturedAt, models);
+  for (const html of [buildBreakdownPrintPage({ ...input, doc }, ["vfx", "sound"]), buildScriptWithListsPrintPage({ ...input, doc })]) {
+    const dom = page(html);
+    assert.ok(texts(dom, ".breakdown-table .list-detail").includes("File path / link: " + path));
+    assert.ok(texts(dom, ".breakdown-table .list-detail").includes("File path / link: wind.wav"));
+    assert.equal(html.includes("private-client"), false);
+  }
+});
+
 test("gear and prop packing lists preserve alphabetic rows, captured facts, status progress, boxes and signatures", () => {
   const { input } = listFixture();
   for (const catId of ["gear", "prop"]) {

@@ -257,6 +257,10 @@ last export (including **Production** and **Post** CSVs).
 | Packing list | `.pdf` | Printable Gear or Props sign-off checklist |
 | B-roll list | `.pdf`, `.xlsx`, `.csv` | Shots, beat, props, reshoot flags, note lines (PDF keeps current grouping) |
 
+PDF, Word and Markdown show a Post item's link, or its path beside the script,
+in full. For a file elsewhere on your computer they show only the file name.
+**Breakdown** spreadsheets and **Splitpage** copies keep the full path.
+
 ## Collaboration
 
 > **Privacy notice:** Shared scripts are **not end-to-end encrypted**. Whoever

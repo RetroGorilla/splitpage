@@ -326,6 +326,41 @@ function roundTripState(pic) {
 const PIC = intern(jpegBytes(320, 180, 7));
 const loadRoundTrip = () => { loadTestDocument(migrateRows(roundTripState(PIC))); };
 
+test("Word keeps a numbered empty beat between written beats while skipping scene headings", async () => {
+  loadTestDocument(migrateRows({ rows: [
+    { id: "a", audioText: "Before" }, { id: "b" }, { id: "c", audioText: "After" }
+  ] }));
+  const { rows } = await docxToRows(asFile(buildDocx(...liveWithAssets())));
+  assert.deepEqual(plainRows(rows), [{ v: "", a: "Before" }, { v: "", a: "" }, { v: "", a: "After" }]);
+});
+
+test("Post paths and multiline B-roll notes appear in the Word appendix and stay out of imported beats", async () => {
+  const state = roundTripState(PIC);
+  const path = "assets/plates & mattes/title.exr";
+  state.productionTags = [{ cat: "vfx", name: "Title plate", path },
+    { cat: "sound", name: "Wind", path: "C:\\private-client\\wind.wav", unmergedEdits: [{ field: "path", value: "\\\\private-client\\old wind.wav" }] }];
+  state.brollShots = [{ id: "bs_1", name: "dust in the light", notes: "First take\nSecond take" }];
+  loadTestDocument(migrateRows(state));
+  const bytes = buildDocx(...liveWithAssets());
+  const { body } = await parts(bytes);
+  assert.ok(body.textContent.includes("File path / link: " + path));
+  assert.ok(body.textContent.includes("File path / link: wind.wav"));
+  assert.equal(body.textContent.includes("private-client"), false);
+  const note = kids(body, "p").find(p => p.textContent === "First takeSecond take");
+  assert.equal(note.getElementsByTagNameNS(W, "br").length, 1);
+  const imported = await docxToRows(asFile(bytes));
+  assert.equal(imported.rows.length, state.rows.length);
+  assert.equal(JSON.stringify(imported.rows).includes(path), false);
+});
+
+test("Word re-import keeps file attachments alongside videos without adding their names to the beat text", async () => {
+  const links = [{ name: "rushes.mp4", poster: true }, { name: "cue sheet.pdf" }];
+  loadTestDocument(migrateRows({ rows: [{ id: "r0", visualText: "Cutaway", moreImages: links.map(link => ({ links: [link] })) }] }));
+  const { rows } = await docxToRows(asFile(buildDocx(...liveWithAssets())));
+  assert.equal(rows[0].visualText, "Cutaway");
+  assert.deepEqual(rows[0].moreImages.map(item => item.links[0]), links);
+});
+
 const MANUAL = '<a href="https://example.com/k1000" target="_blank" rel="noopener">the manual</a>';
 const R0_AUDIO = 'Forty dollars. <span class="stage-dir">beat</span> The meter\'s <em>dead</em>, the seals are <u>gone</u>, <s>sadly</s> and the <mark>shutter</mark> sticks. See ' + MANUAL + ".";
 const OLD_READ = {

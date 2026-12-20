@@ -10,6 +10,7 @@ import { normalizeTagName, tagPlaceWords } from "../../core/document/tags.ts";
 import { isPlaceCategory, placeRows, shownTagName } from "../../core/production/places.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
 import { brollSortedForList } from "../../core/production/broll.ts";
+import { sendableAssetPath } from "../../core/production/asset-path.ts";
 import {
   groupTagsByCategory,
   rowStatus,
@@ -327,7 +328,8 @@ export function commentEntries(doc: ExportDocument, opts?: CommentOptions | null
     for (const [at, { field, value }] of tag.unmergedEdits.entries()) {
       const label = field === "notes" ? "Notes" : field === "owner" ? "Assigned to" : field === "path" ? "File path / link" : "Status";
       const body = field === "owner" ? doc.people.find(person => person.id === value)?.name ?? value
-        : field === "status" ? tagStatus(value)?.label ?? value : value;
+        : field === "status" ? tagStatus(value)?.label ?? value
+        : field === "path" && !opts?.project ? sendableAssetPath(value) : value;
       entries.push({ id: "tag-conflict:" + index + ":" + at, rowIndex: -1, field: "tag", location: name + " · " + label,
         author: "Unmerged edit", body, quoted: "", resolved: false, resolvedBy: "", assignee: "", when: "", replies: [],
         ...(pieces ? { pieces: [{ text: body }] } : {}) });

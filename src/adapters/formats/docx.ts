@@ -198,7 +198,7 @@ function rPrXml(p: RunProperties): string {
 }
 
 function textRunXml(text: string, p?: RunProperties): string {
-  return "<w:r>" + rPrXml(p || {}) + '<w:t xml:space="preserve">' + xmlEscape(text) + "</w:t></w:r>";
+  return "<w:r>" + rPrXml(p || {}) + wordTextXml(text) + "</w:r>";
 }
 
 function markerRunsXml(nums: readonly number[]): string {
@@ -311,7 +311,7 @@ function docxVideoLinksOf(pEl: Element, linkMap: LinkMap): VideoLink[] | null {
   const links: VideoLink[] = [];
   for (let i = 0; i < parts.length; i++) {
     const p = required(parts[i]).trim();
-    const file = /^(.+) \(video file\)$/.exec(p);
+    const file = /^(.+) \((?:video )?file\)$/.exec(p);
     if (file) { links.push({ name: required(file[1]) }); continue; }
     const at = hrefs.findIndex(function (h) { return h === p || shortHref(h) === p; });
     if (at === -1) return null;
@@ -340,12 +340,15 @@ function cellParaXml(runs: string, o?: ParaOptions): string {
     (o.jc ? '<w:jc w:val="' + o.jc + '"/>' : "") + "</w:pPr>" + runs + "</w:p>";
 }
 
-function docxLineBreakParagraph(text: string | undefined, indentDxa: number, rPr: string): string {
-  const runXml = String(text || "").split(/\r\n|\r|\n/).map(function (line, i) {
+function wordTextXml(text: string): string {
+  return text.split(/\r\n|\r|\n/).map(function (line, i) {
     return (i > 0 ? '<w:br/>' : '') + '<w:t xml:space="preserve">' + xmlEscape(line) + '</w:t>';
   }).join('');
+}
+
+function docxLineBreakParagraph(text: string | undefined, indentDxa: number, rPr: string): string {
   return '<w:p><w:pPr><w:spacing w:after="120"/><w:ind w:left="' + indentDxa + '"/></w:pPr>' +
-    '<w:r>' + (rPr ? '<w:rPr>' + rPr + '</w:rPr>' : '') + runXml + '</w:r></w:p>';
+    '<w:r>' + (rPr ? '<w:rPr>' + rPr + '</w:rPr>' : '') + wordTextXml(text || '') + '</w:r></w:p>';
 }
 
 const PAGE_W = 10080;
@@ -524,7 +527,7 @@ export function buildDocx(doc: ExportDocument, assets?: ExportAssets | null): Ui
     const bMaxes = [28, 13, 16, 18, 40];
     const bCellRows = items.map(function (r) {
       return [r.name, "● " + r.statusLabel, r.beats.join(", "), r.owner,
-        r.notes + (r.broll.length ? " B-roll: " + r.broll.join("; ") : "")];
+        r.notes + (r.path ? " File path / link: " + r.path : "") + (r.broll.length ? " B-roll: " + r.broll.join("; ") : "")];
     });
     const bCols = fitColumnWidths(PAGE_W, bMins, bHeaders, bCellRows, bMaxes);
     const BD_SZ = 19;
@@ -546,6 +549,7 @@ export function buildDocx(doc: ExportDocument, assets?: ExportAssets | null): Ui
       g.items.forEach(function (r) {
         const st = r.status === "sourcing" || r.status === "have" || r.status === "returned" ? TAG_STATUS_PRINT[r.status] : TAG_STATUS_PRINT.needed;
         let notes = r.notes ? cellParaXml(textRunXml(r.notes, { color: PRINT_COLORS.dim, sz: BD_SZ })) : "";
+        if (r.path) notes += cellParaXml(textRunXml("File path / link: " + r.path, { color: PRINT_COLORS.dim, sz: BD_SZ }));
         r.broll.forEach(function (shot) {
           notes += cellParaXml(textRunXml("B-roll ", { b: true, color: PRINT_COLORS.broll, sz: 16 }) +
             textRunXml(shot, { color: PRINT_COLORS.dim, sz: 17 }), { before: notes ? 40 : 0 });
@@ -1225,6 +1229,7 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
         return r.map(function (h) { return exportServices().htmlToPlainText(h); });
       }));
       if (!mapping) return;
+      const beatTable = tableStyleName(node) === EXPORT_TABLE_STYLE && mapping.skipHeader && mapping.vi === 1 && mapping.ai === 2;
 
       for (let i = mapping.skipHeader ? 1 : 0; i < cellHtml.length; i++) {
         const v = required(cellHtml[i])[mapping.vi] || "";
@@ -1236,7 +1241,9 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
             if (target && targets.indexOf(target) === -1) targets.push(target);
           });
         }
-        if (!exportServices().htmlToPlainText(v) && !exportServices().htmlToPlainText(a) && !targets.length && !required(cellLinks[i]).length) continue;
+        const beatCells = required(cellEls[i]);
+        const hasBeatNumber = beatTable && beatCells.length === 4 && !!beatCells[0]?.textContent.trim();
+        if (!hasBeatNumber && !exportServices().htmlToPlainText(v) && !exportServices().htmlToPlainText(a) && !targets.length && !required(cellLinks[i]).length) continue;
         rows.push(newRow({
           visualText: v, audioText: a,
           _pendingImage: targets[0] || null,
@@ -1312,7 +1319,7 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
       const mrec = await pictureAt(required(pendingMore[mi]));
       if (mrec) more.push({ imageRef: mrec });
     }
-    (pendingLinks || []).forEach(function (l) { more.push({ links: [Object.assign({}, l, { poster: true })] }); });
+    (pendingLinks || []).forEach(function (l) { more.push({ links: [isOtherFileLink(l) ? l : { ...l, poster: true }] }); });
     if (more.length) row.moreImages = more;
     row.audioText = audioDirectionsHtml(row.audioText, { markedOnly: marksEveryCue });
     row.visualText = noDirectionsHtml(row.visualText);

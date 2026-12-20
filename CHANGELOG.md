@@ -96,6 +96,17 @@ What changed for a person using Splitpage, newest first. The format follows
   shows that place, also while the page scrolls during the drag. Before, a
   drop in the gap above a scene heading or below the last beat was ignored,
   and the line could show a different place from where the scene landed.
+- Importing a Word, CSV or two-column Markdown file that Splitpage exported
+  keeps its empty beats. Word files also bring attached files back as
+  attachments instead of beat text, and CSV files without a header row
+  recognize beat numbers such as `B.8`.
+- Word, PDF and Markdown exports now include a Post item's file path or link.
+  For a file outside the script's folder they show only its file name, so your
+  own folders stay private. Word and Markdown keep the line breaks in B-roll
+  notes.
+- **Export app data** includes the last sheet you had open in **Production**
+  and **Post**. Importing it never replaces a choice already made on this
+  device.
 
 ## 0.8.0 — 2026-12-10
 

@@ -38,7 +38,8 @@ function packingStatus(item: BreakdownRow): string {
 }
 
 function itemDetails(item: BreakdownRow): string {
-  return `${item.notes ? `<div class="print-text list-detail">${escapeHtml(item.notes)}</div>` : ""}${item.broll.length
+  const path = item.path ? `<div class="print-text list-detail"><strong>File path / link:</strong> ${escapeHtml(item.path)}</div>` : "";
+  return `${item.notes ? `<div class="print-text list-detail">${escapeHtml(item.notes)}</div>` : ""}${path}${item.broll.length
     ? `<div class="list-detail"><strong class="broll-label">B-roll:</strong> ${escapeHtml(item.broll.join(", "))}</div>` : ""}`;
 }
 
