@@ -369,13 +369,28 @@ test("words with a video link inside are typed in and the link is attached too: 
   to.focus();
   selectText(to, 11, 11);
   const got = record(() => clip("paste", to, { "text/plain": " see https://youtu.be/abc123 now" }));
-  assert.equal(row("r1").audioText, "Hello there see https://youtu.be/abc123 now");
+  assert.equal(row("r1").audioText, 'Hello there see <a href="https://youtu.be/abc123" target="_blank" rel="noopener">https://youtu.be/abc123</a> now');
   assert.deepEqual(row("r1").imageLinks, [{ href: "https://youtu.be/abc123", poster: true }]);
   assert.deepEqual({ seq: got.seq, generation: got.generation, undo: got.undo, steps: got.steps },
     { seq: 1, generation: 1, undo: 1, steps: ["rowField:r1.audioText", "rowField:r1.imageLinks"] });
   assert.equal(undo().ok, true);
   assert.equal(row("r1").audioText, "Hello there");
   assert.equal(row("r1").imageLinks, undefined);
+});
+
+test("a plain web address pasted into bold words is linked, keeps the bold, drops tracking from the target and is one undo step", async () => {
+  await open();
+  const to = cellOf("r1", "audioText");
+  to.innerHTML = "<strong>Hello there</strong>";
+  to.dispatchEvent(new window.Event("input", { bubbles: true }));
+  flushEdits();
+  to.focus();
+  selectText(to, 5, 5);
+  clip("paste", to, { "text/plain": " www.example.com/a?utm_source=x ok" });
+  assert.equal(row("r1").audioText,
+    '<strong>Hello </strong><a href="https://www.example.com/a" target="_blank" rel="noopener"><strong>www.example.com/a?utm_source=x</strong></a><strong> ok there</strong>');
+  assert.equal(undo().ok, true);
+  assert.equal(row("r1").audioText, "<strong>Hello there</strong>");
 });
 
 test("pasteIntoCell reports what it did: done, the words, what it attached and whether comments moved", async () => {

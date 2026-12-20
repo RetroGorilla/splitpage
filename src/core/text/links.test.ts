@@ -1,6 +1,31 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { autoLinkBefore, autoLinkCell, linkSpans } from "./links.ts";
+import { autoLinkBefore, autoLinkCell, endsWithTypedUrl, linkSpans } from "./links.ts";
+
+test("linkSpans leaves unsafe, credentialed and hostless addresses as words", () => {
+  for (const text of ["javascript:alert(1)", "data:text/html,x", "file:///c:/x", "https://", "https://user:pass@example.com", "www.", "example.com", "a|www.example.com"]) {
+    assert.deepEqual(linkSpans(text), [], text);
+  }
+});
+
+test("linkSpans stays linear on long runs of closers, at signs and addresses", () => {
+  const started = performance.now();
+  assert.equal(linkSpans("https://a.com/" + ")".repeat(100_000))[0]?.to, 14);
+  assert.deepEqual(linkSpans("mailto:" + "@".repeat(100_000)), []);
+  assert.equal(autoLinkCell([{ text: "https://a.com ".repeat(5_000), marks: {} }]).filter(run => run.marks.href).length, 5_000);
+  assert.ok(performance.now() - started < 3_000);
+});
+
+test("a second space after an unlinked address does not link it again", () => {
+  assert.notEqual(autoLinkBefore([{ text: "https://a.com ", marks: {} }], 14), null);
+  assert.equal(autoLinkBefore([{ text: "https://a.com  ", marks: {} }], 15), null);
+});
+
+test("endsWithTypedUrl looks only at the word the last space ended", () => {
+  assert.equal(endsWithTypedUrl("See (www.example.com "), true);
+  assert.equal(endsWithTypedUrl("https://a.com\u00a0"), true);
+  for (const text of ["", " ", "https://a.com", "https://a.com now ", "plain words "]) assert.equal(endsWithTypedUrl(text), false, text);
+});
 
 test("linkSpans recognizes http, https, www, and mailto links with boundary checks", () => {
   assert.deepEqual(linkSpans("Visit https://example.com/a?b=1#c and http://test.org"), [

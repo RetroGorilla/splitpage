@@ -981,11 +981,15 @@ export function lineBreakAt(doc: FlowDoc, range: FlowRange, ports: FlowPorts): F
   return edit(doc, rows, caretAt(beatPos(row.id, made.pos)));
 }
 
+function pastedRuns(text: string, at: FlowPos): Run[] {
+  const runs = text ? [{ text, marks: {} }] : [];
+  return at.kind === "beat" ? autoLinkCell(runs) : runs;
+}
+
 export function pasteText(doc: FlowDoc, range: FlowRange, paragraphs: readonly string[], ports: FlowPorts): FlowOutcome {
   if (ports.operations) return describeFlow(doc, ports, traced => pasteText(doc, range, paragraphs, traced));
   const first = paragraphs[0] ?? "";
-  const firstRuns = first ? (range.anchor.kind === "beat" ? autoLinkCell([{ text: first, marks: {} }]) : [{ text: first, marks: {} }]) : [];
-  let result = replaceRange(doc, range, firstRuns, ports);
+  let result = replaceRange(doc, range, pastedRuns(first, orderedRange(doc, range).from), ports);
   if (!isEdit(result)) return result;
   let current = afterEdit(doc, result);
   const removedComments = result.removedComments;
@@ -995,8 +999,7 @@ export function pasteText(doc: FlowDoc, range: FlowRange, paragraphs: readonly s
     const broke = pos.kind === "beat" ? splitBeat(current, indexOfRow(current, pos.rowId), pos.offset, true, ports)
       : insertBeats(current, pos, [blankRow(ports.newId(), true)], ports);
     if (!isEdit(broke)) return result;
-    const pieceRuns = piece ? (broke.selection.head.kind === "beat" ? autoLinkCell([{ text: piece, marks: {} }]) : [{ text: piece, marks: {} }]) : [];
-    const placed = replaceRange(afterEdit(current, broke), broke.selection, pieceRuns, ports);
+    const placed = replaceRange(afterEdit(current, broke), broke.selection, pastedRuns(piece, broke.selection.head), ports);
     if (!isEdit(placed)) return broke;
     result = placed;
     current = afterEdit(current, placed);

@@ -18,8 +18,8 @@ import { backspaceAt, beatPos, comparePos, deleteForwardAt, enterAt, enterInHead
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
-import { autoLinkBefore, autoLinkCell } from "../../core/text/links.ts";
 import { directionRangeAt, directionShortcut, directionShortcutAt, directionToggleRange } from "../../core/text/directions.ts";
+import { autoLinkBefore, autoLinkCell } from "../../core/text/links.ts";
 import { breakLine, clampRange, deleteRange, firstReplacementMarks, markThroughout, replaceText, sliceCell, typingMarks } from "../../core/text/edits.ts";
 import { cellLength, cleanText, holdsMedia, projection, sameCell } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
@@ -44,7 +44,7 @@ import { caretOutOfLinkEnd } from "../../features/common/caret.ts";
 import { cellSelection, setCellSelection } from "../../features/common/cell-selection.ts";
 import { ensureTrailingCaretSpot } from "../../features/common/dom.ts";
 import { placeDropCaret } from "../../features/rows/editor.ts";
-import { cueShortcutHint, DIRECTION_HINT, invalidateRowPaint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
+import { cueShortcutHint, DIRECTION_HINT, invalidateRowPaint, linkShortcutHint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
 import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
 import { repaintTagFieldTrigger, showTagFieldOpen, TAG_REFUSAL_NOTICE, tagPickMemory } from "../../features/tags/plain-tags.ts";
 import { hideTagGhost, maybeAutoTagShortcut, scheduleUntaggedScan, tagEveryMention, tagGhost, tagGhostKeys, tagOneOccurrence, updateTagGhost } from "../../features/tags/production-tags.ts";
@@ -932,36 +932,34 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (step.result.kind === "written") step.recordAfter(caret);
   }
 
+  function narrationRange(beat: string, from: number, to: number): NativeTextRange | null {
+    const start = native.narrationCaret(beat, from, from !== to), end = to === from ? start : native.narrationCaret(beat, to);
+    if (!start || !end || start.beat !== end.beat) return null;
+    const result = native.commands.anchorText({ beat: start.beat, cell: "narration" }, start.offset, end.offset);
+    return result.kind === "anchored" ? result.range : null;
+  }
+
+  function endsTypedUrl(buffered: Draft): boolean {
+    if (buffered.deletion || buffered.field === "title" || !/[\s\u00a0]$/.test(buffered.text)) return false;
+    // why: a pending scene header refuses links, so linking here would stop Enter from making the header
+    if (buffered.surface === writerNarration && buffered.cell.textContent?.startsWith(HEADING_MARKER)) return false;
+    const caret = posToDom(buffered.cell, buffered.previewCaret);
+    return linkShortcutHint(buffered.cell, caret.node, caret.offset);
+  }
+
   function linkTypedUrl(beat: string, visual: boolean, point: RelativePoint): void {
-    if (visual) {
-      const resolved = native.resolveTextSelection({ target: { beat, cell: "visual" }, from: point, to: point });
-      const shown = shownVisualSelection(resolved, beat);
-      const html = native.document().rows.find(row => row.id === beat)?.visualText;
-      if (!shown || html == null) return;
-      const offset = shown.to;
-      const span = autoLinkBefore(scriptCellOf(html), offset);
-      if (!span) return;
-      const range = visualRange(beat, span.from, span.to);
-      const caret = visualRange(beat, offset);
-      if (!range || !caret) return;
-      // why: the first Undo removes the automatic link and leaves the typed URL text in place
-      const step = native.commands.formatText.withSelection(caret, range, { kind: "link", href: span.href });
-      if (step.result.kind === "written") step.recordAfter(caret);
-      return;
-    }
-    const offset = native.narrationOffset(beat, { from: point }, -1), html = native.narrationHtml(beat);
-    if (offset === null || html == null) return;
+    const html = visual ? native.document().rows.find(row => row.id === beat)?.visualText : native.narrationHtml(beat);
+    const offset = visual
+      ? shownVisualSelection(native.resolveTextSelection({ target: { beat, cell: "visual" }, from: point, to: point }), beat)?.to
+      : native.narrationOffset(beat, { from: point }, -1);
+    if (html == null || offset == null) return;
     const span = autoLinkBefore(scriptCellOf(html), offset);
     if (!span) return;
-    const start = native.narrationCaret(beat, span.from, true);
-    const end = native.narrationCaret(beat, span.to);
-    const at = native.narrationCaret(beat, offset);
-    if (!start || !end || start.beat !== end.beat || !at) return;
-    const range = native.commands.anchorText({ beat: start.beat, cell: "narration" }, start.offset, end.offset);
-    const caret = caretAnchor(at.beat, at.offset);
-    if (range.kind !== "anchored" || !caret) return;
+    const at = visual ? visualRange : narrationRange;
+    const range = at(beat, span.from, span.to), caret = at(beat, offset, offset);
+    if (!range || !caret) return;
     // why: the first Undo removes the automatic link and leaves the typed URL text in place
-    const step = native.commands.formatText.withSelection(caret, range.range, { kind: "link", href: span.href });
+    const step = native.commands.formatText.withSelection(caret, range, { kind: "link", href: span.href });
     if (step.result.kind === "written") step.recordAfter(caret);
   }
 
@@ -988,6 +986,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     clearMovePaint();
     const at = now();
     let visualCaret: number | null = null;
+    const typedUrl = endsTypedUrl(buffered);
     try {
       if (buffered.field === "visualText" && buffered.range) {
         const start = native.resolveTextSelection(buffered.range)?.anchor.offset;
@@ -1032,11 +1031,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         }
         const cuePoint = selection?.indices[2] ? result.selection?.[1] : null;
         if (cuePoint) markTypedCue(buffered.beat, cuePoint);
-        const linkPoint = !buffered.deletion && /[\s\u00a0]/.test(buffered.text) &&
-          (buffered.field === "audioText" || buffered.field === "visualText")
-          ? result.selection?.[1] ?? result.caret ?? null
-          : null;
-        if (linkPoint) linkTypedUrl(buffered.beat, buffered.field === "visualText", linkPoint);
+        if (typedUrl && result.caret) linkTypedUrl(buffered.beat, buffered.field === "visualText", result.caret);
         const caret = cuePoint ?? result.caret;
         const visual = visualCaret !== null && buffered.range && native.visualPoint(buffered.range.target.beat, visualCaret);
         if (moveCaret && caret) placement = { buffered, caret: visual ? visual.offset : caret };
@@ -2149,7 +2144,10 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       insert = sliceCell(next, offset, offset + added);
       landing = broken?.pos ?? offset + added;
     }
-    if (edit.kind === "paste" && !edit.html && insert.length) insert = autoLinkCell(insert);
+    if (edit.kind === "paste" && !edit.html && insert.length) {
+      insert = autoLinkCell(insert);
+      if (!edit.drop && !cell.closest("#writer")) insert = portText.cleanPastedCell(insert);
+    }
     // why: replacing identical runs would give them new identities and undo a peer's concurrent deletion.
     if (edit.kind === "paste" && !pictures && !videos && !videoFiles && !consume && offset < endOffset &&
       cellLength(insert) === endOffset - offset && sameCell(sliceCell(model, offset, endOffset), insert)) {

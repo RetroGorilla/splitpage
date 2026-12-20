@@ -32,7 +32,7 @@ import { idMap } from "../../core/document/id-map.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { estimatedSeconds, formatDuration, formatTimecode, rowSeconds } from "../../core/production/timing.ts";
 import { cueShortcut } from "../../core/text/cues.ts";
-import { autoLinkBefore } from "../../core/text/links.ts";
+import { autoLinkBefore, endsWithTypedUrl } from "../../core/text/links.ts";
 import { directionRangeAt, directionShortcut, directionToggleRange, toggleDirection } from "../../core/text/directions.ts";
 import {
   breakLine,
@@ -1232,11 +1232,27 @@ export function maybeCueShortcut(e: InputEvent, cellEl: Element): void {
   });
 }
 
+export function linkShortcutHint(cellEl: Element, node: Node, offset: number): boolean {
+  if (node.nodeType !== 3) return false;
+  const walker = document.createTreeWalker(cellEl, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  walker.currentNode = node;
+  let before = (node as Text).data.slice(0, offset).replace(/\u200B/g, "");
+  if (!/[\s\u00a0]$/.test(before)) return false;
+  while (!/[\s\u00a0]/.test(before.slice(0, -1))) {
+    const prior = walker.previousNode();
+    if (!prior || prior === cellEl || prior.nodeName === "BR") break;
+    if (prior.nodeType === 3) before = (prior as Text).data.replace(/\u200B/g, "") + before;
+  }
+  return endsWithTypedUrl(before);
+}
+
 export function maybeLinkShortcut(e: InputEvent, cellEl: Element): void {
   if (e.inputType !== "insertText" || !e.data || !/[\s\u00a0]/.test(e.data)) return;
   if (!ports.draft.isScript(cellEl)) return;
   const s = window.getSelection();
   if (!s || !s.rangeCount || !s.isCollapsed) return;
+  const r = s.getRangeAt(0);
+  if (!linkShortcutHint(cellEl, r.startContainer, r.startOffset)) return;
   ports.editing.cells().edit(cellEl, function (cell, sel) {
     if (!sel || sel.from !== sel.to) return null;
     const span = autoLinkBefore(cell, sel.from);

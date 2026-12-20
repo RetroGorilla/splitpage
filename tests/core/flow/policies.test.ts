@@ -159,6 +159,18 @@ test("pasting several paragraphs at a heading end retains every paragraph and th
   assert.equal(out.rows.find(beat => beat.id === "a")?.paragraphStart, true);
 });
 
+test("a pasted address is linked when it lands in a beat and stays plain in a scene name, whichever way the selection runs", () => {
+  const original = doc([row("a", "Alpha"), row("b", "Bravo")], [{ id: "s", name: "One", firstSceneId: "a" }, { id: "t", name: "Two", firstSceneId: "b" }]);
+  const beat = beatPos("a", 5), name = headingPos("t", 1);
+  for (const range of [{ anchor: beat, head: name }, { anchor: name, head: beat }]) {
+    const out = edit(pasteText(original, range, [" www.example.com"], ports()));
+    assert.equal(out.rows[0]?.audioText, 'Alpha <a href="https://www.example.com" target="_blank" rel="noopener">www.example.com</a>');
+  }
+  const named = edit(pasteText(original, caretAt(headingPos("s", 3)), [" www.example.com"], ports()));
+  assert.equal(named.sections?.[0]?.name, "One www.example.com");
+  assert.deepEqual(named.rows.map(beat => beat.audioText), ["Alpha", "Bravo"]);
+});
+
 test("deleting a whole header and its first beat removes that beat's visual and comments", () => {
   const original: FlowDoc = { ...doc([row("a", "A", { visualText: "VISUAL" }), row("b", "B")], [{ id: "s", name: "Title", firstSceneId: "a" }]),
     comments: [{ id: "c", rowId: "a" }] };

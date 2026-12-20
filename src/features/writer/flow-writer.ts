@@ -14,6 +14,7 @@ import { replaceFlowMatches } from "../../core/flow/find-replace.ts";
 import { rowSlots } from "../../core/document/gallery.ts";
 import { escapeHtml, safeImageSrc } from "../../core/document/text-policy.ts";
 import { toHtml } from "../../core/text/html.ts";
+import { autoLinkCell } from "../../core/text/links.ts";
 import { cellLength } from "../../core/text/runs.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { createFlowVisualBox } from "./flow-visual-box.ts";
@@ -173,7 +174,8 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       const spaces = clipboardInlineSpaces(holder, plain);
       const endsInBlock = clipboardEndsInBlock(holder);
       const html = holder.innerHTML;
-      const pasted = clipboardContent(html ? ports.decode(html) : [], endsInBlock, plain, spaces);
+      const content = clipboardContent(html ? ports.decode(html) : [], endsInBlock, plain, spaces);
+      const pasted = { ...content, cell: autoLinkCell(content.cell) };
       if (!cellLength(pasted.cell)) return false;
       const old = ports.decode(ports.storedHtml(cell.innerHTML));
       const rest = deleteRange(old, selection.from, selection.to);

@@ -101,6 +101,7 @@ const modules: Record<string, Record<string, unknown>> = {
   "text/directions.ts": await import("../../src/core/text/directions.ts"),
   "text/edits.ts": await import("../../src/core/text/edits.ts"),
   "text/html.ts": await import("../../src/core/text/html.ts"),
+  "text/links.ts": await import("../../src/core/text/links.ts"),
   "text/ports.ts": await import("../../src/core/text/ports.ts"),
   "text/projections.ts": await import("../../src/core/text/projections.ts"),
   "text/runs.ts": await import("../../src/core/text/runs.ts"),

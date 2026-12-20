@@ -1,40 +1,32 @@
 import { safeHref } from "../document/text-policy.ts";
-import { clamp, explode, setMark } from "./edits.ts";
-import type { Char } from "./edits.ts";
+import { clamp, explode, implode } from "./edits.ts";
+import type { Char, TextChar } from "./edits.ts";
 import { normalizeCell, projection } from "./runs.ts";
-import type { CellInput, Run } from "./runs.ts";
+import type { CellInput, Marks, Run } from "./runs.ts";
 
 export type AutoLink = { from: number; to: number; href: string };
 
-const URL_RE = /(?:https?:\/\/[^\s<>"'`\uFFFC\u200B]+|www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#][^\s<>"'`\uFFFC\u200B]*)?|mailto:[^\s<>"'`\uFFFC\u200B]+@[^\s<>"'`\uFFFC\u200B]+\.[^\s<>"'`\uFFFC\u200B]+)/gi;
-const LEAD_OK_RE = /[\s\u00a0(\[{<"'“‘]/;
+const URL_RE = /(?:https?:\/\/[^\s<>"'`\uFFFC\u200B]+|www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#][^\s<>"'`\uFFFC\u200B]*)?|mailto:[^\s<>"'`@\uFFFC\u200B]+@[^\s<>"'`@\uFFFC\u200B]+\.[^\s<>"'`@\uFFFC\u200B]+)/gi;
+const URL_START_RE = /(?:https?:\/\/|www\.|mailto:)/i;
+const LEAD_OK_RE =/[\s\u00a0([{<"'“‘]/;
 const TRAIL_DROP_RE = /[.,;:!?"'”’]$/;
 const SPACE_OR_NBSP_RE = /[\s\u00a0]/;
 
-function countChar(s: string, ch: string): number {
-  let n = 0;
-  for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) === ch.charCodeAt(0)) n++;
-  return n;
+function surplus(text: string, close: string, open: string): number {
+  return text.split(close).length - text.split(open).length;
 }
 
 function trimTrailing(raw: string): string {
-  let out = raw;
-  while (out) {
-    if (TRAIL_DROP_RE.test(out)) {
-      out = out.slice(0, -1);
-      continue;
-    }
-    if (out.endsWith(")") && countChar(out, ")") > countChar(out, "(")) {
-      out = out.slice(0, -1);
-      continue;
-    }
-    if (out.endsWith("]") && countChar(out, "]") > countChar(out, "[")) {
-      out = out.slice(0, -1);
-      continue;
-    }
+  let round = surplus(raw, ")", "("), square = surplus(raw, "]", "[");
+  let end = raw.length;
+  for (; end > 0; end--) {
+    const last = raw.charAt(end - 1);
+    if (TRAIL_DROP_RE.test(last)) continue;
+    if (last === ")" && round > 0) { round--; continue; }
+    if (last === "]" && square > 0) { square--; continue; }
     break;
   }
-  return out;
+  return raw.slice(0, end);
 }
 
 const HTTP_HOST_RE = /^https?:\/\/([^/?#\\:\s]+)(?::\d+)?(?:[/?#]|$)/i;
@@ -81,20 +73,36 @@ export function autoLinkCell(cell: CellInput): Run[] {
   const spans = linkSpans(projection(runs));
   if (!spans.length) return runs;
   const chars = explode(runs);
-  let out = runs;
+  let linked = false;
   for (const span of spans) {
     if (!canLinkRange(chars, span.from, span.to)) continue;
-    out = setMark(out, span.from, span.to, "href", span.href);
+    const marked = new Map<Marks, Marks>();
+    for (let i = span.from; i < span.to; i++) {
+      const char = chars[i] as TextChar;
+      const marks = marked.get(char.marks) ?? { ...char.marks, href: span.href };
+      marked.set(char.marks, marks);
+      chars[i] = { ch: char.ch, marks };
+    }
+    linked = true;
   }
-  return out;
+  return linked ? implode(chars) : runs;
+}
+
+export function endsWithTypedUrl(text: string): boolean {
+  const end = text.length - 1;
+  if (end < 1 || !SPACE_OR_NBSP_RE.test(text.charAt(end))) return false;
+  let start = end;
+  while (start > 0 && !SPACE_OR_NBSP_RE.test(text.charAt(start - 1))) start--;
+  return URL_START_RE.test(text.slice(start, end));
 }
 
 export function autoLinkBefore(cell: CellInput, pos: number): AutoLink | null {
   const runs = normalizeCell(cell);
   const p = projection(runs);
   let end = clamp(runs, pos);
-  while (end > 0 && SPACE_OR_NBSP_RE.test(p.charAt(end - 1))) end--;
-  if (end === 0) return null;
+  // why: a second space after Undo took the link off must not put it back
+  if (SPACE_OR_NBSP_RE.test(p.charAt(end - 1))) end--;
+  if (end <= 0) return null;
   let start = end;
   while (start > 0 && !SPACE_OR_NBSP_RE.test(p.charAt(start - 1))) start--;
   const token = p.slice(start, end);
