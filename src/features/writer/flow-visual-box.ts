@@ -135,6 +135,10 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     close(false);
     if (!box.hidden) return;
     if (!ports.current() || !range) return;
+    if (range.anchor.kind === "heading" && range.head.kind === "heading" && range.anchor.sceneId === range.head.sceneId) {
+      ports.notice("Put the caret in a beat to edit its visual.");
+      return;
+    }
     if (!withinOneBeat(range)) { ports.notice("Visuals must stay within one beat."); return; }
     if (range.head.kind !== "beat") { ports.notice("Put the caret in a beat to edit its visual."); return; }
     range = ports.prepare(range);

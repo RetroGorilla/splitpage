@@ -123,6 +123,7 @@ interface WriterHeadingTarget extends CellRange {
 }
 
 interface Draft {
+  queuedPaste?: string;
   readonly beat: string;
   readonly cell: Element;
   readonly surface: NativeTextSurface;
@@ -416,7 +417,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     prepareEdit: structureCaret,
     onAccepted: labelVisual
   });
-  let headingComposition: { readonly id: string; readonly range: NativeTextRange; readonly before: NativeUndoSelectionInput } | null = null;
+  let headingComposition: { readonly emptyRange?: FlowRange; readonly id: string; readonly range: NativeTextRange; readonly before: NativeUndoSelectionInput } | null = null;
   const emptiedHeadings = new Map<string, { readonly stored: string; readonly first: string; readonly above: string | null; readonly range: NativeTextRange }>();
   let emptyWriter: {
     readonly paint: () => void;
@@ -1380,7 +1381,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if ("refused" in outcome) { refuseCommand(outcome.refused); return; }
     if ("move" in outcome) return { anchor: outcome.move, head: outcome.move };
     const start = writerSelection(range);
-    const plan = writerEditPlan(beforeDoc, outcome, range, ports);
+    const plan = writerEditPlan(beforeDoc, outcome, range, ports, !sharedSession());
     if (!start) { session.refuse(STALE); return; }
     if (!plan) { session.refuse(UNSUPPORTED); return; }
     const records = outcome.clipboard ? sharedPastedRecords(shown, outcome.clipboard) : undefined;
@@ -1396,7 +1397,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     return outcome.selection;
   }
 
-  function leaveHeadingLine(force = false, beforeEdit?: () => WriterHeadingTarget | null):
+  function leaveHeadingLine(force = false, beforeEdit?: () => WriterHeadingTarget | null, visual = false):
     { readonly target: WriterHeadingTarget | null | undefined } | undefined {
     if (!pendingHeading || draggingHeading || stopped || draft?.composing || native.isClosingOrClosed()) return;
     const focus = document.activeElement?.id === "writer-doc";
@@ -1423,13 +1424,14 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       // why: finishing a solo draft can restore the old typing caret over the selection that left the heading
       const keep = sharedSession() ? control?.selection() ?? range : range;
       const offset = keep?.head.kind === "beat" && keep.head.rowId === beat ? keep.head.offset : 0;
+      if (visual) native.endTypingGroup();
       const before = writerSelection(keep);
       const step = native.commands.finalizeHeading.withSelection(before, beat, offset, false);
       if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
       if (step.result.kind !== "written") return;
       const { heading, consumed, beat: landing, notice } = step.result;
       const remap = (point: FlowPos) => point.kind !== "beat" || point.rowId !== beat ? point
-        : heading && point.offset < consumed
+        : heading && (visual ? landing !== beat : point.offset < consumed)
           ? headingPos(heading, Math.min(storedSceneName(native.document(), heading)?.length ?? 0, Math.max(0, point.offset - HEADING_MARKER.length)))
           : beatPos(landing, Math.max(0, point.offset - consumed));
       const after = keep && { anchor: remap(keep.anchor), head: remap(keep.head) };
@@ -2318,11 +2320,13 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (emptied) { pasteIntoEmptied(id, emptied, range, data.getData("text/plain")); return; }
     if (event.type === "cut") {
       if (isCollapsed(range)) return;
-      applyWriterFlow(range, (doc, ports) => {
+      applyWriterFlow(range, (doc, ports, shown) => {
         const name = storedSceneName(doc, id);
         if (name === null || name !== heading.textContent) return { refused: STALE };
         const { anchor, head } = range;
-        data.setData("text/plain", name.slice(Math.min(anchor.offset, head.offset), Math.max(anchor.offset, head.offset)));
+        if (Math.min(anchor.offset, head.offset) === 0 && Math.max(anchor.offset, head.offset) === name.length) {
+          copyFlowClipboard(shown, range, data, writerFlowPorts, randomHexBytes(16), migrateRows);
+        } else data.setData("text/plain", name.slice(Math.min(anchor.offset, head.offset), Math.max(anchor.offset, head.offset)));
         return replaceRange(doc, range, [], ports);
       });
       return;
@@ -2336,6 +2340,12 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (refused) { refuseCommand(refused); return; }
     if (beforePress()) return;
     const id = heading.getAttribute("data-scene"), selection = readSelection(heading, document.getSelection());
+    const emptied = id && emptiedEntry(id);
+    if (id && selection && emptied && emptied.shown === heading.textContent) {
+      headingComposition = { id, range: emptied.range, before: emptied.range, emptyRange: {
+        anchor: headingPos(id, selection.anchor), head: headingPos(id, selection.head) } };
+      return;
+    }
     if (!id || !selection || storedSceneName(native.document(), id) !== heading.textContent) { session.refuse(STALE); return; }
     const { anchor, head } = selection, target = { beat: id, cell: "name" } as const;
     const range = native.commands.anchorText(target, Math.min(anchor, head), Math.max(anchor, head));
@@ -2353,6 +2363,12 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const composition = headingComposition;
     if (!composition || stopped) return;
     headingComposition = null;
+    if (composition.emptyRange) {
+      const emptied = emptiedEntry(composition.id);
+      if (emptied && text) pasteIntoEmptied(composition.id, emptied, composition.emptyRange, text);
+      else writerControls()?.restoreWriterPaint();
+      return;
+    }
     const live = native.resolveTextSelection(composition.range);
     const name = storedSceneName(native.document(), composition.id);
     let landing = live?.anchor.offset;
@@ -2897,6 +2913,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     preview(cell, buffered.selection, text);
     const reason = finish();
     if (draft !== buffered) buffered.compositionCaret?.dispose();
+    if (!reason && buffered.queuedPaste && document.activeElement?.id === "writer-doc") {
+      const current = writerNarration.cell(buffered.beat);
+      const head = writerControls()?.writerFlowControl()?.selection()?.head;
+      if (current && head?.kind === "beat" && head.rowId === buffered.beat) inlineText(current, { kind: "paste", text: buffered.queuedPaste, html: "" });
+    }
     if (!reason && buffered.field === "visualText") {
       updateVisualWhoList(buffered.beat);
       typedTag.refresh(buffered.beat);
@@ -2907,6 +2928,16 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   function intercept(event: Event, remappedTarget?: WriterHeadingTarget | null): void {
     if (!active) return;
     const target = event.target instanceof Element ? event.target : null;
+    if (event.type === "click" && target?.closest("#wr-visual") && !sharedSession()) leaveHeadingLine(true, undefined, true);
+    if (event.type === "paste" && draft?.composing && draft.surface === writerNarration && !sharedSession() && target?.closest("#writer-doc")) {
+      const data = (event as ClipboardEvent).clipboardData;
+      if (data && !data.files.length && !data.getData("text/html") && data.getData("text/plain")) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        draft.queuedPaste = (draft.queuedPaste ?? "") + data.getData("text/plain");
+        return;
+      }
+    }
     if (event.type === "drop" && target?.closest("#rows .row")) {
       if (rowDrag().dragging()) return;
       const files = (event as DragEvent).dataTransfer?.files;
@@ -3030,7 +3061,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       imeTarget = null;
       lastWriterEnterRefusal = null;
       if (!draft?.composing && !stopped) {
-        finish();
+        const control = pendingHeading && !sharedSession() && target?.closest("#wr-visual") ? writerControls()?.writerFlowControl() : null;
+        const range = control?.selection();
+        if (!finish() && range) control?.place(range, true);
         native.endDeletionGroup();
       }
       if (target?.closest(ROW_MENU_BUTTON)) insertMenuSelection = captureInsertMenuSelection();
