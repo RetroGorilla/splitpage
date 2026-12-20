@@ -11,7 +11,7 @@ const { createSessionRestore } = require("../session-restore.ts");
 const { createTabRegistry } = require("../tab-registry.ts");
 const { pathKey } = require("../file-service.ts");
 
-function restoreWith(t, windowTabs, drafts) {
+function restoreWith(t, windowTabs, drafts, { activeTabId = null, store = { hasDraft: () => false } } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "restore-claim-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "script.splitpage");
@@ -22,13 +22,13 @@ function restoreWith(t, windowTabs, drafts) {
   const held = [];
   const notices = [];
   const restore = createSessionRestore({
-    desktopState: { read: () => ({ windows: [{ windowId, activeTabId: null, tabs: windowTabs(file) }] }) },
+    desktopState: { read: () => ({ windows: [{ windowId, activeTabId, tabs: windowTabs(file) }] }) },
     draftsList: () => drafts(file, windowId),
-    draftStore: () => ({ hold: id => held.push(id) }),
+    draftStore: () => store && { hold: id => held.push(id), ...store },
     tabs: reg.tabs, windowsById: reg.windowsById, pathToTabId: reg.pathToTabId, claimRoutingKey: reg.claimRoutingKey,
     createTabWindow: () => { reg.windowsById.set(window.id, window); return window; },
     createTab: (id, o) => {
-      const tab = { id: reg.mintUniqueTabId(o.tabId), windowId: id, source: o.source, launchIntent: o.launchIntent, pendingPayload: o.pendingPayload };
+      const tab = { id: reg.mintUniqueTabId(o.tabId), windowId: id, source: o.source, launchIntent: o.launchIntent, pendingPayload: o.pendingPayload, deferred: !!o.deferred, title: o.title };
       reg.tabs.set(tab.id, tab);
       reg.indexTabSource(tab);
       const at = typeof o.index === "number" ? Math.max(0, Math.min(o.index, window.tabIds.length)) : window.tabIds.length;
@@ -129,6 +129,38 @@ test("a kept draft of a file no other tab holds still reopens it", t => {
   assert.deepEqual(r.onFile.map(tab => tab.id), [T2]);
   assert.equal(r.reg.pathToTabId.get(pathKey(r.file)), T2);
   assert.deepEqual(r.reg.tabs.get(T2).pendingPayload, { kind: "open-file", absPath: r.file });
+});
+
+const fileTab = (tabId, absPath) => ({ tabId, source: { kind: "file", absPath }, lastKnownTitle: "Saved title" });
+const deferredIds = r => [...r.reg.tabs.values()].filter(tab => tab.deferred).map(tab => tab.id);
+const beside = file => { const other = path.join(path.dirname(file), "other.splitpage"); fs.writeFileSync(other, "{}"); return other; };
+
+test("only an inactive file tab with no draft waits for its page, with its saved title and file to open", t => {
+  const r = restoreWith(t, file => [fileTab(T1, file), fileTab(T2, beside(file))], () => [], { activeTabId: T2 });
+  assert.deepEqual(deferredIds(r), [T1]);
+  assert.equal(r.reg.tabs.get(T1).title, "Saved title");
+  assert.deepEqual(r.reg.tabs.get(T1).pendingPayload, { kind: "open-file", absPath: r.file });
+  assert.equal(r.reg.pathToTabId.get(pathKey(r.file)), T1);
+  assert.equal(r.window.activeTabId, T2);
+});
+
+for (const [why, store, drafts] of [
+  ["its draft can be restored", { hasDraft: id => id === T1 }, file => [{ tabId: T1, status: "ok", filePath: file }]],
+  ["its draft is from a newer version", { hasDraft: id => id === T1 }, () => [{ tabId: T1, status: "unsupported" }]],
+  ["a draft is on disk but was not listed", { hasDraft: id => id === T1 }, () => []],
+  ["the draft check fails", { hasDraft: () => { throw new Error("EIO"); } }, () => []],
+  ["the draft store is unavailable", null, () => []]
+]) {
+  test(`an inactive file tab opens at once when ${why}`, t => {
+    const r = restoreWith(t, file => [fileTab(T1, file), fileTab(T2, beside(file))], drafts, { activeTabId: T2, store });
+    assert.deepEqual(deferredIds(r), []);
+    assert.deepEqual([...r.reg.tabs.keys()], [T1, T2]);
+  });
+}
+
+test("a second inactive tab on one path is uncertain and opens at once", t => {
+  const r = restoreWith(t, file => [fileTab(T1, file), fileTab(T3, file), fileTab(T2, beside(file))], () => [], { activeTabId: T2 });
+  assert.deepEqual(deferredIds(r), [T1]);
 });
 
 test("a tab restores its standalone draft before trying the persisted shared reference", () => {

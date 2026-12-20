@@ -57,6 +57,25 @@ type stripping. Its draft initialization and listing types come from the
 real store, and its routing and notice functions come from their owners.
 Window creation, restoration, activation and persistence keep their order.
 
+A restored file tab that is not its window's active tab gets no page until it
+is shown. `session-restore.ts` defers it only when its file is there, no other
+tab holds the path, and the draft store is up and has no draft for it. Every
+other tab, including any with a draft or a shared script, opens at launch. A
+deferred tab is a full entry in the tab maps with `view: null`: it keeps its
+id, place, path claim, saved title and the file it has to open. `layoutWindow`
+in `main.ts` makes the page for whichever tab is active, so a click, a cycle,
+a close, a move and reopening the file all go through one place. The file is
+read then, through the normal open. Closing or quitting with a deferred tab
+asks nothing, because no loaded copy exists to lose.
+
+Measured with `tools/perf-desktop-restore.mjs` over five pairs, opening every
+tab against deferring: private memory of the whole process tree at rest went
+from 811 to 415 MiB with 5 tabs and from 1364 to 409 MiB with 10 (30-beat
+scripts), and from 1203 to 496 MiB with 5 tabs of 300 beats. The first switch
+to an unopened tab takes about 0.3 s at 30 beats and 0.66 s at 300, where an
+opened tab takes under 10 ms. Once every tab has been shown, the memory saving
+is gone.
+
 Both `dist` and `dist:win:test` use `electron-builder.yml`; the latter relies
 on electron-builder's default config discovery and changes the output folder
 and staged app to a test build. Both therefore ship the same IPC modules.

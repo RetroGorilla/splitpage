@@ -22,7 +22,7 @@ function createRestoreNotice({ tabs, liveWindows, send }: RestoreNoticeDependenc
   }
 
   function deliver(tab: DesktopMainTab | null | undefined) {
-    if (!pending || !tab || tab.view.webContents.isDestroyed()) return;
+    if (!pending || !tab || !tab.view || tab.view.webContents.isDestroyed()) return;
     const notice = pending;
     pending = null;
     try { send(tab.view.webContents, { skipped: notice.skipped }); }

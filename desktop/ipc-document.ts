@@ -20,7 +20,7 @@ function createDocumentIpc({
   tabOf, tabs, pathToTabId, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
   routeOpenPath, draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader, draftsPreviousSession,
-  pendingDraftFlushes, nativeReplicaForDevice, sharedMediaForDevice, routeSharedRecent, canAttachFile
+  pendingDraftFlushes, nativeReplicaForDevice, sharedMediaForDevice, routeSharedRecent, canAttachFile, documentStateChanged
 }: DesktopDocumentIpcDependencies) {
   const draftTakes = new WeakMap<DesktopMainTab, { key: string | null }>();
   const draftFileReads = new Map<string, { tabId: string; settled: Promise<void> }>();
@@ -54,6 +54,7 @@ function createDocumentIpc({
       const candidate = hasFileId && typeof s.fileId === "string" ? fileIds.pathOf(s.fileId) : null;
       const absPath = typeof candidate === "string" && (!canAttachFile || canAttachFile(tab, candidate)) ? candidate : null;
       if (hasFileId && (absPath || !restoringDraft)) {
+        tab.openedLocalFile = absPath !== null && !restoringDraft;
         tab.fileId = absPath ? s.fileId : null;
         if (!tab.sharedAttached && (tab.source.kind !== "shared" || absPath)) {
           unindexTabSource(tab);
@@ -72,6 +73,7 @@ function createDocumentIpc({
       persistShellState();
       try { docClaims.record(event.sender, tab); }
       catch (err) { if (TEST_MODE) console.error("[splitpage-test] doc claim failed", err); }
+      documentStateChanged?.(tab);
     });
 
     ipcOn("splitpage:renderer-ready", (event) => {
