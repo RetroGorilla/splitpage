@@ -1,7 +1,7 @@
 import type { TextInsertion } from "../../application/session/ports.ts";
 import { setCellSelection } from "../../features/common/cell-selection.ts";
 import { screen as rowScreen } from "./ports/screen.ts";
-import { galleryFullText } from "../../core/document/gallery.ts";
+import { galleryAddedText, galleryFullText } from "../../core/document/gallery.ts";
 import { dismissesTagGhost, plainTagKeydown, typedTagListKeydown } from "../../features/common/tag-completion-keys.ts";
 import { documentReader as numberedDocument } from "./ports/document.ts";
 import type { UndoRoutePorts } from "../../features/undo/routes.ts";
@@ -793,6 +793,10 @@ export const stopFocusFeature = editorFocus.stop;
 
 const clipboardRoutes = owned<ReturnType<typeof mountClipboardRoutes>>();
 
+export function readScriptMedia(files: FileList | readonly File[], html: string) {
+  return readClipboardFiles(files, compressImageFile, { frame: videoFirstFrame, grant: videoFiles.grant, path: desktopVideo.pathOf }, html);
+}
+
 const clipboardRoutePorts = {
   scriptCell: isScriptCell,
   copy: copyFromCell,
@@ -800,9 +804,7 @@ const clipboardRoutePorts = {
   pasteBeats: pasteBeatsAt,
   pasteDraft: pasteIntoDraft,
   hasMedia: hasMediaFiles,
-  readMedia: function (files: FileList | readonly File[], html: string) {
-    return readClipboardFiles(files, compressImageFile, { frame: videoFirstFrame, grant: videoFiles.grant, path: desktopVideo.pathOf }, html);
-  },
+  readMedia: readScriptMedia,
   capture: captureOperation,
   stillOwns: stillOwns,
   notAdded: showPictureNotAdded,
@@ -848,7 +850,7 @@ function insertIntoScriptCellNow(cellEl: Element, html: string, text: string, ex
     return;
   }
   const before = sharedSession() ? undoOwner().last() : notifiedUndo.last();
-  const soloNative = !fromPaste && nativeEditorActive() && !sharedSession();
+  const soloNative = (!fromPaste || !html && !text) && nativeEditorActive() && !sharedSession();
   if (soloNative && !extra) return;
   const soloFiles = soloNative && !!extra;
   const res: PasteOutcome = soloFiles ? attachSoloFiles(cellEl, extra) : pasteIntoCell(cellEl, html, text, extra, fromPaste);
@@ -883,32 +885,15 @@ function insertIntoScriptCellNow(cellEl: Element, html: string, text: string, ex
 }
 
 function announceAttached(attached: PasteAttached, rowIndex: number, before: unknown): void {
-  function n(count: number, one: string): string { return count === 1 ? one : count + " " + one + "s"; }
   const row = numberedDocument.current()?.rows[rowIndex];
   const beat = numberedDocument.numbering().beats[row?.id ?? ""]?.full ?? "";
-  function listed(parts: readonly string[]): string {
-    return parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts[0] || "";
-  }
-  const had = attached.had ? ([[attached.had.pictures, "picture"], [attached.had.videos, "video"], [attached.had.files, "file"]] as const)
-    .filter(function (p) { return p[0] > 0; }) : [];
-  const hadCount = had.reduce(function (sum, p) { return sum + p[0]; }, 0);
   if (attached.full) showToast(galleryFullText(beat, row), "warn");
-  const parts = ([[attached.pictures, "picture"], [attached.videos, "video"], [attached.files || 0, "file"]] as const)
-    .filter(function (p) { return p[0] > 0; }).map(function (p) { return n(p[0], p[1]); });
-  if (!parts.length) {
-    if (!hadCount) return;
-    const these = hadCount === 1 ? "this " + (had[0] as readonly [number, string])[1]
-      : had.length === 1 ? "these " + n(hadCount, (had[0] as readonly [number, string])[1])
-        : "these " + listed(had.map(function (p) { return p[1] + "s"; }));
-    showToast("Beat " + beat + " already has " + these, "ok");
-    return;
-  }
-  const what = listed(parts);
-  const msg = what.charAt(0).toUpperCase() + what.slice(1) + " added to beat " + beat + (hadCount ? " · " + hadCount + " already there" : "");
-  const entry = sharedSession() ? undoOwner().last() : notifiedUndo.last();
-  if (!entry || entry === before) { showToast(msg, "ok"); return; }
+  const said = galleryAddedText(beat, attached, attached.had);
+  if (!said) return;
+  const entry = said.added ? sharedSession() ? undoOwner().last() : notifiedUndo.last() : null;
+  if (!entry || entry === before) { showToast(said.text, "ok"); return; }
   const route = sharedUndoRoute();
-  showActionToast(msg, "ok", "Undo", function () {
+  showActionToast(said.text, "ok", "Undo", function () {
     if (route === sharedUndoRoute()) undoRoutes.owner()?.undoIfLatest(entry);
   });
 }

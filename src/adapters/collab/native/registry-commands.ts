@@ -498,7 +498,7 @@ export function planNativePastedProduction(script: NativeEditingScript, input: N
       !scriptShotName(fields.name) || !allowed(script, "shots", checked, document, true) ||
       !sameNativeValue(props, normalized) || normalized.some(prop => prop.id && !propIds.has(prop.id))) return null;
     if (roots.shots.has(id) && !(target(roots.shots, id, true) instanceof Y.Map)) return null;
-    const fresh = prefix + "-" + shots.size.toString(36);
+    const fresh = "strandCells" in script && script.standalone && !roots.shots.has(id) ? id : prefix + "-" + shots.size.toString(36);
     if (roots.shots.has(fresh)) return null;
     shots.set(id, fresh);
     rank = nativeRankBetween(rank, null);

@@ -1000,6 +1000,7 @@ export interface NativeReplaceAllRange {
   readonly start: number;
   readonly end: number;
   readonly projected?: true;
+  readonly continuation?: true;
 }
 
 type ReplaceAllOutcome = typeof WRITTEN | typeof UNCHANGED
@@ -1019,10 +1020,12 @@ function readReplaceAllRanges(ranges: readonly NativeReplaceAllRange[]): NativeR
       const row: unknown = fields.row?.value, cell: unknown = fields.cell?.value;
       const start: unknown = fields.start?.value, end: unknown = fields.end?.value;
       const projected: unknown = fields.projected?.value;
-      if (Reflect.ownKeys(fields).length !== (projected === true ? 5 : 4) || !nativeWellFormed(row) || !row ||
+      const continuation: unknown = fields.continuation?.value;
+      if (continuation === true && (cell !== "narration" || start !== 0 || !end || copied.at(-1)?.cell !== "narration")) return null;
+      if (Reflect.ownKeys(fields).length !== 4 + Number(projected === true) + Number(continuation === true) || !nativeWellFormed(row) || !row ||
         (cell !== "narration" && cell !== "visual" && cell !== "name") || !wholeNumber(start) || !wholeNumber(end) || end < start
         || (projected === true && cell === "name")) return null;
-      copied.push(projected === true ? { row, cell, start, end, projected } : { row, cell, start, end });
+      copied.push({ row, cell, start, end, ...(projected === true && { projected }), ...(continuation === true && { continuation }) });
     }
     return copied;
   } catch { return null; }
@@ -1045,7 +1048,7 @@ interface ReplaceCell {
   readonly cueSource: readonly Run[] | null;
 }
 
-function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeReplaceAllRange[], replacement: string) {
+function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeReplaceAllRange[], textToInsert: string) {
   const plans = new Map<Y.Text, ReplacePiece[]>(), segments: ParsedTextSegments = new Map(), separators: NativeSeparatorEdits = new Map();
   const edges: (() => void)[] = [];
   const names = new Set<Y.Text>();
@@ -1055,7 +1058,8 @@ function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeRepl
     const list = plans.get(text);
     if (list) list.push(piece); else plans.set(text, [piece]);
   }
-  for (const { row, cell, start, end, projected } of ranges) {
+  for (const { row, cell, start, end, projected, continuation } of ranges) {
+    const replacement = continuation ? "" : textToInsert;
     if (projected) {
       const source = script.reader.row(row);
       if (!source) return "missing";
@@ -1128,7 +1132,7 @@ function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeRepl
     }
     if (names.has(text)) {
       let name = text.toString();
-      for (const { from, until } of pieces) name = name.slice(0, from) + replacement + name.slice(until);
+      for (const { from, until } of pieces) name = name.slice(0, from) + textToInsert + name.slice(until);
       if ([...name].length > SCENE_NAME_MAX) return FLOW_REFUSALS.sceneName;
       if (!name.trim() || /[\r\n]/.test(name)) return "text";
     }

@@ -9,6 +9,7 @@ import { currentCapabilities, currentDocument, sharedSession } from "../bootstra
 import { enterSharedSession, leaveRunningSharedSession, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { createNativeEditorRecords } from "../bootstrap/wiring/native-shared-records.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
+import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
@@ -208,6 +209,51 @@ for (const [mode, cat] of [["solo", "vfx"], ["shared", "vfx"], ["solo", "sound"]
     assert.equal(currentDocument().rows[1].visualText, before);
   });
 
+  test(`${mode} ${cat}: pasting a tag with a video gives the copy its own status`, async t => {
+    await start(t);
+    await markFirst();
+    const data = transfer(selectWords("r1", 2, 12), "copy", new Map());
+    const href = "https://example.org/clip.mp4";
+    data.set("text/html", data.get("text/html") + ' <a href="' + href + '">' + href + '</a>');
+    data.set("text/plain", data.get("text/plain") + " " + href);
+    transfer(selectWords("r2", 17), "paste", data);
+    assert.equal(currentDocument().rows[1].imageLinks?.[0]?.href, href);
+    openWorkspace("post", cat);
+    await shows("status", ["Sourcing", "Needed", "Needed", "Needed", "Needed"]);
+    await shows("notes", ["Keep it fast", "Keep it fast", "Keep it fast", "Keep it fast", ""]);
+    undo();
+    await shows("beats", ["A.1", "A.2", "A.3", "Not in script"]);
+    assert.equal(currentDocument().rows[1].imageLinks?.length ?? 0, 0);
+  });
+
+  test(`${mode} ${cat}: Writer moves a completed beat once and resets the next copy`, async t => {
+    const doc = source(cat);
+    doc.productionTags[0].status = "have";
+    openSolo(t, doc);
+    t.after(closeWorkspace);
+    if (mode === "shared") await share(t);
+    const control = writerControls();
+    control.openWriter();
+    t.after(control.closeWriter);
+    const root = need("#writer-doc");
+    const point = (rowId, offset) => ({ kind: "beat", rowId, offset });
+    const place = (anchor, head = anchor) => {
+      root.focus();
+      control.writerFlowControl().place({ anchor, head });
+    };
+    place(point("r1", 0), point("r2", 0));
+    const data = transfer(root, "cut", new Map());
+    assert.deepEqual(currentDocument().rows.map(row => row.id), ["r2", "r3"]);
+    for (let i = 0; i < 2; i++) {
+      place(point("r3", 0));
+      transfer(root, "paste", data);
+      assert.equal(currentDocument().rows.length, 3 + i);
+    }
+    control.closeWriter();
+    openWorkspace("post", cat);
+    await shows("status", ["Have it", "Have it", "Needed", "Have it", "Needed"]);
+  });
+
   test(`${mode} ${cat}: a copy pasted right against its original is its own Needed row`, { timeout: 20000 }, async t => {
     await start(t);
     await markFirst();
@@ -300,6 +346,26 @@ for (const mode of ["solo", "shared"]) {
     await shows("status", ["Needed", "Needed", "Needed"]);
   });
 }
+
+test("solo beat paste imports a shot once and gives a repeated copy its own unshot record", t => {
+  const doc = source();
+  doc.rows[0].visualText = '<span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> gulls';
+  doc.brollShots = [{ id: "bs1", name: "gulls", origin: "script", notes: "Pier", status: "shot" }];
+  openSolo(t, doc);
+  const payload = buildBeatPayload(currentDocument(), ["r1"], {});
+  openSolo(t, source());
+  const paste = () => transfer(selectWords("r3", 0), "paste", new Map([[BEATS_MIME, payload.json], ["text/html", payload.html], ["text/plain", payload.text]]));
+  paste();
+  paste();
+  const shots = currentDocument().brollShots;
+  assert.equal(shots.length, 2);
+  assert.deepEqual(shots.map(shot => shot.status), ["shot", "unshot"]);
+  assert.equal(shots[0].notes, "Pier");
+  assert.notEqual(shots[0].id, shots[1].id);
+  for (const shot of shots) assert.equal(currentDocument().rows.filter(row => row.visualText.includes('data-broll-id="' + shot.id + '"')).length, 1);
+  undo();
+  assert.deepEqual(currentDocument().brollShots, [shots[0]]);
+});
 
 test("a beat pasted from another script brings its effect's own details beside one of the same name", { timeout: 20000 }, t => {
   const script = (owner, notes, path) => {

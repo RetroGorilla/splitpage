@@ -1,6 +1,6 @@
 import { applyNativePeerUpdate } from "../../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
-import { sanitizeHtml } from "../richtext.ts";
+import { sanitizeHtml, scriptCellOf } from "../richtext.ts";
 import type { NativeFieldTarget } from "../../adapters/collab/native/record-commands.ts";
 import type { NativeRegistryChange } from "../../adapters/collab/native/registry-commands.ts";
 import type { NativeMarkChange } from "../../adapters/collab/native/format-commands.ts";
@@ -59,6 +59,7 @@ export function createNativeTestPeer(app: ReturnType<typeof openNativeSession>, 
   }
   return {
     read: peer.document,
+    latestLocalUndo: app.latestUndoEntry,
     offlineNotice: () => app.offlineNotice("returning"),
     seedReader: () => {
       if (!reader) {
@@ -120,6 +121,10 @@ export function createNativeTestPeer(app: ReturnType<typeof openNativeSession>, 
       const bytes = app.encodeState();
       applyUpdate(app, peer.encodeState());
       applyUpdate(peer, bytes);
+    },
+    replaceHtml: (target: NativeTextTarget, from: number, to: number, html: string) => {
+      const at = peer.commands.anchorText(target, from, to);
+      return at.kind === "anchored" ? forward(peer.commands.replaceText(at.range, scriptCellOf(html))) : at;
     },
     field: (target: NativeFieldTarget, value: unknown) => forward(peer.commands.setField(target, value)),
     registry: (change: NativeRegistryChange) => forward(peer.commands.changeRegistry(change)),

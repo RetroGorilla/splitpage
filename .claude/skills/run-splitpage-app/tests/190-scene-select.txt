@@ -18,9 +18,11 @@
 # physical line. The mouse lines are real CDP mouse events (driver `mouse`).
 
 open
+viewport 1400 1100
 wait document.querySelectorAll('#rows .row').length > 0
 
 # ---- a source document: four real scenes and a tail of filler ------------
+eval window.addEventListener('paste', function(e){ var data=e.clipboardData; window.__seen=Array.from(data.types); window.__wire=data.getData('application/x-splitpage-scenes') || new DOMParser().parseFromString(data.getData('text/html'),'text/html').querySelector('[data-splitpage-scenes]')?.getAttribute('data-splitpage-scenes'); }, true)
 eval (function(){ window.F = window.__splitpageFormats; window.U = window.__undoTest; window.T = window.__sceneSelectTest; var c = document.createElement('canvas'); c.width = 16; c.height = 12; var x = c.getContext('2d'); x.fillStyle = '#c33'; x.fillRect(0, 0, 16, 12); window.__png = c.toDataURL('image/png'); var tag = function(cat, name){ return '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + name + '</span>'; }; var rows = [ { id: 'r1', visualText: 'Opening shot', audioText: 'Hello and welcome.', status: 'todo' }, { id: 'r2', visualText: 'Wide of the ' + tag('location', 'Harbour') + '<br><span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> gulls at dawn', audioText: 'Every <span class="cmt-anchor" data-cmt="c1">morning</span> the town wakes.', status: 'shot', visualImage: __png, imageName: 'wide.png' }, { id: 'r3', visualText: 'Mara with the ' + tag('prop', 'Kettle'), audioText: 'She has mended nets for thirty years.', status: 'ready' }, { id: 'r4', visualText: 'Closing', audioText: 'Goodbye.', status: 'todo' } ]; for (var i = 5; i <= 30; i++) rows.push({ id: 'r' + i, visualText: 'Filler ' + i, audioText: 'Line ' + i + ' of the tail.', status: 'todo' }); var doc = { schema: 2, title: 'Harbour film', rows: rows, comments: [ { id: 'c1', rowId: 'r2', field: 'audioText', anchorId: 'c1', quotedText: 'morning', author: 'Ann', body: 'Warmer light here?', assignee: 'Ben', createdAt: '2026-09-01T10:00:00Z', kind: 'anchor', replies: [ { id: 'rp1', author: 'Ben', body: 'Yes, golden hour.', createdAt: '2026-09-01T11:00:00Z' } ] } ], people: [ { id: 'p1', name: 'Jordan' } ], productionTags: [ { cat: 'location', name: 'Harbour', status: 'sourcing', owner: 'p1', notes: 'Ask the harbour master.' }, { cat: 'prop', name: 'Kettle', status: 'have' } ], brollShots: [ { id: 'bs1', name: 'gulls at dawn', status: 'shot', notes: 'Got it on day 2' } ] }; F.openFile(new File([JSON.stringify(doc)], 'harbour.splitpage')); return true; })()
 wait F.state().title === 'Harbour film' && document.querySelector('#rows .row[data-id="r30"]')
 eval (function(){ window.row = function(id){ return document.querySelector('#rows .row[data-id="' + id + '"]'); }; window.cell = function(id, f){ return row(id).querySelector('.' + (f === 'visualText' ? 'visual' : 'audio') + '-cell .cell-editable'); }; window.pt = function(el, fx, fy){ var r = el.getBoundingClientRect(); return { x: r.left + r.width * fx, y: r.top + r.height * fy }; }; window.st = function(id){ return F.state().rows.filter(function(r){ return r.id === id; })[0]; }; window.ids = function(){ return F.state().rows.map(function(r){ return r.id; }).join(','); }; window.toasts = function(){ return Array.prototype.map.call(document.querySelectorAll('#toast-host .toast'), function(t){ return t.textContent; }).join(' | '); }; window.untoast = function(){ document.querySelectorAll('#toast-host .toast').forEach(function(t){ t.remove(); }); return true; }; window.clip = function(type, el, data){ var dt = new DataTransfer(); if (data) Object.keys(data).forEach(function(k){ dt.setData(k, data[k]); }); var ev = new ClipboardEvent(type, { clipboardData: dt, bubbles: true, cancelable: true }); el.dispatchEvent(ev); var out = { prevented: ev.defaultPrevented, types: Array.prototype.slice.call(dt.types) }; out.types.forEach(function(t){ out[t] = dt.getData(t); }); return out; }; window.scrollTo(0, 0); return true; })()
@@ -98,14 +100,19 @@ key Escape
 expect T.ids().length === 0
 expect getComputedStyle(row('r2')).backgroundColor !== 'rgb(200, 218, 242)'
 eval T.select('r2', 'r3')
+eval window.scrollTo(0,0)
+wait scrollY === 0 && document.elementFromPoint(...Object.values(pt(cell('r1','audioText'),0.5,0.5))).closest('.cell-editable') === cell('r1','audioText')
 click #rows .row[data-id="r1"] .audio-cell .cell-editable
 expect T.ids().length === 0
 
 # ---- 5. the page scrolls near the window's bottom edge ---------------------
-eval (function(){ window.scrollTo(0, 0); document.activeElement.blur(); return true; })()
-sleep 200
+eval (function(){ getSelection().removeAllRanges(); document.activeElement.blur(); window.scrollTo(0,0); return true; })()
+wait scrollY === 0 && document.elementFromPoint(...Object.values(pt(cell('r1','audioText'),0.05,0.5))).closest('.cell-editable') === cell('r1','audioText')
 mouse down pt(cell('r1', 'audioText'), 0.05, 0.5)
+expect T.tracking().rowId === 'r1'
 mouse move pt(cell('r1', 'audioText'), 0.3, 0.5)
+mouse move pt(cell('r2', 'audioText'), 0.5, 0.5)
+expect T.ids().join() === 'r1,r2'
 mouse move ({ x: innerWidth / 2, y: innerHeight - 6 })
 wait scrollY > 400
 wait T.ids().length > 8
@@ -190,12 +197,19 @@ eval (function(){ document.querySelectorAll('#rows .row').forEach(function(r){ r
 # ---- 8b. the browser's real clipboard: Ctrl+C, then Ctrl+V in a cell ------
 # (headless Edge keeps a clipboard of its own; this is the whole round trip,
 # the custom type included, with no synthetic event)
-eval (function(){ window.__seen = null; document.addEventListener('paste', function(e){ window.__seen = Array.prototype.slice.call(e.clipboardData.types); }, { capture: true, once: true }); T.select('r2', 'r3'); return true; })()
+eval window.__seen = null; window.scrollTo(0,0)
+mouse down pt(cell('r2', 'audioText'), 0.05, 0.5)
+mouse move pt(cell('r2', 'audioText'), 0.3, 0.5)
+mouse move pt(cell('r3', 'audioText'), 0.5, 0.5)
+mouse up pt(cell('r3', 'audioText'), 0.5, 0.5)
+expect T.ids().join() === 'r2,r3'
 key ctrl KeyC
 caret #rows .row[data-id="r30"] .audio-cell .cell-editable
 key ctrl KeyV
 wait F.state().rows.length === 32
-expect __seen && __seen.indexOf('application/x-splitpage-scenes') !== -1
+expect __seen.includes('application/x-splitpage-scenes')
+expect __seen.includes('text/html') && __seen.includes('text/plain')
+expect JSON.parse(__wire).format === 'splitpage-scenes' && JSON.parse(__wire).rows.map(r => r.id).join() === 'r2,r3'
 expect F.state().rows[29].id === 'r30' && F.state().rows[30].status === 'shot' && F.state().rows[31].status === 'ready'
 expect F.state().comments.length === 2
 
@@ -255,7 +269,7 @@ wait F.state().brollShots.length === 2
 expect F.state().brollShots.filter(function(b){ return b.status === 'shot'; }).length === 1
 
 # ---- 11. cut, then undo; cut then paste moves them -------------------------
-eval (function(){ document.activeElement.blur(); untoast(); window.__before = ids(); T.select(F.state().rows[0].id, F.state().rows[1].id); U.flush(); window.__u1 = U.sizes().undo; return __before; })()
+eval (function(){ document.activeElement.blur(); untoast(); window.__before = ids(); window.__cutRows = F.state().rows.slice(0,2).map(r => [r.audioText,r.visualText]); T.select(F.state().rows[0].id, F.state().rows[1].id); U.flush(); window.__u1 = U.sizes().undo; return __before; })()
 eval (function(){ window.__x = clip('cut', document.body); return __x.types.join(); })()
 expect __x.prevented === true
 expect JSON.parse(__x['application/x-splitpage-scenes']).cut.length === 32
@@ -273,7 +287,9 @@ wait F.state().rows.length === 2
 # its paste in this document is a move: the same rows, the same comments
 eval (function(){ var el = cell(F.state().rows[1].id, 'audioText'); el.focus(); var data = {}; ['application/x-splitpage-scenes', 'text/html', 'text/plain'].forEach(function(t){ data[t] = __x[t]; }); return clip('paste', el, data).prevented; })()
 wait F.state().rows.length === 4
-expect ids() === __before.split(',').slice(2).concat(__before.split(',').slice(0, 2)).join(',')
+expect ids().split(',').slice(0,2).join() === __before.split(',').slice(2).join()
+expect F.state().rows.slice(2).every(r => !__before.split(',').includes(r.id)) && new Set(ids().split(',')).size === 4
+expect JSON.stringify(F.state().rows.slice(2).map(r => [r.audioText,r.visualText])) === JSON.stringify(__cutRows)
 expect F.state().comments.length === 2
 expect F.state().comments.every(function(c){ return F.state().rows.some(function(r){ return r.id === c.rowId; }); })
 # the keyboard's Ctrl+X cuts too

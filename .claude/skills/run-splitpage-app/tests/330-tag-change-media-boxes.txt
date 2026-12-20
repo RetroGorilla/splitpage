@@ -1,10 +1,12 @@
 open
 wait document.querySelector('#rows .row')
-eval window.F=window.__splitpageFormats;window.U=window.__undoTest;window.Q=(s)=>document.querySelector(s);window.cell=(i)=>document.querySelectorAll('#rows .row')[i].querySelector('.visual-cell .cell-editable');window.st=(i)=>F.state().rows[i].visualText;window.noField=()=>Q('.tag-field')===null;window.change=()=>Q('.tag-field.is-change');window.kind=()=>Q('.tag-field-kind.is-on').getAttribute('data-tag-cat');window.has=(cat,name)=>F.state().productionTags.some(t=>t.cat===cat&&t.name===name);window.quiet=()=>Array.from(document.querySelectorAll('#toast-host .toast')).every(t=>/^Opened /.test(t.textContent));window.inTag=function(el){var t=el.querySelector('.tag-anchor');while(t.firstChild)t=t.firstChild;el.focus();var r=document.createRange();r.setStart(t,2);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);return true;};window.addMedia=function(el,html,first){el.focus();el.innerHTML=first?html+el.innerHTML:el.innerHTML+html;el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:''}));U.flush();return true;};F.openFile(new File([JSON.stringify({schema:2,title:'Media box tag change',paragraphsDecided:true,rows:[{id:'r1',visualText:'see <span class="tag-anchor" data-tag-cat="gear" data-tag-name="Pentax K1000">Pentax K1000</span> now',audioText:'One'},{id:'r2',visualText:'hear <span class="tag-anchor" data-tag-cat="sound" data-tag-name="rain on umbrella"><em>Rain</em></span> fall',audioText:'Two'}]})],'media-box-tags.splitpage'));true
+eval window.F=window.__splitpageFormats;window.U=window.__undoTest;window.Q=(s)=>document.querySelector(s);window.cell=(i)=>document.querySelectorAll('#rows .row')[i].querySelector('.visual-cell .cell-editable');window.st=(i)=>S.read().app.rows[i].visualText;window.noField=()=>Q('.tag-field')===null;window.change=()=>Q('.tag-field.is-change');window.kind=()=>Q('.tag-field-kind.is-on').getAttribute('data-tag-cat');window.has=(cat,name)=>S.read().app.productionTags.some(t=>t.cat===cat&&t.name===name);window.quiet=()=>Array.from(document.querySelectorAll('#toast-host .toast')).every(t=>/^Opened /.test(t.textContent));window.inTag=function(el){var t=el.querySelector('.tag-anchor');while(t.firstChild)t=t.firstChild;el.focus();var r=document.createRange();r.setStart(t,2);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);return true;};F.openFile(new File([JSON.stringify({schema:2,title:'Media box tag change',paragraphsDecided:true,rows:[{id:'r1',visualText:'see <span class="tag-anchor" data-tag-cat="gear" data-tag-name="Pentax K1000">Pentax K1000</span> now',audioText:'One'},{id:'r2',visualText:'hear <span class="tag-anchor" data-tag-cat="sound" data-tag-name="rain on umbrella"><em>Rain</em></span> fall',audioText:'Two'}]})],'media-box-tags.splitpage'));true
 wait F.state().title==='Media box tag change'&&cell(1)&&cell(1).querySelector('.tag-anchor')
-eval addMedia(cell(0),'<img class="comment-img" data-blob="'+'cd'.repeat(32)+'">',true)
+eval window.S=window.__sharedTest;S.enter()
+wait S.read().peer!==null
+eval S.nativePeer.replaceHtml({beat:'r1',cell:'visual'},0,0,'<img class="comment-img" data-blob="'+'cd'.repeat(32)+'">')
 wait /^<img class="comment-img" data-blob="(cd)+">see /.test(st(0))&&cell(0).querySelectorAll('img').length===1
-eval (function(){ U.flush(); window.p={ st: st(0), steps: U.sizes().undo }; inTag(cell(0)); return true; })()
+eval (function(){ U.flush(); window.p={ st: st(0), before: S.nativePeer.latestLocalUndo() }; inTag(cell(0)); return true; })()
 eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
 wait change() !== null
@@ -12,18 +14,18 @@ expect kind() === 'gear' && Q('.tag-field-input').value === 'Pentax K1000' && !Q
 shot 330-picture-box-change-field
 click .tag-field .tag-field-kind[data-tag-cat="prop"]
 wait noField() && cell(0).querySelector('.tag-anchor[data-tag-cat="prop"]') !== null
-expect st(0) === window.p.st.replace('data-tag-cat="gear"', 'data-tag-cat="prop"') && U.sizes().undo === window.p.steps + 1
+expect st(0) === window.p.st.replace('data-tag-cat="gear"', 'data-tag-cat="prop"') && S.nativePeer.latestLocalUndo() !== window.p.before
 expect cell(0).querySelectorAll('img').length === 1 && /^<img class="comment-img" data-blob="(cd)+">see /.test(st(0))
 expect has('prop','Pentax K1000') && has('gear','Pentax K1000') && quiet()
 key ctrl KeyZ
-wait st(0) === window.p.st
-expect cell(0).querySelectorAll('img').length === 1 && cell(0).querySelector('.tag-anchor[data-tag-cat="gear"]') !== null && !has('prop','Pentax K1000')
+wait st(0) === window.p.st && S.nativePeer.latestLocalUndo() === window.p.before
+expect cell(0).querySelectorAll('img').length === 1 && cell(0).querySelector('.tag-anchor[data-tag-cat="gear"]') !== null && has('prop','Pentax K1000')
 key ctrl+shift KeyZ
 wait st(0) === window.p.st.replace('data-tag-cat="gear"', 'data-tag-cat="prop"') && has('prop','Pentax K1000')
 expect cell(0).querySelectorAll('img').length === 1
-eval addMedia(cell(1),'<a class="video-embed-card" href="https://youtu.be/abc" target="_blank" rel="noopener"><span class="vec-play">&#9654;</span><span>Watch video</span><span class="vec-host">&#183; youtu.be</span></a>',false)
+eval S.nativePeer.replaceHtml({beat:'r2',cell:'visual'},14,14,'<a class="video-embed-card" href="https://youtu.be/abc" target="_blank" rel="noopener"><span class="vec-play">&#9654;</span><span>Watch video</span><span class="vec-host">&#183; youtu.be</span></a>')
 wait /fall<a class="video-embed-card" href="https:\/\/youtu\.be\/abc"/.test(st(1))&&cell(1).querySelectorAll('.video-embed-card').length===1
-eval (function(){ U.flush(); window.v={ st: st(1), steps: U.sizes().undo }; inTag(cell(1)); return true; })()
+eval (function(){ U.flush(); window.v={ st: st(1), before: S.nativePeer.latestLocalUndo() }; inTag(cell(1)); return true; })()
 key ctrl+shift KeyL
 wait change() !== null
 expect kind() === 'sound' && Q('.tag-field-input').value === 'Rain'
@@ -32,12 +34,12 @@ key ArrowDown
 expect kind() === 'prop'
 key Enter
 wait noField() && cell(1).querySelector('.tag-anchor[data-tag-cat="prop"]') !== null
-expect cell(1).querySelector('.tag-anchor').textContent === 'Rain' && U.sizes().undo === window.v.steps + 1
+expect cell(1).querySelector('.tag-anchor').textContent === 'Rain' && S.nativePeer.latestLocalUndo() !== window.v.before
 expect st(1) === window.v.st.replace('data-tag-cat="sound" data-tag-name="rain on umbrella"', 'data-tag-cat="prop" data-tag-name="Rain"')
 expect cell(1).querySelectorAll('.video-embed-card').length === 1 && has('prop','Rain') && quiet()
 shot 330-video-box-changed
 key ctrl KeyZ
-wait st(1) === window.v.st
+wait st(1) === window.v.st && S.nativePeer.latestLocalUndo() === window.v.before
 expect cell(1).querySelectorAll('.video-embed-card').length === 1 && cell(1).querySelector('.tag-anchor[data-tag-cat="sound"]').textContent === 'Rain'
 key ctrl+shift KeyZ
 wait cell(1).querySelector('.tag-anchor[data-tag-cat="prop"]') !== null && /<em>Rain<\/em>/.test(st(1))

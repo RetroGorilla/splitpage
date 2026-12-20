@@ -225,7 +225,10 @@ expect U.sizes().undo === __u + 1
 expect F.state().rows.length === 5
 caret #rows .row[data-id="r2"] .audio-cell .cell-editable
 key ctrl KeyV
-wait ids() === 'r2,r1,r3,r4,r5,r6,r7'
+wait F.state().rows.length === 7
+expect F.state().rows.filter((r,i) => i !== 1 && i !== 2).map(r => r.id).join() === 'r2,r4,r5,r6,r7'
+expect F.state().rows.slice(1,3).map(r => r.visualText).join() === 'One visual,Three visual' && F.state().rows[2].status === 'shot'
+expect new Set(ids().split(',')).size === 7 && !ids().split(',').some(id => id === 'r1' || id === 'r3')
 key ctrl KeyZ
 wait ids() === 'r2,r4,r5,r6,r7'
 key ctrl KeyZ

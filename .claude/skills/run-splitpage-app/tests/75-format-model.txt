@@ -18,7 +18,7 @@
 
 open
 wait document.querySelectorAll('#rows .row').length > 0
-eval (function(){ window.F = window.__splitpageFormats; window.U = window.__undoTest; window.cellA = function(){ return document.querySelector('#rows .row .audio-cell .cell-editable'); }; window.cellV = function(){ return document.querySelector('#rows .row .visual-cell .cell-editable'); }; window.aud = function(){ return F.state().rows[0].audioText; }; window.vis = function(){ return F.state().rows[0].visualText; }; window.tb = function(cmd){ return document.querySelector('#rows .row .audio-cell .mini-toolbar [data-cmd="' + cmd + '"]'); }; window.selText = function(el, a, b){ var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null); var n, seen = 0, sn = null, so = 0, en = null, eo = 0; while ((n = w.nextNode())) { var len = n.nodeValue.replace(/​/g, '').length; if (!sn && a <= seen + len) { sn = n; so = a - seen; } if (!en && b <= seen + len) { en = n; eo = b - seen; } seen += len; } el.focus(); var r = document.createRange(); r.setStart(sn, so); r.setEnd(en, eo); var s = getSelection(); s.removeAllRanges(); s.addRange(r); return r.toString(); }; window.clearCell = function(el){ el.focus(); var r = document.createRange(); r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('delete'); return el.innerHTML; }; return true; })()
+eval (function(){ window.F = window.__splitpageFormats; window.U = window.__undoTest; window.cellA = function(){ return document.querySelector('#rows .row .audio-cell .cell-editable'); }; window.cellV = function(){ return document.querySelector('#rows .row .visual-cell .cell-editable'); }; window.aud = function(){ return (window.S?.read().peer ? S.read().app : F.state()).rows[0].audioText; }; window.vis = function(){ return F.state().rows[0].visualText; }; window.tb = function(cmd){ return document.querySelector('#rows .row .audio-cell .mini-toolbar [data-cmd="' + cmd + '"]'); }; window.selText = function(el, a, b){ var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null); var n, seen = 0, sn = null, so = 0, en = null, eo = 0; while ((n = w.nextNode())) { var len = n.nodeValue.replace(/​/g, '').length; if (!sn && a <= seen + len) { sn = n; so = a - seen; } if (!en && b <= seen + len) { en = n; eo = b - seen; } seen += len; } el.focus(); var r = document.createRange(); r.setStart(sn, so); r.setEnd(en, eo); var s = getSelection(); s.removeAllRanges(); s.addRange(r); return r.toString(); }; window.clearCell = function(el){ el.focus(); var r = document.createRange(); r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('delete'); return el.innerHTML; }; return true; })()
 
 caret #rows .row .audio-cell .cell-editable
 eval clearCell(cellA())
@@ -143,27 +143,31 @@ key ctrl KeyZ
 sleep 200
 expect vis().indexOf('the <br>Xend<br>next') === 0
 
-# --- a cell still holding a picture: the model has no place for it (design
-# D7), so editCell declines. None does any more — every document is read
-# through migrateRows, which moves them into comments; this one is put
-# there by hand — and nothing else edits it: no execCommand fallback. The
-# words and the picture stay exactly as they were. ---------------------------
-eval (function(){ var r = F.state().rows[1]; r.visualText = 'pic <img class="comment-img" data-blob="' + 'a'.repeat(64) + '" data-w="4" data-h="3" data-mime="image/png"> words'; window.__renderTest.render(); return true; })()
+eval window.S=window.__sharedTest;S.enter()
+wait S.read().peer!==null
+eval window.picWords='pic <img class="comment-img" data-blob="' + 'a'.repeat(64) + '" data-w="4" data-h="3" data-mime="image/png"> words';window.row2=()=>S.read().app.rows[1].visualText;window.picCell=()=>document.querySelectorAll('#rows .row')[1].querySelector('.visual-cell .cell-editable');S.nativePeer.replaceHtml({beat:S.read().app.rows[1].id,cell:'visual'},0,picCell().textContent.length,picWords)
+wait row2()===picWords && picCell().querySelector('img')
 eval (function(){ var c = document.querySelectorAll('#rows .row')[1].querySelector('.visual-cell .cell-editable'); var t = c.lastChild; var r = document.createRange(); r.setStart(t, t.nodeValue.indexOf('words')); r.setEnd(t, t.nodeValue.indexOf('words') + 5); c.focus(); var s = getSelection(); s.removeAllRanges(); s.addRange(r); return s.toString(); })()
 key ctrl KeyB
 sleep 200
 eval document.activeElement.blur()
 sleep 200
-expect F.state().rows[1].visualText.indexOf('<strong>') === -1
-expect F.state().rows[1].visualText.indexOf('words') !== -1
-expect F.state().rows[1].visualText.indexOf('<img') !== -1
+expect row2()===picWords.replace('words','<strong>words</strong>')
+key ctrl KeyZ
+wait row2()===picWords
+expect S.read().app.rows[1].visualText.indexOf('<strong>') === -1
+expect S.read().app.rows[1].visualText.indexOf('words') !== -1
+expect S.read().app.rows[1].visualText.indexOf('<img') !== -1
 eval (function(){ var c = document.querySelectorAll('#rows .row')[1].querySelector('.visual-cell .cell-editable'); c.focus(); var r = document.createRange(); r.selectNodeContents(c); r.collapse(false); var s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; })()
 key Enter
 sleep 200
 eval document.activeElement.blur()
 sleep 200
-expect F.state().rows[1].visualText.indexOf('<br>') === -1
-expect F.state().rows[1].visualText.indexOf('<img') !== -1
+expect row2()===picWords+'<br><br>'
+key ctrl KeyZ
+wait row2()===picWords
+expect S.read().app.rows[1].visualText.indexOf('<br>') === -1
+expect S.read().app.rows[1].visualText.indexOf('<img') !== -1
 
 # --- a comment composer is not a document cell, but its bold is the model's
 # too, and its own Ctrl+Z takes it back (81-draft-edit.txt has the rest) -----

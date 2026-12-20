@@ -44,6 +44,7 @@ import {
 } from "../../core/text/edits.ts";
 import { cellLength, projection } from "../../core/text/runs.ts";
 import { domKeys } from "../common/cell-dom.ts";
+import { caretOutOfLinkEnd } from "../common/caret.ts";
 import { cellSelection, placeEditorSelection, rememberCellSelection } from "../common/cell-selection.ts";
 import { formatVideoLength } from "../../../shared/text.ts";
 
@@ -1418,24 +1419,6 @@ export function confirmLink(wrap: Element | null, cellOverride?: Element | null)
     return { cell: setMark(cell, s.from, s.to, "href", url), sel: { from: s.to, to: s.to } };
   });
   if (linked) caretOutOfLinkEnd(linked);
-}
-
-function caretOutOfLinkEnd(cellEl: Element): void {
-  const sel = window.getSelection() as Selection;
-  if (!sel.rangeCount || !sel.isCollapsed) return;
-  const r = sel.getRangeAt(0);
-  const node = (r.startContainer.nodeType === 3 ? r.startContainer.parentNode : r.startContainer) as Element | null;
-  const a = node && node.closest ? node.closest("a") : null;
-  if (!a || !cellEl.contains(a)) return;
-  const rest = document.createRange();
-  rest.selectNodeContents(a);
-  rest.setStart(r.startContainer, r.startOffset);
-  if (rest.toString().replace(/\u200B/g, "")) return;
-  const after = document.createRange();
-  after.setStartAfter(a);
-  after.collapse(true);
-  sel.removeAllRanges();
-  sel.addRange(after);
 }
 
 export function cancelLink(wrap: Element | null): void {

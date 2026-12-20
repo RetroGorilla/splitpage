@@ -71,6 +71,7 @@ expect S.read().app.rows.length === 0 && !document.querySelector('.empty-script'
 ime commit 日本語
 wait S.read().app.rows.length === 1 && S.read().app.rows[0].audioText === '日本語' && agree()
 expect !warn() && document.querySelector('.empty-script').hidden && document.activeElement === document.getElementById('writer-doc') && W.selection()?.head.offset === 3
+eval window.sharedEmptyInput = document.querySelector('.empty-script-input')
 eval S.leave()
 wait S.read().peer === null
-expect document.querySelector('.empty-script-input') === null && S.read().app.rows[0].audioText === '日本語'
+expect !sharedEmptyInput.isConnected && document.querySelectorAll('.empty-script-input').length === 1 && document.querySelector('.empty-script').hidden && S.read().app.rows[0].audioText === '日本語'

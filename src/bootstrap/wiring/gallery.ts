@@ -3,7 +3,7 @@ import { documentReader as portDocument } from "./ports/document.ts";
 import { notices as portNotices } from "./ports/effects.ts";
 import { pictures as portPictures } from "./ports/pictures.ts";
 import { ownership as portOwnership } from "./ports/saving.ts";
-import { undoControl as portUndo } from "./ports/editing.ts";
+import { notifiedUndo as portUndo } from "./ports/editing.ts";
 import { actions as portActions } from "./ports/actions.ts";
 import { changes as portChanges } from "./ports/preferences.ts";
 import { galleryActions as definitions } from "../../features/gallery/actions.ts";

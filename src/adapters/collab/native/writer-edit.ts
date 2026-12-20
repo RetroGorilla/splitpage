@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import type { VideoFileAttachment } from "../../../application/commands/clipboard.ts";
 import type { StoredImageRef } from "../../../core/document/text-policy.ts";
 import { appendNativeMedia } from "./record-commands.ts";
 import type { NativePastedProduction } from "./registry-commands.ts";
@@ -41,6 +42,7 @@ export interface NativeWriterEdit {
   readonly removeHeadings: string[];
   readonly removeComments: string[];
   readonly pastedVideos?: readonly string[];
+  readonly pastedVideoFiles?: readonly VideoFileAttachment[];
   readonly pastedPictures?: readonly { readonly ref: StoredImageRef; readonly name: string }[];
   readonly pastedComments?: NativePastedComments;
   readonly pastedProduction?: NativePastedProduction;
@@ -78,6 +80,7 @@ function joinedSuffix(script: NativeScript, id: string, from: number, to: number
 function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEditStamp, body?: NativeCommentBodyPorts) {
   const encoded = encodeNativeEditStamp(stamp);
   if (!encoded) return null;
+  if (edit.pastedVideoFiles) return null;
   const pictures = edit.pastedPictures, videos = edit.pastedVideos;
   const media = pictures !== undefined || videos !== undefined;
   const caption = media ? edit.splices[0] : undefined;

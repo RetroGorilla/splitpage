@@ -131,10 +131,10 @@ for (const order of ["forward", "reverse"]) {
     const { start, standalone, session } = await enter(t);
     openGallery();
     $(".scene-gallery-remove").click();
-    assert.deepEqual(noticeCalls, [["Picture removed", "ok"]]);
+    assert.deepEqual(noticeCalls, []);
     const toast = toastHost().querySelector(".toast.ok");
     assert.equal(toast?.firstChild.textContent, "Picture removed");
-    assert.equal(toast.querySelector(".toast-action"), null);
+    assert.equal(toast.querySelector(".toast-action")?.textContent, "Undo");
     assert.deepEqual(galleryState(), { open: 1, selected: ["0"] });
     assert.deepEqual(peer.release(order).map(packet => packet.to), order === "forward" ? ["app", "app", "peer"] : ["peer", "app", "app"]);
     const after = withPeer(start);
