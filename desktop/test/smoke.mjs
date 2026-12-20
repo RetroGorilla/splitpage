@@ -3520,7 +3520,11 @@ async function caseShareScript(target, fixturesDir) {
     await Promise.all([join(second, link), join(guest, link)]);
     await openPopover(guest.cdp);
     record(tag + ": a guest has no owner controls or promotion without setup", await evalPage(guest.cdp,
-      `['copy','reset','password','stop','promote'].every(name => document.querySelector('[data-sharing="' + name + '"]').hidden)`));
+      `['reset','password','stop','promote'].every(name => document.querySelector('[data-sharing="' + name + '"]').hidden)`));
+    await evalPage(guest.cdp, "Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(value) { window.guestSharedCopy = value; } } })");
+    await clickControl(guest.cdp, "copy");
+    record(tag + ": a guest who can edit copies the same invite link the owner shared",
+      await poll(guest.cdp, "window.guestSharedCopy") === link.href);
     await openPopover(cdp);
     await clickControl(cdp, "leave");
     const leaveHint = "#leave-script-modal .modal-hint";

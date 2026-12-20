@@ -165,15 +165,47 @@ test("the owner switch for naming versions writes and reads the relay permission
   assert.equal(await manage("check-link", owner), owner);
   await assert.rejects(manage("allow-naming", owner), /Could not change who can name versions/);
   await assert.rejects(manage("rename-everything", owner), /Invalid sharing operation/);
-  assert.deepEqual(checks.slice(0, before).filter(([method]) => method !== "HEAD"), [
+  const registration = ([method, url]) => method === "PUT" && url.endsWith("/link");
+  assert.deepEqual(checks.slice(0, before).filter(check => check[0] !== "HEAD" && !registration(check)), [
     ["GET", "/api/scripts/script/permissions", "owner", ""],
     ["PUT", "/api/scripts/script/permissions", "owner", '{"editorsCanName":true}'],
     ["GET", "/api/scripts/script/permissions", "owner", ""],
     ["GET", "/api/scripts/script/permissions", "owner", ""],
     ["PUT", "/api/scripts/script/permissions", "owner", '{"editorsCanName":false}']
   ]);
-  assert.ok(checks.slice(before).every(([method, url]) => method === "HEAD" ? url.endsWith("/link") : url.endsWith("/permissions")));
+  assert.ok(checks.slice(before).every(check =>
+    check[0] === "HEAD" ? check[1].endsWith("/link") : registration(check) || check[1].endsWith("/permissions")));
 });
+
+for (const [label, status, registers, linkPasswordRequired] of [
+  ["an open link", 204, true], ["a link waiting for approval", 202, true], ["a password-protected link", 428, true, true],
+  ["a revoked link", 403, false, true]
+]) {
+  test("checking " + label + (registers ? " registers it with the owner credential" : " registers nothing") +
+    " and never waits for the relay to store it", async t => {
+    const { dir, keyStore } = store(t);
+    const member = { role: "owner", token: "a".repeat(43), guestLinkToken: "b".repeat(43) };
+    const puts = [];
+    const stored = [() => new Promise(() => {}), () => Promise.reject(new Error("unreachable")),
+      () => Promise.resolve(new Response(null, { status: 401 }))];
+    for (const answer of stored) {
+      const owner = createRelayOwner(dir, keyStore, async (input, init) => {
+        const url = new URL(String(input));
+        if (init.method === "PUT") {
+          puts.push([url.pathname, init.headers.Authorization, JSON.parse(init.body)]);
+          return answer();
+        }
+        if (init.method === "HEAD") return new Response(null, { status, headers: { "Splitpage-Deployment": "dep" } });
+        return Response.json({ required: true });
+      });
+      const expected = { ...member, ...(linkPasswordRequired && { linkPasswordRequired }) };
+      if (!registers) delete expected.guestLinkToken;
+      assert.deepEqual(await owner.manageSharing("check-link", "dep/script1", "https://relay.example", member), expected);
+    }
+    assert.deepEqual(puts, registers ? Array.from(stored, () =>
+      ["/api/scripts/script1/link", "Bearer " + member.token, { token: member.guestLinkToken }]) : []);
+  });
+}
 
 test("invalid addresses, invalid secrets and unavailable storage leave the previous relay intact", async t => {
   const { dir, keyStore, secret } = store(t);

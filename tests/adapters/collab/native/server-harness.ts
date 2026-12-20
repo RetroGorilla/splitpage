@@ -27,7 +27,12 @@ import { PASSWORD_SHARE_TYPE } from "../../../../shared/link-password.ts";
 
 export const NAME = "test-script";
 export const ORIGIN = "splitpage://app";
+export function removeLinkTokenSchema(db: DatabaseSync): void {
+  db.exec("ALTER TABLE invitations DROP COLUMN link_token");
+}
+
 export function removeTransferSchema(db: DatabaseSync): void {
+  removeLinkTokenSchema(db);
   db.exec("DROP TABLE transfer_offers; ALTER TABLE scripts DROP COLUMN editors_can_restore");
 }
 

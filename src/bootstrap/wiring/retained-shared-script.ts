@@ -12,6 +12,7 @@ import type { NativeRelayEvent } from "../../adapters/collab/native/relay.ts";
 import { InvitationSnapshotError, readInvitationSeed } from "../../adapters/collab/native/invitation-snapshot.ts";
 import type { NativeInvitationSeed } from "../../adapters/collab/native/invitation-snapshot.ts";
 import { nativeStoreSession } from "../../adapters/collab/native/local-store.ts";
+import { readInviteLinkToken } from "../../adapters/collab/native/invite-link-http.ts";
 import { sharingPeopleRequest } from "../../adapters/collab/native/sharing-people-http.ts";
 import { ownerOwnershipHttp } from "../../adapters/collab/native/ownership-http.ts";
 import { relayAccountsPort } from "./ports/relay-accounts.ts";
@@ -69,6 +70,7 @@ interface RetainedSharingControls {
   readonly accountEditor: boolean;
   readonly localOnlyEdits: boolean;
   readonly link: string | null;
+  readonly inviteLink: () => Promise<string | null>;
   readonly desktopHandoff: string | null;
   readonly canManage: () => Promise<boolean>;
   readonly passwordRequired: boolean;
@@ -724,17 +726,25 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         : null;
       let stopHistory: (() => void) | undefined;
       const desktopHandoff = !desktop && pictureOrigin === window.location.origin ? desktopHandoffHref(entry) : null;
+      const joinLink = (origin: string, token: string) => {
+        const link = new URL("/", origin);
+        link.searchParams.set("join", entry.script);
+        link.hash = token;
+        return link.href;
+      };
       const controls = () => {
-        const link = pictureOrigin && membership?.guestLinkToken ? new URL("/", pictureOrigin) : null;
-        if (link) {
-          link.searchParams.set("join", entry.script);
-          link.hash = membership?.guestLinkToken ?? "";
-        }
         return {
           role: membership?.role ?? "guest",
           accountEditor: membership?.accountEditor === true,
           localOnlyEdits: readOnly() && (liveRelay?.session() ?? replica.session).pendingEdits?.hasPending() === true,
-          link: membership?.role === "owner" ? link?.href ?? null : null,
+          link: pictureOrigin && membership?.role === "owner" && membership.guestLinkToken
+            ? joinLink(pictureOrigin, membership.guestLinkToken) : null,
+          async inviteLink() {
+            if (!sessionCurrent() || !pictureOrigin || membership?.role !== "guest") throw new Error("The shared script is unavailable.");
+            const token = await readInviteLinkToken(pictureOrigin, entry.script, membership.token, recoveryLifetime.signal);
+            if (!sessionCurrent()) throw new Error("The shared script is unavailable.");
+            return token === null ? null : joinLink(pictureOrigin, token);
+          },
           desktopHandoff,
           passwordRequired: membership?.linkPasswordRequired ?? false,
           ...(membership?.role === "owner" && membership.editorsCanName !== undefined && { editorsCanName: membership.editorsCanName }),

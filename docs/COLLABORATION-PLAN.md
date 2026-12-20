@@ -57,6 +57,7 @@ The Stage 4 and 5 plan of 2026-11-23 (sharing, joining, version history and pres
 | History snapshots stay as checkpoints only (section 3) | The relay keeps [version history](collaboration/native-adapter-design.md#relay-version-history-stage-4-part-11a) |
 | Presence is names and connection state; carets optional (section 1) | Names, positions on the Rundown strip, a jump to a person's beat, a Writer sign, and remote carets and selections in Split and Writer are in |
 | Automatic reclamation is outside the first version (section 6) | Relay storage v9 keeps every successful changed store. Published v8 versions stay readable |
+| Link tokens are stored only as hashes and cannot be copied again (section 9) | Decided 2026-12-17: relay storage v18 keeps the [active guest link token readable](collaboration/native-adapter-design.md#relay-version-history-stage-4-part-11a), so Editors can copy the link. All other credentials stay hashes |
 
 ## 1 Purpose and decisions
 
@@ -419,7 +420,7 @@ Close/quit may proceed with pending server synchronization when the local replic
 
 ### Admission and invitations
 
-> Superseded in part by Stage 4 decision 2: one guest link per script and a separate owner credential replace individually named invitations, and reset link replaces per-person revocation.
+> Superseded in part by Stage 4 decision 2: one guest link per script and a separate owner credential replace individually named invitations, and reset link replaces per-person revocation. Since relay storage v18 the relay also keeps the active guest link token readable for Editors; management lists still never show it.
 
 Authenticate and check protocol compatibility before exchanging document state. Keep a second schema-version check in the document. A compatible network protocol does not imply that an old client can edit a newer schema.
 

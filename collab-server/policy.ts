@@ -26,6 +26,7 @@ export function mayAccessScript(principal: Principal, action: string, switches: 
       return level === "owner" || level === "editor" || level === "viewer";
     case "write":
     case "pictures:upload":
+    case "link:read":
       return level === "owner" || level === "editor";
     case "history:name":
       return level === "owner" || (level === "editor" && !!switches.editorsCanName);

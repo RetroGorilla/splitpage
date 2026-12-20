@@ -6,6 +6,10 @@ What changed for a person using Splitpage, newest first. The format follows
 ## Unreleased
 
 ### Added
+- In a shared script, Editors now have **Copy link** in the **Shared** menu,
+  so the owner no longer has to send every invite. It copies the link as it is
+  now, also after the owner resets it. Viewers don't have the button. The relay
+  needs an update first; see **For relay operators** below.
 - Clicking an item in **Production** or **Post** now shows its beat in the
   Inspector, with the Visual and Audio text side by side. If the item is in
   several beats, the arrows step through them.
@@ -100,6 +104,16 @@ What changed for a person using Splitpage, newest first. The format follows
   shows that place, also while the page scrolls during the drag. Before, a
   drop in the gap above a scene heading or below the last beat was ignored,
   and the line could show a different place from where the scene landed.
+
+### For relay operators
+- The relay upgrades its storage to version 18 the first time the new version
+  starts, after a verified backup under `backups` in the data directory.
+  Scripts already shared keep their links, members and passwords. An older
+  relay cannot open the upgraded storage.
+- The relay now keeps the current invite link of each shared script in readable
+  form, so that Editors can copy it. Relay backups contain it too. For a script
+  shared before the upgrade, Editors can copy the link once the owner has opened
+  its **Shared** menu.
 
 ## 0.8.0 — 2026-12-10
 

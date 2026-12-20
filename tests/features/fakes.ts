@@ -109,6 +109,7 @@ export function fakeSharedPopover(overrides: Partial<SharedPopoverPorts> = {}) {
     collaboration,
     membership: () => null,
     desktopHandoff: () => null,
+    inviteLink: async () => null,
     canManage: async () => false,
     manage: async (...args) => { management.push(args); },
     people: async () => null,
