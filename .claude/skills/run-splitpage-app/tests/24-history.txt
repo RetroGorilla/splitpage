@@ -33,7 +33,7 @@ expect true
 # id under two DIFFERENT names read as two copies and the loser is re-id'd,
 # which is exactly what the two-instance race case below would otherwise
 # trip. The same name reads as the one file open twice, and is left alone.
-eval (function(){window.FIXTURE_NAME = 'fixture.splitpage'; window.openFixture = async function(id, title){ F.state().docId = id; F.state().title = title; var text = F.buildSplitpage(); await F.openFile(new File([text], window.FIXTURE_NAME)); return F.docId(); }; return true;})()
+eval (function(){window.FIXTURE_NAME = 'fixture.splitpage'; window.openFixture = async function(id, title){ var text = F.buildSplitpage({...F.state(), docId:id, title}); await F.openFile(new File([text], window.FIXTURE_NAME)); return F.docId(); }; return true;})()
 
 # pushForeign(name): a real "Before opening NAME" capture via
 # loadFileIntoEditor — the only pushSnapshot caller reachable with a plain
@@ -42,11 +42,7 @@ eval (function(){window.FIXTURE_NAME = 'fixture.splitpage'; window.openFixture =
 #
 # Opening a foreign file now STARTS A NEW DOCUMENT (issue #7): the capture
 # lands under the id that was current, and what replaces it has a new one.
-# So this points the replacement back at that id — the same direct poke
-# openFixture uses — which is what lets every case below go on pushing
-# capture after capture onto ONE document. The one case that cares about the
-# new-document half does its own raw F.openFile instead.
-eval (function(){window.pushForeign = async function(name){ var id = F.docId(); await F.openFile(new File(['Just some plain text.'], name)); F.state().docId = id; return true; }; return true;})()
+eval (function(){window.pushForeign = async function(name){ var id = F.docId(); await F.openFile(new File(['Just some plain text.'], name)); F.fixture(doc=>{doc.docId=id;}); return true; }; return true;})()
 
 # =============================================================================
 # backend is 'idb'; the legacy key stays null
@@ -402,10 +398,10 @@ eval (async function(){ await H.resetForTest(); H.setCapOverride(1500000); var l
 eval (async function(){ window.__evOlderBefore = await H.docRecord('older'); return window.__evOlderBefore; })()
 expect window.__evOlderBefore !== null
 expect window.__evOlderBefore.count === 2
-eval (async function(){ H.setNow(1000000); window.__evA = await openFixture(did('cf'), 'Ev Doc A'); F.state().rows[0].audioText = window.__bigChunk; await pushForeign('evA-1.txt'); F.state().rows[0].audioText = window.__bigChunk; await pushForeign('evA-2.txt'); await H.idle(); return true; })()
-eval (async function(){ H.setNow(2000000); window.__evB = await openFixture(did('d0'), 'Ev Doc B'); F.state().rows[0].audioText = window.__bigChunk; await pushForeign('evB-1.txt'); F.state().rows[0].audioText = window.__bigChunk; await pushForeign('evB-2.txt'); await H.idle(); return true; })()
+eval (async function(){ H.setNow(1000000); window.__evA = await openFixture(did('cf'), 'Ev Doc A'); F.fixture(doc=>{doc.rows[0].audioText = window.__bigChunk;}); await pushForeign('evA-1.txt'); F.fixture(doc=>{doc.rows[0].audioText = window.__bigChunk;}); await pushForeign('evA-2.txt'); await H.idle(); return true; })()
+eval (async function(){ H.setNow(2000000); window.__evB = await openFixture(did('d0'), 'Ev Doc B'); F.fixture(doc=>{doc.rows[0].audioText = window.__bigChunk;}); await pushForeign('evB-1.txt'); F.fixture(doc=>{doc.rows[0].audioText = window.__bigChunk;}); await pushForeign('evB-2.txt'); await H.idle(); return true; })()
 eval (async function(){ window.__evRawA1 = await H.listRaw(__evA); window.__evRawB1 = await H.listRaw(__evB); window.__evOlderMid = await H.docRecord('older'); return [window.__evRawA1.length, window.__evRawB1.length, window.__evOlderMid.count]; })()
-eval (async function(){ H.setNow(3000000); F.state().rows[0].audioText = window.__bigChunk + window.__bigChunk; await pushForeign('evB-3.txt'); await H.idle(); return true; })()
+eval (async function(){ H.setNow(3000000); F.fixture(doc=>{doc.rows[0].audioText = window.__bigChunk + window.__bigChunk;}); await pushForeign('evB-3.txt'); await H.idle(); return true; })()
 eval (async function(){ window.__evOlderAfter = await H.docRecord('older'); window.__evRawA2 = await H.listRaw(__evA); window.__evRawB2 = await H.listRaw(__evB); return [window.__evOlderAfter ? window.__evOlderAfter.count : 0, window.__evRawA2.length, window.__evRawB2.length]; })()
 expect (window.__evOlderAfter ? window.__evOlderAfter.count : 0) <= window.__evOlderMid.count
 expect window.__evRawA2[window.__evRawA2.length - 1].label.indexOf('evA-2.txt') !== -1
@@ -433,7 +429,7 @@ wait window.__frame.contentWindow && window.__frame.contentWindow.__historyTest 
 # pointed at the shared document. Its own pushForeign re-points it after
 # every push for the same reason the main page's does (issue #7) — without
 # that, only the first push of each run would land under the shared id.
-eval (async function(){ var FF = window.__frame.contentWindow.__splitpageFormats; await FF.openFile(new File(['iframe seed row.'], 'seed.txt')); FF.state().docId = window.__raceId; window.__framePush = async function(name){ var id = FF.docId(); await FF.openFile(new File(['frame content'], name)); FF.state().docId = id; return true; }; return FF.docId(); })()
+eval (async function(){ var FF = window.__frame.contentWindow.__splitpageFormats; await FF.openFile(new File(['iframe seed row.'], 'seed.txt')); FF.fixture(doc=>{doc.docId=window.__raceId;}); window.__framePush = async function(name){ var id = FF.docId(); await FF.openFile(new File(['frame content'], name)); FF.fixture(doc=>{doc.docId=id;}); return true; }; return FF.docId(); })()
 expect window.__frame.contentWindow.__splitpageFormats.docId() === window.__raceId
 # Each instance pushes SEQUENTIALLY — two of its own opens interleaved would
 # capture under each other's new ids rather than the shared one — but the

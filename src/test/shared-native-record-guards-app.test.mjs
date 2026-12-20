@@ -886,6 +886,24 @@ for (const caption of [false, true]) test("picture paste with a PDF from a joine
   assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
 });
 
+for (const caption of ["", "<strong>Desk</strong>"]) test("missing clipboard image keeps the selection or inserts its caption: " + caption, async t => {
+  const show = await enter(t);
+  t.mock.method(pictures, "ensureBytes", async () => {});
+  const target = cell("visualText");
+  target.focus();
+  setCellSelection(target, 1, 3);
+  const html = caption + '<img class="comment-img" data-blob="' + "e".repeat(64) + '">';
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: {
+    files: [], types: ["text/html"], getData: type => type === "text/html" ? html : ""
+  } });
+  assert.equal(target.dispatchEvent(event), false);
+  await until(() => show.mock.callCount());
+  assert.match(show.mock.calls[0].arguments[0], /^A picture couldn't be added/);
+  await until(() => hook.read().peer.rows[0].visualText === (caption ? "L" + caption + "k" : "Look"));
+  for (const copy of Object.values(hook.read())) assert.equal(rowSlots(copy.rows[0]).length, 0);
+});
+
 test("a formatted caption, embedded image and video paste together in one shared Undo", async t => {
   await enter(t);
   const action = t.mock.method(notices, "showAction", () => {});

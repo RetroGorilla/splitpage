@@ -2089,6 +2089,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         before.target.cell === "visual" ? "visualText" : "audioText", beat, native.document, cutNonce,
         { pictures: !!pictures, videoLinks: !!edit.videoLinks, drop: !!edit.drop });
       if (!got) { refuseCommand(UNSUPPORTED); return; }
+      if (pictures?.length === 0 && !got.runs.length && !got.videos.length) return;
       insert = got.runs;
       brought = got.brought;
       landing = got.end;
