@@ -19,6 +19,7 @@ expect !warn() && shown() === '#s2,r3,r4,#s1,r1,r2'
 eval (function(){const dt=new DataTransfer(),grip=document.querySelector('#rows .section-header[data-section-id="s1"] .section-grip'),target=document.querySelector('#rows .section-header[data-section-id="s2"]'),r=target.getBoundingClientRect(),ev=(type,el,y)=>el.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.left+5,clientY:y}));ev('dragstart',grip,0);ev('dragover',target,r.top+2);ev('drop',target,r.top+2);ev('dragend',grip,0);return true})()
 wait order() === '#s1,r1,r2,#s2,r3,r4' && agree()
 expect !warn() && shown() === '#s1,r1,r2,#s2,r3,r4'
+eval Promise.all(document.getElementById('rows').getAnimations({subtree:true}).filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})))
 eval S.nativePeer.hold();S.nativePeer.split('r3',2);true
 click #rows .section-header[data-section-id="s2"] .section-more summary
 click #rows .section-header[data-section-id="s2"] [data-section-action="up"]

@@ -42,7 +42,7 @@ sleep 700
 expect ctrlKey('+', 'Equal') === true
 sleep 700
 expect ctrlKey('+', 'Equal') === true
-sleep 900
+wait scale() === 1.5
 expect scale() === 1.5
 expect Math.abs(num('#rows .audio-cell .cell-editable') - 27) < 0.05
 expect Math.abs(num(H) - 19.5) < 0.05
