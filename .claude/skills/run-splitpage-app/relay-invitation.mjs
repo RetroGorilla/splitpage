@@ -1268,7 +1268,7 @@ test("a signed-in browser account shares only with a relay grant, cleans up inte
     "wait document.querySelector('#join-script-summary')?.hidden===false",
     "eval document.querySelector('#join-script-name').value='Guest';true", "click #join-script-modal [type=submit]",
     "wait document.getElementById('shared-pill')?.getAttribute('aria-label')?.endsWith('Connected')",
-    "eval const write=navigator.clipboard.writeText.bind(navigator.clipboard);navigator.clipboard.writeText=value=>{window.copiedLink=value;return write(value)};true",
+    "eval const write=navigator.clipboard.write.bind(navigator.clipboard);navigator.clipboard.write=async items=>{await write(items);window.copiedLink=await (await items[0].getType('text/plain')).text()};true",
     "click #shared-pill", "wait document.querySelector('[data-sharing=\"copy\"]:not([hidden]):not(:disabled)')",
     "expect ['reset','password','stop','naming'].every(name=>document.querySelector('[data-sharing=\"'+name+'\"]').hidden)",
     "click [data-sharing=\"copy\"]",

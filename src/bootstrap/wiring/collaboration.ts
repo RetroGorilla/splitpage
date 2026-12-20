@@ -27,6 +27,7 @@ import { sharedPresence } from "./ports/presence.ts";
 import { mountPresenceCarets } from "../../features/collaboration/presence-carets.ts";
 import { nativePresenceCarets } from "./shared-session.ts";
 import { cssAttr } from "../../features/common/dom.ts";
+import { writePendingText } from "../../features/common/pending-clipboard.ts";
 import { writerControls } from "./writer.ts";
 import { holdSessionCommands, liveSession, sessionEntryRefusal, sharedSession } from "./session-owner.ts";
 import { enterCreatedSharedScript, sharedEntry } from "./shared-entry.ts";
@@ -248,7 +249,7 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
       await controls.manage(operation, password);
     },
     saveCopy: () => { registry.invoke("save-as", "button"); },
-    copy: text => navigator.clipboard.writeText(text),
+    copy: link => writePendingText(link),
     async leave() {
       if (!openLeave() && !((await sharedEntry()?.leave())?.ok ?? false)) throw new Error("Could not leave the shared script.");
     },

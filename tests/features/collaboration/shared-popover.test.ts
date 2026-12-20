@@ -40,7 +40,9 @@ function setup(t: TestContext, overrides: Partial<SharedPopoverPorts> = {}) {
     ...overrides
   });
   const popover = mountSharedPopover(ports);
-  t.after(() => { popover.dispose(); Object.assign(realm, saved); h.window.close(); });
+  let disposed = false;
+  const dispose = () => { if (!disposed) { disposed = true; popover.dispose(); } };
+  t.after(() => { dispose(); Object.assign(realm, saved); h.window.close(); });
   const button = (action: string): HTMLButtonElement => {
     const control = h.document.querySelector<HTMLButtonElement>(`[data-sharing="${action}"]`);
     assert.ok(control, action);
@@ -48,7 +50,7 @@ function setup(t: TestContext, overrides: Partial<SharedPopoverPorts> = {}) {
   };
   const connect = () => collaboration.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false });
   collaboration.enter();
-  return { ...h, popover, button, connect, collaboration, presence: ports.presence, management, receivePeers };
+  return { ...h, popover, dispose, button, connect, collaboration, presence: ports.presence, management, receivePeers };
 }
 
 test("Sharing & people sends policy, member role and approval changes using the displayed choices", async t => {
@@ -299,7 +301,7 @@ for (const accountEditor of [false, true]) {
     const h = setup(t, {
       membership: () => ({ role: "guest", accountEditor, link: null }),
       async inviteLink() { reads++; return link; },
-      async copy(text) { copied.push(text); }
+      async copy(text) { copied.push(await text); }
     });
     const status = h.el("shared-popover").querySelector("[role=status]");
     h.popover.open();
@@ -329,7 +331,7 @@ test("an editor is told to ask the owner when the relay has no link, and sees a 
   const h = setup(t, {
     membership: () => ({ role: "guest", link: null }),
     async inviteLink() { if (fail) throw new Error("offline"); return null; },
-    async copy(text) { copied.push(text); }
+    async copy(text) { copied.push(await text); }
   });
   const status = h.el("shared-popover").querySelector("[role=status]");
   h.connect();
@@ -343,6 +345,34 @@ test("an editor is told to ask the owner when the relay has no link, and sees a 
   assert.equal(status?.textContent, "Could not copy the link.");
   assert.deepEqual(copied, []);
 });
+
+for (const change of ["access removed", "now a viewer", "left the script", "disposed", "menu closed"] as const) {
+  test(`a link that arrives after the click is ${change === "menu closed" ? "still" : "not"} copied: ${change}`, async t => {
+    const read = deferred<string | null>();
+    const copied: string[] = [];
+    let role: "guest" | "viewer" = "guest";
+    let started = false;
+    const h = setup(t, {
+      membership: () => ({ role, link: null }),
+      inviteLink: () => read.promise,
+      async copy(text) { started = true; copied.push(await text); }
+    });
+    const status = h.el("shared-popover").querySelector("[role=status]");
+    h.connect();
+    h.popover.open();
+    h.button("copy").click();
+    assert.equal(started, true, "the clipboard write starts during the click");
+    if (change === "access removed") h.collaboration.setRefusal("access-removed");
+    else if (change === "now a viewer") role = "viewer";
+    else if (change === "left the script") h.collaboration.leave();
+    else if (change === "disposed") h.dispose();
+    else h.button("close").click();
+    read.resolve("https://relay.example/?join=script#late");
+    await tick();
+    assert.deepEqual(copied, change === "menu closed" ? ["https://relay.example/?join=script#late"] : []);
+    assert.equal(status?.textContent, change === "menu closed" ? "Link copied." : "");
+  });
+}
 
 test("an owner without a link sees the reset hint and cannot stop sharing offline", t => {
   const h = setup(t, { membership: () => ({ role: "owner", link: null }) });
@@ -490,7 +520,7 @@ for (const failure of ["check-naming", "check-link"] as const) {
         if (operation === "check-naming") editorsCanName = undefined;
         if (operation === failure) throw new Error("unsupported");
       },
-      async copy(link) { copied.push(link); }
+      async copy(link) { copied.push(await link); }
     });
     const settle = () => new Promise<void>(resolve => setImmediate(resolve));
     const status = h.el("shared-popover").querySelector("[role=status]");

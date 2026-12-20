@@ -96,7 +96,7 @@ export interface SharedPopoverPorts {
   readonly people: (change?: SharingChange) => Promise<SharingPeople | null>;
   readonly ownership: SharingOwnershipPorts;
   readonly saveCopy: () => void;
-  readonly copy: (link: string) => Promise<void>;
+  readonly copy: (link: Promise<string>) => Promise<void>;
   readonly leave: () => Promise<void>;
   readonly open: () => void;
   readonly confirm: (message: string) => boolean;
