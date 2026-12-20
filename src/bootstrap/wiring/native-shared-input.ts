@@ -184,7 +184,7 @@ function stepCodePoint(value: string, at: number, dir: -1 | 1): number {
   return at + 1 < value.length && /[\ud800-\udbff]/.test(value.charAt(at)) && /[\udc00-\udfff]/.test(value.charAt(at + 1)) ? at + 2 : at + 1;
 }
 
-function titleGraphemeRange(value: string, at: number, dir: -1 | 1): CellRange {
+function graphemeRange(value: string, at: number, dir: -1 | 1): CellRange {
   const previous = dir === -1 ? stepCodePoint(value, at, -1) : at;
   // why: the browser's Backspace removes a combining mark alone, but variation selectors and keycaps with their emoji
   if (dir === -1 && /^\p{M}$/u.test(value.slice(previous, at)) && !/[\u{FE00}-\u{FE0F}\u{20E3}\u{E0100}-\u{E01EF}]/u.test(value.slice(previous, at))) return { from: previous, to: at };
@@ -236,8 +236,8 @@ function titleInputRange(input: InputEvent, el: HTMLInputElement): CellRange | "
   if (!selection) return null;
   if (selection.from !== selection.to || !input.inputType.startsWith("delete")) return selection;
   const { from } = selection, value = el.value;
-  if (input.inputType === "deleteContentBackward") return from > 0 ? titleGraphemeRange(value, from, -1) : "boundary";
-  if (input.inputType === "deleteContentForward") return from < value.length ? titleGraphemeRange(value, from, 1) : "boundary";
+  if (input.inputType === "deleteContentBackward") return from > 0 ? graphemeRange(value, from, -1) : "boundary";
+  if (input.inputType === "deleteContentForward") return from < value.length ? graphemeRange(value, from, 1) : "boundary";
   if (input.inputType === "deleteWordBackward") return from > 0 ? { from: stepWord(value, from, -1), to: from } : "boundary";
   if (input.inputType === "deleteWordForward") return from < value.length ? { from, to: stepWord(value, from, 1) } : "boundary";
   if (input.inputType === "deleteSoftLineBackward" || input.inputType === "deleteHardLineBackward") return from > 0 ? { from: 0, to: from } : "boundary";
@@ -2149,14 +2149,14 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
   }
 
-  function joinDirection(event: Event, cell: Element): -1 | 1 | null {
+  function joinDirection(event: Event, cell: Element, words = false): -1 | 1 | null {
     const key = event.type === "keydown" ? event as KeyboardEvent : null;
     const input = event.type === "beforeinput" ? event as InputEvent : null;
-    if (key && (key.ctrlKey || key.metaKey || key.altKey || key.shiftKey)) return null;
+    if (key && (!words && (key.ctrlKey || key.metaKey) || key.altKey || key.shiftKey)) return null;
     if (input && (!input.cancelable || input.isComposing)) return null;
     const intent = key?.key ?? input?.inputType;
-    const direction = intent === "Backspace" || intent === "deleteContentBackward" ? -1
-      : intent === "Delete" || intent === "deleteContentForward" ? 1 : null;
+    const direction = intent === "Backspace" || intent === "deleteContentBackward" || words && intent === "deleteWordBackward" ? -1
+      : intent === "Delete" || intent === "deleteContentForward" || words && intent === "deleteWordForward" ? 1 : null;
     if (!direction) return null;
     const selected = cellSelection(cell);
     if (!selected || selected.from !== selected.to) return null;
@@ -2164,7 +2164,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     return selected.from === boundary ? direction : null;
   }
 
-  function join(cell: Element, direction: -1 | 1): void {
+  function join(cell: Element, direction: -1 | 1, word: boolean): void {
     const caret = structureCaret(cell);
     if (!caret) return;
     const doc = native.document();
@@ -2183,8 +2183,20 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const a = scriptCellOf(upper.audioText), b = scriptCellOf(lower.audioText);
     const length = cellLength(a);
     if (caret.offset !== (direction === -1 ? 0 : length)) { session.refuse(STALE); return; }
-    if (caret.surface === writerNarration && lower.paragraphStart) {
+    if (caret.surface === writerNarration && (lower.paragraphStart || !sharedSession())) {
       const at = beatPos(caret.beat, caret.offset);
+      if (!lower.paragraphStart && !isBlankBeat(doc, lower, { cellOf: scriptCellOf }) && !isBlankBeat(doc, upper, { cellOf: scriptCellOf })) {
+        const adjacent = direction === -1 ? upper : lower;
+        const text = projection(direction === -1 ? a : b);
+        const edge = direction === -1 ? length : 0;
+        const span = graphemeRange(text, edge, direction);
+        const end = word ? stepWord(text, edge, direction) : direction === -1 ? span.from : span.to;
+        if (end !== edge && (word || Math.abs(edge - end) > 1)) {
+          const range = { anchor: beatPos(adjacent.id, edge), head: beatPos(adjacent.id, end) };
+          applyWriterFlow({ anchor: at, head: at }, (current, ports) => replaceRange(current, range, [], ports));
+          return;
+        }
+      }
       applyWriterFlow({ anchor: at, head: at }, (doc, ports) => direction === -1
         ? backspaceAt(doc, at, ports, { tick: "delete" })
         : deleteForwardAt(doc, at, ports));
@@ -2916,7 +2928,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const bufferedTarget = editableText ?? titleInput;
     const heading = headingAt(cell ?? null);
     const removeHeading = heading && joinDirection(event, heading) === -1;
-    const joining = narration && joinDirection(event, narration);
+    const joining = narration && joinDirection(event, narration, cell?.id === "writer-doc" && !sharedSession());
     const key = event.type === "keydown" ? event as KeyboardEvent : null;
     const adding = key?.key === "Enter" && (key.ctrlKey || key.metaKey) && !!editableText?.closest("#rows");
     const mark = formattingMark(event, button, key);
@@ -3240,7 +3252,10 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         const range = writerControls()?.writerFlowControl()?.selection();
         if (range && writerRangeGesture(event, range, narration, !!splitting, !!line)) return;
       }
-      if (narration && joining) { join(narration, joining); return; }
+      if (narration && joining) {
+        join(narration, joining, !!modified || inputType === "deleteWordBackward" || inputType === "deleteWordForward");
+        return;
+      }
       if (heading && (splitting || line || event.type === "cut" || event.type === "paste")) {
         headingGesture(event, heading, !!line, !!splitting);
         return;
