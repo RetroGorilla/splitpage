@@ -2886,6 +2886,23 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   function endComposition(buffered: Draft, committed: string): void {
+    const paste = buffered.queuedPaste;
+    const original = composingInside ?? buffered;
+    const from = original.selection.from + committed.length;
+    const to = committed ? from : original.selection.to;
+    const completed = completeComposition(buffered, committed);
+    if (!completed || !paste || stopped || document.activeElement?.id !== "writer-doc") return;
+    const current = writerNarration.cell(buffered.beat);
+    const range = writerControls()?.writerFlowControl()?.selection();
+    if (!current || !range || ![range.anchor, range.head].every(point => point.kind === "beat" && point.rowId === buffered.beat)
+      || Math.min(range.anchor.offset, range.head.offset) !== from || Math.max(range.anchor.offset, range.head.offset) !== to) {
+      session.refuse(STALE);
+      return;
+    }
+    inlineText(current, { kind: "paste", text: paste, html: "" });
+  }
+
+  function completeComposition(buffered: Draft, committed: string): boolean {
     const cell = buffered.cell;
     const nested = composingInside;
     const original = nested ?? buffered;
@@ -2900,8 +2917,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         reviseDraft(buffered, nested.selection, text);
         preview(cell, nested.selection, text);
       }
-      finish(undefined, true, false, !!text);
-      return;
+      return !finish(undefined, true, false, !!text);
     }
     if (!text) {
       restore(buffered);
@@ -2911,31 +2927,26 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       clearMovePaint();
       publish();
       if (buffered.field === "visualText") updateVisualWhoList(buffered.beat);
-      return;
+      return true;
     }
     if (buffered.joinedComposition && buffered.before) {
       draft = null;
       restore(buffered);
       const current = buffered.joinedComposition.locate();
-      if (!current) { refuseJoinedEdit(cell); return; }
-      commitRowSplice(buffered, { from: current.start, to: current.end }, buffered.before, [{ text, marks: buffered.marks }], current.start + text.length);
-      return;
+      if (!current) { refuseJoinedEdit(cell); return false; }
+      return commitRowSplice(buffered, { from: current.start, to: current.end }, buffered.before, [{ text, marks: buffered.marks }], current.start + text.length);
     }
     buffered.text = text;
     restore(buffered);
     preview(cell, buffered.selection, text);
     const reason = finish();
     if (draft !== buffered) buffered.compositionCaret?.dispose();
-    if (!reason && buffered.queuedPaste && document.activeElement?.id === "writer-doc") {
-      const current = writerNarration.cell(buffered.beat);
-      const head = writerControls()?.writerFlowControl()?.selection()?.head;
-      if (current && head?.kind === "beat" && head.rowId === buffered.beat) inlineText(current, { kind: "paste", text: buffered.queuedPaste, html: "" });
-    }
     if (!reason && buffered.field === "visualText") {
       updateVisualWhoList(buffered.beat);
       typedTag.refresh(buffered.beat);
     }
     if (!reason && buffered.field === "visualText") refreshVisualList(buffered.beat);
+    return !reason;
   }
 
   function intercept(event: Event, remappedTarget?: WriterHeadingTarget | null): void {
@@ -2944,7 +2955,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (event.type === "click" && target?.closest("#wr-visual") && !sharedSession()) leaveHeadingLine(true, undefined, true);
     if (event.type === "paste" && draft?.composing && draft.surface === writerNarration && !sharedSession() && target?.closest("#writer-doc")) {
       const data = (event as ClipboardEvent).clipboardData;
-      if (data && !data.files.length && !data.getData("text/html") && data.getData("text/plain")) {
+      if (data && !hasFlowClipboardData(data) && !data.files.length && !data.getData("text/html") && data.getData("text/plain")) {
         event.preventDefault();
         event.stopImmediatePropagation();
         draft.queuedPaste = (draft.queuedPaste ?? "") + data.getData("text/plain");
