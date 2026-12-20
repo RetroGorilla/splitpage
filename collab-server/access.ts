@@ -124,8 +124,8 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
   const erasePassword = db.prepare("DELETE FROM link_passwords WHERE script = ?");
   const register = db.prepare("INSERT INTO scripts (name, status, untouched, owner_account_id) VALUES (?, ?, ?, ?)");
   const hostedCount = db.prepare("SELECT count(*) AS total FROM scripts WHERE owner_account_id = ? AND status IN ('pending', 'active')");
-  const issueRow = db.prepare(`INSERT INTO invitations (id, script, label, token_hash, role, creation_id, kind, parent_link, access_level, approved_join)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const issueRow = db.prepare(`INSERT INTO invitations (id, script, label, token_hash, role, creation_id, kind, parent_link, access_level, approved_join, link_token)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const memberCredential = db.prepare(`SELECT id, token_hash FROM invitations
     WHERE account_id = ? AND account_device_id = ? AND script = ? AND access_level = ?
       AND account_grant = ? AND revoked = 0 ORDER BY rowid DESC LIMIT 1`);
@@ -134,11 +134,12 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
   const issueAccountCredential = db.prepare(`INSERT INTO invitations
     (id, script, label, token_hash, role, access_level, account_id, account_device_id, account_grant, creation_id)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const revoke = db.prepare(`UPDATE invitations SET revoked = 1,
+  const revoke = db.prepare(`UPDATE invitations SET revoked = 1, link_token = NULL,
     revocation_reason = CASE WHEN kind = 'device' THEN 'access-removed' END
     WHERE id = ? OR parent_link = ? OR account_grant IN (SELECT id FROM invitations WHERE id = ? OR parent_link = ?)`);
-  const revokeCreation = db.prepare("UPDATE invitations SET revoked = 1 WHERE script = ? AND creation_id = ? AND revoked = 0");
-  const revokeGuests = db.prepare(`UPDATE invitations SET revoked = 1,
+  const revokeCreation = db.prepare(`UPDATE invitations SET revoked = 1, link_token = NULL
+    WHERE script = ? AND creation_id = ? AND revoked = 0`);
+  const revokeGuests = db.prepare(`UPDATE invitations SET revoked = 1, link_token = NULL,
     revocation_reason = CASE WHEN kind IN ('link', 'device') THEN 'access-removed' ELSE NULL END
     WHERE script = ? AND role = 'guest' AND account_grant IS NOT '${MEMBERSHIP_GRANT}'
       AND (revoked = 0 OR revocation_reason = 'password-changed')`);
@@ -151,7 +152,11 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     ORDER BY CASE WHEN revoked = 0 THEN 2 WHEN revocation_reason = 'password-changed' THEN 1 ELSE 0 END, rowid`);
   const accountChildren = db.prepare("SELECT id FROM invitations WHERE account_grant = ? AND revoked = 0");
   const pruneDevice = db.prepare("DELETE FROM invitations WHERE id = ? AND kind = 'device'");
-  const revokeAll = db.prepare("UPDATE invitations SET revoked = 1 WHERE script = ? AND revoked = 0");
+  const revokeAll = db.prepare("UPDATE invitations SET revoked = 1, link_token = NULL WHERE script = ? AND revoked = 0");
+  const readableLink = db.prepare(`SELECT link_token FROM invitations
+    WHERE script = ? AND link_token IS NOT NULL ORDER BY rowid DESC LIMIT 1`);
+  const keepLinkToken = db.prepare("UPDATE invitations SET link_token = ? WHERE id = ?");
+  const clearLinkTokens = db.prepare("UPDATE invitations SET link_token = NULL WHERE script = ? AND link_token IS NOT NULL");
   const clearUntouched = db.prepare("UPDATE scripts SET untouched = 0 WHERE name = ? AND untouched = 1");
   const claimOwner = db.prepare(`UPDATE scripts SET owner_account_id = ?, untouched = 0
     WHERE name = ? AND status = 'active' AND owner_account_id IS NULL`);
@@ -239,7 +244,8 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     const id = randomUUID();
     const token = randomBytes(32).toString("base64url");
     const level = role === "guest" ? "editor" : role;
-    issueRow.run(id, name, label, tokenHash(token), role === "viewer" ? "guest" : role, creationId, kind, parentLink, level, 0);
+    issueRow.run(id, name, label, tokenHash(token), role === "viewer" ? "guest" : role, creationId, kind, parentLink, level, 0,
+      kind === "link" ? token : null);
     return { id, token, role };
   }
 
@@ -343,7 +349,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     if (typeof pending.display_name !== "string" || !(pending.token_hash instanceof Uint8Array) || !makeDeviceRoom(name)) return false;
     const credential = randomUUID();
     issueRow.run(credential, name, pending.display_name, pending.token_hash, "guest", null, "device",
-      pending.link_invitation_id, level, 1);
+      pending.link_invitation_id, level, 1, null);
     resolveRequest.run("approved", now, credential, level, id);
     return true;
   }
@@ -638,6 +644,17 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     activeLink(name: string, token: string): boolean {
       return activeLinkId(name, token) !== null;
     },
+    linkToken(name: string): string | null {
+      const stored = readableLink.get(name)?.link_token;
+      return typeof stored === "string" ? stored : null;
+    },
+    registerLink(name: string, token: string | null, link: string): boolean {
+      return transaction(() => {
+        const allowed = token === null ? mayAccessScript("operator", "owner:manage") : canManage(match.get(tokenHash(token), name));
+        const active = allowed ? activeLinkId(name, link) : null;
+        return active !== null && keepLinkToken.run(link, active).changes === 1;
+      });
+    },
     hasPassword(name: string): boolean {
       return password.get(name) !== undefined;
     },
@@ -778,6 +795,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
           expireRequests.run(Date.now(), name);
           revokeOffers.run(Date.now(), name);
           erasePassword.run(name);
+          clearLinkTokens.run(name);
           retireVersions.run(name);
         }
         const deleted = changed || state.get(name)?.status === "deleted";

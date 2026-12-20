@@ -267,7 +267,9 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     wasOwner = owner;
     if (!owner) passwordDialog?.dispose();
     sharingPeople.show(owner || hasAccountScope, owner);
-    for (const action of ["copy", "reset", "password", "stop"]) button(action).hidden = !owner;
+    for (const action of ["reset", "password", "stop"]) button(action).hidden = !owner;
+    const editor = membership?.role === "guest" && !snapshot.refusal;
+    button("copy").hidden = !owner && !editor;
     button("password").textContent = membership?.passwordRequired ? "Change password…" : "Require a password";
     const naming = button("naming");
     naming.hidden = !owner || membership?.editorsCanName === undefined;
@@ -280,7 +282,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     desktopHandoff.hidden = !desktopHref;
     copyHint.hidden = !owner || !!membership?.link;
     stopHint.hidden = !owner || online;
-    button("copy").disabled = busy || !membership?.link || !!snapshot.refusal;
+    button("copy").disabled = busy || !!snapshot.refusal || (editor ? !online : !membership?.link);
     button("reset").disabled = busy || !online;
     button("password").disabled = busy || !online;
     button("stop").disabled = busy || !online;
@@ -368,10 +370,15 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     void run(ports.leave, "Could not leave the shared script.");
   };
   button("copy").onclick = () => {
+    if (button("copy").disabled) return;
     void run(async () => {
-      if (ports.collaboration.snapshot().relay.connected) await ports.manage("check-link");
-      const link = ports.membership()?.link;
-      if (!link) return;
+      const editor = ports.membership()?.role === "guest";
+      if (!editor && ports.collaboration.snapshot().relay.connected) await ports.manage("check-link");
+      const link = editor ? await ports.inviteLink() : ports.membership()?.link;
+      if (!link) {
+        if (editor) status.textContent = "The link isn’t available yet. Ask the owner to open the Shared menu, then try again.";
+        return;
+      }
       await ports.copy(link);
       status.textContent = "Link copied.";
     }, "Could not copy the link.");

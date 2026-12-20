@@ -28,6 +28,23 @@ const cases: [string, NativeMembershipRecord, number, number, NativeMembershipRe
     { role: "owner", token: TOKEN, editorsCanName: true }]
 ];
 
+test("a link check still succeeds when the relay never stores, refuses or fails the link registration", async () => {
+  const membership = { role: "owner", token: TOKEN, guestLinkToken: GUEST } as const;
+  for (const answer of [() => new Promise<Response>(() => {}), () => Promise.reject(new TypeError("Failed to fetch")),
+    () => Promise.resolve(new Response(null, { status: 401 }))]) {
+    for (const [status, expected] of [[204, membership], [202, membership], [428, { ...membership, linkPasswordRequired: true }]] as const) {
+      const puts: unknown[] = [];
+      const manage = createBrowserOwnerSharing((input, init) => {
+        if (init?.method !== "PUT") return relay(status, 200)(input, init);
+        puts.push([new Headers(init.headers).get("Authorization"), init.body]);
+        return answer();
+      });
+      assert.deepEqual(await manage("check-link", "dep/script1", ORIGIN, membership), expected);
+      assert.deepEqual(puts, [["Bearer " + TOKEN, JSON.stringify({ token: GUEST })]]);
+    }
+  }
+});
+
 for (const [label, membership, guestStatus, passwordStatus, expected] of cases) {
   test("checking the link for " + label + " keeps who can name versions", async () => {
     const manage = createBrowserOwnerSharing(relay(guestStatus, passwordStatus));

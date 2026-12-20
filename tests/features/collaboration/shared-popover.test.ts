@@ -261,14 +261,16 @@ test("a guest sees no owner controls, and removal hides owner controls and descr
   const h = setup(t, { membership: () => ({ role, link: null }) });
   h.connect();
   h.popover.open();
-  const ownerControls = ["copy", "reset", "password", "stop"];
+  const ownerControls = ["reset", "password", "stop"];
   assert.ok(ownerControls.every(action => h.button(action).hidden));
+  assert.equal(h.button("copy").hidden, false);
+  assert.equal(h.el("shared-copy-hint").hidden, true);
   assert.equal(h.button("save").textContent, "Save a copy…");
   role = "owner";
   h.collaboration.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 1, serverSaved: false });
   assert.ok(ownerControls.every(action => !h.button(action).hidden));
   h.collaboration.setRefusal("script-deleted");
-  assert.ok(ownerControls.every(action => h.button(action).hidden));
+  assert.ok(["copy", ...ownerControls].every(action => h.button(action).hidden));
   assert.equal(h.document.querySelector("[data-connection]")?.textContent, "Access removed · local work kept");
   assert.equal(h.button("save").hidden, false);
   assert.equal(h.button("leave").hidden, false);
@@ -287,6 +289,59 @@ test("a viewer sees read-only status and can save a copy without owner controls"
   assert.ok(["copy", "reset", "password", "stop", "naming", "promote"].every(action => h.button(action).hidden));
   h.button("save").click();
   assert.equal(copies, 1);
+});
+
+for (const accountEditor of [false, true]) {
+  test(`${accountEditor ? "an account" : "a link"} editor copies the link read at each click, only while online`, async t => {
+    let link = "https://relay.example/?join=script#first";
+    let reads = 0;
+    const copied: string[] = [];
+    const h = setup(t, {
+      membership: () => ({ role: "guest", accountEditor, link: null }),
+      async inviteLink() { reads++; return link; },
+      async copy(text) { copied.push(text); }
+    });
+    const status = h.el("shared-popover").querySelector("[role=status]");
+    h.popover.open();
+    assert.equal(h.button("copy").hidden, false);
+    assert.equal(h.button("copy").disabled, true);
+    h.fire(h.button("copy"), "click");
+    await tick();
+    assert.equal(reads, 0);
+    h.connect();
+    assert.equal(h.button("copy").disabled, false);
+    h.button("copy").click();
+    h.fire(h.button("copy"), "click");
+    await tick();
+    assert.equal(status?.textContent, "Link copied.");
+    link = "https://relay.example/?join=script#after-reset";
+    h.button("copy").click();
+    await tick();
+    assert.deepEqual(copied, ["https://relay.example/?join=script#first", "https://relay.example/?join=script#after-reset"]);
+    assert.equal(reads, 2);
+    assert.deepEqual(h.management, [], "an editor never asks for an owner operation");
+  });
+}
+
+test("an editor is told to ask the owner when the relay has no link, and sees a failed read as a failed copy", async t => {
+  let fail = false;
+  const copied: string[] = [];
+  const h = setup(t, {
+    membership: () => ({ role: "guest", link: null }),
+    async inviteLink() { if (fail) throw new Error("offline"); return null; },
+    async copy(text) { copied.push(text); }
+  });
+  const status = h.el("shared-popover").querySelector("[role=status]");
+  h.connect();
+  h.popover.open();
+  h.button("copy").click();
+  await tick();
+  assert.equal(status?.textContent, "The link isn’t available yet. Ask the owner to open the Shared menu, then try again.");
+  fail = true;
+  h.button("copy").click();
+  await tick();
+  assert.equal(status?.textContent, "Could not copy the link.");
+  assert.deepEqual(copied, []);
 });
 
 test("an owner without a link sees the reset hint and cannot stop sharing offline", t => {

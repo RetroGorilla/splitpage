@@ -267,7 +267,13 @@ rotate out or are removed separately.
 
 ## Upgrade the relay
 
-Storage version 17 adds ownership offers and the restore switch. When a relay
+Storage version 18 keeps the current guest link of each script in readable
+form, so Editors can use **Copy link**. Scripts shared before the upgrade keep
+their link, and Editors can copy it once the owner's app has opened the
+**Shared** menu. Until the relay is upgraded, Editors who choose **Copy link**
+are told to ask the owner.
+
+Storage version 17 added ownership offers and the restore switch. When a relay
 starts on storage from an earlier version, it first makes a verified backup
 under `backups` in the data directory, then upgrades the storage. If the
 backup fails, the relay does not start.
@@ -289,7 +295,8 @@ host before later backups rotate it out.
    name in place of `<archive-name>` in
    `docker cp "splitpage-relay:$data_dir/backups/<archive-name>" .`.
    Keep the database and its picture files together. Restrict access to the
-   backup as you would the live script data.
+   backup as you would the live script data. It contains the active guest
+   links, and a link without a password lets anyone join.
 3. On an isolated host, mount the copied archive and a writable recovery volume
    into a container using the same image. Run
    `node restore-command.ts <backup-directory> <new-data-directory>` in that

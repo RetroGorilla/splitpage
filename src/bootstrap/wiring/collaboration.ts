@@ -234,6 +234,11 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
     },
     membership: retainedSharingControls,
     desktopHandoff: () => retainedSharingControls()?.desktopHandoff ?? null,
+    async inviteLink() {
+      const controls = retainedSharingControls();
+      if (!controls) throw new Error("The shared script is unavailable.");
+      return controls.inviteLink();
+    },
     canManage: () => retainedSharingControls()?.canManage() ?? Promise.resolve(false),
     people: change => retainedSharingControls()?.people(change) ?? Promise.resolve(null),
     ownership: sharingOwnershipPorts(),
