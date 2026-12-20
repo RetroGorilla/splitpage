@@ -82,7 +82,7 @@ The owner's relay redeploy with storage version 8 and the restore drill are bein
 | Optional relay accounts with one-time device enrolment and revocable per-device credentials. | #1840 |
 | Owner, Editor and Viewer membership, the Link, Approval and Members only join policies, and join approval in **Sharing & people**. | #1842 |
 | Relay operators grant accounts a hosted-script cap and see storage by owner. A signed-in browser account with a grant can share a script. An account can claim a script shared before accounts. | #1847, #1853, #1852 |
-| Ownership transfer offers, and the owner switch that lets account Editors restore versions. The relay storage is version 17. | #1858, #1859 |
+| Ownership transfer offers, and the owner switch that lets account Editors restore versions. This upgraded the relay storage to version 17. | #1858, #1859 |
 | **Open in the desktop app** joins through the device's relay account when it has access, and a Linux AppImage registers the link at startup. | #1866, #1863 |
 | Presence icons beside **Shared** jump to a co-writer's beat; Writer shows them in its top bar. | #1846, #1855 |
 | B-roll labels and shot names stay on one line, including older files. Shared tag edits stay undoable beside a deleted card or folded B-roll. The join dialog no longer opens the setup wizard. | #1845, #1816, #1814 |

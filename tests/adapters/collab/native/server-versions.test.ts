@@ -591,7 +591,7 @@ test("the naming switch refuses other scripts' and revoked owners, rechecks a pe
   assert.equal(fromOperator.headers.get("Access-Control-Allow-Origin"), null);
 });
 
-test("a v9 relay upgrades to v17 with naming off, and backup and isolated restore keep the switch", async t => {
+test("a v9 relay upgrades to v18 with naming off, and backup and isolated restore keep the switch", async t => {
   const kit = serverHarness(t);
   const first = kit.launch();
   const { scriptId, owner } = await first.createScriptWithCredentials(randomUUID(), kit.seed());
@@ -614,7 +614,7 @@ test("a v9 relay upgrades to v17 with naming off, and backup and isolated restor
     assert.equal(verifyDatabase(archived), 9);
   }
   using live = new DatabaseSync(path, { readOnly: true });
-  assert.equal(verifyDatabase(live), 17);
+  assert.equal(verifyDatabase(live), 18);
   const policy = "SELECT name, editors_can_name FROM scripts ORDER BY name";
   assert.ok(live.prepare(policy).all().every(row => row.editors_can_name === 0));
   const naming = namingRequests(upgraded, scriptId);
@@ -626,7 +626,7 @@ test("a v9 relay upgrades to v17 with naming off, and backup and isolated restor
   await restoreRelay(archive, target);
   {
     using restoredDb = new DatabaseSync(join(target, DB_NAME));
-    assert.equal(verifyDatabase(restoredDb), 17);
+    assert.equal(verifyDatabase(restoredDb), 18);
     assert.deepEqual(restoredDb.prepare(policy).all(), live.prepare(policy).all());
     using source = new DatabaseSync(join(archive, DB_NAME), { readOnly: true });
     restoredDb.prepare("UPDATE scripts SET editors_can_name = 0 WHERE name = ?").run(scriptId);

@@ -597,7 +597,7 @@ test("backup preserves membership but isolated restore expires pending and appro
   const isolated = join(f.kit.directory, "isolated");
   await restoreRelay(archive, isolated);
   using restored = new DatabaseSync(join(isolated, DB_NAME));
-  assert.equal(verifyDatabase(restored), 17);
+  assert.equal(verifyDatabase(restored), 18);
   assert.equal(restored.prepare("SELECT access_level FROM script_members WHERE script_id = ?").get(scriptId)?.access_level, "editor");
   assert.deepEqual(restored.prepare("SELECT status FROM join_requests WHERE script_id = ?").all(scriptId).map(row => row.status),
     ["expired", "expired"]);
@@ -610,7 +610,7 @@ test("backup preserves membership but isolated restore expires pending and appro
 });
 
 for (const version of [8, 9, 10, 11, 12, 13, 14]) {
-  test(`v${version} upgrades to v17 with link access and no required accounts`, t => {
+  test(`v${version} upgrades to v18 with link access and no required accounts`, t => {
     const kit = serverHarness(t);
     kit.seed();
     kit.provision(NAME);
@@ -627,7 +627,7 @@ for (const version of [8, 9, 10, 11, 12, 13, 14]) {
       assert.equal(verifyDatabase(old), version);
     }
     using current = openWriter(kit.directory, version);
-    assert.equal(verifyDatabase(current), 17);
+    assert.equal(verifyDatabase(current), 18);
     assert.equal(current.prepare("SELECT join_policy FROM scripts WHERE name = ?").get(NAME)?.join_policy, "link");
     for (const table of ["accounts", "script_members", "join_requests"]) {
       assert.equal(current.prepare(`SELECT count(*) AS count FROM ${table}`).get()?.count, 0);

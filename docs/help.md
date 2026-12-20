@@ -288,7 +288,7 @@ Collaboration uses a self-hosted relay — see the
   policy** (Link, Approval, Members only), manage Editor/Viewer Account IDs,
   approve devices, reset link or password, **Claim ownership**, or **Offer
   ownership** (7-day expiry; previous owner becomes Editor; promoted Viewers
-  must reopen).
+  must reopen). Editors can **Copy link** too while online; Viewers can't.
 - *Offline edits:* offline changes sync on reconnect; overlaps open **Review
   changes** (**Put it back** restores your beat as a new beat).
 - *Shared history* (**File ▸ Version history…**): browse relay versions,
