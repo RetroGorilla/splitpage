@@ -148,6 +148,7 @@ try {
     "exit.test.mjs": 'import test from "node:test"; test("fine", () => {}); process.exit(1);\n',
     "exit-inside.test.mjs": 'import test from "node:test"; test("exits", () => { process.exit(1); });\n',
     "throw.test.mjs": 'import test from "node:test"; test("throws", () => { null.x; });\n',
+    "opaque.test.mjs": hooks + 'test("opaque", () => { throw Object.create(null); }); test("later", () => { assert.equal(1, 2); });\n',
     "loop.test.mjs": 'import test from "node:test"; test("spins", () => { for (;;) {} });\n',
     "empty.test.mjs": "export {};\n",
     "before.test.mjs": hooks + 'before(() => { assert.equal(1, 2); }); test("body", () => {});\n',
@@ -180,6 +181,7 @@ try {
   await expect("process.exit(1) at load is inconclusive", ["exit.test.mjs"], "inconclusive", "failed outside its tests");
   await expect("process.exit(1) inside a test is inconclusive", ["exit-inside.test.mjs"], "inconclusive", "failed outside its tests");
   await expect("an error that is not an assertion is inconclusive", ["throw.test.mjs"], "inconclusive", "TypeError");
+  await expect("a cause without a string conversion preserves later assertions", ["opaque.test.mjs"], "caught", "later");
   await expect("an endless loop is inconclusive by timeout", ["loop.test.mjs"], "inconclusive", "timeout", 5000);
   await expect("a file without tests is inconclusive", ["empty.test.mjs"], "inconclusive", "no chosen test ran");
   await expect("an assertion beside a crash in another file is still caught", ["syntax.test.mjs", "assert.test.mjs"], "caught", '"asserts"');

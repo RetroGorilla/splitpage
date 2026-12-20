@@ -102,6 +102,7 @@ export function formatTable(results) {
 
 const CHILD = `
 import { run } from "node:test";
+import { inspect } from "node:util";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { basename, relative, resolve } from "node:path";
@@ -120,7 +121,7 @@ const record = (event) => {
     skip: marked(data.skip), todo: marked(data.todo),
     failureType: error?.failureType ?? null, assertion: cause !== null && typeof cause === "object" && cause.code === "ERR_ASSERTION",
     fileLevel: !named && data.nesting === 0 && file !== null && (name === basename(file) || name.replace(/\\\\/g, "/") === file || resolve(name) === resolve(file)),
-    cause: named ? cause.name + ": " + String(cause.message).split("\\n")[0].slice(0, 200) : cause === undefined ? null : String(cause).slice(0, 200)
+    cause: named ? cause.name + ": " + String(cause.message).split("\\n")[0].slice(0, 200) : cause === undefined ? null : inspect(cause, { depth: 1 }).slice(0, 200)
   }) + "\\n");
 };
 const lane = async () => {

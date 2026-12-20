@@ -478,13 +478,13 @@
       "replace": "  if (\"name\" in owner) return \"\";"
     },
     {
-      "label": "rule 152: the shared picture toast offers an Undo that reads the standalone owner",
+      "label": "rule 152: a shared picture toast offers an inert Undo",
       "tests": [
         "src/test/shared-native-record-guards-app.test.mjs"
       ],
       "file": "src/bootstrap/wiring/native-shared-records.ts",
-      "find": "      if (done) notices.show(done, \"ok\");",
-      "replace": "      if (done) notices.showAction(done, \"ok\", \"Undo\", () => {});"
+      "find": "if (message && entry !== null) offerGalleryUndo(message, entry);",
+      "replace": "if (message && entry !== null) notices.showAction(message, \"ok\", \"Undo\", () => {});"
     },
     {
       "label": "the comment wiring passes no shared port",
@@ -636,8 +636,8 @@
         "src/test/shared-native-record-drafts-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "    for (const el of boxes) el.value = el.defaultValue;\n",
-      "replace": "\n"
+      "find": "      el.value = el.defaultValue;\n    }\n    draw(); showTagOrphans(rootIds); return;",
+      "replace": "    }\n    draw(); showTagOrphans(rootIds); return;"
     },
     {
       "label": "the b-roll panel keeps drafts across a document or session lifetime",
@@ -654,8 +654,8 @@
         "src/test/shared-native-record-drafts-app.test.mjs"
       ],
       "file": "src/features/broll/panel.ts",
-      "find": "  if (!same) typed().clear();\n  return same;\n}",
-      "replace": "  return same;\n}"
+      "find": "    typed().clear();\n    renameDrafts.clear();",
+      "replace": "    renameDrafts.clear();"
     },
     {
       "label": "a hidden draft is dropped when its editor closes",
@@ -678,8 +678,8 @@
     {
       "label": "a draft is keyed by the tag's name",
       "file": "src/features/tags/panels.ts",
-      "find": "  const record = item.id ?? \"\";\n  if (!resubmit && sharedRegistryLife() && typed().draft(\"tag-notes-input\", record) !== null) {",
-      "replace": "  const record = item.key;\n  if (!resubmit && sharedRegistryLife() && typed().draft(\"tag-notes-input\", record) !== null) {",
+      "find": "  const record = targetRecord(key, target);\n  if (!resubmit && sharedRegistryLife() && typed().draft(\"tag-notes-input\", record) !== null) {",
+      "replace": "  const record = key;\n  if (!resubmit && sharedRegistryLife() && typed().draft(\"tag-notes-input\", record) !== null) {",
       "tests": [
         "src/test/shared-native-record-drafts-mapped-app.test.mjs"
       ]
@@ -696,8 +696,8 @@
     {
       "label": "rename mode is left before the outcome",
       "file": "src/features/broll/panel.ts",
-      "find": "  if (!isHeld(wrote)) renamingId = null;\n  renderBrollViews();",
-      "replace": "  renamingId = null;\n  renderBrollViews();",
+      "find": "else if (!isHeld(wrote)) renameTarget = null;",
+      "replace": "else renameTarget = null;",
       "tests": [
         "src/test/shared-native-record-drafts-mapped-app.test.mjs"
       ]

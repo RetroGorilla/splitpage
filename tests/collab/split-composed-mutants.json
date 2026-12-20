@@ -10,8 +10,8 @@
     {
       "label": "C7 leave never resumes standalone render tracking",
       "file": "src/bootstrap/wiring/undo.ts",
-      "find": "if (sharedRoute === route) sharedRoute = null;",
-      "replace": "void route;",
+      "find": "if (at !== -1) routes.splice(at, 1);",
+      "replace": "void at;",
       "tests": ["src/test/shared-native-handoff-app.test.mjs"]
     },
     {
@@ -38,15 +38,15 @@
     {
       "label": "C7 prevented input reaches standalone row handlers",
       "file": "src/features/rows/editor.ts",
-      "find": "if (open && !e.defaultPrevented) ports.input(e);",
-      "replace": "if (open) ports.input(e);",
+      "find": "if (!open || e.defaultPrevented) return;\n    const input = e as InputEvent;",
+      "replace": "if (!open) return;\n    const input = e as InputEvent;",
       "tests": ["tests/features/rows/editor.test.ts"]
     },
     {
       "label": "C7 prevented keydown reaches standalone row handlers",
       "file": "src/features/rows/editor.ts",
-      "find": "if (open && !e.defaultPrevented) ports.keydown(e as KeyboardEvent);",
-      "replace": "if (open) ports.keydown(e as KeyboardEvent);",
+      "find": "if (!open || e.defaultPrevented) return;\n    const key = e as KeyboardEvent;",
+      "replace": "if (!open) return;\n    const key = e as KeyboardEvent;",
       "tests": ["tests/features/rows/editor.test.ts"]
     }
   ]
