@@ -14,5 +14,8 @@ const USED_UP: Readonly<Record<UndoDirection, string>> = Object.freeze({
 // is silent, as before.
 export function sharedUndoNotice(outcome: SharedUndoOutcome, direction: UndoDirection): string | null {
   if (outcome.ok) return outcome.effective && !("passedUsedUp" in outcome && outcome.passedUsedUp) ? null : USED_UP[direction];
-  return "skipped" in outcome && outcome.skipped ? SKIPPED[direction] : null;
+  if (!("skipped" in outcome && outcome.skipped)) return null;
+  return outcome.reason === "peer-modified"
+    ? (direction === "undo" ? "Undo" : "Redo") + " skipped because a co-writer edited the copied beat."
+    : SKIPPED[direction];
 }

@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import { test } from "node:test";
 import { rows, checkCaret } from "./_undo-caret-parity.mjs";
 

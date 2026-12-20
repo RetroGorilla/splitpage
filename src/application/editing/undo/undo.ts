@@ -53,6 +53,7 @@ export interface Undo {
   readonly foldIntoEdit: (entry: UndoEntry | null | undefined, touches: (step: Step) => boolean, change: (draft: UndoState) => boolean) => boolean;
   readonly amendRows: (fix: RowsFix) => AmendOutcome;
   readonly hold: () => () => void;
+  readonly isHeld: () => boolean;
   readonly breakCoalescing: () => void;
   readonly sizes: () => { undo: number; redo: number };
   readonly last: () => UndoEntry | null;
@@ -165,7 +166,7 @@ export function createUndo(ports: UndoPorts): Undo {
     queuedSelection = selection;
     flushQueued = true;
     if (selection) { flush(); return; }
-    void Promise.resolve().then(flush);
+    void Promise.resolve().then(function () { if (flushQueued) flush(); });
   }
 
   function noteRemote(next: UndoState | null | undefined): void {
@@ -207,10 +208,7 @@ export function createUndo(ports: UndoPorts): Undo {
         if (p.refused !== undefined) return { refused: p.refused };
         return {
           changes: p.changes,
-          apply: function (live) {
-            p.write();
-            stamp(asState(live), p.steps);
-          },
+          apply: function () { p.write(); },
           settle: function () {
             const next = clone(state);
             seen.result = p.finish();
@@ -273,7 +271,7 @@ export function createUndo(ports: UndoPorts): Undo {
         const planned = planSteps(runs, state, steps);
         if (!planned.ok) return { refused: planned.reason };
         return {
-          changes: replayChanges(runs, steps, planned),
+          changes: replayChanges(runs, steps, planned, { stamp: replays.stamps !== null }),
           apply: function (live) {
             writePlanned(asState(live), planned);
             stamp(asState(live), steps);
@@ -372,6 +370,7 @@ export function createUndo(ports: UndoPorts): Undo {
     foldIntoEdit: foldIntoEdit,
     amendRows: amendRows,
     hold: hold,
+    isHeld,
     breakCoalescing: function () {
       flush();
       history.breakCoalescing();

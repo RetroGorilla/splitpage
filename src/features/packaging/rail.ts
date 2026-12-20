@@ -1,19 +1,13 @@
-import { TITLE_MAX } from "../../core/document/packaging.ts";
-import type { PackagingPair, PackagingTitle } from "../../core/document/packaging.ts";
+import type { Packaging, PackagingPair, PackagingTitle } from "../../core/document/packaging.ts";
 import { formatDuration } from "../../core/production/timing.ts";
-import { element, icon, iconButton, keepFieldFocus, pairLabel, reconcile, targetIndex } from "./parts.ts";
+import { element, icon, iconButton, pairLabel, reconcile } from "./parts.ts";
 import type { PackagingContext } from "./parts.ts";
 
 export interface PackagingRail {
   readonly root: HTMLElement;
   readonly render: () => void;
+  readonly redrawAll: () => void;
   readonly dispose: () => void;
-}
-
-const LONG_TITLE = 70;
-
-function length(text: string): number {
-  return Array.from(text).length;
 }
 
 function pick<T>(list: readonly T[], not: T | null): T | null {
@@ -75,73 +69,31 @@ export function createPackagingRail(ctx: PackagingContext): PackagingRail {
   stageActions.append(keep, shuffle);
   stage.append(stageHead, feed, stageActions);
 
-  const titles = element(document, "section", "pk-titles-section");
-  const titlesHead = element(document, "div", "pk-head");
-  const titleCount = element(document, "span", "pk-count");
-  titlesHead.append(element(document, "h2", "", "Titles"), titleCount);
-  const titleAdd = element(document, "div", "pk-title-add");
-  const titleInput = element(document, "input", "pk-title-input");
-  titleInput.type = "text";
-  titleInput.maxLength = TITLE_MAX;
-  titleInput.placeholder = "Write a title and press Enter";
-  titleInput.setAttribute("aria-label", "New title");
-  titleInput.dataset.input = "new-title";
-  const titleAddButton = element(document, "button", "btn pk-title-add-btn");
-  titleAddButton.type = "button";
-  titleAddButton.append(icon(document, "i-plus"), document.createTextNode("Add"));
-  titleAdd.append(titleInput, titleAddButton);
-  const titleList = element(document, "ul", "pk-title-list");
-  titles.append(titlesHead, titleAdd, titleList);
-
   const pairs = element(document, "section", "pk-pairs-section");
   const pairsHead = element(document, "div", "pk-head");
   const pairCount = element(document, "span", "pk-count");
-  pairsHead.append(element(document, "h2", "", "Kept pairs"), pairCount);
+  const pairFilter = element(document, "div", "pk-feed-toggle pk-pair-filter");
+  pairFilter.setAttribute("role", "group");
+  pairFilter.setAttribute("aria-label", "Show pairs");
+  const showAll = element(document, "button", "", "All");
+  showAll.type = "button";
+  showAll.dataset.filter = "all";
+  const showReady = element(document, "button");
+  showReady.type = "button";
+  showReady.dataset.filter = "ready";
+  pairFilter.append(showAll, showReady);
+  const copyReady = iconButton(document, "copy-ready", "i-copy", "Copy the pairs ready for approval");
+  pairsHead.append(element(document, "h2", "", "Kept pairs"), pairCount, element(document, "span", "pk-spacer"), pairFilter, copyReady);
   const pairList = element(document, "ul", "pk-pairs");
   pairs.append(pairsHead, pairList);
-  root.append(stage, titles, pairs);
+  root.append(stage, pairs);
 
   let theme = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+  let readyOnly = false;
   let listed: unknown = null;
 
   function titleOf(id: string | null): PackagingTitle | null {
     return ctx.packaging()?.titles.find(function (t) { return t.id === id; }) ?? null;
-  }
-
-  function charsOf(row: Element, text: string): void {
-    const chars = row.querySelector(".pk-chars");
-    if (!chars) return;
-    const n = length(text);
-    chars.textContent = String(n);
-    chars.classList.toggle("is-long", n > LONG_TITLE);
-    chars.setAttribute("title", n > LONG_TITLE ? "Long titles get cut off in feeds" : "Characters, out of " + TITLE_MAX);
-  }
-
-  function makeTitleRow(title: PackagingTitle): HTMLElement {
-    const row = element(document, "li", "pk-title");
-    row.dataset.id = title.id;
-    row.draggable = true;
-    const text = element(document, "textarea", "pk-title-text");
-    text.rows = 1;
-    text.maxLength = TITLE_MAX;
-    text.dataset.input = "title";
-    text.spellcheck = true;
-    row.append(icon(document, "i-grip", "pk-icon pk-grip"), element(document, "span", "pk-title-num"), text,
-      element(document, "span", "pk-chars"), iconButton(document, "remove", "i-trash", "", "pk-icon-btn is-danger"));
-    return row;
-  }
-
-  function fillTitleRow(row: HTMLElement, title: PackagingTitle, index: number, selected: boolean): void {
-    const n = String(index + 1);
-    row.classList.toggle("is-selected", selected);
-    const number = row.querySelector(".pk-title-num");
-    if (number) number.textContent = n;
-    const text = row.querySelector<HTMLTextAreaElement>(".pk-title-text");
-    if (text) { text.value = title.text; text.setAttribute("aria-label", "Title " + n); }
-    const remove = row.querySelector('[data-act="remove"]');
-    remove?.setAttribute("aria-label", "Remove title " + n);
-    remove?.setAttribute("title", "Remove title " + n);
-    charsOf(row, title.text);
   }
 
   function makePairRow(pair: PackagingPair): HTMLElement {
@@ -150,21 +102,57 @@ export function createPackagingRail(ctx: PackagingContext): PackagingRail {
     const load = element(document, "button", "pk-pair-load");
     load.type = "button";
     load.title = "Show this pair in the preview";
-    load.append(element(document, "span", "pk-pair-id"), element(document, "span", "pk-pair-title"));
-    row.append(load, iconButton(document, "remove", "i-close", ""));
+    const thumb = element(document, "img", "pk-pair-thumb");
+    thumb.alt = "";
+    load.append(thumb, element(document, "span", "pk-pair-id"), element(document, "span", "pk-pair-title"));
+    row.append(load, iconButton(document, "ready", "i-check-circle", ""), iconButton(document, "remove", "i-close", ""));
     return row;
   }
 
-  function fillPairRow(row: HTMLElement, label: string, text: string): void {
+  function fillPairRow(row: HTMLElement, pair: PackagingPair, label: string, text: string, url: string | null): void {
     const id = row.querySelector(".pk-pair-id"), title = row.querySelector(".pk-pair-title");
+    const img = row.querySelector<HTMLImageElement>(".pk-pair-thumb");
     if (id) id.textContent = label;
     if (title) title.textContent = text;
+    if (img) {
+      if (url) { if (img.getAttribute("src") !== url) img.src = url; }
+      else img.removeAttribute("src");
+      img.hidden = !url;
+    }
+    row.classList.toggle("is-ready", !!pair.ready);
+    const ready = row.querySelector('[data-act="ready"]');
+    const readyText = pair.ready ? "Pair " + label + " is ready for approval" : "Mark pair " + label + " ready for approval";
+    ready?.setAttribute("aria-pressed", pair.ready ? "true" : "false");
+    ready?.setAttribute("aria-label", readyText);
+    ready?.setAttribute("title", readyText);
     const remove = row.querySelector('[data-act="remove"]');
     remove?.setAttribute("aria-label", "Remove pair " + label);
     remove?.setAttribute("title", "Remove pair " + label);
   }
 
   const noPairs = element(document, "li", "pk-empty", "Keep a pair you like to compare it later.");
+  const noReady = element(document, "li", "pk-empty", "No pairs are ready for approval yet. Tick a kept pair to mark it.");
+
+  function readyList(packaging: Packaging): string {
+    return packaging.pairs.filter(function (p) { return p.ready; }).map(function (p) {
+      const thumb = packaging.thumbnails.find(function (t) { return t.id === p.thumb; });
+      const parts = [pairLabel(packaging, p.thumb, p.title), titleOf(p.title)?.text ?? ""];
+      if (thumb && thumb.name) parts.push("Thumbnail: " + thumb.name);
+      return parts.join(" | ");
+    }).join("\n");
+  }
+
+  function copyReadyList(): void {
+    const packaging = ctx.packaging();
+    const text = packaging ? readyList(packaging) : "";
+    if (!text) return;
+    const count = text.split("\n").length;
+    const failed = function (): void { ctx.ports.notices.show("Could not reach the clipboard.", "warn"); };
+    ctx.ports.clipboard.copyText(text).then(function (copied) {
+      if (!copied) { failed(); return; }
+      ctx.ports.notices.show("Copied " + count + (count === 1 ? " pair" : " pairs") + " ready for approval.");
+    }, failed);
+  }
 
   function render(): void {
     const packaging = ctx.packaging();
@@ -195,47 +183,23 @@ export function createPackagingRail(ctx: PackagingContext): PackagingRail {
     if (keep.textContent !== keepText) keep.replaceChildren(icon(document, kept ? "i-check" : "i-plus"), document.createTextNode(keepText));
     keep.disabled = kept || !thumb || !title;
     shuffle.disabled = !packaging || (thumbs.length < 2 && packaging.titles.length < 2);
-    if (listed === packaging && listed) {
-      titleList.querySelectorAll<HTMLElement>(".pk-title").forEach(function (row) {
-        row.classList.toggle("is-selected", !!title && row.dataset.id === title.id);
-      });
-      return;
-    }
+    if (listed === packaging && listed) return;
     listed = packaging;
-    const titleItems = packaging ? packaging.titles : [];
-    titleCount.textContent = titleItems.length ? String(titleItems.length) : "";
-    keepFieldFocus(titleList, function () {
-      reconcile(titleList, titleItems, makeTitleRow, function (row, t, i) { fillTitleRow(row, t, i, !!title && t.id === title.id); });
-    });
-    const pairItems = packaging ? packaging.pairs : [];
-    pairCount.textContent = pairItems.length ? String(pairItems.length) : "";
+    const allPairs = packaging ? packaging.pairs : [];
+    const readyCount = allPairs.filter(function (p) { return p.ready; }).length;
+    const pairItems = readyOnly ? allPairs.filter(function (p) { return p.ready; }) : allPairs;
+    pairCount.textContent = allPairs.length ? String(allPairs.length) : "";
+    showAll.setAttribute("aria-pressed", readyOnly ? "false" : "true");
+    showReady.setAttribute("aria-pressed", readyOnly ? "true" : "false");
+    showReady.textContent = readyCount ? "Ready for approval " + readyCount : "Ready for approval";
+    copyReady.disabled = !readyCount;
+    const urlOf = function (id: string): string | null {
+      const t = thumbs.find(function (x) { return x.id === id; });
+      return t ? ctx.ports.pictures.urlFor(t.imageRef.sha256) : null;
+    };
     reconcile(pairList, pairItems, makePairRow, function (row, p) {
-      fillPairRow(row, packaging ? pairLabel(packaging, p.thumb, p.title) : "", titleOf(p.title)?.text ?? "");
-    }, pairItems.length ? [] : [noPairs]);
-  }
-
-  function addTitle(): void {
-    const text = titleInput.value.trim();
-    if (!text) return;
-    if (!ctx.ports.writers.addTitle(text)) return;
-    titleInput.value = "";
-    const list = ctx.packaging()?.titles ?? [];
-    const added = list[list.length - 1];
-    if (added) ctx.select({ title: added.id });
-  }
-
-  function commitTitle(field: HTMLTextAreaElement): void {
-    const id = field.closest<HTMLElement>(".pk-title")?.dataset.id ?? null;
-    const stored = titleOf(id);
-    if (!stored || !id) return;
-    const text = field.value.trim();
-    if (!text) {
-      field.value = stored.text;
-      const row = field.closest(".pk-title");
-      if (row) charsOf(row, stored.text);
-      return;
-    }
-    if (text !== stored.text) ctx.ports.writers.editTitle(id, text);
+      fillPairRow(row, p, packaging ? pairLabel(packaging, p.thumb, p.title) : "", titleOf(p.title)?.text ?? "", urlOf(p.thumb));
+    }, pairItems.length ? [] : [readyOnly && allPairs.length ? noReady : noPairs]);
   }
 
   function onClick(event: MouseEvent): void {
@@ -245,6 +209,17 @@ export function createPackagingRail(ctx: PackagingContext): PackagingRail {
     if (themeButton && feedToggle.contains(themeButton)) {
       theme = themeButton.dataset.feed === "dark" ? "dark" : "light";
       render();
+      return;
+    }
+    const filterButton = target.closest<HTMLElement>("[data-filter]");
+    if (filterButton && pairFilter.contains(filterButton)) {
+      readyOnly = filterButton.dataset.filter === "ready";
+      listed = null;
+      render();
+      return;
+    }
+    if (target.closest('[data-act="copy-ready"]')) {
+      copyReadyList();
       return;
     }
     if (target.closest(".pk-keep")) {
@@ -261,115 +236,23 @@ export function createPackagingRail(ctx: PackagingContext): PackagingRail {
       ctx.select({ thumb, title });
       return;
     }
-    if (target.closest(".pk-title-add-btn")) { addTitle(); return; }
-    const titleRowEl = target.closest<HTMLElement>(".pk-title");
-    if (titleRowEl?.dataset.id) {
-      if (target.closest('[data-act="remove"]')) ctx.ports.writers.removeTitle(titleRowEl.dataset.id);
-      else if (!target.closest(".pk-title-text")) ctx.select({ title: titleRowEl.dataset.id });
-      return;
-    }
     const pair = target.closest<HTMLElement>(".pk-pair");
     const kept = pair?.dataset.id ? ctx.packaging()?.pairs.find(function (p) { return p.id === pair.dataset.id; }) : undefined;
     if (!kept) return;
     if (target.closest('[data-act="remove"]')) ctx.ports.writers.removePair(kept.id);
+    else if (target.closest('[data-act="ready"]')) ctx.ports.writers.setPairReady(kept.id, !kept.ready);
     else ctx.select({ thumb: kept.thumb, title: kept.title });
   }
 
-  function onFocusIn(event: FocusEvent): void {
-    const id = event.target instanceof window.Element && event.target.matches(".pk-title-text") ? event.target.closest<HTMLElement>(".pk-title")?.dataset.id : undefined;
-    if (id && id !== ctx.selected().title) ctx.select({ title: id });
-  }
-
-  function onInput(event: Event): void {
-    const field = event.target instanceof window.HTMLTextAreaElement && event.target.matches(".pk-title-text") ? event.target : null;
-    const row = field?.closest(".pk-title");
-    if (field && row) charsOf(row, field.value);
-  }
-
-  function onFocusOut(event: FocusEvent): void {
-    if (event.target instanceof window.HTMLTextAreaElement && event.target.matches(".pk-title-text")) commitTitle(event.target);
-  }
-
-  function onKeyDown(event: KeyboardEvent): void {
-    if (event.isComposing) return;
-    const target = event.target;
-    if (target === titleInput && event.key === "Enter") {
-      event.preventDefault();
-      addTitle();
-      return;
-    }
-    if (!(target instanceof window.HTMLTextAreaElement) || !target.matches(".pk-title-text")) return;
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      commitTitle(target);
-      const active = document.activeElement;
-      if (active instanceof window.HTMLElement && active.matches(".pk-title-text")) active.blur();
-    } else if (event.key === "Escape") {
-      const stored = titleOf(target.closest<HTMLElement>(".pk-title")?.dataset.id ?? null);
-      if (stored) target.value = stored.text;
-      target.blur();
-    }
-  }
-
-  function onDragStart(event: DragEvent): void {
-    const target = event.target instanceof window.Element ? event.target : null;
-    if (!target || target.matches(".pk-title-text")) return;
-    const row = target.closest<HTMLElement>(".pk-title");
-    if (!row?.dataset.id) return;
-    ctx.setDrag({ kind: "title", id: row.dataset.id });
-    if (event.dataTransfer) {
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", "title");
-    }
-    row.classList.add("is-dragging");
-  }
-
-  function clearMarks(): void {
-    titleList.querySelectorAll(".is-drop-target, .is-dragging").forEach(function (el) { el.classList.remove("is-drop-target", "is-dragging"); });
-  }
-
-  function onDragOver(event: DragEvent): void {
-    const drag = ctx.drag();
-    if (!drag || drag.kind !== "title") return;
-    event.preventDefault();
-    const over = event.target instanceof window.Element ? event.target.closest<HTMLElement>(".pk-title") : null;
-    titleList.querySelectorAll(".is-drop-target").forEach(function (el) { el.classList.remove("is-drop-target"); });
-    if (over && over.dataset.id !== drag.id) over.classList.add("is-drop-target");
-  }
-
-  function onDrop(event: DragEvent): void {
-    const drag = ctx.drag();
-    if (!drag || drag.kind !== "title") return;
-    event.preventDefault();
-    ctx.setDrag(null);
-    clearMarks();
-    const over = event.target instanceof window.Element ? event.target.closest<HTMLElement>(".pk-title") : null;
-    const ids = (ctx.packaging()?.titles ?? []).map(function (t) { return t.id; });
-    const to = targetIndex(ids, drag.id, over?.dataset.id ?? null);
-    if (to >= 0) ctx.ports.writers.moveTitle(drag.id, to);
-  }
-
-  function onDragEnd(): void {
-    ctx.setDrag(null);
-    clearMarks();
-  }
-
   const listeners: [EventTarget, string, EventListener][] = [
-    [root, "click", onClick as EventListener],
-    [root, "focusin", onFocusIn as EventListener],
-    [root, "input", onInput],
-    [root, "focusout", onFocusOut as EventListener],
-    [root, "keydown", onKeyDown as EventListener],
-    [titleList, "dragstart", onDragStart as EventListener],
-    [titleList, "dragover", onDragOver as EventListener],
-    [titleList, "drop", onDrop as EventListener],
-    [titleList, "dragend", onDragEnd]
+    [root, "click", onClick as EventListener]
   ];
   listeners.forEach(function ([target, type, listener]) { target.addEventListener(type, listener); });
 
   return {
     root,
     render,
+    redrawAll: function () { listed = null; render(); },
     dispose: function () {
       listeners.forEach(function ([target, type, listener]) { target.removeEventListener(type, listener); });
       root.remove();

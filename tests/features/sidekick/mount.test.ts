@@ -55,6 +55,10 @@ test("a row drills into the inspector, the steppers move within its section and 
   s.mounted.openBeat();
   const row = s.body().querySelector<HTMLElement>('.sk-row[data-section="broll"][data-item="s1"]');
   assert.ok(row);
+  row.focus();
+  s.h.fire(row, "mousedown");
+  s.mounted.render();
+  assert.equal(s.h.document.activeElement, row);
   s.h.fire(row, "click");
   assert.ok(s.body().querySelector(".sk-inspector"));
   assert.equal(s.body().querySelector(".sk-insp-pos")?.textContent, "1/2");

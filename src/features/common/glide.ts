@@ -3,11 +3,13 @@ export interface GlideMotion {
   readonly shift: number;
   readonly from: number;
   readonly duration: number;
+  readonly delay?: number;
   readonly reducedFrom: number;
   readonly reducedDuration: number;
 }
 
 export const GLIDE_EASING = "cubic-bezier(0.16, 1, 0.3, 1)";
+export const FLOW_STAGE_ID = "flow-stage";
 
 export function prefersReducedMotion(window: Window): boolean {
   try {
@@ -37,7 +39,8 @@ export function glideIn(window: Window, target: Element | null | undefined, moti
   }
   const animation = target.animate([from, to], {
     duration: reduced ? motion.reducedDuration : motion.duration,
-    easing: reduced ? "ease-out" : GLIDE_EASING
+    easing: reduced ? "ease-out" : GLIDE_EASING,
+    ...(motion.delay && !reduced ? { delay: motion.delay, fill: "backwards" as const } : {})
   });
   animation.id = motion.id;
   return animation;

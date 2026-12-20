@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -476,4 +477,40 @@ test("Writer headers paste through focused and selected Split routes as one undo
     undoOwner().redo();
     assert.equal(JSON.stringify(currentDocument()), after);
   }
+});
+
+test("selected beats move with Alt+Up/Down and drag-and-drop for contiguous and non-contiguous selections", async () => {
+  await open();
+  ctrlClickBeat("r1");
+  ctrlClickBeat("r3");
+  assert.deepEqual(window.__sceneSelectTest.ids(), ["r1", "r3"]);
+  const before = JSON.stringify(currentDocument());
+
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true }));
+  assert.deepEqual(currentDocument().rows.map(r => r.id), ["r2", "r1", "r3"]);
+  assert.deepEqual(window.__sceneSelectTest.ids(), ["r1", "r3"]);
+
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true, cancelable: true }));
+  assert.deepEqual(currentDocument().rows.map(r => r.id), ["r1", "r3", "r2"]);
+  assert.deepEqual(window.__sceneSelectTest.ids(), ["r1", "r3"]);
+
+  undo();
+  assert.deepEqual(currentDocument().rows.map(r => r.id), ["r2", "r1", "r3"]);
+  undo();
+  assert.equal(JSON.stringify(currentDocument()), before);
+
+  const grip = document.querySelector('#rows .row[data-id="r1"] [data-action="drag-grip"]');
+  grip.dispatchEvent(new window.MouseEvent("mousedown", { button: 0, bubbles: true, cancelable: true }));
+  assert.deepEqual(window.__sceneSelectTest.ids(), ["r1", "r3"]);
+  const row1 = document.querySelector('#rows .row[data-id="r1"]');
+  const row2 = document.querySelector('#rows .row[data-id="r2"]');
+  const dragStart = new window.Event("dragstart", { bubbles: true, cancelable: true });
+  row1.dispatchEvent(dragStart);
+  assert.equal(document.querySelector('#rows .row[data-id="r3"]').classList.contains("is-dragging"), true);
+  row2.classList.add("drop-after");
+  row2.dispatchEvent(new window.Event("drop", { bubbles: true, cancelable: true }));
+  assert.deepEqual(currentDocument().rows.map(r => r.id), ["r2", "r1", "r3"]);
+  assert.deepEqual(window.__sceneSelectTest.ids(), ["r1", "r3"]);
+  undo();
+  assert.equal(JSON.stringify(currentDocument()), before);
 });

@@ -58,6 +58,11 @@ expect U.sizes().undo === depth + 1
 key ctrl KeyZ
 expect words() === 'Alpha one|Bravo two|Charlie|Delta' && F.state().rows[2].paragraphStart === true
 expect W.check().length === 0
+eval at('a',9)
+key ctrl Delete
+expect words() === 'Alpha one|two|Charlie|Delta' && F.state().rows.map(r=>r.id).join() === 'a,b,c,d'
+key ctrl KeyZ
+expect words() === 'Alpha one|Bravo two|Charlie|Delta' && W.selection().head.rowId === 'a' && W.selection().head.offset === 9
 eval at('d',0); U.flush(); window.depth=U.sizes().undo
 key Backspace
 expect W.selection().head.kind === 'heading' && W.selection().head.sceneId === 'scene' && W.selection().head.offset === 10
@@ -96,3 +101,17 @@ eval window.count=F.state().rows.length
 key Enter
 expect F.state().rows.length === count && F.state().rows[count-1].paragraphStart === true
 expect W.check().length === 0
+
+eval F.openFile(new File([JSON.stringify({schema:2,title:'Grapheme boundary',paragraphsDecided:true,rows:[{id:'a',audioText:'A&#128640;',visualText:'First'},{id:'b',audioText:'&#128640;B',visualText:'Second'}],comments:[]})],'edge.splitpage'))
+wait F.state().title === 'Grapheme boundary'
+eval if(!W.on())document.getElementById('btn-write').click()
+wait W.on()
+eval at('b',0)
+key Backspace
+expect words() === 'A|' + String.fromCodePoint(128640) + 'B'
+key ctrl KeyZ
+expect words() === 'A' + String.fromCodePoint(128640) + '|' + String.fromCodePoint(128640) + 'B'
+eval at('a',3)
+key Delete
+expect words() === 'A' + String.fromCodePoint(128640) + '|B'
+expect F.state().rows.map(r=>r.visualText).join() === 'First,Second' && W.check().length === 0

@@ -1,4 +1,6 @@
-open
+# The fallback editor writes every composition step into the script. The current
+# editor holds a composition until it is committed; its section is at the end.
+open /index.html?solo-format4=0
 wait document.querySelectorAll('#rows .row').length > 0
 eval (function(){ window.F = window.__splitpageFormats; window.U = window.__undoTest; window.R = window.__renderTest; var doc = {"schema": 2, "title": "IME", "rows": [{"id": "r1", "visualText": "Wide", "audioText": "Hello", "status": "todo"}, {"id": "r2", "visualText": "Close", "audioText": "Two words.", "status": "todo"}, {"id": "r3", "visualText": "", "audioText": "Third.", "status": "todo"}], "comments": []}; return F.openFile(new File([JSON.stringify(doc)], 'ime.splitpage', {lastModified: Date.now()}), null); })()
 wait document.querySelector('#rows .row[data-id="r3"]') && F.state().title === 'IME'
@@ -179,3 +181,115 @@ eval U.flush()
 expect U.sizes().undo - window.__u0 === 0
 eval (function(){ U.flush(); var n = F.state().rows.length; var el = __cell('r3', '#writer-doc'); el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' })); var ev = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true, keyCode: 229, bubbles: true, cancelable: true }); el.dispatchEvent(ev); el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' })); window.__wsplitWhileComposing = F.state().rows.length - n; return true; })()
 expect window.__wsplitWhileComposing === 0
+
+# --- the current editor (Format 4) ----------------------------------------------
+# Composed text shows in the cell at once and reaches the script in one step when
+# it is committed. A cancelled composition leaves the script and its undo alone.
+# The page above has unsaved changes, and its leave prompt would hold the navigation,
+# so a saved file is opened over them first.
+eval F.openFile(new File([JSON.stringify({schema: 2, title: 'Clean', rows: [{id: 'c1', visualText: '', audioText: 'x', status: 'todo'}], comments: []})], 'clean.splitpage', {lastModified: Date.now()}), null)
+wait F.state().title === 'Clean'
+goto /index.html
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; window.U = window.__undoTest; window.R = window.__renderTest; var doc = {"schema": 2, "title": "IME", "rows": [{"id": "r1", "visualText": "Wide", "audioText": "Hello", "status": "todo"}, {"id": "r2", "visualText": "Close", "audioText": "Two words.", "status": "todo"}, {"id": "r3", "visualText": "", "audioText": "Third.", "status": "todo"}], "comments": []}; return F.openFile(new File([JSON.stringify(doc)], 'ime.splitpage', {lastModified: Date.now()}), null); })()
+wait document.querySelector('#rows .row[data-id="r3"]') && F.state().title === 'IME'
+eval (function(){ window.__cell = function(id, root){ return document.querySelector((root || '#rows') + (root === '#writer-doc' ? ' .wr-beat' : ' .cell-editable') + '[data-id="' + id + '"][data-field="audioText"]'); }; window.__live = function(id){ return F.state().rows.filter(function(r){ return r.id === id; })[0]; }; window.__ev = []; window.__watch = function(root){ ['keydown','compositionstart','compositionupdate','compositionend','beforeinput','input'].forEach(function(t){ document.querySelector(root).addEventListener(t, function(e){ window.__ev.push(t + (e.inputType ? ':' + e.inputType : '') + (e.isComposing ? ':composing' : '')); }, true); }); return true; }; window.__arm = function(id, root){ U.flush(); window.__ev = []; window.__u0 = U.sizes().undo; R.reset(); window.__node = window.__cell(id, root).firstChild; window.__el = window.__cell(id, root); return true; }; window.__same = function(id, root){ return window.__cell(id, root) === window.__el && window.__node.isConnected && window.__el.firstChild === window.__node; }; window.__caret = function(el){ var s = getSelection(); if (!s.rangeCount || !el.contains(s.anchorNode)) return -1; var r = document.createRange(); r.selectNodeContents(el); r.setEnd(s.anchorNode, s.anchorOffset); return r.toString().replace(/​/g, '').length; }; return __watch('#rows'); })()
+
+caret #rows .cell-editable[data-id="r1"][data-field="audioText"]
+eval __arm('r1')
+ime set か
+expect __cell('r1').textContent === 'Helloか' && __live('r1').audioText === 'Hello'
+ime set かな
+expect __cell('r1').textContent === 'Helloかな' && __live('r1').audioText === 'Hello'
+expect __same('r1') && __caret(__cell('r1')) === 7
+expect R.counts().cellsPainted === 0 && R.counts().render === 0
+eval R.render()
+expect __same('r1') && document.activeElement === __cell('r1') && __cell('r1').textContent === 'Helloかな'
+ime commit かな
+expect __live('r1').audioText === 'Helloかな' && __cell('r1').textContent === 'Helloかな'
+expect document.activeElement === __cell('r1') && __caret(__cell('r1')) === 7
+expect U.sizes().undo - window.__u0 === 1
+key ctrl KeyZ
+expect __live('r1').audioText === 'Hello' && __cell('r1').textContent === 'Hello'
+expect __caret(__cell('r1')) === 5
+key ctrl+shift KeyZ
+expect __live('r1').audioText === 'Helloかな'
+key ctrl KeyZ
+
+caret #rows .cell-editable[data-id="r2"][data-field="audioText"] start
+eval __arm('r2')
+ime set ka
+ime set kana
+expect __cell('r2').textContent === 'kanaTwo words.' && __caret(__cell('r2')) === 4
+ime commit かな
+expect __live('r2').audioText === 'かなTwo words.' && __cell('r2').textContent === 'かなTwo words.'
+expect __caret(__cell('r2')) === 2 && U.sizes().undo - window.__u0 === 1
+key ctrl KeyZ
+expect __live('r2').audioText === 'Two words.'
+
+# a cancelled composition, however long it took, is not an undo step
+caret #rows .cell-editable[data-id="r3"][data-field="audioText"]
+eval __arm('r3')
+ime set ね
+sleep 1100
+ime set ねこ
+ime cancel
+expect __live('r3').audioText === 'Third.' && __cell('r3').textContent === 'Third.'
+eval U.flush()
+expect U.sizes().undo === window.__u0
+
+# cancelling over a selection puts the selected words back
+caret #rows .cell-editable[data-id="r3"][data-field="audioText"]
+eval __arm('r3')
+eval (function(){ var t = __cell('r3').firstChild; getSelection().setBaseAndExtent(t, 3, t, 6); return getSelection().toString(); })()
+ime set ねこ
+expect __cell('r3').textContent === 'Thiねこ'
+ime cancel
+expect __live('r3').audioText === 'Third.' && __cell('r3').textContent === 'Third.'
+expect U.sizes().undo === window.__u0
+
+# the committed text and the deletion after it are separate undo steps
+caret #rows .cell-editable[data-id="r3"][data-field="audioText"]
+eval __arm('r3')
+ime set か
+ime commit か
+sleep 1100
+eval document.execCommand('delete')
+expect __live('r3').audioText === 'Third.'
+eval U.flush()
+expect U.sizes().undo - window.__u0 === 2
+key ctrl KeyZ
+expect __live('r3').audioText === 'Third.か'
+key ctrl KeyZ
+expect __live('r3').audioText === 'Third.'
+
+# Ctrl+Z, a save capture and Alt+Enter during a composition leave it whole
+caret #rows .cell-editable[data-id="r1"][data-field="audioText"]
+eval __arm('r1')
+ime set か
+eval (function(){ var ev = new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true, isComposing: true, keyCode: 229, bubbles: true, cancelable: true }); __cell('r1').dispatchEvent(ev); window.__zPrevented = ev.defaultPrevented; return true; })()
+expect window.__zPrevented === true
+eval U.flush()
+expect __live('r1').audioText === 'Hello' && __cell('r1').textContent === 'Helloか' && U.sizes().undo === window.__u0
+eval (function(){ window.__n = F.state().rows.length; __cell('r1').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', altKey: true, isComposing: true, keyCode: 229, bubbles: true, cancelable: true })); return true; })()
+expect F.state().rows.length === window.__n && __cell('r1').textContent === 'Helloか'
+ime commit か
+expect __live('r1').audioText === 'Helloか' && __cell('r1').textContent === 'Helloか'
+
+click #btn-write
+wait !document.getElementById('writer').hidden && document.querySelector('#writer-doc .wr-beat[data-id="r3"]')
+caret #writer-doc .wr-beat[data-id="r3"]
+eval (function(){ window.__wr = function(){ return __cell('r3', '#writer-doc').textContent.replace(/\u200b/g, ''); }; return __arm('r3', '#writer-doc'); })()
+ime set に
+ime set にほん
+expect __wr() === 'Third.にほん' && __live('r3').audioText === 'Third.' && __same('r3', '#writer-doc')
+ime commit 日本
+expect __live('r3').audioText === 'Third.日本' && __wr() === 'Third.日本'
+expect __caret(__cell('r3', '#writer-doc')) === 8 && U.sizes().undo - window.__u0 === 1
+eval __arm('r3', '#writer-doc')
+ime set ねこ
+expect __wr() === 'Third.日本ねこ'
+ime cancel
+expect __live('r3').audioText === 'Third.日本' && __wr() === 'Third.日本' && U.sizes().undo === window.__u0
+key ctrl KeyZ
+expect __live('r3').audioText === 'Third.' && __wr() === 'Third.' && !document.getElementById('writer').hidden

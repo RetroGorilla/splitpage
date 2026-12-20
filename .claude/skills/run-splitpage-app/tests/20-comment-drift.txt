@@ -18,8 +18,8 @@ expect document.querySelector('.comment-quote').textContent.indexOf('word for wo
 
 # --- edit the anchored words: drift the live span text away from quotedText -
 caret #rows .row:nth-of-type(2) .audio-cell .cell-editable
-eval (function(){var mark=document.querySelector('.cmt-anchor mark');var t=mark.firstChild;var r=document.createRange();r.setStart(t,t.nodeValue.length);r.setEnd(t,t.nodeValue.length);var s=getSelection();s.removeAllRanges();s.addRange(r);return t.nodeValue;})()
-type -ish
+eval (function(){var mark=document.querySelector('.cmt-anchor mark');var t=mark.firstChild;var r=document.createRange();r.setStart(t,t.nodeValue.length-1);r.setEnd(t,t.nodeValue.length);var s=getSelection();s.removeAllRanges();s.addRange(r);return t.nodeValue;})()
+type d-ish
 sleep 300
 eval document.activeElement.blur()
 sleep 300
@@ -87,10 +87,8 @@ expect __tagRect.tagTop < __tagRect.wordsBottom
 expect document.querySelector('.comment-quote').textContent.indexOf('word for word') !== -1
 
 # --- an orphan with an empty quote: the tag alone, no empty quote marks -----
-eval (function(){var c=window.__splitpageFormats.state().comments[0];c.quotedText='';return c.id;})()
-jsclick #btn-comments
-sleep 300
-jsclick #btn-comments
+eval window.F=window.__splitpageFormats; window.emptyQuote=JSON.parse(F.buildSplitpage()); emptyQuote.comments[0].quotedText=''; F.openFile(new File([JSON.stringify(emptyQuote)],'empty-quote.splitpage'))
+eval if(document.getElementById('comments-panel').hidden)document.getElementById('btn-comments').click()
 sleep 500
 expect document.querySelector('.comment-quote').classList.contains('orphaned')
 expect document.querySelector('.comment-quote .comment-quote-words') === null

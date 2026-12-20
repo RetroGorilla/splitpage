@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { encodeStateAsUpdate, encodeStateVector } from "yjs";
@@ -362,7 +363,7 @@ for (const view of ["Writer", "Split"]) {
   for (const glue of [false, true]) test(`${view}: accepting deletion ${glue ? "of synthetic join space" : "across joined members"} keeps the editor usable`, async t => {
     const rows = glue ? [["r1", "a "], ["r2", " b"]] : [["r1", "abcd"], ["r2", "ef"]];
     const [from, to] = glue ? [2, 3] : [2, 6];
-    await enter(t, rows);
+    await enter(t, rows, source(t, rows).encodeState());
     written(hook.nativePeer.join("r2", "r1"));
     await Promise.resolve();
     const show = t.mock.method(notices, "show", () => {});
@@ -626,7 +627,7 @@ test("Writer: buffered typing keeps a held peer prefix and a later edit", async 
 for (const afterSwitch of [false, true]) {
   test(`Writer: cross-beat bold leaves both beats unchanged ${afterSwitch ? "after switching to Split" : "through history presses"}`, async t => {
     const rows = [["r1", "abcd"], ["r2", "efgh"]];
-    await enter(t, rows);
+    await enter(t, rows, source(t, rows).encodeState());
     const show = t.mock.method(notices, "show", () => {});
     writer.openWriter();
     place("Writer", 2, 2, "r1", "r2");
@@ -990,7 +991,8 @@ for (const order of ["forward", "reverse", "duplicate"]) {
 
 for (const remove of [false, true]) {
   test(`Split: B-roll close racing a peer ${remove ? "beat deletion" : "line edit"}`, async t => {
-    await enter(t, [["r1", "Hello", "Desk"], ["r2", "World"]]);
+    const rows = [["r1", "Hello", "Desk"], ["r2", "World"]];
+    await enter(t, rows, remove ? source(t, rows).encodeState() : undefined);
     const target = cell("r1", "visualText"), peer = hook.nativePeer;
     target.focus();
     setCellSelection(target, 0);

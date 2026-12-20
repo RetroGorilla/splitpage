@@ -1,11 +1,12 @@
 import { prepareNativeHeading, writeNativeHeading } from "./heading-commands.ts";
 import * as Y from "yjs";
-import { NativeRankError, isValidNativeRank, nativeRankBetween } from "./rank.ts";
+import { NativeRankError, isValidNativeRank, nativeEndBound, nativeRankBetween } from "./rank.ts";
 import type { NativeRankedBlock } from "./reader.ts";
 import { transactNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
 import { nativeWriteAvailability } from "./text-commands.ts";
 import { nativeWellFormed } from "./values.ts";
+import { VISUAL_PREFIX, visualPrefixOf } from "./visual-prefix.ts";
 
 export interface NativeMoveBlock {
   readonly kind: "beat" | "heading";
@@ -314,7 +315,7 @@ function writeMove(script: NativeScript, copiedBlocks: readonly NativeMoveBlock[
   }
 
   if (openingRank !== undefined && upper !== target) return refused("range");
-  let cursor = leftBound;
+  let cursor = !target && leftBound ? nativeEndBound(remaining) : leftBound;
   for (const slot of allocateList) {
     try { cursor = nativeRankBetween(cursor, openingRank ?? rightBound); }
     catch (error) { if (error instanceof NativeRankError) return refused("stored"); throw error; }
@@ -323,7 +324,58 @@ function writeMove(script: NativeScript, copiedBlocks: readonly NativeMoveBlock[
 
   const overrides = new Map<string, string>();
   for (const { block, rank } of writes) overrides.set(storedKey(block), rank);
-  if (!matchesExpected(script.reader.previewMoveOrder(overrides), remaining, moving, insertAt)) return refused("range");
+  const fits = () => matchesExpected(script.reader.previewMoveOrder(overrides), remaining, moving, insertAt);
+  let accepted = fits();
+  if (!accepted && openingRank === undefined && writes.length > moving.length) {
+    // why: spreading a tie across a Visual remainder can pull its original members out of earlier joins.
+    // Its terminal cut can place the whole remainder while those members keep their ranks.
+    const last = writes.at(-1), head = last?.block.head;
+    const cut = visualPrefixOf(last?.record.get(VISUAL_PREFIX));
+    const members = head && membersByHead.get(head);
+    if (last && members && members.length > 1 && members.at(-1) === last.block && cut?.kind === "cut" &&
+        cut.owner === head && !movingKeys.has(blockKey(last.block))) {
+      const start = writes.length - members.length, sources = writes.slice(start, -1);
+      if (start >= moving.length && sources.every(({ block, record }, i) => block === members[i] && record.has("rank"))) {
+        for (const { block } of sources) overrides.delete(storedKey(block));
+        if (!fits()) return refused("range");
+        writes.splice(start, sources.length);
+        accepted = true;
+      }
+    }
+  }
+  if (!accepted) {
+    if (openingRank !== undefined || writes.length !== moving.length) return refused("range");
+    // why: a peer can move a joined row past its cut. Dropping before the head can then land inside
+    // the row, while dropping before its earliest member leaves every existing join intact.
+    let ceiling = rightBound;
+    if (target?.head) for (const member of membersByHead.get(target.head) ?? []) {
+      if (member.bound && ceiling && member.bound < ceiling) ceiling = member.bound;
+    }
+    const tied = ceiling === rightBound;
+    let rank = leftBound;
+    if (tied) {
+      const head = moving[0], previous = left?.head && membersByHead.get(left.head);
+      if (!head || !previous || !leftBound || moving.length < 2 || movingRecords[0]?.get("rank") !== leftBound ||
+          moving.some(block => block.head !== head.id || block.bound !== leftBound) ||
+          previous.some(block => block.bound !== leftBound) || order[order.indexOf(head) + moving.length] !== previous[0]) {
+        return refused("range");
+      }
+      // why: a nested Visual's head can anchor the row left behind. Keep it tied and reserve the same
+      // ranks a peer moving the next row up would allocate, so the two swaps agree.
+      for (let i = 0; i < previous.length; i++) rank = nativeRankBetween(rank, ceiling);
+    } else if (leftBound && ceiling && leftBound >= ceiling) {
+      return refused("range");
+    }
+    overrides.clear();
+    writes.length = 0;
+    for (const slot of allocateList) {
+      rank = nativeRankBetween(rank, ceiling);
+      if (tied && slot.block === moving[0]) continue;
+      writes.push({ ...slot, rank });
+      overrides.set(storedKey(slot.block), rank);
+    }
+    if (!fits()) return refused("range");
+  }
 
   for (const { record, rank } of writes) {
     if (!record.has("rank") || record.get("rank") !== rank) record.set("rank", rank);

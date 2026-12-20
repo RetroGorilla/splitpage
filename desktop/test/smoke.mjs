@@ -327,6 +327,18 @@ function readSession(userDataDir) {
   try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; }
 }
 
+async function typeOver(cdp, fieldExpr, text) {
+  const ready = await evalPage(cdp, "(function(){ var el = " + fieldExpr + "; if (!el) return false; el.focus(); " +
+    "if (el instanceof HTMLInputElement) el.select(); else getSelection().selectAllChildren(el); return document.activeElement === el; })()");
+  if (!ready) return false;
+  await cdp.send("Input.insertText", { text });
+  return true;
+}
+
+function editLastCell(cdp, marker) {
+  return typeOver(cdp, "Array.from(document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]')).pop()", marker);
+}
+
 async function addMarkerRow(cdp, marker) {
   const countExpr = "document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]').length";
   let before = await evalPage(cdp, countExpr);
@@ -345,10 +357,7 @@ async function addMarkerRow(cdp, marker) {
     if (now < before) before = now;
   }
   await poll(cdp, countExpr + " > " + before, 2000);
-  const expr = "(function(){ var cells = document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]'); " +
-    "var cell = cells[cells.length - 1]; if (!cell) return false; cell.textContent = " + JSON.stringify(marker) + "; " +
-    "cell.dispatchEvent(new Event('input', { bubbles: true })); return true; })()";
-  const ok = await evalPage(cdp, expr, { awaitPromise: false });
+  const ok = await editLastCell(cdp, marker);
   await poll(cdp, "(function(){ var b = document.getElementById('btn-save'); return !!(b && b.dataset.dirty === 'true' && b.dataset.state !== 'busy'); })()", 10000);
   return ok;
 }
@@ -1122,7 +1131,7 @@ async function caseOpenSaveConflictExport(target, fixturesDir) {
     const rowCount = await evalPage(cdp, "window.__splitpageFormats.state().rows.length");
     record(tag + ": argv-opened file's row count matches", rowCount === 2, "rows=" + rowCount);
 
-    await evalPage(cdp, "window.__splitpageFormats.state().title = " + JSON.stringify(savedTitle) + "; true");
+    await typeOver(cdp, "document.getElementById('doc-title')", savedTitle);
     await evalPage(cdp, "window.__splitpageFormats.save()");
     let onDisk = null;
     for (let i = 0; i < 20 && onDisk === null; i++) {
@@ -2230,7 +2239,7 @@ async function caseRestoreAtLaunch(target, fixturesDir) {
       {
         windowId: win1Id, bounds: null, maximized: false, activeTabId: tab2Id,
         tabs: [
-          { tabId: tab1Id, source: { kind: "file", absPath: fixtureKeep1 }, lastKnownTitle: "Restore Keep One" },
+          { tabId: tab1Id, source: { kind: "file", absPath: fixtureKeep1 }, lastKnownTitle: "Saved Keep One" },
           { tabId: tab2Id, source: { kind: "file", absPath: fixtureKeep2 }, lastKnownTitle: "Restore Keep Two" }
         ]
       },
@@ -2268,6 +2277,12 @@ async function caseRestoreAtLaunch(target, fixturesDir) {
     record(tag + ": window2 survives with a blank replacement for its missing-file tab",
       !!w2 && w2.tabs.length === 1 && w2.tabs[0].path === null, JSON.stringify(w2));
 
+    const waiting = w1 && w1.tabs.find((t) => t.tabId === tab1Id);
+    record(tag + ": the inactive file tab keeps its saved title and has no page yet",
+      !!waiting && waiting.title === "Saved Keep One" && waiting.path === fixtureKeep1 &&
+      !(await findTargetsByKind(app.port)).tabTargets.some((t) => t.tabId === tab1Id), JSON.stringify(waiting));
+    await shell(cdp2, "activateTab", { tabId: tab1Id });
+
     const bothTitles = await pollNode(async () => {
       const l = await shell(cdp2, "listTargets", {});
       const w = l.windows.find((x) => x.windowId === win1Id);
@@ -2280,6 +2295,130 @@ async function caseRestoreAtLaunch(target, fixturesDir) {
   } finally {
     if (cdp2) { try { cdp2.close(); } catch {} }
     if (app) { await teardown(app, tag); rmrf(app.userDataDir); }
+    rmrf(userDataDir);
+  }
+}
+
+async function caseRestoreDeferredTabs(target, fixturesDir) {
+  const tag = target.name + " restore at launch: unopened tabs survive a crash, a close, a move and a quit";
+  const files = [1, 2, 3].map((n) => writeFixture(fixturesDir, "case-deferred-" + n + ".splitpage", "Deferred " + n, [["visual " + n, "audio " + n]]));
+  const bytes = files.map((file) => fs.readFileSync(file, "utf8"));
+  const ids = files.map(() => newHexId());
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-"));
+  writeDesktopStateFile(userDataDir, {
+    version: 2,
+    windows: [{
+      windowId: newHexId(), bounds: null, maximized: false, activeTabId: ids[2],
+      tabs: files.map((absPath, i) => ({ tabId: ids[i], source: { kind: "file", absPath }, lastKnownTitle: "Saved " + (i + 1) }))
+    }]
+  });
+  const titleIs = (cdp, n) => poll(cdp, "(window.__splitpageFormats.state()||{}).title === " + JSON.stringify("Deferred " + n), 20000).catch(() => false);
+  const pages = async (app) => (await findTargetsByKind(app.port)).tabTargets.map((t) => t.tabId);
+  const savedTabs = () => readDesktopStateFile(userDataDir).windows.flatMap((w) => w.tabs.map((t) => [t.tabId, t.source.absPath]));
+  let app = null;
+  const conns = [];
+  try {
+    for (const attempt of ["first launch", "relaunch after a crash"]) {
+      app = await launchApp(target, { label: "deferred-tabs", userDataDir });
+      const active = await connectTab(app, ids[2]);
+      conns.push(active);
+      record(tag + ": " + attempt + " loads the active document", !!(await titleIs(active, 3)));
+      record(tag + ": " + attempt + " makes a page for the active tab only", JSON.stringify(await pages(app)) === JSON.stringify([ids[2]]));
+      if (attempt === "first launch") {
+        await crashApp(app);
+        app = null;
+        record(tag + ": the crash leaves every tab in the saved session",
+          JSON.stringify(savedTabs()) === JSON.stringify(ids.map((id, i) => [id, files[i]])), JSON.stringify(savedTabs()));
+      }
+    }
+    const active = conns[1];
+    const asked = await dialogsSeen(active);
+    await shell(active, "closeTab", { tabId: ids[0] });
+    await pollShellState(active, (l) => l.windows[0].tabs.length === 2);
+    record(tag + ": closing an unopened tab asks nothing", await dialogsSeen(active) === asked);
+
+    const newWindow = await shell(active, "moveTabToWindow", { tabId: ids[1], windowId: null });
+    const moved = await connectTab(app, ids[1]);
+    conns.push(moved);
+    record(tag + ": an unopened tab moved to a new window loads its own document there", !!(await titleIs(moved, 2)));
+    const listing = await shell(moved, "listTargets", {});
+    record(tag + ": the moved tab keeps its id and is shown in the new window",
+      listing.windows.some((w) => w.windowId === newWindow && w.activeTabId === ids[1] && w.tabs.length === 1), JSON.stringify(listing));
+    await pollNode(async () => savedTabs().length === 2, 15000);
+  } finally {
+    for (const cdp of conns) { try { cdp.close(); } catch {} }
+    if (app) await teardown(app, tag);
+    if (app) {
+      record(tag + ": the quit saves the two remaining tabs",
+        JSON.stringify(savedTabs().sort()) === JSON.stringify([[ids[1], files[1]], [ids[2], files[2]]].sort()), JSON.stringify(savedTabs()));
+    }
+    record(tag + ": no file was rewritten", files.every((file, i) => fs.readFileSync(file, "utf8") === bytes[i]));
+    rmrf(userDataDir);
+  }
+}
+
+async function caseInactiveTabSuspension(target, fixturesDir) {
+  const tag = target.name + " inactive local tab suspension";
+  const marker = "Suspended original";
+  const aPath = writeFixture(fixturesDir, "suspension-a.splitpage", "Suspension A",
+    Array.from({ length: 300 }, (_, i) => [marker + " " + i, "audio " + i]));
+  const bPath = writeFixture(fixturesDir, "suspension-b.splitpage", "Suspension B", [["Resident second", "audio"]]);
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-suspension-"));
+  let app;
+  let held = {};
+  try {
+    app = await launchApp(target, {
+      label: "tab-suspension", userDataDir, fixtures: [aPath, bPath], dialogs: ["confirm", "confirm"],
+      env: { SPLITPAGE_TEST_TAB_SUSPEND_MS: "4000" }
+    });
+    held = await tabsHolding(app, [marker + " 0", "Resident second"], 20000);
+    const a = held[marker + " 0"];
+    const b = held["Resident second"];
+    if (!a || !b) throw new Error("The suspension fixtures did not open");
+    await shell(b.cdp, "activateTab", { tabId: b.id });
+    await evalPage(b.cdp, `(() => {
+      window.__desktopTest.runMenuCommand("autosave");
+      window.suspensionEvents = [];
+      document.addEventListener("freeze", () => window.suspensionEvents.push("freeze"));
+    })()`);
+    await dirtyTabForTest(b.cdp);
+    await shell(b.cdp, "activateTab", { tabId: a.id });
+    await evalPage(a.cdp, `(() => {
+      window.suspensionEvents = [];
+      document.addEventListener("freeze", () => window.suspensionEvents.push("freeze"));
+      document.addEventListener("resume", () => window.suspensionEvents.push("resume"));
+    })()`);
+    await shell(a.cdp, "activateTab", { tabId: b.id });
+    await shell(b.cdp, "activateTab", { tabId: a.id });
+    await sleep(4500);
+    record(tag + ": rapid reactivation cancels suspension",
+      await evalPage(a.cdp, "window.suspensionEvents.length === 0"));
+    const dirty = await isDirty(b.cdp);
+    const dirtyEvents = await evalPage(b.cdp, "window.suspensionEvents");
+    record(tag + ": the inactive dirty tab stays awake", dirty && dirtyEvents.length === 0, JSON.stringify({ dirty, dirtyEvents }));
+    await shell(a.cdp, "activateTab", { tabId: b.id });
+    await sleep(4500);
+    const changed = splitpageFixtureText("Changed on disk", [["External edit", "audio"]]);
+    fs.writeFileSync(aPath, changed, "utf8");
+    await shell(b.cdp, "activateTab", { tabId: a.id });
+    const resumed = await poll(a.cdp, "window.suspensionEvents.includes('resume')", 5000).catch(() => false);
+    const events = await evalPage(a.cdp, "window.suspensionEvents");
+    record(tag + ": clean inactive file freezes and activating it resumes the same page",
+      resumed && events.includes("freeze") && !!(await waitForMarker(a.cdp, marker + " 0")),
+      JSON.stringify(events) + (events.length ? "" : app.getStderr().slice(-3000)));
+    record(tag + ": resuming leaves the external edit on disk",
+      fs.readFileSync(aPath, "utf8") === changed);
+    await shell(a.cdp, "activateTab", { tabId: b.id });
+    await sleep(4500);
+    fs.unlinkSync(aPath);
+    await shell(b.cdp, "closeTab", { tabId: a.id });
+    await pollShellState(b.cdp, (listing) => !listing.windows.some((w) => w.tabs.some((t) => t.tabId === a.id)));
+    const kept = readDraftDirs(app.userDataDir)[a.id]?.current;
+    record(tag + ": closing a suspended tab whose file disappeared keeps the script",
+      !!kept && JSON.stringify(kept.state).includes(marker));
+  } finally {
+    closeHeld(held);
+    if (app) await teardown(app, tag);
     rmrf(userDataDir);
   }
 }
@@ -2338,7 +2477,7 @@ async function caseRestoreStoredServerTabs(target, fixturesDir) {
         {
           windowId: win1Id, bounds: null, maximized: false, activeTabId: tabB,
           tabs: [
-            { tabId: tabA, source: { kind: "file", absPath: fixtureA }, lastKnownTitle: "Stored Server Keep A" },
+            { tabId: tabA, source: { kind: "file", absPath: fixtureA }, lastKnownTitle: "Saved A" },
             { tabId: draftTabId, source: serverSource("doc-one"), lastKnownTitle: "Server Draft" },
             { tabId: tabServer1, source: serverSource("doc-three"), lastKnownTitle: "On the server" },
             { tabId: tabB, source: { kind: "file", absPath: fixtureB }, lastKnownTitle: "Stored Server Keep B" }
@@ -2353,6 +2492,10 @@ async function caseRestoreStoredServerTabs(target, fixturesDir) {
 
     app = await launchApp(target, { label: "restore-stored-server", userDataDir });
     cdpB = await connectTab(app, tabB);
+    await poll(cdpB, "typeof window.splitpageDesktop?.__testShell === 'function'", 20000);
+    const atLaunch = (await shell(cdpB, "listTargets", {})).windows.find((w) => w.windowId === win1Id);
+    record(tag + ": the active file tab is still active", !!atLaunch && atLaunch.activeTabId === tabB, JSON.stringify(atLaunch && atLaunch.activeTabId));
+    await shell(cdpB, "activateTab", { tabId: tabA });
     const settled = await pollNode(async () => {
       const l = await shell(cdpB, "listTargets", {});
       const w = l.windows.find((x) => x.windowId === win1Id);
@@ -2366,7 +2509,6 @@ async function caseRestoreStoredServerTabs(target, fixturesDir) {
     record(tag + ": window 1 keeps the file tabs and the draft tab in order and drops the draft-less server tab",
       !!w1 && w1.tabs.length === 3 && w1.tabs[0].tabId === tabA && w1.tabs[1].tabId === draftTabId && w1.tabs[2].tabId === tabB,
       JSON.stringify(w1));
-    record(tag + ": the active file tab is still active", !!w1 && w1.activeTabId === tabB, JSON.stringify(w1 && w1.activeTabId));
     const w2 = listing.windows.find((w) => w.windowId === win2Id);
     record(tag + ": a window that held only a server tab comes back with one blank tab",
       !!w2 && w2.tabs.length === 1 && w2.tabs[0].path === null, JSON.stringify(w2));
@@ -2405,7 +2547,7 @@ async function caseRecentDocuments(target, fixturesDir) {
       windowId: winId, bounds: null, maximized: false, activeTabId: tabAId,
       tabs: [
         { tabId: tabAId, source: { kind: "file", absPath: fixtureA }, lastKnownTitle: "Recent Doc A" },
-        { tabId: tabBId, source: { kind: "file", absPath: fixtureB }, lastKnownTitle: "Recent Doc B" }
+        { tabId: tabBId, source: { kind: "file", absPath: fixtureB }, lastKnownTitle: "Saved B" }
       ]
     }]
   });
@@ -2423,6 +2565,7 @@ async function caseRecentDocuments(target, fixturesDir) {
       names.length === 2 && names[0] === "case-recent-a.splitpage" && names[1] === "case-recent-b.splitpage",
       JSON.stringify(names));
 
+    await shell(cdp, "activateTab", { tabId: tabBId });
     const titles = await pollNode(async () => {
       const r = await evalPage(cdp, "window.splitpageDesktop && window.splitpageDesktop.listRecents()");
       if (!Array.isArray(r)) return null;
@@ -2770,16 +2913,20 @@ async function caseDuplicateDocIdAcrossTabs(target, fixturesDir) {
 
     const appRestored = await launchApp(target, { label: "dup-doc-id-restore", userDataDir });
     try {
-      const pathLost = [];
-      const sampleUntil = Date.now() + 4000;
-      while (Date.now() < sampleUntil) {
-        const l = await shell(appRestored.cdp, "listTargets", {}).catch(() => null);
-        const tabs = (l && l.windows && l.windows[0] && l.windows[0].tabs) || [];
-        for (const t of tabs) {
-          if (!t.path && !pathLost.some((x) => x.tabId === t.tabId)) pathLost.push({ tabId: t.tabId, pristine: t.pristine, title: t.title });
+      const lostPaths = async () => {
+        const lost = [];
+        const sampleUntil = Date.now() + 4000;
+        while (Date.now() < sampleUntil) {
+          const l = await shell(appRestored.cdp, "listTargets", {}).catch(() => null);
+          const tabs = (l && l.windows && l.windows[0] && l.windows[0].tabs) || [];
+          for (const t of tabs) {
+            if (!t.path && !lost.some((x) => x.tabId === t.tabId)) lost.push({ tabId: t.tabId, pristine: t.pristine, title: t.title });
+          }
+          await sleep(50);
         }
-        await sleep(50);
-      }
+        return lost;
+      };
+      const pathLost = await lostPaths();
       record(tag + ": main never loses a restored tab's path while its page boots (invariant #42)",
         pathLost.length === 0, JSON.stringify(pathLost));
       await waitForRows(appRestored.cdp, 20000);
@@ -2808,6 +2955,10 @@ async function caseDuplicateDocIdAcrossTabs(target, fixturesDir) {
           " || desktop-state.json after quit: " + JSON.stringify(persistedAtQuit) +
           " || each restored page: " + JSON.stringify(pageViews)));
       if (restoredA && restoredB) {
+        await shell(appRestored.cdp, "activateTab", { tabId: restoredA.tabId });
+        const lostWhenShown = await lostPaths();
+        record(tag + ": main never loses a path while an unopened tab's page boots when it is first shown (invariant #42)",
+          lostWhenShown.length === 0, JSON.stringify(lostWhenShown));
         const cdpRA = await connectTab(appRestored, restoredA.tabId);
         const cdpRB = await connectTab(appRestored, restoredB.tabId);
         await waitForRows(cdpRA, 20000);
@@ -3994,7 +4145,8 @@ async function caseHistoryEditorRestoreRelaunch(target, fixturesDir) {
   const edited = "Saved narration — durable history";
   let app = null;
   async function editNarration(cdp, text) {
-    await evalPage(cdp, "(function(){var el=document.querySelector('#rows .row .audio-cell .cell-editable');el.focus();el.innerHTML='<p>'+" + JSON.stringify(text) + "+'</p>';el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText'}));el.blur();return true;})()");
+    await typeOver(cdp, "document.querySelector('#rows .row .audio-cell .cell-editable')", text);
+    await evalPage(cdp, "document.activeElement.blur()");
     await poll(cdp, "window.__splitpageFormats.state().rows[0].audioText.includes(" + JSON.stringify(text) + ")", 10000);
   }
   async function openHistory(cdp) {
@@ -5588,6 +5740,9 @@ async function caseGalleryVideoThumbnail(target) {
       res.end(JSON.stringify({ type: "video", thumbnail_url: base + "/vimeoThumbs/video/1-abc-d_640" }));
       return;
     }
+    if (req.url.startsWith("/dropbox/temp_thumb_from_token/c/abcdefghij?rlkey=klmnopqrst&")) { res.writeHead(302, { location: base + "/dropboxThumbs/p/thumb/a" }); res.end(); return; }
+    if (req.url.startsWith("/dropbox/temp_thumb_from_token/c/abcdefghij?rlkey=loginlogin&")) { res.writeHead(302, { location: base + "/dropbox/login" }); res.end(); return; }
+    if (req.url === "/dropboxThumbs/p/thumb/a") { res.writeHead(200, { "content-type": "image/jpeg" }); res.end(jpeg); return; }
     if (req.url === "/vimeoThumbs/video/1-abc-d_640") { res.writeHead(200, { "content-type": "image/png" }); res.end(png); return; }
     res.writeHead(404); res.end();
   });
@@ -5607,6 +5762,11 @@ async function caseGalleryVideoThumbnail(target) {
     record(tag + ": a YouTube id's thumbnail comes back as bytes", !!yt && yt.ok === true && yt.mime === "image/jpeg" && yt.isView === true && yt.length === jpeg.length && yt.first === 0xFF, JSON.stringify(yt));
     const vm = await evalPage(cdp, call("vimeo", "76979871"));
     record(tag + ": a Vimeo id's thumbnail comes through its oEmbed answer", !!vm && vm.ok === true && vm.mime === "image/png", JSON.stringify(vm));
+    const db = await evalPage(cdp, call("dropbox", "abcdefghij:klmnopqrst"));
+    record(tag + ": a Dropbox link's thumbnail comes through its one redirect", !!db && db.ok === true && db.mime === "image/jpeg" && db.length === jpeg.length, JSON.stringify(db));
+    const login = await evalPage(cdp, call("dropbox", "abcdefghij:loginlogin"));
+    record(tag + ": a Dropbox redirect to anything but a preview is not followed",
+      !!login && login.ok === false && login.code === "BAD_REDIRECT" && !seen.some((s) => s.url === "/dropbox/login"), JSON.stringify(login));
     const oembed = seen.filter((s) => s.url.startsWith("/vimeoOembed/"))[0];
     record(tag + ": the oEmbed question names the video's page on vimeo.com and nothing else",
       !!oembed && oembed.url === "/vimeoOembed/api/oembed.json?url=" + encodeURIComponent("https://vimeo.com/76979871") + "&width=640", JSON.stringify(oembed));
@@ -6736,12 +6896,6 @@ function questionsAsked(app) {
   return out;
 }
 
-function editLastCell(cdp, marker) {
-  return evalPage(cdp, "(function(){ var cells = document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]'); " +
-    "var cell = cells[cells.length - 1]; if (!cell) return false; cell.textContent = " + JSON.stringify(marker) + "; " +
-    "cell.dispatchEvent(new Event('input', { bubbles: true })); return true; })()", { awaitPromise: false });
-}
-
 async function caseTabEditedDuringCloseCheck(target, fixturesDir, how) {
   const leave = how === "quit";
   const tag = target.name + " close check: a tab edited while a " + how + " waits for a kept copy is asked about again, and " +
@@ -6846,11 +7000,7 @@ async function caseDraftCrashMidWrite(target) {
     const gen1 = fs.existsSync(tabDir) ? fs.readdirSync(tabDir) : [];
     record(tag + ": the first write lands normally", gen1.indexOf("current.draft") !== -1, JSON.stringify(gen1));
 
-    await evalPage(cdp,
-      "(function(){ var cells = document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]'); " +
-      "var cell = cells[cells.length - 1]; cell.textContent = " + JSON.stringify(markerGen2) + "; " +
-      "cell.dispatchEvent(new Event('input', { bubbles: true })); return true; })()",
-      { awaitPromise: false });
+    await editLastCell(cdp, markerGen2);
     await fireEval(cdp, "window.__desktopTest.drafts.flushNow()", { awaitPromise: false });
 
     const exited = await waitForExit(app.proc, 30000);
@@ -6887,11 +7037,7 @@ async function caseDraftCorrupt(target) {
 
     await addMarkerRow(cdp, "MARKER-CORRUPT-1");
     await flushDraft(cdp);
-    await evalPage(cdp,
-      "(function(){ var cells = document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]'); " +
-      "var cell = cells[cells.length - 1]; cell.textContent = 'MARKER-CORRUPT-2'; " +
-      "cell.dispatchEvent(new Event('input', { bubbles: true })); return true; })()",
-      { awaitPromise: false });
+    await editLastCell(cdp, "MARKER-CORRUPT-2");
     await flushDraft(cdp);
 
     await crashApp(app);
@@ -7602,6 +7748,8 @@ async function runTargetSuite(target, groupFilter) {
     ["quit: dirty tabs in two windows (one answer per attempt)", () => caseQuitTwoWindowsDirty(target)],
     ["tear-off preserves live tab state", () => caseTearOffPreservesState(target)],
     ["restore at launch: two windows, missing file skipped", () => caseRestoreAtLaunch(target, fixturesDir), hookFree],
+    ["restore at launch: unopened tabs survive a crash, a close, a move and a quit", () => caseRestoreDeferredTabs(target, fixturesDir)],
+    ["inactive local tab suspension", () => caseInactiveTabSuspension(target, fixturesDir)],
     ["v1->v2 migration; corrupt JSON boots fresh", () => caseV1MigrationAndCorruptJson(target, fixturesDir)],
     ["restore at launch: a stored server tab is dropped, the other tabs are kept", () => caseRestoreStoredServerTabs(target, fixturesDir)],
     ["recents: recorded/listed/removed/cleared, capped and path-free",() => caseRecentDocuments(target, fixturesDir), hookFree],

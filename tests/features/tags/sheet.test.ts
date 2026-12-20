@@ -28,12 +28,12 @@ function views(h: ReturnType<typeof sheetFixture>) {
   return { set, byId };
 }
 
-test("production views are the five workspace views and fit the workspace contract", () => {
+test("production views are the six workspace views, Overview first, and fit the workspace contract", () => {
   const h = sheetFixture();
   const { set } = views(h);
   const asWorkspace: readonly WorkspaceView[] = set.views;
   assert.deepEqual(asWorkspace.map(view => [view.id, view.label]),
-    [["items", "Items"], ["prep", "Prep"], ["shoot", "Shoot"], ["people", "People"], ["packing", "Packing"]]);
+    [["overview", "Overview"], ["items", "Items"], ["prep", "Prep"], ["shoot", "Shoot"], ["people", "People"], ["packing", "Packing"]]);
   set.dispose();
 });
 
@@ -302,6 +302,25 @@ test("Shoot shows each location with filmed count, beat links and on-set needs o
   assert.ok(!h.list.textContent?.includes("Explosion"));
   click(section?.querySelector('[data-jump-row="r1"]'));
   assert.deepEqual(h.calls.at(-1), ["jump", "r1"]);
+  set.dispose();
+});
+
+test("the inspector shows a production item's beat, steps through its beats and follows the beat filter", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  const items = byId("items");
+  const shown = () => [".beat-head", '[data-beat-col="visual"] .beat-col-text', '[data-beat-col="audio"] .beat-col-text']
+    .map(selector => h.inspectorHost.querySelector(selector)?.textContent);
+  items.render(h.list, h.ctx);
+  items.inspectItem?.(h.inspectorHost, "location beach");
+  assert.deepEqual(shown(), ["Beat A.1‹1 of 2›", "Hat at Beach", "One"]);
+  click(h.inspectorHost.querySelector('[data-act="beat-prev"]'));
+  assert.deepEqual(shown(), ["Beat A.2‹2 of 2›", "Beach Ada", "Two words here"]);
+  h.shell.scope = beatScope("Beat A.1", "r1");
+  items.refreshInspector?.(h.inspectorHost, "location beach");
+  assert.deepEqual(shown(), ["Beat A.1", "Hat at Beach", "One"]);
+  items.inspectItem?.(h.inspectorHost, "gear tripod");
+  assert.equal(h.inspectorHost.querySelector(".beat-preview"), null);
   set.dispose();
 });
 

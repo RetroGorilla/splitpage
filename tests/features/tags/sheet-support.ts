@@ -3,6 +3,7 @@ import { createProductionIndex } from "../../../src/application/production/produ
 import type { RecordCommandRun } from "../../../src/application/commands/shared-records.ts";
 import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import type { TagCategoryId } from "../../../src/core/document/tags.ts";
+import type { BrollEntry } from "../../../src/core/production/broll.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { WorkspaceScope } from "../../../src/features/common/workspace-scope.ts";
 import type { TagSheetPorts, TagSheetWriters } from "../../../src/features/tags/ports.ts";
@@ -23,7 +24,7 @@ function memoryStorage() {
   };
 }
 
-export function sheetFixture(options: { canPick?: boolean; picked?: string | null } = {}) {
+export function sheetFixture(options: { canPick?: boolean; picked?: string | null; shots?: readonly BrollEntry[] } = {}) {
   const win = jsdomWindow() as unknown as Window & typeof globalThis;
   const migration = fakeMigration();
   const tag = (cat: TagCategoryId, name: string) => ({ text: name, marks: { tag: "t:" + cat + ":" + name } });
@@ -74,7 +75,13 @@ export function sheetFixture(options: { canPick?: boolean; picked?: string | nul
     document: document.document,
     sessions: document.sessions,
     production: createProductionIndex(migration.ports.readers, deepFreeze),
-    text: { productionReaders: migration.ports.readers },
+    footage: { entries: () => options.shots ?? [] },
+    overview: {
+      showView: id => { calls.push(["view", id]); },
+      openItem: id => { calls.push(["open-item", id]); },
+      script: () => { calls.push(["script"]); }
+    },
+    text: { productionReaders: migration.ports.readers, scriptCellOf: html => migration.ports.readers.cellOf(String(html ?? "")) },
     columns,
     writers,
     beats: { reveal: id => { calls.push(["jump", id]); } },
@@ -103,7 +110,9 @@ export function sheetFixture(options: { canPick?: boolean; picked?: string | nul
     closeInspector: () => { shell.closed++; shell.inspectedId = null; },
     render: () => { shell.renders++; }
   };
-  return { win, doc, document, ports, writers, calls, notShown, drafts, storage, columns, list, inspectorHost, bulkHost, shell, ctx, picks: () => picks };
+  const tagged = (cat: TagCategoryId, name: string, words: string) => migration.cell([{ ...tag(cat, name), text: words }]);
+  const cue = (words: string) => migration.cell([{ text: words, marks: { cue: true } }]);
+  return { win, doc, tagged, cue, document, ports, writers, calls, notShown, drafts, storage, columns, list, inspectorHost, bulkHost, shell, ctx, picks: () => picks };
 }
 
 export function beatScope(label: string, ...rowIds: string[]): WorkspaceScope {

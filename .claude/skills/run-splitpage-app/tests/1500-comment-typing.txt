@@ -1,0 +1,46 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.S=window.__sharedTest;window.marked='Say <span class="cmt-anchor" data-cmt="c1">cat</span> now';F.openFile(new File([JSON.stringify({schema:2,title:'Comment typing',rows:[{id:'r1',audioText:marked}],comments:[{id:'c1',rowId:'r1',field:'audioText',anchorId:'c1',body:'Check',quotedText:'cat',author:'Ann',createdAt:'2026-11-13T10:00:00.000Z',resolved:false,replies:[]}]})],'Comment typing.splitpage'))
+wait F.state().title === 'Comment typing'
+eval window.selectComment=(root,a,b)=>{const el=document.querySelector(root+' .cmt-anchor').firstChild;el.parentElement.closest('[contenteditable=true]').focus();getSelection().setBaseAndExtent(el,a,el,b)};selectComment('#rows',1,1)
+type X
+expect F.state().rows[0].audioText === marked.replace('cat','cXat')
+eval selectComment('#rows',0,4)
+type Y
+expect F.state().rows[0].audioText === marked.replace('cat','Y')
+eval selectComment('#rows',1,1)
+type Z
+wait F.state().rows[0].audioText === marked.replace('cat','Y').replace('</span>','</span>Z')
+click #btn-write
+wait W.on()
+eval window.placeComment=(a,b)=>W.place({anchor:{kind:'beat',rowId:'r1',offset:a},head:{kind:'beat',rowId:'r1',offset:b}});placeComment(4,5)
+type abc
+expect F.state().rows[0].audioText === marked.replace('cat','abc').replace('</span>','</span>Z')
+expect document.querySelector('#writer-doc .cmt-anchor').textContent === 'abc'
+eval placeComment(4,4)
+type L
+expect document.querySelector('#writer-doc .cmt-anchor').textContent === 'abc'
+key Escape
+wait !W.on()
+eval S.enter()
+wait S.read().peer !== null
+eval window.both=word=>['app','peer'].every(copy=>{const doc=S.read()[copy];return doc.comments.length===1 && doc.comments[0].id==='c1' && doc.rows[0].audioText===marked.replace('cat',word).replace('<span','L<span').replace('</span>','</span>Z')});selectComment('#rows',1,1)
+type X
+wait both('aXbc')
+eval selectComment('#rows',0,2)
+type R
+wait both('Rbc')
+click #btn-write
+wait W.on()
+eval placeComment(6,6)
+type Y
+wait both('RYbc')
+eval placeComment(5,9)
+type Q
+wait both('Q')
+expect document.querySelectorAll('#writer-doc .cmt-anchor[data-cmt="c1"]').length === 1
+eval placeComment(5,6)
+eval (()=>{const root=document.querySelector('#writer-doc');root.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,cancelable:true}));const range=getSelection().getRangeAt(0),text=document.createTextNode('M');range.deleteContents();range.insertNode(text);getSelection().collapse(text,1);root.dispatchEvent(new CompositionEvent('compositionupdate',{bubbles:true,data:'M'}));root.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertCompositionText',isComposing:true,data:'M'}));root.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'M'}));return true})()
+wait both('M')
+key ctrl KeyZ
+wait both('Q')

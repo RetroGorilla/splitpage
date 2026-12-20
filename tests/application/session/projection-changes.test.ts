@@ -87,6 +87,88 @@ function copyOf(doc: DocumentShape): Bag {
   return JSON.parse(JSON.stringify(doc)) as Bag;
 }
 
+function frozen<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const key of Reflect.ownKeys(value)) frozen((value as Record<string | symbol, unknown>)[key]);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function shared(before: DocumentShape, parts: Partial<DocumentShape>): DocumentShape {
+  return frozen({ ...before, ...parts });
+}
+
+function clonedChanges(before: DocumentShape, after: DocumentShape) {
+  return changesBetween(copyOf(before) as DocumentShape, copyOf(after) as DocumentShape);
+}
+
+function row(id: string, audioText: string, extra: Record<string, unknown> = {}): DocumentShape["rows"][number] {
+  return { id, status: "todo", visualText: "", audioText, updatedAt: "", updatedBy: null, ...extra };
+}
+
+test("projections that share unchanged rows and fields by reference give the same set as deep copies", () => {
+  const before = frozen(script({ people: [{ id: "P1", name: "Ann" }] }));
+  const [r1, r2, r3] = before.rows;
+  assert.ok(r1 && r2 && r3);
+  const cases: [string, DocumentShape, Partial<ReturnType<typeof changesBetween>>][] = [
+    ["nothing", shared(before, {}), {}],
+    ["the same rows array", shared(before, { rows: before.rows }), {}],
+    ["a copied rows array", shared(before, { rows: [r1, r2, r3] }), {}],
+    ["one cell", shared(before, { rows: [r1, row("R2", "twoX"), r3] }), { cells: [{ rowId: "R2", field: "audioText" }] }],
+    ["an equal copy of one row", shared(before, { rows: [r1, row("R2", "two"), r3] }), {}],
+    ["two cells of one row", shared(before, { rows: [r1, r2, row("R3", "three", { status: "ready", lengthSeconds: 4 })] }),
+      { cells: [{ rowId: "R3", field: "status" }, { rowId: "R3", field: "lengthSeconds" }] }],
+    ["an inserted row", shared(before, { rows: [r1, row("R4", "four"), r2, r3] }), { rowsInserted: ["R4"] }],
+    ["a removed row", shared(before, { rows: [r1, r3] }), { rowsRemoved: ["R2"] }],
+    ["a moved row", shared(before, { rows: [r2, r1, r3] }), { rowsMoved: true }],
+    ["a moved and edited row", shared(before, { rows: [r3, r1, row("R2", "twoX")] }), { rowsMoved: true, cells: [{ rowId: "R2", field: "audioText" }] }],
+    ["a document scalar", shared(before, { title: "Renamed" }), { docFields: ["title"] }],
+    ["a record list", shared(before, { people: [{ id: "P1", name: "Bea" }] }), { docFields: ["people"] }],
+    ["an equal copy of a record list", shared(before, { people: [{ id: "P1", name: "Ann" }], sections: [{ id: "H1", name: "Scene", firstSceneId: "R1" }] }), {}],
+    ["a field and a cell", shared(before, { title: "Renamed", rows: [row("R1", "oneX"), r2, r3] }),
+      { cells: [{ rowId: "R1", field: "audioText" }], docFields: ["title"] }]
+  ];
+  for (const [label, after, expected] of cases) {
+    const changes = changesBetween(before, after);
+    assert.deepEqual(changes, { ...NOTHING, ...expected }, label);
+    assert.deepEqual(changes, clonedChanges(before, after), label + ": deep copies");
+    assert.deepEqual(changesBetween(after, before), clonedChanges(after, before), label + ": reversed");
+  }
+});
+
+test("seeded: copy-on-write projections that reuse frozen rows and fields give the same set as deep copies", () => {
+  let random = 0x4a11;
+  const next = (below: number) => { random = (Math.imul(random, 1664525) + 1013904223) >>> 0; return random % below; };
+  const fields = ["status", "audioText", "visualText", "lengthSeconds", "updatedAt"];
+  const docFields = ["title", "people", "comments", "sections", "targetSeconds", "productionTags", "brollShots"];
+  let serial = 0, reused = 0;
+  for (let round = 0; round < 300; round++) {
+    const base = script();
+    for (let fill = next(6); fill > 0; fill--) base.rows.push(row(`N${++serial}`, "filler"));
+    const before = frozen(base);
+    const rows = [...before.rows];
+    const parts: Record<string, unknown> = { rows };
+    for (let edits = next(4); edits > 0; edits--) {
+      const kind = next(6), at = next(rows.length || 1), old = rows[at];
+      if (kind === 0 && old) rows[at] = { ...old, [fields[next(fields.length)] ?? "status"]: `v${next(3)}` };
+      else if (kind === 1) rows.splice(next(rows.length + 1), 0, row(`N${++serial}`, "new"));
+      else if (kind === 2 && rows.length) rows.splice(at, 1);
+      else if (kind === 3 && rows.length > 1) rows.splice(next(rows.length), 0, ...rows.splice(at, 1));
+      else if (kind === 4) parts[docFields[next(docFields.length)] ?? "title"] = [{ id: `X${next(3)}`, name: `n${next(3)}` }];
+      else if (kind === 5 && old) rows[at] = { ...old };
+    }
+    const after = shared(before, parts as Partial<DocumentShape>);
+    reused += after.rows.filter(entry => before.rows.includes(entry)).length;
+    const changes = changesBetween(before, after);
+    assert.deepEqual(changes, clonedChanges(before, after), `round ${round}`);
+    const was = copyOf(before), now = copyOf(after);
+    assert.deepEqual(writesOutside(was, now, changes), [], `round ${round}`);
+    assert.deepEqual(namesUnchanged(was, now, changes), [], `round ${round}`);
+  }
+  assert.ok(reused > 300, "setup: most rows are shared by reference");
+});
+
 test("seeded: the compared set covers every difference between two projections and names nothing that is equal", () => {
   let random = 0x7b0014;
   const next = (below: number) => { random = (Math.imul(random, 1664525) + 1013904223) >>> 0; return random % below; };

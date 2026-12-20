@@ -1,3 +1,4 @@
+import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -99,7 +100,7 @@ test("split view: a real edit of that cell still stores its text, with the comme
   const cell = document.querySelector('.cell-editable[data-id="r1"][data-field="audioText"]');
   typeAt(cell, 0, "X");
   document.querySelector('.cell-editable[data-id="r2"][data-field="audioText"]').focus();
-  undoOwner().flush();
+  settleBeforeCapture();
   const row = currentDocument().rows[0];
   assert.match(row.audioText, /^XPour the /);
   assert.match(row.audioText, /data-cmt="c1"/);

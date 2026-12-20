@@ -14,7 +14,7 @@
     },
     "application/commands/rows.ts#plan:capability.moves": {
       "kind": "bookkeeping",
-      "count": 2
+      "count": 4
     },
     "application/commands/scenes.ts#moveSceneCommand:capability.moves": {
       "kind": "bookkeeping",
@@ -177,6 +177,10 @@
       "count": 1
     },
     "bootstrap/wiring/native-shared-records.ts#run:capabilities[permission]": {
+      "kind": "bookkeeping",
+      "count": 1
+    },
+    "bootstrap/wiring/native-shared-session.ts#standaloneCommand:capability.edit": {
       "kind": "bookkeeping",
       "count": 1
     },

@@ -1,15 +1,47 @@
 import * as Y from "yjs";
 import type { StoredImageRef } from "../../../core/document/text-policy.ts";
-import { OBJ, cleanMarks, cleanText, normalizeCell, orderedMarks, sameMarks, tagStack, withTagStack } from "../../../core/text/runs.ts";
+import { isTagPlaceName, isTagSplitFrom, sameTagPlaceStem } from "../../../core/document/tags.ts";
+import { OBJ, cleanMarks, cleanText, normalizeCell, orderedMarks, sameMarks, tagNameOf, tagStack, withTagStack } from "../../../core/text/runs.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
-import { nativeWellFormed } from "./values.ts";
+import { decodeNativeValue, nativeFieldKey, nativeWellFormed } from "./values.ts";
 
 export type NativeAttributes = Record<string, true>;
+
+export function removedNativeCommentAnchors(comments: Y.Map<Y.Map<unknown>>): ReadonlySet<string> {
+  const removed = new Set<string>(), active = new Set<string>();
+  for (const [id, record] of comments) {
+    if (!(record instanceof Y.Map)) continue;
+    const anchor = decodeNativeValue(record.get(nativeFieldKey("anchorId")))?.value;
+    const anchors = record.get("removed") === true ? removed : active;
+    anchors.add(id);
+    if (typeof anchor === "string") anchors.add(anchor);
+  }
+  for (const anchor of active) removed.delete(anchor);
+  return removed;
+}
+
+export function hideRemovedNativeCommentMarks(runs: Run[], removed: ReadonlySet<string>): Run[] {
+  if (!removed.size) return runs;
+  let changed = false;
+  for (const [index, run] of runs.entries()) {
+    const anchors = run.marks.cmt;
+    if (!anchors?.length) continue;
+    const visible = anchors.filter(anchor => !removed.has(anchor));
+    if (visible.length === anchors.length) continue;
+    const marks = { ...run.marks, cmt: visible };
+    runs[index] = { ...run, marks };
+    changed = true;
+  }
+  return changed ? normalizeCell(runs) : runs;
+}
 
 export interface NativeDeltaItem {
   readonly insert: string | Readonly<Record<string, unknown>>;
   readonly attributes?: Readonly<Record<string, unknown>>;
   readonly folded?: true;
+  readonly beatStart?: string;
+  readonly separator?: string;
+  readonly separatorBeat?: string;
 }
 
 export const NATIVE_BROLL_GAP = "brollGap";
@@ -38,6 +70,7 @@ export interface NativeCellView {
   readonly unknown: number;
   readonly ends: readonly number[];
   readonly lefts: readonly NativeLeft[];
+  readonly startSlot?: number;
   readonly foldedUnits?: readonly number[] | undefined;
 }
 
@@ -216,10 +249,28 @@ function applicationOrder(key: string): [number, number] {
   return [Number.isFinite(parsed[0]) ? parsed[0] : Infinity, Number.isFinite(parsed[1]) ? parsed[1] : Infinity];
 }
 
+// why: Undo can put back the label a place had before it got its own item, while a peer's new label stays on it
+function hidesMark(key: string, other: string): boolean {
+  const at = key.indexOf(APPLICATION), suffix = key.slice(at);
+  if (key === other || at < 0 || !other.endsWith(suffix)) return false;
+  const tag = tagNameOf(key.slice(2, at)), old = tagNameOf(other.slice(2, -suffix.length));
+  if (!tag || !old || tag.cat !== old.cat || !isTagPlaceName(tag.name) || !sameTagPlaceStem(tag.name, old.name)) return false;
+  if (isTagSplitFrom(tag.name, old.name) || isTagSplitFrom(old.name, tag.name)) return isTagSplitFrom(tag.name, old.name);
+  return !isTagPlaceName(old.name) || key < other;
+}
+
+// why: a label that another one hides is cleared with it, or removing the shown label would bring the old one back
+export function nativeMarkKeys(keys: ReadonlySet<string>, shown: (name: string) => boolean): string[] {
+  const all = [...keys], found = all.filter(key => shown(nativeMarkName(key)));
+  return all.filter(key => found.includes(key) || found.some(other => hidesMark(other, key))).sort();
+}
+
 // why: an outer application starts first or ends last; on the same letters one writer's later application is outer,
 // and different writers' follow client id, since a writer's clock says nothing about another writer's
 function orderKeys(stretches: ReadonlyMap<string, Stretch>): string[] {
-  const sorted = [...stretches].sort(([leftKey, left], [rightKey, right]) => {
+  const present = [...stretches.keys()];
+  if (present.length === 1) return present;
+  const sorted = [...stretches].filter(([key]) => !present.some(other => hidesMark(other, key))).sort(([leftKey, left], [rightKey, right]) => {
     const [leftClient, leftClock] = applicationOrder(leftKey), [rightClient, rightClock] = applicationOrder(rightKey);
     return left.start - right.start || right.end - left.end || leftClient - rightClient || rightClock - leftClock || (leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0);
   });
@@ -344,22 +395,25 @@ export function nativeRunsOf(items: readonly NativeDeltaItem[], visitWidth?: (in
 export function nativeCellView(items: readonly NativeDeltaItem[]): NativeCellView {
   const views = itemViews(items, true), ends: number[] = [], lefts: NativeLeft[] = [];
   let text = "", hidden = 0, unknown = 0;
-  let foldedUnits: number[] | undefined;
+  let foldedUnits: number[] | undefined, startSlot = 0;
   for (const [index, view] of views.entries()) {
     const stored = items[index], length = stored ? nativeItemLength(stored) : 0;
     hidden += length - view.shownCount;
     if (view.unknown) unknown++;
-    if (view.folded) for (let at = 0; at < length; at++) (foldedUnits ??= []).push(view.start + at);
+    if (view.folded) {
+      if (view.start === startSlot && (stored?.beatStart || stored?.separator)) startSlot += length;
+      for (let at = 0; at < length; at++) (foldedUnits ??= []).push(view.start + at);
+    }
     if (!view.run) continue;
     const left: NativeLeft = { marks: view.run.marks, keys: view.keys, atom: !!view.run.atom };
     for (const at of view.shown ?? []) { ends.push(view.start + at + 1); lefts.push(left); }
     text += view.run.atom ? OBJ : view.run.text;
   }
-  return { runs: merged(views), text, length: ends.length, hidden, unknown, ends, lefts, foldedUnits };
+  return { ...(startSlot && { startSlot }), runs: merged(views), text, length: ends.length, hidden, unknown, ends, lefts, foldedUnits };
 }
 
 export function nativeStoredOffset(view: NativeCellView, shown: number): number {
-  return shown > 0 ? view.ends[shown - 1] ?? 0 : 0;
+  return shown > 0 ? view.ends[shown - 1] ?? 0 : view.startSlot ?? 0;
 }
 
 function shownUpTo(view: NativeCellView, stored: number): number {

@@ -4,6 +4,18 @@ This is the plan of record for collaboration, dated 2026-11-09 and revised the s
 
 It supersedes two earlier drafts. The 2026-11-06 plan chose peer-to-peer Yjs over `y-webrtc` with only a signalling server. That was dropped because `y-webrtc` has had no release since 2023, Chromium drops data-channel messages over 256 KiB so large scripts cannot sync through it unmodified, and a guest sees nothing when every other participant is offline. The trade is simpler hosting for availability, and the server now stores readable script content. An earlier 2026-11-09 draft of this server-based plan fixed one narration schema in advance; this version makes the schema a feasibility outcome instead.
 
+## Format 4 upgrade boundary
+
+[The F1-Hybrid design](collaboration/native-adapter-design.md#format-4-and-the-f1-hybrid-schema)
+locks marker-based narration strands, independent block order and per-beat Visual text.
+Decision 7 permits copying only for stored-apart narration joins and Visual joins. Undo and Redo
+guard the affected copies. Concurrent copy joins followed by two Undos can restore duplicate text,
+and a skipped Undo leaves older entries available on the next press.
+
+Slice 3a prepares conversion and offline recovery. Slice 3b switches live sessions. Convert the
+authoritative Format 3 head once into a fresh generation. Retire a returning Formats 1–3 copy only
+after proving coverage or saving its recovery copy. Keep invalid input for investigation.
+
 ## Update 2026-11-19: the shared-document layer is rebuilt on standard Yjs
 
 For the shared-document rebuild, see the [native layer build status](collaboration/native-adapter-design.md#build-status) (round 8). The owner approved building it on 2026-11-19. It proceeds slice by slice, in the eight slices of that note's section 11, one pull request each.

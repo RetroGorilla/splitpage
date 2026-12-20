@@ -1,3 +1,4 @@
+import { setSoloFormat4Enabled } from "../../src/bootstrap/wiring/solo-format4.ts";
 import assert from "node:assert/strict";
 import { bootApp, closeApp } from "../../src/test/_app-boot.mjs";
 import { stopApp } from "../../src/bootstrap/app.ts";
@@ -16,6 +17,7 @@ import { fakeClock } from "../application/session-fakes.ts";
 const SOURCE = { title: "Captured script", rows: [{ id: "R1", audioText: "Captured words" }] };
 
 export async function bootNativeEntrySwitchFixture() {
+  setSoloFormat4Enabled(false);
   await bootApp(JSON.stringify(SOURCE));
   await localFilesOwner().tryResumeLastProject();
   stopRowsRenderFeature();
@@ -30,6 +32,7 @@ export function stopNativeEntrySwitchFixture() {
   } finally {
     stopApp();
     closeApp();
+    setSoloFormat4Enabled(null);
   }
 }
 

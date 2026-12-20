@@ -8,6 +8,7 @@ import type { PlainTagPorts, SharedTagChange, SharedTagChangeResult } from "../.
 import type { CellEdit, CellEditResult } from "../../../src/application/editing/cell-editing.ts";
 import { TAG_CATEGORIES } from "../../../src/core/production/looks.ts";
 import { isRuledTagCategory } from "../../../src/core/document/tags.ts";
+import { tagPickOutcome } from "../../../src/core/production/tag-field.ts";
 import { projection } from "../../../src/core/text/runs.ts";
 import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
 import { fakeDocument, fakeNotices, fakeSharedCommands, fakeSidePanels, fakeTagFieldPorts, fakeTagSelectionLabels, fakeTextServices } from "../fakes.ts";
@@ -22,7 +23,11 @@ win.Range.prototype.getBoundingClientRect = () => ({ left: 40, top: 100, right: 
 const options = { timeout: 10_000 };
 
 function request(words: string, extra: Partial<TagFieldRequest> = {}): TagFieldRequest {
-  return { words, others: 0, inside: null, keepWords: null, anchor: () => null, ...extra };
+  return { words, others: 0, anchor: () => null, ...extra };
+}
+
+function refusesRewrite(words: string): NonNullable<TagFieldRequest["refuses"]> {
+  return pick => tagPickOutcome(words, pick.cat, pick.name) === "rewrite" ? "would change the Location around it" : null;
 }
 
 function press(target: Element, key: string, shiftKey = false): KeyboardEvent {
@@ -192,10 +197,7 @@ test("Shift+Enter tags every mention when the words occur again", options, () =>
 });
 
 test("a rewrite inside an outer ruled tag is greyed out and never applied", options, () => {
-  const v = view(MUGS, request("mugs", {
-    inside: { cat: "location", name: "Maya's kitchen" }, keepWords: "would change the Location around it"
-  }));
-  assert.equal(v.handle.element.querySelector(".tag-field-inside")?.textContent, "inside Location · Maya's kitchen");
+  const v = view(MUGS, request("mugs", { refuses: refusesRewrite("mugs") }));
   type(v.input, "blue");
   const blocked = v.rows()[0] as HTMLElement;
   assert.ok(blocked.classList.contains("is-blocked"));
@@ -314,7 +316,7 @@ test("Enter on the current item's row in the list changes nothing", options, () 
 });
 
 test("inside a ruled tag the categories that would rewrite are greyed out and skipped", options, () => {
-  const v = changing([], "Rain", { cat: "sound", name: "rain on umbrella" }, { keepWords: "would change the Location around it" });
+  const v = changing([], "Rain", { cat: "sound", name: "rain on umbrella" }, { refuses: refusesRewrite("Rain") });
   const blocked = v.buttons().filter(button => button.classList.contains("is-blocked")).map(button => button.getAttribute("data-tag-cat"));
   assert.deepEqual(blocked, TAG_CATEGORIES.filter(c => isRuledTagCategory(c.id)).map(c => c.id));
   for (const button of v.buttons().filter(b => b.classList.contains("is-blocked"))) {
@@ -456,31 +458,23 @@ test("Shift+Enter hands every mention to the document labels", options, () => {
   }
 });
 
-test("inside an opened Location the rewrite is greyed out and the script stays", options, () => {
+test("words inside an opened Location can't get a tag of their own, and the script stays", options, () => {
   const h = controller('In <span class="tag-anchor" data-tag-cat="location" data-tag-name="kitchen with mugs" data-tag-editing="true" contenteditable="true">kitchen with mugs</span> now');
   try {
     const tag = h.cell.querySelector(".tag-anchor") as HTMLElement;
     const before = h.cell.innerHTML;
     h.cell.focus();
     select(tag.firstChild as Node, 13, 17);
-    assert.equal(h.control.openField(h.cell), null);
-    assert.equal(win.document.querySelector(".tag-field-inside")?.textContent, "inside Location · kitchen with mugs");
-    type(fieldInput(), "blue");
-    const row = win.document.querySelector(".tag-field-row") as HTMLElement;
-    assert.ok(row.classList.contains("is-blocked"));
-    const onIndex = () => win.document.querySelector(".tag-field-row.is-on")?.getAttribute("data-index");
-    for (let i = 0; i < 8 && onIndex() !== "0"; i++) press(fieldInput(), "ArrowUp");
-    assert.equal(onIndex(), "0");
-    press(fieldInput(), "Enter");
+    assert.equal(h.control.openField(h.cell), "tag-editing");
+    assert.equal(win.document.querySelector(".tag-field"), null);
     assert.equal(h.changes.length, 0);
     assert.equal(h.cell.innerHTML, before);
-    assert.ok(win.document.querySelector(".tag-field"));
   } finally {
     h.control.dispose();
   }
 });
 
-test("Audio words around a whole tag are wrapped in the cell, keeping the tag inside", options, () => {
+test("Audio words around a whole tag can't be tagged together, and the script stays", options, () => {
   const h = controller('rain on the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="umbrella" contenteditable="false">umbrella</span> roof', 0, "audioText");
   try {
     const range = win.document.createRange();
@@ -489,14 +483,12 @@ test("Audio words around a whole tag are wrapped in the cell, keeping the tag in
     const selected = win.getSelection() as Selection;
     selected.removeAllRanges();
     selected.addRange(range);
-    assert.equal(h.control.openField(h.cell), null);
-    assert.equal(fieldInput().value, "rain on the umbrella roof");
-    (win.document.querySelector('.tag-field-new[data-tag-cat="sound"]') as HTMLElement).click();
-    assert.equal(h.changes.length, 1);
+    const before = h.cell.innerHTML;
+    assert.equal(h.control.openField(h.cell), "tag-selection");
+    assert.equal(win.document.querySelector(".tag-field"), null);
+    assert.equal(h.changes.length, 0);
     assert.equal(h.labels.length, 0);
-    const change = h.changes[0] as CellEditResult;
-    assert.equal(projection(change.cell), "rain on the umbrella roof");
-    assert.deepEqual(change.records?.tags, [{ cat: "sound", name: "rain on the umbrella roof" }]);
+    assert.equal(h.cell.innerHTML, before);
   } finally {
     h.control.dispose();
   }
@@ -520,14 +512,10 @@ for (const selection of ["partial-end", "partial-start", "enclosing", "inside", 
       selected.removeAllRanges();
       selected.addRange(range);
       const before = cell.innerHTML;
-      const refused = selection === "partial-end" || selection === "partial-start";
+      const refused = selection === "partial-end" || selection === "partial-start" || selection === "enclosing";
       assert.equal(h.control.openField(cell), refused ? "tag-selection" : null);
       assert.equal(!!win.document.querySelector(".tag-field"), !refused);
       assert.equal(!!win.document.querySelector(".tag-field.is-change"), selection === "inside", "only the whole tag opens the change");
-      if (selection === "enclosing") {
-        type(fieldInput(), "rainy roof");
-        assert.equal(win.document.querySelector('.tag-field-new[data-tag-cat="prop"]')?.getAttribute("title"), "This would change the Prop inside it.");
-      }
       assert.equal(cell.innerHTML, before);
       assert.equal(h.changes.length, 0);
     } finally {
@@ -726,15 +714,17 @@ test("a caret where an untagged word runs into a tag or a link picks the untagge
   }
 });
 
-test("inside an opened tag the caret's word opens the field there", options, () => {
+test("inside an opened tag the caret opens neither the field nor the category buttons", options, () => {
   const h = controller('In <span class="tag-anchor" data-tag-cat="location" data-tag-name="kitchen with mugs" data-tag-editing="true" contenteditable="true">kitchen with mugs</span> now');
   try {
     const tag = h.cell.querySelector(".tag-anchor") as HTMLElement;
     h.cell.focus();
-    caretAt(tag.firstChild as Node, 14);
-    assert.equal(h.control.openAtCaret(h.cell, {}), null);
-    assert.equal(fieldInput().value, "mugs");
-    assert.equal(win.document.querySelector(".tag-field-inside")?.textContent, "inside Location · kitchen with mugs");
+    for (const at of [14, 8, 17]) {
+      caretAt(tag.firstChild as Node, at);
+      assert.equal(h.control.openAtCaret(h.cell, {}), "tag-editing");
+      assert.equal(win.document.querySelector(".tag-field"), null);
+      assert.equal(win.document.querySelector('.tag-toolbar-picker[aria-hidden="false"]'), null);
+    }
   } finally {
     h.control.dispose();
   }
@@ -908,12 +898,12 @@ test("changing the category is one cell edit between two undo breaks; the words,
 });
 
 test("moving into Cast, Prop, Gear or Location rewrites words that read differently from the name", options, () => {
-  const h = controller("now " + tagHtml("sound", "rain on umbrella", "Rain") + " falls", 0, "audioText");
+  const h = controller("now " + tagHtml("gear", "rain on umbrella", "Rain") + " falls", 0, "audioText");
   try {
     h.cell.focus();
     caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 2);
     assert.equal(h.control.openWordAtCaret(h.cell), null);
-    assert.deepEqual(changeField(), { cat: "sound", name: "rain on umbrella" });
+    assert.deepEqual(changeField(), { cat: "gear", name: "rain on umbrella" });
     assert.equal(win.document.querySelector(".tag-field-outcome"), null);
     (win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement).click();
     const change = h.changes[0] as CellEditResult;
@@ -921,6 +911,22 @@ test("moving into Cast, Prop, Gear or Location rewrites words that read differen
     assert.deepEqual(tagged(change, "t:prop:rain on umbrella").map(run => run.text), ["rain on umbrella"]);
     assert.deepEqual(change.sel, { from: 20, to: 20 });
     assert.deepEqual(h.shown, [], "a change shows no notice");
+  } finally {
+    h.control.dispose();
+  }
+});
+
+test("moving a Music/SFX tag into Prop names the item by the words in the script, not by the tag's stored name", options, () => {
+  const h = controller("now " + tagHtml("sound", "rain on umbrella", "Rain") + " falls", 0, "audioText");
+  try {
+    h.cell.focus();
+    caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 2);
+    assert.equal(h.control.openWordAtCaret(h.cell), null);
+    assert.deepEqual(changeField(), { cat: "sound", name: "Rain" });
+    (win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement).click();
+    const change = h.changes[0] as CellEditResult;
+    assert.equal(projection(change.cell), "now Rain falls");
+    assert.deepEqual(tagged(change, "t:prop:Rain").map(run => run.text), ["Rain"]);
   } finally {
     h.control.dispose();
   }
@@ -966,12 +972,12 @@ test("Enter on the current category changes nothing and adds no undo step", opti
 });
 
 test("a tag inside a ruled tag greys out the categories that would rewrite its words", options, () => {
-  const h = controller("at " + tagHtml("location", "Maya's kitchen", tagHtml("sound", "kettle whistle", "kettle") + "'s kitchen") + " now");
+  const h = controller("at " + tagHtml("location", "Maya's kitchen", tagHtml("gear", "kettle whistle", "kettle") + "'s kitchen") + " now");
   try {
     h.cell.focus();
     caretAt((h.cell.querySelector(".tag-anchor .tag-anchor") as HTMLElement).firstChild as Node, 2);
     assert.equal(h.control.openAtCaret(h.cell, {}), null);
-    assert.deepEqual(changeField(), { cat: "sound", name: "kettle whistle" });
+    assert.deepEqual(changeField(), { cat: "gear", name: "kettle whistle" });
     const prop = win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement;
     assert.ok(prop.classList.contains("is-blocked"));
     assert.equal(prop.title, "This would change the Location around it.");
@@ -988,12 +994,12 @@ test("a tag inside a ruled tag greys out the categories that would rewrite its w
 });
 
 test("a tag that holds another tag greys out the categories that would rewrite it", options, () => {
-  const h = controller("at " + tagHtml("sound", "kitchen noise", tagHtml("cast", "Maya", "Maya") + "'s kitchen") + " now");
+  const h = controller("at " + tagHtml("prop", "kitchen noise", tagHtml("cast", "Maya", "Maya") + "'s kitchen") + " now");
   try {
     h.cell.focus();
     caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).lastChild as Node, 4);
     assert.equal(h.control.openAtCaret(h.cell, {}), null);
-    assert.deepEqual(changeField(), { cat: "sound", name: "kitchen noise" });
+    assert.deepEqual(changeField(), { cat: "prop", name: "kitchen noise" });
     assert.equal((win.document.querySelector('.tag-field-kind[data-tag-cat="gear"]') as HTMLElement).title, "This would change the Cast inside it.");
   } finally {
     h.control.dispose();
@@ -1001,7 +1007,7 @@ test("a tag that holds another tag greys out the categories that would rewrite i
 });
 
 test("in the Writer's beats Tag opens the change field and hands one change of the stored beat to the document, with no notice", options, () => {
-  const html = "now " + tagHtml("sound", "rain on umbrella", "Rain") + " falls";
+  const html = "now " + tagHtml("gear", "rain on umbrella", "Rain") + " falls";
   for (const entry of ["caret, keys", "caret, button", "whole tag"] as const) {
     const beat = controller(html, 0, "audioText", false, () => false, true);
     try {
@@ -1010,13 +1016,13 @@ test("in the Writer's beats Tag opens the change field and hands one change of t
       if (entry === "whole tag") select(tag.firstChild as Node, 0, 4); else caretAt(tag.firstChild as Node, 2);
       const result = entry === "caret, keys" ? beat.control.openWordAtCaret(beat.cell) : entry === "caret, button" ? beat.control.openAtCaret(beat.cell, {}) : beat.control.openField(beat.cell);
       assert.equal(result, null, entry);
-      assert.deepEqual(changeField(), { cat: "sound", name: "rain on umbrella" }, entry);
+      assert.deepEqual(changeField(), { cat: "gear", name: "rain on umbrella" }, entry);
       const prop = win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement;
       assert.equal(prop.classList.contains("is-blocked"), false, entry);
       prop.click();
       assert.equal(win.document.querySelector(".tag-field"), null, entry);
       assert.deepEqual(beat.labelChanges, [{
-        rowId: "r1", field: "audioText", text: "now Rain falls", span: { from: 4, to: 8, depth: 0, id: "t:sound:rain on umbrella" },
+        rowId: "r1", field: "audioText", text: "now Rain falls", span: { from: 4, to: 8, depth: 0, id: "t:gear:rain on umbrella" },
         cat: "prop", name: "rain on umbrella", completion: "rain on umbrella"
       }], entry);
       assert.equal(beat.changes.length, 0, entry + ": no edit of the beat's markup");
@@ -1040,12 +1046,12 @@ test("in the Writer's beats Tag opens the change field and hands one change of t
 });
 
 test("in the Writer's beats the change field greys out what the table's does, and a greyed pick writes nothing", options, () => {
-  const beat = controller("at " + tagHtml("location", "Maya's kitchen", tagHtml("sound", "kettle whistle", "kettle") + "'s kitchen") + " now", 0, "audioText", false, () => false, true);
+  const beat = controller("at " + tagHtml("location", "Maya's kitchen", tagHtml("gear", "kettle whistle", "kettle") + "'s kitchen") + " now", 0, "audioText", false, () => false, true);
   try {
     beat.cell.focus();
     caretAt((beat.cell.querySelector(".tag-anchor .tag-anchor") as HTMLElement).firstChild as Node, 2);
     assert.equal(beat.control.openWordAtCaret(beat.cell), null);
-    assert.deepEqual(changeField(), { cat: "sound", name: "kettle whistle" });
+    assert.deepEqual(changeField(), { cat: "gear", name: "kettle whistle" });
     const prop = win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement;
     assert.ok(prop.classList.contains("is-blocked"));
     assert.equal(prop.title, "This would change the Location around it.");
@@ -1053,7 +1059,7 @@ test("in the Writer's beats the change field greys out what the table's does, an
     assert.equal(beat.labelChanges.length, 0);
     (win.document.querySelector('.tag-field-kind[data-tag-cat="vfx"]') as HTMLElement).click();
     assert.deepEqual(beat.labelChanges.map(({ span, cat, completion }) => [span, cat, completion]),
-      [[{ from: 3, to: 9, depth: 1, id: "t:sound:kettle whistle" }, "vfx", null]]);
+      [[{ from: 3, to: 9, depth: 1, id: "t:gear:kettle whistle" }, "vfx", null]]);
   } finally {
     beat.control.dispose();
   }
@@ -1171,14 +1177,14 @@ test("in a shared script every entry on a tag opens the change field, and a pick
 });
 
 test("in a shared script a change that rewrites the words sends the name, a stale tag says so, and the local refusals stay", options, () => {
-  const h = controller("now " + tagHtml("sound", "rain on umbrella", "Rain") + " falls", 0, "audioText", true);
+  const h = controller("now " + tagHtml("gear", "rain on umbrella", "Rain") + " falls", 0, "audioText", true);
   try {
     h.cell.focus();
     caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 2);
     assert.equal(h.control.openWordAtCaret(h.cell), null);
     (win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement).click();
     assert.deepEqual(h.sharedChanges.map(({ change }) => change), [{
-      text: "now Rain falls", span: { from: 4, to: 8, depth: 0, id: "t:sound:rain on umbrella" }, cat: "prop", name: "rain on umbrella", completion: "rain on umbrella"
+      text: "now Rain falls", span: { from: 4, to: 8, depth: 0, id: "t:gear:rain on umbrella" }, cat: "prop", name: "rain on umbrella", completion: "rain on umbrella"
     }]);
     assert.deepEqual(h.shown, []);
     h.answerShared("stale");
@@ -1230,7 +1236,7 @@ test("in a shared script words selected inside a longer tag still go to the shar
   }
 });
 
-const DRIP = "in " + tagHtml("location", "Maya's drip kitchen", "Maya's " + tagHtml("sound", "kitchen noise", tagHtml("sound", "drip drop", "drip") + " kitchen")) + " now";
+const DRIP = "in " + tagHtml("location", "Maya's drip kitchen", "Maya's " + tagHtml("sound", "kitchen noise", tagHtml("gear", "drip drop", "drip") + " kitchen")) + " now";
 
 test("a ruled tag two levels up still greys out a rewrite, by the buttons, the item rows and the New row", options, () => {
   const h = controller(DRIP);
@@ -1238,7 +1244,7 @@ test("a ruled tag two levels up still greys out a rewrite, by the buttons, the i
     h.cell.focus();
     caretAt((h.cell.querySelector(".tag-anchor .tag-anchor .tag-anchor") as HTMLElement).firstChild as Node, 2);
     assert.equal(h.control.openAtCaret(h.cell, {}), null);
-    assert.deepEqual(changeField(), { cat: "sound", name: "drip drop" });
+    assert.deepEqual(changeField(), { cat: "gear", name: "drip drop" });
     const prop = win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement;
     assert.ok(prop.classList.contains("is-blocked"));
     assert.equal(prop.title, "This would change the Location around it.");
@@ -1262,12 +1268,12 @@ test("a ruled tag two levels up still greys out a rewrite, by the buttons, the i
 });
 
 test("a tag holding tags two levels deep greys out a rewrite", options, () => {
-  const h = controller("at " + tagHtml("sound", "kitchen noise", tagHtml("vfx", "steam", tagHtml("cast", "Maya", "Maya") + "'s steam") + " kitchen") + " now");
+  const h = controller("at " + tagHtml("prop", "kitchen noise", tagHtml("vfx", "steam", tagHtml("cast", "Maya", "Maya") + "'s steam") + " kitchen") + " now");
   try {
     h.cell.focus();
     caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).lastChild as Node, 4);
     assert.equal(h.control.openAtCaret(h.cell, {}), null);
-    assert.deepEqual(changeField(), { cat: "sound", name: "kitchen noise" });
+    assert.deepEqual(changeField(), { cat: "prop", name: "kitchen noise" });
     const gear = win.document.querySelector('.tag-field-kind[data-tag-cat="gear"]') as HTMLElement;
     assert.equal(gear.title, "This would change the VFX inside it.");
     gear.click();
@@ -1490,7 +1496,7 @@ test("no outcome line under the list, in the field or the change view; the row's
 });
 
 test("a greyed-out row gives its reason as title text, item rows and category rows alike", options, () => {
-  const v = view(MUGS, request("mugs", { inside: { cat: "location", name: "kitchen" }, keepWords: "would change the Location around it" }));
+  const v = view(MUGS, request("mugs", { refuses: refusesRewrite("mugs") }));
   type(v.input, "blue");
   const blocked = v.rows().filter(row => row.classList.contains("is-blocked"));
   assert.deepEqual(blocked.map(rowKey), ["blue mug", "new prop", "new location", "new cast", "new gear"]);
@@ -1548,7 +1554,7 @@ test("tagging from the field shows no notice, one mention or a run around it", o
 
 test("the highlight starts on the category used last even when that row is greyed, and Enter there tags nothing", options, () => {
   const refuses = (pick: { cat: string }) => pick.cat === "prop" ? "would change the Location around it" : null;
-  const v = openWith([], request("umbrella", { inside: { cat: "location", name: "umbrella stand" }, refuses }), "prop");
+  const v = openWith([], request("umbrella", { refuses }), "prop");
   for (const typed of ["umbrella", "camera phone"]) {
     if (typed !== "umbrella") type(v.input, typed);
     const on = v.on() as HTMLElement;

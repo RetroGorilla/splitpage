@@ -10,7 +10,8 @@ open
 wait document.querySelectorAll('#rows .row').length > 0
 eval (function(){ window.F = window.__splitpageFormats; window.U = window.__undoTest; var doc = { schema: 2, title: 'Empties', rows: [ { id: 's1', visualText: 'Wide', audioText: 'Hello.', status: 'todo' }, { id: 'e1', visualText: '', audioText: '', status: 'todo' }, { id: 'e2', visualText: '   ', audioText: '<br>', status: 'ready' }, { id: 'l1', visualText: '', audioText: '', status: 'todo', lengthSeconds: 12 }, { id: 'c1', visualText: '', audioText: '', status: 'todo' }, { id: 'u1', visualText: '', audioText: '', status: 'todo' }, { id: 's2', visualText: 'Close', audioText: 'Bye.', status: 'todo' } ], comments: [ { id: 'k1', rowId: 'c1', field: 'audioText', quotedText: '', author: 'Ann', body: 'Something goes here', createdAt: '2026-09-01T10:00:00Z', kind: 'scene', replies: [] } ] }; window.__loaded = F.state(); F.openFile(new File([JSON.stringify(doc)], 'empties.splitpage')); return true; })()
 wait F.state() !== __loaded && F.state().title === 'Empties' && !!document.querySelector('#rows .row[data-id="s2"]')
-eval (function(){ window.del = function(id){ return document.querySelector('#rows .row[data-id="' + id + '"] [data-action="delete-row"]'); }; window.has = function(id){ return F.state().rows.some(function(r){ return r.id === id; }); }; window.ids = function(){ return F.state().rows.map(function(r){ return r.id; }).join(','); }; return ids(); })()
+eval window.beatMenu=(at,action)=>{const row=typeof at==='number'?document.querySelectorAll('#rows .row')[at]:document.querySelector('#rows .row[data-id="'+at+'"]');if(!row)return null;if(row.querySelector('.row-menu').hidden)row.querySelector('.row-more').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));return row.querySelector('.row-menu [data-action="'+action+'"]')};true
+eval (function(){ window.del = function(id){ return beatMenu(id,'delete-row'); }; window.has = function(id){ return F.state().rows.some(function(r){ return r.id === id; }); }; window.ids = function(){ return F.state().rows.map(function(r){ return r.id; }).join(','); }; return ids(); })()
 
 # ---- an empty scene: one click --------------------------------------------------
 eval (function(){ document.activeElement && document.activeElement.blur(); U.flush(); window.__u = U.sizes().undo; del('e1').click(); return true; })()
@@ -43,7 +44,7 @@ expect has('c1') && del('c1').classList.contains('armed')
 expect !del('l1').classList.contains('armed')
 
 # ---- words typed but not yet synced count ------------------------------------------------
-eval (function(){ var c = document.querySelector('#rows .row[data-id="u1"] .audio-cell .cell-editable'); c.textContent = 'Just typed'; return F.state().rows.filter(function(r){ return r.id === 'u1'; })[0].audioText; })()
+eval (function(){ var c = document.querySelector('#rows .row[data-id="u1"] .audio-cell .cell-editable'); c.focus(); document.getSelection().collapse(c,0); c.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertText',data:'Just typed',bubbles:true,cancelable:true})); return F.state().rows.filter(function(r){ return r.id === 'u1'; })[0].audioText; })()
 eval del('u1').click()
 expect has('u1') && del('u1').classList.contains('armed')
 expect F.state().rows.filter(function(r){ return r.id === 'u1'; })[0].audioText.indexOf('Just typed') !== -1

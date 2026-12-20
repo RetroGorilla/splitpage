@@ -1,3 +1,4 @@
+import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -34,7 +35,7 @@ function replica(source) {
   return openNativeSession({ kind: "state", state: source.encodeState() }, { actor: "Reader", sanitize: sanitizeHtml });
 }
 
-async function enter(t, view, rows) {
+async function enter(t, view, rows, legacy = false) {
   const fixture = entrySwitchFixture(), show = t.mock.method(notices, "show", () => {});
   const ports = { ...fixture.ports, commandRefused: sharedCommandRefusalNotice(notices) };
   const writer = writerControls();
@@ -42,7 +43,7 @@ async function enter(t, view, rows) {
     rows: rows.map(([id, audioText]) => ({ id, audioText })) }));
   let local;
   assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
-    const opened = openNativeEditor(ports, doc, failed);
+    const opened = openNativeEditor(ports, doc, failed, legacy ? legacyNativeState(doc) : undefined);
     local = opened.native;
     return opened.backend;
   }), { ok: true });
@@ -84,8 +85,8 @@ async function enter(t, view, rows) {
     assert.deepEqual(shape(currentDocument()), expected, "published projection");
     for (const [id] of rows) {
       const value = expected.find(row => row[0] === id)?.[1];
-      assert.equal(text(splitCell(id)), value, `Split ${id}`);
-      if (view === "Writer") assert.equal(text(writerCell(id)), value, `Writer ${id}`);
+      if (view === "Split") assert.equal(text(splitCell(id)), value, `Split ${id}`);
+      else assert.equal(text(writerCell(id)), value, `Writer ${id}`);
     }
   }
   return { local, peer, type, agree, agreeReplicas, show };
@@ -119,9 +120,7 @@ for (const view of ["Writer", "Split"]) {
       await agree(updated.filter(([id]) => id !== removed));
       written(peer.commands.undo());
       send(peer, local);
-      const restored = beat === "r1" && removalFirst
-        ? [[beat, rows[0][1]], [removed, rows[1][1] + letter], rows[2]]
-        : updated;
+      const restored = updated;
       await agree(restored);
       const other = rows.find(([id]) => id !== beat && id !== removed)[0];
       type(other, 0, "?");
@@ -143,7 +142,7 @@ for (const view of ["Writer", "Split"]) {
       if (removalFirst) send(peer, local);
       send(local, peer);
       if (!removalFirst) send(peer, local);
-      await agree([["r1", source[0][1] + letter], source[2]]);
+      await agree([source[0], [id, letter], source[2]]);
       written(peer.commands.undo());
       send(peer, local);
       await agree([source[0], [id, value.slice(0, offset) + letter + value.slice(offset)], source[2]]);
@@ -163,7 +162,7 @@ for (const view of ["Writer", "Split"]) {
       written(peer.commands.removeRows(["r2"]));
       send(peer, local);
       const remaining = source.filter(([id]) => id !== "r2");
-      const withStray = [["r1", source[0][1] + "x"], source[2]];
+      const withStray = [source[0], ["r2", "x"], source[2]];
       agreeReplicas(remaining);
       assert.equal(text(preview), source[1][1] + "x");
       if (leaveFirst) {
@@ -174,12 +173,13 @@ for (const view of ["Writer", "Split"]) {
         flush();
         send(local, peer);
         await agree(withStray);
-        assert.equal(preview.isConnected, false);
+        assert.equal(preview.isConnected, view === "Writer");
+        assert.equal(text((view === "Writer" ? writerCell : splitCell)("r2")), "x");
         type("r1", 0, "?");
         flush();
         send(local, peer);
         const updated = [["r1", "?" + source[0][1]], ["r2", source[1][1] + "x"], source[2]];
-        await agree([["r1", "?" + withStray[0][1]], source[2]]);
+        await agree([["r1", "?" + withStray[0][1]], ["r2", "x"], source[2]]);
         written(peer.commands.undo());
         send(peer, local);
         await agree(updated);
@@ -206,8 +206,23 @@ for (const view of ["Writer", "Split"]) {
     assert.deepEqual(show.mock.calls, []);
   });
 
-  test(`${view}: a removed beat and its removed next boundary leave one warning and clear the preview`, async t => {
+  test(`${view}: pending typing stays in its beat when a peer removes two consecutive beats`, async t => {
     const { local, peer, type, agree, show } = await enter(t, view, rows);
+    type("r2", 2, "x");
+    written(peer.commands.removeRows(["r2", "r3"]));
+    send(peer, local);
+    flush();
+    send(local, peer);
+    await agree([rows[0], ["r2", "x"]]);
+    written(peer.commands.undo());
+    send(peer, local);
+    await agree([rows[0], ["r2", "Worldx"], rows[2]]);
+    assert.deepEqual(leaveRunningSharedSession(), { ok: true });
+    assert.deepEqual(show.mock.calls, []);
+  });
+
+  test(`${view}: a removed beat and its removed next boundary leave one warning and clear the preview`, async t => {
+    const { local, peer, type, agree, show } = await enter(t, view, rows, true);
     const preview = type("r2", 2, "x");
     written(peer.commands.removeRows(["r2", "r3"]));
     send(peer, local);

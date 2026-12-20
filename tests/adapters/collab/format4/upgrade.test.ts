@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import * as Y from "yjs";
+import { dom } from "../../../../src/test/_dom.mjs";
+import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
+import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
+import * as f from "../../../../src/adapters/collab/format4/index.ts";
+import { open, seed } from "../native/restore-harness.ts";
+
+after(() => { dom.window.close(); });
+
+function edit(bytes: Uint8Array, change: (title: Y.Text) => void) {
+  const session = open(bytes);
+  try {
+    const title = session.ydoc.getMap("meta").get("title");
+    assert(title instanceof Y.Text);
+    change(title);
+    return session.encodeState();
+  } finally { session.close(); }
+}
+
+for (const format of [1, 2, 3]) {
+  test("Format " + format + " upgrades once and retains the conversion cut after new edits", () => {
+    const first = seed();
+    const second = convertGalleryHead(first, []).state;
+    const source = format === 1 ? first : format === 2 ? second : convertJoinHead(second).state;
+    const original = source.slice();
+    const head = edit(source, title => title.insert(0, "New "));
+    const state = f.upgradeNativeToFormat4(head);
+    const current = f.createFormat4Session(state);
+    try {
+      const { meta } = current.roots;
+      assert.equal(meta.get("sourceFormat"), format);
+      assert.deepEqual(meta.get("sourceBaseline"), head);
+      assert.deepEqual(meta.get("sourceStateVector"), Y.encodeStateVectorFromUpdate(head));
+      assert.ok(meta.get("conversionId"));
+      assert.ok(meta.get("generation"));
+      assert.throws(() => f.upgradeNativeToFormat4(state));
+      assert(f.insertText(current, "A", 0, "after"));
+      const updated = Y.encodeStateAsUpdate(current.doc);
+      for (const copy of [first, source, head]) {
+        assert.deepEqual(f.returningNativeCopyToFormat4(updated, copy), { kind: "covered" });
+      }
+      assert.deepEqual(source, original);
+      for (const [copy, expected] of [[edit(source, title => title.insert(0, "Old ")), "Old Before"],
+        [edit(source, title => title.delete(0, 1)), "efore"]] as const) {
+        const result = f.returningNativeCopyToFormat4(updated, copy);
+        assert.equal(result.kind, "recovery");
+        assert.deepEqual(result.original, copy);
+        const file = JSON.parse(result.file) as Record<string, unknown>;
+        assert.equal(file.docId, undefined);
+        assert.equal(file.title, expected);
+      }
+    } finally { current.doc.destroy(); }
+  });
+}
+
+test("unrelated scripts, malformed states, fresh Format 4 and invalid metadata are invalid", () => {
+  const source = seed(), state = f.upgradeNativeToFormat4(source);
+  const current = f.createFormat4Session(state), fresh = f.createFormat4Session();
+  try {
+    for (const bytes of [seed({ docId: "other" }), state, source.slice(0, -1)]) {
+      assert.deepEqual(f.returningNativeCopyToFormat4(state, bytes), { kind: "invalid" });
+    }
+    for (const key of ["generation", "conversionId", "sourceFormat", "sourceBaseline", "sourceStateVector"]) {
+      const value = current.roots.meta.get(key);
+      current.roots.meta.delete(key);
+      assert.equal(f.returningNativeCopyToFormat4(Y.encodeStateAsUpdate(current.doc), source).kind, "invalid");
+      current.roots.meta.set(key, value);
+    }
+    for (const bytes of [state.slice(0, -1), Y.encodeStateAsUpdate(fresh.doc)]) {
+      assert.equal(f.returningNativeCopyToFormat4(bytes, source).kind, "invalid");
+    }
+  } finally { current.doc.destroy(); fresh.doc.destroy(); }
+});
+
+test("hidden units refuse conversion but preserve a returning device copy for recovery", () => {
+  const source = seed(), session = open(source);
+  try {
+    const visual = session.ydoc.getMap<Y.Text>("visuals").get("A");
+    assert(visual);
+    visual.insert(0, "offline\u200b");
+    const device = session.encodeState();
+    assert.throws(() => f.upgradeNativeToFormat4(device), /Malformed native cell/);
+    const result = f.returningNativeCopyToFormat4(f.upgradeNativeToFormat4(source), device);
+    assert.equal(result.kind, "recovery");
+    assert.deepEqual(result.original, device);
+    assert.match(result.file, /offline/);
+  } finally { session.close(); }
+});

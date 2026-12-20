@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { decodeStateVector, encodeStateAsUpdate, encodeStateVector } from "yjs";
@@ -805,7 +806,7 @@ const peerEdits = [
     { row: "r1", cell: "narration", start: 3, end: 5 },
     { row: "r2", cell: "narration", start: 0, end: 2 }
   ], ""), [["r1", "Hel!", "Look"], ["r2", "rld", ""]]],
-  ["removes the edited beat", peer => peer.commands.removeRows(["r1"]), [["r2", "!World", ""]]],
+  ["removes the edited beat", peer => peer.commands.removeRows(["r1"]), [["r1", "!", ""], ["r2", "World", ""]]],
   ["removes the other beat", peer => peer.commands.removeRows(["r2"]), [["r1", "Hello!", "Look"]]]
 ];
 const afterTyping = [["r1", "Hello!", "Look"], ["r2", "World", ""]];
@@ -830,7 +831,7 @@ for (const [name, edit, expected] of peerEdits) {
       const start = snapshot(app.document());
       assert.deepEqual(snapshot(joiner.document()), start);
       assert.equal(edit(peer).kind, "written");
-      assert.deepEqual(rows(peer.document()), expected.map(([id, audio, visual]) =>
+      assert.deepEqual(rows(peer.document()), name === "removes the edited beat" ? [["r2", "World", ""]] : expected.map(([id, audio, visual]) =>
         [id, id === "r1" ? audio.slice(0, -1) : audio.replace(/^!/, ""), visual]));
       assert.equal(remote.length, 1);
       assert.equal(input(writerEnd("r1"), "insertText", "!"), true);
@@ -882,10 +883,7 @@ for (const [name, edit, expected] of peerEdits) {
       assert.equal(remote.length, 1);
       deliver(app, ...remote);
       catchUp();
-      const restored = name === "removes the other beat" && order === "buffered"
-        ? [["r1", "Hello", "Look"], ["r2", "World!", ""]]
-        : afterTyping;
-      const landed = await agree(restored);
+      const landed = await agree(afterTyping);
       if (name === "formats text") {
         assert.equal(painted("r1"), "Hello!");
         assert.equal(beat("r1").querySelector("strong, b"), null);

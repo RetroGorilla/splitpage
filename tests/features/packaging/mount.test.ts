@@ -101,7 +101,7 @@ test("the board shows each thumbnail as a lettered tile with its name, note, fav
   assert.equal(s.tile("K2").querySelector(".pk-tile-kept")?.textContent, "1 kept");
   assert.equal(s.tile("K1").querySelector(".pk-tile-kept"), null);
   assert.ok(s.q(".pk-add-tile"));
-  assert.equal(s.q(".pk-count").textContent, "2");
+  assert.equal(s.q(".pk-thumbs-section .pk-count").textContent, "2");
 });
 
 test("a board a merge pushed past ten shows every thumbnail and refuses the next add with a notice", async (t) => {
@@ -350,6 +350,93 @@ test("titles reorder by dragging, and a title dropped on a thumbnail tries that 
   assert.equal(s.cardImage(), "blob:" + "b".repeat(64));
   assert.equal(s.cardTitle(), "First title");
   assert.equal(s.f.written.length, 1, "trying a pair writes nothing");
+});
+
+test("titles sit in the left board above thumbnails, and dropping a thumbnail on titles does not reorder thumbnails", (t) => {
+  const s = setup(t);
+  const board = s.q(".pk-board");
+  const thumbs = s.q(".pk-thumbs-section");
+  const titles = s.q(".pk-titles-section");
+  assert.equal(board.contains(thumbs), true);
+  assert.equal(board.contains(titles), true);
+  assert.equal(s.q(".pk-rail").contains(titles), false);
+  assert.ok(titles.compareDocumentPosition(thumbs) & win.Node.DOCUMENT_POSITION_FOLLOWING);
+  s.drag(s.q(`.pk-tile[data-id="K1"] .pk-tile-media`), s.titleRow("T1"));
+  assert.deepEqual(s.f.written, []);
+  assert.deepEqual(s.all(".pk-tile").map((el) => el.dataset.id), ["K1", "K2"]);
+});
+
+test("a kept pair shows its thumbnail and is ticked ready for approval, filtered and copied as a list", async (t) => {
+  const s = setup(t, sample({ pairs: [{ id: "P1", thumb: "K2", title: "T1" }, { id: "P2", thumb: "K1", title: "T2" }] }));
+  assert.deepEqual(s.all(".pk-pair-thumb").map((img) => img.getAttribute("src")), ["blob:" + "b".repeat(64), "blob:" + "a".repeat(64)]);
+  const copy = s.q<HTMLButtonElement>('[data-act="copy-ready"]');
+  assert.equal(copy.disabled, true);
+  s.q('.pk-pair[data-id="P1"] [data-act="ready"]').click();
+  assert.deepEqual(s.f.written, [["setPairReady", "P1", true]]);
+  assert.equal(s.q('.pk-pair[data-id="P1"] [data-act="ready"]').getAttribute("aria-pressed"), "true");
+  assert.equal(s.q('.pk-pair[data-id="P1"]').classList.contains("is-ready"), true);
+  assert.equal(s.q('[data-filter="ready"]').textContent, "Ready for approval 1");
+  assert.equal(copy.disabled, false);
+  s.q('[data-filter="ready"]').click();
+  assert.deepEqual(s.all(".pk-pair").map((el) => el.dataset.id), ["P1"]);
+  copy.click();
+  await settle();
+  assert.deepEqual(s.f.copied, ["B1 | First title | Thumbnail: Before"]);
+  assert.equal(s.f.notices.shown.at(-1)?.message, "Copied 1 pair ready for approval.");
+  s.f.clipboardFails();
+  copy.click();
+  await settle();
+  assert.deepEqual([s.f.notices.shown.at(-1)?.message, s.f.notices.shown.at(-1)?.kind], ["Could not reach the clipboard.", "warn"]);
+  s.q('.pk-pair[data-id="P1"] [data-act="ready"]').click();
+  assert.deepEqual(s.f.written.at(-1), ["setPairReady", "P1", false]);
+  assert.deepEqual(s.all(".pk-pair").map((el) => el.dataset.id), []);
+  assert.equal(s.q(".pk-pairs .pk-empty").textContent, "No pairs are ready for approval yet. Tick a kept pair to mark it.");
+  s.q('[data-filter="all"]').click();
+  assert.deepEqual(s.all(".pk-pair").map((el) => el.dataset.id), ["P1", "P2"]);
+});
+
+test("a kept pair's thumbnail fills in when its picture arrives after the tab opened", async (t) => {
+  win.document.body.replaceChildren();
+  const f = fakePackagingPorts(win, sample());
+  const arrived = new Set<string>();
+  let deliver: () => void = () => {};
+  const mounted = startPackaging({ ...f.ports, pictures: { ...f.ports.pictures,
+    urlFor: (sha: string) => (arrived.has(sha) ? "blob:" + sha : null),
+    ensureBytes: (shas: readonly string[]) => new Promise((resolve) => { deliver = () => { shas.forEach((sha) => arrived.add(sha)); resolve([]); }; }) } });
+  const host = win.document.createElement("section");
+  win.document.body.append(host);
+  mounted.view.render(host);
+  t.after(() => { mounted.dispose(); });
+  const thumb = () => win.document.querySelector<HTMLImageElement>('.pk-pair[data-id="P1"] .pk-pair-thumb');
+  assert.equal(thumb()?.hidden, true);
+  deliver();
+  await settle();
+  assert.equal(thumb()?.getAttribute("src"), "blob:" + "b".repeat(64));
+  assert.equal(thumb()?.hidden, false);
+});
+
+test("a kept pair's thumbnail that arrived while the tab was hidden shows when it opens again", async (t) => {
+  win.document.body.replaceChildren();
+  const f = fakePackagingPorts(win, sample());
+  const arrived = new Set<string>();
+  let deliver: () => void = () => {};
+  const mounted = startPackaging({ ...f.ports, pictures: { ...f.ports.pictures,
+    urlFor: (sha: string) => (arrived.has(sha) ? "blob:" + sha : null),
+    ensureBytes: (shas: readonly string[]) => new Promise((resolve) => { deliver = () => { shas.forEach((sha) => arrived.add(sha)); resolve([]); }; }) } });
+  const host = win.document.createElement("section");
+  win.document.body.append(host);
+  mounted.view.render(host);
+  t.after(() => { mounted.dispose(); });
+  const thumb = () => win.document.querySelector<HTMLImageElement>('.pk-pair[data-id="P1"] .pk-pair-thumb');
+  host.hidden = true;
+  deliver();
+  await settle();
+  assert.equal(thumb()?.hidden, true, "nothing drawn while hidden");
+  host.hidden = false;
+  mounted.view.render(host);
+  await settle();
+  assert.equal(thumb()?.getAttribute("src"), "blob:" + "b".repeat(64));
+  assert.equal(thumb()?.hidden, false);
 });
 
 test("keeping the pair in the preview lists it by letter and number, and a kept pair loads back or goes", (t) => {

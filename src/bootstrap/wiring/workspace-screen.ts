@@ -51,7 +51,7 @@ export function resolveWorkspaceScope(
   };
 }
 
-export const PRODUCTION_VIEW_ORDER: readonly string[] = Object.freeze(["items", "broll", "prep", "shoot", "people", "packing"]);
+export const PRODUCTION_VIEW_ORDER: readonly string[] = Object.freeze(["overview", "items", "broll", "prep", "shoot", "people", "packing"]);
 export const POST_VIEW_ORDER: readonly string[] = Object.freeze(["all", "vfx", "sound", "assets"]);
 
 const POST_PRINT_CATEGORIES: readonly string[] = Object.freeze(["vfx", "sound"]);
@@ -181,10 +181,11 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
     shell.render();
   }
 
-  function inspect(id: string): void {
+  function inspect(key: string): void {
     const kind = shown ? kindOf(workspace.stored()) : null;
     if (!kind) return;
     const views = ports.views(kind);
+    const id = views.find((view) => view.itemId !== undefined)?.itemId?.(key) ?? key;
     const scoped = scope();
     if (scoped && !views.some((view) => view.hasItem?.(id, scoped) === true)) dropScope();
     const current = views.find((view) => view.id === workspace.view(kind)) ?? views[0];

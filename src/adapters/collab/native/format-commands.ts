@@ -3,16 +3,16 @@ import { cleanMarks, namedTagId, normalizeCell, projection, tagNameOf, tagStack,
 import type { Marks, Run } from "../../../core/text/runs.ts";
 import { firstReplacementMarks, marksAt, setMark, sliceCell, typingMarks } from "../../../core/text/edits.ts";
 import { toHtml } from "../../../core/text/html.ts";
-import { tagCategoryId } from "../../../core/document/tags.ts";
+import { isTagPlaceName, tagCategoryId } from "../../../core/document/tags.ts";
 import type { TagCategoryId } from "../../../core/document/tags.ts";
 import { changeTaggedSpan } from "../../../core/production/tag-word.ts";
-import { nativeCellView, nativeItemLength, nativeMarkName, nativeRangeUnits, nativeRunsOf, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import { nativeCellView, nativeItemLength, nativeMarkKeys, nativeRangeUnits, nativeRunsOf, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem, NativeRangeUnits } from "./inline.ts";
-import { planNativeProductionTag, writeAtomicNativeTagEntry, writeNativeTagEntries } from "./registry-commands.ts";
+import { nativePlaceTagName, planNativeProductionTag, writeNativeTagEntries, writeNativeTagRecord } from "./registry-commands.ts";
 import { copyArgument, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
 import { transactPreparedNativeCommand, withNativeCommand } from "./script.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeEditingScript } from "./script.ts";
 import { nativeAvailability, nativeBeatCells, nativeFlowPieces, nativeLiveRange, nativeRangeSnapshot, nativeSeparatorWrites, planNativeSeparatorEdit } from "./text-commands.ts";
 import type { NativeLivePiece, NativeRefusal, NativeSeparatorEdits, NativeTextRange, NativeTextTarget } from "./text-commands.ts";
 import { nativeWellFormed } from "./values.ts";
@@ -109,12 +109,12 @@ function checkedChange(change: NativeMarkChange): CheckedChange | null {
 }
 
 function seenApplications(keys: ReadonlySet<string>, name: string): string[] {
-  return [...keys].filter(key => nativeMarkName(key) === name).sort();
+  return nativeMarkKeys(keys, shown => shown === name);
 }
 
 // why: design section 2: plain kinds, comments and links write one plain key; a tag writes a fresh application key and
 // an untag clears the applications seen on the range; nothing is re-keyed
-function writesFor(script: NativeScript, change: CheckedChange, units: NativeRangeUnits): Writes | null {
+function writesFor(script: NativeEditingScript, change: CheckedChange, units: NativeRangeUnits): Writes | null {
   if (change.tag !== null) {
     if (change.on) return units.eligible ? { clear: {}, set: { [nativeTagKey(script.doc, change.tag)]: true } } : null;
     const seen = seenApplications(units.keys, change.key);
@@ -130,7 +130,7 @@ function writesFor(script: NativeScript, change: CheckedChange, units: NativeRan
   return units.shownKeys.has(change.key) ? { clear: { [change.key]: null }, set: null } : null;
 }
 
-function planMark(script: NativeScript, pieces: readonly NativeLivePiece[], checked: CheckedChange): (() => NativeFormatOutcome) | null {
+function planMark(script: NativeEditingScript, pieces: readonly NativeLivePiece[], checked: CheckedChange): (() => NativeFormatOutcome) | null {
   const planned = pieces.flatMap(piece => {
     const units = nativeRangeUnits(piece.items, piece.from - piece.start, piece.until - piece.start, checked.on ? checked.key : null, checked.carry);
     const writes = writesFor(script, checked, units);
@@ -147,18 +147,18 @@ function planMark(script: NativeScript, pieces: readonly NativeLivePiece[], chec
   };
 }
 
-export function planNativeFlowMark(script: NativeScript, pieces: readonly NativeLivePiece[], mark: NativePlainMark, on: boolean) {
+export function planNativeFlowMark(script: NativeEditingScript, pieces: readonly NativeLivePiece[], mark: NativePlainMark, on: boolean) {
   const change = plainChange(mark, on);
   return change ? planMark(script, pieces, change) : undefined;
 }
 
-export function planNativeCommentMark(script: NativeScript, snapshot: NonNullable<ReturnType<typeof nativeRangeSnapshot>>, id: string) {
+export function planNativeCommentMark(script: NativeEditingScript, snapshot: NonNullable<ReturnType<typeof nativeRangeSnapshot>>, id: string) {
   const checked = commentChange(id, true), live = nativeLiveRange(script, snapshot);
   if (!checked || typeof live === "string") return null;
   return planMark(script, live.pieces, checked);
 }
 
-export function formatNativeText(script: NativeScript, range: NativeTextRange, change: NativeMarkChange): NativeFormatOutcome {
+export function formatNativeText(script: NativeEditingScript, range: NativeTextRange, change: NativeMarkChange): NativeFormatOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refused(unavailable);
   return transactPreparedNativeCommand(script, () => ({
@@ -172,7 +172,7 @@ export function formatNativeText(script: NativeScript, range: NativeTextRange, c
   }, refused);
 }
 
-export function formatNativeJoinedText(script: NativeScript, row: string, visual: boolean, from: number, to: number,
+export function formatNativeJoinedText(script: NativeEditingScript, row: string, visual: boolean, from: number, to: number,
   mark: NativePlainMark | "link", href?: string): NativeFormatOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refused(unavailable);
@@ -188,7 +188,7 @@ export function formatNativeJoinedText(script: NativeScript, row: string, visual
   }, refused);
 }
 
-export function formatNativeCue(script: NativeScript, beat: string, offset: number): NativeFormatOutcome {
+export function formatNativeCue(script: NativeEditingScript, beat: string, offset: number): NativeFormatOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refused(unavailable);
   if (!nativeWellFormed(beat) || !Number.isSafeInteger(offset) || offset <= 0) return refused("range");
@@ -202,16 +202,20 @@ export function formatNativeCue(script: NativeScript, beat: string, offset: numb
   }, refused);
 }
 
-function writeLabel(script: NativeScript, cat: TagCategoryId, name: string, write: () => void): NativeRecordOutcome {
-  const record = planNativeProductionTag(script, cat, name);
+function writeLabel(script: NativeEditingScript, cat: TagCategoryId, name: string, like: string, write: () => void): NativeRecordOutcome {
+  const record = planNativeProductionTag(script, cat, name, like);
   if (record && typeof record !== "function") return record;
   script.prepareWrite?.();
-  if (record) writeNativeTagEntries(script, record);
-  script.doc.transact(write, script.origin);
+  const own = isTagPlaceName(name);
+  if (record && !own) writeNativeTagEntries(script, record);
+  script.doc.transact(() => {
+    if (own) record?.();
+    write();
+  }, script.origin);
   return RECORD_WRITTEN;
 }
 
-export function completeNativeTypedTag(script: NativeScript, beat: string, cell: "narration" | "visual", from: number, to: number,
+export function completeNativeTypedTag(script: NativeEditingScript, beat: string, cell: "narration" | "visual", from: number, to: number,
   label: { readonly cat: TagCategoryId | "who"; readonly name: string; readonly words: string }): NativeRecordOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
@@ -224,7 +228,8 @@ export function completeNativeTypedTag(script: NativeScript, beat: string, cell:
     const { cat, name, words } = input.value;
     if (typeof name !== "string" || !name || typeof words !== "string" || !words) return refuseRecord("value");
     if (cat === "who" ? cell !== "visual" || !words.startsWith("@") || whoName(name) !== name : !tagCategoryId(cat)) return refuseRecord("value");
-    const tag = cat === "who" ? null : tagChange(namedTagId(cat, name), true)?.tag;
+    const item = cat === "who" ? name : nativePlaceTagName(script, cat, name);
+    const tag = cat === "who" ? null : tagChange(namedTagId(cat, item), true)?.tag;
     if (cat !== "who" && !tag) return refuseRecord("value");
     if (!nativeWellFormed(beat) || cell !== "visual" && cell !== "narration") return refuseRecord("range");
     const visual = cell === "visual";
@@ -260,14 +265,20 @@ export function completeNativeTypedTag(script: NativeScript, beat: string, cell:
       }
       for (const cut of cuts) cut();
     };
-    if (cat !== "who") return writeLabel(script, cat, name, write);
+    if (cat !== "who") return writeLabel(script, cat, item, name, () => {
+      write();
+      if (visual && "strandCells" in script) script.syncVisualOwners?.([beat]);
+    });
     script.prepareWrite?.();
-    script.doc.transact(write, script.origin);
+    script.doc.transact(() => {
+      write();
+      if ("strandCells" in script) script.syncVisualOwners?.([beat]);
+    }, script.origin);
     return RECORD_WRITTEN;
   });
 }
 
-export function labelNativeVisual(script: NativeScript, range: NativeTextRange, label: NativeVisualLabel): NativeRecordOutcome {
+export function labelNativeVisual(script: NativeEditingScript, range: NativeTextRange, label: NativeVisualLabel): NativeRecordOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
@@ -280,7 +291,7 @@ export function labelNativeVisual(script: NativeScript, range: NativeTextRange, 
     const { cat, name, words, prefix = "", completion = null } = input.value;
     if (!tagCategoryId(cat) || typeof name !== "string" || typeof words !== "string" || !words || typeof prefix !== "string" ||
       completion !== null && (typeof completion !== "string" || !completion)) return refuseRecord("value");
-    const checked = tagChange(namedTagId(cat, name), true);
+    const item = nativePlaceTagName(script, cat, name), checked = tagChange(namedTagId(cat, item), true);
     if (!checked?.tag) return refuseRecord("value");
     const live = nativeLiveRange(script, snapshot);
     if (typeof live === "string") return refuseRecord(live);
@@ -299,12 +310,13 @@ export function labelNativeVisual(script: NativeScript, range: NativeTextRange, 
     const replacement = completion && !selected.some(run => run.marks.tag)
       ? prepareNativeRuns([{ text: completion, marks: { ...carried, tag: checked.tag } }]) : null;
     if (!plan && !replacement) return refuseRecord("range");
-    return writeLabel(script, cat, name, () => {
+    return writeLabel(script, cat, item, name, () => {
       if (replacement) {
         const end = writeNativeRuns(script.doc, live.text, stored, replacement, null);
         live.text.delete(end, words.length);
       } else if (plan) plan();
       if (prefix) live.text.delete(live.from, prefix.length);
+      if ("strandCells" in script) script.syncVisualOwners?.([snapshot.target.beat]);
     });
   });
 }
@@ -400,7 +412,7 @@ function changedItems(items: readonly NativeDeltaItem[], from: number, until: nu
   return out;
 }
 
-function changedPieces(script: NativeScript, target: NativeTextTarget, start: number, end: number, removed: string): ChangedPiece[] | null {
+function changedPieces(script: NativeEditingScript, target: NativeTextTarget, start: number, end: number, removed: string): ChangedPiece[] | null {
   const pieces = nativeFlowPieces(script, target.beat, false, start, end, target.cell === "visual");
   if (!pieces) return null;
   const changed: ChangedPiece[] = [];
@@ -462,7 +474,7 @@ function changedCell(cell: { readonly text: unknown; readonly start: number; rea
 
 // why: the reader orders a row's tags over all its members' items, so a tag running across joined rows nests by its
 // extent in the row, not in one stored piece (#2140)
-function changedRow(script: NativeScript, beat: string, visual: boolean, pieces: readonly ChangedPiece[], key: string,
+function changedRow(script: NativeEditingScript, beat: string, visual: boolean, pieces: readonly ChangedPiece[], key: string,
   completion: string | null): Run[] {
   const members = script.reader.rowMembers(beat), items: NativeDeltaItem[] = [];
   for (const member of members.length ? members : [{ id: beat, glue: "", visualGlue: "" }]) {
@@ -484,7 +496,7 @@ function readTagChange(value: NativeTagChange) {
   return { span: { from: start, to: end, depth, id: removed.tag }, cat, name, words, completion, added: added.tag, removed: removed.key };
 }
 
-export function changeNativeTag(script: NativeScript, target: NativeTextTarget, change: NativeTagChange): NativeRecordOutcome {
+export function changeNativeTag(script: NativeEditingScript, target: NativeTextTarget, change: NativeTagChange): NativeRecordOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
@@ -494,11 +506,12 @@ export function changeNativeTag(script: NativeScript, target: NativeTextTarget, 
     if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
     const { beat, cell } = input?.value.target ?? {};
     if (typeof beat !== "string" || cell !== "visual" && cell !== "narration") return refuseRecord("range");
-    const checked = input && readTagChange(input.value.change);
+    const asked = input && readTagChange(input.value.change);
+    const checked = asked && readTagChange({ ...input.value.change, name: nativePlaceTagName(script, asked.cat, asked.name) });
     if (!checked) return refuseRecord("value");
     const { span, cat, name, words, completion, added, removed } = checked;
-    const row = script.reader.row(beat), runs = cell === "visual" ? row?.visual : row?.narration;
-    if (!runs) return refuseRecord("missing");
+    if (!script.reader.row(beat)) return refuseRecord("missing");
+    const runs = changedRow(script, beat, cell === "visual", [], "", null);
     const expected = projection(runs).slice(span.from, span.to) === words ? changeTaggedSpan(runs, span, added, completion) : null;
     const pieces = expected && changedPieces(script, { beat, cell }, span.from, span.to, removed);
     if (!expected || !pieces?.length || pieces.map(({ view, shown }) => view.text.slice(...shown)).join("") !== words) return refuseRecord("range");
@@ -512,11 +525,14 @@ export function changeNativeTag(script: NativeScript, target: NativeTextTarget, 
       if (!sameReading(nativeRunsOf(changedItems(withoutHidden(piece.items, hidden), from, until, cleared, key, rewritten)), wanted)) return refuseRecord("range");
     }
     if (!sameReading(changedRow(script, beat, cell === "visual", pieces, key, completion), expected)) return refuseRecord("range");
-    const record = planNativeProductionTag(script, cat, name);
+    const record = planNativeProductionTag(script, cat, name, asked.name);
     if (record && typeof record !== "function") return record;
     script.prepareWrite?.();
     script.doc.transact(() => {
-      if (record) writeAtomicNativeTagEntry(script, record);
+      if (record) {
+        if ("strandCells" in script && script.standalone) record();
+        else writeNativeTagRecord(script, name, record);
+      }
       for (const { piece, hidden } of pieces) {
         for (const stretch of hidden) {
           piece.text.format(piece.start + stretch.from, stretch.until - stretch.from, Object.fromEntries(stretch.keys.map(old => [old, null])));
@@ -526,12 +542,14 @@ export function changeNativeTag(script: NativeScript, target: NativeTextTarget, 
         for (const { piece, cleared } of pieces) {
           piece.text.format(piece.from, piece.until - piece.from, { ...Object.fromEntries([...cleared].map(old => [old, null])), [key]: true });
         }
+        if (cell === "visual" && "strandCells" in script) script.syncVisualOwners?.([beat]);
         return;
       }
       for (const { piece } of pieces.slice(1).reverse()) piece.text.delete(piece.from, piece.until - piece.from);
       const [first] = pieces as [ChangedPiece];
       first.piece.text.insert(first.piece.from, completion, { ...keptAttributes(first.piece.items, first.from, first.cleared), [key]: true });
       first.piece.text.delete(first.piece.from + completion.length, first.piece.until - first.piece.from);
+      if (cell === "visual" && "strandCells" in script) script.syncVisualOwners?.([beat]);
     }, script.origin);
     return RECORD_WRITTEN;
   });

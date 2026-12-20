@@ -1,0 +1,169 @@
+# Present keeps the flow nav at the top, steps it aside while reading, and its
+# bar goes compact only when the full bar would not fit on one row.
+#
+# The flow nav (Write, Split, Production, Present, Post, Packaging) stays above
+# the prompter with Present as the current step. Any other step closes the
+# prompter and goes there. Play and Follow My Voice slide the nav away; the
+# pointer at the top edge or a pause brings it back. The bar's Close button is
+# gone at desktop widths because the nav does that job; Esc still closes.
+#
+# The bar used to go compact below a fixed 1500px window width, so a window a
+# little wider than that wrapped Close onto a second row. It now measures the
+# full bar and goes compact when that would overflow.
+#
+# window.__nav (defined once below):
+#   rows()    distinct control rows in the bar
+#   hits(id)  true when the element at the button's centre is that button
+
+open
+viewport 1600 900
+goto /index.html
+sleep 800
+eval window.__nav = (function () { function r(el) { return el.getBoundingClientRect(); } function controls() { return Array.prototype.filter.call(document.querySelector('.prompter-bar').querySelectorAll('button, input, select'), function (el) { return !el.hidden && el.getClientRects().length > 0; }); } return { rows: function () { var tops = {}; controls().forEach(function (el) { var b = r(el); tops[Math.round((b.top + b.height / 2) / 12)] = 1; }); return Object.keys(tops).length; }, hits: function (id) { var el = document.getElementById(id), b = r(el), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!hit && (hit === el || el.contains(hit)); } }; })(), true
+expect typeof window.__nav.rows === 'function'
+
+# --- the nav stays, with Present current --------------------------------------
+jsclick #btn-flow-present
+wait !document.getElementById('prompter').hidden
+expect (function () { var b = document.querySelector('.topbar-left').getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !hit || !hit.closest('.topbar-left'); })()
+sleep 500
+expect document.body.classList.contains('pp-nav')
+expect document.getElementById('btn-flow-present').getAttribute('aria-current') == step
+expect document.getElementById('btn-split').getAttribute('aria-pressed') == false
+expect __nav.hits('btn-split')
+expect __nav.hits('btn-production')
+expect getComputedStyle(document.querySelector('.topbar-left')).visibility == hidden
+expect getComputedStyle(document.getElementById('pp-close')).display == none
+expect document.querySelector('.prompter-top').getBoundingClientRect().top >= document.querySelector('.topbar-row').getBoundingClientRect().bottom - 1
+
+# --- 1600x900: the reported width keeps the bar on one row --------------------
+expect __nav.rows() == 1
+jsclick #pp-scene-mode
+sleep 400
+expect !document.getElementById('pp-scene-next').hidden
+expect __nav.rows() == 1
+expect __nav.hits('pp-scene-next')
+expect __nav.hits('pp-hide-controls')
+jsclick #pp-scroll-mode
+sleep 400
+expect document.getElementById('pp-scene-next').hidden
+expect document.getElementById('pp-scroll-mode').getAttribute('aria-pressed') == true
+viewport 1520 900
+sleep 500
+expect __nav.rows() == 1
+expect __nav.hits('pp-hide-controls')
+jsclick #pp-scene-mode
+sleep 400
+expect __nav.rows() == 1
+expect __nav.hits('pp-scene-next')
+jsclick #pp-scroll-mode
+sleep 400
+viewport 1920 1000
+sleep 500
+expect __nav.rows() == 1
+expect !document.getElementById('prompter').classList.contains('pp-bar-compact')
+viewport 1720 900
+sleep 500
+jsclick #pp-scene-mode
+sleep 400
+expect __nav.rows() == 1
+jsclick #pp-scroll-mode
+sleep 400
+viewport 1830 900
+sleep 500
+jsclick #pp-scene-mode
+sleep 400
+expect __nav.rows() == 1
+expect __nav.hits('pp-hide-controls')
+jsclick #pp-scroll-mode
+sleep 400
+viewport 1600 900
+sleep 500
+
+# --- reading steps the nav aside, the top edge and a pause bring it back ------
+jsclick #pp-play
+sleep 600
+expect document.body.classList.contains('pp-reading')
+expect getComputedStyle(document.querySelector('.topbar-row')).opacity == 0
+expect !__nav.hits('btn-split')
+eval window.dispatchEvent(new PointerEvent('pointermove', { clientY: 4, bubbles: true })), true
+sleep 500
+expect document.body.classList.contains('pp-nav-peek')
+expect __nav.hits('btn-split')
+eval window.dispatchEvent(new PointerEvent('pointermove', { clientY: 400, bubbles: true })), true
+sleep 500
+expect !document.body.classList.contains('pp-nav-peek')
+expect getComputedStyle(document.querySelector('.topbar-row')).opacity == 0
+jsclick #pp-play
+sleep 500
+expect !document.body.classList.contains('pp-reading')
+expect __nav.hits('btn-split')
+eval window.__readAt = document.getElementById('prompter-scroll').scrollTop
+expect __readAt > 0
+click #btn-flow-present
+sleep 300
+expect !document.getElementById('prompter').hidden
+expect document.getElementById('prompter-scroll').scrollTop === __readAt
+
+# --- another step leaves Present and goes there -------------------------------
+click #btn-production
+wait document.getElementById('prompter').hidden
+sleep 400
+expect !document.body.classList.contains('pp-nav')
+expect document.getElementById('btn-production').getAttribute('aria-pressed') == true
+expect !document.getElementById('btn-flow-present').hasAttribute('aria-current')
+click #btn-split
+sleep 400
+jsclick #btn-flow-present
+wait !document.getElementById('prompter').hidden
+sleep 500
+click #btn-split
+wait document.getElementById('prompter').hidden
+expect document.getElementById('btn-split').getAttribute('aria-pressed') == true
+
+# --- leaving is one movement ----------------------------------------------------
+# why: each reading is taken inside the click's own task, before any frame of the departure is drawn.
+eval window.__leave = function (id) { var body = document.body, p = document.getElementById('prompter'), top = document.querySelector('.prompter-top'), line = document.querySelector('#prompter-content .prompter-line'), was = [top.getBoundingClientRect().top, line.getBoundingClientRect().top], lit = [], seg = document.querySelector('.flow-seg'), seen = new MutationObserver(function (all) { all.forEach(function (m) { if (m.target.getAttribute('aria-pressed') === 'true') lit.push(m.target.id); }); }); seen.observe(seg, { subtree: true, attributes: true, attributeFilter: ['aria-pressed'] }); document.getElementById(id).click(); return Promise.resolve().then(function () { seen.disconnect(); var z = function (el) { return Number(getComputedStyle(el).zIndex); }; return { moved: Math.abs(top.getBoundingClientRect().top - was[0]) + Math.abs(line.getBoundingClientRect().top - was[1]), over: z(p) > z(document.getElementById('writer')), nav: z(document.querySelector('.topbar')) > z(p), display: getComputedStyle(p).display, leaving: body.classList.contains('pp-leaving'), lit: lit.filter(function (x) { return x !== id; }).join(), glide: ['#rows', '#writer .writer-scroll', '#workspace .sheet-split'].map(function (s) { var a = document.querySelector(s).getAnimations().find(function (x) { return x.id === 'flow-stage'; }); return a ? new DOMMatrixReadOnly(a.effect.getKeyframes()[0].transform).m41 : 0; }).join() }; }); }, true
+jsclick #btn-flow-present
+wait !document.getElementById('prompter').hidden && !document.getElementById('prompter').getAnimations({ subtree: true }).some(function (a) { return a.playState === 'running' && a.transitionProperty; })
+eval __leave('btn-write').then(function (r) { window.__left = r; return JSON.stringify(r); })
+expect __left.moved < 1
+expect __left.over
+expect __left.nav
+expect __left.leaving
+expect __left.display == flex
+expect __left.lit === ''
+expect __left.glide == 0,-16,0
+wait !document.body.classList.contains('pp-leaving')
+expect getComputedStyle(document.getElementById('prompter')).display == none
+jsclick #btn-split
+wait document.getElementById('writer').hidden
+jsclick #btn-flow-present
+wait !document.getElementById('prompter').hidden && !document.getElementById('prompter').getAnimations({ subtree: true }).some(function (a) { return a.playState === 'running' && a.transitionProperty; })
+eval __leave('btn-post').then(function (r) { window.__left = r; return JSON.stringify(r); })
+expect __left.moved < 1
+expect __left.lit === ''
+expect __left.glide == 0,0,16
+wait !document.body.classList.contains('pp-leaving')
+jsclick #btn-split
+
+# why: a second click on Present during the departure must leave no half-finished exit behind.
+jsclick #btn-flow-present
+wait !document.getElementById('prompter').hidden
+eval document.getElementById('btn-split').click(), document.getElementById('btn-flow-present').click(), true
+expect !document.getElementById('prompter').hidden
+expect !document.body.classList.contains('pp-leaving')
+expect document.body.classList.contains('pp-nav')
+expect document.getElementById('btn-flow-present').getAttribute('aria-current') == step
+key Escape
+wait document.getElementById('prompter').hidden
+wait !document.body.classList.contains('pp-leaving')
+
+# --- Esc still closes -----------------------------------------------------------
+jsclick #btn-flow-present
+wait !document.getElementById('prompter').hidden
+sleep 500
+key Escape
+wait document.getElementById('prompter').hidden
+expect !document.body.classList.contains('pp-nav')
+quit

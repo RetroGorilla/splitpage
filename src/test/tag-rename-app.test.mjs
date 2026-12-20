@@ -10,8 +10,8 @@ await bootApp();
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
-const { currentDocument, liveSession, runDocumentEdit, sessionStamps } = await import("../bootstrap/wiring/session-owner.ts");
+const { undoOwner, sharedUndoRoute, breakUndoGroup } = await import("../bootstrap/wiring/undo.ts");
+const { adoptReplacement, currentDocument, liveSession, runDocumentEdit, sessionStamps } = await import("../bootstrap/wiring/session-owner.ts");
 const { render } = await import("../features/rows/render.ts");
 const { cellEditing } = await import("../bootstrap/wiring/editor-owners.ts");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
@@ -49,7 +49,12 @@ async function open(rows, productionTags, brollShots = []) {
   await openDocument({ kind: "file", file: file, handle: null, options: { skipSnapshot: true } });
   undoOwner().flush();
   const media = rows.flatMap((r, i) => [0, 1].filter((f) => (r[f] || "").includes(VIDEO)).map((f) => ["r" + i, f ? "audioText" : "visualText", r[f]]));
-  if (media.length) {
+  if (media.length && sharedUndoRoute()) {
+    const source = copy(held());
+    for (const [id, field, html] of media) source.rows.find(row => row.id === id)[field] = html;
+    adoptReplacement(source);
+    assert.ok(sharedUndoRoute());
+  } else if (media.length) {
     media.forEach(([id, field, html]) => { currentDocument().rows.find((x) => x.id === id)[field] = html; });
     render();
     media.forEach(([id, field]) => {
@@ -58,7 +63,8 @@ async function open(rows, productionTags, brollShots = []) {
     });
     undoOwner().flush();
   }
-  undoOwner().breakCoalescing();
+  for (const [id, field] of media) assert.match(held().rows.find(row => row.id === id)[field], /video-embed-card/);
+  breakUndoGroup();
 }
 
 function mentions(cat, name) {
@@ -70,7 +76,9 @@ function mentions(cat, name) {
 async function renamedOnce(cat, from, to) {
   const before = look();
   const generation = liveSession().generation();
-  const sizes = undoOwner().sizes();
+  const route = sharedUndoRoute();
+  const depth = () => route ? route.depth() : undoOwner().sizes().undo;
+  const size = depth();
   const seen = [];
   const stop = liveSession().subscribe((c) => seen.push(c));
   let changed;
@@ -81,19 +89,19 @@ async function renamedOnce(cat, from, to) {
   if (!changed) {
     assert.deepEqual(look(), before, "a refused rename changes nothing");
     assert.equal(liveSession().generation(), generation, "and advances no generation");
-    assert.equal(undoOwner().sizes().undo, sizes.undo, "and records no undo entry");
+    assert.equal(depth(), size, "and records no undo entry");
     assert.deepEqual(seen, [], "and publishes nothing");
     return { changed, before, done: before };
   }
   assert.equal(seen.filter((c) => c.kind === "edit").length, 1, "one edit is published");
   assert.equal(seen.length, 1, "nothing else is published");
   assert.equal(liveSession().generation(), generation + 1, "one generation");
-  assert.equal(undoOwner().sizes().undo, sizes.undo + 1, "one undo entry");
+  assert.equal(depth(), size + 1, "one undo entry");
   const done = look();
-  undoOwner().undo();
+  (route?.actions ?? undoOwner()).undo();
   await settle();
   assert.deepEqual(look(), before, "one undo puts every word, label and name back");
-  undoOwner().redo();
+  (route?.actions ?? undoOwner()).redo();
   await settle();
   assert.deepEqual(look(), done, "one redo makes it again");
   return { changed, before, done };

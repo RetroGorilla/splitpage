@@ -38,7 +38,7 @@ The old plans used “3.x”, “4.0” and “4.1” as milestone names. See th
 | Export dialog and Help explain Create bundle before exporting outside files. | #260 item 4; #1329 |
 | Local media-heavy test bundle generator (developer tooling, not a starter or release asset). | #1325 via #1330; [usage](DEVELOPING.md#media-heavy-test-bundles) |
 | Shoot view beats grouped under scenes in responsive cells, with filmed and current indicators. | #1159 via #1332 |
-| Nested tags preserved through saves, clipboard, undo and merge; shown in production and exports; created while typing or through Edit tag / Done. | #1201 via #1336, #1343, #1346 |
+| Nested tags preserved through saves, clipboard, undo and merge; shown in production and exports. The editor no longer makes new ones. | #1201 via #1336, #1343, #1346 |
 | Hide filmed beats beside the filmed count, Minimise / Show rundown, and Present ▸ Present in browser…; regrouped File menu and Help submenu. | #1163 via #1338, #1345 |
 | Scene prep keeps an item's detail open and focus on the item after renaming. | #1326 via #1337 |
 | Printed shot-list Notes lines spaced 8 mm apart for handwriting. | #1023 via #1334 |

@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -391,20 +392,40 @@ test("typing replaces a selection and keeps the caret after the replacement", as
   assert.deepEqual(cellSelection(cell("audioText")), { from: 2, to: 2 });
 });
 
-test("native narration replacement cannot edit a protected production tag", async t => {
+test("native narration input cannot change part of a production tag, or compose over one", async t => {
   const tagged = 'A <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">Mug</span> B';
   const show = await enter(t, [{ id: "r1", audioText: tagged }]);
   const target = cell("audioText"), before = text();
-  assert.ok(target.querySelector('.tag-anchor[contenteditable="false"]'), target.innerHTML);
+  const words = target.querySelector('.tag-anchor[contenteditable="false"]').firstChild;
   target.focus();
+  const part = document.createRange();
+  part.setStart(words, 1);
+  part.setEnd(words, 2);
+  document.getSelection().removeAllRanges();
+  document.getSelection().addRange(part);
+  assert.equal(beforeInput(target, "deleteContentBackward", null), true);
   setCellSelection(target, 1, 6);
-  assert.equal(beforeInput(target, "insertText", "x"), true);
   assert.equal(compose(target, "start", ""), true);
   await flushed();
   assert.equal(target.textContent, "A Mug B");
   assert.equal(text(), before);
   assert.equal(hook.read().peer.rows[0].audioText, before);
   assert.equal(show.mock.callCount(), 2);
+});
+
+test("typing over a whole production tag replaces it on both copies and keeps its Production entry", async t => {
+  const tagged = 'A <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">Mug</span> B';
+  const show = await enter(t, [{ id: "r1", audioText: tagged }]);
+  const target = cell("audioText"), items = hook.read().app.productionTags.length;
+  target.focus();
+  setCellSelection(target, 1, 6);
+  assert.equal(beforeInput(target, "insertText", "x"), true);
+  await flushed();
+  assert.equal(text(), "AxB");
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.equal(hook.read().app.productionTags.length, items);
+  assert.equal(show.mock.callCount(), 0);
+  assert.deepEqual(hook.leave(), { ok: true });
 });
 
 test("typing across a joined space replaces the selection on both copies and permits Leave", async t => {
@@ -1372,7 +1393,8 @@ test("a comment and its anchor, a reply, each body edit, resolve, reopen and rem
     select('[data-action="comment-menu"]').click();
     select('[data-action="delete-comment"]').click();
     select('[data-action="delete-comment"]').click();
-  }, project, () => select(".comment-card") === null, expected(null, false, []));
+  }, project, () => select(".comment-card") === null && cell("audioText").querySelector(".cmt-anchor") === null,
+  expected(null, false, [], false));
 });
 
 test("cancel discards a provisional selection and a non-author cannot edit a comment body", async t => {

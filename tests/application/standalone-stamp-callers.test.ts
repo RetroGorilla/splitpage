@@ -54,15 +54,19 @@ const SHARED_PORT = {
 const STAMP_IN_WIRING = {
   "bootstrap/wiring.ts": 1,
   "bootstrap/wiring/file-saving.ts": 2,
+  "bootstrap/wiring/native-shared-session.ts": 3,
   "bootstrap/wiring/ports/document-identity.ts": 1,
   "bootstrap/wiring/ports/document.ts": 1,
   "bootstrap/wiring/session-owner.ts": 4
 };
 
 const STAMP_BUILDERS = {
+  "adapters/collab/format4/live-session.ts": 3,
   "application/commands/save-stamps.ts": 3,
+  "application/commands/title.ts": 2,
   "application/session/document-session.ts": 3,
-  "bootstrap/wiring/session-owner.ts": 3,
+  "bootstrap/wiring/session-owner.ts": 4,
+  "bootstrap/wiring/shared-session.ts": 2,
   "features/tags/production-tags.ts": 2
 };
 

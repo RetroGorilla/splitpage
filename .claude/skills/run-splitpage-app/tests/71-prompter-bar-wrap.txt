@@ -46,12 +46,12 @@ wait !document.getElementById('prompter').hidden
 sleep 300
 
 # --- 1400x864, the window it was reported at ---------------------------------
-# Under Windows' fonts the bar already wraps here; under the container's
-# narrower fallback it takes scene mode's Prev / readout / Next to wrap it.
+# The full bar does not fit here, so it goes compact and keeps one row,
+# scene mode's Prev / readout / Next included.
 jsclick #pp-scene-mode
 sleep 300
 expect !document.getElementById('pp-scene-next').hidden
-expect __pb.rows() > 1
+expect __pb.rows() == 1
 expect __pb.misses() == ok
 expect __pb.fits() == ok
 expect __pb.guide() == ok
@@ -59,16 +59,16 @@ jsclick #pp-scene-next
 sleep 300
 expect document.getElementById('pp-scene-readout').textContent == Beat A.2 of 2
 expect __pb.wordOnGuide() == ok
-jsclick #pp-scene-mode
+jsclick #pp-scroll-mode
 sleep 300
 expect document.getElementById('pp-scene-next').hidden
 expect __pb.misses() == ok
 expect __pb.reach() == ok
 
-# --- 1000x864: the same height, wrapping with scene mode off ----------------
+# --- 1000x864: the same height, one row with scene mode off -----------------
 viewport 1000 864
 sleep 500
-expect __pb.rows() > 1
+expect __pb.rows() == 1
 expect __pb.misses() == ok
 expect __pb.fits() == ok
 expect __pb.guide() == ok
@@ -90,11 +90,11 @@ expect __pb.fits() == ok
 expect __pb.guide() == ok
 jsclick #pp-mirror
 jsclick #pp-flip
-jsclick #pp-scene-mode
+jsclick #pp-scroll-mode
 sleep 300
 
-# --- 1100x700: shorter, so the old overflow reached the whole first row ------
-viewport 1100 700
+# --- 761x700: shorter, and narrow enough that the compact bar wraps ---------
+viewport 761 700
 sleep 500
 expect __pb.rows() > 1
 expect __pb.misses() == ok
@@ -117,7 +117,7 @@ expect __pb.misses() == ok
 jsclick #pp-scene-next
 sleep 300
 expect __pb.wordOnGuide() == ok
-jsclick #pp-scene-mode
+jsclick #pp-scroll-mode
 sleep 300
 
 # --- 375x600: phone width, the bar at its tallest ----------------------------
@@ -138,7 +138,8 @@ expect document.getElementById('prompter').hidden
 # used to carry its own 40vh top padding on top of the scroller's, which put
 # it in the bottom fade (86-92% of the way down).
 viewport 1000 864
-eval (function(){ var st = window.__splitpageFormats.state(); st.rows.forEach(function(r){ r.audioText = ''; }); return true; })()
+eval window.__splitpageFormats.openFile(new File([JSON.stringify({schema:2,title:'Empty narration',paragraphsDecided:true,rows:[{id:'silent',audioText:'',visualText:'Silent shot'}],comments:[]})],'empty.splitpage'))
+wait window.__splitpageFormats.state().title === 'Empty narration'
 jsclick #btn-present
 wait !document.getElementById('prompter').hidden && !!document.querySelector('#prompter-content .prompter-empty')
 sleep 300

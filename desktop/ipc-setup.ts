@@ -23,6 +23,7 @@ interface IpcSetupDependencies {
   app: Pick<App, "getVersion">;
   testMode: boolean;
   windowsById: Map<string, DesktopMainWindow>;
+  beginInvoke?: (event: IpcMainInvokeEvent, name: string, args: readonly unknown[]) => (() => void) | undefined;
   relaySetup?: {
     trusts: (event: DesktopIpcEvent) => boolean;
     status: (event: DesktopIpcEvent) => DesktopIpcResult<"splitpage:relay-owner-status">;
@@ -44,7 +45,7 @@ const {
   APP_ORIGIN, TABSTRIP_ORIGIN, RELAY_SETUP_ORIGIN, channelFor, channelsForOrigin, checkArgs
 }: DesktopChannelModule = require("./ipc-channels.ts");
 
-function createIpcSetup({ ipcMain, app, testMode, windowsById, relaySetup }: IpcSetupDependencies) {
+function createIpcSetup({ ipcMain, app, testMode, windowsById, relaySetup, beginInvoke }: IpcSetupDependencies) {
   function senderOriginOf(event: DesktopIpcEvent) {
     const url = event.senderFrame && event.senderFrame.url;
     if (typeof url !== "string") return null;
@@ -93,7 +94,14 @@ function createIpcSetup({ ipcMain, app, testMode, windowsById, relaySetup }: Ipc
     ipcMain.handle(name, (event, ...args) => {
       const reason = ipcRefusalReason(channel, event, args);
       if (reason) { logIpcRefusal(name, reason); throw new Error(reason); }
-      return fn(event, ...args as DesktopIpcArgs<C>);
+      const finished = beginInvoke?.(event, name, args);
+      try {
+        const result = fn(event, ...args as DesktopIpcArgs<C>);
+        return finished ? Promise.resolve(result).finally(finished) : result;
+      } catch (error) {
+        finished?.();
+        throw error;
+      }
     });
   }
 

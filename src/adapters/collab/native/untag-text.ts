@@ -5,9 +5,9 @@ import { editCues } from "../../../core/text/cues.ts";
 import { explode } from "../../../core/text/edits.ts";
 import { tagIds, tagNameOf } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
-import { nativeCellView, nativeItemLength, nativeMarkName } from "./inline.ts";
+import { nativeCellView, nativeItemLength, nativeMarkKeys } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeEditingScript } from "./script.ts";
 import { nativeBeatCells } from "./text-commands.ts";
 
 export interface NativeUntagText {
@@ -29,8 +29,8 @@ function keyStretches(items: readonly NativeDeltaItem[], held: (id: string) => b
   for (const item of items) {
     const start = offset, end = offset + nativeItemLength(item);
     offset = end;
-    for (const [key, value] of Object.entries(item.attributes ?? {})) {
-      if (value !== true || !key.startsWith("t:") || !held(nativeMarkName(key).slice(2))) continue;
+    const keys = Object.entries(item.attributes ?? {}).flatMap(([key, value]) => value === true && key.startsWith("t:") ? [key] : []);
+    for (const key of keys.length ? nativeMarkKeys(new Set(keys), name => held(name.slice(2))) : []) {
       const parts = out.get(key) ?? [], last = parts.at(-1);
       if (last && last[1] === start) last[1] = end; else parts.push([start, end]);
       out.set(key, parts);
@@ -56,7 +56,7 @@ function clearedCues(items: readonly NativeDeltaItem[], sounds: readonly string[
 
 // why: as removing a tag in an unshared script, every application of the named items is cleared where the row holds
 // one, and a Music/SFX item's cue lines lose their cue in either column; no other tag's application is written
-export function planNativeUntagText(script: NativeScript, tags: readonly TagName[]): NativeUntagText {
+export function planNativeUntagText(script: NativeEditingScript, tags: readonly TagName[]): NativeUntagText {
   const held = itemTest(tags), writes: (() => void)[] = [], rows = new Set<string>();
   const sounds = tags.filter(tag => tag.cat === "sound").map(tag => normalizeTagName(tag.name));
   for (const row of script.reader.rows()) {

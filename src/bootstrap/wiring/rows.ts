@@ -5,7 +5,8 @@ import { notices as portNotices } from "./ports/effects.ts";
 import { text as portText } from "./ports/text.ts";
 import { ownership as portOwnership } from "./ports/saving.ts";
 import { pictures as portPictures } from "./ports/pictures.ts";
-import { nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
+import { sharedSession } from "./session-owner.ts";
+import { activeBackend, nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
 import { placeCaretAtTextOffset } from "../../features/common/caret.ts";
 import { cellSelection, setCellSelection } from "../../features/common/cell-selection.ts";
 import type { PastePlace, BeatMedia, BeatMediaPorts, BeatPorts, Beats } from "../../features/rows/ports.ts";
@@ -21,6 +22,7 @@ const media = owned<BeatMedia>();
 export function mountBeatsFeature(): Beats {
   return beats.replace(function () {
     const ports: BeatPorts = {
+      settleBeforeDelete: () => !!sharedSession() || !activeBackend()?.flushForCapture?.(),
       document: portDocument,
       edits: portEdits,
       notices: portNotices,
@@ -30,7 +32,7 @@ export function mountBeatsFeature(): Beats {
       undo: portUndo,
       selection: { of: cellSelection },
       placeCaret: placeCaretAtTextOffset,
-      rowDrag: { dragging: () => rowDrag().dragging() },
+      rowDrag: { dragging: () => rowDrag().dragging(), draggingIds: () => rowDrag().draggingIds() },
       deletes: {
         armedId: (area) => deleteConfirmation().armedId(area),
         arm: (area, id, expired, show, timers) => { deleteConfirmation().arm(area, id, expired, show, timers); },

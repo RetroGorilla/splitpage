@@ -1,3 +1,4 @@
+import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -26,7 +27,6 @@ const listenerInventory = trackGlobalListeners();
 await bootApp();
 after(closeApp);
 
-const WARNING = ["This is not available in a shared session yet.", "warn"];
 const KEPT_BOTH = ["Joined the beats and kept both visuals.", "ok"];
 const BROLL = id => `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span>`;
 const flush = () => window.dispatchEvent(new window.Event("pagehide"));
@@ -48,7 +48,7 @@ function exchange(f) {
   send(f.native, f.peer);
 }
 
-async function enter(t, rows, view = "split") {
+async function enter(t, rows, view = "split", legacy = false) {
   const writer = writerControls();
   writer.closeWriter();
   const fixture = entrySwitchFixture();
@@ -64,7 +64,7 @@ async function enter(t, rows, view = "split") {
   let native;
   const baseline = listenerInventory();
   assert.deepEqual(await enterSharedSession(ports, (script, failed) => {
-    const opened = openNativeEditor(ports, script, failed);
+    const opened = openNativeEditor(ports, script, failed, legacy ? legacyNativeState(script) : undefined);
     native = opened.native;
     return opened.backend;
   }), { ok: true });
@@ -299,25 +299,28 @@ for (const view of ["writer", "split"]) {
       land(f, [["R1", "a<br>c", ""]]);
     });
 
-    test(`${view}: deleting the first of two B-roll atoms (${collapsed ? "collapsed Backspace" : "selected range"}) refuses once and leaves history empty`, async t => {
-      const initial = BROLL("bs1") + BROLL("bs2");
+    test(`${view}: deleting the first of two B-roll atoms (${collapsed ? "collapsed Backspace" : "selected range"}) removes it alone and replays exact endpoints`, async t => {
+      const initial = BROLL("bs1") + BROLL("bs2"), left = BROLL("bs2");
       const f = await enter(t, [["R1", initial]], view);
-      const beforeBytes = f.native.encodeState();
+      const atoms = () => [...field(view, "R1").querySelectorAll('.broll-key[contenteditable="false"]')].map(el => el.dataset.brollId);
       assert.equal(nativeBeforeInput(view, "R1", 0, 1, "", "deleteContentBackward", collapsed ? 1 : undefined), true);
       flush();
+      await agree(f, [["R1", left, ""]]);
+      assert.deepEqual(atoms(), ["bs2"]);
+      expectCaret(view, "R1", 0, 0);
+
+      historyKey(view, "R1", "z");
       await agree(f, [["R1", initial, ""]]);
-      assert.deepEqual(f.native.encodeState(), beforeBytes);
-      assert.deepEqual(f.notices(), [WARNING]);
-      const atoms = [...field(view, "R1").querySelectorAll('.broll-key[contenteditable="false"]')].map(el => el.dataset.brollId);
-      assert.deepEqual(atoms, ["bs1", "bs2"]);
+      assert.deepEqual(atoms(), ["bs1", "bs2"]);
       expectCaret(view, "R1", collapsed ? 1 : 0, 1);
 
-      for (const key of ["z", "y", "z"]) {
-        historyKey(view, "R1", key);
-        await agree(f, [["R1", initial, ""]]);
-        expectCaret(view, "R1", collapsed ? 1 : 0, 1);
-      }
-      assert.deepEqual(f.notices(), [WARNING]);
+      historyKey(view, "R1", "y");
+      await agree(f, [["R1", left, ""]]);
+      expectCaret(view, "R1", 0, 0);
+
+      historyKey(view, "R1", "z");
+      await agree(f, [["R1", initial, ""]]);
+      expectCaret(view, "R1", collapsed ? 1 : 0, 1);
 
       assert.equal(nativeBeforeInput(view, "R1", 2, 2, "!", "insertText"), true);
       flush();
@@ -327,7 +330,7 @@ for (const view of ["writer", "split"]) {
       historyKey(view, "R1", "z");
       await agree(f, [["R1", initial, ""]]);
       expectCaret(view, "R1", 2, 2);
-      assert.deepEqual(f.notices(), [WARNING]);
+      assert.deepEqual(f.notices(), []);
       land(f, [["R1", initial, ""]]);
     });
   }
@@ -405,8 +408,8 @@ for (const view of ["writer", "split"]) {
       land(f, [["R1", "abc<strong>d</strong>", ""]]);
     });
 
-    test(`${view}: delete inside a row the other person joins (${order}) restores the range on Undo and the seam on Redo`, async t => {
-      const f = await enter(t, [["R1", "aa"], ["R2", "a"]], view);
+    for (const legacy of [false, true]) test(`${view} ${legacy ? "legacy" : "Format 4"}: delete inside a row the other person joins (${order}) restores the range on Undo and the seam on Redo`, async t => {
+      const f = await enter(t, [["R1", "aa"], ["R2", "a"]], view, legacy);
       if (order === "peer first") {
         written(f.peer.commands.joinRow("R2", "R1", ""));
         exchange(f);
@@ -429,7 +432,7 @@ for (const view of ["writer", "split"]) {
       expectCaret(view, "R1", 2, 2);
 
       assert.deepEqual(f.notices(), []);
-      land(f, [["R1", "aa", ""]], { waitOnLeave: true });
+      land(f, [["R1", "aa", ""]], { waitOnLeave: legacy });
     });
   }
 }

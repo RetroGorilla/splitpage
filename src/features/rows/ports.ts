@@ -28,6 +28,7 @@ interface CellSelectionPort {
 }
 
 export interface BeatPorts {
+  readonly settleBeforeDelete: () => boolean;
   readonly document: Pick<DocumentReader, "current" | "read">;
   readonly edits: Pick<DocumentEdits, "run" | "stamps" | "text">;
   readonly notices: Pick<NoticePort, "show">;
@@ -37,7 +38,7 @@ export interface BeatPorts {
   readonly undo: Pick<UndoControl, "breakCoalescing">;
   readonly selection: Pick<CellSelectionPort, "of">;
   readonly placeCaret: (cell: Element, offset: number) => void;
-  readonly rowDrag: Pick<RowDrag, "dragging">;
+  readonly rowDrag: Pick<RowDrag, "dragging"> & Partial<Pick<RowDrag, "draggingIds">>;
   readonly deletes: Pick<DeleteConfirm, "armedId" | "arm" | "disarm">;
 }
 

@@ -14,9 +14,13 @@ expect F.state().rows[0].id === 'a' && F.state().rows[0].audioText === '# Title'
 eval at('c',0)
 press # X
 key Backspace
-eval at('b',2)
+key ArrowUp
 wait F.state().sections && F.state().sections[0].name === 'Title'
 expect F.state().rows.find(function(r){return r.id === 'c'}).audioText === 'Later' && F.state().rows.find(function(r){return r.id === 'c'}).visualText === 'Desk'
+expect W.selection().anchor.rowId === 'b' && W.selection().head.rowId === 'b'
+key Home
+key ArrowRight
+key ArrowRight
 expect W.selection().head.rowId === 'b' && W.selection().head.offset === 2
 key ctrl KeyZ
 expect F.state().rows.find(function(r){return r.id === 'c'}).audioText === '# Title<br>Later'
@@ -33,8 +37,11 @@ expect F.state().rows.find(function(r){return r.id === 'd'}).audioText === '# ' 
 eval at('e',0)
 press # x
 key Backspace
-eval at('b',1)
+click #writer-doc .wr-beat[data-id="b"]
 wait F.state().rows.find(function(r){return r.id === 'e'}).audioText === ''
+expect W.selection().anchor.rowId === 'b' && W.selection().head.rowId === 'b'
+key Home
+key ArrowRight
 expect W.selection().head.rowId === 'b' && W.selection().head.offset === 1
 eval at('e',0)
 press # Last

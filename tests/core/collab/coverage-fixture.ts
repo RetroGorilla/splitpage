@@ -50,6 +50,7 @@ export const builderOperationCoverage = [
   classified("serve", ["moveTitleCommand", "field-record", "record-set"]),
   classified("serve", ["addPairCommand", "field-record", "record-create"]),
   classified("serve", ["removePairCommand", "field-record", "record-delete,record-set"]),
+  classified("serve", ["setPairReadyCommand", "field-record", "record-set"]),
   classified("refuse", ["cellTextCommand", "text-mark", "record-create | whole-field today, needs package 9", [
     ["whole-field native runs / comment-anchor-only capability exception", ["whole-field today, needs package 9"]],
     ["new tag/shot records", ["record-create"]],
@@ -137,6 +138,19 @@ export const builderOperationCoverage = [
     ["source occupies part of segment", ["move-in-shared-session"]],
     ["unchanged order with changed scene", ["scalar"]],
     ["missing/self/no-op", []]
+  ]]),
+  classified("refuse", ["moveBeatsCommand", "structure", "segment-move,scalar | move-in-shared-session", [
+    ["before versus after for multiple beats", ["segment-move"]],
+    ["destination membership and source paragraph repair", ["scalar"]],
+    ["source occupies part of segment", ["move-in-shared-session"]],
+    ["unchanged order with changed scene", ["scalar"]],
+    ["missing/self/no-op", []]
+  ]]),
+  classified("refuse", ["shiftBeatsCommand", "structure", "segment-move,scalar | move-in-shared-session", [
+    ["previous/next delegates multi-beat movement", ["segment-move"]],
+    ["delegated paragraph repair", ["scalar"]],
+    ["source occupies part of segment", ["move-in-shared-session"]],
+    ["edge/missing beats", []]
   ]]),
   classified("refuse", ["swapBeatsCommand", "structure", "segment-move,scalar | move-in-shared-session", [
     ["previous/next delegates whole-beat movement", ["segment-move"]],

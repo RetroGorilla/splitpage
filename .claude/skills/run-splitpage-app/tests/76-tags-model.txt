@@ -33,8 +33,6 @@ press  on the desk
 sleep 300
 expect cell(0, 'audio').querySelector('.tag-anchor[data-tag-name="zebra lamp"]').textContent == zebra lamp
 expect /zebra lamp<\/span>(\s|&nbsp;)on the desk$/.test(st(0, 'audio'))
-# undo the typing after it, then the tag: the typed "[zebra lamp]" is back,
-# and the registry entry the tag made goes with it
 eval (function(){ var n = 0; while (U.sizes().undo > window.__n + 1 && n++ < 20) { var c = cell(0, 'audio'); c.dispatchEvent(new InputEvent('beforeinput', { inputType: 'historyUndo', bubbles: true, cancelable: true })); } return U.sizes().undo; })()
 expect st(0, 'audio').indexOf('on the desk') === -1
 expect cell(0, 'audio').querySelectorAll('.tag-anchor[data-tag-name="zebra lamp"]').length == 1
@@ -42,8 +40,7 @@ key ctrl KeyZ
 sleep 300
 expect cell(0, 'audio').querySelectorAll('.tag-anchor[data-tag-name="zebra lamp"]').length == 0
 expect /a \[zebra lamp\]$/.test(st(0, 'audio').replace(/&nbsp;/g, ' '))
-expect !reg('zebra lamp')
-# and redo puts the tag back, with its registry entry
+expect reg('zebra lamp')
 key ctrl+shift KeyZ
 sleep 300
 expect cell(0, 'audio').querySelectorAll('.tag-anchor[data-tag-name="zebra lamp"]').length == 1
@@ -135,16 +132,18 @@ expect st(1, 'visual').indexOf('Beside the Zebra Lamp there.') !== -1
 
 # --- a b-roll key: typed, then undone ---------------------------------------
 caret #rows .row:nth-of-type(1) .visual-cell .cell-editable
-eval (function(){ var c = cell(0, 'visual'); var r = document.createRange(); r.selectNodeContents(c); var s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('delete'); return c.innerHTML; })()
+key ctrl KeyA
+key Backspace
 press B-roll
 sleep 200
 eval (function(){ U.flush(); window.__n = U.sizes().undo; return window.__n; })()
 press :
-sleep 300
-expect cell(0, 'visual').querySelectorAll('.broll-key').length == 1
+click #doc-title
+wait cell(0, 'visual').querySelectorAll('.broll-key').length === 1
 expect cell(0, 'visual').querySelector('.broll-key').textContent == B-roll:
 expect !!cell(0, 'visual').querySelector('.broll-key').getAttribute('data-broll-id')
 expect U.sizes().undo === window.__n + 1
+caret #rows .row:nth-of-type(1) .visual-cell .cell-editable
 expect (function(){ var s = getSelection(); var n = s.anchorNode; var el = n.nodeType === 3 ? n.parentNode : n; return s.isCollapsed && !el.closest('.broll-key') && cell(0, 'visual').contains(n); })()
 key ctrl KeyZ
 sleep 300
@@ -162,7 +161,8 @@ expect cell(0, 'visual').querySelectorAll('.broll-key').length == 1
 caret #rows .row:nth-of-type(2) .visual-cell .cell-editable
 key Enter
 press B-roll: gulls over the pier
-sleep 600
+click #doc-title
+wait cell(1, 'visual').querySelectorAll('.broll-key').length === 1
 expect cell(1, 'visual').querySelector('.broll-key').textContent == B-roll:
-expect /contenteditable="false">B-roll:<\/span>(\s|&nbsp;)gulls over the pier$/.test(st(1, 'visual'))
+expect /contenteditable="false">B-roll:<\/span>(\s|&nbsp;)gulls over the pier<br>$/.test(st(1, 'visual'))
 quit

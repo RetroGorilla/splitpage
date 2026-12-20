@@ -43,14 +43,16 @@ eval (function(){window.__ruleText=function(needle){var out=[];function walk(rul
 eval window.__ruleText('.prompter, .writer')
 expect window.__ruleText('.prompter, .writer {').indexOf('opacity var(--dur-enter) var(--ease-enter)') >= 0
 expect window.__ruleText('.prompter, .writer {').indexOf('display var(--dur-enter) allow-discrete') >= 0
-expect window.__ruleText('.prompter[hidden], .writer[hidden]').indexOf('opacity var(--dur-exit) var(--ease-exit)') >= 0
-expect window.__ruleText('.prompter[hidden], .writer[hidden]').indexOf('display var(--dur-exit) allow-discrete') >= 0
+expect window.__ruleText('.writer[hidden] {').indexOf('opacity var(--dur-exit) var(--ease-exit)') >= 0
+expect window.__ruleText('.writer[hidden] {').indexOf('display var(--dur-exit) allow-discrete') >= 0
+expect window.__ruleText('.prompter[hidden] {').indexOf('opacity var(--pp-lift) var(--pp-lift-ease)') >= 0
+expect window.__ruleText('.prompter[hidden] {').indexOf('display var(--pp-lift) allow-discrete') >= 0
 expect window.__ruleText('.prompter[hidden], .writer[hidden]').indexOf('pointer-events: none') >= 0
 # the entrance starts from clear, in @starting-style
 expect window.__ruleText('.prompter:not([hidden]), .writer:not([hidden])').indexOf('opacity: 0') >= 0
-# at rest, leaving is the shorter of the two, as everywhere else in the app
+# why: Present's words clear first and its ground lifts after them, so its exit outlasts one exit token.
 expect getComputedStyle(document.getElementById('prompter')).transitionProperty == opacity, display
-expect getComputedStyle(document.getElementById('prompter')).transitionDuration == 0.12s, 0.12s
+expect getComputedStyle(document.getElementById('prompter')).transitionDuration == 0.27s, 0.27s
 expect getComputedStyle(document.getElementById('writer')).transitionProperty == none
 # opacity only, never a transform: Mirror/Flip are transforms on the scroller
 # and must not be overwritten, and nothing may measure differently mid-fade
@@ -112,8 +114,10 @@ wait document.body.classList.contains('prompter-open')
 # =============================================================================
 eval __space()
 expect __playing()
-# a REAL click on Close, so the focus is on the Close button when it runs
-click #pp-close
+# focus inside the prompter when Esc closes it (the bar's Close is hidden at
+# desktop widths, where Esc and the flow nav leave Present)
+eval document.getElementById('pp-play').focus(), document.activeElement.id
+key Escape
 eval (function(){window.__pout0=__fx('prompter');window.__pout0.playing=__playing();window.__pout0.wl=window.__wl.slice();window.__pout0.active=document.activeElement===document.body||!document.activeElement;return JSON.stringify(window.__pout0);})()
 expect window.__pout0.hidden === true
 expect window.__pout0.inert === true
@@ -223,7 +227,7 @@ shot 150-writer-arriving
 press  Typed mid-fade.
 expect __glide('#writer .writer-scroll').playState === 'paused' && __fx('writer').opacity === 1
 expect document.querySelector('#writer-doc .wr-beat[data-id="' + window.__win0.lastId + '"]').textContent.indexOf('Typed mid-fade.') >= 0
-expect __st().rows[__st().rows.length-1].audioText.indexOf('Typed mid-fade.') >= 0
+wait __st().rows[__st().rows.length-1].audioText.indexOf('Typed mid-fade.') >= 0
 eval __glide('#writer .writer-scroll').play()
 wait !__glide('#writer .writer-scroll')
 expect getComputedStyle(document.querySelector('#writer .writer-scroll')).opacity === '1' && getComputedStyle(document.querySelector('#writer .writer-scroll')).transform === 'none'
@@ -231,17 +235,12 @@ expect getComputedStyle(document.querySelector('#writer .writer-scroll')).opacit
 # =============================================================================
 # The Writer closing: the save comes first, before anything about leaving
 # =============================================================================
-# Words that are on screen but not yet in the document: put straight into the
-# paragraph with no input event, the way an unfinished composition or the
-# last keystrokes before a focusout sit there. Then record, at each step of
-# the close, whether the document already had them: the focusout the close
-# gives the paragraph, and the moment `hidden` is set (an own accessor on the
-# element wraps the real one).
-eval (function(){var p=document.querySelector('#writer-doc .wr-beat[data-id="' + window.__win0.lastId + '"]');p.appendChild(document.createTextNode(' Unsynced tail.'));window.__order=[];var id=window.__win0.lastId;var has=function(){return __st().rows.find(function(r){return r.id===id;}).audioText.indexOf('Unsynced tail.')>=0;};window.__hasTail=has;document.getElementById('writer-doc').addEventListener('focusout',function(){window.__order.push('focusout:'+has());},{once:true});var w=document.getElementById('writer');var d=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'hidden');Object.defineProperty(w,'hidden',{configurable:true,get:function(){return d.get.call(this);},set:function(v){if(v)window.__order.push('hide:'+has()+':fading='+this.getAnimations().length);d.set.call(this,v);}});return has();})()
-expect window.__hasTail() === false
-expect document.activeElement.id === 'writer-doc'
-# why: A scripted click keeps focus in the paragraph until the close runs, as Escape does.
-eval (function(){document.getElementById('wr-close').click();return Promise.resolve().then(function(){window.__split=__middleGlide('#rows');return JSON.stringify(window.__split);});})()
+# why: The pending edit flushes on a timer, so close in the same task to exercise the close handler.
+eval (function(){window.__order=[];var id=window.__win0.lastId;var has=function(){return __st().rows.find(function(r){return r.id===id;}).audioText.indexOf('Unsynced tail.')>=0;};window.__hasTail=has;document.getElementById('writer-doc').addEventListener('focusout',function(){window.__order.push('focusout:'+has());},{once:true});var w=document.getElementById('writer');var d=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'hidden');Object.defineProperty(w,'hidden',{configurable:true,get:function(){return d.get.call(this);},set:function(v){if(v)window.__order.push('hide:'+has()+':fading='+this.getAnimations().length);d.set.call(this,v);}});return true;})()
+eval (function(){var p=document.querySelector('#writer-doc .wr-beat[data-id="' + window.__win0.lastId + '"]');getSelection().collapse(p,p.childNodes.length);document.getElementById('writer-doc').dispatchEvent(new InputEvent('beforeinput',{inputType:'insertText',data:' Unsynced tail.',cancelable:true,bubbles:true}));window.__tailShown=p.textContent.includes('Unsynced tail.');window.__tailBeforeClose=window.__hasTail();window.__focusBeforeClose=document.activeElement.id;document.getElementById('wr-close').click();return Promise.resolve().then(function(){window.__split=__middleGlide('#rows');return JSON.stringify(window.__split);});})()
+expect window.__tailShown === true
+expect window.__tailBeforeClose === false
+expect window.__focusBeforeClose === 'writer-doc'
 eval JSON.stringify(window.__order)
 # saved before the focus left, saved before the hide, and no fade had begun
 expect window.__order[0] == focusout:true

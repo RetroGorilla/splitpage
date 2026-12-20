@@ -1,3 +1,4 @@
+import type { Format4StandaloneWrites } from "../../adapters/collab/format4/live-session.ts";
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativePackagingChange } from "../../adapters/collab/native/packaging.ts";
 import type { NativeRecordOutcome } from "../../adapters/collab/native/record-values.ts";
@@ -8,13 +9,15 @@ import { ASSIGNEE_MAX } from "../../application/commands/comments.ts";
 import type { CommentRecordWriter, ConflictValue } from "../../application/commands/comments.ts";
 import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.ts";
 import type { DocumentSetting } from "../../application/commands/document-settings.ts";
-import type { RegistryEditor, SharedTagRenameRun } from "../../application/commands/registry-editor.ts";
+import type { RegistryEditor, SharedTagRenameRun, TagPlaceRef } from "../../application/commands/registry-editor.ts";
+import type { TagChange } from "../../application/commands/production-records.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import { NOTHING_RAN, RECORD_CHANGED, RECORD_REFUSED } from "../../application/commands/shared-records.ts";
 import type { ReportPort } from "../../application/session/ports.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { PATH_MAX, cappedName, cappedText, plainText } from "../../core/document/text-policy.ts";
 import { PERSON_NAME_MAX, personNamed } from "../../core/production/records.ts";
+import { countPlaces, samePlaces } from "../../core/production/places.ts";
 import { isBlankTagName } from "../../core/production/tags.ts";
 import { normalizeTagName, registryKey } from "../../core/document/tags.ts";
 import { BROLL_PROP_NAME_MAX } from "../../core/document/broll.ts";
@@ -24,11 +27,13 @@ import type { RowStatusId } from "../../core/document/timing.ts";
 import { addGalleryPicture, galleryFullText, replaceGalleryPicture, rowSlots } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
 import { compressImageFile } from "../../features/common/image-compress.ts";
-import { scriptCellOf } from "../richtext.ts";
+import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
+import { imageRefOf, inertBody, scriptCellOf } from "../richtext.ts";
 import { capabilities } from "./ports/capabilities.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { pictures } from "./ports/pictures.ts";
+import { text } from "./ports/text.ts";
 
 type NativeRecordsSession = ReturnType<typeof openNativeSession>;
 type Admission = Pick<SharedDocumentSession, "admit" | "refuse">;
@@ -36,7 +41,8 @@ const STALE_BEAT = "That beat no longer exists.";
 
 export function createNativeEditorRecords(
   native: NativeRecordsSession, session: () => Admission | null, actor: string, now: () => number, report: ReportPort,
-  settle: () => string | null = () => null
+  settle: () => string | null = () => null, restoreImage?: Format4StandaloneWrites["restoreImage"],
+  publishStandalone?: (saveNow: boolean) => void, currentEditor: () => string = () => actor
 ) {
   const selections = new Map<string, readonly NativeTextRange[]>();
   const localAppends = new Map<string, { before: ReturnType<typeof nativeGalleryOf>; after: ReturnType<typeof nativeGalleryOf> }>();
@@ -50,8 +56,8 @@ export function createNativeEditorRecords(
   }
 
   function run(
-    permission: "edit" | "comment", write: () => NativeRecordOutcome | { readonly kind: "refused"; readonly reason: string }, done?: string,
-    beat = false, flush?: () => string | null
+    permission: "edit" | "comment", write: () => NativeRecordOutcome | { readonly kind: "refused"; readonly reason: string }, done?: () => void,
+    beat = false, flush?: () => string | null, saveNow = true
   ): RecordCommandRun {
     const owner = session();
     if (!owner) return refuse("closed", owner);
@@ -66,7 +72,8 @@ export function createNativeEditorRecords(
       const result = write();
       if (result.kind === "refused") return refuse(result.reason, owner, beat);
       if (result.kind === "unchanged") return NOTHING_RAN;
-      if (done) notices.show(done, "ok");
+      publishStandalone?.(saveNow);
+      done?.();
       return RECORD_CHANGED;
     } catch (error) {
       report(error);
@@ -75,7 +82,7 @@ export function createNativeEditorRecords(
   }
 
   const commands = native.commands;
-  const editAttribution = () => ({ by: actor, at: new Date(now()).toISOString() });
+  const editAttribution = () => ({ by: currentEditor(), at: new Date(now()).toISOString() });
   function conflictCellChanged(id: string): boolean {
     const shown = documentReader.current(), latest = native.document();
     const comment = latest.comments.find(item => item.id === id);
@@ -110,10 +117,35 @@ export function createNativeEditorRecords(
       const receipt = capture();
       if (!receipt) return { kind: "refused", reason: "value" };
       const outcome = commands.tagRanges(receipt, cat, name, editAttribution());
-      if (outcome.kind === "written") hits = outcome.hits;
+      if (outcome.kind === "written") { hits = outcome.hits; publishStandalone?.(true); }
       return outcome;
     });
     return { run: result, hits };
+  }
+
+  // why: a shared script repaints a moment after a write, so the place on screen can already have its own item
+  function latestPlace({ cat, name, rowId, field, ordinal }: TagPlaceRef): TagPlaceRef | null {
+    if (native.isClosingOrClosed()) return null;
+    const placesIn = (html: string | null | undefined) => text.productionReaders.tagsInField(html).filter(tag => tag.catId === cat && !tag.cue)
+      .map(tag => ({ key: registryKey(cat, tag.name), name: tag.name, text: tag.text }));
+    const rows = { before: documentReader.current()?.rows ?? [], now: native.document().rows };
+    const countIn = (beats: readonly DocumentRow[]) => countPlaces(beats.flatMap(row => [...placesIn(row.visualText), ...placesIn(row.audioText)].map(({ key }) => key)));
+    const latest = placesIn(rows.now.find(row => row.id === rowId)?.[field]);
+    const shown = placesIn(rows.before.find(row => row.id === rowId)?.[field]), wanted = registryKey(cat, name);
+    const at = shown.flatMap(({ key }, index) => key === wanted ? [index] : [])[ordinal], now = at === undefined ? undefined : latest[at];
+    if (!now || !samePlaces(shown, latest, { before: countIn(rows.before), now: countIn(rows.now) })) return null;
+    return { cat, name: now.name, rowId, field, ordinal: latest.slice(0, at).filter(({ key }) => key === now.key).length };
+  }
+
+  function tagFieldWrite({ owner, notes, path, status }: TagChange) {
+    const ownerName = owner && "name" in owner ? cappedText(owner.name, PERSON_NAME_MAX) : undefined;
+    if (ownerName === "") return null;
+    return {
+      fields: { ...(owner && "id" in owner ? { owner: owner.id } : {}),
+        ...(notes === undefined ? {} : { notes }), ...(path === undefined ? {} : { path: cappedText(path, PATH_MAX) }),
+        ...(typeof status === "string" ? { status } : {}) },
+      ...(ownerName === undefined ? {} : { ownerName }), ...(typeof status === "object" ? { cycle: true as const } : {})
+    };
   }
 
   const registry: RegistryEditor = {
@@ -134,17 +166,23 @@ export function createNativeEditorRecords(
       const name = cappedName(String(raw ?? ""), 80);
       return isBlankTagName(name) ? NOTHING_RAN : changeRegistry({ kind: "create", collection: "tags", fields: { cat, name } });
     },
-    updateTags: (tags, { owner, notes, path, status }) => {
-      const ownerName = owner && "name" in owner ? cappedText(owner.name, PERSON_NAME_MAX) : undefined;
-      if (ownerName === "") return NOTHING_RAN;
-      return changeRegistry({
-        kind: "updateTags",
-        tags: tags.map(({ cat, name }) => ({ cat, name })),
-        fields: { ...(owner && "id" in owner ? { owner: owner.id } : {}),
-          ...(notes === undefined ? {} : { notes }), ...(path === undefined ? {} : { path: cappedText(path, PATH_MAX) }),
-          ...(typeof status === "string" ? { status } : {}) },
-        ...(ownerName === undefined ? {} : { ownerName }), ...(typeof status === "object" ? { cycle: true } : {})
-      }, () => {
+    updatePlaces: (places, tags, change) => {
+      const write = tagFieldWrite(change);
+      return write ? writeRegistry(() => {
+        const latest = places.flatMap(place => latestPlace(place) ?? []);
+        return latest.length === places.length
+          ? commands.changeRegistry({ kind: "updatePlaces", places: latest, tags: tags.map(({ cat, name }) => ({ cat, name })), ...write })
+          : { kind: "refused", reason: "missing" };
+      }) : NOTHING_RAN;
+    },
+    untagPlace: shown => writeRegistry(() => {
+      const place = latestPlace(shown);
+      return place ? commands.changeRegistry({ kind: "untagPlace", place, attribution: editAttribution() }) : { kind: "refused", reason: "missing" };
+    }),
+    updateTags: (tags, change) => {
+      const write = tagFieldWrite(change);
+      if (!write) return NOTHING_RAN;
+      return changeRegistry({ kind: "updateTags", tags: tags.map(({ cat, name }) => ({ cat, name })), ...write }, () => {
         if (native.isClosingOrClosed()) return false;
         const current = new Map(native.document().productionTags.map(tag => [tag?.id, tag]));
         return tags.every(({ id, cat, name }) => {
@@ -229,7 +267,12 @@ export function createNativeEditorRecords(
         queueMicrotask(() => { if (localAppends.get(rowId) === local) localAppends.delete(rowId); });
       }
       return result;
-    }, message, true);
+    }, () => {
+      // why: read without settling, so words still being typed don't become the step this notice undoes
+      const entry = native.latestUndoEntry();
+      if (message && entry !== null) offerGalleryUndo(message, entry);
+      else if (message) notices.show(message, "ok");
+    }, true, undefined, false);
   }
 
   async function storePictures(shas: readonly string[]): Promise<boolean> {
@@ -238,7 +281,7 @@ export function createNativeEditorRecords(
     return !missing.length && shas.every(sha => pictures.isDurable(sha));
   }
 
-  async function preparePictures(files: readonly File[]) {
+  async function preparePictures(files: readonly File[], html = "") {
     try {
       const urls = await Promise.all(files.map(file => compressImageFile(file, 1000, 0.78)));
       const refs = urls.map((url, index) => {
@@ -246,8 +289,25 @@ export function createNativeEditorRecords(
         if (!ref) throw new Error("not a picture the registry takes");
         return { ref, name: files[index]?.name ?? "" };
       });
+      if (!files.length && html) {
+        const hashes = new Set<string>();
+        for (const image of inertBody(html).querySelectorAll("img")) {
+          const ref = imageRefOf(image);
+          if (!ref) {
+            notices.show("A picture couldn't be added because only a link was copied. Save it, then paste or drop the file.", "warn");
+            return;
+          }
+          hashes.add(ref.sha256);
+        }
+        await pictures.ensureBytes([...hashes]);
+        for (const sha of hashes) {
+          const ref = pictures.recordFor(sha);
+          if (ref && pictures.has(sha)) refs.push({ ref, name: "" });
+        }
+        if (refs.length < hashes.size) notices.show("A picture couldn't be added because the image data is unavailable.", "warn");
+      }
       const shas = refs.map(({ ref }) => ref.sha256);
-      if (!await storePictures(shas)) {
+      if (shas.length && !await storePictures(shas)) {
         notices.show("Could not store the picture, so it was not added.", "warn");
         return;
       }
@@ -285,7 +345,7 @@ export function createNativeEditorRecords(
   }
 
   function changePackaging(change: NativePackagingChange): RecordCommandRun {
-    return run("edit", () => commands.changePackaging(change));
+    return run("edit", () => commands.changePackaging(change), undefined, false, undefined, false);
   }
 
   function createPackaging(change: NativePackagingChange): { readonly run: RecordCommandRun; readonly id: string } {
@@ -294,7 +354,7 @@ export function createNativeEditorRecords(
       const outcome = commands.changePackaging(change);
       if ("created" in outcome) id = outcome.created;
       return outcome;
-    });
+    }, undefined, false, undefined, false);
     return { run: result, id };
   }
 
@@ -355,7 +415,8 @@ export function createNativeEditorRecords(
     removeTitle: (id: string) => changePackaging({ kind: "removeTitle", id }),
     moveTitle: (id: string, to: number) => changePackaging({ kind: "moveTitle", id, to }),
     addPair: (thumb: string, title: string) => createPackaging({ kind: "addPair", thumb, title }),
-    removePair: (id: string) => changePackaging({ kind: "removePair", id })
+    removePair: (id: string) => changePackaging({ kind: "removePair", id }),
+    setPairReady: (id: string, on: boolean) => changePackaging({ kind: "pairReady", id, on })
   };
 
   return {
@@ -380,34 +441,37 @@ export function createNativeEditorRecords(
       return { kind: "written" };
     }).changed,
     comments: {
+      standalone: !!publishStandalone,
       add: (comment: DocumentComment) => run("comment", () => {
         const { id, rowId, field, body, quotedText, createdAt } = comment;
         const range = selections.get(id);
-        if ((field !== "audioText" && field !== "visualText") || !rowId || !range) return { kind: "refused", reason: "anchor" };
+        if ((field !== "audioText" && field !== "visualText") || !rowId || (!range && !publishStandalone)) return { kind: "refused", reason: "anchor" };
         const result = commands.createComment({ field, rowId, anchorId: id, quotedText: plainText(quotedText),
-          author: actor, body: String(body), createdAt: String(createdAt), range });
+          author: publishStandalone ? String(comment.author) : actor, body: String(body), createdAt: String(createdAt), ...(range && { range }) });
         if (result.kind === "written") selections.delete(id);
         return result;
       }),
       cancel: (id: string) => { selections.delete(id); },
       reply: (id: string, reply: DocumentReply) => run("comment", () =>
-        commands.createReply(id, { author: actor, body: String(reply.body), createdAt: String(reply.createdAt) })),
+        commands.createReply(id, { author: publishStandalone ? String(reply.author) : actor, body: String(reply.body), createdAt: String(reply.createdAt) })),
+      restoresImages: !!restoreImage,
       author: actor,
       body: (id: string, reply: string | undefined, html: string) => run("edit", () =>
         commands.setCommentBody(reply === undefined ? { comment: id } : { comment: id, reply }, html)),
       resolve: (id: string, resolved: boolean) => run("edit", () => resolved
-        ? commands.resolveComment({ comment: id }, { by: actor, at: new Date(now()).toISOString() })
+        ? commands.resolveComment({ comment: id }, editAttribution())
         : commands.reopenComment({ comment: id })),
       assign: (id: string, name: string | null) => run("edit", () => commands.setCommentAssignee(id, cappedText(name ?? "", ASSIGNEE_MAX))),
       restore: (id: string, value: ConflictValue, done: string) => run("edit", () => {
         if (native.isClosingOrClosed()) return { kind: "refused", reason: "closed" };
-        if (value.kind === "image") return { kind: "refused", reason: "value" };
+        if (value.kind === "image" && !restoreImage) return { kind: "refused", reason: "value" };
         if (conflictCellChanged(id)) return { kind: "refused", reason: REWRITE_CELL_CHANGED };
         const pending = settle();
         if (pending) return { kind: "refused", reason: pending };
+        if (value.kind === "image") return restoreImage?.(id, value.imageRef, editAttribution()) ?? { kind: "refused", reason: "value" };
         if (value.kind === "title") return commands.restoreConflict(id, value, editAttribution());
         return commands.restoreConflict(id, { kind: "text", runs: scriptCellOf(value.html) }, editAttribution());
-      }, done, true),
+      }, () => { notices.show(done, "ok"); }, true),
       remove: (id: string) => run("edit", () => commands.removeComment({ comment: id }))
     } satisfies CommentRecordWriter
   };

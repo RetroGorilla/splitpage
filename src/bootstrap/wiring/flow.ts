@@ -1,6 +1,7 @@
 import type { ActionDefinition } from "../../application/actions.ts";
 import type { WorkspaceId } from "../../application/workspace.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
+import { placeRows } from "../../core/production/places.ts";
 import { flowStepActions } from "../../features/title/actions.ts";
 import type { FlowSegPorts } from "../../features/title/flow-seg.ts";
 import { actions } from "./ports/actions.ts";
@@ -9,6 +10,7 @@ import { production } from "./ports/production.ts";
 import { screen } from "./ports/screen.ts";
 import { closeWorkspace, openWorkspace, workspacePort } from "./ports/workspace.ts";
 import { viewFlags } from "./preferences-owner.ts";
+import { prompterControls } from "./prompter.ts";
 import { writerControls } from "./writer.ts";
 
 const POST_CATEGORIES: readonly string[] = ["vfx", "sound"];
@@ -26,7 +28,7 @@ export function postItemCount(): number {
   const doc = documentReader.current();
   if (!doc) return 0;
   const entries = production.entries as (doc: DocumentView) => ReturnType<typeof production.entries>;
-  return entries(doc).filter(entry => POST_CATEGORIES.includes(entry.cat.id)).length;
+  return placeRows(entries(doc).filter(entry => POST_CATEGORIES.includes(entry.cat.id))).length;
 }
 
 export function flowSegPorts(): FlowSegPorts {
@@ -34,7 +36,12 @@ export function flowSegPorts(): FlowSegPorts {
     workspace: workspacePort,
     actions,
     postCount: postItemCount,
-    onDocumentChange: (listener) => documentReader.onChange(() => { listener(); })
+    onDocumentChange: (listener) => documentReader.onChange(() => { listener(); }),
+    presenting: {
+      isOpen: () => prompterControls()?.isOpen() ?? false,
+      onChange: (listener) => prompterControls()?.onViewChange(listener) ?? (() => {}),
+      close: () => { prompterControls()?.closePrompter(); }
+    }
   };
 }
 

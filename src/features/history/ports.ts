@@ -23,6 +23,7 @@ export interface SharedHistoryVersion {
 }
 
 export interface SharedHistoryPreview {
+  readonly beforeUpgrade?: boolean;
   readonly title: string;
   readonly outline: readonly ({ readonly heading: string } | { readonly beat: OfflineSavedBeat })[];
   readonly loadPictures: (signal: AbortSignal) => Promise<void>;

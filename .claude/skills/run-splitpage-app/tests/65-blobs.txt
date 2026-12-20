@@ -81,14 +81,17 @@ expect __heldAfterForget === false
 expect (async function(){ var m = await B.ensureBytes([P]); return m.length === 0 && B.has(P) && !B.has(W); })()
 # render is synchronous: straight after it, P's <img> already has its blob:
 # URL and W's has data-blob and no src (the hydrator has not run yet)
-eval (function(){ var rows = F.state().rows; rows[0].imageRef = RP; rows[1].imageRef = RW; rows[2].imageRef = { sha256: 'e'.repeat(64), width: 40, height: 30, mime: 'image/png' }; rows[3].visualImage = LEGACY; R.render(); var a = imgOf(0), b = imgOf(1), c = imgOf(2); window.sync0 = { blob: a && a.getAttribute('data-blob'), src: a && a.getAttribute('src'), w: a && a.getAttribute('width'), h: a && a.getAttribute('height') }; window.sync1 = { blob: b && b.getAttribute('data-blob'), src: b && b.getAttribute('src') }; window.sync2 = { blob: c && c.getAttribute('data-blob'), src: c && c.getAttribute('src') }; return JSON.stringify([sync0, sync1, sync2]); })()
+eval (function(){ F.fixture(({rows}) => { rows[0].imageRef = RP; rows[1].imageRef = RW; rows[2].imageRef = { sha256: 'e'.repeat(64), width: 40, height: 30, mime: 'image/png' }; window.legacyRow = {...rows[3], imageRef:null, visualImage:LEGACY}; rows[3].imageRef = B.internDataUrl(LEGACY); }); R.render(); var a = imgOf(0), b = imgOf(1), c = imgOf(2); window.sync0 = { blob: a && a.getAttribute('data-blob'), src: a && a.getAttribute('src'), w: a && a.getAttribute('width'), h: a && a.getAttribute('height') }; window.sync1 = { blob: b && b.getAttribute('data-blob'), src: b && b.getAttribute('src') }; window.sync2 = { blob: c && c.getAttribute('data-blob'), src: c && c.getAttribute('src') }; return JSON.stringify([sync0, sync1, sync2]); })()
 expect sync0.blob === P && sync0.src === B.urlForSync(P) && sync0.src.indexOf('blob:') === 0 && sync0.w === '37' && sync0.h === '23'
 expect sync1.blob === W && sync1.src === null
 expect sync2.blob === 'e'.repeat(64) && sync2.src === null
-expect B.rowImageUrl(F.state().rows[0]) === B.urlForSync(P) && B.rowImageUrl(F.state().rows[2]) === null && B.rowImageUrl(F.state().rows[3]) === LEGACY
+expect B.rowImageUrl(F.state().rows[0]) === B.urlForSync(P) && B.rowImageUrl(F.state().rows[2]) === null && B.rowImageUrl(legacyRow) === LEGACY
 # the legacy row's picture is the same <img> it always was — since #135
 # inside the gallery's tile, a button that opens the scene's gallery
-expect document.querySelector('#rows .row[data-id="' + IDS[3] + '"] .image-thumb-wrap .scene-gallery-tile').innerHTML.indexOf('<img src="' + LEGACY + '" alt="">') === 0
+eval window.legacyMedia = new DOMParser().parseFromString(R.rowMediaHtml(legacyRow), 'text/html'); true
+expect legacyMedia.querySelector('.image-thumb-wrap .scene-gallery-tile').innerHTML.indexOf('<img src="' + LEGACY + '" alt="">') === 0
+expect B.dataUrlForSync(F.state().rows[3].imageRef.sha256) === LEGACY && imgOf(3).getAttribute('src') === B.rowImageUrl(F.state().rows[3])
+wait imgOf(3).complete && imgOf(3).naturalWidth === 29 && imgOf(3).naturalHeight === 17
 # the hydrator fetches W from IndexedDB and fills its src; P's shows
 wait (function(){ var b = imgOf(1); return b && (b.getAttribute('src') || '').indexOf('blob:') === 0 && b.complete && b.naturalWidth === 37; })()
 wait (function(){ var a = imgOf(0); return a && a.complete && a.naturalWidth === 37 && a.naturalHeight === 23; })()

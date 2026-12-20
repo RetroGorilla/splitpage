@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import { bootApp, clearTimers, closeApp, rewireRunningApp } from "./_app-boot.mjs";
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
@@ -177,6 +178,7 @@ const APP_LIFETIME_LISTENERS = [
   "window:paste",
   "window:pointercancel",
   "window:pointerdown",
+  "window:pointermove",
   "window:pointerup",
   "window:resize",
   "window:scroll",

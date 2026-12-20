@@ -5,7 +5,7 @@ import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { nativeLiveBeatRecord } from "./live-beat.ts";
 import { copyArgument, nativeRecordId, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord, transactRecord, writeRecordFields } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeEditingScript } from "./script.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { planNativeCommentMark } from "./format-commands.ts";
 import { anchorNativeCell, editNativeTitle, nativeAvailability, nativeRangeSnapshot, replaceNativeRowCell } from "./text-commands.ts";
@@ -101,6 +101,7 @@ function prepareThreadRecord(root: Y.Map<Y.Map<unknown>>, key: string, fields: R
     root.set(key, record);
     record.set("rank", rank);
     if (parent !== undefined) record.set("commentId", parent);
+    else if (root.doc?.getMap("meta").get("format") === 4) record.set("replies", true);
     for (const [field, value] of entries) record.set(field, value);
   };
 }
@@ -118,7 +119,7 @@ function threadList<T>(value: readonly T[] | null | undefined): value is readonl
   return Array.isArray(value);
 }
 
-export function planNativePastedComments(script: NativeScript, { copies, moves }: NativePastedComments,
+export function planNativePastedComments(script: NativeEditingScript, { copies, moves }: NativePastedComments,
   created: ReadonlyMap<string, { narration: readonly Run[]; visual: readonly Run[] }>,
   ports: NativeCommentBodyPorts) {
   if (!threadList(copies) || !threadList(moves)) return null;
@@ -172,20 +173,21 @@ export function planNativePastedComments(script: NativeScript, { copies, moves }
   return writes;
 }
 
-export function createNativeComment(script: NativeScript, comment: NativeNewComment, ports: NativeCommentBodyPorts): NativeThreadCreation {
+export function createNativeComment(script: NativeEditingScript, comment: NativeNewComment, ports: NativeCommentBodyPorts): NativeThreadCreation {
   return transactRecord(script, () => copyBodyArguments(() => {
     const base = fieldsOf(comment), { field, rowId, anchorId, quotedText, range } = comment;
     const ranges = range === undefined ? undefined : "target" in range ? [range] : range;
     const selection = ranges === undefined ? undefined : Array.isArray(ranges) ? Array.from(ranges, nativeRangeSnapshot) : [];
     return { ...base, field, rowId, anchorId, quotedText, selection };
   }, ports), ({ input, sanitize }) => {
-    const id = mintNativeId(script.doc, "c"), { field, rowId, anchorId, quotedText, selection, ...base } = input;
+    const { field, rowId, anchorId, quotedText, selection, ...base } = input;
+    const id = "standalone" in script && script.standalone && nativeRecordId(anchorId) ? anchorId : mintNativeId(script.doc, "c");
     if (!validNew(input) || !keptBody(base.body, sanitize) || !nativeWellFormed(quotedText) || plainText(quotedText) !== quotedText) return refuseRecord("value");
     if (field === "title") {
       if (rowId !== null || anchorId !== null || !(script.roots.meta.get("title") instanceof Y.Text)) return refuseRecord("missing");
     } else {
       if (field !== "audioText" && field !== "visualText" && field !== "visualImage") return refuseRecord("value");
-      if (!nativeRecordId(rowId) || !nativeRecordId(anchorId) || !nativeLiveBeatRecord(script, rowId)) return refuseRecord("missing");
+      if (!nativeRecordId(rowId) || !nativeRecordId(anchorId) || !("strandCells" in script ? script.reader.hasBeatMarker(rowId) : nativeLiveBeatRecord(script, rowId))) return refuseRecord("missing");
       const anchor = script.reader.commentAnchor(anchorId);
       if (anchor && (anchor.rowId !== rowId || anchor.field !== field)) return refuseRecord("anchor");
     }
@@ -215,7 +217,7 @@ export function createNativeComment(script: NativeScript, comment: NativeNewComm
   });
 }
 
-export function createNativeReply(script: NativeScript, comment: string, reply: NativeNewReply, ports: NativeCommentBodyPorts): NativeThreadCreation {
+export function createNativeReply(script: NativeEditingScript, comment: string, reply: NativeNewReply, ports: NativeCommentBodyPorts): NativeThreadCreation {
   return transactRecord(script, () => copyBodyArguments(() => fieldsOf(reply), ports), ({ input, sanitize }) => {
     const id = mintNativeId(script.doc, "rp");
     if (!validNew(input) || !keptBody(input.body, sanitize)) return refuseRecord("value");
@@ -230,7 +232,7 @@ function readTarget(target: NativeCommentTarget): NativeCommentTarget {
   return reply === undefined ? { comment } : { comment, reply };
 }
 
-function findRecord(script: NativeScript, { comment, reply }: NativeCommentTarget) {
+function findRecord(script: NativeEditingScript, { comment, reply }: NativeCommentTarget) {
   if (!nativeRecordId(comment)) return null;
   const parent = script.roots.comments.get(comment);
   if (!(parent instanceof Y.Map) || parent.get("removed") === true) return null;
@@ -240,7 +242,7 @@ function findRecord(script: NativeScript, { comment, reply }: NativeCommentTarge
   return record instanceof Y.Map && record.get("commentId") === comment && record.get("removed") !== true ? record : null;
 }
 
-export function setNativeCommentBody(script: NativeScript, target: NativeCommentTarget, actor: string, body: string, ports: NativeCommentBodyPorts): NativeRecordOutcome {
+export function setNativeCommentBody(script: NativeEditingScript, target: NativeCommentTarget, actor: string, body: string, ports: NativeCommentBodyPorts): NativeRecordOutcome {
   return transactRecord(script, () => copyBodyArguments(() => readTarget(target), ports), ({ input, sanitize }) => {
     const found = findRecord(script, input);
     if (!found) return refuseRecord("missing");
@@ -250,7 +252,7 @@ export function setNativeCommentBody(script: NativeScript, target: NativeComment
   });
 }
 
-export function resolveNativeComment(script: NativeScript, target: NativeCommentTarget, resolution: NativeCommentResolution): NativeRecordOutcome {
+export function resolveNativeComment(script: NativeEditingScript, target: NativeCommentTarget, resolution: NativeCommentResolution): NativeRecordOutcome {
   return transactRecord(script, () => {
     const copied = copyArgument(() => readTarget(target));
     const stamp = copyArgument(() => {
@@ -268,7 +270,7 @@ export function resolveNativeComment(script: NativeScript, target: NativeComment
   });
 }
 
-export function reopenNativeComment(script: NativeScript, target: NativeCommentTarget): NativeRecordOutcome {
+export function reopenNativeComment(script: NativeEditingScript, target: NativeCommentTarget): NativeRecordOutcome {
   return transactRecord(script, () => copyArgument(() => readTarget(target)), input => {
     const found = findRecord(script, input);
     if (!found) return refuseRecord("missing");
@@ -277,7 +279,7 @@ export function reopenNativeComment(script: NativeScript, target: NativeCommentT
   });
 }
 
-export function setNativeCommentAssignee(script: NativeScript, comment: string, assignee: string): NativeRecordOutcome {
+export function setNativeCommentAssignee(script: NativeEditingScript, comment: string, assignee: string): NativeRecordOutcome {
   return transactRecord(script, () => copyArgument(() => ({ comment, assignee })), input => {
     const found = findRecord(script, { comment: input.comment });
     if (!found) return refuseRecord("missing");
@@ -291,7 +293,7 @@ function storedField(record: Y.Map<unknown>, field: string): unknown {
   return decodeNativeValue(record.get(nativeFieldKey(field)))?.value;
 }
 
-export function restoreNativeConflict(script: NativeScript, comment: string, value: NativeConflictValue, stamp?: NativeEditStamp): NativeRecordOutcome {
+export function restoreNativeConflict(script: NativeEditingScript, comment: string, value: NativeConflictValue, stamp?: NativeEditStamp): NativeRecordOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   const input = copyArgument(() => {
@@ -314,16 +316,29 @@ export function restoreNativeConflict(script: NativeScript, comment: string, val
     if (written.kind === "unchanged") return removeNativeComment(script, { comment: input.comment });
     return written.kind === "written" ? RECORD_WRITTEN : refuseRecord(written.reason);
   }
-  if (!nativeRecordId(rowId) || !nativeLiveBeatRecord(script, rowId) || !script.reader.row(rowId)) return refuseRecord("missing");
+  if (!nativeRecordId(rowId) || !("strandCells" in script ? script.reader.hasBeatMarker(rowId) : nativeLiveBeatRecord(script, rowId)) || !script.reader.row(rowId)) return refuseRecord("missing");
   const written = replaceNativeRowCell(script, rowId, cell === "visual", input.runs, stamp, resolve);
   if (written.kind === "unchanged") return removeNativeComment(script, { comment: input.comment });
   return written.kind === "written" ? RECORD_WRITTEN : refuseRecord(written.reason);
 }
 
-export function removeNativeComment(script: NativeScript, target: NativeCommentTarget): NativeRecordOutcome {
+export function removeNativeComment(script: NativeEditingScript, target: NativeCommentTarget): NativeRecordOutcome {
   return transactRecord(script, () => copyArgument(() => readTarget(target)), input => {
     const found = findRecord(script, input);
     if (!found) return refuseRecord("missing");
+    if ("strandCells" in script && script.standalone && !input.reply) {
+      const anchor = decodeNativeValue(found.get(nativeFieldKey("anchorId")))?.value || input.comment;
+      const key = "c:" + String(anchor);
+      for (const { id } of script.reader.document().rows) {
+        for (const field of ["narration", "visual"] as const) {
+          for (const part of script.strandCells(id, field)) {
+            if (!part.items.some(item => item.attributes?.[key])) continue;
+            script.preserveTagSource?.(id, field === "visual");
+            part.text.format(part.start, part.end - part.start, { [key]: null });
+          }
+        }
+      }
+    }
     found.set("removed", true);
     return RECORD_WRITTEN;
   });

@@ -84,7 +84,11 @@ expect document.getElementById('runtime-slot').textContent === ''
 expect !document.getElementById('rundown').classList.contains('has-length-delta')
 
 # --- shot scenes hidden: what is left / the whole ---------------------------------
-eval (function(){ F.state().rows[0].status = 'shot'; return true; })()
+expect F.state().rows[0].status === 'todo'
+jsclick #rows .row [data-action="cycle-status"]
+wait F.state().rows[0].status === 'ready'
+jsclick #rows .row [data-action="cycle-status"]
+wait F.state().rows[0].status === 'shot'
 jsclick #hide-shot-toggle
 sleep 400
 expect document.getElementById('runtime-total').textContent == 0:12 / 0:24

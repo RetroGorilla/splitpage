@@ -1,3 +1,5 @@
+import "./_legacy-solo.mjs";
+import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -52,10 +54,10 @@ function post(body) {
   find("#comment-post").click();
 }
 
-async function enter(t) {
+async function enter(t, legacy = false) {
   adoptReplacement(script());
   const show = t.mock.method(notices, "show", () => {});
-  assert.deepEqual(await hook.enter(), { ok: true });
+  assert.deepEqual(await (legacy ? hook.enterFrom(legacyNativeState()) : hook.enter()), { ok: true });
   t.after(() => { if (sharedSession()) hook.leave(); });
   return show;
 }
@@ -167,7 +169,7 @@ for (const visual of [false, true]) {
     box.innerHTML = app.rows[0][field];
     const marked = [...box.querySelectorAll(".cmt-anchor")];
     assert.equal(marked.every(node => node.dataset.cmt === comment.id), true);
-    assert.equal(marked.map(node => node.textContent).join(""), visual ? "LookCloser" : "Hello bright worldSecond beat");
+    assert.equal(marked.map(node => node.textContent).join(""), visual ? "LookCloser" : "Hello bright world / Second beat");
     assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
     assert.equal(hook.nativePeer.step("undo").kind, "written");
     await until(() => agreed() && hook.read().app.comments.length === 0);
@@ -179,7 +181,7 @@ for (const visual of [false, true]) {
 }
 
 test("a peer unjoining the selected words before posting leaves both beats untouched", async t => {
-  const show = await enter(t);
+  const show = await enter(t, true);
   assert.equal(hook.nativePeer.join("r2", "r1").kind, "written");
   await until(() => agreed() && hook.read().app.rows.length === 1);
   openWriter(t)(["r1", 13], ["r1", 25]).comment();

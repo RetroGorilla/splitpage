@@ -542,10 +542,12 @@ function sameCommentLife(): boolean {
     if (draftLife) {
       replyDrafts = idMap<ReplyDraft>();
       expandedReplyIds = idMap<boolean>();
-      pendingComment = null;
+      if (pendingComment) {
+        pendingComment = null;
+        (document.getElementById("comment-body-editable") as HTMLElement).innerHTML = "";
+        (document.getElementById("comment-modal") as HTMLElement).hidden = true;
+      }
       bodyEdit = null;
-      (document.getElementById("comment-body-editable") as HTMLElement).innerHTML = "";
-      (document.getElementById("comment-modal") as HTMLElement).hidden = true;
     }
   }
   draftLife = shared ? { shared, epoch } : null;
@@ -674,8 +676,8 @@ export function openCommentComposer(ctx: Readonly<Record<string, unknown>>) {
     '“<span class="comment-quote-words">' + escapeHtml(ctx.quotedText) + '</span>”';
   const nameInput = (document.getElementById("comment-name") as HTMLInputElement);
   const native = nativeComments();
-  nameInput.readOnly = !!native;
-  nameInput.value = native?.author ?? getSavedAuthorName((ports as CommentsRuntimePorts).preferences);
+  nameInput.readOnly = !!native && !native.standalone;
+  nameInput.value = native && !native.standalone ? native.author : getSavedAuthorName((ports as CommentsRuntimePorts).preferences);
   const bodyEl = (document.getElementById("comment-body-editable") as HTMLElement);
   bodyEl.innerHTML = typed().draft("comment-body-editable", pendingComment.id) ?? "";
   bodyEl.toggleAttribute("data-unsaved", typed().draft("comment-body-editable", pendingComment.id) !== null);
@@ -712,7 +714,7 @@ export function postComment() {
   if (!pendingComment) return;
   const nameInput = (document.getElementById("comment-name") as HTMLInputElement);
   const author = cleanAuthorName(nameInput.value) || "Anonymous";
-  if (!nativeComments()) saveAuthorName((ports as CommentsRuntimePorts).preferences, author);
+  if (!nativeComments() || nativeComments()?.standalone) saveAuthorName((ports as CommentsRuntimePorts).preferences, author);
   const bodyEl = (document.getElementById("comment-body-editable") as HTMLElement);
   const bodyHtml = (ports as CommentsRuntimePorts).text.sanitizeHtml(bodyEl.innerHTML);
   const hasMedia = /<img|video-embed-card/.test(bodyHtml);
@@ -849,7 +851,7 @@ export function postReply(id: string | null) {
   const nameInput = card.querySelector<HTMLInputElement>(".reply-name-input") as HTMLInputElement;
   const bodyEl = card.querySelector<HTMLElement>(".cell-editable") as HTMLElement;
   const author = cleanAuthorName(nameInput.value) || "Anonymous";
-  if (!nativeComments()) saveAuthorName((ports as CommentsRuntimePorts).preferences, author);
+  if (!nativeComments() || nativeComments()?.standalone) saveAuthorName((ports as CommentsRuntimePorts).preferences, author);
   const bodyHtml = (ports as CommentsRuntimePorts).text.sanitizeHtml(bodyEl.innerHTML);
   if (!bodyEl.textContent.trim()) {
     (ports as CommentsRuntimePorts).notices.show("Write a reply before posting.", "warn");
@@ -929,8 +931,8 @@ function replyComposerHtml(commentId: string) {
       }) +
       '<div class="reply-composer-foot">' +
         '<label class="reply-name">Your name' +
-          '<input type="text" class="reply-name-input ev-field" placeholder="Your name"' + (native ? ' readonly' : '') + ' value="' +
-            escapeHtml(native?.author ?? draft.name ?? getSavedAuthorName((ports as CommentsRuntimePorts).preferences)) + '" autocomplete="off">' +
+          '<input type="text" class="reply-name-input ev-field" placeholder="Your name"' + (native && !native.standalone ? ' readonly' : '') + ' value="' +
+            escapeHtml(native && !native.standalone ? native.author : draft.name ?? getSavedAuthorName((ports as CommentsRuntimePorts).preferences)) + '" autocomplete="off">' +
         '</label>' +
         '<span class="reply-composer-actions">' +
           '<button type="button" class="reply-cancel" data-action="reply-cancel" data-id="' + commentId + '">Cancel</button>' +
@@ -1209,7 +1211,7 @@ function conflictCardHtml(c: CommentRenderRecord) {
       '</ol>' +
       '<div class="comment-actions comment-foot">' +
         '<button type="button" class="btn-outline" data-action="restore-conflict" data-id="' + c.id + '"' +
-          (nativeComments() && c.field === "visualImage" ? ' disabled' : '') + '>Use my version</button>' +
+          (nativeComments() && !nativeComments()?.restoresImages && c.field === "visualImage" ? ' disabled' : '') + '>Use my version</button>' +
         '<button type="button" class="btn-outline" data-action="toggle-resolve" data-id="' + c.id + '">' +
           (c.resolved ? "Unresolve" : "Keep theirs") + '</button>' +
         commentMoreHtml(c) +
@@ -1227,7 +1229,11 @@ export function restoreConflictValue(commentId: string | null) {
   const native = nativeComments();
   if (c.field === "title") {
     const title: ConflictValue = { kind: "title", title: c.emptyValue ? "" : (c.titleValue || "") };
-    if (native) { native.restore(commentId as string, title, "Restored your version of the title"); return; }
+    if (native) {
+      if (native.restoresImages) (ports as CommentsRuntimePorts).history.keep("Before using your version of the title");
+      native.restore(commentId as string, title, "Restored your version of the title");
+      return;
+    }
     (ports as CommentsRuntimePorts).history.keep("Before using your version of the title");
     (ports as CommentsRuntimePorts).edits.edit(restoreConflictCommand(commentId as string, title, (ports as CommentsRuntimePorts).edits.stamps));
     (ports as CommentsRuntimePorts).notices.show("Restored your version of the title", "ok");
@@ -1240,7 +1246,11 @@ export function restoreConflictValue(commentId: string | null) {
     ? { kind: "image", imageRef: c.emptyValue ? null : (normalizeImageRef(c.imageValue) || null) }
     : { kind: "text", html: c.emptyValue ? "" : (ports as CommentsRuntimePorts).text.sanitizeHtml(c.body) };
   const done = "Restored your version of " + (c.conflictField || "the field");
-  if (native) { native.restore(commentId as string, value, done); return; }
+  if (native) {
+    if (native.restoresImages) (ports as CommentsRuntimePorts).history.keep("Before using your version of " + (c.conflictField || "a field"));
+    native.restore(commentId as string, value, done);
+    return;
+  }
   (ports as CommentsRuntimePorts).history.keep("Before using your version of " + (c.conflictField || "a field"));
   (ports as CommentsRuntimePorts).edits.edit(restoreConflictCommand(commentId as string, value, (ports as CommentsRuntimePorts).edits.stamps));
   (ports as CommentsRuntimePorts).notices.show(done, "ok");

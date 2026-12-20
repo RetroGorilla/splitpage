@@ -26,7 +26,7 @@ expect F.state().rows[1].audioText === 'Next ((quiet))'
 key ctrl KeyY
 expect F.state().rows[1].audioText === 'Next <span class="stage-dir">quiet</span>'
 press  voice
-expect F.state().rows[1].audioText.replace(/&nbsp;/g, ' ') === 'Next <span class="stage-dir">quiet</span> voice'
+wait F.state().rows[1].audioText.replace(/&nbsp;/g, ' ') === 'Next <span class="stage-dir">quiet</span> voice'
 expect W.check().length === 0
 press  {Harbour} ~Mist~ <Tripod>
 expect document.querySelector('.wr-beat[data-id="b"] [data-tag-cat="location"][data-tag-name="Harbour"]') !== null

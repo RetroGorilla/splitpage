@@ -12,7 +12,7 @@ const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+import { soloUndo } from "./_solo-undo.mjs";
 const { viewFlags } = await import("../bootstrap/wiring/preferences-owner.ts");
 const { sceneView } = await import("../bootstrap/wiring/editor-owners.ts");
 const writer = await import("../features/writer/writer.ts");
@@ -25,7 +25,7 @@ async function open(sections = [{ id: "s1", name: "Opening", firstSceneId: "r1" 
   })), sections, ...fields });
   const file = new File([buildSplitpageFile(exportDocumentOf(doc))], "sections-" + (++opened) + ".splitpage");
   await openDocument({ kind: "file", file, handle: null, options: { skipSnapshot: true } });
-  undoOwner().flush();
+  soloUndo.flush();
 }
 
 function caret(id, end = false) {
@@ -79,20 +79,20 @@ test("singleton Alt moves require consecutive confirmation and undo restores the
     await open([{ id: "s1", name: "Only scene", firstSceneId: "r2" }, { id: "s2", name: "Ending", firstSceneId: "r3" }]);
     const cell = document.querySelector('#rows .row[data-id="r2"] .audio-cell .cell-editable');
     (cell.matches(".wr-beat") ? document.getElementById("writer-doc") : cell).focus();
-    const before = state(), undo = undoOwner().sizes().undo;
+    const before = state(), undo = soloUndo.sizes().undo;
     key(direction, cell, { altKey: true });
     assert.equal(state(), before);
     assert.equal(document.querySelector('#rows [data-section-id="s1"] .section-hint').textContent, "Press again to remove the scene header");
     key("ArrowRight", cell);
     key(direction, cell, { altKey: true });
     assert.equal(state(), before);
-    assert.equal(undoOwner().sizes().undo, undo);
+    assert.equal(soloUndo.sizes().undo, undo);
     key(direction, cell, { altKey: true });
     assert.deepEqual(ids(), direction === "ArrowUp" ? ["r2", "r1", "r3", "r4"] : ["r1", "r3", "r2", "r4"]);
     assert.equal(currentDocument().sections.length, 1);
-    undoOwner().flush();
-    assert.equal(undoOwner().sizes().undo, undo + 1);
-    undoOwner().undo();
+    soloUndo.flush();
+    assert.equal(soloUndo.sizes().undo, undo + 1);
+    soloUndo.undo();
     assert.equal(state(), before);
   }
 });
@@ -125,7 +125,7 @@ for (const how of ["mouse", "keyboard", "space"]) {
       await singleton();
       const menu = openMenu("r2");
       const button = menu.querySelector('[data-action="' + action + '"]');
-      const before = state(), undo = undoOwner().sizes().undo;
+      const before = state(), undo = soloUndo.sizes().undo;
       press(button, how);
       assert.equal(state(), before);
       assert.equal(hintOf(), "Press again to remove the scene header");
@@ -134,9 +134,9 @@ for (const how of ["mouse", "keyboard", "space"]) {
       press(button, how);
       assert.deepEqual(ids(), expected);
       assert.equal(currentDocument().sections.length, 1);
-      undoOwner().flush();
-      assert.equal(undoOwner().sizes().undo, undo + 1);
-      undoOwner().undo();
+      soloUndo.flush();
+      assert.equal(soloUndo.sizes().undo, undo + 1);
+      soloUndo.undo();
       assert.equal(state(), before);
     }
   });
@@ -173,11 +173,11 @@ test("row menu Move ignores a held Enter instead of confirming", async () => {
 
 test("row menu Move without a header to remove moves at once", async () => {
   await open();
-  const before = undoOwner().sizes().undo;
+  const before = soloUndo.sizes().undo;
   press(openMenu("r1").querySelector('[data-action="move-down"]'), "mouse");
   assert.deepEqual(ids(), ["r2", "r1", "r3", "r4"]);
-  undoOwner().flush();
-  assert.equal(undoOwner().sizes().undo, before + 1);
+  soloUndo.flush();
+  assert.equal(soloUndo.sizes().undo, before + 1);
 });
 
 test("singleton move confirmation survives modifier-only keydowns, including repeated Alt and Alt+Shift", async () => {
@@ -193,7 +193,7 @@ test("singleton move confirmation survives modifier-only keydowns, including rep
     key("ArrowDown", cell, { altKey: true, shiftKey });
     assert.deepEqual(ids(), ["r1", "r3", "r2", "r4"]);
     assert.equal(currentDocument().sections.length, 1);
-    undoOwner().flush(); undoOwner().undo();
+    soloUndo.flush(); soloUndo.undo();
     assert.equal(state(), before);
   }
 });
@@ -258,7 +258,7 @@ test("headers expose headings, Escape closes the menu, and non-element drag targ
 
 test("section dividers count all scenes, fold without an edit and reset when another file opens", async () => {
   await open();
-  const before = state(), undo = undoOwner().sizes().undo;
+  const before = state(), undo = soloUndo.sizes().undo;
   const header = document.querySelector('#rows [data-section-id="s1"]');
   assert.ok(header);
   assert.equal(header.classList.contains("row"), false);
@@ -268,7 +268,7 @@ test("section dividers count all scenes, fold without an edit and reset when ano
   assert.equal(document.activeElement, document.querySelector('#rows [data-section-id="s1"] .section-fold'));
   assert.equal(document.querySelectorAll("#rows .row").length, 2);
   assert.equal(state(), before);
-  assert.equal(undoOwner().sizes().undo, undo);
+  assert.equal(soloUndo.sizes().undo, undo);
   sceneView().reveal(currentDocument(), "r2");
   assert.equal(document.querySelectorAll("#rows .row").length, 4);
   sceneView().toggle("s1");
@@ -280,12 +280,12 @@ test("section dividers count all scenes, fold without an edit and reset when ano
 test("mounted Writer navigates to the heading without editing, then removes it as text and undo restores its name", async () => {
   await open(); writer.openWriter();
   caret("r3");
-  const before = state(), undo = undoOwner().sizes().undo;
+  const before = state(), undo = soloUndo.sizes().undo;
   key("Backspace");
   assert.equal(state(), before);
   assert.equal(window.__writerFlowTest.selection().head.kind, "heading");
   assert.equal(window.__writerFlowTest.selection().head.offset, 6);
-  assert.equal(undoOwner().sizes().undo, undo);
+  assert.equal(soloUndo.sizes().undo, undo);
   const heading = document.querySelector('.wr-heading[data-scene="s2"]');
   const range = document.createRange();
   range.selectNodeContents(heading); range.collapse(true);
@@ -293,9 +293,9 @@ test("mounted Writer navigates to the heading without editing, then removes it a
   key("Backspace");
   assert.equal(currentDocument().sections.length, 1);
   assert.deepEqual(currentDocument().rows.map(row => row.audioText), ["One.", "Two.", "Ending", "Three.", "Four."]);
-  undoOwner().flush();
-  assert.equal(undoOwner().sizes().undo, undo + 1);
-  undoOwner().undo();
+  soloUndo.flush();
+  assert.equal(soloUndo.sizes().undo, undo + 1);
+  soloUndo.undo();
   assert.equal(currentDocument().sections[1].name, "Ending");
 });
 

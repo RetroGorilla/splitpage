@@ -29,20 +29,22 @@ import { OBJ, projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { paintGuard, sceneView, undoGuard } from "./editor-owners.ts";
 import { screenIsStale } from "../../features/rows/render.ts";
-import { breakUndoGroup, undoOwner } from "./undo.ts";
+import { breakUndoGroup, sharedUndoRoute, undoOwner } from "./undo.ts";
+import type { UndoDirection } from "../../application/editing/undo/undo.ts";
 import { initializeFlowParagraphs } from "../../application/commands/flow.ts";
-import { liveSession, sharedSession, standaloneSession } from "./session-owner.ts";
-import { bindNativeWriterPaint, hasNativeWriterPreview, nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
+import { liveSession, projectedSession, standaloneSession } from "./session-owner.ts";
+import { activeBackend, bindNativeWriterPaint, hasNativeWriterPreview, nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
 import { stopNativeCaretWait } from "./native-switch-caret.ts";
 import type { WholeFieldTextCommit } from "../../application/editing/ports.ts";
 import type { CommandOutcome } from "../../application/session/document-session.ts";
 import { toHtml } from "../../core/text/html.ts";
-import { maybeCueShortcut, maybeDirectionShortcut, typeAtDirectionEdge } from "../../features/rows/render.ts";
+import { maybeCueShortcut, maybeDirectionShortcut, typeAtAnnotationEdge } from "../../features/rows/render.ts";
 import { anchorBrollInLeftCell, maybeCaptureBroll } from "./broll.ts";
 import { pictures } from "./ports/pictures.ts";
 import { currentPlainTags } from "./plain-tags.ts";
 import { currentWhoList } from "./who-list.ts";
 import { mountFlowClipboardRoutes } from "../../features/clipboard/routes.ts";
+import { copyFromCell, visualPasteComments } from "../../features/clipboard/cell-clipboard.ts";
 import { copyFlowClipboard, pasteFlowClipboard } from "../../features/clipboard/flow-clip.ts";
 import { randomHexBytes } from "../../adapters/identity/ids.ts";
 import { migrateRows } from "../document-ports.ts";
@@ -116,14 +118,14 @@ export function mountWriterRuntimeFeature() {
         create: (root, selectionMoved, undoStep) => {
           const openedDocument = documentReader.current() as unknown as FlowDoc;
           // why: rule 78: opening the Writer in a shared session writes no paragraphs
-          if (!sharedSession()) {
+          if (!projectedSession()) {
             undoOwner().flush();
             const initialized = standaloneSession().amend(initializeFlowParagraphs(writerFlowPorts, edits.allowed, starts => { undoOwner().settleAfterApply(starts); }));
             if (initialized.kind === "failed") throw initialized.error;
-          }
+          } else activeBackend()?.decideParagraphs?.(initializeFlowParagraphs(writerFlowPorts, edits.allowed, () => {}));
           const nativePaint: { binding?: ReturnType<typeof bindNativeWriterPaint> } = {};
           const flow = createFlowWriter({
-            insertionSession: () => sharedSession() ? null : liveSession(),
+            insertionSession: () => projectedSession() ? null : liveSession(),
             ...(nativeEditorActive() ? {
               nativeHeadingCandidate: (beat: string) => nativePaint.binding?.headingCandidate(beat) ?? false,
               captureVisualSelection: range => nativePaint.binding?.captureVisualSelection(range) ?? null,
@@ -139,7 +141,8 @@ export function mountWriterRuntimeFeature() {
             closeFind: () => { actions.invoke("find", "button", "close"); },
             pictures,
             visualBeforeWrite: cell => currentPlainTags()?.beforeWrite(cell) ?? null,
-            visualPasteTags: runs => sharedSession() ? runs : pastedTagWords(runs, documentReader.current()?.productionTags ?? []),
+            ...(!projectedSession() ? { visualClipboard: { copy: copyFromCell, comments: visualPasteComments } } : {}),
+            visualPasteTags: runs => projectedSession() ? runs : pastedTagWords(runs, documentReader.current()?.productionTags ?? []),
             visualDrafting: cell => currentPlainTags()?.draftingOccurrence(cell) ?? false,
             visualInput: (event, cell) => {
               const plain = currentPlainTags();
@@ -224,7 +227,7 @@ export function mountWriterRuntimeFeature() {
               maybeDirectionShortcut(event, beat);
               maybeCueShortcut(event, beat);
             },
-            typeAtBeatEdge: (beat, words) => !!typeAtDirectionEdge(beat, words),
+            typeAtBeatEdge: (beat, words) => !!typeAtAnnotationEdge(beat, words),
             beatKeydown: (event, beat) => {
               if (typedTagListKeydown(event, tagGhost?.cellEl === beat, tagGhostKeys)) return true;
               if (dismissesTagGhost(event.key)) hideTagGhost();
@@ -253,17 +256,24 @@ export function mountWriterRuntimeFeature() {
             newCommentId: () => randomIds.id("c"),
             openComment: at => { actions.invoke("comment-on-selection", "button", at); }
           });
-          const binding = bindNativeWriterPaint(root);
+          let binding = bindNativeWriterPaint(root);
+          nativePaint.binding = binding;
+          const rebind = () => {
+            binding?.dispose();
+            binding = bindNativeWriterPaint(root);
+            nativePaint.binding = binding;
+          };
+          activeWriterRebind = rebind;
           const dispose = () => {
             if (flow.dispose() === false) return false;
+            if (activeWriterRebind === rebind) activeWriterRebind = null;
             stopNativeCaretWait("writer");
             binding?.dispose();
             return true;
           };
           if (!binding) return { ...flow, dispose };
-          nativePaint.binding = binding;
-          return { ...flow, settle: () => binding.settle() && flow.settle?.() !== false, finish: () => {
-            binding.finish();
+          return { ...flow, beforeReplay: () => {}, holdsPlainLabel, settle: () => (binding?.settle() ?? true) && flow.settle?.() !== false, finish: () => {
+            binding?.finish();
             return flow.finish();
           }, dispose };
         }
@@ -279,6 +289,10 @@ export function mountWriterRuntimeFeature() {
       cancelStats: () => { refresh.cancel(["writerStats"]); }
     };
     const mounted = startWriter(ports);
+    const writeOutside = (rowId: string, field: string, words: string) => {
+      const command = cellTextCommand(rowId, field, cellRuns(flowCell(words)), edits.text);
+      return (activeBackend()?.tagCell ?? edits.run)(command);
+    };
     let withdrawHook: (() => void) | null = null;
     exposeTestHook("__writerFlowTest", () => ({
       on: () => !!mounted.writerFlowControl(),
@@ -286,8 +300,8 @@ export function mountWriterRuntimeFeature() {
       place: (range: never) => { mounted.writerFlowControl()?.place(range); },
       check: () => mounted.writerFlowControl()?.check() ?? ["the flow writer isn't open"],
       fullRender: () => { currentRowsRender()?.render(); },
-      outsideEdit: (rowId: string, words: string) => edits.run(cellTextCommand(rowId, "audioText", cellRuns(flowCell(words)), edits.text)),
-      outsideVisual: (rowId: string, words: string) => edits.run(cellTextCommand(rowId, "visualText", cellRuns(flowCell(words)), edits.text)),
+      outsideEdit: (rowId: string, words: string) => writeOutside(rowId, "audioText", words),
+      outsideVisual: (rowId: string, words: string) => writeOutside(rowId, "visualText", words),
       openVisual: (rowId: string, highlight?: { from: number; to: number }) => { mounted.writerFlowControl()?.openVisual(rowId, highlight); },
       outsideRemove: (rowId: string) => edits.run(deleteBeatCommand(rowId))
     }), (withdraw) => { withdrawHook = withdraw; });
@@ -309,6 +323,16 @@ export function stopWriterRuntimeFeature(): boolean {
 }
 export const writerControls = writer.owner;
 
+function holdsPlainLabel(): boolean {
+  return !!document.activeElement?.closest(".wr-flow-visual-text");
+}
+
+export function stepWriterHistory(direction: UndoDirection): boolean {
+  const route = sharedUndoRoute();
+  if (route && !route.writerMarks?.ready()) return false;
+  return writerControls()?.writerUndoStep(direction) ?? false;
+}
+
 interface WriterScreenPaint {
   readonly doc: object;
   readonly title: string;
@@ -317,6 +341,19 @@ interface WriterScreenPaint {
 }
 
 let screenWriterPaint: WriterScreenPaint | null = null;
+let shownWriterPublish = false;
+let activeWriterRebind: (() => void) | null = null;
+
+export function rebindNativeWriterPaint(): void {
+  activeWriterRebind?.();
+}
+
+export function whileWriterShown<T>(run: () => T): T {
+  const outer = shownWriterPublish;
+  shownWriterPublish = true;
+  try { return run(); }
+  finally { shownWriterPublish = outer; }
+}
 
 function writerTitleFocused(): boolean {
   return !!document.activeElement && document.activeElement.id === "writer-title";
@@ -344,6 +381,7 @@ function samePaint(mark: WriterScreenPaint | null, draw: { readonly title: strin
 export function repaintWriterAfterPublish(): void {
   const mark = screenWriterPaint;
   screenWriterPaint = null;
+  if (shownWriterPublish) return;
   const control = writerControls();
   if (!control) return;
   if (samePaint(mark, control.drawWriter())) {

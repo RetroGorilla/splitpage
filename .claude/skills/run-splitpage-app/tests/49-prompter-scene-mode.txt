@@ -132,7 +132,7 @@ key ctrl+alt KeyH
 # --- turning it off hides the controls and un-remembers itself -------------
 jsclick #btn-present
 wait !document.getElementById('prompter').hidden
-jsclick #pp-scene-mode
+jsclick #pp-scroll-mode
 sleep 250
 expect document.getElementById('pp-scene-prev').hidden
 expect localStorage.getItem('splitpage-prompter-scene-mode') == 0

@@ -3,6 +3,7 @@ import type { EditorRegistryCommands } from "../../../application/commands/regis
 import type { SharedBeatField, SharedDocumentSetting } from "../../../application/commands/shared-values.ts";
 import type { CommandOutcome } from "../../../application/session/document-session.ts";
 import type { UndoControl } from "../../../application/editing/undo-control.ts";
+import { sharedSession } from "../session-owner.ts";
 import { nativeEditorRecords } from "../shared-session.ts";
 import { sharedUndoRoute, stepSharedUndo, undoOwner } from "../undo.ts";
 import { notices } from "./effects.ts";
@@ -19,6 +20,7 @@ export const nativeBeatField: SharedBeatField = (...args) => nativeEditorRecords
 export const nativeDocumentSetting: SharedDocumentSetting = setting => nativeEditorRecords()?.documentSetting(setting) ?? null;
 
 export const sharedRecordCommands: EditorRegistryCommands = {
+  standalone: () => !sharedSession(),
   native: () => nativeEditorRecords()?.registry ?? null,
   ports: () => null,
   refused

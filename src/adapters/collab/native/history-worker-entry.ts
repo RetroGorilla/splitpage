@@ -2,10 +2,10 @@ import * as Y from "yjs";
 import type { SharedHistoryDiff } from "../../../application/collaboration/history-changes.ts";
 import { diffNativeSnapshots } from "./history-diff.ts";
 import { nativeHistoryOutline } from "./pending-edits.ts";
-import { readNativeOnce } from "./reader.ts";
+import { declareHistoryRoots, readHistoryCut } from "./history-reader.ts";
 import { prepareNativeHistoryRestore, RestoreClientIdsExhausted } from "./restore.ts";
 import type { NativeHistoryRestoreProposal } from "./restore.ts";
-import { declareNativeRoots, readableNativeFormat } from "./roots.ts";
+import { FORMAT4_VERSION } from "../format4/roots.ts";
 
 export type HistoryWorkerCut =
   | { readonly kind: "legacy"; readonly state: Uint8Array }
@@ -18,10 +18,11 @@ export type HistoryWorkerRequest =
   | { readonly kind: "prepare-restore"; readonly marker: Uint8Array; readonly base: Uint8Array };
 
 function project(doc: Y.Doc) {
-  const roots = declareNativeRoots(doc);
-  if (!readableNativeFormat(roots.meta.get("format"))) throw new Error("Invalid shared version.");
-  return readNativeOnce(roots, reader => ({
-    state: reader.document(), outline: nativeHistoryOutline(reader), hashes: reader.pictureReferences().required
+  const current = sources[0]?.doc.getMap("meta"), selected = doc.getMap("meta");
+  const beforeUpgrade = current?.get("format") === FORMAT4_VERSION &&
+    (selected.get("format") !== FORMAT4_VERSION || selected.get("generation") !== current.get("generation"));
+  return readHistoryCut(doc, reader => ({
+    beforeUpgrade, state: reader.document(), outline: nativeHistoryOutline(reader), hashes: reader.pictureReferences().required
   }));
 }
 
@@ -36,30 +37,41 @@ const port = globalThis as unknown as {
   postMessage: (reply: HistoryWorkerReply, transfer?: Transferable[]) => void;
 };
 
-let source: Y.Doc | undefined;
+let sources: { doc: Y.Doc; clocks: Map<number, number> }[] = [];
 
 function loadBase(base?: Uint8Array): void {
   if (!base) return;
-  source?.destroy();
-  source = new Y.Doc({ gc: false });
-  declareNativeRoots(source);
-  Y.applyUpdate(source, base);
+  for (const { doc } of sources) doc.destroy();
+  sources = [];
+  function add(bytes: Uint8Array) {
+    const doc = new Y.Doc({ gc: false });
+    try {
+      declareHistoryRoots(doc);
+      Y.applyUpdate(doc, bytes);
+      sources.push({ doc, clocks: Y.decodeStateVector(Y.encodeStateVector(doc)) });
+      return doc.getMap("meta");
+    } catch (error) { doc.destroy(); throw error; }
+  }
+  const meta = add(base), baseline = meta.get("sourceBaseline");
+  if (meta.get("format") === FORMAT4_VERSION && baseline instanceof Uint8Array) add(baseline);
 }
 
-function covers(clocks: Map<number, number>, marker: Y.Snapshot): boolean {
-  return ![...marker.sv].some(([client, clock]) => (clocks.get(client) ?? 0) < clock);
+function resolveCut(cut: HistoryWorkerCut) {
+  if (cut.kind === "legacy") return cut;
+  const marker = Y.decodeSnapshotV2(cut.marker);
+  const source = sources.find(({ clocks }) => [...marker.sv].every(([client, clock]) => (clocks.get(client) ?? 0) >= clock));
+  return source && { kind: "snapshot", marker, source: source.doc } as const;
 }
 
-function materialize(cut: HistoryWorkerCut, decoded?: Y.Snapshot): Y.Doc {
+function materialize(cut: NonNullable<ReturnType<typeof resolveCut>>): Y.Doc {
   const doc = new Y.Doc({ gc: false });
   try {
-    declareNativeRoots(doc);
+    declareHistoryRoots(doc);
     if (cut.kind === "legacy") {
       Y.applyUpdate(doc, cut.state);
     } else {
-      if (!source || !decoded) throw new Error("Missing shared history base.");
-      Y.createDocFromSnapshot(source, decoded, doc);
-      if (!Y.equalSnapshots(Y.snapshot(doc), decoded)) throw new Error("Shared version differs from its snapshot.");
+      Y.createDocFromSnapshot(cut.source, cut.marker, doc);
+      if (!Y.equalSnapshots(Y.snapshot(doc), cut.marker)) throw new Error("Shared version differs from its snapshot.");
     }
     return doc;
   } catch (error) {
@@ -69,34 +81,23 @@ function materialize(cut: HistoryWorkerCut, decoded?: Y.Snapshot): Y.Doc {
 }
 
 function handle(request: Exclude<HistoryWorkerRequest, { kind: "prepare-restore" }>): HistoryWorkerReply {
-  if (request.kind === "legacy") {
-    const cut = materialize(request);
+  if (request.kind !== "legacy") loadBase(request.base);
+  if (request.kind !== "compare") {
+    const resolved = resolveCut(request);
+    if (!resolved) return { kind: "need-base" };
+    const cut = materialize(resolved);
     try { return { kind: "opened", projection: project(cut) }; }
     finally { cut.destroy(); }
   }
-  loadBase(request.base);
-  if (request.kind === "snapshot") {
-    if (!source) return { kind: "need-base" };
-    const marker = Y.decodeSnapshotV2(request.marker);
-    if (!covers(Y.decodeStateVector(Y.encodeStateVector(source)), marker)) return { kind: "need-base" };
-    const cut = materialize(request, marker);
-    try { return { kind: "opened", projection: project(cut) }; }
-    finally { cut.destroy(); }
-  }
-  const beforeMarker = request.before.kind === "snapshot" ? Y.decodeSnapshotV2(request.before.marker) : undefined;
-  const afterMarker = request.after.kind === "snapshot" ? Y.decodeSnapshotV2(request.after.marker) : undefined;
-  if (beforeMarker || afterMarker) {
-    if (!source) return { kind: "need-base" };
-    const clocks = Y.decodeStateVector(Y.encodeStateVector(source));
-    if ((beforeMarker && !covers(clocks, beforeMarker)) || (afterMarker && !covers(clocks, afterMarker))) {
-      return { kind: "need-base" };
-    }
-  }
-  const beforeDoc = materialize(request.before, beforeMarker);
+  const before = resolveCut(request.before), after = resolveCut(request.after);
+  if (!before || !after) return { kind: "need-base" };
+  const beforeDoc = materialize(before);
   let afterDoc: Y.Doc | undefined;
   try {
-    afterDoc = materialize(request.after, afterMarker);
-    const paired = source && beforeMarker && afterMarker ? { source, before: beforeMarker, after: afterMarker } : undefined;
+    afterDoc = materialize(after);
+    const paired = before.kind === "snapshot" && after.kind === "snapshot" && before.source === after.source &&
+      before.source.getMap("meta").get("format") !== FORMAT4_VERSION
+      ? { source: before.source, before: before.marker, after: after.marker } : undefined;
     const { diff, hashes } = diffNativeSnapshots(beforeDoc, afterDoc, paired);
     return { kind: "compared", diff, hashes };
   } finally {

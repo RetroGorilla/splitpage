@@ -6,7 +6,8 @@ import { formatTimestampAbsolute } from "../../../shared/clock.ts";
 import { isSha256Hex, normalizeImageRef } from "../../../shared/blob-policy.ts";
 import { exportServices } from "../../application/export/services.ts";
 import { compareCommentPositions } from "../../core/document/comments.ts";
-import { normalizeTagName } from "../../core/document/tags.ts";
+import { normalizeTagName, tagPlaceWords } from "../../core/document/tags.ts";
+import { isPlaceCategory, placeRows, shownTagName } from "../../core/production/places.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
 import { brollSortedForList } from "../../core/production/broll.ts";
 import {
@@ -152,7 +153,10 @@ export function breakdownRows(doc: ExportDocument, project = false): BreakdownRo
   const out: BreakdownRow[] = [];
   const shotsFor = capturedShotsByProp(doc);
   groupTagsByCategory(capturedEntries(doc)).forEach(function (g) {
-    g.items.forEach(function (item) {
+    const placed = isPlaceCategory(g.cat.id);
+    // why: saved Markdown's breakdown is a frozen format, so it keeps one row per item
+    const items = !placed ? g.items : project ? g.items.map(item => ({ ...item, name: tagPlaceWords(item.name) })) : placeRows(g.items);
+    items.forEach(function (item) {
       const beats: string[] = [];
       const seen: Record<number, boolean> = {};
       item.mentions.forEach(function (m) {
@@ -318,11 +322,13 @@ export function commentEntries(doc: ExportDocument, opts?: CommentOptions | null
   });
   for (const [index, tag] of doc.tags.entries()) {
     if (!tag?.unmergedEdits) continue;
+    const entry = doc.production.find(item => item.id === tag.id && item.catId === tag.cat);
+    const name = entry && !opts?.project ? shownTagName(entry.catId, entry) : tagPlaceWords(tag.name);
     for (const [at, { field, value }] of tag.unmergedEdits.entries()) {
       const label = field === "notes" ? "Notes" : field === "owner" ? "Assigned to" : field === "path" ? "File path / link" : "Status";
       const body = field === "owner" ? doc.people.find(person => person.id === value)?.name ?? value
         : field === "status" ? tagStatus(value)?.label ?? value : value;
-      entries.push({ id: "tag-conflict:" + index + ":" + at, rowIndex: -1, field: "tag", location: tag.name + " · " + label,
+      entries.push({ id: "tag-conflict:" + index + ":" + at, rowIndex: -1, field: "tag", location: name + " · " + label,
         author: "Unmerged edit", body, quoted: "", resolved: false, resolvedBy: "", assignee: "", when: "", replies: [],
         ...(pieces ? { pieces: [{ text: body }] } : {}) });
     }

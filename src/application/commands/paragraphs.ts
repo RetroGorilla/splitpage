@@ -23,15 +23,22 @@ export function paragraphMembership(doc: {
 }
 
 export function paragraphFlagsAfterOrder(
-  doc: DocumentView, order: readonly string[], scenes: readonly DocumentScene[] | undefined, moved?: string
+  doc: DocumentView, order: readonly string[], scenes: readonly DocumentScene[] | undefined, moved?: string | readonly string[]
 ): ParagraphFlagChange[] {
   const membership = paragraphMembership(doc);
   const anchors = new Set(scenes?.map(sceneFirstBeatId));
   const byId = new Map(doc.rows.map(row => [row.id, row]));
-  if (moved) {
-    const at = order.indexOf(moved);
-    const before = membership.get(order[at - 1] ?? ""), after = membership.get(order[at + 1] ?? "");
-    if (before && before === after && !anchors.has(moved)) membership.set(moved, before);
+  const movedList = typeof moved === "string" ? [moved] : moved ?? [];
+  if (movedList.length) {
+    const firstAt = order.indexOf(movedList[0] as string);
+    const lastAt = order.indexOf(movedList[movedList.length - 1] as string);
+    const before = firstAt > 0 ? membership.get(order[firstAt - 1] ?? "") : undefined;
+    const after = lastAt >= 0 ? membership.get(order[lastAt + 1] ?? "") : undefined;
+    if (before && before === after) {
+      for (const id of movedList) {
+        if (!anchors.has(id)) membership.set(id, before);
+      }
+    }
   }
   return order.flatMap((rowId, at) => {
     const row = byId.get(rowId);

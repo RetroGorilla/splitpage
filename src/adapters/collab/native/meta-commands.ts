@@ -1,7 +1,7 @@
 import { normalizeTargetLength, normalizeWordsPerMinute, targetLengthOf } from "../../../core/document/timing.ts";
 import { copyArgument, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord, transactRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeEditingScript } from "./script.ts";
 import { decodeNativeValue, encodeNativeValue } from "./values.ts";
 import type { DocumentSetting } from "../../../application/commands/document-settings.ts";
 
@@ -14,7 +14,7 @@ function canonical({ field, value }: DocumentSetting): boolean {
   return typeof value === "number" && normalizeWordsPerMinute(value) === value;
 }
 
-export function setNativeMeta(script: NativeScript, setting: DocumentSetting): NativeRecordOutcome {
+export function setNativeMeta(script: NativeEditingScript, setting: DocumentSetting): NativeRecordOutcome {
   return transactRecord(script, () => copyArgument(() => {
     const { field, value } = setting;
     return { field, value } as DocumentSetting;

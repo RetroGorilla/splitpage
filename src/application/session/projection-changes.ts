@@ -6,7 +6,7 @@ type Bag = Readonly<Record<string, unknown>>;
 type Rows = readonly (Bag & { readonly id: string })[];
 
 function same(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
 function keysOf(before: Bag, after: Bag): string[] {
@@ -29,7 +29,7 @@ export function changesBetween(before: Readonly<DocumentShape>, after: Readonly<
   const cells: CellChange[] = [];
   for (const row of after.rows) {
     const old = was.get(row.id);
-    if (!old) continue;
+    if (!old || old === row) continue;
     for (const field of keysOf(old, row)) if (!same(old[field], row[field])) cells.push({ rowId: row.id, field: field });
   }
   const kept = function (rows: Rows, other: Map<string, Bag>): string[] {

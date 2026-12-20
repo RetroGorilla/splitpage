@@ -38,15 +38,19 @@ export interface FlowWriter {
   readonly isCurrent: () => boolean;
   readonly finish: () => FlowRange | null;
   readonly repaint: (restore?: boolean) => void;
+  readonly canKeepShownBeat?: (rowId: string, el: HTMLElement, row: FlowRow) => boolean;
+  readonly markShownBeat?: (rowId: string, el: HTMLElement, row: FlowRow) => void;
   readonly placeVisualAside: () => void;
   readonly caret: (rowId: string, offset: number | "end") => void;
   readonly format: (command: string) => void;
+  readonly inputTarget: (event: InputEvent) => FlowRange | null;
   readonly formatAtCaret: (mark: MarkName) => void;
   readonly takeTypingMarks: (beat: string, offset: number) => Marks | null;
   readonly holdEmptyHeading: (id: string, name: string | null) => void;
   readonly heldEmptyHeadings: () => ReadonlyMap<string, string>;
   readonly marks: () => Record<string, boolean>;
   readonly beforeReplay: (dir: UndoDirection) => void;
+  readonly holdsPlainLabel?: () => boolean;
   readonly afterReplay: (steps: readonly unknown[], shared?: SharedReplay, offset?: number) => void;
   readonly comment: () => void;
   readonly jumpComment: (id: string, rowId?: string | null, field?: string | null) => void;
@@ -72,6 +76,11 @@ export interface FlowWriterPorts {
   readonly visualLeave?: (cell: HTMLElement, reason: "close" | "history") => void;
   readonly visualKeydown?: (event: KeyboardEvent, cell: HTMLElement) => boolean;
   readonly visualPasteTags?: (runs: readonly Run[]) => readonly Run[];
+  readonly visualClipboard?: {
+    readonly copy: (event: ClipboardEvent, cell: HTMLElement, cut: boolean) => boolean;
+    readonly comments: (html: string, runs: readonly Run[], rowId: string | null, rest: readonly Run[]) =>
+      { runs: readonly Run[]; consume?: () => void };
+  };
   readonly clipboard?: SurfacePorts["clipboard"];
   readonly insertionSession?: SurfacePorts["insertionSession"];
   readonly nativeHeadingCandidate?: (beat: string) => boolean;
@@ -122,7 +131,10 @@ export interface WriterFeaturePorts {
     readonly selection: () => Pick<EditorSelection<Element, Range, Element>, "remember" | "forget" | "paintedEpoch" | "resolve" | "notePainted">;
     readonly paint: () => Pick<PaintGuard, "whilePainting" | "whileShown">;
   };
-  readonly undo: Pick<Undo, "breakCoalescing" | "last" | "nextRedo" | "lifetime" | "mark" | "serial">;
+  readonly undo: Pick<Undo, "breakCoalescing" | "lifetime" | "mark" | "serial"> & {
+    readonly last: () => { readonly n: number } | null;
+    readonly nextRedo: () => { readonly n: number } | null;
+  };
   readonly panels: () => Pick<SidePanels, "closeAll">;
   readonly preferences: () => Pick<Preferences, "writerSize" | "setWriterSize">;
   readonly view: () => Pick<ViewFlags, "writerOpen" | "setWriterOpen" | "findOpen">;

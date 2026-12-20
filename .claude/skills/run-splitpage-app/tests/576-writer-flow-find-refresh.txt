@@ -12,12 +12,12 @@ expect hit().startOffset === 9 && hit().toString() === 'fox'
 eval W.place({anchor:{kind:'beat',rowId:'a',offset:0},head:{kind:'beat',rowId:'a',offset:0}})
 eval document.execCommand('insertText',false,'new fox; ')
 wait F.state().rows[0].audioText === 'new fox; fox one; fox two; fox three'
-expect document.getElementById('find-count').textContent === '1 of 4'
-expect hit().startOffset === 4 && hit().toString() === 'fox'
+expect document.getElementById('find-count').textContent === '3 of 4'
+expect hit().startOffset === 18 && hit().toString() === 'fox'
 expect W.selection().head.offset === 9 && document.activeElement.id === 'writer-doc'
 eval document.getElementById('replace-input').value='DOG'
 click #find-replace
-expect F.state().rows[0].audioText === 'new DOG; fox one; fox two; fox three'
+expect F.state().rows[0].audioText === 'new fox; fox one; DOG two; fox three'
 eval W.outsideEdit('a','fox only')
 wait document.getElementById('find-count').textContent === '1 of 1'
 expect hit().toString() === 'fox' && hit().startContainer.isConnected

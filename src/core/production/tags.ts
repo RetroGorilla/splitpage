@@ -43,7 +43,7 @@ export type NewRegistryTag = { id: string; cat: string; name: string; owner: str
 
 type MissingRegistryTag = { cat: TagCategoryId; name: string; owner: string; notes: string; status: TagStatusId };
 
-type TagMention = { rowId: string; rowIndex: number; field: TagField; text: string };
+type TagMention = { rowId: string; rowIndex: number; field: TagField; text: string; cue?: true };
 
 type TagGroup = { key: string; catId: TagCategoryId; name: string; mentions: TagMention[] };
 
@@ -134,7 +134,8 @@ export function collectTagsFromRows(rows: readonly ProductionRow[] | null | unde
           rowId: row.id,
           rowIndex: rowIndex,
           field: field,
-          text: found.text
+          text: found.text,
+          ...(found.cue ? { cue: true as const } : {})
         });
       });
     });
@@ -216,7 +217,7 @@ function sameFieldTags(a: readonly FieldTag[], b: readonly FieldTag[]): boolean 
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
     const x = a[i] as FieldTag, y = b[i] as FieldTag;
-    if (x.catId !== y.catId || x.name !== y.name || x.text !== y.text) return false;
+    if (x.catId !== y.catId || x.name !== y.name || x.text !== y.text || x.cue !== y.cue) return false;
   }
   return true;
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
+import { removeNativeComment } from "../../../../src/adapters/collab/native/comment-commands.ts";
 import { changeNativeTag, completeNativeTypedTag, formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeTagChange } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
@@ -93,6 +94,16 @@ function ruledTagsReadTheirNames(script: NativeScript, cell: Cell = "visual"): v
 
 const LAMP = tag("prop", "Lamp", "Lamp");
 const TO_GEAR: TagPick = { id: namedTagId("prop", "Lamp"), cat: "gear", name: "Lamp", words: "Lamp" };
+test("Edit tag accepts a span with a deleted comment anchor", () => {
+  const script = convertedScript(source('<span class="cmt-anchor" data-cmt="c1">' + LAMP + "</span>"), 5);
+  try {
+    assert.equal(removeNativeComment(script, { comment: "c1" }).kind, "written");
+    assert.equal(change(script, 0, 4, TO_GEAR).kind, "written");
+    assert.deepEqual(labels(script), [["Lamp", namedTagId("gear", "Lamp")]]);
+    assert.deepEqual(script.reader.commentAnchor("c1"), { rowId: "R1", field: "visualText" });
+  } finally { script.doc.destroy(); }
+});
+
 const RAIN = tag("sound", "rain on umbrella", "<em>Rain</em>");
 const RAIN_TO_PROP: TagPick = { id: namedTagId("sound", "rain on umbrella"), cat: "prop", name: "rain on umbrella", words: "Rain", completion: "rain on umbrella" };
 const VFX_LAMP = tag("vfx", "red lamp", LAMP);

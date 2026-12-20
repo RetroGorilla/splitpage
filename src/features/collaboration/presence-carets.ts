@@ -1,6 +1,7 @@
 import type { PresencePeer } from "../../application/collaboration/presence.ts";
 import type { CellEnds } from "../../core/text/selection.ts";
 import { posToDom } from "../common/cell-dom.ts";
+import { FLOW_STAGE_ID } from "../common/glide.ts";
 import type { PresenceCaretsPorts } from "./ports.ts";
 import { selectionEnds } from "./presence.ts";
 
@@ -174,6 +175,7 @@ export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
   let resized: ResizeObserver | undefined;
   let sized = new WeakSet<Element>();
   let frame: number | undefined;
+  let checkMotion = true;
   let drawn = "";
   let showing = false;
 
@@ -197,6 +199,12 @@ export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
     const view = shownView(document);
     const peers = ports.presence.peers();
     if (!view || !peers.some(peer => peer.caret)) { clear(); return; }
+    // why: switching views translates the text without resizing it. The caret overlay lives outside that transform.
+    if (checkMotion) {
+      const stage = document.getElementById(view === "writer" ? "writer-scroll" : "rows");
+      checkMotion = stage?.getAnimations?.().some(a => a.id === FLOW_STAGE_ID && a.playState === "running") ?? false;
+      if (checkMotion) schedule();
+    }
     const clip = viewClip(document, view);
     const marks = peerMarks(document, view, peers, ports.resolve, clip);
     const signature = JSON.stringify([clip, marks]);
@@ -241,7 +249,8 @@ export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
     window.addEventListener("scroll", schedule, { signal, capture: true, passive: true });
     window.addEventListener("resize", schedule, { signal, passive: true });
     document.addEventListener("focusin", schedule, { signal });
-    views = new window.MutationObserver(schedule);
+    checkMotion = true;
+    views = new window.MutationObserver(() => { checkMotion = true; schedule(); });
     for (const id of VIEWS) {
       const view = document.getElementById(id);
       if (view) views.observe(view, { attributes: true, attributeFilter: ["hidden"] });

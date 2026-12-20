@@ -1,4 +1,6 @@
+import "./_legacy-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { menuItem } from "./_row-menu.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
@@ -85,7 +87,7 @@ test("the length editor keeps its row style through full and row repaints until 
 
 test("the new scene-name box keeps its text, caret and focus through a full repaint, and submitting it creates the scene", () => {
   fresh("Scene name repaint");
-  document.querySelector('#rows .row[data-id="r2"] [data-action="add-section"]').click();
+  menuItem("r2", "add-section").click();
   const input = document.querySelector("#rows .section-rename input");
   assert.ok(input, "the scene-name box opened");
   input.value = "Cold open";

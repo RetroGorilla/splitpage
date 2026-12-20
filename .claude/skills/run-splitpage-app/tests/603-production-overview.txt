@@ -1,0 +1,61 @@
+# The Production Overview: Production opens on it; with nothing tagged it shows
+# how to tag each category, a demo and the crew field, whose Add saves a person;
+# Tag in the script goes back to Split, a wrapped [word] there makes the Props
+# row show its track, a row's link opens its tab, and the tab chosen last is
+# where Production opens next time. Light and dark screenshots of both states.
+# Every `eval` is one line.
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ try { localStorage.removeItem('splitpage-workspace-views'); } catch (e) {} window.F = window.__splitpageFormats; F.openFile(new File([JSON.stringify({ schema: 2, title: 'Untitled cold open', rows: [{ id: 'r1', visualText: 'Host walks into frame on the old bridge.', audioText: 'Nobody believed the bridge would hold.', status: 'todo' }, { id: 'r2', visualText: 'Archive photo of the opening day crowd.', audioText: 'They came anyway.', status: 'todo' }], comments: [] })], 'cold-open.splitpage')); return true; })()
+wait F.state().title === 'Untitled cold open' && document.querySelectorAll('#rows .row').length === 2
+eval (function(){ window.__ws = function () { var w = document.getElementById('workspace'); return !w.hidden && document.body.classList.contains('ws-sheet'); }; window.__tab = function () { var t = document.querySelector('#workspace .sheet-tab[aria-selected="true"]'); return t ? t.getAttribute('data-view-id') : ''; }; window.__rows = function () { return Array.prototype.map.call(document.querySelectorAll('#workspace [data-ov-row]'), function (r) { return r.getAttribute('data-ov-row') + (r.querySelector('.ov-track') ? ':track' : ':how'); }).join('|'); }; return true; })()
+
+# ---- 1. nothing tagged: the how-to rows, the demo and the crew field --------
+click #btn-production
+wait __ws() && __tab() === 'overview' && !!document.querySelector('#workspace .tag-sheet-overview')
+expect document.querySelector('#workspace .ov-head h2').textContent === 'Nothing tracked yet'
+expect document.querySelector('#workspace .ov-head p').textContent === 'Production builds itself from the words you tag in the script. Tag something and it shows up here.'
+expect __rows() === 'prop:how|location:how|cast:how|gear:how|broll:how'
+expect document.querySelector('#workspace [data-ov-row="cast"] .ov-how').textContent === 'Wrap words in ^ ^ or type Cast: then Tab'
+expect document.querySelector('#workspace [data-ov-row="broll"] .ov-how').textContent === 'Start a Visual line with B-roll: and describe the shot'
+expect !!document.querySelector('#workspace .ov-demo .tag-sample[data-tag-cat="prop"]') && !document.querySelector('#workspace [data-ov-attention]')
+expect document.querySelector('#workspace .sheet-search').hidden && document.documentElement.scrollHeight <= innerHeight
+expect Array.prototype.every.call(document.querySelectorAll('#workspace .tag-sheet-overview button, #workspace .tag-sheet-overview input'), function (b) { return b.tabIndex === 0; })
+shot overview-empty-light
+eval document.documentElement.setAttribute('data-theme', 'dark'); true
+sleep 200
+shot overview-empty-dark
+eval document.documentElement.removeAttribute('data-theme'); true
+click #workspace .ov-add-crew input
+type Jordan Sato
+key Enter
+wait (F.state().people || []).some(function (p) { return p.name === 'Jordan Sato'; })
+wait Array.prototype.some.call(document.querySelectorAll('#workspace .ov-crew li'), function (li) { return li.textContent.indexOf('Jordan Sato') !== -1; })
+expect document.querySelector('#workspace .ov-add-crew input').value === ''
+
+# ---- 2. Tag in the script, wrap a word, and the Props row shows a track -----
+click #workspace [data-ov-script]
+wait !__ws() && document.body.getAttribute('data-flow-step') === 'split'
+caret #rows .row[data-id="r1"] .visual-cell .cell-editable
+key End
+press  with a [kettle]
+wait !!document.querySelector('#rows .tag-anchor[data-tag-name="kettle"]')
+click #btn-production
+wait __ws() && __tab() === 'overview' && __rows() === 'prop:track|location:how|cast:how|gear:how|broll:how'
+expect document.querySelector('#workspace .ov-head h2').textContent === '1 thing still to prep'
+expect document.querySelector('#workspace [data-ov-row="prop"] .ov-track').getAttribute('aria-label') === '1 needed'
+expect !!document.querySelector('#workspace [data-ov-row="prop"] [data-ov-open="prop kettle"].is-needed')
+shot overview-partial-light
+
+# ---- 3. a row's link opens its tab, and Production reopens there ----------
+click #workspace [data-ov-row="prop"] [data-ov-view]
+wait __tab() === 'items' && !!document.querySelector('#workspace tr.srow[data-key="prop kettle"]')
+click #btn-split
+wait !__ws()
+click #btn-production
+wait __ws() && __tab() === 'items'
+click #workspace .sheet-tab[data-view-id="overview"]
+wait __tab() === 'overview' && !!document.querySelector('#workspace .ov-ledger')
+quit

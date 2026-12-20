@@ -6,7 +6,7 @@ import { normalizeBeatLength, rowStatusId } from "../../../core/document/timing.
 import { encodeNativeGallery, normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
 import { nativeLiveBeatRecord } from "./live-beat.ts";
 import { writeNativeGalleryEdit } from "./gallery-commands.ts";
-import { NATIVE_GALLERY_ITEM_FORMAT } from "./gallery-items.ts";
+import { usesNativeGalleryItems } from "./gallery-items.ts";
 import {
   copyArgument, copyRecordValue, nativeRecordId, RECORD_UNCHANGED, RECORD_WRITTEN,
   refuseRecord, transactRecord, writeRecordFields
@@ -38,7 +38,7 @@ function beatValue(field: string, value: unknown): boolean {
   }
 }
 
-function growsPastGalleryLimit(before: unknown, after: unknown): boolean {
+export function growsPastGalleryLimit(before: unknown, after: unknown): boolean {
   const previous = rowSlots(before), next = rowSlots(after);
   const extraLinks = (slots: ReturnType<typeof rowSlots>) =>
     slots.reduce((extra, slot) => extra + Math.max(0, galleryLinkCount(slot) - MAX_LINKS), 0);
@@ -82,6 +82,10 @@ function storedGallery(record: Y.Map<unknown>): Readonly<Record<string, unknown>
 function addsGalleryContent(script: NativeScript, id: string, after: unknown): boolean {
   const record = nativeLiveBeatRecord(script, id);
   const before = script.galleryOwnership ? script.reader.row(id)?.fields : record && storedGallery(record);
+  return galleryContentAdded(before, after);
+}
+
+export function galleryContentAdded(before: Readonly<Record<string, unknown>> | null | undefined, after: unknown) {
   if (!before || !recordBag(after) || sameNativeValue(before, after)) return false;
   const previous = galleryContents(before), remaining = galleryContents(after);
   return remaining.length >= previous.length || remaining.some(item => !previous.some(old => sameNativeValue(item, old)));
@@ -207,7 +211,7 @@ function changeField(script: NativeScript, target: NativeFieldTarget, value: unk
     const copiedValue = copyArgument(() => clear ? undefined : copyRecordValue(value));
     return copiedTarget?.value && copiedValue ? { value: { ...copiedTarget.value, copied: copiedValue.value } } : null;
   }, ({ kind, id, field, copied }) => {
-    if (kind === "gallery") return clear || (script.roots.meta.get("format") === NATIVE_GALLERY_ITEM_FORMAT && !script.galleryOwnership) ? refuseRecord("value") : replaceGallery(script, id, copied);
+    if (kind === "gallery") return clear || (usesNativeGalleryItems(script.roots.meta) && !script.galleryOwnership) ? refuseRecord("value") : replaceGallery(script, id, copied);
     if ((kind !== "beat" && kind !== "editor-beat" && kind !== "heading") || !nativeRecordId(id)) return refuseRecord("missing");
     if (kind === "heading") return refuseRecord("value");
     const record = nativeLiveBeatRecord(script, id);
@@ -225,7 +229,7 @@ function changeField(script: NativeScript, target: NativeFieldTarget, value: unk
         return results.some(result => result.kind === "written") ? RECORD_WRITTEN : RECORD_UNCHANGED;
       }
     }
-    if (NATIVE_GALLERY_FIELDS.has(field)) return script.roots.meta.get("format") === NATIVE_GALLERY_ITEM_FORMAT ? refuseRecord("value") : changeGallery(script, id, record, field, copied, clear);
+    if (NATIVE_GALLERY_FIELDS.has(field)) return usesNativeGalleryItems(script.roots.meta) ? refuseRecord("value") : changeGallery(script, id, record, field, copied, clear);
     const named = isNativeBeatField(field), key = named ? field : nativeFieldKey(field);
     if (!named && record.has(key) && !decodeNativeValue(record.get(key))) return refuseRecord("stored");
     if (!clear) return writeRecordFields(record, { [key]: copied });

@@ -127,7 +127,7 @@ function bodyHtml() {
       switchHtml("settings-hide-shot", "Hide filmed beats", "Collapse beats marked Filmed into a thin strip.", (ports as SettingsPorts).preferences.hideShot()) +
       switchHtml("settings-autosave", "Autosave", "Write each change to the file you saved to, a moment after you stop typing.", autosave) +
       switchHtml("settings-video-thumbs", "Fetch video thumbnails",
-        "When you paste a YouTube or Vimeo link, ask the site for its picture once and keep it with the script.", (ports as SettingsPorts).preferences.videoThumbs()) +
+        "When you paste a YouTube or Vimeo link, or a Dropbox video link in the desktop app, ask the site for its picture once and keep it with the script.", (ports as SettingsPorts).preferences.videoThumbs()) +
       '<div class="settings-field settings-inline">' +
         '<label class="settings-label" for="settings-default-wpm">Reading speed for new scripts</label>' +
         '<span class="settings-inline-control"><input type="number" id="settings-default-wpm" min="60" max="400" step="5" value="' +

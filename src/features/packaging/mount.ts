@@ -4,6 +4,7 @@ import { createPackagingBoard } from "./board.ts";
 import { createPackagingMarkup } from "./markup.ts";
 import type { PackagingMarkup } from "./markup.ts";
 import { createPackagingRail } from "./rail.ts";
+import { createPackagingTitles } from "./titles.ts";
 import { element } from "./parts.ts";
 import type { PackagingContext, PackagingDrag } from "./parts.ts";
 import type { PackagingMount, PackagingPorts } from "./ports.ts";
@@ -33,6 +34,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
   let drag: PackagingDrag | null = null;
   let drawn: { raw: unknown; duration: number } | null = null;
   let disposed = false;
+  let arrivedUnseen = false;
   const requested = new Set<string>();
 
   function raw(): unknown {
@@ -62,8 +64,13 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
   function render(): void {
     if (disposed) return;
     drawn = { raw: raw(), duration: ports.readSeconds() };
-    board.render();
-    rail.render();
+    const redraw = arrivedUnseen;
+    arrivedUnseen = false;
+    if (redraw) board.redrawAll();
+    else board.render();
+    titles.render();
+    if (redraw) rail.redrawAll();
+    else rail.render();
     fetchMissing();
   }
 
@@ -73,9 +80,10 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     if (!missing.length) return;
     missing.forEach(function (sha) { requested.add(sha); });
     ports.pictures.ensureBytes(missing).then(function () {
-      if (disposed || !shown()) return;
+      if (disposed) return;
+      if (!shown()) { arrivedUnseen = true; return; }
       board.redrawAll();
-      rail.render();
+      rail.redrawAll();
     }, function () {});
   }
 
@@ -142,8 +150,10 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     setDrag: function (next) { drag = next; }
   };
   const board = createPackagingBoard(ctx);
+  const titles = createPackagingTitles(ctx);
   const rail = createPackagingRail(ctx);
   let markup: PackagingMarkup | null = null;
+  board.root.prepend(titles.root);
   root.append(board.root, rail.root);
 
   function markupOpen(): boolean {
@@ -195,6 +205,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
       document.removeEventListener("paste", onPaste);
       markup?.dispose();
       markup = null;
+      titles.dispose();
       board.dispose();
       rail.dispose();
       root.remove();

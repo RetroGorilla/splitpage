@@ -1,4 +1,4 @@
-import { normalizeTagName, registryKey } from "../../core/document/tags.ts";
+import { normalizeTagName, registryKey, tagPlaceWords } from "../../core/document/tags.ts";
 import { mergeTextField } from "../../core/merge/text-field.ts";
 import { byId, rowFieldKey, rowUnchanged } from "../../core/merge/rows.ts";
 import { GALLERY_FIELDS, ROW_FIELDS } from "../../core/document/fields.ts";
@@ -243,10 +243,10 @@ function listReview<T>(key: ReviewedList, group: string, label: string,
 const REVIEWED_LISTS: readonly ListReview[] = [
   listReview<DocumentTag>("productionTags", "Production breakdown", "Breakdown",
     function (t) { return t.id || registryKey(t.cat, t.name); },
-    function (t) { const c = tagCategory(t.cat); return (c ? c.label + " " : "") + t.name; },
+    function (t) { const c = tagCategory(t.cat); return (c ? c.label + " " : "") + tagPlaceWords(t.name); },
     function (t) {
       const st = tagStatus(t.status);
-      return mergeItemSummary([t.name, st ? st.label : "Needed", t.owner, t.notes, t.path]);
+      return mergeItemSummary([tagPlaceWords(t.name), st ? st.label : "Needed", t.owner, t.notes, t.path]);
     }),
   listReview<DocumentShape["people"][number]>("people", "Crew", "Crew",
     function (p) { return normalizeTagName(p.name); },

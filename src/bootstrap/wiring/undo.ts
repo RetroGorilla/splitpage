@@ -5,7 +5,7 @@ import type { SharedUndoActions } from "../../application/editing/undo/shared-un
 import { sharedUndoNotice } from "../../application/editing/undo/shared-undo-notice.ts";
 import type { StampPorts, UndoPort } from "../../application/session/ports.ts";
 import { fromHtml } from "../richtext.ts";
-import { heldDocument, liveSession } from "./session-owner.ts";
+import { heldDocument, liveSession, projectedSession } from "./session-owner.ts";
 import { timingMarks } from "../../../shared/timing-marks.ts";
 
 declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
@@ -14,24 +14,38 @@ const WITH_MEDIA = Object.freeze({ media: true });
 
 let started: Undo | null = null;
 
+export interface WriterUndoMarks {
+  readonly ready: () => boolean;
+  readonly last: () => { readonly n: number } | null;
+  readonly nextRedo: () => { readonly n: number } | null;
+  readonly lifetime: () => number;
+  readonly mark: () => number;
+  readonly serial: () => number;
+}
+
 export interface SharedUndoRoute {
+  readonly writerMarks?: WriterUndoMarks;
+  readonly depth?: () => number;
+  readonly redoDepth?: () => number;
   readonly actions: SharedUndoActions;
   readonly breakGroup: SharedUndo["breakGroup"];
   readonly replay?: (direction: UndoDirection) => void;
   readonly latest?: () => unknown;
 }
 
-let sharedRoute: SharedUndoRoute | null = null;
+const routes: { route: SharedUndoRoute }[] = [];
 
 export function routeSharedUndo(route: SharedUndoRoute): () => void {
-  sharedRoute = route;
+  const entry = { route };
+  routes.push(entry);
   return function () {
-    if (sharedRoute === route) sharedRoute = null;
+    const at = routes.indexOf(entry);
+    if (at !== -1) routes.splice(at, 1);
   };
 }
 
 export function sharedUndoRoute(): SharedUndoRoute | null {
-  return sharedRoute;
+  return routes.at(-1)?.route ?? null;
 }
 
 export function stepSharedUndo(route: SharedUndoRoute, direction: UndoDirection, warn: (message: string) => void): SharedUndoOutcome {
@@ -45,6 +59,7 @@ export function stepSharedUndo(route: SharedUndoRoute, direction: UndoDirection,
 }
 
 export function breakUndoGroup(): void {
+  const sharedRoute = sharedUndoRoute();
   if (sharedRoute) sharedRoute.breakGroup();
   else undoOwner().breakCoalescing();
 }
@@ -57,7 +72,7 @@ function announceCleared(count: number): void {
 
 export function undoPorts(): UndoPorts {
   return Object.freeze({
-    held: heldDocument,
+    held: () => projectedSession() ? null : heldDocument(),
     epoch: () => liveSession().epoch(),
     runs: function (html: unknown) { return fromHtml(html == null ? "" : html, WITH_MEDIA); },
     now: function () { return Date.now(); },

@@ -10,7 +10,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
-import type { NativeSessionSource } from "../../../../src/adapters/collab/native/session.ts";
+import type { NativeSessionSource } from "../../../../src/adapters/collab/native/editing-session.ts";
 import { cells } from "./helpers.ts";
 import { AT } from "./record-harness.ts";
 import { structureScript } from "./structure-harness.ts";

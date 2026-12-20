@@ -58,7 +58,9 @@ export type DocumentStructureIntent =
   | { readonly kind: "move-heading"; readonly opening?: { readonly beat: string; readonly id: string }; readonly id: string; readonly target: string; readonly after: boolean }
   | { readonly kind: "join-beats"; readonly id: string; readonly selection: FlowRange | null }
   | { readonly kind: "move-beat"; readonly id: string; readonly target: string; readonly after: boolean; readonly intoScene?: string }
-  | { readonly kind: "swap-beats"; readonly id: string; readonly direction: -1 | 1 };
+  | { readonly kind: "move-beats"; readonly ids: readonly string[]; readonly target: string; readonly after: boolean; readonly intoScene?: string }
+  | { readonly kind: "swap-beats"; readonly id: string; readonly direction: -1 | 1 }
+  | { readonly kind: "shift-beats"; readonly ids: readonly string[]; readonly direction: -1 | 1 };
 
 export type CommandOutcome =
   | { readonly kind: "applied"; readonly generation: number; readonly changes: ChangeSet }
@@ -97,6 +99,7 @@ export interface SessionPorts {
   report: ReportPort;
   timers: TimerPort;
   timing?: RefreshTiming | undefined;
+  initialKind?: AbsorbedKind;
   after?: SessionCounters | undefined;
 }
 
@@ -233,6 +236,7 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
   const scheduler = createEffectScheduler(ports.effects, ports.timers, ports.timing);
   const listeners: SessionListener[] = [];
   let document: ValidatedDocument | null = null;
+  let initialKind = ports.initialKind ?? "adopt";
   let epoch = ports.after ? ports.after.epoch : 0;
   let generation = ports.after ? ports.after.generation : 0;
   let disposed = false;
@@ -293,9 +297,11 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
     if (refuses(raw)) return document;
     const doc = enter(raw);
     ports.undo.adopt(doc);
-    epoch++;
+    const kind = initialKind;
+    initialKind = "adopt";
+    if (kind === "adopt" || kind === "recovery") epoch++;
     document = doc;
-    announce(changeOf("adopt", WHOLE_DOCUMENT));
+    announce(changeOf(kind, WHOLE_DOCUMENT));
     return doc;
   }
 

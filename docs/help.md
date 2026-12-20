@@ -91,7 +91,8 @@ beat, <kbd>Enter</kbd> again starts a paragraph,
 Click **Attach** under **Visual**, or drop/paste images, videos, PDFs, audio or
 YouTube/Vimeo links (macro-enabled Office files are refused). Click any tile to
 open the gallery: reorder, **Make cover**, view full size, or click **▶** to
-play web links and session-dropped videos. Pictures embed in the script file;
+play web links and session-dropped videos. The desktop app also fetches the
+thumbnail of a Dropbox video link anyone can open. Pictures embed in the script file;
 local videos and files differ on desktop vs browser (see
 [Desktop vs browser](#desktop-vs-browser)).
 
@@ -133,16 +134,16 @@ Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
   script reads `blue mug`; the field shows this before you press
   <kbd>Enter</kbd>. Renaming an item rewrites every mention. Music/SFX and VFX
   keep your words.
-- *Nested tags:* wrap inside an open prefix tag (`SFX: rain on [umbrella]` +
-  <kbd>Tab</kbd>), or click a tag → **Edit tag** → add inner labels. Changing
-  a Cast, Prop, Gear or Location mention's words in **Edit tag** renames the
-  item.
+- *Editing a tag:* click it → **Edit tag** to change its words. For Cast, Prop,
+  Gear and Location that renames the item. A tag can't go inside or around
+  another tag.
 - *Owners:* type `@` in **Visual** to assign production tags in that sentence
   (or a `B-roll:` line) to a person.
 
 ### Production and Inspector
 
-**Production** groups on-set needs into six tabs: **Items** (all tags),
+**Production** opens on **Overview**: what is still to prep in each category,
+what needs attention, and who has what. Six more tabs follow: **Items** (all tags),
 **B-roll** (`B-roll:` lines or **Add a shot** — group by beat, location or prop;
 mark **Filmed** or **Reshoot**), **Prep**, **Shoot** (by location), **People**
 (**Add person**), and **Packing** (**Add off-script gear**, printable sign-off).
@@ -151,7 +152,9 @@ Click any item or shot in **Production** or **Post** to open its Inspector: set
 status (Needed → Sourcing → Have it → Returned), owner, notes or links, jump to
 beats, rename, or remove. Deleting a script tag leaves its entry marked **Not in
 script** until removed. Both **Production** and **Post** toolbars include
-**Search**, **Select** (bulk edits), **CSV**, **Print** and **Reset columns**.
+**Search**, **Select** (bulk edits), **CSV**, **Print** and **Reset columns**;
+**Overview** keeps only **Print**. An item's Inspector also shows its beat,
+**Visual** and **Audio** side by side.
 
 ## Shoot and post
 
@@ -165,24 +168,33 @@ script** until removed. Both **Production** and **Post** toolbars include
 - *Post-production* (**Post**): tracks VFX and sound across **All post**,
   **VFX & graphics**, **Music & SFX** and **Assets & paths**. Add paths in
   **File path / link** (**Open** reveals local files; desktop adds **Browse…**)
-  and use **Add post asset / edit note** for untagged deliverables.
+  and use **Add post asset / edit note** for untagged deliverables. VFX and
+  tagged Music/SFX have one row per beat, showing the words in the script, with
+  its own status, owner, file and notes. Edit the words in the script, not in
+  the list. A `SFX:` or `Music:` line is one row per sound, listing its beats.
 - *Packaging* (**Packaging**, after Post): choose the video's thumbnail and
   title. Drop images on the board, paste them with <kbd>Ctrl</kbd>+<kbd>V</kbd>
   or click **Add images** (up to ten); drag to reorder, and give each a name or
   a note. The pen opens markup: draw on the picture and write a note. Your
   marks are your own layer and the picture itself never changes; **Show
   markup** hides or shows everyone's marks, and the preview always shows the
-  clean picture. Write titles in the list on the right; the counter turns
+  clean picture. Write titles in the list above the thumbnails; the counter turns
   amber past 70 characters, where feeds start to cut titles off. Click a
   thumbnail, or drop a title onto one, to preview that pair in a dark or light
   feed. **Keep this pair** adds it to Kept pairs, such as "B2" for thumbnail B
-  with title 2, and **Shuffle** tries another combination. In a shared script
-  everyone sees the same thumbnails, titles and kept pairs.
+  with title 2, and **Shuffle** tries another combination. Tick a kept pair's
+  check mark to mark it ready for approval; **Ready for approval** shows only
+  those pairs, and the copy button copies them as a list, one pair per line. In a
+  shared script everyone sees the same thumbnails, titles, kept pairs and ready
+  marks.
 
 ## Comment and review
 
 Select words in **Split** or **Write** and click the comment button. Comments
 stay anchored as you edit and accept formatting, links, images and video links.
+When you cut all of a comment's words in a Split cell or a Write Visual and
+paste them into another such field in the same tab, the comment moves with
+the first paste. Pasting again copies just the formatted words.
 Manage threads in **Beat ▸ Comments** (or **Comments** on phones): jump to
 beats, reply, **Resolve**, **Assign**, or filter Open, Resolved or All. Panel
 sort order never changes export order.
@@ -195,6 +207,10 @@ Turn on **Follow My Voice** to scroll as you read aloud and pick an input under
 **Microphone** where supported. On desktop, click the arrow beside **Present**
 → **Present in browser…** (save first) for a read-only browser prompter while
 the desktop app listens.
+
+**Hide controls** (or <kbd>H</kbd>) gives the script the whole screen; the
+button in the corner, <kbd>H</kbd> or <kbd>Esc</kbd> brings them back. The
+controls also hide when **Follow My Voice** starts and come back when it stops.
 
 ## Save, import and export
 
@@ -298,7 +314,7 @@ Standard file, find, zoom and desktop tab shortcuts apply
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd> | Hide filmed beats |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Tag the selected words, or the word at the cursor |
 | <kbd>Esc</kbd> | Close a suggestion, open tag, menu, dialog or the Find bar; once none is open, close the side panel |
-| <kbd>Space</kbd> / <kbd>↑</kbd><kbd>↓</kbd> / <kbd>←</kbd><kbd>→</kbd> / <kbd>M</kbd> / <kbd>F</kbd> | **Present**: play/pause, speed, beat step, mirror, flip |
+| <kbd>Space</kbd> / <kbd>↑</kbd><kbd>↓</kbd> / <kbd>←</kbd><kbd>→</kbd> / <kbd>M</kbd> / <kbd>F</kbd> / <kbd>H</kbd> | **Present**: play/pause, speed, beat step, mirror, flip, hide controls |
 | <kbd>P</kbd> / <kbd>H</kbd> / <kbd>T</kbd> / <kbd>E</kbd> | **Annotate**: pen, highlighter, text, eraser |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>F1</kbd> | **Present in browser…** / User guide (desktop) |
 

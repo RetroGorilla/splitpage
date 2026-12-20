@@ -11,7 +11,7 @@ expect F.state().sections[0].name === 'Title'
 expect W.selection().head.kind === 'heading' && W.selection().head.offset === 0
 eval W.fullRender()
 expect document.querySelector('.wr-heading[data-scene="s"]').textContent === '' && F.state().sections[0].name === 'Title'
-eval (function(){var host=document.getElementById('writer-doc');host.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));var heading=document.querySelector('.wr-heading[data-scene="s"]');heading.textContent='  ';heading.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertCompositionText',isComposing:true,data:'  '}));host.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));W.place({anchor:hp(2),head:hp(2)});W.fullRender()})()
+eval (function(){var host=document.getElementById('writer-doc');host.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));var heading=document.querySelector('.wr-heading[data-scene="s"]');heading.textContent='  ';heading.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertCompositionText',isComposing:true,data:'  '}));host.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'  '}));W.place({anchor:hp(2),head:hp(2)});W.fullRender()})()
 expect document.querySelector('.wr-heading[data-scene="s"]').textContent === '  ' && F.state().sections[0].name === 'Title'
 eval W.place({anchor:hp(2),head:hp(0)})
 key Backspace

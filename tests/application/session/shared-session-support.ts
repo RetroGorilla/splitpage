@@ -44,6 +44,7 @@ export function sharedHarness(replica: ReplicaPort, hooks: SharedHarnessHooks = 
     refused: hooks.refused,
     replica: {
       revision: replica.revision,
+      ...(replica.isPeerProjection ? { isPeerProjection: replica.isPeerProjection } : {}),
       project: () => { log.push("project"); return replica.project(); },
       changes: replica.changes,
       recovery: replica.recovery,

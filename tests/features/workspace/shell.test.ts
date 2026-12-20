@@ -139,6 +139,31 @@ test("a view that owns the screen hides the sheet toolbar and is drawn once whil
   assert.deepEqual(f.rendered, ["Board", "Items", "Board"], "coming back draws the owned view again");
 });
 
+test("a print-only view keeps the tabs and Print but hides Search, CSV and the filter bar, and draws without the query", (t) => {
+  const f = fixture(t);
+  const shoot = f.ports.getViews("production")[1];
+  assert.ok(shoot);
+  shoot.printOnly = true;
+  const shell = f.mount();
+  f.input("kettle");
+  assert.equal(f.find(".active-bar").hidden, false);
+  f.ids.production = "shoot";
+  shell.render();
+  assert.equal(f.find(".sheet-bar").hidden, false);
+  assert.equal(f.find(".sheet-search").hidden, true);
+  assert.equal(f.button("CSV").hidden, true);
+  assert.equal(f.button("Print").hidden, false);
+  assert.equal(f.find(".active-bar").hidden, true);
+  assert.equal(f.context().query, "");
+  f.button("Print").click();
+  assert.deepEqual(f.exportCalls, [["Print", "production", "shoot"]]);
+  f.ids.production = "items";
+  shell.render();
+  assert.equal(f.find(".sheet-search").hidden, false);
+  assert.equal(f.button("CSV").hidden, false);
+  assert.equal(f.context().query, "kettle", "the search comes back on a view that takes it");
+});
+
 test("a redraw of the same view tells it before the list is cleared; a switch to another view does not", (t) => {
   const f = fixture(t);
   const calls: string[] = [];

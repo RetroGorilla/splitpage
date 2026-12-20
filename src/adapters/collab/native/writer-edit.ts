@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import type { VideoFileAttachment } from "../../../application/commands/clipboard.ts";
 import type { StoredImageRef } from "../../../core/document/text-policy.ts";
 import { appendNativeMedia } from "./record-commands.ts";
 import type { NativePastedProduction } from "./registry-commands.ts";
@@ -12,11 +13,13 @@ import { nativeGalleryEncoder } from "./gallery-items.ts";
 import { nativeBeatEntries } from "./convert.ts";
 import { planNativeFlowMark } from "./format-commands.ts";
 import type { NativePlainMark } from "./format-commands.ts";
+import { VISUAL_PREFIX, visualPrefixOf } from "./visual-prefix.ts";
+import type { NativeVisualPrefix } from "./visual-prefix.ts";
+import { carriedJoinUnits, hasInlineJoins, keepBeatStart, keepSplitStart, writeBeatStart } from "./joined-text.ts";
 import { nativeCellView, nativeLeftAt, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativePreparedRun } from "./inline.ts";
 import { nativeAdjacentPlacement } from "./insert-commands.ts";
-import { NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf } from "./join-separators.ts";
-import { nativeSegmentSpans } from "./reader.ts";
+import { NATIVE_JOIN, SPLIT_FROM, rememberSplitSources, nativeJoinOf, nativeSeparatorOf } from "./join-separators.ts";
 import type { NativeNarrationPiece } from "./reader.ts";
 import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { transactPreparedNativeCommand } from "./script.ts";
@@ -24,6 +27,7 @@ import type { NativeScript } from "./script.ts";
 import { nativeRowRemoval } from "./structure-commands.ts";
 import { encodeNativeEditStamp, nativeAvailability, nativeFlowPieces, nativeSeparatorWrites, planNativeDeletionEdges, planNativeSeparatorEdit, writeNativeEditStamp } from "./text-commands.ts";
 import type { NativeEditStamp, NativeLivePiece, NativeSeparatorEdits } from "./text-commands.ts";
+import { normalizeDocumentTitle } from "../../../core/document/file-title.ts";
 import { encodeNativeValue, mintNativeId, nativeWellFormed } from "./values.ts";
 
 interface FlowInsertion { readonly boundary?: string; readonly before?: boolean; readonly heading?: boolean; readonly runs: readonly Run[] }
@@ -38,6 +42,7 @@ export interface NativeWriterEdit {
   readonly removeHeadings: string[];
   readonly removeComments: string[];
   readonly pastedVideos?: readonly string[];
+  readonly pastedVideoFiles?: readonly VideoFileAttachment[];
   readonly pastedPictures?: readonly { readonly ref: StoredImageRef; readonly name: string }[];
   readonly pastedComments?: NativePastedComments;
   readonly pastedProduction?: NativePastedProduction;
@@ -45,6 +50,7 @@ export interface NativeWriterEdit {
   readonly order: { kind: "beat" | "heading"; id: string }[];
   readonly paragraphs: { id: string; start: boolean }[];
   readonly stamped: string[];
+  readonly title?: string;
 }
 
 function blockKey(kind: "beat" | "heading", id: string): string {
@@ -74,6 +80,7 @@ function joinedSuffix(script: NativeScript, id: string, from: number, to: number
 function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEditStamp, body?: NativeCommentBodyPorts) {
   const encoded = encodeNativeEditStamp(stamp);
   if (!encoded) return null;
+  if (edit.pastedVideoFiles) return null;
   const pictures = edit.pastedPictures, videos = edit.pastedVideos;
   const media = pictures !== undefined || videos !== undefined;
   const caption = media ? edit.splices[0] : undefined;
@@ -89,6 +96,9 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
   const encodeGallery = script.galleryOwnership ? nativeGalleryEncoder(script.doc) : undefined;
   const { roots, reader } = script, writes: (() => void)[] = [];
   const additions = new Map<string, NativeWriterEdit["create"][number]>(), boundaries = new Set<string>();
+  const sourcesByKey = new Map<string, string>();
+  const splitOrigins = new Map<string, string>();
+  const endSources = new Map<string, string[]>();
   const rankedBoundaries = new Set<string>();
   const carried = new Map<string, SuffixMember[]>();
   const ordered = new Set(edit.order.map(block => blockKey(block.kind, block.id)));
@@ -129,6 +139,8 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     }
     if (attached.size !== shots.size) return null;
   }
+  const prefixes = new Map<string, NativeVisualPrefix>();
+  const inline = hasInlineJoins(script.doc);
   const byText = new Map<Y.Text, { from: number; to: number; write?: () => void }[]>();
   function splice(text: Y.Text, from: number, to: number, write?: () => void) {
     const list = byText.get(text) ?? [];
@@ -157,9 +169,15 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     if (additions.has(key) || roots.beats.has(id) || roots.visuals.has(id) || roots.segments.has(key)
       || stored.has(key) || reader.hasBeatMarker(id)) return null;
     if (piece.empty) {
-      const { beat, place } = piece.empty;
+      const { beat, place, source } = piece.empty;
       // why: place the carrier before the old insertion anchor so concurrent typing lands after it in either order.
-      if (place.span === 0) {
+      if (inline) {
+        splice(piece.text, piece.start, piece.start, () => {
+          writeBeatStart(piece.text, piece.start, beat);
+          piece.text.insertEmbed(piece.start + 1, { b: id, emptySource: source }, {});
+          writeBeatStart(piece.text, piece.start + 2, id);
+        });
+      } else if (place.span === 0) {
         const segment = roots.segments.get(place.segment);
         if (!segment || !stored.has(place.segment)) return null;
         writes.push(() => {
@@ -182,18 +200,67 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
       const runs = !hasNarration && glue ? prepareNativeRuns([{ text: glue, marks: {} }]) : [];
       if (!runs) return null;
       splice(piece.text, piece.from, piece.from, () => {
-        piece.text.insertEmbed(piece.from, { b: id }, {});
-        writeNativeRuns(script.doc, piece.text, piece.from + 1, runs, null);
+        const at = inline ? keepBeatStart(piece, piece.member, piece.from) : piece.from;
+        piece.text.insertEmbed(at, { b: id, ...carriedJoinUnits(piece.items, piece.start === piece.from ? piece.member : undefined) }, {});
+        writeNativeRuns(script.doc, piece.text, writeBeatStart(piece.text, at + 1, id), runs, null);
       });
     }
     additions.set(key, { id, parent, narration: [], visual: [], fields: {} });
     boundaries.add(key);
-    rankedBoundaries.add(key);
+    if (inline) sourcesByKey.set(key, piece.member);
+    else rankedBoundaries.add(key);
     return { id, into, glue: hasNarration || piece.empty ? glue : "" };
   }
   for (const change of edit.splices) {
     const pieces = nativeFlowPieces(script, change.id, change.name, change.from, change.to, change.visual);
     if (!pieces?.[0]) return null;
+    const insert = change.insert.length === 1 ? change.insert[0] : undefined;
+    if (inline && !change.name && change.insert.some(chunk => chunk.boundary)) {
+      const cuts = boundaryStarts.get(change.id)?.length ?? 0;
+      // why: pasted paragraphs at one cut share a single suffix. A partial Visual can cut at both ends.
+      const dividesText = change.insert.every(chunk => !chunk.heading) && (
+        cuts === 1 && !change.visual && change.insert.every(chunk => !chunk.before) ||
+        cuts <= 2 && change.insert.every(chunk => !chunk.runs.length) && change.insert.filter(chunk => chunk.boundary).length === 1);
+      const split = cuts === 1 && !change.visual && insert?.boundary !== undefined && !insert.before && !insert.runs.length;
+      const at = change.from === change.to ? change.from : undefined;
+      if (reader.unsafeJoinBoundary(change.id, dividesText, at, split)) return null;
+    }
+    if (inline && insert?.before) {
+      const row = reader.row(change.id), root = insert.boundary, last = row?.members.at(-1);
+      if (!row || !root || !last || change.name || change.visual || insert.heading || insert.runs.length ||
+          change.from !== change.to || change.from <= 0 || change.to >= cellLength(row.narration)) return null;
+      const key = blockKey("beat", root);
+      if (additions.get(key)?.parent !== change.id || boundaries.has(key)) return null;
+      const length = cellLength(row.narration);
+      const prefix = reader.narrationPieces(change.id, 0, change.from), first = prefix.shift();
+      const suffix = reader.narrationPieces(change.id, change.from, length);
+      if (!first || !suffix.length) return null;
+      boundaries.add(key);
+      sourcesByKey.set(key, first.member);
+      // why: a separate boundary leaves the original beat in place when another author undoes an overlapping Visual.
+      splice(first.text, first.from, first.from, () => {
+        const at = keepBeatStart(first, first.member, first.from);
+        first.text.insertEmbed(at, { b: root, prefixOwner: first.member, ...carriedJoinUnits(first.items) }, {});
+        writeBeatStart(first.text, at + 1, root);
+      });
+      const assignment = { owner: change.id, last, root };
+      prefixes.set(root, { ...assignment, kind: "start" });
+      const attach = (parts: NativeNarrationPiece[], parent: string, into: string) => {
+        const members: SuffixMember[] = [];
+        for (const piece of parts) {
+          const atStart = piece.from === piece.start + 1 && piece.items[0]?.beatStart;
+          const member = carry(change.id, atStart ? { ...piece, from: piece.start } : piece, into, "", true);
+          if (!member) return false;
+          prefixes.set(member.id, { ...assignment, kind: parent === change.id && !members.length ? "cut" : "part" });
+          members.push(member);
+          into = member.id;
+        }
+        if (members.length) carried.set(parent, members);
+        return true;
+      };
+      if (!attach(prefix, root, root) || !attach(suffix, change.id, last)) return null;
+      continue;
+    }
     const group = !change.name && !change.visual && boundaryStarts.has(change.id) ? reader.row(change.id) : null;
     const grouped = !!group && group.members.length > 1;
     const firstBoundary = change.insert.findIndex(chunk => chunk.boundary !== undefined);
@@ -222,10 +289,19 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
         if (change.name || change.visual || created?.parent !== change.id || boundaries.has(key)
           || chunk.heading && chunk.runs.length) return null;
         boundaries.add(key);
-        if (grouped && !chunk.before) rankedBoundaries.add(key);
+        if (grouped && inline && !chunk.heading) {
+          const source = reader.narrationCaret(change.id, change.from, true);
+          if (!source) return null;
+          sourcesByKey.set(key, source.beat);
+          splitOrigins.set(chunk.boundary, change.id);
+        } else if (grouped && !chunk.before) rankedBoundaries.add(key);
+        else if (inline && !chunk.heading && !chunk.before &&
+            visualPrefixOf(roots.beats.get(change.id)?.get(VISUAL_PREFIX))?.kind === "start") {
+          splitOrigins.set(chunk.boundary, change.id);
+        }
         if (chunk.before) {
           const place = reader.beatBoundary(change.id), segment = place && roots.segments.get(place.segment);
-          const span = segment && place && nativeSegmentSpans(segment)?.[place.span];
+          const span = segment && place && reader.liveSegmentSpans(segment)?.[place.span];
           if (!span || !segment || chunk.heading || span.key !== blockKey("beat", change.id)
             || segment.get("text") !== first.text || span.start + 1 > first.from || first.from > span.end) return null;
           const marker = { b: chunk.boundary };
@@ -247,6 +323,25 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
         const last = next === Infinity;
         const end = last ? cellLength(group.narration) : next;
         if (change.to > end) return null;
+        // why: the second cut empties the next member. Earlier empty members can hold Visuals above the first cut,
+        // but a peer's unrelated split can also appear at that offset.
+        if (inline && !last) {
+          const source = reader.narrationCaret(change.id, end, true);
+          if (source?.offset === 0 && source.beat !== change.id) {
+            const left = reader.narrationCaret(change.id, end);
+            const start = left ? group.members.indexOf(left.beat) : -1;
+            const stop = group.members.indexOf(source.beat);
+            const chain = group.members.slice(start + 1, stop + 1);
+            const connected = start >= 0 && chain.length > 1 && chain.every((id, index) => {
+              const record = roots.beats.get(id), join = nativeJoinOf(record);
+              if (!join || join.into !== group.members[start + index]) return false;
+              // why: a split tail or Visual part can carry an earlier join without starting a new separator.
+              return join.inline || index + 1 < chain.length &&
+                (!!join.tailOf || visualPrefixOf(record?.get(VISUAL_PREFIX))?.kind === "part");
+            });
+            endSources.set(lastBoundary.boundary, connected ? chain : [source.beat]);
+          }
+        }
         const carriers: SuffixMember[] = [];
         let into = lastBoundary.boundary;
         let hasNarration = change.insert.slice(change.insert.indexOf(lastBoundary)).some(chunk => chunk.runs.length);
@@ -257,6 +352,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
           } else {
             const member = carry(change.id, piece, into, glue, hasNarration);
             if (!member) return null;
+            if (inline) splitOrigins.set(member.id, change.id);
             carriers.push(member);
             into = member.id;
           }
@@ -267,10 +363,23 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     }
     const trailing = carriedPrefix ? prepareNativeRuns([{ text: carriedPrefix, marks: {} }]) : [];
     if (!trailing) return null;
+    const divided = inline && !change.name && firstBoundary >= 0
+      ? reader.projectedCaret(change.id, change.from, false, true)?.beat : undefined;
+    const lead = divided && "prefixLead" in first && first.prefixLead === divided && first.from > first.start;
+    if (lead) {
+      // why: splitting inside peer text needs a boundary before those words so the Visual keeps the first half.
+      splice(first.text, first.start, first.start, () => {
+        const owner = first.prefixBase?.beatStart;
+        const at = owner ? writeBeatStart(first.text, first.start, owner) : first.start;
+        first.text.insertEmbed(at, { b: divided, leadOnly: true, ...(owner && { prefixOwner: owner }) }, {});
+        writeBeatStart(first.text, at + 1, divided);
+      });
+    }
     splice(first.text, first.from, first.until, () => {
-      let at = first.from;
+      let at = divided && !lead ? keepSplitStart(first, divided, first.from, roots.beats.get(divided)) : first.from;
       for (const chunk of chunks) {
-        if (chunk.boundary) first.text.insertEmbed(at++, { [chunk.heading ? "h" : "b"]: chunk.boundary }, {});
+        if (chunk.boundary) first.text.insertEmbed(at++, { [chunk.heading ? "h" : "b"]: chunk.boundary, ...carriedJoinUnits(first.items) }, {});
+        if (chunk.boundary && !chunk.heading) at = writeBeatStart(first.text, at, chunk.boundary);
         at = writeNativeRuns(script.doc, first.text, at, chunk.runs, chunk === chunks[0] && !chunk.boundary ? left : null);
       }
       writeNativeRuns(script.doc, first.text, at, trailing, null);
@@ -316,6 +425,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
   }
   const oldOrder = reader.rankedOrder(), positions = new Map(oldOrder.map((block, i) => [blockKey(block.kind, block.id), i]));
   const ranks = new Map<string, string>(), adjusted = new Map<Y.Map<unknown>, string>();
+  let writeBlank: ((record: Y.Map<unknown>) => void) | undefined;
   const carrierJoins = new Map([...carried.values()].flat().map(carrier => [carrier.id, carrier]));
   const order: NativeWriterEdit["order"] = carried.size ? edit.order.flatMap(block => [
     block, ...(carried.get(block.id) ?? []).map(({ id }) => ({ kind: "beat" as const, id }))
@@ -332,13 +442,16 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     while (needsRank(order[end])) end++;
     const gap = order.slice(end).map(block => positions.get(blockKey(block.kind, block.id)))
       .find(position => position !== undefined) ?? oldOrder.length;
-    const placement = nativeAdjacentPlacement(script, oldOrder, gap);
+    const blank = edit.create.length === 1 && !edit.splices.length && !edit.removeBeats.length && !edit.removeHeadings.length &&
+      first && first.kind === "beat" && !edit.create[0]?.narration.length ? first.id : undefined;
+    const placement = nativeAdjacentPlacement(script, oldOrder, gap, blank);
     if (!placement) return null;
+    writeBlank = placement.writeBlank;
     for (const [record, rank] of placement.writes ?? []) adjusted.set(record, rank);
     let previous = placement.rank;
     const upper = oldOrder[gap];
     const upperRecord = upper && (upper.kind === "beat" ? roots.beats : roots.headings).get(upper.id);
-    const upperRank = upperRecord && placement.writes?.get(upperRecord) || upper?.rank || null;
+    const upperRank = placement.after ?? (upperRecord && placement.writes?.get(upperRecord) || upper?.rank || null);
     for (const block of order.slice(index, end)) {
       if (block !== first) previous = nativeRankBetween(previous, upperRank);
       ranks.set(blockKey(block.kind, block.id), previous);
@@ -351,7 +464,8 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     const registry = heading ? roots.headings : roots.beats;
     const parent = row.parent && roots.beats.get(row.parent);
     if (row.parent && (!(parent instanceof Y.Map) || !boundaries.has(key))) return null;
-    const rank = ranks.get(key) ?? (parent ? adjusted.get(parent) ?? parent.get("rank") : undefined);
+    const source = sourcesByKey.get(key), base = source ? roots.beats.get(source) : parent;
+    const rank = ranks.get(key) ?? (base ? adjusted.get(base) ?? base.get("rank") : undefined);
     if (rank === undefined ? !parent : !isValidNativeRank(rank)) return null;
     const audio = prepareNativeRuns(row.narration), visual = prepareNativeRuns(row.visual);
     if (!audio || !visual) return null;
@@ -359,9 +473,19 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     writes.push(() => {
       const record = new Y.Map<unknown>();
       registry.set(row.id, record);
+      const prefix = prefixes.get(row.id);
+      if (prefix) record.set(VISUAL_PREFIX, prefix);
       if (typeof rank === "string") record.set("rank", rank);
       const join = carrierJoins.get(row.id);
-      if (join) record.set(NATIVE_JOIN, { into: join.into, glue: join.glue, occurrence: row.id });
+      const tailOf = splitOrigins.get(row.id);
+      if (tailOf) {
+        record.set(SPLIT_FROM, tailOf);
+        const sources = (carried.get(row.id) ?? []).map(part => sourcesByKey.get(blockKey("beat", part.id)));
+        const end = endSources.get(row.id);
+        if (end) for (const id of end) sources.push(id);
+        rememberSplitSources(record, roots.beats.get(tailOf), sources);
+      } else if (inline && !heading && base) rememberSplitSources(record, base, []);
+      if (join) record.set(NATIVE_JOIN, { into: join.into, glue: join.glue, occurrence: row.id, ...(tailOf && { tailOf }) });
       for (const [field, value] of entries) record.set(field, value);
       if (heading) {
         const name = new Y.Text();
@@ -372,12 +496,13 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
         roots.visuals.set(row.id, cell);
         writeNativeRuns(script.doc, cell, 0, visual, null);
       }
-      if (!row.parent) {
+      if (writeBlank) writeBlank(record);
+      else if (!row.parent) {
         const segment = new Y.Map<unknown>(), cell = new Y.Text();
         roots.segments.set(key, segment);
         segment.set("head", heading ? { h: row.id } : { b: row.id });
         segment.set("text", cell);
-        if (!heading) writeNativeRuns(script.doc, cell, 0, audio, null);
+        if (!heading) writeNativeRuns(script.doc, cell, writeBeatStart(cell, 0, row.id), audio, null);
         roots.order.push([key]);
       }
     });
@@ -385,10 +510,31 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
   for (const { id, start } of edit.paragraphs) {
     const record = roots.beats.get(id);
     if (!(record instanceof Y.Map) || typeof start !== "boolean") return null;
+    // why: Enter replaces the blank with a paragraph break. An interrupted join would otherwise swallow that break.
+    const join = inline && start && edit.removeBeats.length === 1 && nativeJoinOf(record);
+    if (join) {
+      const outline = reader.outline(), at = outline.findIndex(entry => entry.kind === "row" && entry.id === id);
+      const blank = outline[at - 1], upper = outline[at - 2];
+      if (blank?.kind === "row" && blank.id === edit.removeBeats[0] && upper?.kind === "row" &&
+          reader.row(blank.id)?.narration.length === 0 && reader.rowMembers(upper.id).at(-1)?.id === join.into) {
+        writes.push(() => record.delete(NATIVE_JOIN));
+      }
+    }
     writes.push(() => { if (start) record.set("paragraphStart", encodeNativeValue(true)); else record.delete("paragraphStart"); });
   }
   for (const id of edit.stamped) writes.push(() => writeNativeEditStamp(script, id, encoded));
-  return { writes, caption, pictures, videos, gallery: media ? edit.stamped[0] : undefined, adds: media || edit.create.length > 0 || edit.splices.some(change => change.insert.some(chunk => chunk.runs.length > 0)) || edit.marks.length > 0 };
+  let titleChanged = false;
+  if (edit.title !== undefined) {
+    const title = roots.meta.get("title");
+    if (!(title instanceof Y.Text) || typeof edit.title !== "string" || !nativeWellFormed(edit.title)
+        || /[\r\n]/.test(edit.title) || normalizeDocumentTitle(edit.title, "user") !== edit.title) return null;
+    if (title.toString() !== edit.title) {
+      const nextTitle = edit.title;
+      titleChanged = true;
+      writes.push(() => { title.delete(0, title.length); title.insert(0, nextTitle); });
+    }
+  }
+  return { writes, caption, pictures, videos, gallery: media ? edit.stamped[0] : undefined, adds: media || edit.create.length > 0 || edit.splices.some(change => change.insert.some(chunk => chunk.runs.length > 0)) || edit.marks.length > 0 || titleChanged };
 }
 
 export function applyNativeWriterEdit(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEditStamp, body?: NativeCommentBodyPorts) {

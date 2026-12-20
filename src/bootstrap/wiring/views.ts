@@ -1,3 +1,4 @@
+import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { updateControls } from "./update.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import type { Disposable, Owned } from "../../features/routing/owned.ts";
@@ -104,6 +105,8 @@ export function mountSharedBannersFeature(): Disposable {
   return replaceViewMount("mountSharedBanners", function () {
     const mounted = createSharedBanners(window, {
       collaboration,
+      isDesktop: !!desktopPort(),
+      reload: () => window.location.reload(),
       reenterPassword: requestPasswordRecovery,
       retryPasswordRecovery,
       exportCopy: () => { void localFileMenuControls().exportAs("splitpage"); },
@@ -360,12 +363,14 @@ export function mountPrompterFeature(): ReturnType<typeof mountPrompter> {
       setPrompterMirror: (value) => { prompterControls()?.setPrompterMirror(value); },
       setPrompterFlip: (value) => { prompterControls()?.setPrompterFlip(value); },
       setPrompterBeatMode: (value) => { prompterControls()?.setPrompterBeatMode(value); },
+      setPrompterControlsHidden: (value) => { prompterControls()?.setPrompterControlsHidden(value); },
       stepBeat: (value) => { prompterControls()?.stepBeat(value); },
       voiceActive: prompterState.voiceFollowing, playing: prompterState.isPlaying, isOpen: prompterState.isOpen,
       skipShot: prompterState.skipsShot, setSkipShot: prompterState.setSkipShot,
       mirror: () => prompterControls()?.mirror() ?? false,
       flip: () => prompterControls()?.flip() ?? false,
-      beatMode: () => prompterControls()?.beatMode() ?? false
+      beatMode: () => prompterControls()?.beatMode() ?? false,
+      controlsHidden: () => prompterControls()?.controlsHidden() ?? false
     };
     return mountPrompter({ window: window, ports: ports });
   });

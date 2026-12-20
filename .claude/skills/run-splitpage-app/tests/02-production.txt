@@ -95,7 +95,8 @@ sleep 400
 expect document.querySelectorAll('#rows .row:nth-of-type(1) .visual-cell .tag-anchor').length == 1
 # Force a render so this also exercises the render-time fix, not just the
 # fresh-insertion caret placement.
-jsclick #rows .row:nth-of-type(2) [data-action="insert-below"]
+eval window.beatMenu=(at,action)=>{const row=typeof at==='number'?document.querySelectorAll('#rows .row')[at]:document.querySelector('#rows .row[data-id="'+at+'"]');if(!row)return null;if(row.querySelector('.row-menu').hidden)row.querySelector('.row-more').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));return row.querySelector('.row-menu [data-action="'+action+'"]')};true
+eval beatMenu(1,'insert-below').click();true
 sleep 300
 caret #rows .row:nth-of-type(1) .visual-cell .cell-editable
 press  and dolly
@@ -106,7 +107,7 @@ sleep 300
 # #84 a render leaves a field whose text it already shows alone (this one
 # still holds the caret, and its caret spot), rather than rebuilding it
 # from state.
-jsclick #rows .row:nth-of-type(3) [data-action="insert-below"]
+eval beatMenu(2,'insert-below').click();true
 sleep 300
 eval window.__v0 = JSON.parse(window.__splitpageFormats.buildSplitpage()).rows[0].visualText
 expect (function(){var d=document.createElement('div');d.innerHTML=window.__v0;return d.textContent.trim().endsWith('tripod and dolly');})()

@@ -136,7 +136,7 @@ wait F.docFile().name === 'pics.md'
 expect F.state().rows[0].imageRef.sha256 === PA.sha256 && F.hasDiskBase() === true
 # the file carries the picture inline, twice (table cell and data block)
 expect __pb._body.split(B.dataUrlForSync(PA.sha256)).length === 3
-eval (function(){ var t = F.clone(F.state()); t.rows[0].imageRef = PB; __pb._body = F.buildMarkdown(t); __pb._mtime = Date.now() + 100000; F.state().rows[0].imageRef = PC; window.__renderTest.render(); return true; })()
+eval (function(){ var t = F.clone(F.state()); t.rows[0].imageRef = PB; __pb._body = F.buildMarkdown(t); __pb._mtime = Date.now() + 100000; F.fixture(doc=>{doc.rows[0].imageRef = PC;}); window.__renderTest.render(); return true; })()
 eval (function(){ F.save(); return true; })()
 wait !document.getElementById('file-conflict-merge').hidden
 click #file-conflict-merge
@@ -172,7 +172,7 @@ eval (function(){ return F.openFile(new File([__pw._body], 'words.md', { type: '
 wait F.docFile().name === 'words.md'
 expect F.state().rows[0].audioText === 'alpha beta gamma delta' && F.hasDiskBase() === true
 eval (function(){ window.__cards0 = F.state().comments.filter(function(c){ return c.kind === 'conflict'; }).length; return true; })()
-eval (function(){ var t = F.clone(F.state()); t.rows[0].audioText = 'alpha beta gamma DISKWORD'; __pw._body = F.buildMarkdown(t); __pw._mtime = Date.now() + 100000; F.state().rows[0].audioText = 'LOCALWORD beta gamma delta'; window.__renderTest.render(); return true; })()
+eval (function(){ var t = F.clone(F.state()); t.rows[0].audioText = 'alpha beta gamma DISKWORD'; __pw._body = F.buildMarkdown(t); __pw._mtime = Date.now() + 100000; F.fixture(doc=>{doc.rows[0].audioText = 'LOCALWORD beta gamma delta';}); window.__renderTest.render(); return true; })()
 eval (function(){ F.save(); return true; })()
 wait !document.getElementById('file-conflict-merge').hidden
 click #file-conflict-merge
@@ -196,7 +196,7 @@ eval (function(){ var s = F.clone(F.state()); s.rows[0].audioText = 'read the do
 eval (function(){ return F.openFile(new File([__pl._body], 'links.md', { type: 'text/markdown', lastModified: __pl._mtime }), __pl).then(function(){ return true; }); })()
 wait F.docFile().name === 'links.md'
 expect F.state().rows[0].audioText === 'read the docs today' && F.hasDiskBase() === true
-eval (function(){ window.__cards1 = F.state().comments.filter(function(c){ return c.kind === 'conflict'; }).length; var t = F.clone(F.state()); t.rows[0].audioText = 'read the <a href="https://disk.example/" target="_blank" rel="noopener">docs</a> today'; __pl._body = F.buildMarkdown(t); __pl._mtime = Date.now() + 100000; F.state().rows[0].audioText = 'read the <a href="https://local.example/" target="_blank" rel="noopener">docs</a> tomorrow'; window.__renderTest.render(); return true; })()
+eval (function(){ window.__cards1 = F.state().comments.filter(function(c){ return c.kind === 'conflict'; }).length; var t = F.clone(F.state()); t.rows[0].audioText = 'read the <a href="https://disk.example/" target="_blank" rel="noopener">docs</a> today'; __pl._body = F.buildMarkdown(t); __pl._mtime = Date.now() + 100000; F.fixture(doc=>{doc.rows[0].audioText = 'read the <a href="https://local.example/" target="_blank" rel="noopener">docs</a> tomorrow';}); window.__renderTest.render(); return true; })()
 eval (function(){ F.save(); return true; })()
 wait !document.getElementById('file-conflict-merge').hidden
 click #file-conflict-merge

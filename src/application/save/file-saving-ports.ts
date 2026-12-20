@@ -1,3 +1,4 @@
+import type { FileTitleChange } from "../../core/document/file-title.ts";
 import type { FileSaveCheck } from "../files/local-file-access.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
@@ -60,8 +61,10 @@ export interface AutoSaveMenuItem {
 
 export interface FileSavingPorts {
   readonly capability: Pick<CapabilityPort, "saveDestinations" | "autosave">;
-  readonly edits: Pick<DocumentEdits, "edit">;
-  readonly history: Pick<Undo, "amendRows" | "hold" | "reset">;
+  readonly edits: Pick<DocumentEdits, "edit"> & { readonly setFileTitle?: (naming: FileTitleChange) => boolean | undefined };
+  readonly history: Pick<Undo, "amendRows" | "hold" | "reset"> & {
+    readonly relinkVideoPaths?: (links: readonly BundledPathLink[]) => "applied" | "unchanged" | "refused" | undefined;
+  };
   readonly snapshots: { readonly keep: (label: string, doc: ValidatedDocument) => unknown };
   readonly deferred: FileSavingDeferredPorts;
   readonly ids: Pick<IdSource, "docId">;

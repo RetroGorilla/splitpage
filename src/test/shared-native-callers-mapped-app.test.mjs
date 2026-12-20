@@ -1,7 +1,9 @@
+import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { menuItem } from "./_row-menu.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
@@ -123,7 +125,7 @@ function selectionSnapshot(node) {
   return [node.innerHTML, document.activeElement, anchorNode, anchorOffset, focusNode, focusOffset];
 }
 
-async function enter(t, { rows = source, people = [], sections = [], comments = [], brollShots = [], wordsPerMinute, targetSeconds, view = "Split", renderNotices = false } = {}) {
+async function enter(t, { rows = source, people = [], sections = [], comments = [], brollShots = [], wordsPerMinute, targetSeconds, view = "Split", renderNotices = false, legacy = false } = {}) {
   const fixture = entrySwitchFixture();
   const doc = migrateRows({ schema: 2, title: "Shared callers", paragraphsDecided: true, people, sections, comments, brollShots, wordsPerMinute, targetSeconds, rows });
   adoptReplacement(doc);
@@ -151,7 +153,7 @@ async function enter(t, { rows = source, people = [], sections = [], comments = 
   };
   const baseline = listenerInventory();
   assert.deepEqual(await enterSharedSession(ports, (script, failed) => {
-    const opened = openNativeEditor(ports, script, failed);
+    const opened = openNativeEditor(ports, script, failed, legacy ? legacyNativeState(script) : undefined);
     native = opened.native;
     return { ...opened.backend, bind: session => {
       commandSession = session;
@@ -438,7 +440,7 @@ for (const order of ["forward", "duplicate"]) {
         caret(f, "r1", 4, 7);
         history(root, true);
         agree(f, ["the an", "end"]);
-        caret(f, "r1", 6);
+        caret(f, "r1", 5);
         assert.deepEqual(f.notices(), []);
         land(f, ["the an", "end"]);
       });
@@ -1228,7 +1230,7 @@ function splitPeer(peer, id, offset) {
   return written(peer.commands.splitRow(at.range)).created;
 }
 
-const removeButton = id => document.querySelector(`#rows .row[data-id="${id}"] [data-action="delete-row"]`);
+const removeButton = id => menuItem(id, "delete-row");
 
 for (const command of ["delete", "cut"]) for (const route of ["keyboard", "menu"]) {
   for (const mode of ["allowed", "capability", "hold", "silent", "announced"]) {
@@ -1745,7 +1747,7 @@ for (const route of ["keyboard", "menu"]) {
 }
 
 test("Split: async Cut keeps a peer's newly joined empty beat even when the clipboard text is unchanged", async t => {
-  const f = await enter(t, { rows: [...source, { id: "r4", audioText: "", visualText: "" }] });
+  const f = await enter(t, { legacy: true, rows: [...source, { id: "r4", audioText: "", visualText: "" }] });
   written(f.peer.commands.joinRow("r3", "r2", " "));
   send(f.peer, f.native);
   await Promise.resolve();
@@ -2408,22 +2410,22 @@ for (const order of exchanges) {
     written(f.peer.commands.joinRow("r3", "r2", " "));
     exchangeSettled(f, order);
     await Promise.resolve();
-    agree(f, ["Lead", "aa"]);
+    agree(f, ["Lead", "aa "]);
 
     history(root);
     agree(f, ["Lead", "aa a"]);
     caret(f, "r2", 3, 4);
     history(root, true);
-    agree(f, ["Lead", "aa"]);
-    caret(f, "r2", 2);
+    agree(f, ["Lead", "aa "]);
+    caret(f, "r2", 3);
 
     assert.equal(input(root, "insertText", "x"), true);
     flush();
-    agree(f, ["Lead", "aax"]);
-    caret(f, "r2", 3);
+    agree(f, ["Lead", "aa x"]);
+    caret(f, "r2", 4);
     history(root);
-    agree(f, ["Lead", "aa"]);
-    land(f, ["Lead", "aa"]);
+    agree(f, ["Lead", "aa "]);
+    land(f, ["Lead", "aa "]);
   });
 }
 
@@ -2637,4 +2639,51 @@ test("Command refusal notices distinguish silent, previously announced and no-op
   assert.deepEqual(f.notices().slice(before), []);
   sharedRecordCommands.refused({ kind: "rejected", reason: "buffer-pending" });
   assert.deepEqual(f.notices().slice(before), [warning]);
+});
+
+test("Split: moving non-contiguous selected beats via keyboard and drag agrees across peers, reopen, and Undo/Redo", async t => {
+  const f = await enter(t);
+  agree(f, ["abcdef", "Other", "Third"]);
+  document.activeElement?.blur();
+  document.querySelector('#rows .row[data-id="r1"] .cell-editable[data-field="audioText"]')
+    .dispatchEvent(new window.MouseEvent("mousedown", { button: 0, ctrlKey: true, bubbles: true, cancelable: true }));
+  document.querySelector('#rows .row[data-id="r3"] .cell-editable[data-field="audioText"]')
+    .dispatchEvent(new window.MouseEvent("mousedown", { button: 0, ctrlKey: true, bubbles: true, cancelable: true }));
+  assert.deepEqual(selectedIds(), ["r1", "r3"]);
+
+  assert.equal(key(document.body, "ArrowDown", { altKey: true }), true);
+  agree(f, ["Other", "abcdef", "Third"]);
+  assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), app());
+  assert.deepEqual(selectedIds(), ["r1", "r3"]);
+
+  assert.equal(key(document.body, "ArrowUp", { altKey: true }), true);
+  agree(f, ["abcdef", "Third", "Other"]);
+  assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), app());
+  assert.deepEqual(selectedIds(), ["r1", "r3"]);
+
+  history(document.body);
+  agree(f, ["Other", "abcdef", "Third"]);
+  history(document.body);
+  agree(f, ["abcdef", "Other", "Third"]);
+
+  document.activeElement?.blur();
+  document.querySelector('#rows .row[data-id="r1"] .cell-editable[data-field="audioText"]')
+    .dispatchEvent(new window.MouseEvent("mousedown", { button: 0, ctrlKey: true, bubbles: true, cancelable: true }));
+  document.querySelector('#rows .row[data-id="r3"] .cell-editable[data-field="audioText"]')
+    .dispatchEvent(new window.MouseEvent("mousedown", { button: 0, ctrlKey: true, bubbles: true, cancelable: true }));
+  const grip = document.querySelector('#rows .row[data-id="r1"] [data-action="drag-grip"]');
+  grip.dispatchEvent(new window.MouseEvent("mousedown", { button: 0, bubbles: true, cancelable: true }));
+  assert.deepEqual(selectedIds(), ["r1", "r3"]);
+  const row1 = document.querySelector('#rows .row[data-id="r1"]');
+  const row2 = document.querySelector('#rows .row[data-id="r2"]');
+  row1.dispatchEvent(new window.Event("dragstart", { bubbles: true, cancelable: true }));
+  row2.classList.add("drop-after");
+  row2.dispatchEvent(new window.Event("drop", { bubbles: true, cancelable: true }));
+  agree(f, ["Other", "abcdef", "Third"]);
+  assert.deepEqual(openCopy(t, f.native.encodeState(), "Reader").document(), app());
+  history(document.body);
+  agree(f, ["abcdef", "Other", "Third"]);
+  history(document.body, true);
+  agree(f, ["Other", "abcdef", "Third"]);
+  assert.deepEqual(f.notices(), []);
 });

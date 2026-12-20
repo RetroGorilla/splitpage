@@ -7,6 +7,7 @@ import * as Y from "yjs";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 import type { NativeLocalStore, NativeLocalStoreReceipt } from "../../../../src/adapters/collab/native/local-store.ts";
 import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/peer-update.ts";
+import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { eventResult, failNextIdbWrite, idbDone, idbResult } from "./indexeddb-fixture.ts";
 import { DB_NAME, REPLICAS, STORED, STORE_OPTIONS, fixture, seedReplica, stored, storedBytes, storedEntries, typeAt, type OpenReplica } from "./local-store-fixture.ts";
@@ -29,6 +30,32 @@ async function open(t: TestContext, store: NativeLocalStore, name: string) {
   t.after(async () => { replica.session.close(); await replica.closed; });
   return replica;
 }
+
+for (const offline of [false, true]) test("a converted checkpoint replaces only a covered device copy, offline edit " + offline, async t => {
+  const { factory, store } = fixture();
+  const name = "conversion";
+  const first = await open(t, store, name);
+  seedReplica(first.session);
+  const converted = upgradeNativeToFormat4(first.session.encodeState());
+  if (offline) typeAt(first.session, 0, "Local ");
+  const original = first.session.encodeState();
+  first.session.close();
+  await first.closed;
+  const returning = await open(t, store, name);
+  assert.equal(returning.seed(converted), !offline);
+  assert.equal((await returning.flush()).kind, "stored");
+  returning.session.close();
+  await returning.closed;
+  const entries = await storedEntries(factory, name);
+  if (!offline) {
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0]?.checkpoint, true);
+  }
+  const copy = await open(t, store, name);
+  assert.deepEqual(copy.session.encodeState(), offline ? original : converted);
+  typeAt(copy.session, 0, "New ");
+  assert.equal(copy.session.document().rows[0]?.audioText, offline ? "New Local start" : "New start");
+});
 
 function watchConnections(t: TestContext, factory: IDBFactory): IDBDatabase[] {
   const opened: IDBDatabase[] = [];

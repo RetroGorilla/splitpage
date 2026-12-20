@@ -7,7 +7,7 @@ click #btn-write
 wait W.on()
 expect W.selection().head.rowId === 'b' && W.selection().head.offset === 3
 press X
-expect F.state().rows[1].audioText === 'BraXvo two.'
+wait F.state().rows[1].audioText === 'BraXvo two.'
 eval (function(){ window.nodes = Array.from(document.querySelectorAll('#writer-doc .wr-beat')).map(function(el){return [el,el.firstChild];}); window.held = JSON.stringify(W.selection()); W.fullRender(); return true; })()
 expect JSON.stringify(W.selection()) === held
 expect nodes.every(function(pair){return pair[0].isConnected && pair[0].firstChild === pair[1];})
@@ -19,7 +19,7 @@ expect document.activeElement.textContent === 'BraXvo two.'
 click #btn-write
 wait W.on()
 expect W.selection().head.rowId === 'b' && W.selection().head.offset === 4
-eval (function(){ var host = document.getElementById('writer-doc'); host.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true})); var beat=document.querySelector('.wr-beat[data-id="b"]'); beat.textContent = 'Committed composition'; beat.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertCompositionText',isComposing:true,data:'Committed composition'})); host.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true})); document.getElementById('wr-close').click(); return true; })()
+eval (function(){ W.place({anchor:{kind:'beat',rowId:'b',offset:0},head:{kind:'beat',rowId:'b',offset:11}}); var host = document.getElementById('writer-doc'); host.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true})); var beat=document.querySelector('.wr-beat[data-id="b"]'); beat.textContent = 'Committed composition'; beat.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertCompositionText',isComposing:true,data:'Committed composition'})); host.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'Committed composition'})); document.getElementById('wr-close').click(); return true; })()
 expect F.state().rows[1].audioText === 'Committed composition'
 click #btn-write
 wait W.on()

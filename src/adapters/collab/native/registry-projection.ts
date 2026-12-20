@@ -13,7 +13,7 @@ import { missingRegistryTags } from "../../../core/production/tags.ts";
 import { toPlainText } from "../../../core/text/projections.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import type { NativeRoots } from "./roots.ts";
-import { NATIVE_TAG_FIELDS, nativeTagCounter, nativeTagFields, readNativeTagAlternatives } from "./tag-fields.ts";
+import { NATIVE_TAG_FIELDS, nativeTagCopied, nativeTagCounter, nativeTagFields, readNativeTagAlternatives } from "./tag-fields.ts";
 import { sameNativeValue } from "./values.ts";
 import { nativeBrollClaims } from "./broll-claims.ts";
 
@@ -37,7 +37,7 @@ function addRegistryMember<T>(groups: Map<string, T | T[]>, key: string, record:
   else groups.set(key, members ? [members, record] : record);
 }
 
-function foldTags(tags: DocumentShape["productionTags"], roots: NativeRoots) {
+function foldTags(tags: DocumentShape["productionTags"], roots: Pick<NativeRoots, "people" | "tags" | "tagKeys" | "shots">) {
   const byName = new Map<string, KeyedTag | KeyedTag[]>(), groups = new Map<string, readonly string[]>();
   for (const tag of tags) {
     if (!tag?.name || !isTagId(tag.id)) continue;
@@ -54,10 +54,13 @@ function foldTags(tags: DocumentShape["productionTags"], roots: NativeRoots) {
     const tag = { ...first, sharedFold: true as const }, edits: UnmergedTagEdit[] = [];
     for (const field of nativeTagFields) {
       const fallback = NATIVE_TAG_FIELDS[field], values = new Set<string>(), previous = new Set<string>();
+      const changed = members.some(member => nativeTagCounter(roots.tags.get(member.id), field) > 0);
       let winner: string = fallback, highest = 0;
       for (const member of members) {
-        const value = member[field] ?? fallback;
-        const counter = nativeTagCounter(roots.tags.get(member.id), field);
+        const value = member[field] ?? fallback, record = roots.tags.get(member.id);
+        const counter = nativeTagCounter(record, field);
+        // why: a value copied with a repeated tag and never changed is nobody's edit, so it cannot compete with one
+        if (changed && counter === 0 && nativeTagCopied(record)) continue;
         if (counter > highest || highest === 0 && winner === fallback && value !== fallback) {
           winner = value;
           highest = counter;
@@ -216,7 +219,7 @@ function hydrateTagAlternatives(tag: DocumentTag, tags: NativeRoots["tags"]): vo
   else delete tag.unmergedEdits;
 }
 
-export function projectNativeTags(stored: DocumentShape["productionTags"], roots: NativeRoots, people: ReadonlySet<string>) {
+export function projectNativeTags(stored: DocumentShape["productionTags"], roots: Pick<NativeRoots, "people" | "tags" | "tagKeys" | "shots">, people: ReadonlySet<string>) {
   const tagsRemoved = hasRemoved(roots.tags) || stored.some(tag => tag && !tag.name);
   if (tagsRemoved) {
     stored = repairNames(stored.filter((tag): tag is DocumentTag => !!tag?.name), 80, (name, tag) => registryKey(tag.cat, name));
@@ -242,7 +245,7 @@ interface RegistryProjections {
   readonly shotLines?: (document: DocumentShape) => ReturnType<typeof nativeShotLinePlan>;
 }
 
-export function projectNativeRegistries(document: DocumentShape, roots: NativeRoots, rows: () => readonly RegistryCellRow[],
+export function projectNativeRegistries(document: DocumentShape, roots: Pick<NativeRoots, "people" | "tags" | "tagKeys" | "shots">, rows: () => readonly RegistryCellRow[],
   projections: RegistryProjections = {}) {
   const claims = projections.claims ?? nativeBrollClaims(roots.shots);
   const projectTags = projections.tags ?? ((stored, people) => projectNativeTags(stored, roots, people));

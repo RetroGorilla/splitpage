@@ -32,7 +32,7 @@ function setup(desktop = false, sharedMedia = standaloneMedia, links: unknown[] 
     changes: changes.changes,
     pickPicture: (rowId) => { picked.push(rowId); },
     render: { slotPictureHtml: () => "", badgeHtml: () => "" },
-    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Link" },
+    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, canFetchThumbnail: () => false, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Link" },
     sessionVideos: { has: () => false, url: () => null },
     sharedMedia,
     desktop: () => desktop
@@ -92,7 +92,7 @@ test("gallery overlay: dispose removes its listeners and its preference subscrip
 const YOUTUBE = "https://www.youtube.com/watch?v=aaaaaaaaaaa";
 const PICTURE: ImageRef = { sha256: "a".repeat(64), mime: "image/jpeg", width: 480, height: 270 };
 
-function retrySetup(fetchThumbnail: (href: string) => Promise<ImageRef | null>, row: Record<string, unknown> = { imageLinks: [{ href: YOUTUBE, poster: true }] }) {
+function retrySetup(fetchThumbnail: (href: string) => Promise<ImageRef | null>, row: Record<string, unknown> = { imageLinks: [{ href: YOUTUBE, poster: true }] }, canFetch = true) {
   document.body.innerHTML = MODAL;
   const doc = migrateRows({ title: "Gallery", rows: [{ id: "r1", visualText: "", audioText: "", ...row }] }, fakeMigration({ [PICTURE.sha256]: PICTURE }).ports);
   const notes = fakeNotices();
@@ -106,7 +106,7 @@ function retrySetup(fetchThumbnail: (href: string) => Promise<ImageRef | null>, 
     changes: fakePreferenceChanges().changes,
     pickPicture: () => {},
     render: { slotPictureHtml: () => "", badgeHtml: () => "" },
-    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => true, fetchThumbnail, hostLabel: () => "YouTube" },
+    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => true, canFetchThumbnail: () => canFetch, fetchThumbnail, hostLabel: () => "YouTube" },
     sessionVideos: { has: () => false, url: () => null },
     sharedMedia: standaloneMedia,
     desktop: () => false
@@ -219,7 +219,7 @@ function heldSetup(row: Record<string, unknown>) {
     changes: fakePreferenceChanges().changes,
     pickPicture: () => {},
     render: { slotPictureHtml: () => "", badgeHtml: () => "" },
-    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => true, fetchThumbnail: () => Promise.resolve(PICTURE), hostLabel: () => "YouTube" },
+    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => true, canFetchThumbnail: () => true, fetchThumbnail: () => Promise.resolve(PICTURE), hostLabel: () => "YouTube" },
     sessionVideos: { has: () => false, url: () => null },
     sharedMedia: standaloneMedia,
     desktop: () => false
@@ -258,6 +258,17 @@ test("gallery overlay: Retry thumbnail still says it could not get one when none
   owner.dispose();
 });
 
+test("gallery overlay: a Dropbox link offers Retry thumbnail only where one can be fetched, and never a player", () => {
+  const row = { imageLinks: [{ href: "https://www.dropbox.com/scl/fi/abcdefghij0123456789a/take.mp4?rlkey=klmnopqrst0123456789b", poster: true }] };
+  for (const canFetch of [true, false]) {
+    const { owner } = retrySetup(() => Promise.resolve(null), row, canFetch);
+    openGalleryOverlay("r1", 0, false);
+    assert.equal(!!document.querySelector('#gallery-modal [data-gact="retry-thumb"]'), canFetch);
+    assert.equal(document.querySelector('#gallery-modal [data-gact="play"]'), null);
+    closeGalleryOverlay();
+    owner.dispose();
+  }
+});
 
 test("gallery overlay: Retry thumbnail on a second link to the same video with a start time shares the first one's thumbnail", async () => {
   const timed = "https://youtu.be/aaaaaaaaaaa?t=90";
@@ -310,7 +321,7 @@ function mixedSetup() {
     changes: fakePreferenceChanges().changes,
     pickPicture: () => {},
     render: { slotPictureHtml: () => "", badgeHtml: () => "" },
-    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Vimeo" },
+    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, canFetchThumbnail: () => true, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Vimeo" },
     sessionVideos: { has: () => false, url: () => null },
     sharedMedia: standaloneMedia,
     desktop: () => false
@@ -408,7 +419,7 @@ function undoableSetup(videosOnly = false) {
     changes: fakePreferenceChanges().changes,
     pickPicture: () => {},
     render: { slotPictureHtml: () => "", badgeHtml: () => "" },
-    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Vimeo" },
+    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, canFetchThumbnail: () => true, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Vimeo" },
     sessionVideos: { has: () => false, url: () => null },
     sharedMedia: standaloneMedia,
     desktop: () => false

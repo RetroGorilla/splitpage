@@ -7,12 +7,12 @@ wait W.on()
 eval (function(){ W.place({anchor:{kind:'beat',rowId:'a',offset:4},head:{kind:'beat',rowId:'a',offset:1}}); return true; })()
 key ctrl KeyB
 expect F.state().rows[0].audioText === 'A<strong>lph</strong>a one.'
-expect composeKey('KeyZ') === false
+expect composeKey('KeyZ') === true
 expect F.state().rows[0].audioText === 'A<strong>lph</strong>a one.'
 expect U.sizes().undo === 1 && U.sizes().redo === 0
 key ctrl KeyZ
 expect F.state().rows[0].audioText === 'Alpha one.'
-expect composeKey('KeyY') === false
+expect composeKey('KeyY') === true
 expect F.state().rows[0].audioText === 'Alpha one.'
 expect U.sizes().undo === 0 && U.sizes().redo === 1
 key ctrl KeyY

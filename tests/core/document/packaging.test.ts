@@ -12,7 +12,7 @@ import { fakeMigration, jsonCopy, pngDataUrl } from "../migrate-ports.ts";
 import {
   addPairCommand, addThumbnailCommand, addTitleCommand, clearLayerCommand, editTitleCommand, moveThumbnailCommand,
   moveTitleCommand, removePairCommand, removeThumbnailCommand, removeTitleCommand, renameThumbnailCommand,
-  setFavouriteCommand, setLayerMarksCommand, setThumbnailNoteCommand, unclearLayerCommand
+  setFavouriteCommand, setLayerMarksCommand, setPairReadyCommand, setThumbnailNoteCommand, unclearLayerCommand
 } from "../../../src/application/commands/packaging.ts";
 import type { Command, DocumentView } from "../../../src/application/session/document-session.ts";
 import { harness, rawScript, runConfined } from "../../application/session-fakes.ts";
@@ -398,6 +398,35 @@ test("commands: titles are added, edited, reordered and removed; a blank or over
   applies(h, removeTitleCommand(two));
   applies(h, removeThumbnailCommand((packagingOf(h) as Packaging).thumbnails[0]?.id as string));
   assert.equal(packagingOf(h), undefined, "removing the last item removes the field");
+});
+
+test("commands: a pair is marked ready for approval and back, and ready is true or absent", () => {
+  const h = opened({ thumbnails: [thumb("k1")], titles: [{ id: "t1", text: "One" }], pairs: [{ id: "p1", thumb: "k1", title: "t1" }] });
+  applies(h, setPairReadyCommand("p1", true));
+  assert.deepEqual((packagingOf(h) as Packaging).pairs, [{ id: "p1", thumb: "k1", title: "t1", ready: true }]);
+  noop(h, setPairReadyCommand("p1", true));
+  noop(h, setPairReadyCommand("p9", true));
+  applies(h, setPairReadyCommand("p1", false));
+  assert.equal("ready" in ((packagingOf(h) as Packaging).pairs[0] as object), false);
+  noop(h, setPairReadyCommand("p1", false));
+  const odd = normalizePackaging({ thumbnails: [thumb("k1")], titles: [{ id: "t1", text: "One" }], pairs: [{ id: "p1", thumb: "k1", title: "t1", ready: "yes" }] });
+  assert.equal("ready" in ((odd as Packaging).pairs[0] as object), false);
+});
+
+test("merge: ready for approval follows the side that changed it", () => {
+  const value = (ready: boolean) => pack({ thumbnails: [thumb("k1")], titles: [{ id: "t1", text: "One" }],
+    pairs: [ready ? { id: "p1", thumb: "k1", title: "t1", ready: true } : { id: "p1", thumb: "k1", title: "t1" }] });
+  assert.equal((mergePackaging(value(false), value(true), value(false)) as Packaging).pairs[0]?.ready, true);
+  assert.equal((mergePackaging(value(false), value(false), value(true)) as Packaging).pairs[0]?.ready, true);
+  assert.equal((mergePackaging(value(true), value(false), value(true)) as Packaging).pairs[0]?.ready, undefined);
+  assert.equal((mergePackaging(undefined, value(true), value(false)) as Packaging).pairs[0]?.ready, undefined);
+  const copy = (id: string, ready: boolean) => pack({ thumbnails: [thumb("k1")], titles: [{ id: "t1", text: "One" }],
+    pairs: [ready ? { id, thumb: "k1", title: "t1", ready: true } : { id, thumb: "k1", title: "t1" }] });
+  const base = pack({ thumbnails: [thumb("k1")], titles: [{ id: "t1", text: "One" }] });
+  for (const [mine, theirs] of [[copy("p1", false), copy("p2", true)], [copy("p2", true), copy("p1", false)]]) {
+    const kept = mergePackaging(base, mine, theirs) as Packaging;
+    assert.deepEqual(kept.pairs.map((p) => [p.thumb, p.title, p.ready]), [["k1", "t1", true]], "a pair kept twice, ready on either copy, stays ready");
+  }
 });
 
 test("commands: a pair is removed by id", () => {

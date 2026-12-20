@@ -9,23 +9,23 @@ eval S.nativePeer.join('b','a',' ')
 wait S.read().app.rows.length===1 && agree()
 eval window.row=()=>S.read().app.rows[0];window.v=()=>document.querySelector('#rows .row[data-id="a"] .visual-cell .cell-editable');v().focus();getSelection().setBaseAndExtent(v().firstChild,0,v().lastChild,5);true
 key ctrl KeyB
-wait row().visualText==='<strong>Wide</strong><br><strong>Close</strong> view' && agree()
+wait row().visualText==='<strong>Wide<br>Close</strong> view' && agree()
 key ctrl KeyB
 wait row().visualText==='Wide<br>Close view' && agree()
 key ctrl KeyZ
-wait row().visualText==='<strong>Wide</strong><br><strong>Close</strong> view' && agree()
+wait row().visualText==='<strong>Wide<br>Close</strong> view' && agree()
 key ctrl KeyZ
 wait row().visualText==='Wide<br>Close view' && agree()
 click #btn-write
 wait W.on()
 eval W.place({anchor:{kind:'beat',rowId:'a',offset:22},head:{kind:'beat',rowId:'a',offset:12}});document.dispatchEvent(new Event('selectionchange'));true
 key ctrl KeyI
-wait row().audioText==='Alpha words <em>here</em> <em>Bravo</em> words.' && agree()
+wait row().audioText==='Alpha words <em>here Bravo</em> words.' && agree()
 expect W.selection().anchor.offset===22 && W.selection().head.offset===12
 key ctrl KeyI
 wait row().audioText==='Alpha words here Bravo words.' && agree()
 key ctrl KeyZ
-wait row().audioText==='Alpha words <em>here</em> <em>Bravo</em> words.' && agree()
+wait row().audioText==='Alpha words <em>here Bravo</em> words.' && agree()
 expect W.selection().anchor.offset===22 && W.selection().head.offset===12
 key ctrl KeyY
 wait row().audioText==='Alpha words here Bravo words.' && agree()

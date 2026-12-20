@@ -102,11 +102,18 @@ const RETIRED_REGISTRATIONS = [
 ];
 
 const RESOURCE_ROWS = {
+  nativeRecords: ["window click/C", "window paste/C", "window drop/C"],
+  nativeInput: [
+    "document visibilitychange/B", "window beforeunload/B", "window pagehide/B",
+    "window beforeinput/C", "window input/C", "window compositionstart/C", "window compositionupdate/C",
+    "window compositionend/C", "window copy/C", "window paste/C", "window cut/C", "window drop/C",
+    "window keydown/C", "window click/C", "window pointerdown/C", "window focusin/C", "window focusout/C"
+  ],
   appearance: ["window storage/B"],
   preferenceWatch: ["document splitpage:pref/B", "window storage/B"],
   shortcuts: ["window keydown/B"],
   topbar: [
-    "#btn-split click/B", "#btn-post click/B", "#btn-packaging click/B",
+    "#btn-split click/B", "#btn-flow-present click/B", "#btn-post click/B", "#btn-packaging click/B",
     "#btn-gear pointerenter/B", "#btn-gear focus/B", "#btn-gear pointerleave/B",
     "#btn-broll pointerenter/B", "#btn-broll focus/B", "#btn-broll pointerleave/B",
     "#btn-comments pointerenter/B", "#btn-comments focus/B", "#btn-comments pointerleave/B",
@@ -114,7 +121,7 @@ const RESOURCE_ROWS = {
   ],
   cellReach: ["#rows mousedown/B"],
   insertionCaret: ["#rows beforeinput/B"],
-  caretToolbar: ["#rows beforeinput/B", "#rows keydown/B", "#rows mousedown/B", "document selectionchange/B", "window scroll/C", "window resize/B"],
+  caretToolbar: ["window beforeinput/C", "#rows focusin/C", "#rows keydown/B", "#rows mousedown/B", "document selectionchange/B", "window scroll/C", "window resize/B"],
   titleUndo: [
     "#doc-title keydown/B", "#writer-title keydown/B", "#doc-title beforeinput/B", "#writer-title beforeinput/B",
     "#doc-title blur/B", "#writer-title blur/B"
@@ -122,12 +129,15 @@ const RESOURCE_ROWS = {
   tagOccurrence: ["document mousedown/C", "document click/B", "document selectionchange/B"],
   prompterFocus: ["document focusin/B"],
   prompterMicrophone: ["#pp-mic change/B"],
+  prompterControls: ["#pp-hide-controls click/B", "#pp-show-controls click/B"],
+  presentNav: ["#pp-scroll-mode click/B", "window pointermove/B", "div.flow-seg click/C"],
   sceneControls: ["document pointerdown/C", "document pointercancel/B", "window blur/B", "document click/B", "document dragstart/C", "document dragover/C", "document drop/C", "document dragend/C", "document keydown/B"],
   phoneBar: ["#phone-bar click/B"],
   commentBackdropFocus: ["#comment-modal mousedown/B"],
   sharedTestHook: ["document compositionstart/C", "document compositionend/C"],
   presentChoices: ["#btn-present-more click/B", "#btn-present-more keydown/B", "#present-menu-browser click/B", "#present-menu keydown/B", "#present-split focusout/B"],  writerZoom: ["#writer wheel/B"],
   sharedBanners: [
+    "#collab-access-refresh click/B",
     "#collab-access-dismiss click/B", "#collab-access-export click/B", "#collab-access-leave click/B",
     "#collab-size-dismiss click/B", "#collab-size-export click/B", "#collab-size-leave click/B",
     "#writer-collab-status click/B"

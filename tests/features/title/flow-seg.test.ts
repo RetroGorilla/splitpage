@@ -11,31 +11,53 @@ function setup() {
   let posts = 0;
   let counts = 0;
   const documentListeners = new Set<() => void>();
+  const present = fakePresenting();
   const before = h.entries.length;
   const mounted = mountFlowSeg(h.window, {
     workspace: ws.workspace,
     actions,
     postCount: () => { counts++; return posts; },
-    onDocumentChange: (listener) => { documentListeners.add(listener); return () => { documentListeners.delete(listener); }; }
+    onDocumentChange: (listener) => { documentListeners.add(listener); return () => { documentListeners.delete(listener); }; },
+    presenting: present.presenting
   });
   const pressed = (): string[] => ["btn-write", "btn-split", "btn-production", "btn-post", "btn-packaging"].filter((id) => h.el(id).getAttribute("aria-pressed") === "true");
   return {
-    h, ws, calls, mounted, pressed, before, documentListeners,
+    h, ws, calls, mounted, pressed, before, documentListeners, present,
     countCalls: (): number => counts,
     setPosts: (n: number): void => { posts = n; for (const listener of [...documentListeners]) listener(); }
+  };
+}
+
+function fakePresenting() {
+  let open = false;
+  let closes = 0;
+  const listeners = new Set<() => void>();
+  const set = (value: boolean): void => { open = value; for (const listener of [...listeners]) listener(); };
+  return {
+    presenting: {
+      isOpen: (): boolean => open,
+      onChange: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      close: (): void => { closes++; set(false); }
+    },
+    set,
+    closes: (): number => closes,
+    listeners
   };
 }
 
 const settle = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
 const quiet = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 450); });
 
-test("the production flow segment holds Write, Split, Production, Post and Packaging in order", () => {
+test("the production flow segment holds Write, Split, Production, Present, Post and Packaging in order", () => {
   const h = viewHarness();
   const seg = h.document.querySelector(".flow-seg");
   assert.ok(seg);
   assert.equal(seg.getAttribute("role"), "group");
   assert.equal(seg.getAttribute("aria-label"), "Production flow");
-  assert.deepEqual([...seg.querySelectorAll("button")].map((b) => b.id), ["btn-write", "btn-split", "btn-production", "btn-post", "btn-packaging"]);
+  assert.deepEqual([...seg.querySelectorAll("button")].map((b) => b.id), ["btn-write", "btn-split", "btn-production", "btn-flow-present", "btn-post", "btn-packaging"]);
+  assert.equal(h.el("btn-flow-present").querySelector("use")?.getAttribute("href"), "#i-prompter");
+  assert.ok(h.document.getElementById("i-prompter"), "the Present icon is in the sprite");
+  assert.equal(h.el("btn-flow-present").hasAttribute("aria-pressed"), false, "Present opens the teleprompter, it is not a step to stay on");
   assert.equal(h.el("btn-packaging").querySelector("use")?.getAttribute("href"), "#i-package");
   assert.ok(h.document.getElementById("i-package"), "the Packaging icon is in the sprite");
   assert.ok(h.el("btn-production").querySelector("#production-badge"));
@@ -61,6 +83,38 @@ test("the segment shows the current step and follows the workspace and the write
   assert.equal(s.h.document.body.getAttribute("data-flow-step"), "write");
   s.ws.setWriter(false);
   assert.deepEqual(s.pressed(), ["btn-post"]);
+});
+
+test("while presenting, Present is the current step and any other step leaves the teleprompter first", (t) => {
+  const s = setup();
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  s.present.set(true);
+  assert.deepEqual(s.pressed(), []);
+  assert.equal(s.h.el("btn-flow-present").getAttribute("aria-current"), "step");
+  assert.equal(s.h.el("btn-flow-present").hasAttribute("aria-pressed"), false);
+  s.h.fire(s.h.el("btn-flow-present"), "click");
+  assert.equal(s.present.closes(), 0, "Present while presenting stays");
+  assert.equal(s.calls.length, 0, "Present while presenting does not open it again and reset the reading place");
+  s.h.fire(s.h.el("btn-split"), "click");
+  assert.equal(s.present.closes(), 1);
+  assert.deepEqual(s.calls.filter((call) => call.id !== "present"), [], "Split was already the workspace, so only the teleprompter closes");
+  assert.deepEqual(s.pressed(), ["btn-split"]);
+  assert.equal(s.h.el("btn-flow-present").hasAttribute("aria-current"), false);
+  s.present.set(true);
+  s.h.fire(s.h.el("btn-production"), "click");
+  assert.equal(s.present.closes(), 2);
+  assert.deepEqual(s.calls.filter((call) => call.id !== "present"), [{ id: "workspace-production", source: "button" }]);
+  s.present.set(true);
+  s.h.fire(s.h.el("btn-write"), "click");
+  assert.equal(s.present.closes(), 3, "Write's own button handler runs after the teleprompter closes");
+});
+
+test("the segment stops hearing the teleprompter when it is disposed", () => {
+  const s = setup();
+  assert.equal(s.present.listeners.size, 1);
+  s.mounted.dispose();
+  assert.equal(s.present.listeners.size, 0);
+  s.h.window.close();
 });
 
 test("Production and Post run their actions from the button, and the step already showing does nothing", (t) => {
@@ -95,6 +149,18 @@ test("Packaging runs its action from the button, shows as the current step and g
   ]);
   s.h.fire(s.h.el("btn-packaging"), "click");
   assert.equal(s.calls.length, 1, "the step already showing does nothing");
+});
+
+test("Present runs the present action from any step, and never shows as the current step", (t) => {
+  const s = setup();
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  s.h.fire(s.h.el("btn-flow-present"), "click");
+  s.ws.workspace.set("post");
+  s.h.fire(s.h.el("btn-flow-present"), "click");
+  s.ws.setWriter(true);
+  s.h.fire(s.h.el("btn-flow-present"), "click");
+  assert.deepEqual(s.calls, [{ id: "present", source: "button" }, { id: "present", source: "button" }, { id: "present", source: "button" }]);
+  assert.equal(s.h.el("btn-flow-present").hasAttribute("aria-pressed"), false);
 });
 
 test("from the writer every step but Write runs its action, Production included", (t) => {
@@ -219,7 +285,7 @@ test("the pill glides when the step changes and snaps without a transition when 
   const { actions } = fakeActions();
   const widths: Record<string, number> = { "btn-write": 60, "btn-split": 50, "btn-production": 90, "btn-post": 55 };
   layOut(h, widths);
-  const mounted = mountFlowSeg(h.window, { workspace: ws.workspace, actions, postCount: () => 0, onDocumentChange: () => () => {} });
+  const mounted = mountFlowSeg(h.window, { workspace: ws.workspace, actions, postCount: () => 0, onDocumentChange: () => () => {}, presenting: fakePresenting().presenting });
   t.after(() => { mounted.dispose(); h.window.close(); });
   const pill = h.document.querySelector<HTMLElement>(".flow-seg-pill");
   assert.ok(pill);
@@ -274,6 +340,34 @@ test("each step change glides the entering view in from the side its step sits o
     assert.equal(run.options.fill, undefined, "no fill, so nothing holds a transform once the glide ends");
     assert.equal(run.keyframes.at(-1)?.opacity, 1);
   }
+});
+
+test("leaving Present glides the next step in from Present's side, once its ground lifts, and lights no other step", async (t) => {
+  const s = setup();
+  const motion = fakeAnimations(s.h.window);
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  stageHosts(s.h);
+  s.h.el("btn-production").addEventListener("click", () => { s.ws.workspace.set("production"); });
+  s.h.el("btn-post").addEventListener("click", () => { s.ws.workspace.set("post"); });
+  for (const [id, shift] of [["btn-production", "translate3d(-16px, 0, 0)"], ["btn-post", "translate3d(16px, 0, 0)"]] as const) {
+    s.present.set(true);
+    motion.clear();
+    const lit: string[][] = [];
+    const stop = s.present.presenting.onChange(() => { lit.push(s.pressed()); });
+    s.h.fire(s.h.el(id), "click");
+    stop();
+    await settle();
+    assert.deepEqual(lit, [[id]], "the step behind Present stays unlit while Present closes");
+    assert.deepEqual(s.pressed(), [id]);
+    const run = motion.live().find((entry) => entry.target.classList.contains("sheet-split"));
+    assert.equal(run?.keyframes[0]?.transform, shift);
+    assert.deepEqual(run?.options, { duration: 320, easing: "cubic-bezier(0.16, 1, 0.3, 1)", delay: 80, fill: "backwards" });
+  }
+  s.present.set(true);
+  motion.clear();
+  s.h.fire(s.h.el("btn-write"), "click");
+  await settle();
+  assert.deepEqual(s.pressed(), ["btn-post"], "a step that refuses to open gives the mark back to the current one");
 });
 
 test("rapid switches settle as one glide, and a new switch cancels the glide still running", async (t) => {
@@ -337,7 +431,7 @@ test("dispose removes the pill, disconnects its observer and drops a step change
   t.after(() => { h.window.close(); });
   const ws = fakeWorkspace();
   const { actions } = fakeActions();
-  const mounted = mountFlowSeg(h.window, { workspace: ws.workspace, actions, postCount: () => 0, onDocumentChange: () => () => {} });
+  const mounted = mountFlowSeg(h.window, { workspace: ws.workspace, actions, postCount: () => 0, onDocumentChange: () => () => {}, presenting: fakePresenting().presenting });
   stageHosts(h);
   ws.workspace.set("production");
   mounted.dispose();

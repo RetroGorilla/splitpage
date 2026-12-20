@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BROLL_PROPS_MAX } from "../../../src/core/document/broll.ts";
+import { tagPlaceName } from "../../../src/core/document/tags.ts";
 import { STATE_FIELDS } from "../../../src/core/document/fields.ts";
 import {
   LIST_MERGERS, mergeBrollProps, mergeBrollShots, mergePeople, mergeProductionTags, personIdRemap, personSurvives, repointOwners
@@ -365,4 +366,17 @@ test("ids and names like Object.prototype members merge like any other (#278)", 
       [shot(id, { notes: "mine", props: [hat] })], id + ": a prop theirs removed stays removed");
   }
   assert.equal(Object.prototype.hasOwnProperty.call(Object.prototype, "notes"), false);
+});
+
+test("production tags: one place given its own item on both sides keeps each side's change to the item it came from (#2277)", () => {
+  const fx = (id: string, name: string, extra?: TagInput) => tag(id, name, { cat: "vfx", notes: "was", path: "old.mov", ...extra });
+  const prior = tagPlaceName("vfx", "zoom", "copy"), own = tagPlaceName("vfx", prior, "A", prior);
+  const base = [fx("t_old", "zoom", { notes: "another item", path: "" }), fx("t_b", prior)];
+  const mine = [...base, fx("t_m", own, { notes: "mine", status: "have" })], theirs = [...base, fx("t_t", own, { owner: "p1", path: "new.mov" })];
+  for (const [left, right] of [[mine, theirs], [theirs, mine]] as const) {
+    const merged = mergeProductionTags(base, left, right, () => true);
+    assert.equal(merged.length, 3);
+    const { owner, notes, status, path, unmergedEdits } = merged.find(entry => entry.name === own) ?? {};
+    assert.deepEqual({ owner, notes, status, path, unmergedEdits }, { owner: "p1", notes: "mine", status: "have", path: "new.mov", unmergedEdits: undefined });
+  }
 });

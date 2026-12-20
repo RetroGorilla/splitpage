@@ -1,13 +1,29 @@
 import * as Y from "yjs";
+import { NATIVE_JOIN_FORMAT } from "./roots.ts";
 import { nativeWellFormed } from "./values.ts";
 
 export interface NativeJoinValue {
   readonly into: string;
   readonly glue: string;
   readonly occurrence?: string;
+  readonly inline?: true;
+  readonly suppressed?: true;
+  readonly tailOf?: string;
+  readonly afterBeat?: string;
 }
 
 export const NATIVE_JOIN = "joined";
+export const SPLIT_FROM = "splitFrom";
+export const SPLIT_SOURCE = "splitSource";
+export function rememberSplitSources(tail: Y.Map<unknown> | Map<string, unknown>, parent: Y.Map<unknown> | undefined,
+  sources: readonly (string | undefined)[]): void {
+  // why: the earlier tail can be moved or deleted while a later split still separates the original members.
+  const inherited: unknown = parent?.get(SPLIT_SOURCE);
+  const ids = new Set(sources.filter(id => typeof id === "string"));
+  if (Array.isArray(inherited)) for (const id of inherited) if (typeof id === "string") ids.add(id);
+  if (ids.size) tail.set(SPLIT_SOURCE, [...ids]);
+}
+
 const NARRATION_SEPARATOR = "narrationSeparator";
 const VISUAL_SEPARATOR = "visualSeparator";
 
@@ -21,9 +37,15 @@ export function nativeJoinOf(record: unknown): NativeJoinValue | null {
   if (!stored || typeof stored !== "object") return null;
   const value = stored as Readonly<Record<string, unknown>>;
   if (!nativeWellFormed(value.into) || !nativeWellFormed(value.glue)) return null;
-  return nativeWellFormed(value.occurrence) && value.occurrence
-    ? { into: value.into, glue: value.glue, occurrence: value.occurrence }
-    : { into: value.into, glue: value.glue };
+  const join = { into: value.into, glue: value.glue };
+  if (!nativeWellFormed(value.occurrence) || !value.occurrence) return join;
+  const identified = { ...join, occurrence: value.occurrence };
+  if (!(record instanceof Y.Map) || (value.inline !== true && !value.tailOf) ||
+      record.doc?.getMap("meta").get("format") !== NATIVE_JOIN_FORMAT) return identified;
+  if (nativeWellFormed(value.tailOf) && value.tailOf) return { ...identified, tailOf: value.tailOf };
+  if (value.inline !== true) return identified;
+  return { ...identified, inline: true, ...(nativeWellFormed(value.afterBeat) && { afterBeat: value.afterBeat }),
+    ...(value.suppressed === true && { suppressed: true as const }) };
 }
 
 function occurrence(join: NativeJoinValue): string {
@@ -45,6 +67,11 @@ export function nativeSeparatorRetained(record: Y.Map<unknown>, join: NativeJoin
 }
 
 export function nativeSeparatorOf(record: Y.Map<unknown>, join: NativeJoinValue, visual: boolean): string {
+  if (!visual && join.inline) return "";
+  return storedNativeSeparator(record, join, visual);
+}
+
+export function storedNativeSeparator(record: Y.Map<unknown>, join: NativeJoinValue, visual: boolean): string {
   const field = visual ? VISUAL_SEPARATOR : NARRATION_SEPARATOR, id = occurrence(join);
   const current: unknown = record.get(field + ":" + id);
   if (nativeWellFormed(current)) return current;

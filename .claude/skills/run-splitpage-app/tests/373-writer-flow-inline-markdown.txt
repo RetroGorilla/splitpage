@@ -6,11 +6,11 @@ click #btn-write
 wait W.on()
 eval at('a',0)
 press **bold*
-expect F.state().rows[0].audioText === '**bold*'
+wait F.state().rows[0].audioText === '**bold*'
 press *
 expect F.state().rows[0].audioText === '<strong>bold</strong>'
 press x
-expect F.state().rows[0].audioText === '<strong>bold</strong>x'
+wait F.state().rows[0].audioText === '<strong>bold</strong>x'
 key ctrl KeyZ
 expect F.state().rows[0].audioText === '<strong>bold</strong>'
 key ctrl KeyZ
@@ -25,17 +25,17 @@ key ctrl KeyZ
 expect F.state().rows[1].audioText === '*italic*'
 eval W.place({anchor:bp('c',0),head:bp('c',7)})
 press ~~strike~
-expect F.state().rows[2].audioText === '~~strike~'
+wait F.state().rows[2].audioText === '~~strike~'
 press ~
 expect F.state().rows[2].audioText === '<s>strike</s>'
 key ctrl KeyZ
 expect F.state().rows[2].audioText === '~~strike~~'
 eval at('d',0)
 press * spaced*
-expect F.state().rows[3].audioText === '* spaced*'
+wait F.state().rows[3].audioText === '* spaced*'
 eval at('e',0)
 press *spaced *
-expect F.state().rows[4].audioText === '*spaced *'
+wait F.state().rows[4].audioText === '*spaced *'
 eval at('f',0)
 press **word
 key ctrl KeyU

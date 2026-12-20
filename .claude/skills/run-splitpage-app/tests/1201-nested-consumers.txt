@@ -4,7 +4,7 @@ wait F.state().title === 'Nested consumers'
 eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
 jsclick #production-modes [data-group="cat"]
 wait document.querySelectorAll('#production-list .tag-entity').length === 4
-expect Array.from(document.querySelectorAll('#production-list .tag-entity-name')).map(function(e){return e.textContent;}).sort().join('|') === 'Rain|Rig|Rig sound|Umbrella'
+expect Array.from(document.querySelectorAll('#production-list .tag-entity-name')).map(function(e){return e.textContent;}).sort().join('|') === 'Rig|Umbrella|rain on umbrella|the rig'
 jsclick #btn-gear
 wait document.querySelectorAll('#gear-list .tag-entity').length === 1
 expect document.querySelector('#gear-list .tag-entity-name').textContent === 'Rig'
@@ -16,5 +16,5 @@ jsclick #btn-file
 jsclick #file-menu [data-file-action="export-pdf"]
 wait P.pages.length > 0
 eval (function(){window.d=new DOMParser().parseFromString(P.pages[P.pages.length-1].html,'text/html');return true;})()
-expect d.querySelector('#production-breakdown').textContent.includes('Rain') && d.querySelector('#production-breakdown').textContent.includes('Umbrella') && d.querySelector('#production-breakdown').textContent.includes('Rig')
+expect d.querySelector('#production-breakdown').textContent.includes('rain on umbrella') && d.querySelector('#production-breakdown').textContent.includes('Umbrella') && d.querySelector('#production-breakdown').textContent.includes('the rig')
 expect Array.from(d.querySelectorAll('.script-table .tag')).some(function(e){return e.textContent === 'umbrella' && e.style.color === 'rgb(118, 74, 162)';})

@@ -80,7 +80,7 @@ test("Split key and Undo wiring changes require classification against native in
     ["module", "call"], ["module", "call"], ["module", "call"], ["afterUndoApplied", "call"],
     ["mountCompositionFeature", "call"], ["mountCompositionFeature", "call"],
     ["insertIntoScriptCellNow", "call"], ["insertIntoScriptCellNow", "call"], ["insertIntoScriptCellNow", "call"],
-    ["announceAttached", "call"], ["announceAttached", "binding"], ["announceAttached", "reference"], ["announceAttached", "reference"],
+    ["announceAttached", "call"],
     ["onRootKeydown", "binding"], ["onRootKeydown", "reference"], ["onRootKeydown", "reference"]
   ]);
 });

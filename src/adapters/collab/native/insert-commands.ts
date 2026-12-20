@@ -4,10 +4,13 @@ import { cellLength } from "../../../core/text/runs.ts";
 import { nativeGalleryEncoder } from "./gallery-items.ts";
 import { nativeBeatEntries } from "./convert.ts";
 import { NATIVE_BROLL_SOURCE } from "./broll-claims.ts";
+import { hasInlineJoins, writeBeatStart } from "./joined-text.ts";
+import { SPLIT_FROM, rememberSplitSources } from "./join-separators.ts";
+import { VISUAL_PREFIX, visualPrefixOf } from "./visual-prefix.ts";
 import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import type { NativeSavedBeat } from "./pending-edits.ts";
-import { isValidNativeRank, nativeRankBetween, NativeRankError } from "./rank.ts";
+import { isValidNativeRank, nativeEndBound, nativeRankBetween, NativeRankError } from "./rank.ts";
 import type { NativeRankedBlock } from "./reader.ts";
 import { copyRecordValue } from "./record-values.ts";
 import { transactPreparedNativeCommand } from "./script.ts";
@@ -72,23 +75,27 @@ function gap(order: readonly NativeRankedBlock[], saved: InsertPlan): string {
 }
 
 function insertBeat(script: NativeScript, plan: Pick<InsertPlan, "id" | "audio" | "picture" | "entries">,
-  placement: () => { rank: string; writes?: ReadonlyMap<Y.Map<unknown>, string> } | null,
+  placement: (blank?: string) => AdjacentPlacement | null,
   stamp?: NonNullable<ReturnType<typeof encodeNativeEditStamp>>): NativePutBackOutcome {
   const { doc, roots, reader } = script;
   const created = mintNativeId(doc, "r"), key = "b:" + created;
   if (created === plan.id || roots.beats.has(created) || roots.visuals.has(created) || roots.segments.has(key) ||
     roots.order.toArray().includes(key) || reader.hasBeatMarker(created)) return refused("taken");
   let place: ReturnType<typeof placement>;
-  try { place = placement(); }
+  try { place = placement(plan.audio.length ? undefined : created); }
   catch (error) { if (error instanceof NativeRankError) return refused("stored"); throw error; }
   if (!place) return refused("stored");
   for (const [record, rank] of place.writes ?? []) record.set("rank", rank);
-  const segment = new Y.Map<unknown>(), record = new Y.Map<unknown>(), audio = new Y.Text(), visual = new Y.Text();
-  roots.segments.set(key, segment);
-  segment.set("head", { b: created });
-  segment.set("text", audio);
-  writeNativeRuns(doc, audio, 0, plan.audio, null);
-  roots.order.push([key]);
+  const record = new Y.Map<unknown>(), visual = new Y.Text();
+  if (place.writeBlank) place.writeBlank(record);
+  else {
+    const segment = new Y.Map<unknown>(), audio = new Y.Text();
+    roots.segments.set(key, segment);
+    segment.set("head", { b: created });
+    segment.set("text", audio);
+    writeNativeRuns(doc, audio, writeBeatStart(audio, 0, created), plan.audio, null);
+    roots.order.push([key]);
+  }
   roots.beats.set(created, record);
   record.set("rank", place.rank);
   for (const [field, value] of plan.entries) record.set(field, value);
@@ -102,16 +109,122 @@ function blankBeat(audio: InsertPlan["audio"] = [], paragraphStart?: true) {
   return { id: null, audio, picture: [], entries: nativeBeatEntries({ status: "todo", lengthSeconds: normalizeBeatLength(undefined), paragraphStart }) };
 }
 
-export function nativeAdjacentPlacement(script: NativeScript, order: readonly NativeRankedBlock[], at: number) {
+// why: a moved beat can still appear at its Visual cut. Make room before the cut or the blank
+// will appear below the entire remainder instead of between the two visible rows.
+function beforeMovedCut(script: NativeScript, oldOrder: readonly NativeRankedBlock[], gap: number) {
+  const left = oldOrder[gap - 1], right = oldOrder[gap];
+  if (!left?.rank || left.kind !== "beat" || right?.kind !== "beat" || right.head !== right.id ||
+      left.rank >= right.rank) return null;
+  const { roots, reader } = script;
+  for (let i = gap + 1; i < oldOrder.length; i++) {
+    const part = oldOrder[i];
+    if (!part || part.head !== right.id) break;
+    if (part.rank !== left.rank) continue;
+    const record = roots.beats.get(part.id), prefix = visualPrefixOf(record?.get(VISUAL_PREFIX));
+    if (!record || record.get("rank") !== left.rank || prefix?.kind !== "cut" || prefix.owner !== right.id) continue;
+    let upper = right.rank;
+    for (const { rank } of oldOrder) if (rank > left.rank && rank < upper) upper = rank;
+    const rank = nativeRankBetween(left.rank, upper), after = nativeRankBetween(rank, upper);
+    const overrides = new Map([["b:" + part.id, after]]);
+    const preview = reader.previewMoveOrder(overrides);
+    if (preview.some((block, j) => block.id !== oldOrder[j]?.id || block.kind !== oldOrder[j]?.kind)) return null;
+    return { rank, after, overrides, writes: new Map([[record, after]]) };
+  }
+  return null;
+}
+
+interface AdjacentPlacement {
+  readonly rank: string;
+  readonly writeBlank?: (record: Y.Map<unknown>) => void;
+  readonly after?: string;
+  readonly writes?: ReadonlyMap<Y.Map<unknown>, string>;
+  readonly overrides?: ReadonlyMap<string, string>;
+}
+
+// why: a joined row's last member can sort below the next visible row. Rewriting those ranks can defeat
+// a peer's simultaneous move. A tied marker must preserve both the visible order and every text owner.
+function tiedBlank(script: NativeScript, left: NativeRankedBlock, right: NativeRankedBlock, id: string): AdjacentPlacement | null {
+  if (left.kind !== "beat" || right.kind !== "beat" || right.head !== right.id || !hasInlineJoins(script.doc)) return null;
+  const { roots, reader } = script;
+  const source = roots.beats.get(right.id);
+  const split = left.rank > right.rank && left.head && left.head !== left.id && source?.get(SPLIT_FROM) === left.head;
+  for (const neighbour of [right, left]) {
+    let { rank } = neighbour;
+    if (!isValidNativeRank(rank)) continue;
+    const fields = new Map<string, unknown>(), parent = roots.beats.get(neighbour.id);
+    const prefix = visualPrefixOf(parent?.get(VISUAL_PREFIX));
+    // why: a peer can move the remainder above the split. The blank must then follow the last joined
+    // member too, even if its marker can only be placed on the other side of the gap.
+    if (neighbour === right) rememberSplitSources(fields, parent, split ? [left.id] : []);
+    else if (prefix?.kind === "start") fields.set(SPLIT_FROM, neighbour.id);
+    let place = reader.blankPlacement(right.id, { id, fields }, rank, neighbour.id, neighbour === right ? "before" : "after");
+    // why: a rejoined Visual can store its parts in reverse order. Its matching cut can still mark the visible gap.
+    if (!place && neighbour === left && !split && prefix?.kind === "part" && prefix.root === left.head && prefix.owner === right.id) {
+      const tail = reader.rowMembers(right.id).at(-1);
+      const cut = tail && visualPrefixOf(roots.beats.get(tail.id)?.get(VISUAL_PREFIX));
+      if (tail && cut?.kind === "cut" && cut.root === prefix.root && cut.owner === prefix.owner && cut.last === prefix.last) {
+        place = reader.blankPlacement(right.id, { id, fields }, rank, tail.id, "before");
+      }
+    }
+    if (!place && neighbour === left && split && isValidNativeRank(right.rank)) {
+      rank = right.rank;
+      fields.set(SPLIT_FROM, left.head);
+      rememberSplitSources(fields, source, [left.id]);
+      place = reader.blankPlacement(right.id, { id, fields }, rank, left.id, "after");
+    }
+    if (!place) continue;
+    const { at, segment } = place, text = roots.segments.get(segment)?.get("text");
+    if (!(text instanceof Y.Text)) return null;
+    const index = at === null ? roots.order.toArray().indexOf(segment) : -1;
+    if (at === null && index < 0) return null;
+    return { rank, writeBlank(record) {
+      for (const [field, value] of fields) record.set(field, value);
+      if (at !== null) {
+        text.insertEmbed(at, { b: id }, {});
+        writeBeatStart(text, at + 1, id);
+        return;
+      }
+      const key = "b:" + id, block = new Y.Map<unknown>(), audio = new Y.Text();
+      roots.segments.set(key, block);
+      block.set("head", { b: id });
+      block.set("text", audio);
+      writeBeatStart(audio, 0, id);
+      roots.order.insert(index, [key]);
+    } };
+  }
+  return null;
+}
+
+export function nativeAdjacentPlacement(script: NativeScript, order: readonly NativeRankedBlock[], at: number, blank?: string): AdjacentPlacement | null {
+  const plan = adjacentRanks(script, order, at, blank), left = order[at - 1], right = order[at];
+  if (!blank || !plan || plan.writeBlank || left?.kind !== "beat" || right?.kind !== "beat" || right.head !== right.id ||
+      !hasInlineJoins(script.doc) || !order.some((entry, i) => entry.rank < (order[i - 1]?.rank ?? ""))) return plan;
+  // why: preserving the old order alone can still insert the new row above a displaced cut.
+  if (script.reader.acceptsBlankBefore(right.id, blank, plan.rank, plan.overrides)) return plan;
+  const tied = tiedBlank(script, left, right, blank);
+  if (tied) return tied;
+  const next = order[at + 1];
+  if (!next || next.head !== right.id || next.rank <= right.rank || !right.rank || next.bound === "") return null;
+  const rank = nativeRankBetween(right.rank, next.rank);
+  return script.reader.acceptsBlankBefore(right.id, blank, rank) ? { rank } : null;
+}
+
+function adjacentRanks(script: NativeScript, order: readonly NativeRankedBlock[], at: number, blank?: string): AdjacentPlacement | null {
   const left = order[at - 1], right = order[at];
   if (left?.bound === "" || right?.bound === "") return null;
+  if (!right && left?.rank) return { rank: nativeRankBetween(nativeEndBound(order), null) };
+  if (blank && left && right && left.rank > right.rank) return tiedBlank(script, left, right, blank);
   if (left?.rank !== "" && right?.rank !== "" && left?.rank !== right?.rank) {
+    const cut = hasInlineJoins(script.doc) && beforeMovedCut(script, order, at);
+    if (cut) return cut;
     return { rank: nativeRankBetween(left?.rank ?? null, right?.rank ?? null) };
   }
   const lower = left?.rank || null;
   let end = at;
   while (end < order.length && order[end]?.rank === (lower ?? "")) end++;
-  const upper = order[end]?.rank ?? null, rank = nativeRankBetween(lower, upper);
+  const upper = order[end]?.rank ?? null;
+  if (blank && left && right && lower && upper && upper < lower) return tiedBlank(script, left, right, blank);
+  const rank = nativeRankBetween(lower, upper);
   const writes = new Map<Y.Map<unknown>, string>(), overrides = new Map<string, string>();
   function assign(block: NativeRankedBlock, value: string): boolean {
     const record = (block.kind === "beat" ? script.roots.beats : script.roots.headings).get(block.id);
@@ -132,7 +245,9 @@ export function nativeAdjacentPlacement(script: NativeScript, order: readonly Na
     cursor = nativeRankBetween(cursor, upper);
     if (!assign(block, cursor)) return null;
   }
-  if (script.reader.previewMoveOrder(overrides).some((block, index) => block.id !== order[index]?.id || block.kind !== order[index]?.kind)) return null;
+  if (script.reader.previewMoveOrder(overrides).some((block, index) => block.id !== order[index]?.id || block.kind !== order[index]?.kind)) {
+    return blank && left && right ? tiedBlank(script, left, right, blank) : null;
+  }
   return { rank, writes, overrides };
 }
 
@@ -160,7 +275,7 @@ function adjacent(script: NativeScript, beat: string, side: "above" | "below", v
       })) return () => ({ rank });
     }
   }
-  return () => nativeAdjacentPlacement(script, order, at);
+  return (blank?: string) => nativeAdjacentPlacement(script, order, at, visual ? undefined : blank);
 }
 
 function joinMember(item: NativeDeltaItem) {

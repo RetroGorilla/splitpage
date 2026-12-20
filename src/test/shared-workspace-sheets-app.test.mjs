@@ -128,6 +128,17 @@ test("a B-roll sheet note the shared session refused stays unsaved through leavi
   assert.equal(note(currentDocument()), "Refused note");
 });
 
+test("the Overview reads a shared script's items and B-roll shots", { timeout: 20000 }, async t => {
+  standalone();
+  await enter(t);
+  openWorkspace("production", "overview");
+  assert.ok(sharedSession());
+  assert.equal(need("#workspace .ov-head h2").textContent, "2 things still to prep");
+  assert.equal(need('#workspace [data-ov-row="prop"] .ov-track').getAttribute("aria-label"), "2 needed");
+  assert.equal(need('#workspace [data-ov-row="broll"] .ov-track').getAttribute("aria-label"), "2 to film");
+  assert.deepEqual([...document.querySelectorAll('#workspace [data-ov-row="broll"] [data-ov-open]')].map(chip => chip.getAttribute("data-ov-open")), ["b1", "b2"]);
+});
+
 for (const way of ["transition", "source"]) {
   test(`opening another file with the same shot through the ${way} delivers the focused B-roll note to the shared session first`, { timeout: 20000 }, async t => {
     standalone();
@@ -166,6 +177,12 @@ const kept = [
     arrange: () => { openWorkspace("production", "people"); click('#workspace [data-add="start"]'); type("#workspace .sheet-person-name", "Sam"); },
     held: () => find("#workspace .sheet-person-name")?.value === "Sam",
     reset: () => find("#workspace [data-add-form]") === null
+  },
+  {
+    name: "the Overview crew field",
+    arrange: () => { openWorkspace("production", "overview"); click('#workspace [data-ov-crew="start"]'); type("#workspace [data-ov-crew-form] .sheet-person-name", "Sam"); },
+    held: () => find("#workspace [data-ov-crew-form] .sheet-person-name")?.value === "Sam",
+    reset: () => find("#workspace [data-ov-crew-form]") === null
   },
   {
     name: "the Packing add form",

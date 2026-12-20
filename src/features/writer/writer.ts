@@ -305,6 +305,8 @@ export function writerUndoStep(dir: string) {
     }
     const top = (lastUndoEntry as WriterFeaturePorts["undo"]["last"])();
     if (top && top.n > writerUndoMark) return false;
+    // why: closing would turn the open visual's typed label into a marker, which is a new edit and not an undo
+    if (flowWriter?.holdsPlainLabel?.()) return true;
     const mark = writerUndoMark;
     closeWriter();
     reopenOnRedo = { top: (lastUndoEntry as WriterFeaturePorts["undo"]["last"])(), mark: mark, lifetime: (undoLifetime as WriterFeaturePorts["undo"]["lifetime"])(), serial: (undoSerial as WriterFeaturePorts["undo"]["serial"])() };
@@ -313,7 +315,7 @@ export function writerUndoStep(dir: string) {
   const pending = reopenOnRedo;
   reopenOnRedo = null;
   if (!pending || dir !== "redo") return false;
-  if ((undoLifetime as WriterFeaturePorts["undo"]["lifetime"])() !== pending.lifetime || (lastUndoEntry as WriterFeaturePorts["undo"]["last"])() !== pending.top || (undoSerial as WriterFeaturePorts["undo"]["serial"])() !== pending.serial) return false;
+  if ((undoLifetime as WriterFeaturePorts["undo"]["lifetime"])() !== pending.lifetime || (lastUndoEntry as WriterFeaturePorts["undo"]["last"])()?.n !== pending.top?.n || (undoSerial as WriterFeaturePorts["undo"]["serial"])() !== pending.serial) return false;
   openWriter(pending.mark);
   return true;
 }

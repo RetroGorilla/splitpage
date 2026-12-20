@@ -6,7 +6,7 @@ import type { RowDrag } from "../../application/editing/row-drag.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { IdSource } from "../../core/document/ports.ts";
 import { addSceneCommand, moveSceneCommand, removeSceneCommand, renameSceneCommand } from "../../application/commands/scenes.ts";
-import { moveBeatCommand } from "../../application/commands/rows.ts";
+import { moveBeatCommand, moveBeatsCommand } from "../../application/commands/rows.ts";
 import { sceneBeforeBeat, sceneFirstBeatId, sceneForBeat, sceneGroups } from "../../core/document/scenes.ts";
 import { cssAttr } from "../common/dom.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
@@ -17,7 +17,7 @@ export interface SceneControlsPorts {
   readonly edits: Pick<DocumentEdits, "allowed" | "run">;
   readonly scenes: SceneView;
   readonly focus: Pick<FocusMemory<Element>, "focusedRow">;
-  readonly drag: Pick<RowDrag, "dragging" | "end">;
+  readonly drag: Pick<RowDrag, "dragging" | "end"> & Partial<Pick<RowDrag, "draggingIds">>;
   readonly ids: Pick<IdSource, "id">;
   readonly notices: Pick<NoticePort, "show">;
   readonly scroll: (x: number, y: number) => void;
@@ -359,7 +359,9 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     const target = dropTarget(event as unknown as DragEvent), beat = ports.drag.dragging();
     if (!(beat && (event.target as Element | null)?.closest?.(".section-header")) || !target || !ports.edits.allowed()) return;
     event.preventDefault(); event.stopImmediatePropagation();
-    ports.edits.run(moveBeatCommand(beat, target.firstBeatId, false, target.id));
+    const beats = ports.drag.draggingIds?.() ?? [];
+    if (beats.length > 1) ports.edits.run(moveBeatsCommand(beats, target.firstBeatId, false, target.id));
+    else ports.edits.run(moveBeatCommand(beat, target.firstBeatId, false, target.id));
     ports.drag.end(); finishDrag();
   }, true);
   life.listen(doc, "dragend", finishDrag, true);

@@ -25,11 +25,11 @@
     position: relative; z-index: 1;
   }
   .flow-seg .btn.flow-step:hover { color: var(--text); background: var(--hover); }
-  .flow-seg .btn.flow-step[aria-pressed="true"] {
+  .flow-seg .btn.flow-step:is([aria-pressed="true"], [aria-current="step"]) {
     background: var(--surface); color: var(--text); font-weight: 600;
     box-shadow: 0 1px 2px var(--switch-shadow);
   }
-  .flow-seg.has-pill .btn.flow-step[aria-pressed="true"] { background: transparent; box-shadow: none; }
+  .flow-seg.has-pill .btn.flow-step:is([aria-pressed="true"], [aria-current="step"]) { background: transparent; box-shadow: none; }
   .flow-seg .btn.flow-step:active { transform: none; }
   .flow-seg .btn.flow-step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
   .flow-seg .btn-label { display: inline; }

@@ -21,6 +21,17 @@ export function createSharedBanners(window: Window, ports: SharedBannersPorts): 
   const accessBanner = byId("collab-access-banner");
   const sizeBanner = byId("collab-size-banner");
   const writerStatus = byId("writer-collab-status");
+  let refreshButton: HTMLButtonElement | undefined;
+  if (!ports.isDesktop && accessBanner) {
+    refreshButton = document.createElement("button");
+    refreshButton.type = "button";
+    refreshButton.className = "btn";
+    refreshButton.id = "collab-access-refresh";
+    refreshButton.textContent = "Refresh";
+    refreshButton.hidden = true;
+    byId("collab-access-export")?.before(refreshButton);
+    life.listen(refreshButton, "click", ports.reload);
+  }
   let passwordButton: HTMLButtonElement | undefined;
   let retryButton: HTMLButtonElement | undefined;
   if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && ports.reenterPassword && accessBanner) {
@@ -115,12 +126,17 @@ export function createSharedBanners(window: Window, ports: SharedBannersPorts): 
 
   function showAccess({ refusal, passwordRecoveryCheck, connectionProblem }: CollaborationSnapshot, reveal: boolean): void {
     if (!accessBanner) return;
+    const needsRefresh = !ports.isDesktop && refusal === "unsupported-version" && !passwordRecoveryCheck;
+    if (refreshButton) refreshButton.hidden = !needsRefresh;
     if (connectionProblem && !refusal) {
       setText("collab-access-title", "Offline · local work kept");
       setText("collab-access-text", connectionProblem);
     } else if (passwordRecoveryCheck) {
       setText("collab-access-title", "Offline · local work kept");
       setText("collab-access-text", passwordRecoveryCheck === "checking" ? "Checking access…" : PASSWORD_RECOVERY_UNREACHABLE);
+    } else if (needsRefresh) {
+      setText("collab-access-title", "Splitpage was updated");
+      setText("collab-access-text", "Refresh to continue syncing. Your copy on this device is still readable.");
     } else if (refusal) {
       setText("collab-access-title", "Access removed · local work kept");
       setText("collab-access-text", typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && refusal === "password-changed"
@@ -238,6 +254,7 @@ export function createSharedBanners(window: Window, ports: SharedBannersPorts): 
   if (sizeDismiss) life.listen(sizeDismiss, "click", () => { hideBanner(sizeBanner); });
 
   life.release(() => {
+    refreshButton?.remove();
     passwordButton?.remove();
     retryButton?.remove();
     hideBanner(accessBanner);

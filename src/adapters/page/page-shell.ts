@@ -1,7 +1,24 @@
 let PAGE_SHELL: string;
+let appScript: ChildNode[] = [];
+
+const CLOSE_SCRIPT = "<" + "/script>";
+const STATE_TAG = '<script id="state-data" type="application/json">';
+const APP_TAG = '<script id="app-logic">';
 
 export function capturePageShell(): void {
-  PAGE_SHELL = "<!doctype html>" + document.documentElement.outerHTML;
+  const state = document.getElementById("state-data");
+  const app = document.getElementById("app-logic");
+  const seed = state ? Array.from(state.childNodes) : [];
+  appScript = app ? Array.from(app.childNodes) : [];
+  // why: The running page already holds the program text, and publishing always supplies fresh document data.
+  state?.replaceChildren();
+  app?.replaceChildren();
+  try {
+    PAGE_SHELL = "<!doctype html>" + document.documentElement.outerHTML;
+  } finally {
+    app?.replaceChildren(...appScript);
+    state?.replaceChildren(...seed);
+  }
 }
 
 export function defaultState() {
@@ -13,14 +30,15 @@ export function defaultState() {
 }
 
 export function buildPublishHtml(stateJson: unknown) {
-  const CLOSE_SCRIPT = "<" + "/script>";
-  const openTag = '<script id="state-data" type="application/json">';
-  const start = PAGE_SHELL.indexOf(openTag);
+  const start = PAGE_SHELL.indexOf(STATE_TAG + CLOSE_SCRIPT);
   if (start === -1) throw new Error("state-data anchor missing from the page shell");
-  const openEnd = start + openTag.length;
-  const close = PAGE_SHELL.indexOf(CLOSE_SCRIPT, openEnd);
-  if (close === -1) throw new Error("state-data closing tag missing from the page shell");
+  const openEnd = start + STATE_TAG.length;
+  const appStart = PAGE_SHELL.indexOf(APP_TAG + CLOSE_SCRIPT, openEnd);
+  if (appStart === -1) throw new Error("app-logic anchor missing from the page shell");
+  const appEnd = appStart + APP_TAG.length;
   const safeJson = String(stateJson).replace(/</g, "\\u003c");
-  return PAGE_SHELL.slice(0, openEnd) + "\n" + safeJson + "\n" + PAGE_SHELL.slice(close);
+  const program = appScript.map(node => node.textContent).join("");
+  return PAGE_SHELL.slice(0, openEnd) + "\n" + safeJson + "\n" +
+    PAGE_SHELL.slice(openEnd, appEnd) + program + PAGE_SHELL.slice(appEnd);
 }
 

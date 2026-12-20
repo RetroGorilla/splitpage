@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

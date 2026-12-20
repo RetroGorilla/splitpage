@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { menuItem } from "./_row-menu.mjs";
 import { adoptReplacement, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
@@ -308,7 +309,7 @@ for (const view of ["Split", "Writer"]) {
 }
 
 function removeButton(id) {
-  return document.querySelector(`#rows .row[data-id="${id}"] [data-action="delete-row"]`);
+  return menuItem(id, "delete-row");
 }
 
 test("Split: pending typing and a held insertion keep Remove on the armed beat", async t => {

@@ -1,0 +1,108 @@
+# Present's controls hidden and shown again: H, the bar's Hide controls
+# button, the corner's Show controls button and Esc; the script taking the
+# whole window with the reading line still at its middle and the same word on
+# it; and Follow My Voice hiding them when it starts, a restart of the
+# recognizer leaving controls you brought back alone, and stopping it bringing
+# them back. The recognizer and microphone are replaced as in suite 83.
+open
+viewport 1366 680
+goto /index.html
+wait document.querySelectorAll('#rows .row').length > 0
+jsclick #btn-present
+wait !document.getElementById('prompter').hidden
+sleep 300
+eval window.__hc = { p: function () { return document.getElementById('prompter'); }, hidden: function () { return document.getElementById('prompter').classList.contains('pp-controls-hidden'); }, show: function () { return document.getElementById('pp-show-controls'); }, vp: function () { return document.querySelector('.prompter-viewport').getBoundingClientRect(); }, guideOk: function () { var s = document.getElementById('prompter-scroll'), g = document.querySelector('.prompter-guide').getBoundingClientRect(), y = g.top + g.height / 2, v = this.vp(); return Math.abs(y - (v.top + v.height / 2)) < 1 && Math.abs(y - (s.getBoundingClientRect().top + s.clientHeight / 2)) < 1; } }, true
+
+# --- the compact bar: one row, labels kept for screen readers -----------------
+expect document.querySelector('.prompter-bar').getBoundingClientRect().height <= 56
+expect document.querySelector('#pp-mirror .pp-btn-label').textContent == Mirror
+expect document.querySelector('#pp-mirror .pp-btn-label').getBoundingClientRect().width <= 1
+
+# --- H hides; the script takes the window ------------------------------------
+eval document.getElementById('prompter-scroll').scrollTop = 120, true
+eval window.__top = document.getElementById('prompter-scroll').scrollTop, true
+key KeyH
+sleep 200
+expect __hc.hidden()
+expect getComputedStyle(document.querySelector('.prompter-foot')).display == none
+eval window.navBottom=document.querySelector('.topbar-row').getBoundingClientRect().bottom
+expect Math.abs(__hc.vp().top-navBottom)<1 && Math.abs(__hc.vp().bottom-window.innerHeight)<1
+expect __hc.guideOk()
+expect document.getElementById('prompter-scroll').scrollTop === window.__top
+expect !__hc.show().hidden
+expect document.elementFromPoint(__hc.show().getBoundingClientRect().left + 18, __hc.show().getBoundingClientRect().top + 18) === __hc.show() || __hc.show().contains(document.elementFromPoint(__hc.show().getBoundingClientRect().left + 18, __hc.show().getBoundingClientRect().top + 18))
+expect document.activeElement === __hc.show()
+shot 291-hidden
+
+# --- Space and the arrows still work while hidden -----------------------------
+key ArrowUp
+expect document.getElementById('pp-speed-value').textContent == 1.1×
+
+# --- Esc shows them before it closes -------------------------------------------
+key Escape
+sleep 200
+expect !__hc.hidden()
+expect !__hc.p().hidden
+expect __hc.show().hidden
+expect __hc.guideOk()
+expect document.activeElement === document.getElementById('pp-play')
+
+# --- the bar's button and the corner's button ---------------------------------
+click #pp-hide-controls
+sleep 200
+expect __hc.hidden()
+click #pp-show-controls
+sleep 200
+expect !__hc.hidden()
+
+# --- Follow My Voice hides them when it starts and brings them back on stop ----
+eval (function(){ window.__Rec = window.SpeechRecognition || window.webkitSpeechRecognition; return !!window.__Rec; })()
+expect !!window.__Rec
+eval (function(){ var P = window.__Rec.prototype; P.start = function () { var self = this; window.__rec = self; setTimeout(function () { if (self.onstart) self.onstart(); }, 0); }; P.stop = function () {}; P.abort = function () {}; return true; })()
+eval (function(){ navigator.mediaDevices.getUserMedia = function () { var track = { kind: 'audio', label: 'Fake microphone', stop: function () {} }; return Promise.resolve({ getAudioTracks: function () { return [track]; }, getTracks: function () { return [track]; } }); }; return true; })()
+wait document.getElementById('pp-voice').disabled === false
+jsclick #pp-voice
+wait document.getElementById('pp-voice').classList.contains('is-active')
+wait __hc.hidden()
+expect getComputedStyle(document.getElementById('pp-voice-state')).visibility == visible
+expect document.getElementById('pp-voice-status').textContent.indexOf('Listening') === 0
+shot 291-voice-hidden
+
+# a recognizer restart does not hide controls brought back by hand
+key KeyH
+sleep 100
+expect !__hc.hidden()
+eval (function(){ window.__rec.onend(); return true; })()
+sleep 600
+expect document.getElementById('pp-voice').classList.contains('is-active')
+expect !__hc.hidden()
+
+# stopping brings back controls that voice hid
+jsclick #pp-voice
+wait !document.getElementById('pp-voice').classList.contains('is-active')
+jsclick #pp-voice
+wait document.getElementById('pp-voice').classList.contains('is-active')
+wait __hc.hidden()
+jsclick #pp-voice
+wait !document.getElementById('pp-voice').classList.contains('is-active')
+expect !__hc.hidden()
+
+# hidden by hand stays hidden when voice stops
+key KeyH
+sleep 100
+jsclick #pp-voice
+wait document.getElementById('pp-voice').classList.contains('is-active')
+jsclick #pp-voice
+wait !document.getElementById('pp-voice').classList.contains('is-active')
+expect __hc.hidden()
+
+# --- closing and reopening starts with the controls shown ---------------------
+key Escape
+sleep 100
+key Escape
+wait __hc.p().hidden
+jsclick #btn-present
+wait !document.getElementById('prompter').hidden
+expect !__hc.hidden()
+expect __hc.show().hidden
+quit

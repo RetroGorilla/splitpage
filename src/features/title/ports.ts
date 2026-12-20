@@ -42,6 +42,8 @@ export interface SaveStatusListeners {
 }
 
 export interface SharedBannersPorts {
+  readonly isDesktop: boolean;
+  readonly reload: () => void;
   readonly collaboration: Pick<CollaborationReads, "snapshot">;
   readonly exportCopy: () => void;
   readonly leave: () => void;

@@ -160,7 +160,8 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     notice: message => { ports.notice(message, "warn"); },
     undo: dir => { if (isCurrent()) ports.undo.step(dir); },
     breakTyping,
-    paste: (cell, data) => {
+    ...(ports.visualClipboard ? { copy: ports.visualClipboard.copy } : {}),
+    paste: (cell, data, first) => {
       const selection = cellSelection(cell);
       if (!selection) return false;
       const holder = document.createElement("div");
@@ -174,19 +175,22 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       const html = holder.innerHTML;
       const pasted = clipboardContent(html ? ports.decode(html) : [], endsInBlock, plain, spaces);
       if (!cellLength(pasted.cell)) return false;
-      const named = ports.visualPasteTags?.(pasted.cell) ?? pasted.cell;
-      const piece = inheritOpenedTags(cell, selection, named);
       const old = ports.decode(ports.storedHtml(cell.innerHTML));
+      const rest = deleteRange(old, selection.from, selection.to);
+      const checked = ports.visualClipboard?.comments(html, pasted.cell, first ? null : cell.dataset.id ?? null, rest);
+      const runs = checked?.runs ?? pasted.cell;
+      const named = ports.visualPasteTags?.(runs) ?? runs;
+      const piece = inheritOpenedTags(cell, selection, named);
       const line = piece === pasted.cell && !html && data.getData("text/plain") === "\n" ? breakLine(old, selection.from, selection.to) : null;
-      const placed = !line && lines && pasted.text === null ? insertOnOwnLines(deleteRange(old, selection.from, selection.to), selection.from, piece, lines) : null;
-      const next = line ?? placed ?? insertCell(deleteRange(old, selection.from, selection.to), selection.from, piece);
+      const placed = !line && lines && pasted.text === null ? insertOnOwnLines(rest, selection.from, piece, lines) : null;
+      const next = line ?? placed ?? insertCell(rest, selection.from, piece);
       const restore = ports.visualBeforeWrite?.(cell);
       cell.innerHTML = toHtml(next.cell);
       ensureTrailingCaretSpot(cell);
       const at = line?.pos ?? placed?.end ?? selection.from + cellLength(named);
       setCellSelection(cell, at, at);
       restore?.({ from: at, to: at });
-      return true;
+      return checked?.consume ?? true;
     }
   });
 
@@ -301,13 +305,14 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       visuals: () => findVisuals,
       setVisuals: value => { findVisuals = value; },
       search: (needle, matchCase) => isCurrent() ? searchFlow(ports.doc(), needle, matchCase, findVisuals, ports.flow) : { matches: [], inTags: 0 },
-      reveal: match => {
+      reveal: (match, scroll = true) => {
         if (!isCurrent()) return null;
         if (match.kind === "visual") {
           writer.openVisual(match.rowId, visualMatchHighlight(ports.doc(), match, ports.flow));
           return null;
         }
         const range = surface.domRange(match.range);
+        if (!scroll) return range;
         const node = range?.startContainer;
         (node?.nodeType === 3 ? node.parentElement : node as HTMLElement | undefined)?.scrollIntoView({ block: "center" });
         return range;
@@ -346,9 +351,12 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     isCurrent,
     finish: () => { visual?.close(false); return isCurrent() ? surface.finish() : null; },
     repaint: restore => { if (isCurrent()) { surface.repaint(restore); visual?.refresh(restore); } },
+    canKeepShownBeat: (rowId, el, row) => isCurrent() && surface.canKeepShownBeat(rowId, el, row),
+    markShownBeat: (rowId, el, row) => { if (isCurrent()) surface.markShownBeat(rowId, el, row); },
     placeVisualAside: () => { if (isCurrent()) visual?.refresh(); },
     caret,
     format,
+    inputTarget: surface.inputTarget,
     formatAtCaret: surface.format,
     takeTypingMarks: surface.takeTypingMarks,
     holdEmptyHeading: surface.holdEmptyHeading,

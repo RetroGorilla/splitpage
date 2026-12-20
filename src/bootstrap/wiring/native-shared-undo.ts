@@ -7,6 +7,7 @@ import type { SharedDocumentSession } from "../../application/session/shared-ses
 import { timingMarks } from "../../../shared/timing-marks.ts";
 import { stopNativeCaretWait, waitForNativeCaret } from "./native-switch-caret.ts";
 import { documentReader } from "./ports/document.ts";
+import { undoOwner } from "./undo.ts";
 import type { SharedUndoRoute } from "./undo.ts";
 
 export interface NativeUndoInput {
@@ -16,7 +17,8 @@ export interface NativeUndoInput {
 }
 
 export interface NativeUndoRoutePorts {
-  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "endTypingGroup" | "latestUndoEntry">;
+  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "endTypingGroup" | "latestUndoEntry"> & Partial<Pick<ReturnType<typeof openNativeSession>, "undoMarks">>;
+  readonly standalone?: boolean;
   readonly admission: Pick<SharedDocumentSession, "admit">;
   readonly input: () => NativeUndoInput | null;
   readonly publish: () => void;
@@ -33,8 +35,9 @@ declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 
 const NOTHING: SharedUndoOutcome = Object.freeze({ ok: false, empty: true });
 
-export function nativeUndoRoute({ native, admission, input, publish, warn }: NativeUndoRoutePorts): SharedUndoRoute {
+export function nativeUndoRoute({ native, standalone, admission, input, publish, warn }: NativeUndoRoutePorts): SharedUndoRoute {
   function press(direction: UndoDirection): NativePress {
+    if (standalone && undoOwner().isHeld()) return { outcome: NOTHING };
     const refused = admission.admit();
     if (refused?.kind === "failed") throw refused.error;
     if (refused) return { outcome: { ok: false, reason: refused.reason } };
@@ -42,6 +45,7 @@ export function nativeUndoRoute({ native, admission, input, publish, warn }: Nat
     if (unsent) return { outcome: { ok: false, reason: unsent } };
     const result = native.commands[direction]();
     if (result.kind === "refused") return { outcome: { ok: false, reason: result.reason } };
+    if (result.kind === "skipped") return { outcome: { ok: false, skipped: true, reason: result.reason } };
     if (result.kind === "unchanged") {
       const nothing = result.spent ? { ok: true, effective: false, label: direction, selection: null, reason: "used-up" } as const : NOTHING;
       return result.narrationPlacementLost ? { outcome: nothing, narrationPlacementLost: true } : { outcome: nothing };
@@ -53,17 +57,33 @@ export function nativeUndoRoute({ native, admission, input, publish, warn }: Nat
     if (result.selection) return { outcome, selection: result.selection };
     return result.narrationPlacementLost ? { outcome, narrationPlacementLost: true } : { outcome };
   }
+  function breakGroup(): void {
+    const typing = input();
+    if (typing) typing.endGroup();
+    else native.endTypingGroup();
+  }
+  function latest(): number | null {
+    input()?.beforePress();
+    return native.latestUndoEntry();
+  }
+  function entry(n: number | null) { return n === null ? null : { n }; }
+  const marks = standalone ? native.undoMarks : undefined;
   return Object.freeze({
+    ...(marks && { writerMarks: Object.freeze({
+      ready: () => !input()?.beforePress(),
+      last: () => entry(latest()),
+      nextRedo: () => entry(marks.nextRedo()),
+      lifetime: marks.lifetime,
+      serial: () => { input()?.beforePress(); return marks.mark(); },
+      mark: () => {
+        input()?.beforePress();
+        breakGroup();
+        return marks.mark();
+      }
+    }) }),
     actions: Object.freeze({ undo: () => press("undo").outcome, redo: () => press("redo").outcome }),
-    breakGroup: () => {
-      const typing = input();
-      if (typing) typing.endGroup();
-      else native.endTypingGroup();
-    },
-    latest: () => {
-      input()?.beforePress();
-      return native.latestUndoEntry();
-    },
+    breakGroup,
+    latest,
     replay: (direction: UndoDirection) => {
       if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:start");
       let notice: string | null;

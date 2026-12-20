@@ -128,3 +128,19 @@ test("an image in a comment reads as [image] in the plain-text body", () => {
   assert.equal(commentBodyText(entry), "before\n[image]\nafter");
   assert.equal(commentBodyText({ body: "plain", pieces: [{ text: "plain" }] }), "plain");
 });
+
+test("the breakdown has one row for each beat's effect, named by its words, and saved Markdown keeps one row per item", () => {
+  const label = (name, words) => `<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="${name}">${words}</span>`;
+  const doc = exportDocumentOf(migrateRows({ schema: 2, title: "Places",
+    rows: [["r1", "zoom", "zoom in"], ["r2", "zoom", "zoom out"], ["r3", "rapi ~abcdefgh1", "rapid flips"]]
+      .map(([id, name, words]) => ({ id, audioText: "", visualText: label(name, words) })),
+    productionTags: [
+      { id: "t_z", cat: "vfx", name: "zoom", status: "have" },
+      { id: "t_r", cat: "vfx", name: "rapi ~abcdefgh1", unmergedEdits: [{ field: "notes", value: "Other notes" }] },
+      { id: "t_l", cat: "vfx", name: "LUT grade" }
+    ] }));
+  assert.deepEqual(breakdownTable(doc).rows.map(row => row.cells[1]), ["zoom in", "zoom out", "rapid flips", "LUT grade"]);
+  assert.equal(JSON.stringify([breakdownTable(doc).rows, commentEntries(doc)]).includes("abcdefgh1"), false);
+  assert.equal(breakdownRows(doc, true).length, 3);
+  assert.equal(JSON.stringify(breakdownRows(doc, true).map(row => row.name)).includes("abcdefgh1"), false);
+});

@@ -1,12 +1,12 @@
 open
 viewport 1440 900
 wait document.querySelectorAll('#rows .row').length > 0
-eval window.F = window.__splitpageFormats; window.openScript = (title, notes) => F.openFile(new File([JSON.stringify({schema: 2, docId: 'd0123456789abcdef0123456789abcdef', title, rows: [{id: 'r1', visualText: '<span class="broll-key" data-broll-id="shot1" contenteditable="false">B-roll:</span> The pier', audioText: ''}], brollShots: [{id: 'shot1', name: 'The pier', notes}]})], title + '.splitpage')); openScript('Outgoing', 'Outgoing original')
+eval window.F = window.__splitpageFormats; window.trackOutgoing = () => { window.stopTracking?.(); window.outgoing=F.state(); window.stopTracking=F.onChange(()=>{const doc=F.state(); if(doc.title===outgoing.title) window.outgoing=doc;}); }; window.openScript = (title, notes) => F.openFile(new File([JSON.stringify({schema: 2, docId: 'd0123456789abcdef0123456789abcdef', title, rows: [{id: 'r1', visualText: '<span class="broll-key" data-broll-id="shot1" contenteditable="false">B-roll:</span> The pier', audioText: ''}], brollShots: [{id: 'shot1', name: 'The pier', location:title==='Incoming'?'Market':'', notes}]})], title + '.splitpage')); openScript('Outgoing', 'Outgoing original')
 wait F.state().title === 'Outgoing'
 click #btn-production
 click #workspace .sheet-tab[data-view-id="broll"]
 wait !!document.querySelector('#workspace .broll-sheet-notes-input')
-eval window.outgoing = F.state(); true
+eval trackOutgoing(); true
 click #workspace .broll-sheet-notes-input
 key ctrl KeyA
 type Outgoing edited
@@ -27,11 +27,11 @@ expect F.state().brollShots[0].notes === 'Incoming original'
 expect outgoing.brollShots[0].notes === 'Outgoing edited'
 
 click #workspace [data-group-by="location"]
-eval window.outgoing = F.state(); true
+eval trackOutgoing(); true
 click #workspace .broll-sheet-notes-input
 key ctrl KeyA
 type Long lens
-eval window.noteBox = document.activeElement; outgoing.brollShots[0].location = 'Market'; document.querySelector('#workspace .broll-sheet-filmed').click(); true
+eval window.noteBox = document.activeElement; document.querySelector('#workspace .broll-sheet-filmed').click(); true
 expect !noteBox.isConnected
 expect document.activeElement.closest('tr.srow')?.getAttribute('data-group') === 'l:market'
 expect document.activeElement.value === 'Long lens'
@@ -57,7 +57,7 @@ expect document.querySelector('#workspace .broll-sheet-add-input')?.value === ''
 
 click #workspace .broll-sheet-c-desc
 wait !!document.querySelector('#workspace .broll-insp-notes')
-eval window.outgoing = F.state(); true
+eval trackOutgoing(); true
 click #workspace .broll-insp-notes
 key ctrl KeyA
 type Inspector edit
@@ -81,7 +81,7 @@ jsclick #btn-broll
 wait !document.getElementById('broll-panel').hidden
 click #broll-list .broll-row-main[data-id="shot1"]
 wait !!document.querySelector('#broll-list .broll-notes-input')
-eval window.outgoing = F.state(); true
+eval trackOutgoing(); true
 click #broll-list .broll-notes-input
 key ctrl KeyA
 type Previous panel note

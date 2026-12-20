@@ -1,16 +1,17 @@
 import * as Y from "yjs";
+import { FLOW_REFUSALS, SCENE_NAME_MAX } from "../../../core/flow/flow.ts";
 import { isTypedCuePrefix } from "../../../core/text/cues.ts";
-import { firstReplacementMarks, replacementInsert } from "../../../core/text/edits.ts";
+import { firstReplacementMarks, replacementInsert, sliceCell } from "../../../core/text/edits.ts";
 import { CUE_LINE_RE, cellLength, isCueRun, OBJ, projection } from "../../../core/text/runs.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
 import { copyNativeCompoundInput, copyNativeDenseList } from "./compound-input.ts";
-import { nativeCellView, nativeLeftAt, nativeStoredOffset, nativeTextAllowed, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import { nativeCellView, nativeLeftAt, nativeShownSpan, nativeStoredOffset, nativeTextAllowed, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem, NativeLeft, NativePreparedRun } from "./inline.ts";
 import { nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
 import type { NativeJoinValue } from "./join-separators.ts";
-import { nativeSegmentSpans } from "./reader.ts";
+import type { nativeSegmentSpans } from "./reader.ts";
 import { throwNativeFailures, transactPreparedNativeCommand } from "./script.ts";
-import type { NativeScript } from "./script.ts";
+import type { NativeEditingScript } from "./script.ts";
 import { decodeNativeValue, encodeNativeValue, nativeWellFormed, plainRecordArgument, recordBag, sameNativeValue } from "./values.ts";
 
 export interface NativeTextTarget {
@@ -73,7 +74,7 @@ export interface NativeRangeData {
   readonly seen: ReadonlyMap<number, number>;
 }
 
-export type NativeRefusal = "missing" | "range" | "text" | "busy" | "closed" | "full";
+export type NativeRefusal = "missing" | "range" | "text" | "busy" | "closed" | "full" | typeof FLOW_REFUSALS.sceneName;
 
 export type NativeAnchoring =
   | { readonly kind: "anchored"; readonly range: NativeTextRange }
@@ -90,6 +91,8 @@ export type NativeTitleOutcome =
   | { readonly kind: "refused"; readonly reason: NativeRefusal };
 
 interface LiveCell {
+  readonly prefixLead?: string;
+  readonly prefixBase?: NativeDeltaItem;
   readonly text: Y.Text;
   readonly start: number;
   readonly end: number;
@@ -104,6 +107,8 @@ const UNCHANGED = Object.freeze({ kind: "unchanged" } as const);
 export type NativeTextPlacement = readonly [number | null, number | null, cue?: true];
 
 export interface NativeLivePiece {
+  readonly prefixLead?: string;
+  readonly prefixBase?: NativeDeltaItem;
   readonly text: Y.Text;
   readonly start: number;
   readonly items: readonly NativeDeltaItem[];
@@ -113,13 +118,13 @@ export interface NativeLivePiece {
 
 export interface NativeLiveRange extends NativeLivePiece { readonly pieces: readonly NativeLivePiece[] }
 
-export function nativeAvailability(script: NativeScript): "busy" | "closed" | null {
+export function nativeAvailability(script: NativeEditingScript): "busy" | "closed" | null {
   if (script.busy()) return "busy";
   throwNativeFailures(script);
   return script.closed() || script.reader.isClosed() ? "closed" : null;
 }
 
-export function nativeWriteAvailability(script: NativeScript): "busy" | "closed" | "full" | null {
+export function nativeWriteAvailability(script: NativeEditingScript): "busy" | "closed" | "full" | null {
   return nativeAvailability(script) ?? script.sizeRefusal?.() ?? null;
 }
 
@@ -127,7 +132,7 @@ function isPlainCell(cell: NativeTextTarget["cell"]): boolean {
   return cell === "name" || cell === "title";
 }
 
-function liveCells(script: NativeScript, target: NativeTextTarget, segments: ParsedTextSegments = new Map()): LiveCell[] {
+function liveCells(script: NativeEditingScript, target: NativeTextTarget, segments: ParsedTextSegments = new Map()): LiveCell[] {
   if (target.cell === "title") {
     if (target.beat !== "") return [];
     const title = script.roots.meta.get("title");
@@ -135,6 +140,7 @@ function liveCells(script: NativeScript, target: NativeTextTarget, segments: Par
     const value = title.toString();
     return value.length === title.length ? [{ text: title, start: 0, end: title.length, items: [{ insert: value }] }] : [];
   }
+  if ("strandCells" in script) return script.strandCells(target.beat, target.cell);
   if (target.cell === "name") {
     const cell = script.roots.names.get(target.beat);
     if (!(cell instanceof Y.Text) || !script.reader.headingBoundary(target.beat, false)) return [];
@@ -150,7 +156,7 @@ function liveCells(script: NativeScript, target: NativeTextTarget, segments: Par
   for (const place of places) {
     let segment = segments.get(place.segment);
     if (!segment) {
-      const record = script.roots.segments.get(place.segment), text = record?.get("text"), spans = nativeSegmentSpans(record);
+      const record = script.roots.segments.get(place.segment), text = record?.get("text"), spans = script.reader.liveSegmentSpans(record);
       if (!(text instanceof Y.Text) || !spans) return [];
       segment = { text, spans };
       segments.set(place.segment, segment);
@@ -158,12 +164,13 @@ function liveCells(script: NativeScript, target: NativeTextTarget, segments: Par
     const span = segment.spans[place.span];
     if (!span) return [];
     if (span.start === span.end && place !== own) continue;
-    cells.push({ text: segment.text, start: span.start, end: span.end, items: span.items });
+    cells.push({ text: segment.text, start: span.start, end: span.end, items: span.items,
+      ...(span.prefixLead && { prefixLead: span.prefixLead }), ...(span.prefixBase && { prefixBase: span.prefixBase }) });
   }
   return cells;
 }
 
-export function nativeBeatCells(script: NativeScript, beat: string, visual: boolean): readonly LiveCell[] {
+export function nativeBeatCells(script: NativeEditingScript, beat: string, visual: boolean): readonly LiveCell[] {
   return liveCells(script, { beat, cell: visual ? "visual" : "narration" });
 }
 
@@ -193,7 +200,7 @@ function shownPosition(cells: readonly LiveCell[], offset: number, name: boolean
   return null;
 }
 
-export function nativeFlowPieces(script: NativeScript, row: string, name: boolean, from: number, to: number, visual = false): NativeLivePiece[] | null {
+export function nativeFlowPieces(script: NativeEditingScript, row: string, name: boolean, from: number, to: number, visual = false): NativeLivePiece[] | null {
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to < from) return null;
   const at = (offset: number, right = false) => name ? { beat: row, offset }
     : script.reader.projectedCaret(row, offset, visual, right);
@@ -206,12 +213,19 @@ export function nativeFlowPieces(script: NativeScript, row: string, name: boolea
   const pieces: NativeLivePiece[] = [];
   for (const [index, id] of order.slice(start, end + 1).entries()) {
     const cells = liveCells(script, { beat: id, cell: name ? "name" : visual ? "visual" : "narration" });
-    const first = shownPosition(cells, index === 0 ? firstPoint.offset : 0, name);
+    let first = shownPosition(cells, index === 0 ? firstPoint.offset : 0, name);
     const length = index === end - start ? lastPoint.offset : cells.reduce((sum, cell) => sum + nativeCellView(cell.items).length, 0);
-    const last = shownPosition(cells, length, name);
+    let last = shownPosition(cells, length, name);
+    if (first?.cell.prefixLead && first.offset === first.view?.length && from === to) {
+      const next = cells[first.part + 1];
+      if (next) {
+        const view = nativeCellView(next.items);
+        first = last = { ...first, cell: next, part: first.part + 1, index: next.start + nativeStoredOffset(view, 0), view, offset: 0 };
+      }
+    }
     if (!first || !last) return null;
     const selected = livePieces(cells, first.part, last.part, first.index, last.index);
-    pieces.push(...(visual ? selected.flatMap(visibleVisualPieces) : selected));
+    pieces.push(...(visual || selected.some(piece => piece.items.some(item => item.beatStart)) ? selected.flatMap(visiblePieces) : selected));
   }
   return pieces;
 }
@@ -219,11 +233,12 @@ export function nativeFlowPieces(script: NativeScript, row: string, name: boolea
 function livePieces(cells: readonly LiveCell[], first: number, last: number, from: number, to: number): NativeLivePiece[] {
   return cells.slice(first, last + 1).map((cell, index) => ({
     text: cell.text, start: cell.start, items: cell.items,
+    ...(cell.prefixLead && { prefixLead: cell.prefixLead }), ...(cell.prefixBase && { prefixBase: cell.prefixBase }),
     from: index === 0 ? from : cell.start, until: index === last - first ? to : cell.end
   }));
 }
 
-function visibleVisualPieces(piece: NativeLivePiece): NativeLivePiece[] {
+function visiblePieces(piece: NativeLivePiece): NativeLivePiece[] {
   const folded = nativeCellView(piece.items).foldedUnits;
   if (!folded) return [piece];
   const split: NativeLivePiece[] = [];
@@ -246,7 +261,7 @@ function splitsPair(text: string, at: number): boolean {
   return at > 0 && at < text.length && /[\ud800-\udbff]/.test(text.charAt(at - 1)) && /[\udc00-\udfff]/.test(text.charAt(at));
 }
 
-export function anchorNativeText(script: NativeScript, target: NativeTextTarget, from: number, to = from,
+export function anchorNativeText(script: NativeEditingScript, target: NativeTextTarget, from: number, to = from,
   purpose?: "buffered-typing", views?: Map<readonly NativeDeltaItem[], NativeCellView>): NativeAnchoring {
   const unavailable = nativeAvailability(script);
   if (unavailable) return { kind: "refused", reason: unavailable };
@@ -258,7 +273,8 @@ export function anchorNativeText(script: NativeScript, target: NativeTextTarget,
   const plain = isPlainCell(checked.cell);
   const first = shownPosition(cells, from, plain, views), last = from === to ? first : shownPosition(cells, to, plain, views);
   if (!first || !last) return { kind: "refused", reason: "range" };
-  const anchor = undoEndpoint(checked, first.text, first.index, 0);
+  const atEnd = !plain && "strandCells" in script && from === to && first.part === cells.length - 1 && first.index === first.cell.end;
+  const anchor = undoEndpoint(checked, first.text, first.index, atEnd ? -1 : 0);
   const head = from === to ? anchor : undoEndpoint(checked, last.text, last.index, -1);
   const coords = { target: checked, from: anchor.position, to: head.position };
   // why: edit commands still need to know whether original text survived a stale range
@@ -278,7 +294,7 @@ export function anchorNativeText(script: NativeScript, target: NativeTextTarget,
   return { kind: "anchored", range };
 }
 
-export function captureNativeCommentRanges(script: NativeScript, row: string, visual: boolean, from: number, to: number): readonly NativeTextRange[] | null {
+export function captureNativeCommentRanges(script: NativeEditingScript, row: string, visual: boolean, from: number, to: number): readonly NativeTextRange[] | null {
   if (nativeAvailability(script) || !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || from >= to) return null;
   const first = script.reader.projectedCaret(row, from, visual, true), last = script.reader.projectedCaret(row, to, visual);
   const members = script.reader.rowMembers(row);
@@ -298,7 +314,7 @@ export function captureNativeCommentRanges(script: NativeScript, row: string, vi
   return ranges.some(range => range.from !== range.to) ? ranges : null;
 }
 
-export function anchorNativeCell(script: NativeScript, target: NativeTextTarget): NativeAnchoring {
+export function anchorNativeCell(script: NativeEditingScript, target: NativeTextTarget): NativeAnchoring {
   const checked = readTarget(target);
   if (!checked) return { kind: "refused", reason: "range" };
   const plain = isPlainCell(checked.cell);
@@ -341,7 +357,12 @@ function sameStamp(stored: unknown, stamp: EncodedStamp): boolean {
   return typeof previous === "string" && encodeNativeValue(minuteTimestamp(previous)) === stamp.at;
 }
 
-export function writeNativeEditStamp(script: NativeScript, beat: string, stamp: EncodedStamp): void {
+export function writeNativeEditStamp(script: NativeEditingScript, beat: string, stamp: EncodedStamp): void {
+  if ("strandCells" in script) {
+    const value = encodeNativeValue({ updatedAt: decodeNativeValue(stamp.at)?.value, updatedBy: decodeNativeValue(stamp.by)?.value });
+    if (script.roots.edited.get(beat) !== value) script.roots.edited.set(beat, value);
+    return;
+  }
   if (!sameStamp(script.roots.edited.get(beat), stamp)) script.roots.edited.set(beat, stamp);
 }
 
@@ -387,7 +408,7 @@ function resolve(position: PlainPosition, doc: Y.Doc): Y.AbsolutePosition | null
   try { return Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(position), doc); } catch { return null; }
 }
 
-export function resolveNativeTextPoint(script: NativeScript, point: unknown, assoc: 0 | -1): Y.AbsolutePosition | null {
+export function resolveNativeTextPoint(script: NativeEditingScript, point: unknown, assoc: 0 | -1): Y.AbsolutePosition | null {
   if (assoc !== 0 && assoc !== -1) return null;
   try {
     const checked = plainPosition(point, assoc, new Map());
@@ -410,7 +431,7 @@ export function nativeRangeSnapshot(range: NativeTextRange): NativeRangeData | n
     if (!target || typeof target !== "object" || !seen) return null;
     const checked = readTarget(target as NativeTextTarget);
     if (!checked) return null;
-    const read: IdsRead = new Map(), start = plainPosition(from, 0, read), end = to === from ? null : plainPosition(to, -1, read);
+    const read: IdsRead = new Map(), start = plainPosition(from, 0, read) ?? (to === from ? plainPosition(from, -1, read) : null), end = to === from ? null : plainPosition(to, -1, read);
     if (!start || (to !== from && !end)) return null;
     return Object.freeze({ target: checked, from: start, to: end, seen });
   } catch { return null; }
@@ -428,7 +449,7 @@ function heldAlive(text: Y.Text, from: number, to: number, seen: ReadonlyMap<num
 
 // why: called inside the command's own transaction, so what it checked is what the command writes to; a stale range
 // covers text a peer typed inside it
-export function nativeLiveRange(script: NativeScript, range: NativeRangeData): NativeLiveRange | NativeRefusal {
+export function nativeLiveRange(script: NativeEditingScript, range: NativeRangeData): NativeLiveRange | NativeRefusal {
   const cells = liveCells(script, range.target);
   if (!cells.length) return "missing";
   const from = resolve(range.from, script.doc), to = range.to ? resolve(range.to, script.doc) : from;
@@ -465,20 +486,20 @@ interface SeparatorEdit {
 
 export type NativeSeparatorEdits = Map<string, SeparatorEdit>;
 
-export function planNativeDeletionEdges(script: NativeScript, row: string, visual: boolean, from: number, to: number): (() => void)[] {
+export function planNativeDeletionEdges(script: NativeEditingScript, row: string, visual: boolean, from: number, to: number): (() => void)[] {
   const writes: (() => void)[] = [];
   if (from >= to) return writes;
   for (const { member, start, end } of script.reader.projectedSeams(row, visual)) {
     // why: two partial deletions can leave a member empty when the writers reconnect.
     const side = start < from && from <= end ? "right" : start <= to && to < end ? "left" : null;
     if (!side) continue;
-    const record = script.roots.beats.get(member), join = nativeJoinOf(record);
+    const record = ("beats" in script.roots ? script.roots.beats.get(member) : undefined), join = nativeJoinOf(record);
     if (record && join) writes.push(() => retainNativeSeparator(record, join, visual, side));
   }
   return writes;
 }
 
-function memberDeletionEdges(script: NativeScript, target: NativeTextTarget, pieces: readonly NativeLivePiece[]) {
+function memberDeletionEdges(script: NativeEditingScript, target: NativeTextTarget, pieces: readonly NativeLivePiece[]) {
   const members = script.reader.rowMembers(target.beat), row = members[0]?.id;
   const first = pieces[0], last = pieces.at(-1);
   if (!row || members.length < 2 || !first || !last) return [];
@@ -494,14 +515,14 @@ function memberDeletionEdges(script: NativeScript, target: NativeTextTarget, pie
   return from === null || to === null ? [] : planNativeDeletionEdges(script, row, visual, from, to);
 }
 
-export function planNativeSeparatorEdit(script: NativeScript, edits: NativeSeparatorEdits, row: string, visual: boolean,
+export function planNativeSeparatorEdit(script: NativeEditingScript, edits: NativeSeparatorEdits, row: string, visual: boolean,
   from: number, to: number, inserting: boolean): string | null {
   let prefix = "";
   for (const { member, start, end, glue } of script.reader.projectedSeams(row, visual)) {
     if (start >= end || from >= end || to <= start) continue;
     const localFrom = Math.max(0, from - start), localTo = Math.min(glue.length, to - start);
     if (splitsPair(glue, localFrom) || splitsPair(glue, localTo)) return null;
-    const record = script.roots.beats.get(member), join = nativeJoinOf(record);
+    const record = ("beats" in script.roots ? script.roots.beats.get(member) : undefined), join = nativeJoinOf(record);
     if (!(record instanceof Y.Map) || !join) return null;
     const key = (visual ? "v:" : "n:") + member;
     const edit = edits.get(key) ?? { join, visual, record, glue, cuts: [] };
@@ -526,14 +547,14 @@ export function nativeSeparatorWrites(edits: NativeSeparatorEdits): (() => void)
   return writes;
 }
 
-export function anchorNativeProjectedCaret(script: NativeScript, row: string, visual: boolean, offset: number, right = false) {
+export function anchorNativeProjectedCaret(script: NativeEditingScript, row: string, visual: boolean, offset: number, right = false) {
   const seam = script.reader.projectedSeams(row, visual).find(seam => seam.start < offset && offset < seam.end);
   const at = seam?.start ?? offset;
   const point = visual ? script.reader.visualCaret(row, at, !seam && right) : script.reader.narrationCaret(row, at, !seam && right);
   if (!point) return null;
   const anchor = anchorNativeText(script, { beat: point.beat, cell: visual ? "visual" : "narration" }, point.offset);
   if (anchor.kind !== "anchored") return null;
-  const join = seam && nativeJoinOf(script.roots.beats.get(seam.member));
+  const join = seam && nativeJoinOf(("beats" in script.roots ? script.roots.beats.get(seam.member) : undefined));
   const authored = authoredRanges.get(script.doc), undo = authored?.get(anchor.range);
   if (!seam || !join || !undo) return { range: anchor.range, inset: 0 };
   const endpoint = { ...undo.anchor, separator: { row, member: seam.member, offset: offset - seam.start, join } };
@@ -541,7 +562,7 @@ export function anchorNativeProjectedCaret(script: NativeScript, row: string, vi
   return { range: anchor.range, inset: endpoint.separator.offset };
 }
 
-export function captureNativeJoinedRange(script: NativeScript, row: string, visual: boolean, from: number, to: number) {
+export function captureNativeJoinedRange(script: NativeEditingScript, row: string, visual: boolean, from: number, to: number) {
   if (nativeAvailability(script)) return null;
   const seamsAt = (from: number, to: number) => script.reader.projectedSeams(row, visual).filter(seam => from < seam.end && to > seam.start);
   const seams = seamsAt(from, to);
@@ -551,7 +572,7 @@ export function captureNativeJoinedRange(script: NativeScript, row: string, visu
   if (!anchor || !head || !pieces || !first || !last) return null;
   const ids = [...rangeUnitIds({ ...first, pieces })];
   if (ids.some(id => !id)) return null;
-  const edges = (seams: ReturnType<typeof seamsAt>) => seams.map(({ member, glue }) => [member, glue, nativeJoinOf(script.roots.beats.get(member))]);
+  const edges = (seams: ReturnType<typeof seamsAt>) => seams.map(({ member, glue }) => [member, glue, nativeJoinOf(("beats" in script.roots ? script.roots.beats.get(member) : undefined))]);
   const origin = JSON.stringify(edges(seams));
   const left = Y.createRelativePositionFromTypeIndex(first.text, first.from, 0);
   const right = Y.createRelativePositionFromTypeIndex(last.text, last.until, -1);
@@ -582,7 +603,7 @@ export function captureNativeJoinedRange(script: NativeScript, row: string, visu
   };
 }
 
-export function captureNativeTextIdentity(script: NativeScript, range: NativeTextRange): (() => boolean) | null {
+export function captureNativeTextIdentity(script: NativeEditingScript, range: NativeTextRange): (() => boolean) | null {
   if (!authoredRanges.get(script.doc)?.has(range)) return null;
   const checked = nativeRangeSnapshot(range);
   if (!checked?.to) return null;
@@ -602,7 +623,7 @@ export function captureNativeTextIdentity(script: NativeScript, range: NativeTex
   };
 }
 
-export function captureNativeCompositionCaret(script: NativeScript, range: NativeTextRange,
+export function captureNativeCompositionCaret(script: NativeEditingScript, range: NativeTextRange,
   subscribe: (observe: (transaction: Y.Transaction) => void) => () => void) {
   if (!authoredRanges.get(script.doc)?.has(range)) return null;
   const checked = nativeRangeSnapshot(range);
@@ -620,10 +641,20 @@ export function captureNativeCompositionCaret(script: NativeScript, range: Nativ
     saved === null ? live === null : live !== null && Y.compareIDs(saved.item, live.item);
   let expected = boundary(original, content.length);
   const units = expected.filter(side => side !== null);
-  const point = () => {
-    const live = nativeLiveRange(script, checked);
+  let current = range, currentChecked = checked;
+  const liveAt = (snapshot: NonNullable<ReturnType<typeof nativeRangeSnapshot>>) => {
+    const live = nativeLiveRange(script, snapshot);
     return typeof live !== "string" && live.pieces.length === 1 && live.text === text &&
       live.from - live.start === offset ? live : null;
+  };
+  const point = () => liveAt(currentChecked);
+  const format4 = "strandCells" in script;
+  const deletesNewItem = (transaction: Y.Transaction): boolean => {
+    for (const [client, items] of transaction.deleteSet.clients) {
+      const before = transaction.beforeState.get(client) ?? 0;
+      if (items.some(item => item.clock + item.len > before)) return true;
+    }
+    return false;
   };
   let removed = false;
   function observe(transaction: Y.Transaction): void {
@@ -635,23 +666,43 @@ export function captureNativeCompositionCaret(script: NativeScript, range: Nativ
           return;
         }
         // why: replacement mixed into removal must not qualify its new units for a later retry
-        removed = !transaction.local && transaction.beforeState.size === transaction.afterState.size &&
-          [...transaction.afterState].every(([client, clock]) => transaction.beforeState.get(client) === clock) &&
-          units.every(side => unitGone(side, script.doc));
+        const pureRemoval = format4
+          ? !deletesNewItem(transaction)
+          : transaction.beforeState.size === transaction.afterState.size &&
+            [...transaction.afterState].every(([client, clock]) => transaction.beforeState.get(client) === clock);
+        removed = !transaction.local && pureRemoval && units.every(side => unitGone(side, script.doc));
         if (!removed) dispose();
         return;
       }
       if (!present) return;
       dispose();
       // why: peer undo recreates removed narration; a restore mixed with new deletions cannot prove the gap
-      if (transaction.local || !Y.equalDeleteSets(transaction.deleteSet, Y.createDeleteSet())) return;
-      const live = point();
-      if (live && storedText(live.items) === content) expected = boundary(live, content.length);
+      const pureRestore = format4 ? !deletesNewItem(transaction) : Y.equalDeleteSets(transaction.deleteSet, Y.createDeleteSet());
+      if (transaction.local || !pureRestore) return;
+      let nextRange = current, nextChecked = currentChecked;
+      if (format4) {
+        const cells = liveCells(script, target), cell = cells[0];
+        if (cells.length !== 1 || !cell || cell.text !== text || storedText(cell.items) !== content) return;
+        const anchor = undoEndpoint(target, text, cell.start + offset, offset === content.length ? -1 : 0);
+        nextRange = Object.freeze({ target, from: anchor.position, to: anchor.position });
+        const authored = authoredRanges.get(script.doc);
+        if (authored) authored.set(nextRange, { anchor, head: anchor });
+        const snap = nativeRangeSnapshot(nextRange);
+        if (!snap) return;
+        nextChecked = snap;
+      }
+      const live = liveAt(nextChecked);
+      if (live && storedText(live.items) === content) {
+        current = nextRange;
+        currentChecked = nextChecked;
+        expected = boundary(live, content.length);
+      }
     } catch {
       dispose();
     }
   }
-  const dispose = target.cell === "narration" && units.length > 0 ? subscribe(observe) : () => {};
+  const dispose = (target.cell === "narration" || format4 && target.cell === "visual") && units.length > 0
+    ? subscribe(observe) : () => {};
   return {
     intact: () => {
       const live = point();
@@ -659,6 +710,7 @@ export function captureNativeCompositionCaret(script: NativeScript, range: Nativ
       const [left, right] = boundary(live, storedText(live.items).length);
       return sameSide(expected[0], left) && sameSide(expected[1], right);
     },
+    range: () => current,
     dispose
   };
 }
@@ -677,11 +729,12 @@ function memberOffset(cells: readonly LiveCell[], at: Y.AbsolutePosition, name: 
   return null;
 }
 
-function snapshotUndoRange(script: NativeScript, range: NativeTextRange): NativeUndoAnchor | null {
+function snapshotUndoRange(script: NativeEditingScript, range: NativeTextRange): NativeUndoAnchor | null {
   const authored = authoredRanges.get(script.doc)?.get(range);
   if (authored) return authored;
   const target = readTarget(range.target), from = range.from, to = range.to, ids: IdsRead = new Map();
-  const first = plainPosition(from, 0, ids), last = to === from ? first : plainPosition(to, -1, ids);
+  const first = plainPosition(from, 0, ids) ?? (to === from ? plainPosition(from, -1, ids) : null);
+  const last = to === from ? first : plainPosition(to, -1, ids);
   if (!target || !first || !last) return null;
   const start = resolve(first, script.doc), end = first === last ? start : resolve(last, script.doc);
   const cells = liveCells(script, target), plain = isPlainCell(target.cell);
@@ -690,7 +743,7 @@ function snapshotUndoRange(script: NativeScript, range: NativeTextRange): Native
   return { anchor, head: first === last ? anchor : { target, position: last } };
 }
 
-export function snapshotNativeUndoAnchor(script: NativeScript, input: NativeUndoSelectionInput, strict = false): NativeUndoAnchor | null {
+export function snapshotNativeUndoAnchor(script: NativeEditingScript, input: NativeUndoSelectionInput, strict = false): NativeUndoAnchor | null {
   try {
     const authored = strict ? authoredRanges.get(script.doc) : undefined;
     // why: a locally authored anchor can follow surviving letters out of the beat named in its original range
@@ -705,7 +758,7 @@ export function snapshotNativeUndoAnchor(script: NativeScript, input: NativeUndo
   } catch { return null; }
 }
 
-function replayUndoEndpoint(script: NativeScript, { target, position, separator }: UndoEndpoint): NativeUndoPoint | null {
+function replayUndoEndpoint(script: NativeEditingScript, { target, position, separator }: UndoEndpoint, replayHistory: boolean): NativeUndoPoint | null {
   const at = resolve(position, script.doc);
   if (!at) return null;
   const { cell } = target;
@@ -714,7 +767,8 @@ function replayUndoEndpoint(script: NativeScript, { target, position, separator 
     const owner = cell === "visual" ? script.reader.visualOwner(at.type, at.index, position.assoc)
       : script.reader.narrationOwner(at.type, at.index, position.assoc);
     // why: a boundary or deleted unit alone cannot establish that the anchor followed text into a different beat
-    if (!owner || (owner.beat !== beat && (!owner.inside || unitGone(position, script.doc)))) return null;
+    const joined = replayHistory && cell === "narration" && "strandCells" in script && !script.reader.hasBeatMarker(beat);
+    if (!owner || (owner.beat !== beat && !joined && (!owner.inside || unitGone(position, script.doc)))) return null;
     beat = owner.beat;
   }
   if (cell === "name" && !script.reader.showsHeading(beat)) return null;
@@ -730,22 +784,22 @@ function replayUndoEndpoint(script: NativeScript, { target, position, separator 
       members.some(member => liveCells(script, { beat: member.id, cell }).some(part => part.items.length)))) return null;
   }
   let shown: NativeUndoPoint["separator"];
-  if (separator && sameNativeValue(separator.join, nativeJoinOf(script.roots.beats.get(separator.member)))) {
+  if (separator && sameNativeValue(separator.join, nativeJoinOf(("beats" in script.roots ? script.roots.beats.get(separator.member) : undefined)))) {
     const seam = script.reader.projectedSeams(separator.row, cell === "visual").find(({ member }) => member === separator.member);
     if (seam && separator.offset <= seam.end - seam.start) shown = Object.freeze({ row: separator.row, offset: seam.start + separator.offset });
   }
   return Object.freeze({ target: Object.freeze(current), offset, ...(shown && { separator: shown }) });
 }
 
-function joinedUndoPoint(script: NativeScript, { target }: UndoEndpoint): NativeUndoPoint | null {
+function joinedUndoPoint(script: NativeEditingScript, { target }: UndoEndpoint): NativeUndoPoint | null {
   if (target.cell !== "narration") return null;
   const point = script.reader.joinedNarrationNeighbor(target.beat);
   return point && Object.freeze({ target: Object.freeze({ beat: point.beat, cell: target.cell }), offset: point.offset });
 }
 
-export function resolveNativeUndoSelection(script: NativeScript, recorded: NativeUndoAnchor, replayHistory = false): NativeUndoSelection | null {
-  const anchor = replayUndoEndpoint(script, recorded.anchor);
-  const head = recorded.head === recorded.anchor ? anchor : replayUndoEndpoint(script, recorded.head);
+export function resolveNativeUndoSelection(script: NativeEditingScript, recorded: NativeUndoAnchor, replayHistory = false): NativeUndoSelection | null {
+  const anchor = replayUndoEndpoint(script, recorded.anchor, replayHistory);
+  const head = recorded.head === recorded.anchor ? anchor : replayUndoEndpoint(script, recorded.head, replayHistory);
   if (!anchor || !head) {
     if (!replayHistory || (head && !joinedUndoPoint(script, recorded.anchor))) return null;
     const caret = head ?? joinedUndoPoint(script, recorded.head);
@@ -773,12 +827,13 @@ export function deleteNativePieces(live: NativeLiveRange, added = 0, foldedUnits
   }
 }
 
-function removedTypingRange(script: NativeScript, range: NativeRangeData, source: NativeTextRange): NativeLiveRange | null {
+function removedTypingRange(script: NativeEditingScript, range: NativeRangeData, source: NativeTextRange): NativeLiveRange | null {
   const beatEnd = pendingBeatEnds.get(source);
   if (beatEnd === undefined || !authoredRanges.get(script.doc)?.has(source)) return null;
   const { beat } = range.target;
-  if (!(script.roots.beats.get(beat) instanceof Y.Map) || !(script.roots.visuals.get(beat) instanceof Y.Text) ||
+  if (("beats" in script.roots && !(script.roots.beats.get(beat) instanceof Y.Map)) || !(script.roots.visuals.get(beat) instanceof Y.Text) ||
     script.reader.hasBeatMarker(beat)) return null;
+  if ("strandCells" in script && !script.removedBeat(beat)) return null;
   // why: when the following boundary is also gone, Y.Text inserts after both deleted beats at the shared index
   if (beatEnd?.assoc === 0 && unitGone(beatEnd, script.doc)) return null;
   const at = resolve(!range.from.item && beatEnd ? beatEnd : range.from, script.doc);
@@ -787,7 +842,7 @@ function removedTypingRange(script: NativeScript, range: NativeRangeData, source
   return { ...piece, pieces: [piece] };
 }
 
-function dormantCuePieces(script: NativeScript, beat: string, live: NativeLiveRange, insertion: readonly NativePreparedRun[], cueAt: number) {
+function dormantCuePieces(script: NativeEditingScript, beat: string, live: NativeLiveRange, insertion: readonly NativePreparedRun[], cueAt: number) {
   const head = script.reader.rowMembers(beat)[0]?.id, last = live.pieces.at(-1);
   const row = head && script.reader.row(head);
   if (!row || !last) return null;
@@ -807,7 +862,7 @@ function dormantCuePieces(script: NativeScript, beat: string, live: NativeLiveRa
 
 // why: a command called while another transaction is open refuses, since that transaction's changes are not yet
 // observed
-export function replaceNativeText(script: NativeScript, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp,
+export function replaceNativeText(script: NativeEditingScript, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp,
   beforeWrite?: (target: NativeTextTarget, live: NativeLiveRange) => void, adds?: boolean, afterWrite?: (anchor: NativeUndoAnchor) => void,
   placement?: NativeTextPlacement, typing = false): NativeCommitOutcome {
   const unavailable = nativeAvailability(script);
@@ -825,6 +880,7 @@ export function replaceNativeText(script: NativeScript, range: NativeTextRange, 
     const updateStamp = encoded && script.reader.beatBoundary(checked.target.beat);
     const edges = prepared.length ? [] : memberDeletionEdges(script, checked.target, live.pieces);
     beforeWrite?.(checked.target, live);
+    const keepCues = checked.target.cell === "narration" && "strandCells" in script ? script.keepCueItems([checked.target.beat]) : undefined;
     const view = nativeCellView(live.items);
     const dormant = points?.[2] && points[1] !== null && !stray && checked.target.cell === "narration"
       ? dormantCuePieces(script, checked.target.beat, live, prepared, points[1]) : null;
@@ -832,12 +888,18 @@ export function replaceNativeText(script: NativeScript, range: NativeTextRange, 
     if (dormant) for (const piece of dormant.pieces) piece.text.format(piece.from, piece.until - piece.from, { cue: null });
     const end = writeNativeRuns(script.doc, live.text, live.from, prepared, nativeLeftAt(view, live.from - live.start));
     const added = end - live.from;
-    deleteNativePieces(live, added, checked.target.cell === "visual" ? view.foldedUnits : undefined);
+    deleteNativePieces(live, added, view.foldedUnits);
+    if (checked.target.cell === "visual" && "strandCells" in script && script.syncVisualOwners) {
+      const span = live.until > live.from && nativeShownSpan(view, live.from - live.start, live.until - live.start);
+      if (prepared.some(run => run.stack.length || run.atom && typeof run.insert !== "string" && run.insert.w) ||
+        span && sliceCell(view.runs, ...span).some(run => run.atom === "who" || run.marks.tag)) script.syncVisualOwners([checked.target.beat]);
+    }
     for (const write of edges) write();
     if (dormant?.markedInsertion) live.text.format(live.from, added, { cue: null });
+    keepCues?.();
     if (encoded && updateStamp) writeNativeEditStamp(script, checked.target.beat, encoded);
     if (afterWrite) {
-      const anchor = undoEndpoint(checked.target, live.text, end, stray ? -1 : 0);
+      const anchor = undoEndpoint(checked.target, live.text, end, stray || "strandCells" in script && live.until === live.start + view.length ? -1 : 0);
       afterWrite({ anchor, head: anchor });
     }
     if (stray) return { kind: "written", stray: true };
@@ -849,7 +911,7 @@ export function replaceNativeText(script: NativeScript, range: NativeTextRange, 
   }, reason => refuse(reason, runs), ({ prepared }) => adds ?? prepared?.length !== 0);
 }
 
-export function replaceNativeRowCell(script: NativeScript, row: string, visual: boolean, runs: readonly Run[], stamp?: NativeEditStamp,
+export function replaceNativeRowCell(script: NativeEditingScript, row: string, visual: boolean, runs: readonly Run[], stamp?: NativeEditStamp,
   beforeWrite?: () => void): NativeCommitOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuse(unavailable, runs);
@@ -885,18 +947,18 @@ function capturePlacement(placement: NativeTextPlacement | undefined): NativeTex
   return placement[2] === true ? [...indices, true] : indices;
 }
 
-export function typeNativeText(script: NativeScript, range: NativeTextRange, text: string, marks: Marks, stamp?: NativeEditStamp,
+export function typeNativeText(script: NativeEditingScript, range: NativeTextRange, text: string, marks: Marks, stamp?: NativeEditStamp,
   beforeWrite?: (target: NativeTextTarget) => void, afterWrite?: (anchor: NativeUndoAnchor) => void,
   placement?: NativeTextPlacement): NativeCommitOutcome {
   return replaceNativeText(script, range, text ? [{ text, marks }] : [], stamp, beforeWrite, text !== "", afterWrite, placement, true);
 }
 
-export function deleteNativeText(script: NativeScript, range: NativeTextRange, stamp?: NativeEditStamp, placement?: NativeTextPlacement): NativeCommitOutcome {
+export function deleteNativeText(script: NativeEditingScript, range: NativeTextRange, stamp?: NativeEditStamp, placement?: NativeTextPlacement): NativeCommitOutcome {
   return replaceNativeText(script, range, [], stamp, undefined, false, undefined, placement);
 }
 
 export function editNativeTitle(
-  script: NativeScript,
+  script: NativeEditingScript,
   range: NativeTextRange,
   text: string,
   beforeWrite?: (target: NativeTextTarget, live: NativeLiveRange) => void,
@@ -938,6 +1000,7 @@ export interface NativeReplaceAllRange {
   readonly start: number;
   readonly end: number;
   readonly projected?: true;
+  readonly continuation?: true;
 }
 
 type ReplaceAllOutcome = typeof WRITTEN | typeof UNCHANGED
@@ -957,10 +1020,12 @@ function readReplaceAllRanges(ranges: readonly NativeReplaceAllRange[]): NativeR
       const row: unknown = fields.row?.value, cell: unknown = fields.cell?.value;
       const start: unknown = fields.start?.value, end: unknown = fields.end?.value;
       const projected: unknown = fields.projected?.value;
-      if (Reflect.ownKeys(fields).length !== (projected === true ? 5 : 4) || !nativeWellFormed(row) || !row ||
+      const continuation: unknown = fields.continuation?.value;
+      if (continuation === true && (cell !== "narration" || start !== 0 || !end || copied.at(-1)?.cell !== "narration")) return null;
+      if (Reflect.ownKeys(fields).length !== 4 + Number(projected === true) + Number(continuation === true) || !nativeWellFormed(row) || !row ||
         (cell !== "narration" && cell !== "visual" && cell !== "name") || !wholeNumber(start) || !wholeNumber(end) || end < start
         || (projected === true && cell === "name")) return null;
-      copied.push(projected === true ? { row, cell, start, end, projected } : { row, cell, start, end });
+      copied.push({ row, cell, start, end, ...(projected === true && { projected }), ...(continuation === true && { continuation }) });
     }
     return copied;
   } catch { return null; }
@@ -983,7 +1048,7 @@ interface ReplaceCell {
   readonly cueSource: readonly Run[] | null;
 }
 
-function planReplaceAll(script: NativeScript, ranges: readonly NativeReplaceAllRange[], replacement: string) {
+function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeReplaceAllRange[], textToInsert: string) {
   const plans = new Map<Y.Text, ReplacePiece[]>(), segments: ParsedTextSegments = new Map(), separators: NativeSeparatorEdits = new Map();
   const edges: (() => void)[] = [];
   const names = new Set<Y.Text>();
@@ -993,7 +1058,8 @@ function planReplaceAll(script: NativeScript, ranges: readonly NativeReplaceAllR
     const list = plans.get(text);
     if (list) list.push(piece); else plans.set(text, [piece]);
   }
-  for (const { row, cell, start, end, projected } of ranges) {
+  for (const { row, cell, start, end, projected, continuation } of ranges) {
+    const replacement = continuation ? "" : textToInsert;
     if (projected) {
       const source = script.reader.row(row);
       if (!source) return "missing";
@@ -1066,8 +1132,9 @@ function planReplaceAll(script: NativeScript, ranges: readonly NativeReplaceAllR
     }
     if (names.has(text)) {
       let name = text.toString();
-      for (const { from, until } of pieces) name = name.slice(0, from) + replacement + name.slice(until);
-      if (!name.trim() || /[\r\n]/.test(name) || [...name].length > 200) return "text";
+      for (const { from, until } of pieces) name = name.slice(0, from) + textToInsert + name.slice(until);
+      if ([...name].length > SCENE_NAME_MAX) return FLOW_REFUSALS.sceneName;
+      if (!name.trim() || /[\r\n]/.test(name)) return "text";
     }
   }
   const writes = nativeSeparatorWrites(separators);
@@ -1089,7 +1156,7 @@ function replacementRunAt(view: NativeCellView, offset: number, runEnds: Map<Nat
   return ends[low]?.run;
 }
 
-export function replaceAllNativeText(script: NativeScript, ranges: readonly NativeReplaceAllRange[], replacement: string,
+export function replaceAllNativeText(script: NativeEditingScript, ranges: readonly NativeReplaceAllRange[], replacement: string,
   stamp?: NativeEditStamp): ReplaceAllOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseReplaceAll(unavailable);
@@ -1103,12 +1170,15 @@ export function replaceAllNativeText(script: NativeScript, ranges: readonly Nati
     const plan = planReplaceAll(script, ranges, replacement);
     if (typeof plan === "string") return refuseReplaceAll(plan);
     let changed = plan.separators.length > 0;
+    const keepCues = "strandCells" in script
+      ? script.keepCueItems(ranges.filter(range => range.cell === "narration").map(range => range.row)) : undefined;
     for (const [text, pieces] of plan.plans) for (const { from, until, runs, left } of pieces) {
       const end = writeNativeRuns(script.doc, text, from, runs, left);
       if (until > from) text.delete(end, until - from);
       changed ||= end > from || until > from;
     }
     for (const write of plan.separators) write();
+    keepCues?.();
     if (changed && stamp) for (const row of new Set(ranges.filter(range => range.projected).map(range => range.row))) writeNativeEditStamp(script, row, stamp);
     return changed ? WRITTEN : UNCHANGED;
   }, refuseReplaceAll, ({ ranges, validText }) => !!ranges?.length && validText && !!replacement, true);

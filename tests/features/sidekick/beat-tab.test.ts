@@ -72,3 +72,23 @@ test("the inspector shows one item with its place in the section and steps withi
   assert.equal(steppedPlace(second, 1).index, 1);
   assert.equal(steppedPlace(first, -1).index, 0);
 });
+
+test("a beat lists its own VFX tags by the words in the script, one line for each, and never a stored key", () => {
+  const price = SIDEKICK_ENTRIES.find(entry => entry.key === "vfx:price");
+  assert.ok(price);
+  const mention = (rowId: string, rowIndex: number, text: string) => ({ rowId, rowIndex, field: "visualText", text });
+  const entries = [{ ...price, key: "vfx:zoom", name: "zoom ~abcdefgh1", mentions: [mention("a", 0, "zoom in"), mention("a", 0, "zoom out"), mention("b", 1, "zoom past")] }] as unknown as typeof SIDEKICK_ENTRIES;
+  const doc = sidekickDocument();
+  const post = (rowId: string) => beatView({ doc, numbering: numberingOf(doc), rowId, entries, shots: [], plain: plainText })?.sections.find(({ id }) => id === "post");
+  const html = (rowId: string) => {
+    const built = beatView({ doc, numbering: numberingOf(doc), rowId, entries, shots: [], plain: plainText });
+    assert.ok(built);
+    return beatTabHtml(built).replace(/ data-[a-z-]+="[^"]*"/g, "");
+  };
+  assert.equal(post("a")?.items.length, 2);
+  assert.equal(new Set(post("a")?.items.map(({ id }) => id)).size, 2);
+  assert.equal(post("b")?.items.length, 1);
+  assert.match(html("a"), /zoom in[^]*zoom out/);
+  assert.doesNotMatch(html("a"), /zoom past|abcdefgh1/);
+  assert.match(html("b"), /zoom past/);
+});

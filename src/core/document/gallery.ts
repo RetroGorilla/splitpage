@@ -795,6 +795,26 @@ export function galleryFullText(beat: string, row?: GalleryRow): string {
   return "Beat " + beat + " is full. " + why;
 }
 
+export interface GalleryCounts { readonly pictures: number; readonly videos: number; readonly files?: number | undefined }
+
+export function galleryAddedText(beat: string, added: GalleryCounts, had?: GalleryCounts): { readonly text: string; readonly added: boolean } | null {
+  const kinds = (counts: GalleryCounts | undefined) => counts
+    ? ([[counts.pictures, "picture"], [counts.videos, "video"], [counts.files ?? 0, "file"]] as const).filter(([count]) => count > 0) : [];
+  const n = (count: number, one: string) => count === 1 ? one : count + " " + one + "s";
+  const listed = (parts: readonly string[]) => parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts[0] ?? "";
+  const parts = kinds(added).map(([count, kind]) => n(count, kind)), already = kinds(had);
+  const hadCount = already.reduce((sum, [count]) => sum + count, 0);
+  if (!parts.length) {
+    if (!hadCount) return null;
+    const kind = already[0]?.[1] ?? "";
+    const these = hadCount === 1 ? "this " + kind
+      : already.length === 1 ? "these " + n(hadCount, kind) : "these " + listed(already.map(([, one]) => one + "s"));
+    return { text: "Beat " + beat + " already has " + these, added: false };
+  }
+  const what = listed(parts);
+  return { text: what.charAt(0).toUpperCase() + what.slice(1) + " added to beat " + beat + (hadCount ? " \u00b7 " + hadCount + " already there" : ""), added: true };
+}
+
 export function galleryCapacityText(): string {
   return "A beat can hold " + (MAX_MORE + 1) + " pictures and videos.";
 }

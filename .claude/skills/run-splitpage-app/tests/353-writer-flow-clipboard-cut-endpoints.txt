@@ -17,7 +17,7 @@ expect JSON.parse(data.getData('application/x-splitpage-flow')).beats.rows.map(f
 key ctrl KeyZ
 expect F.state().comments.length === 2 && JSON.stringify(W.selection()) === JSON.stringify(before) && W.check().length === 0
 eval window.before={anchor:bp('a',0),head:bp('b',0)};W.place(before);window.data=new DataTransfer();clip('cut',data);W.place({anchor:bp('c',3),head:bp('c',3)});clip('paste',data)
-expect F.state().rows.map(function(r){return r.audioText}).join('|') === '|Cha|Alpha|rlie|' && F.state().rows[2].id === 'a'
+expect F.state().rows.map(function(r){return r.audioText}).join('|') === '|Cha|Alpha|rlie|' && F.state().rows[2].id !== 'a' && new Set(F.state().rows.map(r=>r.id)).size === 5 && F.state().rows[2].visualText === 'First'
 key ctrl KeyZ
 key ctrl KeyZ
 eval window.before={anchor:bp('b',0),head:bp('a',0)};W.place(before);U.flush();window.depth=U.sizes().undo;window.data=new DataTransfer();clip('cut',data)
@@ -33,6 +33,6 @@ expect JSON.parse(data.getData('application/x-splitpage-flow')).beats.rows.map(f
 key ctrl KeyZ
 expect F.state().comments.length === 2 && JSON.stringify(W.selection()) === JSON.stringify(before) && W.check().length === 0
 eval window.before={anchor:bp('b',0),head:bp('a',0)};W.place(before);window.data=new DataTransfer();clip('cut',data);W.place({anchor:bp('c',3),head:bp('c',3)});clip('paste',data)
-expect F.state().rows.map(function(r){return r.audioText}).join('|') === '|Cha|Alpha|rlie|' && F.state().rows[2].id === 'a'
+expect F.state().rows.map(function(r){return r.audioText}).join('|') === '|Cha|Alpha|rlie|' && F.state().rows[2].id !== 'a' && new Set(F.state().rows.map(r=>r.id)).size === 5 && F.state().rows[2].visualText === 'First'
 key ctrl KeyZ
 key ctrl KeyZ

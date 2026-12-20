@@ -36,8 +36,9 @@ function coverBox(width: number, height: number, natural: number, naturalHeight:
 export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
   const document = ctx.document;
   const window = ctx.ports.window;
-  const root = element(document, "section", "pk-board");
-  root.setAttribute("aria-label", "Thumbnails");
+  const root = element(document, "div", "pk-board");
+  const thumbsSection = element(document, "section", "pk-thumbs-section");
+  thumbsSection.setAttribute("aria-label", "Thumbnails");
   const head = element(document, "div", "pk-head");
   const heading = element(document, "h2", "", "Thumbnails");
   const count = element(document, "span", "pk-count");
@@ -63,7 +64,8 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
   const hint = element(document, "p", "pk-hint",
     "Drag to reorder. Click one to try it in the preview, or drop a title onto it. Use the pen to mark up feedback; the preview always shows the clean picture.");
   const grid = element(document, "div", "pk-grid");
-  root.append(head, hint, grid);
+  thumbsSection.append(head, hint, grid);
+  root.append(thumbsSection);
   let showMarks = true;
   let listed: unknown = null;
   const observer = typeof window.ResizeObserver === "function" ? new window.ResizeObserver(function () { paintMarks(); }) : null;
@@ -254,8 +256,10 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
       return;
     }
     if (!drag) return;
-    const over = event.target instanceof window.Element ? event.target.closest<HTMLElement>(".pk-tile") : null;
+    const target = event.target instanceof window.Element ? event.target : null;
+    const over = target ? target.closest<HTMLElement>(".pk-tile") : null;
     if (drag.kind === "title" && !over) return;
+    if (drag.kind === "thumb" && target?.closest(".pk-titles-section")) { clearDropMarks(); return; }
     event.preventDefault();
     clearDropMarks();
     if (over && over.dataset.id !== drag.id) over.classList.add(drag.kind === "title" ? "is-title-over" : "is-drop-target");
@@ -269,7 +273,8 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
   function onDrop(event: DragEvent): void {
     const drag = ctx.drag();
     clearDropMarks();
-    const over = event.target instanceof window.Element ? event.target.closest<HTMLElement>(".pk-tile") : null;
+    const target = event.target instanceof window.Element ? event.target : null;
+    const over = target ? target.closest<HTMLElement>(".pk-tile") : null;
     if (!drag) {
       const files = dataTransferFiles(event.dataTransfer);
       if (!files.length) return;
@@ -277,6 +282,7 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
       ctx.addFiles(files);
       return;
     }
+    if (drag.kind === "thumb" && target?.closest(".pk-titles-section")) { ctx.setDrag(null); return; }
     event.preventDefault();
     ctx.setDrag(null);
     if (drag.kind === "title") {

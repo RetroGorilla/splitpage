@@ -10,9 +10,10 @@ import { defaultTagOf, normalizeCell } from "../../../core/text/runs.ts";
 import type { AtomRun, Run } from "../../../core/text/runs.ts";
 import { nativeBlockOf, nativeItemLength, nativeRunsOf } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
-import { readNativeOnce } from "./reader.ts";
-import type { NativeOutlineEntry, NativeReadRow, NativeScriptReader, NativeSpanPlace } from "./reader.ts";
-import { declareNativeRoots, readableNativeFormat } from "./roots.ts";
+import { readHistoryCut } from "./history-reader.ts";
+import type { NativeOutlineEntry, NativeReadRow, NativeSpanPlace } from "./reader.ts";
+import { declareNativeRoots } from "./roots.ts";
+import type { NativeEditingCell } from "./script.ts";
 
 export interface NativePairedSnapshots {
   readonly source: Y.Doc;
@@ -28,7 +29,7 @@ interface PairedDelta {
   spans: number;
 }
 
-type VisualSections = ReadonlyMap<string, ReturnType<NativeScriptReader["visualCells"]>>;
+type VisualSections = ReadonlyMap<string, readonly NativeEditingCell[]>;
 
 interface ProjectedCut {
   readonly visuals: VisualSections;
@@ -189,9 +190,7 @@ function pairedSegmentDeltas(record: unknown, paired: NativePairedSnapshots): Ma
 }
 
 function projectCut(doc: Y.Doc): ProjectedCut {
-  const roots = declareNativeRoots(doc);
-  if (!readableNativeFormat(roots.meta.get("format"))) throw new Error("Invalid shared version.");
-  return readNativeOnce(roots, reader => {
+  return readHistoryCut(doc, reader => {
     const outline = reader.outline();
     const document = reader.document();
     const rows = new Map<string, NativeReadRow>();
@@ -212,7 +211,7 @@ function projectCut(doc: Y.Doc): ProjectedCut {
       if (row) {
         rows.set(row.id, row);
         for (const member of row.members) visuals.set(member, reader.visualCells(member));
-        spans.set(row.id, reader.narrationSpans(row.id));
+        if ("narrationSpans" in reader) spans.set(row.id, reader.narrationSpans(row.id));
       }
     }
     const tags: Record<string, TagName> = {};

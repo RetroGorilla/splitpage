@@ -11,6 +11,7 @@ import { captureExportDocument } from "./export-capture.ts";
 import { amendHome, currentHome, documentLocation, fileHome, setHome } from "./location-owner.ts";
 import { getEditorName, preferences } from "./preferences-owner.ts";
 import { autoSavePolicy, confirmSavedNow, flushAutoSave, haltAutoSave, resumeAutoSave, saveChanges, unsavedChanges } from "./save-owners.ts";
+import { activeBackend } from "./shared-session.ts";
 import { runDocumentEdit } from "./session-owner.ts";
 import { keepSnapshot } from "./transition-owners.ts";
 import { documentReader, stamping } from "./ports/document.ts";
@@ -28,11 +29,16 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
   return {
     capability: capabilities,
     deferred,
-    edits: { edit: runDocumentEdit },
+    edits: { edit: runDocumentEdit, setFileTitle: naming => activeBackend()?.setFileTitle?.(naming) },
     history: {
+      relinkVideoPaths: links => activeBackend()?.relinkVideoPaths?.(links),
       amendRows: (fix) => undoOwner().amendRows(fix),
       hold: () => undoOwner().hold(),
-      reset: () => { undoOwner().reset(); }
+      reset: () => {
+        const clear = activeBackend()?.clearUndo;
+        if (clear) clear();
+        else undoOwner().reset();
+      }
     },
     snapshots: { keep: (label, doc) => keepSnapshot(label, doc) },
     ids,

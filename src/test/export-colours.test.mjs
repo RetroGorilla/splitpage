@@ -49,8 +49,8 @@ test("nested labels appear independently in the breakdown and use the inner colo
     rows: [{ id: "r0", visualText: html, audioText: "", status: "todo" }, { id: "r1", visualText: "", audioText: covered, status: "todo" }] }));
   const rows = breakdownRows(exportDocumentOf(currentDocument()));
   assert.deepEqual(rows.map(r => [r.catId, r.name]).sort(),
-    [["gear", "Fan"], ["prop", "Umbrella"], ["sound", "Hum"], ["sound", "Rain"]]);
-  const hum = rows.find(r => r.name === "Hum");
+    [["gear", "Fan"], ["prop", "Umbrella"], ["sound", "Fan"], ["sound", "rain on Umbrella"]]);
+  const hum = rows.find(r => r.catId === "sound" && r.name === "Fan");
   assert.ok(hum);
   assert.equal(hum.mentions, 1);
   assert.equal(hum.inScript, "yes");

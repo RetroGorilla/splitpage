@@ -44,9 +44,9 @@ export function createProductionIndex(readers: ProductionReaders, seal: Seal): P
   function productionIndex(doc: ValidatedDocument | null | undefined): HeldIndex | { core: null; entries: PresentedProductionEntry[] } {
     if (!doc) return { core: null, entries: [] };
     const held = prodIndex;
-    const kept = held && held.state === doc ? refreshedProductionIndex(held.core, doc, readers) : null;
-    if (held && kept && kept === held.core) return held;
-    if (held && kept) return holdIndex(kept, held.entries, held.state);
+    const kept = held ? refreshedProductionIndex(held.core, doc, readers) : null;
+    if (held && kept && kept === held.core && held.state === doc) return held;
+    if (held && kept) return holdIndex(kept, held.entries, doc);
     prodIndexDerived++;
     const core = deriveProductionIndex(doc, readers);
     return holdIndex(core, core.entries.map(presentEntry), doc);

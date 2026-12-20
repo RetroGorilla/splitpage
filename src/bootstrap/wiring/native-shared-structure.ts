@@ -1,4 +1,5 @@
 import { archivedBeats } from "../../core/document/archive.ts";
+import { shiftBeatsTarget } from "../../application/commands/rows.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativeMoveBlock } from "../../adapters/collab/native/move-commands.ts";
@@ -28,11 +29,12 @@ interface NativeStructurePorts {
   readonly session: () => SharedDocumentSession | null;
   readonly input: () => ReturnType<typeof mountNativeSharedInput> | null;
   readonly paintedMembers: (id: string) => readonly string[];
-  readonly publish: () => void;
+  readonly publish: (saveNow: boolean) => void;
   readonly report: ReportPort;
 }
 
 const UNAVAILABLE = "native-command-unavailable";
+const DEBOUNCED_SAVES: ReadonlySet<DocumentStructureIntent["kind"]> = new Set(["insert-beat", "remove-beat", "join-beats"]);
 
 type MoveIntent = Extract<DocumentStructureIntent, { kind: "move-beat" | "swap-beats" }>;
 function movePlacement(doc: SceneDocument, intent: MoveIntent) {
@@ -48,6 +50,37 @@ function movePlacement(doc: SceneDocument, intent: MoveIntent) {
   const heading = next && !(intent.kind === "move-beat" && intent.intoScene && !after) ? sceneBeforeBeat(doc, next.id) : undefined;
   const drop: NativeMoveBlock | null = heading ? { kind: "heading", id: heading.id } : next ? { kind: "beat", id: next.id } : null;
   return { target, previous: rows[index - 1]?.id ?? null, drop };
+}
+
+type MultiMoveIntent = Extract<DocumentStructureIntent, { kind: "move-beats" | "shift-beats" }>;
+function multiMovePlacement(doc: SceneDocument, intent: MultiMoveIntent) {
+  const wanted = new Set(intent.ids);
+  if (!wanted.size) return { ordered: [] as readonly string[], target: null, previous: null, drop: null };
+  let ordered: readonly string[];
+  let target: string;
+  let after: boolean;
+  if (intent.kind === "move-beats") {
+    if (wanted.has(intent.target)) return { ordered: [] as readonly string[], target: null, previous: null, drop: null };
+    ordered = doc.rows.filter(row => wanted.has(row.id)).map(row => row.id);
+    if (ordered.length !== wanted.size) return null;
+    target = intent.target;
+    after = intent.after;
+  } else {
+    const present = doc.rows.filter(row => wanted.has(row.id)).length;
+    if (present !== wanted.size) return null;
+    const shifted = shiftBeatsTarget(doc.rows, intent.ids, intent.direction);
+    if (!shifted) return { ordered: [] as readonly string[], target: null, previous: null, drop: null };
+    ordered = shifted.ordered;
+    target = shifted.target;
+    after = shifted.after;
+  }
+  const rows = doc.rows.filter(row => !wanted.has(row.id));
+  const at = rows.findIndex(row => row.id === target);
+  if (at < 0) return null;
+  const index = at + (after ? 1 : 0), next = rows[index];
+  const heading = next && !(intent.kind === "move-beats" && intent.intoScene && !after) ? sceneBeforeBeat(doc, next.id) : undefined;
+  const drop: NativeMoveBlock | null = heading ? { kind: "heading", id: heading.id } : next ? { kind: "beat", id: next.id } : null;
+  return { ordered, target, previous: rows[index - 1]?.id ?? null, drop };
 }
 
 type SceneMoveIntent = Extract<DocumentStructureIntent, { kind: "move-heading" }>;
@@ -96,17 +129,14 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
     return from && to ? { anchor: from, head: to } : null;
   }
 
-  function hasNarration(beat: string): boolean {
-    return !!native.readBeat(beat)?.narration.some(run => run.atom || run.text);
-  }
-
   return (intent: DocumentStructureIntent): CommandOutcome => {
     const owner = session(), typing = input();
     if (!owner || !typing) return { kind: "rejected", reason: "closed" };
     try {
-      const moving = intent.kind === "move-beat" || intent.kind === "swap-beats" || intent.kind === "move-heading";
+      const moving = intent.kind === "move-beat" || intent.kind === "move-beats" || intent.kind === "swap-beats" || intent.kind === "shift-beats" || intent.kind === "move-heading";
       const inserting = intent.kind === "insert-beat";
       const shown = intent.kind === "move-beat" || intent.kind === "swap-beats" ? documentReader.read(doc => doc && movePlacement(doc, intent)) : null;
+      const shownMany = intent.kind === "move-beats" || intent.kind === "shift-beats" ? documentReader.read(doc => doc && multiMovePlacement(doc, intent)) : null;
       const shownScene = intent.kind === "move-heading" ? documentReader.read(doc => doc && scenePlacement(doc, intent)) : null;
       const shownUpper = intent.kind === "join-beats" ? documentReader.read(doc => doc && upperOf(doc.rows, intent.id)?.id) : null;
       const shownInsert = inserting ? documentReader.current() : null;
@@ -114,6 +144,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
       const pasting = intent.kind === "paste-beats";
       const pasteVisual = pasting ? typing.visualSelection(intent.id) : null;
       const captured = moving || inserting || pasting ? menu?.narration ?? typing.captureMoveSelection() : null;
+      const paintedRows = intent.kind === "remove-beats" ? documentReader.current()?.rows : null;
       const selected = intent.kind === "remove-beats"
         ? new Map(intent.ids.map(id => [id, paintedMembers(id)])) : null;
       const pasteRevision = pasting ? native.revision() : null;
@@ -176,7 +207,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           if (!edit || !first || !edit.create.some(row => row.id === first)) return owner.refuse(UNAVAILABLE);
           const attribution = { by: sessionStamps.editor.name(), at: sessionStamps.clock.nowIso() };
           step = native.commands.writerEdit.withSelection(pasteVisual ?? after ?? anchor(intent.id, 0), {
-            ...edit, ...records
+            ...edit, ...records, ...(next.title !== doc.title ? { title: next.title } : {})
           }, attribution);
           if (step.result.kind === "written") after = anchor(first, 0);
           break;
@@ -205,6 +236,12 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           const rows = before.rows.filter(row => wanted.has(row.id)), ids = rows.map(row => row.id);
           if (!wanted.size) return { kind: "noop" };
           if (ids.length !== wanted.size) return owner.refuse("missing");
+          const currentIds = new Set(before.rows.map(row => row.id));
+          // why: a join can absorb an unselected beat into a selected one without changing the surviving row's id
+          if (paintedRows?.some((row, index) => {
+            const lower = paintedRows[index + 1];
+            return wanted.has(row.id) && lower && !currentIds.has(lower.id);
+          })) return owner.refuse("native-selection-stale");
           const members: string[] = [];
           for (const id of ids) {
             const seen = selected?.get(id), live = native.readRow(id)?.members;
@@ -254,6 +291,19 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           step = native.commands.moveBlocks.withSelection(after, [{ kind: "beat", id: intent.id }], live.drop);
           break;
         }
+        case "move-beats":
+        case "shift-beats": {
+          const live = multiMovePlacement(before, intent);
+          if (!shownMany || !live || shownMany.target !== live.target
+            || shownMany.ordered.length !== live.ordered.length
+            || shownMany.ordered.some((id, i) => id !== live.ordered[i])) return owner.refuse(UNAVAILABLE);
+          if (intent.kind === "move-beats" && (shownMany.previous !== live.previous
+            || shownMany.drop?.kind !== live.drop?.kind || shownMany.drop?.id !== live.drop?.id)) return owner.refuse(UNAVAILABLE);
+          if (!shownMany.target || !live.ordered.length) return { kind: "noop" };
+          after ??= anchor(live.ordered[0] as string, 0);
+          step = native.commands.moveBlocks.withSelection(after, live.ordered.map(id => ({ kind: "beat", id })), live.drop);
+          break;
+        }
         case "move-heading": {
           const live = scenePlacement(before, intent);
           if (!shownScene || !live || shownScene.same !== live.same || shownScene.previous !== live.previous
@@ -279,10 +329,9 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           const end = native.narrationCaret(upper.id, length), into = native.readRow(upper.id)?.members.at(-1) ?? upper.id;
           if (!end) return owner.refuse(UNAVAILABLE);
           const glue = length && cellLength(b) && !/\s$/.test(projection(a)) ? " " : "";
-          const first = cellLength(b) ? (native.readRow(lower.id)?.members ?? [lower.id]).find(hasNarration) ?? lower.id : null;
           step = native.commands.joinRow.withSelection(flowSelection(intent.selection) ?? after ?? anchor(lower.id, 0), lower.id, into, glue);
-          seam = first ? { beat: first, offset: 0 } : end;
-          after = anchor(seam.beat, seam.offset);
+          seam = cellLength(b) ? native.narrationCaret(upper.id, length + glue.length, true) : end;
+          after = seam && anchor(seam.beat, seam.offset);
           notice = solo.notice;
           break;
         }
@@ -291,7 +340,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
       if (step.result.kind === "unchanged") return { kind: "noop" };
       step.recordAfter(after);
       const changes = changesBetween(before, native.document());
-      publish();
+      publish(!DEBOUNCED_SAVES.has(intent.kind));
       if (seam) {
         const point = { target: { beat: seam.beat, cell: "narration" }, offset: seam.offset } as const;
         typing.show({ anchor: point, head: point });

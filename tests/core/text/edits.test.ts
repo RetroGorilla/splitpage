@@ -103,7 +103,42 @@ test("comments cover b-roll keys and are found and removed across them", () => {
   assert.equal(commentRange(cell, "c9"), null);
 });
 
-test("typing next to or inside a tag never carries the tag, its comment or its link", () => {
+test("Visual typing after a break can follow the next letter's style without its annotations", () => {
+  const line = T("A\n");
+  const marked = T("B", { b: true, i: true, href: "https://e.x/", cmt: ["c1"] });
+  assert.deepEqual(typingMarks([line, marked], 2), {});
+  assert.deepEqual(typingMarks([line, marked], 2, true), { b: true, i: true });
+  assert.deepEqual(typingMarks([T("A"), marked], 1, true), {});
+  assert.deepEqual(typingMarks([line, T("mug", { tag: "t:prop:Mug", b: true })], 2, true), {});
+  assert.deepEqual(typingMarks([line, B("bs1", "B-roll:", { b: true })], 2, true), {});
+  assert.deepEqual(typingMarks([line, T("\n", { b: true }), marked], 2, true), {});
+  assert.deepEqual(typingMarks([line], 2, true), {});
+});
+
+test("typing inside a comment keeps one anchor and typing at either edge stays outside", () => {
+  const marks = { cmt: ["c1"] };
+  const cell = [T("a"), T("bc", marks), T("d")];
+  assert.deepEqual(insertText(cell, 2, "x"), [T("a"), T("bxc", marks), T("d")]);
+  assert.deepEqual(insertText(cell, 1, "x"), [T("ax"), T("bc", marks), T("d")]);
+  assert.deepEqual(insertText(cell, 3, "x"), [T("a"), T("bc", marks), T("xd")]);
+  assert.deepEqual(typingMarks([T("bc", marks)], 0), {});
+  assert.deepEqual(typingMarks([T("bc", marks)], 2), {});
+});
+
+test("typing at overlapping comment boundaries keeps only the shared threads", () => {
+  const left = T("a", { cmt: ["c1", "c2"] });
+  assert.deepEqual(typingMarks([left, T("b", { cmt: ["c2", "c3"] })], 1), { cmt: ["c2"] });
+  assert.deepEqual(typingMarks([left, B("bs1", "B-roll:", { cmt: ["c2"] })], 1), { cmt: ["c2"] });
+});
+
+test("replacing part or all of the highlighted text keeps its comment", () => {
+  const marks = { cmt: ["c1"] };
+  const cell = [T("say "), T("hello", marks)];
+  assert.deepEqual(replaceText(cell, 5, 8, "i"), [T("say "), T("hio", marks)]);
+  assert.deepEqual(replaceText(cell, 4, 9, "hi"), [T("say "), T("hi", marks)]);
+});
+
+test("typing inside a commented tag keeps the comment but drops the tag and link", () => {
   const cell = [T("a "), T("mug", { tag: "t:prop:Mug", cmt: ["c1"], href: "https://e.x/", b: true }), T(" b")];
   assert.deepEqual(typingMarks(cell, 2), {});
   assert.deepEqual(typingMarks(cell, 5), { b: true });
@@ -111,7 +146,7 @@ test("typing next to or inside a tag never carries the tag, its comment or its l
   assert.deepEqual(insertText(cell, 3, "x"), [
     T("a "),
     T("m", { b: true, href: "https://e.x/", tag: "t:prop:Mug", cmt: ["c1"] }),
-    T("x", { b: true }),
+    T("x", { b: true, cmt: ["c1"] }),
     T("ug", { b: true, href: "https://e.x/", tag: "t:prop:Mug", cmt: ["c1"] }),
     T(" b")
   ], "the model splits it; keeping the caret out of a tag is the editor's job");

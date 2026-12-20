@@ -7,6 +7,7 @@ import {
   BEATS_MIME, buildBeatPayload, parseBeatPayload, beatPaste, beatsOnClipboard, setLiveCut
 } from "./beat-clip.ts";
 import { pasteBeatsCommand, removeBeatsCommand } from "../../application/commands/beats.ts";
+import { shiftBeatsCommand } from "../../application/commands/rows.ts";
 import { cappedLongText } from "../../core/document/text-policy.ts";
 import { galleryOverflowNotice } from "../../application/effects/gallery-overflow.ts";
 import { EVERY_OVERLAY, inFront } from "../../application/screen.ts";
@@ -534,6 +535,17 @@ function takeOut(ids: string[], stage?: BeatRemovalStage) {
   return entry === before ? null : entry;
 }
 
+export function moveSelectedBeats(dir: -1 | 1) {
+  const ids = selectedBeatIds();
+  if (!ids.length) return false;
+  (ports as BeatSelectPorts).undo.breakCoalescing();
+  const outcome = (ports as BeatSelectPorts).edits.run(shiftBeatsCommand(ids, dir));
+  if (outcome.kind !== "applied" && outcome.kind !== "committed") return false;
+  paint();
+  (ports as BeatSelectPorts).production.scheduleRefresh();
+  return true;
+}
+
 export function deleteSelectedBeats() {
   const ids = selectedBeatIds();
   if (!ids.length) return;
@@ -676,6 +688,12 @@ function onKeyDown(e: KeyboardEvent) {
   const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
   const k = String(e.key || "").toLowerCase();
   if (e.key === "Escape") { e.preventDefault(); clearBeatSelection(); return; }
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && e.altKey && !mod) {
+    e.preventDefault();
+    e.stopPropagation();
+    moveSelectedBeats(e.key === "ArrowUp" ? -1 : 1);
+    return;
+  }
   if ((e.key === "Delete" || e.key === "Backspace") && !mod) { e.preventDefault(); deleteSelectedBeats(); return; }
   if (mod && !e.shiftKey && (k === "c" || k === "x")) {
     e.preventDefault();
@@ -701,6 +719,8 @@ function ensureMenu() {
   menuEl.setAttribute("role", "menu");
   menuEl.hidden = true;
   menuEl.innerHTML =
+    menuItem("move-up", "i-arrow-up", "Move beats up", "Alt+Up") +
+    menuItem("move-down", "i-arrow-down", "Move beats down", "Alt+Down") +
     menuItem("copy", "i-copy", "Copy beats", "Ctrl+C") +
     menuItem("cut", "i-clipboard", "Cut beats", "Ctrl+X") +
     menuItem("delete", "i-trash", "Delete beats", "Del", true) +
@@ -711,7 +731,9 @@ function ensureMenu() {
     if (!btn || btn.disabled) return;
     const action = btn.getAttribute("data-scene-action");
     closeBeatMenu();
-    if (action === "copy") runClipboardCommand(false);
+    if (action === "move-up") moveSelectedBeats(-1);
+    else if (action === "move-down") moveSelectedBeats(1);
+    else if (action === "copy") runClipboardCommand(false);
     else if (action === "cut") runClipboardCommand(true);
     else if (action === "delete") deleteSelectedBeats();
     else if (action === "new") newScriptFromSelection();
@@ -752,6 +774,11 @@ function onDocMouseDown(e: MouseEvent) {
   if (e.button === 2 && hasBeatSelection()) {
     const row = (e.target as Element).closest && (e.target as Element).closest("#rows .row[data-id]");
     if (row && (selectedBeatIds().indexOf as (id: string | null) => number)(row.getAttribute("data-id")) !== -1) { e.preventDefault(); return; }
+  }
+  if (e.button === 0 && hasBeatSelection()) {
+    const grip = (e.target as Element).closest && (e.target as Element).closest('[data-action="drag-grip"]');
+    const gripRow = grip && grip.closest("#rows .row[data-id]");
+    if (gripRow && (selectedBeatIds().indexOf as (id: string | null) => number)(gripRow.getAttribute("data-id")) !== -1) return;
   }
   closeBeatMenu();
   swallowClick = false;
@@ -802,7 +829,7 @@ export function startBeatSelect(given: BeatSelectPorts) {
       sel = { ...sel, doc: doc };
       return;
     }
-    hasBeatSelection();
+    if (hasBeatSelection() && c.rowsMoved) paint();
   }));
   exposeTestHook("__sceneSelectTest", function () { return {
     select: selectBeats,
@@ -812,7 +839,7 @@ export function startBeatSelect(given: BeatSelectPorts) {
     tracking: function () { return track ? { rowId: track.rowId, scene: track.beat } : null; }
   }; }, function (withdraw) { offs.push(withdraw); });
   let disposed = false;
-  return { dispose: function () {
+  return { selectedIds: selectedBeatIds, dispose: function () {
     if (disposed) return;
     disposed = true;
     while (offs.length) (offs.pop() as () => void)();

@@ -47,12 +47,14 @@ import { startRecovery } from "./wiring/recovery-owners.ts";
 import type { LegacyDraftPorts, LegacyRecoveryPorts } from "./wiring/recovery-owners.ts";
 import { saveDestinations, startSaves } from "./wiring/save-owners.ts";
 import type { LegacyAutoSavePorts, LegacySaveDestination, LegacySavePorts } from "./wiring/save-owners.ts";
+import { settleBeforeCapture } from "./wiring/settle-document-input.ts";
+import { trySoloFormat4 } from "./wiring/solo-format4.ts";
 import { liveDocumentPort, liveSession, saveDocumentLifetime, startSessionBridge } from "./wiring/session-owner.ts";
 import type { SessionBridgePorts, SessionUndoPorts } from "./wiring/session-owner.ts";
 import type { RecordsReconciler } from "../application/production/broll-records.ts";
 import { captureOperation, documentSources, startTransitions, stillOwns } from "./wiring/transition-owners.ts";
 import type { LegacyDocumentSource, LegacyTransitionPorts } from "./wiring/transition-owners.ts";
-import { routeUndoReplays, startUndo, undoOwner, undoPorts, undoSessionPort } from "./wiring/undo.ts";
+import { routeUndoReplays, sharedUndoRoute, startUndo, undoOwner, undoPorts, undoSessionPort } from "./wiring/undo.ts";
 import { blurFocusedBrollNote } from "../features/broll/sheet.ts";
 import { exposeTestHook } from "../features/common/test-hooks.ts";
 import { capabilities, entryCapabilities } from "./wiring/ports/capabilities.ts";
@@ -418,14 +420,20 @@ export function wireApp(deps: WiringDeps): Wiring {
   build("built-in exporters", () => checkedExporters((deps.exporters ?? registerBuiltInExporters)(exports)), (drop) => drop);
   build("undo", () => {
     const stop = startUndo(undoPorts());
-    exposeTestHook("__undoTest", () => ({ sizes: () => undoOwner().sizes(), flush: () => { undoOwner().flush(); } }), () => undefined);
+    exposeTestHook("__undoTest", () => ({
+      sizes: () => {
+        const route = sharedUndoRoute();
+        return route?.depth && route.redoDepth ? { undo: route.depth(), redo: route.redoDepth() } : undoOwner().sizes();
+      },
+      flush: settleBeforeCapture
+    }), () => undefined);
     return stop;
   }, (stop) => stop);
   build("session", () => {
     const stopIndex = wireProductionIndex(deps.bulkTags);
     const stopGuard = startDocumentGuard(documentGuardAsked(window.location.search), console.error);
     try {
-      const stopSession = startSessionBridge(legacySessionPorts(deps));
+      const stopSession = startSessionBridge({ ...legacySessionPorts(deps), openSolo: trySoloFormat4 });
       return () => {
         try { stopSession(); } finally { stopGuard(); stopIndex(); }
       };
@@ -439,7 +447,7 @@ export function wireApp(deps: WiringDeps): Wiring {
   build("save destinations", () => registerDestinations(checkedDestinations(deps.destinations())), (drop) => drop);
   build("transitions", () => startTransitions({ ...deps.transitions, live: liveDocumentPort }, () => {
     if (typeof document !== "undefined") blurFocusedBrollNote(document);
-  }), (stop) => stop);
+  }, settleBeforeCapture), (stop) => stop);
   build("document sources", () => registerSources(checkedSources(deps.sources())), (drop) => drop);
   build("merge", () => startMerge(checkedMerge(deps.merge())), (stop) => stop);
   build("recovery", () => startRecovery(checkedRecovery(deps.recovery())), (stop) => stop);

@@ -62,11 +62,19 @@ export interface TagSheetFiles {
   readonly canPick: () => boolean;
 }
 
+export interface TagSheetOverviewLinks {
+  readonly showView: (viewId: string) => void;
+  readonly openItem: (id: string) => void;
+  readonly script: () => void;
+}
+
 export interface TagSheetPorts {
   readonly document: Pick<DocumentReader, "current" | "numbering" | "onReplaced">;
   readonly sessions: { readonly switching: () => boolean };
   readonly production: Pick<ProductionIndexOwner, "entries">;
-  readonly text: Pick<TextServices<HTMLElement>, "productionReaders">;
+  readonly footage: Pick<TagPanelPorts["footage"], "entries">;
+  readonly overview: TagSheetOverviewLinks;
+  readonly text: Pick<TextServices<HTMLElement>, "productionReaders" | "scriptCellOf">;
   readonly columns: TableColumnLayouts;
   readonly writers: TagSheetWriters;
   readonly beats: Pick<TagPanelPorts["beats"], "reveal">;
@@ -127,6 +135,7 @@ export interface PlainTagPorts {
   readonly sharedCommands: SharedCommandGuard;
   readonly shared: () => boolean;
   readonly openShared: (cellEl: HTMLElement) => boolean;
+  readonly nativeChange?: () => boolean;
   readonly changeShared: (cellEl: HTMLElement, change: SharedTagChange) => SharedTagChangeResult;
   readonly labels: TagSelectionLabels;
   readonly occurrence: {

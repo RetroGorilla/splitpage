@@ -18,6 +18,6 @@ eval S.nativePeer.join('b','a',' ')
 wait S.read().app.rows.length===1 && agree()
 expect S.read().peer.comments[0].rowId==='a' && S.read().app.comments[0].quotedText==='Close'
 expect loc()?.includes('A.1') && loc()?.includes('Visual')
-eval S.nativePeer.unjoin('b')
+expect S.nativePeer.undoPeer().kind==='written'
 wait S.read().app.rows.length===2 && agree()
 expect S.read().peer.comments[0].rowId==='b' && loc()?.includes('A.2')

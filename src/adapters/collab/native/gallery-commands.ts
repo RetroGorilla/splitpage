@@ -10,7 +10,7 @@ import {
 import type { VideoLink, VideoLocation } from "../../../core/document/gallery.ts";
 import type { ImageRef } from "../../../core/document/ports.ts";
 import { nativeGalleryDisplayNames, nativeGalleryName } from "./gallery.ts";
-import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryEncoder, nativeGalleryRank } from "./gallery-items.ts";
+import { usesNativeGalleryItems, nativeGalleryEncoder, nativeGalleryRank } from "./gallery-items.ts";
 import { nativeGalleryView, pictureAnnotationKey } from "./gallery-view.ts";
 import { detachGalleryPicture } from "./gallery-ownership.ts";
 import { galleryComponentId, nativeGalleryInventory, ownedGalleryFields } from "./gallery-inventory.ts";
@@ -54,7 +54,7 @@ function revision(record: NonNullable<ReturnType<typeof nativeLiveBeatRecord>>) 
 }
 
 function captureRecord(script: NativeScript, beat: string) {
-  if (script.closed() || script.roots.meta.get("format") !== NATIVE_GALLERY_ITEM_FORMAT ||
+  if (script.closed() || !usesNativeGalleryItems(script.roots.meta) ||
       script.reader.rowMembers(beat)[0]?.id !== beat) return null;
   const record = nativeLiveBeatRecord(script, beat);
   if (!record || record.has("gallery")) return null;

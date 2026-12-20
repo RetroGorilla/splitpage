@@ -7,7 +7,7 @@ const { css } = readBuiltCss();
 const tokenBlocks = new Set([
   ":root",
   ':root:not([data-theme="light"])',
-  ':root[data-theme="dark"], .prompter, .prompter-line',
+  ':root[data-theme="dark"], .prompter, .prompter-line, body.pp-nav .topbar-row',
   ".prompter",
   ".prompter-scroll",
   ".broll-panel, .broll-page",
@@ -54,6 +54,7 @@ test("every CSS variable has a CSS definition or a runtime assignment", () => {
     "src/features/collaboration/presence-carets.ts",
     "src/features/prompter/prompter.ts",
     "src/features/rows/row-motion.ts",
+    "src/features/rundown/resize-rows.ts",
     "src/features/broll/panel.ts",
     "src/features/tags/panels.ts",
     "src/features/tags/production-tags.ts",
