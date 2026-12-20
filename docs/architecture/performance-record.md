@@ -701,6 +701,21 @@ The third build in the same five alternating rounds combined the timeline patch 
 
 At both sizes, middle insertion, status changes and returning to Split improved in all five pairs. Resize at 1,000 beats was slower in all five pairs. The isolated resize rerun above covered the timeline patch alone. It does not clear the combined change. Recheck resize and bulk undo before release.
 
+## Desktop window dragging, 2026-12-19
+
+The comparison used Edge 159 at 900 px tall, one untraced round of the full view at each size, with three simulated drags from 1400 to 1180 px and back. The earlier build was 7ff5b5060. The new build holds distant rows at their existing width during the drag, skips gutter isolation while they are held and skips scroll compensation when no earlier rows need rewrapping. CPU use before the runs was 5?6%. Both builds reached the same geometry at seven widths.
+
+| Median, ms | 300 before | 300 after | 1000 before | 1000 after |
+| --- | ---: | ---: | ---: | ---: |
+| Frame interval during drag | 16.7 | 16.7 | 50.0 | 16.7 |
+| Per-drag p95 frame interval | 16.8 | 16.7 | 116.6 | 33.4 |
+| Largest frame gap after drag | 16.8 | 16.8 | 50.1 | 66.6 |
+| Final page geometry after last resize | 16.6 | 286.6 | 28.5 | 329.7 |
+| Exact timeline positions after last resize | 282.7 | 286.6 | 333.6 | 329.7 |
+| Isolated resize event to frame | 21.5 | 18.2 | 59.5 | 64.0 |
+
+The existing 250 ms timeline timer now also releases the held rows. The browser keeps drawing during that delay. At 1000 beats the estimated share of missed frames during a drag fell from 68.9% to 23.4%. The isolated resize and the gap after release still need attention. One pair cannot establish the size of a regression or predict native window-manager performance.
+
 ## Comparing two commits
 
 Run `node tools/perf-ab.mjs <base> [head] --only short,long --rounds 3` with dependencies installed. Head defaults to the committed `HEAD`; uncommitted changes are excluded. `--only` accepts the recorder's fixtures (`short,long,images` by default; `large` and `mixed` when named). Odd rounds run base then head and even rounds head then base, one browser at a time. Records made before 2026-12-19 ran base first in every round. Run nothing else on the machine during a comparison. The wrapper creates two detached worktrees under the system temporary directory, links this checkout's installed `node_modules`, builds each with `node build.mjs --test` (or a plain build when the old build script lacks `--test`, reported in the output), and copies the selected head's tools and browser driver helpers into the base tree before measuring. Both builds therefore use the head's recorder and helpers. A standalone `node tools/perf-record.mjs` also builds the test variant before measuring, with the same fallback for older build scripts. Use compatible installed dependencies for the two commits; no install or network access is performed.

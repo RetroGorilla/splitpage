@@ -123,11 +123,11 @@ export function findBrowser() {
   return found;
 }
 
-function serve(port) {
+function serve(port, page) {
   const server = http.createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
-    const file = resolve(REPO, "." + (path === "/" ? "/index.html" : path));
-    if (!file.startsWith(REPO + sep) || !existsSync(file) || !statSync(file).isFile()) { response.statusCode = 404; response.end(); return; }
+    const asked = resolve(REPO, "." + (path === "/" ? "/index.html" : path)), file = asked === join(REPO, "index.html") ? page : asked;
+    if (!asked.startsWith(REPO + sep) || !existsSync(file) || !statSync(file).isFile()) { response.statusCode = 404; response.end(); return; }
     response.setHeader("Content-Type", MIME[extname(file).toLowerCase()] ?? "application/octet-stream");
     response.end(readFileSync(file));
   });
@@ -153,12 +153,12 @@ function stopTree(child) {
   else child.kill("SIGKILL");
 }
 
-export async function openLab({ port, variant = "full", beats }) {
-  if (!existsSync(join(REPO, "index.html"))) throw new Error("index.html is not built; run `node build.mjs --test` first");
+export async function openLab({ port, variant = "full", beats, page = join(REPO, "index.html"), windowed = false }) {
+  if (!existsSync(page)) throw new Error(`${page} is not built; run \`node build.mjs --test\` first`);
   const profile = mkdtempSync(join(tmpdir(), "splitpage-split-lab-"));
-  const server = await serve(port);
-  const browser = spawn(findBrowser(), ["--headless=new", `--remote-debugging-port=${port + 1}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-gpu",
-    "--disable-features=Translate,msEdgeSplitScreen,msImplicitSignin", `--window-size=${VIEWPORT.width},${VIEWPORT.height}`, "about:blank"], { stdio: "ignore" });
+  const server = await serve(port, page);
+  const browser = spawn(findBrowser(), [...(windowed ? ["--window-position=-2600,100", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"] : ["--headless=new", "--disable-gpu"]), `--remote-debugging-port=${port + 1}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
+    `--disable-features=Translate,msEdgeSplitScreen,msImplicitSignin${windowed ? ",CalculateNativeWinOcclusion" : ""}`, `--window-size=${VIEWPORT.width},${VIEWPORT.height}`, "about:blank"], { stdio: "ignore" });
   let socket = null, next = 0;
   const pending = new Map(), errors = [], listeners = new Map();
   const close = async () => {
@@ -219,7 +219,7 @@ export async function openLab({ port, variant = "full", beats }) {
     await send("Page.enable");
     await send("Runtime.enable");
     await send("Emulation.setFocusEmulationEnabled", { enabled: true });
-    await send("Emulation.setDeviceMetricsOverride", { ...VIEWPORT, deviceScaleFactor: 1, mobile: false });
+    if (!windowed) await send("Emulation.setDeviceMetricsOverride", { ...VIEWPORT, deviceScaleFactor: 1, mobile: false });
     await send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('splitpage-onboarding', JSON.stringify({ v: 1, done: true, skipped: true, at: 'harness' })); } catch {} window.__splitpageNoNewTab = true; window.__splitpageNoRemote = true;" });
     await send("Page.navigate", { url: `http://localhost:${port}/index.html` });
     await until("document.readyState === 'complete' && window.__splitpageFormats && document.querySelector('#rows > .row')", "the app");

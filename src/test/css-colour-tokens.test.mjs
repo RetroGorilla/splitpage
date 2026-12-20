@@ -54,6 +54,7 @@ test("every CSS variable has a CSS definition or a runtime assignment", () => {
     "src/features/collaboration/presence-carets.ts",
     "src/features/prompter/prompter.ts",
     "src/features/rows/row-motion.ts",
+    "src/features/rundown/resize-rows.ts",
     "src/features/broll/panel.ts",
     "src/features/tags/panels.ts",
     "src/features/tags/production-tags.ts",

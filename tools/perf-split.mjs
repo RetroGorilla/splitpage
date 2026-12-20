@@ -1,13 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { cpus, freemem, release, totalmem } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { isMain } from "./main-module.mjs";
 import { median } from "./perf-stats.mjs";
 import { REPO } from "./source-scan.mjs";
 import { SCENE_BEATS, VARIANTS, beatId, busyPercent, openLab, outDir } from "./split-lab.mjs";
 
-const USAGE = "usage: node tools/perf-split.mjs <out-dir> [--sizes 300,1000] [--variants full,contain,no-timeline,contain-no-timeline,folded] [--rounds 5] [--port 24100] [--no-trace]";
+const USAGE = "usage: node tools/perf-split.mjs <out-dir> [--sizes 300,1000] [--variants full,contain,no-timeline,contain-no-timeline,folded] [--rounds 5] [--port 24100] [--page <index.html>] [--no-trace]";
 const CATEGORIES = ["devtools.timeline", "blink.user_timing", "toplevel", "v8"];
 const EDIT_TRIALS = 3;
 const TYPED = "a take by the window at dusk";
@@ -66,8 +66,8 @@ export function attribute(events) {
   });
 }
 
-async function run({ port, variant, beats, trace }) {
-  const lab = await openLab({ port, variant, beats });
+async function run({ port, variant, beats, trace, page }) {
+  const lab = await openLab({ port, variant, beats, page });
   const latencies = [], note = (label, ms) => latencies.push({ label, ms });
   const pause = (ms = SETTLE_MS) => new Promise((r) => setTimeout(r, ms));
   const need = (ok, what) => { if (!ok) throw new Error(`${variant} ${beats}: ${what}`); };
@@ -177,12 +177,13 @@ export function table(rows) {
 }
 
 export function parseArgs(argv) {
-  const args = { out: null, sizes: [300, 1000], variants: Object.keys(VARIANTS), rounds: 5, port: 24100, trace: true, error: null };
+  const args = { out: null, sizes: [300, 1000], variants: Object.keys(VARIANTS), rounds: 5, port: 24100, page: undefined, trace: true, error: null };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--sizes") args.sizes = (argv[++i] ?? "").split(",").map(Number);
     else if (argv[i] === "--variants") args.variants = (argv[++i] ?? "").split(",");
     else if (argv[i] === "--rounds") args.rounds = Number(argv[++i]);
     else if (argv[i] === "--port") args.port = Number(argv[++i]);
+    else if (argv[i] === "--page") args.page = resolve(argv[++i] ?? "");
     else if (argv[i] === "--no-trace") args.trace = false;
     else if (argv[i].startsWith("-") || args.out) args.error = `unknown argument ${argv[i]}`;
     else args.out = argv[i];
@@ -201,13 +202,13 @@ export async function main(argv) {
   if (args.error) { console.error(`perf-split: ${args.error}\n${USAGE}`); return 2; }
   const out = outDir(args.out), runs = [];
   const git = (...rest) => spawnSync("git", rest, { cwd: REPO, encoding: "utf8" }).stdout.trim();
-  const machine = { when: new Date().toISOString(), commit: git("rev-parse", "HEAD"), dirty: git("status", "--porcelain") !== "", cpu: `${cpus()[0]?.model.trim()} x${cpus().length}`, os: release(), memoryGb: Math.round(totalmem() / 2 ** 30), node: process.version, trace: args.trace };
+  const machine = { when: new Date().toISOString(), commit: git("rev-parse", "HEAD"), dirty: git("status", "--porcelain") !== "", cpu: `${cpus()[0]?.model.trim()} x${cpus().length}`, os: release(), memoryGb: Math.round(totalmem() / 2 ** 30), node: process.version, trace: args.trace, page: args.page };
   for (let round = 0; round < args.rounds; round++) {
     const turn = round % args.variants.length;
     const order = [...args.variants.slice(turn), ...args.variants.slice(0, turn)];
     for (const beats of args.sizes) for (const variant of order) {
       const busy = await busyPercent(), freeGb = +(freemem() / 2 ** 30).toFixed(1);
-      const result = await run({ port: args.port, variant, beats, trace: args.trace });
+      const result = await run({ port: args.port, variant, beats, trace: args.trace, page: args.page });
       runs.push({ round: round + 1, busy, freeGb, ...result });
       console.error(`perf-split: round ${round + 1} ${beats} ${variant} done, machine ${busy}% busy before it`);
       writeFileSync(join(out, "runs.json"), JSON.stringify({ machine, runs }));
