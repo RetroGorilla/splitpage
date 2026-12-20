@@ -6,7 +6,11 @@ expect F.state().comments[0].body === 'comment secret'
 eval (function(){window.__query=function(q){var i=document.getElementById('find-input');i.value=q;i.dispatchEvent(new Event('input',{bubbles:true}));return true;};window.__count=function(){return document.getElementById('find-count').textContent;};window.__all=function(){return CSS.highlights.get('splitpage-present-matches');};window.__hit=function(){var h=CSS.highlights.get('splitpage-find-match');return h&&h.values().next().value;};window.__aligned=function(){var r=__hit(),n=r.startContainer.parentElement.closest('.w'),s=document.getElementById('prompter-scroll');return Math.abs(n.offsetTop-s.scrollTop-s.clientHeight/2)<2;};window.__top=function(el){var r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));};window.__before=JSON.stringify(F.state());window.__dirtyBefore=document.getElementById('btn-save').textContent;return true;})()
 jsclick #btn-present
 wait !document.getElementById('prompter').hidden
+wait !document.querySelector('.toast.ok')
+wait (()=>{const b=document.getElementById('pp-skip-shot'),r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))})()
 click #pp-skip-shot
+expect document.getElementById('pp-skip-shot').classList.contains('is-active')
+expect !document.getElementById('prompter-content').textContent.includes('Shot secret')
 click #pp-play
 expect document.getElementById('pp-play').classList.contains('is-active')
 key ctrl KeyF

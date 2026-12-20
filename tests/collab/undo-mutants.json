@@ -120,8 +120,8 @@
     {
       "label": "a skipped step shows no message",
       "file": "src/application/editing/undo/shared-undo-notice.ts",
-      "find": "\"skipped\" in outcome && outcome.skipped ? SKIPPED[direction] : null",
-      "replace": "null",
+      "find": "if (!(\"skipped\" in outcome && outcome.skipped)) return null;",
+      "replace": "if (!outcome.ok) return null;",
       "tests": [
         "tests/application/editing/undo/shared-undo-notice.test.ts"
       ]

@@ -13,7 +13,7 @@ expect css('[role="heading"]').fontWeight === '600' && css('.section-name').font
 expect css('.section-fold').color === css('.section-stats').color
 expect css('.section-fold').opacity === '1' && css('.section-stats').opacity === '1'
 expect document.querySelector(H+' .section-stats').textContent.includes('2 beats') && document.querySelector(H+' [data-section-total]').textContent === '0:30'
-expect css('.section-grip').opacity === '0' && css('.section-more summary').opacity === '0'
+expect ['.section-grip','.section-more summary'].every(s=>css(s).opacity === (matchMedia('(hover: none), (any-pointer: coarse)').matches ? '1' : '0'))
 shot 1168-editor-after-light
 eval document.documentElement.setAttribute('data-theme','dark');true
 wait getComputedStyle(document.body).backgroundColor === 'rgb(15, 14, 12)'

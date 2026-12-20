@@ -1,6 +1,12 @@
 # Roadmap
 
-Release 0.8.0 documentation checked against GitHub, source and merge history. GitHub issues hold the current backlog. Recheck them before starting work. This page describes only merged behaviour as done.
+GitHub issues hold the current backlog. Recheck them before starting work. This page describes only merged behaviour as done.
+
+## Preparing 0.9.0
+
+Post tracks tasks by beat (#2277). Production and Post show the selected beat (#2274), Packaging adds approval status (#2268), and the editor links web addresses automatically (#2272). CSV and Markdown exports retain more information on reimport (#2295).
+
+Update the relay before rolling out Editor invite links (#2294). Storage version 18 requires a verified backup. An older relay cannot open the upgraded data. See the [operator notes](../CHANGELOG.md#for-relay-operators).
 
 ## Current release
 

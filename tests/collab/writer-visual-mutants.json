@@ -11,9 +11,9 @@
     },
     {
       "label": "the box leaves while it is still open",
-      "file": "src/features/writer/flow-visual-box.ts",
-      "find": "    if (rejected()) return;\n    dirty = true;\n    if (composing || (event as InputEvent).isComposing) return;\n",
-      "replace": "    if (rejected()) return;\n    dirty = true;\n    ports.leave(cell);\n    if (composing || (event as InputEvent).isComposing) return;\n",
+      "file": "src/bootstrap/wiring/native-shared-input.ts",
+      "find": "        lastWrite = at;\n        if (buffered.field === \"visualText\" && focusMemory().promptMutedFor() === buffered.cell) {",
+      "replace": "        lastWrite = at;\n        if (buffered.field === \"visualText\") native.commands.closeBroll(buffered.beat, editAttribution());\n        if (buffered.field === \"visualText\" && focusMemory().promptMutedFor() === buffered.cell) {",
       "tests": [
         "src/test/writer-broll-leave-app.test.mjs"
       ]
