@@ -8,6 +8,7 @@ import { normalizeScenes, scenesAfterRemoval as removedSceneAnchors, scenesInOrd
 import type { DocumentScene } from "../document/scenes.ts";
 import type { DocumentShape } from "../document/validated.ts";
 import { breakLine, clamp, clampRange, deleteRange, headingLine, insertCell, insertText, joinCells, markThroughout, replaceText, setMark, sliceCell, splitCell } from "../text/edits.ts";
+import { autoLinkCell } from "../text/links.ts";
 import { toHtml } from "../text/html.ts";
 import { cellLength, commentIds, normalizeCell, OBJ, projection } from "../text/runs.ts";
 import type { MarkName, Marks, Run } from "../text/runs.ts";
@@ -980,10 +981,15 @@ export function lineBreakAt(doc: FlowDoc, range: FlowRange, ports: FlowPorts): F
   return edit(doc, rows, caretAt(beatPos(row.id, made.pos)));
 }
 
+function pastedRuns(text: string, at: FlowPos): Run[] {
+  const runs = text ? [{ text, marks: {} }] : [];
+  return at.kind === "beat" ? autoLinkCell(runs) : runs;
+}
+
 export function pasteText(doc: FlowDoc, range: FlowRange, paragraphs: readonly string[], ports: FlowPorts): FlowOutcome {
   if (ports.operations) return describeFlow(doc, ports, traced => pasteText(doc, range, paragraphs, traced));
   const first = paragraphs[0] ?? "";
-  let result = replaceRange(doc, range, first ? [{ text: first, marks: {} }] : [], ports);
+  let result = replaceRange(doc, range, pastedRuns(first, orderedRange(doc, range).from), ports);
   if (!isEdit(result)) return result;
   let current = afterEdit(doc, result);
   const removedComments = result.removedComments;
@@ -993,7 +999,7 @@ export function pasteText(doc: FlowDoc, range: FlowRange, paragraphs: readonly s
     const broke = pos.kind === "beat" ? splitBeat(current, indexOfRow(current, pos.rowId), pos.offset, true, ports)
       : insertBeats(current, pos, [blankRow(ports.newId(), true)], ports);
     if (!isEdit(broke)) return result;
-    const placed = replaceRange(afterEdit(current, broke), broke.selection, piece ? [{ text: piece, marks: {} }] : [], ports);
+    const placed = replaceRange(afterEdit(current, broke), broke.selection, pastedRuns(piece, broke.selection.head), ports);
     if (!isEdit(placed)) return broke;
     result = placed;
     current = afterEdit(current, placed);

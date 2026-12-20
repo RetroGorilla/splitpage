@@ -1,0 +1,55 @@
+# A web address typed with real keys becomes a link on the space after it, in both
+# columns and in Writer, in a local and then a shared script. The first Undo takes
+# the link off and keeps the words; a pasted address is linked in one step.
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);window.load=title=>F.openFile(new File([JSON.stringify({schema:2,title,paragraphsDecided:true,rows:[{id:'a',audioText:'See',visualText:'Wide'},{id:'b',audioText:'Next'}]})],'links.splitpage'));window.box=field=>Q('#rows .cell-editable[data-id="a"][data-field="'+field+'"]');window.end=field=>{const el=box(field);el.focus();getSelection().selectAllChildren(el);getSelection().collapseToEnd();return true};window.row=()=>(S.read().peer?S.read().app:F.state()).rows[0];window.words=field=>row()[field].replace(/&nbsp;/g,' ').replace(/\u00a0/g,' ');window.same=()=>!S.read().peer||JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.A=(text,href=text)=>'<a href="'+href+'" target="_blank" rel="noopener">'+text+'</a>';window.paste=(el,plain)=>{const data=new DataTransfer();data.setData('text/plain',plain);return !el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}))};load('Local links')
+wait F.state().title==='Local links' && box('audioText')?.textContent==='See'
+eval end('audioText')
+press  https://example.com/a.
+key Space
+wait words('audioText')==='See '+A('https://example.com/a')+'. '
+press now
+wait words('audioText')==='See '+A('https://example.com/a')+'. now'
+expect box('audioText').querySelector('a').textContent==='https://example.com/a'
+eval end('visualText')
+press  www.example.com
+key Space
+wait words('visualText')==='Wide '+A('www.example.com','https://www.example.com')+' '
+key ctrl KeyZ
+wait words('visualText')==='Wide www.example.com '
+key ctrl KeyY
+wait words('visualText')==='Wide '+A('www.example.com','https://www.example.com')+' '
+key ctrl KeyZ
+wait words('visualText')==='Wide www.example.com '
+key Space
+press ok
+wait words('visualText')==='Wide www.example.com  ok'
+eval load('Pasted links')
+wait F.state().title==='Pasted links' && box('audioText')?.textContent==='See'
+eval end('audioText')
+expect paste(box('audioText'),' https://example.com/b')
+wait words('audioText')==='See '+A('https://example.com/b')
+key ctrl KeyZ
+wait words('audioText')==='See'
+eval load('Shared links')
+wait F.state().title==='Shared links' && box('audioText')?.textContent==='See'
+eval S.enter()
+wait S.read().peer!==null && same()
+eval end('audioText')
+press  https://example.com/a
+key Space
+wait words('audioText')==='See '+A('https://example.com/a')+' ' && same()
+key ctrl KeyZ
+wait words('audioText')==='See https://example.com/a ' && same()
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'b',offset:4},head:{kind:'beat',rowId:'b',offset:4}})
+press  www.example.com
+key Space
+wait S.read().app.rows[1].audioText.replace(/\u00a0|&nbsp;/g,' ')==='Next '+A('www.example.com','https://www.example.com')+' ' && same()
+key ctrl KeyZ
+wait S.read().app.rows[1].audioText.replace(/\u00a0|&nbsp;/g,' ')==='Next www.example.com ' && same()
+eval S.leave()
+wait S.read().peer===null
+quit

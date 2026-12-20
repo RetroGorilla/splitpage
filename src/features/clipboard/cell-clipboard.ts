@@ -43,6 +43,7 @@ import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
 import { pastedTagWords } from "../../core/production/tag-rename.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
+import { autoLinkCell } from "../../core/text/links.ts";
 import { toHtml } from "../../core/text/html.ts";
 import {
   attachToGallery,
@@ -202,6 +203,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
     attach = prep.attach;
     const textPort = (ports as CellClipboardPorts).text;
     cell = textPort.fromHtml(prep.html, { hasComment: fromCut ? (opts.hasComment || always) : never });
+    if (!fromCut) cell = autoLinkCell(cell);
     if (opts.cleanLinks !== false) cell = textPort.cleanPastedCell(cell);
     endsInBlock = prep.endsInBlock;
     spaces = prep.spaces;
@@ -214,7 +216,12 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
     return vt.text;
   }, spaces);
   const keptCut = content.text === null && fromCut;
-  return { ...content, lines: content.text === null ? lines : null, media: media, lost: lost, attach: attach, fromCut: keptCut, comments: keptCut ? commentIds(content.cell) : [] };
+  let pasted = content.cell;
+  if (content.text !== null) {
+    pasted = autoLinkCell(pasted);
+    if (opts.cleanLinks !== false) pasted = (ports as CellClipboardPorts).text.cleanPastedCell(pasted);
+  }
+  return { ...content, cell: pasted, lines: content.text === null ? lines : null, media: media, lost: lost, attach: attach, fromCut: keptCut, comments: keptCut ? commentIds(pasted) : [] };
 }
 
 export function brollIdsTaken(state: BrollScope | null, rowId: PasteRequest["rowId"], field: PasteRequest["field"], rest: readonly Run[] | null, fromCut: boolean) {
@@ -377,7 +384,7 @@ function pasteShown(cellEl: Element, html: unknown, text: unknown, extra?: Clipb
   }
   const named = (ports as CellClipboardPorts).document.read(function (doc) { return doc ? pastedTagWords(got.cell, doc.productionTags) : got.cell; });
   const piece = inheritOpenedTags(cellEl, open.sel, named);
-  const pasted: Pasted = got.text !== null && piece === got.cell ? { kind: "text", text: got.text } : { kind: "cell", runs: piece, lines: got.lines ?? undefined };
+  const pasted: Pasted = got.text !== null && piece === got.cell ? { kind: "text", text: got.text, runs: piece.some(run => run.marks.href) ? piece : undefined } : { kind: "cell", runs: piece, lines: got.lines ?? undefined };
   const paste = pasteCommand(pasteRequest(rowId, field, open.sel, pasted, got, attach), clipboardPorts());
   const outcome = (ports as CellClipboardPorts).edits.run(paste.command);
   if (outcome.kind === "failed") throw outcome.error;

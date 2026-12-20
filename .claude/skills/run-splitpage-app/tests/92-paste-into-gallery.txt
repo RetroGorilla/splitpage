@@ -119,13 +119,13 @@ expect count('r2') === '4'
 eval mark()
 eval caretEnd(cell('r1', 'audioText'))
 expect paste(cell('r1', 'audioText'), { 'text/plain': ' see https://youtu.be/abc123 for the look' }) === true
-wait st('r1', 'audioText') === 'Alpha see https://youtu.be/abc123 for the look'
+wait st('r1', 'audioText') === 'Alpha see <a href="https://youtu.be/abc123" target="_blank" rel="noopener">https://youtu.be/abc123</a> for the look'
 wait items('r1') === 'V:https://youtu.be/abc123'
 # a link that is no video's is only words
 eval mark()
 eval caretEnd(cell('r1', 'audioText'))
 expect paste(cell('r1', 'audioText'), { 'text/plain': ' https://example.com/notes' }) === true
-wait st('r1', 'audioText') === 'Alpha see https://youtu.be/abc123 for the look https://example.com/notes'
+wait st('r1', 'audioText') === 'Alpha see <a href="https://youtu.be/abc123" target="_blank" rel="noopener">https://youtu.be/abc123</a> for the look <a href="https://example.com/notes" target="_blank" rel="noopener">https://example.com/notes</a>'
 expect items('r1') === 'V:https://youtu.be/abc123'
 
 # ---- 6. files: a picture file, and video files (on the fake desktop bridge) --------

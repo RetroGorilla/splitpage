@@ -13,6 +13,10 @@ What changed for a person using Splitpage, newest first. The format follows
 - Clicking an item in **Production** or **Post** now shows its beat in the
   Inspector, with the Visual and Audio text side by side. If the item is in
   several beats, the arrows step through them.
+- A web address you type or paste in the script becomes a link by itself:
+  typed ones when you press Space after them, pasted ones right away. It works
+  in the Visual and Audio columns and in Writer, in your own and shared
+  scripts. After typing, the first Undo takes the link off and keeps the words.
 - Packaging: mark a kept pair **Ready for approval**, show only the ready
   pairs, and copy them as a list. Kept pairs now show their thumbnail.
 - More of the editor now works in a shared script, for everyone in it and

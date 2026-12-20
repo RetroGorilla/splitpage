@@ -9,7 +9,7 @@ import { brollInCell } from "../../core/production/broll.ts";
 import type { CellDecoder } from "../../core/text/ports.ts";
 import { flattenCues } from "../../core/text/cues.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
-import { clamp, clampRange, deleteRange, insertCell, insertOnOwnLines, insertText } from "../../core/text/edits.ts";
+import { clamp, clampRange, deleteRange, insertCell, insertOnOwnLines, insertText, typingMarks } from "../../core/text/edits.ts";
 import type { PasteLines } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { cellLength } from "../../core/text/runs.ts";
@@ -66,7 +66,7 @@ export interface AttachedCount {
 
 export type Pasted =
   | { readonly kind: "cell"; readonly runs: readonly Run[]; readonly lines?: PasteLines | undefined }
-  | { readonly kind: "text"; readonly text: string };
+  | { readonly kind: "text"; readonly text: string; readonly runs?: readonly Run[] | undefined };
 
 export interface PasteRequest {
   readonly rowId: string | null;
@@ -289,7 +289,9 @@ export function pasteCommand(request: PasteRequest, ports: ClipboardPorts): Repo
         let ids: string[] = [];
         let end: number | null = null;
         if (request.pasted.kind === "text") {
-          next = insertText(rest, from, request.pasted.text);
+          const marks = typingMarks(rest, from), linked = request.pasted.runs;
+          next = linked ? insertCell(rest, from, linked.map(run => run.atom ? run : { ...run, marks: { ...marks, ...run.marks } })).cell
+            : insertText(rest, from, request.pasted.text);
         } else {
           let piece = request.pasted.runs;
           if (piece.some(function (r) { return !!r.atom; })) {

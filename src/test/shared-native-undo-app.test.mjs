@@ -5255,7 +5255,8 @@ for (const shared of [false, true]) test("Writer Visual ignores unusable paste o
     ["<strong>Desk</strong> ", "Desk ", "L<strong>Desk</strong> k", 6],
     ["<span>\u200b</span> ", "Desk ", "LDesk k", 6],
     ["<span>\u0001</span> ", "Desk ", "LDesk k", 6],
-    [image, "Desk https://youtu.be/abc", "LDesk https://youtu.be/abck", 26],
+    [image, "Desk https://youtu.be/abc",
+      'LDesk <a href="https://youtu.be/abc" target="_blank" rel="noopener">https://youtu.be/abc</a>k', 26],
     [image + '<a href="https://youtu.be/abc">Desk</a>', "Desk",
       'L<a href="https://youtu.be/abc" target="_blank" rel="noopener">Desk</a>k', 5],
     [video + "<strong>Desk</strong>", "Watch Desk", "L<strong>Desk</strong>k", 5],
@@ -5322,7 +5323,8 @@ for (const field of ["audioText", "visualText"]) for (const caption of [false, t
     document.getSelection().setBaseAndExtent(target().firstChild, 3, target().firstChild, 1);
     assert.equal(pastePlain(target(), plain), true);
     await flushed();
-    const expected = caption ? old.slice(0, 1) + plain + old.slice(3) : old;
+    const expected = caption
+      ? old.slice(0, 1) + 'Desk <a href="' + href + '" target="_blank" rel="noopener">' + href + "</a>" + old.slice(3) : old;
     const selection = () => {
       const range = readSelection(target(), document.getSelection());
       return [range?.anchor, range?.head];
