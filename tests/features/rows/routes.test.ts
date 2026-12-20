@@ -34,7 +34,7 @@ function counted(target: EventTarget) {
   return tally;
 }
 
-function harness(p: ReturnType<typeof page>, mac = false) {
+function harness(p: ReturnType<typeof page>, mac = false, copyLink?: (rowId: string) => void) {
   const state = { dragging: null as string | null };
   const calls: string[] = [];
   const mount = (): RowRoutes => mountRowRoutes({
@@ -59,7 +59,8 @@ function harness(p: ReturnType<typeof page>, mac = false) {
       cycleStatus: (id) => { calls.push("status:" + id); },
       expandHidden: (ids) => { calls.push("expand:" + ids); },
       reveal: (id) => { calls.push("reveal:" + id); },
-      gone: () => { calls.push("gone"); }
+      gone: () => { calls.push("gone"); },
+      ...(copyLink && { copyLink })
     }
   });
   return { state, calls, mount };
@@ -167,6 +168,20 @@ test("row routes: add-row and the scene menu commands route by action", () => {
   assert.deepEqual(routedClick(routes, p.win, p.byId("other")), { add: false, menu: false });
   assert.deepEqual(h.calls, ["add:null", "menu:r2:true", "moveBy:r2:-1", "moveBy:r2:1", "add:r2", "arm:r3:delete-row"]);
   routes.dispose();
+});
+
+test("row routes: Copy link to beat routes the beat's id, and is ignored without a link port", () => {
+  const p = page();
+  p.row("r2").insertAdjacentHTML("beforeend", '<button data-action="copy-beat-link" data-id="r2" id="link-r2"></button>');
+  const copied: string[] = [];
+  const linked = harness(p, false, id => { copied.push(id); }).mount();
+  assert.deepEqual(routedClick(linked, p.win, p.byId("link-r2")), { add: false, menu: true });
+  assert.deepEqual(copied, ["r2"]);
+  linked.dispose();
+  const plain = harness(p).mount();
+  assert.deepEqual(routedClick(plain, p.win, p.byId("link-r2")), { add: false, menu: true });
+  assert.deepEqual(copied, ["r2"]);
+  plain.dispose();
 });
 
 function beatClick(routes: RowRoutes, win: Realm, target: Element): boolean {

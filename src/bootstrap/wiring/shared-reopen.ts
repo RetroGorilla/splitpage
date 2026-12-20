@@ -1,6 +1,9 @@
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { startupReady } from "../../application/startup-signal.ts";
-import type { SharedScriptCatalogueEntry } from "../../../shared/shared-script.ts";
+import { readSharedBeatLink, sharedScriptKey } from "../../../shared/shared-script.ts";
+import type { SharedBeatTarget, SharedScriptCatalogueEntry } from "../../../shared/shared-script.ts";
+import { openSharedBeat } from "./ports/beat-links.ts";
+import { openBeatLinkJoin } from "./collaboration-join.ts";
 import { newTabControls } from "./newtab.ts";
 import { notices } from "./ports/effects.ts";
 import { sharedEntry } from "./shared-entry.ts";
@@ -18,8 +21,27 @@ async function reopenSharedScript(entry: SharedScriptCatalogueEntry, lifetime?: 
   }
 }
 
+function takeBeatLink(): SharedBeatTarget | null {
+  const target = readSharedBeatLink(location.search);
+  if (target) {
+    const url = new URL(location.href);
+    url.search = "";
+    history.replaceState(history.state, "", url.href);
+  }
+  return target;
+}
+
+async function openBeatLink(target: SharedBeatTarget, signal: AbortSignal): Promise<void> {
+  const entry = (await browserScriptsOnThisDevice()).find(item => sharedScriptKey(item) === sharedScriptKey(target));
+  if (signal.aborted) return;
+  openSharedBeat(target);
+  if (entry) await reopenSharedScript(entry, signal);
+  else openBeatLinkJoin(target);
+}
+
 export function startSharedReopen(hasInvitation: boolean): () => void {
   if (desktopPort()) return () => {};
+  const beatLink = hasInvitation ? null : takeBeatLink();
   const lifetime = new AbortController();
   wireBrowserSharedOpen(async entry => {
     const opening = captureDocumentOpeningLifetime();
@@ -35,7 +57,8 @@ export function startSharedReopen(hasInvitation: boolean): () => void {
     const signal = AbortSignal.any([lifetime.signal, documentOpening.signal]);
     await documentOpening.settled;
     if (signal.aborted) return;
-    if (!draftResume().restorePending() && currentHome().kind === "none") {
+    if (beatLink) await openBeatLink(beatLink, signal);
+    else if (!draftResume().restorePending() && currentHome().kind === "none") {
       const [last] = await browserScriptsOnThisDevice();
       if (last && !signal.aborted && currentHome().kind === "none") await reopenSharedScript(last, signal);
     }

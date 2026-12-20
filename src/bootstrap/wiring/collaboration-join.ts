@@ -17,8 +17,8 @@ import { holdDesktopDocumentPublication } from "./desktop-owners.ts";
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { focusDesktopSharedScript } from "../../adapters/collab/native/desktop-local-store.ts";
 import { relaySocketUrl, relayUrlAllowed } from "./relay-address.ts";
-import { isSharedScriptId, readSharedScriptIdentity } from "../../../shared/shared-script.ts";
-import type { SharedScriptIdentity } from "../../../shared/shared-script.ts";
+import { desktopHandoffHref, isSharedScriptId, readSharedScriptIdentity } from "../../../shared/shared-script.ts";
+import type { SharedBeatTarget, SharedScriptIdentity } from "../../../shared/shared-script.ts";
 import { readJoinDeployment } from "../../../shared/join-http.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
 import type { SharedSwitchOutcome } from "./shared-session.ts";
@@ -108,7 +108,7 @@ export function accountPreview(invoke: RelayAccountInvoke, origin: string, targe
 }
 
 function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" | "account" }> | undefined, connected: (value: boolean) => void,
-  settled: () => void) {
+  settled: () => void, desktopHandoff?: string) {
   const ports: JoinDialogPorts = {
     identity: chromePreferences,
     editor: getEditorName,
@@ -183,7 +183,7 @@ function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" | "accou
     },
     settled
   };
-  return mountJoinDialog(ports, request);
+  return mountJoinDialog(ports, request, desktopHandoff);
 }
 
 let desktopDialog: ReturnType<typeof openJoinScreen> | undefined;
@@ -198,17 +198,23 @@ export function openDesktopJoin(): void {
   desktopDialog = openJoinScreen(undefined, () => {}, () => {});
 }
 
+function openHandoffJoin(ids: SharedScriptIdentity | null, desktopHandoff?: string): void {
+  desktopDialog?.dispose();
+  const account = ids && accountOrigin(ids.deployment, rememberedAccountScope()) ? { kind: "account" as const, ...ids } : undefined;
+  desktopDialog = openJoinScreen(account, () => {}, () => {}, desktopHandoff);
+}
+
+export function openBeatLinkJoin(target: SharedBeatTarget): void {
+  openHandoffJoin(target, desktopHandoffHref(target, target.beat) ?? undefined);
+}
+
 export function startInvitationEntry() {
   let connected = false, settled = false;
   const desktop = desktopPort();
   const lifetime = new AbortController();
   desktop?.onJoinHandoff?.((deployment, script) => {
     void startupReady()?.then(() => {
-      if (lifetime.signal.aborted) return;
-      desktopDialog?.dispose();
-      const ids = readSharedScriptIdentity({ deployment, script });
-      const account = ids && accountOrigin(ids.deployment, rememberedAccountScope()) ? { kind: "account" as const, ...ids } : undefined;
-      desktopDialog = openJoinScreen(account, () => {}, () => {});
+      if (!lifetime.signal.aborted) openHandoffJoin(readSharedScriptIdentity({ deployment, script }));
     }, () => {});
   });
   const invitation = typeof splitpageInvitation !== "undefined" ? splitpageInvitation : null;

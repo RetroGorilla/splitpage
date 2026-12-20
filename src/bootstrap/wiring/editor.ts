@@ -121,6 +121,7 @@ import { videoFiles } from "./video-files.ts";
 import { desktopVideo } from "./desktop-video.ts";
 import { externalLinks } from "./ports/desktop.ts";
 import { sharedGalleryCommands } from "./ports/shared-commands.ts";
+import { beatLinks } from "./ports/beat-links.ts";
 import { IS_MAC } from "../../features/common/key-chips.ts";
 import {
   acceptUntaggedMention,
@@ -543,8 +544,9 @@ const rowRoutePorts: RowRoutePorts = {
     moveRow(rowId, dir);
     refocusRowMenu(rowId);
   },
-  toggleMenu: function (button, focusFirst) { toggleRowMenu(button, focusFirst, beatArmed); },
+  toggleMenu: function (button, focusFirst) { toggleRowMenu(button, focusFirst, beatArmed, beatLinks.available); },
   archive: archiveBeat,
+  copyLink: function (rowId) { beatLinks.copy(rowId); refocusRowMenu(rowId); },
   armDelete: armDelete,
   cycleStatus: cycleRowStatus,
   expandHidden: expandHiddenShotStrip,
@@ -933,7 +935,7 @@ export function mountVideoFeature(): ReturnType<typeof mountVideoPopover> {
 export const stopVideoFeature = videoPopover.stop;
 
 export function onRootKeydown(e: KeyboardEvent): void {
-  if (rowMenuKeydown(e, beatArmed)) return;
+  if (rowMenuKeydown(e, beatArmed, beatLinks.available)) return;
   const toolbar = editorToolbar.owner();
   if (toolbar && toolbar.keydown(e)) return;
   const video = videoPopover.owner();

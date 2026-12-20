@@ -42,7 +42,7 @@ const ACCOUNT_NOTICES: Readonly<Record<string, string>> = {
   locked: "This shared script is already open in another tab."
 };
 
-export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRequest, { kind: "browser" | "account" }>) {
+export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRequest, { kind: "browser" | "account" }>, desktopHandoff?: string) {
   const dialog = mountCollaborationDialog("join-script-modal", `
     <form class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="join-script-title">
       <div class="modal-header"><h2 id="join-script-title">${JOIN_SCRIPT_COMMAND.label}</h2></div>
@@ -62,6 +62,7 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
         </div></fieldset>
       </div>
       <p class="modal-hint" role="status" id="join-script-status"></p>
+      <p class="modal-hint" id="join-script-desktop" hidden><a rel="noreferrer">Open in the desktop app</a></p>
       <div class="modal-footer">
         <button type="button" class="btn" data-dialog-cancel>Cancel</button>
         <div class="modal-footer-actions"><button type="submit" class="btn btn-accent"></button></div>
@@ -75,6 +76,10 @@ export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRe
   const identity = part("#join-script-identity"), summary = part("#join-script-summary");
   const link = part("#join-script-link") as HTMLInputElement, linkLabel = part("#join-script-link-label");
   const password = part("#join-script-password") as HTMLInputElement, passwordLabel = part("#join-script-password-label");
+  if (desktopHandoff) {
+    (part("#join-script-desktop a") as HTMLAnchorElement).href = desktopHandoff;
+    part("#join-script-desktop").hidden = false;
+  }
   let invitation = request as JoinRequest | undefined;
   let preview: JoinPreview | undefined;
   let busy = false;

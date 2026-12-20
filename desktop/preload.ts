@@ -451,12 +451,25 @@ if (location.origin === "splitpage://app") {
       if (joinHandoffListener) joinHandoffListener(deployment, script);
       else pendingHandoff = [deployment, script];
     });
+    let beatHandoffListener: Parameters<NonNullable<DesktopPort["onBeatHandoff"]>>[0] = null;
+    let pendingBeat: DesktopIpcReceiveArgs<"splitpage:beat-handoff"> | null = null;
+    receive("splitpage:beat-handoff", (_event, deployment, script, beat) => {
+      if (beatHandoffListener) beatHandoffListener(deployment, script, beat);
+      else pendingBeat = [deployment, script, beat];
+    });
     Object.assign(bridge, {
       onJoinHandoff(cb: typeof joinHandoffListener) {
         joinHandoffListener = cb;
         if (!cb || !pendingHandoff) return;
         const ids = pendingHandoff;
         pendingHandoff = null;
+        cb(...ids);
+      },
+      onBeatHandoff(cb: typeof beatHandoffListener) {
+        beatHandoffListener = cb;
+        if (!cb || !pendingBeat) return;
+        const ids = pendingBeat;
+        pendingBeat = null;
         cb(...ids);
       },
       relayOwner: {

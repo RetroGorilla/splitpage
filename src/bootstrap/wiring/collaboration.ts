@@ -42,6 +42,7 @@ import { shareHostIdentity } from "../../application/collaboration/share-host.ts
 import type { ShareHost } from "../../application/collaboration/share-host.ts";
 import { browserShares, rememberedAccountScope, shareCapability, watchShareCapability } from "./share-capability.ts";
 import { sharingOwnershipPorts } from "./sharing-ownership.ts";
+import { mountBeatLinks } from "./beat-links.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
@@ -105,6 +106,7 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
   const unmountAnnouncements = mountCollaborationAnnouncements(document, { collaboration });
   const unmountFileCopy = mountFileCopyBanner(sharedFileCopy);
   const stopCapability = watchShareCapability(window);
+  const stopBeatLinks = mountBeatLinks();
   let attempt: ReturnType<typeof createShareAttempt> | undefined;
   let attemptRelay: unknown;
   let dispose: (() => void) | undefined;
@@ -260,6 +262,7 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
   const unregisterJoin = registry.register(joinScriptAction({ screen, visible: canJoin, open: openDesktopJoin }));
   const unregisterLeave = registry.register(leaveScriptAction({ screen, visible: sharedSession, open: () => { if (!openLeave()) void sharedEntry()?.leave(); } }));
   return () => {
+    stopBeatLinks();
     stopCapability();
     unregisterLeave();
     unmountAnnouncements();

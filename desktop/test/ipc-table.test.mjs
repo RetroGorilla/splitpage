@@ -520,6 +520,17 @@ test("the handoff channel delivers two IDs to the collaboration app renderer onl
   }
 });
 
+test("the beat handoff channel delivers three IDs to the collaboration app renderer only", () => {
+  const row = channelFor("splitpage:beat-handoff", "receive", true);
+  assert.deepEqual(row.allowedOrigins, [APP_ORIGIN]);
+  assert.equal(channelFor(row.name, "receive"), null);
+  assert.equal(channelFor(row.name, "invoke", true), null);
+  assert.equal(checkArgs(row.argsSchema, ["deployment", "script", "beat"]), null);
+  for (const args of [[], ["deployment", "script"], ["deployment", "script", "beat", "token"], [{ deployment: "deployment", script: "script", beat: "beat" }]]) {
+    assert.ok(checkArgs(row.argsSchema, args));
+  }
+});
+
 test("checkArgs refuses the shapes the handlers used to refuse for themselves", () => {
   const doc = () => "d0123456789abcdef0123456789abcdef";
   const bad = (name, direction, args) => checkArgs(channelFor(name, direction).argsSchema, args);

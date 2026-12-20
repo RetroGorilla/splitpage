@@ -9,6 +9,8 @@ import type { DocumentReader } from "../../application/session/document-reader.t
 import type { ScreenState } from "../../application/screen.ts";
 import type { PresenceCaret, PresenceLocation, PresencePeer, PresenceProfile, PresenceReads } from "../../application/collaboration/presence.ts";
 import type { CellEnds } from "../../core/text/selection.ts";
+import type { ClipboardPort, NoticePort } from "../../application/effects/ports.ts";
+import type { SharedScriptIdentity } from "../../../shared/shared-script.ts";
 
 export interface CollaborationAnnouncementsPorts {
   readonly collaboration: CollaborationReads;
@@ -100,6 +102,23 @@ export interface SharedPopoverPorts {
   readonly leave: () => Promise<void>;
   readonly open: () => void;
   readonly confirm: (message: string) => boolean;
+}
+
+export interface BeatLinkCopyPorts {
+  readonly link: (beat: string) => string | null;
+  readonly clipboard: ClipboardPort;
+  readonly notices: Pick<NoticePort, "show">;
+}
+
+export interface BeatLinkOpenPorts {
+  readonly collaboration: CollaborationReads;
+  readonly document: Pick<DocumentReader, "numbering" | "onChange">;
+  readonly current: () => SharedScriptIdentity | null;
+  readonly onCurrentChange: (listener: () => void) => () => void;
+  readonly reveal: (beat: string) => void;
+  readonly top: () => void;
+  readonly notices: Pick<NoticePort, "show">;
+  readonly later: (run: () => void, ms: number) => () => void;
 }
 
 export interface ShareActionPorts {

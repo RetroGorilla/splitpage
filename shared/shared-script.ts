@@ -9,8 +9,13 @@ export interface SharedScriptCatalogueEntry extends SharedScriptIdentity {
   readonly at: number;
 }
 
+export interface SharedBeatTarget extends SharedScriptIdentity {
+  readonly beat: string;
+}
+
 const SHARED_SCRIPT_ID = /^[A-Za-z0-9_-]{1,64}(?![\s\S])/;
-const MAX_HANDOFF_QUERY_LENGTH = "/?deployment=&script=".length + 2 * 64;
+const MAX_HANDOFF_QUERY_LENGTH = "/?deployment=&script=&beat=".length + 3 * 64;
+const BEAT_LINK_ORIGIN = /^(?:https:\/\/(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])|http:\/\/127\.0\.0\.1)(?::[0-9]{1,5})?(?![\s\S])/;
 export const DESKTOP_HANDOFF_SCHEME = "splitpage";
 export const DEV_DESKTOP_HANDOFF_SCHEME = "splitpage-dev";
 
@@ -26,7 +31,21 @@ export function isDesktopHandoffArgument(value: string): boolean {
   return /^\s*splitpage(?:-dev)?:/i.test(value);
 }
 
-export function readDesktopHandoff(args: readonly string[], scheme: typeof DESKTOP_HANDOFF_SCHEME | typeof DEV_DESKTOP_HANDOFF_SCHEME): SharedScriptIdentity | null {
+function readHandoffQuery(query: string): SharedScriptIdentity | SharedBeatTarget | null {
+  const fields = query.split("&");
+  if (fields.length !== 2 && fields.length !== 3) return null;
+  const ids: Partial<Record<keyof SharedBeatTarget, string>> = {};
+  for (const field of fields) {
+    const [key, id, extra] = field.split("=");
+    if ((key !== "deployment" && key !== "script" && key !== "beat") || ids[key] !== undefined || extra !== undefined || !isSharedScriptId(id)) return null;
+    ids[key] = id;
+  }
+  const identity = readSharedScriptIdentity(ids);
+  if (!identity || fields.length === 2) return identity;
+  return ids.beat ? { ...identity, beat: ids.beat } : null;
+}
+
+export function readDesktopHandoff(args: readonly string[], scheme: typeof DESKTOP_HANDOFF_SCHEME | typeof DEV_DESKTOP_HANDOFF_SCHEME): SharedScriptIdentity | SharedBeatTarget | null {
   const links = args.filter(isDesktopHandoffArgument);
   if (links.length !== 1) return null;
   const [link] = links;
@@ -34,21 +53,25 @@ export function readDesktopHandoff(args: readonly string[], scheme: typeof DESKT
   if (!link || link.length > prefix.length + MAX_HANDOFF_QUERY_LENGTH || !link.startsWith(prefix)) return null;
   const suffix = link.slice(prefix.length);
   const query = suffix.startsWith("/?") ? suffix.slice(2) : suffix.startsWith("?") ? suffix.slice(1) : null;
-  if (query === null) return null;
-  const fields = query.split("&");
-  if (fields.length !== 2) return null;
-  const ids: Partial<Record<keyof SharedScriptIdentity, string>> = {};
-  for (const field of fields) {
-    const [key, id, extra] = field.split("=");
-    if ((key !== "deployment" && key !== "script") || ids[key] !== undefined || extra !== undefined || !isSharedScriptId(id)) return null;
-    ids[key] = id;
-  }
-  return readSharedScriptIdentity(ids);
+  return query === null ? null : readHandoffQuery(query);
 }
 
-export function desktopHandoffHref(identity: SharedScriptIdentity): string | null {
+export function desktopHandoffHref(identity: SharedScriptIdentity, beat?: string): string | null {
   const ids = readSharedScriptIdentity(identity);
-  return ids ? `${DESKTOP_HANDOFF_SCHEME}://open?deployment=${ids.deployment}&script=${ids.script}` : null;
+  if (!ids || (beat !== undefined && !isSharedScriptId(beat))) return null;
+  return `${DESKTOP_HANDOFF_SCHEME}://open?deployment=${ids.deployment}&script=${ids.script}` + (beat === undefined ? "" : `&beat=${beat}`);
+}
+
+export function sharedBeatHref(origin: string, target: SharedBeatTarget): string | null {
+  const ids = readSharedScriptIdentity(target);
+  if (!ids || !isSharedScriptId(target.beat) || !BEAT_LINK_ORIGIN.test(origin)) return null;
+  return `${origin}/?deployment=${ids.deployment}&script=${ids.script}&beat=${target.beat}`;
+}
+
+export function readSharedBeatLink(search: string): SharedBeatTarget | null {
+  if (search.length > MAX_HANDOFF_QUERY_LENGTH || !search.startsWith("?")) return null;
+  const target = readHandoffQuery(search.slice(1));
+  return target && "beat" in target ? target : null;
 }
 
 export function sharedScriptKey({ deployment, script }: SharedScriptIdentity): string {
@@ -60,6 +83,12 @@ export function readSharedScriptIdentity(raw: unknown): SharedScriptIdentity | n
   const { deployment, script } = raw as Partial<SharedScriptIdentity>;
   return isSharedScriptId(deployment) && isSharedScriptId(script)
     ? { deployment, script } : null;
+}
+
+export function readSharedBeatTarget(raw: unknown): SharedBeatTarget | null {
+  const identity = readSharedScriptIdentity(raw);
+  const { beat } = (raw ?? {}) as Partial<SharedBeatTarget>;
+  return identity && isSharedScriptId(beat) ? { ...identity, beat } : null;
 }
 
 export function readSharedScriptCatalogueEntry(raw: unknown): SharedScriptCatalogueEntry | null {
