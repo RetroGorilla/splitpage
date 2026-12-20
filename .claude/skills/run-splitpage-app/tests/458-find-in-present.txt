@@ -56,7 +56,7 @@ eval __query('needle')
 click #pp-mirror
 focus #find-input
 key Enter
-expect __aligned() && document.getElementById('prompter-scroll').classList.contains('mirror')
+wait __count() === '2 of 3' && __aligned() && document.getElementById('prompter-scroll').classList.contains('mirror')
 click #pp-flip
 focus #find-input
 key Enter
