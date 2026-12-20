@@ -22,7 +22,7 @@ import { prepareNativeShotProps } from "./shot-prop-commands.ts";
 import { countNativeTagPlaces, planNativeTagOccurrenceText, planNativeTagPlace, planNativeTagRenameText } from "./tag-rename-text.ts";
 import type { NativeTagPlace } from "./tag-rename-text.ts";
 import { planNativeUntagText } from "./untag-text.ts";
-import { prepareNativeRuns } from "./inline.ts";
+import { prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { TagPlaceRef } from "../../../application/commands/registry-editor.ts";
 import type { TagRenameOccurrence } from "../../../application/commands/tag-rewrites.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, newNativeShotProps } from "./shot-props.ts";
@@ -251,7 +251,7 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
     if (!order) return refuseRecord("stored");
     let rank = order.at(-1)?.rank ?? null;
     const writes: Write[] = [], splices: Write[] = [];
-    const anchors = solo && lines.some(({ marker }) => !marker.key)
+    const anchors = solo
       ? planBrollAnchorsInState(script.reader.document(), readers, { id: () => "", docId: () => "" }) : null;
     const writer = mintNativeId(script.doc, "");
     for (const [ordinal, { line, marker }] of lines.entries()) {
@@ -260,7 +260,21 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
       const breakRange = join && visualRange(script, beat, nativeStoredOffset(view, join.from),
         nativeStoredOffset(view, join.blankEnd > join.from + 1 ? join.after : join.to));
       if (join && !breakRange) return refuseRecord("anchor");
+      const existing = anchors?.[brollLineKey(beat, ordinal)];
       if (marker.key) {
+        if (existing && existing !== marker.id) {
+          const first = nativeStoredOffset(view, marker.key.pos);
+          const range = visualRange(script, beat, first, first + 1);
+          if (!range) return refuseRecord("anchor");
+          const { text, base } = range;
+          const replacement = prepareNativeRuns([{ atom: "broll", id: existing, text: marker.key.text, marks: marker.key.marks }]);
+          if (!replacement) return refuseRecord("stored");
+          splices.push(() => {
+            text.delete(base + first, 1);
+            writeNativeRuns(script.doc, text, base + first, replacement, null);
+          });
+          continue;
+        }
         if ((claims.get(marker.id)?.state === "unnamed" || solo && root.has(marker.id)) && shot?.name) {
           const record = target(root, marker.id);
           if (!(record instanceof Y.Map)) return record;
@@ -286,7 +300,6 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
         if (!point) continue;
         markerSource = `${point.client.toString(36)}-${point.clock.toString(36)}`;
       }
-      const existing = anchors?.[brollLineKey(beat, ordinal)];
       const id = existing || (solo ? "bs" + mintNativeTagId(script.doc, ordinal).slice(2).replace("-", "")
         : `bs-visual-${markerSource}-${writer}-${ordinal.toString(36)}`);
       if (!existing && root.has(id)) return refuseRecord("taken");

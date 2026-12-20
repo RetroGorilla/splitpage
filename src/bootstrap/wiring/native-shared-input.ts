@@ -13,7 +13,7 @@ import { sceneBeforeBeat, sceneForBeat, scenesInOrder, storedSceneName } from ".
 import type { SceneDocument } from "../../core/document/scenes.ts";
 import { titleInsertion } from "../../core/document/file-title.ts";
 import { enterSharedDocument } from "../../core/migrate.ts";
-import { brollMarkerLines, brollNameJoins } from "../../core/production/broll.ts";
+import { brollInCell, brollMarkerLines, brollNameJoins } from "../../core/production/broll.ts";
 import { backspaceAt, beatPos, deleteForwardAt, enterAt, enterInHeading, FLOW_REFUSALS, HEADING_MARKER, headingPos, inlineMarkdown, isCollapsed, lineBreakAt, orderedRange, pasteText, replaceRange, SCENE_NAME_MAX, setMarkAcross, startsParagraph, withinOneBeat } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { setVisualForRange } from "../../core/flow/visual.ts";
@@ -24,7 +24,11 @@ import { cellLength, cleanText, holdsMedia, projection, sameCell } from "../../c
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory, isTagPlaceName } from "../../core/document/tags.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
-import type { DocumentTag } from "../../core/document/validated.ts";
+import { brollSeedOf } from "../../application/production/broll-records.ts";
+import { newBrollShot } from "../../core/document/broll.ts";
+import { brollAnchoring } from "./ports/preferences.ts";
+import { text as portText } from "./ports/text.ts";
+import type { DocumentShot, DocumentTag } from "../../core/document/validated.ts";
 import type { ProductionIndexOwner } from "../../core/production/index.ts";
 import { registryEntryOf } from "../../core/production/records.ts";
 import { isBlankTagName, tagOccurrences } from "../../core/production/tags.ts";
@@ -2114,11 +2118,18 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const placed = separatePastedPlaces(native.document(), deleteRange(model, offset, endOffset), offset, insert, brought);
       if (placed) { insert = placed.runs; tags = placed.tags; }
     }
-    if (selected.joined || tags || pictures || videos || videoFiles || !sharedSession() && edit.kind === "paste" && insert.some(run => run.marks.tag)) {
+    let shots: DocumentShot[] | undefined;
+    if (!sharedSession() && edit.kind === "paste" && before.target.cell === "visual" && insert.some(run => run.atom === "broll")) {
+      const doc = native.document(), known = new Set(doc.brollShots.map(shot => shot.id));
+      const seed = brollSeedOf(doc.rows.find(row => row.id === beat), portText);
+      shots = brollInCell(insert).filter(shot => shot.id && shot.name && !known.has(shot.id))
+        .map(shot => newBrollShot(shot.id, { name: shot.name, desc: shot.desc, ...seed }));
+    }
+    if (selected.joined || shots?.length || tags || pictures || videos || videoFiles || !sharedSession() && edit.kind === "paste" && insert.some(run => run.marks.tag)) {
       const field = before.target.cell === "visual" ? "visualText" : "audioText";
       const original = selected.joined ?? backward ?? range ?? before;
       const reverse = selected.joined ? selected.joined.anchor !== before : !!backward;
-      if (commitRowSplice({ beat, field, surface }, { from: offset, to: endOffset }, original, insert, landing, { pictures, videos, videoFiles, reverse, tags })) {
+      if (commitRowSplice({ beat, field, surface }, { from: offset, to: endOffset }, original, insert, landing, { pictures, videos, videoFiles, reverse, tags, shots })) {
         if (arm) cutNonce = arm.nonce;
         if (consume) cutNonce = null;
       }
@@ -2605,6 +2616,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     runs: readonly Run[], offset: number, media?: {
       videoFiles: NativeWriterEdit["pastedVideoFiles"]; pictures: NativeWriterEdit["pastedPictures"]; videos: NativeWriterEdit["pastedVideos"]; reverse: boolean;
       tags?: readonly DocumentTag[] | undefined;
+      shots?: readonly DocumentShot[] | undefined;
     }): boolean {
     const { beat } = next, visual = next.field === "visualText";
     const gallery = media?.pictures || media?.videos || media?.videoFiles ? mediaIn(beat) : null;
@@ -2613,7 +2625,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       ...(media?.videoFiles && { pastedVideoFiles: media.videoFiles }),
       ...(media?.pictures && { pastedPictures: media.pictures }),
       ...(media?.videos && { pastedVideos: media.videos }),
-      ...(media?.tags && { pastedProduction: { people: [], tags: media.tags, shots: [] } }),
+      ...((media?.tags || media?.shots?.length) && { pastedProduction: { people: [], tags: media.tags ?? [], shots: media.shots ?? [] } }),
       splices: keepSelection ? [] : [{ id: beat, name: false, visual, from, to, insert: runs.length ? [{ runs }] : [] }],
       marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: [beat]
     }, editAttribution());
@@ -3344,7 +3356,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       && target.getAttribute("data-field") === field);
     const wrap = cell.closest(".field-wrap");
     const visual = beat && field === "visualText" && visualTextSurface.cellAt(cell) === cell ? scriptCellOf(cell.innerHTML) : null;
-    const closeBroll = visual && (brollMarkerLines(visual).some(({ marker }) => !sharedSession() || !marker.key || native.brollClaimState(marker.id) === "unnamed")
+    const closeBroll = visual && beat && (sharedSession() || !brollAnchoring.declined(beat)) && (brollMarkerLines(visual).some(({ marker }) => !sharedSession() || !marker.key || native.brollClaimState(marker.id) === "unnamed")
       || brollNameJoins(visual, () => true).size > 0);
     function finishBroll(): void {
       if (!closeBroll || !beat || stopped || draft?.cell === cell || admissionRefusal()) return;
