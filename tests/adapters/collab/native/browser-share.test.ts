@@ -250,12 +250,15 @@ test("each owner route a browser owner calls answers preflight and the request f
     method: "OPTIONS", headers: { Origin: origin, "Access-Control-Request-Method": method,
       "Access-Control-Request-Headers": "authorization,content-type" }
   });
-  const routes: { suffix: string; methods: string[]; method: string; token: string; body?: unknown; status: number }[] = [
+  const link = ["HEAD", "GET", "PUT"];
+  const routes: { suffix: string; methods: string[]; method: string; token: string; body?: unknown; status: number; operator?: number }[] = [
     { suffix: "/password", methods: ["GET", "PUT"], method: "GET", token: owner.token, status: 200 },
     { suffix: "/password", methods: ["GET", "PUT"], method: "PUT", token: owner.token, body: { password: "Owner password" }, status: 204 },
     { suffix: "/permissions", methods: ["GET", "PUT"], method: "GET", token: owner.token, status: 200 },
     { suffix: "/permissions", methods: ["GET", "PUT"], method: "PUT", token: owner.token, body: { editorsCanName: true }, status: 204 },
-    { suffix: "/link", methods: ["HEAD"], method: "HEAD", token: guest.token, status: 428 },
+    { suffix: "/link", methods: link, method: "HEAD", token: guest.token, status: 428 },
+    { suffix: "/link", methods: link, method: "GET", token: owner.token, status: 200, operator: 403 },
+    { suffix: "/link", methods: link, method: "PUT", token: owner.token, body: { token: guest.token }, status: 204 },
     { suffix: "/reset", methods: ["POST"], method: "POST", token: owner.token, status: 200 },
     { suffix: "", methods: ["DELETE"], method: "DELETE", token: owner.token, status: 204 }
   ];
@@ -281,13 +284,13 @@ test("each owner route a browser owner calls answers preflight and the request f
     }
     if (route.method === "GET") {
       const operator = await call(route.suffix, route.method, ORIGIN);
-      assert.equal(operator.status, 200, `${label} with the management secret`);
+      assert.equal(operator.status, route.operator ?? 200, `${label} with the management secret`);
       assert.equal(operator.headers.get("access-control-allow-origin"), null, `${label} with the management secret`);
     }
     const browser = await call(route.suffix, route.method, ORIGIN, route.token, route.body);
     assert.equal(browser.status, route.status, label);
     assert.equal(browser.headers.get("access-control-allow-origin"), ORIGIN, label);
-    if (route.suffix === "/link") {
+    if (route.method === "HEAD") {
       assert.equal(browser.headers.get("access-control-expose-headers"), "Splitpage-Deployment");
       assert.equal(browser.headers.get("splitpage-deployment"), DEPLOYMENT);
     }

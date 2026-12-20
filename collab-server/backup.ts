@@ -318,7 +318,8 @@ export async function restoreRelay(archive: string, target: string, copyDatabase
       using copy = new DatabaseSync(pending);
       verifyCopy(source, copy);
       copyPictures(copy, version, archive, staging);
-      copy.exec("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; BEGIN; UPDATE invitations SET revoked = 1 WHERE revoked = 0");
+      copy.exec("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; BEGIN; " +
+        `UPDATE invitations SET revoked = 1${version >= 18 ? ", link_token = NULL" : ""} WHERE revoked = 0`);
       if (version >= 6) copy.exec("UPDATE invitations SET revocation_reason = 'access-removed' WHERE revocation_reason = 'password-changed'");
       if (version >= 14) {
         const now = Date.now();

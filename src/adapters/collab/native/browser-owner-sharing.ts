@@ -49,6 +49,11 @@ export function createBrowserOwnerSharing(request: typeof fetch = (...args) => f
       if (membership.guestLinkToken) {
         const response = await send("HEAD", "/link", membership.guestLinkToken);
         if (response.headers.get("Splitpage-Deployment") !== deployment) throw new Error("Could not check guest invitation.");
+        if (response.ok || response.status === 428) {
+          // why: not awaited, so a relay that cannot store the link never delays or fails the owner's own check.
+          void send("PUT", "/link", membership.token, JSON.stringify({ token: membership.guestLinkToken }))
+            .then(reply => reply.body?.cancel()).catch(() => {});
+        }
         if (response.status === 428) return { ...membership, linkPasswordRequired: true };
         if (response.ok) return membership.linkPasswordRequired ? { ...membership, linkPasswordRequired: false } : membership;
         if (response.status !== 403) throw new Error("Could not check guest invitation.");

@@ -1122,6 +1122,12 @@ test("a signed-in browser account shares only with a relay grant, cleans up inte
       response.writeHead(204).end();
       return;
     }
+    if (action === "copied") {
+      let copied = "";
+      for await (const chunk of request) copied += chunk;
+      response.writeHead(link && copied === link ? 204 : 409).end();
+      return;
+    }
     using db = new DatabaseSync(join(kit.directory, "relay.sqlite"), { readOnly: true });
     const row = db.prepare("SELECT status, editors_can_name AS naming FROM scripts WHERE name = ? AND owner_account_id = ?").get(value ?? "", accountId);
     response.end(String(action === "naming" ? row?.naming : row?.status));
@@ -1262,6 +1268,12 @@ test("a signed-in browser account shares only with a relay grant, cleans up inte
     "wait document.querySelector('#join-script-summary')?.hidden===false",
     "eval document.querySelector('#join-script-name').value='Guest';true", "click #join-script-modal [type=submit]",
     "wait document.getElementById('shared-pill')?.getAttribute('aria-label')?.endsWith('Connected')",
+    "eval const write=navigator.clipboard.write.bind(navigator.clipboard);navigator.clipboard.write=async items=>{await write(items);window.copiedLink=await (await items[0].getType('text/plain')).text()};true",
+    "click #shared-pill", "wait document.querySelector('[data-sharing=\"copy\"]:not([hidden]):not(:disabled)')",
+    "expect ['reset','password','stop','naming'].every(name=>document.querySelector('[data-sharing=\"'+name+'\"]').hidden)",
+    "click [data-sharing=\"copy\"]",
+    "wait document.getElementById('shared-popover').textContent.includes('Link copied.')",
+    `expect fetch('${probeUrl}/copied',{method:'POST',body:window.copiedLink}).then(reply=>reply.status===204)`,
     "quit"
   ].join("\n"));
   const guest = await exec(process.execPath, [driver, "--script", guestSuite, "--port", "0", "--cdp-port", String(await freePort()),
