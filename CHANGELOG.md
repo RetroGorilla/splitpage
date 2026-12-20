@@ -3,7 +3,14 @@
 What changed for a person using Splitpage, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are in `VERSION`.
 
-## Unreleased
+## 0.9.0 — 2026-12-20
+
+Post now tracks effects and music beat by beat. Click a task in Production
+or Post to see its beat, and mark a thumbnail and title ready for approval
+in Packaging. Web addresses become links as you type or paste them.
+
+**Relay operators** should update the relay before rolling out the app.
+Check the backup and invite link details under **For relay operators** below.
 
 ### Added
 - In a shared script, Editors now have **Copy link** in the **Shared** menu,
