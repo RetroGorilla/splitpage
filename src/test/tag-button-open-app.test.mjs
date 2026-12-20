@@ -25,6 +25,7 @@ function fixture(visualText = "Before  after", audioText = "Audio ") {
   loadTestDocument(migrateRows({ schema: 2, title: "Tag button", rows: [{ id: "r1", visualText, audioText, status: "todo" }] }));
   soloUndo.flush();
   const cell = document.querySelector('#rows .visual-cell .cell-editable');
+  cell.focus();
   const button = cell.closest(".field-wrap").querySelector(".tb-tag");
   return { cell, button };
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { menuItem } from "./_row-menu.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
@@ -1229,7 +1230,7 @@ function splitPeer(peer, id, offset) {
   return written(peer.commands.splitRow(at.range)).created;
 }
 
-const removeButton = id => document.querySelector(`#rows .row[data-id="${id}"] [data-action="delete-row"]`);
+const removeButton = id => menuItem(id, "delete-row");
 
 for (const command of ["delete", "cut"]) for (const route of ["keyboard", "menu"]) {
   for (const mode of ["allowed", "capability", "hold", "silent", "announced"]) {

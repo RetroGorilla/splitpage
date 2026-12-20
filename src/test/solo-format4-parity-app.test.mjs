@@ -3,6 +3,7 @@ import { after, test } from "node:test";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
 import { currentWhoList } from "../bootstrap/wiring/who-list.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { menuItem } from "./_row-menu.mjs";
 import { createHeldFetch } from "./_m4-matrix.mjs";
 import { openSolo, splitCell, textOf, typeAt } from "./_solo-format4.mjs";
 import { importRowsCommand } from "../application/commands/import-rows.ts";
@@ -201,22 +202,22 @@ const PATHS = {
     wrap.querySelector('[data-action="link-confirm"]').click();
   },
   "a line break": () => key(select("r2", "audioText", 4, 4), "Enter", { shiftKey: true }),
-  "adding a beat from the menu": () => rowButton("r2", "insert-below").click(),
+  "adding a beat from the menu": () => menuItem("r2", "insert-below").click(),
   "adding a beat from the bar": () => $(".add-row-bar [data-action=add-row]").click(),
   "adding a beat with the keyboard": () => key(select("r2", "audioText", 8, 8), "Enter", { ctrlKey: true }),
   "splitting narration": () => key(select("r2", "audioText", 4, 4), "Enter", { altKey: true }),
   "splitting a visual": () => key(select("r3", "visualText", 7, 7), "Enter", { altKey: true }),
   "swapping with Alt+Up": () => key(select("r2", "audioText", 0, 0), "ArrowUp", { altKey: true }),
   "swapping with Alt+Down": () => key(select("r3", "audioText", 0, 0), "ArrowDown", { altKey: true }),
-  "moving a beat from the menu": () => rowButton("r1", "move-down").click(),
+  "moving a beat from the menu": () => menuItem("r1", "move-down").click(),
   "moving a beat": () => moveRow("r4", -1),
   "dragging one beat": () => cellEditing().moveRow("r1", "r3", true),
-  "deleting a beat": () => { rowButton("r4", "delete-row").click(); rowButton("r4", "delete-row").click(); },
+  "deleting a beat": () => { menuItem("r4", "delete-row").click(); menuItem("r4", "delete-row").click(); },
   "archiving a beat": () => archiveBeat("r4"),
   "restoring an archived beat": { setup: () => archiveBeat("r4"), run: () => { showArchive(); $(".beat-archive .btn-outline").click(); } },
   "deleting selected beats": () => { beats(["r3", "r4"]); deleteSelectedBeats(); },
   "moving selected beats": () => { beats(["r3", "r4"]); moveSelectedBeats(-1); },
-  "adding a scene": () => { rowButton("r2", "add-section").click(); nameScene("Cold open"); },
+  "adding a scene": () => { menuItem("r2", "add-section").click(); nameScene("Cold open"); },
   "renaming a scene": () => { scene("s2", "rename"); nameScene("Finale"); },
   "moving a scene up": () => scene("s2", "up"),
   "moving a scene down": () => scene("s1", "down"),

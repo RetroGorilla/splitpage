@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { menuItem } from "./_row-menu.mjs";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
@@ -38,7 +39,7 @@ async function coWriterTypes() {
 }
 
 function startNaming(beat = "r2") {
-  const add = $(`#rows .row[data-id="${beat}"] [data-action="add-section"]`);
+  const add = menuItem(beat, "add-section");
   assert.ok(add, "the beat menu has Add Scene Header");
   add.click();
   const input = $("#rows .section-rename input");
@@ -75,7 +76,7 @@ test("the new scene-name box is cancelled when the co-writer deletes its beat", 
   assert.deepEqual(currentDocument().sections ?? [], []);
 });
 
-const deleteButton = id => $(`#rows .row[data-id="${id}"] [data-action="delete-row"]`);
+const deleteButton = id => menuItem(id, "delete-row");
 
 test("a beat's Delete confirmation survives a co-writer's keystroke and the second press deletes", async t => {
   await enter(t);

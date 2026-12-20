@@ -62,13 +62,12 @@ test("without a ResizeObserver, a resize reads the top bar's height", (t) => {
   let height = 144;
   Object.defineProperty(topbar, "offsetHeight", { configurable: true, get: () => height });
   (h.window as unknown as { ResizeObserver: unknown }).ResizeObserver = undefined;
-  const root = h.document.documentElement;
   const mounted = mountScrollbarRoom(h.window);
   t.after(mounted.dispose);
-  assert.equal(root.style.getPropertyValue("--topbar-height"), "144px");
+  assert.equal(h.document.body.style.getPropertyValue("--topbar-height"), "144px");
   height = 76;
   h.window.dispatchEvent(new h.window.Event("resize"));
-  assert.equal(root.style.getPropertyValue("--topbar-height"), "76px");
+  assert.equal(h.document.body.style.getPropertyValue("--topbar-height"), "76px");
 });
 
 test("--topbar-height follows the top bar's height through its observer, not resizes, and dispose takes it away", (t) => {
@@ -87,23 +86,22 @@ test("--topbar-height follows the top bar's height through its observer, not res
     disconnect(): void { this.entry.disconnected = true; }
   }
   (h.window as unknown as { ResizeObserver: unknown }).ResizeObserver = FakeObserver;
-  const root = h.document.documentElement;
   const mounted = mountScrollbarRoom(h.window);
-  assert.equal(root.style.getPropertyValue("--topbar-height"), "144px");
+  assert.equal(h.document.body.style.getPropertyValue("--topbar-height"), "144px");
   assert.equal(observed.length, 1);
   assert.deepEqual(observed[0]?.targets, [topbar]);
   height = 118;
   observed[0]?.callback();
-  assert.equal(root.style.getPropertyValue("--topbar-height"), "118px", "condensing the top bar moves the scroll bar's start");
+  assert.equal(h.document.body.style.getPropertyValue("--topbar-height"), "118px", "condensing the top bar moves the scroll bar's start");
   height = 76;
   h.window.dispatchEvent(new h.window.Event("resize"));
-  assert.equal(root.style.getPropertyValue("--topbar-height"), "118px", "a resize forces no read of the top bar's height");
+  assert.equal(h.document.body.style.getPropertyValue("--topbar-height"), "118px", "a resize forces no read of the top bar's height");
   observed[0]?.callback();
-  assert.equal(root.style.getPropertyValue("--topbar-height"), "76px");
+  assert.equal(h.document.body.style.getPropertyValue("--topbar-height"), "76px");
   mounted.dispose();
   assert.equal(observed[0]?.disconnected, true);
-  assert.equal(root.style.getPropertyValue("--topbar-height"), "");
+  assert.equal(h.document.body.style.getPropertyValue("--topbar-height"), "");
   height = 144;
   observed[0]?.callback();
-  assert.equal(root.style.getPropertyValue("--topbar-height"), "", "no measuring after dispose");
+  assert.equal(h.document.body.style.getPropertyValue("--topbar-height"), "", "no measuring after dispose");
 });

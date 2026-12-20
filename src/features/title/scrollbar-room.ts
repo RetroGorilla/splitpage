@@ -23,7 +23,8 @@ export function mountScrollbarRoom(window: Window): { refresh: () => void; dispo
     const value = topbar.offsetHeight + "px";
     if (value === shownTop) return;
     shownTop = value;
-    root.style.setProperty("--topbar-height", value);
+    // why: a custom property set on the root restyles every element, and only body's scroll bar reads this one
+    window.document.body.style.setProperty("--topbar-height", value);
   }
 
   function refreshScrollbar(): void {
@@ -55,7 +56,7 @@ export function mountScrollbarRoom(window: Window): { refresh: () => void; dispo
   }
   life.release(function () {
     root.style.removeProperty("--scrollbar-size");
-    root.style.removeProperty("--topbar-height");
+    window.document.body.style.removeProperty("--topbar-height");
   });
   refresh();
   return { refresh, dispose: life.dispose };

@@ -617,10 +617,100 @@ Not measured: the Writer's typed list and toolbar, Visual typing in a shared scr
 
 Follow-up, 2026-12-10. A renderer trace explains the arrow-key frame. Chromium dispatches `selectionchange` after the frame that draws the caret move, so the toolbar's style write there needed a second main frame one display interval later. That kept the renderer listening for begin-frames about 17 ms longer, and a key arriving before the next tick found no missed begin-frame to start its own frame at once. The toolbar is now placed in an animation frame requested by the navigation key, and the `selectionchange` for that same caret is skipped. The same extra measurement, five rounds each on `f7afe80dc`, `0f1081ac8` (main) and the fix: arrow Left and Right 1.3 / 1.8, 3.1 / 16.2 and 2 / 2.7 ms, with keys late by a frame 0, 87 and 0 of 450; Down and Up 1.1 / 1.6, 1.1 / 7 and 1.2 / 2.3 ms. The typed list was left as it is. A build with its layout reads replaced by fixed sizes measured no faster (wrap p50 4.2 and 3.6 ms against 3.8 and 3.5), and a trace showed the layout simply moving to the next read in the same keystroke: style and layout were 74.8 against 79.8 ms over 38 keys. Its cost is the list laying out new rows on every key. `node tools/perf-ab.mjs 0f1081ac8 HEAD --only short,long --rounds 3` showed typing, new scene and undo flat (long typing 2.6 to 2.6 ms) and the same `Range.getClientRects` counts.
 
+## Beat numbering and section totals, 2026-12-19
+
+Measured on Windows with Node 24.22.1, headless Edge 159, 1400 by 900 at 1x, Atkinson Hyperlegible Next and a Ryzen 9 9950X3D. Reproduce with `node tools/perf-ab.mjs 46da415e 3a26c1afd --only mixed --rounds 5 --raw <folder>`. The runner alternates which build runs first. All ten runs completed the fixture checks. The script has 300 beats, ten named scenes and two folded scenes.
+
+Each cell below is the median of five runs' p50 or p95 in milliseconds. The last column counts pairs with a lower p50 on the changed build. Each insertion position has five timed trials per run. Its p95 is the slowest trial.
+
+| Operation | Base p50 | Changed p50 | Base p95 | Changed p95 | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| insert near start | 58.5 | 67.7 | 86.3 | 85 | 2 of 5 |
+| undo insert near start | 47.7 | 48.8 | 60.2 | 57.8 | 1 of 5 |
+| redo insert near start | 59.9 | 59.3 | 67.8 | 62.8 | 3 of 5 |
+| insert near middle | 69 | 59.7 | 82.4 | 77.4 | 4 of 5 |
+| undo insert near middle | 44.3 | 41.5 | 54.2 | 44.9 | 2 of 5 |
+| redo insert near middle | 49.6 | 52 | 62.1 | 57.1 | 2 of 5 |
+| insert near end | 49.9 | 55.2 | 57.6 | 59.9 | 2 of 5 |
+| undo insert near end | 40.5 | 39.5 | 44.5 | 43.3 | 2 of 5 |
+| redo insert near end | 44 | 47.1 | 53.1 | 52 | 3 of 5 |
+| sustained typing | 4.9 | 4.3 | 14.5 | 15.8 | 3 of 5 |
+| scroll | 14.6 | 15.8 | 28 | 26.8 | 2 of 5 |
+| open Writer | 121.2 | 121.8 | 180.6 | 176.4 | 1 of 5 |
+| return to Split | 131.6 | 134.1 | 147.1 | 147.5 | 2 of 5 |
+| delete every beat | 35.8 | 31.4 | 44.1 | 42.8 | 4 of 5 |
+| undo the delete | 193 | 170.9 | 211.2 | 197.3 | 5 of 5 |
+
+In every untimed insertion probe, existing gutters replaced fell from 10, 18 and 1 near the start, middle and end to zero at all three positions. Section-total lookups fell from ten to one. Both builds rebuilt the timeline twice per insertion. Collected JavaScript heap after load went from 22.53 to 21.23 MiB and after typing from 24.98 to 23.77 MiB. These readings exclude native DOM and desktop process memory.
+
+Timing is inconclusive. Insertion near the middle improved in four pairs but fell short of the proposed 15% target. Start and end medians increased and need a quiet rerun before release. All five pairs are included. Other work overlapped this run. CPU use was 95% just after the fifth base run and 92% just before the fifth changed run. Available memory at the start of those two runs was 2.1 and 3.1 GB, compared with 9.7 and 10 GB in pair one. No base-against-base noise estimate was taken. Defer the speed claim until the same workloads can run without competing measurements.
+
+An earlier five-pair comparison on the unsectioned large fixture compared 46da415e to f3feaef0, before the open-menu fallback and section changes. Insertion near the start fell from 199.8 to 122.4 ms in the median and improved in every pair. Base ran first every time and other checks overlapped. The original bulk undo increase from 447.9 to 475.9 ms did not reproduce in a separate 12-sample-per-build exercise on a 300-beat document with the combined edits (379.0 versus 378.4 ms). Keep these separate from the mixed fixture.
+
+Of 22 focused browser suites, 18 passed, including 1332 after a peer connection timeout on its first parallel run. Suites 67, 78, 104 and 288 had the same failures on the original build, covering production-index counts, comment anchors, runtime totals and status effects. These remain open. No assertions changed.
+
+## Incremental timeline updates, 2026-12-19
+
+Measured on the Windows PC above with the timeline visible. Base is `c0da534a3` and the change is `a8df6e821`. The change keeps a timeline block when its beat survives an edit, and moves, renumbers or relabels it in place. It replaces a block when its status, text or B-roll count changes. It rebuilds every block when the order changes, when the page does not match what it last drew, or when more than half the blocks are new or gone.
+
+At 1000 beats the base built all the blocks twice per insertion, about 472 KB of HTML each time, and once for an undo or a status change. The original mixed probe counted mutations that added blocks. These fell from two to one per insertion and from one to none per undo. A single added block counted the same as replacing the entire timeline. The corrected probe counts added and removed blocks separately and only records a full rebuild when one mutation replaces all existing blocks.
+
+Five untraced rounds with `tools/perf-split.mjs --variants full`, alternating which build went first. Each cell is the median in milliseconds.
+
+| Operation | 300 base | 300 changed | Faster pairs | 1000 base | 1000 changed | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| open | 344.6 | 313.5 | 4 of 5 | 1047.2 | 968.5 | 4 of 5 |
+| insert near start | 74.5 | 59.0 | 5 of 5 | 246.1 | 163.4 | 5 of 5 |
+| insert near middle | 65.6 | 54.9 | 5 of 5 | 189.1 | 135.8 | 5 of 5 |
+| insert near end | 63.2 | 41.4 | 5 of 5 | 168.2 | 131.5 | 4 of 5 |
+| undo near start | 54.6 | 42.2 | 4 of 5 | 170.1 | 164.9 | 4 of 5 |
+| undo near middle | 39.7 | 37.9 | 5 of 5 | 127.0 | 116.9 | 5 of 5 |
+| undo near end | 37.2 | 32.1 | 5 of 5 | 123.1 | 104.8 | 5 of 5 |
+| change status | 15.9 | 10.3 | 5 of 5 | 50.3 | 28.1 | 5 of 5 |
+| typing | 3.3 | 3.0 | 3 of 5 | 6.0 | 6.4 | 3 of 5 |
+| scroll jump | 9.7 | 6.4 | 4 of 5 | 9.5 | 9.3 | 3 of 5 |
+| resize | 20.4 | 18.4 | 4 of 5 | 66.9 | 79.4 | 1 of 5 |
+| return to Split | 124.8 | 129.3 | 2 of 5 | 465.1 | 462.8 | 3 of 5 |
+
+In a two-round trace at 1000 beats, a middle insertion fell from 196.5 to 131.2 ms: script 84.6 to 57.7, style 67.0 to 36.8 and layout 14.6 to 7.4. The remaining timeline cost is mostly geometry. An insertion changes the scale, so every block moves.
+
+`node tools/perf-ab.mjs c0da534a3 a8df6e821 --only large,mixed --rounds 5` agreed on insertion: 84.3 to 64.5 ms on the large fixture, and 20 to 32% lower on the mixed one. Typing was flat there and on `short,long`.
+
+### Slower readings
+
+- **Undoing the deletion of every beat:** the large fixture read 226.8 to 291.1 ms, slower in all five pairs, with one sample per run. It did not repeat in an alternating run of 30 samples per build on a 300-beat script, which read 216.0 and 220.6 ms, or 229.7 and 230.7 ms with garbage collected before each sample. This path uses the full rebuild in both builds. The original reading is unexplained.
+- **Resizing at 1000 beats:** the table's increase did not repeat in 72 samples per build, which read 67.8 and 65.3 ms. With garbage collected before each sample it read 68.0 and 86.9 ms. A collection landed inside 45 changed samples and 19 base samples. Samples without one read 66.4 and 64.6 ms. Why collections land there more often is not established.
+- **Mixed fixture:** deleting every beat read 9.5% slower and undoing it 6.3% slower, in four and three of five pairs. The isolated run read 25.9 and 26.2 ms for the deletion.
+
+Return to Split does not improve, because it rebuilds no blocks. Its largest single cost is writing `--topbar-height` on the root element, which restyles the whole page. Moving that write to the body is a separate change.
+
+### Timeline and top bar together
+
+The third build in the same five alternating rounds combined the timeline patch with the top-bar height change in `86513d752`. The scrollbar button inherits the measured height from the body. Setting it there avoids a page-wide style update. The benchmark ran before the separate verification fixes were merged. These are medians of untraced run medians, in ms, with the timeline visible.
+
+| Operation | 300 base | 300 both | 1,000 base | 1,000 both |
+| --- | ---: | ---: | ---: | ---: |
+| Insert at start | 74.5 | 62.8 | 246.1 | 174.0 |
+| Insert in middle | 65.6 | 49.4 | 189.1 | 145.4 |
+| Insert at end | 63.2 | 44.4 | 168.2 | 120.7 |
+| Undo in middle | 39.7 | 37.6 | 127.0 | 127.1 |
+| Status change | 15.9 | 10.2 | 50.3 | 26.0 |
+| Typing | 3.3 | 3.2 | 6.0 | 6.3 |
+| Resize | 20.4 | 20.2 | 66.9 | 74.9 |
+| Return to Split | 124.8 | 73.6 | 465.1 | 252.0 |
+
+At both sizes, middle insertion, status changes and returning to Split improved in all five pairs. Resize at 1,000 beats was slower in all five pairs. The isolated resize rerun above covered the timeline patch alone. It does not clear the combined change. Recheck resize and bulk undo before release.
+
 ## Comparing two commits
 
-Run `node tools/perf-ab.mjs <base> [head] --only short,long --rounds 3` with dependencies installed. Head defaults to the committed `HEAD`; uncommitted changes are excluded. `--only` accepts the recorder's fixtures (`short,long,images`, all by default). Each round runs base then head, one browser at a time. The wrapper creates two detached worktrees under the system temporary directory, links this checkout's installed `node_modules`, builds each with `node build.mjs --test` (or a plain build when the old build script lacks `--test`, reported in the output), and copies the selected head's tools and browser driver helpers into the base tree before measuring. Both builds therefore use the head's recorder and helpers. A standalone `node tools/perf-record.mjs` also builds the test variant before measuring, with the same fallback for older build scripts. Use compatible installed dependencies for the two commits; no install or network access is performed.
+Run `node tools/perf-ab.mjs <base> [head] --only short,long --rounds 3` with dependencies installed. Head defaults to the committed `HEAD`; uncommitted changes are excluded. `--only` accepts the recorder's fixtures (`short,long,images` by default; `large` and `mixed` when named). Odd rounds run base then head and even rounds head then base, one browser at a time. Records made before 2026-12-19 ran base first in every round. Run nothing else on the machine during a comparison. The wrapper creates two detached worktrees under the system temporary directory, links this checkout's installed `node_modules`, builds each with `node build.mjs --test` (or a plain build when the old build script lacks `--test`, reported in the output), and copies the selected head's tools and browser driver helpers into the base tree before measuring. Both builds therefore use the head's recorder and helpers. A standalone `node tools/perf-record.mjs` also builds the test variant before measuring, with the same fallback for older build scripts. Use compatible installed dependencies for the two commits; no install or network access is performed.
 
 Add `shared` to `--only` to compare Split and Writer typing with two editors connected to a local relay. Add `shared-long` to measure both views on 300 beats while a peer moves between beats. Run `node tools/run-presence-browser.mjs` after a test build to check presence with the same two-client fixture.
 
-The single Markdown table lists median p50 and p95, percentage changes from base (positive is slower), and every run's p50 then p95 in execution order, in milliseconds. Even run counts average the middle two values. Export and image cases supply only a median, shown in the p50 columns with p95 unavailable; a zero base also has no percentage change. Scratch worktrees are removed on completion or failure. Set `TEMP`/`TMP` to a writable path without spaces on Windows, and `PERF_PORT_BASE` to an unused port if needed (the driver also uses that port plus 1000).
+For a change to how beats are drawn, use `node tools/perf-ab.mjs <base> <head> --only large,mixed --rounds 5 --raw <folder>`. `large` is the long demo ten times over, with no scene headers. `mixed` is a fixed 300-beat script in ten named scenes, two of them folded, with set and estimated lengths, pictures, galleries and links. It times one insert, undo and redo near the start, middle and end, sustained typing, scrolling, opening the Writer, returning to Split, and bulk delete and undo. Every edit also checks the document, the beats and labels on screen, and the caret after an insert; a failed check fails the run, so no timing comes from a wrong result. The scroll case checks where a beat appears on screen instead of the page offset, because the browser adjusts the offset when a beat above changes height.
+
+After its timed cases, `mixed` repeats an insert and its undo at each place with counters on and lists the work each caused: gutters built and replaced, labels changed, cells replaced, timeline blocks added and removed, full timeline rebuilds, scene total lookups, and the controls and elements in the script. These are counts, not limits. The limits belong in the app's own tests.
+
+`--raw <folder>` keeps each run's full record, with its conditions and machine load. To estimate noise, compare a commit with itself.
+
+The first Markdown table lists median p50 and p95, percentage changes from base (positive is slower), every run's p50 then p95 in round order, in milliseconds, and the number of rounds in which the head's p50 was lower. A second table lists long tasks, open times, the collected JS heap and the render work, leaving out readings that are zero in every run. Even run counts average the middle two values. Export and image cases supply only a median, shown in the p50 columns with p95 unavailable; a zero base also has no percentage change. Scratch worktrees are removed on completion or failure. Set `TEMP`/`TMP` to a writable path without spaces on Windows, and `PERF_PORT_BASE` to an unused port if needed (the driver also uses that port plus 1000).

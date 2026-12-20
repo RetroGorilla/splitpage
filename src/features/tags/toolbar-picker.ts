@@ -1,9 +1,11 @@
 import { TAG_CATEGORIES } from "../../core/production/looks.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
+import { fillCellToolbar } from "../common/editable-cell.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { tagCategoryMarkHtml } from "./category-mark.ts";
 
 export function showToolbarTagPicker(cell: HTMLElement, choose: (cat: string) => void, cancel: (restore: boolean) => void): (() => void) | null {
+  fillCellToolbar(cell);
   const toolbar = cell.closest(".field-wrap, .wr-flow-visual-box")?.querySelector<HTMLElement>(".mini-toolbar");
   const trigger = toolbar?.querySelector<HTMLButtonElement>(".tb-tag");
   if (!toolbar || !trigger) return null;

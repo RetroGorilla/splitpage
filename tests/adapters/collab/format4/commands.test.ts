@@ -167,6 +167,18 @@ test("INV-18 first visible mark follows splits, moves and removal", () => {
   assert(f.deleteBeat(a, "B"));
   assert.equal(f.commentAnchor(a, "q", last), null);
 });
+test("the joining space takes the comment, link and direction both sides share, and no other mark", () => {
+  const [a] = pair(seed(["bra", "vo"]));
+  const shared = { "c:q": true, "l:https://example.com/": true, dir: true };
+  const both = { ...shared, b: true };
+  assert(f.formatRange(a, "A", 0, 3, { ...both, "c:left": true }));
+  assert(f.formatRange(a, "B", 0, 2, { ...both, "c:right": true }));
+  const before = beats(a);
+  assert(f.joinBeats(a, "A", "B", " "));
+  assert.deepEqual(f.runs(a, "A").find(run => run.insert === " ")?.attributes, shared);
+  assert.equal(a.undo().kind, "written");
+  assert.deepEqual(beats(a), before);
+});
 test("6000 concurrent joins and formats do not leak to the following beat", () => {
   const bytes = seed(["one", "two", "three"]);
   for (let i = 0; i < 6000; i++) {

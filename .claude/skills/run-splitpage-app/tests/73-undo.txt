@@ -49,7 +49,8 @@ expect aud(0).indexOf('bravo') === -1
 
 # --- a deleted scene comes back, from outside any cell -----------------------
 eval (function(){ window.__secondId = F.state().rows[1].id; return true; })()
-eval (function(){ var b = document.querySelectorAll('#rows .row')[1].querySelector('[data-action="delete-row"]'); b.click(); b = document.querySelectorAll('#rows .row')[1].querySelector('[data-action="delete-row"]'); if (b) b.click(); return true; })()
+eval window.beatMenu=(at,action)=>{const row=typeof at==='number'?document.querySelectorAll('#rows .row')[at]:document.querySelector('#rows .row[data-id="'+at+'"]');if(!row)return null;if(row.querySelector('.row-menu').hidden)row.querySelector('.row-more').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));return row.querySelector('.row-menu [data-action="'+action+'"]')};true
+eval (function(){ var b = beatMenu(1,'delete-row'); b.click(); b = beatMenu(1,'delete-row'); if (b) b.click(); return true; })()
 wait F.state().rows.length === window.__rows0 - 1
 eval document.activeElement.blur()
 key ctrl KeyZ

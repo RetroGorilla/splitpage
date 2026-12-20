@@ -238,7 +238,11 @@ function armedRows() {
   const mounted = startRowsRender({ ...fixture().ports, document: doc.document,
     peer: { isPeerProjection: () => held.peer },
     deletes: () => ({ armedId: (area) => area === "row" ? held.armed : null, disarm: (area) => { if (area === "row") held.armed = null; } }) });
-  const button = () => document.querySelector('#rows .row[data-id="r2"] [data-action="delete-row"]');
+  const button = () => {
+    const more = document.querySelector('#rows .row[data-id="r2"] .row-more');
+    if (more?.getAttribute("aria-expanded") === "false") toggleRowMenu(more, false, id => held.armed === id);
+    return document.querySelector('#rows .row[data-id="r2"] [data-action="delete-row"]');
+  };
   const listeners = mounted.screenListeners();
   mounted.renderFirstDraw();
   const arm = () => { held.armed = "r2"; button()?.classList.add("armed"); };

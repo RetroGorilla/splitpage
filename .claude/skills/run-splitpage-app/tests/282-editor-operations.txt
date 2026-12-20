@@ -89,7 +89,8 @@ expect rows() === TYPED
 expect undo() === '1/1'
 
 # --- an empty scene goes in one click ------------------------------------------------
-eval document.querySelector('#rows .row[data-id="r2"] [data-action="delete-row"]').click(); true
+eval window.beatMenu=(at,action)=>{const row=typeof at==='number'?document.querySelectorAll('#rows .row')[at]:document.querySelector('#rows .row[data-id="'+at+'"]');if(!row)return null;if(row.querySelector('.row-menu').hidden)row.querySelector('.row-more').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));return row.querySelector('.row-menu [data-action="'+action+'"]')};true
+eval beatMenu('r2','delete-row').click();true
 sleep 300
 expect rows() === 'r1|Wide shot|Alpha bravo charliexyz|todo / r3|Close|Delta echo|todo'
 expect undo() === '2/0'

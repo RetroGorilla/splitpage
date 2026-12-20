@@ -478,10 +478,12 @@ tabs**.
   resolves before page boot) returns `{tabId, windowId, launchIntent:{type},
   hadPriorSession, hasDraftToRestore}` — no path, no server doc id (#34
   again). Crash reload/loop guard: twice per 60s per tab, third crash
-  leaves it `crashed`, no reload, no prompt.
+  leaves it `crashed`, no reload, no prompt. An inactive file tab known to
+  have no draft is restored with `view: null` and gets its page when shown
+  ([desktop-build.md](architecture/desktop-build.md)).
 - **No white frame before a page paints** (#214): every tab's
   `WebContentsView` gets `setBackgroundColor(backgroundColorForTheme())`
-  in `createTab()` before it loads, and `nativeTheme`'s `updated` handler
+  in `createTabView()` before it loads, and `nativeTheme`'s `updated` handler
   repaints every view as well as every window. `<userData>/theme.json`
   (`{"theme":"system"|"light"|"dark"}`, written by `splitpage:set-theme`)
   sets `nativeTheme.themeSource` before the first window, so a launch with

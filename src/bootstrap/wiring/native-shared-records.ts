@@ -42,7 +42,7 @@ const STALE_BEAT = "That beat no longer exists.";
 export function createNativeEditorRecords(
   native: NativeRecordsSession, session: () => Admission | null, actor: string, now: () => number, report: ReportPort,
   settle: () => string | null = () => null, restoreImage?: Format4StandaloneWrites["restoreImage"],
-  publishStandalone?: () => void
+  publishStandalone?: (saveNow: boolean) => void
 ) {
   const selections = new Map<string, readonly NativeTextRange[]>();
   const localAppends = new Map<string, { before: ReturnType<typeof nativeGalleryOf>; after: ReturnType<typeof nativeGalleryOf> }>();
@@ -57,7 +57,7 @@ export function createNativeEditorRecords(
 
   function run(
     permission: "edit" | "comment", write: () => NativeRecordOutcome | { readonly kind: "refused"; readonly reason: string }, done?: () => void,
-    beat = false, flush?: () => string | null
+    beat = false, flush?: () => string | null, saveNow = true
   ): RecordCommandRun {
     const owner = session();
     if (!owner) return refuse("closed", owner);
@@ -72,7 +72,7 @@ export function createNativeEditorRecords(
       const result = write();
       if (result.kind === "refused") return refuse(result.reason, owner, beat);
       if (result.kind === "unchanged") return NOTHING_RAN;
-      publishStandalone?.();
+      publishStandalone?.(saveNow);
       done?.();
       return RECORD_CHANGED;
     } catch (error) {
@@ -117,7 +117,7 @@ export function createNativeEditorRecords(
       const receipt = capture();
       if (!receipt) return { kind: "refused", reason: "value" };
       const outcome = commands.tagRanges(receipt, cat, name, editAttribution());
-      if (outcome.kind === "written") { hits = outcome.hits; publishStandalone?.(); }
+      if (outcome.kind === "written") { hits = outcome.hits; publishStandalone?.(true); }
       return outcome;
     });
     return { run: result, hits };
@@ -272,7 +272,7 @@ export function createNativeEditorRecords(
       const entry = native.latestUndoEntry();
       if (message && entry !== null) offerGalleryUndo(message, entry);
       else if (message) notices.show(message, "ok");
-    }, true);
+    }, true, undefined, false);
   }
 
   async function storePictures(shas: readonly string[]): Promise<boolean> {
@@ -345,7 +345,7 @@ export function createNativeEditorRecords(
   }
 
   function changePackaging(change: NativePackagingChange): RecordCommandRun {
-    return run("edit", () => commands.changePackaging(change));
+    return run("edit", () => commands.changePackaging(change), undefined, false, undefined, false);
   }
 
   function createPackaging(change: NativePackagingChange): { readonly run: RecordCommandRun; readonly id: string } {
@@ -354,7 +354,7 @@ export function createNativeEditorRecords(
       const outcome = commands.changePackaging(change);
       if ("created" in outcome) id = outcome.created;
       return outcome;
-    });
+    }, undefined, false, undefined, false);
     return { run: result, id };
   }
 

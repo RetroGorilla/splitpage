@@ -14,7 +14,7 @@ function fixture(existing = false, moving: string | null = null) {
   h.session.adopt({ rows: [{ id: "r1" }, { id: "r2" }], sections: existing ? [{ id: "s1", name: "Opening", firstSceneId: "r2" }] : [] });
   document.body.innerHTML = '<div id="rows">' +
     (existing ? '<div class="section-header" data-section-id="s1"><span role="heading"><button class="section-name">Opening</button></span></div>' : '') +
-    '<div class="row" data-id="r2"><button class="row-more"></button><div class="row-menu" hidden>' +
+    '<div class="row" data-id="r2"><button class="row-more" data-id="r2"></button><div class="row-menu" hidden>' +
     '<button class="row-menu-item" data-action="add-section" data-id="r2"><span>Add Section Header</span></button></div></div></div>';
   let allowed = true;
   const controls = mountSceneControls(window, {
@@ -28,9 +28,14 @@ function fixture(existing = false, moving: string | null = null) {
     scroll: () => {}, stopScroll: () => {}
   });
   const more = document.querySelector<HTMLButtonElement>(".row-more");
-  const add = document.querySelector<HTMLButtonElement>('[data-action="add-section"]');
-  assert.ok(more && add);
-  return { h, controls, more, add, allow: (value: boolean) => { allowed = value; } };
+  assert.ok(more);
+  return { h, controls, more, allow: (value: boolean) => { allowed = value; }, get add() {
+    const item = () => document.querySelector<HTMLButtonElement>('[data-action="add-section"]');
+    if (!item()) toggleRowMenu(more, false);
+    const add = item();
+    assert.ok(add);
+    return add;
+  } };
 }
 
 function nameForm(): { input: HTMLInputElement; form: HTMLFormElement } {

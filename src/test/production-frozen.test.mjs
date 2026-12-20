@@ -123,10 +123,11 @@ test("with the flag, the shared tag categories an entry points to are not frozen
 test("with the flag, prose edits keep the index without writing into it", () => {
   load([row("r1", "Put the " + tag("prop", "kettle") + " on.", "")], []);
   const index = productionIndex().current(currentDocument());
+  const derived = productionIndexStats().derived;
   const sig = JSON.stringify(index);
   currentDocument().rows[0].audioText = "Now put the " + tag("prop", "kettle") + " on, slowly.";
   assert.doesNotThrow(() => productionIndex().entries(currentDocument()));
-  assert.equal(productionIndexStats().derived, 1, "a prose edit re-derived the index");
+  assert.equal(productionIndexStats().derived, derived, "a prose edit re-derived the index");
   assert.equal(JSON.stringify(index), sig, "the index handed out before the edit is unchanged");
   assert.equal(productionIndex().current(currentDocument()).rowSig[2], currentDocument().rows[0].audioText);
   assert.deepEqual(productionIndex().current(currentDocument()), deriveProductionIndex(currentDocument(), productionReaders));

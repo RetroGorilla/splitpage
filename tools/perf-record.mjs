@@ -4,6 +4,7 @@ import { cpus, freemem, totalmem, platform, release, arch, tmpdir } from "node:o
 import { join, resolve } from "node:path";
 import { REPO } from "./source-scan.mjs";
 import { isMain } from "./main-module.mjs";
+import { MIXED_FIXTURE, MIXED_MEASUREMENTS, mixedConditions, mixedSuite, workReport } from "./perf-mixed.mjs";
 import { EARLIER_RECORDS, PERCENTILE_RULE, latencyFigures, median } from "./perf-stats.mjs";
 
 const DRIVER = join(REPO, ".claude", "skills", "run-splitpage-app", "driver.mjs");
@@ -15,12 +16,12 @@ const PICTURES = 10;
 const PICTURE_BYTES = 1024 * 1024;
 const IMAGE_TRIALS = 3;
 const FIXTURES = ["short", "long", "images"];
-const OPT_IN_FIXTURES = ["footprint", "footprint-long", "large"];
+const OPT_IN_FIXTURES = ["footprint", "footprint-long", "large", "mixed"];
 const LOAD_RUNS = 5;
 const OPEN_RUNS = 3;
 const LARGE_COPIES = 10;
 const MEMORY_FLAGS = "--enable-precise-memory-info --js-flags=--expose-gc";
-const EXPECTED_PERF = { short: 10, long: 13, images: 1, footprint: 13, "footprint-long": 8, large: 12 };
+const EXPECTED_PERF = { short: 10, long: 13, images: 1, footprint: 13, "footprint-long": 8, large: 12, mixed: MIXED_MEASUREMENTS };
 const SETTLE_MS = 500;
 const STAMP_ROWS = [3, 4, 5, 6, 7, 8];
 const STAMP_PASSES = 2;
@@ -194,7 +195,7 @@ export const SCALE = `(function () {
     facts: function (label) {
       var s = F.state(), html = 0, text = 0;
       s.rows.forEach(function (r) { var t = (r.visualText || '') + (r.audioText || ''); html += t.length; text += plain(r.visualText || '') + plain(r.audioText || ''); });
-      var heads = s.rows.filter(function (r) { return r.header; }).length;
+      var heads = (s.sections || []).length;
       return 'PERF ' + JSON.stringify({ label: label, kind: 'footprint', beats: s.rows.length, sceneHeaders: heads, comments: s.comments.length, people: s.people.length,
         tags: s.productionTags.length, htmlChars: html, textChars: text, splitpageBytes: bytes(F.buildSplitpage(s)), markdownBytes: bytes(F.buildMarkdown(s)), stateJsonBytes: bytes(JSON.stringify(s)) });
     },
@@ -471,10 +472,11 @@ function largeSuite() {
   return lines.join("\n") + "\n";
 }
 
-export function suiteText(fixture) {
+export function suiteText(fixture, size) {
   if (fixture === "images") return imageSuite();
   if (fixture.startsWith("footprint")) return footprintSuite(fixture);
   if (fixture === "large") return largeSuite();
+  if (fixture === "mixed") return mixedSuite({ start: LONG_DEMO_START, probes: [PROBE, MEMORY, SCALE], environment: ENVIRONMENT, size });
   const lines = fixture === "long"
     ? [
       "open /index.html?newtab=1",
@@ -570,6 +572,9 @@ function machine() {
 
 export function report(results, env, when) {
   const rows = results.filter((r) => r.keys !== undefined);
+  const mixed = results.some((r) => r.label.startsWith("mixed "));
+  const fixedTyping = rows.some((r) => !r.label.startsWith("mixed "));
+  const work = results.filter((r) => r.kind === "work");
   const exports = results.filter((r) => r.label.endsWith("export"));
   const browsers = results.filter((r) => r.label === "environment");
   const images = results.filter((r) => r.trials !== undefined);
@@ -585,6 +590,7 @@ export function report(results, env, when) {
     beats("long") !== undefined ? `long is the long demo (${beats("long")} scenes)` : null,
     footprints.length && beats("short") === undefined ? "short is the seed script and long is the long demo; their counts are in the footprint table" : null,
     results.some((r) => r.label.startsWith("large ")) ? `large is the long demo repeated ${LARGE_COPIES} times with fresh ids, built in the page and opened with openFile` : null,
+    mixed ? MIXED_FIXTURE : null,
     images.length ? `images is the seed script with ${PICTURES} comments, each holding a fresh ${PICTURE_BYTES / 1024 / 1024} MiB PNG (a 1x1 image with a private chunk of random bytes)` : null
   ].filter(Boolean);
   const lines = [
@@ -600,7 +606,8 @@ export function report(results, env, when) {
     ...(env.busy ? [`- Machine load: ${env.busy.before}% of the CPU busy in the second before the run and ${env.busy.after}% in the second after it`] : []),
     ...(env.freeGb !== undefined ? [`- Free memory at the start: ${env.freeGb} GB`] : []),
     `- Fixtures: ${fixtureLines.join("; ")}`,
-    ...(rows.length ? [`- Typing: ${TYPED.length} characters, one real key event every ${KEY_GAP_MS} ms, into scene 2's audio cell; latency is key-down to the frame after it; ${PERCENTILE_RULE}`, `- ${EARLIER_RECORDS}`] : []),
+    ...(fixedTyping ? [`- Typing: ${TYPED.length} characters, one real key event every ${KEY_GAP_MS} ms, into scene 2's audio cell; latency is key-down to the frame after it; ${PERCENTILE_RULE}`, `- ${EARLIER_RECORDS}`] : []),
+    ...(mixed ? mixedConditions(PERCENTILE_RULE) : []),
     ...(rows.some((r) => r.label.endsWith("display preference")) ? [`- Redraw scenes (long script): one click per sample, measured from the click to the frame after it, ${SETTLE_MS} ms apart; stamp cycles the status of scenes ${STAMP_ROWS.join(", ")} twice, hide toggles Hide shot scenes ${HIDE_TOGGLES} times, display preference switches the clock between 24 and 12 hours ${PREFERENCE_CHANGES} times`] : []),
     "",
     ...(rows.length ? [
@@ -611,6 +618,7 @@ export function report(results, env, when) {
       ...rows.map((r) => `| ${r.label} | ${r.keys} | ${r.p50 ?? "—"} | ${r.p95 ?? "—"} | ${r.max ?? "—"} | ${r.longTasks} | ${r.longTaskMs} | ${r.rangeRects ?? "—"} |`),
       ""
     ] : []),
+    ...workReport(work),
     ...(exports.length ? [
       `## Export (median of ${EXPORT_RUNS} runs, ms)`,
       "",
@@ -734,6 +742,7 @@ export function main(argv) {
     const trials = fixture === "images" ? parseTrials(stdout) : [];
     const problems = fixture === "images" ? imageProblems(trials) : [];
     if (r.status !== 0 || found.length !== EXPECTED_PERF[fixture] || problems.length) {
+      stdout.split("\n").filter((l) => /^(ERROR|FAIL)\b/.test(l)).forEach((l) => console.error(`perf-record: ${l.slice(0, 500)}`));
       console.error(stdout.split("\n").filter((l) => !l.startsWith("pressed") && !l.startsWith("TRIAL ")).slice(-30).join("\n"));
       console.error((r.stderr ?? "").split("\n").slice(-20).join("\n"));
       problems.forEach((p) => console.error(`perf-record: ${p}`));

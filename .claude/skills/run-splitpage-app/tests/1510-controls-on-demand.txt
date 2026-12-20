@@ -1,0 +1,71 @@
+# why: first clicks, Tab order and what a person can hit only show with real input and layout.
+
+open
+viewport 1280 800
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; window.row = function(id){ return document.querySelector('#rows .row[data-id="' + id + '"]'); }; window.cell = function(id, column){ return row(id).querySelector('.' + column + '-cell .cell-editable'); }; window.bar = function(id, column){ return cell(id, column).closest('.field-wrap').querySelector('.mini-toolbar'); }; window.inside = function(sel){ return document.querySelectorAll('#rows ' + sel + ' > *').length; }; window.filled = function(){ return Array.from(document.querySelectorAll('#rows .mini-toolbar')).filter(function(b){ return b.childElementCount; }); }; window.canHit = function(el){ var r = el.getBoundingClientRect(); return r.width > 0 && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }; window.pick = function(el, a, b){ el.focus(); getSelection().setBaseAndExtent(el.firstChild, a, el.firstChild, b); return getSelection().toString(); }; return true; })()
+eval F.openFile(new File([JSON.stringify({ schema: 2, title: 'Controls', rows: Array.from({ length: 12 }, function(_, i){ return { id: 'r' + (i + 1), visualText: 'Wide shot ' + (i + 1), audioText: 'Hello there ' + (i + 1), status: 'todo' }; }) })], 'controls.splitpage')); true
+wait F.state().title === 'Controls' && !!row('r12')
+wait document.fonts.status === 'loaded' && Array.from(document.querySelectorAll('#rows .row')).every(function(r){ return r.getAnimations().length === 0; })
+
+expect inside('.row-menu') === 0 && inside('.link-popover') === 0
+expect filled().length === 0 && document.querySelectorAll('#rows .mini-toolbar').length === 24
+
+click #rows .row[data-id="r2"] .audio-cell .cell-editable
+wait canHit(bar('r2', 'audio').querySelector('[data-cmd="bold"]'))
+expect filled().length === 1 && bar('r2', 'audio').querySelectorAll('button[data-cmd]').length === 9
+eval pick(cell('r2', 'audio'), 0, 5)
+wait canHit(bar('r2', 'audio').querySelector('[data-cmd="bold"]'))
+click #rows .row[data-id="r2"] .audio-cell [data-cmd="bold"]
+wait F.state().rows[1].audioText === '<strong>Hello</strong> there 2'
+expect document.activeElement === cell('r2', 'audio') && getSelection().toString() === 'Hello'
+wait bar('r2', 'audio').querySelector('[data-cmd="bold"]').classList.contains('is-active')
+
+eval cell('r3', 'visual').focus(); true
+wait filled().length === 1 && filled()[0] === bar('r3', 'visual')
+key shift Tab
+expect document.activeElement.getAttribute('data-cmd') === 'tag' && document.activeElement.getAttribute('aria-label') === 'Tag as…'
+expect bar('r3', 'visual').contains(document.activeElement) && canHit(document.activeElement)
+key none Tab
+expect document.activeElement === cell('r3', 'visual')
+
+eval pick(cell('r4', 'audio'), 0, 5)
+wait canHit(bar('r4', 'audio').querySelector('[data-cmd="link"]'))
+click #rows .row[data-id="r4"] .audio-cell [data-cmd="link"]
+wait document.activeElement.matches('#rows .row[data-id="r4"] .audio-cell .link-popover input')
+expect document.activeElement.getAttribute('aria-label') === 'Link address' && inside('.link-popover') === 3
+press example.com
+key none Enter
+wait F.state().rows[3].audioText.indexOf('<a href="https://example.com"') === 0
+expect inside('.link-popover') === 0
+eval pick(cell('r5', 'visual'), 0, 4)
+wait canHit(bar('r5', 'visual').querySelector('[data-cmd="link"]'))
+click #rows .row[data-id="r5"] .visual-cell [data-cmd="link"]
+wait inside('.link-popover') === 3
+key none Escape
+wait row('r5').querySelector('.visual-cell .link-popover').hidden
+eval cell('r5', 'visual').focus(); true
+expect inside('.link-popover') === 0 && F.state().rows[4].visualText === 'Wide shot 5'
+
+eval row('r6').querySelector('.row-more').focus(); true
+key none Enter
+wait !row('r6').querySelector('.row-menu').hidden && row('r6').querySelector('.row-menu').childElementCount > 5
+key none Escape
+wait row('r6').querySelector('.row-menu').hidden
+expect document.activeElement === row('r6').querySelector('.row-more') && inside('.row-menu') === 0
+click #rows .row[data-id="r6"] .row-more
+wait canHit(row('r6').querySelector('.row-menu [data-action="move-down"]'))
+click #rows .row[data-id="r6"] .row-menu [data-action="move-down"]
+wait F.state().rows.map(function(r){ return r.id; }).indexOf('r6') === 6
+eval document.activeElement.blur(); document.body.click(); true
+wait inside('.row-menu') === 0
+
+eval window.visit = function(){ F.state().rows.forEach(function(r){ ['visual', 'audio'].forEach(function(column){ var c = cell(r.id, column); c.focus(); var text = document.createTreeWalker(c, NodeFilter.SHOW_TEXT).nextNode(); getSelection().setBaseAndExtent(text, 0, text, 2); bar(r.id, column).querySelector('[data-cmd="link"]').click(); c.closest('.field-wrap').querySelector('[data-action="link-cancel"]').click(); c.focus(); }); var more = row(r.id).querySelector('.row-more'); more.click(); more.click(); }); cell('r12', 'audio').focus(); return document.querySelectorAll('#rows *').length; }; window.first = visit(); window.second = visit(); window.first + ' ' + window.second
+expect first === second
+expect inside('.row-menu') === 0 && inside('.link-popover') === 0 && filled().length === 1 && filled()[0] === bar('r12', 'audio')
+
+viewport 390 844 mobile
+eval cell('r12', 'audio').blur(); cell('r1', 'audio').scrollIntoView({ block: 'center', behavior: 'instant' }); true
+click #rows .row[data-id="r1"] .audio-cell .cell-editable
+wait canHit(bar('r1', 'audio').querySelector('[data-cmd="bold"]'))
+expect filled().length === 1 && document.documentElement.scrollWidth <= innerWidth

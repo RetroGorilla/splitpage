@@ -1,7 +1,8 @@
 import "../../../src/test/_dom.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DIRECTION_BUTTON_TITLE, editableCellHtml } from "../../../src/features/common/editable-cell.ts";
+import { DIRECTION_BUTTON_TITLE, editableCellHtml, fillCellToolbar } from "../../../src/features/common/editable-cell.ts";
+import { showLinkPopover } from "../../../src/features/common/link-popover.ts";
 
 function parse(html: string): HTMLElement {
   const host = document.createElement("div");
@@ -45,22 +46,46 @@ test("editableCellHtml: script toolbar wraps the cell with formatting buttons an
   const bar = wrap.querySelector(".mini-toolbar") as HTMLElement;
   assert.equal(bar.getAttribute("role"), "toolbar");
   assert.equal(bar.getAttribute("aria-label"), "Text formatting");
+  assert.equal(bar.childElementCount, 0, "a toolbar holds no buttons until its field is used");
+  fillCellToolbar(wrap.querySelector(".cell-editable") as HTMLElement);
   const commands = [...bar.querySelectorAll("[data-cmd]")].map((b) => b.getAttribute("data-cmd"));
   assert.deepEqual(commands, ["bold", "italic", "underline", "strikeThrough", "highlight", "link", "comment", "tag"]);
   assert.equal(wrap.querySelectorAll(".cell-editable").length, 1);
   const popover = wrap.querySelector(".link-popover") as HTMLElement;
   assert.equal(popover.hasAttribute("hidden"), true);
+  assert.equal(popover.childElementCount, 0, "a closed popover holds no controls");
+  assert.equal(showLinkPopover(popover).getAttribute("aria-label"), "Link address");
+  assert.equal(popover.hasAttribute("hidden"), false);
   assert.ok(popover.querySelector('[data-role="link-input"]'));
   assert.ok(popover.querySelector('[data-action="link-confirm"]'));
   assert.ok(popover.querySelector('[data-action="link-cancel"]'));
 });
 
 test("editableCellHtml: the audio script toolbar adds the stage direction button", () => {
-  const bar = parse(editableCellHtml({ toolbar: "scriptAudio" })).querySelector(".mini-toolbar") as HTMLElement;
+  const host = parse(editableCellHtml({ toolbar: "scriptAudio" }));
+  const bar = host.querySelector(".mini-toolbar") as HTMLElement;
+  fillCellToolbar(host.querySelector(".cell-editable") as HTMLElement);
   const commands = [...bar.querySelectorAll("[data-cmd]")].map((b) => b.getAttribute("data-cmd"));
   assert.equal(commands[commands.length - 1], "direction");
   assert.equal(commands.length, 9);
   assert.equal(bar.querySelector('[data-cmd="direction"]')?.getAttribute("title"), DIRECTION_BUTTON_TITLE);
+});
+
+test("fillCellToolbar: one field at a time holds buttons, a filled one is left alone, and a reply keeps its own", () => {
+  const host = parse(editableCellHtml({ toolbar: "script" }) + editableCellHtml({ toolbar: "scriptAudio" }) + editableCellHtml({ toolbar: "reply" }));
+  document.body.append(host);
+  const [first, second, reply] = [...host.querySelectorAll<HTMLElement>(".cell-editable")] as [HTMLElement, HTMLElement, HTMLElement];
+  const counts = () => [...host.querySelectorAll(".mini-toolbar")].map(bar => bar.querySelectorAll("button").length);
+  fillCellToolbar(first);
+  const bold = host.querySelector('[data-cmd="bold"]');
+  fillCellToolbar(first);
+  assert.equal(host.querySelector('[data-cmd="bold"]'), bold);
+  assert.deepEqual(counts(), [8, 0, 4]);
+  fillCellToolbar(reply);
+  assert.deepEqual(counts(), [8, 0, 4]);
+  fillCellToolbar(second);
+  assert.deepEqual(counts(), [0, 9, 4]);
+  host.remove();
 });
 
 test("editableCellHtml: the reply toolbar is smaller and labelled for replies", () => {

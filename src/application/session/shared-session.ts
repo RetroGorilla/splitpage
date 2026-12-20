@@ -21,6 +21,7 @@ export type ReplicaExecution = { readonly ok: true } | { readonly ok: false; rea
 export interface ReplicaPort {
   readonly revision: () => number;
   readonly isStamp?: () => boolean;
+  readonly saveNow?: () => boolean;
   readonly isPeerProjection?: () => boolean;
   readonly project: () => unknown;
   readonly changes: () => SharedProjectionChanges;
@@ -203,7 +204,8 @@ function createProjection(ports: SharedSessionPorts, initialKind: AbsorbedKind =
     if (kind === "edit" || kind === "replay") generation++;
     const declared = mine && kind === "edit" ? mine.plan.changes : null;
     const changes = kind === "adopt" ? WHOLE_DOCUMENT
-      : declared ? changeSet({ ...step.changes, derive: declared.derive, saveNow: declared.saveNow }) : step.changes;
+      : declared ? changeSet({ ...step.changes, derive: declared.derive, saveNow: declared.saveNow })
+      : kind === "edit" && ports.replica.saveNow?.() ? changeSet({ ...step.changes, saveNow: true }) : step.changes;
     const outer = delivering;
     delivering = true;
     try {
