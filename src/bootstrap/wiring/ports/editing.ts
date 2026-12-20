@@ -5,6 +5,7 @@ import type { UndoControl } from "../../../application/editing/undo-control.ts";
 import type { DocumentEdits } from "../../../application/session/document-edits.ts";
 import { createWholeFieldTextCommit } from "../../../application/editing/whole-field-text.ts";
 import { breakUndoGroup, sharedUndoRoute, undoOwner } from "../undo.ts";
+import type { WriterUndoMarks } from "../undo.ts";
 import type { CellEditing } from "../../../application/editing/cell-editing.ts";
 import { cellEditing, editorSelection, focusMemory } from "../editor-owners.ts";
 import { editAllowed, runCommand, runDocumentEdit, sessionStamps, sessionTextPorts } from "../session-owner.ts";
@@ -82,9 +83,15 @@ export const focus = { lastRow: () => focusMemory().lastRow() };
 export const tagEditing = { cells: cellEditing, focus: focusMemory };
 
 export const writerEditing = { cells: cellEditing, selection: editorSelection, focus: focusMemory, paint: paintGuard };
-// why: while shared, Ctrl+Z goes to the shared owner and the standalone owner refuses its held document,
-// so the Writer's undo marks stay neutral
+const NEUTRAL_MARKS: Omit<WriterUndoMarks, "ready"> = { last: () => null, nextRedo: () => null, lifetime: () => 0, mark: () => 0, serial: () => 0 };
+
+// why: opening the Writer is an undo step only in a script of one's own, so a shared script's marks stay neutral
+function writerMarks(): Omit<WriterUndoMarks, "ready"> {
+  const route = sharedUndoRoute();
+  return route ? route.writerMarks ?? NEUTRAL_MARKS : undoOwner();
+}
+
 export const writerUndo = {
-  breakCoalescing: breakUndoGroup, last: () => sharedUndoRoute() ? null : undoOwner().last(), nextRedo: () => sharedUndoRoute() ? null : undoOwner().nextRedo(),
-  lifetime: () => sharedUndoRoute() ? 0 : undoOwner().lifetime(), mark: () => sharedUndoRoute() ? 0 : undoOwner().mark(), serial: () => sharedUndoRoute() ? 0 : undoOwner().serial()
+  breakCoalescing: breakUndoGroup, last: () => writerMarks().last(), nextRedo: () => writerMarks().nextRedo(),
+  lifetime: () => writerMarks().lifetime(), mark: () => writerMarks().mark(), serial: () => writerMarks().serial()
 };

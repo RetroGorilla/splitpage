@@ -269,6 +269,12 @@ export function createTagOccurrenceEditor(ports: {
       // why: an emptied mention stays open for a replacement name, even where the browser dropped its empty element
       if (!current.tag.isConnected) { if (current.at !== null) reopenEmpty(current, current.at); refresh(); }
       else if (!current.tag.textContent) holdEmpty(current);
+      else if (current.draft.live) {
+        const commit = current.draft.prepare(current.tag, current.cell.innerHTML);
+        current.draft = null;
+        commit();
+        current.draft = ports.draft?.(current.cell, current.tag) ?? null;
+      }
     }, true);
 
     for (const type of ["cut", "paste"] as const) {

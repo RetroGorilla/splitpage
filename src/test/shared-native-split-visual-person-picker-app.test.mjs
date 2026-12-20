@@ -427,12 +427,9 @@ test("shared Audio stays literal, Writer Visual accepts a person and standalone 
 
     const standaloneVisual = visualCell();
     place(standaloneVisual, 1);
-    standaloneVisual.innerHTML = "@Al";
-    setCellSelection(standaloneVisual, 3, 3);
-    standaloneVisual.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "@" }));
-    standaloneVisual.innerHTML = "@";
-    setCellSelection(standaloneVisual, 1, 1);
-    standaloneVisual.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "@" }));
+    setCellSelection(standaloneVisual, 0, 1);
+    const input = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "@" });
+    assert.equal(standaloneVisual.dispatchEvent(input), false);
     assert.equal(who.isOpen(standaloneVisual), true);
     assert.deepEqual(options(), ["*Alice", "Alex"]);
     assert.equal(keydown(standaloneVisual, "Tab").defaultPrevented, true);

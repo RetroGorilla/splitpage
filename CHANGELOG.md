@@ -6,6 +6,9 @@ What changed for a person using Splitpage, newest first. The format follows
 ## Unreleased
 
 ### Added
+- Clicking an item in **Production** or **Post** now shows its beat in the
+  Inspector, with the Visual and Audio text side by side. If the item is in
+  several beats, the arrows step through them.
 - Packaging: mark a kept pair **Ready for approval**, show only the ready
   pairs, and copy them as a list. Kept pairs now show their thumbnail.
 - More of the editor now works in a shared script, for everyone in it and
@@ -36,6 +39,16 @@ What changed for a person using Splitpage, newest first. The format follows
   someone else has since changed.
 
 ### Changed
+- A tag can no longer go inside or around another tag, in your own scripts or
+  shared ones. Splitpage says so and leaves the words as they were. Tagged
+  words pasted into a tag you are editing take that tag only. Nested tags
+  already in a script stay as they are.
+- **Post** now lists VFX and tagged Music/SFX beat by beat. Each row shows the words tagged in that
+  beat as they read now, so editing them in the script updates the list. An
+  effect used in three beats is three rows, each with its own status, owner,
+  file and notes, so you mark it done once per beat. A pasted copy of an effect
+  already under way keeps its owner, file and notes, and starts as **Needed**.
+  A `SFX:` or `Music:` line is still one row per sound, listing its beats.
 - A beat's edit stamp is one short line: a dot in the editor's colour and the
   time for an edit today, then hours, then days. Hover over it to see who
   edited the beat and the full date and time.
@@ -53,6 +66,15 @@ What changed for a person using Splitpage, newest first. The format follows
 - Opening Present eases the script and the control bar in.
 
 ### Fixed
+- In a shared script, typing `((words))` in the Audio column or the Writer now
+  makes a stage direction, and one Undo gives the brackets back. With only the
+  cursor in a direction, the **Direction** button takes that direction off.
+- After Escape closes the list of names for a typed tag, the list opens again
+  for the next tag typed right after it.
+- Editing the words of a `SFX:` or `Music:` line keeps its item's status, owner
+  and notes in Production and Post. The edit used to leave the old item behind
+  and start a new one at Needed. Undo brings the old words and name back
+  together.
 - Present's control bar no longer wraps **Close** or other buttons onto a
   second row on windows a little wider than 1500 pixels. The bar now switches
   to its compact size whenever the full one would not fit on one row.

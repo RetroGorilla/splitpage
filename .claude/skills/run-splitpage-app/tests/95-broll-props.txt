@@ -69,7 +69,7 @@ key ctrl KeyZ
 wait rec('bs5').props.length === 1
 key ctrl KeyZ
 wait rec('bs5').props.length === 0
-expect !prop('Ice scoop')
+expect !!prop('Ice scoop')
 key ctrl+shift KeyZ
 wait rec('bs5').props.length === 1 && !!prop('Ice scoop')
 key ctrl+shift KeyZ

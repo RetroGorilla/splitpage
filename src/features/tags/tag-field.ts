@@ -26,8 +26,6 @@ export interface TagFieldMemory {
 export interface TagFieldRequest {
   readonly words: string;
   readonly others: number;
-  readonly inside: TagFieldPick | null;
-  readonly keepWords: string | null;
   readonly anchor: () => DOMRect | null;
   readonly wordsFor?: (name: string) => string;
   readonly current?: TagFieldPick | null;
@@ -130,10 +128,8 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-label", current ? "Change the tag" : "Tag as");
   const title = words.length > TITLE_MAX ? codePointPrefix(words, TITLE_MAX - 1) + "…" : words;
-  const inside = request.inside;
-  root.innerHTML = (current ? "" : '<div class="tag-field-head"><span class="tag-field-title">Tag <b>' + quote(title) + "</b> as</span>" +
-    (inside ? '<span class="tag-field-inside">inside ' + escapeHtml(tagCategory(inside.cat)?.label ?? "") + " · " + escapeHtml(inside.name) + "</span>" : "") +
-    "</div>") + '<div class="tag-field-inputwrap"><div class="tag-field-ghost" aria-hidden="true"></div>' +
+  root.innerHTML = (current ? "" : '<div class="tag-field-head"><span class="tag-field-title">Tag <b>' + quote(title) + "</b> as</span></div>") +
+    '<div class="tag-field-inputwrap"><div class="tag-field-ghost" aria-hidden="true"></div>' +
     '<input class="tag-field-input" type="text" autocomplete="off" spellcheck="false" placeholder="Item name" role="combobox" aria-expanded="true" aria-autocomplete="both" aria-label="Item name"></div>' +
     '<ul class="tag-field-list" role="listbox"></ul><div class="tag-field-cats" role="group" aria-label="Category" hidden></div>' +
     '<div class="tag-field-foot"><label class="tag-field-all" hidden><input type="checkbox"><span></span></label><div class="tag-field-keys"></div></div>';
@@ -161,10 +157,8 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
     return current !== null && current.cat === cat && normalizeTagName(name) === normalizeTagName(current.name);
   }
 
-  function blockOf(pick: TagFieldPick, outcome: TagPickOutcome): string | null {
-    if (isCurrent(pick.cat, pick.name)) return null;
-    if (request.refuses) return request.refuses(pick);
-    return outcome === "rewrite" ? request.keepWords : null;
+  function blockOf(pick: TagFieldPick): string | null {
+    return isCurrent(pick.cat, pick.name) ? null : request.refuses?.(pick) ?? null;
   }
 
   function catPick(at: number): TagFieldPick | null {
@@ -177,7 +171,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
 
   function catBlock(at: number): string | null {
     const pick = catPick(at);
-    return pick ? blockOf(pick, tagPickOutcome(wordsFor(pick.name), pick.cat, pick.name)) : "needs a name";
+    return pick ? blockOf(pick) : "needs a name";
   }
 
   function catBlocked(at: number): boolean {
@@ -205,14 +199,14 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
 
   function newRow(cat: TagCategoryId): FieldRow {
     const name = state.typed.trim();
-    return { kind: "new", cat, blocked: blockOf({ cat, name }, tagPickOutcome(wordsFor(name), cat, name)) };
+    return { kind: "new", cat, blocked: blockOf({ cat, name }) };
   }
 
   function compute(): void {
     const q = normalizeTagName(state.typed);
     const rows: FieldRow[] = rankTagSuggestions(items, state.typed, LIMIT).map(ranked => {
       const outcome = tagPickOutcome(wordsFor(ranked.item.name), ranked.item.cat, ranked.item.name);
-      return { kind: "item" as const, ranked, outcome, blocked: blockOf({ cat: ranked.item.cat, name: ranked.item.name }, outcome) };
+      return { kind: "item" as const, ranked, outcome, blocked: blockOf({ cat: ranked.item.cat, name: ranked.item.name }) };
     });
     if (q) TAG_CATEGORIES.forEach(c => { rows.push(newRow(c.id)); });
     state.rows = rows;

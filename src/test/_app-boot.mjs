@@ -4,14 +4,14 @@ import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
 import { checksumText } from "../../shared/text.ts";
 import { startupReady } from "../application/startup-signal.ts";
-import { currentDocument, onDocumentReplaced } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument, projectedSession, onDocumentReplaced } from "../bootstrap/wiring/session-owner.ts";
 
 export const seen = [];
 
 onDocumentReplaced(function () {
   const doc = currentDocument();
   seen.push({ site: "replaced", value: doc === null || doc === undefined ? doc : JSON.parse(JSON.stringify(doc)) });
-});
+}, "document");
 
 const timers = new Set();
 for (const [set, clear] of [["setTimeout", "clearTimeout"], ["setInterval", "clearInterval"]]) {
@@ -75,6 +75,10 @@ export async function bootApp(stateData, opts) {
     await import("../bootstrap/main.ts");
   }
   await startupReady();
+  if (projectedSession()) {
+    const { captureDocumentOpeningLifetime } = await import("../bootstrap/wiring/transition-owners.ts");
+    await captureDocumentOpeningLifetime().settled;
+  }
   return seen.splice(0);
 }
 

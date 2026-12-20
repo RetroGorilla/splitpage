@@ -6,7 +6,7 @@ click #btn-write
 wait W.on()
 eval window.before={anchor:{kind:'beat',rowId:'a',offset:0},head:{kind:'beat',rowId:'a',offset:5}};W.place(before)
 key Delete
-expect F.state().rows[0].audioText === ''
+wait F.state().rows[0].audioText === ''
 expect F.state().rows.map(function(r){return r.id}).join() === 'a,b' && F.state().rows[0].visualText === 'Keep this visual' && F.state().rows[0].status === 'shot'
 expect F.state().rows[1].audioText === 'Bravo'
 key ctrl KeyZ
@@ -14,7 +14,7 @@ expect F.state().rows[0].audioText === 'Alpha'
 expect W.check().length === 0
 eval window.before={anchor:{kind:'beat',rowId:'a',offset:0},head:{kind:'beat',rowId:'a',offset:5}};W.place(before)
 type New
-expect F.state().rows[0].audioText === 'New'
+wait F.state().rows[0].audioText === 'New'
 expect F.state().rows.map(function(r){return r.id}).join() === 'a,b' && F.state().rows[0].visualText === 'Keep this visual' && F.state().rows[0].status === 'shot'
 expect F.state().rows[1].audioText === 'Bravo'
 key ctrl KeyZ
@@ -22,7 +22,7 @@ expect F.state().rows[0].audioText === 'Alpha'
 expect W.check().length === 0
 eval window.before={anchor:{kind:'beat',rowId:'a',offset:5},head:{kind:'beat',rowId:'a',offset:0}};W.place(before)
 key Delete
-expect F.state().rows[0].audioText === ''
+wait F.state().rows[0].audioText === ''
 expect F.state().rows.map(function(r){return r.id}).join() === 'a,b' && F.state().rows[0].visualText === 'Keep this visual' && F.state().rows[0].status === 'shot'
 expect F.state().rows[1].audioText === 'Bravo'
 key ctrl KeyZ
@@ -30,7 +30,7 @@ expect F.state().rows[0].audioText === 'Alpha'
 expect W.check().length === 0
 eval window.before={anchor:{kind:'beat',rowId:'a',offset:5},head:{kind:'beat',rowId:'a',offset:0}};W.place(before)
 type New
-expect F.state().rows[0].audioText === 'New'
+wait F.state().rows[0].audioText === 'New'
 expect F.state().rows.map(function(r){return r.id}).join() === 'a,b' && F.state().rows[0].visualText === 'Keep this visual' && F.state().rows[0].status === 'shot'
 expect F.state().rows[1].audioText === 'Bravo'
 key ctrl KeyZ

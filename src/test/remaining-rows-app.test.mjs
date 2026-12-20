@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -191,7 +192,9 @@ test("B04 and B05: a link added by Enter or Add lands as one edit; Escape and Ca
   assert.ok(esc.defaultPrevented);
   assert.equal(vbox.hidden, true);
   assert.equal(editorSelection().heldLink(), null, "the saved selection is dropped");
+  select(cellOf("r3", "visualText"), 0, 4);
   click(wrapOf(cellOf("r3", "visualText")).querySelector('.mini-toolbar button[data-cmd="link"]'));
+  assert.equal(vbox.hidden, false, "the link box opens again");
   await nothingWritten(() => click(vbox.querySelector('[data-action="link-cancel"]')));
   assert.equal(vbox.hidden, true);
 });

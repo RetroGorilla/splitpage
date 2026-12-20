@@ -135,6 +135,10 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     close(false);
     if (!box.hidden) return;
     if (!ports.current() || !range) return;
+    if (range.anchor.kind === "heading" && range.head.kind === "heading" && range.anchor.sceneId === range.head.sceneId) {
+      ports.notice("Put the caret in a beat to edit its visual.");
+      return;
+    }
     if (!withinOneBeat(range)) { ports.notice("Visuals must stay within one beat."); return; }
     if (range.head.kind !== "beat") { ports.notice("Put the caret in a beat to edit its visual."); return; }
     range = ports.prepare(range);
@@ -319,7 +323,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
   function onClose(): void { close(); }
   function outside(event: Event): void {
     const element = event.target as Node;
-    if ((element as Element).closest?.("#tag-edit-action, .tag-field, #tag-open-hint, #tag-ghost, .who-option")) return;
+    if ((element as Element).closest?.("#tag-edit-action, .tag-field, #tag-open-hint, #tag-ghost, .who-option, #find-replace, #find-replace-all")) return;
     if (!box.hidden && !box.contains(element) && !button.contains(element) && !note.contains(element)) close(false);
   }
   const listeners: [EventTarget, string, EventListener][] = [

@@ -36,9 +36,8 @@ test("entering or leaving Production and Post never slides the top bar's row or 
 test("the top bar's height and the open panel's width reach only their readers, so changing either restyles no script row", () => {
   assert.deepEqual(declared("@property --topbar-height", "inherits"), ["false"]);
   assert.deepEqual(declared("@property --topbar-height", "initial-value"), ["0px"]);
-  for (const reader of ["body", "body::-webkit-scrollbar-button:vertical:start:decrement"]) {
-    assert.deepEqual(declared(reader, "--topbar-height"), ["inherit"], reader);
-  }
+  assert.deepEqual(declared("body::-webkit-scrollbar-button:vertical:start:decrement", "--topbar-height"), ["inherit"]);
+  assert.deepEqual(declared("body", "--topbar-height"), [], "body holds the height itself");
   assert.deepEqual(declared("@property --open-panel-width", "inherits"), ["false"]);
   assert.deepEqual(declared("@property --open-panel-width", "initial-value"), ["488px"]);
   const readers = rules.filter(rule => rule.declarations.some(d => d.value.includes("var(--open-panel-width")));

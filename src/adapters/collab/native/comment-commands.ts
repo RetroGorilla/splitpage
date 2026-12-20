@@ -180,7 +180,8 @@ export function createNativeComment(script: NativeEditingScript, comment: Native
     const selection = ranges === undefined ? undefined : Array.isArray(ranges) ? Array.from(ranges, nativeRangeSnapshot) : [];
     return { ...base, field, rowId, anchorId, quotedText, selection };
   }, ports), ({ input, sanitize }) => {
-    const id = mintNativeId(script.doc, "c"), { field, rowId, anchorId, quotedText, selection, ...base } = input;
+    const { field, rowId, anchorId, quotedText, selection, ...base } = input;
+    const id = "standalone" in script && script.standalone && nativeRecordId(anchorId) ? anchorId : mintNativeId(script.doc, "c");
     if (!validNew(input) || !keptBody(base.body, sanitize) || !nativeWellFormed(quotedText) || plainText(quotedText) !== quotedText) return refuseRecord("value");
     if (field === "title") {
       if (rowId !== null || anchorId !== null || !(script.roots.meta.get("title") instanceof Y.Text)) return refuseRecord("missing");
@@ -325,6 +326,19 @@ export function removeNativeComment(script: NativeEditingScript, target: NativeC
   return transactRecord(script, () => copyArgument(() => readTarget(target)), input => {
     const found = findRecord(script, input);
     if (!found) return refuseRecord("missing");
+    if ("strandCells" in script && script.standalone && !input.reply) {
+      const anchor = decodeNativeValue(found.get(nativeFieldKey("anchorId")))?.value || input.comment;
+      const key = "c:" + String(anchor);
+      for (const { id } of script.reader.document().rows) {
+        for (const field of ["narration", "visual"] as const) {
+          for (const part of script.strandCells(id, field)) {
+            if (!part.items.some(item => item.attributes?.[key])) continue;
+            script.preserveTagSource?.(id, field === "visual");
+            part.text.format(part.start, part.end - part.start, { [key]: null });
+          }
+        }
+      }
+    }
     found.set("removed", true);
     return RECORD_WRITTEN;
   });

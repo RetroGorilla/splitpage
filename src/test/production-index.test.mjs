@@ -65,7 +65,7 @@ test("the index is kept through prose edits and re-derived by any change to what
   const entries = productionIndex().entries(currentDocument());
   loadTestDocument(JSON.parse(JSON.stringify(currentDocument())));
   assert.deepEqual(productionIndex().entries(currentDocument()).map((e) => e.key), entries.map((e) => e.key));
-  assert.equal(productionIndexStats().derived, 5);
+  assert.equal(productionIndexStats().derived, 4, "an equal document in a new object re-derived the index");
 });
 
 test("the array a caller gets is its own", () => {

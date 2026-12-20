@@ -16,7 +16,11 @@ key End
 key Enter
 press B-roll:
 type  Boats at the quay
+expect F.state().rows[0].visualText.includes('B-roll: Boats at the quay') && !F.state().rows[0].visualText.includes('broll-key')
+click .wr-flow-visual-close
 expect F.state().rows[0].visualText.includes('broll-key') && F.state().rows[0].visualText.includes('Boats at the quay')
+eval W.openVisual('a')
+key ctrl End
 key Enter
 press prop: Lens
 expect !!document.querySelector('.wr-flow-visual-text .plain-tag-keyword')

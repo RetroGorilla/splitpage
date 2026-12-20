@@ -119,11 +119,13 @@ expect Array.prototype.map.call(document.querySelectorAll('#export-preview .pv-s
 expect document.querySelector('#export-preview .pv-sc .pv-tc').textContent === '00:00' && !!document.querySelector('#export-preview .pv-sc .pv-lamp-todo')
 expect Array.prototype.map.call(document.querySelectorAll('#export-preview .pv-mk'), function(m){return m.textContent;}).join(',') === '1'
 # a tag in its category's colour (the typed ones sit past the sketch's cut)
-eval (function(){ var r = window.__splitpageFormats.state().rows[1]; window.__v1 = r.visualText; r.visualText = 'On the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="gaffer tape" contenteditable="false">gaffer tape</span>'; return true; })()
+eval (function(){ var r = window.__splitpageFormats.state().rows[1]; window.__v1 = r.visualText; return window.__writerFlowTest.outsideVisual(r.id, 'On the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="gaffer tape" contenteditable="false">gaffer tape</span>').kind; })()
+expect window.__splitpageFormats.state().rows[1].visualText.indexOf('tag-anchor') !== -1
 jsclick .export-card[data-format="docx"] input
 wait !!document.querySelector('#export-preview .pv-tag')
 expect document.querySelector('#export-preview .pv-tag').textContent === 'gaffer tape' && document.querySelector('#export-preview .pv-tag').getAttribute('style').indexOf('#764AA2') !== -1
-eval (function(){ window.__splitpageFormats.state().rows[1].visualText = window.__v1; return true; })()
+eval window.__writerFlowTest.outsideVisual(window.__splitpageFormats.state().rows[1].id, window.__v1).kind
+expect window.__splitpageFormats.state().rows[1].visualText === window.__v1
 jsclick .export-card[data-format="pdf"] input
 wait !!document.querySelector('#export-preview .pv-foot') && document.querySelector('#export-preview .pv-sh').textContent.indexOf('Read') !== -1
 expect !!document.querySelector('#export-preview .pv-foot') && document.querySelector('#export-preview .pv-sh').textContent.indexOf('Read') !== -1
@@ -173,11 +175,13 @@ expect document.querySelector('#export-preview .pv-pack-head').textContent == Ge
 expect document.querySelectorAll('#export-preview .pv-pack-row .pv-box').length === 2 && !!document.querySelector('#export-preview .pv-sign')
 expect document.getElementById('export-summary').textContent == 1 item to pack · 1 not in hand yet
 # the document's text goes in escaped, the title included
-eval (function(){ window.__title0 = window.__splitpageFormats.state().title; window.__splitpageFormats.state().title = '<img src=x class=pv-evil>'; return true; })()
+eval (function(){ window.__title0 = window.__splitpageFormats.state().title; window.__setTitle = function(t){ var el = document.getElementById('doc-title'); el.value = t; el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: t })); return window.__splitpageFormats.state().title === t; }; return __setTitle('<img src=x class=pv-evil>'); })()
+expect window.__splitpageFormats.state().title === '<img src=x class=pv-evil>'
 jsclick .export-card[data-format="pdf"] input
 wait document.querySelectorAll('#export-preview img, #export-preview .pv-evil').length === 0 && !!document.querySelector('#export-preview .pv-title') && document.querySelector('#export-preview .pv-title').textContent === '<img src=x class=pv-evil>'
 expect document.querySelectorAll('#export-preview img, #export-preview .pv-evil').length === 0 && document.querySelector('#export-preview .pv-title').textContent === '<img src=x class=pv-evil>'
-eval (function(){ window.__splitpageFormats.state().title = window.__title0; return true; })()
+eval __setTitle(window.__title0)
+expect window.__splitpageFormats.state().title === window.__title0
 key Escape
 wait document.getElementById('export-modal').hidden
 expect document.getElementById('export-modal').hidden
@@ -186,9 +190,10 @@ expect window.__files.length === 0
 # --- a b-roll line, for the shot list's two files ----------------------------
 caret #rows .row:nth-of-type(2) .visual-cell .cell-editable
 eval (function(){var c=document.querySelector('#rows .row:nth-of-type(2) .visual-cell .cell-editable');var r=document.createRange();r.selectNodeContents(c);var s=getSelection();s.removeAllRanges();s.addRange(r);document.execCommand('delete');return true;})()
+# the marker is made when the writer leaves the cell
 press B-roll: steam off the kettle
-wait document.querySelectorAll('#rows .broll-key').length === 1
 eval document.activeElement.blur()
+wait document.querySelectorAll('#rows .broll-key').length === 1
 expect document.querySelectorAll('#rows .broll-key').length === 1
 expect X.reason('export-broll-pdf') === '' && X.reason('export-broll-csv') === ''
 

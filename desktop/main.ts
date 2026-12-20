@@ -22,6 +22,7 @@ import type * as SharedScripts from "../shared/shared-script.ts";
 import type { SharedScriptIdentity } from "../shared/shared-script.ts";
 import type * as WindowAppearance from "./window-appearance.ts";
 import type * as TabRegistry from "./tab-registry.ts";
+import type * as TabSuspension from "./tab-suspension.ts";
 import type * as RestoreNotice from "./restore-notice.ts";
 import type * as PrompterShare from "./prompter-share.ts";
 import type * as CloseQuit from "./close-quit.ts";
@@ -102,6 +103,7 @@ const { createDocClaims }: { createDocClaims: typeof DocClaims.createDocClaims }
 const { createRecents }: { createRecents: typeof Recents.createRecents } = require("./recents.ts");
 const { createThemeChoice, backgroundColorFor, titleBarOverlayFor, boundsIfVisible }: { createThemeChoice: typeof WindowAppearance.createThemeChoice; backgroundColorFor: typeof WindowAppearance.backgroundColorFor; titleBarOverlayFor: typeof WindowAppearance.titleBarOverlayFor; boundsIfVisible: typeof WindowAppearance.boundsIfVisible } = require("./window-appearance.ts");
 const { createTabRegistry }: { createTabRegistry: typeof TabRegistry.createTabRegistry } = require("./tab-registry.ts");
+const { createTabSuspension }: { createTabSuspension: typeof TabSuspension.createTabSuspension } = require("./tab-suspension.ts");
 const { createRestoreNotice }: { createRestoreNotice: typeof RestoreNotice.createRestoreNotice } = require("./restore-notice.ts");
 const { isShareableName, MAX_SCRIPT_BYTES }: { isShareableName: typeof PrompterShare.isShareableName; MAX_SCRIPT_BYTES: typeof PrompterShare.MAX_SCRIPT_BYTES } = require("./prompter-share.ts");
 const { createCloseQuit }: { createCloseQuit: typeof CloseQuit.createCloseQuit } = require("./close-quit.ts");
@@ -149,6 +151,17 @@ if (process.env.SPLITPAGE_USER_DATA) {
 }
 
 const TEST_MODE = process.env.SPLITPAGE_TEST === "1";
+const TAB_SUSPENSION_DELAY_MS = 120_000;
+const suspension = createTabSuspension(TEST_MODE ? Number(process.env.SPLITPAGE_TEST_TAB_SUSPEND_MS) || 0 : TAB_SUSPENSION_DELAY_MS);
+const tabInvokes = new WeakMap<Electron.WebContents, number>();
+// why: a reply from any other operation can leave work queued in the editor after main's invoke has finished
+const settlingTabInvokes = new Set([
+  "splitpage:blob-get", "splitpage:blob-missing", "splitpage:history-list", "splitpage:history-list-docs",
+  "splitpage:history-get", "splitpage:history-touch", "splitpage:get-session-info", "splitpage:recents-list",
+  "splitpage:update-status", "splitpage:voice-status",
+  "splitpage:relay-owner-status", "splitpage:read-file", "splitpage:stat-file", "splitpage:same-file",
+  "splitpage:bundle-create-plan", "splitpage:test-shell"
+]);
 const TEST_STARTUP_GATE = TEST_MODE ? process.env.SPLITPAGE_TEST_STARTUP_GATE : undefined;
 
 let testDialogAnswers: unknown = null;
@@ -311,7 +324,7 @@ const voice = createVoiceComposition({
 const closeConfirmedTabViews = new WeakSet<Electron.WebContentsView>();
 
 const {
-  isQuitConfirmed, isSessionEnding, sessionWritesAreFrozen, closeConfirmedWindows,
+  isQuitConfirmed, isClosing, isSessionEnding, sessionWritesAreFrozen, closeConfirmedWindows,
   attachWindowClose, requestCloseTab, quitToInstall, registerQuitHandlers
 } = createCloseQuit({
   app, dialog, testMode: TEST_MODE, tabs, windowsById, liveWindows, tabHasFile, tabIsUnsaved, draftsHasDraft,
@@ -331,16 +344,19 @@ function homeKeyForClaim(tab: DesktopMainTab) {
 
 function tabWebContentsForClaim(webContentsId: number) {
   const tabId = webContentsIdToTabId.get(webContentsId);
-  const tab = tabId ? tabs.get(tabId) : null;
-  if (!tab || tab.view.webContents.isDestroyed()) return null;
-  return tab.view.webContents;
+  const view = tabId ? tabs.get(tabId)?.view : null;
+  if (!view || view.webContents.isDestroyed()) return null;
+  return view.webContents;
 }
 
 const docClaims = createDocClaims({
   policy: { DOC_ID_RE, chooseDuplicateLoser, docIdFromSha256Hex, duplicateReplacementInput },
   homeKeyOf: homeKeyForClaim,
   contentsFor: tabWebContentsForClaim,
-  askToReassign: (wc, payload) => wc.send("splitpage:reassign-doc-id", payload)
+  askToReassign: (wc, payload) => {
+    void suspension.exclude(wc);
+    wc.send("splitpage:reassign-doc-id", payload);
+  }
 });
 
 let draftStore: ReturnType<typeof createDraftStore> | null = null;
@@ -408,7 +424,8 @@ function tabIsUnsaved(tab: DesktopMainTab | null | undefined): boolean {
 }
 
 function tabHasFile(tab: DesktopMainTab | null | undefined): boolean {
-  if (!tab || tab.crashedNotReloaded || !tab.source || tab.source.kind !== "file") return false;
+  // why: a deferred tab never read its file, so closing it has no loaded copy to ask about or keep
+  if (!tab || !tab.view || tab.crashedNotReloaded || !tab.source || tab.source.kind !== "file") return false;
   const absPath = tab.source.absPath;
   return typeof absPath === "string" && !!absPath;
 }
@@ -462,6 +479,7 @@ function requestDraftFlush(tab: DesktopMainTab | null | undefined, budgetMs: num
   fileCopyMode?: "check" | "new"): Promise<object> {
   return new Promise((resolve) => {
     if (!tab || !tab.view || tab.view.webContents.isDestroyed()) { resolve({ ok: false, code: "NO_TAB" }); return; }
+    const contents = tab.view.webContents;
     const reqId = ++draftFlushReqId;
     const timer = setTimeout(() => {
       if (pendingDraftFlushes.delete(reqId)) resolve({ ok: false, code: "EBUSY" });
@@ -470,13 +488,19 @@ function requestDraftFlush(tab: DesktopMainTab | null | undefined, budgetMs: num
       clearTimeout(timer);
       resolve(result);
     });
-    try {
-      tab.view.webContents.send("splitpage:draft-flush", reqId, keep === true, fileCopyMode);
-    } catch {
-      pendingDraftFlushes.delete(reqId);
-      clearTimeout(timer);
-      resolve({ ok: false, code: "NO_TAB" });
+    function send() {
+      if (!pendingDraftFlushes.has(reqId)) return;
+      try {
+        contents.send("splitpage:draft-flush", reqId, keep === true, fileCopyMode);
+      } catch {
+        pendingDraftFlushes.delete(reqId);
+        clearTimeout(timer);
+        resolve({ ok: false, code: "NO_TAB" });
+      }
     }
+    const waking = suspension.exclude(contents);
+    if (waking) void waking.then(send);
+    else send();
   });
 }
 
@@ -1172,7 +1196,7 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
       sandbox: true,
       nodeIntegration: false,
       webSecurity: true,
-      backgroundThrottling: !TEST_MODE
+      backgroundThrottling: !TEST_MODE || Number(process.env.SPLITPAGE_TEST_TAB_SUSPEND_MS) > 0
     }
   });
 
@@ -1249,7 +1273,10 @@ function forgetTab(tabId: string | undefined) {
   const tab = tabs.get(tabId);
   if (!tab) return;
   unindexTabSource(tab);
-  webContentsIdToTabId.delete(tab.webContentsId);
+  if (tab.webContentsId !== null) {
+    webContentsIdToTabId.delete(tab.webContentsId);
+    historyHolds.delete(tab.webContentsId);
+  }
   tabs.delete(tabId);
   voice.forgetTab(tabId);
   bundleJobs.forgetTab(tabId as string);
@@ -1261,11 +1288,36 @@ function forgetTab(tabId: string | undefined) {
       w.activeTabId = w.tabIds.length ? w.tabIds[Math.max(0, Math.min(i, w.tabIds.length - 1))] as string : null;
     }
   }
-  historyHolds.delete(tab.webContentsId);
   restoreNotice.retarget(tabId, w);
 }
 
-function createTab(windowId: string, opts?: Partial<Pick<DesktopMainTab, "source" | "launchIntent" | "pendingPayload" | "shared">> & { tabId?: string | undefined; index?: unknown }): DesktopMainTab | null {
+function createTabView(): Electron.WebContentsView {
+  const view = new WebContentsView({
+    webPreferences: {
+      preload: path.join(COLLAB_UI ? DESKTOP_BUILD : __dirname, "preload.js"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      backgroundThrottling: !TEST_MODE || Number(process.env.SPLITPAGE_TEST_TAB_SUSPEND_MS) > 0
+    }
+  });
+  view.setBackgroundColor(backgroundColorForTheme());
+  return view;
+}
+
+function attachTabView(tab: DesktopMainTab, w: DesktopMainWindow, view: Electron.WebContentsView) {
+  tab.view = view;
+  tab.webContentsId = view.webContents.id;
+  tab.firstTabOfLaunch = !firstTabCreated;
+  webContentsIdToTabId.set(view.webContents.id, tab.id);
+  w.win.contentView.addChildView(view);
+  wireTabView(tab, view);
+  view.webContents.loadURL(`splitpage://app/index.html?tab=${tab.id}`);
+  firstTabCreated = true;
+}
+
+function createTab(windowId: string, opts?: Partial<Pick<DesktopMainTab, "source" | "launchIntent" | "pendingPayload" | "shared" | "title">> & { tabId?: string | undefined; index?: unknown; deferred?: boolean }): DesktopMainTab | null {
   const w = windowsById.get(windowId);
   if (!w || w.win.isDestroyed()) return null;
   const o = opts || {};
@@ -1274,27 +1326,17 @@ function createTab(windowId: string, opts?: Partial<Pick<DesktopMainTab, "source
   if (source.kind === "file" && typeof source.absPath === "string" && fileCopies?.reserved(source.absPath)) return null;
   const tabId = mintUniqueTabId(o.tabId);
 
-  const view = new WebContentsView({
-    webPreferences: {
-      preload: path.join(COLLAB_UI ? DESKTOP_BUILD : __dirname, "preload.js"),
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      webSecurity: true,
-      backgroundThrottling: !TEST_MODE
-    }
-  });
-  view.setBackgroundColor(backgroundColorForTheme());
+  const view = o.deferred ? null : createTabView();
 
   const tab: DesktopMainTab = {
     id: tabId,
     windowId,
-    view,
-    webContentsId: view.webContents.id,
+    view: null,
+    webContentsId: null,
     source,
     ...(COLLAB_UI && o.shared && { shared: o.shared }),
     fileId: null,
-    title: "",
+    title: o.title ?? "",
     dirty: false,
     pristine: o.launchIntent?.type !== "restore-draft",
     docId: null,
@@ -1302,31 +1344,36 @@ function createTab(windowId: string, opts?: Partial<Pick<DesktopMainTab, "source
     ready: false,
     pendingPayload: o.pendingPayload || null,
     reloadTimes: [],
-    crashedNotReloaded: false,
-    firstTabOfLaunch: !firstTabCreated
+    crashedNotReloaded: false
   };
 
   tabs.set(tabId, tab);
-  webContentsIdToTabId.set(tab.webContentsId, tabId);
   indexTabSource(tab);
 
   const at = typeof o.index === "number" ? Math.max(0, Math.min(o.index, w.tabIds.length)) : w.tabIds.length;
   w.tabIds.splice(at, 0, tabId);
-  w.win.contentView.addChildView(view);
 
-  wireTabView(tab);
-
-  view.webContents.loadURL(`splitpage://app/index.html?tab=${tabId}`);
-
-  firstTabCreated = true;
-  activateTab(tabId);
+  if (view) {
+    attachTabView(tab, w, view);
+    activateTab(tabId);
+  } else if (source.kind === "file") recents.note(source.absPath, tab.title);
   persistShellState();
   return tab;
 }
 
-function wireTabView(tab: DesktopMainTab) {
-  const contents = tab.view.webContents;
+function wireTabView(tab: DesktopMainTab, view: Electron.WebContentsView) {
+  const contents = view.webContents;
   const tabId = tab.id;
+
+  // why: renderer-only actions can start work that main has no reliable way to track
+  contents.on("before-input-event", () => { void suspension.exclude(contents); });
+  contents.on("before-mouse-event", (_event, input) => {
+    if (input.type === "mouseDown" || input.type === "mouseUp") void suspension.exclude(contents);
+  });
+  contents.on("audio-state-changed", (event) => {
+    if (event.audible) void suspension.exclude(contents);
+  });
+  contents.on("will-navigate", () => { void suspension.exclude(contents); });
 
   contents.setWindowOpenHandler(({ url }) => {
     if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
@@ -1370,7 +1417,7 @@ function wireTabView(tab: DesktopMainTab) {
   contents.on("will-prevent-unload", (event) => {
     const w = windowsById.get(tab.windowId);
     if (isQuitConfirmed() || isSessionEnding()
-        || (w && closeConfirmedWindows.has(w.win)) || closeConfirmedTabViews.has(tab.view)) {
+        || (w && closeConfirmedWindows.has(w.win)) || closeConfirmedTabViews.has(view)) {
       event.preventDefault();
       return;
     }
@@ -1396,6 +1443,7 @@ function wireTabView(tab: DesktopMainTab) {
   contents.on("render-process-gone", (_event, details) => {
     if (details && details.reason === "clean-exit") return;
     if (!tabs.has(tabId)) return;
+    void suspension.exclude(contents);
     sharedRecoveryAttempts.delete(tab);
     if (draftStore && draftsHasDraft(tabId)) {
       try { draftStore.hold(tabId); } catch { }
@@ -1423,12 +1471,14 @@ function wireTabView(tab: DesktopMainTab) {
     if (!tabs.has(tabId)) return;
     sharedRecoveryAttempts.delete(tab);
     delete tab.openRequestId;
+    tab.openedLocalFile = false;
     tab.ready = false;
     tab.sharedAttached = false;
     if (draftStore) { try { draftStore.resetSeq(tabId); } catch { } }
   });
 
   contents.on("destroyed", () => {
+    suspension.cancel(contents);
     if (!tabs.has(tabId)) return;
     const w = windowsById.get(tab.windowId);
     forgetTab(tabId);
@@ -1449,14 +1499,17 @@ function destroyTabView(tabId: string | undefined) {
   const tab = tabs.get(tabId);
   if (!tab) return;
   const w = windowsById.get(tab.windowId);
+  const view = tab.view;
   forgetTab(tabId);
-  closeConfirmedTabViews.add(tab.view);
-  try {
-    if (w && !w.win.isDestroyed()) w.win.contentView.removeChildView(tab.view);
-  } catch { }
-  try {
-    if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
-  } catch { }
+  if (view) {
+    closeConfirmedTabViews.add(view);
+    try {
+      if (w && !w.win.isDestroyed()) w.win.contentView.removeChildView(view);
+    } catch { }
+    try {
+      if (!view.webContents.isDestroyed()) view.webContents.close();
+    } catch { }
+  }
   if (w && !w.win.isDestroyed()) {
     if (!w.tabIds.length) {
       closeConfirmedWindows.add(w.win);
@@ -1476,11 +1529,40 @@ function layoutWindow(windowId: string) {
   const height = Math.max(0, size.height - TITLEBAR_H);
   for (const tabId of w.tabIds) {
     const tab = tabs.get(tabId);
-    if (!tab || tab.view.webContents.isDestroyed()) continue;
+    if (!tab) continue;
     const active = tabId === w.activeTabId;
-    if (active) tab.view.setBounds({ x: 0, y: TITLEBAR_H, width: size.width, height });
+    // why: every way a tab becomes the shown one lays its window out, so a deferred tab always gets its page here
+    if (active && !tab.view) attachTabView(tab, w, createTabView());
+    if (!tab.view || tab.view.webContents.isDestroyed()) continue;
+    const contents = tab.view.webContents;
+    if (active) {
+      void suspension.wake(contents);
+      tab.view.setBounds({ x: 0, y: TITLEBAR_H, width: size.width, height });
+    }
     tab.view.setVisible(active);
+    if (!active) scheduleTabSuspension(tab);
   }
+}
+
+function scheduleTabSuspension(tab: DesktopMainTab) {
+  const contents = tab.view?.webContents;
+  if (!contents || contents.isDestroyed()) return;
+  if (tab.dirty) { void suspension.exclude(contents); return; }
+  const w = windowsById.get(tab.windowId);
+  if (!w || w.activeTabId === tab.id || tab.source.kind !== "file" || !tab.openedLocalFile) return;
+  const absPath = tab.source.absPath;
+  if (typeof absPath !== "string" || !path.isAbsolute(absPath) || /^[\\/]{2}/.test(absPath)) return;
+  suspension.idle(contents, () =>
+      tabs.get(tab.id) === tab && tab.view?.webContents === contents && tab.windowId === w.id &&
+      tab.source.kind === "file" && tab.source.absPath === absPath &&
+      w.activeTabId !== tab.id && !w.win.isDestroyed() && !w.closeKeepingDrafts &&
+      !isClosing() && !sessionWritesAreFrozen() &&
+      tab.openedLocalFile === true && !!tab.fileId &&
+      tab.launchIntent.type !== "restore-draft" && tab.ready && !tab.pendingPayload && !tabIsUnsaved(tab) &&
+      !tab.shared && !tab.sharedAttached && !tab.crashedNotReloaded && tab.reloadTimes.length === 0 &&
+      !tab.keepDraftOnClose && !tab.closeKeepingDraft && !!draftStore && !draftsHasDraft(tab.id) &&
+      !tabInvokes.get(contents) && !contents.isLoading() && !contents.isCurrentlyAudible() && !bundleJobs.busy(),
+    async () => (await fsp.lstat(absPath)).isFile());
 }
 
 function activateTab(tabId: string | null | undefined) {
@@ -1492,7 +1574,7 @@ function activateTab(tabId: string | null | undefined) {
   layoutWindow(w.id);
   applyWindowTitle(w);
   if (!TEST_MODE) {
-    try { tab.view.webContents.focus(); } catch { }
+    try { tab.view?.webContents.focus(); } catch { }
   }
   pushShellState(w.id);
 }
@@ -1529,7 +1611,7 @@ function shellStateForWindow(windowId: string) {
       if (!t) return null;
       return {
         tabId: id,
-        title: t.title || "Untitled",
+        title: t.title || (!t.view && t.source.kind === "file" ? path.basename(String(t.source.absPath)) : "Untitled"),
         dirty: !!t.dirty && !t.crashedNotReloaded,
         crashed: !!t.crashedNotReloaded,
         pristine: !!t.pristine,
@@ -1546,16 +1628,20 @@ function pushShellState(windowId: string) {
 }
 
 function deliverOpenFile(tab: DesktopMainTab, absPath: unknown) {
+  if (!tab.view) return;
+  const contents = tab.view.webContents;
+  void suspension.wake(contents);
+  tab.openedLocalFile = false;
   const id = fileIds.register(absPath);
   const requestId = ++nextOpenRequestId;
   tab.openRequestId = requestId;
-  tab.view.webContents.send("splitpage:open-file-started", requestId);
-  const current = () => tab.openRequestId === requestId && !tab.view.webContents.isDestroyed();
+  contents.send("splitpage:open-file-started", requestId);
+  const current = () => tab.openRequestId === requestId && !contents.isDestroyed();
   readFileEntry(id, absPath).then((entry) => {
     if (!current()) return;
     if (fileCopies) fileIds.rememberBytes(id, entry.bytes);
     tab.fileId = id;
-    tab.view.webContents.send("splitpage:open-file", entry, requestId);
+    contents.send("splitpage:open-file", entry, requestId);
     noteRecentDocumentAndPersist(absPath, tab.title || "");
   }, () => {
     if (!current()) return;
@@ -1566,7 +1652,7 @@ function deliverOpenFile(tab: DesktopMainTab, absPath: unknown) {
       pushShellState(tab.windowId);
       persistShellState();
     }
-    tab.view.webContents.send("splitpage:open-file-failed", { name: path.basename(String(absPath)), requestId });
+    contents.send("splitpage:open-file-failed", { name: path.basename(String(absPath)), requestId });
   }).catch(() => { });
 }
 
@@ -1676,8 +1762,10 @@ function moveTabToWindow(tabId: string, targetWindowId: string, index: number | 
     from.activeTabId = from.tabIds.length ? from.tabIds[Math.max(0, Math.min(i, from.tabIds.length - 1))] as string : null;
   }
 
-  try { from.win.contentView.removeChildView(tab.view); } catch { }
-  to.win.contentView.addChildView(tab.view);
+  if (tab.view) {
+    try { from.win.contentView.removeChildView(tab.view); } catch { }
+    to.win.contentView.addChildView(tab.view);
+  }
 
   tab.windowId = to.id;
   const at = typeof index === "number" ? Math.max(0, Math.min(index, to.tabIds.length)) : to.tabIds.length;
@@ -1786,14 +1874,16 @@ function routeLaunchFile(absPath: string) {
 function activeTabContents() {
   const w = windowRecordFor(lastFocusedWindowId);
   if (!w) return null;
-  const tab = tabs.get(w.activeTabId);
-  if (!tab || tab.view.webContents.isDestroyed()) return null;
-  return tab.view.webContents;
+  const view = tabs.get(w.activeTabId)?.view;
+  if (!view || view.webContents.isDestroyed()) return null;
+  return view.webContents;
 }
 
 function sendMenuCommand(command: string) {
   const contents = activeTabContents();
-  if (contents) contents.send("splitpage:menu-command", command);
+  if (!contents) return;
+  void suspension.exclude(contents);
+  contents.send("splitpage:menu-command", command);
 }
 
 // why: the undo and redo roles run Chromium's own command, which does nothing while its stack is empty, and script
@@ -2113,7 +2203,20 @@ const relaySetup = COLLAB_UI ? (() => {
   };
 })() : undefined;
 
-const { registerIpc } = createIpcSetup({ ipcMain, app, testMode: TEST_MODE, windowsById, relaySetup });
+const { registerIpc } = createIpcSetup({
+  ipcMain, app, testMode: TEST_MODE, windowsById, relaySetup,
+  beginInvoke(event, name, args) {
+    if (!tabOf(event)) return;
+    const contents = event.sender;
+    const lookupSharedReference = name === "splitpage:relay-owner-resume" && Array.isArray(args[0]) && args[0].length === 0;
+    if (!settlingTabInvokes.has(name) && !lookupSharedReference) {
+      void suspension.exclude(contents);
+      return;
+    }
+    tabInvokes.set(contents, (tabInvokes.get(contents) ?? 0) + 1);
+    return () => tabInvokes.set(contents, (tabInvokes.get(contents) ?? 1) - 1);
+  }
+});
 
 function dialogParentFor(event: DesktopIpcEvent) {
   const tab = tabOf(event);
@@ -2198,10 +2301,11 @@ function routeDesktopHandoff(identity: SharedScriptIdentity): void {
 
 function deliverPendingJoin(tab: DesktopMainTab): void {
   const identity = pendingJoins.get(tab);
-  if (!identity || !tab.ready || tab.view.webContents.isDestroyed()) return;
+  if (!identity || !tab.ready || !tab.view || tab.view.webContents.isDestroyed()) return;
   pendingJoins.delete(tab);
   const { deployment, script } = identity;
   const ids: DesktopIpcReceiveArgs<"splitpage:join-handoff"> = [deployment, script];
+  void suspension.exclude(tab.view.webContents);
   tab.view.webContents.send("splitpage:join-handoff", ...ids);
 }
 
@@ -2386,6 +2490,7 @@ const { registerTabStripIpc, routeSharedRecent } = createTabStripIpc({
 });
 
 const { registerDocumentIpc } = createDocumentIpc({
+  documentStateChanged: scheduleTabSuspension,
   tabOf, tabs, pathToTabId, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
   routeOpenPath, draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
@@ -2481,7 +2586,7 @@ app.whenReady().then(async () => {
       try { w.win.setTitleBarOverlay(overlay); } catch { }
     }
     for (const tab of tabs.values()) {
-      if (!tab.view.webContents.isDestroyed()) tab.view.setBackgroundColor(backgroundColorForTheme());
+      if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.setBackgroundColor(backgroundColorForTheme());
     }
   });
 

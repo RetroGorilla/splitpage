@@ -58,7 +58,7 @@ const WRITERS = {
   },
   "undo-stamp": {
     family: "attribution", shared: "not applicable",
-    reason: "Standalone undo and redo stamp a beat they change through a field step other than paragraphStart, never a beat they put back. Shared: undo leaves the stamp as it is; the executor leaves stamp scalars out of the undo record (assumed rule 35)."
+    reason: "Solo undo and redo preserve attribution. A new edit folded into an existing entry stamps changed beat fields except paragraphStart. Shared: undo leaves the stamp as it is; the executor leaves stamp scalars out of the undo record (assumed rule 35)."
   },
   "comment-stamp": {
     family: "attribution", shared: "operation",
@@ -93,8 +93,8 @@ const WRITERS = {
     reason: "A tag found in text with no registry entry gets one. Shared: record-create by the copy whose command introduced the tag (built for Writer typing); a tag without an entry projects untagged and is never registered on receipt."
   },
   "cue-retitle": {
-    family: "records", shared: "undetermined",
-    reason: "A sound cue's registry entry is renamed when its cue text is edited, found by comparing this copy's text before and after. No rule says whether a cue entry follows its text or is renamed by an operation."
+    family: "records", shared: "operation",
+    reason: "A sound cue's registry entry is renamed when its cue text is edited, found by comparing this copy's text before and after. In Format 4 the edit that changes the words renames the entry in the same transaction."
   },
   "shot-from-line": {
     family: "records", shared: "operation",
@@ -198,8 +198,11 @@ const FIELDS: readonly Site[] = [
   ["adapters/collab/format4/convert.ts#format4ToDocument", "docId 1, field 1, rev 1, rowId 1", "capture-read", "stored-read", "anchor-repair"],
   ["adapters/collab/format4/convert.ts#projectBeat", "paragraphStart 1", "stored-read"],
   ["adapters/collab/format4/convert.ts#write", "updatedAt 1, updatedBy 1", "beat-stamp"],
+  ["adapters/collab/format4/cue-items.ts#cueItems", "name 1", "cue-retitle"],
+  ["adapters/collab/format4/live-fields.ts#changeField", "updatedAt 1, updatedBy 1", "beat-stamp"],
   ["adapters/collab/format4/live-reader.ts#liveReader", "docId 1, field 1, rev 1, rowId 1", "capture-read", "stored-read", "anchor-repair"],
   ["adapters/collab/format4/live-reader.ts#readMeta", "rev 1", "capture-read"],
+  ["adapters/collab/format4/live-session.ts#standaloneWrites", "updatedAt 1, updatedBy 1", "beat-stamp"],
   ["adapters/collab/format4/upgrade.ts#returningNativeCopyToFormat4", "docId 1", "no-document"],
   ["adapters/collab/native/comment-commands.ts#createNativeComment", "anchorId 2, resolvedAt 1, resolvedBy 1, updatedAt 1", "record-stated", "comment-stamp"],
   ["adapters/collab/native/comment-commands.ts#fieldsOf", "createdAt 1", "comment-stamp"],
@@ -271,6 +274,7 @@ const FIELDS: readonly Site[] = [
   ["core/production/owners.ts#applyOwnerSync", "owner 2", "owner-from-name"],
   ["core/production/records.ts#removePerson", "owner 2", "record-stated"],
   ["core/production/records.ts#renameRegistryTag", "name 1, owner 1", "record-stated"],
+  ["core/production/separate-places.ts#separatePlaces", "name 1, owner 1", "record-with-text"],
   ["core/text/anchors.ts#syncCommentAnchors", "field 1, rowId 1", "anchor-repair"],
   ["features/clipboard/beat-clip.ts#buildBeatPayload", "paragraphStart 1", "no-document"],
   ["features/clipboard/beat-clip.ts#insertBeats", "anchorId 1, name 1, owner 3, rowId 3", "record-with-text", "anchor-repair"],
@@ -282,7 +286,9 @@ const FIELDS: readonly Site[] = [
 
 const RECORDS: readonly Site[] = [
   ["adapters/collab/format4/convert.ts#format4ToDocument", "brollShots 1, comments 1, people 1, productionTags 1", "stored-read"],
-  ["adapters/collab/format4/live-reader.ts#liveReader", "brollShots 1, people 1, productionTags 1", "stored-read"],
+  ["adapters/collab/format4/live-reader.ts#liveReader", "brollShots 2, people 2, productionTags 2", "stored-read"],
+  ["adapters/collab/format4/live-session.ts#standaloneWrites", "brollShots 1, productionTags 1", "record-stated", "record-with-text"],
+  ["adapters/collab/format4/live-writer.ts#plan", "productionTags 1", "record-with-text"],
   ["adapters/collab/format4/records.ts#readCommentRecords", "replies 1", "stored-read"],
   ["adapters/collab/native/registry-commands.ts#planNativePastedProduction", "people 1, productionTags 1", "record-with-text"],
   ["adapters/collab/native/registry-projection.ts#projectNativeRegistries", "brollShots 2, people 2, productionTags 1", "stored-read", "tag-from-text", "shot-from-line"],
@@ -315,9 +321,10 @@ const RECORDS: readonly Site[] = [
   ["core/production/records.ts#removePerson", "people 1", "record-stated"],
   ["core/production/records.ts#removeRegistryTag", "productionTags 1", "record-stated"],
   ["core/production/records.ts#renameRegistryTag", "productionTags 1", "record-stated"],
+  ["core/production/separate-places.ts#separatePlaces", "productionTags 1", "record-with-text"],
   ["core/production/tags.ts#planQuickAdd", "productionTags 1", "record-stated"],
   ["core/production/tags.ts#planRegistryHealing", "productionTags 1", "tag-from-text", "cue-retitle"],
-  ["features/clipboard/beat-clip.ts#insertBeats", "brollShots 3, comments 4, people 2, productionTags 2, replies 1", "record-with-text"]
+  ["features/clipboard/beat-clip.ts#insertBeats", "brollShots 3, comments 4, people 2, productionTags 3, replies 1", "record-with-text"]
 ];
 
 const COMPUTED: readonly Site[] = [
@@ -348,6 +355,8 @@ const COMPUTED: readonly Site[] = [
 const FROM_TEXT = ["tag-from-text", "cue-retitle", "shot-from-line", "shot-name-from-line", "person-from-name", "owner-from-name"] as const;
 
 const ENGINES: readonly Site[] = [
+  ["adapters/collab/format4/live-session.ts#syncVisualOwners", "applyOwnerSync 1, planOwnerSync 1", "owner-from-name", "person-from-name"],
+  ["adapters/collab/native/registry-commands.ts#closeNativeBroll", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/collab/native/registry-commands.ts#renameScriptShot", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/collab/native/registry-projection.ts#nativeShotLinePlan", "planBrollRecordsInState 1", "shot-from-line", "shot-name-from-line"],
   ["adapters/collab/native/registry-projection.ts#projectNativeRegistries", "applyBrollRecords 1", "shot-from-line", "shot-name-from-line"],
@@ -409,9 +418,9 @@ const DOORS: Readonly<Record<"stamp" | "amend" | "noteEdit", readonly (readonly 
 
 const CLASS_COUNTS: Readonly<Record<Shared, number>> = {
   "derivation": 6,
-  "operation": 12,
+  "operation": 13,
   "not applicable": 10,
-  "undetermined": 4
+  "undetermined": 3
 };
 
 let inventory: WriterInventory | null = null;

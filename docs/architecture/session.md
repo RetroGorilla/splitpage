@@ -79,7 +79,7 @@ The commit order, as the tests log it, is attribute, reconcile, undo record, dir
 | `runsMoved` | Runs moved between cells, which can change a comment anchor |
 | `docFields` | Document-level fields written |
 | `derive` | Names of derivations to refresh through the scheduler (`production`, `broll`) |
-| `saveNow` | Ask the save effect for an immediate autosave. Default `false` |
+| `saveNow` | Ask the save effect for an immediate autosave. Default `false`. A solo Format 4 write carries its command's value to the session through `ReplicaPort.saveNow` |
 
 `changeSet(parts)` builds a frozen set with defaults; `cellEdit` and `cellTextEdit` build the one-cell cases. `isEmpty` is true when nothing but `derive` and `saveNow` is set, so an empty set is a no-op whatever it derives. Both scene commands declare three cells (the field plus `updatedAt` and `updatedBy`), their derivations and `saveNow`.
 

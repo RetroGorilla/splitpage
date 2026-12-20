@@ -19,7 +19,8 @@ key ctrl KeyZ
 wait F.state().sections && F.state().sections[0].firstSceneId === 'b'
 expect !('paragraphStart' in F.state().rows.find(r=>r.id==='b'))
 expect Array.from(document.querySelectorAll('#rows .row-num'),e=>e.textContent).join('|') === 'A1|B1|B2'
-eval document.activeElement.blur(); document.querySelector('#rows .row[data-id="b"] [data-action="move-down"]').click(); true
+eval window.beatMenu=(at,action)=>{const row=typeof at==='number'?document.querySelectorAll('#rows .row')[at]:document.querySelector('#rows .row[data-id="'+at+'"]');if(!row)return null;if(row.querySelector('.row-menu').hidden)row.querySelector('.row-more').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));return row.querySelector('.row-menu [data-action="'+action+'"]')};true
+eval document.activeElement.blur(); beatMenu('b','move-down').click(); true
 wait F.state().rows.map(r=>r.id).join('|') === 'a|c|b'
 expect F.state().sections[0].firstSceneId === 'c'
 expect Array.from(document.querySelectorAll('#rows .row-num'),e=>e.textContent).join('|') === 'A1|B1|B2'

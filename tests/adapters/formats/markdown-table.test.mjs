@@ -283,7 +283,7 @@ test("the export tail: the breakdown by category, the b-roll shot list as task l
     const bd = md.slice(at("## Production breakdown"), at("## B-roll shot list"));
     assert.deepEqual(bd.match(/^### .*$/gm), [
       "### Props & set dressing (6)", "### Locations & shots (4)", "### Cast & wardrobe (2)",
-      "### VFX & graphics (10)", "### Music & SFX (6)", "### Gear (3)"
+      "### VFX & graphics (13)", "### Music & SFX (10)", "### Gear (3)"
     ]);
     assert.equal((bd.match(/^\| Item \| Status \| Beats \| Assigned to \| Notes \|$/gm) || []).length, 6);
     assert.ok(bd.includes("| Pentax K1000 | Have it | A.1, A.28 | Sam | The $40 flea-market body. Keep the lens cap on between setups. |"));

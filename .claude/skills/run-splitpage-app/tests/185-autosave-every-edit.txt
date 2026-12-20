@@ -163,7 +163,8 @@ expect __same()
 eval window.__added = F.state().rows[5].id
 eval __arm()
 # an empty scene goes in one click (2026-09-28)
-eval (function(){ var sel = '#rows .row[data-id="' + window.__added + '"] [data-action="delete-row"]'; document.querySelector(sel).click(); return true; })()
+eval window.beatMenu=(at,action)=>{const row=typeof at==='number'?document.querySelectorAll('#rows .row')[at]:document.querySelector('#rows .row[data-id="'+at+'"]');if(!row)return null;if(row.querySelector('.row-menu').hidden)row.querySelector('.row-more').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));return row.querySelector('.row-menu [data-action="'+action+'"]')};true
+eval beatMenu(window.__added,'delete-row').click();true
 wait __cycled()
 expect __doc().rows.length === 5
 expect __doc().rows.every(function(r){ return r.id !== window.__added; })
@@ -173,7 +174,7 @@ expect __same()
 # --- a scene moved from its menu ---------------------------------------------------------
 eval window.__o0 = __order()
 eval __arm()
-jsclick #rows .row[data-id="r1"] [data-action="move-down"]
+eval beatMenu('r1','move-down').click();true
 wait __cycled()
 expect __order().indexOf('r2,r1') === 0
 sleep 300

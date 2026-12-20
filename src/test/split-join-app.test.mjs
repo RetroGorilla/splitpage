@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import { posToDom as testDomPoint } from "../features/common/cell-dom.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";

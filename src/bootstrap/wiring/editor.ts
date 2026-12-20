@@ -1,7 +1,7 @@
 import type { TextInsertion } from "../../application/session/ports.ts";
 import { setCellSelection } from "../../features/common/cell-selection.ts";
 import { screen as rowScreen } from "./ports/screen.ts";
-import { galleryFullText } from "../../core/document/gallery.ts";
+import { galleryAddedText, galleryFullText } from "../../core/document/gallery.ts";
 import { dismissesTagGhost, plainTagKeydown, typedTagListKeydown } from "../../features/common/tag-completion-keys.ts";
 import { documentReader as numberedDocument } from "./ports/document.ts";
 import type { UndoRoutePorts } from "../../features/undo/routes.ts";
@@ -13,7 +13,8 @@ import { owned } from "../../features/routing/owned.ts";
 import { ROOT_CLICK_ORDER, ROOT_MOUSEDOWN_ORDER, createRootRouter } from "../../features/routing/root-router.ts";
 import type { RootClickSlot, RootMouseDownSlot, RootRoute } from "../../features/routing/root-router.ts";
 import { createCellEditing } from "../../application/editing/cell-editing.ts";
-import { undoControl, wholeFieldText } from "./ports/editing.ts";
+import { notifiedUndo, undoControl, wholeFieldText } from "./ports/editing.ts";
+import { pictures } from "./ports/pictures.ts";
 import { capabilities, entryCapabilities } from "./ports/capabilities.ts";
 import { caretTextOffset, placeCaretAtTextOffset } from "../../features/common/caret.ts";
 import { createCellPage, isDraftBox, isScriptCell } from "../../features/editing/cell-page.ts";
@@ -47,7 +48,10 @@ import type { LiveDocumentPort } from "../../application/transitions/ports.ts";
 import { captureOperation, stillOwns } from "./transition-owners.ts";
 import { cellEditing, focusMemory, installCellEditing, installPicturePicker, mergeUndo, paintGuard, rowDrag, undoGuard } from "./editor-owners.ts";
 import { selectedBeatIds } from "./clipboard.ts";
-import { liveDocumentPort, liveSession, runCommand, sessionTextPorts } from "./session-owner.ts";
+import { storesSameText } from "../../core/text/html.ts";
+import { RECORD_REFUSED } from "../../application/commands/shared-records.ts";
+import { attachToGallery } from "../../application/commands/clipboard.ts";
+import { liveDocumentPort, liveSession, runCommand, sessionTextPorts, sharedSession } from "./session-owner.ts";
 import { fromHtml } from "../richtext.ts";
 import { cycleRowStatus } from "./beat-status.ts";
 import { expandHiddenShotStrip } from "./hide-shot.ts";
@@ -79,7 +83,7 @@ import {
   typePendingMarks,
   updateToolbarState
 } from "../../features/rows/render.ts";
-import { copyFromCell, hasMediaFiles, pasteIntoCell, readClipboardFiles } from "../../features/clipboard/cell-clipboard.ts";
+import { copyFromCell, hasMediaFiles, notAttachableText, pasteIntoCell, readClipboardFiles } from "../../features/clipboard/cell-clipboard.ts";
 import { pasteBeatsAt } from "../../features/clipboard/beat-select.ts";
 import { offerBundleAfterDrop, thumbnailsAfterPaste } from "./gallery.ts";
 import {
@@ -110,6 +114,7 @@ import {
   updateDragScroll
 } from "./rows.ts";
 import { closeRowMenus, rowMenuKeydown, toggleRowMenu } from "../../features/rows/row-menu.ts";
+import { deleteConfirmation } from "./production-editing-owners.ts";
 import { videoFirstFrame } from "../../features/rows/beat-media.ts";
 import { compressImageFile } from "../../features/common/image-compress.ts";
 import { videoFiles } from "./video-files.ts";
@@ -143,8 +148,8 @@ import {
 import { showActionToast, showToast } from "./effects-owner.ts";
 import { viewFlags } from "./preferences-owner.ts";
 import { breakUndoGroup, configureUndo, sharedUndoRoute, undoOwner } from "./undo.ts";
-import { nativeEditorActive } from "./shared-session.ts";
-import { connectWriter } from "./writer.ts";
+import { nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
+import { connectWriter, stepWriterHistory } from "./writer.ts";
 import { mountSceneHeaders } from "./scene-headers.ts";
 import { sceneView } from "./editor-owners.ts";
 import { timingMarks } from "../../../shared/timing-marks.ts";
@@ -218,6 +223,10 @@ export function rootRoutesTaken(): { click: readonly RootClickSlot[]; mousedown:
   return { click: rootClicks.routed(), mousedown: rootMouseDowns.routed() };
 }
 
+function beatArmed(rowId: string): boolean {
+  return deleteConfirmation().armedId("row") === rowId;
+}
+
 function refocusRowMenu(rowId: string): void {
   closeRowMenus();
   const a = document.activeElement;
@@ -269,10 +278,16 @@ function forgetCaretScroll(): void {
   if (kept) window.cancelAnimationFrame(kept.frame);
 }
 
-function keepCaretInView(cellEl: Element): void {
+export function keepCaretInView(cellEl: Element): void {
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount) return;
   const caret = sel.getRangeAt(0).getBoundingClientRect();
+  if (cellEl.classList.contains("wr-flow-visual-text")) {
+    const box = cellEl.getBoundingClientRect();
+    if (caret.height && caret.bottom > box.bottom) scrollForCaret(cellEl, Math.ceil(caret.bottom - box.bottom));
+    else if (caret.height && caret.top < box.top) scrollForCaret(cellEl, Math.floor(caret.top - box.top));
+    return;
+  }
   let cellBox: DOMRect | null = null;
   let chrome: number | null = null;
   const cell = (): DOMRect => cellBox ??= cellEl.getBoundingClientRect();
@@ -283,6 +298,10 @@ function keepCaretInView(cellEl: Element): void {
   // why: the top bar sits over the page's top edge; an inner scroller keeps the window's own margins, as before
   const delta = scroller === pageScroller() ? underChrome : plain;
   if (!delta) return;
+  scrollForCaret(scroller, delta);
+}
+
+function scrollForCaret(scroller: Element, delta: number): void {
   const before = scroller.scrollTop;
   // why: an instant scroll is done before the typed list is placed and is reported as one scroll event,
   // which scrolledToCaret can tell from a scroll the person makes
@@ -361,7 +380,15 @@ export function mountCellEditingFeature(): { readonly dispose: () => void } {
       document: liveDocument.current,
       run: runCommand,
       text: sessionTextPorts,
-      wholeFieldText,
+      wholeFieldText: {
+        commit: (id, field, runs, insertion) => {
+          if (nativeEditorActive() && !sharedSession()) {
+            const row = liveDocument.current()?.rows.find(item => item.id === id);
+            if (row && storesSameText(row[field], runs, html => fromHtml(html, MEDIA_CELL))) return { kind: "noop" };
+          }
+          return wholeFieldText.commit(id, field, runs, insertion);
+        }
+      },
       decode: {
         text: function (html) { return fromHtml(html); },
         withMedia: function (html) { return fromHtml(html, MEDIA_CELL); }
@@ -382,8 +409,7 @@ export function mountCellEditingFeature(): { readonly dispose: () => void } {
     return { dispose: installCellEditing(editing) };
   }, () => [() => connectWriter((control) => {
     scheduleWriterStats = control?.scheduleWriterStats ?? inactiveWriter;
-    const step = control?.writerUndoStep;
-    undoRoutePorts.writerStep = step ? dir => !sharedUndoRoute() && step(dir) : skipWriterUndo;
+    undoRoutePorts.writerStep = control ? stepWriterHistory : skipWriterUndo;
     writerReplayed = control?.writerReplayed ?? noWriterReplay;
     control?.connectFlowUndo((dir) => { undoRoutes.owner()?.step(dir); });
     writerRoutePorts.format = control?.onWriterFormat ?? inactiveWriter;
@@ -407,7 +433,7 @@ const undoRoutePorts: { -readonly [K in keyof UndoRoutePorts]: UndoRoutePorts[K]
   writerStep: skipWriterUndo,
   stale: screenIsStale,
   scriptCell: isScriptCell,
-  latest: () => undoOwner().last(),
+  latest: () => sharedSession() ? undoOwner().last() : notifiedUndo.last(),
   warn: function (message) { showToast(message, "warn"); },
   afterReplay: afterUndoApplied,
   install: configureUndo
@@ -517,7 +543,7 @@ const rowRoutePorts: RowRoutePorts = {
     moveRow(rowId, dir);
     refocusRowMenu(rowId);
   },
-  toggleMenu: toggleRowMenu,
+  toggleMenu: function (button, focusFirst) { toggleRowMenu(button, focusFirst, beatArmed); },
   archive: archiveBeat,
   armDelete: armDelete,
   cycleStatus: cycleRowStatus,
@@ -574,11 +600,6 @@ const rowsEditorPorts: RowsEditorPorts = {
 
 function showNotAttached(files: FileList | readonly File[] | null | undefined): void {
   showToast(notAttachableText(Array.prototype.map.call(files || [], function (f: File) { return String(f.name || ""); }) as string[]), "warn");
-}
-
-function notAttachableText(names: readonly string[]): string {
-  const what = names.length > 1 ? names.length + " files weren't attached." : names[0] ? "“" + names[0] + "” wasn't attached." : "That file wasn't attached.";
-  return what + " Splitpage doesn't attach programs, scripts, shortcuts or files without an extension.";
 }
 
 export function mountRowsEditingFeature(): ReturnType<typeof mountRowsEditor> {
@@ -789,6 +810,10 @@ export const stopFocusFeature = editorFocus.stop;
 
 const clipboardRoutes = owned<ReturnType<typeof mountClipboardRoutes>>();
 
+export function readScriptMedia(files: FileList | readonly File[], html: string) {
+  return readClipboardFiles(files, compressImageFile, { frame: videoFirstFrame, grant: videoFiles.grant, path: desktopVideo.pathOf }, html);
+}
+
 const clipboardRoutePorts = {
   scriptCell: isScriptCell,
   copy: copyFromCell,
@@ -796,9 +821,7 @@ const clipboardRoutePorts = {
   pasteBeats: pasteBeatsAt,
   pasteDraft: pasteIntoDraft,
   hasMedia: hasMediaFiles,
-  readMedia: function (files: FileList | readonly File[], html: string) {
-    return readClipboardFiles(files, compressImageFile, { frame: videoFirstFrame, grant: videoFiles.grant, path: desktopVideo.pathOf }, html);
-  },
+  readMedia: readScriptMedia,
   capture: captureOperation,
   stillOwns: stillOwns,
   notAdded: showPictureNotAdded,
@@ -824,13 +847,30 @@ function insertIntoScriptCell(cellEl: Element, html: string, text: string, files
   if (clipboard) clipboard.insert(cellEl, html, text, files);
 }
 
+function attachSoloFiles(cellEl: Element, extra: ScriptClipboardExtra): PasteOutcome {
+  const id = cellEl.getAttribute("data-id") ?? "";
+  const rowIndex = numberedDocument.current()?.rows.findIndex(row => row.id === id) ?? -1;
+  const pictureShas = extra.attach.flatMap(item => item.kind === "image" && item.ref?.sha256 ? [item.ref.sha256] : []);
+  if (pictureShas.length) void pictures.persist(pictureShas);
+  let attached: PasteAttached | null = null;
+  const result = nativeEditorRecords()?.gallery(id, "", row => {
+    const count = attachToGallery(row, extra.attach);
+    attached = count;
+    return !!(count.pictures || count.videos || count.files);
+  });
+  return { done: !!result && result !== RECORD_REFUSED, attached, rowIndex, cellEl, lost: 0, movedComments: false };
+}
+
 function insertIntoScriptCellNow(cellEl: Element, html: string, text: string, extra: ScriptClipboardExtra | null, fromPaste: boolean): void {
   if (screenIsStale()) {
     showToast("Could not paste — press Redraw first.", "error");
     return;
   }
-  const before = undoOwner().last();
-  const res: PasteOutcome = pasteIntoCell(cellEl, html, text, extra, fromPaste);
+  const before = sharedSession() ? undoOwner().last() : notifiedUndo.last();
+  const soloNative = (!fromPaste || !html && !text) && nativeEditorActive() && !sharedSession();
+  if (soloNative && !extra) return;
+  const soloFiles = soloNative && !!extra;
+  const res: PasteOutcome = soloFiles ? attachSoloFiles(cellEl, extra) : pasteIntoCell(cellEl, html, text, extra, fromPaste);
   if (!res.done) return;
   const lost = res.lost + (extra ? extra.lost : 0);
   if (lost) showToast((lost === 1 ? "A picture" : lost + " pictures") + " couldn't be added — only a link to it was copied. Save it, then paste or drop the file.", "warn");
@@ -849,7 +889,7 @@ function insertIntoScriptCellNow(cellEl: Element, html: string, text: string, ex
         ? [{ name: item.name, size: item.size, path: item.path }] : [];
     });
     if (attachedRowId && (res.attached.videos || res.attached.files) && located.length) {
-      const entry = undoOwner().last();
+      const entry = soloFiles ? null : undoOwner().last();
       offerBundleAfterDrop(attachedRowId, located, entry === before ? null : entry);
     }
   }
@@ -858,37 +898,20 @@ function insertIntoScriptCellNow(cellEl: Element, html: string, text: string, ex
     captureReplyDrafts();
     renderComments();
   }
-  afterScriptCellChange(res.cellEl);
+  if (!soloFiles) afterScriptCellChange(res.cellEl);
 }
 
 function announceAttached(attached: PasteAttached, rowIndex: number, before: unknown): void {
-  function n(count: number, one: string): string { return count === 1 ? one : count + " " + one + "s"; }
   const row = numberedDocument.current()?.rows[rowIndex];
   const beat = numberedDocument.numbering().beats[row?.id ?? ""]?.full ?? "";
-  function listed(parts: readonly string[]): string {
-    return parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts[0] || "";
-  }
-  const had = attached.had ? ([[attached.had.pictures, "picture"], [attached.had.videos, "video"], [attached.had.files, "file"]] as const)
-    .filter(function (p) { return p[0] > 0; }) : [];
-  const hadCount = had.reduce(function (sum, p) { return sum + p[0]; }, 0);
   if (attached.full) showToast(galleryFullText(beat, row), "warn");
-  const parts = ([[attached.pictures, "picture"], [attached.videos, "video"], [attached.files || 0, "file"]] as const)
-    .filter(function (p) { return p[0] > 0; }).map(function (p) { return n(p[0], p[1]); });
-  if (!parts.length) {
-    if (!hadCount) return;
-    const these = hadCount === 1 ? "this " + (had[0] as readonly [number, string])[1]
-      : had.length === 1 ? "these " + n(hadCount, (had[0] as readonly [number, string])[1])
-        : "these " + listed(had.map(function (p) { return p[1] + "s"; }));
-    showToast("Beat " + beat + " already has " + these, "ok");
-    return;
-  }
-  const what = listed(parts);
-  const msg = what.charAt(0).toUpperCase() + what.slice(1) + " added to beat " + beat + (hadCount ? " · " + hadCount + " already there" : "");
-  const entry = undoOwner().last();
-  if (!entry || entry === before) { showToast(msg, "ok"); return; }
-  showActionToast(msg, "ok", "Undo", function () {
-    const undoOwner = undoRoutes.owner();
-    if (undoOwner) undoOwner.undoIfLatest(entry);
+  const said = galleryAddedText(beat, attached, attached.had);
+  if (!said) return;
+  const entry = said.added ? sharedSession() ? undoOwner().last() : notifiedUndo.last() : null;
+  if (!entry || entry === before) { showToast(said.text, "ok"); return; }
+  const route = sharedUndoRoute();
+  showActionToast(said.text, "ok", "Undo", function () {
+    if (route === sharedUndoRoute()) undoRoutes.owner()?.undoIfLatest(entry);
   });
 }
 
@@ -910,7 +933,7 @@ export function mountVideoFeature(): ReturnType<typeof mountVideoPopover> {
 export const stopVideoFeature = videoPopover.stop;
 
 export function onRootKeydown(e: KeyboardEvent): void {
-  if (rowMenuKeydown(e)) return;
+  if (rowMenuKeydown(e, beatArmed)) return;
   const toolbar = editorToolbar.owner();
   if (toolbar && toolbar.keydown(e)) return;
   const video = videoPopover.owner();

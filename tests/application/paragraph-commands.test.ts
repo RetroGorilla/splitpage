@@ -70,7 +70,7 @@ function undoFor(h: Harness) {
   const undo = createUndo({ held: h.session.held, epoch: h.session.epoch, runs: html => ports.cells(String(html ?? "")),
     now: () => now += 2000, cleared: () => {} });
   undo.track();
-  undo.routeReplays(h.session.replay, { clock: ports.clock, editor: { name: () => "Bob" } });
+  undo.routeReplays(h.session.replay, { clock: { nowIso: () => "2031-01-01T00:00:00.000Z" }, editor: { name: () => "Bob" } });
   return undo;
 }
 
@@ -79,11 +79,11 @@ function visible(row: DocumentRow): string {
     ["paragraphStart", "updatedAt", "updatedBy"].includes(key) ? undefined : value);
 }
 
-function assertEditedAttribution(before: DocumentShape, after: DocumentShape, editor: string, label: string): void {
+function assertReplayAttribution(before: DocumentShape, after: DocumentShape, label: string): void {
   for (const row of after.rows) {
     const was = before.rows.find(item => item.id === row.id);
-    if (!was || visible(was) === visible(row)) continue;
-    assert.deepEqual([row.updatedAt, row.updatedBy], [ports.clock.nowIso(), editor], `${label}: ${row.id} attribution`);
+    if (!was) continue;
+    assert.deepEqual([row.updatedAt, row.updatedBy], [was.updatedAt, was.updatedBy], `${label}: ${row.id} attribution`);
   }
 }
 
@@ -126,13 +126,13 @@ test("content edits still stamp a beat when it also carries a paragraph flag", (
   undo.noteEdit(); undo.flush();
   for (const replay of [undo.undo, undo.redo]) {
     assert.equal(replay().ok, true);
-    assert.equal(snapshot(h).rows.find(row => row.id === "b")?.updatedBy, "Bob");
+    assert.equal(snapshot(h).rows.find(row => row.id === "b")?.updatedBy, "Editor");
     assert.equal(snapshot(h).rows.find(row => row.id === "b")?.updatedAt, ports.clock.nowIso());
   }
   h.session.dispose();
 });
 
-test("one undo entry holding a paragraph flag and a content edit still stamps the edited beat on replay", () => {
+test("one undo entry holding a paragraph flag and a content edit preserves the edited beat attribution on replay", () => {
   const h = opened([], ["b"]), undo = undoFor(h);
   const row = (id: string) => snapshot(h).rows.find(item => item.id === id);
   runConfined(h.session, removeSceneCommand("sb"));
@@ -141,7 +141,7 @@ test("one undo entry holding a paragraph flag and a content edit still stamps th
   undo.noteEdit(); undo.flush();
   for (const replay of [undo.undo, undo.redo]) {
     assert.equal(replay().ok, true);
-    assert.deepEqual([row("b")?.updatedAt, row("b")?.updatedBy], [ports.clock.nowIso(), "Bob"]);
+    assert.deepEqual([row("b")?.updatedAt, row("b")?.updatedBy], [ports.clock.nowIso(), "Editor"]);
     assert.deepEqual([row("a")?.updatedAt, row("a")?.updatedBy], ["2020-01-01T00:00:00.000Z", "Alice"]);
   }
   h.session.dispose();
@@ -310,8 +310,7 @@ test("seeded command sequences preserve untouched partners and attribution, none
       const previous = versions[at];
       assert.ok(previous);
       assert.deepEqual(content(snapshot(h)), content(previous));
-      assertUntouchedAttribution(before, snapshot(h), `trial ${trial}, undo ${at}`);
-      assertEditedAttribution(before, snapshot(h), "Bob", `trial ${trial}, undo ${at}`);
+      assertReplayAttribution(before, snapshot(h), `trial ${trial}, undo ${at}`);
     }
     for (let at = 1; at < versions.length; at++) {
       const before = snapshot(h);
@@ -319,8 +318,7 @@ test("seeded command sequences preserve untouched partners and attribution, none
       const next = versions[at];
       assert.ok(next);
       assert.deepEqual(content(snapshot(h)), content(next));
-      assertUntouchedAttribution(before, snapshot(h), `trial ${trial}, redo ${at}`);
-      assertEditedAttribution(before, snapshot(h), "Bob", `trial ${trial}, redo ${at}`);
+      assertReplayAttribution(before, snapshot(h), `trial ${trial}, redo ${at}`);
     }
     h.session.dispose();
   }

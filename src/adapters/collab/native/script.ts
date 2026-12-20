@@ -25,6 +25,10 @@ export interface NativeScript {
 }
 
 export interface StrandEditingScript extends Omit<NativeScript, "roots" | "reader" | "origin"> {
+  readonly standalone?: boolean;
+  readonly preserveTagSource?: (row: string, visual: boolean) => void;
+  readonly syncVisualOwners?: (beats: readonly string[], removed?: readonly string[]) => void;
+  readonly keepCueItems: (beats: readonly string[], removed?: readonly string[]) => (() => void) | undefined;
   readonly origin: string;
   readonly roots: Pick<NativeRoots, "meta" | "visuals" | "comments" | "replies" | "people" | "tags" | "tagKeys" |
     "shots" | "packaging" | "edited">;

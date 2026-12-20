@@ -3,7 +3,7 @@ import { documentReader as portDocument } from "./ports/document.ts";
 import { notices as portNotices } from "./ports/effects.ts";
 import { pictures as portPictures } from "./ports/pictures.ts";
 import { ownership as portOwnership } from "./ports/saving.ts";
-import { undoControl as portUndo } from "./ports/editing.ts";
+import { notifiedUndo as portUndo } from "./ports/editing.ts";
 import { actions as portActions } from "./ports/actions.ts";
 import { changes as portChanges } from "./ports/preferences.ts";
 import { galleryActions as definitions } from "../../features/gallery/actions.ts";
@@ -23,7 +23,7 @@ import { presence } from "./ports/desktop-presence.ts";
 import { currentHome, locationStarted } from "./location-owner.ts";
 import { place } from "./ports/location.ts";
 import { capabilities as portCapabilities } from "./ports/capabilities.ts";
-import { nativeEditorRecords } from "./shared-session.ts";
+import { activeBackend, nativeEditorRecords } from "./shared-session.ts";
 import { sharedMedia } from "./ports/shared-media.ts";
 
 const galleryPictures: GalleryPorts["pictures"] = {
@@ -77,6 +77,7 @@ export function mountGalleryOverlayFeature(): GalleryOverlayMount {
         embedRefusal: (v) => video.owner()?.embedRefusal(v) ?? "",
         playerSrc: (v) => video.owner()?.playerSrc(v) ?? null,
         thumbnailsAllowed: () => video.owner()?.thumbnailsAllowed() ?? false,
+        canFetchThumbnail: (href) => video.owner()?.canFetchThumbnail(href) ?? false,
         fetchThumbnail: (href) => video.owner()?.fetchThumbnail(href) ?? Promise.resolve(null),
         hostLabel: videoHostLabel
       },
@@ -98,7 +99,9 @@ export function mountGalleryVideoFeature(): GalleryVideoMount {
       document: portDocument,
       pictures: galleryPictures,
       ownership: portOwnership,
-      undo: { fold: (entry, touches, change) => undoOwner().foldIntoEdit(entry, touches, change) },
+      undo: {
+        fold: (entry, touches, change) => activeBackend()?.fillGallery?.(change) ?? undoOwner().foldIntoEdit(entry, touches, change)
+      },
       thumbnailsAllowed: () => preferences().videoThumbs(),
       desktop: desktopVideo,
       cells: { editGallery: (...a) => cellEditing().editGallery(...a) },

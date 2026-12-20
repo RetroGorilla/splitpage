@@ -102,6 +102,13 @@ const RETIRED_REGISTRATIONS = [
 ];
 
 const RESOURCE_ROWS = {
+  nativeRecords: ["window click/C", "window paste/C", "window drop/C"],
+  nativeInput: [
+    "document visibilitychange/B", "window beforeunload/B", "window pagehide/B",
+    "window beforeinput/C", "window input/C", "window compositionstart/C", "window compositionupdate/C",
+    "window compositionend/C", "window copy/C", "window paste/C", "window cut/C", "window drop/C",
+    "window keydown/C", "window click/C", "window pointerdown/C", "window focusin/C", "window focusout/C"
+  ],
   appearance: ["window storage/B"],
   preferenceWatch: ["document splitpage:pref/B", "window storage/B"],
   shortcuts: ["window keydown/B"],
@@ -114,7 +121,7 @@ const RESOURCE_ROWS = {
   ],
   cellReach: ["#rows mousedown/B"],
   insertionCaret: ["#rows beforeinput/B"],
-  caretToolbar: ["window beforeinput/C", "#rows keydown/B", "#rows mousedown/B", "document selectionchange/B", "window scroll/C", "window resize/B"],
+  caretToolbar: ["window beforeinput/C", "#rows focusin/C", "#rows keydown/B", "#rows mousedown/B", "document selectionchange/B", "window scroll/C", "window resize/B"],
   titleUndo: [
     "#doc-title keydown/B", "#writer-title keydown/B", "#doc-title beforeinput/B", "#writer-title beforeinput/B",
     "#doc-title blur/B", "#writer-title blur/B"

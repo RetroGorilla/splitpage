@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import * as Y from "yjs";
 import { createNativeHeading, renameNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
 import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/peer-update.ts";
-import { NativeScriptReader } from "../../../../src/adapters/collab/native/reader.ts";
+import { NativeScriptReader, readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
+import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import { setNativeField } from "../../../../src/adapters/collab/native/record-commands.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
@@ -451,6 +452,40 @@ test("non-iterable replacement input throws without changing encoded state", t =
     assert.throws(() => session.commands.replaceText(anchor(session, 0), nonIterable), TypeError);
     assert.deepEqual(bytes(session), before);
   }
+});
+
+test("a removed shared thread has no inline mark in live or reopened rows", t => {
+  const session = fromRows({ A: "alpha" });
+  t.after(() => session.close());
+  const input = commentInput("a1");
+  const created = session.commands.createComment({ ...input, range: anchor(session, 0, 2) });
+  assert.equal(created.kind, "written");
+  if (created.kind !== "written") throw new Error("Expected a comment");
+  assert.match(session.document().rows[0]?.audioText ?? "", /cmt-anchor/);
+  assert.equal(session.commands.removeComment({ comment: created.created }).kind, "written");
+  assert.equal(session.document().comments.length, 0);
+  assert.equal(session.document().rows[0]?.audioText, "alpha");
+  const reopened = fromState(bytes(session));
+  t.after(() => reopened.close());
+  assert.equal(reopened.document().rows[0]?.audioText, "alpha");
+});
+
+test("deleted comment marks stay hidden in Offline Review and history for a joined beat", t => {
+  const session = fromRows({ A: "alpha", B: "beta" });
+  t.after(() => session.close());
+  const created = session.commands.createComment({
+    ...commentInput("b1"), rowId: "B", quotedText: "beta", range: anchor(session, 0, 4, "B")
+  });
+  assert(created.kind === "written");
+  assert.equal(session.commands.joinRow("B", "A", " ").kind, "written");
+  assert.equal(session.commands.removeComment({ comment: created.created }).kind, "written");
+  readNativeOnce(declareNativeRoots(session.ydoc), reader => {
+    for (const beat of [reader.noticeBeat("B"), reader.historyBeat("B")]) {
+      assert(beat);
+      assert.equal(beat.narration.map(run => run.text).join("").trim(), "beta");
+      assert.ok(beat.narration.every(run => !run.marks.cmt?.length));
+    }
+  });
 });
 
 test("removals, zero-text runs, undo, redo and export work at full below the ceiling", t => {

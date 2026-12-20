@@ -3,11 +3,14 @@ viewport 1280 800
 wait document.querySelectorAll('#rows .row').length > 0
 eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; F.openFile(new File([JSON.stringify({schema:2,title:'Writer toolbar',paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha bravo charlie.',visualText:''},{id:'b',audioText:'Delta echo.',visualText:''}],comments:[]})],'toolbar.splitpage'))
 wait F.state().title === 'Writer toolbar'
+caret #rows .row:nth-of-type(1) .audio-cell .cell-editable
+eval window.split=Object.fromEntries(Array.from(document.querySelectorAll('#rows .audio-cell .mini-toolbar [data-cmd]'),b=>[b.dataset.cmd,b.innerHTML])); true
+expect Object.keys(split).length === 9
 click #btn-write
 wait W.on()
 eval window.bp=(id,n)=>({kind:'beat',rowId:id,offset:n}); window.select=(a,n,b,m)=>W.place({anchor:bp(a,n),head:bp(b,m)}); window.button=cmd=>document.querySelector('.writer-bar [data-cmd="'+cmd+'"]')
 expect ['bold','italic','underline','strikeThrough','highlight','direction','tag','link','comment'].every(cmd=>button(cmd)&&!button(cmd).hidden)
-expect ['bold','italic','underline','strikeThrough','highlight','direction','tag','link','comment'].every(cmd=>button(cmd)?.innerHTML===document.querySelector('#rows .audio-cell .mini-toolbar [data-cmd="'+cmd+'"]')?.innerHTML)
+expect ['bold','italic','underline','strikeThrough','highlight','direction','tag','link','comment'].every(cmd=>split[cmd]&&button(cmd)?.innerHTML===split[cmd])
 eval select('a',1,'b',3)
 expect ['tag','link','comment'].every(cmd=>button(cmd)?.disabled && button(cmd).title.includes('one beat'))
 eval select('b',3,'a',1)

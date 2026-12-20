@@ -49,7 +49,7 @@ eq("--only takes a list", parseArgs(["--only", "long,images"]).only, ["long", "i
 eq("a path is the report file", parseArgs(["--only", "images", "out.md"]).out?.endsWith("out.md"), true);
 eq("an unknown fixture is refused", parseArgs(["--only", "huge"]).error !== null, true);
 eq("--only with nothing is refused", parseArgs(["--only"]).error !== null, true);
-eq("the baseline fixtures run only when named", [parseArgs(["--only", "footprint,footprint-long,large"]).error, parseArgs([]).only.some((f) => f.startsWith("footprint") || f === "large")], [null, false]);
+eq("the baseline fixtures run only when named", [parseArgs(["--only", "footprint,footprint-long,large,mixed"]).error, parseArgs([]).only.some((f) => f.startsWith("footprint") || f === "large" || f === "mixed")], [null, false]);
 
 console.log("\nparsePortBase():\n");
 
@@ -194,7 +194,7 @@ function pageWorld(extra) {
     { id: "r1", status: "todo", visualText: "<b>one</b>", audioText: "a <span class=\"cmt-anchor\" data-cmt=\"c1\">two</span>" },
     { id: "r2", status: "todo", visualText: "<span data-broll-id=\"bs1\">x</span>", audioText: "" }
   ];
-  const state = { rows, comments: [{ id: "c1", rowId: "r1", anchorId: "c1" }], people: [], productionTags: [], brollShots: [{ id: "bs1" }] };
+  const state = { rows, sections: [{ id: "s1", name: "One", firstSceneId: "r1" }], comments: [{ id: "c1", rowId: "r1", anchorId: "c1" }], people: [], productionTags: [], brollShots: [{ id: "bs1" }] };
   const opened = [];
   const formats = {
     clone: (x) => JSON.parse(JSON.stringify(x)),
@@ -225,7 +225,7 @@ eq("a second open reuses the first grown script", world.opened[1].rows.length, 6
 await world.window.__perfScale.open("short open file");
 eq("an open without copies is the current script", world.opened[2].rows.length, 2);
 const factsRecord = parsePerf(world.window.__perfScale.facts("short footprint"))[0];
-eq("the footprint counts the script and measures its bytes", [factsRecord.kind, factsRecord.beats, factsRecord.comments, factsRecord.textChars, factsRecord.stateJsonBytes > 0, factsRecord.splitpageBytes > 0], ["footprint", 2, 1, 9, true, true]);
+eq("the footprint counts the script and measures its bytes", [factsRecord.kind, factsRecord.beats, factsRecord.sceneHeaders, factsRecord.comments, factsRecord.textChars, factsRecord.stateJsonBytes > 0, factsRecord.splitpageBytes > 0], ["footprint", 2, 1, 1, 9, true, true]);
 const openRecord = parsePerf(await world.window.__perfScale.open("short open file"))[0];
 eq("an open reports its time, whether it opened and the scenes drawn", [openRecord.kind, openRecord.opened, openRecord.beats, openRecord.ms >= 0], ["open", true, 2, true]);
 

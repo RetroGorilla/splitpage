@@ -12,7 +12,7 @@ const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf, captureExportDocument } = await import("../bootstrap/wiring/export-capture.ts");
 const { buildMarkdownProject, buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+import { soloUndo } from "./_solo-undo.mjs";
 const { restoreDesktop, useDesktopForTest } = await import("../adapters/desktop/desktop-port.ts");
 const { videoFiles } = await import("../bootstrap/wiring/video-files.ts");
 const { mergeStates } = await import("../bootstrap/wiring/document-merge.ts");
@@ -30,7 +30,7 @@ const MOVED = "D:\\" + MARKER + "\\Archive\\take one.mp4";
 const NEVER_DROPPED = "E:\\" + MARKER + "\\Old\\take one.mp4";
 const at = (path) => ({ kind: "path", path });
 
-const flush = () => undoOwner().flush();
+const flush = () => soloUndo.flush();
 const row = (id) => currentDocument().rows.find((r) => r.id === id);
 const links = (id) => rowSlots(row(id)).flatMap((s) => s.links);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -123,9 +123,9 @@ test("dropping a file again on a link from an older script records its path with
   assert.deepEqual(links("r1"), [{ name: "take one.mp4", size: 9, location: at(MOVED), poster: true }]);
   assert.equal(rowSlots(row("r1")).length, 1);
   flush();
-  undoOwner().undo();
+  soloUndo.undo();
   assert.deepEqual(links("r1"), [{ name: "take one.mp4", size: 9, poster: true }], "undo removes the path the drop added");
-  undoOwner().redo();
+  soloUndo.redo();
   assert.deepEqual(links("r1"), [{ name: "take one.mp4", size: 9, location: at(MOVED), poster: true }], "redo brings it back");
 });
 
@@ -149,7 +149,7 @@ test("undoing a drop that moved a link to a new path opens the old path, not the
   await settle();
   assert.deepEqual(await openOnDesktop("r1", links("r1")[0]), ["token:tok-moved"]);
   flush();
-  undoOwner().undo();
+  soloUndo.undo();
   assert.deepEqual(links("r1")[0].location, at(NEVER_DROPPED), "setup: undo puts the old path back");
   assert.deepEqual(await openOnDesktop("r1", links("r1")[0]), [NEVER_DROPPED]);
 });
@@ -173,7 +173,7 @@ test("a video playing in the gallery stops when undo puts its link back on anoth
     assert.ok(play, "setup: the dropped file can play here");
     play.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
     assert.equal(document.querySelector("#gallery-body .scene-gallery-player")?.getAttribute("src"), "blob:moved");
-    undoOwner().undo();
+    soloUndo.undo();
     await settle();
     assert.deepEqual(links("r1")[0].location, at(CLIP), "setup: undo puts the first path back");
     assert.equal(videoFiles.url(links("r1")[0]), "blob:clip", "setup: the link now names the first file");

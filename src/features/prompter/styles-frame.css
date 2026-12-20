@@ -117,7 +117,7 @@
   .prompter-line a { color: var(--visual); text-decoration: underline; }
 
   @media (min-width: 761px) {
-    body.pp-nav .prompter { --pp-nav-h: 52px; padding-top: var(--pp-nav-h); box-sizing: border-box; }
+    .prompter { --pp-nav-h: 52px; padding-top: var(--pp-nav-h); box-sizing: border-box; }
     body.pp-nav .topbar { z-index: 146; background: transparent; box-shadow: none; }
     body.pp-nav .topbar > .rundown { visibility: hidden; }
     body.pp-nav .topbar-row {
@@ -142,7 +142,7 @@
       transform: translateY(calc(-1 * var(--pp-nav-h)));
       transition: transform 300ms var(--ease-exit);
     }
-    body.pp-nav .prompter-bar .close-btn { display: none; }
+    .prompter .prompter-bar .close-btn { display: none; }
   }
   @media (min-width: 761px) and (prefers-reduced-motion: reduce) {
     body.pp-nav .topbar-row, body.pp-nav .prompter-top,

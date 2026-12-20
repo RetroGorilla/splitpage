@@ -127,7 +127,8 @@ export function replaceInHtml(html: string, needle: string, replacement: unknown
   return { html: toHtml(cell, hooks), changed: matches.length };
 }
 
-function refreshFindMatches(keepIndex: boolean) {
+function refreshFindMatches(keepIndex: boolean, follow = false) {
+  const previous = follow ? nativeReplace : null;
   splitFindDirty = false;
   const native = (ports as FindRuntimePorts).native?.();
   const needle = findNeedle(), matchCase = (ports as FindRuntimePorts).options.matchesCase();
@@ -135,6 +136,8 @@ function refreshFindMatches(keepIndex: boolean) {
   if (writerFind) {
     const found = writerFind.search(needle, matchCase);
     writerMatches = found.matches;
+    const moved = previous?.indexIn?.(findIndex, writerMatches) ?? -1;
+    if (moved >= 0) findIndex = moved;
     nativeReplace = native?.capture(writerMatches, needle, matchCase) ?? null;
     findInTags = found.inTags;
     findIndex = writerMatches.length ? keepIndex ? Math.max(0, Math.min(findIndex, writerMatches.length - 1)) : 0 : -1;
@@ -157,6 +160,8 @@ function refreshFindMatches(keepIndex: boolean) {
   const rows = (ports as FindRuntimePorts).document.current()?.rows ?? [];
   const hits = native ? [] as WriterSearchMatch[] : undefined;
   const found = findInRows(rows, needle, matchCase, hits);
+  const moved = hits ? previous?.indexIn?.(findIndex, hits) ?? -1 : -1;
+  if (moved >= 0) findIndex = moved;
   if (native && hits) nativeReplace = native.capture(hits, needle, matchCase);
   findMatches = found.matches;
   findInTags = found.inTags;
@@ -165,6 +170,7 @@ function refreshFindMatches(keepIndex: boolean) {
   else if (findIndex >= findMatches.length) findIndex = findMatches.length - 1;
   updateFindCount();
   refreshBulkTagRow();
+  return moved;
 }
 
 function updateFindCount() {
@@ -175,7 +181,7 @@ function updateFindCount() {
   if (!needle) { el.textContent = ""; el.classList.remove("none"); return; }
   if (!matchCount()) {
     el.textContent = noMatchLabel(findInTags);
-    if (findInTags) el.title = "Find never changes a tag's words — rename it in Production instead.";
+    if (findInTags) el.title = "Find never changes a tag's words — change the tag in the script or in Production.";
     el.classList.add("none");
     return;
   }
@@ -210,7 +216,7 @@ function revealFindMatch(navigate = true) {
     const updating = writerFindUpdating;
     writerFindUpdating = true;
     let range: Range | null;
-    try { range = match && (navigate || match.kind === "narration") ? writerFind.reveal(match) : null; }
+    try { range = match && (navigate || match.kind === "narration") ? writerFind.reveal(match, navigate) : null; }
     finally { writerFindUpdating = updating; }
     if (active && document.getElementById("findbar")?.contains(active)) active.focus({ preventScroll: true });
     if (highlightsSupported()) {
@@ -276,8 +282,8 @@ function flushSplitFind() {
   if (!splitFindDirty || writerFind || findingInPresent()) return;
   const match = findMatches[findIndex];
   const before = splitMatchHtml;
-  refreshFindMatches(true);
-  if (match && findMatches.length) {
+  const moved = refreshFindMatches(true, true);
+  if (match && findMatches.length && moved === -1) {
     const after = splitMatchSource(match);
     let from = match.from;
     if (before !== null && after !== null && before !== after) {
@@ -361,11 +367,11 @@ export function replaceAll() {
                countInTags(read(row.audioText as string), needle, (ports as FindRuntimePorts).options.matchesCase());
   }, 0);
   const tagNote = inTags
-    ? " · " + inTags + " left inside tag" + (inTags === 1 ? "" : "s") + " — rename those in Production"
+    ? " · " + inTags + " left inside tag" + (inTags === 1 ? "" : "s") + " — change those in the script or in Production"
     : "";
   if (!total || !applySplitReplacement("replace-all", doc => replacedAll(doc).rewrites)) {
     (ports as FindRuntimePorts).notices.show(inTags
-      ? "Only found inside tags — rename it in Production instead."
+      ? "Only found inside tags — change the tag in the script or in Production."
       : "Nothing to replace.", "warn");
     return;
   }
@@ -410,6 +416,8 @@ function advanceWriterAfterReplace(match: WriterSearchMatch, replacement: string
 }
 
 function replaceNativeMatches(all: boolean) {
+  if (all && document.getElementById("findbar")?.hidden && findNeedle()) refreshFindMatches(false);
+  if (!all && !writerFind) revealFindMatch();
   if (!nativeReplace || !findNeedle() || !all && findIndex < 0) return;
   const replacement = (document.getElementById("replace-input") as HTMLInputElement).value || "";
   const inTags = findInTags;
@@ -426,10 +434,10 @@ function replaceNativeMatches(all: boolean) {
   revealFindMatch();
   if (!all) return;
   if (!changed) {
-    (ports as FindRuntimePorts).notices.show(inTags ? "Only found inside tags — rename it in Production instead." : "Nothing to replace.", "warn");
+    (ports as FindRuntimePorts).notices.show(inTags ? "Only found inside tags — change the tag in the script or in Production." : "Nothing to replace.", "warn");
     return;
   }
-  const tagNote = !writerFind && inTags ? " · " + inTags + " left inside tag" + (inTags === 1 ? "" : "s") + " — rename those in Production" : "";
+  const tagNote = !writerFind && inTags ? " · " + inTags + " left inside tag" + (inTags === 1 ? "" : "s") + " — change those in the script or in Production" : "";
   (ports as FindRuntimePorts).notices.show("Replaced " + changed + " match" + (changed === 1 ? "" : "es") + tagNote, "ok");
 }
 
@@ -456,7 +464,7 @@ function mountWriterFindEvents() {
   function flush() {
     if (!active || !queued) return;
     queued = false;
-    refreshFindMatches(!!(ports as FindRuntimePorts).native?.());
+    refreshFindMatches(!!(ports as FindRuntimePorts).native?.(), true);
     const navigate = !!bar?.contains(document.activeElement);
     writerRevealOwed = !navigate && writerMatches[findIndex]?.kind === "visual";
     revealFindMatch(navigate);
@@ -691,8 +699,8 @@ export function openFindBar() {
       queueMicrotask(() => {
         queued = false;
         if (!active || writerFind || findingInPresent() || !findNeedle()) return;
-        refreshFindMatches(true);
-        revealFindMatch();
+        splitFindDirty = true;
+        flushSplitFind();
       });
     });
     stopSplitFindChanges = () => { active = false; stop(); stopRefresh(); };

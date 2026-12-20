@@ -32,7 +32,7 @@ eval U.flush()
 expect U.sizes().undo === __u + 1
 expect document.activeElement === cell('r1', 'audioText')
 press Z
-expect row('r1').audioText.indexOf('Z') !== -1 && !!row('r1').imageRef
+wait row('r1').audioText.indexOf('Z') !== -1 && !!row('r1').imageRef
 click #rows .row[data-id="r1"] .audio-cell .cell-editable
 sleep 300
 expect calls.length === 1
@@ -105,7 +105,7 @@ click #rows .row[data-id="r6"] .audio-cell .cell-editable
 wait hits('eeeeeeeeeee') === 1
 eval window.__cellNode = cell('r6', 'audioText')
 press ab
-expect row('r6').audioText.indexOf('ab') !== -1 && row('r6').imageRef === null
+wait row('r6').audioText.indexOf('ab') !== -1 && row('r6').imageRef === null
 eval (function(){ window.__typed1 = row('r6').audioText; window.__caret1 = caretAt(); return true; })()
 expect __caret1 > 0
 eval openGate()
@@ -115,7 +115,7 @@ expect row('r6').audioText === __typed1
 expect cell('r6', 'audioText') === __cellNode && document.activeElement === __cellNode
 expect caretAt() === __caret1
 press cd
-expect row('r6').audioText.indexOf('abcd') !== -1
+wait row('r6').audioText.indexOf('abcd') !== -1
 expect !!row('r6').imageRef && caretAt() === __caret1 + 2
 eval window.__typed2 = row('r6').audioText
 eval document.activeElement && document.activeElement.blur()

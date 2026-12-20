@@ -149,7 +149,9 @@ the seed and the long demo, with the machine, browser and font it ran under.
 It also times an image-heavy case (ten fresh 1 MiB pictures in comment bodies:
 open, load from IndexedDB, and a local conflict merge of two sides that each add ten);
 `--only short,long,images` picks fixtures, and `PERF_PORT_BASE` moves its two
-ports. `--built` skips the build and requires an existing test build; `perf-ab`
+ports. The 300-beat fixtures `large` and `mixed` run only when named; what they
+cover is in [performance-record.md](performance-record.md#comparing-two-commits).
+`tools/test-perf-mixed.mjs` plays the `mixed` steps on the booted app without a browser. `--built` skips the build and requires an existing test build; `perf-ab`
 uses it after building each side (or the plain build on older commits without
 `--test`). The tool measures the build of the repo it lives in, so a run on an
 older commit copies the recorder and its helpers into a checkout of it and builds

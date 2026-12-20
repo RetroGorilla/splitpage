@@ -20,6 +20,7 @@ test("C8 standalone typing and comment edits make zero entry hold reads includin
     const { useDesktopForTest, restoreDesktop } = await import("./src/adapters/desktop/desktop-port.ts");
     const { cellTextCommand, cellRuns } = await import("./src/application/commands/cell-text.ts");
     const { addCommentCommand } = await import("./src/application/commands/comments.ts");
+    await import("./src/test/_legacy-solo.mjs");
     await bootApp(JSON.stringify({ title: "Typing", rows: [{ id: "R1", audioText: "a" }] }));
     await localFilesOwner().tryResumeLastProject();
     setHome("file", { name: "Typing.splitpage", format: "splitpage", handle: {} });

@@ -7,7 +7,7 @@ import { documentTransitions, openDocument } from "../bootstrap/wiring/transitio
 import { documentLocation, currentHome } from "../bootstrap/wiring/location-owner.ts";
 import { saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { titleCommand } from "../application/commands/title.ts";
-import { undoOwner } from "../bootstrap/wiring/undo.ts";
+import { soloUndo } from "./_solo-undo.mjs";
 
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
@@ -17,7 +17,7 @@ setAutoSaveEnabled(false);
 function fresh(extra = {}) {
   documentTransitions().startNew({ from: { raw: { title: "Untitled Script", rows: [{ id: "r1", audioText: "Hello", visualText: "" }], ...extra } }, destination: { kind: "none" }, reason: "first save test" });
   documentLocation().markWrittenOut(false);
-  undoOwner().flush();
+  soloUndo.flush();
 }
 
 function target(name) {
@@ -30,26 +30,26 @@ test("first save names the live title and shared tag, stays clean, and undoes as
   fresh();
   target("Headset ad v3.md");
   document.getElementById("doc-title").focus();
-  const before = undoOwner().sizes().undo;
+  const before = soloUndo.sizes().undo;
   await saveDoc();
-  undoOwner().flush();
+  soloUndo.flush();
   assert.equal(currentDocument().title, "Headset ad");
   assert.equal(currentDocument().titleVersion, "v3");
   assert.equal(unsavedChanges(), false);
-  assert.equal(undoOwner().sizes().undo, before + 1);
+  assert.equal(soloUndo.sizes().undo, before + 1);
   assert.equal(document.getElementById("doc-title").value, "Headset ad");
   for (const id of ["doc-version"]) {
     assert.equal(document.getElementById(id)?.textContent, "v3");
     assert.equal(document.getElementById(id)?.hidden, false);
   }
   const home = currentHome();
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(currentDocument().title, "Untitled Script");
   assert.equal(currentDocument().titleVersion, undefined);
   assert.equal(currentDocument().titleOrigin, undefined);
   assert.equal(unsavedChanges(), true);
   assert.equal(currentHome(), home);
-  undoOwner().redo();
+  soloUndo.redo();
   assert.equal(currentDocument().titleVersion, "v3");
   await saveDoc({ saveAs: true });
   assert.equal(unsavedChanges(), false);
@@ -67,7 +67,7 @@ test("a replacement while the first save writes receives neither the earlier tit
   assert.equal(currentDocument().title, "Replacement");
   assert.equal(currentDocument().titleVersion, undefined);
   assert.equal(currentHome().kind, "none");
-  assert.equal(undoOwner().sizes().undo, 0);
+  assert.equal(soloUndo.sizes().undo, 0);
 });
 
 test("undo of an unversioned first-save title updates a focused title input", async () => {
@@ -76,9 +76,9 @@ test("undo of an unversioned first-save title updates a focused title input", as
   const input = document.getElementById("doc-title");
   input.focus();
   await saveDoc();
-  undoOwner().flush();
+  soloUndo.flush();
   assert.equal(input.value, "Headset ad");
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(currentDocument().title, "Untitled Script");
   assert.equal(input.value, "Untitled Script");
 });

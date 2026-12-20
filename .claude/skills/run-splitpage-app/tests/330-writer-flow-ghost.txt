@@ -8,6 +8,7 @@ eval W.place({anchor:{kind:'beat',rowId:'b',offset:5},head:{kind:'beat',rowId:'b
 press [Cam
 expect document.getElementById('tag-ghost').classList.contains('is-visible')
 expect document.querySelector('#tag-ghost .tag-field-row.is-on .tag-sample').textContent === 'Camera'
+wait F.state().rows[1].audioText === 'Next [Cam'
 eval W.fullRender()
 expect document.getElementById('tag-ghost').classList.contains('is-visible')
 key Tab

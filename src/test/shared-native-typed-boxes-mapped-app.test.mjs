@@ -292,8 +292,8 @@ for (const route of routes) for (const order of orders) {
   });
 }
 
-test("inline tag rename via Enter keeps the refused draft, focus and selection", async t => {
-  const visualText = 'A <span class="tag-anchor" data-tag-cat="sound" data-tag-name="Rain" contenteditable="false">Rain</span>';
+test("sound cue rename via Enter keeps the refused draft, focus and selection", async t => {
+  const visualText = '<span class="audio-cue">SFX: Rain</span>';
   const productionTags = [...source.productionTags, { cat: "sound", name: "Rain" }];
   const { native, seed, shown } = await enter(t, { rows: [source.rows[0], { ...source.rows[1], visualText }], productionTags });
   const originalDocument = referenceDocument(t, seed);

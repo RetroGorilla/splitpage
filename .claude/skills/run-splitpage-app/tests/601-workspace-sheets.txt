@@ -249,6 +249,7 @@ click #btn-production
 wait __ws() && __tab() === 'items'
 click #workspace tr.srow[data-key="prop kettle"]
 wait !!document.querySelector('#workspace .sheet-insp [data-act="jump"][data-row="r2"]')
+expect document.querySelector('#workspace .beat-head').textContent === 'Beat A.2' && document.querySelector('#workspace [data-beat-col="audio"] .beat-col-text').textContent === 'Inside, the cafe has been open since five.'
 click #workspace .sheet-insp [data-act="jump"][data-row="r2"]
 wait !__ws() && __step() === 'split'
 wait !!document.activeElement && !!document.activeElement.closest('#rows .row[data-id="r2"]')
@@ -269,6 +270,10 @@ click .sheet-add-path
 type edit/graphics.mov
 click tr[data-key="vfx lower third"] .sheet-item-name
 wait !!document.querySelector('#workspace .sheet-insp')
+expect document.querySelector('#workspace .beat-head').textContent === 'Beat B.1' && document.querySelector('#workspace [data-beat-col="visual"] .beat-col-text').textContent === 'Interview, two shot. lower third gulls'
+expect document.querySelector('#workspace [data-beat-col="audio"] .beat-col-text').textContent === 'Mara has mended nets on this quay for thirty years.'
+click #workspace .beat-preview .tag-sample
+expect __ws() && !__shown('production-panel') && !!document.querySelector('#workspace .beat-preview')
 expect document.querySelector('.sheet-add-name').value === 'New lower third' && document.querySelector('.sheet-add-path').value === 'edit/graphics.mov'
 click #workspace [data-add="cancel"]
 key ctrl KeyF
@@ -352,7 +357,7 @@ eval (function(){ var rows = []; for (var i = 0; i < 40; i++) rows.push({ id: 'L
 wait F.state().title === 'Long harbour' && document.querySelectorAll('#rows .row').length === 40 && __step() === 'split'
 eval window.__bar = function () { var s = document.querySelector('.flow-seg').getBoundingClientRect(), c = document.getElementById('btn-command').getBoundingClientRect(); return { seg: s.left + s.width / 2, cmd: c.right }; }; window.__home = __bar(); window.__still = function () { var b = __bar(); return Math.abs(b.seg - __home.seg) <= 1 && Math.abs(b.cmd - __home.cmd) <= 1; }; window.__drift = function (sel) { var worst = 0; var t0 = performance.now(); return new Promise(function (done) { function frame() { var b = __bar(); worst = Math.max(worst, Math.abs(b.seg - __home.seg), Math.abs(b.cmd - __home.cmd)); if (performance.now() - t0 < 450) requestAnimationFrame(frame); else done(worst); } document.querySelector(sel).click(); requestAnimationFrame(frame); }); }; window.__noPageBar = function () { return getComputedStyle(document.documentElement).overflowY === 'hidden' && document.documentElement.clientWidth === innerWidth; }; true
 expect document.documentElement.scrollHeight > innerHeight && document.documentElement.clientWidth < innerWidth
-eval window.__barTop = function () { return document.documentElement.style.getPropertyValue('--topbar-height') === document.querySelector('.topbar').offsetHeight + 'px'; }; window.scrollTo(0, 0); true
+eval window.__barTop = function () { return document.body.style.getPropertyValue('--topbar-height') === document.querySelector('.topbar').offsetHeight + 'px'; }; window.scrollTo(0, 0); true
 sleep 300
 expect __barTop() && document.querySelector('.topbar').offsetHeight > 52
 mouse down ({x: innerWidth - 5, y: document.querySelector('.topbar').offsetHeight + 12})

@@ -114,6 +114,38 @@ export function mintTagId(cat: string, name: unknown, taken?: readonly (TagIdHol
   for (let n = 2; ; n++) if (!used[base + "-" + n]) return base + "-" + n;
 }
 
+const PLACE_SUFFIX_RE = / ~[a-z0-9]{8,16}$/;
+const PLACE_WORDS_MAX = 60;
+
+export function tagPlaceWords(name: string): string {
+  return name.replace(PLACE_SUFFIX_RE, "");
+}
+
+export function isTagPlaceName(name: string): boolean {
+  return PLACE_SUFFIX_RE.test(name);
+}
+
+function placeStem(name: string): string {
+  return Array.from(tagPlaceWords(name)).slice(0, PLACE_WORDS_MAX).join("").trimEnd();
+}
+
+export function sameTagPlaceStem(a: string, b: string): boolean {
+  return normalizeTagName(placeStem(a)) === normalizeTagName(placeStem(b));
+}
+
+function keyDigest(key: string, length: number): string {
+  return tagKeyHash(key).slice(-length).padStart(length, "0");
+}
+
+export function tagPlaceName(cat: string, name: string, seed: string, splitFrom = ""): string {
+  return placeStem(name) + " ~" + keyDigest(registryKey(cat, seed), 10) + keyDigest(normalizeTagName(splitFrom), 6);
+}
+
+// why: a key ends with a digest of the item its place had before, so which item it came from is read, not guessed
+export function isTagSplitFrom(name: string, from: string): boolean {
+  return /~[a-z0-9]{16}$/.test(name) && isTagPlaceName(name) && name.endsWith(keyDigest(normalizeTagName(from), 6));
+}
+
 export function ensureTagIds<T extends TagRecord | null | undefined>(registry: T[] | null | undefined): T[] | null | undefined {
   const seen: Record<string, boolean> = Object.create(null);
   const need: TagRecord[] = [];

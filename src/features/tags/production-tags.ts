@@ -26,14 +26,14 @@ import type { TagShortcut } from "./category-mark.ts";
 import type { TypedTagListKeys } from "../common/tag-completion-keys.ts";
 import type { TypedTagRow } from "../../core/production/tag-field.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
-import { isInsideProtectedTagOrLink, isInsideTagOrLink } from "../common/dom.ts";
+import { isInsideTagOrLink } from "../common/dom.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 import { domToPos } from "../common/cell-dom.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { domRangeFor } from "../common/find-dom.ts";
 import { escapeHtml, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import { TAG_CATEGORIES, tagCategory } from "../../core/production/looks.ts";
-import { isRuledTagCategory, registryKey } from "../../core/document/tags.ts";
+import { isRuledTagCategory, isTagPlaceName, registryKey } from "../../core/document/tags.ts";
 import { compareTagSuggestions, typedTagList } from "../../core/production/tag-field.ts";
 import {
   bulkTagCell as bulkTagCellWith,
@@ -43,7 +43,7 @@ import {
   tagFieldOccurrences as tagFieldOccurrencesWith,
   tagOccurrences
 } from "../../core/production/tags.ts";
-import { deleteRange, replaceText, replaceWithTag, setMark } from "../../core/text/edits.ts";
+import { replaceWithTag } from "../../core/text/edits.ts";
 import { namedTagId, projection } from "../../core/text/runs.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { changeTaggedSpan } from "../../core/production/tag-word.ts";
@@ -295,7 +295,7 @@ export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | nu
   const node = range.startContainer as Text;
   const offset = range.startOffset;
   if (node.nodeType !== 3 || offset < 2 || node.data[offset - 1] !== rule.close) return;
-  if (isInsideProtectedTagOrLink(node.parentNode as Element | null)) return;
+  if (isInsideTagOrLink(node.parentNode as Element | null)) return;
 
   const openAt = node.data.lastIndexOf(rule.open, offset - 2);
   if (openAt === -1) return;
@@ -305,6 +305,8 @@ export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | nu
   const phrase = node.data.slice(openAt + 1, offset - 1);
   const trimmed = phrase.trim();
   if (isBlankTagName(trimmed) || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase)) return;
+  // why: the next wrap can sit at the same place after the new tag, and Escape was not about that one
+  dismissedWrap = null;
 
   if (sharedTypingCell(cellEl)) {
     hideTagGhost();
@@ -312,8 +314,7 @@ export function maybeAutoTagShortcut(e: { inputType?: string; data?: string | nu
     return true;
   }
   tagTextRange(cellEl, node, openAt, offset, trimmed, rule.cat, trimmed);
-  const opened = cellEl.querySelector<HTMLElement>("[data-tag-editing]");
-  if (!isRuledTagCategory(opened?.dataset.tagCat)) announceTagged();
+  announceTagged();
 }
 
 function tagTextRange(cellEl: Element, node: Text, a: number, b: number, text: string, cat: string, name: string) {
@@ -322,12 +323,7 @@ function tagTextRange(cellEl: Element, node: Text, a: number, b: number, text: s
     if (from === null || to === null) return null;
     if (projection(cell).slice(from, to) !== node.data.slice(a, b).replace(/\u200B/g, "")) return null;
     const id = namedTagId(cat, name);
-    const reopened = (node.parentElement as Element | null)?.closest("[data-tag-editing]");
-    const filled = reopened ? replaceText(cell, from + 1, to, text) : null;
-    const r = filled ? {
-      cell: deleteRange(setMark(filled, from + 1, from + 1 + text.length, "tag", id), from, from + 1),
-      end: from + text.length
-    } : replaceWithTag(cell, from, to, text, id);
+    const r = replaceWithTag(cell, from, to, text, id);
     return { cell: r.cell, sel: { from: r.end, to: r.end }, records: { tags: [{ cat: cat, name: name }] } };
   });
 }
@@ -396,7 +392,7 @@ function tagCompletionBeats(a: TagCompletion, b: TagCompletion | null | undefine
 
 function typedListItems(cat: TagCategoryId): TagListItem[] {
   const recent = tagPickMemory().recent;
-  return productionEntries().filter(function (t) { return t.cat.id === cat; }).map(function (t) {
+  return productionEntries().filter(function (t) { return t.cat.id === cat && !isTagPlaceName(t.name); }).map(function (t) {
     return { name: t.name, mentions: t.mentions.length, recent: recent.get(registryKey(cat, t.name)) ?? 0 };
   });
 }
@@ -432,7 +428,7 @@ export function updateTagGhost(cellEl: Element, previous = tagGhost) {
   const node = range.startContainer as Text;
   const offset = range.startOffset;
   if (node.nodeType !== 3 || !cellEl.contains(node)) return;
-  if (isInsideProtectedTagOrLink(node.parentNode as Element | null)) return;
+  if (isInsideTagOrLink(node.parentNode as Element | null)) return;
 
   let rule: TagShortcut | undefined, openAt = offset - 1;
   // why: an opener further back than the longest name can never offer a completion
@@ -523,7 +519,7 @@ function buildUntaggedIndex(entries: readonly TagCompletion[]): UntaggedIndex | 
   const names: string[] = [], byName: Record<string, TagCompletion> = Object.create(null);
   entries.forEach(function (e) {
     const n = (e.name || "").trim();
-    if (!n) return;
+    if (!n || isTagPlaceName(n)) return;
     const k = n.toLowerCase();
     if (byName[k]) {
       if (tagCompletionBeats(e, byName[k])) byName[k] = e;

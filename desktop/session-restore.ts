@@ -43,6 +43,12 @@ function createSessionRestore({
     claimRoutingKey(pathToTabId, pathKey(filePath), tabId);
   }
 
+  function canDefer(tabId: string, absPath: string) {
+    const store = draftStore();
+    if (!store || pathToTabId.has(pathKey(absPath))) return false;
+    try { return !store.hasDraft(tabId); } catch { return false; }
+  }
+
   function restoreSessionAtLaunch(draftInit?: Pick<ReturnType<ReturnType<typeof createDraftStore>["init"]>, "drafts"> | null) {
     const persisted = desktopState.read();
     const drafts = (draftInit && Array.isArray(draftInit.drafts) ? draftInit.drafts : draftsList())
@@ -111,7 +117,8 @@ function createSessionRestore({
               tabId: pt.tabId,
               source: pt.source,
               launchIntent: { type: "open-file" },
-              pendingPayload: { kind: "open-file", absPath: pt.source.absPath }
+              pendingPayload: { kind: "open-file", absPath: pt.source.absPath },
+              ...(pt.tabId !== pw.activeTabId && canDefer(pt.tabId, pt.source.absPath) && { deferred: true, title: pt.lastKnownTitle })
             });
             if (tab) placed.add(tab.id);
             continue;

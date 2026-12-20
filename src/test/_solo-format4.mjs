@@ -18,9 +18,10 @@ export function standaloneCapabilities(edit = allowed) {
 
 function reset() {
   writerControls().closeWriter();
-  setSoloFormat4Enabled(null);
+  setSoloFormat4Enabled(false);
   if (sharedSession()) forceLeaveSharedSession();
   adoptReplacement(migrateRows({ title: "Standby", rows: [] }), standaloneCapabilities());
+  setSoloFormat4Enabled(null);
   setHome("none");
   undoOwner().flush();
   confirmSavedNow();

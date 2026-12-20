@@ -29,11 +29,12 @@ interface NativeStructurePorts {
   readonly session: () => SharedDocumentSession | null;
   readonly input: () => ReturnType<typeof mountNativeSharedInput> | null;
   readonly paintedMembers: (id: string) => readonly string[];
-  readonly publish: () => void;
+  readonly publish: (saveNow: boolean) => void;
   readonly report: ReportPort;
 }
 
 const UNAVAILABLE = "native-command-unavailable";
+const DEBOUNCED_SAVES: ReadonlySet<DocumentStructureIntent["kind"]> = new Set(["insert-beat", "remove-beat", "join-beats"]);
 
 type MoveIntent = Extract<DocumentStructureIntent, { kind: "move-beat" | "swap-beats" }>;
 function movePlacement(doc: SceneDocument, intent: MoveIntent) {
@@ -339,7 +340,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
       if (step.result.kind === "unchanged") return { kind: "noop" };
       step.recordAfter(after);
       const changes = changesBetween(before, native.document());
-      publish();
+      publish(!DEBOUNCED_SAVES.has(intent.kind));
       if (seam) {
         const point = { target: { beat: seam.beat, cell: "narration" }, offset: seam.offset } as const;
         typing.show({ anchor: point, head: point });

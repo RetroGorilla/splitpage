@@ -19,6 +19,7 @@ import { relayOriginAllowed } from "./relay-address.ts";
 import { retainedSharedScriptActive, retainedSharingControls } from "./retained-shared-script.ts";
 import { screen } from "./ports/screen.ts";
 import { getEditorName, onPreferenceChange, preferences } from "./preferences-owner.ts";
+import { cloneState } from "../../core/document/clone.ts";
 import { hashedPersonColor } from "../../core/document/person-colors.ts";
 import { presenceName } from "../../../shared/collaboration-presence.ts";
 import { mountPresenceView } from "../../features/collaboration/presence.ts";
@@ -131,7 +132,7 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
         },
         snapshot(source) {
           const docId = mintDocId();
-          return documentToFormat4(migrateRows({ ...source, docId }), scriptCellOf);
+          return documentToFormat4(migrateRows({ ...cloneState(source), docId }), scriptCellOf);
         },
         async hash(bytes) {
           const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", Uint8Array.from(bytes)));

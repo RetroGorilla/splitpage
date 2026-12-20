@@ -9,7 +9,7 @@ await bootApp();
 const { currentDocument, liveSession } = await import("../bootstrap/wiring/session-owner.ts");
 const { migrateRows, productionReaders } = await import("../bootstrap/document-ports.ts");
 const { loadTestDocument } = await import("./_document.mjs");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+import { soloUndo } from "./_solo-undo.mjs";
 const { currentPlainTags } = await import("../bootstrap/wiring/plain-tags.ts");
 const { openWriter, closeWriter } = await import("../features/writer/writer.ts");
 const { openBulkTag, closeBulkTag, runBulkTag } = await import("../features/find/find.ts");
@@ -32,8 +32,8 @@ function load(rows, productionTags = []) {
   currentPlainTags().cancel();
   loadTestDocument(migrateRows({ schema: 2, title: "Tag apply", productionTags,
     rows: rows.map(([id, audioText, visualText = ""]) => ({ id, visualText, audioText, status: "todo" })) }));
-  undoOwner().flush();
-  undoOwner().breakCoalescing();
+  soloUndo.flush();
+  soloUndo.breakCoalescing();
   document.querySelectorAll("#toasts .toast, .toast").forEach((el) => el.remove());
 }
 
@@ -87,26 +87,26 @@ function applyIn(cell, [node, from, to], cat, name, all = false) {
 
 function oneStep(act) {
   const before = look();
-  const sizes = undoOwner().sizes();
+  const sizes = soloUndo.sizes();
   act();
-  undoOwner().flush();
+  soloUndo.flush();
   const done = look();
-  assert.equal(undoOwner().sizes().undo, sizes.undo + 1, "one undo entry");
-  undoOwner().undo();
+  assert.equal(soloUndo.sizes().undo, sizes.undo + 1, "one undo entry");
+  soloUndo.undo();
   assert.deepEqual(look().rows, before.rows, "one undo restores every stored cell exactly");
-  undoOwner().redo();
+  soloUndo.redo();
   assert.deepEqual(look(), done, "one redo applies it again");
   return { before, done };
 }
 
 function nothingWritten(act) {
   const before = look();
-  const sizes = undoOwner().sizes();
+  const sizes = soloUndo.sizes();
   const generation = liveSession().generation();
   act();
-  undoOwner().flush();
+  soloUndo.flush();
   assert.deepEqual(look(), before, "nothing is written");
-  assert.deepEqual(undoOwner().sizes(), sizes, "the undo history is unchanged");
+  assert.deepEqual(soloUndo.sizes(), sizes, "the undo history is unchanged");
   assert.equal(liveSession().generation(), generation, "no generation");
 }
 
@@ -216,7 +216,7 @@ test("Label every matching mention leaves words that sit inside another tag alon
   ]);
 });
 
-test("a selection around a whole tag opens the field and writes nothing before a pick", () => {
+test("a selection around a whole tag is refused before the field opens and writes nothing", () => {
   load([["r1", "Maya " + span("location", "kitchen", "kitchen") + " now"]], [{ cat: "location", name: "kitchen" }]);
   const cell = audioCell();
   nothingWritten(() => {
@@ -224,10 +224,9 @@ test("a selection around a whole tag opens the field and writes nothing before a
     const range = window.getSelection().getRangeAt(0);
     range.setEnd(cell.lastChild, 2);
     cell.closest(".field-wrap").querySelector(".tb-tag").click();
-    assert.ok(tagField());
-    tagField().querySelector(".tag-field-input").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     assert.equal(tagField(), null);
   });
+  assert.match(notice(), /That selection touches an existing tag\./);
 });
 
 test("a selection that ends inside a tag is refused before the field opens and writes nothing", () => {
@@ -264,11 +263,11 @@ for (const [what, audio] of [["five newlines", "mug\n\n\n\n\nmug mug"], ["four c
     assert.equal(currentDocument().rows[0].audioText, audio);
     const cell = audioCell();
     assert.equal(cell.firstChild.nodeValue.split(ZWSP).join("").slice(8, 11), "mug");
-    const sizes = undoOwner().sizes();
+    const sizes = soloUndo.sizes();
     applyIn(cell, [cell.firstChild, 8, 11], "prop", "mug");
-    assert.equal(undoOwner().sizes().undo, sizes.undo + 1);
+    assert.equal(soloUndo.sizes().undo, sizes.undo + 1);
     assert.match(currentDocument().rows[0].audioText, /^mug[^<a-z]+<span class="tag-anchor"[^>]*>mug<\/span> mug$/);
-    undoOwner().undo();
+    soloUndo.undo();
     assert.equal(currentDocument().rows[0].audioText, audio);
   });
 
@@ -468,18 +467,18 @@ test("generated: a random selection tagged as a random item rewrites only the se
     const where = JSON.stringify({ round, audio, words: match[0], cat, name });
     const linked = !!node.parentElement.closest("a");
     const before = look();
-    const sizes = undoOwner().sizes();
+    const sizes = soloUndo.sizes();
     applyIn(cell, [node, match.index, match.index + match[0].length], cat, name);
-    undoOwner().flush();
+    soloUndo.flush();
     const html = currentDocument().rows[0].audioText;
     const tags = labels(html);
     if (linked) {
       assert.deepEqual(look().rows, before.rows, where);
-      assert.equal(undoOwner().sizes().undo, sizes.undo, where);
+      assert.equal(soloUndo.sizes().undo, sizes.undo, where);
       seen.refused++;
       continue;
     }
-    assert.equal(undoOwner().sizes().undo, sizes.undo + 1, where);
+    assert.equal(soloUndo.sizes().undo, sizes.undo + 1, where);
     assert.equal(tags.length, 1, where);
     const selected = match[0].trim();
     const caseOnly = normalizeTagName(selected) === normalizeTagName(name);
@@ -494,7 +493,7 @@ test("generated: a random selection tagged as a random item rewrites only the se
     if (!isRuledTagCategory(cat)) seen.free++;
     else if (caseOnly) seen.caseOnly++;
     else seen.rewritten++;
-    undoOwner().undo();
+    soloUndo.undo();
     assert.deepEqual(look().rows, before.rows, where);
   }
   for (const [what, n] of Object.entries(seen)) assert.ok(n > 0, "the rounds exercise " + what + ": " + JSON.stringify(seen));

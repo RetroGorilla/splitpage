@@ -14,7 +14,7 @@ import type { ProjectFileServices } from "../../application/formats/project-file
 import { currentPlainTags } from "./plain-tags.ts";
 import { sharedCommandGuard } from "./ports/shared-command-notices.ts";
 import { projectedSession, sharedSession } from "./session-owner.ts";
-import { completeSharedBeat } from "./shared-session.ts";
+import { activeBackend, completeSharedBeat } from "./shared-session.ts";
 
 const production = owned<ReturnType<typeof productionTags.startProductionTags>>();
 
@@ -24,7 +24,14 @@ export function mountProductionTagsFeature() {
       completeSharedBeat,
       sharedCommands: sharedCommandGuard(projectedSession, notices, sharedSession),
       document: documentReader, edits, shared: sharedRecordCommands, refresh, stamping, text, production: productionOwner,
-      editing: tagEditing, undo: undoControl, view: tagView, notices, ids
+      editing: {
+        focus: tagEditing.focus,
+        cells: () => ({
+          leave: tagEditing.cells().leave,
+          edit: (cell, change) => tagEditing.cells().edit(cell, change, activeBackend()?.tagCell)
+        })
+      },
+      undo: undoControl, view: tagView, notices, ids
     };
     return productionTags.startProductionTags(ports);
   });

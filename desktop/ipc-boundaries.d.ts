@@ -46,6 +46,7 @@ export interface DesktopMainCommon {
   createTab: (windowId: string, options: {
     source: DesktopMainTab["source"]; launchIntent: DesktopWireLaunch;
     tabId?: string | undefined; pendingPayload?: DesktopMainTab["pendingPayload"]; index?: unknown; shared?: NonNullable<DesktopMainTab["shared"]>;
+    title?: string; deferred?: boolean;
   }) => DesktopMainTab | null;
   activateTab: (id: string | undefined) => void;
   requestCloseTab: ReturnType<typeof createCloseQuit>["requestCloseTab"];
@@ -72,6 +73,7 @@ export interface DesktopFileIpcDependencies extends Pick<DesktopMainCommon, "tab
 
 export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, "tabOf" | "tabs" | "fileIds" | "recents" | "windowsById" | "testMode" | "draftStore" | "draftsPreviousSession"> {
   pathToTabId: Map<string, string>;
+  documentStateChanged?: (tab: DesktopMainTab) => void;
   canAttachFile?: (tab: DesktopMainTab, absPath: string) => boolean;
   routeSharedRecent: (tab: DesktopMainTab, fileId: string) => { where: "other-tab" | "new-tab" } | null;
   nativeReplicaForDevice: (sender: WebContents, request: unknown) => Promise<NativeReplicaReply>;

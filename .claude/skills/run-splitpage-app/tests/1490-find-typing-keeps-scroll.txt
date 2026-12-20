@@ -1,0 +1,48 @@
+# With Find open and its match far above, typing in a beat on screen must
+# leave the page where it is, in the split view and in the Writer.
+
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; F.openFile(new File([JSON.stringify({schema:2,title:'Find scroll',paragraphsDecided:true,rows:Array.from({length:60},(_,i)=>({id:'r'+i,audioText:i?'Plain words '+i:'needle here',visualText:'Shot '+i}))})],'find-scroll.splitpage'))
+wait F.state().title === 'Find scroll' && document.querySelector('#rows .row[data-id="r55"]')
+eval window.query=s=>{var el=document.getElementById('find-input');el.value=s;el.dispatchEvent(new Event('input',{bubbles:true}))}; window.topOf=s=>document.querySelector(s).getBoundingClientRect().top; window.onScreen=s=>{var t=topOf(s);return t>0&&t<innerHeight}
+
+# --- split view --------------------------------------------------------------
+key ctrl KeyF
+eval query('needle')
+wait document.getElementById('find-count').textContent === '1 of 1'
+sleep 700
+eval document.querySelector('#rows .row[data-id="r50"]').scrollIntoView({block:'center',behavior:'instant'})
+caret #rows .row[data-id="r50"] .cell-editable[data-field="audioText"]
+sleep 300
+expect onScreen('#rows .row[data-id="r50"]')
+eval window.before=topOf('#rows .row[data-id="r50"]')
+press abc
+wait F.state().rows[50].audioText.includes('abc')
+sleep 900
+expect Math.abs(topOf('#rows .row[data-id="r50"]') - before) < 5
+expect document.getElementById('find-count').textContent === '1 of 1'
+click #find-next
+wait onScreen('#rows .row[data-id="r0"]')
+key Escape
+
+# --- Writer ------------------------------------------------------------------
+click #btn-write
+wait W.on()
+key ctrl KeyF
+eval query('needle')
+wait document.getElementById('find-count').textContent === '1 of 1'
+sleep 300
+eval W.place({anchor:{kind:'beat',rowId:'r50',offset:0},head:{kind:'beat',rowId:'r50',offset:0}})
+eval document.querySelector('.wr-beat[data-id="r50"]').scrollIntoView({block:'center',behavior:'instant'})
+sleep 300
+expect onScreen('.wr-beat[data-id="r50"]')
+eval window.before=topOf('.wr-beat[data-id="r50"]')
+press xyz
+wait F.state().rows[50].audioText.includes('xyz')
+sleep 500
+expect Math.abs(topOf('.wr-beat[data-id="r50"]') - before) < 5
+expect document.getElementById('find-count').textContent === '1 of 1'
+click #find-next
+wait onScreen('.wr-beat[data-id="r0"]')
+quit

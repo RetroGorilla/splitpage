@@ -5,6 +5,8 @@ import { personById } from "../../core/production/records.ts";
 import { cssAttr } from "../common/dom.ts";
 import { tagStatusLampHtml } from "../common/tag-status.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
+import type { WorkspaceScope } from "../common/workspace-scope.ts";
+import { beatPreviewHtml } from "./beat-preview.ts";
 import type { TagSheetPorts } from "./ports.ts";
 import { POST_CATEGORIES, isUrlPath, openSheetPath, pathCellHtml, sheetEntries, sheetIconHtml } from "./sheet-table.ts";
 
@@ -12,6 +14,7 @@ export interface TagSheetNavigation {
   readonly rerender: () => void;
   readonly reopen: (key: string) => void;
   readonly close: () => void;
+  readonly scope: () => WorkspaceScope | null;
 }
 
 export interface TagSheetInspector {
@@ -46,15 +49,17 @@ function isTextField(el: Element | null): el is TextField {
   return !!el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT");
 }
 
-export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavigation): TagSheetInspector {
+export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavigation, entries = () => sheetEntries(ports),
+  namedInScript: (item: PresentedProductionEntry) => boolean = () => false): TagSheetInspector {
   const uid = "tag-insp-" + ++nextInspectorId;
   let root: HTMLElement | null = null;
   let lifetime: ReturnType<typeof createViewLifetime> | null = null;
   let renaming: string | null = null;
   let armed: string | null = null;
+  let shownBeat: string | null = null;
 
   function find(key: string): PresentedProductionEntry | null {
-    return sheetEntries(ports).find(item => item.key === key) ?? null;
+    return entries().find(item => item.key === key) ?? null;
   }
 
   function currentKey(): string {
@@ -74,6 +79,28 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     }).join("");
   }
 
+  function beatIds(item: PresentedProductionEntry): string[] {
+    const ids = [...new Set([...item.mentions].sort((a, b) => a.rowIndex - b.rowIndex).map(mention => mention.rowId))];
+    const scope = nav.scope();
+    const inScope = scope ? ids.filter(id => scope.rowIds.has(id)) : ids;
+    return inScope.length ? inScope : ids;
+  }
+
+  function beatHtml(item: PresentedProductionEntry): string {
+    const ids = beatIds(item);
+    const at = Math.max(0, ids.indexOf(shownBeat ?? ""));
+    const row = ports.document.current()?.rows.find(candidate => candidate.id === ids[at]);
+    return row ? beatPreviewHtml(ports.text, { row, label: ports.document.numbering().beats[row.id]?.full ?? "", at, total: ids.length }) : "";
+  }
+
+  function stepBeat(key: string, by: number): void {
+    const item = find(key);
+    if (!item) return;
+    const ids = beatIds(item);
+    shownBeat = ids[(Math.max(0, ids.indexOf(shownBeat ?? "")) + by + ids.length) % ids.length] ?? null;
+    draw();
+  }
+
   function bodyHtml(item: PresentedProductionEntry): string {
     const doc = ports.document.current();
     const k = escapeHtml(item.key);
@@ -91,7 +118,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
       rows.set(mention.rowId, row);
     }
     const mentions = [...rows.values()].sort((a, b) => a.rowIndex - b.rowIndex);
-    const untagged = ports.writers.untagged(item.key);
+    const scriptNamed = namedInScript(item);
+    const untagged = scriptNamed ? 0 : ports.writers.untagged(item.key);
     const isArmed = armed === item.key;
     return '<div class="insp-body">' +
       '<div class="insp-title-block"><div class="insp-cat-line"><span class="tag-cat-dot" data-tag-cat="' + escapeHtml(item.cat.id) +
@@ -103,6 +131,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
           : '<h3 class="insp-title">' + escapeHtml(item.name) + '</h3>') +
       '</div>' +
       unmergedHtml(item) +
+      beatHtml(item) +
       '<div class="fld"><span class="fld-lbl" id="' + uid + '-status">Status</span><div class="st-seg" role="group" aria-labelledby="' + uid + '-status">' +
         TAG_STATUSES.map(s => '<button type="button" data-act="status" data-status="' + escapeHtml(s.id) + '" aria-pressed="' +
           (s.id === st?.id) + '">' + tagStatusLampHtml(s.id) + escapeHtml(s.label) + '</button>').join("") +
@@ -140,7 +169,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
         ? '<div class="notice-box"><span>' + untagged + ' untagged mention' + (untagged === 1 ? "" : "s") + ' in script</span>' +
           '<button type="button" class="btn-outline is-small" data-act="tag-all">Tag all ' + untagged + '</button></div>'
         : "") +
-      '<div class="insp-foot"><button type="button" class="tag-quiet-btn" data-act="rename">Rename</button>' +
+      '<div class="insp-foot">' + (scriptNamed ? "" : '<button type="button" class="tag-quiet-btn" data-act="rename">Rename</button>') +
         '<button type="button" class="btn-outline is-small danger' + (isArmed ? " armed" : "") + '" data-act="remove">' +
           (isArmed ? "Confirm remove" : item.orphaned ? "Delete from list" : "Remove label") + '</button></div>' +
     '</div>';
@@ -228,6 +257,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
       case "open-path": openSheetPath(ports, root.querySelector<HTMLInputElement>('[data-field="path"]')?.value ?? ""); return;
       case "browse": browse(key); return;
       case "open-url": ports.links.open(button.dataset["url"] ?? ""); return;
+      case "beat-prev": stepBeat(key, -1); return;
+      case "beat-next": stepBeat(key, 1); return;
       case "jump": ports.beats.reveal(button.dataset["row"] ?? ""); return;
       case "tag-all": ports.writers.tagAll(key); changed(); return;
       case "theirs": applyTheirs(key, button.dataset["field"] ?? "", button.dataset["value"] ?? ""); return;
@@ -332,6 +363,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
 
   function reset(): void {
     release();
+    shownBeat = null;
     renaming = null;
     armed = null;
   }
@@ -344,6 +376,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (!win) return;
     if (renaming !== key) renaming = null;
     if (armed !== key) armed = null;
+    shownBeat = null;
     const next = host.ownerDocument.createElement("div");
     next.className = "tag-insp";
     next.dataset["key"] = key;

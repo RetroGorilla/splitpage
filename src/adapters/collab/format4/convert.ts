@@ -131,7 +131,7 @@ export function projectBeat(s: Format4Session, block: Extract<ReturnType<typeof 
       const key = field + id, entry = s.untouched.get(key);
       if (!entry) continue;
       if (row[field] === entry.canonical) row[field] = entry.raw;
-      else s.untouched.delete(key);
+      else if (!entry.keepForUndo) s.untouched.delete(key);
     }
   }
   if (block.paraStart) row.paragraphStart = true;

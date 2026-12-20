@@ -49,7 +49,9 @@ expect document.querySelector('#rows .row:nth-of-type(4) .visual-cell .cell-edit
 # blur() leaves the app's focusout handler (and every sanitiser hanging off
 # it) unrun. Same reason the skill's gotchas list `jsclick` as not blurring.
 caret #rows .row:nth-of-type(1) .visual-cell .cell-editable
-eval (function(){var c=document.querySelector('#rows .row:nth-of-type(1) .visual-cell .cell-editable');var r=document.createRange();r.selectNodeContents(c);var s=getSelection();c.focus();s.removeAllRanges();s.addRange(r);document.execCommand('delete');var dt=new DataTransfer();dt.setData('text/plain','B-roll: pasted puffins');c.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:dt}));return c.textContent;})()
+key ctrl KeyA
+key Backspace
+eval (function(){var c=document.querySelector('#rows .row:nth-of-type(1) .visual-cell .cell-editable');var dt=new DataTransfer();dt.setData('text/plain','B-roll: pasted puffins');c.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:dt}));return c.textContent;})()
 sleep 700
 expect document.querySelector('#rows .row:nth-of-type(1) .visual-cell .cell-editable').textContent.indexOf('pasted puffins') !== -1
 expect document.querySelectorAll('#rows .row:nth-of-type(1) .visual-cell .broll-key').length == 0
@@ -93,7 +95,9 @@ expect document.querySelector('#broll-list .broll-row[data-id="'+window.__gullsI
 # touches a field nobody is editing, so keeping the caret in the cell keeps
 # the line unanchored — jsclick deliberately, since it never moves focus.
 caret #rows .row:nth-of-type(2) .visual-cell .cell-editable
-eval (function(){var c=document.querySelector('#rows .row:nth-of-type(2) .visual-cell .cell-editable');var r=document.createRange();r.selectNodeContents(c);var s=getSelection();c.focus();s.removeAllRanges();s.addRange(r);document.execCommand('delete');var dt=new DataTransfer();dt.setData('text/plain','B-roll: unanchored for now');c.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:dt}));return c.textContent;})()
+key ctrl KeyA
+key Backspace
+eval (function(){var c=document.querySelector('#rows .row:nth-of-type(2) .visual-cell .cell-editable');var dt=new DataTransfer();dt.setData('text/plain','B-roll: unanchored for now');c.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:dt}));return c.textContent;})()
 wait document.querySelectorAll('#broll-list .broll-row').length === 4
 expect document.querySelectorAll('#rows .row:nth-of-type(2) .visual-cell .broll-key').length == 0
 expect document.querySelectorAll('#broll-list .broll-loose-badge').length == 1

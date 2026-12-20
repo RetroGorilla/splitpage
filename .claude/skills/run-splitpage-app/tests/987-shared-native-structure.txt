@@ -17,7 +17,8 @@ expect document.activeElement === cell(created) && getSelection().focusOffset ==
 key ctrl KeyZ
 wait cell('r1').textContent === 'Hello' && order() === 'r1,r2,r3' && agree()
 expect document.activeElement === cell('r1') && getSelection().focusOffset === 2
-jsclick #rows [data-action="add-section"][data-id="r2"]
+eval window.beatMenu=(at,action)=>{const row=typeof at==='number'?document.querySelectorAll('#rows .row')[at]:document.querySelector('#rows .row[data-id="'+at+'"]');if(!row)return null;if(row.querySelector('.row-menu').hidden)row.querySelector('.row-more').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));return row.querySelector('.row-menu [data-action="'+action+'"]')};true
+eval beatMenu('r2','add-section').click();true
 type Scene
 key Enter
 wait S.read().app.sections?.[0]?.name === 'Scene' && agree()
@@ -31,8 +32,8 @@ eval at('r2',2)
 key alt ArrowUp
 wait order() === 'r2,r1,r3' && agree()
 expect document.activeElement === cell('r2') && getSelection().focusOffset === 2
-jsclick #rows [data-action="delete-row"][data-id="r2"]
-jsclick #rows [data-action="delete-row"][data-id="r2"]
+eval beatMenu('r2','delete-row').click();true
+eval beatMenu('r2','delete-row').click();true
 wait order() === 'r1,r3' && agree()
 key ctrl KeyZ
 wait order() === 'r2,r1,r3' && agree()

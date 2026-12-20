@@ -288,10 +288,10 @@ which drives migration and merge policy.
 ### 3.3 Finished tags are protected
 
 Canonical `.tag-anchor` spans carry `contenteditable="false"`. Edit tag
-temporarily opens one occurrence so its words can be selected, edited and
-given fully contained inner labels; Done protects it again. The model
-stores ordered enclosing tag marks, and the temporary editing state never
-enters saved HTML. Other text operations retain their tag protection rules:
+temporarily opens one occurrence so its words can be selected and edited;
+Done protects it again. New tags never nest, but older scripts hold nested
+ones, so the model stores ordered enclosing tag marks. The temporary editing
+state never enters saved HTML. Other text operations retain their tag protection rules:
 [INV-03](architecture/invariants.md).
 
 ### 3.4 Tags are derived; the *registry* is not
@@ -478,10 +478,12 @@ tabs**.
   resolves before page boot) returns `{tabId, windowId, launchIntent:{type},
   hadPriorSession, hasDraftToRestore}` — no path, no server doc id (#34
   again). Crash reload/loop guard: twice per 60s per tab, third crash
-  leaves it `crashed`, no reload, no prompt.
+  leaves it `crashed`, no reload, no prompt. An inactive file tab known to
+  have no draft is restored with `view: null` and gets its page when shown
+  ([desktop-build.md](architecture/desktop-build.md)).
 - **No white frame before a page paints** (#214): every tab's
   `WebContentsView` gets `setBackgroundColor(backgroundColorForTheme())`
-  in `createTab()` before it loads, and `nativeTheme`'s `updated` handler
+  in `createTabView()` before it loads, and `nativeTheme`'s `updated` handler
   repaints every view as well as every window. `<userData>/theme.json`
   (`{"theme":"system"|"light"|"dark"}`, written by `splitpage:set-theme`)
   sets `nativeTheme.themeSource` before the first window, so a launch with
@@ -580,11 +582,15 @@ tabs**.
   embed and Vimeo's player — needed no second edit here; `TABSTRIP_CSP`
   keeps `frame-src 'none'`. Three things main does for it: (1)
   `splitpage:video-thumbnail(host, ref)` — typed `videoHost`
-  (`youtube`|`vimeo`) and `videoRef` (an 11-character YouTube id, or Vimeo
-  digits with `:hash`), never a URL — fetches the thumbnail with Node's
-  fetch from the fixed hosts, no redirect, no cookie, no referrer,
-  JPEG/PNG/WebP ≤ 1 MiB, answering `{ok, bytes, mime}` or `{ok:false,
-  code}`; (2) YouTube's player refuses a request with no Referer ("Error
+  (`youtube`|`vimeo`|`dropbox`) and `videoRef` (an 11-character YouTube id,
+  Vimeo digits with `:hash`, or a Dropbox file id with `:rlkey`), never a
+  URL — fetches the thumbnail with Node's fetch from the fixed hosts, no
+  redirect, no cookie, no referrer, JPEG/PNG/WebP ≤ 1 MiB, answering `{ok,
+  bytes, mime}` or `{ok:false, code}`. Dropbox answers with one redirect,
+  followed only to `*.previews.dropboxusercontent.com/p/thumb/`; it sends no
+  CORS header, so a browser tab cannot fetch it, and the link gets a
+  thumbnail but no player. Its thumbnail address is undocumented: if it
+  changes, the fetch fails and the tile stays plain; (2) YouTube's player refuses a request with no Referer ("Error
   153", checked server-side — confirmed with curl 2026-09-24), and a
   `splitpage://` page sends none, so `installPlayerReferer` adds
   `Referer: https://com.retrogorilla.splitpage/` (the app id, as YouTube
@@ -729,6 +735,12 @@ them:
   `.prompter-scroll`, the caret's `scrollIntoView` and the beat cue measure
   the page, and a transform would make the container a containing block for
   anything fixed inside it.
+
+Present leaves in two steps inside one movement: its words and controls clear
+first, then the dark ground lifts. `body.pp-leaving` lasts until that fade ends
+and keeps the prompter over the Writer and side panels, and the flow nav over
+the prompter. `body.pp-nav` goes when the lift starts, so a fullscreen hold
+keeps the dark nav.
 
 Two exceptions to "CSS only": a fullscreen prompter is held opaque
 (`.is-holding`, the one rule that overrides the global `[hidden]`) until

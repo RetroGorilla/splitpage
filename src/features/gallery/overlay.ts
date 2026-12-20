@@ -199,7 +199,7 @@ function paint() {
           escapeHtml(videoLinkKey(l)) + '" title="' + escapeHtml(l.href || l.name) + '">' + escapeHtml(videoLinkLabel(l)) + '</button></div>';
       }).join("")
     : '<div class="scene-gallery-line is-name">' + escapeHtml(slot.name || (poster ? "" : "Picture " + (sel + 1))) + '</div>';
-  const retry = poster && !still && !galleryAtAddLimit(slots) && embeddableVideo(poster) && (ports as OverlayPortUse).video.thumbnailsAllowed()
+  const retry = poster && !still && !galleryAtAddLimit(slots) && (ports as OverlayPortUse).video.canFetchThumbnail(poster.href) && (ports as OverlayPortUse).video.thumbnailsAllowed()
     ? '<button type="button" class="btn-outline" data-gact="retry-thumb" data-key="' + escapeHtml(videoLinkKey(poster)) + '"' +
       ((view as GalleryView).fetching === videoLinkKey(poster) ? ' disabled aria-busy="true"' : '') + '>Retry thumbnail</button>'
     : '';
@@ -434,7 +434,11 @@ function revealPicked(grid: Element | null) {
 export function announceGalleryEdit(msg: string, before: unknown) {
   const entry = (ports as OverlayPortUse).undo.last();
   (ports as OverlayPortUse).undo.breakCoalescing();
-  if (!entry || entry === before) { (ports as OverlayPortUse).notices.show(msg, "ok"); return; }
+  if (!entry || entry === before) (ports as OverlayPortUse).notices.show(msg, "ok");
+  else offerGalleryUndo(msg, entry);
+}
+
+export function offerGalleryUndo(msg: string, entry: unknown) {
   const edited = view ? { rowId: view.rowId, sel: view.sel } : null;
   (ports as OverlayPortUse).notices.showAction(msg, "ok", "Undo", function () {
     const undone = (ports as OverlayPortUse).undo.last() === entry;

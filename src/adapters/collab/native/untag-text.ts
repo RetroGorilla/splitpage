@@ -5,7 +5,7 @@ import { editCues } from "../../../core/text/cues.ts";
 import { explode } from "../../../core/text/edits.ts";
 import { tagIds, tagNameOf } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
-import { nativeCellView, nativeItemLength, nativeMarkName } from "./inline.ts";
+import { nativeCellView, nativeItemLength, nativeMarkKeys } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import type { NativeEditingScript } from "./script.ts";
 import { nativeBeatCells } from "./text-commands.ts";
@@ -29,8 +29,8 @@ function keyStretches(items: readonly NativeDeltaItem[], held: (id: string) => b
   for (const item of items) {
     const start = offset, end = offset + nativeItemLength(item);
     offset = end;
-    for (const [key, value] of Object.entries(item.attributes ?? {})) {
-      if (value !== true || !key.startsWith("t:") || !held(nativeMarkName(key).slice(2))) continue;
+    const keys = Object.entries(item.attributes ?? {}).flatMap(([key, value]) => value === true && key.startsWith("t:") ? [key] : []);
+    for (const key of keys.length ? nativeMarkKeys(new Set(keys), name => held(name.slice(2))) : []) {
       const parts = out.get(key) ?? [], last = parts.at(-1);
       if (last && last[1] === start) last[1] = end; else parts.push([start, end]);
       out.set(key, parts);

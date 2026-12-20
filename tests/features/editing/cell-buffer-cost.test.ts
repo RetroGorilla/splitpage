@@ -18,6 +18,8 @@ test("standalone Split keystroke: no cell buffer, binding or painted record is b
     const { bootApp, closeApp } = await import("./src/test/_app-boot.mjs");
     window.Element.prototype.scrollBy = function () {};
     window.Element.prototype.scrollIntoView = function () {};
+    const { setSoloFormat4Enabled } = await import("./src/bootstrap/wiring/solo-format4.ts");
+    setSoloFormat4Enabled(false);
     await bootApp();
     const { migrateRows } = await import("./src/bootstrap/document-ports.ts");
     const { exportDocumentOf } = await import("./src/bootstrap/wiring/export-capture.ts");
@@ -54,6 +56,7 @@ test("standalone Split keystroke: no cell buffer, binding or painted record is b
     stopCheck();
     console.log(JSON.stringify({ counts }));
     await closeApp();
+    setSoloFormat4Enabled(null);
   `;
   const result = spawnSync(process.execPath, ["--experimental-test-module-mocks", "--input-type=module", "--eval", script],
     { cwd: REPO, encoding: "utf8", windowsHide: true });

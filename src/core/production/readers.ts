@@ -28,11 +28,11 @@ function readTags(cellOf: CellDecoder, html: string): FieldTag[] {
     });
     active.forEach(function (span) { span.text += r.text; });
   });
-  const found = out.map(function (m) { return { catId: m.catId, name: m.name, text: m.text.trim() }; });
+  const found: FieldTag[] = out.map(function (m) { return { catId: m.catId, name: m.name, text: m.text.trim() }; });
   if (html.indexOf("audio-cue") !== -1) {
     cuesInCell(cellOf(html)).forEach(function (c) {
       const name = cappedName(c.name, 80);
-      if (name) found.push({ catId: "sound", name: name, text: c.text });
+      if (name) found.push({ catId: "sound", name: name, text: c.text, cue: true });
     });
   }
   return found;

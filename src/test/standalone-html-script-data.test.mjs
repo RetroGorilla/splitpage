@@ -2,7 +2,24 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 
-await bootApp();
+const shellCaptures = [];
+const root = document.documentElement;
+const outerHTML = Object.getOwnPropertyDescriptor(window.Element.prototype, "outerHTML").get;
+Object.defineProperty(root, "outerHTML", {
+  configurable: true,
+  get() {
+    shellCaptures.push({
+      program: document.getElementById("app-logic").textContent.length,
+      seed: document.getElementById("state-data").textContent.length
+    });
+    return outerHTML.call(root);
+  }
+});
+try {
+  await bootApp();
+} finally {
+  delete root.outerHTML;
+}
 after(closeApp);
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
@@ -26,6 +43,19 @@ function scripts(html) {
   const doc = new window.DOMParser().parseFromString(html, "text/html");
   return { doc, list: [...doc.querySelectorAll("script")].map(s => [s.id, s.type, s.getAttribute("src"), s.parentElement.tagName]) };
 }
+
+test("the captured shell omits both script bodies and publishing restores the executable program", () => {
+  const program = document.getElementById("app-logic").textContent;
+  const seed = document.getElementById("state-data").textContent;
+  const { doc } = scripts(exported("New document data"));
+  assert.deepEqual(shellCaptures, [{ program: 0, seed: 0 }]);
+  assert.ok(program.length > 0);
+  assert.equal(doc.getElementById("app-logic").textContent, program);
+  assert.equal(doc.querySelector('meta[http-equiv="Content-Security-Policy"]').content,
+    document.querySelector('meta[http-equiv="Content-Security-Policy"]').content);
+  assert.equal(JSON.parse(doc.getElementById("state-data").textContent).title, "New document data");
+  assert.equal(document.getElementById("state-data").textContent, seed);
+});
 
 for (const title of ["a <!--<script b", "Understanding <!--<script> tags -->", "Close </script><script>x()</script>"]) {
   test(`#1897: a SplitShare export titled ${JSON.stringify(title)} keeps one data script and every app script, and reopens with its title`, async () => {

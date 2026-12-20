@@ -106,6 +106,19 @@ test("narration reveals a DOM range without taking Find's keyboard focus", t => 
   } finally { h.writer.dispose(); }
 });
 
+test("narration can be marked again without scrolling to it", t => {
+  const h = harness();
+  try {
+    const match = h.writer.find.search("Bravo", false).matches[0];
+    assert.ok(match);
+    const scrolled = t.mock.method(window.HTMLElement.prototype, "scrollIntoView", () => {});
+    assert.equal(h.writer.find.reveal(match, false)?.toString().replace(/\u200b/g, ""), "Bravo");
+    assert.equal(scrolled.mock.callCount(), 0);
+    h.writer.find.reveal(match);
+    assert.equal(scrolled.mock.callCount(), 1);
+  } finally { h.writer.dispose(); }
+});
+
 test("one replace command covers all opted-in matches and retired writers cannot replace or reveal", t => {
   const h = harness();
   try {

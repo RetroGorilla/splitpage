@@ -19,7 +19,7 @@ eval window.__tip = function(){return document.getElementById('save-status').tit
 eval (function(){window.__realNow = window.__realNow || Date.now;var d=new Date();d.setHours(12,0,30,0);window.__pinOff = d.getTime() - window.__realNow();window.__setClock = function(extra){Date.now = function(){return window.__realNow() + window.__pinOff + extra;};return true;};return window.__setClock(0);})()
 
 # --- a document with a file, saved ----------------------------------------
-eval (function(){F.state().paragraphsDecided=true;window.__md = F.buildMarkdown();window.__t0 = Date.now() - 100000;window.__fakeHandle = {name:'clock.md',_mtime: window.__t0,createWritable: async function(){return {write: async function(b){window.__body = b;}, close: async function(){window.__fakeHandle._mtime = Date.now();}};},getFile: async function(){return new File([window.__md],'clock.md',{type:'text/markdown', lastModified: window.__fakeHandle._mtime});}};return true;})()
+eval (function(){window.__md = F.buildMarkdown();window.__t0 = Date.now() - 100000;window.__fakeHandle = {name:'clock.md',_mtime: window.__t0,createWritable: async function(){return {write: async function(b){window.__body = b;}, close: async function(){window.__fakeHandle._mtime = Date.now();}};},getFile: async function(){return new File([window.__md],'clock.md',{type:'text/markdown', lastModified: window.__fakeHandle._mtime});}};return true;})()
 eval (function(){var f = new File([window.__md],'clock.md',{type:'text/markdown', lastModified: window.__t0});return F.openFile(f, window.__fakeHandle);})()
 wait F.docFile().kind === 'md'
 caret #rows .row .audio-cell .cell-editable
@@ -83,6 +83,8 @@ eval document.activeElement.blur()
 # --- the Writer's status: the same refresh on hover ------------------------
 jsclick #btn-write
 wait !document.getElementById('writer').hidden
+eval F.save()
+wait !document.getElementById('writer').hidden
 wait !document.getElementById('btn-save').hidden && document.getElementById('btn-save').getBoundingClientRect().width > 0
 eval (function(){window.__setClock(26*3600000);return true;})()
 expect document.getElementById('btn-save').title === window.__timed + ' Click to save now.'
@@ -119,14 +121,14 @@ expect window.__ht().wide === false
 jsclick #history-close
 
 # --- the gutter's "last edited" time and a comment's time, the same clock ---
-eval (function(){var r=F.state().rows[0];r.updatedBy='Sam';r.updatedAt=new Date().toISOString();window.__rowAt=new Date(r.updatedAt);F.state().comments.forEach(function(c){c.createdAt=new Date().toISOString();});window.__renderTest.render();return true;})()
+eval window.withTimes=JSON.parse(F.buildSplitpage());window.__rowAt=new Date();withTimes.rows[0].updatedBy='Sam';withTimes.rows[0].updatedAt=__rowAt.toISOString();withTimes.comments.forEach(c=>c.createdAt=__rowAt.toISOString()); F.openFile(new File([JSON.stringify(withTimes)],'times.splitpage'))
 jsclick #btn-comments
 wait document.querySelector('#comments-list time[title]')
 eval window.__ct = function(){var t=document.querySelector('#comments-list time[title]');return {title:t.getAttribute('title'),at:new Date(t.getAttribute('datetime'))};}
-expect document.querySelector('#rows .row-meta').textContent.trim() === 'Sam' + window.__h23(window.__rowAt)
+expect document.querySelector('#rows .row-meta').title.startsWith('Edited by Sam on ') && document.querySelector('#rows .row-meta').textContent.trim() === window.__h23(window.__rowAt)
 expect window.__ct().title === window.__stamp(window.__ct().at, 'h23')
 eval localStorage.setItem('splitpage-clock','12')
 eval document.dispatchEvent(new CustomEvent('splitpage:pref',{detail:{key:'splitpage-clock',value:'12'}}))
-expect document.querySelector('#rows .row-meta').textContent.trim() === 'Sam' + window.__h12(window.__rowAt)
+expect document.querySelector('#rows .row-meta').title.startsWith('Edited by Sam on ') && document.querySelector('#rows .row-meta').textContent.trim() === window.__h12(window.__rowAt)
 expect window.__ct().title === window.__stamp(window.__ct().at, 'h12')
 eval localStorage.removeItem('splitpage-clock')

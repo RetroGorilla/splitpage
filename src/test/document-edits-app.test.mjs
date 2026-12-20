@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { text as portText } from "../bootstrap/wiring/ports/text.ts";
 import test, { after, beforeEach } from "node:test";

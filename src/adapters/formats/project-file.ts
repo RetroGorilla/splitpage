@@ -7,6 +7,11 @@ import { cloneState } from "../../core/document/clone.ts";
 import { normalizeDocumentTitle } from "../../core/document/file-title.ts";
 import { docIdEmbeddedIn } from "../../core/document/ids.ts";
 import { canonicalSourceJson } from "../../core/document/load-ids.ts";
+import { isPlaceCategory, PLACE_CATEGORIES } from "../../core/production/places.ts";
+import { keepTags, lostPlaces, moveLostPlaces } from "../../core/production/table-places.ts";
+import { toHtml } from "../../core/text/html.ts";
+import type { Run } from "../../core/text/runs.ts";
+import { exportServices } from "../../application/export/services.ts";
 import { legacyMdToHtml, safeImageSrc } from "../../core/document/text-policy.ts";
 import { isDocumentObject } from "../../core/migrate.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
@@ -141,23 +146,49 @@ function markdownHeadingTitle(text: string): string | null {
   return heading ? (heading[1] ?? "").trim() : null;
 }
 
-function markdownCellToHtml(s: ValidatedDocument, md: unknown, services: ProjectFileServices): string {
+function cellRuns(html: string): Run[] {
+  return exportServices().fromHtml(html, { media: true });
+}
+
+function holdsPlaces(html: string): boolean {
+  return PLACE_CATEGORIES.some(cat => html.includes('data-tag-cat="' + cat + '"'));
+}
+
+// why: several beats' effects can share their words, so a cell takes back only the effects it already had
+function markdownCellToHtml(s: ValidatedDocument, md: unknown, was: string, services: ProjectFileServices): string {
   let html = services.sanitizeHtml(legacyMdToHtml(String(md == null ? "" : md).replace(/\u00A0/g, " ")));
+  if (holdsPlaces(was)) html = toHtml(keepTags({ was: cellRuns(was), now: cellRuns(html) }).cell);
   const names = (s.productionTags || []).slice().sort(function (a, b) {
     return String((b as DocumentTag).name || "").length - String((a as DocumentTag).name || "").length;
   });
   names.forEach(function (t) {
     const tag = t as DocumentTag;
     const name = String(tag.name || "").trim();
-    if (!name) return;
+    if (!name || isPlaceCategory(tag.cat)) return;
     const res = services.tagFieldOccurrences(html, name, tag.cat, name, false);
     if (res.hits) html = res.html;
   });
   return services.sanitizeHtml(html);
 }
 
-function markdownAudioCellToHtml(s: ValidatedDocument, md: unknown, services: ProjectFileServices): string {
-  return audioDirectionsHtml(markdownCellToHtml(s, md, services));
+interface EditedCell {
+  readonly row: DocumentRow;
+  readonly field: "visualText" | "audioText";
+  readonly was: string;
+}
+
+function placeMovedEffects(left: readonly string[], edited: readonly EditedCell[], services: ProjectFileServices): void {
+  if (!edited.length || ![...left, ...edited.map(cell => cell.was)].some(holdsPlaces)) return;
+  const changed = edited.map(cell => ({ was: cellRuns(cell.was), now: cellRuns(cell.row[cell.field] ?? "") }));
+  const lost = [...left.flatMap(html => lostPlaces(cellRuns(html))), ...changed.flatMap(cell => keepTags(cell).lost)];
+  moveLostPlaces(lost, changed).forEach((cell, at) => {
+    const edit = edited[at] as EditedCell;
+    if (cell !== changed[at]?.now) edit.row[edit.field] = services.sanitizeHtml(toHtml(cell));
+  });
+}
+
+function markdownAudioCellToHtml(s: ValidatedDocument, md: unknown, was: string, services: ProjectFileServices): string {
+  return audioDirectionsHtml(markdownCellToHtml(s, md, was, services));
 }
 
 function applyMarkdownVisualCell(s: ValidatedDocument, row: DocumentRow, md: unknown, services: ProjectFileServices): void {
@@ -174,7 +205,7 @@ function applyMarkdownVisualCell(s: ValidatedDocument, row: DocumentRow, md: unk
     if (!rec || rec.sha256 !== was) delete row["imageAnnotation"];
   }
   if (m) text = text.slice(m[0].length);
-  row.visualText = markdownCellToHtml(s, text, services);
+  row.visualText = markdownCellToHtml(s, text, row.visualText ?? "", services);
 }
 
 interface OldRowComparison {
@@ -326,20 +357,25 @@ function rowsFromMarkdownTable(s: ValidatedDocument, table: readonly MarkdownTab
     return { row: row, index: index, was: mdBeatCellSource(row, index), model: null };
   });
   const tableEntries: TableRowComparison[] = table.map(tableRowComparison);
-  const matchedOld = matchMarkdownTableRows(oldEntries, tableEntries);
-  return table.map(function (cells, i) {
+  const matchedOld = matchMarkdownTableRows(oldEntries, tableEntries), edited: EditedCell[] = [];
+  const left = s.rows.flatMap((row, index) => matchedOld.includes(index) ? [] : [row.visualText ?? "", row.audioText ?? ""]);
+  const rows = table.map(function (cells, i) {
     const oldIndex = matchedOld[i] ?? -1;
     const oldEntry = oldIndex >= 0 ? (oldEntries[oldIndex] ?? null) : null;
     const row: DocumentRow = oldEntry ? oldEntry.row : { id: "", status: "todo", imageRef: null, updatedAt: "", updatedBy: null };
     const edits: CellEdits = oldEntry ? comparedCellEdits(oldEntry, tableEntries[i] as TableRowComparison) : { visual: true, audio: true };
     if (edits.visual) {
+      edited.push({ row, field: "visualText", was: row.visualText ?? "" });
       applyMarkdownVisualCell(s, row, cells.visualText, services);
     }
     if (edits.audio) {
-      row.audioText = markdownAudioCellToHtml(s, cells.audioText, services);
+      edited.push({ row, field: "audioText", was: row.audioText ?? "" });
+      row.audioText = markdownAudioCellToHtml(s, cells.audioText, row.audioText ?? "", services);
     }
     return row;
   });
+  placeMovedEffects(left, edited, services);
+  return rows;
 }
 
 export async function applyMarkdownProject(proj: MarkdownProject, opts?: ProjectFileOptions | null, services: ProjectFileServices = projectFileServices()): Promise<ValidatedDocument> {

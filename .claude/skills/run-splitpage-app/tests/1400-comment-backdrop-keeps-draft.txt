@@ -7,7 +7,7 @@ eval selText(cell(), 0, 5)
 jsclick #rows .row .audio-cell .mini-toolbar [data-cmd="comment"]
 wait !modal().hidden
 wait document.activeElement === body()
-expect anchors() === window.__na + 1
+expect anchors() === window.__na && F.state().comments.length === window.__nc && document.querySelector('#comment-modal-quote .comment-quote-words').textContent === 'Hey —'
 type keep these words
 expect body().textContent === 'keep these words'
 expect document.elementFromPoint(4, 4) === modal()
@@ -15,7 +15,7 @@ mouse click backdrop()
 sleep 150
 expect !modal().hidden
 expect body().textContent === 'keep these words'
-expect anchors() === window.__na + 1
+expect anchors() === window.__na && F.state().comments.length === window.__nc && document.querySelector('#comment-modal-quote .comment-quote-words').textContent === 'Hey —'
 expect document.activeElement === body()
 type , more
 expect body().textContent === 'keep these words, more'
@@ -33,7 +33,7 @@ expect anchors() === window.__na + 1
 eval window.__na = anchors(); window.__nc = F.state().comments.length; selText(cell(), 6, 10)
 jsclick #rows .row .audio-cell .mini-toolbar [data-cmd="comment"]
 wait !modal().hidden
-expect anchors() === window.__na + 1
+expect anchors() === window.__na && F.state().comments.length === window.__nc && document.querySelector('#comment-modal-quote .comment-quote-words').textContent === 'welc'
 mouse click backdrop()
 wait modal().hidden
 expect anchors() === window.__na && F.state().comments.length === window.__nc

@@ -4,7 +4,7 @@ import { stopNativeCaretWait } from "./native-switch-caret.ts";
 import { collaborationState, setSharedRetryLocalWrite } from "./collaboration-owner.ts";
 import type { OfflineBeatReading, OfflineSavedBeat } from "../../application/collaboration/offline-clashes.ts";
 import { waitDuringLifetime } from "../startup/page-lifetime.ts";
-import type { Command, CommandOutcome, DocumentStructureIntent, Stamp } from "../../application/session/document-session.ts";
+import type { Command, CommandOutcome, DocumentStructureIntent, Replay, Stamp } from "../../application/session/document-session.ts";
 import { VIEWER_READ_ONLY } from "../../application/collaboration/state.ts";
 import { createSessionCapabilities } from "../../application/session/capabilities.ts";
 import type { CapabilityPort, ReportPort, TimerPort } from "../../application/session/ports.ts";
@@ -72,9 +72,14 @@ interface Running {
 
 export interface SharedEditorBackend {
   readonly importRows?: (command: Command, capability: CapabilityPort) => CommandOutcome;
+  readonly setTitle?: (command: Command, capability: CapabilityPort) => CommandOutcome;
+  readonly tagCell?: (command: Command) => CommandOutcome;
+  readonly renameTag?: (command: Command, capability: CapabilityPort) => CommandOutcome;
   readonly stampStandalone?: (task: Stamp) => CommandOutcome;
   readonly setFileTitle?: (naming: FileTitleChange) => boolean;
   readonly relinkVideoPaths?: (links: readonly BundledPathLink[]) => "applied" | "unchanged" | "refused";
+  readonly decideParagraphs?: (task: Replay) => void;
+  readonly fillGallery?: (change: (draft: ValidatedDocument) => boolean) => boolean;
   readonly clearUndo?: () => void;
   readonly replica: ReplicaPort;
   readonly undo: (admission: Pick<SharedDocumentSession, "admit">) => SharedUndoRoute;

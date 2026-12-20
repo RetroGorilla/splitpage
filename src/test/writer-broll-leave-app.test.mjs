@@ -3,7 +3,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { undoOwner } from "../bootstrap/wiring/undo.ts";
+import { soloUndo } from "./_solo-undo.mjs";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { beatPos, caretAt } from "../core/flow/flow.ts";
@@ -19,7 +19,7 @@ function load(visual) {
   adoptReplacement(migrateRows({ schema: 2, title: "Writer leave", paragraphsDecided: true, rows: [
     { id: "r1", audioText: "Pour the coffee", visualText: visual, status: "todo" }, { id: "r2", audioText: "Other", visualText: "Wide", status: "todo" }
   ] }));
-  undoOwner().flush();
+  soloUndo.flush();
 }
 function openVisual(rowId = "r1") {
   if (document.getElementById("writer").hidden) writerControls().openWriter();
@@ -63,12 +63,13 @@ function expected(leave, start, shots) {
 }
 
 for (const [leave, run] of Object.entries(LEAVES)) for (const start of Object.keys(START)) {
-  test(`standalone Writer: ${leave} keys the visual as on main: ${start} marker`, () => {
+  test(`standalone Writer: ${leave} keys the visual as on main: ${start} marker`, async () => {
     load(start === "typed" ? "Close up" : START[start]);
     const loaded = state().shots;
     const cell = openVisual();
     if (start === "typed") typeInBox(cell, 0, "B-roll: ");
     run(cell);
+    await Promise.resolve();
     const now = state(), want = expected(leave, start, start === "typed" ? now.shots : loaded);
     if (start === "nameless" && leave !== "undo in the box") {
       const [id] = /data-broll-id="([^"]+)"/.exec(now.visual)?.slice(1) ?? [];

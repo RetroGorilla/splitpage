@@ -1,4 +1,8 @@
 import * as Y from "yjs";
+import { attachToGallery } from "../../../application/commands/clipboard.ts";
+import type { DocumentTag } from "../../../core/document/validated.ts";
+import { tagIds, tagNameOf } from "../../../core/text/runs.ts";
+import { newRegistryTag } from "../../../core/production/tags.ts";
 import { normalizeDocumentTitle } from "../../../core/document/file-title.ts";
 import { addGalleryPicture, addGalleryVideo, rowSlots } from "../../../core/document/gallery.ts";
 import { planNativePastedComments } from "../native/comment-commands.ts";
@@ -46,14 +50,25 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
     if (!threads) return null;
     writes.push(...threads);
   }
-  const shots = edit.pastedProduction ? planNativePastedProduction(script, edit.pastedProduction, writes) : new Map<string, string>();
+  let production = edit.pastedProduction;
+  if (script.standalone) {
+    const tags: (DocumentTag | null | undefined)[] = [...production?.tags ?? []], given = tags.length;
+    for (const change of edit.splices) for (const chunk of change.insert) for (const id of tagIds(chunk.runs)) {
+      const name = tagNameOf(id);
+      const tag = name && newRegistryTag([...script.reader.document().productionTags, ...tags], name.cat, name.name);
+      if (tag) tags.push(tag);
+    }
+    if (tags.length > given) production = { people: production?.people ?? [], tags, shots: production?.shots ?? [] };
+  }
+  const shots = production ? planNativePastedProduction(script, production, writes) : new Map<string, string>();
   if (!shots) return null;
-  if (edit.pastedPictures || edit.pastedVideos) {
+  if (edit.pastedPictures || edit.pastedVideos || edit.pastedVideoFiles) {
     const id = edit.stamped[0], row = id && script.reader.row(id);
     if (!row || edit.stamped.length !== 1) return null;
     const gallery = nativeGalleryOf(row.fields);
     for (const { ref, name } of edit.pastedPictures ?? []) if (addGalleryPicture(gallery, ref, name) < 0) return "gallery-full";
     for (const href of edit.pastedVideos ?? []) if (addGalleryVideo(gallery, { href }) < 0) return "gallery-full";
+    if (edit.pastedVideoFiles && attachToGallery(gallery, edit.pastedVideoFiles).full) return "gallery-full";
     writes.push(() => replaceGallery(s, row.id, rowSlots(gallery)));
   }
   for (const mark of edit.marks) {
@@ -178,7 +193,15 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
   return () => {
     for (const allocate of allocations) allocate();
     if (!writes.length) return false;
-    return structure(s, () => { for (const write of writes) write(); });
+    const keepCues = script.keepCueItems(edit.splices.filter(change => !change.visual && !change.name).map(change => change.id), edit.removeBeats);
+    return structure(s, () => {
+      for (const write of writes) write();
+      keepCues?.();
+      script.syncVisualOwners?.([
+        ...edit.splices.filter(change => change.visual).map(change => change.id),
+        ...edit.create.filter(row => row.name === undefined).map(row => row.id)
+      ], edit.removeBeats);
+    });
   };
 }
 

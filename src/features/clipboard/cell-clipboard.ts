@@ -464,6 +464,11 @@ function clipboardImageHashes(html: string): string[] {
   return Array.from(shas);
 }
 
+export function notAttachableText(names: readonly string[]): string {
+  const what = names.length > 1 ? names.length + " files weren't attached." : names[0] ? "“" + names[0] + "” wasn't attached." : "That file wasn't attached.";
+  return what + " Splitpage doesn't attach programs, scripts, shortcuts or files without an extension.";
+}
+
 export function hasMediaFiles(files: FileList | readonly File[] | null | undefined, html: string = "") {
   return Array.prototype.some.call(files || [], function (f: File | null | undefined) {
     return /^(image|video)\//.test(String(f && f.type || "")) || ATTACHABLE_FILE.test(String(f && f.name || ""));

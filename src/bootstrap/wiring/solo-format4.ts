@@ -28,8 +28,8 @@ export function soloFormat4Enabled(): boolean {
   const query = new URLSearchParams(window.location.search).get("solo-format4");
   if (query === "0") return false;
   if (query === "1") return true;
-  try { return window.localStorage.getItem("splitpage-solo-format4") === "1"; }
-  catch { return false; }
+  try { return window.localStorage.getItem("splitpage-solo-format4") !== "0"; }
+  catch { return true; }
 }
 
 export function trySoloFormat4(doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, kind: ReplacementKind, initialKind?: AbsorbedKind): boolean {
@@ -86,8 +86,12 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
         flushForCapture: () => backend.flushForCapture ? backend.flushForCapture() : backend.settle(false),
         ...(backend.stampStandalone && { stampStandalone: backend.stampStandalone }),
         run: command => {
+          if (backend.setTitle && command.name === "set-title") return backend.setTitle(command, owner.capability);
           if (backend.importRows && (command.name === "import-append-rows" || command.name === "import-replace-rows")) {
             return backend.importRows(command, owner.capability);
+          }
+          if (backend.renameTag && command.name === "rename-tag") {
+            return backend.renameTag(command, owner.capability);
           }
           return route && command.structure ? route(command.structure) : shared.run(command);
         },
@@ -115,7 +119,8 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
     bound = true;
     backend.bind(made.session);
     undoOwner().adopt(null);
-    backend.start();
+    collectReplacementErrors(errors, backend.start);
+    if (errors.length) throw errors.shift();
     committed = true;
     swap.commit();
     return true;

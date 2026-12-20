@@ -323,7 +323,7 @@ test("a failed share keeps the solo Format 4 script, its unsaved state, typing, 
 for (const composing of [false, true]) {
   test(`stopping the shared-session feature ${composing ? "during a composition" : "with a buffered letter"} lands a legacy owner`, async t => {
     openSolo(t, { title: "Solo", rows: [{ id: "r1", audioText: "Hello", visualText: "" }, { id: "r2", audioText: "There", visualText: "" }] });
-    setSoloFormat4Enabled(null);
+    setSoloFormat4Enabled(false);
     t.after(() => { mountSharedSessionFeature(); });
     const destroyed = t.mock.method(Doc.prototype, "destroy");
     if (composing) {

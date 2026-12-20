@@ -7,7 +7,8 @@ import type { ViewFlagChange } from "../../application/preferences/view-flags.ts
 import type { Slot, VideoLink } from "../../core/document/gallery.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isOtherFileLink, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
-import { linkInputHref } from "../common/link-popover.ts";
+import { linkInputHref, showLinkPopover } from "../common/link-popover.ts";
+import { closeOnDemand } from "../common/on-demand.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
 import { armDeleteButton, disarmDeleteButton } from "./delete-button.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
@@ -45,6 +46,7 @@ import {
 } from "../../core/text/edits.ts";
 import { cellLength, projection } from "../../core/text/runs.ts";
 import { domKeys } from "../common/cell-dom.ts";
+import { caretOutOfLinkEnd } from "../common/caret.ts";
 import { cellSelection, placeEditorSelection, rememberCellSelection } from "../common/cell-selection.ts";
 import { formatVideoLength } from "../../../shared/text.ts";
 
@@ -58,7 +60,7 @@ type ModelEdit = (cell: Run[], sel: CellRange | null, media?: DraftMedia) => { c
 
 interface RowParts {
   readonly cls: string;
-  readonly gutter: string;
+  readonly gutter: ReturnType<typeof gutterParts>;
   readonly media: string;
   visualText: string;
   audioText: string;
@@ -71,6 +73,7 @@ interface SignedRow extends Element {
 
 interface RowPatch {
   readonly p: RowParts;
+  readonly renumber: (() => void) | null;
   readonly parts: { readonly key: PatchedPart; readonly el: Element; readonly fresh: Element }[];
 }
 
@@ -115,6 +118,7 @@ interface RenderCounts {
 }
 
 interface RenderTest {
+  rowMediaHtml: typeof rowMediaHtml;
   render: () => void;
   counts: () => RenderCounts | null;
   reset: () => void;
@@ -183,21 +187,23 @@ function rowFieldHtml(row: Row, field: TextField): string {
 const STATUS_CHECK_SVG =
   '<svg class="status-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
-function rowMenuItemHtml(row: Row, action: string, icon: string, label: string, title: string, danger?: boolean): string {
-  return '<button class="gutter-btn row-menu-item' + (danger ? ' danger' : '') + '" type="button" role="menuitem" data-action="' +
-    action + '" data-id="' + row.id + '" title="' + title + '">' +
-    '<svg class="mi-icon" aria-hidden="true"><use href="#' + icon + '"/></svg>' +
-    '<span class="row-menu-label">' + label + '</span></button>';
-}
-
-function rowGutterHtml(row: Row): string {
+function gutterParts(row: Row) {
   const st = (rowStatus(row.status) || ROW_STATUSES[0]) as NonNullable<ReturnType<typeof rowStatus>>;
   const beat = ports.document.numbering().beats[row.id];
   const num = beat?.full ?? "";
+  const meta = (row.updatedBy
+    ? '<div class="row-meta" title="' + escapeHtml(rowMetaTitle(row.updatedBy, row.updatedAt)) + '">' +
+        '<span class="row-meta-who"><span class="person-dot" style="--person:' + ports.personColors.personColor(row.updatedBy) +
+          '" aria-hidden="true"></span>' + escapeHtml(formatEditAge(row.updatedAt, ports.preferences().clock())) + '</span></div>'
+    : '');
+  return { st, num, short: beat ? beat.scene.letter + beat.number : "", meta };
+}
+
+function rowGutterHtml(row: Row, { st, num, short, meta }: RowParts["gutter"]): string {
   const lamp ='<span class="status-dot ' + st.cls + '" aria-hidden="true">' +
     (st.id === "shot" ? STATUS_CHECK_SVG : '') + '</span><span class="status-word">' + escapeHtml(st.label) + '</span>';
   const head = '<div class="row-head" data-action="drag-grip" data-id="' + row.id + '" title="Drag to reorder">' +
-        '<span class="row-num">' + (beat ? beat.scene.letter + beat.number : "") + '</span><span class="row-start"></span>' +
+        '<span class="row-num">' + short + '</span><span class="row-start"></span>' +
       '</div>';
   const controls = '<button class="status-btn" type="button" data-action="cycle-status" data-id="' + row.id +
         '" title="' + escapeHtml(st.label) + ' — click to change" aria-label="Beat ' + num + ' status: ' +
@@ -209,25 +215,14 @@ function rowGutterHtml(row: Row): string {
           '<button class="row-more" type="button" data-action="row-menu" data-id="' + row.id +
             '" aria-haspopup="menu" aria-expanded="false" aria-label="Beat ' + num + ' actions" title="Move, insert or delete this beat">' +
             '<svg aria-hidden="true"><use href="#i-more"/></svg></button>' +
-          '<div class="row-menu" role="menu" aria-label="Beat ' + num + '" hidden>' +
-            rowMenuItemHtml(row, "move-up", "i-arrow-up", "Move up", "Move this beat up (Alt+Up)") +
-            rowMenuItemHtml(row, "move-down", "i-arrow-down", "Move down", "Move this beat down (Alt+Down)") +
-            rowMenuItemHtml(row, "insert-below", "i-plus", "Insert beat", "Insert an empty beat below this one") +
-            rowMenuItemHtml(row, "add-section", "i-plus", "Add Scene Header", "Insert a scene header above this beat") +
-            rowMenuItemHtml(row, "archive-row", "i-history", "Archive", "Move this beat to Archived beats") +
-            rowMenuItemHtml(row, "delete-row", "i-trash", "Delete", "Delete this beat", true) +
-          '</div>' +
+          '<div class="row-menu" role="menu" aria-label="Beat ' + num + '" hidden></div>' +
         '</div>' +
       '</div>';
   return (
     '<div class="gutter">' +
       head +
       '<div class="row-controls">' + controls + '</div>' +
-      (row.updatedBy
-        ? '<div class="row-meta" title="' + escapeHtml(rowMetaTitle(row.updatedBy, row.updatedAt)) + '">' +
-            '<span class="row-meta-who"><span class="person-dot" style="--person:' + ports.personColors.personColor(row.updatedBy) +
-              '" aria-hidden="true"></span>' + escapeHtml(formatEditAge(row.updatedAt, ports.preferences().clock())) + '</span></div>'
-        : '') +
+      meta +
     '</div>'
   );
 }
@@ -245,9 +240,10 @@ export function paintRowTimes() {
   for (let c = rowsEl.firstElementChild; c; c = c.nextElementSibling) {
     if (c.classList.contains("row")) byId[c.getAttribute("data-id") as string] = c;
   }
+  const seconds = doc.rows.map(row => rowSeconds(row, doc, ports.text.productionReaders));
   let t = 0;
-  doc.rows.forEach(function (row) {
-    const secs = rowSeconds(row, doc, ports.text.productionReaders);
+  doc.rows.forEach(function (row, i) {
+    const secs = seconds[i] as number;
     const el = byId[row.id];
     if (el) {
       setTextIfChanged(el.querySelector(".row-start"), formatTimecode(t));
@@ -256,11 +252,16 @@ export function paintRowTimes() {
     t += secs;
   });
   if (Array.isArray(doc.sections) && doc.sections.length) {
+    const totals = new Map<string | null, string>();
     for (const group of sceneGroups(doc)) {
       let total = 0;
-      for (let i = group.start; i < group.end; i++) total += rowSeconds(doc.rows[i] as Row, doc, ports.text.productionReaders);
-      document.querySelectorAll('[data-section-total="' + cssAttr(group.scene.id) + '"]').forEach(el => setTextIfChanged(el, formatDuration(total)));
+      for (let i = group.start; i < group.end; i++) total += seconds[i] as number;
+      totals.set(group.scene.id, formatDuration(total));
     }
+    document.querySelectorAll("[data-section-total]").forEach(function (el) {
+      const total = totals.get(el.getAttribute("data-section-total"));
+      if (total !== undefined) setTextIfChanged(el, total);
+    });
   }
 }
 
@@ -401,7 +402,7 @@ function rowMediaHtml(row: Row): string {
 function rowParts(row: Row): RowParts {
   return {
     cls: "row" + (row.status === "shot" ? " is-shot" : ""),
-    gutter: rowGutterHtml(row),
+    gutter: gutterParts(row),
     media: rowMediaHtml(row),
     visualText: rowFieldHtml(row, "visualText"),
     audioText: rowFieldHtml(row, "audioText")
@@ -411,7 +412,7 @@ function rowParts(row: Row): RowParts {
 function rowHtmlFromParts(row: Row, p: RowParts): string {
   return (
     '<div class="' + p.cls + '" data-id="' + row.id + '">' +
-      p.gutter +
+      rowGutterHtml(row, p.gutter) +
       '<div class="cell visual-cell">' + p.visualText + p.media + '</div>' +
       '<div class="cell audio-cell">' + p.audioText + '</div>' +
       '<div class="row-rail"><button type="button" class="row-read" data-id="' + row.id + '"></button></div>' +
@@ -468,21 +469,42 @@ function planRowPatch(rowEl: SignedRow, row: Row): RowPatch | null {
   const sig = rowEl[ROW_SIG];
   if (!sig) return null;
   const p = rowParts(row);
+  let renumber: RowPatch["renumber"] = null;
   const parts: RowPatch["parts"][number][] = [];
   for (let i = 0; i < PATCHED_PARTS.length; i++) {
     const k = PATCHED_PARTS[i] as PatchedPart;
+    if (k === "gutter" && sig.gutter.st === p.gutter.st && sig.gutter.meta === p.gutter.meta) {
+      if (sig.gutter.num === p.gutter.num && sig.gutter.short === p.gutter.short) continue;
+      const gutter = childWithClass(rowEl, "gutter");
+      const label = gutter?.querySelector(".row-num");
+      const status = gutter?.querySelector(".status-btn");
+      const more = gutter?.querySelector(".row-more");
+      const menu = gutter?.querySelector(".row-menu");
+      // why: rendering resets the row's open-menu styling, so an open menu must close through a full replacement.
+      if (label && status && more && menu?.hasAttribute("hidden")) {
+        const { short, num, st } = p.gutter;
+        renumber = () => {
+          setTextIfChanged(label, short);
+          status.setAttribute("aria-label", "Beat " + num + " status: " + st.label + ". Change status");
+          more.setAttribute("aria-label", "Beat " + num + " actions");
+          menu.setAttribute("aria-label", "Beat " + num);
+        };
+        continue;
+      }
+    }
     if (sig[k] === p[k]) continue;
     const old = rowPartEl(rowEl, k);
     if (!old) return null;
-    const fresh = nodeFromHtml(p[k]);
+    const fresh = nodeFromHtml(k === "gutter" ? rowGutterHtml(row, p.gutter) : p[k]);
     if (k === "visualText" || k === "audioText") ensureTrailingCaretSpot(fresh.querySelector(".cell-editable"));
     parts.push({ key: k, el: old, fresh: fresh });
   }
-  return { p: p, parts: parts };
+  return { p, parts, renumber };
 }
 
 function commitRowPatch(rowEl: SignedRow, patch: RowPatch): boolean {
   resetRowShell(rowEl, patch.p.cls);
+  patch.renumber?.();
   patch.parts.forEach(function (part) {
     const active = document.activeElement;
     const action = active && active !== part.el && part.el.contains(active) &&
@@ -499,8 +521,9 @@ function commitRowPatch(rowEl: SignedRow, patch: RowPatch): boolean {
     }
   });
   rowEl[ROW_SIG] = patch.p;
-  if (patch.parts.length) state.rowsPainted++;
-  return patch.parts.length > 0;
+  const touched = !!patch.renumber || patch.parts.length > 0;
+  if (touched) state.rowsPainted++;
+  return touched;
 }
 
 export function renderRow(rowId: string | null): boolean {
@@ -741,10 +764,11 @@ function followArmedRow(rowsEl: Element, peer: ChangeSet | null): void {
   const deletes = ports.deletes();
   const armed = deletes.armedId("row");
   if (armed === null) return;
-  const button = rowsEl.querySelector(':scope > .row[data-id="' + cssAttr(armed) + '"] .gutter-btn.danger[data-action="delete-row"]');
+  const row = rowsEl.querySelector(':scope > .row[data-id="' + cssAttr(armed) + '"]');
   const textTouched = !!peer && (peer.whole || peer.cells.some(function (cell) { return cell.rowId === armed && TEXT_FIELDS[cell.field as string]; }));
-  if (button && peer && !textTouched) {
-    if (!button.classList.contains("armed")) armDeleteButton(button);
+  if (row && peer && !textTouched) {
+    const button = row.querySelector('.gutter-btn.danger[data-action="delete-row"]');
+    if (button && !button.classList.contains("armed")) armDeleteButton(button);
     return;
   }
   deletes.disarm("row");
@@ -1163,11 +1187,13 @@ export function toggleCellDirection(cellEl: Element): Element | null {
     return { cell: toggleDirection(cell, sel.from, sel.to), sel: span.off || span.from === span.to ? sel : span };
   });
   if (said || !fresh) {
-    ports.notices.show("Select the words of a stage direction first — or type ((like this)).", "warn");
+    ports.notices.show(DIRECTION_HINT, "warn");
     return null;
   }
   return fresh;
 }
+
+export const DIRECTION_HINT = "Select the words of a stage direction first — or type ((like this)).";
 
 export function maybeDirectionShortcut(e: InputEvent, cellEl: Element): void {
   if (e.inputType !== "insertText" || !e.data || e.data.charAt(e.data.length - 1) !== ")") return;
@@ -1328,11 +1354,7 @@ export function handleToolbarCmd(btn: Element, cellOverride?: HTMLElement, wrapO
       return;
     }
     ports.editing.selection().holdLink(sel.getRangeAt(0).cloneRange(), cellEl);
-    const popover = wrap.querySelector(".link-popover") as HTMLElement;
-    popover.hidden = false;
-    const input = popover.querySelector("input") as HTMLInputElement;
-    input.value = "";
-    input.focus();
+    showLinkPopover(wrap.querySelector(".link-popover") as HTMLElement).focus();
     return;
   }
   if (cmd === "comment") {
@@ -1408,18 +1430,17 @@ function rangeInside(range: Range | null, el: Element | null): boolean {
 export function confirmLink(wrap: Element | null, cellOverride?: Element | null): void {
   if (!wrap) return;
   const popover = wrap.querySelector(".link-popover") as HTMLElement;
-  const input = popover.querySelector("input") as HTMLInputElement;
-  const url = linkInputHref(input.value);
+  const url = linkInputHref(popover.querySelector("input")?.value ?? "");
   const owner = cellOverride ?? wrap.querySelector(".cell-editable");
   const link = ports.editing.selection().heldLink();
   if (!url || !link || link.cell !== owner || !document.contains(link.cell)) {
-    popover.hidden = true;
+    closeOnDemand(popover);
     ports.editing.selection().dropLink();
     return;
   }
   const cellEl = link.cell as HTMLElement;
   const saved = link.range;
-  popover.hidden = true;
+  closeOnDemand(popover);
   ports.editing.selection().dropLink();
   cellEl.focus();
   const sel = window.getSelection() as Selection;
@@ -1432,27 +1453,9 @@ export function confirmLink(wrap: Element | null, cellOverride?: Element | null)
   if (linked) caretOutOfLinkEnd(linked);
 }
 
-function caretOutOfLinkEnd(cellEl: Element): void {
-  const sel = window.getSelection() as Selection;
-  if (!sel.rangeCount || !sel.isCollapsed) return;
-  const r = sel.getRangeAt(0);
-  const node = (r.startContainer.nodeType === 3 ? r.startContainer.parentNode : r.startContainer) as Element | null;
-  const a = node && node.closest ? node.closest("a") : null;
-  if (!a || !cellEl.contains(a)) return;
-  const rest = document.createRange();
-  rest.selectNodeContents(a);
-  rest.setStart(r.startContainer, r.startOffset);
-  if (rest.toString().replace(/\u200B/g, "")) return;
-  const after = document.createRange();
-  after.setStartAfter(a);
-  after.collapse(true);
-  sel.removeAllRanges();
-  sel.addRange(after);
-}
-
 export function cancelLink(wrap: Element | null): void {
   if (!wrap) return;
-  (wrap.querySelector(".link-popover") as HTMLElement).hidden = true;
+  closeOnDemand(wrap.querySelector(".link-popover") as HTMLElement);
   ports.editing.selection().dropLink();
 }
 
@@ -1490,6 +1493,7 @@ export function startRowsRender(given: Ports) {
   activeRender = mine;
   let withdrawHook: (() => void) | null = null;
   exposeTestHook("__renderTest", (): RenderTest => ({
+    rowMediaHtml,
     render: function () { if (!disposed) render(); },
     counts: function () {
       if (disposed) return null;

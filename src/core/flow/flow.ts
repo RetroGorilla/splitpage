@@ -18,6 +18,11 @@ import type { SharedOperation } from "../collab/operations.ts";
 
 export const SCENE_NAME_MAX = 200;
 
+export const FLOW_REFUSALS = Object.freeze({
+  sceneName: `A scene name can be up to ${SCENE_NAME_MAX} characters.`,
+  sceneHeader: "A beat can't join across a scene header."
+} as const);
+
 export interface FlowRow {
   readonly id: string;
   readonly audioText?: string | null | undefined;
@@ -271,7 +276,7 @@ export function replaceRange(doc: FlowDoc, range: FlowRange, insert: readonly Ru
     const whole = a === 0 && b === length;
     if (part.kind === "heading") {
       const name = part.scene.name.slice(0, a) + (isFrom ? insertedName : "") + part.scene.name.slice(b);
-      if (Array.from(name).length > SCENE_NAME_MAX) return { refused: "A scene name can be up to " + SCENE_NAME_MAX + " characters." };
+      if (Array.from(name).length > SCENE_NAME_MAX) return { refused: FLOW_REFUSALS.sceneName };
       if (!name.trim()) {
         removedHeaders.add(part.scene.id);
         ports.trace?.emit({ kind: "heading-remove", heading: flowIdentity(part.scene.id),
@@ -547,7 +552,7 @@ export function joinWithPrevious(doc: FlowDoc, rowId: string, ports: FlowPorts):
   const index = indexOfRow(doc, rowId);
   const row = doc.rows[index], prev = doc.rows[index - 1];
   if (!row || !prev) return null;
-  if (sceneBeforeBeat({ rows: doc.rows, sections: doc.sections }, row.id)) return { refused: "A beat can't join across a scene header." };
+  if (sceneBeforeBeat({ rows: doc.rows, sections: doc.sections }, row.id)) return { refused: FLOW_REFUSALS.sceneHeader };
   const pictures = foldGallerySlots(rowSlots(prev).concat(rowSlots(row)));
   const refused = galleryJoinRefusal(pictures);
   if (refused) return { refused };
@@ -678,7 +683,7 @@ export function deleteForwardAt(doc: FlowDoc, pos: FlowPos, ports: FlowPorts): F
 
 export function renameHeading(doc: FlowDoc, sceneId: string, name: string, caret: number): FlowOutcome {
   if (!cappedText(name, SCENE_NAME_MAX)) return null;
-  if (Array.from(name).length > SCENE_NAME_MAX) return { refused: "A scene name can be up to " + SCENE_NAME_MAX + " characters." };
+  if (Array.from(name).length > SCENE_NAME_MAX) return { refused: FLOW_REFUSALS.sceneName };
   const sections = scenesOf(doc).map(item => item.id === sceneId ? { ...item, name } : item);
   return edit(doc, doc.rows, caretAt(headingPos(sceneId, caret)), { sections });
 }

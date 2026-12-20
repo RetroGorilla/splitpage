@@ -800,7 +800,7 @@ test("gallery validation sees a peer's image clear that arrives at transaction e
   for (const script of [writer, peer]) script.doc.destroy();
 });
 
-test("removing a comment keeps its inline mark in document(), matching what core reload keeps", () => {
+test("removing a comment hides its inline mark in projections and keeps the original anchor", () => {
   const { scripts: [script] } = recordCopies([5]);
   assert.ok(script);
   try {
@@ -811,17 +811,19 @@ test("removing a comment keeps its inline mark in document(), matching what core
     assert.deepEqual(removeNativeComment(script, COMMENT), WRITTEN);
     const withSibling = script.reader.document();
     assert.deepEqual(withSibling.comments.map(comment => comment.id), [second]);
-    assert.equal(withSibling.rows[0]?.audioText, '<span class="cmt-anchor" data-cmt="thread">alpha</span>');
+    assert.equal(withSibling.rows[0]?.audioText, "alpha");
+    assert.deepEqual(script.reader.commentAnchor("thread"), { rowId: "A", field: "audioText" });
     assert.equal(withSibling.rows[1]?.visualText, '<span class="cmt-anchor" data-cmt="vis-anchor">note</span>');
     const reloadedWithSibling = migrateRows(structuredClone(withSibling));
     assert.deepEqual(reloadedWithSibling, withSibling);
-    assert.equal(reloadedWithSibling.rows[0]?.audioText, '<span class="cmt-anchor" data-cmt="thread">alpha</span>');
+    assert.equal(reloadedWithSibling.rows[0]?.audioText, "alpha");
 
     assert.deepEqual(removeNativeComment(script, { comment: second }), WRITTEN);
     const withoutComments = script.reader.document();
     assert.deepEqual(withoutComments.comments, []);
-    assert.equal(withoutComments.rows[0]?.audioText, '<span class="cmt-anchor" data-cmt="thread">alpha</span>');
-    assert.equal(withoutComments.rows[1]?.visualText, '<span class="cmt-anchor" data-cmt="vis-anchor">note</span>');
+    assert.equal(withoutComments.rows[0]?.audioText, "alpha");
+    assert.equal(withoutComments.rows[1]?.visualText, "note");
+    assert.deepEqual(script.reader.commentAnchor("vis-anchor"), { rowId: "B", field: "visualText" });
     const reloadedEmpty = migrateRows(structuredClone(withoutComments));
     assert.deepEqual(reloadedEmpty, withoutComments);
     const reimported = convertedScript(reloadedEmpty, 20);

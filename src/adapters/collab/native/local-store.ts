@@ -120,6 +120,12 @@ type PendingWrite =
   | { readonly kind: "entry"; readonly generation: number; readonly checkpoint: boolean; readonly bytes: Uint8Array; journal?: Uint8Array; journalDirty?: boolean }
   | { readonly kind: "journal"; readonly lastRestore?: number; journalDirty?: boolean };
 
+interface JournalPoint {
+  readonly edits: Session["pendingEdits"];
+  readonly revision: number | undefined;
+  readonly lastRestore: number;
+}
+
 interface RecoveryState {
   readonly state: Uint8Array;
   readonly journal?: Uint8Array;
@@ -182,6 +188,7 @@ export async function attachNativeLocalStore(
   const pending: PendingWrite[] = [];
   let inFlight: PendingWrite | undefined;
   let lastJournalRevision = session.pendingEdits?.revision() ?? 0;
+  let storedJournal: JournalPoint | undefined;
   const generation = entries.at(-1)?.generation ?? 0;
   let committed = generation, next = generation;
   let checkpoint = entries[0]?.checkpoint ? entries[0].generation : 0;
@@ -246,6 +253,17 @@ export async function attachNativeLocalStore(
     return bytes;
   }
 
+  function journalPoint(lastRestore = storedRestore): JournalPoint {
+    const edits = session.pendingEdits;
+    return { edits, revision: edits?.revision(), lastRestore };
+  }
+
+  // why: each journal write holds every pending edit so far, so a queued write for the same revision repeats it
+  function journalIsStored(point: JournalPoint): boolean {
+    return storedJournal?.edits === point.edits && storedJournal.revision === point.revision
+      && storedJournal.lastRestore === point.lastRestore;
+  }
+
   async function drain(): Promise<NativeLocalStoreReceipt> {
     while (!stopped) {
       if (!pending.length && recovery) {
@@ -260,7 +278,8 @@ export async function attachNativeLocalStore(
       if (item.kind === "journal") {
         if (!writeJournal) { pending.shift(); continue; }
         const lastRestore = item.lastRestore ?? storedRestore;
-        const bytes = item.journalDirty ? encodeBoundedJournal(lastRestore) : undefined;
+        const point = journalPoint(lastRestore);
+        const bytes = item.journalDirty && !journalIsStored(point) ? encodeBoundedJournal(lastRestore) : undefined;
         if (!bytes) { pending.shift(); publish({ kind: "stored", generation: committed }); continue; }
         inFlight = item;
         try { await writeJournal(bytes); }
@@ -271,6 +290,7 @@ export async function attachNativeLocalStore(
         inFlight = undefined;
         pending.shift();
         storedRestore = lastRestore;
+        storedJournal = point;
         publish({ kind: "stored", generation: committed });
         continue;
       }
@@ -279,7 +299,8 @@ export async function attachNativeLocalStore(
         if (failed) return failedWrite({ ...failed, generation: item.generation });
         if (stopped) break;
       }
-      const journal = item.journal ?? (item.journalDirty ? encodeBoundedJournal() : undefined);
+      const point = journalPoint();
+      const journal = item.journal ?? (item.journalDirty && !journalIsStored(point) ? encodeBoundedJournal() : undefined);
       inFlight = item;
       try {
         await write({
@@ -294,6 +315,7 @@ export async function attachNativeLocalStore(
       pending.shift();
       committed = item.generation;
       if (item.checkpoint) checkpoint = committed;
+      if (journal) storedJournal = item.journal ? undefined : point;
       publish({ kind: "stored", generation: committed });
     }
     active = undefined;

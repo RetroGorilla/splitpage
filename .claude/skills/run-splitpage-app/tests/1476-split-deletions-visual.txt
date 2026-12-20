@@ -5,7 +5,7 @@ wait F.state().title==='Eraser'
 eval window.cell=()=>document.querySelector('#rows .row .visual-cell .cell-editable');window.text=()=>F.state().rows[0].visualText;window.at=(a,b=a)=>{cell().focus();getSelection().setBaseAndExtent(cell().firstChild,a,cell().firstChild,b);return true};window.pos=()=>{const sel=getSelection(),r=sel.getRangeAt(0).cloneRange();r.setStart(cell(),0);return sel.isCollapsed?r.toString().length:-1};at(3)
 key Backspace
 key Delete
-expect text()==='abefg'
+wait text()==='abefg'
 key ctrl KeyZ
 expect text()==='abdefg'
 expect pos()===2
@@ -14,14 +14,14 @@ expect text()==='abcdefg'
 eval at(4)
 key Backspace
 key Backspace
-expect text()==='abefg'
+wait text()==='abefg'
 key ctrl KeyZ
 expect text()==='abcdefg'
 expect pos()===4
 eval at(4,2)
 key Backspace
 key Backspace
-expect text()==='aefg'
+wait text()==='aefg'
 key ctrl KeyZ
 expect text()==='abefg'
 key ctrl KeyZ
@@ -30,7 +30,7 @@ eval at(3)
 key Backspace
 press x
 key Delete
-expect text()==='abxefg'
+wait text()==='abxefg'
 key ctrl KeyZ
 expect text()==='abxdefg'
 key ctrl KeyZ

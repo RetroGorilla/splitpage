@@ -32,6 +32,13 @@ test("only a split at the end rolls a full strand", () => {
   assert.equal(a.redo().kind, "written");
   assert.equal(beats(a).at(-1)?.id, "roll");
 });
+test("a split gives the new beat the status it is handed, and Undo takes it away with the beat", () => {
+  const [a] = pair(seed(["abcdef"]));
+  assert(f.splitBeat(a, "A", 3, "S", false, 3, "todo"));
+  assert.equal(f.readSingleBeat(a, "S")?.status, "todo");
+  assert.equal(a.undo().kind, "written");
+  assert.equal(f.readSingleBeat(a, "S"), null);
+});
 test("prefix, middle and whole assignments keep the original narration items", () => {
   const [a] = pair(seed(["abcdef"]));
   const p = a.spans.get("A")[0];
@@ -159,6 +166,18 @@ test("INV-18 first visible mark follows splits, moves and removal", () => {
   assert.deepEqual(f.commentAnchor(a, "q", last), last);
   assert(f.deleteBeat(a, "B"));
   assert.equal(f.commentAnchor(a, "q", last), null);
+});
+test("the joining space takes the comment, link and direction both sides share, and no other mark", () => {
+  const [a] = pair(seed(["bra", "vo"]));
+  const shared = { "c:q": true, "l:https://example.com/": true, dir: true };
+  const both = { ...shared, b: true };
+  assert(f.formatRange(a, "A", 0, 3, { ...both, "c:left": true }));
+  assert(f.formatRange(a, "B", 0, 2, { ...both, "c:right": true }));
+  const before = beats(a);
+  assert(f.joinBeats(a, "A", "B", " "));
+  assert.deepEqual(f.runs(a, "A").find(run => run.insert === " ")?.attributes, shared);
+  assert.equal(a.undo().kind, "written");
+  assert.deepEqual(beats(a), before);
 });
 test("6000 concurrent joins and formats do not leak to the following beat", () => {
   const bytes = seed(["one", "two", "three"]);

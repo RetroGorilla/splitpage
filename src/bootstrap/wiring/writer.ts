@@ -29,10 +29,11 @@ import { OBJ, projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { paintGuard, sceneView, undoGuard } from "./editor-owners.ts";
 import { screenIsStale } from "../../features/rows/render.ts";
-import { breakUndoGroup, undoOwner } from "./undo.ts";
+import { breakUndoGroup, sharedUndoRoute, undoOwner } from "./undo.ts";
+import type { UndoDirection } from "../../application/editing/undo/undo.ts";
 import { initializeFlowParagraphs } from "../../application/commands/flow.ts";
 import { liveSession, projectedSession, standaloneSession } from "./session-owner.ts";
-import { bindNativeWriterPaint, hasNativeWriterPreview, nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
+import { activeBackend, bindNativeWriterPaint, hasNativeWriterPreview, nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
 import { stopNativeCaretWait } from "./native-switch-caret.ts";
 import type { WholeFieldTextCommit } from "../../application/editing/ports.ts";
 import type { CommandOutcome } from "../../application/session/document-session.ts";
@@ -121,7 +122,7 @@ export function mountWriterRuntimeFeature() {
             undoOwner().flush();
             const initialized = standaloneSession().amend(initializeFlowParagraphs(writerFlowPorts, edits.allowed, starts => { undoOwner().settleAfterApply(starts); }));
             if (initialized.kind === "failed") throw initialized.error;
-          }
+          } else activeBackend()?.decideParagraphs?.(initializeFlowParagraphs(writerFlowPorts, edits.allowed, () => {}));
           const nativePaint: { binding?: ReturnType<typeof bindNativeWriterPaint> } = {};
           const flow = createFlowWriter({
             insertionSession: () => projectedSession() ? null : liveSession(),
@@ -272,7 +273,7 @@ export function mountWriterRuntimeFeature() {
             return true;
           };
           if (!binding) return { ...flow, dispose };
-          return { ...flow, settle: () => (binding?.settle() ?? true) && flow.settle?.() !== false, finish: () => {
+          return { ...flow, beforeReplay: () => {}, holdsPlainLabel, settle: () => (binding?.settle() ?? true) && flow.settle?.() !== false, finish: () => {
             binding?.finish();
             return flow.finish();
           }, dispose };
@@ -289,6 +290,10 @@ export function mountWriterRuntimeFeature() {
       cancelStats: () => { refresh.cancel(["writerStats"]); }
     };
     const mounted = startWriter(ports);
+    const writeOutside = (rowId: string, field: string, words: string) => {
+      const command = cellTextCommand(rowId, field, cellRuns(flowCell(words)), edits.text);
+      return (activeBackend()?.tagCell ?? edits.run)(command);
+    };
     let withdrawHook: (() => void) | null = null;
     exposeTestHook("__writerFlowTest", () => ({
       on: () => !!mounted.writerFlowControl(),
@@ -296,8 +301,8 @@ export function mountWriterRuntimeFeature() {
       place: (range: never) => { mounted.writerFlowControl()?.place(range); },
       check: () => mounted.writerFlowControl()?.check() ?? ["the flow writer isn't open"],
       fullRender: () => { currentRowsRender()?.render(); },
-      outsideEdit: (rowId: string, words: string) => edits.run(cellTextCommand(rowId, "audioText", cellRuns(flowCell(words)), edits.text)),
-      outsideVisual: (rowId: string, words: string) => edits.run(cellTextCommand(rowId, "visualText", cellRuns(flowCell(words)), edits.text)),
+      outsideEdit: (rowId: string, words: string) => writeOutside(rowId, "audioText", words),
+      outsideVisual: (rowId: string, words: string) => writeOutside(rowId, "visualText", words),
       openVisual: (rowId: string, highlight?: { from: number; to: number }) => { mounted.writerFlowControl()?.openVisual(rowId, highlight); },
       outsideRemove: (rowId: string) => edits.run(deleteBeatCommand(rowId))
     }), (withdraw) => { withdrawHook = withdraw; });
@@ -318,6 +323,16 @@ export function stopWriterRuntimeFeature(): boolean {
   return writer.owner()?.dispose() ?? true;
 }
 export const writerControls = writer.owner;
+
+function holdsPlainLabel(): boolean {
+  return !!document.activeElement?.closest(".wr-flow-visual-text");
+}
+
+export function stepWriterHistory(direction: UndoDirection): boolean {
+  const route = sharedUndoRoute();
+  if (route && !route.writerMarks?.ready()) return false;
+  return writerControls()?.writerUndoStep(direction) ?? false;
+}
 
 interface WriterScreenPaint {
   readonly doc: object;

@@ -3,6 +3,7 @@ import type { PresentedProductionEntry } from "../../core/production/index.ts";
 import { escapeHtml, safeHref } from "../../core/document/text-policy.ts";
 import { projection } from "../../core/text/runs.ts";
 import { TAG_STATUSES } from "../../core/production/looks.ts";
+import { shownTagName } from "../../core/production/places.ts";
 import { tagStatusLampHtml } from "../common/tag-status.ts";
 
 type PrepDetailHtml = (item: PresentedProductionEntry, id: string) => string;
@@ -74,7 +75,7 @@ export function renderProductionOutline(
       '<div class="prep-resource-labels prep-resource-grid" aria-hidden="true"><span></span><span>Requirements</span><span>Status</span><span>Owner</span></div><ul class="prep-resources">' +
       items
         .map((item) => {
-          const key = escapeHtml(item.key);
+          const key = escapeHtml(item.key), name = escapeHtml(shownTagName(item.cat.id, item));
           const context = prepContext(container, item.key);
           const open = state.notes === context;
           const owner = doc?.people?.find((person) => person.id === item.owner);
@@ -96,7 +97,7 @@ export function renderProductionOutline(
                   item.key,
                   selected ? "✓" : "",
                   'class="prep-check" aria-label="Select ' +
-                    escapeHtml(item.name) +
+                    name +
                     '" aria-pressed="' +
                     selected +
                     '"',
@@ -106,7 +107,7 @@ export function renderProductionOutline(
                   item.key,
                   tagStatusLampHtml(item.status),
                   'class="prep-ready" aria-label="Mark ' +
-                    escapeHtml(item.name) +
+                    name +
                     ' as Have it"' +
                     (item.status === "have" ? " disabled" : ""),
                 )) +
@@ -114,7 +115,7 @@ export function renderProductionOutline(
             button(
               "notes",
               context,
-              escapeHtml(item.name) +
+              name +
                 (item.notes ? '<span class="prep-note-mark" aria-label="Has notes"> ·</span>' : ""),
               'aria-expanded="' + open + '"',
             ) +
@@ -122,7 +123,7 @@ export function renderProductionOutline(
               ? '<a class="prep-reference" href="' +
                 escapeHtml(reference) +
                 '" target="_blank" rel="noopener noreferrer" aria-label="Open reference for ' +
-                escapeHtml(item.name) +
+                name +
                 '">↗</a>'
               : "") +
             "</span>" +
@@ -133,7 +134,7 @@ export function renderProductionOutline(
             '<select class="prep-status-select" data-key="' +
             key +
             '" aria-label="Status of ' +
-            escapeHtml(item.name) +
+            name +
             '">' +
             TAG_STATUSES.map(
               (status) =>
@@ -151,7 +152,7 @@ export function renderProductionOutline(
             '"><select class="tag-owner-select" data-key="' +
             key +
             '" aria-label="Owner of ' +
-            escapeHtml(item.name) +
+            name +
             '"><option value="">Assign</option>' +
             (doc?.people ?? [])
               .map(

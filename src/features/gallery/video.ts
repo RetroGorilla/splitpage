@@ -1,5 +1,5 @@
 import { rowIndexOf } from "../../core/document/rows.ts";
-import { fetchVideoThumbnail, parseVideoLink, playerUrl, videoRef } from "../../../shared/video-embed.ts";
+import { fetchVideoThumbnail, parseThumbnailLink, parseVideoLink, playerUrl, videoRef } from "../../../shared/video-embed.ts";
 import { galleryAtAddLimit, normalizeVideoLink, rowSlots, setVideoThumbnail, videoLinkKey } from "../../core/document/gallery.ts";
 import { slotPoster } from "../common/gallery.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
@@ -9,7 +9,6 @@ import type { GalleryVideoMount, GalleryVideoPorts } from "./ports.ts";
 import type { VideoLink } from "../../core/document/gallery.ts";
 import type { DesktopVideoThumbnail } from "../../application/media/desktop-video.ts";
 import type { UndoEntry } from "../../application/editing/undo/history.ts";
-import type { StepRow } from "../../core/text/steps.ts";
 
 interface VideoTestSettings {
   fetch: typeof fetch | null;
@@ -83,8 +82,14 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
     return ports.thumbnailsAllowed();
   }
 
+  function thumbnailSource(href: unknown) {
+    const v = parseThumbnailLink(href);
+    // why: Dropbox sends its pictures without CORS headers, so only the desktop app can read them.
+    return v && (v.host !== "dropbox" || ports.desktop.present()) ? v : null;
+  }
+
   function fetchThumbnailRecord(href: string) {
-    const v = parseVideoLink(href);
+    const v = thumbnailSource(href);
     if (!v) return Promise.resolve(null);
     let got: Promise<DesktopVideoThumbnail | null> | null;
     if (ports.desktop.present()) {
@@ -118,13 +123,13 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
     const ctx = ports.ownership.capture();
     hrefs.forEach(function (href) {
       const link = normalizeVideoLink({ href: href });
-      if (!link || !parseVideoLink(link.href)) return;
+      if (!link || !thumbnailSource(link.href)) return;
       const key = videoLinkKey(link);
       fetchThumbnailRecord(link.href as string).then(function (rec) {
         if (!rec || !ports.ownership.stillOwns(ctx) || ports.document.read(function (doc) { return rowIndexOf(doc, rowId); }) === -1) return;
         ports.undo.fold(entry as UndoEntry | null | undefined, touchesGallery(rowId), function (state) {
-          const idx = ports.document.read(function (doc) { return rowIndexOf(doc, rowId); });
-          return idx !== -1 && setVideoThumbnail(state.rows[idx] as StepRow, key, rec);
+          const row = state.rows.find(function (r) { return r.id === rowId; });
+          return !!row && setVideoThumbnail(row, key, rec);
         });
       });
     });
@@ -138,7 +143,7 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
     const wanted: VideoLink[] = [];
     slotsWithThumbnailRoom(rowId).forEach(function (slot) {
       const poster = slotPoster(slot);
-      if (!poster || !poster.href || slot.ref || slot.dataUrl || !parseVideoLink(poster.href)) return;
+      if (!poster || !poster.href || slot.ref || slot.dataUrl || !thumbnailSource(poster.href)) return;
       const key = videoLinkKey(poster);
       if (failedKeys.has(key) || inFlightKeys.has(rowId + "\n" + key)) return;
       inFlightKeys.add(rowId + "\n" + key);
@@ -170,6 +175,7 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
     embedRefusal: embedRefusal,
     playerSrc: playerSrc,
     thumbnailsAllowed: thumbnailsAllowed,
+    canFetchThumbnail: function (href) { return thumbnailSource(href) !== null; },
     fetchThumbnail: fetchThumbnailRecord,
     thumbnailsAfterPaste: thumbnailsAfterPaste,
     thumbnailsOnBeatClick: thumbnailsOnBeatClick,

@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -93,7 +94,7 @@ test("a native gallery no-op writes nothing and makes no notice", async t => {
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
 
-test("native gallery removal keeps peer text and reports success without a standalone Undo action", async t => {
+test("native gallery removal keeps peer text and offers Undo for the removed picture", async t => {
   const show = await enter(t, [], [
     { id: "r1", audioText: "Hello", imageRef: ref("a"), moreImages: [{ imageRef: ref("b") }, { imageRef: ref("c") }] },
     { id: "r2", audioText: "Second" }
@@ -108,13 +109,13 @@ test("native gallery removal keeps peer text and reports success without a stand
   const gallery = doc => rowSlots(doc.rows[0]).map(slot => slot.ref.sha256[0]);
   remove.click();
   await until(() => gallery(hook.read().peer).length === 2);
-  assert.equal(action.mock.callCount(), 0);
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Picture removed", "ok"]]);
+  assert.equal(show.mock.callCount(), 0);
+  assert.deepEqual(action.mock.calls.map(call => call.arguments.slice(0, 3)), [["Picture removed", "ok", "Undo"]]);
   for (const copy of Object.values(hook.read())) {
     assert.deepEqual(gallery(copy), ["a", "c"]);
     assert.equal(copy.rows[1].audioText, "ZSecond");
   }
-  assert.equal(hook.nativePeer.step("undo").kind, "written");
+  action.mock.calls[0].arguments[3]();
   await until(() => gallery(hook.read().app).length === 3);
   for (const copy of Object.values(hook.read())) {
     assert.deepEqual(gallery(copy), ["a", "b", "c"]);
@@ -493,6 +494,7 @@ test("two pastes of the same picture before publication add it once without a re
   t.mock.method(pictures, "isDurable", () => true);
   const persist = t.mock.method(pictures, "persist", () => stored.promise);
   const target = cell("visualText"), picture = file();
+  const action = t.mock.method(notices, "showAction", () => {});
   for (let repeat = 0; repeat < 2; repeat++) assert.equal(transfer("paste", target, [picture]).defaultPrevented, true);
   await until(() => persist.mock.callCount() === 2);
   stored.resolve([]);
@@ -500,7 +502,8 @@ test("two pastes of the same picture before publication add it once without a re
   for (const copy of Object.values(hook.read())) {
     assert.deepEqual(rowSlots(copy.rows[0]).map(slot => slot.name), ["picture.png"]);
   }
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Picture added to beat A.1", "ok"]]);
+  assert.equal(show.mock.callCount(), 0);
+  assert.deepEqual(action.mock.calls.map(call => call.arguments.slice(0, 3)), [["Picture added to beat A.1", "ok", "Undo"]]);
   assert.equal(hook.nativePeer.step("undo").kind, "written");
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
@@ -881,6 +884,49 @@ for (const caption of [false, true]) test("picture paste with a PDF from a joine
   assert.deepEqual(rowSlots(lower)[1], slots[2]);
   assert.deepEqual(hook.read().peer, hook.read().app);
   assert.deepEqual(show.mock.calls.filter(call => call.arguments[1] !== "ok"), []);
+});
+
+for (const caption of ["", "<strong>Desk</strong>"]) test("missing clipboard image keeps the selection or inserts its caption: " + caption, async t => {
+  const show = await enter(t);
+  t.mock.method(pictures, "ensureBytes", async () => {});
+  const target = cell("visualText");
+  target.focus();
+  setCellSelection(target, 1, 3);
+  const html = caption + '<img class="comment-img" data-blob="' + "e".repeat(64) + '">';
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: {
+    files: [], types: ["text/html"], getData: type => type === "text/html" ? html : ""
+  } });
+  assert.equal(target.dispatchEvent(event), false);
+  await until(() => show.mock.callCount());
+  assert.match(show.mock.calls[0].arguments[0], /^A picture couldn't be added/);
+  await until(() => hook.read().peer.rows[0].visualText === (caption ? "L" + caption + "k" : "Look"));
+  for (const copy of Object.values(hook.read())) assert.equal(rowSlots(copy.rows[0]).length, 0);
+});
+
+test("a formatted caption, embedded image and video paste together in one shared Undo", async t => {
+  await enter(t);
+  const action = t.mock.method(notices, "showAction", () => {});
+  t.mock.method(pictures, "persist", async () => []);
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell("visualText");
+  target.focus();
+  setCellSelection(target, 1, 3);
+  const html = '<strong>Desk</strong><img src="' + png + '"><a class="video-embed-card" href="https://vimeo.com/76979871">Watch</a>';
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: {
+    files: [], types: ["text/html"], getData: type => type === "text/html" ? html : ""
+  } });
+  assert.equal(target.dispatchEvent(event), false);
+  await until(() => action.mock.callCount());
+  assert.deepEqual(action.mock.calls[0].arguments.slice(0, 3), ["Picture and video added to beat A.1", "ok", "Undo"]);
+  for (const copy of Object.values(hook.read())) {
+    assert.equal(copy.rows[0].visualText, "L<strong>Desk</strong>k");
+    assert.equal(rowSlots(copy.rows[0]).length, 2);
+  }
+  action.mock.calls[0].arguments[3]();
+  await until(() => hook.read().peer.rows[0].visualText === "Look");
+  for (const copy of Object.values(hook.read())) assert.equal(rowSlots(copy.rows[0]).length, 0);
 });
 
 test("a captioned picture paste with an HTML image still refuses an unsupported video without replacing the selection", async t => {

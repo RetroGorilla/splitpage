@@ -74,7 +74,7 @@ export interface TagSheetPorts {
   readonly production: Pick<ProductionIndexOwner, "entries">;
   readonly footage: Pick<TagPanelPorts["footage"], "entries">;
   readonly overview: TagSheetOverviewLinks;
-  readonly text: Pick<TextServices<HTMLElement>, "productionReaders">;
+  readonly text: Pick<TextServices<HTMLElement>, "productionReaders" | "scriptCellOf">;
   readonly columns: TableColumnLayouts;
   readonly writers: TagSheetWriters;
   readonly beats: Pick<TagPanelPorts["beats"], "reveal">;
@@ -135,6 +135,7 @@ export interface PlainTagPorts {
   readonly sharedCommands: SharedCommandGuard;
   readonly shared: () => boolean;
   readonly openShared: (cellEl: HTMLElement) => boolean;
+  readonly nativeChange?: () => boolean;
   readonly changeShared: (cellEl: HTMLElement, change: SharedTagChange) => SharedTagChangeResult;
   readonly labels: TagSelectionLabels;
   readonly occurrence: {

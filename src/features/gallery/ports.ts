@@ -48,6 +48,7 @@ interface GalleryVideo {
   readonly embedRefusal: (video: unknown) => string;
   readonly playerSrc: (video: unknown) => { readonly src: string; readonly real: string } | null;
   readonly thumbnailsAllowed: () => boolean;
+  readonly canFetchThumbnail: (href: unknown) => boolean;
   readonly fetchThumbnail: (href: string) => Promise<ImageRef | null>;
   readonly hostLabel: (link: VideoLink) => string;
 }

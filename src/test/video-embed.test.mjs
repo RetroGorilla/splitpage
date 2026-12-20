@@ -23,7 +23,7 @@ const undoSizes = () => undoOwner().sizes();
 
 const {
   PLAYER_ORIGINS, THUMB_MAX_BYTES, VIDEO_HOSTS, embeddableVideo, fetchVideoThumbnail, oembedThumbnailUrl, parseStart,
-  parseVideoLink, parseVideoRef, playerUrl, thumbnailRefusal, videoRef
+  parseThumbnailLink, parseVideoLink, parseVideoRef, playerUrl, thumbnailRefusal, videoRef
 } = videoEmbed;
 
 const jpegBytes = (w, h, salt) => new Uint8Array([0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, salt || 0, 0xFF, 0xD9]);
@@ -211,7 +211,63 @@ test("Vimeo: the oEmbed answer's thumbnail, and only from Vimeo's image host", a
   assert.equal(oembedThumbnailUrl({ thumbnail_url: thumb }), thumb);
 });
 
-test("a fake host stands in for all five, as the suites and the desktop's test mode use it", async () => {
+const DROPBOX = { host: "dropbox", id: "abcdefghij0123456789a", key: "klmnopqrst0123456789b" };
+
+test("a Dropbox video link has a thumbnail but no player", () => {
+  const path = "/scl/fi/" + DROPBOX.id + "/";
+  const key = "?rlkey=" + DROPBOX.key;
+  for (const href of [
+    "https://www.dropbox.com" + path + "take.mp4" + key + "&st=abc&dl=0", "https://dropbox.com" + path + "My%20take.MOV" + key,
+    "https://dl.dropboxusercontent.com" + path + "take.mp4" + key
+  ]) {
+    assert.deepEqual(parseThumbnailLink(href), DROPBOX, href);
+    assert.equal(parseVideoLink(href), null, href);
+    assert.equal(embeddableVideo({ href }), null, href);
+  }
+  assert.equal(playerUrl(DROPBOX), null);
+  for (const href of [
+    "https://www.dropbox.com" + path + "take.mp4", "https://www.dropbox.com" + path + "notes.pdf" + key, "https://www.dropbox.com" + path + key,
+    "https://www.dropbox.com/scl/fo/" + DROPBOX.id + "/take.mp4" + key, "https://www.dropbox.com/s/" + DROPBOX.id + "/take.mp4",
+    "https://www.dropbox.com" + path + "take.mp4?rlkey=../../x", "https://www.dropbox.com.evil.example" + path + "take.mp4" + key,
+    "ftp://www.dropbox.com" + path + "take.mp4" + key, "", null, 42
+  ]) {
+    assert.equal(parseThumbnailLink(href), null, String(href));
+  }
+  assert.deepEqual(parseThumbnailLink("https://youtu.be/dQw4w9WgXcQ"), { host: "youtube", id: "dQw4w9WgXcQ" });
+  assert.equal(videoRef(DROPBOX), DROPBOX.id + ":" + DROPBOX.key);
+  assert.deepEqual(parseVideoRef("dropbox", videoRef(DROPBOX)), DROPBOX);
+  assert.equal(parseVideoRef("vimeo", "1234567890:klmnopqrst"), null);
+  for (const bad of ["dQw4w9WgXcQ", "76979871", DROPBOX.id, DROPBOX.id + ":short", DROPBOX.id + ":" + DROPBOX.key + "&x=1"]) {
+    assert.equal(parseVideoRef("dropbox", bad), null, bad);
+  }
+});
+
+test("Dropbox: its one redirect is followed only to a Dropbox preview", async () => {
+  const ask = "https://www.dropbox.com/temp_thumb_from_token/c/" + DROPBOX.id + "?rlkey=" + DROPBOX.key + "&size=1024x768&size_mode=2";
+  const thumb = "https://uc123.previews.dropboxusercontent.com/p/thumb/abc/p.jpeg?size_mode=2";
+  const jpg = jpegBytes(1024, 576, 5);
+  let f = fakeFetch({ [ask]: { status: 302, body: "", headers: { location: thumb } }, [thumb]: { body: jpg } });
+  const got = await fetchVideoThumbnail(DROPBOX, { fetch: f });
+  assert.equal(got.ok, true);
+  assert.deepEqual([...got.bytes], [...jpg]);
+  assert.deepEqual(f.calls.map((c) => [c.url, c.init.redirect, c.init.credentials, c.init.referrerPolicy]),
+    [[ask, "manual", "omit", "no-referrer"], [thumb, "error", "omit", "no-referrer"]]);
+  for (const other of ["https://www.dropbox.com/login", "/login", "https://evil.example/p/thumb/a", "http://uc1.previews.dropboxusercontent.com/p/thumb/a",
+    "https://evilpreviews.dropboxusercontent.com/p/thumb/a", "https://previews.dropboxusercontent.com.evil.example/p/thumb/a",
+    "https://user:pw@uc1.previews.dropboxusercontent.com/p/thumb/a", "https://uc1.previews.dropboxusercontent.com/other/a"]) {
+    f = fakeFetch({ [ask]: { status: 302, body: "", headers: { location: other } } });
+    assert.deepEqual(await fetchVideoThumbnail(DROPBOX, { fetch: f }), { ok: false, code: "BAD_REDIRECT" }, other);
+    assert.equal(f.calls.length, 1, other);
+  }
+  const code = async (route) => (await fetchVideoThumbnail(DROPBOX, { fetch: fakeFetch({ [ask]: route }) })).code;
+  assert.equal(await code({ status: 302, body: "" }), "BAD_REDIRECT");
+  assert.equal(await code({ body: "<html>" }), "BAD_REDIRECT");
+  assert.equal(await code({ status: 403, body: "" }), "REFUSED");
+  assert.equal(await code({ status: 404, body: "" }), "NOT_FOUND");
+  assert.equal(await code(() => Promise.reject(new TypeError("Failed to fetch"))), "NETWORK");
+});
+
+test("a fake host stands in for all of them, as the suites and the desktop's test mode use it", async () => {
   const base = "http://127.0.0.1:9";
   const bases = {};
   for (const k of Object.keys(VIDEO_HOSTS)) bases[k] = base + "/" + k;

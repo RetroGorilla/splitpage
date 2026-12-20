@@ -287,6 +287,21 @@ test("Index restarts hold-to-open after a beat-count repaint under a stationary 
   assert.equal(document.getElementById("rundown")?.classList.contains("is-held"), true);
 });
 
+test("Index holds every block where the lens drew it when a beat's status changes under the pointer", (t) => {
+  const make = (shotAt: number): ValidatedDocument => migrateRows({ rows: Array.from({ length: 30 }, (_, i) => ({
+    id: "lens" + i, audioText: "Beat " + i, lengthSeconds: i % 2 ? 180 : 2, status: i === shotAt ? "shot" : "todo"
+  })) }, fakeMigration().ports);
+  const { source, draw } = lensFixture(t, make(-1));
+  const places = (): string[] => blocks().map((el) => el.style.left + " " + el.style.width + " " + el.classList.contains("keep-num"));
+  const before = places(), was = blocks();
+  source.replace(make(9));
+  renderRundown();
+  assert.deepEqual(places(), before, "before the next frame");
+  draw();
+  assert.deepEqual(places(), before, "after the lens settles");
+  assert.deepEqual(blocks().flatMap((el, i) => el === was[i] ? [] : [i]), [9], "only the changed beat's block is new");
+});
+
 test("Index keeps suite 102's beat 16 under a stationary pointer throughout the keyboard handoff", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const words = (n: number): string => Array.from({ length: n }, (_, i) => "word" + i % 7).join(" ");

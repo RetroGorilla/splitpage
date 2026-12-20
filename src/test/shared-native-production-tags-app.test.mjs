@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -557,24 +558,53 @@ for (const [open, close, cat] of [["[", "]", "prop"], ["{", "}", "location"], ["
   });
 }
 
-test("shared toolbar tags can be nested and adjacent", async t => {
+test("shared toolbar tags can be adjacent, and a selection around a tag is refused", async t => {
   const { native, peer } = await start(t, "red lampcamera");
   toolbar(4, 8, "prop");
-  toolbar(0, 8, "vfx");
+  refusesSelection(t, native, 0, 8);
   toolbar(8, 14, "gear");
   await exchange(native, peer);
-  assert.deepEqual(tags(), [["vfx", "red lamp", "red lamp"], ["prop", "lamp", "lamp"], ["gear", "camera", "camera"]]);
-  assert.equal(visual().querySelector('[data-tag-cat="prop"]').parentElement.dataset.tagCat, "vfx");
-  assert.equal(native.commands.undo().kind, "written");
-  await exchange(native, peer);
+  assert.deepEqual(tags(), [["prop", "lamp", "lamp"], ["gear", "camera", "camera"]]);
   assert.equal(native.commands.undo().kind, "written");
   await exchange(native, peer);
   assert.deepEqual(tags(), [["prop", "lamp", "lamp"]]);
+  assert.equal(native.commands.undo().kind, "written");
+  await exchange(native, peer);
+  assert.deepEqual(tags(), []);
   assert.equal(native.commands.redo().kind, "written");
   await exchange(native, peer);
   assert.equal(native.commands.redo().kind, "written");
   await exchange(native, peer);
-  assert.equal(tags().length, 3);
+  assert.equal(tags().length, 2);
+});
+
+function refusesSelection(t, native, from, to) {
+  const show = t.mock.method(notices, "show", () => {});
+  const before = native?.encodeState(), html = visual().innerHTML;
+  select(from, to);
+  tagButton();
+  assert.equal(document.querySelector(".tag-field"), null);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments),
+    [["That selection touches an existing tag. Select only untagged words, or click in the tag and press Tag to change it.", "warn"]]);
+  assert.equal(visual().innerHTML, html);
+  assert.deepEqual(native?.encodeState(), before);
+  show.mock.restore();
+}
+
+test("words someone else tags while the field is open are not tagged a second time around", async t => {
+  const { native, peer } = await start(t, "red lamp here");
+  select(0, 8);
+  tagButton();
+  const point = peer.visualCaret("r1", 4), end = peer.visualCaret("r1", 8);
+  const anchor = peer.commands.anchorText({ beat: point.beat, cell: "visual" }, point.offset, end.offset);
+  assert.equal(anchor.kind, "anchored");
+  assert.equal(peer.commands.labelVisual(anchor.range, { cat: "prop", name: "lamp", words: "lamp" }).kind, "written");
+  await exchange(native, peer);
+  assert.deepEqual(tags(), [["prop", "lamp", "lamp"]]);
+  fieldType("red lamp");
+  asNew("vfx");
+  await exchange(native, peer);
+  assert.deepEqual(tags(), [["prop", "lamp", "lamp"]]);
 });
 
 test("typed shared tags offer the existing name and can keep the typed spelling instead", async t => {
@@ -728,7 +758,9 @@ for (const [order, html, from, to] of [
     assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
     await exchange(native, peer);
     // why: tags on exactly the same letters may nest either way in a shared script; the word keeps both tags
-    assert.deepEqual(tags().sort(), [shownBefore[0], [to, ...shownBefore[1].slice(1)]].sort());
+    // why: a VFX tag goes by the words it covers, so its new item takes those words as its name
+    const name = from === "vfx" ? shownBefore[1][2] : shownBefore[1][1];
+    assert.deepEqual(tags().sort(), [shownBefore[0], [to, name, shownBefore[1][2]]].sort());
     assert.equal(shownVisual(), "see Hat now");
     assert.equal(native.commands.undo().kind, "written");
     await exchange(native, peer);
@@ -740,7 +772,7 @@ const steps = (cat, words) => `<span class="tag-anchor" data-tag-cat="${cat}" da
 
 test("a shared Audio tag joined from two rows by Backspace, with a VFX tag inside its second piece, changes to VFX and keeps the inner tag", async t => {
   const echo = '<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="echo">Step</span>';
-  const rows = [{ id: "r1", audioText: "hear " + steps("sound", "Step "), visualText: "A" }, { id: "r2", audioText: steps("sound", echo) + " now", visualText: "B" }];
+  const rows = [{ id: "r1", audioText: "hear " + steps("gear", "Step "), visualText: "A" }, { id: "r2", audioText: steps("gear", echo) + " now", visualText: "B" }];
   const { native, peer } = await start(t, "A", { rows });
   const show = t.mock.method(notices, "show", () => {});
   const second = document.querySelector('#rows .cell-editable[data-id="r2"][data-field="audioText"]');
@@ -754,11 +786,11 @@ test("a shared Audio tag joined from two rows by Backspace, with a VFX tag insid
   cell.focus();
   setCellSelection(cell, 5, 14);
   shortcut(cell);
-  assert.deepEqual(changeShown(), { cat: "sound", name: "footstep" });
+  assert.deepEqual(changeShown(), { cat: "gear", name: "footstep" });
   pickKind("vfx");
   assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
   await exchange(native, peer);
-  assert.equal(currentDocument().rows[0].audioText, joined.replace('data-tag-cat="sound"', 'data-tag-cat="vfx"'));
+  assert.equal(currentDocument().rows[0].audioText, joined.replace('data-tag-cat="gear"', 'data-tag-cat="vfx"'));
   assert.equal(audioCell().textContent.replaceAll(String.fromCharCode(0x200b), ""), "hear Step Step now");
   assert.equal(native.commands.undo().kind, "written");
   await exchange(native, peer);
@@ -767,7 +799,7 @@ test("a shared Audio tag joined from two rows by Backspace, with a VFX tag insid
 
 for (const [to, reads] of [["vfx", "Step Step"], ["prop", "footstep"]]) {
   test(`a shared Audio tag joined from two rows by Backspace changes to ${to} as the one tag it shows, in one step`, async t => {
-    const rows = [{ id: "r1", audioText: "hear " + steps("sound", "Step "), visualText: "A" }, { id: "r2", audioText: steps("sound", "Step") + " now", visualText: "B" }];
+    const rows = [{ id: "r1", audioText: "hear " + steps("gear", "Step "), visualText: "A" }, { id: "r2", audioText: steps("gear", "Step") + " now", visualText: "B" }];
     const { native, peer } = await start(t, "A", { rows });
     const show = t.mock.method(notices, "show", () => {});
     const second = document.querySelector('#rows .cell-editable[data-id="r2"][data-field="audioText"]');
@@ -783,7 +815,7 @@ for (const [to, reads] of [["vfx", "Step Step"], ["prop", "footstep"]]) {
     cell.focus();
     setCellSelection(cell, 8);
     shortcut(cell);
-    assert.deepEqual(changeShown(), { cat: "sound", name: "footstep" });
+    assert.deepEqual(changeShown(), { cat: "gear", name: "footstep" });
     pickKind(to);
     assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
     await exchange(native, peer);
@@ -797,13 +829,13 @@ for (const [to, reads] of [["vfx", "Step Step"], ["prop", "footstep"]]) {
   });
 }
 
-test("changing a shared Music/SFX tag into Prop rewrites its words to the name on both copies, and one Undo gives them back", async t => {
-  const rain = '<span class="tag-anchor" data-tag-cat="sound" data-tag-name="rain on umbrella"><em>Rain</em></span>';
+test("changing a shared Gear tag into Prop rewrites its words to the name on both copies, and one Undo gives them back", async t => {
+  const rain = '<span class="tag-anchor" data-tag-cat="gear" data-tag-name="rain on umbrella"><em>Rain</em></span>';
   const { native, peer } = await start(t, "hear " + rain + " fall");
   const before = currentDocument().rows[0].visualText;
   select(7);
   tagButton();
-  assert.deepEqual(changeShown(), { cat: "sound", name: "rain on umbrella" });
+  assert.deepEqual(changeShown(), { cat: "gear", name: "rain on umbrella" });
   pickKind("prop");
   await exchange(native, peer);
   assert.equal(shownVisual(), "hear rain on umbrella fall");
@@ -969,10 +1001,10 @@ for (const [entry, from, to] of [["a caret in the tag", 6, 6], ["the whole tag s
   });
 }
 
-test("in a shared script a Writer beat's Music/SFX tag changed into Prop reads the name on both copies, and greyed picks write nothing", async t => {
-  const rain = '<span class="tag-anchor" data-tag-cat="sound" data-tag-name="rain on umbrella"><em>Rain</em></span>';
+test("in a shared script a Writer beat's Gear tag changed into Prop reads the name on both copies, and greyed picks write nothing", async t => {
+  const rain = '<span class="tag-anchor" data-tag-cat="gear" data-tag-name="rain on umbrella"><em>Rain</em></span>';
   const kettle = '<span class="tag-anchor" data-tag-cat="location" data-tag-name="Maya\'s kitchen">' +
-    '<span class="tag-anchor" data-tag-cat="sound" data-tag-name="kettle whistle">kettle</span>\'s kitchen</span>';
+    '<span class="tag-anchor" data-tag-cat="gear" data-tag-name="kettle whistle">kettle</span>\'s kitchen</span>';
   const { native, peer } = await start(t, "see", { rows: [{ id: "r1", audioText: "hear " + rain + " fall", visualText: "see" },
     { id: "r2", audioText: "at " + kettle, visualText: "see" }] });
   const show = t.mock.method(notices, "show", () => {});
@@ -984,7 +1016,7 @@ test("in a shared script a Writer beat's Music/SFX tag changed into Prop reads t
     document.getSelection().collapse(second.querySelector(".tag-anchor .tag-anchor").firstChild, 2);
     const state = native.encodeState();
     shortcut(second);
-    assert.deepEqual(changeShown(), { cat: "sound", name: "kettle whistle" });
+    assert.deepEqual(changeShown(), { cat: "gear", name: "kettle whistle" });
     const prop = document.querySelector('.tag-field .tag-field-kind[data-tag-cat="prop"]');
     assert.ok(prop.classList.contains("is-blocked"));
     assert.equal(prop.title, "This would change the Location around it.");
@@ -996,7 +1028,7 @@ test("in a shared script a Writer beat's Music/SFX tag changed into Prop reads t
     beat.focus();
     setCellSelection(beat, 7);
     shortcut(beat);
-    assert.deepEqual(changeShown(), { cat: "sound", name: "rain on umbrella" });
+    assert.deepEqual(changeShown(), { cat: "gear", name: "rain on umbrella" });
     pickKind("prop");
     await exchange(native, peer);
     assert.equal(shownBeat("r1"), "hear rain on umbrella fall");
@@ -1014,7 +1046,7 @@ test("in a shared script a Writer beat's Music/SFX tag changed into Prop reads t
 });
 
 test("in a shared script a tag in a Writer beat joined from two rows changes as the one tag it shows, in one step", async t => {
-  const rows = [{ id: "r1", audioText: "hear " + steps("sound", "Step "), visualText: "A" }, { id: "r2", audioText: steps("sound", "Step") + " now", visualText: "B" }];
+  const rows = [{ id: "r1", audioText: "hear " + steps("gear", "Step "), visualText: "A" }, { id: "r2", audioText: steps("gear", "Step") + " now", visualText: "B" }];
   const { native, peer } = await start(t, "A", { rows });
   const show = t.mock.method(notices, "show", () => {});
   const second = document.querySelector('#rows .cell-editable[data-id="r2"][data-field="audioText"]');
@@ -1031,12 +1063,12 @@ test("in a shared script a tag in a Writer beat joined from two rows changes as 
     beat.focus();
     setCellSelection(beat, 12);
     shortcut(beat);
-    assert.deepEqual(changeShown(), { cat: "sound", name: "footstep" });
+    assert.deepEqual(changeShown(), { cat: "gear", name: "footstep" });
     pickKind("vfx");
     assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
     await exchange(native, peer);
-    assert.equal(currentDocument().rows[0].audioText, joined.replace('data-tag-cat="sound"', 'data-tag-cat="vfx"'));
-    assert.equal(peer.document().rows[0].audioText, joined.replace('data-tag-cat="sound"', 'data-tag-cat="vfx"'));
+    assert.equal(currentDocument().rows[0].audioText, joined.replace('data-tag-cat="gear"', 'data-tag-cat="vfx"'));
+    assert.equal(peer.document().rows[0].audioText, joined.replace('data-tag-cat="gear"', 'data-tag-cat="vfx"'));
     assert.equal(shownBeat("r1"), "hear Step Step now");
     assert.equal(native.commands.undo().kind, "written");
     await exchange(native, peer);
@@ -1302,16 +1334,11 @@ for (const side of ["start", "end"]) {
   }
 }
 
-test("a selection around another tag offers no other mentions, in a shared script as in one that is not shared", async t => {
+test("a selection around another tag is refused, in a shared script as in one that is not shared", async t => {
   const visualText = "Grab the " + lamp("cup") + " and the cup";
   for (const shared of [false, true]) {
-    if (shared) await start(t, visualText);
-    else adoptScript(visualText);
-    select(5, 12);
-    tagButton();
-    assert.equal(document.querySelector(".tag-field-all").hidden, true, shared ? "shared" : "not shared");
-    fieldKey("Escape");
-    assert.equal(document.querySelector(".tag-field"), null);
+    const opened = shared ? await start(t, visualText) : adoptScript(visualText);
+    refusesSelection(t, shared ? opened.native : null, 5, 12);
   }
 });
 
@@ -1375,26 +1402,12 @@ for (const [name, from, to] of [["the words", 9, 13], ["part of the words", 10, 
   });
 }
 
-test("in the shared field a rewrite over words that hold a tag is greyed out, and keeping the words still tags them", async t => {
+test("in a shared script words that hold a tag, or run into one, can't be tagged again", async t => {
   const { native, peer } = await start(t, "red lamp here", BLUE_MUG);
   toolbar(4, 8, "prop");
-  select(0, 8);
-  tagButton();
-  fieldType("blue");
-  const row = document.querySelector(".tag-field-row");
-  assert.ok(row.classList.contains("is-blocked"));
-  assert.match(row.textContent, /would change the Prop inside it/);
-  assert.equal(row.title, "This would change the Prop inside it.");
-  const onIndex = () => document.querySelector(".tag-field-row.is-on")?.dataset.index;
-  for (let step = 0; step < 8 && onIndex() !== "0"; step++) fieldKey("ArrowUp");
-  assert.equal(onIndex(), "0");
-  fieldKey("Enter");
-  assert.ok(document.querySelector(".tag-field"), "a greyed pick does nothing");
-  fieldType("red lamp");
-  asNew("vfx");
   await exchange(native, peer);
-  assert.equal(shownVisual(), "red lamp here");
-  assert.deepEqual(tags(), [["vfx", "red lamp", "red lamp"], ["prop", "lamp", "lamp"]]);
+  for (const [from, to] of [[0, 8], [0, 6], [0, 13]]) refusesSelection(t, native, from, to);
+  assert.deepEqual(tags(), [["prop", "lamp", "lamp"]]);
 });
 
 test("typing then tagging in a shared Visual cell leaves the typing as its own undo step", async t => {
@@ -1520,7 +1533,7 @@ test("inside a mention opened with Edit tag, tagging more words stays refused in
   document.getSelection().addRange(range);
   visual().dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "L", ctrlKey: true, shiftKey: true }));
   assert.equal(document.querySelector(".tag-field"), null);
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["This is not available in a shared session yet.", "warn"]]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Finish editing the open tag first, then click in a tag and press Tag to change it.", "warn"]]);
   assert.deepEqual(native.encodeState(), before);
 });
 

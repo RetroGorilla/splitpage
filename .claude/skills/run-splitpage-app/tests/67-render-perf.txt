@@ -64,7 +64,10 @@ expect window.__caretAt() === 10
 eval window.__renderTest.reset()
 
 # insert a scene below scene 11
-jsclick #rows .row[data-id="r10"] [data-action="insert-below"]
+eval window.beatMenu=(at,action)=>{const row=typeof at==='number'?document.querySelectorAll('#rows .row')[at]:document.querySelector('#rows .row[data-id="'+at+'"]');if(!row)return null;if(row.querySelector('.row-menu').hidden)row.querySelector('.row-more').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));return row.querySelector('.row-menu [data-action="'+action+'"]')};true
+# why: opening the menu takes focus before the structural edit whose caret behavior this test measures.
+eval window.pressQuietly=(id,action)=>{const sel=getSelection(),prior=sel.getRangeAt(0).cloneRange(),item=beatMenu(id,action);__cell.focus();sel.removeAllRanges();sel.addRange(prior);item.click();return true};true
+eval pressQuietly('r10','insert-below')
 expect document.querySelectorAll('#rows .row').length === 301
 eval JSON.stringify(window.__renderTest.counts())
 expect window.__renderTest.counts().render === 1
@@ -79,15 +82,15 @@ expect window.__other.isConnected
 expect document.querySelector('#rows .row[data-id="r150"] .row-num').textContent == A152
 
 # move scene 201 up
-jsclick #rows .row[data-id="r200"] [data-action="move-up"]
+eval pressQuietly('r200','move-up')
 expect document.querySelectorAll('#rows .row')[200].getAttribute('data-id') == r200
 expect document.activeElement === window.__cell
 expect window.__caretAt() === 10
 expect window.__other.isConnected
 
 # delete scene 3 (the delete button arms, then confirms)
-jsclick #rows .row[data-id="r2"] [data-action="delete-row"]
-jsclick #rows .row[data-id="r2"] [data-action="delete-row"]
+eval pressQuietly('r2','delete-row')
+eval pressQuietly('r2','delete-row')
 expect document.querySelectorAll('#rows .row').length === 300
 expect !document.querySelector('#rows .row[data-id="r2"]')
 expect document.activeElement === window.__cell

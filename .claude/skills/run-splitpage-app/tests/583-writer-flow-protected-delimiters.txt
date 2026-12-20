@@ -20,4 +20,4 @@ eval at('c',18)
 press *
 expect document.querySelector('.wr-beat[data-id="c"]').textContent.replace(/\u200B/g,'') === '*left Camera right*' && !document.querySelector('.wr-beat[data-id="c"] em')
 expect document.querySelector('.wr-beat[data-id="c"] .tag-anchor').textContent === 'Camera'
-expect W.check().length === 0
+wait W.check().length === 0

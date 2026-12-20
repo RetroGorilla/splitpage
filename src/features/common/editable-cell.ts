@@ -1,11 +1,6 @@
 import { escapeHtml } from "../../core/document/text-policy.ts";
 
-const LINK_POPOVER_HTML =
-  '<div class="link-popover" hidden>' +
-    '<input type="url" aria-label="Link address" placeholder="https://example.com" data-role="link-input">' +
-    '<button type="button" data-action="link-confirm">Add</button>' +
-    '<button type="button" data-action="link-cancel">Cancel</button>' +
-  '</div>';
+const LINK_POPOVER_HTML = '<div class="link-popover" hidden></div>';
 
 function tbIcon(id: string) { return '<svg class="tb-icon" aria-hidden="true"><use href="#' + id + '"/></svg>'; }
 
@@ -21,7 +16,7 @@ const SCRIPT_TOOLBAR_BUTTONS =
   '<button type="button" data-cmd="link" title="Add link" aria-label="Link">' + tbIcon("i-link") + '</button>' +
   COMMENT_BUTTON_HTML +
   '<span class="tb-sep"></span>' +
-  '<button type="button" data-cmd="tag" class="tb-tag" title="Label as a prop, location, cast member or effect" aria-label="Tag as…">' +
+  '<button type="button" data-cmd="tag" class="tb-tag" aria-expanded="false" title="Label as a prop, location, cast member or effect" aria-label="Tag as…">' +
     tbIcon("i-tag") + '<svg class="tb-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>';
 
 export const DIRECTION_BUTTON_TITLE = "Stage direction — shown in the teleprompter, not read aloud. Or type ((…))";
@@ -49,6 +44,17 @@ const CELL_TOOLBARS: Record<string, { label: string; buttons: string } | undefin
   }
 };
 
+const FILLED_ON_DEMAND = new Set(["script", "scriptAudio"]);
+
+export function fillCellToolbar(cell: Element): void {
+  const bar = cell.closest(".field-wrap")?.querySelector(":scope > .mini-toolbar[data-controls]");
+  const toolbar = bar && CELL_TOOLBARS[bar.getAttribute("data-controls") ?? ""];
+  if (!bar || !toolbar || bar.childElementCount) return;
+  bar.ownerDocument.querySelectorAll('.mini-toolbar[data-controls]:not(:empty):not([data-tags-open="true"])')
+    .forEach(other => { other.replaceChildren(); });
+  bar.innerHTML = '<div class="mini-toolbar-controls">' + toolbar.buttons + '</div>';
+}
+
 interface EditableCellOptions {
   className?: string;
   readOnly?: boolean;
@@ -68,11 +74,12 @@ export function editableCellHtml(o: EditableCellOptions) {
       ' data-placeholder="' + escapeHtml(o.placeholder || "") + '">' + (o.value || "") +
     '</div>';
   const toolbar = o.toolbar ? CELL_TOOLBARS[o.toolbar] : null;
-  if (!toolbar) return cell;
+  if (!o.toolbar || !toolbar) return cell;
+  const onDemand = FILLED_ON_DEMAND.has(o.toolbar);
   return (
     '<div class="field-wrap"' + (o.wrapStyle ? ' style="' + o.wrapStyle + '"' : '') + '>' +
-      '<div class="mini-toolbar" role="toolbar" aria-label="' + toolbar.label + '">' +
-      (o.toolbar === "script" || o.toolbar === "scriptAudio" ? '<div class="mini-toolbar-controls">' + toolbar.buttons + '</div>' : toolbar.buttons) + '</div>' +
+      '<div class="mini-toolbar" role="toolbar" aria-label="' + toolbar.label + '"' +
+        (onDemand ? ' data-controls="' + o.toolbar + '">' : '>' + toolbar.buttons) + '</div>' +
       cell +
       LINK_POPOVER_HTML +
     '</div>'

@@ -1,15 +1,24 @@
 import * as Y from "yjs";
 import { joinGeneration } from "../../../../shared/collaboration-schema.ts";
 import { scenesInOrder, sceneBeforeBeat } from "../../../core/document/scenes.ts";
+import { planStandaloneTagText } from "../native/tag-rename-text.ts";
+import { normalizeBrollProps } from "../../../core/document/broll.ts";
+import { NATIVE_SHOT_PROPS, newNativeShotProps } from "../native/shot-props.ts";
 import { nativeCellView, nativeStoredOffset } from "../native/inline.ts";
-import { rowSlots, pathVideoLinks } from "../../../core/document/gallery.ts";
-import type { BundledPathLink } from "../../../core/document/gallery.ts";
+import { rowSlots, pathVideoLinks, videoLinkKey } from "../../../core/document/gallery.ts";
+import type { BundledPathLink, Slot } from "../../../core/document/gallery.ts";
 import type { DocumentRow, ValidatedDocument } from "../../../core/document/validated.ts";
 import { enterSharedDocument } from "../../../core/migrate.ts";
 import type { Run } from "../../../core/text/runs.ts";
-import type { Plan, Stamp, CommandOutcome } from "../../../application/session/document-session.ts";
+import type { Plan, Replay, Stamp, CommandOutcome } from "../../../application/session/document-session.ts";
 import { format4Extras } from "./runtime.ts";
-import { addTagRecord, updateTagRecord } from "./records.ts";
+import { applyOwnerSync, planOwnerSync, snapshotOwners } from "../../../core/production/owners.ts";
+import { createProductionReaders } from "../../../core/production/readers.ts";
+import { mentionedTagKeys, separatePlaces } from "../../../core/production/separate-places.ts";
+import { noFreeze } from "../../../core/document/freeze.ts";
+import type { ProductionReaders } from "../../../core/production/ports.ts";
+import { toHtml } from "../../../core/text/html.ts";
+import { addPersonRecord, addTagRecord, readRegistryRecords, updateTagRecord } from "./records.ts";
 import { gallerySize, galleryJoinRefusal, foldGallerySlots } from "../../../core/document/gallery.ts";
 import { HEADING_MARKER, SCENE_NAME_MAX, startsParagraph } from "../../../core/flow/flow.ts";
 import { headingLine } from "../../../core/text/edits.ts";
@@ -24,22 +33,23 @@ import type { SessionEdits, NativeSessionOptions, NativeSessionSource } from "..
 import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot, encodeNativeEditStamp, writeNativeEditStamp } from "../native/text-commands.ts";
 import type { NativeTextRange, NativeEditStamp } from "../native/text-commands.ts";
 import { openEditingUndo } from "../native/undo-commands.ts";
-import { encodeNativeValue, mintNativeId } from "../native/values.ts";
+import { encodeNativeValue, mintNativeId, nativeGalleryOf, sameNativeValue } from "../native/values.ts";
 import type { NativeWriterEdit } from "../native/writer-edit.ts";
 import { allocate, beforeBlock, createHeading, joinBeats, moveBlocks, removeHeading, splitBeat } from "./commands.ts";
 import { startFormat4Document } from "./convert.ts";
+import { cueItems } from "./cue-items.ts";
 import { replaceGallery, changeField } from "./live-fields.ts";
 import { liveReader } from "./live-reader.ts";
 import { writeFlow } from "./live-writer.ts";
 import { beatKey, headingKey } from "./order.ts";
-import { get, visible } from "./reader.ts";
+import { get, runs, visible } from "./reader.ts";
 import { declareFormat4Roots, FORMAT4_VERSION } from "./roots.ts";
 import { attachFormat4Session, createFormat4Session } from "./session.ts";
 import type { Format4Session } from "./session.ts";
 import { copy, validCut } from "./strand-spans.ts";
 import { LOCAL, structure, takeHistory } from "./undo-guard.ts";
 
-type LiveScript = StrandEditingScript & { engine: Format4Session };
+type LiveScript = StrandEditingScript & { engine: Format4Session; standalone: boolean; actor: string };
 const written = { kind: "written" } as const, unchanged = { kind: "unchanged" } as const;
 const refused = <T extends string>(reason: T) => ({ kind: "refused", reason } as const);
 
@@ -60,7 +70,7 @@ function split(script: LiveScript, range: NativeTextRange, remove: boolean) {
   const id = checked.target.beat, created = mintNativeId(script.doc, "r");
   const at = script.reader.narrationOffset(id, { type: live.text, index: live.from, assoc: 0 });
   const count = live.pieces.reduce((total, part) => total + part.until - part.from, 0);
-  return at !== null && splitBeat(script.engine, id, at, created, false, at + count)
+  return at !== null && splitBeat(script.engine, id, at, created, false, at + count, script.standalone ? "todo" : undefined)
     ? { kind: "written", created } as const : refused("range");
 }
 
@@ -195,7 +205,12 @@ const edits: SessionEdits<LiveScript> = {
       ...(heading && { heading }), ...(notice && { notice }) };
   },
   renameNativeHeading,
-  removeNativeHeading: (script, id) => available(script, false) ?? (removeHeading(script.engine, id) ? written : refused("missing")),
+  removeNativeHeading(script, id) {
+    const denied = available(script, false);
+    if (denied) return denied;
+    const first = script.standalone ? scenesInOrder(script.reader.document())?.find(scene => scene.id === id)?.firstSceneId : undefined;
+    return removeHeading(script.engine, id, first) ? written : refused("missing");
+  },
   restoreNativeHeading(script, id) {
     const denied = available(script);
     if (denied) return denied;
@@ -219,15 +234,41 @@ const edits: SessionEdits<LiveScript> = {
   },
   setNativeField(script, target, value) {
     const before = target.kind === "gallery" ? script.reader.row(target.id)?.fields : undefined;
+    const stamp = script.standalone ? { at: new Date().toISOString(), by: script.actor } : undefined;
     return available(script, target.kind !== "gallery" || galleryContentAdded(before, value)) ??
-      changeField(script.engine, target, value, false, before);
+      changeField(script.engine, target, value, false, before, script.standalone, stamp);
   },
-  clearNativeField: (script, target) => available(script, false) ?? changeField(script.engine, target, undefined, true)
+  clearNativeField: (script, target) => available(script, false) ??
+    changeField(script.engine, target, undefined, true, undefined, script.standalone,
+      script.standalone ? { at: new Date().toISOString(), by: script.actor } : undefined)
 };
 
-export type Format4StandaloneWrites = ReturnType<typeof standaloneWrites>;
+export type Format4StandaloneWrites = ReturnType<typeof standaloneWrites>["writes"];
 
 const STAMP = Symbol("format4-stamp");
+
+function syncVisualOwners(script: LiveScript, beats: readonly string[], readers: ProductionReaders, removed: readonly string[] = []) {
+  if (!beats.length && !removed.length) return;
+  const stored = script.reader.document();
+  const affected = new Set([...beats, ...removed]), deleted = new Set(removed);
+  const rows = [...affected].filter(id => !deleted.has(id)).map(id => ({
+    id, visualText: toHtml(nativeCellView(runs(script.engine, id, "visual")).runs)
+  }));
+  if (!rows.some(row => row.visualText.includes("who-anchor")) &&
+    !stored.rows.some(row => affected.has(row.id) && row.visualText?.includes("who-anchor"))) return;
+  const before = { ...stored, ...readRegistryRecords(script.engine.roots) };
+  const plan = planOwnerSync(snapshotOwners(stored, readers), before, readers, { rows, removed });
+  if (!plan.fields.length) return;
+  const next = { ...before, people: [...before.people], productionTags: before.productionTags.map(tag => tag && { ...tag }) };
+  applyOwnerSync(plan, next, { id: prefix => mintNativeId(script.doc, prefix), docId: () => before.docId });
+  const { roots } = script.engine;
+  next.people.forEach((person, index) => {
+    if (index >= before.people.length) addPersonRecord(roots, person, index, new Y.Map());
+  });
+  next.productionTags.forEach((tag, index) => {
+    if (tag && tag.owner !== before.productionTags[index]?.owner) updateTagRecord(roots, tag);
+  });
+}
 
 function standaloneWrites(script: LiveScript) {
   const { engine } = script, { doc, roots, undoManager } = engine, { meta } = roots;
@@ -240,7 +281,125 @@ function standaloneWrites(script: LiveScript) {
     return enterSharedDocument({ ...current, productionTags: current.productionTags.map(tag => tag ? { ...tag } : tag) });
   };
   const snapshot = () => enterSharedDocument(JSON.parse(JSON.stringify(script.reader.document())));
-  return {
+  const autoThumbs: Array<{ rowId: string; slotKey: string; posterKey: string; ref: NonNullable<Slot["ref"]> }> = [];
+  let pendingFills: Array<(draft: ValidatedDocument) => boolean> = [];
+  const hasPoster = (slotKey: string, posterKey: string) =>
+    !!(roots.fields.get(slotKey + "/link:" + encodeURIComponent(posterKey)) as { link?: { poster?: boolean } } | undefined)?.link?.poster;
+  const applyFill = (change: (draft: ValidatedDocument) => boolean, inCommand = false): boolean => {
+    if (inCommand ? script.closed() : available(script)) return false;
+    const stored = script.reader.document(), draft = snapshot();
+    if (!change(draft)) return false;
+    const rows = draft.rows.filter((row, index) => !sameNativeValue(nativeGalleryOf(row), nativeGalleryOf(stored.rows[index] ?? {})));
+    if (!rows.length) return false;
+    const added: typeof autoThumbs = [];
+    for (const row of rows) {
+      const before = engine.gallery(row.id);
+      rowSlots(row).forEach((slot, index) => {
+        const existing = before[index], poster = slot.links.find(link => link.poster);
+        if (existing && !existing.item.ref && slot.ref && poster) {
+          added.push({ rowId: row.id, slotKey: existing.key, posterKey: videoLinkKey(poster), ref: slot.ref });
+        }
+      });
+    }
+    // why: outside the undo stack the picture leaves with its pasted link in one Undo and returns with it on Redo.
+    doc.transact(() => {
+      for (const row of rows) replaceGallery(engine, row.id, rowSlots(row));
+    }, STAMP);
+    autoThumbs.push(...added);
+    return true;
+  };
+  undoManager.on("stack-item-added", ({ type, origin }) => {
+    if (origin !== undoManager && type === "undo" && !undoManager.redoStack.length) pendingFills = [];
+  });
+  function afterHistory(direction: "undo" | "redo") {
+    if (script.closed()) return;
+    if (direction === "undo") {
+      const stale = autoThumbs.filter(({ rowId, slotKey, posterKey, ref }) =>
+        roots.fields.get(slotKey + "/owner") === rowId && sameNativeValue(roots.fields.get(slotKey + "/ref"), ref) && !hasPoster(slotKey, posterKey));
+      if (stale.length) doc.transact(() => {
+        for (const { slotKey } of stale) roots.fields.set(slotKey + "/ref", null);
+      }, STAMP);
+      return;
+    }
+    const restore = autoThumbs.filter(({ rowId, slotKey, posterKey }) =>
+      roots.fields.get(slotKey + "/owner") === rowId && roots.fields.get(slotKey + "/ref") === null && hasPoster(slotKey, posterKey));
+    if (restore.length) doc.transact(() => {
+      for (const { slotKey, ref } of restore) roots.fields.set(slotKey + "/ref", ref);
+    }, STAMP);
+    if (pendingFills.length) pendingFills = pendingFills.filter(change => !applyFill(change, true));
+  }
+  const writes = {
+    undoDepth: () => undoManager.undoStack.length,
+    redoDepth: () => undoManager.redoStack.length,
+    tagCell(plan: Plan, cells: (html: string) => readonly Run[]) {
+      const blocked = available(script);
+      if (blocked) return blocked;
+      const textCells = plan.changes.cells.filter(cell => cell.field === "visualText" || cell.field === "audioText");
+      const target = textCells.length === 1 ? textCells[0] : null;
+      if (!target || plan.changes.docFields.some(key => key !== "productionTags")) return refused("range");
+      const before = script.reader.document(), row = before.rows.find(item => item.id === target.rowId);
+      if (!row) return refused("missing");
+      const copy = { ...row }, next = enterSharedDocument({ ...before, rows: [copy], productionTags: [...before.productionTags] });
+      plan.apply(next);
+      const tags = next.productionTags.slice(before.productionTags.length);
+      const visual = target.field === "visualText", id = row.id;
+      const field = visual ? "visualText" : "audioText";
+      const from = cells(row[field] ?? "");
+      const places = separatePlaces(before.productionTags, () => mentionedTagKeys(script.reader.rows().flatMap(item => [item.visual, item.narration])),
+        () => mintNativeId(doc, "t"));
+      const to = places.separate(from, cells(copy[field] ?? ""));
+      tags.push(...places.tags());
+      return writeFlow(engine, script, {
+        order: [], create: [], stamped: [id], removeBeats: [], removeHeadings: [], removeComments: [],
+        ...(tags.length ? { pastedProduction: { people: [], tags, shots: [] } } : {}),
+        splices: [{ id, name: false, visual, from: 0, to: cellLength(from), insert: [{ runs: to }] }],
+        marks: [], paragraphs: []
+      }, { at: String(copy.updatedAt), by: String(copy.updatedBy) });
+    },
+    renameTag(plan: Plan, cells: (html: string) => readonly Run[]) {
+      const blocked = available(script);
+      if (blocked) return blocked;
+      const before = script.reader.document(), next = tagCopy();
+      next.rows = before.rows.map(row => ({ ...row }));
+      next.brollShots = before.brollShots.map(shot => ({ ...shot }));
+      plan.apply(next);
+      const rows = new Map(next.rows.map(row => [row.id, row]));
+      const changes = plan.changes.cells.flatMap(({ rowId, field }) => {
+        const row = rowId && rows.get(rowId);
+        return row && (field === "audioText" || field === "visualText")
+          ? [{ row: row.id, visual: field === "visualText", runs: cells(row[field] ?? "") }] : [];
+      });
+      const writes = planStandaloneTagText(script, changes);
+      if (typeof writes === "string") return refused(writes);
+      const tags = new Map(next.productionTags.flatMap(tag => tag?.id ? [[tag.id, tag] as const] : []));
+      structure(engine, () => {
+        for (const change of changes) {
+          script.preserveTagSource?.(change.row, change.visual);
+        }
+        for (const write of writes) write();
+        for (const id of new Set(changes.map(change => change.row))) {
+          const row = rows.get(id);
+          if (row) roots.edited.set(id, encodeNativeValue({ updatedAt: row.updatedAt, updatedBy: row.updatedBy }));
+        }
+        const oldShots = new Map(before.brollShots.map(shot => [shot.id, shot]));
+        for (const old of before.productionTags) {
+          if (!old?.id) continue;
+          const tag = tags.get(old.id);
+          const record = roots.tags.get(old.id);
+          if (!tag) record?.set("removed", true);
+          else if (old.name !== tag.name || old.owner !== tag.owner || old.notes !== tag.notes || old.status !== tag.status) {
+            if (record) updateTagRecord(roots, tag);
+            else addTagRecord(roots, tag, next.productionTags.indexOf(tag), new Y.Map());
+          }
+        }
+        for (const shot of next.brollShots) {
+          if (shot.props !== oldShots.get(shot.id)?.props) {
+            roots.shots.get(shot.id)?.set(NATIVE_SHOT_PROPS, newNativeShotProps(normalizeBrollProps(shot.props, [])));
+          }
+        }
+      });
+      return written;
+    },
     importRows(plan: Plan, cells: (html: string) => readonly Run[], reconcile?: (next: ValidatedDocument, rows: readonly DocumentRow[]) => void) {
       const blocked = available(script);
       if (blocked) return blocked;
@@ -324,8 +483,30 @@ function standaloneWrites(script: LiveScript) {
       }, STAMP);
       return "applied" as const;
     },
-    clearUndo: () => { undoManager.clear(); }
+    decideParagraphs(task: Replay) {
+      const next = snapshot(), plan = task.plan(next);
+      if (!plan || "refused" in plan) return false;
+      plan.apply(next);
+      doc.transact(() => {
+        for (const { rowId, field } of plan.changes.cells) {
+          if (rowId && field === "paragraphStart") roots.fields.set(beatKey(rowId) + "/paraStart", true);
+        }
+        extra.set("paragraphsDecided", next.paragraphsDecided);
+      }, STAMP);
+      return true;
+    },
+    fillGallery(change: (draft: ValidatedDocument) => boolean): boolean {
+      if (applyFill(change)) return true;
+      if (!available(script) && undoManager.redoStack.length) pendingFills.push(change);
+      return false;
+    },
+    clearUndo: () => {
+      autoThumbs.length = 0;
+      pendingFills = [];
+      undoManager.clear();
+    }
   };
+  return { writes, afterHistory };
 }
 
 export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { kind: "empty" }> | { kind: "loaded"; doc: Y.Doc }, options: NativeSessionOptions,
@@ -342,15 +523,29 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
       useNativeWriterClientId(doc);
       let closed = false;
       const isClosed = () => closed || doc.isDestroyed;
+      const readers = standalone && source.kind === "document" && createProductionReaders(source.conversion.cells, noFreeze);
       const script: LiveScript = {
-        engine, doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
+        ...(readers && {
+          syncVisualOwners: (beats, removed) => syncVisualOwners(script, beats, readers, removed),
+          preserveTagSource: (row, visual) => {
+            const entry = engine.untouched.get((visual ? "visualText" : "audioText") + row);
+            if (entry) entry.keepForUndo = true;
+          }
+        }),
+        engine, standalone: !!standalone, actor: options.actor, doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
         guardSharedCallback: nativeCallbackGuard(doc), close: () => { closed = true; },
-        ...liveReader(engine, isClosed),
+        keepCueItems: cueItems(engine, () => script.reader.rows()),
+        ...liveReader(engine, isClosed, standalone && source.kind === "document" ? source.document : undefined),
         removedBeat: id => get(engine, beatKey(id), "removed") === true && !get(engine, beatKey(id), "archived"),
         isStoredScript: () => roots.meta.get("title") instanceof Y.Text && !!script.reader.document().docId
       };
-      if (standalone) standalone(standaloneWrites(script));
-      const undo = openEditingUndo(script, undoManager, direction => takeHistory(engine, direction));
+      const standaloneState = standalone ? standaloneWrites(script) : null;
+      if (standalone && standaloneState) standalone(standaloneState.writes);
+      const undo = openEditingUndo(script, undoManager, direction => {
+        const result = takeHistory(engine, direction);
+        if (result && !("kind" in result)) standaloneState?.afterHistory(direction);
+        return result;
+      });
       return { script, undo };
     } catch (error) {
       doc.destroy();

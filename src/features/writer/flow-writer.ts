@@ -305,13 +305,14 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       visuals: () => findVisuals,
       setVisuals: value => { findVisuals = value; },
       search: (needle, matchCase) => isCurrent() ? searchFlow(ports.doc(), needle, matchCase, findVisuals, ports.flow) : { matches: [], inTags: 0 },
-      reveal: match => {
+      reveal: (match, scroll = true) => {
         if (!isCurrent()) return null;
         if (match.kind === "visual") {
           writer.openVisual(match.rowId, visualMatchHighlight(ports.doc(), match, ports.flow));
           return null;
         }
         const range = surface.domRange(match.range);
+        if (!scroll) return range;
         const node = range?.startContainer;
         (node?.nodeType === 3 ? node.parentElement : node as HTMLElement | undefined)?.scrollIntoView({ block: "center" });
         return range;
@@ -355,6 +356,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     placeVisualAside: () => { if (isCurrent()) visual?.refresh(); },
     caret,
     format,
+    inputTarget: surface.inputTarget,
     formatAtCaret: surface.format,
     takeTypingMarks: surface.takeTypingMarks,
     holdEmptyHeading: surface.holdEmptyHeading,

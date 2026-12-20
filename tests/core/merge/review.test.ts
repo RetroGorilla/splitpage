@@ -1,10 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  MERGE_DIFF_TOKEN_CAP,
-  mergeDiffOps,
   mergeDiffPairHtml,
-  mergeDiffTokenize,
   mergeFieldOutcome,
   mergeGalleryMoves,
   mergeGallerySummary,
@@ -12,6 +9,7 @@ import {
   mergeListEntries,
   mergeRowFate
 } from "../../../src/core/merge/review.ts";
+import { MERGE_DIFF_TOKEN_CAP, mergeDiffOps, mergeDiffTokenize } from "../../../src/core/text/token-diff.ts";
 
 test("field outcome: the side that changed wins, both changed or no base is a conflict, equal sides are nothing", () => {
   assert.equal(mergeFieldOutcome("b", "same", "same"), null);

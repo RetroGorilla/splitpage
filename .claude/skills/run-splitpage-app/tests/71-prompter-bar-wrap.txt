@@ -138,7 +138,8 @@ expect document.getElementById('prompter').hidden
 # used to carry its own 40vh top padding on top of the scroller's, which put
 # it in the bottom fade (86-92% of the way down).
 viewport 1000 864
-eval (function(){ var st = window.__splitpageFormats.state(); st.rows.forEach(function(r){ r.audioText = ''; }); return true; })()
+eval window.__splitpageFormats.openFile(new File([JSON.stringify({schema:2,title:'Empty narration',paragraphsDecided:true,rows:[{id:'silent',audioText:'',visualText:'Silent shot'}],comments:[]})],'empty.splitpage'))
+wait window.__splitpageFormats.state().title === 'Empty narration'
 jsclick #btn-present
 wait !document.getElementById('prompter').hidden && !!document.querySelector('#prompter-content .prompter-empty')
 sleep 300

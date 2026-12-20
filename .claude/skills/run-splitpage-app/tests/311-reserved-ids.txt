@@ -118,7 +118,8 @@ key ctrl+alt KeyH
 wait document.querySelector('#rows .row[data-id="toString"]') !== null
 
 # --- deleting the scene "constructor" is undone and redone as a delete --------
-eval (function(){ var b = document.querySelector('#rows .row[data-id="constructor"] [data-action="delete-row"]'); b.click(); b = document.querySelector('#rows .row[data-id="constructor"] [data-action="delete-row"]'); if (b) b.click(); return true; })()
+eval window.beatMenu=(at,action)=>{const row=typeof at==='number'?document.querySelectorAll('#rows .row')[at]:document.querySelector('#rows .row[data-id="'+at+'"]');if(!row)return null;if(row.querySelector('.row-menu').hidden)row.querySelector('.row-more').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));return row.querySelector('.row-menu [data-action="'+action+'"]')};true
+eval (function(){ var b = beatMenu('constructor','delete-row'); b.click(); b = beatMenu('constructor','delete-row'); if (b) b.click(); return true; })()
 wait F.state().rows.length === 3
 expect ids() == r1,toString,r4
 eval document.activeElement && document.activeElement.blur && document.activeElement.blur()

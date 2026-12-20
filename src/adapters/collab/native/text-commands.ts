@@ -1,10 +1,11 @@
 import * as Y from "yjs";
+import { FLOW_REFUSALS, SCENE_NAME_MAX } from "../../../core/flow/flow.ts";
 import { isTypedCuePrefix } from "../../../core/text/cues.ts";
-import { firstReplacementMarks, replacementInsert } from "../../../core/text/edits.ts";
+import { firstReplacementMarks, replacementInsert, sliceCell } from "../../../core/text/edits.ts";
 import { CUE_LINE_RE, cellLength, isCueRun, OBJ, projection } from "../../../core/text/runs.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
 import { copyNativeCompoundInput, copyNativeDenseList } from "./compound-input.ts";
-import { nativeCellView, nativeLeftAt, nativeStoredOffset, nativeTextAllowed, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import { nativeCellView, nativeLeftAt, nativeShownSpan, nativeStoredOffset, nativeTextAllowed, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem, NativeLeft, NativePreparedRun } from "./inline.ts";
 import { nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
 import type { NativeJoinValue } from "./join-separators.ts";
@@ -73,7 +74,7 @@ export interface NativeRangeData {
   readonly seen: ReadonlyMap<number, number>;
 }
 
-export type NativeRefusal = "missing" | "range" | "text" | "busy" | "closed" | "full";
+export type NativeRefusal = "missing" | "range" | "text" | "busy" | "closed" | "full" | typeof FLOW_REFUSALS.sceneName;
 
 export type NativeAnchoring =
   | { readonly kind: "anchored"; readonly range: NativeTextRange }
@@ -879,6 +880,7 @@ export function replaceNativeText(script: NativeEditingScript, range: NativeText
     const updateStamp = encoded && script.reader.beatBoundary(checked.target.beat);
     const edges = prepared.length ? [] : memberDeletionEdges(script, checked.target, live.pieces);
     beforeWrite?.(checked.target, live);
+    const keepCues = checked.target.cell === "narration" && "strandCells" in script ? script.keepCueItems([checked.target.beat]) : undefined;
     const view = nativeCellView(live.items);
     const dormant = points?.[2] && points[1] !== null && !stray && checked.target.cell === "narration"
       ? dormantCuePieces(script, checked.target.beat, live, prepared, points[1]) : null;
@@ -887,8 +889,14 @@ export function replaceNativeText(script: NativeEditingScript, range: NativeText
     const end = writeNativeRuns(script.doc, live.text, live.from, prepared, nativeLeftAt(view, live.from - live.start));
     const added = end - live.from;
     deleteNativePieces(live, added, view.foldedUnits);
+    if (checked.target.cell === "visual" && "strandCells" in script && script.syncVisualOwners) {
+      const span = live.until > live.from && nativeShownSpan(view, live.from - live.start, live.until - live.start);
+      if (prepared.some(run => run.stack.length || run.atom && typeof run.insert !== "string" && run.insert.w) ||
+        span && sliceCell(view.runs, ...span).some(run => run.atom === "who" || run.marks.tag)) script.syncVisualOwners([checked.target.beat]);
+    }
     for (const write of edges) write();
     if (dormant?.markedInsertion) live.text.format(live.from, added, { cue: null });
+    keepCues?.();
     if (encoded && updateStamp) writeNativeEditStamp(script, checked.target.beat, encoded);
     if (afterWrite) {
       const anchor = undoEndpoint(checked.target, live.text, end, stray || "strandCells" in script && live.until === live.start + view.length ? -1 : 0);
@@ -992,6 +1000,7 @@ export interface NativeReplaceAllRange {
   readonly start: number;
   readonly end: number;
   readonly projected?: true;
+  readonly continuation?: true;
 }
 
 type ReplaceAllOutcome = typeof WRITTEN | typeof UNCHANGED
@@ -1011,10 +1020,12 @@ function readReplaceAllRanges(ranges: readonly NativeReplaceAllRange[]): NativeR
       const row: unknown = fields.row?.value, cell: unknown = fields.cell?.value;
       const start: unknown = fields.start?.value, end: unknown = fields.end?.value;
       const projected: unknown = fields.projected?.value;
-      if (Reflect.ownKeys(fields).length !== (projected === true ? 5 : 4) || !nativeWellFormed(row) || !row ||
+      const continuation: unknown = fields.continuation?.value;
+      if (continuation === true && (cell !== "narration" || start !== 0 || !end || copied.at(-1)?.cell !== "narration")) return null;
+      if (Reflect.ownKeys(fields).length !== 4 + Number(projected === true) + Number(continuation === true) || !nativeWellFormed(row) || !row ||
         (cell !== "narration" && cell !== "visual" && cell !== "name") || !wholeNumber(start) || !wholeNumber(end) || end < start
         || (projected === true && cell === "name")) return null;
-      copied.push(projected === true ? { row, cell, start, end, projected } : { row, cell, start, end });
+      copied.push({ row, cell, start, end, ...(projected === true && { projected }), ...(continuation === true && { continuation }) });
     }
     return copied;
   } catch { return null; }
@@ -1037,7 +1048,7 @@ interface ReplaceCell {
   readonly cueSource: readonly Run[] | null;
 }
 
-function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeReplaceAllRange[], replacement: string) {
+function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeReplaceAllRange[], textToInsert: string) {
   const plans = new Map<Y.Text, ReplacePiece[]>(), segments: ParsedTextSegments = new Map(), separators: NativeSeparatorEdits = new Map();
   const edges: (() => void)[] = [];
   const names = new Set<Y.Text>();
@@ -1047,7 +1058,8 @@ function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeRepl
     const list = plans.get(text);
     if (list) list.push(piece); else plans.set(text, [piece]);
   }
-  for (const { row, cell, start, end, projected } of ranges) {
+  for (const { row, cell, start, end, projected, continuation } of ranges) {
+    const replacement = continuation ? "" : textToInsert;
     if (projected) {
       const source = script.reader.row(row);
       if (!source) return "missing";
@@ -1120,8 +1132,9 @@ function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeRepl
     }
     if (names.has(text)) {
       let name = text.toString();
-      for (const { from, until } of pieces) name = name.slice(0, from) + replacement + name.slice(until);
-      if (!name.trim() || /[\r\n]/.test(name) || [...name].length > 200) return "text";
+      for (const { from, until } of pieces) name = name.slice(0, from) + textToInsert + name.slice(until);
+      if ([...name].length > SCENE_NAME_MAX) return FLOW_REFUSALS.sceneName;
+      if (!name.trim() || /[\r\n]/.test(name)) return "text";
     }
   }
   const writes = nativeSeparatorWrites(separators);
@@ -1157,12 +1170,15 @@ export function replaceAllNativeText(script: NativeEditingScript, ranges: readon
     const plan = planReplaceAll(script, ranges, replacement);
     if (typeof plan === "string") return refuseReplaceAll(plan);
     let changed = plan.separators.length > 0;
+    const keepCues = "strandCells" in script
+      ? script.keepCueItems(ranges.filter(range => range.cell === "narration").map(range => range.row)) : undefined;
     for (const [text, pieces] of plan.plans) for (const { from, until, runs, left } of pieces) {
       const end = writeNativeRuns(script.doc, text, from, runs, left);
       if (until > from) text.delete(end, until - from);
       changed ||= end > from || until > from;
     }
     for (const write of plan.separators) write();
+    keepCues?.();
     if (changed && stamp) for (const row of new Set(ranges.filter(range => range.projected).map(range => range.row))) writeNativeEditStamp(script, row, stamp);
     return changed ? WRITTEN : UNCHANGED;
   }, refuseReplaceAll, ({ ranges, validText }) => !!ranges?.length && validText && !!replacement, true);

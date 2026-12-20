@@ -101,7 +101,7 @@
       ],
       "undo": "applied",
       "restored": true,
-      "restamped": true,
+      "restamped": false,
       "changedBetween": {
         "doc": [],
         "rowFields": [

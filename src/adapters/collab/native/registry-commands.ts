@@ -1,7 +1,8 @@
 import * as Y from "yjs";
 import { BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_PROPS_MAX, BROLL_PROP_NAME_MAX, BROLL_TEXT_MAX, brollStatusId, newBrollShot, normalizeBrollProps } from "../../../core/document/broll.ts";
 import type { BrollProp } from "../../../core/document/broll.ts";
-import { isRuledTagCategory, isTagId, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagStatusId, tagStatusRank } from "../../../core/document/tags.ts";
+import { isRuledTagCategory, isTagId, isTagPlaceName, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagPlaceName, tagStatusId, tagStatusRank } from "../../../core/document/tags.ts";
+import { isPlaceCategory } from "../../../core/production/places.ts";
 import { PATH_MAX, cappedLongText, cappedName, cappedText, plainText } from "../../../core/document/text-policy.ts";
 import type { DocumentShape, DocumentShot, DocumentTag } from "../../../core/document/validated.ts";
 import { mergedTagNotes, PERSON_NAME_MAX } from "../../../core/production/records.ts";
@@ -18,15 +19,17 @@ import { nativeRegistryProduction, nativeShotLinePlan, nativeTagNamesInRows } fr
 import { withNativeCommand } from "./script.ts";
 import type { NativeEditingScript } from "./script.ts";
 import { prepareNativeShotProps } from "./shot-prop-commands.ts";
-import { planNativeTagOccurrenceText, planNativeTagRenameText } from "./tag-rename-text.ts";
+import { countNativeTagPlaces, planNativeTagOccurrenceText, planNativeTagPlace, planNativeTagRenameText } from "./tag-rename-text.ts";
+import type { NativeTagPlace } from "./tag-rename-text.ts";
 import { planNativeUntagText } from "./untag-text.ts";
-import { prepareNativeRuns } from "./inline.ts";
+import { prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import type { TagPlaceRef } from "../../../application/commands/registry-editor.ts";
 import type { TagRenameOccurrence } from "../../../application/commands/tag-rewrites.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, newNativeShotProps } from "./shot-props.ts";
 import { encodeNativeEditStamp, nativeWriteAvailability, writeNativeEditStamp } from "./text-commands.ts";
 import type { NativeEditStamp } from "./text-commands.ts";
 import { decodeNativeValue, encodeNativeValue, mintNativeId, mintNativeTagId, nativeClock, nativeFieldKey, recordBag, sameNativeValue } from "./values.ts";
-import { NATIVE_TAG_FIELDS, nativeTagAlternativesKey, nativeTagCounter, nativeTagCounterKey, nativeTagFields, storedNativeTagAlternatives } from "./tag-fields.ts";
+import { NATIVE_TAG_COPIED, NATIVE_TAG_FIELDS, nativeTagAlternativesKey, nativeTagCounter, nativeTagCounterKey, nativeTagFields, storedNativeTagAlternatives } from "./tag-fields.ts";
 
 type Collection = "people" | "tags" | "shots";
 type Fields = Readonly<Record<string, unknown>>;
@@ -60,6 +63,9 @@ export type NativeRegistryChange =
   | { readonly kind: "occurrence"; readonly cat: string; readonly name: string; readonly occurrence: TagRenameOccurrence }
   | { readonly kind: "updateTags"; readonly tags: readonly { readonly cat: string; readonly name: string }[]; readonly fields: Fields;
       readonly ownerName?: string; readonly cycle?: true }
+  | { readonly kind: "updatePlaces"; readonly places: readonly TagPlaceRef[]; readonly tags: readonly { readonly cat: string; readonly name: string }[];
+      readonly fields: Fields; readonly ownerName?: string; readonly cycle?: true }
+  | { readonly kind: "untagPlace"; readonly place: TagPlaceRef; readonly attribution?: NativeEditStamp }
   | { readonly kind: "cycleTagStatus"; readonly ids: readonly string[] }
   | { readonly kind: "remove" | "restore"; readonly collection: Collection; readonly ids: readonly string[] }
   | { readonly kind: "untag"; readonly tags: readonly { readonly cat: string; readonly name: string }[]; readonly ids: readonly string[];
@@ -149,6 +155,12 @@ export function writeAtomicNativeTagEntry(script: NativeEditingScript, write: ()
   for (let clock = start; clock < end; clock++) clocks.add(clock);
 }
 
+// why: one place's own item has no use without its words, so Undo takes both; any other new entry stays for peers
+export function writeNativeTagRecord(script: NativeEditingScript, name: string, write: () => RecordMap | undefined): void {
+  if (isTagPlaceName(name)) write();
+  else writeAtomicNativeTagEntry(script, write);
+}
+
 function planFields(writes: Write[], map: RecordMap, fields: Fields): boolean {
   for (const [field, value] of Object.entries(fields)) {
     const key = nativeFieldKey(field), prior = decodeNativeValue(map.get(key));
@@ -231,13 +243,16 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
     });
     const joins = new Map([...candidates].filter(([, { from, to }]) =>
       nativeStoredOffset(view, to) - nativeStoredOffset(view, from) === to - from));
-    if (!joins.size && !lines.some(({ marker }) => !marker.key || claims.get(marker.id)?.state === "unnamed")) return RECORD_UNCHANGED;
+    const solo = "strandCells" in script && script.standalone;
+    if (!solo && !joins.size && !lines.some(({ marker }) => !marker.key || claims.get(marker.id)?.state === "unnamed")) return RECORD_UNCHANGED;
     const found = brollInCell(inlineBrollNames(view.runs, joins)), rows = script.reader.rows();
     const { readers, plainTextOf } = nativeRegistryProduction(rows);
     const row = rows.find(row => row.id === beat), order = slots(root, true);
     if (!order) return refuseRecord("stored");
     let rank = order.at(-1)?.rank ?? null;
     const writes: Write[] = [], splices: Write[] = [];
+    const anchors = solo
+      ? planBrollAnchorsInState(script.reader.document(), readers, { id: () => "", docId: () => "" }) : null;
     const writer = mintNativeId(script.doc, "");
     for (const [ordinal, { line, marker }] of lines.entries()) {
       const shot = found[ordinal], source = view.text.slice(line.start, line.end);
@@ -245,8 +260,22 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
       const breakRange = join && visualRange(script, beat, nativeStoredOffset(view, join.from),
         nativeStoredOffset(view, join.blankEnd > join.from + 1 ? join.after : join.to));
       if (join && !breakRange) return refuseRecord("anchor");
+      const existing = anchors?.[brollLineKey(beat, ordinal)];
       if (marker.key) {
-        if (claims.get(marker.id)?.state === "unnamed" && shot?.name) {
+        if (existing && existing !== marker.id) {
+          const first = nativeStoredOffset(view, marker.key.pos);
+          const range = visualRange(script, beat, first, first + 1);
+          if (!range) return refuseRecord("anchor");
+          const { text, base } = range;
+          const replacement = prepareNativeRuns([{ atom: "broll", id: existing, text: marker.key.text, marks: marker.key.marks }]);
+          if (!replacement) return refuseRecord("stored");
+          splices.push(() => {
+            text.delete(base + first, 1);
+            writeNativeRuns(script.doc, text, base + first, replacement, null);
+          });
+          continue;
+        }
+        if ((claims.get(marker.id)?.state === "unnamed" || solo && root.has(marker.id)) && shot?.name) {
           const record = target(root, marker.id);
           if (!(record instanceof Y.Map)) return record;
           if (!planFields(writes, record, { name: shot.name, desc: shot.desc })) return refuseRecord("stored");
@@ -271,12 +300,15 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
         if (!point) continue;
         markerSource = `${point.client.toString(36)}-${point.clock.toString(36)}`;
       }
-      const id = `bs-visual-${markerSource}-${writer}-${ordinal.toString(36)}`;
-      if (root.has(id)) return refuseRecord("taken");
-      rank = nativeRankBetween(rank, null);
-      appendShot(writes, root, id, { ...defaults("shots"), origin: "script", name: shot?.name ?? "", desc: shot?.desc ?? "",
-        audioRef: brollSeedRef(row, plainTextOf), location: brollSeedLocation(row, readers) }, rank);
-      writes.push(() => { root.get(id)?.set(NATIVE_BROLL_SOURCE, markerSource); });
+      const id = existing || (solo ? "bs" + mintNativeTagId(script.doc, ordinal).slice(2).replace("-", "")
+        : `bs-visual-${markerSource}-${writer}-${ordinal.toString(36)}`);
+      if (!existing && root.has(id)) return refuseRecord("taken");
+      if (!existing) {
+        rank = nativeRankBetween(rank, null);
+        appendShot(writes, root, id, { ...defaults("shots"), origin: "script", name: shot?.name ?? "", desc: shot?.desc ?? "",
+          audioRef: brollSeedRef(row, plainTextOf), location: brollSeedLocation(row, readers) }, rank);
+        writes.push(() => { root.get(id)?.set(NATIVE_BROLL_SOURCE, markerSource); });
+      }
       splices.push(() => {
         if (join && breakRange) deleteNativeBrollBreak(breakRange.text, items, view, join, breakRange.base);
         const gap = match[0] === match[0].trimEnd();
@@ -326,9 +358,9 @@ function appendTag(script: NativeEditingScript, writes: Write[], id: string, fie
   writes.push(() => { script.roots.tagKeys.set(id, registryKey(String(fields.cat), fields.name)); });
 }
 
-function tagAppender(script: NativeEditingScript, writes: Write[], last: string | null): (fields: Fields) => string | Refused {
+function tagAppender(script: NativeEditingScript, writes: Write[], last: string | null, first = 0): (fields: Fields) => string | Refused {
   const root = script.roots.tags;
-  let rank = last, offset = 0;
+  let rank = last, offset = first;
   return fields => {
     const id = mintNativeTagId(script.doc, offset++);
     if (root.has(id)) return refuseRecord("taken");
@@ -426,7 +458,7 @@ export function planNativePastedProduction(script: NativeEditingScript, input: N
     if (!nativeRecordId(id) || owners.has(id) || existing.people.some(item => item.id === id) || !fields.name ||
       !allowed(script, "people", fields, document, true) ||
       document.people.some(item => normalizeTagName(item.name) === normalizeTagName(fields.name))) return null;
-    const fresh = personPrefix + "-" + owners.size.toString(36);
+    const fresh = "strandCells" in script && script.standalone ? id : personPrefix + "-" + owners.size.toString(36);
     if (roots.people.has(fresh)) return null;
     owners.set(id, fresh);
     rank = nativeRankBetween(rank, null);
@@ -446,7 +478,8 @@ export function planNativePastedProduction(script: NativeEditingScript, input: N
     rank = nativeRankBetween(rank, null);
     const entries: Write[] = [];
     appendTag(script, entries, fresh, { ...defaults("tags"), cat, name }, rank);
-    writes.push(() => writeAtomicNativeTagEntry(script, () => { runWrites(entries); return roots.tags.get(fresh); }));
+    if ("strandCells" in script && script.standalone) writes.push(...entries);
+    else writes.push(() => writeNativeTagRecord(script, name, () => { runWrites(entries); return roots.tags.get(fresh); }));
     planCreatedTagFields(writes, roots.tags, fresh, fields);
     document.productionTags.push(tag);
   }
@@ -478,7 +511,7 @@ export function planNativePastedProduction(script: NativeEditingScript, input: N
       !scriptShotName(fields.name) || !allowed(script, "shots", checked, document, true) ||
       !sameNativeValue(props, normalized) || normalized.some(prop => prop.id && !propIds.has(prop.id))) return null;
     if (roots.shots.has(id) && !(target(roots.shots, id, true) instanceof Y.Map)) return null;
-    const fresh = prefix + "-" + shots.size.toString(36);
+    const fresh = "strandCells" in script && script.standalone && !roots.shots.has(id) ? id : prefix + "-" + shots.size.toString(36);
     if (roots.shots.has(fresh)) return null;
     shots.set(id, fresh);
     rank = nativeRankBetween(rank, null);
@@ -533,12 +566,13 @@ function checkRename(script: NativeEditingScript, collection: Collection, map: R
 
 function occurrenceOf(value: unknown): TagRenameOccurrence | null {
   if (!recordBag(value)) return null;
-  const { rowId, field, ordinal, before, edited, original } = value;
+  const { rowId, field, ordinal, before, edited, original, offset } = value;
+  if (offset !== undefined && (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)) return null;
   if (original !== undefined && typeof original !== "string") return null;
   if (!nativeRecordId(rowId) || field !== "visualText" && field !== "audioText" || typeof ordinal !== "number" ||
     !Number.isSafeInteger(ordinal) || ordinal < 0) return null;
   if (!Array.isArray(before) || !Array.isArray(edited) || !prepareNativeRuns(before) || !prepareNativeRuns(edited)) return null;
-  return { rowId, field, ordinal, before, edited, ...(original !== undefined && { original }) };
+  return { rowId, field, ordinal, before, edited, ...(offset !== undefined && { offset }), ...(original !== undefined && { original }) };
 }
 
 function planRuledRename(script: NativeEditingScript, id: string, fields: Fields, document: DocumentShape, writes: Write[], entries: Write[],
@@ -731,7 +765,92 @@ function updateTags(script: NativeEditingScript, tags: unknown, fields: unknown,
   return planWrites(writes);
 }
 
-export function planNativeProductionTag(script: NativeEditingScript, cat: string, name: string): (() => RecordMap | undefined) | Refused | null {
+function tagPlaceOf(value: unknown): NativeTagPlace | null {
+  if (!recordBag(value)) return null;
+  const { cat, name, rowId, field, ordinal } = value;
+  if (!tagCategoryId(cat) || isRuledTagCategory(cat) || !trimmed(name, 80) || !nativeRecordId(rowId) ||
+      field !== "visualText" && field !== "audioText" || typeof ordinal !== "number" || !Number.isSafeInteger(ordinal) || ordinal < 0) return null;
+  return { cat: String(cat), name, rowId, visual: field === "visualText", ordinal };
+}
+
+function updatePlaces(script: NativeEditingScript, change: Fields, entries: Write[]): RegistryPlan {
+  const { places, tags, fields, ownerName, cycle } = change;
+  if (!Array.isArray(places) || !Array.isArray(tags) || !recordBag(fields) || Object.hasOwn(fields, "name") ||
+      cycle !== undefined && cycle !== true || cycle && Object.hasOwn(fields, "status")) return refuseRecord("value");
+  const document = script.reader.document(), seen = new Set<string>(), groups = new Map<string, NativeTagPlace[]>();
+  if (!allowed(script, "tags", fields, document, false)) return refuseRecord("value");
+  for (const value of places as unknown[]) {
+    const place = tagPlaceOf(value);
+    if (!place) return refuseRecord("value");
+    const key = registryKey(place.cat, place.name), at = JSON.stringify([key, place.rowId, place.visual, place.ordinal]);
+    if (seen.has(at)) return refuseRecord("value");
+    seen.add(at);
+    groups.set(key, [...groups.get(key) ?? [], place]);
+  }
+  const whole: unknown[] = [...tags as unknown[]], writes: Write[] = [], names = new Set<string>();
+  const splits: { readonly place: NativeTagPlace; readonly name: string; readonly rekey: readonly Write[] }[] = [];
+  for (const group of groups.values()) {
+    const planned = [];
+    for (const place of group) {
+      const plan = planNativeTagPlace(script, place, name => names.has(registryKey(place.cat, name)) || !!namedTag(document, place.cat, name));
+      if (typeof plan === "string") return refuseRecord(plan);
+      names.add(registryKey(place.cat, plan.name));
+      planned.push({ place, ...plan });
+    }
+    const { cat, name } = group[0] as NativeTagPlace;
+    // why: when every place changes, the item keeps its record, so a note another person is writing on it is not lost
+    if (group.length === countNativeTagPlaces(script, cat, name)) whole.push({ cat, name });
+    else splits.push(...planned);
+  }
+  if (!splits.length) return updateTags(script, whole, fields, ownerName, cycle, entries);
+  if (ownerName !== undefined && splits.length + whole.length > 1) return refuseRecord("value");
+  const owned = ownerName === undefined ? fields : ownerFields(script, writes, fields, ownerName, document);
+  if ("kind" in owned) return owned as Refused;
+  const rest = updateTags(script, whole, fields, undefined, cycle, entries);
+  if (!("writes" in rest) && rest.kind === "refused") return rest;
+  const order = slots(script.roots.tags, true);
+  if (!order) return refuseRecord("stored");
+  const add = tagAppender(script, writes, order.at(-1)?.rank ?? null, entries.length);
+  for (const { place: { cat, name, rowId, visual }, name: next, rekey } of splits) {
+    const source = namedTag(document, cat, name);
+    const copied: Fields = { ...NATIVE_TAG_FIELDS, ...Object.fromEntries(nativeTagFields.map(key => [key, source?.[key] ?? NATIVE_TAG_FIELDS[key]])) };
+    const requested: Fields = cycle ? { ...owned, status: nextTagStatus(copied.status) } : owned;
+    const changed = nativeTagFields.filter(key => Object.hasOwn(requested, key) && !sameNativeValue(copied[key], requested[key]));
+    if (!changed.length) continue;
+    const id = add({ ...copied, ...requested, cat, name: next });
+    if (typeof id !== "string") return id;
+    writes.push(() => {
+      const record = script.roots.tags.get(id);
+      record?.set(NATIVE_TAG_COPIED, true);
+      for (const key of changed) record?.set(nativeTagCounterKey(key), 1);
+    }, ...rekey);
+    if ("strandCells" in script) script.preserveTagSource?.(rowId, visual);
+  }
+  return planWrites([...writes, ..."writes" in rest ? rest.writes : []]);
+}
+
+function untagPlace(script: NativeEditingScript, value: unknown, attribution: unknown): RegistryPlan {
+  const place = tagPlaceOf(value), encoded = attribution === undefined ? undefined : encodeNativeEditStamp(attribution as NativeEditStamp);
+  if (!place || encoded === null) return refuseRecord("value");
+  const plan = planNativeTagPlace(script, place, () => false);
+  if (typeof plan === "string") return refuseRecord(plan);
+  const writes: Write[] = [...plan.clear];
+  if (encoded) writes.push(() => writeNativeEditStamp(script, place.rowId, encoded));
+  if ("strandCells" in script) {
+    script.preserveTagSource?.(place.rowId, place.visual);
+    if (script.syncVisualOwners) writes.push(() => script.syncVisualOwners?.([place.rowId]));
+  }
+  return planWrites(writes);
+}
+
+// why: an effect is done once per beat, so a new mention of one already under way starts as its own, still needed
+export function nativePlaceTagName(script: NativeEditingScript, cat: string, name: string): string {
+  const prior = isPlaceCategory(cat) ? namedTag(script.reader.document(), cat, name) : null;
+  if (!prior || (prior.status ?? "needed") === "needed" || !countNativeTagPlaces(script, cat, name)) return name;
+  return tagPlaceName(cat, prior.name, mintNativeId(script.doc, "t"));
+}
+
+export function planNativeProductionTag(script: NativeEditingScript, cat: string, name: string, like = name): (() => RecordMap | undefined) | Refused | null {
   if (!tagCategoryId(cat) || !trimmed(name, 80)) return refuseRecord("value");
   const prior = namedTag(script.reader.document(), cat, name);
   const existing = prior?.id ? script.roots.tags.get(prior.id) : undefined;
@@ -739,9 +858,10 @@ export function planNativeProductionTag(script: NativeEditingScript, cat: string
     if (!(existing instanceof Y.Map)) return refuseRecord("stored");
     if (existing.get("removed") !== true) return null;
   }
-  const writes: Write[] = [];
+  const writes: Write[] = [], source = like === name ? null : namedTag(script.reader.document(), cat, like);
   const id = planNew(script, writes, "tags", { ...defaults("tags"), cat, name });
   if (typeof id !== "string") return id;
+  if (source) planCreatedTagFields(writes, script.roots.tags, id, { owner: source.owner ?? "", notes: source.notes ?? "", ...(source.path ? { path: source.path } : {}) });
   return () => { runWrites(writes); return script.roots.tags.get(id); };
 }
 
@@ -778,7 +898,9 @@ function untag(script: NativeEditingScript, tags: unknown, ids: unknown, attribu
   if (!("writes" in removal)) return removal;
   const text = planNativeUntagText(script, items);
   const stamps = encoded ? text.rows.map(row => () => writeNativeEditStamp(script, row, encoded)) : [];
-  return planWrites([...removal.writes, ...text.writes, ...stamps]);
+  const writes = [...removal.writes, ...text.writes, ...stamps];
+  if (text.rows.length && "strandCells" in script && script.syncVisualOwners) writes.push(() => script.syncVisualOwners?.(text.rows));
+  return planWrites(writes);
 }
 
 function move(root: Root, id: string, before: string | null, canonical?: (id: string) => string): RegistryPlan {
@@ -956,6 +1078,8 @@ function applyChange(script: NativeEditingScript, change: Fields, entries: Write
     return names ? gear(script, names, entries) : refuseRecord("value");
   }
   if (kind === "updateTags") return updateTags(script, change.tags, fields, ownerName, change.cycle, entries);
+  if (kind === "updatePlaces") return updatePlaces(script, change, entries);
+  if (kind === "untagPlace") return untagPlace(script, change.place, change.attribution);
   if (kind === "untag") return untag(script, change.tags, change.ids, change.attribution);
   if (kind === "occurrence") {
     const occurrence = occurrenceOf(change.occurrence), { cat, name } = change;
@@ -988,7 +1112,7 @@ export function changeNativeRegistry(script: NativeEditingScript, change: Native
   return withNativeCommand(script, () => {
     const input = copyArgument(() => copyRegistryChange(change))?.value;
     const size = script.sizeRefusal?.(recordBag(input) && input.kind !== "remove" && input.kind !== "restore" && input.kind !== "removeProp"
-      && input.kind !== "untag");
+      && input.kind !== "untag" && input.kind !== "untagPlace");
     if (size) return refuseRecord(size);
     if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
     if (!recordBag(input)) return refuseRecord("value");

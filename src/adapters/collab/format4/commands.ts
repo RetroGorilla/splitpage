@@ -179,7 +179,7 @@ function validIds(s: Format4Session, ids: readonly string[]) {
     new Set(ids).size === ids.length
   );
 }
-export function splitBeat(s: Format4Session, id: string, at: number, next: string, para = false, until = at) {
+export function splitBeat(s: Format4Session, id: string, at: number, next: string, para = false, until = at, status?: string) {
   const slot = s.order.winner.get(beatKey(id));
   let spans = s.spans.get(id);
   if (
@@ -204,6 +204,7 @@ export function splitBeat(s: Format4Session, id: string, at: number, next: strin
     if (missing) last.text.insertEmbed(0, { b: id }, {});
     if (until > at) range(spans, at, until - at, (text, start, length) => text.delete(start, length));
     if (!roll) partition(spans, id, [{ offset: at, id: next }]);
+    if (status) set(s, beatKey(next), "status", status);
     if (para) set(s, beatKey(next), "paraStart", true);
     rescue(s, id);
     rescue(s, next);
@@ -263,6 +264,11 @@ export function assignVisual(
     for (const key of [id, ...ids]) rescue(s, key);
   });
 }
+function sharedGlueMarks(a: readonly StrandSpan[], b: readonly StrandSpan[]): NativeDeltaItem["attributes"] {
+  const before = delta(a).at(-1)?.attributes ?? {}, after = delta(b)[0]?.attributes ?? {};
+  return Object.fromEntries(Object.entries(before).filter(([key, value]) =>
+    value === true && after[key] === true && (key === "dir" || key.startsWith("c:") || key.startsWith("l:"))));
+}
 export function joinBeats(s: Format4Session, upper: string, lower: string, glue = "") {
   const rows = [...s.order.ids()].filter((id) => visible(s, id)),
     i = rows.indexOf(beatKey(upper));
@@ -293,7 +299,7 @@ export function joinBeats(s: Format4Session, upper: string, lower: string, glue 
     edge = p.end;
     return match;
   });
-  const guard: CopyGuard = { undo: [], redo: [] };
+  const glueMarks = sharedGlueMarks(a, b), guard: CopyGuard = { undo: [], redo: [] };
   if (!adjacent) for (const p of b) if (p.end > p.start) guard.redo.push(sliceGuard(p.text, p.start, p.end));
   if (w.length) guard.redo.push(sliceGuard(w, 0, w.length));
   return structure(
@@ -302,14 +308,14 @@ export function joinBeats(s: Format4Session, upper: string, lower: string, glue 
       if (missing) last.text.insertEmbed(0, { b: upper }, {});
       if (adjacent) {
         for (const p of b.slice().reverse()) p.text.delete(p.marker, 1);
-        put(last.text, last.end, glue);
+        put(last.text, last.end, glue, glueMarks);
       } else {
         let end = last.end;
         range(b, 0, size(b), (t, start, n) => {
           if (t === last.text && start < last.end) end -= n;
           t.delete(start, n);
         });
-        put(last.text, end, glue);
+        put(last.text, end, glue, glueMarks);
         const start = end + glue.length;
         copy(last.text, start, delta(b));
         if (size(b)) guard.undo.push(sliceGuard(last.text, start, start + size(b)));
@@ -416,7 +422,10 @@ export function renameHeading(s: Format4Session, id: string, name: string) {
     put(heading, 0, name);
   });
 }
-export function removeHeading(s: Format4Session, id: string) {
+export function removeHeading(s: Format4Session, id: string, firstBeat?: string) {
   if (!s.roots.headings.has(id) || !visible(s, headingKey(id))) return false;
-  return structure(s, () => set(s, headingKey(id), "removed", true));
+  return structure(s, () => {
+    if (firstBeat) set(s, beatKey(firstBeat), "paraStart", true);
+    set(s, headingKey(id), "removed", true);
+  });
 }

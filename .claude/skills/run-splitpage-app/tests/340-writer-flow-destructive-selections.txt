@@ -109,5 +109,5 @@ key Delete
 expect F.state().rows.length === 1 && words() === ''
 expect F.state().comments.length === 0
 type Ready
-expect words() === 'Ready'
+wait words() === 'Ready'
 expect W.check().length === 0

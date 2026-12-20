@@ -133,7 +133,8 @@ wait window.__writerFlowTest.on() && wbeat(window,tempBeat)
 eval wdoc.focus();getSelection().collapse(...pt(wbeat(window,'r1'),3));window.beforeTopJump=writerSelection();true
 click .shared-avatar-jump
 expect document.activeElement===wdoc && writerSelection().every((point,index)=>point===beforeTopJump[index]) && wbeat(window,tempBeat).getAnimations().some(a=>a.id==='presence-jump')
-eval document.getAnimations().forEach(a=>a.cancel());document.querySelector('#rows [data-action="delete-row"][data-id="'+tempBeat+'"]').click();top0().click();window.afterDelete=JSON.stringify([!!wbeat(window,tempBeat),top0().disabled,top0().title,top0().getAttribute('aria-label'),document.getAnimations().some(a=>a.id==='presence-jump')]);true
+eval window.beatMenu=(at,action)=>{const row=typeof at==='number'?document.querySelectorAll('#rows .row')[at]:document.querySelector('#rows .row[data-id="'+at+'"]');if(!row)return null;if(row.querySelector('.row-menu').hidden)row.querySelector('.row-more').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));return row.querySelector('.row-menu [data-action="'+action+'"]')};true
+eval document.getAnimations().forEach(a=>a.cancel());beatMenu(tempBeat,'delete-row').click();top0().click();window.afterDelete=JSON.stringify([!!wbeat(window,tempBeat),top0().disabled,top0().title,top0().getAttribute('aria-label'),document.getAnimations().some(a=>a.id==='presence-jump')]);true
 expect afterDelete===JSON.stringify([false,true,'Peer Editor '+String.fromCharCode(183)+' No beat selected','Peer Editor '+String.fromCharCode(183)+' No beat selected',false])
 expect document.activeElement===wdoc && writerSelection().every((point,index)=>point===beforeTopJump[index])
 wait !top0().disabled && !Q(P,tempBeat,'audioText')
@@ -177,8 +178,8 @@ eval pplace(Q(P,'r2','audioText'),1,6)
 wait near(Q(window,'r2','audioText'),6) && spans().length===1
 expect spans()[0].style.getPropertyValue('--presence-caret-color')==='#EF958E'
 expect savedHighlight.endsWith('First beat')
-jsclick #rows [data-action="delete-row"][data-id="r2"]
-jsclick #rows [data-action="delete-row"][data-id="r2"]
+eval beatMenu('r2','delete-row').click();true
+eval beatMenu('r2','delete-row').click();true
 wait !Q(window,'r2','audioText') && !Q(P,'r2','audioText')
 wait dot(rd(P.document.activeElement.dataset.id))
 eval new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))
@@ -190,8 +191,8 @@ expect document.querySelector('[data-here-now] button')?.textContent.includes('R
 click [data-sharing="close"]
 eval pclick(Q(P,'r3','audioText'),3,3)
 wait near(Q(window,'r3','audioText'),3) && spans().length===0
-jsclick #rows [data-action="delete-row"][data-id="r3"]
-jsclick #rows [data-action="delete-row"][data-id="r3"]
+eval beatMenu('r3','delete-row').click();true
+eval beatMenu('r3','delete-row').click();true
 wait !Q(window,'r3','audioText') && !Q(P,'r3','audioText')
 wait dot(rd('r1'))
 eval new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))

@@ -28,9 +28,9 @@ test("All post lists only VFX and sound, grouped by category, with the movable p
   const h = sheetFixture();
   const { set, byId } = views(h);
   byId("all").render(h.list, h.ctx);
-  assert.deepEqual(rowKeys(h.list), ["vfx explosion", "vfx title card", "sound boom"]);
+  assert.deepEqual(rowKeys(h.list), ["vfx explosion", "sound boom", "vfx title card"]);
   assert.deepEqual([...h.list.querySelectorAll("tr.sgrp")].map(row => row.textContent),
-    ["VFX & graphics (2 · 2 remaining)", "Music & SFX (1 · 1 remaining)"]);
+    ["VFX & graphics (1 · 1 remaining)", "Music & SFX (1 · 1 remaining)", "Not in the script (1 · 1 remaining)"]);
   const heads = [...h.list.querySelectorAll<HTMLElement>("th[data-col-tbl]")];
   assert.deepEqual(heads.map(th => [th.dataset["colTbl"], th.dataset["colId"], th.firstChild?.textContent]),
     POST_SHEET_COLUMNS.map(def => ["post", def.id, def.label]));
@@ -43,7 +43,7 @@ test("the VFX, sound and assets views filter their rows", () => {
   const { set, byId } = views(h);
   byId("vfx").render(h.list, h.ctx);
   assert.deepEqual(rowKeys(h.list), ["vfx explosion", "vfx title card"]);
-  assert.equal(h.list.querySelectorAll("tr.sgrp").length, 0);
+  assert.deepEqual([...h.list.querySelectorAll("tr.sgrp")].map(row => row.textContent), ["Not in the script (1 · 1 remaining)"]);
   byId("sound").render(h.list, h.ctx);
   assert.deepEqual(rowKeys(h.list), ["sound boom"]);
   byId("assets").render(h.list, h.ctx);
@@ -68,6 +68,71 @@ test("path cells open links in the browser and local paths in the file manager w
   assert.equal(h.list.querySelector('[data-path-cell="vfx title card"]')?.textContent, "No file linked");
   click(h.list.querySelector('tr.srow[data-key="vfx title card"] td'));
   assert.deepEqual(h.shell.opened, ["vfx title card"]);
+  set.dispose();
+});
+
+test("the inspector shows the item's beat with its Visual and Audio text", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  const all = byId("all");
+  all.render(h.list, h.ctx);
+  const column = (kind: string) => h.inspectorHost.querySelector('[data-beat-col="' + kind + '"] .beat-col-text');
+  all.inspectItem?.(h.inspectorHost, "vfx explosion");
+  assert.equal(h.inspectorHost.querySelector(".beat-head")?.textContent, "Beat A.3");
+  assert.equal(column("visual")?.textContent, "Explosion Drone");
+  assert.equal(column("audio")?.textContent, "Three");
+  assert.equal(h.inspectorHost.querySelectorAll(".tag-sample").length, 2);
+  assert.equal(h.inspectorHost.querySelector(".tag-anchor"), null);
+  all.inspectItem?.(h.inspectorHost, "vfx title card");
+  assert.equal(h.inspectorHost.querySelector(".beat-preview"), null);
+  set.dispose();
+});
+
+test("a VFX item in several beats is one row per beat, showing the words tagged there, and each row writes to its own place", () => {
+  const h = sheetFixture();
+  const doc = { ...h.doc, rows: h.doc.rows.map(row => row.id === "r1" ? { ...row, visualText: h.tagged("vfx", "Explosion", "a big explosion") } : row) };
+  const set = createPostSheetViews({ ...h.ports, document: { ...h.ports.document, current: () => doc } });
+  const vfx = set.views[1];
+  assert.ok(vfx);
+  vfx.render(h.list, h.ctx);
+  const cells = (col: string) => [...h.list.querySelectorAll('td[data-col="' + col + '"]')].map(cell => cell.textContent);
+  assert.deepEqual([cells("element"), cells("beats")], [["a big explosion", "Explosion", "Title card"], ["A.1", "A.3", "Not in script"]]);
+  const [first = "", second = "", third = ""] = rowKeys(h.list);
+  assert.equal(new Set([first, second, third]).size, 3);
+  click(h.list.querySelectorAll("[data-status-key]")[1]);
+  assert.deepEqual(h.calls.at(-1), ["status", second, null]);
+  vfx.inspectItem?.(h.inspectorHost, first);
+  assert.equal(h.inspectorHost.querySelector(".beat-head")?.textContent, "Beat A.1");
+  assert.equal(h.inspectorHost.querySelector(".insp-title")?.textContent, "a big explosion");
+  assert.equal(h.inspectorHost.querySelector('[data-act="rename"]'), null);
+  vfx.inspectItem?.(h.inspectorHost, third);
+  assert.ok(h.inspectorHost.querySelector('[data-act="rename"]'));
+  h.shell.scope = beatScope("Beat A.3", "r3");
+  vfx.render(h.list, h.ctx);
+  assert.deepEqual(rowKeys(h.list), [second]);
+  set.dispose();
+});
+
+test("a sound cue in several beats steps through them, and a beat filter picks the beat shown", () => {
+  const h = sheetFixture();
+  const doc = { ...h.doc, rows: h.doc.rows.map(row => ["r1", "r4"].includes(row.id) ? { ...row, visualText: h.cue("SFX: Boom") } : row) };
+  const set = createPostSheetViews({ ...h.ports, document: { ...h.ports.document, current: () => doc } });
+  const all = set.views[0];
+  assert.ok(all);
+  const head = () => h.inspectorHost.querySelector(".beat-head")?.textContent;
+  const audio = () => h.inspectorHost.querySelector('[data-beat-col="audio"] .beat-col-text')?.textContent;
+  all.render(h.list, h.ctx);
+  all.inspectItem?.(h.inspectorHost, "sound boom");
+  assert.deepEqual([head(), audio()], ["Beat A.1‹1 of 2›", "One"]);
+  click(h.inspectorHost.querySelector('[data-act="beat-next"]'));
+  assert.deepEqual([head(), audio()], ["Beat A.4‹2 of 2›", "Four"]);
+  all.refreshInspector?.(h.inspectorHost, "sound boom");
+  assert.equal(audio(), "Four");
+  click(h.inspectorHost.querySelector('[data-act="beat-next"]'));
+  assert.equal(audio(), "One");
+  h.shell.scope = beatScope("Beat A.4", "r4");
+  all.refreshInspector?.(h.inspectorHost, "sound boom");
+  assert.deepEqual([head(), audio()], ["Beat A.4", "Four"]);
   set.dispose();
 });
 

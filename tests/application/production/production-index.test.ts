@@ -88,13 +88,16 @@ test("the held index is sealed with the given seal", () => {
   assert.ok(Object.isFrozen(core));
 });
 
-test("a different document object is derived afresh, and resetDerived zeroes the count", () => {
+test("a new document object that reads the same keeps the index, one that reads differently is derived afresh, and resetDerived zeroes the count", () => {
   const m = fakeMigration();
   const doc = documentWith(m, [], [{ cat: "prop", name: "Hat" }]);
-  const other = structuredClone(doc);
+  const same = structuredClone(doc), other = structuredClone(doc);
+  other.productionTags.forEach(function (t) { if (t) t.notes = "Borrowed"; });
   const ix = createProductionIndex(m.ports.readers, deepFreeze);
-  ix.entries(doc);
-  ix.entries(other);
+  const held = ix.current(doc);
+  assert.equal(ix.current(same), held);
+  assert.equal(ix.derived(), 1);
+  assert.equal(ix.entries(other)[0]?.notes, "Borrowed");
   assert.equal(ix.derived(), 2);
   ix.resetDerived();
   assert.equal(ix.derived(), 0);

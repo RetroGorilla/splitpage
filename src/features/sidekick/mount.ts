@@ -36,6 +36,14 @@ export function startSidekick(window: Window, ports: SidekickMountPorts): Sideki
   let pinnedRow: string | null = null;
   let inspecting: Inspecting | null = null;
   let frame = 0;
+  let painted: { host: HTMLElement; html: string } | null = null;
+
+  function paint(host: HTMLElement, html: string): void {
+    // why: the panel observer can request a second render between pointerdown and click on the same row
+    if (painted?.host === host && painted.html === html) return;
+    host.innerHTML = html;
+    painted = { host, html };
+  }
 
   function panel(id: string): HTMLElement | null {
     return document.getElementById(id);
@@ -99,7 +107,7 @@ export function startSidekick(window: Window, ports: SidekickMountPorts): Sideki
     if (!host || !isShown(BEAT_PANEL)) return;
     if (!view) {
       inspecting = null;
-      host.innerHTML = '<p class="sk-empty">Open a script to see what each beat needs.</p>';
+      paint(host, '<p class="sk-empty">Open a script to see what each beat needs.</p>');
       return;
     }
     const place = inspecting ? placeOf(view, inspecting) : null;
@@ -107,10 +115,10 @@ export function startSidekick(window: Window, ports: SidekickMountPorts): Sideki
     if (place) {
       const item = inspectedItem(place);
       inspecting = item ? { section: place.section.id, item: item.id, index: place.index } : null;
-      host.innerHTML = inspectorHtml(place);
+      paint(host, inspectorHtml(place));
       return;
     }
-    host.innerHTML = beatTabHtml(view);
+    paint(host, beatTabHtml(view));
   }
 
   function schedule(): void {

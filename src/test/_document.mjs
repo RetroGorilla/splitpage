@@ -1,6 +1,7 @@
 import { preferencesStarted, startPreferences } from "../bootstrap/wiring/preferences-owner.ts";
 import { locationStarted, startLocation } from "../bootstrap/wiring/location-owner.ts";
-import { standaloneSession, sessionStarted } from "../bootstrap/wiring/session-owner.ts";
+import { migrateRows } from "../bootstrap/document-ports.ts";
+import { adoptReplacement, projectedSession, standaloneSession, sessionStarted } from "../bootstrap/wiring/session-owner.ts";
 import { appSessionDeps } from "./_app-session.mjs";
 import { startTestSession } from "./_session.mjs";
 import { savesStarted, startSaves } from "../bootstrap/wiring/save-owners.ts";
@@ -34,6 +35,7 @@ export function loadTestDocument(doc) {
       stop: () => {}
     });
   }
-  standaloneSession().adopt(doc);
+  if (projectedSession()) adoptReplacement(Array.isArray(doc?.rows) ? doc : migrateRows(doc));
+  else standaloneSession().adopt(doc);
   return doc;
 }

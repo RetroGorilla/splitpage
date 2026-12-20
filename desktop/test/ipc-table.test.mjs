@@ -687,13 +687,14 @@ test("the video thumbnail channel: a typed host and video ref, app page only", (
   assert.deepEqual([...c.argsSchema], ["videoHost", "videoRef"]);
   assert.deepEqual([...c.allowedOrigins], [APP_ORIGIN]);
   assert.ok(!c.testOnly);
-  for (const ok of [["youtube", "dQw4w9WgXcQ"], ["vimeo", "76979871"], ["vimeo", "76979871:abcdef1234"], ["youtube", "a-b_c-d_e-f"]]) {
+  for (const ok of [["youtube", "dQw4w9WgXcQ"], ["vimeo", "76979871"], ["vimeo", "76979871:abcdef1234"], ["youtube", "a-b_c-d_e-f"], ["dropbox", "abcdefghij0123456789a:klmnopqrst0123456789b"]]) {
     assert.equal(checkArgs(c.argsSchema, ok), null, JSON.stringify(ok));
   }
   for (const bad of [
     ["loom", "dQw4w9WgXcQ"], ["YouTube", "dQw4w9WgXcQ"], ["https://i.ytimg.com", "dQw4w9WgXcQ"],
     ["youtube", "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"], ["youtube", "../../etc/passwd"],
     ["youtube", "dQw4w9WgXc"], ["vimeo", "76979871:ABCDEF"], ["vimeo", "76979871:abcdef/../x"], ["youtube", ""],
+    ["dropbox", "https://www.dropbox.com/scl/fi/abcdefghij/a.mp4"], ["dropbox", "abcdefghij:klmnopqrst&x=1"], ["dropbox", "abcdefghij"],
     ["youtube"], ["youtube", 42], ["youtube", "dQw4w9WgXcQ", "https://evil.example/"]
   ]) {
     assert.ok(checkArgs(c.argsSchema, bad), "refuses " + JSON.stringify(bad));

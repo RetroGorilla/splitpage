@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";

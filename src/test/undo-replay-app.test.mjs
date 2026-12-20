@@ -1,3 +1,4 @@
+import "./_legacy-solo.mjs";
 import { getEditorName } from "../bootstrap/wiring/preferences-owner.ts";
 import { bootApp, closeApp, rewireRunningApp } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";
@@ -174,23 +175,30 @@ test("6.2 action route: undo() and redo() are the replay transaction", async () 
   await replayedOnce(() => { redo(); }, "redo");
 });
 
-test("6.2: the row stamp is written inside the transaction, before the replay is published, and is in its change set", async () => {
+test("6.2: solo undo and redo publish the changed text with its last edit attribution intact", async () => {
   await open();
   edit("r1", "Hello again");
-  clock += 60_000;
-  const before = row("r1").updatedAt;
+  const { updatedAt, updatedBy } = row("r1");
+  assert.ok(updatedAt);
+  assert.notEqual(updatedAt, fixture().rows[0].updatedAt);
   const w = watch();
+  naming.name = () => "Another editor";
   try {
-    undo();
+    for (const [replay, expected] of [[undo, "Hello there"], [redo, "Hello again"]]) {
+      clock += 60_000;
+      assert.equal(replay().ok, true);
+      assert.equal(row("r1").audioText, expected);
+      assert.equal(row("r1").updatedAt, updatedAt);
+      assert.equal(row("r1").updatedBy, updatedBy);
+      assert.equal(w.seen.at(-1).stamp, updatedAt);
+      assert.deepEqual(w.seen.at(-1).changes.cells.map((c) => c.rowId + "." + c.field), ["r1.audioText"]);
+      assert.equal(unsavedChanges(), true, "the effect pass marked the document dirty");
+    }
+    assert.equal(w.seen.length, 2);
   } finally {
+    naming.name = getEditorName;
     w.stop();
   }
-  assert.equal(w.seen.length, 1);
-  assert.notEqual(w.seen[0].stamp, before, "stamped when the change was published");
-  assert.equal(w.seen[0].stamp, row("r1").updatedAt);
-  assert.equal(row("r1").updatedBy, getEditorName());
-  assert.deepEqual(w.seen[0].changes.cells.map((c) => c.rowId + "." + c.field), ["r1.audioText", "r1.updatedAt", "r1.updatedBy"]);
-  assert.equal(unsavedChanges(), true, "the effect pass marked the document dirty");
 });
 
 test("6.2: an empty replay changes nothing observable", async () => {
@@ -240,12 +248,18 @@ test("6.2: a throw before the commit leaves the document and the history as they
   const sizes = undoSizes();
   const top = lastUndoEntry();
   const generation = liveSession().generation();
-  naming.name = () => { throw new Error("no editor name"); };
-  try {
-    assert.throws(() => undo(), /no editor name/);
-  } finally {
-    naming.name = getEditorName;
-  }
+  const beat = row("r1");
+  const field = Object.getOwnPropertyDescriptor(beat, "audioText");
+  Object.defineProperty(beat, "audioText", {
+    configurable: true,
+    enumerable: true,
+    get: () => field.value,
+    set(value) {
+      Object.defineProperty(beat, "audioText", { ...field, value });
+      throw new Error("failed after writing replay text");
+    }
+  });
+  assert.throws(() => undo(), /failed after writing replay text/);
   assert.equal(docText(), text, "the replayed text and the stamp are rolled back");
   assert.deepEqual(undoSizes(), sizes);
   assert.equal(lastUndoEntry(), top);

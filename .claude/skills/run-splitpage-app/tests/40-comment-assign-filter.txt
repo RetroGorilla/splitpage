@@ -50,7 +50,7 @@ expect document.querySelectorAll('.comment-card').length == 1
 
 # --- the assign picker offers people from the production breakdown too, ----
 # --- not just commenters — and escapes what it shows -----------------------
-eval (function(){F.state().people.push({id:'ptest-esc', name:'Riley & Co'});return true;})()
+eval window.peopleFile=JSON.parse(F.buildSplitpage()); peopleFile.people.push({id:'ptest-esc',name:'Riley & Co'}); F.openFile(new File([JSON.stringify(peopleFile)],'people.splitpage'))
 jsclick #btn-comments
 sleep 300
 jsclick #btn-comments

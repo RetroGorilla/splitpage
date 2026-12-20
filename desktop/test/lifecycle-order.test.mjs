@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const desktop = path.join(here, "..");
 const MAIN = stripTypeScriptTypes(fs.readFileSync(path.join(desktop, "main.ts"), "utf8"));
-const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload", "registerDocumentIpc", "finishLaunchRestore", "fileIds"];
+const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload", "registerDocumentIpc", "finishLaunchRestore", "fileIds", "restoreSessionAtLaunch", "activateTab", "moveTabToWindow", "shellStateForWindow", "cycleTab"];
 const { fileFingerprint } = require(path.join(desktop, "file-service.ts"));
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -520,6 +520,132 @@ test("an edited tab that asks where to open a file is answered a new tab, and th
   assert.equal(sentCount(w, target, "splitpage:open-file-started"), 1);
   assert.deepEqual(w.sent.filter((s) => s.contents === asking.view.webContents && /open-file/.test(s.channel)), []);
 });
+
+const restoreId = (n) => String(n).repeat(32);
+const readState = (w) => JSON.parse(fs.readFileSync(path.join(w.userData, "desktop-state.json"), "utf8"));
+const withPage = (w) => [...w.main.tabs.values()].filter((t) => t.view).map((t) => t.id);
+
+function restored(w, windows, files = 4) {
+  const paths = Array.from({ length: files }, (_, i) => path.join(w.userData, `restore-${i + 1}.md`));
+  for (const [i, file] of paths.entries()) fs.writeFileSync(file, `# restore ${i + 1}\n`);
+  const tabOf = (n) => ({ tabId: restoreId(n), source: { kind: "file", absPath: paths[n - 1] }, lastKnownTitle: `Saved ${n}` });
+  fs.writeFileSync(path.join(w.userData, "desktop-state.json"), JSON.stringify({
+    version: 2, recents: [],
+    windows: windows.map(({ tabs, active }, i) => ({ windowId: "ab"[i].repeat(32), bounds: null, maximized: false, activeTabId: restoreId(active), tabs: tabs.map(tabOf) }))
+  }));
+  for (let n = 1; n <= files; n++) w.tags.set(restoreId(n), `R${n}`);
+  w.main.restoreSessionAtLaunch();
+  return { paths, tab: (n) => w.main.tabs.get(restoreId(n)), rec: (i) => w.main.windowsById.get("ab"[i].repeat(32)) };
+}
+
+test("restore makes a page for each window's active tab only and keeps every tab, title, claim and order", async (w) => {
+  const r = restored(w, [{ tabs: [1, 2], active: 2 }, { tabs: [3, 4], active: 3 }]);
+  assert.deepEqual(withPage(w), [restoreId(2), restoreId(3)]);
+  assert.deepEqual([r.rec(0).tabIds, r.rec(1).tabIds], [[1, 2].map(restoreId), [3, 4].map(restoreId)]);
+  assert.deepEqual(w.main.shellStateForWindow(r.rec(0).id).tabs.map((t) => [t.tabId, t.title]).at(0), [restoreId(1), "Saved 1"]);
+  const before = readState(w);
+  assert.deepEqual(before.windows.map((x) => [x.activeTabId, x.tabs.map((t) => [t.tabId, t.source.absPath])]), [
+    [restoreId(2), [1, 2].map((n) => [restoreId(n), r.paths[n - 1]])],
+    [restoreId(3), [3, 4].map((n) => [restoreId(n), r.paths[n - 1]])]
+  ]);
+  assert.equal(before.windows[0].tabs[0].lastKnownTitle, "Saved 1");
+  assert.deepEqual(before.recents.map((x) => x.absPath).sort(), [r.paths[0], r.paths[3]], "a tab without a page is still a recent document");
+});
+
+test("a restored tab with a draft gets its page at once", async (w) => {
+  w.kept.add(restoreId(1));
+  restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
+  assert.deepEqual(withPage(w), [restoreId(1), restoreId(3)]);
+});
+
+test("showing deferred tabs quickly makes one page each and sends each its own file once", async (w) => {
+  const r = restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
+  for (const n of [1, 2, 1, 2, 1]) w.main.activateTab(restoreId(n));
+  w.main.cycleTab(r.rec(0).id, 1);
+  assert.equal(r.rec(0).activeTabId, restoreId(2));
+  assert.deepEqual(withPage(w).sort(), [1, 2, 3].map(restoreId));
+  for (const n of [2, 1]) {
+    w.send(r.tab(n), "renderer-ready");
+    assert.equal((await sentTo(w, r.tab(n), "splitpage:open-file")).name, `restore-${n}.md`);
+    w.send(r.tab(n), "renderer-ready");
+    assert.equal(sentCount(w, r.tab(n), "splitpage:open-file-started"), 1);
+  }
+});
+
+test("a deferred tab shown after its file changed or went missing follows the normal open", async (w) => {
+  const r = restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
+  fs.writeFileSync(r.paths[0], "# changed outside\n");
+  fs.unlinkSync(r.paths[1]);
+  for (const n of [1, 2]) { w.main.activateTab(restoreId(n)); w.send(r.tab(n), "renderer-ready"); }
+  const entry = await sentTo(w, r.tab(1), "splitpage:open-file");
+  assert.equal(Buffer.from(entry.bytes).toString("utf8"), "# changed outside\n");
+  assert.equal((await sentTo(w, r.tab(2), "splitpage:open-file-failed")).name, "restore-2.md");
+  assert.equal(r.tab(2).source.kind, "blank");
+  assert.equal(fs.existsSync(r.paths[1]), false);
+});
+
+test("opening a deferred tab's file shows that tab instead of a second one", async (w) => {
+  const r = restored(w, [{ tabs: [1, 2], active: 2 }]);
+  w.main.finishLaunchRestore();
+  w.app.emit("second-instance", {}, ["electron", "app", r.paths[0]], w.userData);
+  assert.equal(w.main.tabs.size, 2);
+  assert.equal(r.rec(0).activeTabId, restoreId(1));
+  assert.ok(r.tab(1).view);
+});
+
+test("closing a deferred tab whose file is gone asks nothing, flushes nothing and leaves the rest", async (w) => {
+  const r = restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
+  fs.unlinkSync(r.paths[0]);
+  w.start();
+  w.main.requestCloseTab(restoreId(1));
+  assert.equal(w.main.tabs.has(restoreId(1)), false);
+  assert.equal(w.entries.some((line) => /^(ask|flush|view closed)/.test(line)), false);
+  assert.deepEqual(withPage(w), [restoreId(3)]);
+  await w.main.persistShellState();
+  assert.deepEqual(readState(w).windows[0].tabs.map((t) => t.tabId), [2, 3].map(restoreId));
+});
+
+test("closing the shown tab gives the deferred neighbour its page", async (w) => {
+  const r = restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
+  w.contentsTags.set(r.tab(3).view.webContents, "R3");
+  w.main.requestCloseTab(restoreId(3));
+  await w.until("view closed R3");
+  assert.equal(r.rec(0).activeTabId, restoreId(2));
+  assert.deepEqual(withPage(w), [restoreId(2)]);
+});
+
+test("moving a deferred tab shows it in the other window, and moving the shown tab away shows its deferred neighbour", async (w) => {
+  const r = restored(w, [{ tabs: [1, 2, 3], active: 3 }, { tabs: [4], active: 4 }]);
+  assert.equal(w.main.moveTabToWindow(restoreId(1), r.rec(1).id, 0), true);
+  assert.equal(r.tab(1).windowId, r.rec(1).id);
+  assert.equal(r.rec(1).activeTabId, restoreId(1));
+  assert.ok(r.tab(1).view);
+  assert.equal(r.tab(2).view, null);
+  assert.equal(w.main.moveTabToWindow(restoreId(3), r.rec(1).id, 0), true);
+  assert.equal(r.rec(0).activeTabId, restoreId(2));
+  assert.ok(r.tab(2).view);
+});
+
+test("quitting with deferred tabs, one of them gone, asks nothing and saves the session for the next launch", async (w) => {
+  const r = restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
+  fs.unlinkSync(r.paths[0]);
+  w.start();
+  w.app.quit();
+  await w.until("quit done");
+  assert.equal(w.entries.some((line) => /^(ask|flush)/.test(line)), false);
+  assert.deepEqual(readState(w).windows[0].tabs.map((t) => [t.tabId, t.source.absPath]), [1, 2, 3].map((n) => [restoreId(n), r.paths[n - 1]]));
+});
+
+test("a session end flushes the tabs with a page and passes over deferred ones", async (w) => {
+  const r = restored(w, [{ tabs: [1, 2], active: 2 }]);
+  w.contentsTags.set(r.tab(2).view.webContents, "R2");
+  w.flushes.set("R2", "ok-without-copy");
+  w.start();
+  r.rec(0).win.emit("session-end");
+  await w.until("flush answered R2");
+  assert.deepEqual(w.entries.filter((line) => /^flush R/.test(line)), ["flush R2 keep=false"]);
+});
+
 const askMany = (count, leave, titles) =>
   `ask You have unsaved changes in ${count} documents [Review|${leave}|Cancel] ${titles.map((t) => "• " + t).join(" / ")} / If you continue, these changes will be lost.`;
 const QUITS_AFTER_LAST_WINDOW = process.platform !== "darwin"

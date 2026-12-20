@@ -9,7 +9,7 @@ await bootApp();
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+import { soloUndo } from "./_solo-undo.mjs";
 const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts");
 const writer = await import("../features/writer/writer.ts");
 const { viewFlags } = await import("../bootstrap/wiring/preferences-owner.ts");
@@ -18,8 +18,8 @@ const { cancelPlainTag } = await import("../features/tags/plain-tags.ts");
 const { setCellSelection } = await import("../features/common/cell-selection.ts");
 const productionTags = await import("../features/tags/production-tags.ts");
 const { isBlankTagName } = await import("../core/production/tags.ts");
-const { render } = await import("../features/rows/render.ts");
-const { cellEditing } = await import("../bootstrap/wiring/editor-owners.ts");
+const { storedHtmlFromDom } = await import("../bootstrap/richtext.ts");
+const { loadTestDocument } = await import("./_document.mjs");
 
 after(closeApp);
 
@@ -32,7 +32,7 @@ async function open(rows, records_) {
   const doc = Object.assign({ schema: 2, paragraphsDecided: true, title: "Tag wraps", rows }, records_);
   const file = new File([buildSplitpageFile(exportDocumentOf(migrateRows(doc)))], "wraps-" + (++opened) + ".splitpage", { lastModified: opened });
   await openDocument({ kind: "file", file: file, handle: null, options: { skipSnapshot: true } });
-  undoOwner().flush();
+  soloUndo.flush();
 }
 
 const cellOf = (id, field) => document.querySelector('#rows .cell-editable[data-id="' + id + '"][data-field="' + field + '"]');
@@ -65,6 +65,13 @@ function typeChar(el, ch) {
 
 function type(el, text) { for (const ch of text) typeChar(el, ch); }
 
+function beforeinput(cell, text) {
+  for (const data of text) {
+    const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data });
+    assert.equal(cell().dispatchEvent(event), false);
+  }
+}
+
 function key(el, name, mods) {
   const event = new window.KeyboardEvent("keydown", Object.assign({ key: name, bubbles: true, cancelable: true }, mods || {}));
   el.dispatchEvent(event);
@@ -92,7 +99,7 @@ for (const [open_, close, cat] of WRAPS) {
       typeChar(el, close);
       assert.equal(field("r1", column), "Grab the " + tag(cat, "rain ambience"));
       assert.deepEqual(records(), [[cat, "rain ambience"]]);
-      undoOwner().undo();
+      soloUndo.undo();
       assert.equal(field("r1", column), "Grab the " + (open_ === "<" ? "&lt;" : open_) + "rain ambience" + (close === ">" ? "&gt;" : close));
     });
   }
@@ -208,7 +215,7 @@ for (const where of ["split", "writer"]) {
         type(el, "Shot " + open_ + name + close);
         assert.equal(field("r1", "audioText"), "Shot " + tag(cat, escaped(name)));
         assert.ok(records().some(([c, n]) => c === cat && n === name), "the " + cat + " record is there");
-        undoOwner().undo();
+        soloUndo.undo();
         assert.equal(field("r1", "audioText"), escaped("Shot " + open_ + name + close));
       });
     }
@@ -248,7 +255,7 @@ for (const route of ["keyboard", "beforeinput"]) {
   test(`Writer Visual: Undo via ${route} never accepts a pending keyword on Redo`, async () => {
     const el = await typedListBox("writer", "visualText");
     withCaretRects(() => type(el, "VFX: "));
-    undoOwner().breakCoalescing();
+    soloUndo.breakCoalescing();
     withCaretRects(() => type(el, "rain"));
     assert.ok(el.querySelector(".plain-tag-keyword"));
     assert.deepEqual(records(), []);
@@ -258,7 +265,7 @@ for (const route of ["keyboard", "beforeinput"]) {
     })), false);
     assert.equal(field("r1", "visualText").replaceAll("&nbsp;", " "), "VFX: ");
     assert.deepEqual(records(), []);
-    undoOwner().redo();
+    soloUndo.redo();
     assert.equal(field("r1", "visualText"), "VFX: rain");
     assert.deepEqual(records(), []);
   });
@@ -303,11 +310,31 @@ for (const where of ["split", "writer"]) {
   }
 }
 
+for (const column of ["visualText", "audioText"]) {
+  test(`in ${column}, Escape hides the typed list for that wrap only, and the next wrap offers it again`, async () => {
+    const el = await typedListBox("split", column);
+    const cell = () => cellOf(el.getAttribute("data-id"), column);
+    el.focus();
+    caretAt(el, 0);
+    withCaretRects(() => {
+      beforeinput(cell, "[Mug] [zeb");
+      assert.ok(typedListShown(), "the list offers the typed name");
+      key(cell(), "Escape");
+      assert.equal(typedListShown(), false);
+      beforeinput(cell, "ra");
+      assert.equal(typedListShown(), false, "Escape holds for the rest of that wrap");
+      beforeinput(cell, "]");
+      beforeinput(cell, " [quokka");
+      assert.ok(typedListShown(), "the next wrap has its own list");
+    });
+  });
+}
+
 test("[dial |up|] with the closing bracket right after the pipe makes one prop tag, and one Ctrl+Z gives the typed text back", async () => {
   await open([{ id: "r1", visualText: "", audioText: "" }]);
   type(cellOf("r1", "visualText"), "[dial |up|]");
   assert.equal(field("r1", "visualText"), tag("prop", "dial |up|"));
-  undoOwner().undo();
+  soloUndo.undo();
   assert.equal(field("r1", "visualText"), "[dial |up|]");
 });
 
@@ -358,11 +385,11 @@ const wrapTags = (el) => [...el.querySelectorAll(".tag-anchor")].filter((a) => a
   .map((a) => [a.getAttribute("data-tag-cat"), a.textContent]);
 
 function appendStored(html, rowId = "r1") {
-  const row = currentDocument().rows.find((r) => r.id === rowId);
-  row.visualText += html;
-  render();
-  cellEditing().sync(cellOf(rowId, "visualText"));
-  undoOwner().flush();
+  const doc = structuredClone(currentDocument());
+  const row = doc.rows.find(row => row.id === rowId);
+  row.visualText = storedHtmlFromDom(row.visualText + html);
+  loadTestDocument(doc);
+  soloUndo.flush();
 }
 
 function typeAt(el, where, text) {
@@ -530,7 +557,9 @@ const lastPlainText = (el) => {
 
 function typeAtStart(el, text) {
   let at = 0;
+  const { id, field } = el.dataset;
   for (const ch of text) {
+    el = cellOf(id, field);
     el.focus();
     const node = el.firstChild && el.firstChild.nodeType === 3 ? el.firstChild : el.insertBefore(document.createTextNode(""), el.firstChild);
     node.insertData(at, ch);

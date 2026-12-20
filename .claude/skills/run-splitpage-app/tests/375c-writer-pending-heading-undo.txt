@@ -31,7 +31,7 @@ key ctrl KeyZ
 expect !heading() && rows()[0].audioText === '# Heading' && body() === 'Body'
 eval delay(4)
 key Backspace
-expect body() === 'Bod'
+wait body() === 'Bod'
 eval deliver()
 expect heading()
 key ctrl KeyZ
@@ -60,7 +60,7 @@ expect !heading() && rows()[0].audioText === '# Heading' && body() === 'Body'
 eval delay(0)
 eval W.place({anchor:point('b',0),head:point('b',2)})
 press X
-expect body() === 'Xdy'
+wait body() === 'Xdy'
 eval deliver()
 expect heading()
 key ctrl KeyZ

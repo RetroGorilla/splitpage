@@ -22,12 +22,13 @@ import { mountSharedSessionFeature, stopSharedSessionFeature } from "../bootstra
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { onPainted } from "../features/rows/render.ts";
 import { setTimeout as delay } from "node:timers/promises";
+import { soloUndo } from "./_solo-undo.mjs";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
-after(closeApp);
+after(() => { setSoloFormat4Enabled(null); closeApp(); });
 
 const hook = window.__sharedTest;
 
@@ -35,6 +36,7 @@ function resetToLegacy(rows = [
   { id: "r1", audioText: "Hello", visualText: "Look" },
   { id: "r2", audioText: "There", visualText: "" }
 ]) {
+  setSoloFormat4Enabled(false);
   if (sharedSession() && !hook.leave().ok) forceLeaveSharedSession();
   if (projectedSession() && !sharedSession()) hook.leaveSoloFormat4();
   const allowed = () => ({ allowed: true });
@@ -209,6 +211,92 @@ test("shared Format 4 Split and Writer typing use the fast path and update no-ga
   assert.deepEqual(hook.leave(), { ok: true });
 });
 
+function soloCell(id, root = "#rows .cell-editable") {
+  const cell = document.querySelector(root + '[data-id="' + id + '"][data-field="audioText"]');
+  assert.ok(cell);
+  return cell;
+}
+
+function pressUndo(target, shiftKey = false) {
+  target.dispatchEvent(new window.KeyboardEvent("keydown", {
+    key: "z", code: "KeyZ", ctrlKey: true, shiftKey, bubbles: true, cancelable: true
+  }));
+}
+
+const writerOpen = () => !document.getElementById("writer").hidden;
+
+test("solo Format 4 Undo in the Writer takes back its words, then closes it, and Redo opens it again", t => {
+  resetToLegacy();
+  t.after(resetToLegacy);
+  assert.deepEqual(hook.enterSoloFormat4(), { ok: true });
+  const control = writerControls();
+  control.openWriter();
+  t.after(() => { control.closeWriter(); });
+  const root = document.getElementById("writer-doc");
+  root.focus();
+  typeInCell(soloCell("r1", "#writer-doc .wr-beat"), " words ");
+  assert.equal(currentDocument()?.rows[0]?.audioText, "Hello words ");
+  pressUndo(root);
+  assert.equal(currentDocument()?.rows[0]?.audioText, "Hello");
+  assert.equal(writerOpen(), true);
+  pressUndo(root);
+  assert.equal(writerOpen(), false);
+  assert.equal(currentDocument()?.rows[0]?.audioText, "Hello");
+  pressUndo(document.body, true);
+  assert.equal(writerOpen(), true);
+  assert.equal(currentDocument()?.rows[0]?.audioText, "Hello");
+});
+
+test("solo Format 4 takes a letter whose target range names the end of the beat before", t => {
+  resetToLegacy();
+  t.after(resetToLegacy);
+  assert.deepEqual(hook.enterSoloFormat4(), { ok: true });
+  const control = writerControls();
+  control.openWriter();
+  t.after(() => { control.closeWriter(); });
+  const first = soloCell("r1", "#writer-doc .wr-beat"), second = soloCell("r2", "#writer-doc .wr-beat");
+  document.getElementById("writer-doc").focus();
+  window.getSelection().setBaseAndExtent(second.firstChild, 0, second.firstChild, 0);
+  const range = document.createRange();
+  range.setStart(first.firstChild, 5);
+  range.collapse(true);
+  const input = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "Go " });
+  Object.defineProperty(input, "getTargetRanges", { value: () => [range] });
+  second.dispatchEvent(input);
+  assert.deepEqual(currentDocument()?.rows.map(row => row.audioText), ["Hello", "Go There"]);
+});
+
+function browserEdit(cell, inputType, data, html, caret) {
+  cell.innerHTML = html;
+  const node = cell.firstChild?.nodeType === 3 ? cell.firstChild : cell;
+  window.getSelection().setBaseAndExtent(node, caret, node, caret);
+  cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, cancelable: false, inputType, data }));
+}
+
+test("solo Format 4 keeps a deletion or replacement the browser already made, and refuses one that takes a tag", t => {
+  const tagged = 'The <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">Mug</span>';
+  resetToLegacy([
+    { id: "r1", audioText: "Hello world", visualText: "" }, { id: "r2", audioText: "There", visualText: "" }, { id: "r3", audioText: tagged, visualText: "" }
+  ]);
+  t.after(resetToLegacy);
+  assert.deepEqual(hook.enterSoloFormat4(), { ok: true });
+  const text = index => { soloUndo.flush(); return currentDocument()?.rows[index]?.audioText; };
+  const cell = soloCell("r1");
+  cell.focus();
+  browserEdit(cell, "deleteContentBackward", null, "Hello", 5);
+  assert.equal(text(0), "Hello");
+  browserEdit(soloCell("r1"), "insertText", "i", "Hi", 2);
+  assert.equal(text(0), "Hi");
+  soloCell("r2").focus();
+  browserEdit(soloCell("r2"), "deleteContentBackward", null, "<br>", 0);
+  assert.equal(text(1), "");
+  const kept = currentDocument()?.rows[2]?.audioText;
+  soloCell("r3").focus();
+  browserEdit(soloCell("r3"), "deleteContentBackward", null, "The ", 4);
+  assert.equal(text(2), kept);
+  assert.ok(soloCell("r3").querySelector(".tag-anchor"));
+});
+
 test("stopping the shared-session feature during solo Format 4 lands a legacy standalone owner", t => {
   resetToLegacy();
   t.after(() => {
@@ -347,10 +435,19 @@ test("first save names the live script, ordinary save preserves undo and Save As
   assert.equal(route.actions.redo().empty, true);
 });
 
-test("solo rollout is off by default and a runtime override wins over storage", t => {
+test("solo rollout defaults on and a runtime override wins over storage", t => {
+  setSoloFormat4Enabled(null);
+  assert.equal(soloFormat4Enabled(), true);
+  localStorage.setItem("splitpage-solo-format4", "0");
   assert.equal(soloFormat4Enabled(), false);
   t.after(() => { localStorage.removeItem("splitpage-solo-format4"); setSoloFormat4Enabled(null); });
+  window.history.replaceState(null, "", "?solo-format4=1");
+  t.after(() => window.history.replaceState(null, "", "/"));
+  assert.equal(soloFormat4Enabled(), true);
   localStorage.setItem("splitpage-solo-format4", "1");
+  window.history.replaceState(null, "", "?solo-format4=0");
+  assert.equal(soloFormat4Enabled(), false);
+  window.history.replaceState(null, "", "/");
   assert.equal(soloFormat4Enabled(), true);
   setSoloFormat4Enabled(false);
   assert.equal(soloFormat4Enabled(), false);
