@@ -100,10 +100,9 @@ What changed for a person using Splitpage, newest first. The format follows
   its empty beats. Word files bring attached files back as attachments instead
   of beat text, and CSV files without a header row recognize beat numbers such
   as `B.8`.
-- Word, PDF and Markdown exports now include a Post item's file path or link.
-  For a file outside the script's folder they show only its file name, so your
-  own folders stay private. Word and Markdown keep the line breaks in B-roll
-  notes.
+- Word, PDF, Markdown and plain text exports now include Post links and
+  relative paths. For absolute file paths, they show only the file name.
+  Word and Markdown keep the line breaks in B-roll notes.
 - **Export app data** includes the last sheet you had open in **Production**
   and **Post**. Importing it never replaces a choice already made on this
   device.
