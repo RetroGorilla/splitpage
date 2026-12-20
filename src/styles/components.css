@@ -595,9 +595,9 @@
     visibility: hidden;
     pointer-events: none;
     clip-path: inset(-6px calc(100% - 24px) -6px -6px);
-    transition: opacity var(--dur-exit) var(--ease-standard),
-                visibility 0s linear var(--dur-exit),
-                clip-path 0s linear var(--dur-exit);
+    transition: opacity var(--clip-exit, var(--dur-exit)) var(--ease-standard),
+                visibility 0s linear var(--clip-exit, var(--dur-exit)),
+                clip-path 0s linear var(--clip-exit, var(--dur-exit));
   }
   .row:hover .image-clip, .row:focus-within .image-clip {
     opacity: 1;
@@ -630,7 +630,7 @@
     content: "";
     grid-row: 2;
     min-height: 0;
-    transition: min-height var(--dur-move) var(--ease-standard);
+    transition: min-height var(--dur-move) var(--ease-standard) var(--dur-press);
   }
   .row:hover .visual-media.is-empty::after, .row:focus-within .visual-media.is-empty::after {
     min-height: max(0px, calc(var(--clip-height) + 14px - var(--row-pad)));
@@ -638,7 +638,8 @@
   }
   .row:focus-within .visual-media.is-empty::after { transition-delay: 0s; }
   .image-clip {
-    /* why: the beat opens first, so the button is never seen across the line while it grows */
+    /* why: the beat opens before the button shows and closes after it is gone, so it is never seen across the line */
+    --clip-exit: var(--dur-press);
     --clip-lag: calc(var(--dur-press) / 2);
     --room: calc(100% + var(--row-pad));
     grid-row: 2;
