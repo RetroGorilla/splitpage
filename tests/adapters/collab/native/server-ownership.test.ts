@@ -466,7 +466,7 @@ test("v16 storage backs up before gaining transfer offers, and backup, isolated 
   {
     using upgraded = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
     using fresh = openWriter(join(kit.directory, "fresh"));
-    assert.equal(verifyDatabase(upgraded), 17);
+    assert.equal(verifyDatabase(upgraded), 18);
     assert.deepEqual(schema(upgraded), schema(fresh));
   }
   const [bundle] = readdirSync(join(kit.directory, "backups"));
@@ -479,7 +479,7 @@ test("v16 storage backs up before gaining transfer offers, and backup, isolated 
   }
   {
     using reopened = openWriter(isolatedOld, 16);
-    assert.equal(verifyDatabase(reopened), 17);
+    assert.equal(verifyDatabase(reopened), 18);
   }
 
   using db = openWriter(kit.directory);
@@ -523,7 +523,7 @@ test("v16 storage backs up before gaining transfer offers, and backup, isolated 
   await restoreRelay(archive, isolated);
   {
     using restored = openWriter(isolated);
-    assert.equal(verifyDatabase(restored), 17);
+    assert.equal(verifyDatabase(restored), 18);
     const statuses = new Map(restored.prepare("SELECT id, status FROM transfer_offers").all().map(row => [row.id, row.status]));
     assert.deepEqual(statuses, new Map([[cancelled.id, "cancelled"], [pending.id, "revoked"]]));
     assert.deepEqual({ ...restored.prepare("SELECT owner_account_id, editors_can_restore FROM scripts WHERE name = ?").get(scriptId) },

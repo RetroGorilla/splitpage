@@ -443,7 +443,8 @@ Node there, so the command stops before staging when the retained archive count 
 backup directory before retrying. These guarantees depend on the filesystem and storage device
 honoring sync operations.
 Restrict access to both copies because they contain
-readable scripts and pictures, invitation labels and token hashes. Keep the management secret in
+readable scripts and pictures, invitation labels, token hashes and, since storage v18, the active
+guest link token of each script. Keep the management secret in
 separately recoverable secret storage.
 
 **Schedule the off-machine copy.** On the Linux Docker host, save the following as
@@ -1545,6 +1546,22 @@ An owner credential or the management secret reads and sets it on `GET` and `PUT
 The history list reports `canName` from that switch for guests and always for owners, and the naming route rechecks
 it after reading the body. The list also reports `canRestore`, which stays owner-only. Clients reading a v9 relay,
 which sends no `canRestore`, treat `canName` as the owner check. Backups and isolated restores keep the switch.
+
+Relay storage v18 adds a nullable `link_token` to `invitations`, so Editors can copy the guest link. Every other
+credential stays a hash. A check constraint allows the token only on an active guest link. Creating a script and
+resetting the link store it. Revoking the link, stopping sharing, abandoning a creation and an isolated restore clear
+it. The v17 upgrade adds the column in place and leaves it empty, because a hash cannot give the token back.
+
+- `GET /api/scripts/<id>/link` returns `{ token }` to the owner and to Editors: link guests, password device
+  credentials and account Editors. Viewers, unknown bearers and the management secret get `403`. A script with no
+  stored token gets `404`.
+- `PUT /api/scripts/<id>/link` takes `{ token }` from the owner or the management secret and stores it only when it is
+  the script's active guest link (`204`, otherwise `409`). The owner's app sends it whenever it checks its own link,
+  which fills the empty column for scripts shared before the upgrade. The app ignores a failure.
+
+Responses carry `Cache-Control: no-store`. The token appears in no invitation list, people list, status report or log.
+An Editor's app reads the link on each **Copy link** and stores nothing, so a reset takes effect at once. When the
+relay is older or has no token, the app asks the Editor to have the owner open the **Shared** menu.
 
 An older local cache may have the relay's clocks and lack the deleted content needed to reconstruct a cut.
 The editing session keeps that cache's unsent edits and syncs them through the usual connection. A history

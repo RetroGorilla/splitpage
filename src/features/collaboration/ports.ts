@@ -90,12 +90,13 @@ export interface SharedPopoverPorts {
     readonly role: "guest" | "owner" | "viewer"; readonly link: string | null; readonly passwordRequired?: boolean; readonly editorsCanName?: boolean;
   } | null;
   readonly desktopHandoff: () => string | null;
+  readonly inviteLink: () => Promise<string | null>;
   readonly canManage: () => Promise<boolean>;
   readonly manage: (operation: SharingOperation, password?: string) => Promise<void>;
   readonly people: (change?: SharingChange) => Promise<SharingPeople | null>;
   readonly ownership: SharingOwnershipPorts;
   readonly saveCopy: () => void;
-  readonly copy: (link: string) => Promise<void>;
+  readonly copy: (link: Promise<string>) => Promise<void>;
   readonly leave: () => Promise<void>;
   readonly open: () => void;
   readonly confirm: (message: string) => boolean;

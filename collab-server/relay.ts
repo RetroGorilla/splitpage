@@ -257,6 +257,8 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     authorizeOwner: access.authorizeOwner,
     authenticate: access.authenticate,
     activeLink: access.activeLink,
+    linkToken: access.linkToken,
+    registerLink: access.registerLink,
     joinPolicy: access.joinPolicy,
     joinStatus: access.joinStatus,
     submitJoin: access.submitJoin,

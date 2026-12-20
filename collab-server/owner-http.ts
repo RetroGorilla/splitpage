@@ -18,13 +18,13 @@ import type { ownershipTransfers } from "./transfer.ts";
 
 type Commands = Pick<
   ReturnType<typeof scriptAccess>,
-  "findCreation" | "create" | "listScripts" | "issue" | "list" | "authorizeOwner" | "activeLink" | "hasPassword" | "readPassword" | "exchange" |
+  "findCreation" | "create" | "listScripts" | "issue" | "list" | "authorizeOwner" | "activeLink" | "linkToken" | "registerLink" | "hasPassword" | "readPassword" | "exchange" |
   "joinPolicy" | "joinStatus" | "submitJoin" | "sharingPeople"
 > & {
   changeSharing: ReturnType<typeof scriptAccess>["changeSharing"];
   abandonCreation: ReturnType<typeof scriptAccess>["abandon"];
   hostingDevice: ReturnType<typeof relayAccounts>["hostingDevice"];
-  authenticate: (name: string, token: string) => unknown;
+  authenticate: (name: string, token: string, markUsed?: boolean, action?: string) => unknown;
   resetGuests: (name: string) => IssuedInvitation | undefined;
   changePassword: (name: string, token: string | null, password: string | null) => Promise<boolean>;
   permissions: ReturnType<typeof scriptAccess>["permissions"];
@@ -85,7 +85,7 @@ function parseIssuePayload(raw: Buffer): { role: InvitationRole; label: string }
 }
 
 const BROWSER_OWNER_METHODS: Readonly<Record<string, readonly string[]>> = {
-  "": ["DELETE"], link: ["HEAD"], password: ["GET", "PUT"], permissions: ["GET", "PUT"], reset: ["POST"],
+  "": ["DELETE"], link: ["HEAD", "GET", "PUT"], password: ["GET", "PUT"], permissions: ["GET", "PUT"], reset: ["POST"],
   "transfer-offer": ["GET", "PUT", "DELETE"]
 };
 
@@ -113,6 +113,13 @@ async function readJsonBody(request: IncomingMessage): Promise<unknown> {
   const raw = await body(request, 2048);
   try { return JSON.parse(raw.toString("utf8")); }
   catch { throw new RequestError(400); }
+}
+
+function linkTokenOf(payload: unknown): string {
+  const token = payload && typeof payload === "object" && !Array.isArray(payload) && Object.keys(payload).length === 1
+    ? (payload as Record<string, unknown>).token : undefined;
+  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new RequestError(400);
+  return token;
 }
 
 function transferRecipient(payload: unknown): string {
@@ -269,6 +276,14 @@ export function ownerRequests(secret: string | undefined, limit: number, command
         reply(204);
         return true;
       }
+      if (name && script[2] === "link" && method === "GET") {
+        try { commands.authenticate(name, bearerToken(request) ?? "", true, "link:read"); }
+        catch { throw new RequestError(403); }
+        const token = commands.linkToken(name);
+        if (token === null) throw new RequestError(404);
+        reply(200, { token });
+        return true;
+      }
       const isManager = authorize(request) && mayAccessScript("operator", "operator:manage");
       function ownerToken(scriptName: string): string | null {
         if (isManager) return null;
@@ -291,6 +306,13 @@ export function ownerRequests(secret: string | undefined, limit: number, command
           if (!commands.changeSharing(name, token, change)) throw new RequestError(409);
           reply(200, commands.sharingPeople(name));
         }
+        return true;
+      }
+      if (name && script[2] === "link" && method === "PUT") {
+        const token = ownerToken(name);
+        const link = linkTokenOf(await readJsonBody(request));
+        if (!request.complete || response.destroyed) return true;
+        reply(commands.registerLink(name, token, link) ? 204 : 409);
         return true;
       }
       if (name && script[2] === "permissions" && (method === "GET" || method === "PUT")) {
