@@ -40,10 +40,10 @@
       "replace": "if (repeat?.atom !== \"broll\") continue;"
     },
     {
-      "label": "marker replacement is widened to the start of the line",
+      "label": "marker replacement deletes the preceding atom",
       "file": "src/core/collab/broll-keying.ts",
       "find": "splices.push({ from: unit.pos, to: unit.pos + take, insert: first",
-      "replace": "splices.push({ from: first ? item.found.line.start : unit.pos, to: unit.pos + take, insert: first"
+      "replace": "splices.push({ from: first ? Math.max(0, unit.pos - 1) : unit.pos, to: unit.pos + take, insert: first"
     },
     {
       "label": "adjacent keys with different ids are kept",
@@ -64,10 +64,10 @@
       "replace": "if (shots.has(id) && !held.has(id)) operations.push("
     },
     {
-      "label": "the Writer leave keys in standalone through the shared command",
-      "file": "src/bootstrap/wiring/writer.ts",
-      "find": "              anchorBrollInLeftCell(cell);\n              hideTagGhost();",
-      "replace": "              shared?.leftVisual(cell);\n              hideTagGhost();",
+      "label": "the standalone Writer leaves a visual without keying its marker",
+      "file": "src/bootstrap/wiring/native-shared-input.ts",
+      "find": "if (!closeBroll || !beat || stopped || draft?.cell === cell || admissionRefusal()) return;",
+      "replace": "if (!sharedSession() || !closeBroll || !beat || stopped || draft?.cell === cell || admissionRefusal()) return;",
       "tests": [
         "src/test/writer-broll-leave-app.test.mjs"
       ]
