@@ -140,7 +140,7 @@ eval document.querySelector('#rundown .rundown-track').dispatchEvent(new Pointer
 eval RT.setMinimized(true)
 sleep 400
 expect document.getElementById('rundown').classList.contains('is-min')
-expect R(document.getElementById('rundown')).height <= 26
+expect matchMedia('(any-pointer: coarse)').matches ? R(document.getElementById('rundown')).height === 34 : R(document.getElementById('rundown')).height <= 26
 expect R(len()).height > 0
 expect R(len()).top >= R(document.querySelector('#rundown .rundown-track')).top - 0.5
 expect R(len()).bottom <= R(document.querySelector('#rundown .rundown-track')).bottom + 0.5

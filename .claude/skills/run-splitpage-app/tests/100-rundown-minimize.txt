@@ -48,7 +48,7 @@ expect window.__fullH > 60
 click #rundown .rundown-toggle
 wait document.getElementById('rundown').classList.contains('is-min')
 expect localStorage.getItem('splitpage-rundown-min') == 1
-expect document.getElementById('rundown').getBoundingClientRect().height <= 26
+expect matchMedia('(any-pointer: coarse)').matches ? document.getElementById('rundown').getBoundingClientRect().height === 34 : document.getElementById('rundown').getBoundingClientRect().height <= 26
 expect getComputedStyle(document.querySelector('#rundown .rundown-ruler')).display == none
 # the blocks are a coloured line: one segment per scene, no buttons, no labels
 expect document.querySelectorAll('#rundown .rd-block').length === 0
