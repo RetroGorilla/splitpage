@@ -13,6 +13,7 @@ import { lensFocusFit, lensIndexAt, lensIndexFit, lensIndexMap } from "./lens-in
 import type { IndexRef } from "./lens-index.ts";
 import type { RundownPorts } from "./ports.ts";
 import { animateRundownClick } from "./click-scroll.ts";
+import { holdDistantRows } from "./resize-rows.ts";
 
 type TimerHandle = ReturnType<typeof setTimeout>;
 type BeatRow = DocumentView["rows"][number];
@@ -47,6 +48,7 @@ type RestLayout = {
   width: number;
   blocks: RundownBlock[];
   knots: number[];
+  scales: boolean;
   x: TimeMap;
 };
 type LayoutView = Pick<RestLayout, "pxPerSecond" | "spanSeconds" | "totalSeconds" | "width" | "x">;
@@ -90,6 +92,7 @@ type LensState = {
   easeNext: boolean;
 };
 type DropState = { x: number | null; gap: number };
+type StretchState = { at: number; timer: TimerHandle | 0; releaseRows: (() => void) | null };
 type DropEls = { marker: HTMLElement; label: HTMLElement };
 type LensDebug = {
   on: boolean;
@@ -221,6 +224,7 @@ export function rundownRestLayout(
     width: W,
     blocks: blocks,
     knots: X,
+    scales: slotFloor > 0 && slotFloor < floor + BLOCK_GAP_PX,
     x: function (seconds) {
       const s = Number(seconds) || 0;
       if (s <= 0 || even) return s * pps;
@@ -403,6 +407,7 @@ interface RundownState {
   readonly lens: LensState;
   noHover: boolean;
   readonly drop: DropState;
+  readonly stretch: StretchState;
 }
 
 function freshState(): RundownState {
@@ -440,7 +445,8 @@ function freshState(): RundownState {
       easeNext: false
     },
     noHover: false,
-    drop: { x: null, gap: -1 }
+    drop: { x: null, gap: -1 },
+    stretch: { at: -Infinity, timer: 0, releaseRows: null }
   };
 }
 
@@ -579,6 +585,48 @@ function placeBlock(i: number, b: RundownBlock): void {
   if (state.base.widths[i] !== b.width) { el.style.width = b.width + "px"; state.base.widths[i] = b.width; }
 }
 
+export const STRETCH_SETTLE_MS = 250;
+const RESIZING = "is-window-resizing";
+
+function stretched(): boolean { return Number.isNaN(state.base.lefts[0]); }
+
+// why: Chromium restyles a button in full for each new place, which at 1000 beats costs a frame per step of a window
+// drag; a share of the strip needs no new place, and the exact pixels go back once the drag rests
+function stretchBlocks(lay: RestLayout): boolean {
+  const { base, stretch } = state, now = performance.now();
+  const dragging = now - stretch.at < STRETCH_SETTLE_MS;
+  stretch.at = now;
+  if (!dragging || !lay.scales || state.lens.Z || lay.width === base.W || lay.spanSeconds !== state.lastLayout.spanSeconds) return false;
+  if (lay.blocks.some(function (b, i) { return b.seconds !== base.blocks[i]?.seconds; })) return false;
+  if (!stretched()) {
+    stretch.releaseRows ??= holdDistantRows();
+    const share = function (px: number): string { return (px / lay.width * 100).toFixed(5) + "%"; };
+    base.els.forEach(function (el, i) {
+      const from = lay.knots[i] as number;
+      el.style.left = share(from);
+      el.style.width = "max(" + BLOCK_MIN_PX + "px, calc(" + share((lay.knots[i + 1] as number) - from) + " - " + BLOCK_GAP_PX + "px))";
+    });
+    base.lefts.fill(NaN);
+    base.widths.fill(NaN);
+    if (!stretch.releaseRows) document.body.classList.add(RESIZING);
+  }
+  if (stretch.timer) clearTimeout(stretch.timer);
+  stretch.timer = setTimeout(settleStretch, STRETCH_SETTLE_MS);
+  return true;
+}
+
+function endStretch(): void {
+  state.stretch.releaseRows?.();
+  state.stretch.releaseRows = null;
+  document.body.classList.remove(RESIZING);
+}
+
+function settleStretch(): void {
+  state.stretch.timer = 0;
+  endStretch();
+  if (stretched() && !state.lens.Z) state.base.blocks.forEach(function (b, i) { placeBlock(i, b); });
+}
+
 function holdBlocks(els: HTMLElement[], blocks: readonly RundownBlock[]): void {
   state.base.els = els;
   state.base.lefts = blocks.map(function (b) { return b.left; });
@@ -612,7 +660,8 @@ function updateBlocks(blocksEl: HTMLElement, blocks: readonly RundownBlock[], vi
   }
 }
 
-function paintBlocks(blocksEl: HTMLElement, blocks: readonly RundownBlock[], views: readonly BlockView[]): void {
+function paintBlocks(blocksEl: HTMLElement, lay: RestLayout, views: readonly BlockView[]): void {
+  const blocks = lay.blocks;
   const was = state.blockViews, els = state.base.els;
   const intact = was.length > 0 && els.length === was.length && blocksEl.childElementCount === els.length && els.every((el) => el.parentNode === blocksEl);
   const changed = !intact || was.length !== views.length || views.some((v, i) => !sameView(was[i] as BlockView, v));
@@ -634,7 +683,7 @@ function paintBlocks(blocksEl: HTMLElement, blocks: readonly RundownBlock[], vie
       blocksEl.querySelector<HTMLElement>('.rd-block[data-row="' + cssAttr(hadFocus) + '"]')?.focus({ preventScroll: true });
     }
   }
-  if (moved) blocks.forEach(function (b, i) { placeBlock(i, b); });
+  if (moved && (changed || !stretchBlocks(lay))) blocks.forEach(function (b, i) { placeBlock(i, b); });
 }
 
 function paintSegments(blocksEl: HTMLElement, rows: readonly BeatRow[], blocks: readonly RundownBlock[], current: string | null): void {
@@ -750,7 +799,7 @@ export function renderRundown(): void {
   const keyed = blocksEl.contains(document.activeElement) ? blocksEl.querySelector('.rd-block[tabindex="0"]')?.getAttribute("data-row") : null;
   const tabRow = (keyed && rows.some(function (r) { return r.id === keyed; }) ? keyed : null) || current || (rows[0] as BeatRow).id;
   if (state.minimized) paintSegments(blocksEl, rows, blocks, current);
-  else paintBlocks(blocksEl, blocks, rows.map((row, i) => blockView(row, blocks[i] as RundownBlock, row.id === current, row.id === tabRow)));
+  else paintBlocks(blocksEl, lay, rows.map((row, i) => blockView(row, blocks[i] as RundownBlock, row.id === current, row.id === tabRow)));
 
   if (!state.minimized) {
     const ticks = rundownTicks(span, s, width, lay.x);
@@ -1327,6 +1376,8 @@ export function startRundown(given: RundownPorts): RundownOwner {
     while (offs.length) (offs.pop() as () => void)();
     cancelClickScroll();
     holdClear();
+    if (state.stretch.timer) { clearTimeout(state.stretch.timer); state.stretch.timer = 0; }
+    endStretch();
     if (state.lens.raf) { cancelAnimationFrame(state.lens.raf); state.lens.raf = 0; }
     (ports as unknown) = null;
   } };

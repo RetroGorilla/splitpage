@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { appCss, cssInputs } from "./tools/css-inputs.mjs";
+import { cssSheets } from "./tools/css-sheets.mjs";
 import { isMain } from "./tools/main-module.mjs";
 import { helpMarkdown, leakedHooks, missingCollaboration, testRelayAllowances } from "./tools/release-hooks.mjs";
 import { writeDesktopBuild } from "./tools/build-preload.mjs";
@@ -329,7 +330,7 @@ export function build(testHooks = TEST_BUILD, collabUi = true) {
   let html = stripHtmlComments(src("page.html"));
   const help = helpHtml(collabUi);
   for (const [marker, load] of [...PARTS,
-    ["/*{{APP_CSS}}*/", () => appCss(collabUi ? cssInputs : cssInputs.filter(path => path !== "src/features/collaboration/styles.css"))],
+    ["/*{{APP_CSS}}*/", () => cssSheets(chomp(appCss(collabUi ? cssInputs : cssInputs.filter(path => path !== "src/features/collaboration/styles.css")))).join("\n</style>\n<style>\n")],
     ["{{HELP_TOC}}", () => help.toc], ["{{HELP_HTML}}", () => help.html],
     ["//{{APP_JS}}", () => appJs(testHooks, collabUi)]]) {
     if (!html.includes(marker)) throw new Error(`marker ${marker} missing from src/page.html`);

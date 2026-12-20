@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { isMain } from "./main-module.mjs";
 import { VARIANTS, beatId, commented, openLab, outDir } from "./split-lab.mjs";
 
-const USAGE = "usage: node tools/split-parity.mjs <out-dir> [--size 300] [--variant contain] [--port 24200]";
+const USAGE = "usage: node tools/split-parity.mjs <out-dir> [--size 300] [--variant contain] [--port 24200] [--against <index.html>]";
 const digest = (data) => createHash("sha256").update(data).digest("hex").slice(0, 16);
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -139,8 +139,8 @@ const PROBES = {
   }
 };
 
-async function probe(variant, beats, port) {
-  const lab = await openLab({ port, variant, beats }), out = {};
+async function probe(variant, beats, port, page) {
+  const lab = await openLab({ port, variant, beats, page }), out = {};
   try {
     await lab.call("(doc) => window.__lab.open(doc)", lab.document);
     await pause(1500);
@@ -155,19 +155,19 @@ async function probe(variant, beats, port) {
 }
 
 export async function main(argv) {
-  const args = { out: null, size: 300, variant: "contain", port: 24200 };
+  const args = { out: null, size: 300, variant: "contain", port: 24200, against: undefined };
   for (let i = 0; i < argv.length; i++) {
-    const flag = { "--size": "size", "--variant": "variant", "--port": "port" }[argv[i]];
-    if (flag) args[flag] = flag === "variant" ? argv[++i] : Number(argv[++i]);
+    const flag = { "--size": "size", "--variant": "variant", "--port": "port", "--against": "against" }[argv[i]];
+    if (flag) args[flag] = flag === "variant" ? argv[++i] : flag === "against" ? resolve(argv[++i] ?? "") : Number(argv[++i]);
     else if (argv[i].startsWith("-") || args.out) { console.error(`split-parity: unknown argument ${argv[i]}\n${USAGE}`); return 2; }
     else args.out = argv[i];
   }
   if (!args.out || !Object.hasOwn(VARIANTS, args.variant) || !(args.size >= 300) || !(args.port >= 1024)) { console.error(`split-parity: ${USAGE}`); return 2; }
-  const full = await probe("full", args.size, args.port), other = await probe(args.variant, args.size, args.port + 10);
+  const full = await probe("full", args.size, args.port), name = args.against ? "against" : args.variant, other = await probe(args.against ? "full" : args.variant, args.size, args.port + 10, args.against);
   const commentCount = Array.from({ length: args.size }, (_, i) => i).filter(commented).length;
-  const rows = Object.keys(full.out).map((name) => ({ name, same: JSON.stringify(full.out[name]) === JSON.stringify(other.out[name]), full: full.out[name], [args.variant]: other.out[name] }));
+  const rows = Object.keys(full.out).map((probed) => ({ name: probed, same: JSON.stringify(full.out[probed]) === JSON.stringify(other.out[probed]), full: full.out[probed], [name]: other.out[probed] }));
   writeFileSync(join(outDir(args.out), "parity.json"), JSON.stringify({ browser: full.browser, size: args.size, commentCount, rows }, null, 2));
-  for (const row of rows) console.log(`${row.same ? "same" : "DIFF"}  ${row.name}\n        full ${JSON.stringify(row.full)}${row.same ? "" : `\n        ${args.variant} ${JSON.stringify(row[args.variant])}`}`);
+  for (const row of rows) console.log(`${row.same ? "same" : "DIFF"}  ${row.name}\n        full ${JSON.stringify(row.full)}${row.same ? "" : `\n        ${name} ${JSON.stringify(row[name])}`}`);
   return rows.every((row) => row.same) ? 0 : 1;
 }
 
