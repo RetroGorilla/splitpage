@@ -8,7 +8,7 @@ export type AutoLink = { from: number; to: number; href: string };
 
 const URL_RE = /(?:https?:\/\/[^\s<>"'`\uFFFC\u200B]+|www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#][^\s<>"'`\uFFFC\u200B]*)?|mailto:[^\s<>"'`@\uFFFC\u200B]+@[^\s<>"'`@\uFFFC\u200B]+\.[^\s<>"'`@\uFFFC\u200B]+)/gi;
 const URL_START_RE = /(?:https?:\/\/|www\.|mailto:)/i;
-const LEAD_OK_RE =/[\s\u00a0([{<"'“‘]/;
+const LEAD_OK_RE = /[\s\u00a0([{<"'“‘]/;
 const TRAIL_DROP_RE = /[.,;:!?"'”’]$/;
 const SPACE_OR_NBSP_RE = /[\s\u00a0]/;
 

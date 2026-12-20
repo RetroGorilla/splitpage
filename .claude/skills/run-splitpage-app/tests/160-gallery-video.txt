@@ -70,7 +70,7 @@ expect paste(cell('r2', 'visualText'), { 'text/plain': ' see https://vimeo.com/7
 wait !!st('r2', 'imageRef')
 expect calls.slice(1).join('|') === OE + '|https://i.vimeocdn.com/video/1-abc-d_640'
 expect st('r2', 'imageRef').width === 64 && st('r2', 'imageRef').height === 36 && st('r2', 'imageRef').mime === 'image/png'
-expect st('r2', 'visualText') === 'two see https://vimeo.com/76979871 here'
+expect st('r2', 'visualText') === 'two see <a href="https://vimeo.com/76979871" target="_blank" rel="noopener">https://vimeo.com/76979871</a> here'
 eval U.flush()
 expect U.sizes().undo === __u + 1
 eval document.activeElement && document.activeElement.blur()
