@@ -1,8 +1,8 @@
-# Closing the Find bar or the "Import: paste a script" dialog gives the
-# keyboard back to where it was before it opened (#1895): the script cell
-# and its caret, or the control that opened it. Esc on either used to leave
-# focus on <body>, so the next keys typed went nowhere. Esc on a Find match
-# still leaves that match selected (255).
+# Closing the Find bar, the "Import: paste a script" dialog or the Google Doc
+# link dialog gives the keyboard back to where it was before it opened (#1895,
+# #2104): the script cell and its caret, or the control that opened it. Esc
+# used to leave focus on <body>, so the next keys typed went nowhere. Esc on a
+# Find match still leaves that match selected (255).
 #
 # Every `eval` is one physical line (the driver splits on newlines).
 
@@ -124,6 +124,44 @@ sleep 200
 expect document.getElementById('import-modal').hidden
 expect __back()
 
+# --- Google Doc link: Esc, the close button and Cancel (#2104) ------------
+expect __put()
+key ctrl KeyK
+wait !document.getElementById('cmdk').hidden
+type google doc link
+sleep 200
+key Enter
+wait !document.getElementById('gdoc-modal').hidden
+expect document.activeElement.id == gdoc-url-input
+key Escape
+sleep 200
+expect document.getElementById('gdoc-modal').hidden
+expect __back()
+
+expect __put()
+key ctrl KeyK
+wait !document.getElementById('cmdk').hidden
+type google doc link
+sleep 200
+key Enter
+wait !document.getElementById('gdoc-modal').hidden
+click #gdoc-close
+sleep 200
+expect document.getElementById('gdoc-modal').hidden
+expect __back()
+
+eval document.getElementById('btn-file').focus()
+key ctrl KeyK
+wait !document.getElementById('cmdk').hidden
+type google doc link
+sleep 200
+key Enter
+wait !document.getElementById('gdoc-modal').hidden
+click #gdoc-cancel
+sleep 200
+expect document.getElementById('gdoc-modal').hidden
+expect __where() == btn-file
+
 # --- Paste a script from the New Tab page goes back to its card -----------
 eval (function(){ window.__newTab.open(); return true; })()
 wait document.getElementById('newtab-page').hidden == false
@@ -134,3 +172,13 @@ sleep 200
 expect document.getElementById('import-modal').hidden
 expect document.getElementById('newtab-page').hidden == false
 expect document.activeElement.getAttribute('data-newtab-action') == paste
+
+# --- the Google Doc link from the New Tab page goes back to its link ------
+click [data-newtab-action="gdoc"]
+wait document.getElementById('gdoc-modal').hidden == false
+expect document.activeElement.id == gdoc-url-input
+key Escape
+sleep 200
+expect document.getElementById('gdoc-modal').hidden
+expect document.getElementById('newtab-page').hidden == false
+expect document.activeElement.getAttribute('data-newtab-action') == gdoc

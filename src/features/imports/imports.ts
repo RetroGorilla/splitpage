@@ -324,14 +324,22 @@ function extractGoogleDocId(input: string) {
   return null;
 }
 
+let gdocReturnFocus: HeldFocus | null = null;
+
 function openGdocModal() {
+  if (((document as Document).getElementById("gdoc-modal") as HTMLElement).hidden) gdocReturnFocus = holdFocus(document as Document, (ports as ImportDialogPorts).selection);
   ((document as Document).getElementById("gdoc-url-input") as HTMLInputElement).value = "";
   ((document as Document).getElementById("gdoc-modal") as HTMLElement).hidden = false;
   ((document as Document).getElementById("gdoc-url-input") as HTMLInputElement).focus();
 }
 
 function closeGdocModal() {
-  ((document as Document).getElementById("gdoc-modal") as HTMLElement).hidden = true;
+  const modal = (document as Document).getElementById("gdoc-modal") as HTMLElement;
+  const shown = !modal.hidden;
+  modal.hidden = true;
+  const back = gdocReturnFocus;
+  gdocReturnFocus = null;
+  if (shown) returnHeldFocus(document as Document, (ports as ImportDialogPorts).selection, back);
 }
 
 function confirmGdocImport() {
@@ -376,6 +384,7 @@ export function mountImportDialog(next: ImportDialogPorts, realm = globalThis.wi
       importIntoNewDocument = null;
       importOperation = null;
       importReturnFocus = null;
+      gdocReturnFocus = null;
       pendingFileRows = null;
       pendingFileName = "";
       ports = null;

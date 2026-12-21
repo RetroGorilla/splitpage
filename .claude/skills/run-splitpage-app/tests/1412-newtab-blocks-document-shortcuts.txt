@@ -1,7 +1,8 @@
 # The New Tab page is an overlay in the screen model (#1895 item 2): while
 # it covers the script, the commands that act on that hidden script are
-# refused, from their shortcuts and from the command menu, which lists them
-# greyed with "Close the New Tab page first". Ctrl+E used to open Export for
+# refused, from their shortcuts and from the command menu, which leaves them
+# out until something is typed and then lists the matches greyed with "Close
+# the New Tab page first". Ctrl+E used to open Export for
 # the hidden script, Ctrl+F opened Find behind the page and took the
 # keyboard, and Ctrl+Alt+H hid filmed beats with a toast. Opening a file,
 # the command menu and Help still work over the page; Esc still dismisses
@@ -43,8 +44,17 @@ expect window.__picked.join(',') === 'open'
 eval window.__picked = []
 
 # --- the command menu opens over the page and refuses them too ------------
+# With nothing typed it lists only what can run over the page (#2104); a
+# search still shows the refused ones greyed, with the reason.
 key ctrl KeyK
 wait __shown('cmdk')
+wait document.querySelectorAll('#cmdk-list .cmdk-item').length > 0
+expect __cmd('export') === null
+expect __cmd('export-pdf') === null
+expect __cmd('find') === null
+expect __cmd('open') !== null
+expect __cmd('help') !== null
+expect document.getElementById('cmdk-list').textContent.indexOf('Close the New Tab page first') === -1
 type export
 sleep 300
 expect __cmd('export').getAttribute('aria-disabled') === 'true'

@@ -1,6 +1,7 @@
 import type { CommandMenuPorts } from "./ports.ts";
 import type { ActionView } from "../../application/actions.ts";
 import type { Exporter } from "../../application/export/registry.ts";
+import { refusedBy } from "../../application/screen.ts";
 import { IS_MAC, keyChipWords, keyChipsHtml } from "../common/key-chips.ts";
 import { holdFocus, returnHeldFocus } from "../common/held-focus.ts";
 import type { HeldFocus } from "../common/held-focus.ts";
@@ -119,11 +120,12 @@ export function commandResults(query: unknown) {
   const groups: Record<string, Result[]> = {};
   const put = function (g: string, item: Result) { (groups[g] = groups[g] || []).push(item); };
   if (!terms.length) {
+    const runnable = all.filter(function (it) { return !refusedBy("newtab", it.view.why); });
     const recent = recentIds();
     const byId: Record<string, Result> = {};
-    all.forEach(function (it) { byId[it.cmd.id] = it; });
+    runnable.forEach(function (it) { byId[it.cmd.id] = it; });
     recent.forEach(function (id) { if (byId[id]) put("Recent", byId[id]); });
-    all.forEach(function (it) { if (recent.indexOf(it.cmd.id) === -1) put(it.cmd.group, it); });
+    runnable.forEach(function (it) { if (recent.indexOf(it.cmd.id) === -1) put(it.cmd.group, it); });
   } else {
     all.forEach(function (it) {
       it.score = scoreFor(it.view, it.cmd, terms);
