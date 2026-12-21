@@ -285,14 +285,34 @@ function hasContentBefore(node: Node, block: Element): boolean {
   return false;
 }
 
+function textBeforeBreaks(br: Node, block: Element): boolean {
+  let node = br;
+  for (;;) {
+    let previous = node.previousSibling;
+    while (!previous) {
+      const parent = node.parentNode;
+      if (!parent || parent === block || isBlock(parent)) return false;
+      node = parent;
+      previous = node.previousSibling;
+    }
+    for (node = previous; node.nodeType === 1 && (node as Element).tagName !== "BR" && !isBlock(node) && node.lastChild;) {
+      node = node.lastChild;
+    }
+    if (node.nodeType === 3 && node.nodeValue && (!isFormattingSpace(node) || preservesSpace(node))) return true;
+    if (node.nodeType === 1 && ((node as Element).tagName === "IMG")) return true;
+    if (isBlock(node)) return false;
+  }
+}
+
 function dropClosingBreaks(body: Element): void {
   body.querySelectorAll("div, p").forEach(block => {
     let last = lastContent(block, preservesSpace(block));
     while (last?.nodeType === 1 && !isBlock(last) && (last as Element).tagName !== "BR") {
       last = lastContent(last as Element, preservesSpace(last));
     }
-    // why: a browser draws no empty line for the break that closes a paragraph with text before it
-    if (last?.nodeType === 1 && (last as Element).tagName === "BR" && hasContentBefore(last, block)) last.remove();
+    // why: a browser draws no empty line for the break that closes a paragraph's text; a block of breaks alone
+    // keeps them all, since the sanitizer gives it no break of its own before it
+    if (last?.nodeType === 1 && (last as Element).tagName === "BR" && textBeforeBreaks(last, block)) last.remove();
   });
 }
 

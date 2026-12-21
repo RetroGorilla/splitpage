@@ -369,6 +369,21 @@ for (const [source, html, expected] of BLOCK_EDGES) {
   });
 }
 
+const BLOCKS_OF_BREAKS = [
+  ["two breaks in a div after text", "A<div><br><br></div>B", "A<br><br><br>B"],
+  ["two breaks in a div alone", "<div><br><br></div>", "<br><br>"],
+  ["a break after a div inside a div", "<div><div>A</div><br></div><div>B</div>", "A<br><br><br>B"],
+  ["two breaks in a div between divs", "<div>A</div><div><br><br></div><div>B</div>", "A<br><br><br><br>B"],
+  ["two breaks in a paragraph", "<p><br><br></p><p>B</p>", "<br><br><br>B"],
+  ["two breaks in a quote", "<blockquote><br><br></blockquote>", "<br><br>"]
+];
+
+for (const [source, html, expected] of BLOCKS_OF_BREAKS) {
+  test(`${source} keeps every empty line it pasted with before`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
 for (const tag of ["header", "footer", "main", "aside", "nav", "figure"]) {
   test(`a ${tag} pastes on a line of its own`, { timeout: 5000 }, () => {
     assert.equal(toHtml(cellFromClipboard(`before<${tag}>inside</${tag}>after`, "").cell), "before<br>inside<br>after");
