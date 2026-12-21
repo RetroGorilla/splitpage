@@ -188,6 +188,7 @@ interface PasteOutcome {
   readonly rowIndex: number;
   readonly cellEl: Element;
   readonly movedComments: boolean;
+  readonly untagged?: string | null;
 }
 
 interface CellSuggestion {
@@ -876,6 +877,7 @@ function insertIntoScriptCellNow(cellEl: Element, html: string, text: string, ex
   if (!res.done) return;
   const lost = res.lost + (extra ? extra.lost : 0);
   if (lost) showToast((lost === 1 ? "A picture" : lost + " pictures") + " couldn't be added — only a link to it was copied. Save it, then paste or drop the file.", "warn");
+  if (res.untagged) showToast(res.untagged, "warn");
   const refused = extra ? extra.refused : [];
   if (refused.length) showToast(notAttachableText(refused), "warn");
   if (res.attached) {

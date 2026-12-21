@@ -1,5 +1,5 @@
 import type { ImageRef } from "../../core/document/ports.ts";
-import { MD_IMAGE_PREFIX_RE } from "./markdown-image.ts";
+import { COMMONMARK_IMAGE_PREFIX_RE, MD_IMAGE_PREFIX_RE } from "./markdown-image.ts";
 import { audioDirectionsHtml } from "./docx.ts";
 import { stackedAudioCell, stackedMarkdownCell } from "./stacked-markdown.ts";
 import { internDataUrl, queuePersist } from "../storage/02c-blobs.ts";
@@ -31,7 +31,7 @@ export function normalizeImportedRows(rows: readonly ImportRow[] | null, sanitiz
   return (rows as NonNullable<typeof rows>).map(function (r) {
     let visual = String(r.visualText || "");
     let image: string | null = null;
-    const m = MD_IMAGE_PREFIX_RE.exec(visual);
+    const m = (r.commonMark ? COMMONMARK_IMAGE_PREFIX_RE : MD_IMAGE_PREFIX_RE).exec(visual);
     if (m) {
       image = safeImageSrc(m[1]);
       if (image) visual = visual.slice(m[0].length);

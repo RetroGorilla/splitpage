@@ -78,6 +78,8 @@ function loadMain(world) {
     win.webContents = makeContents();
     win.contentView = { addChildView: noop, removeChildView: noop };
     win.isDestroyed = () => win.destroyed;
+    win.visible = true;
+    win.isVisible = () => win.visible;
     win.isMinimized = () => false;
     win.isMaximized = () => false;
     win.getBounds = () => ({ x: 0, y: 0, width: 1400, height: 900 });
@@ -141,6 +143,10 @@ function loadMain(world) {
       if (answer === "review") return options.buttons.indexOf("Review");
       if (answer === "discard") return options.buttons.findIndex((b) => /without saving/.test(b));
       return options.cancelId;
+    },
+    showMessageBox(parent, options) {
+      world.notices.push({ parent, options });
+      return Promise.resolve({ response: typeof options.cancelId === "number" ? options.cancelId : 0, checkboxChecked: false });
     }
   };
 
@@ -221,6 +227,7 @@ function makeWorld(collabUi = false) {
     reads: new Map(),
     answers: [],
     dialogs: [],
+    notices: [],
     onAsk: null,
     kept: new Set(),
     draftIds: new Map(),
@@ -467,6 +474,58 @@ for (const via of ["second-instance", "open-file"]) {
     assert.deepEqual(opened.map(([tab]) => sentCount(w, tab, "splitpage:open-file-started")), [1, 1]);
   });
 }
+
+test("a file handed over while startup restore is pending opens in the restored blank tab", async (w) => {
+  w.app.emit("second-instance", {}, ["electron", "app", w.existing], w.userData);
+  const rec = w.window();
+  const blank = w.tab(rec, "T1");
+  w.main.finishLaunchRestore();
+  assert.deepEqual([...w.main.tabs.keys()], [blank.id], "no second tab beside the blank one");
+  assert.deepEqual(blank.source, { kind: "file", absPath: w.existing });
+  w.send(blank, "renderer-ready");
+  assert.equal((await sentTo(w, blank, "splitpage:open-file")).name, "present.md");
+  assert.equal(sentCount(w, blank, "splitpage:open-file-started"), 1);
+});
+
+test("missing and non-script files handed over by a second instance are named in one notice, and the rest open", async (w) => {
+  const rec = w.window();
+  w.main.finishLaunchRestore();
+  fs.writeFileSync(path.join(w.userData, "report.pdf"), "x");
+  w.app.emit("second-instance", {}, ["electron", "app", w.gone, "report.pdf", w.existing], w.userData);
+  assert.equal(fileTabsFor(w, w.existing).length, 1);
+  assert.equal(w.notices.length, 1);
+  assert.equal(w.notices[0].parent, rec.win);
+  assert.equal(w.notices[0].options.message, "Could not open 2 files.");
+  assert.equal(w.notices[0].options.detail,
+    "gone.md isn't there any more — it may have been moved or deleted.\nreport.pdf isn't a file type Splitpage opens.");
+  w.app.emit("second-instance", {}, ["electron", "app", w.existing], w.userData);
+  assert.equal(w.notices.length, 1, "a file that opens adds no notice");
+});
+
+test("a missing file handed over while startup restore is pending is named once restore has made a window", async (w) => {
+  w.app.emit("second-instance", {}, ["electron", "app", w.gone], w.userData);
+  assert.equal(w.notices.length, 0);
+  const rec = w.window();
+  w.tab(rec, "T1");
+  w.main.finishLaunchRestore();
+  assert.deepEqual(w.notices.map(({ parent, options }) => [parent, options.message, options.detail]),
+    [[rec.win, "Could not open gone.md.", "gone.md isn't there any more — it may have been moved or deleted."]]);
+  w.main.finishLaunchRestore();
+  assert.equal(w.notices.length, 1);
+});
+
+test("a refusal named while its window is still hidden waits until that window is shown", async (w) => {
+  w.app.emit("second-instance", {}, ["electron", "app", w.gone], w.userData);
+  const rec = w.window();
+  rec.win.visible = false;
+  w.tab(rec, "T1");
+  w.main.finishLaunchRestore();
+  assert.equal(w.notices.length, 0);
+  rec.win.visible = true;
+  rec.win.emit("show");
+  assert.deepEqual(w.notices.map(({ parent, options }) => [parent, options.message]),
+    [[rec.win, "Could not open gone.md."]]);
+});
 
 test("a file handed over by a second instance after startup restore opens at once", async (w) => {
   const rec = w.window();

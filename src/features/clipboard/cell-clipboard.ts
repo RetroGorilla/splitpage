@@ -31,6 +31,7 @@ interface CellPasteResult {
   rowIndex: number;
   field: string | null;
   movedComments: boolean;
+  untagged?: string | null;
 }
 type PasteTarget = Pick<PasteRequest, "rowId" | "field"> & { rest: readonly Run[] };
 
@@ -41,7 +42,8 @@ import type { PasteLines } from "../../core/text/edits.ts";
 import { clipboardContent, clipboardEndsInBlock, clipboardInlineSpaces, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
 import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
-import { pastedTagWords } from "../../core/production/tag-rename.ts";
+import { pastedTagRemovalNotice, pastedTagWords } from "../../core/production/tag-rename.ts";
+import type { PastedTagRemoval } from "../../core/production/tag-rename.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
 import { autoLinkCell } from "../../core/text/links.ts";
 import { toHtml } from "../../core/text/html.ts";
@@ -132,11 +134,11 @@ function prepareHtml(html: string, plain: unknown, opts?: ClipboardOptions) {
   const body = (ports as CellClipboardPorts).text.inertBody(html);
   if (opts.extractMedia === false) body.querySelectorAll("img, .video-embed-card").forEach(element => element.remove());
   const attachments = opts.extractMedia === false ? { media: 0, lost: 0, attach: [] } : collectClipboardMedia(body, opts);
-  tidyClipboardHtml(body);
+  const wordComments = tidyClipboardHtml(body);
   const lines = layoutClipboardBlocks(body);
   const spaces = clipboardInlineSpaces(body, () => String(plain ?? ""));
   const endsInBlock = clipboardEndsInBlock(body);
-  return { html: body.innerHTML, ...attachments, endsInBlock, lines, spaces };
+  return { html: body.innerHTML, ...attachments, endsInBlock, lines, spaces, wordComments };
 }
 
 function collectClipboardMedia(body: Element, opts: ClipboardOptions) {
@@ -191,7 +193,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
   let media = 0, lost = 0;
   let attach: Attachment[] = [];
   let cell: Run[] = [];
-  let endsInBlock = false, spaces = "";
+  let endsInBlock = false, spaces = "", wordComments = false;
   let lines: PasteLines | null = null;
   let fromCut = false;
   if (html) {
@@ -208,8 +210,11 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
     endsInBlock = prep.endsInBlock;
     spaces = prep.spaces;
     lines = prep.lines;
+    wordComments = prep.wordComments;
   }
   const content = clipboardContent(cell, endsInBlock, function () {
+    // why: Word's plain text for a selection of review comments alone is the comment text, which the page never showed
+    if (wordComments) return "";
     if (opts.extractMedia === false) return String(text ?? "");
     const vt = videoLinksInText(text);
     vt.links.forEach(function (href) { addAttachment(attach, { kind: "video", href: href }); });
@@ -382,7 +387,8 @@ function pasteShown(cellEl: Element, html: unknown, text: unknown, extra?: Clipb
     result.done = false;
     return result;
   }
-  const named = (ports as CellClipboardPorts).document.read(function (doc) { return doc ? pastedTagWords(got.cell, doc.productionTags) : got.cell; });
+  const taken: PastedTagRemoval[] = [];
+  const named = (ports as CellClipboardPorts).document.read(function (doc) { return doc ? pastedTagWords(got.cell, doc.productionTags, taken) : got.cell; });
   const piece = inheritOpenedTags(cellEl, open.sel, named);
   const pasted: Pasted = got.text !== null && piece === got.cell ? { kind: "text", text: got.text, runs: piece.some(run => run.marks.href) ? piece : undefined } : { kind: "cell", runs: piece, lines: got.lines ?? undefined };
   const paste = pasteCommand(pasteRequest(rowId, field, open.sel, pasted, got, attach), clipboardPorts());
@@ -396,6 +402,8 @@ function pasteShown(cellEl: Element, html: unknown, text: unknown, extra?: Clipb
     cutNonce = null;
     result.movedComments = got.comments.length > 0;
   }
+  const untagged = pastedTagRemovalNotice(taken);
+  if (untagged) result.untagged = untagged;
   const report = paste.report();
   result.attached = report.attached;
   result.cellEl = (ports as CellClipboardPorts).cells.close(cellEl, storedField(rowId, field), caretOf(report.caret));

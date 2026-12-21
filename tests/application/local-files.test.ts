@@ -277,6 +277,44 @@ test("a desktop file that cannot be read after a this-tab answer reports that th
   } finally { stop(); }
 });
 
+const OPEN_OUTCOMES = {
+  "refused project": "a project file the page refuses",
+  "refused import": "an import with no beats",
+  "failed open": "a project file whose open throws",
+  "opened project": "a project file that opens",
+  "opened import": "an import that opens"
+} as const;
+for (const [outcome, said] of Object.entries(OPEN_OUTCOMES)) {
+  const opened = outcome.startsWith("opened");
+  test("after a this-tab answer, " + said + (opened ? " keeps its file claimed" : " reports that the page opened nothing"), async () => {
+    const h = harness();
+    const name = outcome.endsWith("import") ? "notes.txt" : "script.splitpage";
+    const project = { state: h.doc, kind: "splitpage", docIdEmbedded: true } as const;
+    const stop = h.owner.startLocalFiles({ ...h.ports,
+      imports: { ...h.ports.imports,
+        parseProjectFileState: async () => outcome === "refused project" ? { error: "not-splitpage" } : name === "notes.txt" ? null : project,
+        normalizeImportedRows: () => outcome === "opened import" ? [{ id: "r", visualText: "", audioText: "Words", imageRef: null }] : [] },
+      transitions: { open: (opening) => {
+        if (outcome === "failed open") throw new Error("open failed");
+        return h.ports.transitions.open(opening);
+      } },
+      desktop: { running: () => true,
+        openFileDialog: async () => ({ id: "f1", name } as unknown as MalformedDesktopReply<Awaited<ReturnType<DesktopPort["openFileDialog"]>>>),
+        routeOpen: async () => { h.log.push("route"); return { where: "this-tab" }; },
+        openFailed: () => { h.log.push("openFailed"); } },
+      files: { ...h.ports.files, text: async () => "Words",
+        desktopHandle: () => ({ name, getFile: async () => h.file, queryPermission: async () => "granted", requestPermission: async () => "granted" }),
+        read: async () => { h.log.push("read"); return { ...h.file, name }; } } });
+    try {
+      const opening = h.owner.openLocalFile();
+      if (outcome === "failed open") await assert.rejects(opening, /open failed/);
+      else await opening;
+      const reported = h.log.filter(line => line === "route" || line === "read" || line === "openFailed");
+      assert.deepEqual(reported, opened ? ["route", "read"] : ["route", "read", "openFailed"]);
+    } finally { stop(); }
+  });
+}
+
 for (const name of ["Notes.txt", "Notes.md", "Notes.docx", "Notes.csv"]) test(name + " opened as a new document is timed at the reading speed set for new scripts", async () => {
   const h = harness(), opened: unknown[] = [];
   const row = { id: "r", visualText: "", audioText: "Words", imageRef: null };

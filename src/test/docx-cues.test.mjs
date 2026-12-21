@@ -14,7 +14,7 @@ import { spokenText } from "../core/text/projections.ts";
 import { rowSeconds } from "../core/production/timing.ts";
 import { strBytes } from "../adapters/formats/bytes.ts";
 import { zipRead, zipWrite } from "../adapters/formats/zip.ts";
-import { buildDocx, docxToRows } from "../adapters/formats/docx.ts";
+import { audioDirectionsHtml, buildDocx, docxToRows } from "../adapters/formats/docx.ts";
 import { loadTestDocument } from "./_document.mjs";
 
 initTags();
@@ -143,6 +143,20 @@ test("a cue whose size and font were changed in Word stays a cue; a line given t
   const rows = await reopened(bytes);
   assert.deepEqual(rows.map((r) => r.audioText), s.rows.map((r) => r.audioText));
   assert.deepEqual(rows.map((r) => cueNames(r.audioText)), [["boom"], ["door slam"], [""], [], []]);
+});
+
+test("in a file that does not mark every cue, a label split across formatting runs is still a cue", async () => {
+  const own = await ownExportWith(run("SFX", "<w:b/>") + run(": door slam") + "<w:r><w:br/></w:r>" + run("Mu") + run("sic", "<w:i/>") + run(": theme"));
+  const files = await partsOf(own);
+  const styles = textOf(files["word/styles.xml"]);
+  assert.ok(styles.includes('w:styleId="SplitpageCueDirection"'));
+  const old = zipWrite(Object.keys(files).map((name) => ({
+    name, data: name === "word/styles.xml" ? strBytes(styles.split('w:styleId="SplitpageCueDirection"').join('w:styleId="OlderStyle"')) : files[name]
+  })));
+  const audio = (await reopened(old))[0].audioText;
+  assert.deepEqual(cueNames(audio), ["door slam", "theme"]);
+  assert.equal(spokenText(fromHtml(audio)), "");
+  assert.deepEqual(cueNames(audioDirectionsHtml("<strong>SFX</strong>: boom")), ["boom"]);
 });
 
 function ownExportWith(runsXml) {

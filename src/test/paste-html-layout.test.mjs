@@ -199,6 +199,43 @@ test("a Word numbered list pastes with its own numbers as before", { timeout: 50
     "1.&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; One<br>a.&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Sub<br>2.&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Two");
 });
 
+test("a Word numbered list in the Symbol font keeps its numbers", { timeout: 5000 }, () => {
+  const html = wordClipboard(wordListParagraph("First", 1, wordListMarker("Symbol", "1", NBSP), "One") +
+    wordListParagraph("Last", 1, wordListMarker("Symbol", "2", NBSP), "Two"));
+  assert.equal(toHtml(cellFromClipboard(html, "").cell), "1&nbsp; One<br>2&nbsp; Two");
+});
+
+const wordLabel = (glyph) => "<span style='mso-list:Ignore'>" + glyph + "<span style='font:7.0pt \"Times New Roman\"'>" +
+  NBSP.repeat(2) + "</span></span>";
+const WORD_LABELS_IN_ITEMS = [
+  ["a bulleted item", "<ul><li>" + wordLabel("o") + "One</li></ul>", "o&nbsp;&nbsp;One"],
+  ["a Courier bulleted item", "<ul><li><span style='font-family:\"Courier New\"'>" + wordLabel("o") + "</span>One</li></ul>",
+    "• One"],
+  ["a numbered item", "<ol><li>" + wordLabel("a.") + "One</li><li>" + wordLabel("b.") + "Two</li></ol>",
+    "a.&nbsp;&nbsp;One<br>b.&nbsp;&nbsp;Two"],
+  ["a numbered item in a paragraph", "<ol><li><p class=MsoListParagraph><!--[if !supportLists]-->" + wordLabel("i.") +
+    "<!--[endif]-->One</p></li></ol>", "i.&nbsp;&nbsp;One"]
+];
+
+for (const [source, html, expected] of WORD_LABELS_IN_ITEMS) {
+  test(`${source} with a Word list label pastes with that label alone`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+const HUGE_STARTS = [
+  ["a numbered list", '<ol start="999999999999"><li>One</li></ol>', "2147483647. One"],
+  ["a lettered list", '<ol type="a" start="999999999999"><li>One</li></ol>', "fxshrxw. One"],
+  ["a numbered list far below zero", '<ol start="-999999999999"><li>One</li></ol>', "-2147483648. One"],
+  ["an item of its own huge number", '<ol><li value="99999999999999999999">One</li></ol>', "2147483647. One"]
+];
+
+for (const [source, html, expected] of HUGE_STARTS) {
+  test(`${source} with a number past what a browser counts stops where the browser does`, { timeout: 5000 }, () => {
+    assert.equal(projection(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
 test("Splitpage's own copied lines paste back without a list marker", { timeout: 5000 }, () => {
   const cell = fromHtml("1. Open<br>• Close<br>- Lock<br>a. Door<br><strong>Plain</strong> line<br>&lt;ul&gt;&lt;li&gt;text<br>");
   for (const copied of [clipboardOfCell(cell), clipboardOfCell(cell, { keepComments: true, nonce: "n1" })]) {
@@ -266,12 +303,12 @@ test("spaces between blocks are kept where the source preserves white space", { 
 
 const WEB_BLOCKS = [
   ["a quote before indented code", "<blockquote><p>Quoted line</p></blockquote>\n   <pre>function x() {\n  return 1;\n}</pre>",
-    "Quoted line<br>function x() {   return 1; }"],
+    "Quoted line<br>function x() {<br>  return 1;<br>}"],
   ["an article with a section", "<article>\n  <section>\n    <h2>Head</h2>\n    <p>Body</p>\n  </section>\n</article>",
     "Head<br>Body"],
   ["a quote before plain text", "<blockquote>Quote</blockquote>after", "Quote<br>after"],
-  ["code before a paragraph", "<pre>  a\n    b  </pre><p>c</p>", "  a     b  <br>c"],
-  ["code alone", "<pre>  a\n    b  </pre>", "  a     b  "],
+  ["code before a paragraph", "<pre>  a\n    b  </pre><p>c</p>", "  a<br>    b  <br>c"],
+  ["code alone", "<pre>  a\n    b  </pre>", "  a<br>    b  "],
   ["a list item with a nested list after spaces", "<ul><li>One       <ul><li>One-a</li></ul></li></ul>", "• One<br>• One-a"],
   ["text indented after a paragraph", "<p>One</p>\n  Two", "One<br>Two"]
 ];
@@ -311,6 +348,59 @@ const NESTED_BLOCKS = [
 
 for (const [source, html, expected] of NESTED_BLOCKS) {
   test(`${source} paste without an empty line`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+const BLOCK_EDGES = [
+  ["a quote inside a quote", "x<blockquote><blockquote>deep</blockquote></blockquote>y", "x<br>deep<br>y"],
+  ["a quote inside a quote with more text", "x<blockquote><blockquote>deep</blockquote>more</blockquote>y", "x<br>deep<br>more<br>y"],
+  ["a quote after text inside a quote", "x<blockquote>a<blockquote>deep</blockquote></blockquote>y", "x<br>a<br>deep<br>y"],
+  ["a paragraph that ends in a line break", "<p>A<br></p><p>B</p>", "A<br>B"],
+  ["a paragraph that ends in formatted line break", "<p><strong>A<br></strong></p><p>B</p>", "<strong>A</strong><br>B"],
+  ["a paragraph that ends in two line breaks", "<p>A<br><br></p><p>B</p>", "A<br><br>B"],
+  ["an empty paragraph between two", "<p>A</p><p><br></p><p>B</p>", "A<br><br>B"],
+  ["a div that ends in a line break", "<div>A<br></div>B", "A<br>B"]
+];
+
+for (const [source, html, expected] of BLOCK_EDGES) {
+  test(`${source} pastes the lines a browser shows`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+const BLOCKS_OF_BREAKS = [
+  ["two breaks in a div after text", "A<div><br><br></div>B", "A<br><br><br>B"],
+  ["two breaks in a div alone", "<div><br><br></div>", "<br><br>"],
+  ["a break after a div inside a div", "<div><div>A</div><br></div><div>B</div>", "A<br><br><br>B"],
+  ["two breaks in a div between divs", "<div>A</div><div><br><br></div><div>B</div>", "A<br><br><br><br>B"],
+  ["two breaks in a paragraph", "<p><br><br></p><p>B</p>", "<br><br><br>B"],
+  ["two breaks in a quote", "<blockquote><br><br></blockquote>", "<br><br>"]
+];
+
+for (const [source, html, expected] of BLOCKS_OF_BREAKS) {
+  test(`${source} keeps every empty line it pasted with before`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
+  });
+}
+
+for (const tag of ["header", "footer", "main", "aside", "nav", "figure"]) {
+  test(`a ${tag} pastes on a line of its own`, { timeout: 5000 }, () => {
+    assert.equal(toHtml(cellFromClipboard(`before<${tag}>inside</${tag}>after`, "").cell), "before<br>inside<br>after");
+  });
+}
+
+const CODE_BLOCKS = [
+  ["two lines", "<pre>line1\nline2</pre>", "line1<br>line2"],
+  ["Windows line ends", "<pre>line1\r\nline2\rline3</pre>", "line1<br>line2<br>line3"],
+  ["a line ending the block", "<pre>a\nb\n</pre><p>c</p>", "a<br>b<br>c"],
+  ["an empty line", "<pre>a\n\nb</pre>", "a<br><br>b"],
+  ["formatted lines", "<pre><strong>a\nb</strong></pre>", "<strong>a<br>b</strong>"],
+  ["a div that keeps white space", '<div style="white-space: pre-wrap">a\nb</div>', "a<br>b"]
+];
+
+for (const [source, html, expected] of CODE_BLOCKS) {
+  test(`code with ${source} keeps its line breaks`, { timeout: 5000 }, () => {
     assert.equal(toHtml(cellFromClipboard(html, "").cell), expected);
   });
 }

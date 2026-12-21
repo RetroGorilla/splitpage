@@ -8,7 +8,8 @@ import { copyFlowClipboard, pasteFlowClipboard } from "../../features/clipboard/
 import { migrateRows } from "../document-ports.ts";
 import { isPlaceCategory } from "../../core/production/places.ts";
 import { mentionedTagKeys, separatePlaces } from "../../core/production/separate-places.ts";
-import { pastedTagWords } from "../../core/production/tag-rename.ts";
+import { pastedTagRemovalNotice, pastedTagWords } from "../../core/production/tag-rename.ts";
+import type { PastedTagRemoval } from "../../core/production/tag-rename.ts";
 import { flattenCues } from "../../core/text/cues.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
 import { insertOnOwnLines, sliceCell } from "../../core/text/edits.ts";
@@ -97,8 +98,10 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element, 
     if (!options.videoLinks || !videos.length || videos.length !== pasted.attach.length || pasted.lost
       || inertBody(html).querySelector("img, video, picture")) return null;
   }
-  if (!cellLength(pasted.cell)) return videos.length || options.pictures ? { runs: [], end: from, fromCut: false, videos, brought: undefined } : null;
-  const named = pasted.cell.some(run => run.marks.tag) ? pastedTagWords(pasted.cell, live().productionTags) : pasted.cell;
+  if (!cellLength(pasted.cell)) return videos.length || options.pictures ? { runs: [], end: from, fromCut: false, videos, brought: undefined, untagged: null } : null;
+  const taken: PastedTagRemoval[] = [];
+  const named = pasted.cell.some(run => run.marks.tag) ? pastedTagWords(pasted.cell, live().productionTags, taken) : pasted.cell;
+  const untagged = pastedTagRemovalNotice(taken);
   let runs = inheritOpenedTags(cell, { from, to }, named);
   const brought = runs === named ? mentionedTagKeys([named]) : undefined;
   if (runs.some(run => run.atom === "broll")) {
@@ -109,7 +112,7 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element, 
   if (pasted.lines) {
     const placed = insertOnOwnLines(rest, from, runs, pasted.lines);
     const added = cellLength(placed.cell) - cellLength(rest);
-    return { runs: sliceCell(placed.cell, from, from + added), end: placed.end, fromCut: pasted.fromCut, videos, brought };
+    return { runs: sliceCell(placed.cell, from, from + added), end: placed.end, fromCut: pasted.fromCut, videos, brought, untagged };
   }
-  return { runs, end: from + cellLength(runs), fromCut: pasted.fromCut, videos, brought };
+  return { runs, end: from + cellLength(runs), fromCut: pasted.fromCut, videos, brought, untagged };
 }

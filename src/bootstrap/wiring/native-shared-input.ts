@@ -2115,7 +2115,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     const model = scriptCellOf(html ?? "");
     let arm: { nonce: string | null } | false = false;
-    let consume = false, tags: readonly DocumentTag[] | undefined, brought: ReadonlySet<string> | undefined;
+    let consume = false, tags: readonly DocumentTag[] | undefined, brought: ReadonlySet<string> | undefined, untagged: string | null = null;
     if (edit.kind === "cut") {
       if (!range && !selected.joined) return;
       if (surface === writerNarration) {
@@ -2137,6 +2137,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (pictures?.length === 0 && !got.runs.length && !got.videos.length) return;
       insert = got.runs;
       brought = got.brought;
+      untagged = got.untagged;
       landing = got.end;
       consume = got.fromCut;
       if (got.videos.length) videos = got.videos;
@@ -2177,6 +2178,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (commitRowSplice({ beat, field, surface }, { from: offset, to: endOffset }, original, insert, landing, { pictures, videos, videoFiles, reverse, tags, shots })) {
         if (arm) cutNonce = arm.nonce;
         if (consume) cutNonce = null;
+        if (untagged) notices.show(untagged, "warn");
       }
       if (videos && !sharedSession()) thumbnailsAfterPaste(beat, videos, null);
       return;
@@ -2188,6 +2190,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (step.result.kind === "unchanged") return;
     if (arm) cutNonce = arm.nonce;
     if (consume) cutNonce = null;
+    if (untagged) notices.show(untagged, "warn");
     if (!line && surface === writerNarration && offset < HEADING_MARKER.length) {
       headingCandidates.delete(beat);
       if (pendingHeading === beat) pendingHeading = null;

@@ -32,7 +32,7 @@ import { zipRead, zipWrite } from "./zip.ts";
 import type { ZipEntry } from "./zip.ts";
 import { makeId } from "../identity/ids.ts";
 import { exportServices } from "../../application/export/services.ts";
-import { escapeHtml, graphemeSafePrefix, safeHref } from "../../core/document/text-policy.ts";
+import { escapeHtml, graphemeSafePrefix, plainText, safeHref } from "../../core/document/text-policy.ts";
 import { DEFAULT_WPM } from "../../core/document/timing.ts";
 import { formatDuration, pad2 } from "../../core/production/timing.ts";
 import { flattenCues, importCues, withoutCues } from "../../core/text/cues.ts";
@@ -1328,7 +1328,7 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
 export function audioDirectionsHtml(html: string, word?: { markedOnly: boolean }): string {
   if (!html) return html;
   const dirs = html.indexOf("((") !== -1 || html.indexOf("stage-dir") !== -1;
-  const cues = /(sfx|music)[ \t\u00a0]*:/i.test(html) || (!!word && html.indexOf("audio-cue") !== -1);
+  const cues = /(sfx|music)[ \t\u00a0]*:/i.test(plainText(html)) || (!!word && html.indexOf("audio-cue") !== -1);
   if (!dirs && !cues) return html;
   let c = exportServices().fromHtml(html);
   if (dirs) c = importDirections(c);
