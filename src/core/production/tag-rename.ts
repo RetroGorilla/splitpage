@@ -1,6 +1,7 @@
 import { isRuledTagCategory, normalizeTagName, registryKey } from "../document/tags.ts";
 import type { TagName } from "../document/tags.ts";
 import { cappedName, cappedText } from "../document/text-policy.ts";
+import { TAG_CATEGORIES } from "./looks.ts";
 import { foldCaseKeepLength, foldedName, isBlankTagName, isTagWordChar, registryEntry } from "./tags.ts";
 import type { RegistryList } from "./tags.ts";
 import { explode, implode, setMark } from "../text/edits.ts";
@@ -11,6 +12,10 @@ import type { Marks, Run } from "../text/runs.ts";
 export type TagRenameCell = { readonly cell: Run[]; readonly updated: number };
 
 export type TagRenameRefusal = { readonly blocked: TagName } | { readonly touching: TagName };
+
+export const TAG_RENAME_REFUSALS = Object.freeze({
+  hidden: "Not renamed: a mention of this tag holds hidden characters. Retype that mention, then rename again."
+} as const);
 
 export function occurrenceNameEdit(before: string, words: string, name: string): { name: string | null } | { refused: "blank" | "long" } {
   if (!words || words === before) return { name: null };
@@ -471,7 +476,23 @@ function unlabelled(chars: readonly Char[], depth: number): Char[] {
   });
 }
 
-export function pastedTagWords(cell: readonly Run[], registry: RegistryList): readonly Run[] {
+export interface PastedTagRemoval {
+  readonly cat: string;
+  readonly name: string;
+  readonly why: "long" | "split";
+}
+
+export function pastedTagRemovalNotice(removed: readonly PastedTagRemoval[]): string | null {
+  const kinds = new Map(removed.map(item => [JSON.stringify([registryKey(item.cat, item.name), item.why]), item]));
+  const [first] = kinds.values();
+  if (!first) return null;
+  if (kinds.size > 1) return kinds.size + " tags were taken off the pasted words: their words were too long or split by a picture or card.";
+  const label = TAG_CATEGORIES.find(c => c.id === first.cat)?.label ?? "";
+  return "The " + (label ? label + " " : "") + "tag " + first.name + " was taken off the pasted words: " +
+    (first.why === "long" ? "they run past 80 characters." : "a picture or card splits them.");
+}
+
+export function pastedTagWords(cell: readonly Run[], registry: RegistryList, removed?: PastedTagRemoval[]): readonly Run[] {
   const chars = explode(cell);
   const out: Char[] = [];
   let done = 0, changed = false;
@@ -486,7 +507,9 @@ export function pastedTagWords(cell: readonly Run[], registry: RegistryList): re
     const t = tagNameOf(stack[m.depth]) as TagName;
     const name = (registryEntry(registry, t.cat, t.name)?.name ?? t.name).trim();
     if (!name || foldedName(words) === foldedName(name)) { out.push(...own); continue; }
-    if (Array.from(words.trim()).length > NAME_MAX || splitByCard(chars, m, stack)) {
+    const long = Array.from(words.trim()).length > NAME_MAX;
+    if (long || splitByCard(chars, m, stack)) {
+      removed?.push({ cat: t.cat, name, why: long ? "long" : "split" });
       out.push(...unlabelled(own, m.depth));
       changed = true;
       continue;

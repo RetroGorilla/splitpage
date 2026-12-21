@@ -24,7 +24,8 @@ import { exposeTestHook } from "../../features/common/test-hooks.ts";
 import { randomIds } from "../../adapters/identity/ids.ts";
 import { gallerySize } from "../../core/document/gallery.ts";
 import type { FlowDoc, FlowPorts, FlowRow } from "../../core/flow/flow.ts";
-import { pastedTagWords } from "../../core/production/tag-rename.ts";
+import { pastedTagRemovalNotice, pastedTagWords } from "../../core/production/tag-rename.ts";
+import type { PastedTagRemoval } from "../../core/production/tag-rename.ts";
 import { OBJ, projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { paintGuard, sceneView, undoGuard } from "./editor-owners.ts";
@@ -144,7 +145,13 @@ export function mountWriterRuntimeFeature() {
             pictures,
             visualBeforeWrite: cell => currentPlainTags()?.beforeWrite(cell) ?? null,
             ...(!projectedSession() ? { visualClipboard: { copy: copyFromCell, comments: visualPasteComments } } : {}),
-            visualPasteTags: runs => projectedSession() ? runs : pastedTagWords(runs, documentReader.current()?.productionTags ?? []),
+            visualPasteTags: runs => {
+              if (projectedSession()) return runs;
+              const taken: PastedTagRemoval[] = [], named = pastedTagWords(runs, documentReader.current()?.productionTags ?? [], taken);
+              const untagged = pastedTagRemovalNotice(taken);
+              if (untagged) notices.show(untagged, "warn");
+              return named;
+            },
             visualDrafting: cell => currentPlainTags()?.draftingOccurrence(cell) ?? false,
             visualInput: (event, cell) => {
               const plain = currentPlainTags();

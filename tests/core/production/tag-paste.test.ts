@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pastedTagWords } from "../../../src/core/production/tag-rename.ts";
+import { pastedTagRemovalNotice, pastedTagWords } from "../../../src/core/production/tag-rename.ts";
+import type { PastedTagRemoval } from "../../../src/core/production/tag-rename.ts";
 import type { RegistryList } from "../../../src/core/production/tags.ts";
 import { normalizeCell } from "../../../src/core/text/runs.ts";
 import type { Marks, Run } from "../../../src/core/text/runs.ts";
@@ -86,6 +87,27 @@ test("a free label inside a ruled mention moves onto its words in the name, or t
   assert.deepEqual(fits, normalizeCell([tag("prop", "blue mug", "blue "), nested("t:prop:blue mug", "t:vfx:glow", "mug")]));
   const lost = normalizeCell([tag("prop", "blue mug", "the "), nested("t:prop:blue mug", "t:vfx:glow", "cup")]);
   assert.equal(pastedTagWords(lost, MUG), lost);
+});
+
+test("a pasted mention that loses its tag is reported, and the notice names the item and why", { timeout: 5000 }, () => {
+  const long = "the battered old enamel mug that sat on the windowsill of the kitchen every winter";
+  const removed: PastedTagRemoval[] = [];
+  pastedTagWords(normalizeCell([T("Pick up "), tag("prop", "blue mug", long), T(" and "), tag("prop", "blue mug", "cup")]), MUG, removed);
+  assert.deepEqual(removed, [{ cat: "prop", name: "blue mug", why: "long" }]);
+  assert.equal(pastedTagRemovalNotice(removed), "The Prop tag blue mug was taken off the pasted words: they run past 80 characters.");
+  const split: PastedTagRemoval[] = [];
+  pastedTagWords(normalizeCell([tag("prop", "blue mug", "old "), B("bs1"), tag("prop", "blue mug", " cup")]), MUG, split);
+  assert.deepEqual(split, [{ cat: "prop", name: "blue mug", why: "split" }, { cat: "prop", name: "blue mug", why: "split" }]);
+  assert.equal(pastedTagRemovalNotice(split), "The Prop tag blue mug was taken off the pasted words: a picture or card splits them.");
+  assert.equal(pastedTagRemovalNotice([...removed, ...split]),
+    "2 tags were taken off the pasted words: their words were too long or split by a picture or card.");
+});
+
+test("a paste that keeps every tag reports nothing", { timeout: 5000 }, () => {
+  const removed: PastedTagRemoval[] = [];
+  pastedTagWords(normalizeCell([T("Pick up the "), tag("prop", "blue mug", "cup"), T(" and "), tag("sound", "rain", "drizzle")]), MUG, removed);
+  assert.deepEqual(removed, []);
+  assert.equal(pastedTagRemovalNotice(removed), null);
 });
 
 test("a paste with no ruled mention, or none that differs, is returned as it came", { timeout: 5000 }, () => {

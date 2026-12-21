@@ -2,7 +2,7 @@ import type * as Y from "yjs";
 import { cappedName } from "../../../core/document/text-policy.ts";
 import { isRuledTagCategory, normalizeTagName, sameTagPlaceStem, tagPlaceName } from "../../../core/document/tags.ts";
 import type { TagRenameOccurrence } from "../../../application/commands/tag-rewrites.ts";
-import { editedOccurrence, keepEditedOccurrence, renameTagCascade } from "../../../core/production/tag-rename.ts";
+import { editedOccurrence, keepEditedOccurrence, renameTagCascade, TAG_RENAME_REFUSALS } from "../../../core/production/tag-rename.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
 import type { RegistryList } from "../../../core/production/tags.ts";
 import { cuesInCell } from "../../../core/text/cues.ts";
@@ -46,7 +46,7 @@ interface Planned {
   readonly write: () => void;
 }
 
-type Refusal = "range" | "text";
+type Refusal = "range" | "text" | typeof TAG_RENAME_REFUSALS.hidden;
 
 function heldTags(runs: readonly Run[]): boolean {
   return runs.some(run => !run.atom && tagStack(run.marks).some(id => isRuledTagCategory(tagNameOf(id)?.cat)));
@@ -226,7 +226,7 @@ function planRegion(doc: Y.Doc, field: Field, old: Span, was: readonly Char[], n
     const to = Math.min(old.to, place.offset + place.view.length);
     if (to <= cursor) continue;
     const at = placed(place, { from: cursor, to });
-    if (!at) return "range";
+    if (!at) return place.view.hidden ? TAG_RENAME_REFUSALS.hidden : "range";
     const { from, until } = at;
     if (labelsOnly) {
       const first = cursor - old.from, end = to - old.from;

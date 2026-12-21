@@ -85,7 +85,7 @@ export function pasteFlowClipboard(doc: DocumentView, range: FlowRange, data: Pi
   const pasted = pasteFlowRange(doc as FlowDoc, range, slice, ports);
   if (!pasted || !("rows" in pasted) || !slice.wholeIds.length && !headers.length) return pasted;
   if (clip && result && move) shared?.stageMove(() => rememberBeatMove(clip, result.rowIds));
-  const overflow = galleryOverflowNotice(pasted, result?.galleryOverflow ?? []);
-  return { ...pasted, ...(overflow ? { notice: overflow, noticeTone: "warn" as const } : {}),
+  const notice = galleryOverflowNotice(pasted, result?.galleryOverflow ?? []) || result?.untagged || null;
+  return { ...pasted, ...(notice ? { notice, noticeTone: "warn" as const } : {}),
     clipboard: { comments: state.comments, people: state.people, productionTags: state.productionTags, brollShots: state.brollShots } };
 }
