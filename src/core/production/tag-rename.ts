@@ -483,13 +483,15 @@ export interface PastedTagRemoval {
 }
 
 export function pastedTagRemovalNotice(removed: readonly PastedTagRemoval[]): string | null {
-  const kinds = new Map(removed.map(item => [JSON.stringify([registryKey(item.cat, item.name), item.why]), item]));
-  const [first] = kinds.values();
+  const tags = new Map(removed.map(item => [registryKey(item.cat, item.name), item]));
+  const [first] = tags.values();
   if (!first) return null;
-  if (kinds.size > 1) return kinds.size + " tags were taken off the pasted words: their words were too long or split by a picture or card.";
+  if (tags.size > 1) return tags.size + " tags were taken off the pasted words: their words were too long or split by a picture or card.";
   const label = TAG_CATEGORIES.find(c => c.id === first.cat)?.label ?? "";
+  const mixed = removed.some(item => item.why !== first.why);
   return "The " + (label ? label + " " : "") + "tag " + first.name + " was taken off the pasted words: " +
-    (first.why === "long" ? "they run past 80 characters." : "a picture or card splits them.");
+    (mixed ? "they were too long or split by a picture or card." :
+      first.why === "long" ? "they run past 80 characters." : "a picture or card splits them.");
 }
 
 export function pastedTagWords(cell: readonly Run[], registry: RegistryList, removed?: PastedTagRemoval[]): readonly Run[] {

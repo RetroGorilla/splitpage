@@ -591,7 +591,7 @@ function pasteClip(clip: NonNullable<ReturnType<typeof parseBeatPayload>>, after
   const msg = opts.message || count((res as NonNullable<typeof res>).rowIds.length) + " pasted";
   const overflow = galleryOverflowNotice((ports as BeatSelectPorts).document.current(), (res as NonNullable<typeof res>).galleryOverflow);
   const untagged = (res as NonNullable<typeof res>).untagged;
-  offerUndo(overflow || msg + "." + (untagged ? " " + untagged : ""), entry === before ? null : entry, overflow || untagged ? "warn" : "ok");
+  offerUndo((overflow || msg + ".") + (untagged ? " " + untagged : ""), entry === before ? null : entry, overflow || untagged ? "warn" : "ok");
   const want = clip.refs.filter(function (sha: string) { return clip.carried.indexOf(sha) === -1; });
   if (want.length) {
     const given = ports as BeatSelectPorts, epoch = given.lifetime.epoch();

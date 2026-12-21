@@ -100,6 +100,8 @@ test("a pasted mention that loses its tag is reported, and the notice names the 
   assert.deepEqual(split, [{ cat: "prop", name: "blue mug", why: "split" }, { cat: "prop", name: "blue mug", why: "split" }]);
   assert.equal(pastedTagRemovalNotice(split), "The Prop tag blue mug was taken off the pasted words: a picture or card splits them.");
   assert.equal(pastedTagRemovalNotice([...removed, ...split]),
+    "The Prop tag blue mug was taken off the pasted words: they were too long or split by a picture or card.");
+  assert.equal(pastedTagRemovalNotice([...removed, { cat: "prop", name: "red cup", why: "split" }]),
     "2 tags were taken off the pasted words: their words were too long or split by a picture or card.");
 });
 
