@@ -111,6 +111,7 @@ const RESOURCE_ROWS = {
   ],
   appearance: ["window storage/B"],
   preferenceWatch: ["document splitpage:pref/B", "window storage/B"],
+  notSavedCopies: ["window storage/B"],
   shortcuts: ["window keydown/B"],
   topbar: [
     "#btn-split click/B", "#btn-flow-present click/B", "#btn-post click/B", "#btn-packaging click/B",
