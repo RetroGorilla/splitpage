@@ -241,6 +241,34 @@ export function writeNativeRuns(doc: Y.Doc, text: Y.Text, index: number, runs: r
   return at;
 }
 
+function applicationSuffix(key: string): string {
+  return key.slice(key.indexOf(APPLICATION));
+}
+
+function suffixShared(items: readonly NativeDeltaItem[], from: string, to: string): boolean {
+  const suffixes = [applicationSuffix(from), applicationSuffix(to)];
+  return items.some(({ attributes = {} }) => attributes[from] === true && Object.keys(attributes).some(key =>
+    key !== from && key !== to && key.startsWith("t:") && suffixes.some(suffix => key.endsWith(suffix))));
+}
+
+// why: text joined after other text continues its tags as writeNativeRuns continues a typed run's, so a tag running
+// across the seam is one application; one that another label shares a writer and clock with keeps its own key
+export function nativeJoinedKeys(upper: readonly NativeDeltaItem[], lower: readonly NativeDeltaItem[]): ReadonlyMap<string, string> {
+  const joined = new Map<string, string>(), above = nativeCellView(upper), below = nativeCellView(lower);
+  const left = above.lefts.at(-1), right = below.lefts[0];
+  const stored = upper.reduce((total, item) => total + nativeItemLength(item), 0);
+  if (!left || !right || left.atom || right.atom || above.ends.at(-1) !== stored || below.ends[0] !== 1) return joined;
+  const depth = Math.min(left.keys.length, right.keys.length);
+  if (left.keys.length !== tagStack(left.marks).length || right.keys.length !== tagStack(right.marks).length) return joined;
+  for (let at = 0; at < depth && chain(left.marks, at) === chain(right.marks, at); at++) {
+    const from = right.keys[at] as string, to = left.keys[at] as string;
+    if (from === to) continue;
+    if (suffixShared(lower, from, to)) break;
+    joined.set(from, to);
+  }
+  return joined;
+}
+
 interface Stretch { start: number; end: number }
 
 function applicationOrder(key: string): [number, number] {
