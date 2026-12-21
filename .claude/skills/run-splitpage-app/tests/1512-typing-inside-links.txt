@@ -22,6 +22,18 @@ eval box('b').focus();getSelection().collapse(box('b').firstChild,0);true
 key Backspace
 wait rows().length===1 && rows()[0].visualText==='Wide<br>Close'
 expect toast('Joined the beats and kept both visuals.')
+eval load('Writer links')
+wait F.state().title==='Writer links' && box('a')?.querySelector('a')
+click #btn-write
+wait window.__writerFlowTest.on()
+eval window.__writerFlowTest.place({anchor:{kind:'beat',rowId:'a',offset:9},head:{kind:'beat',rowId:'a',offset:9}});true
+press c
+wait audio()==='Gamma '+A('thrcee')+' end'
+eval window.__writerFlowTest.place({anchor:{kind:'beat',rowId:'a',offset:8},head:{kind:'beat',rowId:'b',offset:1}});true
+press x
+wait rows()[0].audioText==='Gamma '+A('th')+'x' && rows()[1].audioText==='wo'
+jsclick #wr-close
+wait !window.__writerFlowTest.on()
 eval load('Shared links')
 wait F.state().title==='Shared links' && box('a')?.querySelector('a')
 eval S.enter()

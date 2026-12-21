@@ -2350,7 +2350,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     applyWriterFlow(range, (doc, ports) => {
       const { from } = orderedRange(doc, range);
       const row = from.kind === "beat" ? doc.rows.find(row => row.id === from.rowId) : null;
-      const marks = row ? typingMarks(ports.cells(row.audioText), from.offset) : {};
+      const marks: Marks = row ? typingMarks(ports.cells(row.audioText), from.offset) : {};
+      // why: a selection across beats never lies wholly inside one link, so the typed text stays outside it
+      delete marks.href;
       return replaceRange(doc, range, [{ text, marks }], ports, true);
     });
     return true;

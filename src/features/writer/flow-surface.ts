@@ -808,7 +808,7 @@ export function createSurface(ports: SurfacePorts): Surface {
       }
       if (!isCollapsed(target) && !withinOneBeat(target)) {
         event.preventDefault();
-        apply("replace-selection", doc => replaceRange(doc, target, data ? [{ text: data, marks: typingMarksFor(target, doc) }] : [], ports.flow, true), range);
+        apply("replace-selection", doc => replaceRange(doc, target, data ? [{ text: data, marks: acrossBeatsMarks(target, doc) }] : [], ports.flow, true), range);
         return;
       }
       if (ports.settings().gapTyping === "before" && isCollapsed(range) && range.head.kind === "beat" && range.head.offset === 0 && beatLength(range.head.rowId)) {
@@ -877,11 +877,13 @@ export function createSurface(ports: SurfacePorts): Surface {
     }
   }
 
-  function typingMarksFor(range: FlowRange, doc: FlowDoc): Marks {
+  function acrossBeatsMarks(range: FlowRange, doc: FlowDoc): Marks {
     const { from } = orderedRange(doc, range);
     if (from.kind !== "beat") return {};
     const row = doc.rows.find(item => item.id === from.rowId);
-    return row ? typingMarks(cellOf(row), from.offset) : {};
+    const marks = row ? typingMarks(cellOf(row), from.offset) : {};
+    delete marks.href;
+    return marks;
   }
 
   function caretBeforeTick(rowId: string): { rowId: string; offset: number } | null {

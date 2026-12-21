@@ -5,7 +5,8 @@ import { openSolo, splitCell } from "./_solo-format4.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
-import { breakUndoGroup, sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
+import { beatPos } from "../core/flow/flow.ts";
+import { breakUndoGroup, sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 
@@ -103,5 +104,25 @@ for (const mode of ["solo", "shared"]) {
     const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "c" });
     assert.equal(beat.dispatchEvent(event), false);
     await expectAudio(mode, "Gamma " + link("thrcee") + " end");
+  });
+}
+
+for (const mode of ["solo", "shared", "legacy"]) {
+  test(`${mode}: typing over a Writer selection from inside a link into the next beat stays outside the link`, async t => {
+    if (mode === "legacy") {
+      openSolo(t, { schema: 5, title: "Links", paragraphsDecided: true,
+        rows: [{ id: "r1", audioText: MID, visualText: "Wide", status: "todo", paragraphStart: true }, { id: "r2", audioText: "Next", status: "todo" }] }, { format4: false });
+      t.after(() => writerControls().closeWriter());
+    } else await open(t, mode, MID);
+    const controls = writerControls();
+    controls.openWriter();
+    controls.writerFlowControl().place({ anchor: beatPos("r1", 8), head: beatPos("r2", 2) });
+    const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "x" });
+    Object.defineProperty(event, "getTargetRanges", { value: () => [] });
+    assert.equal(document.getElementById("writer-doc").dispatchEvent(event), false);
+    await settle();
+    if (mode === "legacy") undoOwner().flush();
+    assert.deepEqual(currentDocument().rows.map(row => shown(row.audioText)), ["Gamma " + link("th") + "x", "xt"]);
+    if (mode === "shared") assert.deepEqual(shared.read().peer, shared.read().app);
   });
 }
