@@ -291,14 +291,13 @@ export function createNativeEditorRecords(
       });
       if (!files.length && html) {
         const hashes = new Set<string>();
+        let linkOnly = false;
         for (const image of inertBody(html).querySelectorAll("img")) {
           const ref = imageRefOf(image);
-          if (!ref) {
-            notices.show("A picture couldn't be added because only a link was copied. Save it, then paste or drop the file.", "warn");
-            return;
-          }
-          hashes.add(ref.sha256);
+          if (ref) hashes.add(ref.sha256);
+          else linkOnly = true;
         }
+        if (linkOnly) notices.show("A picture couldn't be added because only a link was copied. Save it, then paste or drop the file.", "warn");
         await pictures.ensureBytes([...hashes]);
         for (const sha of hashes) {
           const ref = pictures.recordFor(sha);
