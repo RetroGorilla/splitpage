@@ -18,9 +18,15 @@ const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts
 const homeModule = await import("../bootstrap/wiring/location-owner.ts");
 const saves = await import("../bootstrap/wiring/save-owners.ts");
 const { loadTestDocument } = await import("./_document.mjs");
-const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
+const { keepSnapshot, openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
+const { restoreSnapshotFromCard } = await import("../bootstrap/wiring/history-panel.ts");
+const { cloneState } = await import("../core/document/clone.ts");
 
 after(closeApp);
+
+async function turns() {
+  for (let turn = 0; turn < 30; turn++) await new Promise((resolve) => { setImmediate(resolve); });
+}
 
 const ID = (letter) => "d" + letter.repeat(32);
 
@@ -71,16 +77,47 @@ function beat(run) {
   };
 }
 
-test("D10: a file save that lands after the same file was reopened is reported once with the agreed wording", beat(async () => {
+test("D10: reopening a file while it is being saved waits for the save, so no late save is reported", beat(async () => {
   const target = heldFile(script("Reopened", ID("a")), "reopened.splitpage");
   await openFrom(target);
   edit("Typed before the save.");
   target.holdOp("close");
   const saving = saveDoc();
   await target.arrivedAt("close");
-  await openDocument({ kind: "file", file: await target.handle.getFile(), handle: target.handle, options: { skipSnapshot: true, silent: true } });
   const before = warnings().length;
-  target.releaseOp("close");
+  let opened = false;
+  const reopening = openDocument({ kind: "file", file: await target.handle.getFile(), handle: target.handle, options: { skipSnapshot: true, silent: true } })
+    .then(() => { opened = true; });
+  try {
+    await turns();
+    assert.equal(opened, false, "the reopen waits for the save");
+  } finally {
+    target.releaseOp("close");
+  }
+  await saving;
+  await reopening;
+  assert.equal(currentDocument().rows[0].audioText, "Typed before the save.", "it opened what the save wrote");
+  assert.deepEqual(warnings().slice(before), []);
+}));
+
+test("D10: a file save that lands after its script was replaced in the same file is reported once with the agreed wording", beat(async () => {
+  const target = heldFile(script("Reopened", ID("f")), "restored.splitpage");
+  await openFrom(target);
+  const ticket = keepSnapshot("A point to go back to", cloneState(currentDocument()));
+  await ticket.done;
+  edit("Typed before the save.");
+  target.holdOp("close");
+  const saving = saveDoc();
+  await target.arrivedAt("close");
+  const card = document.createElement("button");
+  card.setAttribute("data-id", ticket.id);
+  let before;
+  try {
+    assert.equal(await restoreSnapshotFromCard(card), "restored", "setup: an earlier version replaced the script while it was being saved");
+    before = warnings().length;
+  } finally {
+    target.releaseOp("close");
+  }
   await saving;
   assert.deepEqual(warnings().slice(before), [obsoleteSaveText("Reopened")]);
 }));

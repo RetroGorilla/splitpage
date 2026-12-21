@@ -124,16 +124,22 @@ test("I-20: a save that lands after another document was opened and edited shows
   settledAs(UNSAVED);
 }));
 
-test("I-20: a save that lands after the same file was reopened reads saved", beat(async () => {
+test("I-20: a save whose file is being reopened stays busy, then the reopened file reads saved", beat(async () => {
   const target = heldFile(script("Three", ID("d")), "three.splitpage");
   await openFrom(target);
   edit("Before.");
   target.holdOp("close");
   const saving = saveDoc();
   await target.arrivedAt("close");
-  await openDocument({ kind: "file", file: await target.handle.getFile(), handle: target.handle, options: { skipSnapshot: true, silent: true } });
-  target.releaseOp("close");
+  const reopening = openDocument({ kind: "file", file: await target.handle.getFile(), handle: target.handle, options: { skipSnapshot: true, silent: true } });
+  try {
+    for (let turn = 0; turn < 30; turn++) await new Promise((resolve) => { setImmediate(resolve); });
+    assert.equal(painted().label, "Saving…", "the reopen waits for the save");
+  } finally {
+    target.releaseOp("close");
+  }
   await saving;
+  await reopening;
   settledAs(SAVED);
 }));
 
