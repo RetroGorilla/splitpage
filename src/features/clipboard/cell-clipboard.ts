@@ -134,11 +134,11 @@ function prepareHtml(html: string, plain: unknown, opts?: ClipboardOptions) {
   const body = (ports as CellClipboardPorts).text.inertBody(html);
   if (opts.extractMedia === false) body.querySelectorAll("img, .video-embed-card").forEach(element => element.remove());
   const attachments = opts.extractMedia === false ? { media: 0, lost: 0, attach: [] } : collectClipboardMedia(body, opts);
-  tidyClipboardHtml(body);
+  const wordComments = tidyClipboardHtml(body);
   const lines = layoutClipboardBlocks(body);
   const spaces = clipboardInlineSpaces(body, () => String(plain ?? ""));
   const endsInBlock = clipboardEndsInBlock(body);
-  return { html: body.innerHTML, ...attachments, endsInBlock, lines, spaces };
+  return { html: body.innerHTML, ...attachments, endsInBlock, lines, spaces, wordComments };
 }
 
 function collectClipboardMedia(body: Element, opts: ClipboardOptions) {
@@ -193,7 +193,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
   let media = 0, lost = 0;
   let attach: Attachment[] = [];
   let cell: Run[] = [];
-  let endsInBlock = false, spaces = "";
+  let endsInBlock = false, spaces = "", wordComments = false;
   let lines: PasteLines | null = null;
   let fromCut = false;
   if (html) {
@@ -210,8 +210,11 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
     endsInBlock = prep.endsInBlock;
     spaces = prep.spaces;
     lines = prep.lines;
+    wordComments = prep.wordComments;
   }
   const content = clipboardContent(cell, endsInBlock, function () {
+    // why: Word's plain text for a selection of review comments alone is the comment text, which the page never showed
+    if (wordComments) return "";
     if (opts.extractMedia === false) return String(text ?? "");
     const vt = videoLinksInText(text);
     vt.links.forEach(function (href) { addAttachment(attach, { kind: "video", href: href }); });

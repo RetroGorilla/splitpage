@@ -61,9 +61,9 @@ export function clipboardEndsInBlock(body: Element): boolean {
 
 type LineEdge = "empty" | "break" | "text";
 
-const BLOCKS = "div, p, h1, h2, h3, h4, h5, h6, ul, ol, li, table, colgroup, thead, tbody, tfoot, tr, td, th, " +
-  "blockquote, pre, article, section";
-const BLOCK_TAG = /^(DIV|P|H[1-6]|UL|OL|LI|TABLE|COLGROUP|THEAD|TBODY|TFOOT|TR|TD|TH|BLOCKQUOTE|PRE|ARTICLE|SECTION)$/;
+const WRAPPERS = "blockquote, pre, article, section, header, footer, main, aside, nav, figure";
+const BLOCKS = "div, p, h1, h2, h3, h4, h5, h6, ul, ol, li, table, colgroup, thead, tbody, tfoot, tr, td, th, " + WRAPPERS;
+const BLOCK_TAG = /^(DIV|P|H[1-6]|UL|OL|LI|TABLE|COLGROUP|THEAD|TBODY|TFOOT|TR|TD|TH|BLOCKQUOTE|PRE|ARTICLE|SECTION|HEADER|FOOTER|MAIN|ASIDE|NAV|FIGURE)$/;
 const PARAGRAPH_TAG = /^(DIV|P)$/;
 const LINE_TAG = /^(DIV|P|H[1-6]|LI)$/;
 const HEADING_OR_ITEM = /^(H[1-6]|LI)$/;
@@ -262,8 +262,62 @@ function edgeOnOwnLine(parent: Element, last: boolean): boolean {
   return !/^(BR|IMG)$/.test(element.tagName) && edgeOnOwnLine(element, last);
 }
 
+function breakPreservedLines(body: Element): void {
+  const walker = body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (/[\n\r]/.test(node.nodeValue ?? "") && preservesSpace(node)) texts.push(node as Text);
+  }
+  texts.forEach(text => {
+    const pieces: (string | Element)[] = [];
+    text.data.split(/\r\n|[\n\r]/).forEach((line, index) => {
+      if (index > 0) pieces.push(body.ownerDocument.createElement("br"));
+      if (line) pieces.push(line);
+    });
+    text.replaceWith(...pieces);
+  });
+}
+
+function hasContentBefore(node: Node, block: Element): boolean {
+  for (let current = node; current !== block; current = current.parentNode as Node) {
+    for (let sibling = current.previousSibling; sibling; sibling = sibling.previousSibling) if (hasContent(sibling)) return true;
+  }
+  return false;
+}
+
+function textBeforeBreaks(br: Node, block: Element): boolean {
+  let node = br;
+  for (;;) {
+    let previous = node.previousSibling;
+    while (!previous) {
+      const parent = node.parentNode;
+      if (!parent || parent === block || isBlock(parent)) return false;
+      node = parent;
+      previous = node.previousSibling;
+    }
+    for (node = previous; node.nodeType === 1 && (node as Element).tagName !== "BR" && !isBlock(node) && node.lastChild;) {
+      node = node.lastChild;
+    }
+    if (node.nodeType === 3 && node.nodeValue && (!isFormattingSpace(node) || preservesSpace(node))) return true;
+    if (node.nodeType === 1 && ((node as Element).tagName === "IMG")) return true;
+    if (isBlock(node)) return false;
+  }
+}
+
+function dropClosingBreaks(body: Element): void {
+  body.querySelectorAll("div, p").forEach(block => {
+    let last = lastContent(block, preservesSpace(block));
+    while (last?.nodeType === 1 && !isBlock(last) && (last as Element).tagName !== "BR") {
+      last = lastContent(last as Element, preservesSpace(last));
+    }
+    // why: a browser draws no empty line for the break that closes a paragraph's text; a block of breaks alone
+    // keeps them all, since the sanitizer gives it no break of its own before it
+    if (last?.nodeType === 1 && (last as Element).tagName === "BR" && textBeforeBreaks(last, block)) last.remove();
+  });
+}
+
 function renameWrappers(body: Element): Element[] {
-  return Array.from(body.querySelectorAll("blockquote, pre, article, section"), element => {
+  return Array.from(body.querySelectorAll(WRAPPERS), element => {
     const div = body.ownerDocument.createElement("div");
     const style = element.getAttribute("style");
     if (element.tagName === "PRE") div.setAttribute("style", (style ? style + ";" : "") + "white-space: pre");
@@ -286,6 +340,7 @@ function unwrapLastParagraphs(body: Element): void {
 export function layoutClipboardBlocks(body: Element): PasteLines | null {
   if (!body.querySelector(BLOCKS)) return null;
   dropFormattingSpace(body, false);
+  breakPreservedLines(body);
   const doc = body.ownerDocument;
   const separators: { node: Node; forward: boolean }[] = [];
   function lead(element: Element): void {
@@ -296,8 +351,15 @@ export function layoutClipboardBlocks(body: Element): PasteLines | null {
   // why: The sanitizer ends only div and p with a break, so these wrappers take that shape to get their own line,
   // and a paragraph that ends in another paragraph gives its break to the one around it.
   const wrappers = renameWrappers(body);
+  dropClosingBreaks(body);
   const wrapperEdges = lineEdges(body);
-  wrappers.filter(wrapper => wrapperEdges.before(wrapper) === "text").forEach(lead);
+  const led = new Set<Element>();
+  wrappers.forEach(wrapper => {
+    const parent = wrapper.parentElement;
+    if (parent && led.has(parent) && !hasContentBefore(wrapper, parent)) return;
+    if (wrapperEdges.before(wrapper) === "text") led.add(wrapper);
+  });
+  led.forEach(lead);
   unwrapLastParagraphs(body);
   const pasted = { startsLine: edgeOnOwnLine(body, false), endsLine: edgeOnOwnLine(body, true) };
   const edges = lineEdges(body);
