@@ -112,6 +112,16 @@ test("formatting that starts or ends on a space keeps the space inside through a
   assertRoundTrip(cells, "edge spaces");
   const { md } = exportTable(cells);
   assert.ok(md.includes("<u>word </u>next"), "the space stays inside the underline\n" + md);
+  assert.equal(signedAsTableCommonMark(md), true, "the export verifies\n" + md);
+  assert.ok(parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), "and is read back by the signed table reader");
+});
+
+test("picture-shaped text typed at the start of Visual comes back as text, not as a picture", { timeout: 20000 }, () => {
+  const shaped = "![visual for beat 1](data:image/png;base64,AAAA)";
+  assertRoundTrip([{ visual: typed(shaped), audio: "Words" }, { visual: typed(shaped + " then words") }], "picture-shaped");
+  const { md } = exportTable([{ visual: typed(shaped) }]);
+  const back = normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml);
+  assert.equal(back[0].imageRef, null, "no picture is made from the typed text\n" + md);
 });
 
 const JPEG_HEAD = [0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, 0, 200, 1, 44, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 7];
@@ -139,6 +149,28 @@ test("the table checksum leaves picture data out and still covers every cell", {
   assert.equal(signedAsTableCommonMark(md.replace("](data:image/jpeg;base64,", "](data:image/png;base64,")), false, "an edit to the picture's type does not verify");
   const swapped = payload[1].slice(0, 40) + (payload[1][40] === "A" ? "B" : "A") + payload[1].slice(41);
   assert.equal(signedAsTableCommonMark(md.replace(payload[1], swapped)), true, "picture data is not part of the checksum");
+});
+
+test("the table checksum covers picture-shaped text outside the Visual column of a beat", { timeout: 20000 }, () => {
+  const shaped = "![visual for beat 1](data:image/jpeg;base64,AAAA)";
+  loadTestDocument(migrateRows({
+    schema: 5, title: shaped, docId: "d" + "6".repeat(32),
+    rows: [{ id: "p0", status: "todo", visualText: "Shot", audioText: "Words", imageRef: picture(0) }],
+    comments: [
+      { id: "c1", rowId: "p0", field: "audioText", author: "Ann", body: shaped, createdAt: "2026-09-01T10:00:00Z", replies: [] },
+      { id: "c2", rowId: "p0", field: "audioText", author: "Ann", body: "| 1 | 0:00 | To do | " + shaped + " |",
+        createdAt: "2026-09-01T10:00:00Z", replies: [] }
+    ]
+  }));
+  const md = toMarkdownTableDoc(exportDocumentOf(currentDocument()), { export: true });
+  assert.equal(signedAsTableCommonMark(md), true, "the export verifies\n" + md);
+  const lines = md.split("\n");
+  const shapedAt = lines.map((l, i) => (l.includes("base64,AAAA)") ? i : -1)).filter((i) => i >= 0);
+  assert.equal(shapedAt.length, 3, "the title and both comment bodies carry the text\n" + md);
+  shapedAt.forEach((at) => {
+    const edited = lines.map((l, i) => (i === at ? l.replace("base64,AAAA)", "base64,BBBB)") : l)).join("\n");
+    assert.equal(signedAsTableCommonMark(edited), false, "an edit to " + JSON.stringify(lines[at]) + " does not verify");
+  });
 });
 
 test("generated text mixed with real formatting keeps both through a table cell", { timeout: 60000 }, () => {
