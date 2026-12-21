@@ -16,7 +16,8 @@ import type { DesktopPort } from "../../../src/adapters/desktop/desktop-port.ts"
 import type { Run } from "../../../src/core/text/runs.ts";
 import { NO_CHANGES } from "../../../src/application/session/change-set.ts";
 import type { ChangeSet } from "../../../src/application/session/change-set.ts";
-import type { SessionListener } from "../../../src/application/session/document-session.ts";
+import type { DocumentView, SessionListener } from "../../../src/application/session/document-session.ts";
+import { rowSeconds } from "../../../src/core/production/timing.ts";
 
 const realm = globalThis as unknown as Record<string, unknown>;
 const win = dom.window;
@@ -795,6 +796,190 @@ test("Play at 0.3× still moves when the browser rounds scrollTop to whole pixel
     assert.equal(p.runtime.playing(), true);
     assert.ok(p.top() > 20, "scrollTop " + p.top());
   } finally { p.runtime.dispose(); }
+});
+
+type TimedBeat = { id: string; audioText: string; lengthSeconds?: number };
+
+function timedPlayback(t: TestContext, beats: TimedBeat[], perLine: number) {
+  harness();
+  const doc = migrateRows({ rows: beats }, fakeMigration().ports);
+  const h = fakePrompterPorts(doc);
+  const runtime = startPrompter(h.ports);
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  runtime.openPrompter();
+  const rendered = Array.from(document.querySelectorAll<HTMLElement>("#prompter-content .w"));
+  const topOf = (word: number) => 200 + Math.floor(word / perLine) * 100;
+  rendered.forEach((word, i) => Object.defineProperty(word, "offsetTop", { value: topOf(i) }));
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  let scrollTop = 0;
+  Object.defineProperties(scroller, {
+    clientHeight: { value: 400 },
+    scrollHeight: { value: 400 + topOf(rendered.length) + 400 },
+    scrollTop: { get: () => scrollTop, set: (position: number) => { scrollTop = position; } }
+  });
+  let time = 0;
+  const step = () => {
+    const next = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(next);
+    next(time);
+    time += 1000 / 60;
+  };
+  const beatSeconds = (id: string) => rowSeconds(doc.rows.find((row) => row.id === id) as DocumentView["rows"][number], doc, h.ports.text.productionReaders);
+  const speedOnWord = (word: number) => {
+    runtime.setPrompterSpeed(42);
+    runtime.setPrompterPlaying(true);
+    while (runtime.playing() && scrollTop + 200 < topOf(word)) step();
+    assert.equal(runtime.playing(), true);
+    const from = scrollTop;
+    for (let i = 0; i < 6; i++) step();
+    return (scrollTop - from) * 10;
+  };
+  return { runtime, topOf, beatSeconds, speedOnWord };
+}
+
+test("Play reads each beat after one with a set length of 0s at that beat's own read time", (t) => {
+  const p = timedPlayback(t, [
+    { id: "a", audioText: "One two three four." },
+    { id: "b", audioText: "Five six.", lengthSeconds: 0 },
+    { id: "c", audioText: "Seven eight nine ten eleven twelve." }
+  ], 1);
+  try {
+    const expected = (p.topOf(11) + 60 * 1.42 - p.topOf(6)) / p.beatSeconds("c");
+    assert.ok(Math.abs(expected - 42) > 20, "read speed " + expected);
+    const speed = p.speedOnWord(8);
+    assert.ok(Math.abs(speed - expected) < 1, "speed " + speed + " px/s, beat's read speed " + expected);
+  } finally { p.runtime.dispose(); }
+});
+
+test("Play reads the next beats at their own read time after a beat that ends partway along a line", (t) => {
+  const p = timedPlayback(t, [
+    { id: "a", audioText: "one two three four five six" },
+    { id: "b", audioText: "seven eight nine ten eleven twelve." },
+    { id: "c", audioText: "Thirteen fourteen fifteen sixteen seventeen eighteen." }
+  ], 4);
+  try {
+    const expected = (p.topOf(17) + 60 * 1.42 - p.topOf(12)) / p.beatSeconds("c");
+    assert.ok(Math.abs(expected - 42) > 20, "read speed " + expected);
+    const speed = p.speedOnWord(16);
+    assert.ok(Math.abs(speed - expected) < 1, "speed " + speed + " px/s, beat's read speed " + expected);
+  } finally { p.runtime.dispose(); }
+});
+
+test("A peer's two edits in one frame, one just before the reading word and one after it, keep that word on the reading line", (t) => {
+  const beat = { id: "a", audioText: "we went to the shop and bought milk" };
+  const { runtime, scroller, words, change } = liveBeatHarness(t, [beat], false);
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  const readingWord = () => words().find((word) => word.offsetTop === scroller.scrollTop + 200)?.textContent;
+  try {
+    runtime.openPrompter();
+    scroller.scrollTop = 400;
+    assert.equal(readingWord(), "shop");
+    change([{ ...beat, audioText: "we went to the corner shop and bought bread" }], { cells: [{ rowId: "a", field: "audioText" }] });
+    const rebuild = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(rebuild);
+    rebuild(0);
+    assert.equal(readingWord(), "shop");
+    assert.equal(scroller.scrollTop, 500);
+  } finally { runtime.dispose(); }
+});
+
+function layoutHarness(t: TestContext) {
+  harness();
+  const words = Array.from({ length: 30 }, (_, i) => "w" + i);
+  const h = fakePrompterPorts(migrateRows({ rows: [{ id: "a", audioText: words.join(" ") }] }, fakeMigration().ports));
+  const observers: (() => void)[] = [];
+  class Observer {
+    constructor(callback: () => void) { observers.push(callback); }
+    observe() {}
+    disconnect() {}
+  }
+  const fonts = new win.EventTarget();
+  const realmWindow = win as unknown as Record<string, unknown>;
+  const priorObserver = realmWindow.ResizeObserver;
+  realmWindow.ResizeObserver = Observer;
+  const page = win.document as Document;
+  Object.defineProperty(page, "fonts", { configurable: true, value: fonts });
+  const runtime = startPrompter(h.ports);
+  const mounted = mountPrompter({ window: win as unknown as Window, ports: runtime });
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  const rendered = () => Array.from(document.querySelectorAll<HTMLElement>("#prompter-content .w"));
+  const layout = { height: 400, wordGap: 100 };
+  t.mock.getter(win.HTMLElement.prototype, "offsetTop", function (this: HTMLElement) {
+    return 200 + rendered().indexOf(this) * layout.wordGap;
+  });
+  let scrollTop = 0;
+  Object.defineProperties(scroller, {
+    clientHeight: { get: () => layout.height },
+    scrollHeight: { get: () => layout.height + 200 + words.length * layout.wordGap },
+    scrollTop: { get: () => scrollTop, set: (position: number) => { scrollTop = position; } }
+  });
+  const readingWord = () => {
+    const guide = scrollTop + layout.height / 2;
+    return rendered().find((word) => word.offsetTop <= guide && guide < word.offsetTop + layout.wordGap)?.textContent;
+  };
+  const scrolled = () => scroller.dispatchEvent(new win.Event("scroll") as Event);
+  const tick = () => {
+    const next = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(next);
+    next(0);
+  };
+  const dispose = () => {
+    mounted.dispose();
+    runtime.dispose();
+    realmWindow.ResizeObserver = priorObserver;
+    Reflect.deleteProperty(page, "fonts");
+  };
+  return { runtime, layout, observers, fonts, readingWord, scrolled, tick, dispose, top: () => scrollTop, scrollTo: (top: number) => { scroller.scrollTop = top; scrolled(); } };
+}
+
+for (const mode of ["paused", "playing"] as const) {
+  for (const notice of ["resize observer", "scroll event"] as const) {
+    test("Present keeps the reading word on the reading line when the bottom bar changes height (" + mode + ", " + notice + ")", { timeout: 5000 }, (t) => {
+      const r = layoutHarness(t);
+      try {
+        r.runtime.openPrompter();
+        assert.equal(r.observers.length, 1);
+        r.scrollTo(800);
+        assert.equal(r.readingWord(), "w8");
+        if (mode === "playing") { r.runtime.setPrompterPlaying(true); r.tick(); }
+        r.layout.height = 300;
+        if (notice === "resize observer") r.observers.forEach((observer) => observer());
+        else r.scrolled();
+        assert.equal(r.readingWord(), "w8");
+        assert.equal(r.top(), 850);
+        if (mode === "playing") {
+          r.tick();
+          assert.equal(r.runtime.playing(), true);
+          assert.ok(r.top() >= 850, "scrollTop " + r.top());
+        }
+      } finally { r.dispose(); }
+    });
+  }
+}
+
+test("Present keeps the reading word on the reading line when a late font load rewraps the text", { timeout: 5000 }, (t) => {
+  const r = layoutHarness(t);
+  try {
+    r.runtime.openPrompter();
+    r.scrollTo(800);
+    assert.equal(r.readingWord(), "w8");
+    r.layout.wordGap = 80;
+    r.fonts.dispatchEvent(new win.Event("loadingdone"));
+    assert.equal(r.readingWord(), "w8");
+    assert.equal(r.top(), 640);
+  } finally { r.dispose(); }
+});
+
+test("A scroll with nothing moved leaves the reader where the scroll put them", { timeout: 5000 }, (t) => {
+  const r = layoutHarness(t);
+  try {
+    r.runtime.openPrompter();
+    r.scrollTo(800);
+    r.scrollTo(1200);
+    assert.equal(r.top(), 1200);
+    assert.equal(r.readingWord(), "w12");
+  } finally { r.dispose(); }
 });
 
 test("voice restart after a trailing stage direction stays at the final spoken position", async () => {
