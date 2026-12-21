@@ -22,7 +22,7 @@ test("all four browser PDF products print without delivery or document save ackn
   loadTestDocument(migrateRows(JSON.parse(JSON.stringify(LONG_DEMO.state))));
   const reserve = printDialog.reserve;
   const pages = [];
-  printDialog.reserve = () => ({ ended: new Promise(() => {}), print: async (html) => { pages.push(html); return "opened"; }, close() {} });
+  printDialog.reserve = () => ({ ended: new Promise(() => {}), print: async (html) => { pages.push(html); return { opened: true, unavailablePictures: 0 }; }, close() {} });
   const before = JSON.stringify([currentDocument(), mergeBase(), saveChanges(), unsavedChanges()]);
   try {
     for (const action of ["export-pdf", "export-packing-gear", "export-packing-prop", "export-broll-pdf"]) {
@@ -58,7 +58,7 @@ test("standalone PDF keeps its existing print notices when a referenced picture 
     id: "r1", imageName: "Unavailable picture.png", imageRef: { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" }
   }] }));
   const notice = t.mock.method(notices, "show", () => {});
-  const print = t.mock.fn(async () => "opened");
+  const print = t.mock.fn(async () => ({ opened: true, unavailablePictures: 0 }));
   t.mock.method(printDialog, "reserve", () => ({ ended: new Promise(() => {}), print, close() {} }));
   await localFileMenuControls().runExport("export-pdf");
   assert.equal(print.mock.callCount(), 1);

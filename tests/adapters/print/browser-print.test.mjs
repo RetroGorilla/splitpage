@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { browserPrintDialog } from "../../../src/adapters/print/browser-print.ts";
+import { buildPrintPage } from "../../../src/adapters/formats/print-page.ts";
 
 function deferred() {
   let resolve;
@@ -29,6 +30,7 @@ function harness() {
   Object.defineProperty(popup.document, "fonts", { value: { ready: fonts.promise } });
   dom.window.HTMLImageElement.prototype.decode = async function () {
     await image.promise;
+    if (this.alt === "broken") throw new dom.window.DOMException("The source image cannot be decoded.", "EncodingError");
     Object.defineProperty(this, "naturalWidth", { value: 10 });
   };
   Object.assign(host, {
@@ -52,7 +54,7 @@ test("reserves synchronously, waits for fonts and images, and retains the window
   await Promise.resolve();
   assert.equal(h.prints(), 0);
   h.image.resolve();
-  assert.equal(await pending, "opened");
+  assert.deepEqual(await pending, { opened: true, unavailablePictures: 0 });
   assert.equal(h.prints(), 1);
   assert.equal(h.popup.closed, false);
   assert.equal(h.timers.size, 0, "no preparation deadline can close an active dialog");
@@ -60,6 +62,37 @@ test("reserves synchronously, waits for fonts and images, and retains the window
   assert.equal(h.popup.closed, true);
   assert.equal(h.intervals.size, 0);
   job.close();
+});
+
+test("a picture that cannot be decoded prints as the page's placeholder and the result counts it; loaded pictures stay", async () => {
+  const h = harness();
+  const job = h.reserve();
+  const picture = (alt) => `<img src="data:image/png;base64,eA==" alt="${alt}">`;
+  const html = buildPrintPage("Script", [{ id: "script", title: "Script",
+    html: `<table><tr><td>${picture("good")}</td><td>${picture("broken")}</td></tr></table><div class="comment">${picture("broken")}</div>` }]);
+  const pending = job.print(html);
+  h.fonts.resolve();
+  h.image.resolve();
+  assert.deepEqual(await pending, { opened: true, unavailablePictures: 2 });
+  assert.equal(h.prints(), 1);
+  const page = h.popup.document;
+  assert.deepEqual(Array.from(page.images, (img) => img.alt), ["good"]);
+  const slots = Array.from(page.querySelectorAll("main .picture-unavailable"));
+  assert.deepEqual(slots.map((slot) => [slot.parentElement.localName, slot.textContent]),
+    [["td", "Picture unavailable"], ["div", "Picture unavailable"]]);
+  assert.equal(page.querySelector("template#picture-unavailable").content.childNodes.length, 1, "the template itself is left whole");
+  job.close();
+});
+
+test("a page with no placeholder still fails on a picture that cannot be decoded, and cleans up", async () => {
+  const h = harness();
+  const pending = h.reserve().print('<!doctype html><title>Held</title><img src="data:image/png;base64,eA==" alt="broken">');
+  h.fonts.resolve();
+  h.image.resolve();
+  await assert.rejects(pending, /picture could not be prepared/);
+  assert.equal(h.prints(), 0);
+  assert.equal(h.popup.closed, true);
+  assert.equal(h.timers.size + h.intervals.size, 0);
 });
 
 test("a blocked popup gives actionable wording", () => {
@@ -78,7 +111,7 @@ test("closing during preparation, retiring the mount, and leaving the page clean
     if (action === "retired") h.retire();
     if (action === "pagehide") h.host.dispatchEvent(new globalThis.Event("pagehide"));
     else h.intervals.get(1)();
-    assert.equal(await pending, "closed");
+    assert.deepEqual(await pending, { opened: false, unavailablePictures: 0 });
     assert.equal(h.prints(), 0);
     assert.equal(h.popup.closed, true);
     assert.equal(h.timers.size + h.intervals.size, 0);

@@ -22,7 +22,7 @@ type DesktopDraftFields<T> = T extends object ? {
 } : T;
 export type DesktopTakenDraft = DesktopDraftFields<NonNullable<DesktopIpcResult<"splitpage:draft-take">>>;
 export type DesktopThumbnailResult = DesktopByteFields<DesktopIpcResult<"splitpage:video-thumbnail">>;
-export type DesktopPdfBytes = DesktopByteFields<{ bytes: DesktopIpcResult<"splitpage:print-to-pdf"> }>["bytes"];
+export type DesktopPrintedPdf = DesktopByteFields<DesktopIpcResult<"splitpage:print-to-pdf">>;
 export type DesktopVideoGrant = Extract<DesktopIpcResult<"splitpage:video-file-grant">, string> | null;
 export type DesktopBundleProgress = Pick<DesktopIpcArgs<"splitpage:bundle-progress">[0], "done" | "total">;
 
@@ -74,7 +74,7 @@ export interface DesktopPort extends HistoryDesktopPort {
   readonly blobPut: DesktopCall<"splitpage:blob-put">;
   readonly blobGet: (sha: string) => Promise<DesktopBlob | null>;
   readonly blobMissing: DesktopCall<"splitpage:blob-missing">;
-  readonly printToPdf: (html: DesktopIpcArgs<"splitpage:print-to-pdf">[0]) => Promise<DesktopPdfBytes>;
+  readonly printToPdf: (html: DesktopIpcArgs<"splitpage:print-to-pdf">[0]) => Promise<DesktopPrintedPdf>;
 
   readonly getSessionInfo: DesktopCall<"splitpage:get-session-info">;
   readonly openExternal: (...args: DesktopIpcArgs<"splitpage:open-external">) => void;

@@ -28,6 +28,7 @@ export function captureBrowserPrint(host = globalThis.window) {
         width: img.naturalWidth, height: img.naturalHeight, src: img.src,
         box: img.getBoundingClientRect().toJSON(), parent: img.parentElement.getBoundingClientRect().toJSON()
       }));
+      record.placeholders = Array.from(popup.document.querySelectorAll("main .picture-unavailable"), (slot) => slot.textContent);
       const blob = new host.Blob([record.html], { type: "text/html" });
       record.blob = blob;
       record.name = "Print dialog";

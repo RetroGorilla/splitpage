@@ -7,7 +7,10 @@ export interface ExportPrintRequest {
   readonly options: Readonly<Record<string, unknown>>;
 }
 
-export type PrintDialogResult = "opened" | "closed";
+export interface PrintDialogResult {
+  readonly opened: boolean;
+  readonly unavailablePictures: number;
+}
 
 export interface PrintDialogJob {
   readonly ended: Promise<"closed" | "failed">;

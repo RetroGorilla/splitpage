@@ -278,12 +278,13 @@ test("readFile, takeDraft, blobGet, videoThumbnail and printToPdf hand back byte
     "splitpage:draft-take": { file: { id: "f1", name: "a", bytes: [3] } },
     "splitpage:blob-get": { bytes: [4] },
     "splitpage:video-thumbnail": { ok: true, bytes: [5] },
-    "splitpage:print-to-pdf": [37, 80, 68, 70]
+    "splitpage:print-to-pdf": { bytes: [37, 80, 68, 70], unavailablePictures: 1 }
   });
   const port = bridge as unknown as DesktopPort;
   const pdf = await port.printToPdf("<!doctype html>");
-  assert.ok(pdf instanceof Uint8Array);
-  assert.deepEqual([...pdf], [37, 80, 68, 70]);
+  assert.ok(pdf.bytes instanceof Uint8Array);
+  assert.deepEqual([...pdf.bytes], [37, 80, 68, 70]);
+  assert.equal(pdf.unavailablePictures, 1);
   assert.ok((await port.readFile("f1")).bytes instanceof Uint8Array);
   assert.ok((await port.takeDraft())?.file?.bytes instanceof Uint8Array);
   assert.ok((await port.blobGet("sha"))?.bytes instanceof Uint8Array);

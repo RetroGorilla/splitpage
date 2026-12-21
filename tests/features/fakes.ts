@@ -191,7 +191,7 @@ export function fakePrintDialog() {
   let closed = 0;
   const printDialog: PrintDialogPort = { reserve: () => ({
     ended: new Promise(() => {}),
-    print: async (html) => { pages.push(html); return "opened"; },
+    print: async (html) => { pages.push(html); return { opened: true, unavailablePictures: 0 }; },
     close: () => { closed++; }
   }) };
   return { printDialog, pages, closed: () => closed };
@@ -205,8 +205,9 @@ export function fakeTagCategories() {
 export function fakePdfPrinter() {
   const pages: { html: string; doc: ExportDocument }[] = [];
   const pdf = new Uint8Array([37, 80, 68, 70]);
-  const pdfPrinter: PdfPrinter = { print: async (html, doc) => { pages.push({ html, doc }); return pdf; } };
-  return { pdfPrinter, pages, pdf };
+  let unavailablePictures = 0;
+  const pdfPrinter: PdfPrinter = { print: async (html, doc) => { pages.push({ html, doc }); return { bytes: pdf, unavailablePictures }; } };
+  return { pdfPrinter, pages, pdf, unavailable: (count: number) => { unavailablePictures = count; } };
 }
 
 export function fakeWriterBufferEffects() {
