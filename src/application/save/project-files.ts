@@ -10,6 +10,7 @@ import type { DocumentLocation, Home } from "../location/document-location.ts";
 import type { ExportKit } from "./export-kit.ts";
 import type { AutoSavePolicy } from "./autosave.ts";
 import type { AutoSaveTarget } from "./status.ts";
+import type { Preferences } from "../preferences/preferences.ts";
 
 export interface ProjectFileDeferredPorts {
   readonly prepareDocument: ProjectFileServices["migrateDocument"];
@@ -45,6 +46,7 @@ export interface ProjectFilesPorts {
   readonly exports: Pick<ExportKit, "captureExportDocument" | "exportDocumentOf">;
   readonly saving: ProjectFileSavePort;
   readonly opening: ProjectFileOpeningPort;
+  readonly preferences: Pick<Preferences, "defaultWpm">;
   readonly codecs: {
     readonly buildSplitpage: (doc: ExportDocument) => string;
     readonly buildMarkdown: (doc: ExportDocument) => string;
@@ -79,7 +81,9 @@ export function createProjectFiles(ports: ProjectFilesPorts) {
 
   const services: ProjectFileServices = {
     migrateRows: ports.entry,
-    migrateDocument: ports.deferred.prepareDocument,
+    migrateDocument: function (raw, origin, onGalleryOverflow) {
+      return ports.deferred.prepareDocument(raw, { ...origin, readingSpeed: ports.preferences.defaultWpm() }, onGalleryOverflow);
+    },
     sanitizeHtml: ports.text.sanitizeHtml,
     tagFieldOccurrences: ports.deferred.tagOccurrences,
     inertBody: ports.text.inertBody,

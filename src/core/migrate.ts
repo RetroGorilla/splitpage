@@ -55,12 +55,14 @@ export interface MigratePorts {
   fields?: readonly StateField[] | undefined;
   brollLines?: LineShotIds | undefined;
   onGalleryOverflow?: ReportGalleryOverflow | undefined;
+  readingSpeed?: number | undefined;
 }
 
 export interface DocumentOrigin {
   kind: string;
   serverId?: unknown;
   fallbackId?: unknown;
+  readingSpeed?: number | undefined;
 }
 
 type Bag = Record<string, unknown>;
@@ -214,7 +216,8 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   const hadTagRegistry = "productionTags" in s;
 
   fields.forEach(function (f) {
-    if (f.def && s[f.key] === undefined) s[f.key] = f.def();
+    if (!f.def || s[f.key] !== undefined) return;
+    s[f.key] = f.key === "wordsPerMinute" && ports.readingSpeed !== undefined ? ports.readingSpeed : f.def();
   });
 
   if (!Array.isArray(s.rows)) s.rows = [];
@@ -461,7 +464,8 @@ export function migrateDocument(raw: unknown, origin: DocumentOrigin | null | un
   if (!embedded) {
     try { seed = String(JSON.stringify(raw)); } catch { seed = ""; }
   }
-  const s = migrateRows(raw, ports, from.kind === "file" || !!ports.onGalleryOverflow);
+  const s = migrateRows(raw, from.readingSpeed === undefined ? ports : { ...ports, readingSpeed: from.readingSpeed },
+    from.kind === "file" || !!ports.onGalleryOverflow);
   if (embedded) return s;
   if (from.kind === "file") {
     s.docId = deriveDocId("splitpage-file", seed);

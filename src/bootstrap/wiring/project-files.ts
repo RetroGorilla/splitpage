@@ -5,6 +5,7 @@ import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { adoptReplacement } from "./session-owner.ts";
 import { documentReader } from "./ports/document.ts";
 import { text } from "./ports/text.ts";
+import { preferenceValues } from "./ports/preferences.ts";
 import { exposeTestHook } from "../../features/common/test-hooks.ts";
 import { projectFileDocument, projectFileExports, projectFileLocation, projectFileOpening, projectFileRecovery, projectFileSaving } from "./ports/project-files.ts";
 
@@ -26,6 +27,7 @@ export function wireProjectFiles(deferred: ProjectFileDeferredPorts): ReturnType
     exports: projectFileExports,
     saving: projectFileSaving,
     opening: projectFileOpening,
+    preferences: preferenceValues,
     codecs: { buildSplitpage: buildSplitpageFile, buildMarkdown: buildMarkdownProject, parseMarkdown: parseMarkdownProject },
     page: document
   });

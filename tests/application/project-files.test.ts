@@ -64,6 +64,7 @@ function fixture() {
       flush: () => { calls.push(["flush"]); }
     },
     opening: { open: (request) => { calls.push(["open", request]); return openResult; } },
+    preferences: { defaultWpm: () => 180 },
     codecs: {
       buildSplitpage: (value) => { calls.push(["splitpage", value]); return "splitpage"; },
       buildMarkdown: (value) => { calls.push(["markdown", value]); return "markdown"; },
@@ -75,7 +76,7 @@ function fixture() {
     noModal: () => { modalPresent = false; }, noHome: () => { home = null; }, noDocument: () => { current = null; } };
 }
 
-test("project files: services preserve migration origin and all rich text arguments", () => {
+test("project files: services preserve migration origin, add the Settings reading speed, and keep all rich text arguments", () => {
   const f = fixture();
   const { services } = createProjectFiles(f.ports);
   const raw = { rows: [] };
@@ -85,7 +86,8 @@ test("project files: services preserve migration origin and all rich text argume
   assert.equal(services.sanitizeHtml("unsafe"), "safe");
   assert.deepEqual(services.tagFieldOccurrences("html", "phrase", "cat", "name", true), { hits: 2, html: "tagged" });
   assert.equal(services.inertBody("body").ownerDocument.getElementById("x"), null);
-  assert.deepEqual(f.calls, [["migrate", raw], ["prepare", raw, origin], ["sanitize", "unsafe"], ["tag", "html", "phrase", "cat", "name", true], ["inert", "body"]]);
+  assert.deepEqual(f.calls, [["migrate", raw], ["prepare", raw, { kind: "file", readingSpeed: 180 }], ["sanitize", "unsafe"], ["tag", "html", "phrase", "cat", "name", true], ["inert", "body"]]);
+  assert.deepEqual(origin, { kind: "file" }, "the caller's origin is not changed");
 });
 
 test("project files: serialize the supplied export or capture before each codec without extra migration", () => {
