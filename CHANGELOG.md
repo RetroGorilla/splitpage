@@ -24,6 +24,59 @@ What changed for a person using Splitpage, newest first. The format follows
 - A scene emptied by moving its beats away no longer comes back when beats are
   later dropped above the next scene.
 
+**Saving and opening files**
+- When a first Save is refused because its file was opened or changed in the
+  meantime, your unsaved text is kept as its own script. Splitpage keeps
+  offering **Open as a new script** until you open or discard it.
+- A first Save that finishes after you moved on to another script no longer
+  writes over a file whose content changed in the meantime, even when its time
+  and size stayed the same.
+- Reopening a file while it is still being saved waits for the save and opens
+  the saved text, instead of showing the older version.
+- Desktop: two tabs or windows can no longer pick the same file for a save that
+  has not finished. The second is told the file is being saved from another tab.
+- Desktop: opening a missing or unsupported file from another window or the
+  command line while Splitpage is running now says so. A file opened during
+  startup no longer leaves an extra blank tab, and Save recognises the same file
+  when it is reached through a link or junction.
+- The merge review reads the file on disk again when it opens and counts a
+  change only you made as a difference. For each tag, crew member, B-roll shot
+  and comment it says whether the merge takes the file's version, keeps yours or
+  combines them.
+
+**Writing**
+- After joining two beats, a tag inside a tag that runs across the join can be
+  changed again.
+- Backspace at the start of a Visual cell, or Delete at its end, no longer shows
+  "This action is not available here yet."
+- A tag rename blocked by hidden characters in a mention says so, and a paste
+  that has to take a tag off its words tells you which tag and why.
+- Pasting from web pages and Word keeps the lines you see in the source: line
+  breaks in code, headers and side panels on their own lines, one marker per
+  Word list item, and no extra empty lines from nested quotes.
+- A web address with a user name before the host, such as
+  `https://name@site.com`, no longer becomes a link as you type or paste.
+
+**Present**
+- Playback keeps each beat's speed after a beat with a length of 0 seconds or
+  one that ends partway along a line. It also keeps your reading place when the
+  control bar changes height, a font loads late, or a co-writer edits around the
+  word being read.
+
+**Import and export**
+- A picture that can't be loaded no longer stops a PDF export. It prints as a
+  "Picture unavailable" box, and Splitpage says how many were affected.
+- Warnings about pictures left out of an export appear after the file is saved,
+  not behind the save dialog, and no longer appear when you cancel.
+- A sound cue in an older Word file is read as a cue when formatting splits its
+  `SFX:` label.
+- Two-column Markdown no longer reads typed text that looks like a picture as a
+  picture.
+
+### For relay operators
+- Removing someone's access right after they finished downloading a picture or
+  version no longer breaks the next request on that connection.
+
 ## 0.9.0 — 2026-12-20
 
 Post now tracks effects and music beat by beat. Click a task in Production
