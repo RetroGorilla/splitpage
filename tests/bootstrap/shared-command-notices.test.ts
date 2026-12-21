@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { sharedCommandRefusalNotice, sharedCommandReport } from "../../src/bootstrap/wiring/ports/shared-command-notices.ts";
 import { fakeReplica, sharedHarness } from "../application/session/shared-session-support.ts";
 import { fakeNotices, fakeWriterBufferEffects } from "../features/fakes.ts";
+import { TAG_RENAME_REFUSALS } from "../../src/core/production/tag-rename.ts";
 
 for (const reason of ["visual-selection-unavailable", "buffer-heading-changed"]) {
   test(`rule 73: the shared buffer report maps ${reason} once without a write or standalone undo`, () => {
@@ -24,5 +25,14 @@ for (const reason of ["visual-selection-unavailable", "buffer-heading-changed"])
       assert.deepEqual(fallback.reports, [failure]);
       assert.equal(notices.shown.length, 2);
     } finally { h.session.dispose(); }
+  });
+}
+
+for (const shared of [true, false]) {
+  test(`a rename that a mention with hidden characters refuses says so in a ${shared ? "shared" : "solo"} script`, () => {
+    const notices = fakeNotices();
+    sharedCommandRefusalNotice(notices.notices, () => shared)(TAG_RENAME_REFUSALS.hidden);
+    assert.deepEqual(notices.shown.map(item => [item.message, item.kind]),
+      [["Not renamed: a mention of this tag holds hidden characters. Retype that mention, then rename again.", "warn"]]);
   });
 }
