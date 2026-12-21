@@ -10,6 +10,8 @@ import type { ExportDocument, ExportReadModels } from "../../src/core/document/e
 import type { BundledPathLink } from "../../src/core/document/gallery.ts";
 import { migrateRows } from "../../src/core/migrate.ts";
 import { fakeMigration } from "../core/migrate-ports.ts";
+import { fakeNotices } from "../features/fakes.ts";
+import { createNotSavedCopies } from "../../src/application/recovery/not-saved-copies.ts";
 import type { OperationContext } from "../../src/application/session/operation.ts";
 import type { SaveJob, WriterResult } from "../../src/application/save/coordinator.ts";
 import type { FileSaveRequest } from "../../src/application/save/file-saving-ports.ts";
@@ -72,7 +74,7 @@ function harness(setup: Setup = {}) {
       hold: () => { state.holding++; return () => { state.holding--; }; },
       reset: () => { resets.push(state.holding ? "held" : "free"); }
     },
-    snapshots: { keep: (label) => { log.push("keep:" + label); return null; } },
+    copies: { keep: (_doc, name) => { log.push("keep:" + name); return Promise.resolve(); } },
     deferred: {
       copyHistory: (fromId, toId) => { log.push("copyHistory:" + fromId + ">" + toId); },
       syncIdentity: () => { log.push("syncIdentity"); },
@@ -272,11 +274,54 @@ test("a displaced first save lets its picked file go before it keeps the text, s
     },
     release: (picked: FileSaveHandle) => { h.log.push("release:" + picked.name); }
   });
-  Object.assign(h.ports.snapshots, { keep: () => { h.log.push("keep"); throw new Error("no room for a snapshot"); } });
+  Object.assign(h.ports.copies, { keep: () => { h.log.push("keep"); throw new Error("no room for a snapshot"); } });
   try {
     await assert.rejects(h.mounted.destination().write({ ...value, sameDocument: () => !replaced }), /no room for a snapshot/);
     assert.deepEqual(h.log.filter(entry => entry === "keep" || entry.startsWith("release:")), ["release:picked.md", "keep"]);
   } finally { h.mounted.dispose(); }
+});
+
+test("the owner of refused texts gets one only after its file was let go, and still offers it when its history throws", async () => {
+  const handle = fileHandle("picked.md");
+  const h = harness({ pick: { kind: "handle", handle, picked: true } });
+  h.doc.title = "Untitled Script";
+  const { value } = job("save");
+  const { notices, shown } = fakeNotices();
+  const reported: unknown[] = [];
+  const copies = createNotSavedCopies({
+    history: {
+      keep: () => { h.log.push("keep"); throw new Error("no room for a snapshot"); },
+      getHistorySnapshot: () => Promise.resolve(null),
+      listDocHistory: () => Promise.reject(new Error("nothing was stored"))
+    },
+    storage: () => null,
+    notices,
+    migrate: (raw) => migrateRows(raw, fakeMigration().ports),
+    open: () => true,
+    now: () => 1,
+    report: (error) => { reported.push(error); }
+  });
+  let replaced = false;
+  Object.assign(h.ports.saves, { unsaved: () => true });
+  Object.assign(h.ports.files, {
+    pick: () => {
+      replaced = true;
+      h.state.home = { ...FILE_HOME, handle } as Home;
+      return Promise.resolve({ kind: "handle", handle, picked: true });
+    },
+    release: (picked: FileSaveHandle) => { h.log.push("release:" + picked.name); }
+  });
+  Object.assign(h.ports.copies, { keep: copies.keep });
+  try {
+    assert.deepEqual(await h.mounted.destination().write({ ...value, sameDocument: () => !replaced }), { kind: "cancelled" });
+    await new Promise((resolve) => { setImmediate(resolve); });
+    assert.deepEqual(h.log.filter(entry => entry === "keep" || entry.startsWith("release:")), ["release:picked.md", "keep"]);
+    assert.deepEqual(reported.map((error) => (error as Error).message), ["no room for a snapshot"]);
+    assert.deepEqual(shown.map((item) => [item.message, item.label, item.also?.label]), [[
+      "The previous script was not saved to picked.md because that file is open now. Its text could not be kept, so open it as a new script before closing this notice.",
+      "Open as a new script", undefined
+    ]]);
+  } finally { copies.dispose(); h.mounted.dispose(); }
 });
 
 test("a save to the open file checks the disk, writes, then confirms the document in order", async () => {

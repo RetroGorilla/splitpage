@@ -140,7 +140,7 @@ function guardedFilePorts(capability: FileSavingPorts["capability"], calls: stri
     capability,
     get edits() { return unexpected("edits"); },
     get history() { return unexpected("history"); },
-    get snapshots() { return unexpected("snapshots"); },
+    get copies() { return unexpected("copies"); },
     get deferred() { return unexpected("deferred"); },
     get ids() { return unexpected("ids"); },
     get clock() { return unexpected("clock"); },

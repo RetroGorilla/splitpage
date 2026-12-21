@@ -2,6 +2,8 @@ import { settleBeforeCapture } from "./settle-document-input.ts";
 import { presence } from "./ports/desktop-presence.ts";
 import { startDrafts as mountDrafts } from "../../application/recovery/drafts.ts";
 import type { DraftsMount, DraftsPorts } from "../../application/recovery/drafts-ports.ts";
+import type { ValidatedDocument } from "../../core/document/validated.ts";
+import { documentEntry } from "./ports/document-entry.ts";
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { makeDesktopHandle } from "../../adapters/desktop/desktop-handle.ts";
 import { parseProjectFileState } from "../../adapters/formats/project-file.ts";
@@ -139,4 +141,11 @@ export function draftTaker(): ReturnType<DraftsMount["taker"]> {
 export function applyTakenDraft(taken: unknown): Promise<string> {
   const mounted = drafts.owner();
   return mounted ? documentOpenings.track(() => mounted.applyTaken(taken)) : Promise.resolve("failed");
+}
+
+export function openUnsavedCopy(doc: ValidatedDocument, keep: string, notice: string): boolean {
+  const mounted = drafts.owner();
+  if (!mounted || documentEntry.before()) return false;
+  mounted.openUnsavedCopy(doc, keep, notice);
+  return true;
 }

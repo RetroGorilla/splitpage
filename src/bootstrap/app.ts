@@ -65,6 +65,7 @@ import { mountPreferenceWatchFeature, stopPreferenceWatchFeature } from "./wirin
 import { mountDocumentChromeFeature, stopDocumentChromeFeature } from "./wiring/document-chrome.ts";
 import { mountPanelListenersFeature, stopPanelListenersFeature } from "./wiring/panels.ts";
 import { mountSidePanelsFeature, stopSidePanelsFeature } from "./wiring/side-panels.ts";
+import { mountNotSavedCopiesFeature, stopNotSavedCopiesFeature } from "./wiring/not-saved-copies.ts";
 import { mountSharedSessionFeature, stopSharedSessionFeature } from "./wiring/shared-startup.ts";
 import { setWriterDocumentObservers } from "./wiring/writer.ts";
 
@@ -143,6 +144,7 @@ export function startApp(wiring: Wiring, onFail?: (error: unknown) => void): () 
     run([mountMediaFeature, stopMediaFeature]);
     run([mountTitlesFeature, stopTitlesFeature]);
     run(view("mountSave", mountSaveFeature));
+    run([mountNotSavedCopiesFeature, stopNotSavedCopiesFeature]);
     run(view("mountPrompterOpen", mountPrompterOpenFeature));
     run(view("mountFileMenu", mountFileMenuFeature));
     run(view("mountImports", mountImportsFeature));

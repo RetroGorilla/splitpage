@@ -52,6 +52,26 @@ test("an action toast runs its action once, dismisses itself", () => {
   assert.ok(el.classList.contains("is-leaving"));
 });
 
+test("a toast with two choices runs only the pressed one, and dismisses without running either", () => {
+  const { host, toasts } = setup();
+  const ran: string[] = [];
+  const show = (): HTMLElement => {
+    toasts.showAction("Kept", "warn", "Open", () => { ran.push("open"); }, true, { label: "Discard", run: () => { ran.push("discard"); } });
+    return host.lastElementChild as HTMLElement;
+  };
+  const buttons = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>(".toast-actions .toast-action")];
+  const first = show();
+  assert.equal(first.className, "toast warn is-sticky has-action has-choices");
+  assert.deepEqual(buttons(first).map((button) => button.textContent), ["Open", "Discard"]);
+  buttons(first)[1]?.click();
+  assert.ok(first.classList.contains("is-leaving"));
+  assert.deepEqual(ran, ["discard"]);
+  buttons(show())[0]?.click();
+  assert.deepEqual(ran, ["discard", "open"]);
+  show().querySelector<HTMLButtonElement>(".toast-dismiss")?.click();
+  assert.deepEqual(ran, ["discard", "open"]);
+});
+
 test("a sticky action toast can be dismissed without running its action", () => {
   const { host, toasts } = setup();
   let ran = 0;
