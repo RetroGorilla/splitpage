@@ -3,6 +3,27 @@
 What changed for a person using Splitpage, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are in `VERSION`.
 
+## Unreleased
+
+### Added
+- In a shared script, **Copy link to beat** copies a link that opens the
+  script at that beat. It is in a row's **⋯** menu in the table and in the
+  Writer beat menu. The link carries no invite: members jump to the beat, and
+  anyone else is asked for the usual invite link.
+
+### Fixed
+- Typing inside a link keeps the link in one piece again instead of splitting
+  it, in your own and shared scripts.
+- When a join in Split view keeps both beats' visuals, the notice says so
+  again.
+- Pasting text that holds a web or Google Docs image pastes the words again.
+  The image is left out with a warning; stored pictures in the same paste are
+  still added.
+- Moving several selected beats with Alt+Up/Down or **Move beats** now asks for
+  a second press before it removes a scene header, as moving one beat does.
+- A scene emptied by moving its beats away no longer comes back when beats are
+  later dropped above the next scene.
+
 ## 0.9.0 — 2026-12-20
 
 Post now tracks effects and music beat by beat. Click a task in Production
