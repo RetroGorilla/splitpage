@@ -269,15 +269,23 @@ jobs:
           }
           [ "$ROOT_TESTS" = true ] || exit 0
           for ((try = 1; ; try++)); do
-            jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" --jq '.jobs[] | [.name, .run_attempt, .conclusion] | @tsv')
-            problem=$(scan_shards "Tests" "$ROOT_SHARDS")
-            [ -n "$problem" ] || exit 0
+            # why: this call once came back empty and failed; a failed read is read again and its output is never trusted.
+            if jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" --jq '.jobs[] | [.name, .run_attempt, .conclusion] | @tsv'); then
+              problem=$(scan_shards "Tests" "$ROOT_SHARDS")
+              [ -n "$problem" ] || exit 0
+            else
+              problem=unread
+            fi
             # why: a shard that finished seconds before this job may still lack its row or its conclusion in the jobs API.
             # needs: already waited for every shard, so only a scan with nothing but missing or pending reads again.
             case "$problem" in final\|*) break ;; esac
             [ "$try" -lt 12 ] || break
             sleep 5
           done
+          if [ "$problem" = unread ]; then
+            echo "::error::The list of this run's jobs could not be read"
+            exit 1
+          fi
           problem=${problem#*|}
           echo "::error::${problem%|*} must have exactly one successful job (found: ${problem##*|})"
           exit 1
