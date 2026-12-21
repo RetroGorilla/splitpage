@@ -15,14 +15,14 @@ import { browserScriptsOnThisDevice, wireBrowserSharedOpen } from "./ports/share
 
 declare const splitpageLaunchQuery: string | undefined;
 
-async function reopenSharedScript(entry: SharedScriptCatalogueEntry, lifetime?: AbortSignal): Promise<boolean> {
+async function reopenSharedScript(entry: SharedScriptCatalogueEntry, lifetime?: AbortSignal): Promise<"opened" | "locked" | "failed"> {
   const result = await sharedEntry()?.enter(entry, lifetime);
   // why: committing a reopen replaces the document and aborts its captured opening signal
   if (result?.ok) newTabControls()?.closeNewTabPage();
   else if (!lifetime?.aborted && result?.reason !== "locked") {
     notices.show("Could not reopen this shared script. Check that its local copy is still on this device.", "warn");
   }
-  return result !== undefined && !result.ok && result.reason === "locked";
+  return result?.ok ? "opened" : result?.reason === "locked" ? "locked" : "failed";
 }
 
 function takeBeatLink(): SharedBeatTarget | null {
@@ -38,13 +38,14 @@ function takeBeatLink(): SharedBeatTarget | null {
 async function openBeatLink(target: SharedBeatTarget, signal: AbortSignal): Promise<void> {
   const entry = (await browserScriptsOnThisDevice()).find(item => sharedScriptKey(item) === sharedScriptKey(target));
   if (signal.aborted) return;
-  openSharedBeat(target);
   if (!entry) {
+    openSharedBeat(target);
     openBeatLinkJoin(target);
     return;
   }
-  if (!await reopenSharedScript(entry, signal) || signal.aborted) return;
-  if (await forwardSharedBeat(target) && !signal.aborted) notices.show(BEAT_LINK_ELSEWHERE);
+  const reopened = await reopenSharedScript(entry, signal);
+  if (reopened === "opened") openSharedBeat(target);
+  else if (reopened === "locked" && !signal.aborted && await forwardSharedBeat(target) && !signal.aborted) notices.show(BEAT_LINK_ELSEWHERE);
 }
 
 export function startSharedReopen(hasInvitation: boolean): () => void {

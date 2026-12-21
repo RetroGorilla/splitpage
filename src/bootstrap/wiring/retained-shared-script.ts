@@ -38,11 +38,10 @@ import type { SharedEditorBackend, SharedSwitchOutcome, SharedSwitchPorts } from
 import type { NativeMembershipRecord } from "../../../shared/native-replica.d.ts";
 import { keepLandedFile, openSharedFileCopy } from "./shared-file-copy.ts";
 import type { FileCopyWritten } from "../../application/collaboration/file-copy.ts";
-import type { SharingOperation } from "../../features/collaboration/ports.ts";
+import type { BeatLinkSession, SharingOperation } from "../../features/collaboration/ports.ts";
 import { activateSharedHistory, createSharedHistory } from "./shared-history.ts";
 import { relayHttpOrigin } from "./relay-address.ts";
 import { desktopHandoffHref, sharedBeatHref } from "../../../shared/shared-script.ts";
-import type { SharedScriptIdentity } from "../../../shared/shared-script.ts";
 import { setSharedMediaIdentity } from "./ports/shared-media.ts";
 import { currentRowsRender } from "./render.ts";
 import { repaintWriterAfterPublish } from "./writer.ts";
@@ -73,7 +72,7 @@ interface RetainedSharingControls {
   readonly link: string | null;
   readonly inviteLink: () => Promise<string | null>;
   readonly desktopHandoff: string | null;
-  readonly identity: SharedScriptIdentity;
+  readonly beatSession: BeatLinkSession;
   readonly beatLink: (beat: string) => string | null;
   readonly canManage: () => Promise<boolean>;
   readonly passwordRequired: boolean;
@@ -747,6 +746,9 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         link.hash = token;
         return link.href;
       };
+      const beatSession: BeatLinkSession = Object.freeze({
+        deployment: entry.deployment, script: entry.script, paintIsCurrent: () => backend.paintIsCurrent?.() ?? true
+      });
       const controls = () => {
         return {
           role: membership?.role ?? "guest",
@@ -761,7 +763,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             return token === null ? null : joinLink(pictureOrigin, token);
           },
           desktopHandoff,
-          identity: { deployment: entry.deployment, script: entry.script },
+          beatSession,
           beatLink: (beat: string) => pictureOrigin ? sharedBeatHref(pictureOrigin, { deployment: entry.deployment, script: entry.script, beat }) : null,
           passwordRequired: membership?.linkPasswordRequired ?? false,
           ...(membership?.role === "owner" && membership.editorsCanName !== undefined && { editorsCanName: membership.editorsCanName }),

@@ -117,6 +117,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
   let paintedJoins: ReadonlyMap<string, NativeJoinedRowPaint> = new Map();
   let shotAlternatives: ReturnType<typeof native.shotAlternatives>;
   const readPaint = () => native.document(joins => { paintedJoins = joins; });
+  const paintIsCurrent = () => published === native.revision();
   function publish(buffered?: Parameters<typeof keepNativeFieldPaint>[0], saveNow = false): void {
     if (published === native.revision()) return;
     if (writes && commandSession && mode === "standalone") {
@@ -301,6 +302,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
         }
       }
     },
+    paintIsCurrent,
     hasWriterPreview: beat => input?.hasWriterPreview(beat) ?? false,
     tagVisual: cell => input?.tagVisual(cell) ?? false,
     changeTag: (cell, change) => input?.changeTag(cell, change) ?? "refused",
@@ -326,7 +328,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       }
       input ??= mountNativeSharedInput({
         native, session, editAttribution, preparePictures: records.preparePictures, now: ports.now, report: ports.report,
-        publish, paintIsCurrent: () => published === native.revision(),
+        publish, paintIsCurrent,
         paintedJoinSeams: beat => paintedJoins.get(beat)?.seams ?? null
       });
     },

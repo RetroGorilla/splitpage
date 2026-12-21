@@ -1,14 +1,15 @@
 import { readSharedBeatTarget, sharedScriptKey } from "../../../shared/shared-script.ts";
 import type { SharedBeatTarget } from "../../../shared/shared-script.ts";
 import type { SessionChange } from "../../application/session/change-set.ts";
-import type { BeatLinkCopyPorts, BeatLinkOpenPorts, BeatLinkRelayPorts } from "./ports.ts";
+import type { BeatLinkCopyPorts, BeatLinkOpenPorts, BeatLinkRelayPorts, BeatLinkSession } from "./ports.ts";
 
 const COPY_FAILED = "Could not copy the link.";
 export const BEAT_LINK_GONE = "That beat isn’t in the script any more.";
 export const BEAT_LINK_NOT_YET = "Could not find that beat yet. It may still be loading.";
 export const BEAT_LINK_ELSEWHERE = "Switch to that tab to see the beat.";
 export const BEAT_LINK_WAIT_MS = 10_000;
-export const BEAT_LINK_ANSWER_MS = 1_000;
+export const BEAT_LINK_ASK_MS = 500;
+export const BEAT_LINK_ASKS = 4;
 const ASK = "splitpage-beat-link";
 const SHOWN = "splitpage-beat-link-shown";
 
@@ -27,69 +28,97 @@ export function beatLinkCopier(ports: BeatLinkCopyPorts) {
   };
 }
 
-export function mountBeatLinkTarget(ports: BeatLinkOpenPorts) {
-  let pending: SharedBeatTarget | null = null;
-  let waited = false;
-  let stopWait: (() => void) | null = null;
-  let stopWatching: (() => void) | null = null;
+interface PendingBeatLink {
+  readonly target: SharedBeatTarget;
+  session: BeatLinkSession | null;
+  synced: boolean;
+  stopWait: (() => void) | null;
+  stopOpening: (() => void) | null;
+  readonly stop: () => void;
+}
 
-  function finish(): void {
+export function mountBeatLinkTarget(ports: BeatLinkOpenPorts) {
+  let pending: PendingBeatLink | null = null;
+
+  function drop(link: PendingBeatLink | null = pending): void {
+    if (!link || pending !== link) return;
     pending = null;
-    waited = false;
-    stopWait?.();
-    stopWait = null;
-    stopWatching?.();
-    stopWatching = null;
+    link.stopWait?.();
+    link.stopOpening?.();
+    link.stop();
   }
 
   function check(): void {
-    const target = pending;
+    const link = pending;
+    if (!link) return;
+    const here = ports.current();
+    if (!link.session) {
+      if (!here) return;
+      if (sharedScriptKey(here) !== sharedScriptKey(link.target)) {
+        drop(link);
+        return;
+      }
+      link.session = here;
+    } else if (here !== link.session) {
+      drop(link);
+      return;
+    }
+    const session = link.session;
     const snapshot = ports.collaboration.snapshot();
-    const here = target && snapshot.active ? ports.current() : null;
-    if (!target || !here) return;
-    if (here.deployment !== target.deployment || here.script !== target.script) {
-      finish();
+    if (!snapshot.active) return;
+    if (ports.document.numbering().beats[link.target.beat]) {
+      drop(link);
+      ports.reveal(link.target.beat, () => ports.current() === session);
       return;
     }
-    if (ports.document.numbering().beats[target.beat]) {
-      finish();
-      ports.reveal(target.beat);
+    if (snapshot.relay.firstSyncDone && !link.synced) {
+      link.synced = true;
+      link.stopWait?.();
+      link.stopWait = null;
+    }
+    if (link.synced) {
+      if (!session.paintIsCurrent()) return;
+      drop(link);
+      ports.top();
+      ports.notices.show(BEAT_LINK_GONE, "warn");
       return;
     }
-    if (!snapshot.relay.firstSyncDone) {
-      if (!waited) stopWait ??= ports.later(() => {
-        stopWait = null;
-        waited = true;
-        ports.notices.show(BEAT_LINK_NOT_YET, "warn");
-      }, BEAT_LINK_WAIT_MS);
-      return;
-    }
-    const late = waited;
-    finish();
-    if (!late) ports.top();
-    ports.notices.show(BEAT_LINK_GONE, "warn");
+    link.stopWait ??= ports.later(() => {
+      if (pending !== link) return;
+      drop(link);
+      ports.notices.show(BEAT_LINK_NOT_YET, "warn");
+    }, BEAT_LINK_WAIT_MS);
   }
 
   function documentChanged(change: SessionChange): void {
-    if (waited && change.kind === "edit") finish();
-    else check();
+    const link = pending;
+    if (link && !link.session && change.kind === "adopt") {
+      link.stopOpening ??= ports.later(() => {
+        if (pending !== link) return;
+        link.stopOpening = null;
+        check();
+        if (pending === link && !link.session) drop(link);
+      }, 0);
+      return;
+    }
+    check();
   }
 
   return {
     open(target: SharedBeatTarget): void {
-      finish();
-      pending = target;
+      drop();
       const stops = [ports.collaboration.onChange(check), ports.document.onChange(documentChanged), ports.onCurrentChange(check)];
-      stopWatching = () => { for (const stop of stops) stop(); };
+      pending = { target, session: null, synced: false, stopWait: null, stopOpening: null, stop: () => { for (const stop of stops) stop(); } };
       check();
     },
-    dispose: finish
+    dispose: () => { drop(); }
   };
 }
 
 export function mountBeatLinkRelay(ports: BeatLinkRelayPorts) {
   const channel = ports.channel;
   const waiting = new Map<string, (shown: boolean) => void>();
+  const handled = new Set<string>();
 
   if (channel) channel.onmessage = event => {
     const message = event.data as { readonly type?: unknown; readonly id?: unknown } | null;
@@ -100,7 +129,8 @@ export function mountBeatLinkRelay(ports: BeatLinkRelayPorts) {
     }
     const target = message.type === ASK ? readSharedBeatTarget(message) : null;
     const here = ports.current();
-    if (!target || !here || sharedScriptKey(here) !== sharedScriptKey(target)) return;
+    if (!target || !here || handled.has(message.id) || sharedScriptKey(here) !== sharedScriptKey(target)) return;
+    handled.add(message.id);
     ports.open(target);
     channel.postMessage({ type: SHOWN, id: message.id });
   };
@@ -111,15 +141,20 @@ export function mountBeatLinkRelay(ports: BeatLinkRelayPorts) {
       const id = ports.id();
       return new Promise(resolve => {
         let stop = () => {};
+        let asked = 0;
         const settle = (shown: boolean) => {
-          waiting.delete(id);
+          if (!waiting.delete(id)) return;
           stop();
           resolve(shown);
         };
+        const ask = () => {
+          asked++;
+          stop = ports.later(asked < BEAT_LINK_ASKS ? ask : () => { settle(false); }, BEAT_LINK_ASK_MS);
+          try { channel.postMessage({ type: ASK, id, deployment: target.deployment, script: target.script, beat: target.beat }); }
+          catch { settle(false); }
+        };
         waiting.set(id, settle);
-        stop = ports.later(() => { settle(false); }, BEAT_LINK_ANSWER_MS);
-        try { channel.postMessage({ type: ASK, id, deployment: target.deployment, script: target.script, beat: target.beat }); }
-        catch { settle(false); }
+        ask();
       });
     },
     dispose(): void {

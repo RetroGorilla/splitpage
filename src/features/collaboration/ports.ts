@@ -111,12 +111,16 @@ export interface BeatLinkCopyPorts {
   readonly notices: Pick<NoticePort, "show">;
 }
 
+export interface BeatLinkSession extends SharedScriptIdentity {
+  readonly paintIsCurrent: () => boolean;
+}
+
 export interface BeatLinkOpenPorts {
   readonly collaboration: CollaborationReads;
   readonly document: Pick<DocumentReader, "numbering" | "onChange">;
-  readonly current: () => SharedScriptIdentity | null;
+  readonly current: () => BeatLinkSession | null;
   readonly onCurrentChange: (listener: () => void) => () => void;
-  readonly reveal: (beat: string) => void;
+  readonly reveal: (beat: string, stillCurrent: () => boolean) => void;
   readonly top: () => void;
   readonly notices: Pick<NoticePort, "show">;
   readonly later: (run: () => void, ms: number) => () => void;

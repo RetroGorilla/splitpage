@@ -2,6 +2,7 @@ import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { mountBeatLinkRelay, mountBeatLinkTarget } from "../../features/collaboration/beat-link.ts";
 import { cssAttr } from "../../features/common/dom.ts";
 import { randomHexBytes } from "../../adapters/identity/ids.ts";
+import { startupReady } from "../../application/startup-signal.ts";
 import { readSharedBeatTarget } from "../../../shared/shared-script.ts";
 import type { IdentityChannel } from "../../application/identity/ports.ts";
 import { actions } from "./ports/actions.ts";
@@ -13,9 +14,9 @@ import { rows } from "./ports/rows.ts";
 import { onRetainedSharingChange, retainedSharingControls } from "./retained-shared-script.ts";
 import { writerControls } from "./writer.ts";
 
-function revealBeat(beat: string): void {
+function revealBeat(beat: string, stillCurrent: () => boolean): void {
   requestAnimationFrame(() => {
-    if (!documentReader.numbering().beats[beat]) return;
+    if (!stillCurrent() || !documentReader.numbering().beats[beat]) return;
     actions.invoke("reveal-row", "button", beat);
     const writer = writerControls()?.writerFlowControl();
     if (writer) writer.caret(beat, 0);
@@ -40,7 +41,8 @@ function later(run: () => void, ms: number): () => void {
 }
 
 export function mountBeatLinks(): () => void {
-  const current = () => retainedSharingControls()?.identity ?? null;
+  const current = () => retainedSharingControls()?.beatSession ?? null;
+  let stopped = false;
   const target = mountBeatLinkTarget({
     collaboration,
     document: documentReader,
@@ -62,9 +64,14 @@ export function mountBeatLinks(): () => void {
   wireBeatLinks(beat => retainedSharingControls()?.beatLink(beat) ?? null, target.open, relay.forward);
   desktop?.onBeatHandoff?.((deployment, script, beat) => {
     const checked = readSharedBeatTarget({ deployment, script, beat });
-    if (checked) target.open(checked);
+    if (!checked) return;
+    const open = () => { if (!stopped) target.open(checked); };
+    const ready = startupReady();
+    if (ready) void ready.then(open, () => {});
+    else open();
   });
   return () => {
+    stopped = true;
     desktop?.onBeatHandoff?.(null);
     wireBeatLinks(undefined, undefined, undefined);
     relay.dispose();
