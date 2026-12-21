@@ -216,7 +216,7 @@ const PATHS = {
   "archiving a beat": () => archiveBeat("r4"),
   "restoring an archived beat": { setup: () => archiveBeat("r4"), run: () => { showArchive(); $(".beat-archive .btn-outline").click(); } },
   "deleting selected beats": () => { beats(["r3", "r4"]); deleteSelectedBeats(); },
-  "moving selected beats": () => { beats(["r3", "r4"]); moveSelectedBeats(-1); },
+  "moving selected beats": () => { beats(["r3", "r4"]); moveSelectedBeats(-1); moveSelectedBeats(-1); },
   "adding a scene": () => { menuItem("r2", "add-section").click(); nameScene("Cold open"); },
   "renaming a scene": () => { scene("s2", "rename"); nameScene("Finale"); },
   "moving a scene up": () => scene("s2", "up"),

@@ -84,6 +84,10 @@ export function soleBeatSceneMovedBy(doc: SceneDocument, rowId: string, dir: -1 
   return sceneGroups(doc).find(group => group.start === at && group.end === at + 1)?.scene;
 }
 
+export function scenesEmptiedBy(doc: SceneDocument, moving: ReadonlySet<string>): DocumentScene[] {
+  return sceneGroups(doc).filter(group => doc.rows.slice(group.start, group.end).every(row => moving.has(row.id))).map(group => group.scene);
+}
+
 export function sceneBeforeBeat(doc: SceneDocument, rowId: string): DocumentScene | undefined {
   return normalizeScenes(doc.sections)?.find(scene => scene.firstSceneId === rowId);
 }

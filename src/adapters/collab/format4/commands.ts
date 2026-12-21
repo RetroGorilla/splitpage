@@ -380,16 +380,39 @@ export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: 
   )
     return false;
   const rows = [...s.order.ids()].filter((id) => visible(s, id));
-  const end = before === null ? rows.length : rows.indexOf(before);
+  const beats = openingId === undefined && ids.every(id => id.startsWith("b:"));
+  const filled = beats ? headingsWithBeats(rows) : new Set<string>();
+  let end = before === null ? rows.length : rows.indexOf(before);
+  // why: a heading left with no beats is not shown, so a drop at the next scene or the end lands above it, at the
+  // end of the shown scene, rather than inside the hidden one
+  for (let i = end - 1; beats && (before === null || before.startsWith("h:")) && i >= 0; i--) {
+    const key = rows[i] as string;
+    if (moving.has(key)) continue;
+    if (!key.startsWith("h:") || filled.has(key)) break;
+    end = i;
+  }
   if (ids.every((id, i) => rows[end - ids.length + i] === id)) return false;
   const { index, preceding } = insertion(s, rows, end, moving);
   if (openingId !== undefined && !allocateHeading(s, openingId, "Opening", index)) return false;
   const moved = ids.map(id => orderEntry(id, (winner.get(id)?.count ?? 0) + 1, crypto.randomUUID()));
+  const kept = rows.filter(id => !moving.has(id)), at = rows.slice(0, end).filter(id => !moving.has(id)).length;
+  const still = headingsWithBeats([...kept.slice(0, at), ...ids, ...kept.slice(at)]);
   return structure(s, () => {
     s.roots.order.insert(index, [...preceding, ...moved]);
     if (openingId !== undefined) set(s, headingKey(openingId), "removed", false);
     for (const key of ids) if (key.startsWith("b:")) rescue(s, key.slice(2));
+    for (const key of filled) if (!still.has(key)) set(s, key, "removed", true);
   });
+}
+
+function headingsWithBeats(rows: readonly string[]) {
+  const filled = new Set<string>();
+  let heading: string | null = null;
+  for (const key of rows) {
+    if (key.startsWith("h:")) heading = key;
+    else if (heading) filled.add(heading);
+  }
+  return filled;
 }
 
 export function createBeat(s: Format4Session, id: string, target: Block | null = null) {

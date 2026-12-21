@@ -21,6 +21,7 @@ import { closeRowMenus } from "../../features/rows/row-menu.ts";
 import { collectTagsFromRows, scheduleProductionRefresh } from "../../features/tags/production-tags.ts";
 import { startNewScript } from "./file-menu-controls.ts";
 import { cellEditing, paintGuard, rowDrag } from "./editor-owners.ts";
+import { confirmBeatsMove } from "./scene-headers.ts";
 import { viewFlags } from "./preferences-owner.ts";
 import { imageRefOf } from "../richtext.ts";
 
@@ -72,7 +73,8 @@ export function mountCopyPasteFeature(): CopyPasteMount {
       nonce,
       screen: portScreen,
       sharing: projectedSession,
-      pasteElsewhere: () => workspacePort.current() === "packaging"
+      pasteElsewhere: () => workspacePort.current() === "packaging",
+      holdMove: confirmBeatsMove
     };
     const cells = mountCellClipboard(cellPorts);
     const beats = mountBeatClip(clipPorts);
