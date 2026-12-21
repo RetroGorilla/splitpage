@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NOT_SAVED_COPY_PREFIX, createNotSavedCopies } from "../../../src/application/recovery/not-saved-copies.ts";
 import type { NotSavedCopiesPorts, NotSavedCopyStorage } from "../../../src/application/recovery/not-saved-copies.ts";
-import type { HistoryWriteResult } from "../../../src/application/recovery/history-ports.ts";
+import type { HistorySnapshotMeta, HistoryWriteResult } from "../../../src/application/recovery/history-ports.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
@@ -33,7 +33,7 @@ type SharedStorage = ReturnType<typeof sharedStorage>;
 
 function sharedHistory() {
   const versions = new Map<string, { label: string; json: string }>();
-  const state = { result: { stored: true } as HistoryWriteResult, persistent: true, listed: true, hold: null as Promise<void> | null };
+  const state = { result: { stored: true } as HistoryWriteResult, persistent: true, listed: true, readable: true, damaged: 0, hold: null as Promise<void> | null };
   return { versions, state };
 }
 
@@ -57,11 +57,13 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
         return { id, docId, done };
       },
       getHistorySnapshot: (query) => {
-        const found = history.versions.get(String(query.docId) + "/" + String(query.id));
+        const found = history.state.readable ? history.versions.get(String(query.docId) + "/" + String(query.id)) : undefined;
         return Promise.resolve(found ? { stateJson: found.json } as Awaited<ReturnType<NotSavedCopiesPorts["history"]["getHistorySnapshot"]>> : null);
       },
-      listDocHistory: () => Promise.resolve({
-        entries: [], older: [], olderExpiresAt: null, backend: "idb", persistent: history.state.persistent,
+      listDocHistory: (docId) => Promise.resolve({
+        entries: [...history.versions.keys()].filter((key) => key.startsWith(String(docId) + "/"))
+          .map((key) => ({ id: key.slice(key.indexOf("/") + 1) }) as HistorySnapshotMeta),
+        damaged: history.state.damaged, older: [], olderExpiresAt: null, backend: "idb", persistent: history.state.persistent,
         usage: history.state.listed ? { totalBytes: 1 } : null, notice: null
       })
     },
@@ -275,6 +277,40 @@ for (const [why, arrange] of [
     const later = openWindow(w.shared, w.history);
     await later.copies.offerKept();
     assert.equal(later.live().length, 1);
+  });
+}
+
+for (const [why, fail] of [
+  ["cannot be read right now", (history: SharedHistory) => { history.state.readable = false; return () => { history.state.readable = true; }; }],
+  ["may be among the damaged ones", (history: SharedHistory) => {
+    const versions = new Map(history.versions);
+    history.versions.clear();
+    history.state.damaged = 1;
+    return () => { history.state.damaged = 0; for (const [key, version] of versions) history.versions.set(key, version); };
+  }]
+] as const) {
+  test("a stored version that " + why + " keeps its record at a start and on a click", async () => {
+    const w = openWindow();
+    await w.copies.keep(script("Refused text."), "pilot.md", "open");
+    const restore = fail(w.history);
+    const next = openWindow(w.shared, w.history);
+    await next.copies.offerKept();
+    assert.deepEqual([next.shown.length, recordsIn(w.shared).length], [0, 1], "a failed read is not reported as a lost text");
+    restore();
+
+    const later = openWindow(w.shared, w.history);
+    await later.copies.offerKept();
+    const restoreAgain = fail(w.history);
+    await later.press(OPEN);
+    assert.equal(later.opened.length, 0);
+    assert.match(later.shown.at(-1)?.message ?? "", /not available right now.*offered again at the next start/);
+    assert.equal(recordsIn(w.shared).length, 1);
+    restoreAgain();
+
+    const last = openWindow(w.shared, w.history);
+    await last.copies.offerKept();
+    await last.press(OPEN);
+    assert.equal(textOf(last.opened[0]?.doc), "Refused text.");
   });
 }
 

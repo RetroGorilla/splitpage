@@ -123,9 +123,12 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     let doc: ValidatedDocument | null = null;
     try { doc = stored ? draftMigrate(stored.stateJson, ports.migrate) : null; } catch (error) { ports.report(error); }
     if (doc) return doc;
-    // why: a history that cannot be listed now may still hold the text, so only a working one can say it is gone
+    // why: a failed read also answers null, and dropping the record of a text still stored would put it out of reach,
+    // so only a working history that no longer lists the version can say it is gone
     const listed = await ports.history.listDocHistory(record.docId);
-    return listed.persistent && listed.usage ? "gone" : "unavailable";
+    if (!listed.persistent || !listed.usage) return "unavailable";
+    if (stored) return "gone";
+    return listed.damaged || listed.entries.some(function (entry) { return entry.id === record.versionId; }) ? "unavailable" : "gone";
   }
 
   function dropGone(key: string | null, fileName: string): void {
