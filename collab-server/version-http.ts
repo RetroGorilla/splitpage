@@ -105,10 +105,14 @@ export function versionRequests(
           return true;
         }
         response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": length });
+        let sent = 0;
         await pipeline(expand(version.compressed, reading.signal), async function* (source: AsyncIterable<Buffer>) {
           for await (const chunk of source) {
             if (access.refusal(invitation, "history:read", script)) throw new Error("Version access removed.");
             yield chunk;
+            sent += chunk.length;
+            // why: after the last byte the client may reuse this keep-alive socket, so a revoke must not reset it
+            if (sent >= length) unwatch?.();
           }
         }, response);
       }

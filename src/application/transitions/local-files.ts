@@ -160,12 +160,12 @@ async function readResume(handle: LocalFileReference | null | undefined, permitt
   }
 }
 
-async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions, permitted: () => boolean = unconditional) {
-  if (!active) return;
+async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions, permitted: () => boolean = unconditional): Promise<boolean> {
+  if (!active) return false;
   opts = opts || {};
   let kind = fileKindFromName((file as LocalFileData).name);
   if (kind === "splitpage" || kind === "html") kind = null;
-  if (!kind) { showToast("That file type isn't supported — try .docx, .md, .txt or .csv.", "warn"); return; }
+  if (!kind) { showToast("That file type isn't supported — try .docx, .md, .txt or .csv.", "warn"); return false; }
 
   let newRows: ImportedRow[] | undefined, newTitle: string | null = null;
   const readBusy = beginBusy("Reading " + (file as LocalFileData).name + "…");
@@ -173,7 +173,7 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
   try {
     if (kind === "docx") {
       const parsed = await docxToRows(file as LocalFileData);
-      if (!active) return;
+      if (!active) return false;
       newTitle = parsed.title;
       newRows = parsed.rows;
       if (!newRows.length && parsed.looseText) {
@@ -182,31 +182,31 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
       }
     } else if (kind === "csv") {
       const csvText = await ports.files.text(file as LocalFileData);
-      if (!active) return;
+      if (!active) return false;
       newRows = csvToRows(csvText);
     } else {
       const text = await ports.files.text(file as LocalFileData);
-      if (!active) return;
+      if (!active) return false;
       const mode = detectTwoColumnFormat(text) ? "twocolumn" : "paragraph";
       newRows = normalizeImportedRows(parseImportRows(text, mode), sanitizeHtml);
       const firstHeading = /^#\s+(.+)$/m.exec(text);
       if (firstHeading) newTitle = (firstHeading[1] as string).trim();
     }
   } catch (err) {
-    if (!active) return;
+    if (!active) return false;
     let msg = "Could not read that file.";
     if (err && (err as Error).message === "no-decompression-stream") msg = "This browser can't unzip .docx files — try Chrome or Edge.";
     else if (err && ((err as Error).message === "not-a-zip" || (err as Error).message === "no-document-xml")) msg = "That doesn't look like a Word document.";
     showToast(msg, "error");
-    return;
+    return false;
   } finally {
     finishRead(readBusy);
   }
 
-  if (!active) return;
-  if (!permitted()) return;
-  if (ports.entry.before()) return;
-  if (!newRows || !newRows.length) { showToast("No beats found in that file.", "warn"); return; }
+  if (!active) return false;
+  if (!permitted()) return false;
+  if (ports.entry.before()) return false;
+  if (!newRows || !newRows.length) { showToast("No beats found in that file.", "warn"); return false; }
 
 
   newRows.forEach(stampRow);
@@ -239,11 +239,11 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
       onGalleryOverflow: reportOverflow
     });
   }
-  if (!active) return;
+  if (!active) return true;
   const imported = importHome();
 
   noteAbsorbedDirty(opts.reload ? "reload" : "adopt");
-  if (!active) return;
+  if (!active) return true;
   if (imported) completion.importOpened(imported);
   sidePanels().close("newtab-page");
   if (typeof syncDocIdentity === "function") syncDocIdentity();
@@ -253,6 +253,7 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
     ? "Reloaded " + (file as LocalFileData).name + " — " + newRows.length + " row" + (newRows.length === 1 ? "" : "s")
     : "Opened " + (file as LocalFileData).name + " — " + newRows.length + " row" + (newRows.length === 1 ? "" : "s") +
       " — as a new document", "ok");
+  return true;
 }
 
 function openLocalFile(): Promise<void> {
@@ -271,7 +272,9 @@ async function chooseLocalFile() {
     try { desktopFile = await ports.files.read(desktopHandle); }
     catch (e) { desktopPort().openFailed(); throw e; }
     if (!active) return;
-    await openProjectFile(desktopFile, desktopHandle);
+    let opened = false;
+    try { opened = await openProjectFile(desktopFile, desktopHandle); }
+    finally { if (active && !opened) desktopPort().openFailed(); }
     return;
   }
   if (ports.files.openPicker) {

@@ -87,6 +87,31 @@ function declaredListStyle(element: Element): string {
   return style;
 }
 
+const COUNTER_MAX = 2147483647;
+const WORD_LIST_LABEL = /(?:^|;)\s*mso-list\s*:\s*ignore\s*(;|$)/i;
+
+function listNumber(attribute: string | null): number {
+  const n = Number.parseInt(attribute ?? "", 10);
+  // why: browsers keep list numbers within a 32-bit integer and draw the bound for any number past it
+  return Number.isNaN(n) ? NaN : Math.min(COUNTER_MAX, Math.max(-COUNTER_MAX - 1, n));
+}
+
+function isWordListLabel(element: Element): boolean {
+  return element.tagName === "SPAN" && WORD_LIST_LABEL.test(element.getAttribute("style") ?? "");
+}
+
+function startsWithWordListLabel(holder: Element): boolean {
+  const walker = holder.ownerDocument.createTreeWalker(holder, NodeFilter.SHOW_TEXT);
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    if (!/[^\t\n\f\r ]/.test(text.nodeValue ?? "")) continue;
+    for (let parent = text.parentElement; parent && parent !== holder; parent = parent.parentElement) {
+      if (isWordListLabel(parent)) return true;
+    }
+    return false;
+  }
+  return false;
+}
+
 function typeAttribute(element: Element): string {
   const type = element.getAttribute("type") ?? "";
   return TYPE_ATTRIBUTE[type] ?? (/^(disc|circle|square)$/i.test(type) ? type.toLowerCase() : "");
@@ -111,18 +136,18 @@ function markListItems(body: Element): void {
     const ordered = list.tagName === "OL";
     const items = Array.from(list.children).filter(item => item.tagName === "LI");
     const step = ordered && list.hasAttribute("reversed") ? -1 : 1;
-    const start = ordered ? Number.parseInt(list.getAttribute("start") ?? "", 10) : NaN;
+    const start = ordered ? listNumber(list.getAttribute("start")) : NaN;
     const listStyle = declaredListStyle(list) || typeAttribute(list) || (ordered ? "decimal" : "disc");
     let next = Number.isFinite(start) ? start : step < 0 ? items.length : 1;
     items.forEach(item => {
-      const value = ordered ? Number.parseInt(item.getAttribute("value") ?? "", 10) : NaN;
+      const value = ordered ? listNumber(item.getAttribute("value")) : NaN;
       if (Number.isFinite(value)) next = value;
       const style = declaredListStyle(item) || typeAttribute(item) || listStyle;
       const counted = /^(decimal|(lower|upper)-(alpha|latin|roman))$/.test(style) || ordered && !/^(disc|circle|square)$/.test(style);
       const holder = numberHolder(item);
       const text = holder.textContent ?? "";
       const label = counted ? counterText(next, style) : "";
-      if (style !== "none" && (counted ? /^\s*([0-9A-Za-z]+)[.)]\s/.exec(text)?.[1] !== label : !OWN_BULLET.test(text))) {
+      if (style !== "none" && !startsWithWordListLabel(holder) && (counted ? /^\s*([0-9A-Za-z]+)[.)]\s/.exec(text)?.[1] !== label : !OWN_BULLET.test(text))) {
         holder.prepend(counted ? label + ". " : BULLET);
       }
       next += step;
@@ -136,20 +161,33 @@ function fontFamilyOf(element: Element): string {
 
 function bulletWordLists(body: Element): void {
   body.querySelectorAll('span[style*="mso-list"]').forEach(marker => {
-    if (!/(?:^|;)\s*mso-list\s*:\s*ignore\s*(;|$)/i.test(marker.getAttribute("style") ?? "")) return;
+    if (!isWordListLabel(marker)) return;
     const glyph = (marker.textContent ?? "").replace(/\s+/g, "");
     let font = "";
     for (let parent = marker.parentElement; parent && !font && parent.tagName === "SPAN"; parent = parent.parentElement) font = fontFamilyOf(parent);
+    const symbolDigit = font === "symbol" && /^[0-9]$/.test(glyph);
     // why: Word stores bullets as Symbol or Wingdings codes that only that font draws as bullets.
-    if (/^(symbol|wingdings)$/.test(font) && glyph.length === 1 || font === "courier new" && glyph === "o") marker.textContent = BULLET;
+    if (/^(symbol|wingdings)$/.test(font) && glyph.length === 1 && !symbolDigit || font === "courier new" && glyph === "o") marker.textContent = BULLET;
   });
 }
 
-export function tidyClipboardHtml(body: Element): void {
+export function tidyClipboardHtml(body: Element): boolean {
   markListItems(body);
   bulletWordLists(body);
   body.querySelectorAll("style, script, template, noscript, title, meta, link").forEach(el => el.remove());
-  if (body.querySelector(WORD_MARKS)) body.querySelectorAll("[style], [href]").forEach(el => { if (isWordComment(el)) el.remove(); });
+  let wordComments = false;
+  if (body.querySelector(WORD_MARKS)) {
+    body.querySelectorAll("[style], [href]").forEach(el => {
+      if (!isWordComment(el)) return;
+      el.remove();
+      wordComments = true;
+    });
+  }
+  tidyBackgrounds(body);
+  return wordComments;
+}
+
+function tidyBackgrounds(body: Element): void {
   const spans = body.querySelectorAll<HTMLElement>("span[style]");
   if (!spans.length) return;
   const namedColors = new Map<string, string>();

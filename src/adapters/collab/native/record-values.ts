@@ -1,12 +1,13 @@
 import type * as Y from "yjs";
 import { cleanId } from "../../../core/document/text-policy.ts";
+import type { TAG_RENAME_REFUSALS } from "../../../core/production/tag-rename.ts";
 import { transactNativeCommand } from "./script.ts";
 import type { NativeEditingScript } from "./script.ts";
 import { nativeAvailability } from "./text-commands.ts";
 import type { NativeRefusal } from "./text-commands.ts";
 import { decodeNativeValue, encodeNativeValue, NATIVE_STORED_VALUE_DEPTH, nativeWellFormed, plainRecordArgument, recordBag, sameNativeValue } from "./values.ts";
 
-type RecordRefusal = NativeRefusal | "value" | "taken" | "author" | "stored" | "anchor";
+type RecordRefusal = NativeRefusal | "value" | "taken" | "author" | "stored" | "anchor" | typeof TAG_RENAME_REFUSALS.hidden;
 
 export type NativeRecordOutcome =
   | { readonly kind: "written" }
