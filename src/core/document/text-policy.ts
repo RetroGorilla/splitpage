@@ -60,7 +60,9 @@ export function graphemeSafePrefix(s: string, max: number): string {
   if (s.length <= max) return s;
   if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return unitSafePrefix(s, max);
   let end = 0;
-  for (const { index, segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)) {
+  // why: a boundary at or before max depends only on the text before it and the one code point after it,
+  // so the segmenter never needs more than max + 2 units, however long the text is
+  for (const { index, segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s.slice(0, max + 2))) {
     if (index + segment.length > max) break;
     end = index + segment.length;
   }
@@ -218,5 +220,5 @@ export function storedImageHtml(ref: unknown): string {
 
 export function truncateForPreview(s: string | null | undefined, n: number): string {
   s = s || "";
-  return s.length > n ? unitSafePrefix(s, n) + "…" : s;
+  return s.length > n ? graphemeSafePrefix(s, n) + "…" : s;
 }

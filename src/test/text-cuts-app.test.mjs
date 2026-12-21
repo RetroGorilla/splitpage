@@ -33,6 +33,8 @@ after(closeApp);
 if (!window.Element.prototype.scrollIntoView) window.Element.prototype.scrollIntoView = function () {};
 
 const GRIN = String.fromCodePoint(0x1F600);
+const FAMILY = String.fromCodePoint(0x1F468, 0x200D, 0x1F469, 0x200D, 0x1F467);
+const FLAG = String.fromCodePoint(0x1F1F3, 0x1F1F4);
 const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const x = (n) => "x".repeat(n);
 
@@ -155,6 +157,12 @@ test("02d a video link's label never ends in half an emoji (#434)", () => {
   assert.equal(videoLinkLabel({ href: "https://" + x(43) + GRIN + "abcd" }), x(43) + GRIN + "…");
 });
 
+test("02e a video link's label never cuts a flag or a family emoji in half (#2116)", () => {
+  assert.equal(videoLinkLabel({ href: "https://" + x(43) + FLAG + "abcd" }), x(43) + "…");
+  assert.equal(videoLinkLabel({ href: "https://" + x(40) + FAMILY + "abcd" }), x(40) + "…");
+  assert.equal(videoLinkLabel({ href: "https://" + x(37) + FAMILY + "abcd" }), x(37) + FAMILY + "…");
+});
+
 test("11 the import preview never ends in half an emoji (#434)", () => {
   assert.equal(truncateForPreview(x(33) + GRIN + "a", 34), x(33) + "…");
   assert.equal(truncateForPreview(x(32) + GRIN + "a", 34), x(32) + GRIN + "…");
@@ -173,6 +181,20 @@ test("18c the export preview never cuts a name or a scene in half an emoji (#434
   assert.ok(seen["export-broll-pdf"].indexOf(x(32) + "…") !== -1, seen["export-broll-pdf"]);
   assert.ok(seen["export-pdf"].indexOf(x(149) + "…") !== -1, seen["export-pdf"]);
   assert.ok(!LONE.test(seen["export-broll-pdf"] + seen["export-pdf"]));
+});
+
+test("18d the export preview never cuts a family emoji in a name or a scene in half (#2116)", () => {
+  load();
+  currentDocument().brollShots[1].name = x(28) + FAMILY + "abc";
+  currentDocument().rows[1].audioText = x(144) + FAMILY + "y";
+  const seen = {};
+  for (const action of ["export-broll-pdf", "export-pdf"]) {
+    assert.ok(openExportDialog({ action }), action);
+    seen[action] = document.getElementById("export-preview").textContent;
+    closeExportDialog();
+  }
+  assert.ok(seen["export-broll-pdf"].indexOf(x(28) + "…") !== -1, seen["export-broll-pdf"]);
+  assert.ok(seen["export-pdf"].indexOf(x(144) + "…") !== -1, seen["export-pdf"]);
 });
 
 test("05f a scene's rundown snippet never ends in half an emoji (#434)", () => {

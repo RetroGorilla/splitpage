@@ -10,7 +10,7 @@ import { strBytes } from "./bytes.ts";
 import { tagPrintColor } from "./print-colors.ts";
 import { xmlEscape } from "./xml.ts";
 import { zipWrite } from "./zip.ts";
-import { unitSafePrefix } from "../../core/document/text-policy.ts";
+import { graphemeSafePrefix } from "../../core/document/text-policy.ts";
 
 interface StyleOptions {
   bold?: boolean;
@@ -140,7 +140,7 @@ function stringTable(): Strings {
 
 function cellText(v: unknown): string {
   const s = String(v == null ? "" : v).replace(/\r\n?/g, "\n");
-  return s.length > MAX_CELL ? unitSafePrefix(s, MAX_CELL - 1) + "…" : s;
+  return s.length > MAX_CELL ? graphemeSafePrefix(s, MAX_CELL - 1) + "…" : s;
 }
 
 function sheetXml(sheet: WorkbookSheet, index: number, strings: Strings): string {
@@ -350,7 +350,7 @@ const CUTS_CHARS = 90;
 function opening(value: unknown): string {
   const s = String(value || "");
   if (s.length <= CUTS_CHARS) return s;
-  const cut = unitSafePrefix(s, CUTS_CHARS);
+  const cut = graphemeSafePrefix(s, CUTS_CHARS);
   const sp = cut.lastIndexOf(" ");
   return (sp > CUTS_CHARS / 2 ? cut.slice(0, sp) : cut).replace(/[\s.,;:!?—–-]+$/, "") + "…";
 }

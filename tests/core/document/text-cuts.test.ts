@@ -66,6 +66,28 @@ test("graphemeSafePrefix cuts at most max UTF-16 units and only between whole ch
   assert.equal(graphemeSafePrefix(x(89) + HIGH + "y", 90), x(89) + HIGH, "a half already lone is not this cut's to drop");
 });
 
+test("graphemeSafePrefix segments only the text up to the cut and the character after it, however long the text is (#2116)", () => {
+  const FAMILY = String.fromCodePoint(0x1F468, 0x200D, 0x1F469, 0x200D, 0x1F467);
+  const THUMB = String.fromCodePoint(0x1F44D, 0x1F3FD);
+  const Real = Intl.Segmenter;
+  const seen: number[] = [];
+  class Counting extends Real {
+    override segment(input: string): Intl.Segments {
+      seen.push(input.length);
+      return super.segment(input);
+    }
+  }
+  Object.defineProperty(Intl, "Segmenter", { value: Counting, configurable: true, writable: true });
+  try {
+    assert.equal(graphemeSafePrefix(x(85) + FAMILY + x(40000), 90), x(85));
+    assert.equal(graphemeSafePrefix(x(88) + THUMB + x(40000), 90), x(88), "a skin tone after the cut still joins the hand before it");
+    assert.equal(graphemeSafePrefix(x(40000), 32766), x(32766));
+  } finally {
+    Object.defineProperty(Intl, "Segmenter", { value: Real, configurable: true, writable: true });
+  }
+  assert.deepEqual(seen, [92, 92, 32768]);
+});
+
 test("a seeded fuzz: graphemeSafePrefix is a prefix ending on a grapheme boundary, and as long as one can be", () => {
   const parts = ["a", " ", GRIN, HIGH, LOW, "é", "́", "‍", "\u{1F469}", "\u{1F1F3}", "\u{1F3FD}"];
   const next = seeded(1894);

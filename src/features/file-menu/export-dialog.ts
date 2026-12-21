@@ -8,7 +8,7 @@ type PreviewGridRow = { cells: string[]; cls?: string | undefined };
 import { exportToggleOptions, toggleOffered } from "../../application/export/registry.ts";
 import { rowImage } from "../../core/document/media.ts";
 import { tagCategory } from "../../core/production/looks.ts";
-import { escapeHtml, unitSafePrefix } from "../../core/document/text-policy.ts";
+import { escapeHtml, graphemeSafePrefix } from "../../core/document/text-policy.ts";
 import { toPlainText } from "../../core/text/projections.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
@@ -167,7 +167,7 @@ function renderOptions() {
 
 function trunc(s: string, n: number) {
   s = String(s || "").replace(/\s+/g, " ").trim();
-  return s.length > n ? unitSafePrefix(s, n - 1).trimEnd() + "…" : s;
+  return s.length > n ? graphemeSafePrefix(s, n - 1).trimEnd() + "…" : s;
 }
 
 function cellText(html: Parameters<typeof cellOf>[0], n: number, opts?: Parameters<typeof toPlainText>[1]) { return escapeHtml(trunc(toPlainText(cellOf(html), opts), n)); }
@@ -180,7 +180,7 @@ function pvRuns(html: Parameters<FileMenuExportPorts["preview"]["runs"]>[0], n: 
     if (r.broll) { out += '<span class="pv-broll">B-roll</span>'; continue; }
     if (r.text === "\n") { out += "<br>"; continue; }
     let t = r.text.replace(/\s+/g, " ");
-    if (t.length > left) t = unitSafePrefix(t, left).trimEnd() + "…";
+    if (t.length > left) t = graphemeSafePrefix(t, left).trimEnd() + "…";
     left -= t.length;
     let h = escapeHtml(t);
     if (r.tag && r.tag.color) h = '<span class="pv-tag" style="--pv-c:#' + r.tag.color + '">' + h + '</span>';

@@ -534,6 +534,13 @@ test("a title cut short in the footer never ends in half an emoji (#434)", async
   assert.equal(xml(await text("word/footer1.xml")).getElementsByTagNameNS(W, "t")[0].textContent, "x".repeat(88) + "…");
 });
 
+test("a title cut short in the footer never cuts a family emoji in half (#2116)", async () => {
+  const family = String.fromCodePoint(0x1F468, 0x200D, 0x1F469, 0x200D, 0x1F467);
+  loadTestDocument(migrateRows({ schema: 2, title: "x".repeat(85) + family + "tail", rows: [{ id: "r0", visualText: "V", audioText: "A.", status: "todo" }], comments: [] }));
+  const { text, xml } = await parts(buildDocx(...liveWithAssets()));
+  assert.equal(xml(await text("word/footer1.xml")).getElementsByTagNameNS(W, "t")[0].textContent, "x".repeat(85) + "…");
+});
+
 test("a long title wraps on the page and is cut short in the footer; an empty script reopens empty", async () => {
   const long = "A title that goes on and on: " + "and on ".repeat(20).trim();
   loadTestDocument(migrateRows({ schema: 2, title: long, rows: [{ id: "r0", visualText: "V", audioText: "A.", status: "todo" }], comments: [] }));

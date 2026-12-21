@@ -174,8 +174,8 @@
     {
       "label": "text-preview-boundary",
       "file": "src/core/document/text-policy.ts",
-      "find": "s.length > n ? unitSafePrefix(s, n) + \"…\" : s",
-      "replace": "s.length >= n ? unitSafePrefix(s, n) + \"…\" : s",
+      "find": "s.length > n ? graphemeSafePrefix(s, n) + \"…\" : s",
+      "replace": "s.length >= n ? graphemeSafePrefix(s, n) + \"…\" : s",
       "tests": [
         "tests/core/document/text-policy.test.ts"
       ]
