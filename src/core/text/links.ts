@@ -29,7 +29,7 @@ function trimTrailing(raw: string): string {
   return raw.slice(0, end);
 }
 
-const HTTP_HOST_RE = /^https?:\/\/([^/?#\\:\s]+)(?::\d+)?(?:[/?#]|$)/i;
+const HTTP_HOST_RE = /^https?:\/\/([^/?#\\:@\s]+)(?::\d+)?(?:[/?#]|$)/i;
 
 function normalizedHref(raw: string): string | null {
   const candidate = /^www\./i.test(raw) ? "https://" + raw : raw;
