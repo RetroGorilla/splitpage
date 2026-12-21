@@ -1,0 +1,48 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.A=t=>'<a href="https://e.test/" target="_blank" rel="noopener">'+t+'</a>';window.load=t=>F.openFile(new File([JSON.stringify({schema:2,title:t,paragraphsDecided:true,rows:[{id:'a',audioText:'Gamma '+A('three')+' end',visualText:'Wide'},{id:'b',audioText:'Two',visualText:'Close'}]})],t+'.splitpage'));window.box=id=>document.querySelector('#rows .cell-editable[data-id="'+id+'"][data-field="audioText"]');window.at=(which,from,to)=>{const el=box('a');el.focus();const a=el.querySelector('a');const n=w=>w==='in'?a.firstChild:w==='before'?a.previousSibling:a.nextSibling;getSelection().setBaseAndExtent(n(which),from,n(which),to===undefined?from:to);document.dispatchEvent(new Event('selectionchange'));return true};window.rows=()=>(S.read().peer?S.read().app:F.state()).rows;window.audio=()=>rows()[0].audioText.replace(/&nbsp;/g,' ');window.same=()=>!S.read().peer||JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.toast=t=>[...document.querySelectorAll('#toast-host .toast')].some(e=>e.textContent.includes(t));load('Local links')
+wait F.state().title==='Local links' && box('a')?.querySelector('a')
+eval at('in',3)
+press ck
+wait audio()==='Gamma '+A('thrckee')+' end'
+key Space
+wait audio()==='Gamma '+A('thrck ee')+' end'
+key ctrl KeyZ
+wait audio()==='Gamma '+A('three')+' end'
+eval at('in',0)
+press c
+wait audio()==='Gamma c'+A('three')+' end'
+eval at('in',5)
+press d
+wait audio()==='Gamma c'+A('three')+'d end'
+eval at('in',0,5)
+press x
+wait audio()==='Gamma c'+A('x')+'d end'
+eval box('b').focus();getSelection().collapse(box('b').firstChild,0);true
+key Backspace
+wait rows().length===1 && rows()[0].visualText==='Wide<br>Close'
+expect toast('Joined the beats and kept both visuals.')
+eval load('Shared links')
+wait F.state().title==='Shared links' && box('a')?.querySelector('a')
+eval S.enter()
+wait S.read().peer && same()
+eval at('in',3)
+press ck
+wait audio()==='Gamma '+A('thrckee')+' end' && same()
+key Space
+wait audio()==='Gamma '+A('thrck ee')+' end' && same()
+key ctrl KeyZ
+wait audio()==='Gamma '+A('three')+' end' && same()
+eval at('in',0)
+press c
+wait audio()==='Gamma c'+A('three')+' end' && same()
+eval at('in',5)
+press d
+wait audio()==='Gamma c'+A('three')+'d end' && same()
+eval at('in',0,5)
+press x
+wait audio()==='Gamma c'+A('x')+'d end' && same()
+eval [...document.querySelectorAll('#toast-host .toast')].forEach(e=>e.remove());box('b').focus();getSelection().collapse(box('b').firstChild,0);true
+key Backspace
+wait rows().length===1 && rows()[0].visualText==='Wide<br>Close' && same()
+expect toast('Joined the beats and kept both visuals.')

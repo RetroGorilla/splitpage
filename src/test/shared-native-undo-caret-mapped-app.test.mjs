@@ -505,7 +505,7 @@ for (const view of ["writer", "writer>split"]) {
     await agree(f, [["R1", "abcd", "foo"], ["R2", "efgh", "bar"]]);
     expectCaret(at, "R2", 0, 0);
 
-    assert.deepEqual(f.notices(), []);
+    assert.deepEqual(f.notices(), [KEPT_BOTH]);
     land(f, [["R1", "abcd", "foo"], ["R2", "efgh", "bar"]]);
   });
 

@@ -769,6 +769,7 @@ for (const [order, html, from, to] of [
 }
 
 const steps = (cat, words) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="footstep">${words}</span>`;
+const KEPT_BOTH = ["Joined the beats and kept both visuals.", "ok"];
 
 test("a shared Audio tag joined from two rows by Backspace, with a VFX tag inside its second piece, changes to VFX and keeps the inner tag", async t => {
   const echo = '<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="echo">Step</span>';
@@ -788,7 +789,7 @@ test("a shared Audio tag joined from two rows by Backspace, with a VFX tag insid
   shortcut(cell);
   assert.deepEqual(changeShown(), { cat: "gear", name: "footstep" });
   pickKind("vfx");
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [KEPT_BOTH], "only the join's notice");
   await exchange(native, peer);
   assert.equal(currentDocument().rows[0].audioText, joined.replace('data-tag-cat="gear"', 'data-tag-cat="vfx"'));
   assert.equal(audioCell().textContent.replaceAll(String.fromCharCode(0x200b), ""), "hear Step Step now");
@@ -817,7 +818,7 @@ for (const [to, reads] of [["vfx", "Step Step"], ["prop", "footstep"]]) {
     shortcut(cell);
     assert.deepEqual(changeShown(), { cat: "gear", name: "footstep" });
     pickKind(to);
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [KEPT_BOTH], "only the join's notice");
     await exchange(native, peer);
     const anchors = [...audioCell().querySelectorAll(".tag-anchor")].map(tag => [tag.dataset.tagCat, tag.dataset.tagName, tag.textContent]);
     assert.deepEqual(anchors, [[to, "footstep", reads]]);
@@ -1065,7 +1066,7 @@ test("in a shared script a tag in a Writer beat joined from two rows changes as 
     shortcut(beat);
     assert.deepEqual(changeShown(), { cat: "gear", name: "footstep" });
     pickKind("vfx");
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), [], "no notice");
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [KEPT_BOTH], "only the join's notice");
     await exchange(native, peer);
     assert.equal(currentDocument().rows[0].audioText, joined.replace('data-tag-cat="gear"', 'data-tag-cat="vfx"'));
     assert.equal(peer.document().rows[0].audioText, joined.replace('data-tag-cat="gear"', 'data-tag-cat="vfx"'));
