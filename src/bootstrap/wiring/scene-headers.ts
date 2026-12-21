@@ -54,18 +54,18 @@ export function mountSceneHeaders(): SceneHeadersMount {
   syncInput();
   const offChange = documentReader.onChange(syncInput);
   const offReplaced = documentReader.onReplaced(() => { syncInput(); controls.reset(); });
-  function held(scene: DocumentScene | undefined, dir: -1 | 1): boolean {
+  function holdsRemoval(scene: DocumentScene | undefined, dir: -1 | 1): boolean {
     if (!scene) { boundary.cancel(); return false; }
     return !boundary.press(scene.id, dir < 0 ? "Alt+ArrowUp" : "Alt+ArrowDown");
   }
   function confirmMove(rowId: string, dir: -1 | 1): boolean {
     const doc = documentReader.current();
-    return held(doc && edits.allowed() ? soleBeatSceneMovedBy(doc, rowId, dir) : undefined, dir);
+    return holdsRemoval(doc && edits.allowed() ? soleBeatSceneMovedBy(doc, rowId, dir) : undefined, dir);
   }
   function confirmBeatsMove(rowIds: readonly string[], dir: -1 | 1): boolean {
     const doc = documentReader.current();
     const shift = doc && edits.allowed() ? shiftBeatsTarget(doc.rows, rowIds, dir) : null;
-    return held(doc && shift ? scenesEmptiedBy(doc, new Set(shift.ordered))[0] : undefined, dir);
+    return holdsRemoval(doc && shift ? scenesEmptiedBy(doc, new Set(shift.ordered))[0] : undefined, dir);
   }
   const headers: SceneHeadersMount = {
     confirmMove,
