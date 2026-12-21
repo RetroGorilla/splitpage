@@ -5,6 +5,7 @@ import { createSaveCoordinator } from "../../application/save/coordinator.ts";
 import type {
   Confirmed,
   DestinationKey,
+  InPlaceWrite,
   SaveCoordinator,
   SaveJob,
   SaveOutcome,
@@ -195,6 +196,10 @@ export function requestSave(request: LegacySaveRequest): Promise<SaveOutcome> {
 
 export function saveRunning(): boolean {
   return running().running();
+}
+
+export function savesWritingInPlace(): readonly InPlaceWrite[] {
+  return started ? started.coordinator.writingInPlace() : [];
 }
 
 export function savesWaiting(): number {

@@ -3,7 +3,7 @@ import type { UndoControl } from "../editing/undo-control.ts";
 import type { LocalFileAccess, LocalFileData, LocalFileReference } from "../files/local-file-access.ts";
 import type { DocumentLocation } from "../location/document-location.ts";
 import type { FileConflicts } from "../save/file-conflict.ts";
-import type { SaveConfirmation, SaveState } from "../save/save-state.ts";
+import type { FileWritesInFlight, SaveConfirmation, SaveState } from "../save/save-state.ts";
 import type { DocumentReader } from "../session/document-reader.ts";
 import type { StandaloneDocumentSession } from "../session/document-session.ts";
 import type { CapabilityPort } from "../session/ports.ts";
@@ -49,6 +49,7 @@ export interface LocalFilesOwnerPorts {
   readonly history: HistoryPort;
   readonly saving: SaveConfirmation;
   readonly saves: Pick<SaveState, "unsaved">;
+  readonly writes: FileWritesInFlight;
   readonly conflicts: Pick<FileConflicts, "close">;
   readonly location: Pick<DocumentLocation, "amendHome" | "setHome" | "fileHome" | "importHome">;
   readonly lastFile: { readonly permitted: () => boolean; readonly load: () => Promise<LocalFileReference | null>; readonly remember: (handle: LocalFileReference | null | undefined) => Promise<void>; readonly forget: (handle: LocalFileReference) => Promise<void> };

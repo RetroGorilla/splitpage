@@ -8,6 +8,10 @@ export interface SaveConfirmation {
   readonly confirmSavedNow: () => void;
 }
 
+export interface FileWritesInFlight {
+  readonly settle: (handle: object) => Promise<boolean>;
+}
+
 export interface AutoSaveReads {
   readonly policy: () => AutoSavePolicy;
   readonly target: () => AutoSaveTarget;

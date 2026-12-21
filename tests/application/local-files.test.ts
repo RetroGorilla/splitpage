@@ -33,6 +33,7 @@ function harness() {
     history: { keep: (label) => { log.push(label); } },
     saving: { confirmSavedNow: () => { log.push("confirm"); } },
     saves: { unsaved: () => state.dirty },
+    writes: { settle: async () => false },
     conflicts: { close: () => { log.push("closeConflict"); } },
     location,
     lastFile: { permitted: () => true, load: async () => { log.push("loadLast"); return file; }, remember: async () => { log.push("remember"); },

@@ -40,6 +40,14 @@ function startLocalFiles(ports: LocalFilesOwnerPorts) {
   const desktopPort = function () { return ports.desktop; };
   const makeDesktopHandle = ports.files.desktopHandle;
   const unconditional = function () { return true; };
+  async function afterWritesTo(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined): Promise<LocalFileData | null | undefined> {
+    if (!handle || typeof handle.getFile !== "function" || !(await ports.writes.settle(handle))) return file;
+    try {
+      return await handle.getFile();
+    } catch {
+      return file;
+    }
+  }
   function reloadPermitted(): boolean {
     const can = ports.capability.reload();
     if (can.allowed) return true;
@@ -64,6 +72,8 @@ function projectFileSource(): ReturnType<LocalFilesOwner["projectFileSource"]> {
 async function openProjectFile(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions | null, permitted: () => boolean = unconditional) {
   if (!active || ports.entry.before()) return false;
   opts = opts || {};
+  file = await afterWritesTo(file, handle);
+  if (!active) return false;
   const parsed = await parseProjectFileState(file);
   if (!active) return false;
   if (!permitted()) return false;

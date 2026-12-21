@@ -221,22 +221,77 @@ rightToday("F1-done", "a file save that completes after its document was replace
   assertSame(before, "replacement");
 }));
 
-rightToday("F2", "a file save that completes after a same-id reopen leaves the reopened session's baseline and dirty state alone", beat(async () => {
+async function assertReopenWaits(reopen, release, landedStamp) {
+  document.getElementById("toast-host").textContent = "";
+  let opened = false;
+  const reopening = reopen().then(() => { opened = true; });
+  try {
+    await turns(30);
+    assert.equal(opened, false, "the reopen waits for the write to the same file");
+    assert.equal(currentDocument().rows[0].audioText, "Typed before the save.", "nothing was opened over the saving script");
+  } finally {
+    release();
+  }
+  await reopening;
+  assert.equal(currentDocument().docId, ID("3"), "the reopened document has the same id");
+  assert.equal(currentDocument().rows[0].audioText, "Typed before the save.", "the reopen read what the save wrote");
+  assert.equal(unsavedChanges(), false, "the reopened script is clean");
+  assert.equal(JSON.parse(JSON.stringify(mergeBase())).rows[0].audioText, "Typed before the save.", "its baseline is the saved text");
+  assert.equal(homeModule.currentHome().lastModified, await landedStamp(), "its stamp is the write's");
+  assert.doesNotMatch(document.getElementById("toast-host").textContent, /finished after you reopened it/);
+  edit("Typed after the reopen.");
+  assert.deepEqual(await requestSave({ kind: "save" }), { kind: "saved", acknowledged: true }, "the next Save is not a conflict");
+}
+
+rightToday("F2", "reopening a file while its save is still writing waits for that write, then opens what it wrote", beat(async () => {
   const target = heldFile(script("Same id", { docId: ID("3") }));
   await openFrom(target);
   edit("Typed before the save.");
   target.holdOp("close");
-  const saving = saveDoc();
+  const saving = requestSave({ kind: "save" });
   await target.arrivedAt("close");
-  await openDocument({ kind: "file", file: await target.handle.getFile(), handle: target.handle, options: { skipSnapshot: true, silent: true } });
-  assert.equal(currentDocument().docId, ID("3"), "the reopened document has the same id");
-  assert.equal(currentDocument().rows[0].audioText, "One.", "and it was read before the write landed");
-  edit("Typed after the reopen.");
-  const baselineBefore = JSON.stringify(mergeBase());
-  target.releaseOp("close");
-  await saving;
-  assert.equal(unsavedChanges(), true, "the reopened session is still unsaved");
-  assert.equal(JSON.stringify(mergeBase()), baselineBefore, "the reopened session's baseline is the one it opened with");
+  const stale = await target.handle.getFile();
+  await assertReopenWaits(
+    () => openDocument({ kind: "file", file: stale, handle: target.twin(), options: { skipSnapshot: true, silent: true } }),
+    () => target.releaseOp("close"),
+    () => target.lastModified());
+  assert.deepEqual(await saving, { kind: "saved", acknowledged: true }, "the save finished as an ordinary save");
+  assert.equal(target.commits.length, 2);
+}));
+
+rightToday("F2-desktop", "reopening a desktop file under a new id while its save is still writing waits for that write, then opens what it wrote", beat(async () => {
+  const { fake, held } = withHeldDesktop();
+  const picked = await openFromDesktop(fake, script("Same id", { docId: ID("3") }));
+  edit("Typed before the save.");
+  held.holdOp("writeFile");
+  const saving = requestSave({ kind: "save" });
+  await held.arrivedAt("writeFile");
+  const again = makeDesktopHandle({ id: fake._reopen(picked.id), name: "disk.splitpage" });
+  const stale = await again.getFile();
+  await assertReopenWaits(
+    () => openDocument({ kind: "file", file: stale, handle: again, options: { skipSnapshot: true, silent: true } }),
+    () => held.releaseOp("writeFile"),
+    async () => (await fake.statFile(picked.id)).lastModified);
+  assert.deepEqual(await saving, { kind: "saved", acknowledged: true });
+  assert.equal(homeModule.currentHome().handle, again, "the reopened file is the home");
+}));
+
+rightToday("F2-other", "control: opening a different file while a save is writing does not wait for it", beat(async () => {
+  const target = heldFile(script("Saving", { docId: ID("3") }));
+  const other = heldFile(script("Other", { docId: ID("5") }), "other.splitpage");
+  await openFrom(target);
+  edit("Typed before the save.");
+  target.holdOp("close");
+  const saving = requestSave({ kind: "save" });
+  try {
+    await target.arrivedAt("close");
+    await openDocument({ kind: "file", file: await other.handle.getFile(), handle: other.handle, options: { skipSnapshot: true, silent: true } });
+    assert.equal(currentDocument().title, "Other", "the other file opened at once");
+  } finally {
+    target.releaseOp("close");
+  }
+  assert.equal((await saving).kind, "obsolete");
+  assert.ok(target.text().includes("Typed before the save."));
 }));
 
 rightToday("F2-restore", "a file save that lands after a history restore records its own write, so the next save is not a conflict and the merge base is what it wrote", beat(async () => {

@@ -130,7 +130,7 @@ function job(kind: string, calls: string[]): SaveJob<{ kind: string }> {
     operation: () => { calls.push("operation"); assert.fail("unexpected operation"); },
     owns: () => { calls.push("owns"); return true; }, alive: () => { calls.push("alive"); return true; },
     sameDocument: () => { calls.push("sameDocument"); return true; },
-    moved: () => { calls.push("moved"); }, writesTo: () => { calls.push("writesTo"); }, landed: () => { calls.push("landed"); }
+    moved: () => { calls.push("moved"); }, writesTo: () => { calls.push("writesTo"); }, writesInPlace: () => { calls.push("writesInPlace"); }, landed: () => { calls.push("landed"); }
   };
 }
 

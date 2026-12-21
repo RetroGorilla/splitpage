@@ -33,6 +33,7 @@ export interface SaveJob<R> {
   readonly alive: () => boolean;
   readonly moved: () => void;
   readonly writesTo: (identity: unknown) => void;
+  readonly writesInPlace: (identity: unknown) => void;
   readonly landed: (steps: SaveLanding) => void;
 }
 
@@ -62,12 +63,18 @@ export interface Confirmed<B> {
   readonly baseline: B | null;
 }
 
+export interface InPlaceWrite {
+  readonly identity: unknown;
+  readonly settled: Promise<SaveOutcome>;
+}
+
 export type SaveStatusChange = "change" | "clean" | "running";
 
 export interface SaveCoordinator<R, B> {
   readonly onChange: (listener: (change: SaveStatusChange) => void) => () => void;
   readonly request: (request: R) => Promise<SaveOutcome>;
   readonly running: () => boolean;
+  readonly writingInPlace: () => readonly InPlaceWrite[];
   readonly waiting: () => number;
   readonly noteChange: () => number;
   readonly changes: () => number;
@@ -91,6 +98,7 @@ interface Queue<R> {
   readonly also: DestinationKey[];
   readonly entries: Entry<R>[];
   active: boolean;
+  inPlace: InPlaceWrite | null;
 }
 
 interface Held<B> {
@@ -159,7 +167,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
 
   function queueFor(key: DestinationKey): Queue<R> {
     for (const q of queues) if (answers(q, key)) return q;
-    const made: Queue<R> = { key: key, also: [], entries: [], active: false };
+    const made: Queue<R> = { key: key, also: [], entries: [], active: false, inPlace: null };
     queues.push(made);
     return made;
   }
@@ -224,6 +232,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     let operation = ports.ownership.capture();
     let decided: boolean | null = null;
     let writing: unknown;
+    let ended = false;
     const sameDocument = () => !stopped && documentLifetime() === documentAtStart;
     const decide = function (steps: SaveLanding | null): boolean {
       if (decided !== null) return decided;
@@ -254,6 +263,9 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
         const key = ports.destination.keyOf(identity);
         if (!answers(queue, key) && !claimed(queue, key)) queue.also.push(key);
       },
+      writesInPlace: function (identity: unknown) {
+        if (!stopped && !ended) queue.inPlace = Object.freeze({ identity: identity, settled: current.done });
+      },
       landed: function (steps: SaveLanding) { decide(steps); }
     });
     let written: Promise<WriterResult>;
@@ -266,7 +278,9 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
       .then(function (result) { return judge(current, ofWriter(result), operation, decide); },
         function (error: unknown): SaveOutcome { return { kind: "failed", error: error }; })
       .then(function (outcome) {
+        ended = true;
         queue.active = false;
+        queue.inPlace = null;
         if (queue.also.splice(0).length && !stopped) follow(queue);
         if (stopped) {
           activeCount -= 1;
@@ -333,6 +347,9 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     },
     request: request,
     running: function () { return activeCount > 0; },
+    writingInPlace: function () {
+      return queues.flatMap(function (q) { return q.active && q.inPlace ? [q.inPlace] : []; });
+    },
     waiting: function () {
       return queues.reduce(function (n, q) { return n + q.entries.length; }, 0);
     },

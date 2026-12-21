@@ -28,7 +28,7 @@ import { documentReader } from "./document.ts";
 import { notices } from "./effects.ts";
 import { exports as formats, fileDelivery } from "./files.ts";
 import { place } from "./location.ts";
-import { confirmation, saves, fileConflicts } from "./saving.ts";
+import { confirmation, saves, fileConflicts, fileWrites } from "./saving.ts";
 import { transitions, history, openingActivity } from "./transitions.ts";
 import { panelControl } from "./panels.ts";
 import { brollView, preferenceValues } from "./preferences.ts";
@@ -61,6 +61,7 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     history,
     saving: confirmation,
     saves,
+    writes: fileWrites,
     conflicts: fileConflicts,
     location: { amendHome, setHome, fileHome, importHome },
     lastFile: { permitted: () => entryCapabilities.lastFileResume().allowed, load: loadLastFileHandle, remember: rememberLastFileHandle, forget: forgetLastFileHandle },
