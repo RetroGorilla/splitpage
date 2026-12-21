@@ -323,7 +323,9 @@ async function readRecentFile(fileId: string, shared: boolean) {
     return;
   }
   if (activeMount !== mounted) return;
-  await (ports as FileMenuDropdownPorts).opening.open({ kind: "file", file: file, handle: handle });
+  let opened: unknown = false;
+  try { opened = await (ports as FileMenuDropdownPorts).opening.open({ kind: "file", file: file, handle: handle }); }
+  finally { if (opened === false && activeMount === mounted) (ports as FileMenuDropdownPorts).recents.openFailed(); }
 }
 
 function startNewScript() {

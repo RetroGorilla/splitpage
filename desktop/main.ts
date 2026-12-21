@@ -248,7 +248,7 @@ const STATIC_ALLOWLIST: NonNullable<Parameters<typeof createVoiceComposition>[0]
 const rawArgv = app.isPackaged ? process.argv.slice(1) : process.argv.slice(2);
 
 const handoffScheme = desktopHandoffScheme(app.isPackaged, app.getName());
-const argvFilesToOpen = launchFilesFrom(rawArgv, process.cwd());
+const argvFilesToOpen = launchFilesFrom(rawArgv, process.cwd()).files;
 
 function launchFilesFrom(argv: string[], cwd: string) {
   return filesToOpenFrom(argv.filter(arg => !isDesktopHandoffArgument(arg)), cwd);
@@ -264,6 +264,7 @@ const startupHandoff = COLLAB_UI && readDesktopHandoff(rawArgv, handoffScheme);
 if (startupHandoff) queuedHandoffs.push(startupHandoff);
 let launchRestored = false;
 const queuedOpenPaths: string[] = [];
+const queuedRefusedFiles: FileService.RefusedLaunchFile[] = [];
 const pendingJoins = new WeakMap<DesktopMainTab, SharedScriptIdentity>();
 const pendingBeats = new WeakMap<DesktopMainTab, SharedBeatTarget>();
 
@@ -1845,6 +1846,7 @@ function flushPendingPayload(tab: DesktopMainTab, opts?: { force: boolean }) {
 function routeLaunchFile(absPath: string) {
   const copy = fileCopies?.forPath(absPath);
   if (copy) { void routeFileCopy(copy); return; }
+  if (fileCopies?.reserved(absPath)) return;
   let resolved;
   try {
     if (!fs.statSync(absPath).isFile()) return;
@@ -2264,7 +2266,8 @@ function retainedSharedScript(identity: SharedScriptIdentity) {
 
 function finishLaunchRestore(): void {
   launchRestored = true;
-  for (const absPath of queuedOpenPaths.splice(0)) routeHandedPath(absPath);
+  for (const absPath of queuedOpenPaths.splice(0)) routeLaunchFile(absPath);
+  noticeRefusedFiles(queuedRefusedFiles.splice(0));
   for (const handoff of queuedHandoffs.splice(0)) routeDesktopHandoff(handoff);
 }
 
@@ -2274,6 +2277,28 @@ function routeHandedPath(absPath: string): void {
     return;
   }
   routeOpenPath(absPath, { fromWindowId: lastFocusedWindowId });
+}
+
+const REFUSED_FILE_REASONS: Record<FileService.RefusedLaunchFile["reason"], string> = {
+  missing: "isn't there any more — it may have been moved or deleted",
+  unsupported: "isn't a file type Splitpage opens"
+};
+
+function noticeRefusedFiles(refused: FileService.RefusedLaunchFile[]): void {
+  if (!refused.length) return;
+  if (!launchRestored) {
+    queuedRefusedFiles.push(...refused);
+    return;
+  }
+  const [only] = refused;
+  const options: Electron.MessageBoxOptions = {
+    type: "warning", title: "Splitpage", buttons: ["OK"], noLink: true,
+    message: "Could not open " + (refused.length === 1 && only ? only.name : refused.length + " files") + ".",
+    detail: refused.map(({ name, reason }) => name + " " + REFUSED_FILE_REASONS[reason] + ".").join("\n")
+  };
+  const w = windowRecordFor(lastFocusedWindowId);
+  const shown = w && !w.win.isDestroyed() ? dialog.showMessageBox(w.win, options) : dialog.showMessageBox(options);
+  shown.catch(() => {});
 }
 
 function routeDesktopHandoff(handoff: SharedScriptIdentity | SharedBeatTarget): void {
@@ -2540,8 +2565,9 @@ const { registerPrintIpc } = createPrintIpc({ pdfPrinter: createPdfPrinter({ app
 
 app.on("second-instance", (_event, argv, cwd) => {
   const args = app.isPackaged ? argv.slice(1) : argv.slice(2);
-  const files = launchFilesFrom(args, cwd);
+  const { files, refused } = launchFilesFrom(args, cwd);
   for (const f of files) routeHandedPath(f);
+  noticeRefusedFiles(refused);
   const handoff = COLLAB_UI && readDesktopHandoff(args, handoffScheme);
   if (handoff) routeDesktopHandoff(handoff);
   else focusWindow(lastFocusedWindowId);

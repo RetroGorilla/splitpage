@@ -226,6 +226,42 @@ test("a recent file that cannot be read after a this-tab answer says so and repo
   } finally { mounted.dispose(); }
 });
 
+for (const outcome of ["refused", "unreadable", "opened"]) {
+  test("a recent file read after a this-tab answer " + (outcome === "opened" ? "that opens keeps its file claimed"
+    : outcome === "refused" ? "that the page refuses reports that it opened nothing"
+    : "whose bytes cannot be read says so and reports that the page opened nothing"), async () => {
+    page(); const h = harness(); h.state.desktop = true;
+    const mounted = startNewTab({ ...h.ports,
+      recents: { ...h.ports.recents,
+        routeOpen: async () => { h.calls.push(["routeOpen"]); return { where: "this-tab" }; },
+        read: async (id) => { h.calls.push(["readFile"]); return { id, name: "Recent.splitpage" } as MalformedDesktopReply<RecentFileData>; } },
+      opening: { open: async (opening) => { h.calls.push(["openDocument", opening]); return outcome === "opened"; } },
+      recentHandle: (entry) => { h.calls.push(["makeDesktopHandle", entry]);
+        return { getFile: () => outcome === "unreadable" ? Promise.reject(new Error("EBUSY")) : Promise.resolve(new win.File(["file"], entry.name)) }; } });
+    const failures: unknown[] = [];
+    const onFailure = (reason: unknown): void => { failures.push(reason); };
+    process.on("unhandledRejection", onFailure);
+    try {
+      await settled(); h.calls.length = 0;
+      win.document.getElementById("newtab-cards")?.insertAdjacentHTML("beforeend", '<button data-newtab-action="open-recent" data-file-id="f1">Recent</button>');
+      click("open-recent");
+      await settled();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      process.off("unhandledRejection", onFailure);
+      mounted.dispose();
+    }
+    assert.deepEqual(failures, []);
+    const reported = h.calls.map(call => call[0]).filter(name => name !== "listRecents");
+    assert.deepEqual(reported, {
+      opened: ["routeOpen", "readFile", "makeDesktopHandle", "openDocument"],
+      refused: ["routeOpen", "readFile", "makeDesktopHandle", "openDocument", "openFailed"],
+      unreadable: ["routeOpen", "readFile", "makeDesktopHandle", "openFailed"]
+    }[outcome]);
+    assert.deepEqual(h.notices.shown.map(n => n.kind), outcome === "unreadable" ? ["warn"] : []);
+  });
+}
+
 test("auto-show observes location, seed, last file, desktop launch and draft facts", async () => {
   const cases: [string, (h: ReturnType<typeof harness>) => void, boolean][] = [
     ["blank", () => {}, false], ["seed", (h) => { h.state.seed = false; }, true],
