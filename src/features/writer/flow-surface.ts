@@ -61,6 +61,7 @@ export interface SurfacePorts {
   readonly beatSelection?: (beat: HTMLElement | null) => void;
   readonly leaveBeat?: (beat: HTMLElement) => void;
   readonly openVisual?: (rowId: string) => void;
+  readonly beatLink?: { readonly available: (rowId: string) => boolean; readonly copy: (rowId: string) => void };
 }
 
 export interface SurfaceSettings {
@@ -151,7 +152,8 @@ export function createSurface(ports: SurfacePorts): Surface {
       const rows = ports.doc().rows;
       join(rows[rows.findIndex(row => row.id === rowId) + 1]?.id, selection() ?? heldRange());
     },
-    addVisual: rowId => { ports.openVisual?.(rowId); }
+    addVisual: rowId => { ports.openVisual?.(rowId); },
+    ...(ports.beatLink ? { beatLink: ports.beatLink } : {})
   });
 
   function cellOf(row: FlowRow): readonly Run[] { return ports.flow.cells(row.audioText); }

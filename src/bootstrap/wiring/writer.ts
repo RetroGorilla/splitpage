@@ -41,6 +41,7 @@ import { toHtml } from "../../core/text/html.ts";
 import { maybeCueShortcut, maybeDirectionShortcut, maybeLinkShortcut, typeAtAnnotationEdge } from "../../features/rows/render.ts";
 import { anchorBrollInLeftCell, maybeCaptureBroll } from "./broll.ts";
 import { pictures } from "./ports/pictures.ts";
+import { beatLinks } from "./ports/beat-links.ts";
 import { currentPlainTags } from "./plain-tags.ts";
 import { currentWhoList } from "./who-list.ts";
 import { mountFlowClipboardRoutes } from "../../features/clipboard/routes.ts";
@@ -137,6 +138,7 @@ export function mountWriterRuntimeFeature() {
               }
             } : {}),
             selectionPlaced: () => stopNativeCaretWait("writer"),
+            beatLink: beatLinks,
             openFind: () => { actions.invoke("find", "shortcut"); },
             closeFind: () => { actions.invoke("find", "button", "close"); },
             pictures,

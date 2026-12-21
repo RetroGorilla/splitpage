@@ -1,0 +1,87 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.oldPage=true;location.assign('http://127.0.0.1:'+location.port+'/index.html');true
+wait !window.oldPage && location.hostname === '127.0.0.1' && document.querySelectorAll('#rows .row').length > 0 && window.__splitpageFormats
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.Z=String.fromCharCode(8203);window.copied=[];navigator.clipboard.writeText=t=>{copied.push(t);return Promise.resolve()};window.rowItem=(id,a)=>document.querySelector('#rows .row-menu [data-action="'+a+'"][data-id="'+id+'"]');window.toast=t=>[...document.querySelectorAll('#toast-host .toast:not(.is-leaving)')].some(e=>e.textContent.includes(t));window.menu=()=>document.querySelector('.wr-flow-beat-menu');window.item=a=>menu().querySelector('[data-action="'+a+'"]');window.tick=id=>{const b=document.querySelector('#writer-doc .wr-beat[data-id="'+id+'"]');const r=b.getClientRects()[0];const w=document.createTreeWalker(b,NodeFilter.SHOW_TEXT);let n=w.nextNode();while(n&&!n.data.split(Z).join(''))n=w.nextNode();let i=0;while(n.data[i]===Z)i++;const g=document.createRange();g.setStart(n,i);g.collapse(true);const e=g.getBoundingClientRect();window.pt={x:(r.left+e.left)/2,y:(r.top+r.bottom)/2};return e.left-r.left>4};window.doc=()=>new File([JSON.stringify({schema:2,title:'Beat links',paragraphsDecided:true,rows:[{id:'r1',audioText:'Alpha one.'},{id:'r2',audioText:'Beta two.'},{id:'r3',audioText:'Gamma three.'}]})],'beat-links.splitpage');true
+eval F.openFile(doc())
+wait F.state().title === 'Beat links'
+click #rows .row-more[data-id="r2"]
+wait rowItem('r2','archive-row')
+expect !rowItem('r2','copy-beat-link')
+key Escape
+click #btn-write
+wait W.on()
+expect tick('r2')
+mouse click window.pt
+wait !menu().hidden
+expect !item('copy-beat-link') && Array.from(menu().querySelectorAll('button')).map(b => b.textContent).join() === 'Join Back,Join Next,Add Visual'
+key Escape
+wait menu().hidden
+jsclick #wr-close
+wait !W.on()
+eval (async function(){var R=location.origin;window.relayCalls=[];var original=window.fetch;var T=function(c){return c.repeat(43)};window.fetch=function(input,init){var url=new URL(input instanceof Request?input.url:String(input),location.href);if(url.origin!==R||!url.pathname.startsWith('/api/'))return original.apply(this,arguments);var method=(init&&init.method)||'GET';relayCalls.push(method+' '+url.pathname);var h={'Splitpage-Deployment':'suite-relay','Content-Type':'application/json'};var reply=function(status,data){return Promise.resolve(new Response(data===undefined?null:JSON.stringify(data),{status:status,headers:h}))};if(url.pathname==='/api/deployment')return reply(204);if(url.pathname==='/api/accounts/suite-account/hosting')return reply(200,{canHost:true,maxScripts:5});if(method==='POST'&&url.pathname==='/api/scripts')return reply(200,{scriptId:'suite-script',owner:{token:T('o')},guest:{token:T('g')}});return reply(404)};var open=indexedDB.open('splitpage-relay-accounts',1);open.onupgradeneeded=function(){open.result.createObjectStore('credentials')};await new Promise(function(resolve,reject){open.onsuccess=resolve;open.onerror=reject});var tx=open.result.transaction('credentials','readwrite');tx.objectStore('credentials').put({accountId:'suite-account',displayName:'Suite host',deviceId:'suite-device',token:'ad_'+T('d')},R+'/suite-relay');await new Promise(function(resolve){tx.oncomplete=resolve});open.result.close();localStorage.setItem('splitpage-relay-account-scope',JSON.stringify({address:R,deployment:'suite-relay'}));return true})()
+eval document.dispatchEvent(new Event('visibilitychange'));true
+wait relayCalls.includes('GET /api/accounts/suite-account/hosting')
+eval document.getElementById('btn-file').click();true
+wait document.querySelector('#file-menu [data-file-action="share-script"]') && !document.querySelector('#file-menu [data-file-action="share-script"]').closest('.menu-group').hidden
+click #file-menu [data-file-action="share-script"]
+wait !document.querySelector('[data-share="start"]').hidden
+click [data-share="start"]
+wait document.getElementById('share-script-status').textContent === 'Script shared. Pictures upload in the background.'
+click [data-share="close"]
+wait document.getElementById('btn-save')?.hasAttribute('data-shared')
+wait [...document.querySelectorAll('#rows .row')].map(r=>r.getAttribute('data-id')).join() === 'r1,r2,r3'
+click #rows .row-more[data-id="r2"]
+wait rowItem('r2','copy-beat-link')
+expect rowItem('r2','copy-beat-link').textContent.trim() === 'Copy link to beat' && rowItem('r2','copy-beat-link').nextElementSibling === rowItem('r2','archive-row')
+click #rows .row-menu [data-action="copy-beat-link"][data-id="r2"]
+wait copied.length === 1
+expect copied[0] === location.origin + '/?deployment=suite-relay&script=suite-script&beat=r2'
+wait toast('Link copied.')
+expect document.querySelector('#rows .row[data-id="r2"] .row-menu').hidden && document.activeElement.matches('#rows .row[data-id="r2"] .row-more')
+click #btn-write
+wait W.on()
+expect tick('r3')
+mouse click window.pt
+wait !menu().hidden
+expect item('copy-beat-link') && item('copy-beat-link').textContent === 'Copy link to beat'
+click .wr-flow-beat-menu [data-action="copy-beat-link"]
+wait copied.length === 2
+expect copied[1] === location.origin + '/?deployment=suite-relay&script=suite-script&beat=r3' && menu().hidden
+jsclick #wr-close
+wait !W.on()
+eval window.oldPage=true;location.assign('/index.html?deployment=suite-relay&script=suite-script&beat=r3');true
+wait !window.oldPage && document.getElementById('btn-save')?.hasAttribute('data-shared')
+wait document.activeElement?.matches('#rows .cell-editable[data-id="r3"][data-field="audioText"]')
+expect location.search === '' && document.querySelector('#rows .row[data-id="r3"]').getBoundingClientRect().top >= 0 && document.querySelector('#rows .row[data-id="r3"]').getBoundingClientRect().bottom <= innerHeight
+eval window.second=null;const b=document.createElement('button');b.id='open-second';b.textContent='second';b.style.cssText='position:fixed;left:0;top:0;z-index:99999';b.onclick=()=>{window.second=window.open('/index.html?deployment=suite-relay&script=suite-script&beat=r1','_blank')};document.body.append(b);true
+click #open-second
+wait second && second.document.readyState === 'complete' && [...second.document.querySelectorAll('#toast-host .toast')].some(e=>e.textContent.includes('already open in another tab'))
+wait [...second.document.querySelectorAll('#toast-host .toast')].some(e=>e.textContent.includes('Switch to that tab to see the beat.'))
+expect second.location.search === '' && !second.document.getElementById('btn-save')?.hasAttribute('data-shared')
+wait document.activeElement?.matches('#rows .cell-editable[data-id="r1"][data-field="audioText"]')
+expect document.getElementById('btn-save')?.hasAttribute('data-shared') && location.search === ''
+eval second.close();document.getElementById('open-second').remove();true
+wait second.closed
+eval window.oldPage=true;location.assign('/index.html?deployment=suite-relay&script=suite-script&beat=gone1');true
+wait !window.oldPage && document.getElementById('btn-save')?.hasAttribute('data-shared')
+wait [...document.querySelectorAll('#toast-host .toast.warn')].some(e=>e.textContent.includes('Could not find that beat yet. It may still be loading.'))
+expect location.search === '' && ![...document.querySelectorAll('#toast-host .toast')].some(e=>e.textContent.includes('in the script any more.'))
+eval localStorage.removeItem('splitpage-relay-account-scope');true
+eval window.oldPage=true;location.assign('/index.html?deployment=suite-relay&script=other-script&beat=r1');true
+wait !window.oldPage && document.querySelector('#join-script-modal #join-script-link-label') && !document.querySelector('#join-script-link-label').hidden
+expect !document.querySelector('#join-script-desktop').hidden && document.querySelector('#join-script-desktop a').getAttribute('href') === 'splitpage://open?deployment=suite-relay&script=other-script&beat=r1'
+expect location.search === '' && !document.getElementById('btn-save')?.hasAttribute('data-shared')
+click #join-script-modal [data-dialog-cancel]
+wait !document.querySelector('#join-script-modal')
+eval window.oldPage=true;location.assign('/index.html?deployment=suite-relay&script=suite-script&beat=r3&extra=1');true
+wait !window.oldPage && document.getElementById('btn-save')?.hasAttribute('data-shared')
+expect location.search === '?deployment=suite-relay&script=suite-script&beat=r3&extra=1' && !document.querySelector('#join-script-modal')
+sleep 1500
+expect !document.activeElement?.matches('#rows .cell-editable[data-id="r3"]')
+eval window.oldPage=true;location.assign('/index.html?deployment=suite-relay&script=suite-script&beat=r3&enrol=bad');true
+wait !window.oldPage && document.getElementById('btn-save')?.hasAttribute('data-shared')
+expect location.search === '?deployment=suite-relay&script=suite-script&beat=r3' && !document.querySelector('#join-script-modal')
+sleep 1500
+expect !document.activeElement?.matches('#rows .cell-editable[data-id="r3"]')
+quit

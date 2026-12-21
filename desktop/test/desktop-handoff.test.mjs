@@ -23,6 +23,19 @@ test("handoff links carry only the deployment and script IDs", () => {
     { script: longest, deployment: longest });
 });
 
+test("a handoff link may name one beat, as one more ID", () => {
+  const beat = { ...ids, beat: "rk3j_9-x" };
+  const beatLink = `${link}&beat=rk3j_9-x`;
+  assert.equal(desktopHandoffHref(ids, "rk3j_9-x"), beatLink);
+  assert.equal(desktopHandoffHref({ ...beat, token: "private" }), link, "a beat in the object is not read; only the argument names one");
+  for (const bad of ["", "with space", "b".repeat(65), "r1#top", "r1&script=x"]) assert.equal(desktopHandoffHref(ids, bad), null);
+  assert.deepEqual(readDesktopHandoff([beatLink], "splitpage"), beat);
+  assert.deepEqual(readDesktopHandoff([`${path}/?beat=rk3j_9-x&script=Script-2&deployment=Relay_1`], "splitpage"), beat);
+  const longest = "x".repeat(64);
+  assert.deepEqual(readDesktopHandoff([`${path}?deployment=${longest}&script=${longest}&beat=${longest}`], "splitpage"),
+    { deployment: longest, script: longest, beat: longest });
+});
+
 test("a launch takes exactly one handoff argument for the build's own scheme", () => {
   const dev = link.replace("splitpage:", "splitpage-dev:");
   assert.deepEqual(readDesktopHandoff([dev], "splitpage-dev"), ids);
@@ -61,6 +74,16 @@ const refused = {
   "trailing newline": `${link}\n`,
   "leading whitespace": ` ${link}`,
   "too-long ID": `${path}?deployment=Relay_1&script=${"s".repeat(65)}`,
+  "empty beat": `${link}&beat=`,
+  "too-long beat": `${link}&beat=${"b".repeat(65)}`,
+  "beat with a space": `${link}&beat=r1%20r2`,
+  "duplicate beat": `${link}&beat=r1&beat=r2`,
+  "beat without script": `${path}?deployment=Relay_1&beat=r1`,
+  "beat without deployment": `${path}?script=Script-2&beat=r1`,
+  "beat with an unknown field": `${link}&beat=r1&relay=elsewhere`,
+  "beat with a fragment": `${link}&beat=r1#token`,
+  "beat with a trailing separator": `${link}&beat=r1&`,
+  "percent-encoded beat key": `${link}&%62eat=r1`,
   "oversized input": `${link}${"x".repeat(65_536)}`
 };
 

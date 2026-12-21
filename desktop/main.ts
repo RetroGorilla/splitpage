@@ -19,7 +19,7 @@ import type { NativeReplicaReply } from "../shared/native-replica.d.ts";
 import type * as DocClaims from "./doc-claims.ts";
 import type * as Recents from "./recents.ts";
 import type * as SharedScripts from "../shared/shared-script.ts";
-import type { SharedScriptIdentity } from "../shared/shared-script.ts";
+import type { SharedBeatTarget, SharedScriptIdentity } from "../shared/shared-script.ts";
 import type * as WindowAppearance from "./window-appearance.ts";
 import type * as TabRegistry from "./tab-registry.ts";
 import type * as TabSuspension from "./tab-suspension.ts";
@@ -259,12 +259,13 @@ if (!gotLock) {
   app.quit();
 } else {
 
-const queuedHandoffs: SharedScriptIdentity[] = [];
+const queuedHandoffs: (SharedScriptIdentity | SharedBeatTarget)[] = [];
 const startupHandoff = COLLAB_UI && readDesktopHandoff(rawArgv, handoffScheme);
 if (startupHandoff) queuedHandoffs.push(startupHandoff);
 let launchRestored = false;
 const queuedOpenPaths: string[] = [];
 const pendingJoins = new WeakMap<DesktopMainTab, SharedScriptIdentity>();
+const pendingBeats = new WeakMap<DesktopMainTab, SharedBeatTarget>();
 
 if (TEST_MODE) {
   process.on("uncaughtException", (err) => {
@@ -2275,24 +2276,36 @@ function routeHandedPath(absPath: string): void {
   routeOpenPath(absPath, { fromWindowId: lastFocusedWindowId });
 }
 
-function routeDesktopHandoff(identity: SharedScriptIdentity): void {
+function routeDesktopHandoff(handoff: SharedScriptIdentity | SharedBeatTarget): void {
   if (!launchRestored) {
-    queuedHandoffs.push(identity);
+    queuedHandoffs.push(handoff);
     if (TEST_STARTUP_GATE) console.log("[splitpage-test] queued handoff before restore");
     return;
   }
+  const { deployment, script } = handoff;
+  const identity = { deployment, script };
+  const beat = "beat" in handoff ? { deployment, script, beat: handoff.beat } : null;
+  const noteBeat = (tab: DesktopMainTab | null | undefined) => {
+    if (!tab || !beat) return;
+    pendingBeats.set(tab, beat);
+    deliverPendingJoin(tab);
+  };
   const entry = retainedSharedScript(identity);
-  if (entry && focusSharedTab(sharedScriptKey(entry))) return;
+  const open = entry ? sharedTab(sharedScriptKey(entry)) : undefined;
+  if (entry && focusSharedTab(sharedScriptKey(entry))) {
+    noteBeat(open);
+    return;
+  }
   const w = windowRecordFor(lastFocusedWindowId) ?? createTabWindow({});
   if (entry) {
-    const { deployment, script } = entry;
-    createTab(w.id, { source: { kind: "shared", deployment, script }, launchIntent: { type: "open-shared" } });
+    noteBeat(createTab(w.id, { source: { kind: "shared", deployment, script }, launchIntent: { type: "open-shared" } }));
   } else {
     const active = tabs.get(w.activeTabId);
     const tab = active?.source.kind === "blank" && !active.shared && active.pristine && !active.crashedNotReloaded && !pendingJoins.has(active)
       ? active : createTab(w.id);
     if (tab) {
       pendingJoins.set(tab, identity);
+      if (beat) pendingBeats.set(tab, beat);
       deliverPendingJoin(tab);
     }
   }
@@ -2301,12 +2314,19 @@ function routeDesktopHandoff(identity: SharedScriptIdentity): void {
 
 function deliverPendingJoin(tab: DesktopMainTab): void {
   const identity = pendingJoins.get(tab);
-  if (!identity || !tab.ready || !tab.view || tab.view.webContents.isDestroyed()) return;
+  const target = pendingBeats.get(tab);
+  if ((!identity && !target) || !tab.ready || !tab.view || tab.view.webContents.isDestroyed()) return;
   pendingJoins.delete(tab);
-  const { deployment, script } = identity;
-  const ids: DesktopIpcReceiveArgs<"splitpage:join-handoff"> = [deployment, script];
-  void suspension.exclude(tab.view.webContents);
-  tab.view.webContents.send("splitpage:join-handoff", ...ids);
+  pendingBeats.delete(tab);
+  if (target) {
+    const beat: DesktopIpcReceiveArgs<"splitpage:beat-handoff"> = [target.deployment, target.script, target.beat];
+    tab.view.webContents.send("splitpage:beat-handoff", ...beat);
+  }
+  if (identity) {
+    const ids: DesktopIpcReceiveArgs<"splitpage:join-handoff"> = [identity.deployment, identity.script];
+    void suspension.exclude(tab.view.webContents);
+    tab.view.webContents.send("splitpage:join-handoff", ...ids);
+  }
 }
 
 function sharedReferenceFor(tab: DesktopMainTab) {

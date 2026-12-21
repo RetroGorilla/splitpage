@@ -129,6 +129,45 @@ test("toggleRowMenu: leaves room for the phone bar when deciding to open upward"
   assert.equal(m.classList.contains("opens-up"), true);
 });
 
+function emptyMenuPage(): HTMLElement {
+  document.body.innerHTML = '<div id="rows"><div class="row" data-id="r1"><button class="row-more" data-id="r1" aria-expanded="false"></button>' +
+    '<div class="row-menu" hidden></div></div></div>';
+  return document.querySelector(".row-more") as HTMLElement;
+}
+
+function actionsOf(): string[] {
+  return Array.from(document.querySelectorAll(".row-menu .row-menu-item"), item => item.getAttribute("data-action") ?? "");
+}
+
+test("toggleRowMenu: Copy link to beat is listed before Archive only while the beat can be linked", () => {
+  const btn = emptyMenuPage();
+  let linkable = false;
+  const asked: string[] = [];
+  const check = (rowId: string) => { asked.push(rowId); return linkable; };
+  toggleRowMenu(btn, false, undefined, check);
+  assert.deepEqual(actionsOf(), ["move-up", "move-down", "insert-below", "add-section", "archive-row", "delete-row"]);
+  toggleRowMenu(btn, false, undefined, check);
+  linkable = true;
+  toggleRowMenu(btn, false, undefined, check);
+  assert.deepEqual(actionsOf(), ["move-up", "move-down", "insert-below", "add-section", "copy-beat-link", "archive-row", "delete-row"]);
+  const link = document.querySelector('[data-action="copy-beat-link"]') as HTMLElement;
+  assert.equal(link.textContent, "Copy link to beat");
+  assert.equal(link.getAttribute("data-id"), "r1");
+  assert.equal(link.getAttribute("role"), "menuitem");
+  toggleRowMenu(btn, false, undefined, check);
+  linkable = false;
+  toggleRowMenu(btn, false, undefined, check);
+  assert.deepEqual(actionsOf(), ["move-up", "move-down", "insert-below", "add-section", "archive-row", "delete-row"]);
+  assert.deepEqual(asked, ["r1", "r1", "r1"]);
+});
+
+test("rowMenuKeydown: opening from the keyboard lists Copy link to beat too", () => {
+  emptyMenuPage();
+  const k = key(more(0), "ArrowDown");
+  assert.equal(rowMenuKeydown(k.event, undefined, () => true), true);
+  assert.ok(actionsOf().includes("copy-beat-link"));
+});
+
 test("closeRowMenus: closes every open menu, or every one except the named menu", () => {
   page(3);
   toggleRowMenu(more(0), false);

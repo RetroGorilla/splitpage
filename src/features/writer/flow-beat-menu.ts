@@ -5,6 +5,7 @@ export interface FlowBeatMenuActions {
   readonly joinBack: (rowId: string) => void;
   readonly joinNext: (rowId: string) => void;
   readonly addVisual: (rowId: string) => void;
+  readonly beatLink?: { readonly available: (rowId: string) => boolean; readonly copy: (rowId: string) => void };
 }
 
 export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActions) {
@@ -35,6 +36,9 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
   const back = item("back", "Join Back", "Join with the previous beat (Alt+Backspace)", actions.joinBack);
   const next = item("next", "Join Next", "Join with the next beat", actions.joinNext);
   item("visual", "Add Visual", "Edit this beat's visual", actions.addVisual);
+  const beatLink = actions.beatLink;
+  const link = beatLink ? item("copy-beat-link", "Copy link to beat", "Copy a link that opens this beat", beatLink.copy) : null;
+  link?.remove();
   // why: The Writer scroll area's entry glide changes the containing block of fixed descendants.
   (root.closest("#writer") ?? root.parentElement)?.appendChild(menu);
 
@@ -80,6 +84,8 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
       const can = actions.canJoin(rowId ?? "");
       back.disabled = !can.back;
       next.disabled = !can.next;
+      if (link && beatLink?.available(rowId ?? "")) menu.append(link);
+      else link?.remove();
       menu.hidden = false;
       menu.style.left = Math.max(0, Math.min(rect.left, window.innerWidth - menu.offsetWidth)) + "px";
       const below = rect.bottom + menu.offsetHeight <= window.innerHeight;

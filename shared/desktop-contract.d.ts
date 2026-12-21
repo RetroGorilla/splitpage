@@ -389,6 +389,7 @@ export interface DesktopIpcContract {
   "splitpage:open-file": DesktopChannelCall<[DesktopWireFile, number], void>;
   "splitpage:open-file-failed": DesktopChannelCall<[{ name: string; requestId: number }], void>;
   "splitpage:join-handoff": DesktopChannelCall<[deployment: string, script: string], void>;
+  "splitpage:beat-handoff": DesktopChannelCall<[deployment: string, script: string, beat: string], void>;
   "splitpage:menu-command": DesktopChannelCall<[string], void>;
   "splitpage:restore-notice": DesktopChannelCall<[{ skipped: { name: string; reason: string }[] }], void>;
   "splitpage:reassign-doc-id": DesktopChannelCall<[{ toId: string; fromId: string; otherTitle: string }], void>;

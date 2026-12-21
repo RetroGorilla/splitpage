@@ -84,6 +84,7 @@ export interface FlowWriterPorts {
   readonly clipboard?: SurfacePorts["clipboard"];
   readonly insertionSession?: SurfacePorts["insertionSession"];
   readonly nativeHeadingCandidate?: (beat: string) => boolean;
+  readonly beatLink?: SurfacePorts["beatLink"];
   readonly captureVisualSelection?: (range: FlowRange) => ((html: string) => FlowRange | null) | null;
   readonly anchorComment?: (id: string, rowId: string, from: number, to: number) => boolean;
   readonly lifetime: Pick<CommonDocumentSession, "epoch">;

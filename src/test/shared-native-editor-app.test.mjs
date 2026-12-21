@@ -836,6 +836,20 @@ test("a hold that begins after the editor accepts a key prevents the buffered wr
   assert.deepEqual(refused.mock.calls.map(call => call.arguments), [["held-before-flush"]]);
 });
 
+test("the paint is not current while buffered typing holds back a peer update, and is again once the typing lands", async t => {
+  const { native, backend, target } = await openDirect(t), peer = new Doc();
+  t.after(() => peer.destroy());
+  assert.equal(backend.paintIsCurrent(), true);
+  assert.equal(beforeInput(target, "insertText", "!"), true);
+  peer.getMap("paintFixture").set("payload", "peer");
+  assert.equal(applyNativePeerUpdate(native, encodeStateAsUpdate(peer)), true);
+  await Promise.resolve();
+  assert.equal(backend.paintIsCurrent(), false, "the published document is behind the replica");
+  await flushed();
+  assert.equal(text(), "Captured! words");
+  assert.equal(backend.paintIsCurrent(), true);
+});
+
 test("the size event leaves the session active and its full refusal keeps the buffered text", async t => {
   const { native, refused, target } = await openDirect(t), peer = new Doc();
   t.after(() => peer.destroy());

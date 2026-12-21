@@ -53,7 +53,7 @@ export function historyWorkerJs() {
   }).outputFiles[0].text;
 }
 
-const scrubInvitationFragment = `let splitpageInvitation = null, splitpageEnrolment = null;
+const scrubInvitationFragment = `let splitpageInvitation = null, splitpageEnrolment = null, splitpageLaunchQuery = location.search;
 {
   const url = new URL(location.href);
   if (url.searchParams.has("enrol")) {
