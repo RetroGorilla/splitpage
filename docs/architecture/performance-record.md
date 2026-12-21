@@ -716,6 +716,25 @@ The comparison used Edge 159 at 900 px tall, one untraced round of the full view
 
 The existing 250 ms timeline timer now also releases the held rows. The browser keeps drawing during that delay. At 1000 beats the estimated share of missed frames during a drag fell from 68.9% to 23.4%. The isolated resize and the gap after release still need attention. One pair cannot establish the size of a regression or predict native window-manager performance.
 
+## Fixes after 0.9.0, e76e61520 to abcbf02b0
+
+Recorded 2026-12-21 on the Windows PC with Node 24.22.1 by `node tools/perf-ab.mjs e76e61520 abcbf02b0 --only short,long,shared --rounds 5`, with smoke.lock held by this run. Base `e76e61520` is main just before #2299; head `abcbf02b0` is main after #2301. On the typing, editing and undo path the range brings #2299 (pasted web images left out), #2300 (typing inside a link reads the marks on both sides of the caret) and #2301 (multi-beat moves guard scene headers). Machine load was not watched during the run. Limits are the ones the 2026-11-08 batch used.
+
+### Input latency, median of 5 rounds (ms)
+
+| Case | Base p50 | Head p50 | Base p95 | Head p95 | Limit |
+| --- | --- | --- | --- | --- | --- |
+| short typing | 2.5 | 2.4 | 15.8 | 15.3 | 8 |
+| long typing | 2.4 | 2.9 | 16.5 | 17.4 | 8 |
+| short new scene | 18.1 | 17.9 | 19 | 19.3 | 65 |
+| long new scene | 21 | 21.1 | 33.9 | 34.5 | 65 |
+| short undo the delete | 19.6 | 18.5 | 19.6 | 18.5 | 45 |
+| long undo the delete | 37 | 41.5 | 37 | 41.5 | 70 |
+| shared Split typing | 8.6 | 7.7 | 16.8 | 16.4 | |
+| shared Writer typing | 8.5 | 7.9 | 17.3 | 17.1 | |
+
+The undo rows have one key, so p95 equals p50. Every case is inside its limit. The other cases moved between -24.7% and +24.5% at p50 on base values of 0.4 to 14.8 ms. The largest rise is long undo the delete, 37 to 41.5 ms, with the head slower in all 5 rounds. Cases these fixes do not touch, such as long display preference (14.8 to 17 ms), rose by a similar share, so part of the rise is likely load on the machine rather than these changes.
+
 ## Comparing two commits
 
 Run `node tools/perf-ab.mjs <base> [head] --only short,long --rounds 3` with dependencies installed. Head defaults to the committed `HEAD`; uncommitted changes are excluded. `--only` accepts the recorder's fixtures (`short,long,images` by default; `large` and `mixed` when named). Odd rounds run base then head and even rounds head then base, one browser at a time. Records made before 2026-12-19 ran base first in every round. Run nothing else on the machine during a comparison. The wrapper creates two detached worktrees under the system temporary directory, links this checkout's installed `node_modules`, builds each with `node build.mjs --test` (or a plain build when the old build script lacks `--test`, reported in the output), and copies the selected head's tools and browser driver helpers into the base tree before measuring. Both builds therefore use the head's recorder and helpers. A standalone `node tools/perf-record.mjs` also builds the test variant before measuring, with the same fallback for older build scripts. Use compatible installed dependencies for the two commits; no install or network access is performed.
