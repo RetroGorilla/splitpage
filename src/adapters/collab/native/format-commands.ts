@@ -6,8 +6,12 @@ import { toHtml } from "../../../core/text/html.ts";
 import { isTagPlaceName, tagCategoryId } from "../../../core/document/tags.ts";
 import type { TagCategoryId } from "../../../core/document/tags.ts";
 import { changeTaggedSpan } from "../../../core/production/tag-word.ts";
-import { nativeCellView, nativeItemLength, nativeMarkKeys, nativeRangeUnits, nativeRunsOf, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import {
+  nativeCellView, nativeItemLength, nativeKeyApplication, nativeMarkKeys, nativeRangeUnits, nativeRunsOf, nativeSeparatorItem, nativeShownSpan, nativeTagKey,
+  prepareNativeRuns, writeNativeRuns
+} from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem, NativeRangeUnits } from "./inline.ts";
+import { nativeJoinOf, tagNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
 import { nativePlaceTagName, planNativeProductionTag, writeNativeTagEntries, writeNativeTagRecord } from "./registry-commands.ts";
 import { copyArgument, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
@@ -475,12 +479,15 @@ function changedCell(cell: { readonly text: unknown; readonly start: number; rea
 // why: the reader orders a row's tags over all its members' items, so a tag running across joined rows nests by its
 // extent in the row, not in one stored piece (#2140)
 function changedRow(script: NativeEditingScript, beat: string, visual: boolean, pieces: readonly ChangedPiece[], key: string,
-  completion: string | null): Run[] {
+  completion: string | null, crossed: ReadonlySet<string> = new Set()): Run[] {
   const members = script.reader.rowMembers(beat), items: NativeDeltaItem[] = [];
   for (const member of members.length ? members : [{ id: beat, glue: "", visualGlue: "" }]) {
     const own = nativeBeatCells(script, member.id, visual).flatMap(cell => changedCell(cell, pieces, key, completion));
-    const glue = visual ? member.visualGlue : member.glue;
-    if (glue && (items.length && own.length || (visual ? member.keepVisualGlue : member.keepGlue))) items.push({ insert: glue });
+    const glue = crossed.has(member.id) && completion !== null ? "" : visual ? member.visualGlue : member.glue;
+    const noted = [...(visual ? member.visualGlueTags : member.glueTags) ?? [], ...crossed.has(member.id) ? [nativeKeyApplication(key)] : []];
+    if (glue && (items.length && own.length || (visual ? member.keepVisualGlue : member.keepGlue))) {
+      items.push(nativeSeparatorItem(glue, noted, items, own));
+    }
     items.push(...own);
   }
   return nativeRunsOf(items);
@@ -514,17 +521,25 @@ export function changeNativeTag(script: NativeEditingScript, target: NativeTextT
     const runs = changedRow(script, beat, cell === "visual", [], "", null);
     const expected = projection(runs).slice(span.from, span.to) === words ? changeTaggedSpan(runs, span, added, completion) : null;
     const pieces = expected && changedPieces(script, { beat, cell }, span.from, span.to, removed);
-    if (!expected || !pieces?.length || pieces.map(({ view, shown }) => view.text.slice(...shown)).join("") !== words) return refuseRecord("range");
-    const key = nativeTagKey(script.doc, added);
+    const seams = script.reader.projectedSeams(beat, cell === "visual").filter(seam => seam.end > seam.start && seam.end > span.from && seam.start < span.to);
+    const gaps = seams.flatMap(seam => {
+      const record = "beats" in script.roots ? script.roots.beats.get(seam.member) : undefined, join = nativeJoinOf(record);
+      return record && join && span.from < seam.start && seam.end < span.to ? [{ seam, record, join }] : [];
+    });
+    const stored = gaps.toReversed().reduce((text, { seam }) => text.slice(0, seam.start - span.from) + text.slice(seam.end - span.from), words);
+    if (!expected || !pieces?.length || gaps.length !== seams.length ||
+      pieces.map(({ view, shown }) => view.text.slice(...shown)).join("") !== stored) return refuseRecord("range");
+    const key = nativeTagKey(script.doc, added), crossed = new Set(gaps.map(({ seam }) => seam.member));
     let at = span.from;
     for (const [index, { piece, from, until, view, shown, cleared, hidden }] of pieces.entries()) {
+      if (completion === null) at = gaps.find(({ seam }) => seam.start === at)?.seam.end ?? at;
       const rewritten = rewrittenAt(completion, index);
       const length = rewritten === null ? shown[1] - shown[0] : rewritten?.length ?? 0;
       const wanted = normalizeCell([...sliceCell(view.runs, 0, shown[0]), ...sliceCell(expected, at, at + length), ...sliceCell(view.runs, shown[1])]);
       at += length;
       if (!sameReading(nativeRunsOf(changedItems(withoutHidden(piece.items, hidden), from, until, cleared, key, rewritten)), wanted)) return refuseRecord("range");
     }
-    if (!sameReading(changedRow(script, beat, cell === "visual", pieces, key, completion), expected)) return refuseRecord("range");
+    if (!sameReading(changedRow(script, beat, cell === "visual", pieces, key, completion, crossed), expected)) return refuseRecord("range");
     const record = planNativeProductionTag(script, cat, name, asked.name);
     if (record && typeof record !== "function") return record;
     script.prepareWrite?.();
@@ -537,6 +552,10 @@ export function changeNativeTag(script: NativeEditingScript, target: NativeTextT
         for (const stretch of hidden) {
           piece.text.format(piece.start + stretch.from, stretch.until - stretch.from, Object.fromEntries(stretch.keys.map(old => [old, null])));
         }
+      }
+      for (const { record, join } of gaps) {
+        if (completion === null) tagNativeSeparator(record, join, cell === "visual", nativeKeyApplication(key));
+        else writeNativeSeparator(record, join, cell === "visual", "");
       }
       if (completion === null) {
         for (const { piece, cleared } of pieces) {

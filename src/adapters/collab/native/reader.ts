@@ -12,10 +12,10 @@ import type { GalleryJoinRefusal } from "../../../core/document/gallery.ts";
 import type { DocumentShape } from "../../../core/document/validated.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import type { Run } from "../../../core/text/runs.ts";
-import { hideRemovedNativeCommentMarks, nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeStoredOffset, nativeUnitCounts, removedNativeCommentAnchors } from "./inline.ts";
+import { hideRemovedNativeCommentMarks, nativeBlockOf, nativeCellView, nativeItemLength, nativeRunsOf, nativeSeparatorItem, nativeStoredOffset, nativeUnitCounts, removedNativeCommentAnchors } from "./inline.ts";
 import { NativeVisualSpans } from "./visual-spans.ts";
 import type { NativeDeltaItem } from "./inline.ts";
-import { isNativeSeparatorKey, NATIVE_JOIN, SPLIT_FROM, SPLIT_SOURCE, nativeJoinOf, nativeSeparatorOf, nativeSeparatorRetained, storedNativeSeparator } from "./join-separators.ts";
+import { isNativeSeparatorKey, NATIVE_JOIN, SPLIT_FROM, SPLIT_SOURCE, nativeJoinOf, nativeSeparatorOf, nativeSeparatorRetained, nativeSeparatorTags, storedNativeSeparator } from "./join-separators.ts";
 import { readNativePackaging, readNativePackagingRecords } from "./packaging-records.ts";
 import { compareNativeRankedIds } from "./rank.ts";
 import { NativeRegistryLabels } from "./registry-labels.ts";
@@ -412,6 +412,8 @@ interface RowMember {
   readonly visualGlue: string;
   readonly keepGlue?: boolean;
   readonly keepVisualGlue?: boolean;
+  readonly glueTags?: readonly string[];
+  readonly visualGlueTags?: readonly string[];
 }
 
 export interface NativeProjectedSeam {
@@ -419,7 +421,10 @@ export interface NativeProjectedSeam {
   readonly start: number;
   readonly end: number;
   readonly glue: string;
+  readonly attributes?: NativeDeltaItem["attributes"];
 }
+
+type SeamEntry = Omit<NativeProjectedSeam, "start" | "end">;
 export interface NativeRemovedHeading { readonly id: string; readonly name: string }
 
 function sameSpans(left: readonly NativeSpanPlace[], right: readonly NativeSpanPlace[] | undefined): boolean {
@@ -874,9 +879,11 @@ export class NativeScriptReader {
       if (head && previous && above && record instanceof Y.Map && joined &&
           (joined.into === above || this.prefixJoins.get(id) === above || sameSplit)) {
         const glue = nativeSeparatorOf(record, joined, false), visualGlue = nativeSeparatorOf(record, joined, true);
+        const glueTags = glue ? nativeSeparatorTags(record, joined, false) : [], visualGlueTags = visualGlue ? nativeSeparatorTags(record, joined, true) : [];
         previous.push({ id, glue, visualGlue,
           ...(glue && nativeSeparatorRetained(record, joined, false) && { keepGlue: true }),
-          ...(visualGlue && nativeSeparatorRetained(record, joined, true) && { keepVisualGlue: true }) });
+          ...(visualGlue && nativeSeparatorRetained(record, joined, true) && { keepVisualGlue: true }),
+          ...(glueTags.length && { glueTags }), ...(visualGlueTags.length && { visualGlueTags }) });
         heads.set(id, head.id);
       } else previous = start(id);
     }
@@ -891,7 +898,8 @@ export class NativeScriptReader {
       if (group.length === 1 && before && before.length > 1) this.dropSeams(id);
       if (group.length !== before?.length || group.some((member, index) => member.id !== before[index]?.id
         || member.glue !== before[index]?.glue || member.visualGlue !== before[index]?.visualGlue
-        || member.keepGlue !== before[index]?.keepGlue || member.keepVisualGlue !== before[index]?.keepVisualGlue)) {
+        || member.keepGlue !== before[index]?.keepGlue || member.keepVisualGlue !== before[index]?.keepVisualGlue
+        || String(member.glueTags) !== String(before[index]?.glueTags) || String(member.visualGlueTags) !== String(before[index]?.visualGlueTags))) {
         if (before) for (const [index, member] of before.entries()) {
           const prior = before[index - 1];
           if (prior && !heads.has(member.id)) this.removedJoins.set(member.id, { row: id, previous: prior.id });
@@ -1028,21 +1036,23 @@ export class NativeScriptReader {
   private buildRow(id: string): NativeReadRow {
     this.rowsBuilt++;
     const group = this.groups.get(id) ?? [], audio: NativeDeltaItem[] = [], visual: NativeDeltaItem[] = [];
-    const audioSeams = group.length > 1 ? new Map<number, { member: string; glue: string }>() : null;
-    const visualSeams = audioSeams && new Map<number, { member: string; glue: string }>();
+    const audioSeams = group.length > 1 ? new Map<number, SeamEntry>() : null;
+    const visualSeams = audioSeams && new Map<number, SeamEntry>();
     for (const member of group) {
       const refs = this.narration.get(member.id) ?? EMPTY_SPANS;
       this.builtNarration.set(member.id, this.narrationContent(refs));
       const items = this.narrationItems(refs);
       if (member.keepGlue || audio.length && items.length) {
-        audioSeams?.set(audio.length, { member: member.id, glue: member.glue });
-        if (member.glue) audio.push({ insert: member.glue });
+        const separator = member.glue ? nativeSeparatorItem(member.glue, member.glueTags, audio, items) : null;
+        audioSeams?.set(audio.length, { member: member.id, glue: member.glue, ...(separator?.attributes && { attributes: separator.attributes }) });
+        if (separator) audio.push(separator);
       }
       for (const item of items) audio.push(item);
       const delta = this.visualItems(member.id);
       if (member.keepVisualGlue || visual.length && delta.length) {
-        visualSeams?.set(visual.length, { member: member.id, glue: member.visualGlue });
-        if (member.visualGlue) visual.push({ insert: member.visualGlue });
+        const separator = member.visualGlue ? nativeSeparatorItem(member.visualGlue, member.visualGlueTags, visual, delta) : null;
+        visualSeams?.set(visual.length, { member: member.id, glue: member.visualGlue, ...(separator?.attributes && { attributes: separator.attributes }) });
+        if (separator) visual.push(separator);
       }
       for (const item of delta) visual.push(item);
     }
@@ -1068,7 +1078,7 @@ export class NativeScriptReader {
     return hideRemovedNativeCommentMarks(runs, removed);
   }
 
-  private projectCell(id: string, items: readonly NativeDeltaItem[], boundaries: Map<number, { member: string; glue: string }> | null,
+  private projectCell(id: string, items: readonly NativeDeltaItem[], boundaries: Map<number, SeamEntry> | null,
     stored: Map<string, readonly NativeProjectedSeam[]>): Run[] {
     const seams: NativeProjectedSeam[] = [];
     let offset = 0;
@@ -1101,7 +1111,7 @@ export class NativeScriptReader {
       return deepFrozen({ ...beat, joined: { ...beat.joined, glue: storedNativeSeparator(record, join, false) } });
     }
     if (!first?.separator || first.separator !== this.inlineJoins.get(id) || typeof first.insert !== "string" ||
-        first.attributes || !items.some(item => item.beatStart === id)) return beat;
+        Object.keys(first.attributes ?? {}).some(key => !key.startsWith("t:")) || !items.some(item => item.beatStart === id)) return beat;
     return deepFrozen({ ...beat, joined: { ...beat.joined, glue: first.insert }, narration: frozenRuns(this.projectCommentMarks(nativeRunsOf(items.slice(1)))) });
   }
 

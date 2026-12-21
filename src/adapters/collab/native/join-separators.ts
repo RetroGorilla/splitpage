@@ -86,3 +86,23 @@ export function storedNativeSeparator(record: Y.Map<unknown>, join: NativeJoinVa
 export function writeNativeSeparator(record: Y.Map<unknown>, join: NativeJoinValue, visual: boolean, glue: string): void {
   record.set((visual ? VISUAL_SEPARATOR : NARRATION_SEPARATOR) + ":" + occurrence(join), glue);
 }
+
+function taggedPrefix(visual: boolean): string {
+  return (visual ? VISUAL_SEPARATOR : NARRATION_SEPARATOR) + ":tagged:";
+}
+
+// why: a separator holds no marks, so a tag across it is noted per application; simultaneous tags keep their own keys
+export function tagNativeSeparator(record: Y.Map<unknown>, join: NativeJoinValue, visual: boolean, application: string): void {
+  const key = taggedPrefix(visual) + application + ":" + occurrence(join);
+  if (record.get(key) !== true) record.set(key, true);
+}
+
+export function nativeSeparatorTags(record: Y.Map<unknown>, join: NativeJoinValue, visual: boolean): readonly string[] {
+  const prefix = taggedPrefix(visual), id = occurrence(join), found: string[] = [];
+  for (const [key, value] of record.entries()) {
+    if (value !== true || !key.startsWith(prefix)) continue;
+    const rest = key.slice(prefix.length), at = rest.indexOf(":");
+    if (at > 0 && rest.slice(at + 1) === id) found.push(rest.slice(0, at));
+  }
+  return found.sort();
+}

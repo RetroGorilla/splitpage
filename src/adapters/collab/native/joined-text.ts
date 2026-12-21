@@ -49,11 +49,11 @@ export function originalBeatStart(text: Y.Text, item: NativeDeltaItem, beat: str
 }
 
 export function writeInlineJoin(record: Y.Map<unknown>, text: Y.Text, at: number, beat: string,
-  into: string, glue: string, occurrence: string, displayed = glue, afterBeat?: string): void {
+  into: string, glue: string, occurrence: string, displayed = glue, afterBeat?: string, attributes: NativeDeltaItem["attributes"] = {}): void {
   record.set(NATIVE_JOIN, { into, glue, occurrence, inline: true, ...(afterBeat && { afterBeat }), ...(!displayed && { suppressed: true }) });
   // why: separator edits use the same UTF-16 offsets as native text, including inside a longer separator.
   for (let i = 0; i < displayed.length; i++) {
-    text.insertEmbed(at + i, { joinUnit: [beat, occurrence, displayed.charCodeAt(i)] }, {});
+    text.insertEmbed(at + i, { joinUnit: [beat, occurrence, displayed.charCodeAt(i)] }, { ...attributes });
   }
 }
 

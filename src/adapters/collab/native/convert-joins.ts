@@ -1,6 +1,9 @@
 import * as Y from "yjs";
 import { joinGeneration } from "../../../../shared/collaboration-schema.ts";
-import { NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf, nativeSeparatorRetained, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
+import type { NativeDeltaItem } from "./inline.ts";
+import {
+  NATIVE_JOIN, nativeJoinOf, nativeSeparatorOf, nativeSeparatorRetained, nativeSeparatorTags, retainNativeSeparator, tagNativeSeparator, writeNativeSeparator
+} from "./join-separators.ts";
 import { writeBeatStart, writeInlineJoin } from "./joined-text.ts";
 import { nativeHistoryOutline } from "./pending-edits.ts";
 import { nativeSegmentSpans, readNativeOnce } from "./reader.ts";
@@ -57,12 +60,15 @@ export function upgradeNativeJoins(doc: Y.Doc, baseline = Y.encodeSnapshotV2(Y.s
     throw new Error("Expected a previous script format");
   }
   const before = project(roots);
-  const deferred = new Map<string, string>();
+  const deferred = new Map<string, string>(), marked = new Map<string, NativeDeltaItem["attributes"]>();
   const visible = readNativeOnce(roots, reader => {
     const separators = new Map<string, string>();
     for (const row of reader.rows()) {
       for (const member of row.members.slice(1)) separators.set(member, "");
-      for (const seam of reader.projectedSeams(row.id, false)) separators.set(seam.member, seam.glue);
+      for (const seam of reader.projectedSeams(row.id, false)) {
+        separators.set(seam.member, seam.glue);
+        if (seam.attributes) marked.set(seam.member, seam.attributes);
+      }
     }
     for (const [id, record] of roots.beats) {
       const join = nativeJoinOf(record);
@@ -114,8 +120,9 @@ export function upgradeNativeJoins(doc: Y.Doc, baseline = Y.encodeSnapshotV2(Y.s
           const fresh = { ...join, occurrence }, visual = nativeSeparatorOf(member, join, true);
           if (visual !== "\n") writeNativeSeparator(member, fresh, true, visual);
           if (nativeSeparatorRetained(member, join, true)) retainNativeSeparator(member, fresh, true, "left");
+          for (const application of nativeSeparatorTags(member, join, true)) tagNativeSeparator(member, fresh, true, application);
         }
-        writeInlineJoin(member, text, span.start, beat, join.into, join.glue, occurrence, visible.get(beat) ?? glue, deferred.get(beat));
+        writeInlineJoin(member, text, span.start, beat, join.into, join.glue, occurrence, visible.get(beat) ?? glue, deferred.get(beat), marked.get(beat));
       });
     }
   }

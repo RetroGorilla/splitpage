@@ -10,10 +10,14 @@ import { explode, implode } from "../../../core/text/edits.ts";
 import type { Char } from "../../../core/text/edits.ts";
 import { namedTagId, projection, sameMarks, tagIds, tagNameOf, tagStack, withTagStack } from "../../../core/text/runs.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
-import { nativeCellView, nativeItemLength, nativeLeftAt, nativeMarkKeys, nativeMarkName, nativeRangeUnits, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
+import {
+  nativeCellView, nativeItemLength, nativeKeyApplication, nativeLeftAt, nativeMarkKeys, nativeMarkName, nativeRangeUnits, nativeTagKey, prepareNativeRuns,
+  writeNativeRuns
+} from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
 import type { NativeEditingScript } from "./script.ts";
-import { nativeJoinOf, retainNativeSeparator } from "./join-separators.ts";
+import { nativeJoinOf, retainNativeSeparator, tagNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
+import type { NativeJoinValue } from "./join-separators.ts";
 import { nativeBeatCells } from "./text-commands.ts";
 
 export interface NativeTagRenameText {
@@ -31,8 +35,16 @@ interface Place {
   readonly offset: number;
 }
 
+interface Gap {
+  readonly start: number;
+  readonly end: number;
+  readonly record: Y.Map<unknown>;
+  readonly join: NativeJoinValue;
+}
+
 interface Field {
   readonly places: readonly Place[];
+  readonly gaps: readonly Gap[];
   readonly runs: readonly Run[];
   readonly row: string;
   readonly visual: boolean;
@@ -58,19 +70,21 @@ function rowField(script: NativeEditingScript, row: string, visual: boolean, rul
   // why: the reader orders nested labels over the whole row. A split can leave them tied on one piece alone.
   const runs = visual ? shown.visual : shown.narration;
   if (ruledOnly && !heldTags(runs)) return null;
-  const places: Place[] = [];
+  const places: Place[] = [], gaps: Gap[] = [];
   const seams = new Map(script.reader.projectedSeams(row, visual).map(seam => [seam.member, seam]));
   let offset = 0;
   for (const member of shown.members) {
     const seam = seams.get(member);
     if (seam) offset = seam.end;
+    const record = seam && seam.end > seam.start && "beats" in script.roots ? script.roots.beats.get(member) : undefined, join = nativeJoinOf(record);
+    if (seam && record && join) gaps.push({ start: seam.start, end: seam.end, record, join });
     for (const cell of nativeBeatCells(script, member, visual)) {
       const view = nativeCellView(cell.items);
       places.push({ text: cell.text, start: cell.start, items: cell.items, view, offset });
       offset += view.length;
     }
   }
-  return { places, runs, row, visual };
+  return { places, gaps, runs, row, visual };
 }
 
 function currentOccurrence(script: NativeEditingScript, field: Field, cat: string, name: string, occurrence: TagRenameOccurrence): boolean {
@@ -162,7 +176,7 @@ function keyExtents(items: readonly NativeDeltaItem[]): Map<string, KeyExtent> {
 
 interface Keying { readonly depth: number; readonly id: string; readonly parts: readonly Span[]; readonly old: string | null }
 
-function relabel(doc: Y.Doc, place: Place, from: number, before: readonly Char[], after: readonly Char[]): () => void {
+function relabel(mint: (id: string) => string, place: Place, from: number, before: readonly Char[], after: readonly Char[]): () => void {
   const stackOf = (c: Char | undefined) => !c || c.atom ? [] : tagStack(c.marks);
   const stacks = before.map((c, k) => [stackOf(c), stackOf(after[k])] as const);
   const dropped = new Set<string>(), added = new Map<string, number>();
@@ -207,7 +221,7 @@ function relabel(doc: Y.Doc, place: Place, from: number, before: readonly Char[]
     // why: on the same letters a later application reads as the outer, so every label on exactly the new label's
     // letters is keyed again, innermost first, rather than leaving the order to whose key is older
     for (const keying of [...keyings].sort((x, y) => y.depth - x.depth)) {
-      const key = nativeTagKey(doc, keying.id), set: Record<string, true | null> = { [key]: true };
+      const key = mint(keying.id), set: Record<string, true | null> = { [key]: true };
       if (keying.old) set[keying.old] = null;
       for (const s of keying.parts) place.text.format(from + s.from, s.to - s.from, set);
     }
@@ -218,19 +232,35 @@ function relettered(a: Char, b: Char | undefined): boolean {
   return !a.atom && !!b && !b.atom && a.ch === b.ch && sameMarks(withTagStack(a.marks, []), withTagStack(b.marks, []));
 }
 
-function planRegion(doc: Y.Doc, field: Field, old: Span, was: readonly Char[], now: readonly Char[], out: Planned[]): Refusal | null {
+// why: a label across a join's separator keeps it: relabelled letters share one application noted on the separator,
+// and rewritten words replace it, as the words inside the label are replaced
+function planRegion(doc: Y.Doc, field: Field, old: Span, was: readonly Char[], now: readonly Char[], out: Planned[],
+  after: (() => void)[]): Refusal | null {
   if (was.length === now.length && was.every((c, k) => sameChar(c, now[k]))) return null;
   const labelsOnly = was.length === now.length && was.every((c, k) => relettered(c, now[k]));
+  const minted = new Map<string, string>(), mint = (id: string) => {
+    const key = minted.get(id) ?? nativeTagKey(doc, id);
+    minted.set(id, key);
+    return key;
+  };
   let cursor = old.from;
   for (const place of field.places) {
     const to = Math.min(old.to, place.offset + place.view.length);
     if (to <= cursor) continue;
+    if (cursor < place.offset) {
+      const gap = field.gaps.find(({ start, end }) => start === cursor && end === place.offset);
+      if (!gap) return "range";
+      after.push(labelsOnly
+        ? () => { for (const key of minted.values()) tagNativeSeparator(gap.record, gap.join, field.visual, nativeKeyApplication(key)); }
+        : () => writeNativeSeparator(gap.record, gap.join, field.visual, ""));
+      cursor = place.offset;
+    }
     const at = placed(place, { from: cursor, to });
     if (!at) return "range";
     const { from, until } = at;
     if (labelsOnly) {
       const first = cursor - old.from, end = to - old.from;
-      out.push({ text: place.text, at: from, write: relabel(doc, place, from, was.slice(first, end), now.slice(first, end)) });
+      out.push({ text: place.text, at: from, write: relabel(mint, place, from, was.slice(first, end), now.slice(first, end)) });
     } else if (cursor === old.from) {
       const runs = prepareNativeRuns(implode(now));
       if (!runs) return "text";
@@ -248,12 +278,13 @@ function planRegion(doc: Y.Doc, field: Field, old: Span, was: readonly Char[], n
   return "range";
 }
 
-function planField(doc: Y.Doc, field: Field, cell: readonly Run[], moved: (marks: Marks) => boolean, out: Planned[]): Refusal | null {
+function planField(doc: Y.Doc, field: Field, cell: readonly Run[], moved: (marks: Marks) => boolean, out: Planned[],
+  then: (() => void)[]): Refusal | null {
   const before = explode(field.runs), after = explode(cell);
   const pairs = pairedRegions(before, after, moved);
   if (!pairs) return "range";
   for (const [old, next] of pairs) {
-    const refused = planRegion(doc, field, old, before.slice(old.from, old.to), after.slice(next.from, next.to), out);
+    const refused = planRegion(doc, field, old, before.slice(old.from, old.to), after.slice(next.from, next.to), out, then);
     if (refused) return refused;
   }
   return null;
@@ -266,14 +297,14 @@ function ordered(planned: readonly Planned[]): readonly (() => void)[] {
 }
 
 export function planStandaloneTagText(script: NativeEditingScript, changes: readonly { row: string; visual: boolean; runs: readonly Run[] }[]) {
-  const planned: Planned[] = [];
+  const planned: Planned[] = [], then: (() => void)[] = [];
   for (const change of changes) {
     const field = rowField(script, change.row, change.visual, false);
     if (!field) return "range";
-    const refusal = planField(script.doc, field, change.runs, marks => !!marks.cue || tagStack(marks).length > 0, planned);
+    const refusal = planField(script.doc, field, change.runs, marks => !!marks.cue || tagStack(marks).length > 0, planned, then);
     if (refusal) return refusal;
   }
-  return ordered(planned);
+  return [...ordered(planned), ...then];
 }
 
 function addsLabels(occurrence: TagRenameOccurrence): boolean {
@@ -307,16 +338,16 @@ export function planNativeTagRenameText(script: NativeEditingScript, registry: R
     const tag = tagNameOf(id), at = tag ? normalizeTagName(tag.name) : null;
     return !!tag && steps.some(step => step.cat === tag.cat && (at === normalizeTagName(step.from) || at === normalizeTagName(step.to)));
   };
-  const planned: Planned[] = [], rows = new Set<string>();
+  const planned: Planned[] = [], then: (() => void)[] = [], rows = new Set<string>();
   for (const [index, field] of fields.entries()) {
     const cell = cells[index] as readonly Run[];
     if (cell === field.runs) continue;
     const count = planned.length;
-    const refused = planField(script.doc, field, cell, marks => tagStack(marks).some(moved), planned);
+    const refused = planField(script.doc, field, cell, marks => tagStack(marks).some(moved), planned, then);
     if (refused) return refused;
     if (planned.length > count) rows.add(field.row);
   }
-  return { writes: ordered(planned), rows: [...rows], updated: done.updated, steps: done.steps };
+  return { writes: [...ordered(planned), ...then], rows: [...rows], updated: done.updated, steps: done.steps };
 }
 
 function mentionSpans(runs: readonly Run[], cat: string, name: string): Span[] {
@@ -432,7 +463,8 @@ export function planNativeTagOccurrenceText(script: NativeEditingScript, cat: st
       separators.push(() => retainNativeSeparator(record, join, field.visual, seam.end === found.from ? "right" : "left"));
     }
   }
-  const refused = planRegion(script.doc, field, found, before.slice(found.from, found.to), found.words, planned);
+  const then: (() => void)[] = [];
+  const refused = planRegion(script.doc, field, found, before.slice(found.from, found.to), found.words, planned, then);
   if (!refused && planned.length && "strandCells" in script) script.preserveTagSource?.(field.row, field.visual);
-  return refused ?? [...ordered(planned), ...separators];
+  return refused ?? [...ordered(planned), ...then, ...separators];
 }

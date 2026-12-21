@@ -214,6 +214,22 @@ export function nativeTagKey(doc: Y.Doc, id: string): string {
   return mintKey(doc, id);
 }
 
+export function nativeKeyApplication(key: string): string {
+  const at = key.indexOf(APPLICATION);
+  return at < 0 ? "" : key.slice(at + 1);
+}
+
+// why: a join's separator shows a tag noted on it only while the letters on both sides still hold that application
+export function nativeSeparatorItem(glue: string, applications: readonly string[] | undefined,
+  before: readonly NativeDeltaItem[], after: readonly NativeDeltaItem[]): NativeDeltaItem {
+  if (!applications?.length) return { insert: glue };
+  const letter = (item: NativeDeltaItem) => typeof item.insert === "string" && !item.folded;
+  const left = before.findLast(letter)?.attributes, right = after.find(letter)?.attributes;
+  const keys = Object.keys(left ?? {}).filter(key => key.startsWith("t:") && left?.[key] === true && right?.[key] === true &&
+    applications.includes(nativeKeyApplication(key)));
+  return keys.length ? { insert: glue, attributes: Object.fromEntries(keys.map(key => [key, true])) } : { insert: glue };
+}
+
 // why: an application continues only where the cell's HTML keeps that tag element open, so nesting round-trips;
 // applications that start together are written innermost first, as one writer's later application reads as the outer
 export function writeNativeRuns(doc: Y.Doc, text: Y.Text, index: number, runs: readonly NativePreparedRun[], left: NativeLeft | null): number {
