@@ -114,6 +114,26 @@ test("the placeholder warning waits for the save dialog and is not shown when it
   }
 });
 
+test("the left-out pictures warning also waits for the save dialog, comes first, and is not shown when it is cancelled", async () => {
+  for (const saved of [true, false]) {
+    const h = harness();
+    const sha256 = "a".repeat(64);
+    h.ports.formats = createExportRegistry();
+    h.ports.formats.register({ id: "pdf", fileName: () => "Script.pdf", pictureRefs: () => [sha256], printPage: () => "page" });
+    h.ports.assets.request = () => ({ shas: [sha256], shared: true });
+    h.ports.exports = { captureExportDocument: () => ({ beats: [] }), loadExportAssets: async () => ({ shas: [sha256], missing: [sha256], picture: () => null }) };
+    h.printer.unavailable(1);
+    let atDialog = null;
+    h.ports.delivery = { deliver: async () => { atDialog = h.notices.shown.length; return saved; } };
+    await exportDesktopPdf(h.ports, "pdf", undefined, () => true);
+    assert.equal(atDialog, 0);
+    assert.deepEqual(h.notices.shown.map((n) => [n.message, n.kind]), saved ? [
+      ["Pictures left out of Script.pdf — " + sha256, "warn"],
+      ["1 picture could not be loaded — the PDF shows “Picture unavailable” in its place.", "warn"]
+    ] : []);
+  }
+});
+
 test("an asset load failure shows the error and never prints", async () => {
   const h = harness();
   h.ports.exports.loadExportAssets = async () => { throw new Error("storage"); };

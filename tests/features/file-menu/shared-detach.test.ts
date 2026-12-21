@@ -93,8 +93,9 @@ test("a conflict copy prepared before replacement drops delivery when ownership 
   const h = viewHarness();
   t.after(() => h.window.close());
   let owns = true;
-  let finish: (built: { data: string }) => void = () => { throw new Error("copy not started"); };
-  const waiting = new Promise<{ data: string }>(resolve => { finish = resolve; });
+  type Built = Awaited<ReturnType<ConflictsPorts["buildFileData"]>>;
+  let finish: (built: Built) => void = () => { throw new Error("copy not started"); };
+  const waiting = new Promise<Built>(resolve => { finish = resolve; });
   const calls: unknown[][] = [];
   const notices = fakeNotices();
   const owner = mountConflicts({ window: h.window, ports: {
@@ -105,7 +106,7 @@ test("a conflict copy prepared before replacement drops delivery when ownership 
     openMergeReview: () => {}, cancelMergeReview: () => {}, confirmFileMerge: () => {},
     importHome: () => { calls.push(["home"]); return { name: "Script.md", format: "md" }; },
     buildFileData: (format, name) => { calls.push(["build", format, name]); return waiting; },
-    deliverFile: (...args) => { calls.push(["deliver", ...args]); },
+    deliverFile: (...args) => { calls.push(["deliver", ...args]); return Promise.resolve(true); },
     conflict: () => { calls.push(["conflict"]); return { kind: "import" }; },
     capture: () => { calls.push(["capture"]); return () => owns; }
   } });
@@ -113,7 +114,7 @@ test("a conflict copy prepared before replacement drops delivery when ownership 
   h.fire(h.el("file-conflict-copy"), "click");
   assert.deepEqual(calls, [["conflict"], ["close"], ["home"], ["capture"], ["build", "md", "Script (copy)"]]);
   owns = false;
-  finish({ data: "captured" });
+  finish({ data: "captured", warnings: ["left out"] });
   await waiting;
   await Promise.resolve();
   assert.deepEqual(calls, [["conflict"], ["close"], ["home"], ["capture"], ["build", "md", "Script (copy)"]]);
