@@ -68,6 +68,7 @@ async function writeBackToFile(job: SaveJob<ImportSaveRequest>): Promise<WriterR
     return WRITEBACK_FAILED;
   }
   if (!stillWritingBack(job, imported)) return IMPORT_REPLACED;
+  const showWarnings = function () { built.warnings.forEach(function (warning) { showToast(warning, "warn"); }); };
 
   const canWriteInPlace = imported.handle && (imported.handle as LocalFileHandle).createWritable;
   let denied = false;
@@ -102,6 +103,7 @@ async function writeBackToFile(job: SaveJob<ImportSaveRequest>): Promise<WriterR
       }
       if (!stillWritingBack(job, imported)) return IMPORT_REPLACED;
       showToast("Saved to " + (imported.name as string), "ok");
+      showWarnings();
       return WRITTEN_BACK;
     } catch (err) {
       if (!stillWritingBack(job, imported)) { await discardWritable(writable); return IMPORT_REPLACED; }
@@ -114,6 +116,7 @@ async function writeBackToFile(job: SaveJob<ImportSaveRequest>): Promise<WriterR
   const ok = await deliverFile(imported.name as string, built.data, {
     savedMsg: "Saved a copy of " + (imported.name as string) + " to your downloads"
   });
+  if (ok) showWarnings();
   if (!stillWritingBack(job, imported)) return IMPORT_REPLACED;
   return ok ? WRITTEN_BACK : WRITEBACK_FAILED;
 }

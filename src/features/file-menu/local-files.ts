@@ -2,7 +2,7 @@ import type { BusyBarArguments } from "../../application/effects/ports.ts";
 import type { LocalFileMenuPorts, LocalFileMenuControls } from "./local-files-ports.ts";
 import { formatTimestamp } from "../common/comment-time.ts";
 import { exportToggleOptions } from "../../application/export/registry.ts";
-import { sharedMissingPicturesText, unshownCharactersText } from "../../application/export/diagnostics.ts";
+import { imagesLeftOutText, sharedMissingPicturesText, unshownCharactersText } from "../../application/export/diagnostics.ts";
 import { slugify } from "../../../shared/text.ts";
 
 let mounted: LocalFileMenuControls | null = null;
@@ -25,7 +25,6 @@ function captureExportDocument(...args: Parameters<LocalFileMenuPorts["exports"]
 function loadExportAssets(...args: Parameters<LocalFileMenuPorts["exports"]["loadExportAssets"]>) { return running().exports.loadExportAssets(...args); }
 function exportAssetsRequest(...args: Parameters<LocalFileMenuPorts["assets"]["request"]>) { return running().assets.request(...args); }
 function standaloneHtmlFor(...args: Parameters<LocalFileMenuPorts["standaloneHtml"]>) { return running().standaloneHtml(...args); }
-function warnImagesLeftOut(...args: Parameters<LocalFileMenuPorts["imagesLeftOut"]>) { return running().imagesLeftOut(...args); }
 function withBusyBar<T>(...args: BusyBarArguments<T>) { return running().notices.busy.withBar(...args); }
 function deliverFile(...args: Parameters<LocalFileMenuPorts["delivery"]["deliver"]>) { return running().delivery.deliver(...args); }
 function showToast(...args: Parameters<LocalFileMenuPorts["notices"]["show"]>) { return running().notices.show(...args); }
@@ -113,12 +112,11 @@ async function buildFileData(kind: string, baseName: string, opts?: Readonly<Rec
     ? (exporter as NonNullable<typeof exporter>).fileName(baseName, { imageBundle: !!made.imageBundle })
     : baseName + "." + kind;
   const omitted = sharedMissingPicturesText(request.assets, assets, request.doc, exporter?.pictureRefs, filename);
-  if (omitted) showToast(omitted, "warn");
-  if (made.diagnostics) {
-    if (!omitted) warnImagesLeftOut(made.diagnostics.imagesLeftOut, filename);
-    if (made.diagnostics.unshownCharacters) showToast(unshownCharactersText(made.diagnostics.unshownCharacters), "warn");
-  }
-  return { data: made.data, filename: filename, withFiles: made.withFiles ? { scriptName: made.withFiles.scriptName, script } : null };
+  const warnings: string[] = [];
+  if (omitted) warnings.push(omitted);
+  else if (made.diagnostics?.imagesLeftOut) warnings.push(imagesLeftOutText(made.diagnostics.imagesLeftOut, filename));
+  if (made.diagnostics?.unshownCharacters) warnings.push(unshownCharactersText(made.diagnostics.unshownCharacters));
+  return { data: made.data, filename: filename, warnings: warnings, withFiles: made.withFiles ? { scriptName: made.withFiles.scriptName, script } : null };
 }
 
 let pendingResumeHandle: ReturnType<LocalFileMenuControls["pendingHandle"]> = null;
@@ -196,11 +194,12 @@ async function exportAs(kind: string, more?: Readonly<Record<string, unknown>>) 
     return;
   }
   if (!active) return;
-  if (built.withFiles && typeof built.data === "string") {
-    await running().scriptFiles.export(built.filename, built.withFiles.scriptName, built.data, built.withFiles.script);
-    return;
-  }
-  await deliverFile(built.filename, built.data, { savedMsg: "Exported " + built.filename });
+  const notices = running().notices;
+  const saved = built.withFiles && typeof built.data === "string"
+    ? await running().scriptFiles.export(built.filename, built.withFiles.scriptName, built.data, built.withFiles.script)
+    : await deliverFile(built.filename, built.data, { savedMsg: "Exported " + built.filename });
+  // why: a notice shown before the save dialog times out behind it, and a cancelled save leaves no file to warn about
+  if (saved) built.warnings.forEach(function (warning) { notices.show(warning, "warn"); });
 }
 
 async function runExport(action: string | null) {

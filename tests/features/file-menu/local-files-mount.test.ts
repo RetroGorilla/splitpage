@@ -18,7 +18,7 @@ test("local file menu mounts with named fakes, paints the chip, announces choice
     exports: { captureExportDocument: () => { throw new Error("unused"); }, loadExportAssets: async () => { throw new Error("unused"); } },
     formats: createExportRegistry(),
     assets: { request: () => ({ shas: [] }) }, standaloneHtml: () => "",
-    imagesLeftOut: () => {}, brollView: { printView: () => ({ filter: "all", group: "scene" }) },
+    brollView: { printView: () => ({ filter: "all", group: "scene" }) },
     notices: { ...fakeNotices().notices, busy: { withBar: async (_label, work) => work() } },
     delivery: { deliver: async () => true },
     scriptFiles: { export: async () => true },
