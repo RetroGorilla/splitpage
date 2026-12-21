@@ -189,14 +189,19 @@ export function pictureApi(
         else {
           response.setHeader("X-Content-Type-Options", "nosniff");
           response.setHeader("Content-Type", String(picture.mime));
-          response.setHeader("Content-Length", Number(picture.bytes));
+          const length = Number(picture.bytes);
+          response.setHeader("Content-Length", length);
           const name = script;
           const unwatch = access.watchTransfer(invitation, "pictures:read", () => response.destroy());
           try {
+            let sent = 0;
             await pipeline(createReadStream(join(pictures, sha)), async function* (source: AsyncIterable<Buffer>) {
               for await (const chunk of source) {
                 if (access.refusal(invitation, "pictures:read", name)) throw new Error("Picture access removed.");
                 yield chunk;
+                sent += chunk.length;
+                // why: after the last byte the client may reuse this keep-alive socket, so a revoke must not reset it
+                if (sent >= length) unwatch();
               }
             }, response);
           } finally { unwatch(); }
