@@ -3,7 +3,7 @@ import { ATTACHABLE_FILE, VIDEO_FILE_EXT, bundledNameProblem, isStoredVideoPath 
 import { rowImage } from "./media.ts";
 import type { StoredImageRef } from "./text-policy.ts";
 import type { ImageRef, ImageSource } from "./ports.ts";
-import { cappedLongText, codePointPrefix, plainText, safeHref, safeImageSrc, settledNames, unitSafePrefix } from "./text-policy.ts";
+import { cappedLongText, codePointPrefix, graphemeSafePrefix, plainText, safeHref, safeImageSrc, settledNames } from "./text-policy.ts";
 
 export type VideoLocation = { kind: "path"; path: string } | { kind: "bundled"; name: string };
 
@@ -316,7 +316,7 @@ export function videoLinkLabel(l: VideoLink | null | undefined): string {
   if (!l) return "";
   if (!l.href) return l.name as string;
   const s = String(l.href).replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");
-  return s.length > 48 ? unitSafePrefix(s, 45) + "…" : s;
+  return s.length > 48 ? graphemeSafePrefix(s, 45) + "…" : s;
 }
 
 function readVideoLinks(list: unknown, keepPosters: boolean, ceiling: number,

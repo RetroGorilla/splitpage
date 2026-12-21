@@ -171,3 +171,9 @@ test("truncateForPreview cuts at a unit count with an ellipsis and never splits 
   assert.equal(truncateForPreview(null, 5), "");
   assert.equal(truncateForPreview(undefined, 5), "");
 });
+
+test("truncateForPreview keeps a family emoji whole or leaves it out (#2116)", () => {
+  const family = String.fromCodePoint(0x1F468, 0x200D, 0x1F469, 0x200D, 0x1F467);
+  assert.equal(truncateForPreview("x".repeat(30) + family + "a", 34), "x".repeat(30) + "…");
+  assert.equal(truncateForPreview("x".repeat(26) + family + "a", 34), "x".repeat(26) + family + "…");
+});

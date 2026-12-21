@@ -199,6 +199,20 @@ test("a cell cut at Excel's limit and a shortened Cuts against never end in half
   assert.ok(!book.text("xl/sharedStrings.xml").includes("�"));
 });
 
+test("a cell cut at Excel's limit and a shortened Cuts against never cut a family emoji or a flag in half (#2116)", async () => {
+  const family = String.fromCodePoint(0x1F468, 0x200D, 0x1F469, 0x200D, 0x1F467);
+  const flag = String.fromCodePoint(0x1F1F3, 0x1F1F4);
+  loadTestDocument(migrateRows({ schema: 2, title: "Cuts", comments: [], rows: [
+    { id: "r1", visualText: '<span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> Pier', audioText: "x".repeat(32760) + family + "yy", status: "todo" }
+  ], brollShots: [{ id: "bs1", name: "Pier", audioRef: "x".repeat(88) + flag + "y", origin: "script" }] }));
+  const book = await open(buildScriptXlsx(liveDoc()));
+  const script = book.sheets[0].rows[1].find((c) => typeof c === "string" && c.length > 30000);
+  assert.equal(script, "x".repeat(32760) + "…");
+  assert.ok(script.length <= 32767);
+  const broll = book.sheets.find((s) => s.name === "B-roll");
+  assert.equal(broll.rows[1][6], "x".repeat(88) + "…");
+});
+
 test("awkward text survives: markup characters, line breaks, spaces at the ends, controls", async () => {
   loadTestDocument(migrateRows({ schema: 2, title: "Tom & Jerry's <cut>", comments: [], rows: [
     { id: "r1", visualText: "A &lt;b&gt; &amp; C<br>second line", audioText: "  padded  ", status: "ready" }

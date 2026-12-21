@@ -32,7 +32,7 @@ import { zipRead, zipWrite } from "./zip.ts";
 import type { ZipEntry } from "./zip.ts";
 import { makeId } from "../identity/ids.ts";
 import { exportServices } from "../../application/export/services.ts";
-import { escapeHtml, safeHref, unitSafePrefix } from "../../core/document/text-policy.ts";
+import { escapeHtml, graphemeSafePrefix, safeHref } from "../../core/document/text-policy.ts";
 import { DEFAULT_WPM } from "../../core/document/timing.ts";
 import { formatDuration, pad2 } from "../../core/production/timing.ts";
 import { flattenCues, importCues, withoutCues } from "../../core/text/cues.ts";
@@ -733,7 +733,7 @@ function footerXml(title: string): string {
       "<w:r>" + rPr + '<w:fldChar w:fldCharType="separate"/></w:r>' + t("1") +
       "<w:r>" + rPr + '<w:fldChar w:fldCharType="end"/></w:r>';
   };
-  if (title.length > FOOTER_TITLE_MAX) title = unitSafePrefix(title, FOOTER_TITLE_MAX - 1).replace(/\s+$/, "") + "…";
+  if (title.length > FOOTER_TITLE_MAX) title = graphemeSafePrefix(title, FOOTER_TITLE_MAX - 1).replace(/\s+$/, "") + "…";
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
     '<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="6" w:color="' + PRINT_COLORS.border + '"/></w:pBdr>' +
