@@ -1,7 +1,9 @@
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
-import { mountBeatLinkTarget } from "../../features/collaboration/beat-link.ts";
+import { mountBeatLinkRelay, mountBeatLinkTarget } from "../../features/collaboration/beat-link.ts";
 import { cssAttr } from "../../features/common/dom.ts";
+import { randomHexBytes } from "../../adapters/identity/ids.ts";
 import { readSharedBeatTarget } from "../../../shared/shared-script.ts";
+import type { IdentityChannel } from "../../application/identity/ports.ts";
 import { actions } from "./ports/actions.ts";
 import { wireBeatLinks } from "./ports/beat-links.ts";
 import { collaboration } from "./ports/collaboration.ts";
@@ -30,29 +32,42 @@ function scriptTop(): void {
   document.scrollingElement?.scrollTo(0, 0);
 }
 
+const BEAT_LINK_CHANNEL = "splitpage-beat-links";
+
+function later(run: () => void, ms: number): () => void {
+  const timer = setTimeout(run, ms);
+  return () => { clearTimeout(timer); };
+}
+
 export function mountBeatLinks(): () => void {
+  const current = () => retainedSharingControls()?.identity ?? null;
   const target = mountBeatLinkTarget({
     collaboration,
     document: documentReader,
-    current: () => retainedSharingControls()?.identity ?? null,
+    current,
     onCurrentChange: onRetainedSharingChange,
     reveal: revealBeat,
     top: scriptTop,
     notices,
-    later: (run, ms) => {
-      const timer = setTimeout(run, ms);
-      return () => { clearTimeout(timer); };
-    }
+    later
   });
-  wireBeatLinks(beat => retainedSharingControls()?.beatLink(beat) ?? null, target.open);
   const desktop = desktopPort();
+  const relay = mountBeatLinkRelay({
+    channel: !desktop && typeof BroadcastChannel === "function" ? new BroadcastChannel(BEAT_LINK_CHANNEL) as unknown as IdentityChannel : null,
+    current,
+    open: target.open,
+    id: () => randomHexBytes(16),
+    later
+  });
+  wireBeatLinks(beat => retainedSharingControls()?.beatLink(beat) ?? null, target.open, relay.forward);
   desktop?.onBeatHandoff?.((deployment, script, beat) => {
     const checked = readSharedBeatTarget({ deployment, script, beat });
     if (checked) target.open(checked);
   });
   return () => {
     desktop?.onBeatHandoff?.(null);
-    wireBeatLinks(undefined, undefined);
+    wireBeatLinks(undefined, undefined, undefined);
+    relay.dispose();
     target.dispose();
   };
 }

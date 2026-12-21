@@ -10,7 +10,8 @@ import type { ScreenState } from "../../application/screen.ts";
 import type { PresenceCaret, PresenceLocation, PresencePeer, PresenceProfile, PresenceReads } from "../../application/collaboration/presence.ts";
 import type { CellEnds } from "../../core/text/selection.ts";
 import type { ClipboardPort, NoticePort } from "../../application/effects/ports.ts";
-import type { SharedScriptIdentity } from "../../../shared/shared-script.ts";
+import type { SharedBeatTarget, SharedScriptIdentity } from "../../../shared/shared-script.ts";
+import type { IdentityChannel } from "../../application/identity/ports.ts";
 
 export interface CollaborationAnnouncementsPorts {
   readonly collaboration: CollaborationReads;
@@ -118,6 +119,14 @@ export interface BeatLinkOpenPorts {
   readonly reveal: (beat: string) => void;
   readonly top: () => void;
   readonly notices: Pick<NoticePort, "show">;
+  readonly later: (run: () => void, ms: number) => () => void;
+}
+
+export interface BeatLinkRelayPorts {
+  readonly channel: IdentityChannel | null;
+  readonly current: () => SharedScriptIdentity | null;
+  readonly open: (target: SharedBeatTarget) => void;
+  readonly id: () => string;
   readonly later: (run: () => void, ms: number) => () => void;
 }
 

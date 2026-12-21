@@ -54,10 +54,19 @@ eval window.oldPage=true;location.assign('/index.html?deployment=suite-relay&scr
 wait !window.oldPage && document.getElementById('btn-save')?.hasAttribute('data-shared')
 wait document.activeElement?.matches('#rows .cell-editable[data-id="r3"][data-field="audioText"]')
 expect location.search === '' && document.querySelector('#rows .row[data-id="r3"]').getBoundingClientRect().top >= 0 && document.querySelector('#rows .row[data-id="r3"]').getBoundingClientRect().bottom <= innerHeight
+eval window.second=null;const b=document.createElement('button');b.id='open-second';b.textContent='second';b.style.cssText='position:fixed;left:0;top:0;z-index:99999';b.onclick=()=>{window.second=window.open('/index.html?deployment=suite-relay&script=suite-script&beat=r1','_blank')};document.body.append(b);true
+click #open-second
+wait second && second.document.readyState === 'complete' && [...second.document.querySelectorAll('#toast-host .toast')].some(e=>e.textContent.includes('already open in another tab'))
+wait [...second.document.querySelectorAll('#toast-host .toast')].some(e=>e.textContent.includes('Switch to that tab to see the beat.'))
+expect second.location.search === '' && !second.document.getElementById('btn-save')?.hasAttribute('data-shared')
+wait document.activeElement?.matches('#rows .cell-editable[data-id="r1"][data-field="audioText"]')
+expect document.getElementById('btn-save')?.hasAttribute('data-shared') && location.search === ''
+eval second.close();document.getElementById('open-second').remove();true
+wait second.closed
 eval window.oldPage=true;location.assign('/index.html?deployment=suite-relay&script=suite-script&beat=gone1');true
 wait !window.oldPage && document.getElementById('btn-save')?.hasAttribute('data-shared')
-wait [...document.querySelectorAll('#toast-host .toast.warn')].some(e=>e.textContent.includes('beat isn') && e.textContent.includes('in the script any more.'))
-expect location.search === '' && (document.scrollingElement.scrollTop === 0)
+wait [...document.querySelectorAll('#toast-host .toast.warn')].some(e=>e.textContent.includes('Could not find that beat yet. It may still be loading.'))
+expect location.search === '' && ![...document.querySelectorAll('#toast-host .toast')].some(e=>e.textContent.includes('in the script any more.'))
 eval localStorage.removeItem('splitpage-relay-account-scope');true
 eval window.oldPage=true;location.assign('/index.html?deployment=suite-relay&script=other-script&beat=r1');true
 wait !window.oldPage && document.querySelector('#join-script-modal #join-script-link-label') && !document.querySelector('#join-script-link-label').hidden
@@ -68,4 +77,11 @@ wait !document.querySelector('#join-script-modal')
 eval window.oldPage=true;location.assign('/index.html?deployment=suite-relay&script=suite-script&beat=r3&extra=1');true
 wait !window.oldPage && document.getElementById('btn-save')?.hasAttribute('data-shared')
 expect location.search === '?deployment=suite-relay&script=suite-script&beat=r3&extra=1' && !document.querySelector('#join-script-modal')
+sleep 1500
+expect !document.activeElement?.matches('#rows .cell-editable[data-id="r3"]')
+eval window.oldPage=true;location.assign('/index.html?deployment=suite-relay&script=suite-script&beat=r3&enrol=bad');true
+wait !window.oldPage && document.getElementById('btn-save')?.hasAttribute('data-shared')
+expect location.search === '?deployment=suite-relay&script=suite-script&beat=r3' && !document.querySelector('#join-script-modal')
+sleep 1500
+expect !document.activeElement?.matches('#rows .cell-editable[data-id="r3"]')
 quit
