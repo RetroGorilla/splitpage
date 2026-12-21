@@ -309,7 +309,8 @@ function openRecent(fileId: string | null, shared: boolean): Promise<void> {
 
 async function readRecent(fileId: string, shared: boolean) {
   const mounted = activeMount;
-  let entry;
+  let handle;
+  let file;
   try {
     const r = await ports.recents.routeOpen({ kind: shared ? "shared" : "file", fileId });
     if (activeMount !== mounted) return;
@@ -317,7 +318,10 @@ async function readRecent(fileId: string, shared: boolean) {
       refreshRecents();
       return;
     }
-    entry = await ports.recents.read(fileId);
+    const entry = await ports.recents.read(fileId);
+    if (activeMount !== mounted) return;
+    handle = ports.recentHandle(entry as NonNullable<typeof entry>);
+    file = await handle.getFile();
   } catch (e) {
     if (activeMount !== mounted) return;
     ports.recents.openFailed();
@@ -327,10 +331,9 @@ async function readRecent(fileId: string, shared: boolean) {
     return;
   }
   if (activeMount !== mounted) return;
-  const handle = ports.recentHandle(entry as NonNullable<typeof entry>);
-  const file = await handle.getFile();
-  if (activeMount !== mounted) return;
-  await ports.opening.open({ kind: "file", file: file, handle: handle });
+  let opened: unknown = false;
+  try { opened = await ports.opening.open({ kind: "file", file: file, handle: handle }); }
+  finally { if (opened === false && activeMount === mounted) ports.recents.openFailed(); }
 }
 
 async function forgetRecent(fileId: string | null) {

@@ -17,13 +17,19 @@ const test = (name, fn) => cases.push({ name, fn });
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-file-service-"));
 
-test("launch arguments open existing files with a document extension, and skip flags, folders and the rest", () => {
+test("launch arguments open existing files with a document extension, skip flags, and name the files they refuse", () => {
   for (const n of ["a.splitpage", "b.MD", "c.html", "d.htm", "e.docx", "f.txt", "g.csv", "h.pdf", "-flag.md"]) fs.writeFileSync(path.join(root, n), "x");
   fs.mkdirSync(path.join(root, "folder.md"));
   const list = ["a.splitpage", "b.MD", "c.html", "d.htm", "e.docx", "f.txt", "g.csv", "h.pdf", "-flag.md", "--inspect", "folder.md", "missing.md", path.join(root, "a.splitpage")];
-  assert.deepEqual(filesToOpenFrom(list, root), [
+  const { files, refused } = filesToOpenFrom(list, root);
+  assert.deepEqual(files, [
     "a.splitpage", "b.MD", "c.html", "d.htm", "e.docx", "f.txt", "g.csv", "a.splitpage"
   ].map((n) => path.join(root, n)));
+  assert.deepEqual(refused, [
+    { name: "h.pdf", reason: "unsupported" },
+    { name: "folder.md", reason: "unsupported" },
+    { name: "missing.md", reason: "missing" }
+  ]);
 });
 
 test("path keys resolve the path, and fold case only on Windows", () => {
