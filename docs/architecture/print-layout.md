@@ -61,6 +61,10 @@ produced by a section renderer, never raw user HTML. The shell escapes section
 attributes and document titles; renderers must escape every content value.
 `printPicture` inspects the held bytes and permits PNG, JPEG, WebP and GIF;
 SVG, arbitrary MIME values and missing bytes produce a placeholder.
+The page's head also carries a `<template id="picture-unavailable">` holding a
+"Picture unavailable" box sized like a full-width picture slot (60% inside a
+comment). Both print routes put a copy in place of any picture that does not
+load, so the PDF still finishes; a page without the template fails instead.
 
 `src/adapters/formats/list-print.ts` accepts `ListPrintInput`: the captured
 `ExportDocument` and existing `ExportServices`. No list needs assets. The
@@ -207,8 +211,10 @@ or document switch cannot change the page; rendering reads no live editor or
 preferences. The originating mount's lifetime remains authoritative.
 
 `src/adapters/print/browser-print.ts` writes the standalone page, waits for
-its font readiness and image decoding, focuses it and calls `print()`. It
-answers `opened` or `closed`, never `saved`. The export UI says to choose Save as PDF;
+its font readiness and image decoding, swaps each picture that did not decode
+for the page's placeholder, focuses it and calls `print()`. It answers whether
+the dialog opened and how many pictures were unavailable, never `saved`; the
+export warns with that count before the print-request notice. The export UI says to choose Save as PDF;
 it cannot know whether the user saved, printed or cancelled. No save owner,
 dirty flag, merge baseline, identity, history or project Save is changed.
 Failures close the preparation window and show an error. A 60-second
@@ -237,9 +243,10 @@ Old manual pagination geometry in suite 41 is replaced by loaded-image aspect
 ratios, bounds, non-overlap, complete text and print CSS checks; the actual
 page-break checks belong to print fixtures 382/383 and Adam's saved PDFs.
 Suite 384 covers all four actions, Export again, blocked popups, font delay,
-document switch, image failure, cancellation and cleanup. Its final probe
-opens a real headless popup, verifies image decoding and intercepts print
-invocation before checking `afterprint` cleanup. Adapter, workflow
+document switch, image failure printed as a placeholder, cancellation and
+cleanup. Its real-popup probes verify image decoding, then a PNG with a valid
+header and a truncated body printing as "Picture unavailable" with its
+warning, and intercept print invocation before checking `afterprint` cleanup. Adapter, workflow
 and booted-app tests cover lifecycle, captured options and unchanged save
 state/baseline/identity.
 
@@ -277,7 +284,8 @@ calls the bridge's `printToPdf(html)` and pins the PDF's dates to
 `exportDay(doc)`. The bridge crosses `splitpage:print-to-pdf`: app origin
 only, one string argument, checked by `ipc-setup.ts` like every channel. The
 request carries no path, options or URL. Main refuses an empty string or one
-over 256 Mi characters, and answers bytes; the renderer saves them through the
+over 256 Mi characters, and answers the PDF bytes with the number of pictures
+printed as placeholders; the renderer warns with that count and saves the bytes through the
 existing `saveFileDialog` and `writeFile` (file ids, never paths), so a
 cancelled dialog is reported exactly as before.
 
@@ -288,8 +296,8 @@ memory at a one-time `splitpage://print/<random>.html` with the print CSP as a
 response header, refuses every other request except `data:` pictures, grants
 no permission, denies new windows and blocks navigation. Its origin is not
 `splitpage://app`, so it cannot use any IPC channel. Main waits for the load
-event, then for `document.fonts.ready` and for every picture to be complete
-with a width; a picture that failed fails the print. `img.decode()` never
+event, then for `document.fonts.ready`, and swaps every picture that is not
+complete with a width for the page's placeholder. `img.decode()` never
 settles in a view no window shows, so it is not used. Then `printToPDF` runs
 with `preferCSSPageSize`, `printBackground`, `generateTaggedPDF` and
 `generateDocumentOutline`. The view is closed and the page forgotten on
@@ -314,9 +322,10 @@ differences above, which now apply to desktop too:
   falls back through system fonts instead.
 - The footer is not an `/Artifact`, so text extraction includes it (INV-61
   desktop scope, accepted by Adam on 2026-10-31).
-- A picture whose bytes do not decode fails the export with the build error;
-  the old writer left it out. Missing pictures still print the placeholder and
-  raise no images-left-out warning, as before.
+- A picture whose bytes do not decode prints as a "Picture unavailable" box and
+  the export warns how many there were (#2117, decided 2026-12-21); the old
+  writer left it out. Missing pictures still print the placeholder and raise
+  no images-left-out warning, as before.
 
 INV-60 holds on desktop: one capture printed twice on one day is the same
 bytes (smoke, and `tests/adapters/print/desktop-print.test.mjs`). The editor,
