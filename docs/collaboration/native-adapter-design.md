@@ -1414,6 +1414,8 @@ If a peer renames the orphaned entry before Redo, the restored mark shows its or
 
 **5b. A mark lost with a deleted letter.** A marks `pqr` and types a plain `X` inside it. B deletes `X`, and at the same time C removes the mark from `p`. Every copy then reads `opqr`, with the mark gone from `q` and `r` too. The test runs this with three copies, for a tag and for bold ([format-generated.test.ts](../../tests/adapters/collab/native/format-generated.test.ts), "found by the generated histories"). On raw Yjs with no observer, every copy reads `opqr` when it opened the text before the first updates arrived, and `op[qr|b]` when it opened the text after them (same test). Accepted with no repair writes (Owner). Generated counts: [appendix M](#m-accepted-losses-counted).
 
+**5b2. Formatting lost when a replace is undone.** A replaces a word while B bolds letters in it at the same time. When A undoes the replace, both copies end with those letters plain: on receiving the undo, B's own formatting clean-up deletes B's bold marker, and that deletion reaches A. Plain `Y.Text` with `Y.UndoManager` does the same on yjs 13.6.33 ([#2174](https://github.com/RetroGorilla/splitpage/issues/2174)). Accepted with no repair writes (Owner, 2026-12-21).
+
 **5c. Shot props.** The earlier candidate exposed 41 props in two of 144 histories and core reload kept 40. The keyed
 reader now caps the projection before reload. All 144 command histories keep the projected document through reload.
 Stock Yjs still picks one writer when both add the same existing tag ID or move the same entry. Undo of the winning
