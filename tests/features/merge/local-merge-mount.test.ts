@@ -62,6 +62,7 @@ interface Setup {
   mergeBase?: (Doc & ValidatedDocument) | null;
   fileHome?: Home | null;
   decode?: MergeDecoder;
+  read?: MergeReviewPorts["files"]["read"];
 }
 
 function setup(opts: Setup) {
@@ -75,12 +76,14 @@ function setup(opts: Setup) {
     applied: [] as { disk: unknown; work: unknown; apply: unknown }[],
     pictures: [] as string[],
     plain: [] as unknown[],
-    closed: 0
+    closed: 0,
+    read: [] as unknown[]
   };
+  const notices = fakeNotices();
   const ports: MergeReviewPorts = {
     capability: fakeCapabilities(),
     entryCapability: fakeCapabilities(),
-    notices: fakeNotices().notices,
+    notices: notices.notices,
     document: { current: () => opts.mine },
     session: { mergeBase: () => (opts.mergeBase === undefined ? null : opts.mergeBase) },
     place: { fileHome: () => (opts.fileHome === undefined ? null : opts.fileHome) },
@@ -101,7 +104,10 @@ function setup(opts: Setup) {
         return out;
       }
     },
-    files: { parse: (file, o) => { calls.parsed.push({ file, opts: o }); return opts.parsed(); } },
+    files: {
+      parse: (file, o) => { calls.parsed.push({ file, opts: o }); return opts.parsed(); },
+      read: (handle) => { calls.read.push(handle); return opts.read ? opts.read(handle) : Promise.reject(new Error("no file")); }
+    },
     recovery: {
       applyStashedWork: (disk, work, apply) => {
         calls.applied.push({ disk, work, apply });
@@ -114,7 +120,7 @@ function setup(opts: Setup) {
     },
     merge: { preview: (input) => realMerge(validatedOrNull(input.base), validated(input.mine as Doc), validated(input.theirs as Doc), opts.decode ?? decode) }
   };
-  return { ports, calls };
+  return { ports, calls, notices };
 }
 
 function validatedOrNull(raw: unknown): ValidatedDocument | null {
@@ -258,9 +264,9 @@ test("merge review lists a beat length, a comment and a target length the merge 
   const cases = [
     { theirs: with_({ rows: [row("a", "Hello", { lengthSeconds: 45 })] }), group: "Beat A.1", label: "Beat length", outcome: "theirs", mine: "0:30", disk: "0:45" },
     { theirs: with_({ rows: [row("a", "Hello")] }), group: "Beat A.1", label: "Beat length", outcome: "theirs", mine: "0:30", disk: "(empty)" },
-    { theirs: with_({ comments: [note] }), group: "Comments", label: "Comment: Sam", outcome: "both", mine: "(empty)", disk: "Re-record this" },
+    { theirs: with_({ comments: [note] }), group: "Comments", label: "Comment: Sam", outcome: "theirs", mine: "(empty)", disk: "Re-record this" },
     { theirs: with_({ comments: [{ ...note, resolved: true, replies: [{ id: "r1", author: "Bo", body: "Done", createdAt: "2026-01-02T00:00:00.000Z" }] }] }),
-      mine: "(empty)", group: "Comments", label: "Comment: Sam", outcome: "both", disk: "Re-record this · Resolved · Done" },
+      mine: "(empty)", group: "Comments", label: "Comment: Sam", outcome: "theirs", disk: "Re-record this · Resolved · Done" },
     { theirs: with_({ targetSeconds: 120 }), group: "Target length", label: "Target length", outcome: "theirs", mine: "(empty)", disk: "2:00" }
   ];
   for (const c of cases) {
@@ -796,4 +802,107 @@ test("merge review counts a beat moved on disk, which no row shows", { timeout: 
   const r = await reviewed(base, copy(base), theirs);
   assert.deepEqual(r.heads, ["Other changes"]);
   assert.deepEqual(realMerge(base, copy(base), theirs).merged.rows.map((x) => x.id), ["a", "c", "b"]);
+});
+test("merge review counts a change only this side made, with no row, against the file on disk", { timeout: 10000 }, async () => {
+  const base = doc([row("a", "Hello")]);
+  const mine = validated({ ...copy(base), personColors: { Sam: "#80BDFB" } } as Doc);
+  const r = await reviewed(base, mine, copy(base));
+  assert.match(r.detail, /^One field differs between disk\.splitpage and what you have open/);
+  assert.deepEqual(r.heads, ["Other changes"]);
+  assert.equal(r.note("Other changes"), "One more difference that this list has no row for — your version is kept.");
+  const both = await reviewed(base, validated({ ...copy(mine), titleOrigin: "user" } as Doc),
+    validated({ ...copy(base), paragraphsDecided: true } as Doc));
+  assert.match(both.detail, /^3 fields differ/);
+  assert.equal(both.note("Other changes"), "One more change that this list has no row for — the merge applies it. " +
+    "2 more differences that this list has no row for — your versions are kept.");
+});
+
+test("merge review says what the merge does with a tag or comment one side deleted, not that both are kept", { timeout: 10000 }, async () => {
+  const tag = { id: "t1", cat: "prop", name: "Mug", owner: "", notes: "", status: "needed" };
+  const base = validated({ schema: 2, title: "T", docId: DOC_ID, rows: [row("a", "Hello")], productionTags: [tag], people: [], brollShots: [], comments: [walkNote] });
+  const mine = validated({ ...copy(base), comments: [walkNote, { ...walkNote, id: "c2", body: "Mine" }] } as Doc);
+  const theirs = validated({ ...copy(base), productionTags: [] } as Doc);
+  const merged = realMerge(base, copy(mine), copy(theirs)).merged as unknown as Doc;
+  assert.deepEqual(merged.productionTags, [], "the merge drops the tag the file deleted");
+  assert.deepEqual((merged.comments as { id: string }[]).map((c) => c.id).sort(), [walkNote.id, "c2"].sort(), "and keeps the comment added here");
+  const r = await reviewed(base, mine, theirs);
+  const outcomes = Array.from(win.document.querySelectorAll(".merge-entry"), (e) =>
+    [(e.querySelector(".merge-entry-head")?.firstChild as Text).textContent, e.getAttribute("data-outcome"), e.querySelector(".merge-entry-outcome")?.textContent]);
+  assert.deepEqual(outcomes, [
+    ["Breakdown: Prop Mug", "theirs", "The file's version is taken"],
+    ["Comment: " + walkNote.author, "mine", "Your version is kept"]
+  ]);
+  assert.doesNotMatch(r.text, /Both sides are kept/);
+});
+
+test("merge review reads the file again when it opens, and reviews and records the newer copy", async () => {
+  const base = doc([row("r1", "one")]);
+  let onDisk = doc([row("r1", "one two")]), stamp = 1234;
+  const home = { kind: "file", diskBase: copy(base), handle: { name: "disk.splitpage" } } as unknown as Home;
+  const { ports, calls } = setup({ mine: copy(base), parsed: () => Promise.resolve({ state: copy(onDisk) }),
+    read: () => Promise.resolve(file("disk.splitpage", stamp) as unknown as Awaited<ReturnType<MergeReviewPorts["files"]["read"]>>) });
+  const merge = startLocalMerge(ports);
+  try {
+    await merge.offer(file(), home);
+    await merge.open();
+    assert.deepEqual(calls.read, [home.handle]);
+    assert.equal(calls.parsed.length, 1, "an unchanged file is not parsed again");
+    assert.match(el("merge-review-list").textContent ?? "", /two/);
+    merge.cancel();
+
+    onDisk = doc([row("r1", "one three")]);
+    stamp = 5678;
+    await merge.open();
+    assert.equal(calls.parsed.length, 2, "a file changed since the offer is parsed again");
+    assert.match(el("merge-review-list").textContent ?? "", /three/);
+    assert.doesNotMatch(el("merge-review-list").textContent ?? "", /two/);
+    assert.equal(el("merge-review-modal").hidden, false);
+    merge.confirm();
+    assert.deepEqual(calls.amended, [{ record: home, fields: { diskBase: onDisk, lastModified: 5678 } }]);
+  } finally {
+    merge.dispose();
+  }
+});
+
+test("merge review refuses to open when the file changed again into one it cannot merge", async () => {
+  const base = doc([row("r1", "one")]);
+  let parsed: Awaited<ReturnType<MergeReviewPorts["files"]["parse"]>> = { state: doc([row("r1", "one two")]) };
+  let stamp = 1234;
+  const home = { kind: "file", diskBase: copy(base), handle: { name: "disk.splitpage" } } as unknown as Home;
+  const { ports, calls, notices } = setup({ mine: copy(base), parsed: () => Promise.resolve(parsed),
+    read: () => Promise.resolve(file("disk.splitpage", stamp) as unknown as Awaited<ReturnType<MergeReviewPorts["files"]["read"]>>) });
+  const merge = startLocalMerge(ports);
+  try {
+    await merge.offer(file(), home);
+    parsed = { error: "unreadable" };
+    stamp = 5678;
+    await merge.open();
+    assert.equal(calls.parsed.length, 2);
+    assert.equal(el("merge-review-modal").hidden, true, "no review of the old copy");
+    assert.equal(el("file-conflict-merge").hidden, true, "and no merge offered");
+    assert.deepEqual(notices.shown.map((n) => [n.message, n.kind]),
+      [["disk.splitpage changed on disk again and can no longer be merged into what you have open.", "warn"]]);
+    merge.confirm();
+    assert.equal(calls.applied.length, 0);
+  } finally {
+    merge.dispose();
+  }
+});
+
+test("merge review: a tag's notes edited on both sides are shown combined, since yours is kept as an unmerged edit", async () => {
+  const withNotes = (notes: string) => validated({ schema: 2, title: "T", docId: DOC_ID, rows: [row("r1", "one")],
+    productionTags: [{ id: "t_" + "a".repeat(8), cat: "prop", name: "Mug", owner: "", notes, status: "needed" }], people: [], brollShots: [], comments: [] });
+  const base = withNotes("n");
+  const { ports } = setup({ mine: withNotes("mine"), mergeBase: base, parsed: () => Promise.resolve({ state: withNotes("disk") }) });
+  const merge = startLocalMerge(ports);
+  try {
+    await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+    await merge.open();
+    const entry = Array.from(win.document.querySelectorAll(".merge-entry")).find((e) => /Mug/.test(e.textContent ?? ""));
+    assert.ok(entry);
+    assert.equal(entry.getAttribute("data-outcome"), "merged");
+    assert.equal(entry.querySelector(".merge-entry-outcome")?.textContent, "Changed on both sides — both sets of changes are combined");
+  } finally {
+    merge.dispose();
+  }
 });

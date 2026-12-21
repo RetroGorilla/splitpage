@@ -335,6 +335,7 @@ export interface DesktopIpcContract {
   "splitpage:bundle-export": DesktopChannelCall<[string, string], DesktopWireBundleExport>;
   "splitpage:stat-file": DesktopChannelCall<[string], { lastModified: number; size: number } | null>;
   "splitpage:same-file": DesktopChannelCall<[string, string], boolean>;
+  "splitpage:release-save-pick": DesktopChannelCall<[string], void>;
   "splitpage:recents-list": DesktopChannelCall<[], DesktopWireRecent[]>;
   "splitpage:recents-remove": DesktopChannelCall<[string], DesktopWireRecent[]>;
   "splitpage:recents-clear": DesktopChannelCall<[], DesktopWireRecent[]>;
@@ -384,7 +385,7 @@ export interface DesktopIpcContract {
   "splitpage:blob-put": DesktopChannelCall<[string, string | ArrayBuffer | Uint8Array], { ok: true; stored: boolean } | DesktopWireFailure>;
   "splitpage:blob-get": DesktopChannelCall<[string], { bytes: Uint8Array; mime: string } | null>;
   "splitpage:blob-missing": DesktopChannelCall<[readonly string[]], string[]>;
-  "splitpage:print-to-pdf": DesktopChannelCall<[string], Uint8Array>;
+  "splitpage:print-to-pdf": DesktopChannelCall<[string], { bytes: Uint8Array; unavailablePictures: number }>;
   "splitpage:open-file-started": DesktopChannelCall<[number], void>;
   "splitpage:open-file": DesktopChannelCall<[DesktopWireFile, number], void>;
   "splitpage:open-file-failed": DesktopChannelCall<[{ name: string; requestId: number }], void>;

@@ -117,6 +117,7 @@ const CALLS: Partial<Record<DesktopMember, Call>> = {
   writeFile: { args: ["f1", new Uint8Array([1])], direction: "invoke", channel: "splitpage:write-file" },
   statFile: { args: ["f1"], direction: "invoke", channel: "splitpage:stat-file" },
   sameFile: { args: ["f1", "f2"], direction: "invoke", channel: "splitpage:same-file" },
+  releaseSavePick: { args: ["f1"], direction: "send", channel: "splitpage:release-save-pick" },
   routeOpen: { args: [{ kind: "file", fileId: "f1" }], direction: "invoke", channel: "splitpage:route-open" },
   listRecents: { args: [], direction: "invoke", channel: "splitpage:recents-list" },
   removeRecent: { args: ["f1"], direction: "invoke", channel: "splitpage:recents-remove" },
@@ -278,12 +279,13 @@ test("readFile, takeDraft, blobGet, videoThumbnail and printToPdf hand back byte
     "splitpage:draft-take": { file: { id: "f1", name: "a", bytes: [3] } },
     "splitpage:blob-get": { bytes: [4] },
     "splitpage:video-thumbnail": { ok: true, bytes: [5] },
-    "splitpage:print-to-pdf": [37, 80, 68, 70]
+    "splitpage:print-to-pdf": { bytes: [37, 80, 68, 70], unavailablePictures: 1 }
   });
   const port = bridge as unknown as DesktopPort;
   const pdf = await port.printToPdf("<!doctype html>");
-  assert.ok(pdf instanceof Uint8Array);
-  assert.deepEqual([...pdf], [37, 80, 68, 70]);
+  assert.ok(pdf.bytes instanceof Uint8Array);
+  assert.deepEqual([...pdf.bytes], [37, 80, 68, 70]);
+  assert.equal(pdf.unavailablePictures, 1);
   assert.ok((await port.readFile("f1")).bytes instanceof Uint8Array);
   assert.ok((await port.takeDraft())?.file?.bytes instanceof Uint8Array);
   assert.ok((await port.blobGet("sha"))?.bytes instanceof Uint8Array);

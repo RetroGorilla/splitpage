@@ -12,6 +12,7 @@ import { mountShareDialog } from "../../features/collaboration/mount.ts";
 import { scriptCellOf } from "../richtext.ts";
 import { migrateRows } from "../document-ports.ts";
 import { documentReader } from "./ports/document.ts";
+import { notices } from "./ports/effects.ts";
 import { fileDelivery } from "./ports/files.ts";
 import { localFileMenuControls } from "./local-files.ts";
 import { openDesktopJoin } from "./collaboration-join.ts";
@@ -70,7 +71,9 @@ function openLeave() {
       if (!stillOwns(context)) return false;
       const files = localFileMenuControls();
       const file = await files.buildFileData("splitpage", files.exportBaseName());
-      return fileDelivery.deliver(file.filename, file.data, { savedMsg: "Saved a separate copy" });
+      const saved = await fileDelivery.deliver(file.filename, file.data, { savedMsg: "Saved a separate copy" });
+      if (saved) file.warnings.forEach(warning => { notices.show(warning, "warn"); });
+      return saved;
     },
     async leave() {
       if (!stillOwns(context)) return false;

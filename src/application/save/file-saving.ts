@@ -315,6 +315,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       written = { kind: "failed", error: err };
     }
   } finally {
+    if (picked) ports?.files.release(picked.handle);
     if (refusedThere && !wrote && picked) {
       void mountedPorts().copies.keep(Object.assign(cloneState(beforeNaming), { docId: docIdAtSave }), picked.handle.name, refusedThere);
     }

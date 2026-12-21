@@ -9,7 +9,8 @@ export function desktopPdfPrinter(desktop: () => Pick<DesktopPort, "printToPdf">
     print: async (html, doc) => {
       const port = desktop();
       if (!port) throw new Error("The desktop is unavailable");
-      return pinPdfDay(await port.printToPdf(html), exportDay(doc));
+      const printed = await port.printToPdf(html);
+      return { bytes: pinPdfDay(printed.bytes, exportDay(doc)), unavailablePictures: printed.unavailablePictures };
     }
   };
 }

@@ -27,7 +27,6 @@ function harness(label: string) {
   const formats = createExportRegistry();
   const builds: unknown[] = [];
   const deliveries: unknown[] = [];
-  const warnings: unknown[] = [];
   const zips: unknown[] = [];
   formats.defineCard({ id: "script", name: "Script", ext: "txt", icon: "", purpose: "", group: "whole", toggle: { id: "directions", label: "Directions", on: () => true, set: () => {} } });
   formats.register({ id: "txt", action: "export-txt", name: "Text", menuLabel: "Text", card: "script", fileName: (base) => label + ":" + base + ".txt", build: async (request) => { builds.push(request); return { data: label, diagnostics: { imagesLeftOut: 1 } }; } });
@@ -37,7 +36,7 @@ function harness(label: string) {
     document: fakeDocument(doc).document, preferences: { clock: () => "24h" }, place,
     exports: { captureExportDocument: () => captured, loadExportAssets: async () => assets }, formats,
     assets: { request: () => ({ shas: [] }) }, standaloneHtml: () => "",
-    imagesLeftOut: (...args) => { warnings.push(args); }, brollView: { printView: () => ({ filter: "all", group: "scene" }) },
+    brollView: { printView: () => ({ filter: "all", group: "scene" }) },
     notices: { ...notices.notices, busy: { withBar: async (_label, work) => work() } },
     delivery: { deliver: async (...args) => { deliveries.push(args); return true; } },
     scriptFiles: { export: async (...args) => { zips.push(args); return true; } },
@@ -45,7 +44,7 @@ function harness(label: string) {
     merge: { offer: async () => {}, reset: () => {} },
     exportControls: { isExportAction: () => false, rememberExport: () => {} }, actions: createActionRegistry()
   };
-  return { ports, place, formats, builds, deliveries, warnings, notices, zips };
+  return { ports, place, formats, builds, deliveries, notices, zips };
 }
 
 test("retired controls and repeated disposal cannot affect a replacement menu", () => {
@@ -95,8 +94,6 @@ for (const stage of ["assets", "build", "failed assets"]) {
       await pending;
       assert.deepEqual(old.deliveries, []);
       assert.deepEqual(fresh.deliveries, []);
-      assert.deepEqual(old.warnings, []);
-      assert.deepEqual(fresh.warnings, []);
       assert.deepEqual(old.notices.shown, []);
       assert.deepEqual(fresh.notices.shown, []);
       if (stage !== "build") assert.deepEqual(old.builds, []);
@@ -105,18 +102,49 @@ for (const stage of ["assets", "build", "failed assets"]) {
 }
 
 for (const [count, expected] of [[3, ["3 characters can't be shown in PDF"]], [1, ["1 character can't be shown in PDF"]], [0, []], [null, []]] as const) {
-  test("a build reporting " + String(count) + " characters not shown gives the matching notice", async () => {
+  test("a build reporting " + String(count) + " characters not shown warns once the export is saved, not while it is built", async () => {
     const h = harness("live");
     const formats = createExportRegistry();
     const diagnostics = count === null ? { imagesLeftOut: 0 } : { imagesLeftOut: 0, unshownCharacters: count };
     formats.register({ id: "txt", fileName: (base) => base + ".txt", build: async () => ({ data: "x", diagnostics }) });
     const mounted: LocalFileMenuControls = startLocalFileMenu({ ...h.ports, formats });
     try {
-      await mounted.buildFileData("txt", "script");
-      assert.deepEqual(h.notices.shown.map((n) => n.message), expected);
-      assert.deepEqual(h.warnings, [[0, "script.txt"]]);
+      assert.deepEqual((await mounted.buildFileData("txt", "script")).warnings, expected);
+      assert.equal(h.notices.shown.length, 0);
+      await mounted.exportAs("txt");
+      assert.deepEqual(h.notices.shown.map((n) => [n.message, n.kind]), expected.map((message) => [message, "warn"]));
     } finally { mounted.dispose(); }
   });
+}
+
+for (const route of ["file", "files zip"]) {
+  for (const outcome of ["saved", "cancelled or failed", "saved after the menu was retired"]) {
+    test("a " + route + " export with left-out content, " + outcome + ", warns only for a saved file and never before", async () => {
+      const h = harness("live");
+      const formats = createExportRegistry();
+      const withFiles = route === "files zip" ? { scriptName: "script.splitpage" } : undefined;
+      formats.register({ id: "txt", fileName: (base) => base + ".txt",
+        build: async () => ({ data: "x", diagnostics: { imagesLeftOut: 2, unshownCharacters: 1 }, ...(withFiles && { withFiles }) }) });
+      const entered = deferred<undefined>();
+      const answer = deferred<boolean>();
+      const save = async () => { entered.resolve(undefined); return answer.promise; };
+      const unexpected = async (): Promise<boolean> => { throw new Error("the other save route was used"); };
+      const mounted: LocalFileMenuControls = startLocalFileMenu({ ...h.ports, formats,
+        delivery: { deliver: withFiles ? unexpected : save }, scriptFiles: { export: withFiles ? save : unexpected } });
+      try {
+        const exporting = mounted.exportAs("txt");
+        await Promise.race([entered.promise, exporting]);
+        assert.equal(h.notices.shown.length, 0, "nothing is shown while the save dialog is open");
+        if (outcome === "saved after the menu was retired") mounted.dispose();
+        answer.resolve(outcome !== "cancelled or failed");
+        await exporting;
+        assert.deepEqual(h.notices.shown.map((n) => [n.message, n.kind]), outcome === "cancelled or failed" ? [] : [
+          ["2 images could not be included in live.txt — the pictures were not available on this computer.", "warn"],
+          ["1 character can't be shown in PDF", "warn"]
+        ]);
+      } finally { mounted.dispose(); }
+    });
+  }
 }
 
 test("a retired conflict probe cannot reveal the replacement modal", async () => {

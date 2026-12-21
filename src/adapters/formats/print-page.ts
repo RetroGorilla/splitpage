@@ -55,6 +55,9 @@ th, td { vertical-align: top; padding: 8pt 5pt; border-bottom: 0.5pt solid #${c.
 img { display: block; max-width: 100%; max-height: 6in; width: auto; height: auto; object-fit: contain; break-inside: avoid; margin: 0 0 6pt; }
 a { color: #${c.visual}; text-decoration: underline; }
 .print-meta, .image-unavailable { color: #${c.faint}; }
+.picture-unavailable { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 16 / 9; max-height: 6in; margin: 0 0 6pt;
+  border: 0.75pt dashed #${c.faint}; color: #${c.faint}; font-size: 8pt; break-inside: avoid; }
+.comment .picture-unavailable { width: 60%; max-height: 3.6in; }
 .print-text { white-space: pre-wrap; }
 .scene-number { font-size: 12pt; }
 .script-table + .script-table { margin-top: 8pt; }
@@ -108,6 +111,6 @@ a { color: #${c.visual}; text-decoration: underline; }
 @media print { section:has(.shot-list) { page: shot-list; } }
 @media screen { body { padding: 24px; } }
 @media print { html { print-color-adjust: exact; -webkit-print-color-adjust: exact; } main { max-width: none; } }
-</style></head><body><main>${sections.map((section) =>
+</style><template id="picture-unavailable"><span class="picture-unavailable">Picture unavailable</span></template></head><body><main>${sections.map((section) =>
     `<section id="${escapeHtml(section.id)}" aria-label="${escapeHtml(section.title)}">${section.html}</section>`).join("")}</main></body></html>`;
 }

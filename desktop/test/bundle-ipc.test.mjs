@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { createShellIpc } = require(path.join(here, "..", "ipc-shell.ts"));
 const { createFileIpc } = require(path.join(here, "..", "ipc-files.ts"));
+const { createSavePicks } = require(path.join(here, "..", "save-picks.ts"));
 const { createRecents } = require(path.join(here, "..", "recents.ts"));
 const { createFileRegistry, pathKey } = require(path.join(here, "..", "file-service.ts"));
 const { createBundleCopier } = require(path.join(here, "..", "bundle-copy.ts"));
@@ -136,7 +137,7 @@ function harness({ source = null, grants = [], testMode = false, holdCopy = null
     fileIds, recents, pathToTabId: new Map(), tabs,
     tabOf, dialogParentFor: () => undefined,
     consumeTestDialogAnswer: () => answers.shift(),
-    testDialogsSeen: () => 0, testMode: false, bundleJobs
+    testDialogsSeen: () => 0, testMode: false, bundleJobs, savePicks: createSavePicks()
   });
   const register = {
     ipcHandle: (name, fn) => { handlers.set(name, fn); },

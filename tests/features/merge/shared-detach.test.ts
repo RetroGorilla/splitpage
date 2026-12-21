@@ -51,7 +51,7 @@ test("a merge offer whose session becomes shared while the file is parsed reads 
     notices: notices.notices, document: { current: () => { calls.push(["current"]); return doc; } }, session: { mergeBase: unused("base") },
     place: { fileHome: unused("home") }, homes: { amendHome: unused("amend home") }, conflicts: { close: unused("close") },
     pictures: { imgHtml: unused("image") }, text: { htmlToPlainText: unused("text") }, entry: { migrate: unused("migrate") },
-    files: { parse: (file, options) => { calls.push(["parse", file, options]); return parsed; } },
+    files: { parse: (file, options) => { calls.push(["parse", file, options]); return parsed; }, read: unused("read") },
     recovery: { applyStashedWork: unused("apply") }, textMergeContext: unused("context"), merge: { preview: unused("merge") }
   };
   const owner = startLocalMerge(ports);
@@ -79,7 +79,7 @@ for (const action of ["offer", "open", "confirm", "cancel"] as const) {
       capability: SHARED, entryCapability: SHARED, notices: notices.notices, document: { current: unused("current") }, session: { mergeBase: unused("base") },
       place: { fileHome: unused("home") }, homes: { amendHome: unused("amend home") }, conflicts: { close: unused("close") },
       pictures: { imgHtml: unused("image") }, text: { htmlToPlainText: unused("text") }, entry: { migrate: unused("migrate") },
-      files: { parse: unused("parse") }, recovery: { applyStashedWork: unused("apply") }, textMergeContext: unused("context"),
+      files: { parse: unused("parse"), read: unused("read") }, recovery: { applyStashedWork: unused("apply") }, textMergeContext: unused("context"),
       merge: { preview: unused("merge") }
     };
     const owner = startLocalMerge(ports);
@@ -111,7 +111,7 @@ for (const [mode, action] of [["shared", "confirm"], ["shared", "cancel"], ["sta
       conflicts: { close: () => { calls.push(["close"]); } },
       pictures: { imgHtml: () => "" }, text: { htmlToPlainText: html => String(html ?? "") },
       entry: { migrate: raw => { calls.push(["migrate"]); return migrateRows(raw, fakeMigration().ports); } },
-      files: { parse: async () => ({ state: migrateRows({ docId: "d11111111111111111111111111111111", title: "Mine", rows: [] }, fakeMigration().ports) }) },
+      files: { parse: async () => ({ state: migrateRows({ docId: "d11111111111111111111111111111111", title: "Mine", rows: [] }, fakeMigration().ports) }), read: recorder(calls)("read") },
       recovery: { applyStashedWork: (disk) => { calls.push(["apply"]); return { state: disk, report: null, snapshot: null }; } },
       textMergeContext: (base, mine, theirs) => textMergeContext(html => (html ? [{ text: html, marks: {} }] : []), base as TagSide | null, mine as TagSide, theirs as TagSide),
       merge: { preview: ({ base, mine, theirs }) => {

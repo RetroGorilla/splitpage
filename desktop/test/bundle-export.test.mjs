@@ -13,6 +13,7 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { createShellIpc } = require(path.join(here, "..", "ipc-shell.ts"));
 const { createFileIpc } = require(path.join(here, "..", "ipc-files.ts"));
+const { createSavePicks } = require(path.join(here, "..", "save-picks.ts"));
 const { createRecents } = require(path.join(here, "..", "recents.ts"));
 const { createFileRegistry, pathKey } = require(path.join(here, "..", "file-service.ts"));
 const { createBundleCopier } = require(path.join(here, "..", "bundle-copy.ts"));
@@ -106,7 +107,7 @@ function harness({ source, copierOptions = {}, exporterOptions = {}, onSend, res
   const { registerFileIpc } = createFileIpc({
     dialog: dialog || { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) },
     documentsPath: () => os.tmpdir(), fileIds, recents, pathToTabId: new Map(), tabs, tabOf, dialogParentFor: () => undefined,
-    consumeTestDialogAnswer: () => answers.shift(), testDialogsSeen: () => 0, testMode: false, bundleJobs
+    consumeTestDialogAnswer: () => answers.shift(), testDialogsSeen: () => 0, testMode: false, bundleJobs, savePicks: createSavePicks()
   });
   const register = { ipcHandle: (name, fn) => { handlers.set(name, fn); }, ipcOn: (name, fn) => { listeners.set(name, fn); }, ipcOnSync: () => {} };
   registerShellIpc(register);

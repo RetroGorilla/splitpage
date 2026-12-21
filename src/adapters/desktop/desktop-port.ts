@@ -22,7 +22,7 @@ type DesktopDraftFields<T> = T extends object ? {
 } : T;
 export type DesktopTakenDraft = DesktopDraftFields<NonNullable<DesktopIpcResult<"splitpage:draft-take">>>;
 export type DesktopThumbnailResult = DesktopByteFields<DesktopIpcResult<"splitpage:video-thumbnail">>;
-export type DesktopPdfBytes = DesktopByteFields<{ bytes: DesktopIpcResult<"splitpage:print-to-pdf"> }>["bytes"];
+export type DesktopPrintedPdf = DesktopByteFields<DesktopIpcResult<"splitpage:print-to-pdf">>;
 export type DesktopVideoGrant = Extract<DesktopIpcResult<"splitpage:video-file-grant">, string> | null;
 export type DesktopBundleProgress = Pick<DesktopIpcArgs<"splitpage:bundle-progress">[0], "done" | "total">;
 
@@ -50,6 +50,7 @@ export interface DesktopPort extends HistoryDesktopPort {
   readonly writeFile: (id: DesktopIpcArgs<"splitpage:write-file">[0], bytes: Uint8Array) => Promise<DesktopIpcResult<"splitpage:write-file">>;
   readonly statFile: DesktopCall<"splitpage:stat-file">;
   readonly sameFile: DesktopCall<"splitpage:same-file">;
+  readonly releaseSavePick: (id: DesktopIpcArgs<"splitpage:release-save-pick">[0]) => void;
   readonly routeOpen: DesktopCall<"splitpage:route-open">;
   readonly listRecents: DesktopCall<"splitpage:recents-list">;
   readonly removeRecent: DesktopCall<"splitpage:recents-remove">;
@@ -74,7 +75,7 @@ export interface DesktopPort extends HistoryDesktopPort {
   readonly blobPut: DesktopCall<"splitpage:blob-put">;
   readonly blobGet: (sha: string) => Promise<DesktopBlob | null>;
   readonly blobMissing: DesktopCall<"splitpage:blob-missing">;
-  readonly printToPdf: (html: DesktopIpcArgs<"splitpage:print-to-pdf">[0]) => Promise<DesktopPdfBytes>;
+  readonly printToPdf: (html: DesktopIpcArgs<"splitpage:print-to-pdf">[0]) => Promise<DesktopPrintedPdf>;
 
   readonly getSessionInfo: DesktopCall<"splitpage:get-session-info">;
   readonly openExternal: (...args: DesktopIpcArgs<"splitpage:open-external">) => void;
@@ -126,7 +127,7 @@ export type DesktopMember = keyof DesktopPort;
 export const DESKTOP_PORT_MEMBERS = [
   "isDesktop", "platform", "appVersion", "tabId", "windowId", "launchIntent",
   "hadPriorSession", "firstTabOfLaunch", "hasDraftToRestore",
-  "openFileDialog", "saveFileDialog", "readFile", "writeFile", "statFile", "sameFile", "routeOpen",
+  "openFileDialog", "saveFileDialog", "readFile", "writeFile", "statFile", "sameFile", "releaseSavePick", "routeOpen",
   "listRecents", "removeRecent", "clearRecents",
   "onRestoreNotice", "onReassignDocId", "onOpenFileStarted", "onOpenFile", "onOpenFileFailed", "onMenuCommand", "setDocumentState",
   "writeDraft", "discardDraft", "takeDraft", "draftRestoreDone", "onDraftFlush",

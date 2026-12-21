@@ -39,8 +39,11 @@ wait P.pages.length === 7
 expect P.pages[6].html.includes('gaffer') && !P.pages[6].html.includes('Replacement words') && P.pages[6].closed
 expect JSON.stringify(F.state()) === __replacement && __downloads.length === 0
 eval (function(){P.state.holdFonts=false;P.state.failImages=true;var c=document.createElement('canvas');c.width=20;c.height=10;F.fixture(doc=>{doc.rows[0].visualImage=c.toDataURL('image/png');});document.querySelector('[data-file-action="export-pdf"]').click();return true;})()
-wait document.getElementById('toast-host').textContent.includes('Could not prepare the print page')
-expect P.pages.length === 7 && P.pending[P.pending.length-1].closed && __downloads.length === 0
+wait P.pages.length === 8
+expect P.pages[7].images.length === 0 && P.pages[7].placeholders.length === 1 && P.pages[7].placeholders[0] === 'Picture unavailable'
+expect P.pages[7].closed && __downloads.length === 0
+wait document.getElementById('toast-host').textContent.includes('1 picture could not be loaded')
+expect !document.getElementById('toast-host').textContent.includes('Could not prepare the print page')
 eval (function(){P.restore();return true;})()
 expect P.pending.every(function(p){return p.closed;})
 eval (function(){window.__realOpen=window.open;window.open=function(){var popup=__realOpen.apply(window,arguments);window.__actualPopup=popup;if(popup){popup.print=function(){window.__actualPrint={title:popup.document.title,html:popup.document.documentElement.outerHTML,images:Array.from(popup.document.images,function(i){return i.complete&&i.naturalWidth>0;})};popup.dispatchEvent(new popup.Event('afterprint'));};}return popup;};document.querySelector('[data-file-action="export-pdf"]').click();return true;})()
@@ -50,5 +53,11 @@ expect __actualPrint.images.length === 1 && __actualPrint.images.every(Boolean)
 expect __actualPopup.opener === null
 wait __actualPopup.closed
 expect __downloads.length === 0 && JSON.stringify(F.state()).includes('Replacement words')
+eval (function(){window.__actualPrint=null;document.getElementById('toast-host').textContent='';F.fixture(doc=>{doc.rows[0].visualImage='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAeCAIAAADlxgqWq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urqw==';});document.querySelector('[data-file-action="export-pdf"]').click();return true;})()
+wait !!window.__actualPrint
+expect __actualPrint.images.length === 0 && __actualPrint.html.split('<main>')[1].split('class="picture-unavailable">Picture unavailable<').length === 2
+wait document.getElementById('toast-host').textContent.includes('1 picture could not be loaded')
+expect document.getElementById('toast-host').textContent.includes('Print request sent to your browser.') && !document.getElementById('toast-host').textContent.includes('Could not prepare')
+wait __actualPopup.closed
 eval (function(){window.open=__realOpen;return true;})()
 quit

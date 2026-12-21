@@ -1039,6 +1039,8 @@ async function desktopPickedDuring({ stage, existing, during, failStats = [] }) 
     stats++;
     return failStats.includes(stats) ? Promise.reject(Object.assign(new Error("EIO: i/o error, stat"), { code: "EIO" })) : stat.call(this, id);
   };
+  const released = [];
+  fake.releaseSavePick = (id) => { released.push(id); };
   const held = createHeldDesktop(fake);
   window.__desktopTest.setBackend(held.desktop);
   setHome("none");
@@ -1062,7 +1064,7 @@ async function desktopPickedDuring({ stage, existing, during, failStats = [] }) 
   }
   const outcome = await saving;
   await turns(40);
-  return { outcome, fake, pickedId };
+  return { outcome, fake, pickedId, released };
 }
 
 async function openAgainOnDesktop(fake, id) {
@@ -1135,6 +1137,68 @@ test("desktop: a displaced first Save leaves alone a file someone else created a
   assert.deepEqual(outcome, { kind: "cancelled" });
   assert.equal(reopenedText(fake, pickedId), "Someone else's file.");
   await assertKeptNotSaved("that file changed after it was chosen");
+}));
+
+for (const [ending, expected, during] of [
+  ["lands after another script opened", { kind: "obsolete", here: false }, async () => { assert.equal(startNewScript(), true, "setup: a new script replaced the document"); }],
+  ["is refused because its file is open now", { kind: "cancelled" }, (fake, id) => openAgainOnDesktop(fake, id())]
+]) {
+  test("desktop: a displaced first Save that " + ending + " lets main forget its pick once", { timeout: 6000 }, beat(async () => {
+    const { outcome, pickedId, released } = await desktopPickedDuring({ stage: "assets", existing: true, during });
+    assert.deepEqual(outcome, expected);
+    assert.deepEqual(released, [pickedId]);
+  }));
+}
+
+test("desktop: a displaced first Save refused because its file changed lets main forget its pick once", { timeout: 6000 }, beat(async () => {
+  const { outcome, pickedId, released } = await desktopPickedDuring({ stage: "assets", existing: true, failStats: [2, 3], during: async () => {
+    assert.equal(startNewScript(), true, "setup: a new script replaced the document");
+  } });
+  assert.deepEqual(outcome, { kind: "cancelled" });
+  assert.deepEqual(released, [pickedId]);
+}));
+
+function desktopFirstSave(writeFile) {
+  const fake = window.__desktopTest.makeFakeBackend({ history: true });
+  const released = [];
+  fake.releaseSavePick = (id) => {
+    const home = homeModule.currentHome();
+    released.push({ id, home: home.kind === "file" ? home.handle._desktopId : null });
+  };
+  if (writeFile) fake.writeFile = writeFile;
+  window.__desktopTest.setBackend(fake);
+  setHome("none");
+  useDocument(script("Untitled", { docId: ID("7") }));
+  edit("Typed before the first Save.");
+  document.getElementById("toast-host").textContent = "";
+  return { fake, released };
+}
+
+test("desktop: a first Save lets main forget its pick only after the picked file became the script's home", { timeout: 6000 }, beat(async () => {
+  const { released } = desktopFirstSave();
+  assert.deepEqual(await requestSave({ kind: "save" }), { kind: "saved", acknowledged: true });
+  const id = homeModule.currentHome().handle._desktopId;
+  assert.deepEqual(released, [{ id, home: id }]);
+}));
+
+test("desktop: a first Save whose write fails lets main forget its pick and leaves the script unsaved", { timeout: 6000 }, beat(async () => {
+  const { released } = desktopFirstSave(async () => { throw new Error("disk full"); });
+  const outcome = await requestSave({ kind: "save" });
+  assert.equal(outcome.kind, "failed");
+  assert.equal(released.length, 1);
+  assert.equal(released[0].home, null, "the script still has no file");
+  assert.equal(unsavedChanges(), true);
+}));
+
+test("desktop: a pick main refuses leaves the script unsaved and open with its text, as a cancelled picker does", { timeout: 6000 }, beat(async () => {
+  const { fake, released } = desktopFirstSave();
+  fake._cancelNextSave = true;
+  assert.deepEqual(await requestSave({ kind: "save" }), { kind: "cancelled" });
+  assert.equal(homeModule.currentHome().kind, "none", "the script still has no file");
+  assert.equal(unsavedChanges(), true, "and is still unsaved");
+  assert.equal(currentDocument().rows[0].audioText, "Typed before the first Save.", "with its text");
+  assert.deepEqual(released, [], "main kept nothing, so nothing is released");
+  assert.deepEqual(await requestSave({ kind: "save" }), { kind: "saved", acknowledged: true }, "and another file can be picked");
 }));
 
 async function rollbackThenReopen(failure, reopen) {
