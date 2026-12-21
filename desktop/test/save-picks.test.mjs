@@ -93,3 +93,69 @@ test("two tabs picking one file at the same moment: exactly one keeps it", async
   const answers = await Promise.all([pick("A", file), pick("B", file)]);
   assert.equal(answers.filter(Boolean).length, 1, JSON.stringify(answers));
 });
+
+test("a pick released while another tab's pick of the same file is still being checked refuses that other pick", async t => {
+  const { root, picks, pick } = world(t);
+  const file = path.join(root, "Script.md");
+  const id = await pick("A", file);
+  const checking = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const held = t.mock.method(fs.promises, "realpath", async p => { checking.resolve(); await resume.promise; return p; });
+  const second = pick("B", file);
+  await checking.promise;
+  picks.release("A", id);
+  resume.resolve();
+  assert.equal(await second, null, "the first save landed after the second dialog answered");
+  held.mock.restore();
+  assert.ok(await pick("B", file), "and the refused pick holds nothing");
+});
+
+for (const [settles, write, outcome] of [
+  ["succeeds", async () => "written", { value: "written" }],
+  ["fails", async () => { throw new Error("disk full"); }, { error: "disk full" }],
+  ["throws at once", () => { throw new Error("bad data"); }, { error: "bad data" }]
+]) {
+  test("a pick whose tab goes during its write stays held until that write " + settles + ", then is let go", async t => {
+    const { root, picks, pick } = world(t);
+    const file = path.join(root, "Script.md");
+    const id = await pick("A", file);
+    const gate = Promise.withResolvers();
+    const writing = picks.whileWriting(id, async () => { await gate.promise; return write(); })
+      .then(value => ({ value }), error => ({ error: error.message }));
+    picks.forgetTab("A");
+    assert.equal(await pick("B", file), null, "the write is still running");
+    assert.equal(await pick("A", file), null, "a reloaded page in the same tab is another script");
+    picks.release("A", id);
+    assert.equal(await pick("B", file), null, "and its word does not free the file");
+    gate.resolve();
+    assert.deepEqual(await writing, outcome, "the write's own answer is passed on");
+    assert.ok(await pick("B", file), "the settled write frees the file");
+  });
+}
+
+test("a pick with two writes running is let go only when both have settled", async t => {
+  const { root, picks, pick } = world(t);
+  const file = path.join(root, "Script.md");
+  const id = await pick("A", file);
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  const writes = [picks.whileWriting(id, () => first.promise), picks.whileWriting(id, () => second.promise)];
+  picks.forgetTab("A");
+  first.resolve();
+  await writes[0];
+  assert.equal(await pick("B", file), null);
+  second.resolve();
+  await writes[1];
+  assert.ok(await pick("B", file));
+});
+
+test("a settled write keeps the pick of a tab that is still there, and a file nobody holds is just written", async t => {
+  const { root, picks, pick } = world(t);
+  const file = path.join(root, "Script.md");
+  const id = await pick("A", file);
+  await picks.whileWriting(id, async () => {});
+  assert.equal(await pick("B", file), null, "the tab has not said its save settled");
+  picks.release("A", id);
+  assert.equal(await picks.whileWriting(id, async () => "in place"), "in place");
+  assert.ok(await pick("B", file));
+});

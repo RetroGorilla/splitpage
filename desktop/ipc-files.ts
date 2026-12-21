@@ -106,7 +106,8 @@ function createFileIpc({
       if (!chosen) return null;
       const me = tabOf(event);
       const id = await savePicks.claim(asker, String(chosen), opts.script === true, () => fileIds.register(chosen));
-      // why: a tab publishes its new home before it lets a pick go, so checking open files last leaves no gap between them
+      // why: a save still current opens its file before it lets the pick go, so checking open files last leaves no gap;
+      // a displaced save opens nothing, and claim refuses its file
       const holderId = pathToTabId.get(pathKey(path.resolve(chosen)));
       const holder = holderId ? tabs.get(holderId) : null;
       if ((typeof chosen === "string" && reservedCopyPath?.(chosen)) || (holder && (!me || holder.id !== me.id))) {
@@ -142,27 +143,29 @@ function createFileIpc({
       return await read(id, absPath);
     });
 
-    ipcHandle("splitpage:write-file", async (event, id, data) => {
-      const absPath = fileIds.pathOf(id);
-      if (!absPath) throw new Error("ENOENT: unknown file id");
-      const buffer = toBuffer(data);
-      const prepared = await bundleJobs.prepareWrite(id, () => buffer.toString("utf8"), event.sender);
-      if (prepared.refused) return { size: 0, bundleRefused: prepared.refused };
-      let written;
-      try {
-        const checkPath = typeof absPath === "string" && reservedCopyPath ? () => {
-          if (reservedCopyPath(absPath)) throw new Error("This file is kept by a shared script.");
-        } : undefined;
-        checkPath?.();
-        written = await writeFileEntry(absPath, buffer, undefined, checkPath);
-      } catch (e) {
-        prepared.landed(false);
-        throw e;
-      }
-      prepared.landed(true);
-      if (reservedCopyPath) fileIds.rememberBytes(id, buffer);
-      if (pendingScriptSaves.delete(id)) await recents.noteSaved(absPath);
-      return written;
+    ipcHandle("splitpage:write-file", (event, id, data) => {
+      return savePicks.whileWriting(id, async () => {
+        const absPath = fileIds.pathOf(id);
+        if (!absPath) throw new Error("ENOENT: unknown file id");
+        const buffer = toBuffer(data);
+        const prepared = await bundleJobs.prepareWrite(id, () => buffer.toString("utf8"), event.sender);
+        if (prepared.refused) return { size: 0, bundleRefused: prepared.refused };
+        let written;
+        try {
+          const checkPath = typeof absPath === "string" && reservedCopyPath ? () => {
+            if (reservedCopyPath(absPath)) throw new Error("This file is kept by a shared script.");
+          } : undefined;
+          checkPath?.();
+          written = await writeFileEntry(absPath, buffer, undefined, checkPath);
+        } catch (e) {
+          prepared.landed(false);
+          throw e;
+        }
+        prepared.landed(true);
+        if (reservedCopyPath) fileIds.rememberBytes(id, buffer);
+        if (pendingScriptSaves.delete(id)) await recents.noteSaved(absPath);
+        return written;
+      });
     });
 
     ipcHandle("splitpage:bundle-save-plan", async (event, id, names) => {

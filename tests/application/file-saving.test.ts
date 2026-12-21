@@ -258,6 +258,27 @@ test("cancelled, failed and obsolete first saves never apply file naming to the 
   }
 });
 
+test("a displaced first save lets its picked file go before it keeps the text, so a failing snapshot cannot leave the file held", async () => {
+  const handle = fileHandle("picked.md");
+  const h = harness({ pick: { kind: "handle", handle, picked: true } });
+  const { value } = job("save");
+  let replaced = false;
+  Object.assign(h.ports.saves, { unsaved: () => true });
+  Object.assign(h.ports.files, {
+    pick: () => {
+      replaced = true;
+      h.state.home = { ...FILE_HOME, handle } as Home;
+      return Promise.resolve({ kind: "handle", handle, picked: true });
+    },
+    release: (picked: FileSaveHandle) => { h.log.push("release:" + picked.name); }
+  });
+  Object.assign(h.ports.snapshots, { keep: () => { h.log.push("keep"); throw new Error("no room for a snapshot"); } });
+  try {
+    await assert.rejects(h.mounted.destination().write({ ...value, sameDocument: () => !replaced }), /no room for a snapshot/);
+    assert.deepEqual(h.log.filter(entry => entry === "keep" || entry.startsWith("release:")), ["release:picked.md", "keep"]);
+  } finally { h.mounted.dispose(); }
+});
+
 test("a save to the open file checks the disk, writes, then confirms the document in order", async () => {
   const h = harness({ home: FILE_HOME, writtenOut: true });
   const result = await write(h, "save");

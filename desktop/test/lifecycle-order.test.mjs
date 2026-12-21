@@ -1273,6 +1273,25 @@ for (const [ending, end] of pickEndings) {
   });
 }
 
+for (const [ending, end] of pickEndings) {
+  test(`a picked file main is still writing when ${ending} stays held until the write settles`, async (w) => {
+    const rec = w.window();
+    const holder = w.tab(rec, "T1");
+    const other = w.tab(w.window(), "T2");
+    const file = path.join(w.userData, "Picked.md");
+    const picks = w.main.savePicks;
+    const pick = (tab, id) => picks.claim(picks.ticket(tab.id), file, true, () => id);
+    assert.equal(await pick(holder, "held"), "held");
+    const gate = Promise.withResolvers();
+    const writing = picks.whileWriting("held", () => gate.promise);
+    await end(holder, rec, w);
+    assert.equal(await pick(other, "refused"), null);
+    gate.resolve();
+    await writing;
+    assert.equal(await pick(other, "free"), "free");
+  });
+}
+
 test("a pick answered after its page navigated away is not kept for the tab", async (w) => {
   const holder = w.tab(w.window(), "T1");
   const other = w.tab(w.window(), "T2");

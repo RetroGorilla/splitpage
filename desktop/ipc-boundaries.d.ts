@@ -70,7 +70,7 @@ export interface DesktopFileIpcDependencies extends Pick<DesktopMainCommon, "tab
   consumeTestDialogAnswer: () => unknown;
   testDialogsSeen: () => number;
   bundleJobs: Pick<ReturnType<typeof createBundleJobs>, "noteSaveTarget" | "prepareWrite" | "planSave" | "chooseSave" | "exportPlanToken" | "noteExportTarget" | "planExport" | "startExport">;
-  savePicks: Pick<ReturnType<typeof createSavePicks>, "ticket" | "claim" | "release">;
+  savePicks: Pick<ReturnType<typeof createSavePicks>, "ticket" | "claim" | "whileWriting" | "release">;
 }
 
 export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, "tabOf" | "tabs" | "fileIds" | "recents" | "windowsById" | "testMode" | "draftStore" | "draftsPreviousSession"> {
