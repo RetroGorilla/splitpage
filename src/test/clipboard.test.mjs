@@ -326,6 +326,17 @@ for (const [source, html, expected] of WORD_COMMENT_PASTES) {
   });
 }
 
+test("a Word clipboard that holds only review comments pastes nothing", { timeout: 5000 }, () => {
+  const html = '<html><body><!--StartFragment--><p class=MsoNormal><span class=MsoCommentReference>' +
+    '<span style="mso-special-character:comment">&nbsp;<a style="mso-comment-reference:AS_1">[AS1]</a></span></span></p>' +
+    '<div style="mso-element:comment-list"><div style="mso-element:comment"><p class=MsoCommentText>Reviewer note</p></div></div>' +
+    "<!--EndFragment--></body></html>";
+  const got = cellFromClipboard(html, "[AS1]Reviewer note https://youtu.be/dQw4w9WgXcQ");
+  assert.equal(projection(got.cell), "");
+  assert.deepEqual(got.attach, []);
+  assert.equal(projection(cellFromClipboard("<p class=MsoNormal></p>", "Plain words").cell), "Plain words");
+});
+
 test("a Word comment written in upper case with spaces is still left out", { timeout: 5000 }, () => {
   const html = '<p class=MsoNormal>Hello world</p><div style="MSO-ELEMENT: Comment-List"><div style="MSO-ELEMENT : COMMENT">' +
     "<p class=MsoCommentText>Reviewer note</p></div></div>";

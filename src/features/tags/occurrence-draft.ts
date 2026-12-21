@@ -38,11 +38,11 @@ export function editOccurrenceClipboard(ports: PlainTagPorts, cell: HTMLElement,
       return { cell: rest, sel: { from: sel.from, to: sel.from } };
     }
     const holder = ports.text.inertBody(data.getData("text/html"));
-    tidyClipboardHtml(holder);
+    const wordComments = tidyClipboardHtml(holder);
     layoutClipboardBlocks(holder);
     const endsInBlock = clipboardEndsInBlock(holder);
     const html = ports.text.fromHtml(holder.innerHTML, { hasComment: () => false });
-    const pasted = clipboardContent(ports.text.cleanPastedCell(html), endsInBlock, () => data.getData("text/plain"));
+    const pasted = clipboardContent(ports.text.cleanPastedCell(html), endsInBlock, () => wordComments ? "" : data.getData("text/plain"));
     if (!pasted.cell.length) return null;
     const result = insertCell(rest, sel.from, inheritOpenedTags(cell, sel, pasted.cell));
     return { cell: result.cell, sel: { from: result.end, to: result.end } };

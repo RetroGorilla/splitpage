@@ -169,13 +169,13 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       const holder = document.createElement("div");
       holder.innerHTML = data.getData("text/html");
       holder.querySelectorAll("img, .video-embed-card").forEach(element => element.remove());
-      tidyClipboardHtml(holder);
+      const wordComments = tidyClipboardHtml(holder);
       const lines = layoutClipboardBlocks(holder);
       const plain = () => data.getData("text/plain");
       const spaces = clipboardInlineSpaces(holder, plain);
       const endsInBlock = clipboardEndsInBlock(holder);
       const html = holder.innerHTML;
-      const content = clipboardContent(html ? ports.decode(html) : [], endsInBlock, plain, spaces);
+      const content = clipboardContent(html ? ports.decode(html) : [], endsInBlock, wordComments ? () => "" : plain, spaces);
       const pasted = { ...content, cell: autoLinkCell(content.cell) };
       if (!cellLength(pasted.cell)) return false;
       const old = ports.decode(ports.storedHtml(cell.innerHTML));

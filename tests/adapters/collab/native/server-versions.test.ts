@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readdirSync } from "node:fs";
-import { createServer, get, request as httpRequest } from "node:http";
+import { Agent, createServer, get, request as httpRequest } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
@@ -191,6 +191,68 @@ test("disabling the account after the first version chunk aborts the download an
   const other = await fetch(url, { headers: { Authorization: `Bearer ${proof}` }, signal: t.signal });
   assert.equal(other.status, 200);
   assert.equal((await other.arrayBuffer()).byteLength, bytes.byteLength);
+});
+
+test("revoking a reader after a version's last byte leaves the reused keep-alive connection working", async t => {
+  const bytes = Buffer.alloc(64 * 1024, 7);
+  const version = { compressed: zstdCompressSync(bytes), hash: createHash("sha256").update(bytes).digest() };
+  const watched = new Set<() => void>();
+  const handle = versionRequests({ list: () => [], read: () => version }, {
+    authenticate: () => ({ id: "fixture", role: "guest", level: "editor", kind: "invitation" }),
+    refusal: () => null,
+    watchTransfer: (_id, _action, abort) => {
+      watched.add(abort);
+      return () => { watched.delete(abort); };
+    }
+  }, new Set([ORIGIN]), { readLimit: 1, stopping: () => false });
+  let release!: () => void;
+  const released = new Promise<void>(resolve => { release = resolve; });
+  let secondArrived!: () => void;
+  const arrived = new Promise<void>(resolve => { secondArrived = resolve; });
+  const server = createServer((request, response) => {
+    if (request.url?.endsWith("/version")) {
+      const end = response.end.bind(response);
+      t.mock.method(response, "end", (...args: Parameters<typeof response.end>) => {
+        void released.then(() => end(...args));
+        return response;
+      });
+    } else secondArrived();
+    void handle(request, response);
+  });
+  server.listen(0, "127.0.0.1");
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+  t.after(() => {
+    release();
+    agent.destroy();
+    server.closeAllConnections();
+    return new Promise<void>(resolve => server.close(() => resolve()));
+  });
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const url = `http://127.0.0.1:${address.port}/api/${HISTORY}`;
+  const read = (path: string) => new Promise<{ status: number | undefined; body: Buffer; reused: boolean }>((resolve, reject) => {
+    const pending = get(path, { agent }, async response => {
+      const chunks: Buffer[] = [];
+      try {
+        for await (const chunk of response) chunks.push(chunk as Buffer);
+        resolve({ status: response.statusCode, body: Buffer.concat(chunks), reused: pending.reusedSocket });
+      } catch (error) {
+        reject(error);
+      }
+    }).once("error", reject);
+  });
+  const first = await read(url + "/version");
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.body, bytes);
+  const next = read(url);
+  await arrived;
+  for (const abort of [...watched]) abort();
+  release();
+  const second = await next;
+  assert.equal(second.reused, true);
+  assert.equal(second.status, 200);
+  assert.deepEqual(JSON.parse(second.body.toString()), []);
 });
 
 test("a reader that disconnects during legacy verification stops the expansion and frees its read slot", { timeout: 60_000 }, async t => {
