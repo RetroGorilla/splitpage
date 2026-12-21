@@ -68,6 +68,22 @@ for (const format of [1, 2]) {
   }
 }
 
+for (const format of [1, 2]) {
+  test(`format ${format} keeps a tag across a join's separator through the new saved format`, t => {
+    const bytes = seed({ rows: [{ id: "A", audioText: "the red", visualText: "" }, { id: "B", audioText: "cup now", visualText: "" }] });
+    const source = open(format === 1 ? bytes : convertGalleryHead(bytes, []).state, 1103);
+    t.after(() => source.close());
+    written(source.commands.joinRow("B", "A", " "));
+    const receipt = source.captureTagMentions(source.document().rows, "red cup");
+    assert(receipt);
+    written(source.commands.tagRanges(receipt, "prop", "red cup"));
+    assert.match(rows(source)[0] ?? "", /data-tag-name="red cup"[^>]*>red cup</);
+    const upgraded = open(convertJoinHead(source.encodeState()).state, 1104);
+    t.after(() => upgraded.close());
+    assert.deepEqual(view(upgraded), view(source));
+  });
+}
+
 test("legacy joins without an occurrence gain exactly one set of units and a start for each beat", t => {
   const source = open(seed());
   t.after(() => source.close());

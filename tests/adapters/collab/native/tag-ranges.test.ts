@@ -736,7 +736,7 @@ for (const writerFirst of [true, false]) {
     if (writerFirst) { noticeDeliver(writer, peer); noticeDeliver(peer, writer); } else { noticeDeliver(peer, writer); noticeDeliver(writer, peer); }
   };
 
-  test("two writers tagging the same mention across a separator at once both write the separator, keep every letter once, and both Undos give back the row, " + order, t => {
+  test("two writers tagging the same mention across a separator at once keep the separator once, and both Undos give back the row, " + order, t => {
     const [writer, peer] = joinedCopies(SAME_MOMENT, " ", "\n");
     t.after(() => { writer.close(); peer.close(); });
     const before = texts(writer);
@@ -745,7 +745,7 @@ for (const writerFirst of [true, false]) {
     assert.deepEqual(tagPhrase(peer, "red cup", "prop", "red cup"), { kind: "written", hits: 1 });
     exchange(writer, peer);
     assert.deepEqual(peer.document(), writer.document());
-    assert.deepEqual(texts(writer), [["J1", "red<br>cup", "the " + tag("prop", "red cup", "red  cup") + " now"]]);
+    assert.deepEqual(texts(writer), [["J1", "red<br>cup", "the " + tag("prop", "red cup", "red cup") + " now"]]);
     assert.equal(writer.commands.undo().kind, "written");
     assert.equal(peer.commands.undo().kind, "written");
     exchange(writer, peer);
@@ -761,13 +761,37 @@ for (const writerFirst of [true, false]) {
     assert.deepEqual(tagPhrase(peer, "red cup", "prop", "red cup"), { kind: "written", hits: 2 });
     exchange(writer, peer);
     assert.deepEqual(peer.document(), writer.document());
-    assert.deepEqual(texts(writer), [["J1", tag("prop", "red cup", "red  cup"), "the " + tag("prop", "red cup", "red  cup") + " now"]]);
+    assert.deepEqual(texts(writer), [["J1", tag("prop", "red cup", "red cup"), "the " + tag("prop", "red cup", "red cup") + " now"]]);
     assert.equal(writer.commands.undo().kind, "written");
     assert.equal(peer.commands.undo().kind, "written");
     exchange(writer, peer);
     assert.deepEqual(peer.document(), writer.document());
     assert.equal(letters(writer), kept);
     assert.equal(plainText(texts(writer)[0]?.[2] ?? ""), "the red cup now");
+  });
+
+  test("two writers tagging the same mention across a separator in different categories at once keep the separator once, " + order, t => {
+    const [writer, peer] = joinedCopies(SAME_MOMENT, " ", "\n");
+    t.after(() => { writer.close(); peer.close(); });
+    assert.deepEqual(tagPhrase(writer, "red cup", "prop", "red cup"), { kind: "written", hits: 1 });
+    assert.deepEqual(tagPhrase(peer, "red cup", "location", "red cup"), { kind: "written", hits: 1 });
+    exchange(writer, peer);
+    assert.deepEqual(peer.document(), writer.document());
+    assert.equal(plainText(texts(writer)[0]?.[2] ?? ""), "the red cup now");
+  });
+
+  test("tagging a mention across a separator while a co-writer types at the end of the first member keeps the separator after the letter, " + order, t => {
+    const [writer, peer] = joinedCopies(SAME_MOMENT, " ", "\n");
+    t.after(() => { writer.close(); peer.close(); });
+    assert.deepEqual(tagPhrase(writer, "red cup", "prop", "red cup"), { kind: "written", hits: 1 });
+    assert.equal(peer.commands.typeText(noticeRange(peer, "J1", "narration", 7), "X", {}).kind, "written");
+    exchange(writer, peer);
+    assert.deepEqual(peer.document(), writer.document());
+    assert.deepEqual(texts(writer).map(([, visual, audio]) => [visual, plainText(audio)]), [["red<br>cup", "the redX cup now"]]);
+    assert.equal(writer.commands.undo().kind, "written");
+    exchange(writer, peer);
+    assert.deepEqual(peer.document(), writer.document());
+    assert.deepEqual(texts(writer), [["J1", "red<br>cup", "the redX cup now"]]);
   });
 
   test("two writers replacing the same words across a separator at once with Find both write them, " + order, t => {
@@ -779,6 +803,42 @@ for (const writerFirst of [true, false]) {
     exchange(writer, peer);
     assert.deepEqual(peer.document(), writer.document());
     assert.equal(plainText(texts(writer)[0]?.[2] ?? ""), "the blue mugblue mug now");
+  });
+}
+
+const ITEM_ID = (copy: Copy) => copy.document().productionTags.find(entry => entry?.name === "red cup")?.id ?? "";
+
+for (const [label, change, audio] of [
+  ["renaming it to a ruled name rewrites the words and the separator inside them",
+    (copy: Copy) => copy.commands.changeRegistry({ kind: "set", collection: "tags", ids: [ITEM_ID(copy)], fields: { name: "Blue mug" } }),
+    "the " + tag("prop", "Blue mug", "Blue mug") + " now"],
+  ["a case-only rename keeps the words and the separator",
+    (copy: Copy) => copy.commands.changeRegistry({ kind: "set", collection: "tags", ids: [ITEM_ID(copy)], fields: { name: "Red Cup" } }),
+    "the " + tag("prop", "Red Cup", "red cup") + " now"],
+  ["removing its labels leaves the separator plain",
+    (copy: Copy) => copy.commands.changeRegistry({ kind: "untag", tags: [{ cat: "prop", name: "red cup" }], ids: [], attribution: { by: "Writer", at: "2026-12-10T10:00:00.000Z" } }),
+    "the red cup now"],
+  ["Edit tag to another category keeps it one tag",
+    (copy: Copy) => copy.commands.changeTag({ beat: "J1", cell: "narration" }, { id: namedTagId("prop", "red cup"), start: 4, end: 11, depth: 0, cat: "sound", name: "red cup", words: "red cup" }),
+    "the " + tag("sound", "red cup", "red cup") + " now"],
+  ["Edit tag to a ruled item rewrites the words and the separator inside them",
+    (copy: Copy) => copy.commands.changeTag({ beat: "J1", cell: "narration" }, { id: namedTagId("prop", "red cup"), start: 4, end: 11, depth: 0, cat: "gear", name: "Torch", words: "red cup", completion: "Torch" }),
+    "the " + tag("gear", "Torch", "Torch") + " now"]
+] as const) {
+  test("a mention tagged across a separator: " + label + ", on both copies, and Undo gives the tag back", t => {
+    const [writer, peer] = joinedCopies(SAME_MOMENT, " ", "\n");
+    t.after(() => { writer.close(); peer.close(); });
+    assert.deepEqual(tagPhrase(writer, "red cup", "prop", "red cup"), { kind: "written", hits: 1 });
+    noticeDeliver(writer, peer);
+    const tagged = texts(writer);
+    assert.deepEqual(tagged, [["J1", "red<br>cup", "the " + tag("prop", "red cup", "red cup") + " now"]]);
+    assert.equal((change as (copy: Copy) => { kind: string })(writer).kind, "written");
+    noticeDeliver(writer, peer);
+    assert.deepEqual(texts(peer), [["J1", "red<br>cup", audio]]);
+    assert.deepEqual(peer.document(), writer.document());
+    assert.equal(writer.commands.undo().kind, "written");
+    noticeDeliver(writer, peer);
+    assert.deepEqual(texts(peer), tagged);
   });
 }
 
