@@ -14,6 +14,7 @@ import { autoSavePolicy, confirmSavedNow, flushAutoSave, haltAutoSave, resumeAut
 import { activeBackend } from "./shared-session.ts";
 import { runDocumentEdit } from "./session-owner.ts";
 import { keepSnapshot } from "./transition-owners.ts";
+import { openUnsavedCopy } from "./drafts.ts";
 import { documentReader, stamping } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { fileDelivery } from "./ports/files.ts";
@@ -41,6 +42,7 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
       }
     },
     snapshots: { keep: (label, doc) => keepSnapshot(label, doc) },
+    copies: { open: (doc, keep, notice) => openUnsavedCopy(doc, keep, notice) },
     ids,
     clock,
     document: { current: documentReader.current, stamp: stamping.stamp },
@@ -80,7 +82,7 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
       changes: saveChanges,
       unsaved: unsavedChanges
     },
-    notices: { show: notices.show, imagesLeftOut: (count, name) => { warnImagesLeftOut(count, name); } },
+    notices: { show: notices.show, showAction: notices.showAction, imagesLeftOut: (count, name) => { warnImagesLeftOut(count, name); } },
     preferences: { editorName: () => getEditorName(), autosave: () => preferences().autosave() },
     page: document,
     bundles: { beginSave: beginBundleSave }

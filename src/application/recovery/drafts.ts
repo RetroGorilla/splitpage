@@ -469,21 +469,29 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     if (!mine) return false;
     const origin: TakenOrigin = t.header.origin || {};
     const wasUntitled = origin.kind === "untitled";
+    adoptUnsavedCopy(mine, !wasUntitled, wasUntitled ? !!t.header.docIdWrittenOut : false, reasonText, undefined);
+    return true;
+  }
 
+  function adoptUnsavedCopy(mine: ValidatedDocument, detached: boolean, writtenOut: boolean, notice: string, keep: string | undefined): void {
     resetProductionPanelState();
     const arrived = documentTransitions().recover({
       from: { document: mine },
       reason: "recoverDraftAsUnsavedCopy: a copy with no home has no ancestor",
       destination: NO_DESTINATION,
       baseline: null,
-      detached: !wasUntitled,
-      writtenOut: wasUntitled ? !!t.header.docIdWrittenOut : false
+      detached,
+      writtenOut,
+      keep
     });
     if (arrived.forkedFrom) copyDocHistorySafe(arrived.forkedFrom, arrived.document.docId);
     syncDocIdentity();
     noteAbsorbedDirty("recovery");
-    showToast(reasonText, "warn", true);
-    return true;
+    showToast(notice, "warn", true);
+  }
+
+  function openUnsavedCopy(doc: ValidatedDocument, keep: string, notice: string): void {
+    adoptUnsavedCopy(doc, true, false, notice, keep);
   }
 
   function recoverAsCopy(t: HeaderedDraft, copy: DraftCopy, mine: ValidatedDocument): DraftRestoreOutcome {
@@ -653,6 +661,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     noteChange: noteDraftChange,
     taker: draftTaker,
     applyTaken: applyTakenDraft,
+    openUnsavedCopy: openUnsavedCopy,
     detachRefusal: detachRefusal,
     detachSource: detachSource,
     resumeWriting: resumeWriting,

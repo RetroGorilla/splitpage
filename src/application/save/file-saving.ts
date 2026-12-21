@@ -99,9 +99,9 @@ interface PickedFile {
   readonly format: string;
 }
 
-function notSavedLabel(title: string, name: string): string {
-  return "Unsaved text of another script, “" + (title.trim() || "Untitled") + "”, not saved to " + name;
-}
+const OPEN_AS_NEW = "Open as a new script";
+const BEFORE_OPENING_COPY = "Before opening the previous script";
+const COPY_OPENED = "The previous script is open here as an unsaved copy — save it somewhere to keep it.";
 
 function publishHome(job: SaveJob<FileSaveRequest>, picked: PickedFile): Home {
   const home = setHome("file", { handle: picked.handle, format: picked.format, name: picked.handle.name });
@@ -109,12 +109,14 @@ function publishHome(job: SaveJob<FileSaveRequest>, picked: PickedFile): Home {
   return home;
 }
 
-function keepNotSaved(captured: ExportDocument, title: string, name: string, why: "open" | "changed"): void {
-  const open = currentDocument();
-  if (!open) return;
-  mountedPorts().snapshots.keep(notSavedLabel(title, name), Object.assign(cloneState(captured.document), { docId: open.docId }));
+function keepNotSaved(captured: ExportDocument, name: string, why: "open" | "changed"): void {
+  const kept = cloneState(captured.document);
+  const { copies, notices, snapshots } = mountedPorts();
+  snapshots.keep("Not saved to " + name, cloneState(kept));
   const because = why === "open" ? " because that file is open now." : " because that file changed after it was chosen.";
-  showToast("The previous script was not saved to " + name + because + " Its text is kept in Version history.", "warn");
+  notices.showAction("The previous script was not saved to " + name + because + " Its text is kept as a script of its own.", "warn", OPEN_AS_NEW, function () {
+    copies.open(cloneState(kept), BEFORE_OPENING_COPY, COPY_OPENED);
+  }, true);
 }
 
 function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, published: ValidatedDocument, forkDocId: string | null, docIdAtSave: string, seqAtSave: number, landed: () => LandedWrite<FileSavingBaseline> | null, naming: FileTitleChange | null,
@@ -209,7 +211,6 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       openThere = { home, same };
     }
   };
-  const titleAtSave = String((currentDocument() as { readonly title?: unknown }).title ?? "");
   let captured = captureExportDocument({
     docId: forkDocId,
     stamp: { rev: ((currentDocument() as { readonly rev: number }).rev || 0) + 1, lastEditedBy: getEditorName(), lastEditedAt: nowIso() }
@@ -326,7 +327,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       written = { kind: "failed", error: err };
     }
   } finally {
-    if (refusedThere && !wrote && picked) keepNotSaved(captured, titleAtSave, picked.handle.name, refusedThere);
+    if (refusedThere && !wrote && picked) keepNotSaved(captured, picked.handle.name, refusedThere);
   }
   return written;
 }

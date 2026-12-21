@@ -340,7 +340,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 
 ### INV-36 — The id follows the Save target
 
-- **Behaviour:** A document forks to a new id only on Save As or on detached draft recovery. History copies only after the write succeeds. Restoring a snapshot keeps the id. Whether a document is already open is decided by path or server document id, never by `docId`.
+- **Behaviour:** A document forks to a new id only on Save As or on detached recovery (a draft, or a refused first Save's text opened as a new script). History copies only after the write succeeds. Restoring a snapshot keeps the id. Whether a document is already open is decided by path or server document id, never by `docId`.
 - **Tests:** browser `22-doc-id.txt` ("a Save As whose write fails does not retarget Save (invariant #36)"), `24-history.txt` ("restore records its backup first and keeps the docId"); `src/test/doc-id-policy.test.mjs` (`chooseDuplicateLoser`); `desktop/test/smoke.mjs` ("routing: pristine reuse, dirty->new tab, path dedupe…").
 - **Owner:** `src/application` (session transitions) · **Milestone:** 4 · **Class:** absorb
 - **Replacement:** one transition API for adopting open, new, restore and publish (M4), which is the only writer of `docId`. History copies run when the save coordinator confirms completion. This matches plan §6: identity, epoch and generations have different meanings.

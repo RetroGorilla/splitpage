@@ -147,6 +147,7 @@ function world(): World {
       reset: undo.reset
     },
     snapshots: { keep: () => { throw new Error("unexpected snapshot"); } },
+    copies: { open: () => { throw new Error("unexpected copy"); } },
     deferred: {
       copyHistory: (fromId, toId) => {
         w.history.push(fromId + ">" + toId);
@@ -224,6 +225,7 @@ function world(): World {
     },
     notices: {
       show: (message, kind, sticky) => { w.toasts.push(message); w.onToast?.(message); return shown.show(message, kind, sticky); },
+      showAction: (message, kind, label, onAction, sticky) => { w.toasts.push(message); w.onToast?.(message); return shown.showAction(message, kind, label, onAction, sticky); },
       imagesLeftOut: () => {}
     },
     preferences: { editorName: () => "Adam", autosave: () => false },

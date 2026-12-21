@@ -68,6 +68,7 @@ function harness(t: TestContext, mode: "assets" | "picker" | "bundle" | "failure
     edits: { edit: () => { touch("edit"); return false; } },
     history: { hold: () => { touch("hold"); return undoOwner().hold(); }, amendRows: () => { touch("amend rows"); return "unchanged"; }, reset: () => { touch("reset undo"); } },
     snapshots: { keep: () => { touch("keep snapshot"); return null; } },
+    copies: { open: () => { touch("open copy"); return false; } },
     deferred: { copyHistory: () => {}, syncIdentity: () => { touch("identity"); }, setBaseline: () => { touch("baseline"); } },
     ids: { docId: () => "d33333333333333333333333333333333" }, clock: { nowIso: () => "2026-11-12T00:00:00.000Z" },
     document: { current: () => { touch("current document"); return currentDocument(); }, stamp: (...args) => { touch("stamp"); return stampDocument(...args); } },

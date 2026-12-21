@@ -863,7 +863,7 @@ test("an untitled script's Save control: autosave after the first Save writes th
   assert.equal(unsavedChanges(), false);
 }));
 
-const NOT_SAVED_LABEL = "Unsaved text of another script, “Untitled”, not saved to picked.splitpage";
+const NOT_SAVED_LABEL = "Not saved to picked.splitpage";
 
 async function reopenPickedDuring(stage, after = "stay") {
   setHome("none");
@@ -914,13 +914,7 @@ for (const stage of ["picker", "assets", "createWritable", "write"]) {
     assert.equal(currentDocument().rows[0].audioText, "Typed in the reopened file.");
     assert.equal(unsavedChanges(), false, "the reopened file stays clean");
     assert.equal(homeModule.currentHome().lastModified, picked.lastModified(), "its stamp is its own Save's");
-    await window.__historyTest.idle();
-    const history = await historyOwner().listDocHistory(currentDocument().docId);
-    const kept = history.entries.find((entry) => entry.label === NOT_SAVED_LABEL);
-    assert.ok(kept, "Version history keeps the text the old Save captured");
-    const stored = await historyOwner().getHistorySnapshot({ docId: currentDocument().docId, id: kept.id });
-    assert.equal(JSON.parse(stored.stateJson).rows[0].audioText, "Text from the replaced script.");
-    assert.match(document.getElementById("toast-host").textContent, /was not saved to picked\.splitpage/, "the notice says where the text went");
+    await assertKeptNotSaved("that file is open now");
     assert.equal((await requestSave({ kind: "save" })).kind, "saved", "the next Save writes without a conflict");
   }));
 }
@@ -936,14 +930,51 @@ test("an untitled script's Save whose close already started lands, and the reope
   assert.equal(next.conflict.fileName, "picked.splitpage");
 }));
 
-async function assertKeptNotSaved(because) {
+async function keptNotSaved(docId) {
   await window.__historyTest.idle();
-  const docId = currentDocument().docId;
   const kept = (await historyOwner().listDocHistory(docId)).entries.find((entry) => entry.label === NOT_SAVED_LABEL);
-  assert.ok(kept, "Version history of the open script keeps the text the old Save captured");
+  if (!kept) return null;
   const stored = await historyOwner().getHistorySnapshot({ docId, id: kept.id });
-  assert.equal(JSON.parse(stored.stateJson).rows[0].audioText, "Text from the replaced script.");
+  return JSON.parse(stored.stateJson).rows[0].audioText;
+}
+
+function openAsNewScriptButton() {
+  return [...document.querySelectorAll("#toast-host .toast")]
+    .filter((toast) => /was not saved to picked\.splitpage/.test(toast.textContent) && !toast.classList.contains("is-leaving"))
+    .map((toast) => toast.querySelector(".toast-action"))
+    .find((button) => button && button.textContent === "Open as a new script") || null;
+}
+
+async function assertKeptNotSaved(because) {
+  assert.equal(await keptNotSaved(currentDocument().docId), null, "the open script's Version history gets nothing from the other script");
+  assert.equal(await keptNotSaved(ID("7")), "Text from the replaced script.", "the refused text is kept under its own script's id");
   assert.match(document.getElementById("toast-host").textContent, new RegExp("was not saved to picked\\.splitpage because " + because));
+  assert.ok(openAsNewScriptButton(), "the notice offers to open the refused text as a new script");
+}
+
+for (const stage of ["assets", "write"]) {
+  test("a displaced first Save refused at " + stage + " opens its text as a new unsaved script from the notice, keeping the open script", { timeout: 6000 }, beat(async () => {
+    const { outcome } = await reopenPickedDuring(stage);
+    assert.deepEqual(outcome, { kind: "cancelled" }, "setup: the old write never commits");
+    await assertKeptNotSaved("that file is open now");
+    const open = currentDocument().docId;
+    assert.equal(unsavedChanges(), false, "setup: the reopened file is clean");
+    openAsNewScriptButton().click();
+    await turns(20);
+    assert.equal(currentDocument().rows[0].audioText, "Text from the replaced script.", "the refused text is the open script now");
+    assert.notEqual(currentDocument().docId, open, "it is not the file that was open");
+    assert.notEqual(currentDocument().docId, ID("7"), "it is a new script, not the replaced one");
+    assert.equal(homeModule.currentHome().kind, "none", "it has no file yet");
+    assert.equal(documentLocation().writtenOut(), false);
+    assert.equal(unsavedChanges(), true, "it is unsaved");
+    assert.match(document.getElementById("toast-host").textContent, /open here as an unsaved copy/);
+    await window.__historyTest.idle();
+    const before = (await historyOwner().listDocHistory(open)).entries.find((entry) => entry.label === "Before opening the previous script");
+    assert.ok(before, "the script that was open is kept in its own Version history");
+    const stored = await historyOwner().getHistorySnapshot({ docId: open, id: before.id });
+    assert.equal(JSON.parse(stored.stateJson).rows[0].audioText, "Typed in the reopened file.");
+    assert.equal(await keptNotSaved(currentDocument().docId), "Text from the replaced script.", "the new script's Version history carries the kept text");
+  }));
 }
 
 for (const stage of ["assets", "createWritable", "write"]) {

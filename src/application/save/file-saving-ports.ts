@@ -66,6 +66,7 @@ export interface FileSavingPorts {
     readonly relinkVideoPaths?: (links: readonly BundledPathLink[]) => "applied" | "unchanged" | "refused" | undefined;
   };
   readonly snapshots: { readonly keep: (label: string, doc: ValidatedDocument) => unknown };
+  readonly copies: { readonly open: (doc: ValidatedDocument, keep: string, notice: string) => boolean };
   readonly deferred: FileSavingDeferredPorts;
   readonly ids: Pick<IdSource, "docId">;
   readonly clock: Clock;
@@ -89,7 +90,7 @@ export interface FileSavingPorts {
     readonly changes: () => number;
     readonly unsaved: () => boolean;
   };
-  readonly notices: Pick<NoticePort, "show"> & { readonly imagesLeftOut: (count: number, name: string) => void };
+  readonly notices: Pick<NoticePort, "show" | "showAction"> & { readonly imagesLeftOut: (count: number, name: string) => void };
   readonly preferences: { readonly editorName: () => string; readonly autosave: () => boolean };
   readonly page: { readonly getElementById: (id: string) => AutoSaveMenuItem | null };
   readonly bundles: { readonly beginSave: () => BundleSaveWindow };

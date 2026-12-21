@@ -96,6 +96,7 @@ export interface DraftsMount {
   readonly noteChange: () => void;
   readonly taker: DesktopDraftStore["taker"];
   readonly applyTaken: (taken: unknown) => Promise<string>;
+  readonly openUnsavedCopy: (doc: ValidatedDocument, keep: string, notice: string) => void;
   readonly detachRefusal: () => DraftDetachRefusal | null;
   readonly detachSource: () => DraftDetach;
   readonly resumeWriting: () => boolean;
