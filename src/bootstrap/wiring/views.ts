@@ -246,7 +246,7 @@ export function mountConflictsFeature(): ReturnType<typeof mountConflicts> {
       reloadProjectFromDisk: (...args: Parameters<ReturnType<typeof localFilesOwner>["reloadProjectFromDisk"]>) => localFilesOwner().reloadProjectFromDisk(...args),
       reloadFileFromDisk: (...args: Parameters<ReturnType<typeof localFilesOwner>["reloadFileFromDisk"]>) => localFilesOwner().reloadFileFromDisk(...args),
       saveDoc: saveDoc,
-      openMergeReview: function () { currentMergeReview()?.open(); },
+      openMergeReview: function () { void currentMergeReview()?.open(); },
       cancelMergeReview: function () { currentMergeReview()?.cancel(); },
       confirmFileMerge: function () { currentMergeReview()?.confirm(); },
       importHome: importHome as unknown as ConflictsPorts["importHome"],

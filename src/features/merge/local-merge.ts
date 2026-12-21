@@ -216,7 +216,7 @@ type ReviewedList = "productionTags" | "people" | "brollShots" | "comments";
 interface ListReview {
   readonly key: ReviewedList;
   readonly group: string;
-  readonly entries: (mine: MergeReviewDocument, theirs: MergeReviewDocument) => MergeReviewEntry[];
+  readonly entries: (mine: MergeReviewDocument, theirs: MergeReviewDocument, merged: MergeReviewDocument) => MergeReviewEntry[];
   readonly shown: (mine: MergeReviewDocument, theirs: MergeReviewDocument) => ReadonlySet<string>;
   readonly keyOf: (item: unknown) => string;
 }
@@ -231,7 +231,7 @@ function listReview<T>(key: ReviewedList, group: string, label: string,
   };
   return {
     key, group,
-    entries: function (mine, theirs) { return mergeListEntries(label, items(mine), items(theirs), keyOf, nameOf, summaryOf); },
+    entries: function (mine, theirs, merged) { return mergeListEntries(label, items(mine), items(theirs), items(merged), keyOf, nameOf, summaryOf); },
     shown: function (mine, theirs) {
       const m = summaries(mine), t = summaries(theirs);
       return new Set([...m.keys(), ...t.keys()].filter(function (k) { return (m.get(k) ?? "") !== (t.get(k) ?? ""); }));
@@ -279,49 +279,58 @@ function beatResidue(row: LooseRecord | undefined) {
   return row ? Object.fromEntries(Object.entries(row).filter(function ([k]) { return !BEAT_FIELDS_REVIEWED_ELSEWHERE.has(k); })) : null;
 }
 
-function unlistedBeats(mineRows: readonly LooseRecord[], mergedRows: readonly LooseRecord[], shown: ShownChanges) {
+function unlistedBeats(mineRows: readonly LooseRecord[], otherRows: readonly LooseRecord[], shown: ShownChanges, out: Set<string>) {
   const m = new Map(mineRows.map(function (r) { return [r.id as string, r] as const; }));
-  const g = new Map(mergedRows.map(function (r) { return [r.id as string, r] as const; }));
-  let count = 0;
+  const g = new Map(otherRows.map(function (r) { return [r.id as string, r] as const; }));
   new Set([...m.keys(), ...g.keys()]).forEach(function (id) {
-    if (!shown.beats.has(id) && !sameValue(beatResidue(m.get(id)), beatResidue(g.get(id)))) count++;
+    if (!shown.beats.has(id) && !sameValue(beatResidue(m.get(id)), beatResidue(g.get(id)))) out.add("beat\n" + id);
   });
   const common = function (rows: readonly LooseRecord[]) {
     return rows.filter(function (r) { return m.has(r.id as string) && g.has(r.id as string); }).map(function (r) { return r.id; }).join("\n");
   };
-  if (common(mineRows) !== common(mergedRows)) count++;
-  return count;
+  if (common(mineRows) !== common(otherRows)) out.add("order");
 }
 
 function isConflictCard(item: unknown) {
   return !!item && typeof item === "object" && (item as LooseRecord).kind === "conflict";
 }
 
-function unlistedItems(list: ListReview, mineList: unknown, mergedList: unknown, shown: ReadonlySet<string>) {
+function unlistedItems(list: ListReview, mineList: unknown, otherList: unknown, shown: ReadonlySet<string>, out: Set<string>) {
   const index = function (v: unknown) {
     return new Map((Array.isArray(v) ? v as unknown[] : []).filter(Boolean).map(function (it) { return [list.keyOf(it), it] as const; }));
   };
-  const m = index(mineList), g = index(mergedList);
-  let count = 0;
+  const m = index(mineList), g = index(otherList);
   new Set([...m.keys(), ...g.keys()]).forEach(function (key) {
     const a = m.get(key), b = g.get(key);
     if (shown.has(key) || (!a && isConflictCard(b))) return;
-    if (!sameValue(a, b)) count++;
+    if (!sameValue(a, b)) out.add(list.key + "\n" + key);
   });
-  return count;
 }
 
-function unlistedChanges(mine: MergeReviewDocument, merged: MergeReviewDocument, shown: ShownChanges) {
-  const m = mine as unknown as LooseRecord, g = merged as unknown as LooseRecord;
-  let count = 0;
+function unlistedChanges(mine: MergeReviewDocument, other: MergeReviewDocument, shown: ShownChanges): ReadonlySet<string> {
+  const m = mine as unknown as LooseRecord, g = other as unknown as LooseRecord;
+  const out = new Set<string>();
   new Set([...Object.keys(m), ...Object.keys(g)]).forEach(function (key) {
     if (NOT_REVIEWED.has(key) || sameValue(m[key], g[key])) return;
     const list = REVIEWED_LISTS.find(function (l) { return l.key === key; });
-    if (key === "rows") count += unlistedBeats(mine.rows as readonly LooseRecord[], merged.rows as readonly LooseRecord[], shown);
-    else if (list) count += unlistedItems(list, m[key], g[key], shown.items.get(list.key) ?? new Set());
-    else if (!shown.fields.has(key)) count++;
+    if (key === "rows") unlistedBeats(mine.rows as readonly LooseRecord[], other.rows as readonly LooseRecord[], shown, out);
+    else if (list) unlistedItems(list, m[key], g[key], shown.items.get(list.key) ?? new Set(), out);
+    else if (!shown.fields.has(key)) out.add("field\n" + key);
   });
-  return count;
+  return out;
+}
+
+function otherChangesNote(applied: number, kept: number) {
+  const notes: string[] = [];
+  if (applied) {
+    notes.push(applied === 1 ? "One more change that this list has no row for — the merge applies it."
+      : applied + " more changes that this list has no row for — the merge applies them.");
+  }
+  if (kept) {
+    notes.push(kept === 1 ? "One more difference that this list has no row for — your version is kept."
+      : kept + " more differences that this list has no row for — your versions are kept.");
+  }
+  return notes.join(" ");
 }
 
 function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: MergeReviewDocument | null, theirs: MergeReviewDocument, merged: MergeReviewDocument) {
@@ -457,16 +466,16 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
 
   const shownItems = new Map<ReviewedList, ReadonlySet<string>>();
   REVIEWED_LISTS.forEach(function (list) {
-    const entries = list.entries(mine as MergeReviewDocument, theirs);
+    const entries = list.entries(mine as MergeReviewDocument, theirs, merged);
     shownItems.set(list.key, list.shown(mine as MergeReviewDocument, theirs));
     if (entries.length) groups.push({ label: list.group, entries: entries });
   });
 
-  const unlisted = unlistedChanges(mine as MergeReviewDocument, merged, { fields: shownFields, beats: shownBeats, items: shownItems });
-  if (unlisted) {
-    groups.push({ label: "Other changes", entries: [], unlisted: unlisted,
-      note: unlisted === 1 ? "One more change that this list has no row for — the merge applies it."
-        : unlisted + " more changes that this list has no row for — the merge applies them." });
+  const shown = { fields: shownFields, beats: shownBeats, items: shownItems };
+  const applied = unlistedChanges(mine as MergeReviewDocument, merged, shown);
+  const kept = [...unlistedChanges(mine as MergeReviewDocument, theirs, shown)].filter(function (change) { return !applied.has(change); }).length;
+  if (applied.size || kept) {
+    groups.push({ label: "Other changes", entries: [], unlisted: applied.size + kept, note: otherChangesNote(applied.size, kept) });
   }
 
   return groups;
@@ -500,7 +509,39 @@ function mergeGroupHtml(g: ReturnType<typeof mergeDiffModel>[number]) {
   "</div>";
 }
 
-function openMergeReview() {
+async function readAgain(handle: NonNullable<Home["handle"]>) {
+  try {
+    return await (ports as MergeReviewPorts).files.read(handle);
+  } catch (e) {
+    return null;
+  }
+}
+
+async function openMergeReview() {
+  if (!mergePermitted()) return;
+  const cand = mergeCandidate;
+  if (!cand) return;
+  const token = mergeProbeToken;
+  const handle = cand.home && cand.home.handle;
+  const now = handle ? await readAgain(handle) : null;
+  if (token !== mergeProbeToken || !ports) return;
+  if (now && (now.lastModified || null) !== cand.lastModified) {
+    const again = offerFileMerge(now, cand.home ?? undefined);
+    const probe = mergeProbeToken;
+    await again;
+    if (probe !== mergeProbeToken || !ports) return;
+    if (!mergeCandidate) {
+      if (mergePermitted()) {
+        ports.notices.show((cand.fileName || "The file on disk") +
+          " changed on disk again and can no longer be merged into what you have open.", "warn");
+      }
+      return;
+    }
+  }
+  showMergeReview();
+}
+
+function showMergeReview() {
   if (!mergePermitted()) return;
   if (!mergeCandidate) return;
   const mine = currentDocument();
