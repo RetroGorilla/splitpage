@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkFileConflict, existingTarget, fileVersion, holdsWrite, isAbort, pickTarget, releasePick, sameFile, writeToHandle } from "../../../src/adapters/files/file-target.ts";
+import { checkFileConflict, existingTarget, fileFingerprint, fileVersion, holdsWrite, isAbort, pickTarget, releasePick, sameFile, writeToHandle } from "../../../src/adapters/files/file-target.ts";
 import type { FileHandle, FileWritable } from "../../../src/adapters/files/file-target.ts";
 
 interface Fake extends FileHandle {
@@ -175,6 +175,23 @@ test("a file's version is its time and size, from stat where the handle has one;
   assert.equal(await fileVersion(fakeHandle("a.md", { stat: Object.assign(new Error("gone"), { name: "NotFoundError" }) })), "none");
   assert.equal(await fileVersion(fakeHandle("a.md", { stat: new Error("denied") })), "unknown");
   assert.equal(await fileVersion(stats(new Error("denied"))), "unknown");
+});
+
+test("a file's fingerprint adds a hash of its content, so a change keeping the time and size is seen", async () => {
+  const holding = (text: string, stat: unknown = { lastModified: 9, size: text.length }) => Object.assign(fakeHandle("a.md"), {
+    stat: async () => stat instanceof Error ? Promise.reject(stat) : stat,
+    getFile: async () => new File([text], "a.md", { lastModified: 9 })
+  });
+  const first = await fileFingerprint(holding("abcd"));
+  assert.equal(first, "9:4:88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589");
+  assert.equal(await fileFingerprint(holding("abcd")), first, "the same content reads the same");
+  assert.notEqual(await fileFingerprint(holding("abce")), first, "same time and size, different content");
+  assert.equal(await fileFingerprint(holding("", null)), "none", "a missing file is not read");
+  assert.equal(await fileFingerprint(holding("abcd", new Error("denied"))), "unknown");
+  const unreadable = Object.assign(holding("abcd"), { getFile: async () => { throw new Error("denied"); } });
+  assert.equal(await fileFingerprint(unreadable), "unknown", "a file whose content cannot be read is never unchanged");
+  const gone = Object.assign(holding("abcd"), { getFile: async () => { throw Object.assign(new Error("gone"), { name: "NotFoundError" }); } });
+  assert.equal(await fileFingerprint(gone), "none");
 });
 
 test("letting go of a pick asks the handle once where it can, and a browser handle or a failing release changes nothing", () => {

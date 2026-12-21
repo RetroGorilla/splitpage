@@ -1023,6 +1023,56 @@ test("a displaced first Save whose write fails reports the failure and keeps not
   assert.equal(history.entries.some((entry) => entry.label === NOT_SAVED_LABEL), false, "the other file's history gets nothing");
 }));
 
+async function changedKeepingStampDuring(stage, change) {
+  setHome("none");
+  useDocument(script("Untitled", { docId: ID("7") }));
+  edit("Text from the replaced script.");
+  const picked = heldFile(script("Existing file", { docId: ID("d") }), "picked.splitpage");
+  const before = picked.text();
+  const outside = before.replace("Existing file", "Outside edit!");
+  assert.equal(outside.length, before.length, "setup: the outside edit keeps the size");
+  window.showSaveFilePicker = async () => picked.handle;
+  const gates = createGates();
+  if (stage === "assets") {
+    currentDocument().rows[0].imageRef = { sha256: "b".repeat(64), width: 4, height: 4, mime: "image/png" };
+    gates.hold("blob.get");
+    setBlobBackend({ ...createMemoryBackend(), get: async () => { await gates.pass("blob.get"); return null; } });
+  } else picked.holdOp(stage);
+  document.getElementById("toast-host").textContent = "";
+  const saving = requestSave({ kind: "save" });
+  try {
+    if (stage === "assets") await gates.arrived("blob.get");
+    else await picked.arrivedAt(stage);
+    assert.equal(startNewScript(), true, "setup: a new script replaced the document");
+    if (change) picked.overwriteKeepingStamp(outside);
+  } finally {
+    gates.releaseAll("blob.get");
+    picked.gates.releaseAll("file." + stage);
+  }
+  const outcome = await saving;
+  await turns(40);
+  return { outcome, picked, outside };
+}
+
+for (const stage of ["assets", "createWritable", "write"]) {
+  test("a displaced first Save refuses a picked file changed at " + stage + " with the same time and size, and keeps its text", { timeout: 6000 }, beat(async () => {
+    const stamp = 1000;
+    const { outcome, picked, outside } = await changedKeepingStampDuring(stage, true);
+    assert.deepEqual(outcome, { kind: "cancelled" }, "the old write never commits");
+    assert.equal(picked.commits.length, 0);
+    assert.equal(picked.text(), outside, "the outside edit stays");
+    assert.equal(picked.lastModified(), stamp, "setup: the time never moved");
+    await assertKeptNotSaved("that file changed after it was chosen");
+  }));
+}
+
+test("control: a displaced first Save writes a picked file whose content nobody changed", { timeout: 6000 }, beat(async () => {
+  const { outcome, picked } = await changedKeepingStampDuring("write", false);
+  assert.deepEqual(outcome, { kind: "obsolete", here: false });
+  assert.equal(JSON.parse(picked.text()).rows[0].audioText, "Text from the replaced script.");
+  assert.match(document.getElementById("toast-host").textContent, /Saved the previous script to picked\.splitpage/);
+}));
+
 async function desktopPickedDuring({ stage, existing, during, failStats = [] }) {
   const fake = window.__desktopTest.makeFakeBackend({ history: true });
   let pickedId = existing ? fake._addFile("picked.splitpage", buildSplitpageFile(exportDocumentOf(script("Existing file", { docId: ID("d") })))) : null;

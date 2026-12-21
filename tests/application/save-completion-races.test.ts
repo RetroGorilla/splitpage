@@ -210,7 +210,7 @@ function world(): World {
         return Promise.resolve(target.text === body && target.lastModified === lastModified);
       },
       same: (a, b) => Promise.resolve(a === b),
-      version: () => Promise.resolve("1:0"),
+      fingerprint: () => Promise.resolve("1:0"),
       release: () => {},
       isAbort: (error) => !!error && (error as { name?: string }).name === "AbortError"
     },
