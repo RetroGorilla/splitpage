@@ -37,8 +37,8 @@
     {
       "label": "automatic resume omits its check from project and import parsing",
       "file": "src/application/transitions/local-files.ts",
-      "find": "{ skipSnapshot: !unsavedChanges(), resumed: true }, permitted);",
-      "replace": "{ skipSnapshot: !unsavedChanges(), resumed: true });"
+      "find": "{ resumed: true }, permitted);",
+      "replace": "{ resumed: true });"
     },
     {
       "label": "merge snapshot restore asks history before refusing shared mode",
@@ -349,8 +349,8 @@
     {
       "label": "parsed import stamps rows after admission refuses",
       "file": "src/application/transitions/local-files.ts",
-      "find": "  if (!permitted()) return;\n  if (ports.entry.before()) return;",
-      "replace": "  if (!permitted()) return;",
+      "find": "  if (!permitted()) return false;\n  if (ports.entry.before()) return false;",
+      "replace": "  if (!permitted()) return false;",
       "tests": [
         "tests/application/local-files.test.ts"
       ]
