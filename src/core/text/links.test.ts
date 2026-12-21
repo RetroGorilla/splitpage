@@ -8,6 +8,17 @@ test("linkSpans leaves unsafe, credentialed and hostless addresses as words", ()
   }
 });
 
+test("linkSpans leaves an address with a user name before the host as words", () => {
+  for (const text of ["https://user@host.com", "https://google.com@evil.example", "http://a@b.c/x", "See https://user@host.com/page now", "https://@host.com"]) {
+    assert.deepEqual(linkSpans(text), [], text);
+    assert.equal(autoLinkBefore([{ text: text + " ", marks: {} }], text.length + 1), null, text);
+  }
+  assert.deepEqual(linkSpans("https://a.com/@user and https://a.com?to=x@y.z"), [
+    { from: 0, to: 19, href: "https://a.com/@user" },
+    { from: 24, to: 46, href: "https://a.com?to=x@y.z" }
+  ]);
+});
+
 test("linkSpans stays linear on long runs of closers, at signs and addresses", () => {
   const started = performance.now();
   assert.equal(linkSpans("https://a.com/" + ")".repeat(100_000))[0]?.to, 14);
