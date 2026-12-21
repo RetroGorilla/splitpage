@@ -55,13 +55,15 @@ export function mergeListEntries<T>(
   label: string,
   mineList: readonly (T | null | undefined)[] | null | undefined,
   theirList: readonly (T | null | undefined)[] | null | undefined,
+  mergedList: readonly (T | null | undefined)[] | null | undefined,
   keyOf: (it: T) => string,
   nameOf: (it: T) => string,
   summaryOf: (it: T) => string
 ): ReviewEntry[] {
-  const mineMap = idMap<T>(), theirMap = idMap<T>(), order: string[] = [], seen = idMap<boolean>();
+  const mineMap = idMap<T>(), theirMap = idMap<T>(), mergedMap = idMap<T>(), order: string[] = [], seen = idMap<boolean>();
   (mineList || []).forEach(function (it) { if (it) mineMap[keyOf(it)] = it; });
   (theirList || []).forEach(function (it) { if (it) theirMap[keyOf(it)] = it; });
+  (mergedList || []).forEach(function (it) { if (it) mergedMap[keyOf(it)] = it; });
   (theirList || []).concat(mineList || []).forEach(function (it) {
     if (!it) return;
     const k = keyOf(it);
@@ -71,18 +73,23 @@ export function mergeListEntries<T>(
   });
   const entries: ReviewEntry[] = [];
   order.forEach(function (k) {
-    const m = mineMap[k], t = theirMap[k];
+    const m = mineMap[k], t = theirMap[k], g = mergedMap[k];
     const ms = m ? summaryOf(m) : "", ts = t ? summaryOf(t) : "";
     if (ms === ts) return;
     const pair = mergeDiffPairHtml(ms, ts);
     entries.push({
       label: label + ": " + nameOf((m || t) as T),
-      outcome: "both",
+      outcome: mergedListOutcome(m ? ms : null, t ? ts : null, g ? summaryOf(g) : null),
       mineHtml: pair.mine,
       theirsHtml: pair.theirs
     });
   });
   return entries;
+}
+
+function mergedListOutcome(mine: string | null, theirs: string | null, merged: string | null): "theirs" | "mine" | "merged" {
+  if (merged === theirs) return "theirs";
+  return merged === mine ? "mine" : "merged";
 }
 
 function mergeDiffSideHtml(ops: readonly DiffOp[], want: "del" | "add"): string {

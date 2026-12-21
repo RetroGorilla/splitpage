@@ -131,19 +131,33 @@ test("list entries: theirs first then mine, one entry per item whose summary dif
   type Person = { id: string; name: string; notes?: string };
   const mine: (Person | null)[] = [{ id: "p1", name: "Sam", notes: "x" }, null, { id: "constructor", name: "Con" }];
   const theirs: Person[] = [{ id: "__proto__", name: "Proto" }, { id: "p1", name: "Sam", notes: "y" }];
-  const entries = mergeListEntries("Crew", mine, theirs,
+  const merged: Person[] = [{ id: "__proto__", name: "Proto" }, { id: "p1", name: "Sam", notes: "y" }, { id: "constructor", name: "Con" }];
+  const entries = mergeListEntries("Crew", mine, theirs, merged,
     (p) => p.id, (p) => p.name, (p) => p.name + " " + (p.notes || ""));
   assert.deepEqual(entries.map((e) => e.label), ["Crew: Proto", "Crew: Sam", "Crew: Con"]);
-  assert.ok(entries.every((e) => e.outcome === "both"));
+  assert.deepEqual(entries.map((e) => e.outcome), ["theirs", "theirs", "mine"]);
   assert.deepEqual(entries[1], {
     label: "Crew: Sam",
-    outcome: "both",
+    outcome: "theirs",
     mineHtml: 'Sam <span class="diff-del">x</span>',
     theirsHtml: 'Sam <span class="diff-add">y</span>'
   });
   assert.equal(entries[0]?.mineHtml, '<em class="diff-empty">(empty)</em>');
-  assert.deepEqual(mergeListEntries("Crew", null, undefined, (p: Person) => p.id, (p) => p.name, (p) => p.name), []);
-  assert.deepEqual(mergeListEntries("Crew", mine, mine, (p) => p.id, (p) => p.name, (p) => p.name), []);
+  assert.deepEqual(mergeListEntries("Crew", null, undefined, null, (p: Person) => p.id, (p) => p.name, (p) => p.name), []);
+  assert.deepEqual(mergeListEntries("Crew", mine, mine, mine, (p) => p.id, (p) => p.name, (p) => p.name), []);
+});
+
+test("list entries: each outcome is what the merge did with the item, a deletion included", () => {
+  type Person = { id: string; notes: string };
+  const outcome = (m: Person[], t: Person[], g: Person[]) =>
+    mergeListEntries("Crew", m, t, g, (p) => p.id, (p) => p.id, (p) => p.notes).map((e) => e.outcome);
+  const p = (notes: string): Person => ({ id: "p1", notes });
+  assert.deepEqual(outcome([p("a")], [], []), ["theirs"], "deleted on disk and gone after the merge");
+  assert.deepEqual(outcome([p("a")], [], [p("a")]), ["mine"], "deleted on disk but kept");
+  assert.deepEqual(outcome([], [p("a")], []), ["mine"], "deleted here and still gone");
+  assert.deepEqual(outcome([], [p("a")], [p("a")]), ["theirs"], "deleted here but back from disk");
+  assert.deepEqual(outcome([p("a")], [p("b")], [p("a")]), ["mine"]);
+  assert.deepEqual(outcome([p("a")], [p("b")], [p("a b")]), ["merged"], "both sides combined");
 });
 
 test("word diff: a side with only blanks of its own reads as empty, and the token cap is inclusive", () => {
@@ -160,6 +174,6 @@ test("word diff: a side with only blanks of its own reads as empty, and the toke
 test("list entries: an item only theirs holds, with an empty summary, makes no entry", () => {
   type Person = { id: string; name: string; notes?: string };
   const theirs: Person[] = [{ id: "p9", name: "Zed" }];
-  assert.deepEqual(mergeListEntries("Crew", [], theirs, (p) => p.id, (p) => p.name, (p) => p.notes || ""), []);
-  assert.deepEqual(mergeListEntries("Crew", theirs, [], (p) => p.id, (p) => p.name, (p) => p.notes || ""), []);
+  assert.deepEqual(mergeListEntries("Crew", [], theirs, theirs, (p) => p.id, (p) => p.name, (p) => p.notes || ""), []);
+  assert.deepEqual(mergeListEntries("Crew", theirs, [], [], (p) => p.id, (p) => p.name, (p) => p.notes || ""), []);
 });

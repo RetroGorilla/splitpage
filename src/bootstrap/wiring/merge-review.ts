@@ -2,6 +2,7 @@ import { startLocalMerge as mountMergeReview } from "../../features/merge/local-
 import type { MergeReviewControl, MergeReviewMount, MergeReviewPorts } from "../../features/merge/ports.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { parseProjectFileState } from "../../adapters/formats/project-file.ts";
+import { localFileAccess } from "../../adapters/files/local-files.ts";
 import { sessionMergePorts, textMergeContext } from "./session-merge.ts";
 import { mergeIncoming } from "../../application/session/merge-incoming.ts";
 import { migrateRows } from "../document-ports.ts";
@@ -31,7 +32,10 @@ function mergeReviewPorts(): MergeReviewPorts {
     pictures: portPictures,
     text: portText,
     entry: { migrate: (raw) => migrateRows(raw) },
-    files: { parse: (file, opts) => parseProjectFileState(file as Parameters<typeof parseProjectFileState>[0], opts) },
+    files: {
+      parse: (file, opts) => parseProjectFileState(file as Parameters<typeof parseProjectFileState>[0], opts),
+      read: localFileAccess(window).read
+    },
     recovery: { applyStashedWork: applyStashedWork },
     merge: {
       preview: (input) => {
