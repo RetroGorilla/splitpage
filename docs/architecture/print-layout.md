@@ -285,9 +285,10 @@ calls the bridge's `printToPdf(html)` and pins the PDF's dates to
 only, one string argument, checked by `ipc-setup.ts` like every channel. The
 request carries no path, options or URL. Main refuses an empty string or one
 over 256 Mi characters, and answers the PDF bytes with the number of pictures
-printed as placeholders; the renderer warns with that count and saves the bytes through the
+printed as placeholders; the renderer saves the bytes through the
 existing `saveFileDialog` and `writeFile` (file ids, never paths), so a
-cancelled dialog is reported exactly as before.
+cancelled dialog is reported exactly as before. It warns about pictures only
+after the file is saved.
 
 Main (`desktop/print-pdf.ts`) owns the print view. Each request gets a new
 sandboxed, context-isolated `WebContentsView` with no preload and no window, in

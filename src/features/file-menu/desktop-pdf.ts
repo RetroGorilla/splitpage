@@ -28,8 +28,9 @@ export function exportDesktopPdf(
       return;
     }
     if (!alive()) return;
+    // why: a notice shown before the save dialog times out behind it, and a cancelled save leaves no PDF to warn about
+    if (!await ports.delivery.deliver(filename, pdf.bytes, { savedMsg: "Exported " + filename })) return;
     if (omitted) ports.notices.show(omitted, "warn");
     if (pdf.unavailablePictures) ports.notices.show(unavailablePicturesText(pdf.unavailablePictures), "warn");
-    await ports.delivery.deliver(filename, pdf.bytes, { savedMsg: "Exported " + filename });
   })();
 }

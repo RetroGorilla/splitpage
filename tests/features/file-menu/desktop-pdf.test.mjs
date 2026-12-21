@@ -101,6 +101,19 @@ test("a PDF printed with placeholders for pictures that could not load is delive
   }
 });
 
+test("picture warnings wait for the save dialog and are not shown when it is cancelled", async () => {
+  for (const saved of [true, false]) {
+    const h = harness();
+    h.printer.unavailable(1);
+    let atDialog = null;
+    h.ports.delivery = { deliver: async () => { atDialog = h.notices.shown.length; return saved; } };
+    h.release();
+    await exportDesktopPdf(h.ports, "pdf", undefined, () => true);
+    assert.equal(atDialog, 0);
+    assert.equal(h.notices.shown.length, saved ? 1 : 0);
+  }
+});
+
 test("an asset load failure shows the error and never prints", async () => {
   const h = harness();
   h.ports.exports.loadExportAssets = async () => { throw new Error("storage"); };
