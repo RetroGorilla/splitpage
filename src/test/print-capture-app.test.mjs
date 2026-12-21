@@ -47,7 +47,7 @@ function useDocument(doc) {
 function capturePrints() {
   const reserve = printDialog.reserve;
   const pages = [];
-  printDialog.reserve = () => ({ ended: new Promise(() => {}), print: async (html) => { pages.push(html); return "opened"; }, close() {} });
+  printDialog.reserve = () => ({ ended: new Promise(() => {}), print: async (html) => { pages.push(html); return { opened: true, unavailablePictures: 0 }; }, close() {} });
   return { pages: pages, restore: () => { printDialog.reserve = reserve; } };
 }
 

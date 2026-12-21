@@ -30,9 +30,10 @@ function reserve(host: Window, alive: () => boolean): PrintDialogJob {
   const deadline = host.setTimeout(() => { timedOut = true; close(); }, 60000);
   host.addEventListener("pagehide", close);
 
+  const closed: PrintDialogResult = Object.freeze({ opened: false, unavailablePictures: 0 });
   const print = async (html: string): Promise<PrintDialogResult> => {
     if (timedOut) throw new Error("Print preparation timed out. Please try again.");
-    if (finished || popup.closed || !alive()) { close(); return "closed"; }
+    if (finished || popup.closed || !alive()) { close(); return closed; }
     try {
       popup.document.open();
       popup.document.write(html);
@@ -40,29 +41,35 @@ function reserve(host: Window, alive: () => boolean): PrintDialogJob {
       popup.addEventListener("afterprint", close);
       const ready = Promise.all([
         popup.document.fonts?.ready,
-        ...Array.from(popup.document.images, async (img) => {
-          await img.decode();
-          if (!img.naturalWidth) throw new Error("A picture could not be prepared for printing.");
-        })
-      ]);
-      await new Promise<void>((resolve, reject) => {
+        Promise.all(Array.from(popup.document.images, (img) =>
+          img.decode().then(() => img.naturalWidth > 0, () => false).then((loaded) => loaded ? null : img)))
+      ]).then(([, pictures]) => pictures.filter((img) => img !== null));
+      const unavailable = await new Promise<HTMLImageElement[]>((resolve, reject) => {
         const aborted = (): void => { reject(new Error("Print preparation ended before the page was ready.")); };
         controller.signal.addEventListener("abort", aborted, { once: true });
-        ready.then(() => { controller.signal.removeEventListener("abort", aborted); resolve(); },
+        ready.then((pictures) => { controller.signal.removeEventListener("abort", aborted); resolve(pictures); },
           (error: unknown) => { controller.signal.removeEventListener("abort", aborted); reject(error); });
       });
-      if (finished || popup.closed || !alive()) { close(); return "closed"; }
+      if (finished || popup.closed || !alive()) { close(); return closed; }
+      showUnavailable(popup.document, unavailable);
       host.clearTimeout(deadline);
       popup.focus();
       popup.print();
-      return "opened";
+      return { opened: true, unavailablePictures: unavailable.length };
     } catch (error) {
       const cancelled = finished;
       close();
-      if (cancelled && !timedOut) return "closed";
+      if (cancelled && !timedOut) return closed;
       throw error;
     }
   };
 
   return { print, close, ended };
+}
+
+function showUnavailable(page: Document, pictures: readonly HTMLImageElement[]): void {
+  if (!pictures.length) return;
+  const slot = page.getElementById("picture-unavailable");
+  if (slot?.localName !== "template") throw new Error("A picture could not be prepared for printing.");
+  for (const img of pictures) img.replaceWith((slot as HTMLTemplateElement).content.cloneNode(true));
 }

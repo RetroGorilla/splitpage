@@ -133,8 +133,8 @@ export function setup() {
     cancelMergeReview: h.log("cancelMergeReview"),
     confirmFileMerge: h.log("confirmFileMerge"),
     importHome: () => null,
-    buildFileData: async () => ({ data: "copy" }),
-    deliverFile: h.log("deliverFile"),
+    buildFileData: async () => ({ data: "copy", warnings: [] }),
+    deliverFile: async (...args) => { h.log("deliverFile")(...args); return true; },
     conflict: () => null,
     capture: h.capture
   };
@@ -184,7 +184,7 @@ for (const work of ["resume", "copy"]) {
         } })
         : () => mountConflicts({ window: h.window, ports: {
           ...h.p1, importHome: () => ({ name: "Script.md", format: "md" }),
-          buildFileData: async () => { await pending; return { data: "captured" }; }
+          buildFileData: async () => { await pending; return { data: "captured", warnings: [] }; }
         } });
       const owner = mount();
       h.fire(h.el(work === "resume" ? "resume-continue" : "file-conflict-copy"), "click");
@@ -209,6 +209,30 @@ for (const work of ["resume", "copy"]) {
       h.window.close();
     });
   }
+}
+
+for (const saved of [true, false]) {
+  test("file-menu: a conflict copy with left-out content " + (saved ? "warns once it is saved" : "that is not saved shows no warning"), async t => {
+    const h = setup();
+    t.after(() => { h.window.close(); });
+    const notices = fakeNotices();
+    let opened: () => void = () => {};
+    const dialog = new Promise<void>(resolve => { opened = resolve; });
+    let answer: (saved: boolean) => void = () => {};
+    const delivery = new Promise<boolean>(resolve => { answer = resolve; });
+    const owner = mountConflicts({ window: h.window, ports: {
+      ...h.p1, notices: notices.notices, importHome: () => ({ name: "Script.md", format: "md" }),
+      buildFileData: async () => ({ data: "copy", warnings: ["first left out", "second left out"] }),
+      deliverFile: () => { opened(); return delivery; }
+    } });
+    t.after(owner.dispose);
+    h.fire(h.el("file-conflict-copy"), "click");
+    await dialog;
+    assert.equal(notices.shown.length, 0);
+    answer(saved);
+    await new Promise(resolve => { setImmediate(resolve); });
+    assert.deepEqual(notices.shown.map(n => [n.message, n.kind]), saved ? [["first left out", "warn"], ["second left out", "warn"]] : []);
+  });
 }
 
 test("file-menu: captured project context survives closing and routes force, reload and save-as once", () => {

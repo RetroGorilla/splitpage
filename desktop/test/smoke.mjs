@@ -1320,6 +1320,53 @@ async function caseDesktopPdfExport(target, fixturesDir) {
   }
 }
 
+async function caseDesktopPdfUnavailablePicture(target, fixturesDir) {
+  const tag = target.name + " desktop PDF export with a picture that cannot load";
+  const title = "Print with a broken picture";
+  const doc = JSON.parse(fs.readFileSync(path.join(DESKTOP_DIR, "..", "src", "starters", "interview.json"), "utf8"));
+  doc.title = title;
+  const good = pdfSmokePng(48, 30);
+  const broken = Buffer.concat([good.subarray(0, 33), Buffer.alloc(40, 0xab)]);
+  doc.rows[0].visualImage = "data:image/png;base64," + good.toString("base64");
+  doc.rows[1].visualImage = "data:image/png;base64," + broken.toString("base64");
+  const fixturePath = path.join(fixturesDir, "case-pdf-broken.splitpage");
+  fs.writeFileSync(fixturePath, JSON.stringify(doc), "utf8");
+  const file = path.join(fixturesDir, "case-pdf-broken.pdf");
+
+  let app = null;
+  try {
+    app = await launchApp(target, { label: "pdf-broken-picture", fixtures: [fixturePath], dialogs: [file] });
+    const cdp = app.cdp;
+    await waitForRows(cdp, 20000);
+    const opened = await poll(cdp, "(window.__splitpageFormats.state()||{}).title === " + JSON.stringify(title), 20000).catch(() => false);
+    record(tag + ": the fixture with one good and one header-only broken picture is open", !!opened);
+    await evalPage(cdp, "window.__desktopTest.runMenuCommand(\"export-pdf\")", { awaitPromise: false });
+    let size = -1;
+    for (let i = 0; i < 80; i++) {
+      const seen = fs.existsSync(file) ? fs.statSync(file).size : -1;
+      if (seen > 0 && seen === size) break;
+      size = seen;
+      await sleep(250);
+    }
+    record(tag + ": the PDF is still written", size > 0, "bytes=" + size);
+    const toasts = await evalPage(cdp, "Array.from(document.querySelectorAll('.toast'), function (t) { return [t.className, t.textContent]; })");
+    record(tag + ": one warning names the unavailable picture and no error is shown",
+      Array.isArray(toasts) && toasts.filter(([kind, text]) => /\bwarn\b/.test(kind) && text.startsWith("1 picture could not be loaded")).length === 1 &&
+      !toasts.some(([kind]) => /\berror\b/.test(kind)), JSON.stringify(toasts));
+    if (size > 0) {
+      const facts = pdfFileFacts(file);
+      record(tag + ": the good picture is printed and the broken one is not", facts.header && facts.images === 1, "images=" + facts.images);
+    }
+    const list = (await fetchJson(`http://127.0.0.1:${app.port}/json`)).body || [];
+    record(tag + ": no print view is left open", !list.some((t) => (t.url || "").startsWith("splitpage://print/")));
+  } finally {
+    if (app) {
+      await teardown(app, tag);
+      rmrf(app.userDataDir);
+    }
+  }
+}
+
 async function caseSecondInstance(target, fixturesDir) {
   const tag = target.name + " second instance";
   const fixtureA = writeFixture(fixturesDir, "case7-a.splitpage", "First Instance Doc", [["a", "b"]]);
@@ -7726,6 +7773,7 @@ async function runTargetSuite(target, groupFilter) {
     ["file dialogs: saved script folder survives restart", () => caseOpenDialogFolder(target, fixturesDir)],
     ["first-save title and version", () => caseFirstSaveTitle(target, fixturesDir)],
     ["desktop PDF export: script, packing lists, shot list", () => caseDesktopPdfExport(target, fixturesDir)],
+    ["desktop PDF export: a picture that cannot load prints a placeholder", () => caseDesktopPdfUnavailablePicture(target, fixturesDir)],
     ["second instance", () => caseSecondInstance(target, fixturesDir)],
     ["second instance (relative path)", () => caseSecondInstanceRelativePath(target, fixturesDir)],
     ["desktop handoff: manual join", () => caseDesktopHandoffJoin(target)],

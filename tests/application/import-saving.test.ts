@@ -17,7 +17,7 @@ function harness() {
     capability: MAY_EDIT,
     location,
     saving: { request: async (request) => { assert.equal(request.target, imported); log.push(request.kind); return { kind: "saved", acknowledged: true }; }, unsavedFor: () => true },
-    buildFileData: async (kind, base) => { log.push("build:" + kind + ":" + base); return { data: "bytes", filename: "draft.txt" }; },
+    buildFileData: async (kind, base) => { log.push("build:" + kind + ":" + base); return { data: "bytes", filename: "draft.txt", warnings: [] }; },
     files: {
       read: async () => { log.push("readAfter"); return { name: "draft.txt", lastModified: 50, size: 100, text: async () => "", arrayBuffer: async () => new ArrayBuffer(0) }; },
       checkConflict: async () => { log.push("check"); return state.conflict ? { ok: false, current: { lastModified: 49 } } : { ok: true }; },
@@ -189,3 +189,50 @@ test("a writeback whose re-read fails without a stamp clears the old one so the 
   assert.deepEqual(await h.owner.writeBackToFile(h.job), { kind: "saved" });
   stop();
 });
+
+for (const [route, outcome, expected] of [
+  ["in place", "saved", ["Saved to draft.txt", "left out"]],
+  ["in place", "cancelled", []],
+  ["in place", "failed, then saved as a copy", ["left out"]],
+  ["as a copy", "saved", ["left out"]],
+  ["as a copy", "not saved", []],
+  ["as a copy", "saved after another import replaced it", ["left out"]],
+  ["build", "failed", ["Could not build the file."]]
+] as const) {
+  test("a writeback with left-out content, " + route + ", " + outcome + ", warns only once its bytes are saved", async t => {
+    const h = harness();
+    const notices = fakeNotices();
+    const atSave: number[] = [];
+    const copied = route === "as a copy";
+    t.after(h.owner.startImportSaving({
+      ...h.ports,
+      notices: notices.notices,
+      buildFileData: async () => {
+        if (route === "build") throw new Error("cannot build");
+        return { data: "bytes", filename: "draft.txt", warnings: ["left out"] };
+      },
+      files: {
+        ...h.ports.files,
+        checkConflict: async () => (copied ? { ok: false, current: null, denied: true } : { ok: true }),
+        createWritable: async () => ({
+          write: async () => {
+            atSave.push(notices.shown.length);
+            if (outcome !== "saved") throw Object.assign(new Error("no write"), { name: outcome === "cancelled" ? "AbortError" : "Error" });
+          },
+          close: async () => { atSave.push(notices.shown.length); }
+        })
+      },
+      delivery: { deliver: async () => {
+        atSave.push(notices.shown.length);
+        if (outcome === "saved after another import replaced it") h.state.owns = false;
+        return outcome !== "not saved";
+      } }
+    }));
+    const kind = (await h.owner.writeBackToFile(h.job)).kind;
+    assert.equal(kind, outcome === "cancelled" ? "cancelled" : outcome === "not saved" || outcome === "failed" ? "failed"
+      : outcome === "saved after another import replaced it" ? "refused" : "saved");
+    assert.ok(atSave.every(count => count === 0));
+    assert.equal(atSave.length > 0, route !== "build");
+    assert.deepEqual(notices.shown.map(n => n.message), expected);
+  });
+}

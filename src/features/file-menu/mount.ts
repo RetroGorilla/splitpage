@@ -1,5 +1,6 @@
 import type { LocalFileHandle } from "../../application/files/local-file-access.ts";
 import type { NoticeKind, NoticePort } from "../../application/effects/ports.ts";
+import type { BuiltLocalFile } from "../../application/save/import-saving-ports.ts";
 import type { CapabilityPort } from "../../application/session/ports.ts";
 import type { DocumentEntryAdmission, DocumentOpeningActivity } from "../../application/transitions/ports.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
@@ -67,8 +68,8 @@ export interface ConflictsPorts {
   readonly cancelMergeReview: () => void;
   readonly confirmFileMerge: () => void;
   readonly importHome: () => { name: string; format: string } | null;
-  readonly buildFileData: (format: string, name: string) => Promise<{ data: unknown }>;
-  readonly deliverFile: (name: string, data: unknown, options: { savedMsg: string }) => void;
+  readonly buildFileData: (format: string, name: string) => Promise<Pick<BuiltLocalFile, "data" | "warnings">>;
+  readonly deliverFile: (name: string, data: unknown, options: { savedMsg: string }) => Promise<boolean>;
   readonly conflict: () => { kind: string } | null;
   readonly capture: () => () => boolean;
 }
@@ -113,9 +114,10 @@ export function mountConflicts(mount: { window: Window; ports: ConflictsPorts })
     const base = imported.name.replace(/\.[^.]+$/, "");
     const ext = (/\.([^.]+)$/.exec(imported.name) || ["", "md"])[1];
     const owns = ports.capture();
-    void ports.buildFileData(imported.format, base + " (copy)").then(function (built) {
+    void ports.buildFileData(imported.format, base + " (copy)").then(async function (built) {
       if (!life.active() || !owns()) return;
-      ports.deliverFile(base + " (copy)." + ext, built.data, { savedMsg: "Saved a separate copy" });
+      const saved = await ports.deliverFile(base + " (copy)." + ext, built.data, { savedMsg: "Saved a separate copy" });
+      if (saved) built.warnings.forEach(function (warning) { ports.notices.show(warning, "warn"); });
     });
   });
   return { dispose: life.dispose };

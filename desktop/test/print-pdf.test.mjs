@@ -5,6 +5,8 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import v8 from "node:v8";
 import vm from "node:vm";
+import { JSDOM } from "jsdom";
+import { buildPrintPage } from "../../src/adapters/formats/print-page.ts";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -44,7 +46,10 @@ function world(behave = {}) {
       view.served = { status: response.status, csp: response.headers.get("content-security-policy"), text: await response.text() };
       if (behave.load) return behave.load(view);
     };
-    contents.executeJavaScript = async () => (behave.ready ? behave.ready(view) : true);
+    contents.executeJavaScript = async (script) => {
+      if (behave.page) return behave.page.window.eval(script);
+      return behave.ready ? behave.ready(view) : 0;
+    };
     contents.printToPDF = async (opts) => {
       view.printed = opts;
       if (behave.print) return behave.print(view);
@@ -66,7 +71,8 @@ function world(behave = {}) {
 test("a print page becomes the PDF Electron prints, from a sandboxed view in its own in-memory partition", async () => {
   const w = world();
   const pdf = await w.printer.print(w.owner, PAGE);
-  assert.equal(pdf, PDF);
+  assert.deepEqual(pdf, { bytes: PDF, unavailablePictures: 0 });
+  assert.equal(pdf.bytes, PDF);
   assert.deepEqual(w.partitions, [{ name: PRINT_PARTITION, options: { cache: false } }]);
   assert.equal(PRINT_PARTITION.startsWith("persist:"), false);
   const view = w.views[0];
@@ -121,12 +127,51 @@ test("a request that is not a nonempty string within the size limit is refused b
   assert.ok(await w.printer.print(w.owner, "x".repeat(1000)));
 });
 
-test("a picture that did not load fails the print and cleans up", async () => {
-  const w = world({ ready: () => false });
+function printPage(body) {
+  const html = buildPrintPage("Script", [{ id: "script", title: "Script", html: body }]);
+  const page = new JSDOM(html, { runScripts: "outside-only" });
+  Object.defineProperty(page.window.document, "fonts", { value: { ready: Promise.resolve() } });
+  Object.defineProperty(page.window.HTMLImageElement.prototype, "complete", { get: () => true });
+  Object.defineProperty(page.window.HTMLImageElement.prototype, "naturalWidth", { get() { return this.alt === "broken" ? 0 : 48; } });
+  return page;
+}
+
+test("a picture that did not load prints as the page's placeholder, the print says how many, and loaded pictures stay", async () => {
+  const picture = (alt) => `<img src="data:image/png;base64,eA==" alt="${alt}">`;
+  const page = printPage(`<table><tr><td>${picture("good")}</td><td>${picture("broken")}</td></tr></table><div class="comment">${picture("broken")}</div>`);
+  const w = world({ page });
+  assert.deepEqual(await w.printer.print(w.owner, PAGE), { bytes: PDF, unavailablePictures: 2 });
+  assert.ok(w.views[0].printed, "the PDF is printed after the swap");
+  const doc = page.window.document;
+  assert.deepEqual(Array.from(doc.images, (img) => img.alt), ["good"]);
+  assert.deepEqual(Array.from(doc.querySelectorAll("main .picture-unavailable"), (slot) => [slot.parentElement.localName, slot.textContent]),
+    [["td", "Picture unavailable"], ["div", "Picture unavailable"]]);
+  assert.equal(w.views[0].webContents.isDestroyed(), true);
+  assert.equal(w.printer.openJobs(), 0);
+});
+
+test("a page whose pictures all load prints untouched", async () => {
+  const page = printPage('<p><img src="data:image/png;base64,eA==" alt="good"></p>');
+  const before = page.serialize();
+  const w = world({ page });
+  assert.deepEqual(await w.printer.print(w.owner, PAGE), { bytes: PDF, unavailablePictures: 0 });
+  assert.equal(page.serialize(), before);
+});
+
+test("a picture that did not load, on a page with no placeholder, fails the print and cleans up", async () => {
+  const page = new JSDOM('<!doctype html><title>Script</title><img src="data:image/png;base64,eA==" alt="broken">', { runScripts: "outside-only" });
+  Object.defineProperty(page.window.document, "fonts", { value: { ready: Promise.resolve() } });
+  Object.defineProperty(page.window.HTMLImageElement.prototype, "naturalWidth", { get: () => 0 });
+  const w = world({ page });
   await assert.rejects(w.printer.print(w.owner, PAGE), /picture could not be prepared/);
   assert.equal(w.views[0].printed, null);
   assert.equal(w.views[0].webContents.isDestroyed(), true);
   assert.equal(w.printer.openJobs(), 0);
+  for (const ready of [false, true, undefined, "1", -1, 1.5]) {
+    const other = world({ ready: () => ready });
+    await assert.rejects(other.printer.print(other.owner, PAGE), /picture could not be prepared/, String(ready));
+    assert.equal(other.views[0].printed, null);
+  }
 });
 
 test("Electron failing to load or print rejects and cleans up", async () => {
@@ -207,8 +252,8 @@ test("an open print holds its view, so collecting garbage cannot stop the page m
 test("two prints at once each get their own view and page address", async () => {
   const w = world();
   const [a, b] = await Promise.all([w.printer.print(w.owner, PAGE), w.printer.print(w.owner, PAGE + "<p>2</p>")]);
-  assert.equal(a, PDF);
-  assert.equal(b, PDF);
+  assert.equal(a.bytes, PDF);
+  assert.equal(b.bytes, PDF);
   assert.notEqual(w.views[0].loaded, w.views[1].loaded);
   assert.equal(w.views[1].served.text, PAGE + "<p>2</p>");
   assert.equal(w.partitions.length, 1);

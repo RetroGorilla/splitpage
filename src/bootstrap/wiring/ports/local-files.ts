@@ -19,7 +19,6 @@ import { noteAbsorbedDirty, noteReload, sharedSession } from "../session-owner.t
 import { amendHome, fileHome, importHome, setHome } from "../location-owner.ts";
 import { saveChanges, unsavedFor, requestSave } from "../save-owners.ts";
 import { settleLiveInput } from "../transition-owners.ts";
-import { warnImagesLeftOut } from "../effects-owner.ts";
 import { documentIdentity } from "./document-identity-controls.ts";
 import { stampRow } from "../session-merge.ts";
 import { captureExportDocument, loadExportAssets } from "../export-capture.ts";
@@ -117,7 +116,6 @@ export function localFileMenuPorts(menu: () => LocalFileMenuControls): LocalFile
     formats,
     assets: { request: fileExportAssets },
     standaloneHtml: standaloneHtmlFor,
-    imagesLeftOut: warnImagesLeftOut,
     brollView,
     notices,
     delivery: fileDelivery,
