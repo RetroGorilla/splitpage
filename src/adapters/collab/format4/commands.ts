@@ -6,7 +6,7 @@ import { foldGallerySlots, galleryJoinRefusal } from "../../../core/document/gal
 import type { Slot } from "../../../core/document/gallery.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";
 import { ROW_STATUS_IDS } from "../../../core/document/timing.ts";
-import { nativeBlockOf, nativeTextAllowed, nativeUnitCounts } from "../native/inline.ts";
+import { nativeBlockOf, nativeItemLength, nativeJoinedKeys, nativeTextAllowed, nativeUnitCounts } from "../native/inline.ts";
 import { beatKey, headingKey, orderEntry } from "./order.ts";
 import { encodeNativeValue, nativeFieldKey, nativeWellFormed } from "../native/values.ts";
 import { get, visible, readSingleBeat, runs } from "./reader.ts";
@@ -269,6 +269,14 @@ function sharedGlueMarks(a: readonly StrandSpan[], b: readonly StrandSpan[]): Na
   return Object.fromEntries(Object.entries(before).filter(([key, value]) =>
     value === true && after[key] === true && (key === "dir" || key.startsWith("c:") || key.startsWith("l:"))));
 }
+function continueTags(text: Format4Text, at: number, items: readonly NativeDeltaItem[], keys: ReadonlyMap<string, string>) {
+  for (const item of items) {
+    const attributes = item.attributes ?? {}, length = nativeItemLength(item);
+    const moved = [...keys].filter(([from]) => attributes[from] === true);
+    if (moved.length) text.format(at, length, Object.fromEntries(moved.flatMap(([from, to]) => [[from, null], [to, true]])));
+    at += length;
+  }
+}
 export function joinBeats(s: Format4Session, upper: string, lower: string, glue = "") {
   const rows = [...s.order.ids()].filter((id) => visible(s, id)),
     i = rows.indexOf(beatKey(upper));
@@ -300,6 +308,7 @@ export function joinBeats(s: Format4Session, upper: string, lower: string, glue 
     return match;
   });
   const glueMarks = sharedGlueMarks(a, b), guard: CopyGuard = { undo: [], redo: [] };
+  const continued = glue ? new Map<string, string>() : nativeJoinedKeys(delta(a), delta(b));
   if (!adjacent) for (const p of b) if (p.end > p.start) guard.redo.push(sliceGuard(p.text, p.start, p.end));
   if (w.length) guard.redo.push(sliceGuard(w, 0, w.length));
   return structure(
@@ -309,6 +318,7 @@ export function joinBeats(s: Format4Session, upper: string, lower: string, glue 
       if (adjacent) {
         for (const p of b.slice().reverse()) p.text.delete(p.marker, 1);
         put(last.text, last.end, glue, glueMarks);
+        continueTags(last.text, last.end + glue.length, delta(b), continued);
       } else {
         let end = last.end;
         range(b, 0, size(b), (t, start, n) => {
@@ -318,6 +328,7 @@ export function joinBeats(s: Format4Session, upper: string, lower: string, glue 
         put(last.text, end, glue, glueMarks);
         const start = end + glue.length;
         copy(last.text, start, delta(b));
+        continueTags(last.text, start, delta(b), continued);
         if (size(b)) guard.undo.push(sliceGuard(last.text, start, start + size(b)));
       }
       if (w.length) {
