@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { JSDOM } from "jsdom";
 import { mountImportDialog } from "../../../src/features/imports/imports.ts";
+import { mountGdoc } from "../../../src/features/imports/mount.ts";
 import { parseImportRows, detectTwoColumnFormat } from "../../../src/adapters/formats/import-text.ts";
 import { createEditorSelection } from "../../../src/application/editing/selection.ts";
 
@@ -146,6 +147,28 @@ test("Google Docs uses the desktop download URL and closes its dialog", () => {
     assert.equal(h.el("gdoc-modal").hidden, true);
     assert.match(h.calls[1], /Opening the Doc/);
   } finally { h.controls.dispose(); h.realm.close(); }
+});
+
+test("every way out of the Google Docs dialog gives the keyboard back to what opened it", () => {
+  const h = harness();
+  const events = mountGdoc({ window: h.realm, ports: h.controls });
+  try {
+    const opener = h.el("btn-file");
+    const closings = [
+      () => h.realm.dispatchEvent(new h.realm.KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+      () => h.el("gdoc-close").click(),
+      () => h.el("gdoc-cancel").click(),
+      () => { h.el("gdoc-url-input").value = "https://docs.google.com/document/d/abcdefghijklmno/edit"; h.controls.confirmGdocImport(); }
+    ];
+    for (const close of closings) {
+      opener.focus();
+      h.controls.openGdocModal();
+      assert.equal(h.realm.document.activeElement, h.el("gdoc-url-input"));
+      close();
+      assert.equal(h.el("gdoc-modal").hidden, true);
+      assert.equal(h.realm.document.activeElement, opener);
+    }
+  } finally { events.dispose(); h.controls.dispose(); h.realm.close(); }
 });
 
 test("unavailable scan-preference storage does not prevent mounting or importing", () => {

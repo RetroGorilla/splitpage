@@ -44,6 +44,10 @@ export function escapeClosesSidePanel(press: SidePanelEscape): boolean {
   return !press.used && !press.composing && !press.nearerOpen && inFront(NEARER_THAN_A_SIDE_PANEL, press.screen) === undefined;
 }
 
+export function refusedBy(blocker: Blocker, reason: string): boolean {
+  return reason === REASONS[blocker];
+}
+
 export function firstRefusal(screen: Availability, own: Availability): Availability {
   return screen.enabled ? own : screen;
 }

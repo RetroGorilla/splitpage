@@ -11,6 +11,7 @@ import { mountFileMenuExportFeature, stopFileMenuExportFeature } from "../../../
 import { mountCommandMenuFeature, stopCommandMenuFeature } from "../../../src/bootstrap/wiring/command-menu.ts";
 import { helpActions } from "../../../src/features/help/actions.ts";
 import { fakeScreen } from "../fakes.ts";
+import { availableUnless } from "../../../src/application/screen.ts";
 
 const wired = wireRegistries();
 mountFileMenuExportFeature(captureExportDocument);
@@ -102,6 +103,29 @@ test("what an action shows is read each time the menu lists, never kept from the
     assert.deepEqual(listed("zebra"), [{ group: "View", id: "test-zebra", label: "Zebra spots", why: "No zebras here" }]);
   } finally {
     off();
+  }
+});
+
+test("over the New Tab page an empty search lists only what can run there; a search still shows why the rest cannot", () => {
+  const overNewTab = fakeScreen({ newtab: true, prompter: true }).screen;
+  const offs = [
+    appActions.register({ id: "test-zebra-open", label: "Open zebra", group: "File", run: () => {} }),
+    appActions.register({ id: "test-zebra-blocked", label: "Zebra stripes", group: "View", run: () => {}, availability: () => availableUnless(["newtab"], overNewTab()) }),
+    appActions.register({ id: "test-zebra-behind", label: "Zebra prompter", group: "View", run: () => {}, availability: () => availableUnless(["prompter", "newtab"], overNewTab()) }),
+    appActions.register({ id: "test-zebra-other", label: "Zebra spots", group: "View", run: () => {}, availability: () => ({ enabled: false, reason: "No zebras here" }) })
+  ];
+  try {
+    const idle = listed("").map((l) => l.id).filter((id) => id.startsWith("test-zebra"));
+    assert.deepEqual(idle, ["test-zebra-open", "test-zebra-other"]);
+    const blocked = availableUnless(["newtab"], overNewTab()).reason;
+    assert.deepEqual(listed("zebra").map((l) => [l.id, l.why]).sort(), [
+      ["test-zebra-behind", blocked],
+      ["test-zebra-blocked", blocked],
+      ["test-zebra-open", ""],
+      ["test-zebra-other", "No zebras here"]
+    ]);
+  } finally {
+    for (const off of offs) off();
   }
 });
 
