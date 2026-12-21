@@ -1,3 +1,5 @@
+import { sha256Bytes } from "../../core/document/ids.ts";
+
 export interface FileWritable {
   readonly write: (body: unknown) => Promise<unknown>;
   readonly close: () => Promise<unknown>;
@@ -106,6 +108,26 @@ export async function fileVersion(handle: object): Promise<string> {
     }
     const file = await (handle as Pick<FileHandle, "getFile">).getFile() as { readonly lastModified: number; readonly size?: number };
     return file.lastModified + ":" + (file.size ?? 0);
+  } catch (error) {
+    return error && (error as { readonly name?: unknown }).name === "NotFoundError" ? "none" : "unknown";
+  }
+}
+
+async function contentHash(file: Blob): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return sha256Bytes(bytes);
+  const digest = new Uint8Array(await subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function fileFingerprint(handle: object): Promise<string> {
+  const version = await fileVersion(handle);
+  if (version === "none" || version === "unknown") return version;
+  try {
+    const file = await (handle as Pick<FileHandle, "getFile">).getFile() as unknown;
+    if (!(file instanceof Blob)) return "unknown";
+    return version + ":" + await contentHash(file);
   } catch (error) {
     return error && (error as { readonly name?: unknown }).name === "NotFoundError" ? "none" : "unknown";
   }

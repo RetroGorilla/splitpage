@@ -295,6 +295,7 @@ export function createHeldFileHandle(ports) {
     commits: commits,
     text: function () { return new TextDecoder().decode(bytes); },
     lastModified: function () { return lastModified; },
+    overwriteKeepingStamp: function (text) { bytes = bytesOf(text); },
     setPermission: function (next) { permission = next; },
     failNext: function (op, error) { failures.set(op, error); },
     holdOp: function (op, times) { gates.hold("file." + op, { times: times }); },

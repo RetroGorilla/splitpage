@@ -118,7 +118,7 @@ function harness(setup: Setup = {}) {
       },
       holds: () => Promise.resolve(true),
       same: (a, b) => Promise.resolve(a === b),
-      version: () => Promise.resolve("1:0"),
+      fingerprint: () => Promise.resolve("1:0"),
       isAbort: (error) => !!error && (error as { name?: string }).name === "AbortError"
     },
     delivery: { deliver: (filename, _data, options) => { log.push("deliver:" + filename + ":" + String(options && options.savedMsg)); return Promise.resolve(setup.delivered ?? true); } },

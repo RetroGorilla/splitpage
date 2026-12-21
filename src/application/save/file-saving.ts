@@ -66,10 +66,10 @@ function checkFileConflict(handle: FileSaveHandle, lastModified: number | null |
 function writeToHandle(...args: Parameters<FileSavingPorts["files"]["write"]>): ReturnType<FileSavingPorts["files"]["write"]> { return mountedPorts().files.write(...args); }
 function holdsWrite(handle: FileSaveHandle, body: string, lastModified: number | null): Promise<boolean> { return mountedPorts().files.holds(handle, body, lastModified); }
 function sameFile(a: FileSaveHandle, b: FileSaveHandle): Promise<boolean> { return mountedPorts().files.same(a, b); }
-function fileVersion(handle: FileSaveHandle): Promise<string> { return mountedPorts().files.version(handle); }
-async function readVersion(handle: FileSaveHandle): Promise<string> {
-  const first = await fileVersion(handle);
-  return first === "unknown" ? fileVersion(handle) : first;
+function fileFingerprint(handle: FileSaveHandle): Promise<string> { return mountedPorts().files.fingerprint(handle); }
+async function readFingerprint(handle: FileSaveHandle): Promise<string> {
+  const first = await fileFingerprint(handle);
+  return first === "unknown" ? fileFingerprint(handle) : first;
 }
 function isAbort(error: unknown): boolean { return mountedPorts().files.isAbort(error); }
 function deliverFile(filename: string, data: unknown, opts?: DeliverOptions | null): Promise<boolean> { return mountedPorts().delivery.deliver(filename, data, opts); }
@@ -181,7 +181,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   const preserveCapture = picking && !auto && !fileHome() && mountedPorts().saves.unsaved();
   let picked: PickedFile | null = null;
   let openThere: { readonly home: Home; readonly same: boolean } | null = null;
-  let versionAtPick: string | null = null;
+  let fingerprintAtPick: string | null = null;
   let changedThere = false;
   let refusedThere: "open" | "changed" | null = null;
   const openInPicked = () => {
@@ -198,10 +198,10 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   };
   const settle = async () => {
     if (!job.alive()) return;
-    if (picked && versionAtPick !== null && !changedThere && !job.sameDocument()) {
-      const now = await readVersion(picked.handle);
+    if (picked && fingerprintAtPick !== null && !changedThere && !job.sameDocument()) {
+      const now = await readFingerprint(picked.handle);
       if (!job.alive()) return;
-      changedThere = now === "unknown" || now !== versionAtPick;
+      changedThere = now === "unknown" || now !== fingerprintAtPick;
     }
     for (;;) {
       const home = fileHome();
@@ -233,7 +233,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       picked = { handle: target.handle, format: kind };
       job.writesTo({ kind: "file", handle: target.handle });
       // why: a displaced first Save may still write here, so a change made after this pick refuses it
-      if (preserveCapture && job.alive()) versionAtPick = await readVersion(target.handle);
+      if (preserveCapture && job.alive()) fingerprintAtPick = await readFingerprint(target.handle);
       await settle();
     }
     if (picking && !stillSaving()) return CANCELLED;
