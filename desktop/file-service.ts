@@ -16,18 +16,24 @@ const RENAME_RETRY_CODES = new Set<string | undefined>(["EPERM", "EACCES", "EBUS
 const RENAME_ATTEMPTS = 5;
 const RENAME_RETRY_MS = 20;
 
+type RefusedLaunchFile = { name: string; reason: "missing" | "unsupported" };
+
 function filesToOpenFrom(list: string[], baseDir: string) {
-  const out = [];
+  const files: string[] = [];
+  const refused: RefusedLaunchFile[] = [];
   for (const item of list) {
     if (item.startsWith("-")) continue;
+    const name = path.basename(item);
     const ext = path.extname(item).toLowerCase();
-    if (!OPENABLE_EXTENSIONS.includes(ext)) continue;
-    try {
-      const abs = path.resolve(baseDir, item);
-      if (fs.statSync(abs).isFile()) out.push(abs);
-    } catch { }
+    if (!OPENABLE_EXTENSIONS.includes(ext)) { refused.push({ name, reason: "unsupported" }); continue; }
+    const abs = path.resolve(baseDir, item);
+    let isFile;
+    try { isFile = fs.statSync(abs).isFile(); }
+    catch { refused.push({ name, reason: "missing" }); continue; }
+    if (isFile) files.push(abs);
+    else refused.push({ name, reason: "unsupported" });
   }
-  return out;
+  return { files, refused };
 }
 
 function pathKey(absPath: unknown, platform: string = process.platform) {
@@ -136,7 +142,7 @@ async function writeFileEntry(absPath: unknown, buffer: Buffer, io: Pick<typeof 
   }
 }
 
-export type { filesToOpenFrom, pathKey, createFileRegistry, fileFingerprint, readFileEntry, toBuffer, atomicWrite, writeFileEntry };
+export type { RefusedLaunchFile, filesToOpenFrom, pathKey, createFileRegistry, fileFingerprint, readFileEntry, toBuffer, atomicWrite, writeFileEntry };
 
 export type DesktopFileService = {
   filesToOpenFrom: typeof filesToOpenFrom;

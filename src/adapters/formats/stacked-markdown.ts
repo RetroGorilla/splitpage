@@ -5,6 +5,7 @@ import { safeHref } from "../../core/document/text-policy.ts";
 import { importCues } from "../../core/text/cues.ts";
 import { normalizeCell } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
+import { MD_EXPORT_TAIL_RE } from "./markdown-table.ts";
 
 type CountedMark = "b" | "i" | "s" | "u" | "hl";
 
@@ -121,21 +122,24 @@ export function stackedAudioCell(md: string, brTags = false): Run[] {
 
 export const MD_BEAT_MEDIA_RE = /^(!\[visual [^\]]*\]\(images\/[^)]*\)|▶ .*)$/;
 
-interface SignatureKind { readonly tag: string; readonly signed: RegExp; readonly hashed: (line: string) => string }
+interface SignatureKind { readonly tag: string; readonly signed: RegExp; readonly hashed: (lines: readonly string[]) => readonly string[] }
 
 const STACKED_SIGNATURE: SignatureKind = {
   tag: "CommonMark",
   signed: /^(_.*)<!-- CommonMark sha256:([0-9a-f]{64}) -->_$/,
-  hashed: (line) => line
+  hashed: (lines) => lines
 };
 
-const TABLE_PICTURE_RE = /(!\[visual for beat [^\]\\]*\]\(data:[^;,()\s]*;base64,)[A-Za-z0-9+/=]*\)/g;
+const TABLE_PICTURE_RE = /^(\| [^|]* \| [^|]* \| [^|]* \| !\[visual for beat [^\]\\]*\]\(data:[^;,()\s]*;base64,)[A-Za-z0-9+/=]*\)/;
 
 const TABLE_SIGNATURE: SignatureKind = {
   tag: "CommonMark table",
   signed: /^(_.*)<!-- CommonMark table sha256:([0-9a-f]{64}) -->_$/,
   // why: base64 payload characters mean the same to every reader, so hashing them only costs time on big pictures.
-  hashed: (line) => line.replace(TABLE_PICTURE_RE, "$1)")
+  hashed: (lines) => {
+    const tail = lines.findIndex((l) => MD_EXPORT_TAIL_RE.test(l));
+    return lines.map((l, i) => (tail >= 0 && i >= tail ? l : l.replace(TABLE_PICTURE_RE, "$1)")));
+  }
 };
 
 interface StackedSignature { lines: string[]; at: number; meta: string; digest: string; hex: string }
@@ -146,7 +150,7 @@ function stackedSignature(text: string, kind: SignatureKind): StackedSignature |
   const signed = kind.signed.exec(lines[at] ?? "");
   if (!signed) return null;
   const meta = signed[1] as string;
-  const digest = sha256Hex(lines.map((l, i) => (i === at ? meta + "<!-- " + kind.tag + " -->_" : kind.hashed(l))).join("\n").trim());
+  const digest = sha256Hex(kind.hashed(lines).map((l, i) => (i === at ? meta + "<!-- " + kind.tag + " -->_" : l)).join("\n").trim());
   return { lines, at, meta, digest, hex: signed[2] as string };
 }
 

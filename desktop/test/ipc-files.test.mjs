@@ -234,3 +234,17 @@ test("two file ids name the same file when main registered the same path for bot
   assert.equal(await h.invoke("same-file", first, "unknown"), false);
   assert.equal(await h.invoke("same-file", "unknown", "unknown"), false);
 });
+
+test("two file ids name the same file when one path reaches it through a folder link", async (t) => {
+  const h = harness(t);
+  const real = path.join(h.root, "Real");
+  fs.mkdirSync(real);
+  fs.writeFileSync(path.join(real, "Script.splitpage"), "abc");
+  fs.writeFileSync(path.join(real, "Other.splitpage"), "abc");
+  const linked = path.join(h.root, "Linked");
+  fs.symlinkSync(real, linked, "junction");
+  const direct = h.fileIds.register(path.join(real, "Script.splitpage"));
+  assert.equal(await h.invoke("same-file", direct, h.fileIds.register(path.join(linked, "Script.splitpage"))), true);
+  assert.equal(await h.invoke("same-file", h.fileIds.register(path.join(linked, "Script.splitpage")), direct), true);
+  assert.equal(await h.invoke("same-file", direct, h.fileIds.register(path.join(linked, "Other.splitpage"))), false);
+});

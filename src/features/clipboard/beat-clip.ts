@@ -43,7 +43,8 @@ import { normalizeBrollProps } from "../../core/document/broll.ts";
 import { mintTagId, normalizeTagName, registryKey } from "../../core/document/tags.ts";
 import { isPlaceCategory } from "../../core/production/places.ts";
 import { mentionedTagKeys, separatePlaces } from "../../core/production/separate-places.ts";
-import { pastedTagWords } from "../../core/production/tag-rename.ts";
+import { pastedTagRemovalNotice, pastedTagWords } from "../../core/production/tag-rename.ts";
+import type { PastedTagRemoval } from "../../core/production/tag-rename.ts";
 import type { RegistryList } from "../../core/production/tags.ts";
 import { isSha256Hex, refsIn } from "../../../shared/blob-policy.ts";
 import { commentIds, normalizeCell, tagIds, tagNameOf } from "../../core/text/runs.ts";
@@ -436,6 +437,7 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
   const copiedBroll = new Map<string, string>();
   const itemNames: RegistryList | null = opts.nameMentions ? [...list("productionTags"), ...clip.productionTags] : null;
   const mentioned = { before: new Set<string>(), after: new Set<string>() };
+  const untagged: PastedTagRemoval[] = [];
   function noteMentions(cell: readonly Run[], into: Set<string>): void {
     tagIds(cell).forEach(function (id) {
       const tag = tagNameOf(id);
@@ -477,7 +479,7 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
         marks.cmt = (marks.cmt as NonNullable<typeof marks.cmt>).map(function (id) { return anchorMap[id]; }).filter(Boolean) as string[];
         return Object.assign({}, run, { marks: marks });
       });
-      const cell = itemNames ? pastedTagWords(read, itemNames) : read;
+      const cell = itemNames ? pastedTagWords(read, itemNames, untagged) : read;
       if (cell !== read) {
         noteMentions(read, mentioned.before);
         noteMentions(cell, mentioned.after);
@@ -570,7 +572,8 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
     rowIds: rows.map(function (r) { return r.id; }),
     galleryOverflow: clip.galleryOverflow.map(overflow => ({ ...overflow, rowId: rowMap[overflow.rowId] as string })),
     comments: added.length,
-    broll: { kept: kept, minted: minted }
+    broll: { kept: kept, minted: minted },
+    untagged: pastedTagRemovalNotice(untagged)
   };
 }
 

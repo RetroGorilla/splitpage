@@ -188,7 +188,10 @@ function createFileIpc({
     ipcHandle("splitpage:same-file", async (event, a, b) => {
       const first = fileIds.pathOf(a);
       const second = fileIds.pathOf(b);
-      return typeof first === "string" && typeof second === "string" && pathKey(first) === pathKey(second);
+      if (typeof first !== "string" || typeof second !== "string") return false;
+      if (pathKey(first) === pathKey(second)) return true;
+      const [realFirst, realSecond] = await Promise.all([first, second].map(p => fsp.realpath(p).catch(() => p)));
+      return pathKey(realFirst) === pathKey(realSecond);
     });
 
     ipcHandle("splitpage:recents-list", async () => {

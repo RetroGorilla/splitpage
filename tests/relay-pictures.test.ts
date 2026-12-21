@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { request } from "node:http";
+import { Agent, request, ServerResponse } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -112,6 +112,77 @@ test("completed pictures are scoped to a script and an active invitation", async
   f.relay.revokeInvitation(f.first.id);
   assert.equal((await f.get("first", f.first.token)).status, 403);
   assert.equal((await f.put(png)).status, 403);
+});
+
+test("revoking a reader after its picture's last byte leaves the reused keep-alive connection working", async t => {
+  await using f = await fixture();
+  assert.equal((await f.put(png)).status, 201);
+  assert.equal((await f.put(png, hash(png), f.second.token, "image/png", "second")).status, 201);
+  const end = ServerResponse.prototype.end;
+  let release!: () => void;
+  const released = new Promise<void>(resolve => { release = resolve; });
+  let secondArrived!: () => void;
+  const arrived = new Promise<void>(resolve => { secondArrived = resolve; });
+  let held = false;
+  t.mock.method(ServerResponse.prototype, "end", function (this: ServerResponse, ...args: unknown[]) {
+    if (this.req.url === new URL(f.url("second")).pathname) secondArrived();
+    if (held || this.statusCode !== 200 || this.req.url !== new URL(f.url()).pathname) {
+      return Reflect.apply(end, this, args) as ServerResponse;
+    }
+    held = true;
+    void released.then(() => Reflect.apply(end, this, args) as ServerResponse);
+    return this;
+  });
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+  type Read = { status: number | undefined; body: Buffer; reused: boolean };
+  try {
+    const read = (script: string, token: string) => new Promise<Read>((resolve, reject) => {
+      const pending = request(f.url(script), { agent, headers: { authorization: "Bearer " + token } }, async response => {
+        const chunks: Buffer[] = [];
+        try {
+          for await (const chunk of response) chunks.push(chunk as Buffer);
+          resolve({ status: response.statusCode, body: Buffer.concat(chunks), reused: pending.reusedSocket });
+        } catch (error) {
+          reject(error);
+        }
+      });
+      pending.once("error", reject).end();
+    });
+    const first = await read("first", f.first.token);
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.body, png);
+    const next = read("second", f.second.token);
+    await arrived;
+    assert.equal(f.relay.revokeInvitation(f.first.id), true);
+    release();
+    const second = await next;
+    assert.equal(second.reused, true);
+    assert.equal(second.status, 200);
+    assert.deepEqual(second.body, png);
+  } finally {
+    release();
+    agent.destroy();
+  }
+});
+
+test("revoking a reader during a picture download still cuts the download short", async t => {
+  await using f = await fixture();
+  const large = Buffer.concat([png, Buffer.alloc(1024 * 1024)]);
+  assert.equal((await f.put(large)).status, 201);
+  const path = new URL(f.url("first", hash(large))).pathname;
+  const write = ServerResponse.prototype.write;
+  let writes = 0;
+  t.mock.method(ServerResponse.prototype, "write", function (this: ServerResponse, ...args: unknown[]) {
+    const accepted = Reflect.apply(write, this, args) as boolean;
+    if (this.req.url === path && writes++ === 0) assert.equal(f.relay.revokeInvitation(f.first.id), true);
+    return accepted;
+  });
+  await assert.rejects(async () => {
+    const response = await fetch(f.url("first", hash(large)), { headers: { authorization: "Bearer " + f.first.token } });
+    assert.equal(response.status, 200);
+    await response.arrayBuffer();
+  });
+  assert.equal(writes, 1);
 });
 
 async function waitForStagedBytes(directory: string, slot: number, bytes: number) {

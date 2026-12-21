@@ -288,6 +288,29 @@ test("a recent file deleted since it was listed says so and opens nothing", asyn
   assert.deepEqual(h.notices.shown.map((n) => [n.message, n.kind]), [["That file isn't there any more — it may have been moved or deleted.", "warn"]]);
 });
 
+for (const opened of [false, true]) {
+  test("a recent file read after a this-tab answer " + (opened ? "that opens keeps its file claimed" : "that the page refuses reports that it opened nothing"), async () => {
+    page();
+    const h = harness();
+    h.state.desktop = true;
+    h.state.recent = [{ fileId: "f1", name: "Recent.splitpage", title: "Recent" }];
+    const mounted = startFileMenu({ ...h.ports, opening: { open: async (opening) => { h.calls.push(["openDocument", opening]); return opened; } } });
+    try {
+      mounted.toggleFileMenu(true);
+      mounted.toggleSubmenu("recent", true);
+      await settled();
+      win.document.querySelector('[data-recent-id="f1"]')?.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true }));
+      await settled();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      mounted.dispose();
+    }
+    assert.deepEqual(names(h.calls).slice(-4), opened
+      ? ["routeOpen", "readFile", "makeDesktopHandle", "openDocument"]
+      : ["readFile", "makeDesktopHandle", "openDocument", "openFailed"]);
+  });
+}
+
 test("disposal removes the menu's listeners and test probe and stops the controls", () => {
   page();
   const h = harness();
