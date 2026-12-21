@@ -38,7 +38,12 @@ type PrompterDoc = Pick<DocumentView, "rows"> & {
 };
 type PromptWord = { el: HTMLElement; norm: string };
 type BeatEnd = { readonly wordTop: number; readonly guideTop: number };
-type ReadingAnchor = { readonly pos: number; readonly edge: "start" | "end" | null };
+type ReadingAnchor = {
+  readonly pos: number;
+  readonly edge: "start" | "end" | null;
+  readonly height: number;
+  readonly wordTop: number;
+};
 type BeatFindMatch = { readonly word: number; readonly range: Range | null };
 type BeatView = { html: string; words: number };
 type BeatEntry = { id: string; cell: Run[]; view: BeatView | null };
@@ -350,10 +355,19 @@ function guideAtPosition(pos: number): number {
   return top + frac * (nextTop - top);
 }
 
+function anchorWordTop(pos: number): number {
+  return (state.promptWords[Math.min(Math.floor(pos), state.promptWords.length - 1)] as PromptWord).el.offsetTop;
+}
+
 function readingAnchor(scroller: HTMLElement, pos: number): ReadingAnchor {
   const top = scroller.scrollTop;
-  const edge = top <= 0 ? "start" : top + scroller.clientHeight >= scroller.scrollHeight - 2 ? "end" : null;
-  return { pos, edge };
+  const height = scroller.clientHeight;
+  const edge = top <= 0 ? "start" : top + height >= scroller.scrollHeight - 2 ? "end" : null;
+  return { pos, edge, height, wordTop: anchorWordTop(pos) };
+}
+
+function layoutMoved(scroller: HTMLElement, anchor: ReadingAnchor): boolean {
+  return scroller.clientHeight !== anchor.height || anchorWordTop(anchor.pos) !== anchor.wordTop;
 }
 
 function returnToReadingAnchor(scroller: HTMLElement, anchor: ReadingAnchor | null): void {
@@ -574,8 +588,17 @@ function refitPrompterBar(): void {
 
 function keepReadingPlace(anchor: ReadingAnchor | null): void {
   if (ports.state.isOpen()) returnToReadingAnchor(document.getElementById("prompter-scroll") as HTMLElement, anchor);
+  state.playBeat = null;
   updatePrompterStatus();
   refreshBeatEnd();
+}
+
+export function followPrompterLayout(): void {
+  if (!ports.state.isOpen()) return;
+  const anchor = state.readingAnchor;
+  if (anchor && state.promptWords.length && layoutMoved(document.getElementById("prompter-scroll") as HTMLElement, anchor)) {
+    keepReadingPlace(anchor);
+  } else updatePrompterStatus();
 }
 
 function beatEndPassed(scroller: HTMLElement): boolean {
@@ -667,14 +690,17 @@ function wordPlace(word: number): WordPlace | null {
 
 function offsetAfterEdit(place: WordPlace, words: readonly string[]): number {
   const { offset, words: before } = place;
-  const fromEnd = offset + words.length - before.length;
-  if (fromEnd >= 0 && before.slice(offset).every((word, i) => word === words[fromEnd + i])) return fromEnd;
-  const oldIndex = Math.min(offset, words.length - 1);
-  if (before.slice(0, offset).every((word, i) => word === words[i])) return oldIndex;
+  const shared = Math.min(before.length, words.length);
+  let suffix = 0;
+  while (suffix < shared && before[before.length - 1 - suffix] === words[words.length - 1 - suffix]) suffix++;
+  if (offset >= before.length - suffix) return offset + words.length - before.length;
+  let prefix = 0;
+  while (prefix < shared - suffix && before[prefix] === words[prefix]) prefix++;
+  if (offset < prefix) return offset;
 
-  let best = oldIndex;
+  let best = Math.min(offset, words.length - 1);
   let bestScore = -1;
-  for (let i = 0; i < words.length; i++) {
+  for (let i = prefix; i < words.length - suffix; i++) {
     if (words[i] !== before[offset]) continue;
     let score = 0;
     if (offset > 0 && words[i - 1] === before[offset - 1]) score++;
@@ -906,16 +932,16 @@ function prompterTick(ts: number): void {
 
 function measurePlayBeat(scroller: HTMLElement, scrollTop: number): PlayBeat {
   const half = scroller.clientHeight / 2;
-  const fallback = { guideEnd: Infinity, half, pxPerSec: PROMPTER_SPEED_BASE };
   const words = state.promptWords;
-  if (!words.length || !state.beatRowIds.length) return fallback;
+  if (!words.length || !state.beatRowIds.length) return { guideEnd: Infinity, half, pxPerSec: PROMPTER_SPEED_BASE };
   const beat = beatAtWord(readingPosition(scroller));
   const start = state.beatWordStart[beat] as number, end = state.beatWordEnd[beat] as number;
+  const untimed = (): PlayBeat => ({ guideEnd: end < words.length ? guideAtPosition(end) : Infinity, half, pxPerSec: PROMPTER_SPEED_BASE });
   const secs = state.beatSeconds[beat] as number;
-  if (end <= start || !(secs > 0)) return fallback;
+  if (end <= start || !(secs > 0)) return untimed();
   const top = (words[start] as PromptWord).el.offsetTop;
   const bottom = end < words.length ? (words[end] as PromptWord).el.offsetTop : (words[end - 1] as PromptWord).el.offsetTop + state.promptLinePx;
-  if (bottom <= top || scrollTop + half >= bottom) return fallback;
+  if (bottom <= top || scrollTop + half >= bottom) return untimed();
   return { guideEnd: bottom, half, pxPerSec: (bottom - top) / secs };
 }
 
@@ -1644,7 +1670,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
     },
     openPrompter, closePrompter, stopVoiceFollow, startVoiceFollow,
     setPrompterPlaying, setPrompterSpeed, applyPrompterSize, stepPrompterSpeed, stepPrompterSize,
-    updatePrompterStatus, updatePrompterLayout, buildPrompterContent, updateVoiceAvailability,
+    updatePrompterStatus, updatePrompterLayout, followPrompterLayout, buildPrompterContent, updateVoiceAvailability,
     cueBeatForCurrentPosition, updateBeatReadout, setPrompterMirror, setPrompterFlip,
     setPrompterBeatMode, setPrompterControlsHidden, stepBeat, acquireWakeLock, wireTagEntityContainer,
     disposeRuntime,

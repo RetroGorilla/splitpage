@@ -115,8 +115,21 @@ export function mountPrompter(mount: { window: Window; ports: PrompterPorts }): 
   life.listen(element("pp-speed-up"), "click", function () { ports.stepPrompterSpeed(1); });
   life.listen(element("pp-size-down"), "click", function () { ports.stepPrompterSize(-1); });
   life.listen(element("pp-size-up"), "click", function () { ports.stepPrompterSize(1); });
-  life.listen(element("prompter-scroll"), "scroll", ports.updatePrompterStatus, { passive: true });
+  life.listen(element("prompter-scroll"), "scroll", ports.followPrompterLayout, { passive: true });
   life.listen(window, "resize", ports.updatePrompterLayout);
+  const follow = function (): void { if (life.active()) ports.followPrompterLayout(); };
+  const Observer = (window as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
+  if (typeof Observer === "function") {
+    const observer = new Observer(follow);
+    observer.observe(element("prompter-scroll"));
+    observer.observe(element("prompter-content"));
+    life.release(function () { observer.disconnect(); });
+  }
+  const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
+  if (fonts && typeof fonts.addEventListener === "function") {
+    fonts.addEventListener("loadingdone", follow);
+    life.release(function () { fonts.removeEventListener("loadingdone", follow); });
+  }
   life.listen(element("pp-skip-shot"), "click", function (e) {
     ports.setSkipShot(!ports.skipShot());
     e.currentTarget.classList.toggle("is-active", ports.skipShot());
