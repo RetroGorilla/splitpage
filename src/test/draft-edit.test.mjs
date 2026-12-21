@@ -161,7 +161,7 @@ const SAME_AS_SCRIPT_CELL = [
   ["a Word paragraph", '<p class="MsoNormal">One<o:p></o:p></p>', "One"],
   ["nested divs", "<div><div>One</div><div>Two</div></div>", "One<br>Two"],
   ["a quote and code", "<blockquote><p>Quoted line</p></blockquote>\n   <pre>function x() {\n  return 1;\n}</pre>",
-    "Quoted line<br>function x() {   return 1; }"]
+    "Quoted line<br>function x() {<br>  return 1;<br>}"]
 ];
 
 for (const [source, html, expected] of SAME_AS_SCRIPT_CELL) {
