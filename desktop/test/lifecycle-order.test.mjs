@@ -78,6 +78,8 @@ function loadMain(world) {
     win.webContents = makeContents();
     win.contentView = { addChildView: noop, removeChildView: noop };
     win.isDestroyed = () => win.destroyed;
+    win.visible = true;
+    win.isVisible = () => win.visible;
     win.isMinimized = () => false;
     win.isMaximized = () => false;
     win.getBounds = () => ({ x: 0, y: 0, width: 1400, height: 900 });
@@ -510,6 +512,19 @@ test("a missing file handed over while startup restore is pending is named once 
     [[rec.win, "Could not open gone.md.", "gone.md isn't there any more — it may have been moved or deleted."]]);
   w.main.finishLaunchRestore();
   assert.equal(w.notices.length, 1);
+});
+
+test("a refusal named while its window is still hidden waits until that window is shown", async (w) => {
+  w.app.emit("second-instance", {}, ["electron", "app", w.gone], w.userData);
+  const rec = w.window();
+  rec.win.visible = false;
+  w.tab(rec, "T1");
+  w.main.finishLaunchRestore();
+  assert.equal(w.notices.length, 0);
+  rec.win.visible = true;
+  rec.win.emit("show");
+  assert.deepEqual(w.notices.map(({ parent, options }) => [parent, options.message]),
+    [[rec.win, "Could not open gone.md."]]);
 });
 
 test("a file handed over by a second instance after startup restore opens at once", async (w) => {

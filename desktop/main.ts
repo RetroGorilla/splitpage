@@ -2297,8 +2297,17 @@ function noticeRefusedFiles(refused: FileService.RefusedLaunchFile[]): void {
     detail: refused.map(({ name, reason }) => name + " " + REFUSED_FILE_REASONS[reason] + ".").join("\n")
   };
   const w = windowRecordFor(lastFocusedWindowId);
-  const shown = w && !w.win.isDestroyed() ? dialog.showMessageBox(w.win, options) : dialog.showMessageBox(options);
-  shown.catch(() => {});
+  if (!w || w.win.isDestroyed()) {
+    dialog.showMessageBox(options).catch(() => {});
+    return;
+  }
+  const win = w.win;
+  const open = (): void => {
+    if (!win.isDestroyed()) dialog.showMessageBox(win, options).catch(() => {});
+  };
+  // why: a box modal to a window that is not shown yet appears alone and disables that window while it loads
+  if (TEST_MODE || win.isVisible()) open();
+  else win.once("show", open);
 }
 
 function routeDesktopHandoff(handoff: SharedScriptIdentity | SharedBeatTarget): void {
