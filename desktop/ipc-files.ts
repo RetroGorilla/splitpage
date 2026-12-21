@@ -104,11 +104,11 @@ function createFileIpc({
         chosen = result.canceled || !result.filePath ? null : result.filePath;
       }
       if (!chosen) return null;
+      const me = tabOf(event);
       const id = await savePicks.claim(asker, String(chosen), opts.script === true, () => fileIds.register(chosen));
       // why: a tab publishes its new home before it lets a pick go, so checking open files last leaves no gap between them
       const holderId = pathToTabId.get(pathKey(path.resolve(chosen)));
       const holder = holderId ? tabs.get(holderId) : null;
-      const me = tabOf(event);
       if ((typeof chosen === "string" && reservedCopyPath?.(chosen)) || (holder && (!me || holder.id !== me.id))) {
         if (asker && id !== null) savePicks.release(asker.tabId, id);
         warnPickRefused(event, `${path.basename(chosen)} is already open in another tab.`,
