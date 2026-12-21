@@ -131,16 +131,16 @@ A quick test: if feature B is about to call `a.something()`, then A does somethi
 ### Rule 8. What a move PR contains
 
 1. Before the move, in its own PR: if other areas read state the file holds, that state moves to an owner (Rule 5). A move PR doesn't create owners.
-2. `git mv` of the file to its destination, kept as JavaScript (files under `src/features/`, `src/adapters/` and `src/bootstrap/` get browser globals from a folder glob in `eslint.config.mjs`, so no config edit). Converting it to TypeScript is a separate PR.
+2. `git mv` of the file to its destination, with its code unchanged (files under `src/features/`, `src/adapters/` and `src/bootstrap/` get browser globals from a folder glob in `eslint.config.mjs`, so no config edit).
 3. `ports.ts` built per [Rule 2](#rule-2-a-port-is-built-from-shared-ports-owner-types-and-the-features-own-needs), using shared ports that exist, or adding the ones it is the first user of ([catalog](#the-shared-ports)).
 4. The wiring module, the composition root slot and the action definitions per Rules 4 and 6.
 5. Every importer of the moved code updated in the same PR (no re-exports, AGENTS.md rule 4).
 6. `tests/features/<name>/mount.test.ts`, plus fakes for any new shared port.
 7. `tools/dep-baseline.json`: resolved entries pruned; nothing added.
 8. The "Structure" section: which responsibility moves where and which dependency it removes.
-9. Gates: lint, types, `check:deps`, `check:comments` and the file's tests; one perf-ab run if the file is on the typing path (Adam's lighter rule of 2026-10-23); the desktop smoke if it calls the desktop port.
+9. Gates: lint, types, `check:deps`, `check:comments` and the file's tests; the desktop smoke if it calls the desktop port. The PR says when the file is on the typing path; there is no performance run per PR.
 
-**Opus or Codex.** A move is Opus when the moved code *does* one of: run on the typing path, record or replay undo, save, recover or keep drafts, bring a document in (open, import, paste, merge, server, starters), talk to the preload bridge, or handle close and quit. A move is Codex-safe when the code only *calls* those through a port that has already landed, unchanged. The PR lists each such call so the reviewer, who is Opus anyway, can check it.
+**Opus or Codex (historical, for the L5 migration).** A move is Opus when the moved code *does* one of: run on the typing path, record or replay undo, save, recover or keep drafts, bring a document in (open, import, paste, merge, server, starters), talk to the preload bridge, or handle close and quit. A move is Codex-safe when the code only *calls* those through a port that has already landed, unchanged. The PR lists each such call so the reviewer, who is Opus anyway, can check it.
 
 ## The shared ports
 
