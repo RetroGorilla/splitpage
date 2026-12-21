@@ -735,6 +735,26 @@ Recorded 2026-12-21 on the Windows PC with Node 24.22.1 by `node tools/perf-ab.m
 
 The undo rows have one key, so p95 equals p50. Every case is inside its limit. The other cases moved between -24.7% and +24.5% at p50 on base values of 0.4 to 14.8 ms. The largest rise is long undo the delete, 37 to 41.5 ms, with the head slower in all 5 rounds. Cases these fixes do not touch, such as long display preference (14.8 to 17 ms), rose by a similar share, so part of the rise is likely load on the machine rather than these changes.
 
+## Fixes from the issue sweep, 6c7385fc9 to 396b8b6f8
+
+Recorded 2026-12-21 on the Windows PC with Node 24.22.1 by `node tools/perf-ab.mjs 6c7385fc9 396b8b6f8 --only short,long,shared --rounds 5`, with smoke.lock held. The printed output of that run was lost, so the solo rows below were rebuilt from its raw records with the tool's own `report`, and the shared rows come from a second run with `--only shared --rounds 5`. Base `6c7385fc9` is main before the sweep's fixes; head `396b8b6f8` is main after #2332, the last of them. On the typing, editing and undo path the range brings #2315 (tags across a join), #2317 (Backspace and Delete at a Visual cell's edge), #2320 (tag renames and tags lost on paste), #2321 (links) and #2323 (paste). The CPU was 5% to 23% busy in the second before each solo round. Limits are the ones the 2026-11-08 batch used.
+
+### Input latency after the sweep, median of 5 rounds (ms)
+
+| Case | Base p50 | Head p50 | Base p95 | Head p95 | Limit |
+| --- | --- | --- | --- | --- | --- |
+| short typing | 2.4 | 2.3 | 15.5 | 16.4 | 8 |
+| long typing | 2.8 | 2.8 | 16 | 16.3 | 8 |
+| short new scene | 17.8 | 17.7 | 24.9 | 18.6 | 65 |
+| long new scene | 24.8 | 21.3 | 34.9 | 34.9 | 65 |
+| short undo the delete | 18.3 | 20.5 | 18.3 | 20.5 | 45 |
+| long undo the delete | 43.4 | 46.1 | 43.4 | 46.1 | 70 |
+| shared Split typing | 8.7 | 9.2 | 16.6 | 16.7 | |
+| shared Split Visual typing | 11.1 | 11 | 19 | 18.6 | |
+| shared Writer typing | 9.2 | 9.3 | 17.3 | 17.2 | |
+
+Every case is inside its limit. The undo rows went both ways between rounds: the head was faster in 2 of 5 on the short script and 3 of 5 on the long one. The only case with the head slower in all 5 rounds was typing spaces in an open tag in Split on the short script, 11.6 to 13.1 ms. An earlier run of the same command, stopped in round 5, saved 4 full rounds, and there the head was faster in 3 of the 4 (12.8 to 11.9 ms), so this is read as noise.
+
 ## Comparing two commits
 
 Run `node tools/perf-ab.mjs <base> [head] --only short,long --rounds 3` with dependencies installed. Head defaults to the committed `HEAD`; uncommitted changes are excluded. `--only` accepts the recorder's fixtures (`short,long,images` by default; `large` and `mixed` when named). Odd rounds run base then head and even rounds head then base, one browser at a time. Records made before 2026-12-19 ran base first in every round. Run nothing else on the machine during a comparison. The wrapper creates two detached worktrees under the system temporary directory, links this checkout's installed `node_modules`, builds each with `node build.mjs --test` (or a plain build when the old build script lacks `--test`, reported in the output), and copies the selected head's tools and browser driver helpers into the base tree before measuring. Both builds therefore use the head's recorder and helpers. A standalone `node tools/perf-record.mjs` also builds the test variant before measuring, with the same fallback for older build scripts. Use compatible installed dependencies for the two commits; no install or network access is performed.
