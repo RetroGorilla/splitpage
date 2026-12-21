@@ -1024,7 +1024,7 @@ for (const stage of ["assets", "write"]) {
     assert.equal(unsavedChanges(), true, "it is unsaved");
     assert.match(document.getElementById("toast-host").textContent, /open here as an unsaved copy/);
     await window.__historyTest.idle();
-    const before = (await historyOwner().listDocHistory(open)).entries.find((entry) => entry.label === "Before opening the previous script");
+    const before = (await historyOwner().listDocHistory(open)).entries.find((entry) => entry.label === "Before opening the script not saved to picked.splitpage");
     assert.ok(before, "the script that was open is kept in its own Version history");
     const stored = await historyOwner().getHistorySnapshot({ docId: open, id: before.id });
     assert.equal(JSON.parse(stored.stateJson).rows[0].audioText, "Typed in the reopened file.");

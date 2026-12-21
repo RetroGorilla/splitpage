@@ -1,4 +1,4 @@
-import type { EffectPorts, Notice, NoticeKind } from "../../application/effects/ports.ts";
+import type { EffectPorts, Notice, NoticeChoice, NoticeKind } from "../../application/effects/ports.ts";
 import { imagesLeftOutText } from "../../application/export/diagnostics.ts";
 
 let started: EffectPorts<Element> | null = null;
@@ -33,8 +33,8 @@ export function warnImagesLeftOut(count: number, name: string): void {
   showToast(imagesLeftOutText(count, name), "warn");
 }
 
-export function showActionToast(message: string, kind: NoticeKind | undefined, label: string, onAction: () => void, sticky?: boolean): Notice {
-  return running().notices.showAction(message, kind, label, onAction, sticky);
+export function showActionToast(message: string, kind: NoticeKind | undefined, label: string, onAction: () => void, sticky?: boolean, also?: NoticeChoice): Notice {
+  return running().notices.showAction(message, kind, label, onAction, sticky, also);
 }
 
 export function setMenuItemLabel(item: Element | null | undefined, text: string): void {

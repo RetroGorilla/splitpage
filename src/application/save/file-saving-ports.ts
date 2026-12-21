@@ -7,6 +7,7 @@ import type { Clock, IdSource } from "../../core/document/ports.ts";
 import type { NoticePort } from "../effects/ports.ts";
 import type { FileDelivery } from "../files/file-delivery.ts";
 import type { DocumentLocation } from "../location/document-location.ts";
+import type { NotSavedCopies } from "../recovery/not-saved-copies.ts";
 import type { PictureStore } from "../media/picture-store.ts";
 import type { DocumentReader } from "../session/document-reader.ts";
 import type { DocumentEdits } from "../session/document-edits.ts";
@@ -65,8 +66,7 @@ export interface FileSavingPorts {
   readonly history: Pick<Undo, "amendRows" | "hold" | "reset"> & {
     readonly relinkVideoPaths?: (links: readonly BundledPathLink[]) => "applied" | "unchanged" | "refused" | undefined;
   };
-  readonly snapshots: { readonly keep: (label: string, doc: ValidatedDocument) => unknown };
-  readonly copies: { readonly open: (doc: ValidatedDocument, keep: string, notice: string) => boolean };
+  readonly copies: Pick<NotSavedCopies, "keep">;
   readonly deferred: FileSavingDeferredPorts;
   readonly ids: Pick<IdSource, "docId">;
   readonly clock: Clock;
@@ -90,7 +90,7 @@ export interface FileSavingPorts {
     readonly changes: () => number;
     readonly unsaved: () => boolean;
   };
-  readonly notices: Pick<NoticePort, "show" | "showAction"> & { readonly imagesLeftOut: (count: number, name: string) => void };
+  readonly notices: Pick<NoticePort, "show"> & { readonly imagesLeftOut: (count: number, name: string) => void };
   readonly preferences: { readonly editorName: () => string; readonly autosave: () => boolean };
   readonly page: { readonly getElementById: (id: string) => AutoSaveMenuItem | null };
   readonly bundles: { readonly beginSave: () => BundleSaveWindow };

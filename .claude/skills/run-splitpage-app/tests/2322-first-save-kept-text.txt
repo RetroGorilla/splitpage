@@ -1,0 +1,43 @@
+open
+wait document.querySelector('#rows .row')
+eval window.setup=function(){window.F=window.__splitpageFormats;if(F.autosave.enabled())F.autosave.toggle();window.offers=()=>[...document.querySelectorAll('#toast-host .toast.has-choices:not(.is-leaving)')];window.said=t=>[...document.querySelectorAll('#toast-host .toast:not(.is-leaving)')].some(e=>e.textContent.includes(t));window.records=()=>Object.keys(localStorage).filter(k=>k.startsWith('splitpage-not-saved-copy:'));window.first=()=>F.state().rows[0].audioText;return true};setup()
+eval window.refuse=async function(name,text){document.querySelector('[data-newtab-action="new"]').click();const state=JSON.parse(JSON.stringify(F.state()));const body=JSON.stringify({schema:2,title:'On disk',rows:[{id:'r1',audioText:'On disk.',visualText:''}]});let go;const held=new Promise(r=>{go=r});let reached;const there=new Promise(r=>{reached=r});const make=()=>({kind:'file',name,twin:name,isSameEntry:async o=>o.twin===name,getFile:async()=>new File([body],name,{lastModified:1000}),createWritable:async()=>{reached();await held;return{write:async()=>{},close:async()=>({lastModified:2000}),abort:async()=>{}}}});const cell=document.querySelector('#rows .cell-editable[data-field="audioText"]');cell.focus();document.execCommand('insertText',false,text);window.showSaveFilePicker=async()=>make();const saving=F.save();await there;const other=make();await F.openFile(await other.getFile(),other);go();await saving;delete window.showSaveFilePicker;return state.docId};true
+eval refuse('picked.splitpage','Typed before the save.').then(id=>{window.__refusedId=id;return true})
+wait offers().length===1
+expect first()==='On disk.'
+expect said('The previous script was not saved to picked.splitpage because that file is open now. Its text is kept as a script of its own.')
+expect [...offers()[0].querySelectorAll('.toast-action')].map(b=>b.textContent).join('|')==='Open as a new script|Discard'
+expect records().length===1
+expect (function(){var a=[...offers()[0].querySelectorAll('.toast-action')].map(b=>b.getBoundingClientRect()),x=offers()[0].querySelector('.toast-dismiss').getBoundingClientRect(),t=offers()[0].getBoundingClientRect();return a[0].top===a[1].top&&a[0].right<=a[1].left&&x.bottom<=a[0].top+1&&a[1].right<=t.right&&a[0].left>=t.left})()
+shot not-saved-notice
+viewport 390 760
+expect (function(){var t=offers()[0].getBoundingClientRect();return t.left>=0&&t.right<=innerWidth&&[...offers()[0].querySelectorAll('button')].every(b=>{var r=b.getBoundingClientRect();return r.left>=t.left&&r.right<=t.right&&r.bottom<=t.bottom})})()
+shot not-saved-notice-phone
+viewport 1280 800
+eval offers()[0].querySelector('.toast-dismiss').click();true
+wait offers().length===0
+expect records().length===1
+
+open
+wait document.querySelector('#rows .row')
+eval window.setup=function(){window.F=window.__splitpageFormats;if(F.autosave.enabled())F.autosave.toggle();window.offers=()=>[...document.querySelectorAll('#toast-host .toast.has-choices:not(.is-leaving)')];window.said=t=>[...document.querySelectorAll('#toast-host .toast:not(.is-leaving)')].some(e=>e.textContent.includes(t));window.records=()=>Object.keys(localStorage).filter(k=>k.startsWith('splitpage-not-saved-copy:'));window.first=()=>F.state().rows[0].audioText;return true};setup()
+wait offers().length===1
+expect said('A script that was not saved to picked.splitpage is still kept as a script of its own.')
+eval document.querySelector('[data-newtab-action="new"]').click();document.querySelector('#rows .cell-editable[data-field="audioText"]').focus();document.execCommand('insertText',false,'Typed in the open script.');true
+eval offers()[0].querySelector('.toast-action').click();true
+wait first()==='Typed before the save.'
+expect F.state().title==='Untitled Script'
+expect !F.writtenOut()
+expect (function(){var e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented})()
+expect said('The script before is in Version history.')
+expect records().length===0
+eval (async function(){await window.__historyTest.idle();return true})()
+jsclick [data-file-action="history"]
+wait document.getElementById('history-list').textContent.includes('Before opening the script not saved to picked.splitpage')
+eval window.showSaveFilePicker=async()=>({kind:'file',name:'kept.splitpage',isSameEntry:async()=>false,getFile:async()=>new File([''],'kept.splitpage',{lastModified:1000}),createWritable:async()=>({write:async()=>{},close:async()=>({lastModified:2000}),abort:async()=>{}})});F.save()
+wait F.writtenOut()
+
+open
+wait document.querySelector('#rows .row')
+sleep 500
+expect document.querySelectorAll('#toast-host .toast.has-choices').length===0

@@ -37,6 +37,12 @@ export interface UndoPointTicket {
   readonly done?: PromiseLike<unknown>;
 }
 
+export function undoPointTicket(kept: unknown): UndoPointTicket | null {
+  if (!kept || typeof kept !== "object") return null;
+  const { id, docId } = kept as Partial<UndoPointTicket>;
+  return typeof id === "string" && typeof docId === "string" ? kept as UndoPointTicket : null;
+}
+
 export interface MergeUndoRecord {
   readonly id: string;
   readonly docId: string | null | undefined;
