@@ -117,6 +117,7 @@ const CALLS: Partial<Record<DesktopMember, Call>> = {
   writeFile: { args: ["f1", new Uint8Array([1])], direction: "invoke", channel: "splitpage:write-file" },
   statFile: { args: ["f1"], direction: "invoke", channel: "splitpage:stat-file" },
   sameFile: { args: ["f1", "f2"], direction: "invoke", channel: "splitpage:same-file" },
+  releaseSavePick: { args: ["f1"], direction: "send", channel: "splitpage:release-save-pick" },
   routeOpen: { args: [{ kind: "file", fileId: "f1" }], direction: "invoke", channel: "splitpage:route-open" },
   listRecents: { args: [], direction: "invoke", channel: "splitpage:recents-list" },
   removeRecent: { args: ["f1"], direction: "invoke", channel: "splitpage:recents-remove" },

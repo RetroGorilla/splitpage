@@ -327,6 +327,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     }
   } finally {
     if (refusedThere && !wrote && picked) keepNotSaved(captured, titleAtSave, picked.handle.name, refusedThere);
+    if (picked) ports?.files.release(picked.handle);
   }
   return written;
 }
