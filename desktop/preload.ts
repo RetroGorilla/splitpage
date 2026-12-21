@@ -173,6 +173,10 @@ if (location.origin === "splitpage://app") {
       return invoke("splitpage:same-file", a, b);
     },
 
+    releaseSavePick(id) {
+      send("splitpage:release-save-pick", id);
+    },
+
     routeOpen(payload) {
       return invoke("splitpage:route-open", payload);
     },

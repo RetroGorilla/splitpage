@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkFileConflict, existingTarget, fileVersion, holdsWrite, isAbort, pickTarget, sameFile, writeToHandle } from "../../../src/adapters/files/file-target.ts";
+import { checkFileConflict, existingTarget, fileVersion, holdsWrite, isAbort, pickTarget, releasePick, sameFile, writeToHandle } from "../../../src/adapters/files/file-target.ts";
 import type { FileHandle, FileWritable } from "../../../src/adapters/files/file-target.ts";
 
 interface Fake extends FileHandle {
@@ -175,4 +175,12 @@ test("a file's version is its time and size, from stat where the handle has one;
   assert.equal(await fileVersion(fakeHandle("a.md", { stat: Object.assign(new Error("gone"), { name: "NotFoundError" }) })), "none");
   assert.equal(await fileVersion(fakeHandle("a.md", { stat: new Error("denied") })), "unknown");
   assert.equal(await fileVersion(stats(new Error("denied"))), "unknown");
+});
+
+test("letting go of a pick asks the handle once where it can, and a browser handle or a failing release changes nothing", () => {
+  const released: string[] = [];
+  releasePick(Object.assign(fakeHandle("a.md"), { releasePick: () => { released.push("a.md"); } }));
+  assert.deepEqual(released, ["a.md"]);
+  assert.doesNotThrow(() => releasePick(fakeHandle("b.md")), "a browser handle has nothing to release");
+  assert.doesNotThrow(() => releasePick(Object.assign(fakeHandle("c.md"), { releasePick: () => { throw new Error("bridge gone"); } })));
 });

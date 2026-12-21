@@ -12,6 +12,7 @@ type FakeExtras = Pick<DesktopPort, "listRecents"> & {
   _lastRoute?: unknown;
   _routeAnswer?: NonNullable<Awaited<ReturnType<DesktopPort["routeOpen"]>>>;
   _externalOpens?: unknown[];
+  _releasedSavePicks?: string[];
   _videoGrants?: Record<string, unknown>;
   _videoOpens?: unknown[];
   _videoPaths?: Record<string, string>;
@@ -154,6 +155,7 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
     sameFile: function (a: string, b: string) {
       return Promise.resolve(!!files[a] && files[a] === files[b]);
     },
+    releaseSavePick: function (id: string) { (this._releasedSavePicks = this._releasedSavePicks || []).push(id); },
     routeOpen: function (p: Partial<Parameters<DesktopPort["routeOpen"]>[0]> | null) {
       if (!p || p.kind !== "file") return Promise.reject(new Error("route-open: unknown kind"));
       const held = files[p.fileId as string];

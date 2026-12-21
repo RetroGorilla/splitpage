@@ -63,7 +63,7 @@ testModeBlock.lastIndex = Math.max(registerTestModeAt, 0);
 const testModeAt = registerTestModeAt < 0 ? -1 : (testModeBlock.exec(TEST_MODE_SRC) || { index: -1 }).index;
 
 const REGISTERED_BEFORE_SPLIT = [
-  "splitpage:ipc-table-sync sendSync", "splitpage:open-file-dialog invoke", "splitpage:save-file-dialog invoke",
+  "splitpage:ipc-table-sync sendSync", "splitpage:open-file-dialog invoke", "splitpage:save-file-dialog invoke", "splitpage:release-save-pick send",
   "splitpage:read-file invoke", "splitpage:write-file invoke", "splitpage:bundle-save-plan invoke", "splitpage:bundle-save-choice invoke",
   "splitpage:bundle-export-plan invoke", "splitpage:bundle-export invoke",
   "splitpage:stat-file invoke", "splitpage:same-file invoke",
@@ -404,7 +404,7 @@ test("the relay account channel is app-only and carries a relay scope and typed 
 test("outside test mode, main.ts's real groups register the same pairs in order, minus every test-only channel", () => {
   const seen = registerThroughMain({ testMode: false });
   const expected = [...REGISTERED_BEFORE_SPLIT, ...REGISTERED_AFTER_SPLIT].filter((pair) => !pair.startsWith("splitpage:test-"));
-  assert.equal(expected.length, 69);
+  assert.equal(expected.length, 70);
   assert.deepEqual(seen, expected);
   for (const pair of seen) {
     const [name, direction] = pair.split(" ");
