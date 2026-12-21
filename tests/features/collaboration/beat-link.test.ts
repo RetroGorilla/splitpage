@@ -278,13 +278,32 @@ test("a release after the join opened its script keeps the link", () => {
 });
 
 test("a release whose session arrives in the same turn keeps the link", () => {
-  const h = openHarness(["rk3j_9-x"]);
+  const beats = ["r1"];
+  const h = openHarness(beats);
   const release = h.view.open(target);
   release();
+  const settle = h.live();
+  assert.equal(settle.length, 1);
   h.enter(session(target));
+  h.documentChanged("remote");
+  assert.deepEqual(h.calls, [], "the beat has not arrived yet");
+  settle[0]?.run();
+  assert.notEqual(h.listening(), 0, "the release keeps a link that found its session");
+  beats.push("rk3j_9-x");
+  h.documentChanged("remote");
   assert.deepEqual(h.calls, ["reveal:rk3j_9-x"]);
-  for (const timer of h.live()) timer.run();
-  assert.deepEqual(h.calls, ["reveal:rk3j_9-x"]);
+});
+
+test("a release taken for an older link does not drop a newer link to the same script", () => {
+  const beats = ["r1"];
+  const h = openHarness(beats);
+  const older = h.view.open(target);
+  h.view.open({ ...target, beat: "newer_1" });
+  older();
+  assert.equal(h.live().length, 0, "the older link's release does nothing once it is replaced");
+  beats.push("newer_1");
+  h.enter(session(target));
+  assert.deepEqual(h.calls, ["reveal:newer_1"]);
 });
 
 test("with no first sync in time, the link says not found yet and stops: nothing later moves the caret", () => {

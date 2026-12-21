@@ -27,8 +27,8 @@ export function openSharedBeat(beat: SharedBeatTarget): void {
   release = opened ? { key: sharedScriptKey(beat), run: opened } : null;
 }
 
-export function releaseSharedBeat(script: SharedScriptIdentity): void {
-  if (release?.key === sharedScriptKey(script)) release.run();
+export function sharedBeatRelease(script: SharedScriptIdentity): (() => void) | null {
+  return release?.key === sharedScriptKey(script) ? release.run : null;
 }
 
 export function forwardSharedBeat(beat: SharedBeatTarget): Promise<boolean> {
