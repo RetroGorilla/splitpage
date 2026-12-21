@@ -1,4 +1,4 @@
-import type { Notice, NoticeKind, NoticePort } from "../../application/effects/ports.ts";
+import type { Notice, NoticeChoice, NoticeKind, NoticePort } from "../../application/effects/ports.ts";
 
 type Toast = HTMLElement & { dismiss: () => void; refresh: () => void };
 
@@ -28,11 +28,11 @@ export function createToasts(window: Window): NoticePort {
   }
 
   function add(message: string, kind: NoticeKind | undefined, sticky: boolean | undefined,
-    action?: { label: string; run: () => void }, onDismiss?: () => void): Toast {
+    actions: readonly NoticeChoice[] = [], onDismiss?: () => void): Toast {
     const host = document.getElementById("toast-host") as HTMLElement;
     const origin = document.activeElement as HTMLElement | null;
     const el = document.createElement("div") as unknown as Toast;
-    el.className = "toast" + (kind ? " " + kind : "") + (sticky ? " is-sticky" : "") + (action ? " has-action" : "");
+    el.className = "toast" + (kind ? " " + kind : "") + (sticky ? " is-sticky" : "") + (actions.length ? " has-action" : "") + (actions.length > 1 ? " has-choices" : "");
     el.textContent = message;
     const announcement = document.createElement("span");
     announcement.textContent = message;
@@ -51,7 +51,9 @@ export function createToasts(window: Window): NoticePort {
         if (ownedFocus) restoreFocus(origin);
       }, LEAVE_MS);
     };
-    if (action) {
+    const buttons = actions.length > 1 ? el.appendChild(document.createElement("div")) : el;
+    if (buttons !== el) buttons.className = "toast-actions";
+    for (const action of actions) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "toast-action";
@@ -61,7 +63,7 @@ export function createToasts(window: Window): NoticePort {
         dismiss();
         action.run();
       });
-      el.appendChild(button);
+      buttons.appendChild(button);
     }
     const close = document.createElement("button");
     close.type = "button";
@@ -79,7 +81,7 @@ export function createToasts(window: Window): NoticePort {
         focused?.focus({ preventScroll: true });
       }
       window.clearTimeout(timer);
-      if (!sticky) timer = window.setTimeout(dismiss, action ? ACTION_MS : QUICK_MS);
+      if (!sticky) timer = window.setTimeout(dismiss, actions.length ? ACTION_MS : QUICK_MS);
     };
     host.appendChild(el);
     document.getElementById(kind === "error" ? "toast-alert" : "toast-status")?.appendChild(announcement);
@@ -101,8 +103,8 @@ export function createToasts(window: Window): NoticePort {
     return el;
   }
 
-  function showAction(message: string, kind: NoticeKind | undefined, label: string, onAction: () => void, sticky?: boolean): Notice {
-    return add(message, kind, sticky, { label, run: onAction });
+  function showAction(message: string, kind: NoticeKind | undefined, label: string, onAction: () => void, sticky?: boolean, also?: NoticeChoice): Notice {
+    return add(message, kind, sticky, [{ label, run: onAction }, ...(also ? [also] : [])]);
   }
 
   return { show, showAction };

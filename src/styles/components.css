@@ -1007,6 +1007,9 @@ body:has([role="menu"]:not([hidden]), .anchor-popover, .link-popover:not([hidden
   cursor: pointer;
 }
 .toast-action:hover, .toast-action:focus-visible { background: color-mix(in srgb, var(--text) 7%, var(--surface-2)); border-color: var(--text-faint); }
+.toast.has-choices { display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-8) var(--space-10); min-width: min(300px, calc(100vw - 32px)); }
+.toast.has-choices .toast-actions { grid-row: 2; grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.toast.has-choices .toast-dismiss { grid-row: 1; grid-column: 3; }
 .toast.is-leaving {
   opacity: 0;
   transform: translateY(6px);

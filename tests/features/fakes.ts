@@ -18,7 +18,7 @@ import type { ViewFlags } from "../../src/application/preferences/view-flags.ts"
 import type { SidePanels } from "../../src/application/side-panels.ts";
 import type { Command, CommandOutcome, DocumentView, SessionListener } from "../../src/application/session/document-session.ts";
 import type { UndoControl } from "../../src/application/editing/undo-control.ts";
-import type { NoticeKind, NoticePort } from "../../src/application/effects/ports.ts";
+import type { NoticeChoice, NoticeKind, NoticePort } from "../../src/application/effects/ports.ts";
 import type { DocumentEdits } from "../../src/application/session/document-edits.ts";
 import type { PresenceCaretsPorts, PresenceViewPorts, SharedPopoverPorts } from "../../src/features/collaboration/ports.ts";
 import type { FileCopyReads } from "../../src/application/collaboration/file-copy.ts";
@@ -372,7 +372,7 @@ export function fakeTextServices(document: Document) {
 }
 
 export function fakeNotices() {
-  const shown: { message: string; kind: NoticeKind | undefined; label?: string; action?: () => void; sticky: boolean | undefined; notice: ReturnType<typeof notice> }[] = [];
+  const shown: { message: string; kind: NoticeKind | undefined; label?: string; action?: () => void; also?: NoticeChoice; sticky: boolean | undefined; notice: ReturnType<typeof notice> }[] = [];
   function notice() {
     let connected = true;
     const clicks = new Set<() => void>();
@@ -391,9 +391,9 @@ export function fakeNotices() {
       shown.push({ message, kind, sticky, notice: item });
       return item;
     },
-    showAction: (message, kind, label, action, sticky) => {
+    showAction: (message, kind, label, action, sticky, also) => {
       const item = notice();
-      shown.push({ message, kind, label, action, sticky, notice: item });
+      shown.push({ message, kind, label, action, sticky, notice: item, ...(also ? { also } : {}) });
       return item;
     }
   };

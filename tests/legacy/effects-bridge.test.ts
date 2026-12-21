@@ -50,7 +50,7 @@ test("started ports receive each effect's arguments, and the stop function takes
     assert.equal(await copyShareText("link"), true);
     assert.deepEqual(calls, [
       ["show", "Saved", "ok", true],
-      ["showAction", "Gone", "warn", "Undo", onAction, undefined],
+      ["showAction", "Gone", "warn", "Undo", onAction, undefined, undefined],
       ["setLabel", null, "Open"],
       ["setReason", null, "Busy"],
       ["copyText", "link"]

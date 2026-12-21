@@ -6,9 +6,14 @@ export interface Notice {
   readonly removeEventListener: (type: "click", listener: () => void) => void;
 }
 
+export interface NoticeChoice {
+  readonly label: string;
+  readonly run: () => void;
+}
+
 export interface NoticePort {
   readonly show: (message: string, kind?: NoticeKind, sticky?: boolean) => Notice;
-  readonly showAction: (message: string, kind: NoticeKind | undefined, label: string, onAction: () => void, sticky?: boolean) => Notice;
+  readonly showAction: (message: string, kind: NoticeKind | undefined, label: string, onAction: () => void, sticky?: boolean, also?: NoticeChoice) => Notice;
 }
 
 export interface MenuItemPort<Item> {
