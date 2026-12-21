@@ -107,9 +107,24 @@ export function typingMarks(cell: CellInput, pos: number, followBreak = false): 
     if (shared?.length) m.cmt = shared;
     else delete m.cmt;
   }
-  delete m.href;
+  const link = hrefOf(left);
+  if (link && link === hrefOf(right)) m.href = link;
+  else delete m.href;
   if (m.dir && !(isDirChar(left) && isDirChar(right))) delete m.dir;
   return m;
+}
+
+function hrefOf(c: Char | undefined): string | undefined {
+  return (c?.atom ?? c)?.marks.href;
+}
+
+export function linkThroughout(cell: CellInput, from: number, to: number): string | undefined {
+  const chars = explode(cell);
+  const r = clampRange(cell, from, to);
+  const link = hrefOf(chars[r.from]);
+  if (!link || r.from === r.to) return undefined;
+  for (let i = r.from + 1; i < r.to; i++) if (hrefOf(chars[i]) !== link) return undefined;
+  return link;
 }
 
 export function isDirChar(c: Char | null | undefined): boolean { return !!(c && !c.atom && c.marks.dir); }
@@ -274,12 +289,6 @@ export function breakLine(cell: CellInput, from: number, to: number): { cell: Ru
   const rest = deleteRange(cell, from, to);
   const chars = explode(rest);
   const marks = typingMarks(rest, from);
-  const prev = chars[from - 1], next = chars[from];
-  if (prev && next) {
-    const pm = prev.atom ? prev.atom.marks : prev.marks;
-    const nm = next.atom ? next.atom.marks : next.marks;
-    if (pm.href && pm.href === nm.href) marks.href = pm.href;
-  }
   const text = from === chars.length ? "\n\n" : "\n";
   return { cell: insertText(rest, from, text, marks), pos: from + 1 };
 }

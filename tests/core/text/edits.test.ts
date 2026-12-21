@@ -14,6 +14,7 @@ import {
   insertText,
   insideDirection,
   joinCells,
+  linkThroughout,
   markThroughout,
   marksAt,
   removeComment,
@@ -138,7 +139,36 @@ test("replacing part or all of the highlighted text keeps its comment", () => {
   assert.deepEqual(replaceText(cell, 4, 9, "hi"), [T("say "), T("hi", marks)]);
 });
 
-test("typing inside a commented tag keeps the comment but drops the tag and link", () => {
+test("typing strictly inside a link joins it and typing at either edge stays outside, as the browser types", () => {
+  const link = { href: "https://e.x/" };
+  const cell = [T("Gamma "), T("three", link), T(" end")];
+  assert.deepEqual(typingMarks(cell, 9), link);
+  assert.deepEqual(insertText(cell, 9, "c"), [T("Gamma "), T("thrcee", link), T(" end")]);
+  assert.deepEqual(insertText(cell, 8, " "), [T("Gamma "), T("th ree", link), T(" end")]);
+  assert.deepEqual(insertText(cell, 6, "c"), [T("Gamma c"), T("three", link), T(" end")], "at its start");
+  assert.deepEqual(insertText(cell, 11, "c"), [T("Gamma "), T("three", link), T("c end")], "at its end");
+  assert.deepEqual(insertText([T("three", link)], 0, "c"), [T("c"), T("three", link)], "at the start of the cell");
+  assert.deepEqual(insertText([T("three", link)], 5, "c"), [T("three", link), T("c")], "at the end of the cell");
+  assert.deepEqual(typingMarks([T("on", link), T("two", { href: "https://f.x/" })], 2), {}, "between two links");
+  assert.deepEqual(typingMarks([T("on", link), T("two", { ...link, b: true })], 2), link, "where its style changes");
+  assert.deepEqual(typingMarks([T("A\n", link), T("B", { ...link, i: true })], 2, true), { ...link, i: true }, "after a break inside it");
+  assert.deepEqual(typingMarks([T("on", link), B("bs1", "B-roll:", link)], 2), link, "beside a B-roll key inside it");
+});
+
+test("replacing a selection keeps a link only when the selection lies wholly inside it", () => {
+  const link = { href: "https://e.x/" };
+  const cell = [T("Gamma "), T("three", link), T(" end")];
+  assert.equal(linkThroughout(cell, 7, 9), "https://e.x/", "inside it");
+  assert.equal(linkThroughout(cell, 6, 11), "https://e.x/", "all of it");
+  assert.equal(linkThroughout(cell, 6, 8), "https://e.x/", "from its start");
+  assert.equal(linkThroughout(cell, 8, 13), undefined, "past its end");
+  assert.equal(linkThroughout(cell, 4, 8), undefined, "from before it");
+  assert.equal(linkThroughout(cell, 8, 8), undefined, "an empty selection");
+  assert.equal(linkThroughout([T("on", link), T(" "), T("two", link)], 0, 6), undefined, "across a gap");
+  assert.equal(linkThroughout([T("A\n", link), B("bs1", "B-roll:", link)], 0, 3), "https://e.x/", "over a break and a key inside it");
+});
+
+test("typing inside a commented tag keeps the comment and the link around it but drops the tag", () => {
   const cell = [T("a "), T("mug", { tag: "t:prop:Mug", cmt: ["c1"], href: "https://e.x/", b: true }), T(" b")];
   assert.deepEqual(typingMarks(cell, 2), {});
   assert.deepEqual(typingMarks(cell, 5), { b: true });
@@ -146,7 +176,7 @@ test("typing inside a commented tag keeps the comment but drops the tag and link
   assert.deepEqual(insertText(cell, 3, "x"), [
     T("a "),
     T("m", { b: true, href: "https://e.x/", tag: "t:prop:Mug", cmt: ["c1"] }),
-    T("x", { b: true, cmt: ["c1"] }),
+    T("x", { b: true, href: "https://e.x/", cmt: ["c1"] }),
     T("ug", { b: true, href: "https://e.x/", tag: "t:prop:Mug", cmt: ["c1"] }),
     T(" b")
   ], "the model splits it; keeping the caret out of a tag is the editor's job");

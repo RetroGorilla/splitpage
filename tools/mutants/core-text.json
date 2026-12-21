@@ -82,10 +82,10 @@
       "replace": "const text = \"\\n\";"
     },
     {
-      "label": "edits-breakline-href-carry",
+      "label": "edits-typing-href-shared",
       "file": "src/core/text/edits.ts",
-      "find": "if (pm.href && pm.href === nm.href) marks.href = pm.href;",
-      "replace": "if (pm.href) marks.href = pm.href;"
+      "find": "if (link && link === hrefOf(right)) m.href = link;",
+      "replace": "if (link) m.href = link;"
     },
     {
       "label": "edits-breakline-cmt-intersect",

@@ -14,13 +14,13 @@ import type { SceneDocument } from "../../core/document/scenes.ts";
 import { titleInsertion } from "../../core/document/file-title.ts";
 import { enterSharedDocument } from "../../core/migrate.ts";
 import { brollInCell, brollMarkerLines, brollNameJoins } from "../../core/production/broll.ts";
-import { backspaceAt, beatPos, comparePos, deleteForwardAt, enterAt, enterInHeading, FLOW_REFUSALS, HEADING_MARKER, headingPos, inlineMarkdown, isCollapsed, lineBreakAt, orderedRange, pasteText, replaceRange, SCENE_NAME_MAX, setMarkAcross, startsParagraph, withinOneBeat } from "../../core/flow/flow.ts";
+import { backspaceAt, beatPos, comparePos, deleteForwardAt, enterAt, enterInHeading, FLOW_REFUSALS, HEADING_MARKER, headingPos, inlineMarkdown, isCollapsed, joinWithPrevious, lineBreakAt, orderedRange, pasteText, replaceRange, SCENE_NAME_MAX, setMarkAcross, startsParagraph, withinOneBeat } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
 import { directionRangeAt, directionShortcut, directionShortcutAt, directionToggleRange } from "../../core/text/directions.ts";
 import { autoLinkBefore, autoLinkCell } from "../../core/text/links.ts";
-import { breakLine, clampRange, deleteRange, firstReplacementMarks, markThroughout, replaceText, sliceCell, typingMarks } from "../../core/text/edits.ts";
+import { breakLine, clampRange, deleteRange, firstReplacementMarks, linkThroughout, markThroughout, replaceText, sliceCell, typingMarks } from "../../core/text/edits.ts";
 import { cellLength, cleanText, holdsMedia, projection, sameCell } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory, isTagPlaceName } from "../../core/document/tags.ts";
@@ -800,10 +800,13 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     return reason;
   }
 
-  function selectionMarks(cell: Element, from: number): Marks {
+  function selectionMarks(cell: Element, from: number, to: number): Marks {
     const runs = scriptCellOf(cell.innerHTML), marks = typingMarks(runs, from + 1);
     const comments = firstReplacementMarks(sliceCell(runs, from, from + 1)[0])?.cmt;
     if (comments?.length) marks.cmt = comments;
+    const link = linkThroughout(runs, from, to);
+    if (link) marks.href = link;
+    else delete marks.href;
     return marks;
   }
 
@@ -817,7 +820,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const { from, to } = selection;
     const visual = visualTextSurface.cellAt(cell) === cell;
     const visualMode = !visual ? undefined : cell.closest("#rows") ? "split" : "writer";
-    const marks = !text && !composing ? {} : from !== to ? selectionMarks(cell, from)
+    const marks = !text && !composing ? {} : from !== to ? selectionMarks(cell, from, to)
       : (!visual && cell.closest("#writer-doc") && writerControls()?.writerFlowControl()?.takeTypingMarks(beat, from))
         || marksForTyping(cell, scriptCellOf(cell.innerHTML), from, visualMode);
     return { beat, cell, surface: visual ? visualTextSurface : narrationSurfaceOf(cell), field: visual ? "visualText" : "audioText",
@@ -2274,6 +2277,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (!point) { session.refuse(STALE); return; }
     const glue = length && cellLength(b) && !/\s$/.test(projection(a)) ? " " : "";
     const seam = length + glue.length;
+    const solo = joinWithPrevious(doc as unknown as FlowDoc, lower.id, writerFlowPorts);
+    const notice = solo && "rows" in solo ? solo.notice : undefined;
     const step = native.commands.joinRow.withSelection(caret.before, lower.id, point.beat, glue);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
@@ -2282,6 +2287,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     publish();
     const fresh = caret.surface.cell(upper.id);
     if (fresh) caret.surface.place(fresh, upper.id, seam, seam, true);
+    if (notice) notices.show(notice, "ok");
   }
 
   function headingAt(cell: Element | null): Element | null {
@@ -2344,7 +2350,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     applyWriterFlow(range, (doc, ports) => {
       const { from } = orderedRange(doc, range);
       const row = from.kind === "beat" ? doc.rows.find(row => row.id === from.rowId) : null;
-      const marks = row ? typingMarks(ports.cells(row.audioText), from.offset) : {};
+      const marks: Marks = row ? typingMarks(ports.cells(row.audioText), from.offset) : {};
+      // why: a selection across beats never lies wholly inside one link, so the typed text stays outside it
+      delete marks.href;
       return replaceRange(doc, range, [{ text, marks }], ports, true);
     });
     return true;
