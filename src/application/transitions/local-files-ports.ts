@@ -41,7 +41,8 @@ export interface LocalFilesOwnerPorts {
   readonly entry: DocumentEntryAdmission;
   readonly capability: Pick<CapabilityPort, "reload">;
   readonly document: Pick<DocumentReader, "current">;
-  readonly session: Pick<CommonDocumentSession, "epoch"> & {
+  readonly session: {
+    readonly epoch: CommonDocumentSession["epoch"];
     readonly noteAbsorbedDirty: (kind: Extract<Parameters<StandaloneDocumentSession["settle"]>[0], "reload" | "adopt">) => void;
     readonly noteReload: (...args: Parameters<StandaloneDocumentSession["absorbReload"]>) => void;
   };
