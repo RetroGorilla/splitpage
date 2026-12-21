@@ -254,7 +254,7 @@ if (bash) {
   const unsettled = rootJobs.map((job, index) => index === 1 ? job.replace("\tsuccess", "\t") : job);
   const pendingFirstFailedSecond = rootJobs.map((job, index) =>
     index === 0 ? job.replace("\tsuccess", "\t") : index === 1 ? job.replace("success", "failure") : job);
-  for (const { jobs, later, apiStatus = "0", pass, reads, error } of [
+  for (const { jobs, later, apiStatus = "0", laterStatus, pass, reads, error } of [
     { jobs: unsettled, later: rootJobs, pass: true, reads: 2 },
     { jobs: [rootJobs[0], ...rootJobs.slice(2)], later: rootJobs, pass: true, reads: 2 },
     { jobs: unsettled, pass: false, reads: 12, error: "Tests (2/8) must have exactly one successful job (found: pending)" },
@@ -271,13 +271,20 @@ if (bash) {
     ...["failure", "cancelled", "skipped"].map((status) => ({
       jobs: [...rootJobs.slice(1), rootJobs[0].replace("success", status)], pass: false
     })),
-    { jobs: rootJobs, apiStatus: "1", pass: false }
+    { jobs: rootJobs, apiStatus: "1", pass: false, reads: 12, error: "The list of this run's jobs could not be read" },
+    { jobs: [], apiStatus: "1", later: rootJobs, laterStatus: "0", pass: true, reads: 2 },
+    { jobs: rootJobs, apiStatus: "1", laterStatus: "0", pass: true, reads: 2 },
+    {
+      jobs: rootJobs, apiStatus: "1", later: unsettled, laterStatus: "0", pass: false, reads: 12,
+      error: "Tests (2/8) must have exactly one successful job (found: pending)"
+    }
   ]) {
     const mock = 'gh() { echo MOCK_READ >&2; printf "%s\\n" "$MOCK_JOBS"; return "$MOCK_STATUS"; }\n' +
-      'sleep() { MOCK_JOBS=${MOCK_LATER-$MOCK_JOBS}; }\n';
+      'sleep() { MOCK_JOBS=${MOCK_LATER-$MOCK_JOBS}; MOCK_STATUS=${MOCK_STATUS_LATER-$MOCK_STATUS}; }\n';
     const result = spawnSync(bash, ["-e", "-c", mock + individual.run], {
       env: {
         ...process.env, MOCK_JOBS: jobs.join("\n"), MOCK_STATUS: apiStatus, ...(later && { MOCK_LATER: later.join("\n") }),
+        ...(laterStatus !== undefined && { MOCK_STATUS_LATER: laterStatus }),
         ROOT_TESTS: "true", ROOT_SHARDS: String(shardCount)
       },
       encoding: "utf8",
