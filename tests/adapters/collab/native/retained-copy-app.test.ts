@@ -139,7 +139,7 @@ test("join uses the current picture references and export lists a later missing 
   t.mock.method(printDialog, "reserve", () => ({
     ended: new Promise<never>(() => {}),
     close() {},
-    print() { assert.ok(warnsAboutPicture()); return Promise.resolve("opened" as const); }
+    print() { assert.ok(warnsAboutPicture()); return Promise.resolve({ opened: true, unavailablePictures: 0 }); }
   }));
   await localFileMenuControls().runExport("export-pdf");
   assert.ok(warnsAboutPicture());
@@ -148,7 +148,7 @@ test("join uses the current picture references and export lists a later missing 
     async printToPdf(html) {
       assert.match(html, /id="script"/);
       delivery.push("print");
-      return new TextEncoder().encode("%PDF-1.7");
+      return { bytes: new TextEncoder().encode("%PDF-1.7"), unavailablePictures: 0 };
     },
     async saveFileDialog({ suggestedName }) {
       assert.ok(suggestedName);

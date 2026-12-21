@@ -7,6 +7,11 @@ export function imagesLeftOutText(count: number, name: string): string {
     " — the picture" + (count === 1 ? " was" : "s were") + " not available on this computer.";
 }
 
+export function unavailablePicturesText(count: number): string {
+  return count + (count === 1 ? " picture" : " pictures") + " could not be loaded — the PDF shows “Picture unavailable” in " +
+    (count === 1 ? "its" : "their") + " place.";
+}
+
 export function unshownCharactersText(count: number): string {
   return count + (count === 1 ? " character" : " characters") + " can't be shown in PDF";
 }

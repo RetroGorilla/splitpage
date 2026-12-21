@@ -17,7 +17,14 @@ const PDF_OPTIONS = Object.freeze({
   generateTaggedPDF: true
 });
 // why: img.decode() never settles in a view no window shows, so readiness reads the load state the load event left
-const READY_SCRIPT = "document.fonts.ready.then(() => Array.from(document.images).every((img) => img.complete && img.naturalWidth > 0))";
+const READY_SCRIPT = "document.fonts.ready.then(() => {" +
+  " const unavailable = Array.from(document.images).filter((img) => !(img.complete && img.naturalWidth > 0));" +
+  " const slot = document.getElementById(\"picture-unavailable\");" +
+  " if (unavailable.length && !(slot instanceof HTMLTemplateElement)) return null;" +
+  " for (const img of unavailable) img.replaceWith(slot.content.cloneNode(true));" +
+  " return unavailable.length; })";
+
+type PrintedPage = { bytes: Buffer; unavailablePictures: number };
 
 function createPdfPrinter({ app, session, WebContentsView, timeoutMs = PRINT_TIMEOUT_MS, maxChars = MAX_PRINT_HTML_CHARS }: {
   app: Pick<Electron.App, "on">;
@@ -70,9 +77,9 @@ function createPdfPrinter({ app, session, WebContentsView, timeoutMs = PRINT_TIM
     });
     const contents = view.webContents;
     pages.set(url, html);
-    return new Promise<Buffer>((resolve, reject) => {
+    return new Promise<PrintedPage>((resolve, reject) => {
       let done = false;
-      const finish = (error: unknown, pdf?: Buffer) => {
+      const finish = (error: unknown, pdf?: PrintedPage) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
@@ -80,7 +87,7 @@ function createPdfPrinter({ app, session, WebContentsView, timeoutMs = PRINT_TIM
         pages.delete(url);
         jobs.delete(job);
         if (!contents.isDestroyed()) contents.close();
-        if (error) reject(error); else resolve(pdf as Buffer);
+        if (error) reject(error); else resolve(pdf as PrintedPage);
       };
       const ownerGone = () => finish(new Error("The page that asked to print has closed"));
       // why: a WebContentsView in no window is garbage once unreferenced, and collecting it stops the page mid-load
@@ -93,9 +100,9 @@ function createPdfPrinter({ app, session, WebContentsView, timeoutMs = PRINT_TIM
       contents.on("render-process-gone", () => finish(new Error("The print page stopped")));
       contents.loadURL(url)
         .then(() => contents.executeJavaScript(READY_SCRIPT))
-        .then((ready) => {
-          if (ready !== true) throw new Error("A picture could not be prepared for printing");
-          return contents.printToPDF(PDF_OPTIONS);
+        .then((unavailable) => {
+          if (!Number.isInteger(unavailable) || unavailable < 0) throw new Error("A picture could not be prepared for printing");
+          return contents.printToPDF(PDF_OPTIONS).then((bytes) => ({ bytes, unavailablePictures: unavailable as number }));
         })
         .then((pdf) => finish(null, pdf), (error) => finish(error));
     });

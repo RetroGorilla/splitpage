@@ -1,6 +1,6 @@
 import type { PrintDialogJob } from "../../application/export/print-dialog.ts";
 import type { BrowserPdfExportPorts } from "./local-files-ports.ts";
-import { sharedMissingPicturesText } from "../../application/export/diagnostics.ts";
+import { sharedMissingPicturesText, unavailablePicturesText } from "../../application/export/diagnostics.ts";
 
 export function exportBrowserPdf(
   ports: BrowserPdfExportPorts, kind: string, options: Readonly<Record<string, unknown>> | undefined, alive: () => boolean
@@ -30,7 +30,8 @@ export function exportBrowserPdf(
         const omitted = sharedMissingPicturesText(request, assets, doc, exporter.pictureRefs, exporter.name ?? "PDF");
         if (omitted) ports.notices.show(omitted, "warn");
         const result = await held.print(html);
-        if (alive() && result === "opened") {
+        if (alive() && result.opened) {
+          if (result.unavailablePictures) ports.notices.show(unavailablePicturesText(result.unavailablePictures), "warn");
           ports.notices.show("Print request sent to your browser.", "ok");
         }
       } catch {

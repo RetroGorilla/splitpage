@@ -47,11 +47,12 @@ test("a date in another form is left alone rather than shifting the file's offse
 
 test("the printer sends the HTML to the desktop and pins the result to the capture's day", async () => {
   const sent = [];
-  const printer = desktopPdfPrinter(() => ({ printToPdf: async (html) => { sent.push(html); return chromiumPdf("D:20261031235959+00'00'"); } }));
+  const printer = desktopPdfPrinter(() => ({ printToPdf: async (html) => { sent.push(html); return { bytes: chromiumPdf("D:20261031235959+00'00'"), unavailablePictures: 2 }; } }));
   const capturedAt = new Date(2026, 9, 31, 23, 59).toISOString();
   const pdf = await printer.print("<!doctype html><title>Script</title>", { capturedAt });
   assert.deepEqual(sent, ["<!doctype html><title>Script</title>"]);
-  assert.ok(latin1(pdf).includes("/CreationDate (D:20261031000000" + offsetStamp(new Date(2026, 9, 31)) + ")"));
+  assert.ok(latin1(pdf.bytes).includes("/CreationDate (D:20261031000000" + offsetStamp(new Date(2026, 9, 31)) + ")"));
+  assert.equal(pdf.unavailablePictures, 2);
 });
 
 test("with no desktop bridge the printer refuses instead of printing in the browser", async () => {

@@ -89,6 +89,18 @@ test("a print failure shows the old build error and delivers nothing", async () 
   assert.deepEqual(h.notices.shown.map((n) => [n.message, n.kind]), [["Could not build the PACKING-GEAR file.", "error"]]);
 });
 
+test("a PDF printed with placeholders for pictures that could not load is delivered and says how many", async () => {
+  for (const [count, text] of [[1, "1 picture could not be loaded — the PDF shows “Picture unavailable” in its place."],
+    [2, "2 pictures could not be loaded — the PDF shows “Picture unavailable” in their place."]]) {
+    const h = harness();
+    h.printer.unavailable(count);
+    h.release();
+    await exportDesktopPdf(h.ports, "pdf", undefined, () => true);
+    assert.deepEqual(h.delivered.map((d) => [d.filename, d.data]), [["My script - pdf.pdf", h.printer.pdf]]);
+    assert.deepEqual(h.notices.shown.map((n) => [n.message, n.kind]), [[text, "warn"]]);
+  }
+});
+
 test("an asset load failure shows the error and never prints", async () => {
   const h = harness();
   h.ports.exports.loadExportAssets = async () => { throw new Error("storage"); };
@@ -113,7 +125,7 @@ test("retiring the originating mount while assets load prints nothing and says n
 test("retiring the mount while the page prints delivers nothing", async () => {
   const h = harness();
   let alive = true;
-  h.ports.pdfPrinter = { print: async () => { alive = false; return new Uint8Array([37]); } };
+  h.ports.pdfPrinter = { print: async () => { alive = false; return { bytes: new Uint8Array([37]), unavailablePictures: 0 }; } };
   h.release();
   await exportDesktopPdf(h.ports, "pdf", undefined, () => alive);
   assert.deepEqual(h.delivered, []);

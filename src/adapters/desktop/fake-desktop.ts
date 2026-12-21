@@ -232,7 +232,7 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
     },
     printToPdf: function (html: string) {
       (this._printed = this._printed || []).push(html);
-      return Promise.resolve(this._printAnswer || strBytes("%PDF-1.7\n%fake desktop print\n"));
+      return Promise.resolve(this._printAnswer || { bytes: strBytes("%PDF-1.7\n%fake desktop print\n"), unavailablePictures: 0 });
     },
     videoThumbnail: function (host: string, ref: string) {
       (this._thumbCalls = this._thumbCalls || []).push([host, ref]);

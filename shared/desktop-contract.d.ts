@@ -384,7 +384,7 @@ export interface DesktopIpcContract {
   "splitpage:blob-put": DesktopChannelCall<[string, string | ArrayBuffer | Uint8Array], { ok: true; stored: boolean } | DesktopWireFailure>;
   "splitpage:blob-get": DesktopChannelCall<[string], { bytes: Uint8Array; mime: string } | null>;
   "splitpage:blob-missing": DesktopChannelCall<[readonly string[]], string[]>;
-  "splitpage:print-to-pdf": DesktopChannelCall<[string], Uint8Array>;
+  "splitpage:print-to-pdf": DesktopChannelCall<[string], { bytes: Uint8Array; unavailablePictures: number }>;
   "splitpage:open-file-started": DesktopChannelCall<[number], void>;
   "splitpage:open-file": DesktopChannelCall<[DesktopWireFile, number], void>;
   "splitpage:open-file-failed": DesktopChannelCall<[{ name: string; requestId: number }], void>;
