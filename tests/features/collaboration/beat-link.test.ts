@@ -208,7 +208,7 @@ test("a first sync held back by buffered typing is not read as gone; the beat op
   h.documentChanged("edit");
   assert.deepEqual(h.calls, [], "the editor has not shown the synced document yet");
   assert.deepEqual(h.shown, []);
-  assert.equal(h.timers[0]?.cancelled, true, "the first sync arrived, so the not-found-yet wait stops");
+  assert.equal(h.timers[0]?.cancelled, false, "the not-found-yet wait runs until the link is settled");
   beats.push("rk3j_9-x");
   paint.current = true;
   h.documentChanged("remote");
@@ -225,12 +225,66 @@ test("a beat is called gone only once the editor has caught up with the first sy
   h.collaboration.setRelay(synced);
   h.collaboration.setRelay({ ...synced, connected: false, firstSyncDone: false });
   assert.deepEqual(h.shown, []);
-  assert.equal(h.live().length, 0, "losing the connection after the first sync starts no second wait");
+  assert.equal(h.timers.length, 1, "losing the connection after the first sync starts no second wait");
   paint.current = true;
   h.documentChanged("remote");
   assert.deepEqual(h.calls, ["top"]);
   assert.deepEqual(h.shown, [[BEAT_LINK_GONE, "warn"]]);
   assert.equal(h.listening(), 0);
+  assert.equal(h.live().length, 0);
+});
+
+test("an editor that stays behind after the first sync ends the link at the deadline; a later publish moves nothing", () => {
+  const beats = ["r1"];
+  const paint = { current: false };
+  const h = openHarness(beats);
+  h.view.open(target);
+  h.enter(session(target, paint));
+  h.collaboration.setRelay(synced);
+  assert.deepEqual(h.shown, []);
+  const waits = h.live();
+  assert.equal(waits.length, 1, "the deadline still runs after the first sync");
+  waits[0]?.run();
+  assert.deepEqual(h.shown, [[BEAT_LINK_NOT_YET, "warn"]]);
+  assert.equal(h.listening(), 0);
+  beats.push("rk3j_9-x");
+  paint.current = true;
+  h.documentChanged("remote");
+  assert.deepEqual(h.calls, [], "the beat published after the deadline does not move the caret");
+});
+
+test("a link released before its script opened is dropped, and a later join of the same script does not reveal it", () => {
+  const h = openHarness(["rk3j_9-x"]);
+  const release = h.view.open(target);
+  release();
+  assert.equal(h.live().length, 1, "the release settles on the next turn");
+  h.live()[0]?.run();
+  assert.equal(h.listening(), 0);
+  h.enter(session(target));
+  h.documentChanged("adopt");
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.shown, []);
+});
+
+test("a release after the join opened its script keeps the link", () => {
+  const h = openHarness(["r1", "rk3j_9-x"]);
+  const release = h.view.open(target);
+  h.named(session(target));
+  const late = h.live().length;
+  release();
+  assert.equal(h.live().length, late, "a link that found its session is not released");
+  h.activeFirst();
+  assert.deepEqual(h.calls, ["reveal:rk3j_9-x"]);
+});
+
+test("a release whose session arrives in the same turn keeps the link", () => {
+  const h = openHarness(["rk3j_9-x"]);
+  const release = h.view.open(target);
+  release();
+  h.enter(session(target));
+  assert.deepEqual(h.calls, ["reveal:rk3j_9-x"]);
+  for (const timer of h.live()) timer.run();
+  assert.deepEqual(h.calls, ["reveal:rk3j_9-x"]);
 });
 
 test("with no first sync in time, the link says not found yet and stops: nothing later moves the caret", () => {

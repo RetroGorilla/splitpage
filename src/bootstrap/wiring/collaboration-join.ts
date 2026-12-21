@@ -20,6 +20,7 @@ import { relaySocketUrl, relayUrlAllowed } from "./relay-address.ts";
 import { desktopHandoffHref, isSharedScriptId, readSharedScriptIdentity } from "../../../shared/shared-script.ts";
 import type { SharedBeatTarget, SharedScriptIdentity } from "../../../shared/shared-script.ts";
 import { readJoinDeployment } from "../../../shared/join-http.ts";
+import { releaseSharedBeat } from "./ports/beat-links.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
 import type { SharedSwitchOutcome } from "./shared-session.ts";
 import { relayAccountsPort } from "./ports/relay-accounts.ts";
@@ -202,6 +203,8 @@ function openHandoffJoin(ids: SharedScriptIdentity | null, desktopHandoff?: stri
   desktopDialog?.dispose();
   const account = ids && accountOrigin(ids.deployment, rememberedAccountScope()) ? { kind: "account" as const, ...ids } : undefined;
   desktopDialog = openJoinScreen(account, () => {}, () => {}, desktopHandoff);
+  // why: a beat link waiting on this join must not attach to a later, unrelated join of the same script
+  if (ids) desktopDialog.signal.addEventListener("abort", () => { releaseSharedBeat(ids); }, { once: true });
 }
 
 export function openBeatLinkJoin(target: SharedBeatTarget): void {

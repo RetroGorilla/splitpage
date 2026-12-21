@@ -6,7 +6,7 @@ import { startupReady } from "../../application/startup-signal.ts";
 import { readSharedBeatTarget } from "../../../shared/shared-script.ts";
 import type { IdentityChannel } from "../../application/identity/ports.ts";
 import { actions } from "./ports/actions.ts";
-import { wireBeatLinks } from "./ports/beat-links.ts";
+import { openSharedBeat, wireBeatLinks } from "./ports/beat-links.ts";
 import { collaboration } from "./ports/collaboration.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
@@ -65,7 +65,7 @@ export function mountBeatLinks(): () => void {
   desktop?.onBeatHandoff?.((deployment, script, beat) => {
     const checked = readSharedBeatTarget({ deployment, script, beat });
     if (!checked) return;
-    const open = () => { if (!stopped) target.open(checked); };
+    const open = () => { if (!stopped) openSharedBeat(checked); };
     const ready = startupReady();
     if (ready) void ready.then(open, () => {});
     else open();

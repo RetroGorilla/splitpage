@@ -1,15 +1,18 @@
 import { beatLinkCopier } from "../../../features/collaboration/beat-link.ts";
-import type { SharedBeatTarget } from "../../../../shared/shared-script.ts";
+import { sharedScriptKey } from "../../../../shared/shared-script.ts";
+import type { SharedBeatTarget, SharedScriptIdentity } from "../../../../shared/shared-script.ts";
 import { clipboard, notices } from "./effects.ts";
 
 let source: ((beat: string) => string | null) | undefined;
-let target: ((beat: SharedBeatTarget) => void) | undefined;
+let target: ((beat: SharedBeatTarget) => () => void) | undefined;
 let elsewhere: ((beat: SharedBeatTarget) => Promise<boolean>) | undefined;
+let release: { readonly key: string; readonly run: () => void } | null = null;
 
 export function wireBeatLinks(link: typeof source, open: typeof target, forward: typeof elsewhere): void {
   source = link;
   target = open;
   elsewhere = forward;
+  release = null;
 }
 
 const copier = () => beatLinkCopier({ link: beat => source?.(beat) ?? null, clipboard, notices });
@@ -20,7 +23,12 @@ export const beatLinks = {
 };
 
 export function openSharedBeat(beat: SharedBeatTarget): void {
-  target?.(beat);
+  const opened = target?.(beat);
+  release = opened ? { key: sharedScriptKey(beat), run: opened } : null;
+}
+
+export function releaseSharedBeat(script: SharedScriptIdentity): void {
+  if (release?.key === sharedScriptKey(script)) release.run();
 }
 
 export function forwardSharedBeat(beat: SharedBeatTarget): Promise<boolean> {

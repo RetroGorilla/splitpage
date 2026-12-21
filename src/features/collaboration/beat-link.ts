@@ -71,13 +71,8 @@ export function mountBeatLinkTarget(ports: BeatLinkOpenPorts) {
       ports.reveal(link.target.beat, () => ports.current() === session);
       return;
     }
-    if (snapshot.relay.firstSyncDone && !link.synced) {
-      link.synced = true;
-      link.stopWait?.();
-      link.stopWait = null;
-    }
-    if (link.synced) {
-      if (!session.paintIsCurrent()) return;
+    if (snapshot.relay.firstSyncDone) link.synced = true;
+    if (link.synced && session.paintIsCurrent()) {
       drop(link);
       ports.top();
       ports.notices.show(BEAT_LINK_GONE, "warn");
@@ -105,11 +100,21 @@ export function mountBeatLinkTarget(ports: BeatLinkOpenPorts) {
   }
 
   return {
-    open(target: SharedBeatTarget): void {
+    open(target: SharedBeatTarget): () => void {
       drop();
       const stops = [ports.collaboration.onChange(check), ports.document.onChange(documentChanged), ports.onCurrentChange(check)];
-      pending = { target, session: null, synced: false, stopWait: null, stopOpening: null, stop: () => { for (const stop of stops) stop(); } };
+      const link: PendingBeatLink = { target, session: null, synced: false, stopWait: null, stopOpening: null,
+        stop: () => { for (const stop of stops) stop(); } };
+      pending = link;
       check();
+      return () => {
+        if (pending !== link || link.session) return;
+        ports.later(() => {
+          if (pending !== link) return;
+          check();
+          if (pending === link && !link.session) drop(link);
+        }, 0);
+      };
     },
     dispose: () => { drop(); }
   };
