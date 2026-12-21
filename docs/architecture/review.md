@@ -67,7 +67,7 @@ Adam confirmed on 2026-10-23 that an independent agent review is sufficient. GPT
 | User experience | For UI changes: are loading, empty, error, keyboard, focus and overlay states handled? |
 | Dependency direction | Do new imports respect the layers? Is every accepted gate exception justified? |
 | Core purity | Nothing the dependency gate bans: no clock reads, no ambient randomness, no platform globals. Time and randomness come in through the ports. Pure date operations are fine. |
-| No comments | No authored comments anywhere, including workflow and config files |
+| Comments | No new comments except [reason comments](dependencies.md#comment-gate), including in workflow and config files. Does each reason explain why, not what? |
 | Behavior preservation | Does the refactor change behavior? Is every intended change called out and routed per §2? |
 | Goldens | Are golden files changed only in a dedicated commit on `main` via `src/test/golden-helpers.mjs`, with the diff explained? |
 | User-facing text | Do toasts and refusal messages, and the PR's suggested CHANGELOG line, match what the code actually does? The PR does not edit CHANGELOG or help.md (§7). |

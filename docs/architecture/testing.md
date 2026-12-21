@@ -114,8 +114,9 @@ committing it; timings vary with runner load.
 | Bootstrap, tooling, bundling or distribution | `npm run verify`, the broader integration suites, and the package or platform checks the change reaches (`node tools/package.mjs`, `desktop/verify-dist.mjs`) |
 | Closing a milestone, cutting a release | The recorded full gates of plan section 4: every suite through `run-tests.ps1` on Windows, and through `tools/run-suites.mjs` on Linux for the 4.0 release, the Electron smoke, the Windows x64 packaged check, and the native ARM64 packaged check for the 4.0 release; `summary.txt` and the logs attached to the closing pull request |
 
-`npm run verify` before pushing is cheap and runs CI's fast gate apart from
-the browser suites. Its `sw.js`
+Run `npm run verify` once before pushing, not after every edit: its tests take
+about 10 minutes. It runs CI's fast gate apart from the browser suites. A
+change to Markdown prose alone does not need it. Its `sw.js`
 check compares the stamped file with the one git has, so an edit to `sw.js`
 you have not staged or committed fails it; `git add sw.js` settles that.
 
