@@ -41,6 +41,7 @@ import type * as RelayAccount from "../shared/relay-account.ts";
 import type { createNativeReplicaFiles as CreateNativeReplicaFiles } from "./native-replica-files.ts";
 import type { createRelaySetupWindow as CreateRelaySetupWindow } from "./relay-setup-window.ts";
 import type * as IpcFiles from "./ipc-files.ts";
+import type * as SavePicks from "./save-picks.ts";
 import type * as IpcShell from "./ipc-shell.ts";
 import type * as IpcDocument from "./ipc-document.ts";
 import type * as IpcHistoryBlob from "./ipc-history-blob.ts";
@@ -121,6 +122,7 @@ const {
 }: { DEFAULT_UPDATE_API: typeof UpdateRelease.DEFAULT_UPDATE_API; hasReleaseAssets: typeof UpdateRelease.hasReleaseAssets; compareVersions: typeof UpdateRelease.compareVersions; isAllowedDownloadHost: typeof UpdateRelease.isAllowedDownloadHost; isAllowedDownloadHop: typeof UpdateRelease.isAllowedDownloadHop; isAllowedReleaseUrl: typeof UpdateRelease.isAllowedReleaseUrl; pickUpdateAsset: typeof UpdateRelease.pickUpdateAsset; findChecksumsAsset: typeof UpdateRelease.findChecksumsAsset; checksumFor: typeof UpdateRelease.checksumFor } = require("./update-release.ts");
 const { createIpcSetup }: { createIpcSetup: typeof IpcSetup.createIpcSetup } = require("./ipc-setup.ts");
 const { createFileIpc }: { createFileIpc: typeof IpcFiles.createFileIpc } = require("./ipc-files.ts");
+const { createSavePicks }: { createSavePicks: typeof SavePicks.createSavePicks } = require("./save-picks.ts");
 const { createShellIpc }: { createShellIpc: typeof IpcShell.createShellIpc } = require("./ipc-shell.ts");
 const { createDocumentIpc }: { createDocumentIpc: typeof IpcDocument.createDocumentIpc } = require("./ipc-document.ts");
 const { createHistoryBlobIpc }: { createHistoryBlobIpc: typeof IpcHistoryBlob.createHistoryBlobIpc } = require("./ipc-history-blob.ts");
@@ -1025,6 +1027,7 @@ async function openPrompterInBrowser(tab: DesktopMainTab | null, opts?: { chromi
 
 const videoEmbed: typeof VideoEmbed = require(path.join(SHARED_ROOT, "video-embed.ts"));
 const bundleCopier = createBundleCopier({ bundleFiles: videoEmbed });
+const savePicks = createSavePicks();
 const bundleJobs = createBundleJobs({
   copier: bundleCopier,
   exporter: createBundleExporter({ bundleFiles: videoEmbed, publisher: bundleCopier }),
@@ -1282,6 +1285,7 @@ function forgetTab(tabId: string | undefined) {
   tabs.delete(tabId);
   voice.forgetTab(tabId);
   bundleJobs.forgetTab(tabId as string);
+  savePicks.forgetTab(tabId as string);
   const w = windowsById.get(tab.windowId);
   if (w) {
     const i = (w.tabIds as readonly (string | undefined)[]).indexOf(tabId);
@@ -1443,6 +1447,7 @@ function wireTabView(tab: DesktopMainTab, view: Electron.WebContentsView) {
   });
 
   contents.on("render-process-gone", (_event, details) => {
+    savePicks.forgetTab(tabId);
     if (details && details.reason === "clean-exit") return;
     if (!tabs.has(tabId)) return;
     void suspension.exclude(contents);
@@ -1470,6 +1475,7 @@ function wireTabView(tab: DesktopMainTab, view: Electron.WebContentsView) {
   });
 
   contents.on("did-navigate", () => {
+    savePicks.forgetTab(tabId);
     if (!tabs.has(tabId)) return;
     sharedRecoveryAttempts.delete(tab);
     delete tab.openRequestId;
@@ -2393,7 +2399,7 @@ function focusSharedTab(name: string, except?: DesktopMainTab, leaseOwner?: numb
 
 const { registerFileIpc } = createFileIpc({
   dialog, documentsPath: () => app.getPath("documents"), fileIds, pathToTabId, tabs, recents, tabOf, dialogParentFor,
-  consumeTestDialogAnswer, testDialogsSeen: () => testDialogsSeen, bundleJobs, testMode: TEST_MODE,
+  consumeTestDialogAnswer, testDialogsSeen: () => testDialogsSeen, bundleJobs, savePicks, testMode: TEST_MODE,
   ...(fileCopies && { reservedCopyPath: fileCopies.reserved })
 });
 

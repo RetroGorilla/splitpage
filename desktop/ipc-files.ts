@@ -17,7 +17,7 @@ const ZIP_NAME = /\.zip$/i;
 
 function createFileIpc({
   dialog, documentsPath, fileIds, pathToTabId, tabs, recents, tabOf, dialogParentFor,
-  consumeTestDialogAnswer, testDialogsSeen, bundleJobs, reservedCopyPath, testMode: TEST_MODE
+  consumeTestDialogAnswer, testDialogsSeen, bundleJobs, savePicks, reservedCopyPath, testMode: TEST_MODE
 }: DesktopFileIpcDependencies) {
   const pendingScriptSaves = new Set<string>();
 
@@ -53,7 +53,13 @@ function createFileIpc({
     return entry;
   }
 
-  function registerFileIpc({ ipcHandle }: Parameters<DesktopRegisterIpcGroup>[0]) {
+  function warnPickRefused(event: Parameters<DesktopFileIpcDependencies["dialogParentFor"]>[0], message: string, detail: string) {
+    try {
+      dialog.showMessageBoxSync(dialogParentFor(event), { type: "warning", buttons: ["OK"], defaultId: 0, cancelId: 0, message, detail });
+    } catch { }
+  }
+
+  function registerFileIpc({ ipcHandle, ipcOn }: Parameters<DesktopRegisterIpcGroup>[0]) {
     ipcHandle("splitpage:open-file-dialog", async (event) => {
       const defaultPath = await openDefaultPath();
       if (TEST_MODE) process.stdout.write(`[splitpage-test] open-dialog ${JSON.stringify({ defaultPath })}\n`);
@@ -81,6 +87,7 @@ function createFileIpc({
       const opts = options || {};
       const opening = tabOf(event);
       const openedFrom = opening ? opening.source : null;
+      const asker = opening ? savePicks.ticket(opening.id) : null;
       const exportPlan = opts.bundleExport === true ? bundleJobs.exportPlanToken(event.sender, opening, opts.exportJob) : null;
       const answer = consumeTestDialogAnswer();
       let chosen;
@@ -97,25 +104,26 @@ function createFileIpc({
         chosen = result.canceled || !result.filePath ? null : result.filePath;
       }
       if (!chosen) return null;
+      const me = tabOf(event);
+      const id = await savePicks.claim(asker, String(chosen), opts.script === true, () => fileIds.register(chosen));
+      // why: a save still current opens its file before it lets the pick go, so checking open files last leaves no gap;
+      // a displaced save opens nothing, and claim refuses its file
       const holderId = pathToTabId.get(pathKey(path.resolve(chosen)));
       const holder = holderId ? tabs.get(holderId) : null;
-      const me = tabOf(event);
       if ((typeof chosen === "string" && reservedCopyPath?.(chosen)) || (holder && (!me || holder.id !== me.id))) {
-        try {
-          dialog.showMessageBoxSync(dialogParentFor(event), {
-            type: "warning",
-            buttons: ["OK"],
-            defaultId: 0,
-            cancelId: 0,
-            message: `${path.basename(chosen)} is already open in another tab.`,
-            detail: "Saving over it from here would leave two tabs editing one file, " +
-              "and each save would overwrite the other. Close that tab first, or save this " +
-              "document under a different name."
-          });
-        } catch { }
+        if (asker && id !== null) savePicks.release(asker.tabId, id);
+        warnPickRefused(event, `${path.basename(chosen)} is already open in another tab.`,
+          "Saving over it from here would leave two tabs editing one file, " +
+          "and each save would overwrite the other. Close that tab first, or save this " +
+          "document under a different name.");
         return null;
       }
-      const id = fileIds.register(chosen);
+      if (id === null) {
+        warnPickRefused(event, `${path.basename(chosen)} is being saved from another tab.`,
+          "That tab chose this file for a save that has not finished, and saving over it from here " +
+          "would let one save overwrite the other. Save this document under a different name.");
+        return null;
+      }
       // why: a save carries the clips of the script it captured, not of one opened while the dialog was up
       if (opts.script === true) bundleJobs.noteSaveTarget(id, me && me === opening && openedFrom ? { id: me.id, source: openedFrom } : null);
       // why: the dialog returns a name that exists only after its Replace prompt, so that answer is the user's consent
@@ -124,33 +132,40 @@ function createFileIpc({
       return { id, name: path.basename(chosen) };
     });
 
+    ipcOn("splitpage:release-save-pick", (event, id) => {
+      const tab = tabOf(event);
+      if (tab) savePicks.release(tab.id, id);
+    });
+
     ipcHandle("splitpage:read-file", async (event, id) => {
       const absPath = fileIds.pathOf(id);
       if (!absPath) throw new Error("ENOENT: unknown file id");
       return await read(id, absPath);
     });
 
-    ipcHandle("splitpage:write-file", async (event, id, data) => {
-      const absPath = fileIds.pathOf(id);
-      if (!absPath) throw new Error("ENOENT: unknown file id");
-      const buffer = toBuffer(data);
-      const prepared = await bundleJobs.prepareWrite(id, () => buffer.toString("utf8"), event.sender);
-      if (prepared.refused) return { size: 0, bundleRefused: prepared.refused };
-      let written;
-      try {
-        const checkPath = typeof absPath === "string" && reservedCopyPath ? () => {
-          if (reservedCopyPath(absPath)) throw new Error("This file is kept by a shared script.");
-        } : undefined;
-        checkPath?.();
-        written = await writeFileEntry(absPath, buffer, undefined, checkPath);
-      } catch (e) {
-        prepared.landed(false);
-        throw e;
-      }
-      prepared.landed(true);
-      if (reservedCopyPath) fileIds.rememberBytes(id, buffer);
-      if (pendingScriptSaves.delete(id)) await recents.noteSaved(absPath);
-      return written;
+    ipcHandle("splitpage:write-file", (event, id, data) => {
+      return savePicks.whileWriting(id, async () => {
+        const absPath = fileIds.pathOf(id);
+        if (!absPath) throw new Error("ENOENT: unknown file id");
+        const buffer = toBuffer(data);
+        const prepared = await bundleJobs.prepareWrite(id, () => buffer.toString("utf8"), event.sender);
+        if (prepared.refused) return { size: 0, bundleRefused: prepared.refused };
+        let written;
+        try {
+          const checkPath = typeof absPath === "string" && reservedCopyPath ? () => {
+            if (reservedCopyPath(absPath)) throw new Error("This file is kept by a shared script.");
+          } : undefined;
+          checkPath?.();
+          written = await writeFileEntry(absPath, buffer, undefined, checkPath);
+        } catch (e) {
+          prepared.landed(false);
+          throw e;
+        }
+        prepared.landed(true);
+        if (reservedCopyPath) fileIds.rememberBytes(id, buffer);
+        if (pendingScriptSaves.delete(id)) await recents.noteSaved(absPath);
+        return written;
+      });
     });
 
     ipcHandle("splitpage:bundle-save-plan", async (event, id, names) => {

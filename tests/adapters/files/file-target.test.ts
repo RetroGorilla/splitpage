@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkFileConflict, existingTarget, fileFingerprint, fileVersion, holdsWrite, isAbort, pickTarget, sameFile, writeToHandle } from "../../../src/adapters/files/file-target.ts";
+import { checkFileConflict, existingTarget, fileFingerprint, fileVersion, holdsWrite, isAbort, pickTarget, releasePick, sameFile, writeToHandle } from "../../../src/adapters/files/file-target.ts";
 import type { FileHandle, FileWritable } from "../../../src/adapters/files/file-target.ts";
 
 interface Fake extends FileHandle {
@@ -192,4 +192,12 @@ test("a file's fingerprint adds a hash of its content, so a change keeping the t
   assert.equal(await fileFingerprint(unreadable), "unknown", "a file whose content cannot be read is never unchanged");
   const gone = Object.assign(holding("abcd"), { getFile: async () => { throw Object.assign(new Error("gone"), { name: "NotFoundError" }); } });
   assert.equal(await fileFingerprint(gone), "none");
+});
+
+test("letting go of a pick asks the handle once where it can, and a browser handle or a failing release changes nothing", () => {
+  const released: string[] = [];
+  releasePick(Object.assign(fakeHandle("a.md"), { releasePick: () => { released.push("a.md"); } }));
+  assert.deepEqual(released, ["a.md"]);
+  assert.doesNotThrow(() => releasePick(fakeHandle("b.md")), "a browser handle has nothing to release");
+  assert.doesNotThrow(() => releasePick(Object.assign(fakeHandle("c.md"), { releasePick: () => { throw new Error("bridge gone"); } })));
 });

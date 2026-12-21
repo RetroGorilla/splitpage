@@ -211,6 +211,7 @@ function world(): World {
       },
       same: (a, b) => Promise.resolve(a === b),
       fingerprint: () => Promise.resolve("1:0"),
+      release: () => {},
       isAbort: (error) => !!error && (error as { name?: string }).name === "AbortError"
     },
     delivery: { deliver: (filename) => { w.downloads.push(filename); return Promise.resolve(true); } },
