@@ -1,0 +1,219 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { bootApp, closeApp } from "./_app-boot.mjs";
+import { createGates, createHeldFileHandle } from "./_m4-matrix.mjs";
+import { openSolo, splitCell, textOf, typeAt } from "./_solo-format4.mjs";
+import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
+import { migrateRows } from "../bootstrap/document-ports.ts";
+import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
+import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
+import { historyOwner } from "../bootstrap/wiring/history.ts";
+import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
+import { currentHome } from "../bootstrap/wiring/location-owner.ts";
+import { requestSave, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { currentDocument, liveSession, projectedSession } from "../bootstrap/wiring/session-owner.ts";
+import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
+import { documentOpenings, openDocument } from "../bootstrap/wiring/transition-owners.ts";
+
+window.Element.prototype.scrollBy = () => {};
+window.Element.prototype.scrollIntoView = () => {};
+window.Range.prototype.getClientRects = () => [];
+localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
+await bootApp();
+after(closeApp);
+
+const SAVED = "Saved. One.";
+const CHANGED = /pilot\.splitpage was not opened again — the script on screen changed while it was being saved\./;
+const FAILED = /pilot\.splitpage was not opened again — saving it failed, so the script on screen stays as it is\./;
+const LATE = /pilot\.splitpage is still being saved, so it was not opened again\. Try again in a moment\./;
+
+let ids = 0;
+const freshId = () => "d" + (++ids).toString(16).padStart(32, "0");
+const source = (title, text, docId = freshId()) => ({
+  schema: 5, title, docId,
+  rows: [{ id: "r1", visualText: "Wide", audioText: text, status: "todo" }, { id: "r2", visualText: "Close", audioText: "Two.", status: "todo" }]
+});
+const fileOf = (name, title, text) => createHeldFileHandle({
+  name, text: buildSplitpageFile(exportDocumentOf(migrateRows(source(title, text)))), lastModified: 1000
+});
+
+async function turns(count = 30) {
+  for (let turn = 0; turn < count; turn++) await new Promise((resolve) => { setImmediate(resolve); });
+}
+
+const said = (pattern) => [...document.querySelectorAll("#toast-host .toast:not(.is-leaving)")].some((toast) => pattern.test(toast.textContent));
+const open = async (handle) => openDocument({ kind: "file", file: await handle.getFile(), handle, options: { silent: true } });
+
+async function saving(t, format4) {
+  openSolo(t, source("Standby", "Standby."), { format4 });
+  const pilot = fileOf("pilot.splitpage", "Pilot", "One.");
+  await open(pilot.handle);
+  assert.deepEqual([currentHome().handle === pilot.handle, projectedSession()], [true, format4]);
+  document.getElementById("toast-host").textContent = "";
+  typeAt(splitCell("r1"), 0, "Saved. ");
+  pilot.holdOp("close");
+  const save = requestSave({ kind: "save" });
+  await pilot.arrivedAt("close");
+  t.after(() => { pilot.gates.releaseAll("file.close"); delete window.showOpenFilePicker; });
+  return { pilot, save, docId: currentDocument().docId, epoch: liveSession().epoch() };
+}
+
+async function landed(pilot, save, reopening) {
+  pilot.releaseOp("close");
+  const outcome = await save;
+  await reopening;
+  await turns();
+  return outcome;
+}
+
+for (const format4 of [false, true]) {
+  const beat = (name, run) => { test((format4 ? "Format 4: " : "legacy: ") + name, { timeout: 20000 }, run); };
+
+  beat("a reopen that waited opens what the save wrote when nothing was typed meanwhile", async (t) => {
+    const { pilot, save, epoch } = await saving(t, format4);
+    const reopening = open(pilot.twin());
+    await turns();
+    assert.equal(liveSession().epoch(), epoch, "it waits");
+    assert.deepEqual(await landed(pilot, save, reopening), { kind: "saved", acknowledged: true });
+    assert.notEqual(liveSession().epoch(), epoch, "the file is open again");
+    assert.deepEqual([textOf(), unsavedChanges(), said(CHANGED)], [SAVED, false, false]);
+  });
+
+  for (const picker of [false, true]) {
+    beat("another script opened meanwhile and typed in stays on screen" + (picker ? ", both opened from File > Open" : ""), async (t) => {
+      const { pilot, save } = await saving(t, format4);
+      const other = fileOf("other.splitpage", "Other", "Elsewhere.");
+      const picks = [pilot.twin(), other.handle];
+      window.showOpenFilePicker = async () => [picks.shift()];
+      const pick = picker ? () => localFilesOwner().openLocalFile() : () => open(picks.shift());
+      const reopening = pick();
+      await turns();
+      await pick();
+      assert.equal(currentDocument().title, "Other", "setup: the other script opened at once");
+      typeAt(splitCell("r1"), 0, "Typed. ");
+      assert.equal((await landed(pilot, save, reopening)).kind, "obsolete");
+      assert.deepEqual([currentDocument().title, textOf(), unsavedChanges()], ["Other", "Typed. Elsewhere.", true]);
+      assert.equal(currentHome().handle, other.handle);
+      assert.ok(said(CHANGED));
+      assert.equal(JSON.parse(pilot.text()).rows[0].audioText, SAVED);
+    });
+  }
+
+  beat("a new script started meanwhile and typed in stays on screen", async (t) => {
+    const { pilot, save } = await saving(t, format4);
+    const reopening = open(pilot.twin());
+    await turns();
+    assert.equal(startNewScript(), true);
+    const row = currentDocument().rows[0].id;
+    typeAt(splitCell(row), 0, "Typed in the new script.");
+    await landed(pilot, save, reopening);
+    settleBeforeCapture();
+    assert.deepEqual([textOf(row), unsavedChanges(), currentHome().kind], ["Typed in the new script.", true, "none"]);
+    assert.ok(said(CHANGED));
+  });
+
+  for (const banner of [false, true]) {
+    beat("typing on in the same script meanwhile keeps that text" + (banner ? ", also after Continue on the resume banner" : ""), async (t) => {
+      const { pilot, save, docId } = await saving(t, format4);
+      const reopening = banner ? localFilesOwner().resumeFromHandle(pilot.twin()) : open(pilot.twin());
+      await turns();
+      typeAt(splitCell("r1"), 0, "Typed on. ");
+      assert.deepEqual(await landed(pilot, save, reopening), { kind: "saved", acknowledged: true });
+      assert.deepEqual([textOf(), unsavedChanges(), currentDocument().docId], ["Typed on. " + SAVED, true, docId]);
+      assert.equal(currentHome().handle, pilot.handle, "the script keeps its file");
+      assert.ok(said(CHANGED));
+      assert.deepEqual(await requestSave({ kind: "save" }), { kind: "saved", acknowledged: true }, "and saves to it without a conflict");
+      assert.equal(JSON.parse(pilot.text()).rows[0].audioText, "Typed on. " + SAVED);
+    });
+  }
+
+  beat("Continue on the resume banner decides about an undo point after the wait", async (t) => {
+    const { pilot, save, docId } = await saving(t, format4);
+    const reopening = localFilesOwner().resumeFromHandle(pilot.twin());
+    await landed(pilot, save, reopening);
+    assert.deepEqual([textOf(), unsavedChanges()], [SAVED, false]);
+    await window.__historyTest.idle();
+    const labels = (await historyOwner().listDocHistory(docId)).entries.map((entry) => entry.label);
+    assert.equal(labels.filter((label) => label === "Before opening pilot.splitpage").length, 0, "the save landed, so there was nothing left to keep");
+  });
+
+  beat("a save that takes too long lets the reopen go, and nothing opens when it finishes later", async (t) => {
+    const { pilot, save, epoch } = await saving(t, format4);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const reopening = open(pilot.twin());
+    await turns();
+    const bar = () => document.querySelector(".busy-bar.is-on .busy-bar-label")?.textContent;
+    t.mock.timers.tick(200);
+    assert.equal(bar(), undefined, "a short wait shows nothing");
+    t.mock.timers.tick(100);
+    assert.equal(bar(), "Waiting for the save to finish…");
+    t.mock.timers.tick(14000);
+    await turns();
+    assert.equal(documentOpenings.openingPending(), true);
+    t.mock.timers.tick(1000);
+    await reopening;
+    assert.deepEqual([bar(), documentOpenings.openingPending(), said(LATE)], [undefined, false, true]);
+    assert.deepEqual([liveSession().epoch(), textOf()], [epoch, SAVED]);
+    pilot.releaseOp("close");
+    assert.deepEqual(await save, { kind: "saved", acknowledged: true });
+    await turns();
+    assert.deepEqual([liveSession().epoch(), textOf(), unsavedChanges()], [epoch, SAVED, false], "the finished save opens nothing");
+    t.mock.timers.reset();
+  });
+
+  beat("a file that cannot be read again after the wait is reported, and the script stays", async (t) => {
+    const { pilot, save, epoch } = await saving(t, format4);
+    const twin = pilot.twin();
+    const file = await twin.getFile();
+    twin.getFile = async () => { throw new DOMException("The file could not be read.", "NotReadableError"); };
+    const reopening = openDocument({ kind: "file", file, handle: twin, options: { silent: true } });
+    await turns();
+    await landed(pilot, save, reopening);
+    assert.deepEqual([liveSession().epoch(), textOf(), currentHome().handle === pilot.handle], [epoch, SAVED, true]);
+    assert.ok(said(/Could not read pilot\.splitpage\./));
+  });
+
+  beat("a save that fails during the wait keeps the unsaved script on screen", async (t) => {
+    const { pilot, save, epoch } = await saving(t, format4);
+    pilot.failNext("close", new Error("disk full"));
+    const reopening = open(pilot.twin());
+    await turns();
+    assert.equal((await landed(pilot, save, reopening)).kind, "failed");
+    assert.deepEqual([liveSession().epoch(), textOf(), unsavedChanges()], [epoch, SAVED, true]);
+    assert.ok(said(FAILED));
+  });
+
+  beat("control: a failed save of a script that is no longer on screen does not stop its file from opening", async (t) => {
+    const { pilot, save } = await saving(t, format4);
+    pilot.failNext("close", new Error("disk full"));
+    await open(fileOf("other.splitpage", "Other", "Elsewhere.").handle);
+    const reopening = open(pilot.twin());
+    await turns();
+    assert.equal((await landed(pilot, save, reopening)).kind, "failed");
+    assert.deepEqual([currentDocument().title, textOf()], ["Pilot", "One."]);
+    assert.equal(said(FAILED), false);
+  });
+
+  beat("a save that finishes while File > Open is reading the file is not missed", async (t) => {
+    const { pilot, save } = await saving(t, format4);
+    const gates = createGates();
+    const twin = pilot.twin();
+    const read = twin.getFile;
+    twin.getFile = async () => {
+      const file = await read();
+      await gates.pass("read");
+      return file;
+    };
+    gates.hold("read");
+    window.showOpenFilePicker = async () => [twin];
+    const reopening = localFilesOwner().openLocalFile();
+    await turns();
+    pilot.releaseOp("close");
+    await save;
+    await turns();
+    gates.releaseAll("read");
+    await reopening;
+    assert.deepEqual([textOf(), unsavedChanges()], [SAVED, false], "the file opens as the save left it");
+    assert.equal(currentHome().handle, twin);
+  });
+}

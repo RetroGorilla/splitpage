@@ -185,6 +185,8 @@ export const documentOpenings: DocumentOpeningActivity = {
   }
 };
 
+export function settleLiveInput(): void { running().settle(); }
+
 export function keepSnapshot(label: string, doc?: DocumentView | null): unknown {
   if (!doc) running().settle();
   return running().history.keep(label, doc);

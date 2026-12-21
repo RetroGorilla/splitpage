@@ -211,6 +211,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   const reusing = !saveAs && fileHome() ? fileHome() : null;
   let kind = saveAs ? "md" : ((reusing && reusing.format as string | null) || "md");
   let wrote = false;
+  if (reusing) job.writesInPlace(reusing);
 
   let written: WriterResult;
   try {

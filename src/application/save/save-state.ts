@@ -1,11 +1,21 @@
 import type { AutoSaveChange, AutoSavePolicy } from "./autosave.ts";
-import type { SaveStatusChange } from "./coordinator.ts";
+import type { SaveOutcome, SaveStatusChange } from "./coordinator.ts";
 import type { AutoSaveTarget } from "./status.ts";
 
 export type SaveChange = SaveStatusChange | AutoSaveChange;
 
 export interface SaveConfirmation {
   readonly confirmSavedNow: () => void;
+}
+
+export interface FileWriteInFlight {
+  readonly writes: (handle: object) => Promise<boolean>;
+  readonly ofLiveScript: () => boolean;
+  readonly settled: Promise<SaveOutcome>;
+}
+
+export interface FileWritesInFlight {
+  readonly inFlight: () => readonly FileWriteInFlight[];
 }
 
 export interface AutoSaveReads {

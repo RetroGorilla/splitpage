@@ -106,8 +106,8 @@ test("shared reload refuses the project and import routes before conflict, desti
   const ports: LocalFilesOwnerPorts = {
     opening: { track: work => work() },
     entry: { before: () => null },
-    capability: SHARED, document: { current: unused("current") }, session: { noteAbsorbedDirty: unused("dirty"), noteReload: unused("reload") },
-    transitions: { open: unused("open") }, history: { keep: unused("snapshot") }, saving: { confirmSavedNow: unused("confirm") }, saves: { unsaved: unused("unsaved") },
+    capability: SHARED, document: { current: unused("current") }, session: { epoch: unused("epoch"), noteAbsorbedDirty: unused("dirty"), noteReload: unused("reload") },
+    transitions: { open: unused("open") }, history: { keep: unused("snapshot") }, saving: { confirmSavedNow: unused("confirm") }, saves: { unsaved: unused("unsaved"), changes: unused("changes") }, writes: { inFlight: unused("writes") }, timers: { start: unused("timer"), stop: unused("timer") }, settleInput: unused("settleInput"),
     conflicts: { close: unused("close") }, location: { amendHome: unused("amend home"), setHome: unused("set home"), fileHome: unused("file home"), importHome: unused("import home") },
     lastFile: { permitted: () => true, load: unused("last file"), remember: unused("remember"), forget: unused("forget") }, syncIdentity: unused("identity"), stamps: { stampRow: unused("stamp") },
     notices: { ...notices.notices, busy: { begin: unused("busy"), end: unused("end busy") } }, resetProductionPanel: unused("reset"), panels: { close: unused("panel") }, undo: { flush: unused("flush") },

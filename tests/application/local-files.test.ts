@@ -3,6 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createLocalFilesOwner } from "../../src/application/transitions/local-files.ts";
 import type { LocalFilesOwner, LocalFilesOwnerPorts } from "../../src/application/transitions/local-files-ports.ts";
+import type { SaveOutcome } from "../../src/application/save/coordinator.ts";
+import type { FileWriteInFlight } from "../../src/application/save/save-state.ts";
 import { createDocumentLocation } from "../../src/application/location/document-location.ts";
 import { migrateRows } from "../../src/core/migrate.ts";
 import { fakeMigration } from "../core/migrate-ports.ts";
@@ -17,14 +19,14 @@ function harness() {
   const location = createDocumentLocation();
   const file = { name: "script.splitpage", lastModified: 20, size: 40, text: async () => "", arrayBuffer: async () => new ArrayBuffer(0) };
   const notices = fakeNotices();
-  const state = { permission: "granted", dirty: false };
+  const state = { permission: "granted", dirty: false, epoch: 1, changes: 0 };
   const owner: LocalFilesOwner = createLocalFilesOwner();
   const ports: LocalFilesOwnerPorts = {
     opening: { track: work => work() },
     entry: { before: () => null },
     capability: MAY_EDIT,
     document: { current: () => doc },
-    session: { noteAbsorbedDirty: (kind) => { log.push("dirty:" + kind); }, noteReload: () => { log.push("reload"); } },
+    session: { epoch: () => state.epoch, noteAbsorbedDirty: (kind) => { log.push("dirty:" + kind); }, noteReload: () => { log.push("reload"); } },
     transitions: { open: (opening) => {
       log.push("open:" + String(opening.keep) + ":" + String(opening.writtenOut));
       if (opening.destination) location.setHome(opening.destination.kind, opening.destination.fields);
@@ -32,7 +34,10 @@ function harness() {
     } },
     history: { keep: (label) => { log.push(label); } },
     saving: { confirmSavedNow: () => { log.push("confirm"); } },
-    saves: { unsaved: () => state.dirty },
+    saves: { unsaved: () => state.dirty, changes: () => state.changes },
+    writes: { inFlight: () => [] },
+    timers: { start: () => 0, stop: () => {} },
+    settleInput: () => { log.push("settleInput"); },
     conflicts: { close: () => { log.push("closeConflict"); } },
     location,
     lastFile: { permitted: () => true, load: async () => { log.push("loadLast"); return file; }, remember: async () => { log.push("remember"); },
@@ -480,6 +485,77 @@ for (const { name, fallback } of [{ name: "TypeError", fallback: true }, { name:
       await h.owner.openLocalFile();
       assert.deepEqual(h.log, fallback ? ["fallback"] : []);
       assert.deepEqual(h.notices.shown, []);
+    } finally { stop(); }
+  });
+}
+
+function savingHarness() {
+  const h = harness();
+  const saves = [deferred<SaveOutcome>(), deferred<SaveOutcome>()];
+  const timers = new Map<number, { run: () => void; ms: number }>();
+  let next = 0, started = 0;
+  const begin = (at: number) => {
+    const write: FileWriteInFlight = { writes: async (handle) => handle === PICKED, ofLiveScript: () => true, settled: (saves[at] as (typeof saves)[number]).promise };
+    running = write;
+  };
+  let running: FileWriteInFlight | null = null;
+  const ports: LocalFilesOwnerPorts = { ...h.ports,
+    writes: { inFlight: () => running ? [running] : [] },
+    timers: { start: (run, ms) => { started++; timers.set(++next, { run, ms }); return next; }, stop: (timer) => { timers.delete(timer as number); } } };
+  begin(0);
+  return { ...h, ports, timers, begin, started: () => started,
+    finish: (at: number, outcome: SaveOutcome, follow = false) => { if (follow) begin(at + 1); else running = null; saves[at]?.resolve(outcome); } };
+}
+
+const SAVE_LANDED: SaveOutcome = { kind: "saved", acknowledged: true };
+const settledTurns = async () => { for (let turn = 0; turn < 20; turn++) await Promise.resolve(); };
+
+test("an opening that waits for a save shows one busy bar and one limit of 15 seconds, also when a second save follows", async () => {
+  const h = savingHarness();
+  const stop = h.owner.startLocalFiles(h.ports);
+  try {
+    const opening = Promise.resolve(h.owner.projectFileSource().open({ kind: "file", file: h.file, handle: PICKED }));
+    await settledTurns();
+    assert.deepEqual([...h.timers.values()].map((timer) => timer.ms), [15000]);
+    h.finish(0, SAVE_LANDED, true);
+    await settledTurns();
+    assert.deepEqual([h.started(), h.timers.size, h.log.includes("parse")], [1, 1, false], "the second save is waited for within the same limit");
+    h.finish(1, SAVE_LANDED);
+    assert.equal(await opening, true);
+    assert.equal(h.timers.size, 0);
+    assert.deepEqual(h.log.filter((entry) => ["beginBusy", "endBusy", "read", "parse"].includes(entry)), ["beginBusy", "endBusy", "read", "parse"]);
+  } finally { stop(); }
+});
+
+test("stopping the owner while an opening waits for a save ends the wait, its timer and its busy bar, and opens nothing", async () => {
+  const h = savingHarness();
+  const stop = h.owner.startLocalFiles(h.ports);
+  const opening = Promise.resolve(h.owner.projectFileSource().open({ kind: "file", file: h.file, handle: PICKED }));
+  await settledTurns();
+  stop();
+  assert.equal(await opening, false);
+  assert.equal(h.timers.size, 0);
+  h.finish(0, SAVE_LANDED);
+  await settledTurns();
+  assert.deepEqual(h.log.filter((entry) => entry !== "settleInput"), ["beginBusy", "endBusy"]);
+  assert.deepEqual(h.notices.shown, []);
+});
+
+for (const [when, stage] of [["read", "read"], ["parsed", "parse"]] as const) {
+  test("text typed while the file is being " + when + " after the wait keeps the script on screen", async () => {
+    const h = savingHarness();
+    const typed = () => { h.state.changes++; };
+    const stop = h.owner.startLocalFiles({ ...h.ports,
+      files: { ...h.ports.files, read: async () => { if (stage === "read") typed(); return h.file; } },
+      imports: { ...h.ports.imports, parseProjectFileState: async () => { if (stage === "parse") typed(); return { state: h.doc, kind: "splitpage", docIdEmbedded: true }; } } });
+    try {
+      const opening = Promise.resolve(h.owner.projectFileSource().open({ kind: "file", file: h.file, handle: PICKED }));
+      await settledTurns();
+      h.finish(0, SAVE_LANDED);
+      assert.equal(await opening, false);
+      assert.equal(h.log.some((entry) => entry.startsWith("open:")), false);
+      assert.deepEqual(h.notices.shown.map(({ message, kind }) => [message, kind]),
+        [["Pilot.csv was not opened again — the script on screen changed while it was being saved.", "warn"]]);
     } finally { stop(); }
   });
 }

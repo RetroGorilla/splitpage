@@ -472,3 +472,39 @@ test("unsaved: an acknowledged save does not confirm the document clean; only co
   c.confirmClean();
   assert.equal(c.unsaved(), false);
 });
+
+test("F2: a writer that writes in place is listed until its save settles, and a writer that does not is never listed", async () => {
+  const w = world();
+  const target = Object.freeze({ handle: "file-a" });
+  assert.deepEqual(w.coordinator.writingInPlace(), []);
+  w.coordinator.noteChange();
+  const done = w.coordinator.request({ kind: "save" });
+  assert.deepEqual(w.coordinator.writingInPlace(), [], "a writer that has not said it writes in place is not listed");
+  nth(w, 0).job.writesInPlace(target);
+  const listed = w.coordinator.writingInPlace();
+  assert.equal(listed.length, 1);
+  const write = listed[0];
+  if (!write) throw new Error("the in-place save is not listed");
+  assert.equal(write.identity, target);
+  let waited: unknown = null;
+  const waiting = write.settled.then(function (outcome) { waited = outcome; });
+  await turns();
+  assert.equal(waited, null, "the listed save is still writing");
+  nth(w, 0).answer(SAVED);
+  await done;
+  await waiting;
+  assert.deepEqual(waited, { kind: "saved", acknowledged: true }, "a reopen waiting on it sees the save's own outcome");
+  assert.deepEqual(w.coordinator.writingInPlace(), [], "a settled save is no longer listed");
+});
+
+test("F2: a writer that says it writes in place after its save already failed is not listed", async () => {
+  const w = world();
+  w.coordinator.noteChange();
+  const done = w.coordinator.request({ kind: "save" });
+  const job = nth(w, 0).job;
+  nth(w, 0).fail(new Error("disk full"));
+  await done.catch(function () { return null; });
+  await turns();
+  job.writesInPlace(Object.freeze({ handle: "file-a" }));
+  assert.deepEqual(w.coordinator.writingInPlace(), []);
+});
