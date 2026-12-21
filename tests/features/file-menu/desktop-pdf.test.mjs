@@ -101,7 +101,7 @@ test("a PDF printed with placeholders for pictures that could not load is delive
   }
 });
 
-test("picture warnings wait for the save dialog and are not shown when it is cancelled", async () => {
+test("the placeholder warning waits for the save dialog and is not shown when it is cancelled", async () => {
   for (const saved of [true, false]) {
     const h = harness();
     h.printer.unavailable(1);
