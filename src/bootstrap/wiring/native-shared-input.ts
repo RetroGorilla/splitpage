@@ -2728,6 +2728,13 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     return true;
   }
 
+  function deletesPastVisualEdge(input: InputEvent, cell: Element): boolean {
+    if (visualTextSurface.cellAt(cell) !== cell) return false;
+    const caret = cellSelection(cell);
+    if (!caret || caret.from !== caret.to) return false;
+    return caret.from === (input.inputType.endsWith("Backward") ? 0 : cellLength(scriptCellOf(cell.innerHTML)));
+  }
+
   function write(input: InputEvent, cell: Element, remappedTarget?: WriterHeadingTarget | null): void {
     const deletion = /^delete(Content|Word|SoftLine|HardLine)(Backward|Forward)$/.test(input.inputType);
     let text = input.data ?? (input.inputType === "insertReplacementText" ? input.dataTransfer?.getData("text/plain") : "") ?? "";
@@ -2748,7 +2755,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     if (ranged === "boundary") return;
     const selection = ranged;
-    if (!selection || deletion && selection.from === selection.to) { session.refuse(deletion ? UNSUPPORTED : STALE); return; }
+    if (!selection || deletion && selection.from === selection.to) {
+      if (deletion && deletesPastVisualEdge(input, cell)) return;
+      session.refuse(deletion ? UNSUPPORTED : STALE);
+      return;
+    }
     if (cell instanceof HTMLInputElement && !deletion) {
       text = titleInsertion(cell.value, selection.from, selection.to, text);
       if (!text) return;
