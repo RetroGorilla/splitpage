@@ -1,0 +1,28 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;F.openFile(new File([JSON.stringify({schema:2,title:'Edges',paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:'Wide'},{id:'r2',audioText:'Two',visualText:'Close'},{id:'r3',audioText:'Three',visualText:''}]})],'edges.splitpage'));true
+wait F.state().title==='Edges'
+eval window.cell=id=>document.querySelector('#rows .cell-editable[data-id="'+id+'"][data-field="visualText"]');window.snap=()=>JSON.stringify(F.state().rows.map(r=>[r.audioText,r.visualText]));window.toasts=()=>[...document.querySelectorAll('#toast-host .toast')].map(t=>t.textContent).join(' | ');window.clear=()=>{document.querySelectorAll('#toast-host .toast').forEach(t=>t.dismiss());return true};window.at=(id,end)=>{const c=cell(id);c.focus();const r=document.createRange();r.selectNodeContents(c);r.collapse(!end);getSelection().removeAllRanges();getSelection().addRange(r);return true};window.before=snap();clear()
+wait toasts()===''
+eval at('r2',false)
+key Backspace
+expect toasts()===''
+key ctrl Backspace
+expect toasts()===''
+eval at('r3',false)
+key Backspace
+expect toasts()===''
+key Delete
+expect toasts()===''
+eval at('r1',true)
+key Delete
+expect toasts()===''
+expect snap()===before
+eval at('r2',false)
+press x
+wait F.state().rows[1].visualText==='xClose'
+eval at('r2',false)
+key Delete
+wait F.state().rows[1].visualText==='Close'
+expect snap()===before && toasts()===''
+quit
