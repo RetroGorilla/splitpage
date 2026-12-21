@@ -72,8 +72,7 @@ function harness(setup: Setup = {}) {
       hold: () => { state.holding++; return () => { state.holding--; }; },
       reset: () => { resets.push(state.holding ? "held" : "free"); }
     },
-    snapshots: { keep: (label) => { log.push("keep:" + label); return null; } },
-    copies: { open: () => { log.push("open copy"); return true; } },
+    copies: { keep: (_doc, name) => { log.push("keep:" + name); return Promise.resolve(); } },
     deferred: {
       copyHistory: (fromId, toId) => { log.push("copyHistory:" + fromId + ">" + toId); },
       syncIdentity: () => { log.push("syncIdentity"); },
@@ -132,7 +131,6 @@ function harness(setup: Setup = {}) {
     },
     notices: {
       show: (message) => { toasts.push(message); return { isConnected: true, dismiss: () => {}, removeEventListener: () => {} }; },
-      showAction: (message) => { toasts.push(message); return { isConnected: true, dismiss: () => {}, removeEventListener: () => {} }; },
       imagesLeftOut: (count, name) => { log.push("imagesLeftOut:" + count + ":" + name); }
     },
     preferences: { editorName: () => "Adam", autosave: () => setup.autosave ?? true },

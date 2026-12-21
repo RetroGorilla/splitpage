@@ -21,6 +21,7 @@ import type { AutoSaveChange } from "./autosave.ts";
 import type { DestinationKey, SaveJob, SaveLanding, WriterResult } from "./coordinator.ts";
 import type { SaveDestination } from "./destinations.ts";
 import type { LandedWrite, SaveCompletion } from "./save-completion.ts";
+import type { NotSavedReason } from "../recovery/not-saved-copies.ts";
 import type { BundleSaveWindow, FileSaveDialogs, FileSaveHandle, FileSavePorts, FileSaveRequest, FileSaveTarget, FileSavingMount, FileSavingPorts } from "./file-saving-ports.ts";
 import type { AutoSaveTarget } from "./status.ts";
 
@@ -99,24 +100,10 @@ interface PickedFile {
   readonly format: string;
 }
 
-const OPEN_AS_NEW = "Open as a new script";
-const BEFORE_OPENING_COPY = "Before opening the previous script";
-const COPY_OPENED = "The previous script is open here as an unsaved copy — save it somewhere to keep it.";
-
 function publishHome(job: SaveJob<FileSaveRequest>, picked: PickedFile): Home {
   const home = setHome("file", { handle: picked.handle, format: picked.format, name: picked.handle.name });
   job.moved();
   return home;
-}
-
-function keepNotSaved(captured: ExportDocument, name: string, why: "open" | "changed"): void {
-  const kept = cloneState(captured.document);
-  const { copies, notices, snapshots } = mountedPorts();
-  snapshots.keep("Not saved to " + name, cloneState(kept));
-  const because = why === "open" ? " because that file is open now." : " because that file changed after it was chosen.";
-  notices.showAction("The previous script was not saved to " + name + because + " Its text is kept as a script of its own.", "warn", OPEN_AS_NEW, function () {
-    copies.open(cloneState(kept), BEFORE_OPENING_COPY, COPY_OPENED);
-  }, true);
 }
 
 function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, published: ValidatedDocument, forkDocId: string | null, docIdAtSave: string, seqAtSave: number, landed: () => LandedWrite<FileSavingBaseline> | null, naming: FileTitleChange | null,
@@ -183,7 +170,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   let openThere: { readonly home: Home; readonly same: boolean } | null = null;
   let versionAtPick: string | null = null;
   let changedThere = false;
-  let refusedThere: "open" | "changed" | null = null;
+  let refusedThere: NotSavedReason | null = null;
   const openInPicked = () => {
     const home = fileHome();
     return !!picked && !!home && (!openThere || openThere.home !== home || openThere.same);
@@ -215,6 +202,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     docId: forkDocId,
     stamp: { rev: ((currentDocument() as { readonly rev: number }).rev || 0) + 1, lastEditedBy: getEditorName(), lastEditedAt: nowIso() }
   });
+  const beforeNaming = captured.document;
   let published = cloneState(captured.document);
   const firstSave = !documentLocation().writtenOut();
   let naming: FileTitleChange | null = null;
@@ -327,7 +315,9 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       written = { kind: "failed", error: err };
     }
   } finally {
-    if (refusedThere && !wrote && picked) keepNotSaved(captured, picked.handle.name, refusedThere);
+    if (refusedThere && !wrote && picked) {
+      void mountedPorts().copies.keep(Object.assign(cloneState(beforeNaming), { docId: docIdAtSave }), picked.handle.name, refusedThere);
+    }
   }
   return written;
 }

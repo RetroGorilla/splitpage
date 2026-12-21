@@ -10,6 +10,7 @@ import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { CaptureSchedule, CaptureTiming } from "./capture-schedule.ts";
 import type { StashedWork } from "./conflict-stash.ts";
 import { UNDO_LABELS } from "../session/apply-merge.ts";
+import { undoPointTicket } from "../session/apply-merge.ts";
 import type { UndoPointTicket } from "../session/apply-merge.ts";
 import {
   EDITED_WHILE_RESTORING_NOTICE, KEPT_NOTICE, RESTORE_FAILED_NOTICE, alreadySavedNotice, differentScriptCopy, draftMigrate as migrateDraft, draftReasonFor, draftRefId,
@@ -28,12 +29,6 @@ interface DraftToast {
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-
-function undoPointTicket(kept: unknown): UndoPointTicket | null {
-  if (!kept || typeof kept !== "object") return null;
-  const { id, docId } = kept as Partial<UndoPointTicket>;
-  return typeof id === "string" && typeof docId === "string" ? kept as UndoPointTicket : null;
-}
 
 interface DraftTiming extends Mutable<CaptureTiming> {
   largeBytes: number;
@@ -469,11 +464,12 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     if (!mine) return false;
     const origin: TakenOrigin = t.header.origin || {};
     const wasUntitled = origin.kind === "untitled";
-    adoptUnsavedCopy(mine, !wasUntitled, wasUntitled ? !!t.header.docIdWrittenOut : false, reasonText, undefined);
+    adoptUnsavedCopy(mine, !wasUntitled, wasUntitled ? !!t.header.docIdWrittenOut : false);
+    showToast(reasonText, "warn", true);
     return true;
   }
 
-  function adoptUnsavedCopy(mine: ValidatedDocument, detached: boolean, writtenOut: boolean, notice: string, keep: string | undefined): void {
+  function adoptUnsavedCopy(mine: ValidatedDocument, detached: boolean, writtenOut: boolean): ValidatedDocument {
     resetProductionPanelState();
     const arrived = documentTransitions().recover({
       from: { document: mine },
@@ -481,17 +477,21 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
       destination: NO_DESTINATION,
       baseline: null,
       detached,
-      writtenOut,
-      keep
+      writtenOut
     });
     if (arrived.forkedFrom) copyDocHistorySafe(arrived.forkedFrom, arrived.document.docId);
     syncDocIdentity();
     noteAbsorbedDirty("recovery");
-    showToast(notice, "warn", true);
+    return arrived.document;
   }
 
-  function openUnsavedCopy(doc: ValidatedDocument, keep: string, notice: string): void {
-    adoptUnsavedCopy(doc, true, false, notice, keep);
+  function openUnsavedCopy(doc: ValidatedDocument, keepLabel: string, notice: string): void {
+    const kept = presentDocument().rows.length ? live().history.keep(keepLabel) : null;
+    const before = kept ? cloneState(presentDocument()) : null;
+    const copy = adoptUnsavedCopy(doc, true, false);
+    // why: an open script with no file has an id nothing opens again, so its text must also be in the copy's own history
+    if (before) live().history.keep(keepLabel, Object.assign(before, { docId: copy.docId }));
+    showToast(notice + (before ? " The script before is in Version history." : ""), "warn", true);
   }
 
   function recoverAsCopy(t: HeaderedDraft, copy: DraftCopy, mine: ValidatedDocument): DraftRestoreOutcome {
