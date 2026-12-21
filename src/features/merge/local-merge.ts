@@ -246,7 +246,9 @@ const REVIEWED_LISTS: readonly ListReview[] = [
     function (t) { const c = tagCategory(t.cat); return (c ? c.label + " " : "") + tagPlaceWords(t.name); },
     function (t) {
       const st = tagStatus(t.status);
-      return mergeItemSummary([tagPlaceWords(t.name), st ? st.label : "Needed", t.owner, t.notes, t.path]);
+      // why: a merged tag keeps the losing side's edit as an unmerged edit, so its summary must differ from the file's
+      return mergeItemSummary([tagPlaceWords(t.name), st ? st.label : "Needed", t.owner, t.notes, t.path,
+        ...(t.unmergedEdits ?? []).map(function (edit) { return edit.value; })]);
     }),
   listReview<DocumentShape["people"][number]>("people", "Crew", "Crew",
     function (p) { return normalizeTagName(p.name); },

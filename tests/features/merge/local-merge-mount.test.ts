@@ -888,3 +888,21 @@ test("merge review refuses to open when the file changed again into one it canno
     merge.dispose();
   }
 });
+
+test("merge review: a tag's notes edited on both sides are shown combined, since yours is kept as an unmerged edit", async () => {
+  const withNotes = (notes: string) => validated({ schema: 2, title: "T", docId: DOC_ID, rows: [row("r1", "one")],
+    productionTags: [{ id: "t_" + "a".repeat(8), cat: "prop", name: "Mug", owner: "", notes, status: "needed" }], people: [], brollShots: [], comments: [] });
+  const base = withNotes("n");
+  const { ports } = setup({ mine: withNotes("mine"), mergeBase: base, parsed: () => Promise.resolve({ state: withNotes("disk") }) });
+  const merge = startLocalMerge(ports);
+  try {
+    await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+    await merge.open();
+    const entry = Array.from(win.document.querySelectorAll(".merge-entry")).find((e) => /Mug/.test(e.textContent ?? ""));
+    assert.ok(entry);
+    assert.equal(entry.getAttribute("data-outcome"), "merged");
+    assert.equal(entry.querySelector(".merge-entry-outcome")?.textContent, "Changed on both sides — both sets of changes are combined");
+  } finally {
+    merge.dispose();
+  }
+});
