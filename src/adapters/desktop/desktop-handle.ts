@@ -18,6 +18,7 @@ export interface DesktopFileHandle {
   readonly requestPermission: () => Promise<"granted">;
   readonly isSameEntry: (other: unknown) => Promise<boolean>;
   readonly stat: () => Promise<{ readonly lastModified: number; readonly size: number } | null>;
+  readonly releasePick: () => void;
 }
 
 function bundleRefusalReason(refused: { readonly reason: string; readonly folder: string; readonly name: string; readonly count?: number }): string {
@@ -98,7 +99,8 @@ export function makeDesktopHandle(entry: Pick<DesktopFileEntry, "id" | "name"> |
       if (typeof otherId !== "string") return false;
       return otherId === id || (await bridge().sameFile(id, otherId)) === true;
     },
-    stat: function () { return bridge().statFile(id); }
+    stat: function () { return bridge().statFile(id); },
+    releasePick: function () { bridge().releaseSavePick(id); }
   };
   return handle;
 }

@@ -19,6 +19,7 @@ import type { createVoiceComposition } from "./voice-composition.ts";
 import type { createPdfPrinter } from "./print-pdf.ts";
 import type { createBlobStore } from "./blob-store.ts";
 import type { createFileRegistry } from "./file-service.ts";
+import type { createSavePicks } from "./save-picks.ts";
 import type { createRecents } from "./recents.ts";
 import type { createDocClaims } from "./doc-claims.ts";
 import type { createRestoreNotice } from "./restore-notice.ts";
@@ -69,6 +70,7 @@ export interface DesktopFileIpcDependencies extends Pick<DesktopMainCommon, "tab
   consumeTestDialogAnswer: () => unknown;
   testDialogsSeen: () => number;
   bundleJobs: Pick<ReturnType<typeof createBundleJobs>, "noteSaveTarget" | "prepareWrite" | "planSave" | "chooseSave" | "exportPlanToken" | "noteExportTarget" | "planExport" | "startExport">;
+  savePicks: Pick<ReturnType<typeof createSavePicks>, "ticket" | "claim" | "whileWriting" | "release">;
 }
 
 export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, "tabOf" | "tabs" | "fileIds" | "recents" | "windowsById" | "testMode" | "draftStore" | "draftsPreviousSession"> {

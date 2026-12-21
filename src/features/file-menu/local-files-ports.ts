@@ -36,7 +36,6 @@ export interface LocalFileMenuPorts {
   readonly formats: Pick<ExportRegistry, "byId" | "byAction" | "isAction" | "card">;
   readonly assets: { readonly request: (doc: ExportDocument) => ExportAssetRequest };
   readonly standaloneHtml: (doc: ExportDocument) => unknown;
-  readonly imagesLeftOut: (count: number, filename: string) => void;
   readonly brollView: Pick<BrollView, "printView">;
   readonly notices: Pick<NoticePort, "show"> & { readonly busy: Pick<BusyNotices, "withBar"> };
   readonly delivery: FileDelivery;

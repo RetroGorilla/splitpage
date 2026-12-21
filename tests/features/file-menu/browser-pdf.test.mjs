@@ -57,12 +57,23 @@ test("a print call that returns after cancellation reports the request without c
   const h = harness();
   let dialogClosed = false;
   h.ports.printDialog = { reserve: () => ({ ended: new Promise(() => {}),
-    print: async () => { dialogClosed = true; return "opened"; }, close: () => {} }) };
+    print: async () => { dialogClosed = true; return { opened: true, unavailablePictures: 0 }; }, close: () => {} }) };
   h.release();
   await exportBrowserPdf(h.ports, "pdf", undefined, () => true);
   assert.equal(dialogClosed, true);
   assert.deepEqual(h.notices.shown.map((notice) => notice.message), ["Print request sent to your browser."]);
   assert.equal(h.notices.shown[0].kind, "ok");
+});
+
+test("a print page that showed placeholders for pictures that could not load says how many before the print request", async () => {
+  for (const [count, text] of [[1, "1 picture could not be loaded — the PDF shows “Picture unavailable” in its place."],
+    [3, "3 pictures could not be loaded — the PDF shows “Picture unavailable” in their place."]]) {
+    const h = harness();
+    h.ports.printDialog = { reserve: () => ({ ended: new Promise(() => {}), print: async () => ({ opened: true, unavailablePictures: count }), close: () => {} }) };
+    h.release();
+    await exportBrowserPdf(h.ports, "pdf", undefined, () => true);
+    assert.deepEqual(h.notices.shown.map((notice) => [notice.message, notice.kind]), [[text, "warn"], ["Print request sent to your browser.", "ok"]]);
+  }
 });
 
 test("retiring the originating mount while assets load closes its print window", async () => {
@@ -86,7 +97,7 @@ test("preparation failures and blocked popups show errors; cancelling reports no
   h.release();
   await exportBrowserPdf(h.ports, "pdf", undefined, () => true);
   assert.match(h.notices.shown[1].message, /Could not prepare/);
-  h.ports.printDialog = { reserve: () => ({ ended: new Promise(() => {}), print: async () => "closed", close: () => {} }) };
+  h.ports.printDialog = { reserve: () => ({ ended: new Promise(() => {}), print: async () => ({ opened: false, unavailablePictures: 0 }), close: () => {} }) };
   await exportBrowserPdf(h.ports, "pdf", undefined, () => true);
   assert.equal(h.notices.shown.length, 2);
 });

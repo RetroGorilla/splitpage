@@ -173,6 +173,10 @@ if (location.origin === "splitpage://app") {
       return invoke("splitpage:same-file", a, b);
     },
 
+    releaseSavePick(id) {
+      send("splitpage:release-save-pick", id);
+    },
+
     routeOpen(payload) {
       return invoke("splitpage:route-open", payload);
     },
@@ -285,7 +289,9 @@ if (location.origin === "splitpage://app") {
     },
 
     printToPdf(html) {
-      return invoke("splitpage:print-to-pdf", html).then((bytes) => new Uint8Array(bytes));
+      return invoke("splitpage:print-to-pdf", html).then((printed) => ({
+        bytes: new Uint8Array(printed?.bytes ?? 0), unavailablePictures: printed?.unavailablePictures ?? 0
+      }));
     },
 
     nativeReplica: (...args: DesktopIpcArgs<"splitpage:native-replica">) => invoke("splitpage:native-replica", ...args),

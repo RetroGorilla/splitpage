@@ -1,5 +1,6 @@
 import type { DesktopPdfExportPorts } from "./local-files-ports.ts";
-import { sharedMissingPicturesText } from "../../application/export/diagnostics.ts";
+import type { PrintedPdf } from "../../application/export/pdf-printer.ts";
+import { sharedMissingPicturesText, unavailablePicturesText } from "../../application/export/diagnostics.ts";
 
 export function exportDesktopPdf(
   ports: DesktopPdfExportPorts, kind: string, options: Readonly<Record<string, unknown>> | undefined, alive: () => boolean
@@ -13,7 +14,7 @@ export function exportDesktopPdf(
   const filename = exporter.fileName(ports.baseName(), {});
   const label = kind.toUpperCase();
   return (async () => {
-    let pdf: Uint8Array;
+    let pdf: PrintedPdf;
     let omitted = "";
     try {
       pdf = await ports.notices.busy.withBar("Building the " + label + " file…", async () => {
@@ -27,7 +28,10 @@ export function exportDesktopPdf(
       return;
     }
     if (!alive()) return;
+    const saved = await ports.delivery.deliver(filename, pdf.bytes, { savedMsg: "Exported " + filename });
+    // why: a notice shown before the save dialog times out behind it, and a cancelled save leaves no PDF to warn about
+    if (!saved) return;
     if (omitted) ports.notices.show(omitted, "warn");
-    await ports.delivery.deliver(filename, pdf, { savedMsg: "Exported " + filename });
+    if (pdf.unavailablePictures) ports.notices.show(unavailablePicturesText(pdf.unavailablePictures), "warn");
   })();
 }

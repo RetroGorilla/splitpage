@@ -1,3 +1,4 @@
+import type { LocalFileAccess } from "../../application/files/local-file-access.ts";
 import type { DocumentLocation } from "../../application/location/document-location.ts";
 import type { DocumentPlace } from "../../application/location/document-place.ts";
 import type { PictureStore } from "../../application/media/picture-store.ts";
@@ -31,7 +32,7 @@ export interface MergeReviewPorts {
   readonly pictures: Pick<PictureStore, "imgHtml">;
   readonly text: Pick<TextServices, "htmlToPlainText">;
   readonly entry: { readonly migrate: (raw: unknown) => ValidatedDocument };
-  readonly files: { readonly parse: (file: unknown, opts: MergeFileOptions) => Promise<MergeParsedFile | null> };
+  readonly files: Pick<LocalFileAccess, "read"> & { readonly parse: (file: unknown, opts: MergeFileOptions) => Promise<MergeParsedFile | null> };
   readonly recovery: { readonly applyStashedWork: ApplyStashedWork<ValidatedDocument, MergedStates> };
   readonly merge: { readonly preview: (input: MergeInput) => MergedStates };
   readonly textMergeContext: (base: Parameters<typeof textMergeContext>[1], mine: Parameters<typeof textMergeContext>[2], theirs: Parameters<typeof textMergeContext>[3]) => TextMergeContext;
@@ -40,7 +41,7 @@ export interface MergeReviewPorts {
 export interface MergeReviewControl {
   readonly offer: (currentFile: FileConflict["current"], home: ReturnType<DocumentPlace["fileHome"]> | undefined) => Promise<void>;
   readonly reset: () => void;
-  readonly open: () => void;
+  readonly open: () => Promise<void>;
   readonly cancel: () => void;
   readonly confirm: () => void;
 }

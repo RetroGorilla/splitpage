@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -123,51 +123,62 @@ test("join uses the current picture references and export lists a later missing 
     await delay(10, undefined, { signal: t.signal });
   }
   const warn = t.mock.method(notices, "show", () => {});
+  const namesPicture = (warnings: readonly string[]) => warnings.some(text => /Pending reference\.png/.test(text));
   const exported = await localFileMenuControls().buildFileData("splitpage", "Retained copy");
   assert.equal(typeof exported.data, "string");
   const saved = JSON.parse(String(exported.data)) as { rows: { imageRef?: { sha256: string }; visualImage?: string }[] };
   assert.equal(saved.rows[0]?.imageRef?.sha256, abandonedPicture.sha256);
   assert.ok(!saved.rows[0]?.visualImage);
-  const warnsAboutPicture = () => warn.mock.calls.some(call => /Pending reference\.png/.test(String(call.arguments[0])));
-  assert.ok(warnsAboutPicture());
+  const warnsAboutPicture = () => namesPicture(warn.mock.calls.filter(call => call.arguments[1] === "warn").map(call => String(call.arguments[0])));
+  assert.ok(namesPicture(exported.warnings));
   for (const format of ["html", "docx", "md", "md-table", "csv"]) {
-    warn.mock.resetCalls();
-    await localFileMenuControls().buildFileData(format, "Retained copy");
-    assert.equal(warnsAboutPicture(), format !== "csv", format);
+    const { warnings } = await localFileMenuControls().buildFileData(format, "Retained copy");
+    assert.equal(namesPicture(warnings), format !== "csv", format);
   }
-  warn.mock.resetCalls();
+  assert.equal(warnsAboutPicture(), false);
   t.mock.method(printDialog, "reserve", () => ({
     ended: new Promise<never>(() => {}),
     close() {},
-    print() { assert.ok(warnsAboutPicture()); return Promise.resolve("opened" as const); }
+    print() { assert.ok(warnsAboutPicture()); return Promise.resolve({ opened: true, unavailablePictures: 0 }); }
   }));
   await localFileMenuControls().runExport("export-pdf");
   assert.ok(warnsAboutPicture());
   const delivery: string[] = [];
+  let cancelled = false;
   useDesktopForTest({
     async printToPdf(html) {
       assert.match(html, /id="script"/);
       delivery.push("print");
-      return new TextEncoder().encode("%PDF-1.7");
+      return { bytes: new TextEncoder().encode("%PDF-1.7"), unavailablePictures: 0 };
     },
     async saveFileDialog({ suggestedName }) {
       assert.ok(suggestedName);
-      assert.ok(warnsAboutPicture(), suggestedName);
+      assert.equal(warnsAboutPicture(), false, suggestedName);
       delivery.push(suggestedName.endsWith(".pdf") ? "choose-pdf" : "choose-file");
+      if (cancelled) return null;
       return { id: "fixture", name: suggestedName };
     },
     async writeFile(_id, bytes) {
+      assert.equal(warnsAboutPicture(), false);
       delivery.push("write");
       return { lastModified: 1, size: bytes.byteLength };
     }
   });
   try {
-    warn.mock.resetCalls();
-    assert.equal(await localFileMenuControls().runExport("export-splitpage"), true);
-    assert.deepEqual(delivery.splice(0), ["choose-file", "write"]);
-    warn.mock.resetCalls();
-    assert.equal(await localFileMenuControls().runExport("export-pdf"), true);
-    assert.deepEqual(delivery, ["print", "choose-pdf", "write"]);
+    for (const cancel of [false, true]) {
+      cancelled = cancel;
+      const written = cancel ? [] : ["write"];
+      for (const format of ["splitpage", "html", "docx", "md", "md-table", "csv"]) {
+        warn.mock.resetCalls();
+        assert.equal(await localFileMenuControls().runExport("export-" + format), true);
+        assert.deepEqual(delivery.splice(0), ["choose-file", ...written], format);
+        assert.equal(warnsAboutPicture(), !cancel && format !== "csv", format);
+      }
+      warn.mock.resetCalls();
+      assert.equal(await localFileMenuControls().runExport("export-pdf"), true);
+      assert.deepEqual(delivery.splice(0), ["print", "choose-pdf", ...written]);
+      assert.equal(warnsAboutPicture(), !cancel);
+    }
   } finally { restoreDesktop(); }
   holdDownload = true;
   while (!pendingDownload) await delay(10, undefined, { signal: t.signal });

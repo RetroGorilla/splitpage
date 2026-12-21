@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const desktop = path.join(here, "..");
 const MAIN = stripTypeScriptTypes(fs.readFileSync(path.join(desktop, "main.ts"), "utf8"));
-const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload", "registerDocumentIpc", "finishLaunchRestore", "fileIds", "restoreSessionAtLaunch", "activateTab", "moveTabToWindow", "shellStateForWindow", "cycleTab"];
+const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload", "registerDocumentIpc", "finishLaunchRestore", "fileIds", "restoreSessionAtLaunch", "activateTab", "moveTabToWindow", "shellStateForWindow", "cycleTab", "savePicks"];
 const { fileFingerprint } = require(path.join(desktop, "file-service.ts"));
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1250,6 +1250,58 @@ for (const ending of ["quit", "session-end"]) {
     assert.equal(w.entries.includes("state-write"), false);
   });
 }
+
+const pickEndings = [
+  ["its tab closes", (tab) => tab.view.webContents.emit("destroyed")],
+  ["its page crashes and reloads", (tab) => tab.view.webContents.emit("render-process-gone", {}, { reason: "crashed" })],
+  ["its page exits", (tab) => tab.view.webContents.emit("render-process-gone", {}, { reason: "clean-exit" })],
+  ["its page navigates", (tab) => tab.view.webContents.emit("did-navigate")],
+  ["its window closes", (tab, rec, w) => { rec.win.close(); return w.until("closed W1"); }]
+];
+for (const [ending, end] of pickEndings) {
+  test(`a file picked for a save that has not landed is let go when ${ending}`, async (w) => {
+    const rec = w.window();
+    const holder = w.tab(rec, "T1");
+    const other = w.tab(w.window(), "T2");
+    const file = path.join(w.userData, "Picked.md");
+    const picks = w.main.savePicks;
+    const pick = (tab, id) => picks.claim(picks.ticket(tab.id), file, true, () => id);
+    assert.equal(await pick(holder, "held"), "held");
+    assert.equal(await pick(other, "refused"), null, "setup: another tab cannot pick the file");
+    await end(holder, rec, w);
+    assert.equal(await pick(other, "free"), "free");
+  });
+}
+
+for (const [ending, end] of pickEndings) {
+  test(`a picked file main is still writing when ${ending} stays held until the write settles`, async (w) => {
+    const rec = w.window();
+    const holder = w.tab(rec, "T1");
+    const other = w.tab(w.window(), "T2");
+    const file = path.join(w.userData, "Picked.md");
+    const picks = w.main.savePicks;
+    const pick = (tab, id) => picks.claim(picks.ticket(tab.id), file, true, () => id);
+    assert.equal(await pick(holder, "held"), "held");
+    const gate = Promise.withResolvers();
+    const writing = picks.whileWriting("held", () => gate.promise);
+    await end(holder, rec, w);
+    assert.equal(await pick(other, "refused"), null);
+    gate.resolve();
+    await writing;
+    assert.equal(await pick(other, "free"), "free");
+  });
+}
+
+test("a pick answered after its page navigated away is not kept for the tab", async (w) => {
+  const holder = w.tab(w.window(), "T1");
+  const other = w.tab(w.window(), "T2");
+  const file = path.join(w.userData, "Picked.md");
+  const picks = w.main.savePicks;
+  const asked = picks.ticket(holder.id);
+  holder.view.webContents.emit("did-navigate");
+  assert.equal(await picks.claim(asked, file, true, () => "late"), "late");
+  assert.equal(await picks.claim(picks.ticket(other.id), file, true, () => "free"), "free");
+});
 
 const saved = { test: process.env.SPLITPAGE_TEST, noUpdate: process.env.SPLITPAGE_NO_UPDATE_CHECK, userData: process.env.SPLITPAGE_USER_DATA };
 const restoreEnv = (name, value) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };

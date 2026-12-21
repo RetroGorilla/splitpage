@@ -21,6 +21,7 @@ export interface ImportSaveItem {
 export interface BuiltLocalFile {
   readonly data: unknown;
   readonly filename: string;
+  readonly warnings: readonly string[];
 }
 
 export interface ImportSavingPorts {

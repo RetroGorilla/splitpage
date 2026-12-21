@@ -133,6 +133,13 @@ export async function fileFingerprint(handle: object): Promise<string> {
   }
 }
 
+export function releasePick(handle: object): void {
+  const release = (handle as { readonly releasePick?: unknown }).releasePick;
+  try {
+    if (typeof release === "function") release.call(handle);
+  } catch { }
+}
+
 function hasFileTimestamp(lastModified: number | null | undefined): boolean {
   return Boolean(lastModified);
 }
