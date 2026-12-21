@@ -4,6 +4,7 @@ import type { AutoSaveReads, FileWritesInFlight, SaveConfirmation, SaveState } f
 import type { SaveChangeNotes } from "../../../application/save/session-effects.ts";
 import { autoSavePolicy, autoSaveTarget, confirmSavedNow, fileConflicts as liveFileConflicts, noteSaveChange, onSaveChange, resumeAutoSave, saveBusy, savesWritingInPlace, scheduleAutoSave, setAutoSaveEnabled, unsavedChanges } from "../save-owners.ts";
 import { captureOperation, stillOwns } from "../transition-owners.ts";
+import { currentHome } from "../location-owner.ts";
 import { sameFile } from "../../../adapters/files/file-target.ts";
 
 export const saves: SaveState = {
@@ -29,20 +30,11 @@ export const fileConflicts: Pick<FileConflicts, "close"> = {
 };
 
 export const fileWrites: FileWritesInFlight = {
-  settle: async (handle) => {
-    let waited = false;
-    for (;;) {
-      let settling: Promise<unknown> | null = null;
-      for (const write of savesWritingInPlace()) {
-        const home = write.identity as { readonly handle?: unknown } | null;
-        if (!home || !home.handle || typeof home.handle !== "object") continue;
-        if (await sameFile(home.handle, handle)) { settling = write.settled; break; }
-      }
-      if (!settling) return waited;
-      await settling;
-      waited = true;
-    }
-  }
+  inFlight: () => savesWritingInPlace().flatMap(({ identity, settled }) => {
+    const target = (identity as { readonly handle?: unknown } | null)?.handle;
+    if (!target || typeof target !== "object") return [];
+    return [{ writes: (handle: object) => sameFile(target, handle), ofLiveScript: () => currentHome() === identity, settled }];
+  })
 };
 
 export const autoSaves: AutoSaveReads = {

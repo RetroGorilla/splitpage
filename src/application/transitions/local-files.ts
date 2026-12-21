@@ -9,13 +9,23 @@ import { NO_DESTINATION } from "./ports.ts";
 import type { LocalFileOpening, LocalFilesOwner, LocalFilesOwnerPorts } from "./local-files-ports.ts";
 import type { LocalFileData, LocalFileHandle, LocalFileReference } from "../files/local-file-access.ts";
 import type { ImportedRow } from "../formats/import-formats.ts";
+import type { SaveOutcome } from "../save/coordinator.ts";
+import type { FileWriteInFlight } from "../save/save-state.ts";
 
 type FileOptions = NonNullable<LocalFileOpening["options"]>;
 type CurrentFileDocument = Pick<NonNullable<ReturnType<LocalFilesOwnerPorts["document"]["current"]>>, "comments" | "title" | "rows">;
 
+interface OpeningTurn {
+  readonly waited: boolean;
+  readonly permitted: () => boolean;
+}
+
+const WRITE_WAIT_MS = 15000;
+
 function startLocalFiles(ports: LocalFilesOwnerPorts) {
   let active = true;
   const busyReads = new Set<unknown>();
+  const endWaits = new Set<() => void>();
   function finishRead(token: unknown) { if (busyReads.delete(token)) endBusy(token); }
   const currentDocument = ports.document.current;
   const { noteAbsorbedDirty, noteReload } = ports.session;
@@ -40,13 +50,59 @@ function startLocalFiles(ports: LocalFilesOwnerPorts) {
   const desktopPort = function () { return ports.desktop; };
   const makeDesktopHandle = ports.files.desktopHandle;
   const unconditional = function () { return true; };
-  async function afterWritesTo(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined): Promise<LocalFileData | null | undefined> {
-    if (!handle || typeof handle.getFile !== "function" || !(await ports.writes.settle(handle))) return file;
+  function scriptUntouched(name: string): () => boolean {
+    ports.settleInput();
+    const epoch = ports.session.epoch(), changes = ports.saves.changes();
+    let told = false;
+    return function () {
+      if (ports.session.epoch() === epoch) {
+        ports.settleInput();
+        if (ports.saves.changes() === changes) return true;
+      }
+      if (!told) showToast(name + " was not opened again — the script on screen changed while it was being saved.", "warn");
+      told = true;
+      return false;
+    };
+  }
+  async function writeTo(handle: object): Promise<FileWriteInFlight | null> {
+    for (const write of ports.writes.inFlight()) if (await write.writes(handle)) return write;
+    return null;
+  }
+  async function afterWritesTo(handle: LocalFileReference | null | undefined, permitted: () => boolean = unconditional): Promise<OpeningTurn | null> {
+    if (!handle || !ports.writes.inFlight().length) return { waited: false, permitted };
+    const name = handle.name || "That file";
+    const untouched = scriptUntouched(name);
+    let write = await writeTo(handle);
+    if (!active) return null;
+    if (!write) return { waited: false, permitted };
+    let giveUp: () => void = () => {};
+    const late = new Promise<null>(function (resolve) { giveUp = function () { resolve(null); }; });
+    const timer = ports.timers.start(giveUp, WRITE_WAIT_MS);
+    const busy = beginBusy("Waiting for the save to finish…");
+    busyReads.add(busy);
+    endWaits.add(giveUp);
     try {
-      return await handle.getFile();
-    } catch {
-      return file;
+      while (write) {
+        const outcome: SaveOutcome | null = await Promise.race([write.settled, late]);
+        if (!active) return null;
+        if (!outcome) {
+          showToast(name + " is still being saved, so it was not opened again. Try again in a moment.", "warn");
+          return null;
+        }
+        if (!untouched()) return null;
+        if (outcome.kind === "failed" && write.ofLiveScript()) {
+          showToast(name + " was not opened again — saving it failed, so the script on screen stays as it is.", "warn");
+          return null;
+        }
+        write = await writeTo(handle);
+        if (!active) return null;
+      }
+    } finally {
+      ports.timers.stop(timer);
+      endWaits.delete(giveUp);
+      finishRead(busy);
     }
+    return { waited: true, permitted: function () { return permitted() && untouched(); } };
   }
   function reloadPermitted(): boolean {
     const can = ports.capability.reload();
@@ -72,8 +128,18 @@ function projectFileSource(): ReturnType<LocalFilesOwner["projectFileSource"]> {
 async function openProjectFile(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions | null, permitted: () => boolean = unconditional) {
   if (!active || ports.entry.before()) return false;
   opts = opts || {};
-  file = await afterWritesTo(file, handle);
-  if (!active) return false;
+  const turn = await afterWritesTo(handle, permitted);
+  if (!active || !turn) return false;
+  if (turn.waited) {
+    try {
+      file = await ports.files.read(handle);
+    } catch (e) {
+      if (active && turn.permitted()) showToast("Could not read " + (handle?.name || "that file") + ".", "error");
+      return false;
+    }
+    if (!active) return false;
+  }
+  permitted = turn.permitted;
   const parsed = await parseProjectFileState(file);
   if (!active) return false;
   if (!permitted()) return false;
@@ -100,7 +166,7 @@ function adoptProjectState(project: OpenedProjectState, file: LocalFileData | nu
   documentTransitions().open({
     from: { document: newState },
     reason: "adoptProjectState: the project file as it was just read",
-    keep: opts.skipSnapshot ? undefined : "Before opening " + (file as LocalFileData).name,
+    keep: opts.skipSnapshot || (opts.resumed && !unsavedChanges()) ? undefined : "Before opening " + (file as LocalFileData).name,
     ...(opts.reload && handle && fileHome()?.handle === handle ? { reload: true } : {}),
     destination: { kind: "file", fields: { handle: handle || null, format: kind, lastModified: (file as LocalFileData).lastModified || null,
                                            name: (file as LocalFileData).name, diskBase: cloneState(newState) } },
@@ -152,7 +218,10 @@ function resumeFromHandle(handle: LocalFileReference | null | undefined, permitt
   return ports.opening.track(() => readResume(handle, permitted));
 }
 
-async function readResume(handle: LocalFileReference | null | undefined, permitted: () => boolean) {
+async function readResume(handle: LocalFileReference | null | undefined, asked: () => boolean) {
+  const turn = await afterWritesTo(handle, asked);
+  if (!active || !turn) return;
+  const { permitted } = turn;
   let file: LocalFileData;
   try {
     file = await ports.files.read(handle);
@@ -165,7 +234,7 @@ async function readResume(handle: LocalFileReference | null | undefined, permitt
   }
   if (!active || !permitted()) return;
   try {
-    await openProjectFile(file, handle, { skipSnapshot: !unsavedChanges(), resumed: true }, permitted);
+    await openProjectFile(file, handle, { resumed: true }, permitted);
   } catch (e) {
   }
 }
@@ -278,12 +347,15 @@ async function chooseLocalFile() {
     const r = await desktopPort().routeOpen({ kind: "file", fileId: entry.id });
     if (!active || !r || r.where !== "this-tab") return;
     const desktopHandle = makeDesktopHandle(entry);
+    const turn = await afterWritesTo(desktopHandle);
+    if (!active) return;
+    if (!turn) { desktopPort().openFailed(); return; }
     let desktopFile;
     try { desktopFile = await ports.files.read(desktopHandle); }
     catch (e) { desktopPort().openFailed(); throw e; }
     if (!active) return;
     let opened = false;
-    try { opened = await openProjectFile(desktopFile, desktopHandle); }
+    try { opened = await openProjectFile(desktopFile, desktopHandle, null, turn.permitted); }
     finally { if (active && !opened) desktopPort().openFailed(); }
     return;
   }
@@ -313,9 +385,11 @@ async function chooseLocalFile() {
     if (!active) return;
     const handle = handles[0];
     try {
+      const turn = await afterWritesTo(handle);
+      if (!active || !turn) return;
       const pickedFile = await ports.files.read(handle);
       if (!active) return;
-      await openProjectFile(pickedFile, handle);
+      await openProjectFile(pickedFile, handle, null, turn.permitted);
     } catch (err) {
       if (active) showToast("Could not read " + (handle?.name || "that file") + ".", "error");
     }
@@ -346,17 +420,19 @@ async function reloadProjectFromDisk() {
   const file = fileHome();
   if (!file || !file.handle) return;
   try {
+    const turn = await afterWritesTo(file.handle, reloadPermitted);
+    if (!active || !turn) return;
     const projectFile = await ports.files.read(file.handle);
     if (!active) return;
-    if (!reloadPermitted()) return;
-    await openProjectFile(projectFile, file.handle, { reload: true }, reloadPermitted);
+    if (!turn.permitted()) return;
+    await openProjectFile(projectFile, file.handle, { reload: true }, turn.permitted);
   } catch (e) {
     if (active) showToast("Could not re-read that file.", "error");
   }
 }
 
 
-  return { projectFileSource, tryResumeLastProject, resumeFromHandle, openLocalFile, reloadFileFromDisk, reloadProjectFromDisk, dispose: function () { active = false; busyReads.forEach(endBusy); busyReads.clear(); } };
+  return { projectFileSource, tryResumeLastProject, resumeFromHandle, openLocalFile, reloadFileFromDisk, reloadProjectFromDisk, dispose: function () { active = false; endWaits.forEach(function (end) { end(); }); busyReads.forEach(endBusy); busyReads.clear(); } };
 }
 
 export function createLocalFilesOwner(): LocalFilesOwner {

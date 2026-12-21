@@ -17,14 +17,15 @@ import { recents } from "./desktop.ts";
 import { capabilities, entryCapabilities } from "./capabilities.ts";
 import { noteAbsorbedDirty, noteReload, sharedSession } from "../session-owner.ts";
 import { amendHome, fileHome, importHome, setHome } from "../location-owner.ts";
-import { unsavedFor, requestSave } from "../save-owners.ts";
+import { saveChanges, unsavedFor, requestSave } from "../save-owners.ts";
+import { settleLiveInput } from "../transition-owners.ts";
 import { warnImagesLeftOut } from "../effects-owner.ts";
 import { documentIdentity } from "./document-identity-controls.ts";
 import { stampRow } from "../session-merge.ts";
 import { captureExportDocument, loadExportAssets } from "../export-capture.ts";
 import { offerFileMerge, resetMergeOffer } from "../merge-review.ts";
 import { isExportAction, rememberExport } from "../file-menu-export-controls.ts";
-import { documentReader } from "./document.ts";
+import { documentLifetime, documentReader } from "./document.ts";
 import { notices } from "./effects.ts";
 import { exports as formats, fileDelivery } from "./files.ts";
 import { place } from "./location.ts";
@@ -56,12 +57,14 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     entry: documentEntry,
     capability: entryCapabilities,
     document: documentReader,
-    session: { noteAbsorbedDirty, noteReload: (content, onGalleryOverflow) => { noteReload(content as Parameters<typeof noteReload>[0], onGalleryOverflow); } },
+    session: { ...documentLifetime, noteAbsorbedDirty, noteReload: (content, onGalleryOverflow) => { noteReload(content as Parameters<typeof noteReload>[0], onGalleryOverflow); } },
     transitions,
     history,
     saving: confirmation,
-    saves,
+    saves: { unsaved: saves.unsaved, changes: saveChanges },
     writes: fileWrites,
+    timers: { start: (run, ms) => setTimeout(run, ms), stop: (timer) => { clearTimeout(timer as ReturnType<typeof setTimeout>); } },
+    settleInput: settleLiveInput,
     conflicts: fileConflicts,
     location: { amendHome, setHome, fileHome, importHome },
     lastFile: { permitted: () => entryCapabilities.lastFileResume().allowed, load: loadLastFileHandle, remember: rememberLastFileHandle, forget: forgetLastFileHandle },

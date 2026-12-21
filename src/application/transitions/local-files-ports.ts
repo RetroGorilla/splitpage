@@ -5,8 +5,8 @@ import type { DocumentLocation } from "../location/document-location.ts";
 import type { FileConflicts } from "../save/file-conflict.ts";
 import type { FileWritesInFlight, SaveConfirmation, SaveState } from "../save/save-state.ts";
 import type { DocumentReader } from "../session/document-reader.ts";
-import type { StandaloneDocumentSession } from "../session/document-session.ts";
-import type { CapabilityPort } from "../session/ports.ts";
+import type { CommonDocumentSession, StandaloneDocumentSession } from "../session/document-session.ts";
+import type { CapabilityPort, TimerPort } from "../session/ports.ts";
 import type { SessionMergeOwner } from "../session/session-merge-ports.ts";
 import type { SidePanels } from "../side-panels.ts";
 import type { TextServices } from "../text/services.ts";
@@ -41,15 +41,17 @@ export interface LocalFilesOwnerPorts {
   readonly entry: DocumentEntryAdmission;
   readonly capability: Pick<CapabilityPort, "reload">;
   readonly document: Pick<DocumentReader, "current">;
-  readonly session: {
+  readonly session: Pick<CommonDocumentSession, "epoch"> & {
     readonly noteAbsorbedDirty: (kind: Extract<Parameters<StandaloneDocumentSession["settle"]>[0], "reload" | "adopt">) => void;
     readonly noteReload: (...args: Parameters<StandaloneDocumentSession["absorbReload"]>) => void;
   };
   readonly transitions: Pick<Transitions<DocumentDestination>, "open">;
   readonly history: HistoryPort;
   readonly saving: SaveConfirmation;
-  readonly saves: Pick<SaveState, "unsaved">;
+  readonly saves: Pick<SaveState, "unsaved"> & { readonly changes: () => number };
   readonly writes: FileWritesInFlight;
+  readonly timers: Pick<TimerPort, "start" | "stop">;
+  readonly settleInput: () => void;
   readonly conflicts: Pick<FileConflicts, "close">;
   readonly location: Pick<DocumentLocation, "amendHome" | "setHome" | "fileHome" | "importHome">;
   readonly lastFile: { readonly permitted: () => boolean; readonly load: () => Promise<LocalFileReference | null>; readonly remember: (handle: LocalFileReference | null | undefined) => Promise<void>; readonly forget: (handle: LocalFileReference) => Promise<void> };
