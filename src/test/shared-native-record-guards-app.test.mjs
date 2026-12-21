@@ -904,6 +904,50 @@ for (const caption of ["", "<strong>Desk</strong>"]) test("missing clipboard ima
   for (const copy of Object.values(hook.read())) assert.equal(rowSlots(copy.rows[0]).length, 0);
 });
 
+for (const [field, start] of [["audioText", "Hello"], ["visualText", "Look"]]) {
+  const richPaste = (target, html, plain) => {
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      files: [], types: ["text/html", "text/plain"], getData: type => type === "text/html" ? html : type === "text/plain" ? plain : ""
+    } });
+    return target.dispatchEvent(event);
+  };
+  const atEnd = () => { const target = cell(field); target.focus(); setCellSelection(target, start.length, start.length); return target; };
+  const linkOnly = calls => calls.filter(call => /^A picture couldn't be added because only a link was copied/.test(call.arguments[0]));
+
+  test("a linked web image in rich " + field + " paste is left out while its words reach both copies", async t => {
+    const show = await enter(t);
+    assert.equal(richPaste(atEnd(), '<p>Hello <img src="https://example.com/a.png"> world</p>', "Hello  world"), false);
+    await until(() => hook.read().peer.rows[0][field] === start + "Hello  world");
+    for (const copy of Object.values(hook.read())) {
+      assert.equal(copy.rows[0][field], start + "Hello  world");
+      assert.equal(rowSlots(copy.rows[0]).length, 0);
+    }
+    assert.deepEqual(show.mock.calls.map(call => call.arguments[1]), ["warn"]);
+    assert.equal(linkOnly(show.mock.calls).length, 1);
+    assert.equal(hook.nativePeer.step("undo").kind, "written");
+    await until(() => hook.read().app.rows[0][field] === start);
+  });
+
+  test("a stored picture beside a linked web image in rich " + field + " paste keeps the picture and the words", async t => {
+    const show = await enter(t);
+    t.mock.method(notices, "showAction", () => {});
+    t.mock.method(pictures, "persist", async () => []);
+    t.mock.method(pictures, "isDurable", () => true);
+    const html = '<strong>Desk</strong><img src="' + png + '"><img src="https://example.com/a.png"><img src="https://example.com/b.png">';
+    assert.equal(richPaste(atEnd(), html, "Desk"), false);
+    await until(() => rowSlots(hook.read().peer.rows[0]).length === 1);
+    for (const copy of Object.values(hook.read())) {
+      assert.equal(copy.rows[0][field], start + "<strong>Desk</strong>");
+      assert.equal(rowSlots(copy.rows[0]).length, 1);
+    }
+    assert.equal(linkOnly(show.mock.calls).length, 1);
+    assert.equal(hook.nativePeer.step("undo").kind, "written");
+    await until(() => hook.read().peer.rows[0][field] === start);
+    for (const copy of Object.values(hook.read())) assert.equal(rowSlots(copy.rows[0]).length, 0);
+  });
+}
+
 test("a formatted caption, embedded image and video paste together in one shared Undo", async t => {
   await enter(t);
   const action = t.mock.method(notices, "showAction", () => {});

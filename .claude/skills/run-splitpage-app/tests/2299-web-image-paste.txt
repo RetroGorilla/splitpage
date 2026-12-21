@@ -1,0 +1,44 @@
+# Rich text with a web image (only its link on the clipboard) pastes its words and warns
+# about the image, in both columns of a local and then a shared script. A stored picture
+# pasted beside a web image still goes to the beat's pictures with the words.
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.load=title=>F.openFile(new File([JSON.stringify({schema:2,title,paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha',visualText:'Red'}]})],'web-image.splitpage'));window.box=field=>document.querySelector('#rows .cell-editable[data-id="a"][data-field="'+field+'"]');window.row=()=>(S.read().peer?S.read().app:F.state()).rows[0];window.same=()=>!S.read().peer||JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.warned=()=>[...document.querySelectorAll('#toast-host .toast.warn')].some(t=>/only a link was copied/.test(t.textContent));window.clearToasts=()=>{document.querySelectorAll('#toast-host .toast').forEach(t=>t.remove());return true};window.WEB='<img src="https://example.com/a.png">';window.PNG=(()=>{const c=document.createElement('canvas');c.width=30;c.height=20;c.getContext('2d').fillRect(0,0,30,20);return c.toDataURL('image/png')})();window.paste=(field,html,plain)=>{const el=box(field);el.focus();getSelection().selectAllChildren(el);getSelection().collapseToEnd();clearToasts();const data=new DataTransfer();data.setData('text/html',html);data.setData('text/plain',plain);return !el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}))};load('Local web image')
+wait F.state().title==='Local web image' && box('audioText')?.textContent==='Alpha'
+expect paste('audioText','<p>Hello '+WEB+' world</p>','Hello  world')
+wait row().audioText==='AlphaHello  world' && warned()
+expect !row().imageRef
+key ctrl KeyZ
+wait row().audioText==='Alpha'
+expect paste('visualText','<p>Hello '+WEB+' world</p>','Hello  world')
+wait row().visualText==='RedHello  world' && warned()
+expect !row().imageRef
+key ctrl KeyZ
+wait row().visualText==='Red'
+expect paste('visualText','<strong>Desk</strong><img src="'+PNG+'">'+WEB,'Desk')
+wait row().visualText==='Red<strong>Desk</strong>' && row().imageRef && warned()
+expect window.__blobsTest.isDurableSync(row().imageRef.sha256)
+key ctrl KeyZ
+wait row().visualText==='Red' && !row().imageRef
+eval load('Shared web image')
+wait F.state().title==='Shared web image' && box('audioText')?.textContent==='Alpha'
+eval S.enter()
+wait S.read().peer!==null && same()
+expect paste('audioText','<p>Hello '+WEB+' world</p>','Hello  world')
+wait row().audioText==='AlphaHello  world' && same() && warned()
+expect !row().imageRef
+key ctrl KeyZ
+wait row().audioText==='Alpha' && same()
+expect paste('visualText','<p>Hello '+WEB+' world</p>','Hello  world')
+wait row().visualText==='RedHello  world' && same() && warned()
+expect !row().imageRef
+key ctrl KeyZ
+wait row().visualText==='Red' && same()
+expect paste('audioText','<strong>Desk</strong><img src="'+PNG+'">'+WEB,'Desk')
+wait row().audioText==='Alpha<strong>Desk</strong>' && row().imageRef && same() && warned()
+expect window.__blobsTest.isDurableSync(row().imageRef.sha256)
+key ctrl KeyZ
+wait row().audioText==='Alpha' && !row().imageRef && same()
+eval S.leave()
+wait S.read().peer===null
+quit
