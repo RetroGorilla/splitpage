@@ -262,6 +262,20 @@ test("normalize: wordsPerMinute falls back to the default, personColors goes on 
   assert.deepEqual(Object.keys(kept).slice(0, 3), ["personColors", "title", "targetSeconds"], "a normalised field keeps its place");
 });
 
+test("#2118: a document with no reading speed takes the handed-in one; a stored or rejected speed does not", () => {
+  const ports = { ...fakeMigration().ports, readingSpeed: 180 };
+  const cases: [Doc, number][] = [[{}, 180], [{ wordsPerMinute: 170 }, 170], [{ wordsPerMinute: "abc" }, DEFAULT_WPM], [{ wordsPerMinute: null }, DEFAULT_WPM]];
+  for (const [input, want] of cases) {
+    assert.equal(migrateRows({ schema: 2, rows: [], ...input }, ports).wordsPerMinute, want, JSON.stringify(input));
+  }
+  assert.equal(migrateRows({ schema: 2, rows: [] }, { ...ports, readingSpeed: undefined }).wordsPerMinute, DEFAULT_WPM);
+  const raw = { schema: 2, title: "T", rows: [] };
+  const opened = migrateDocument(jsonCopy(raw), { kind: "file", readingSpeed: 180 }, fakeMigration().ports);
+  assert.equal(opened.wordsPerMinute, 180);
+  assert.equal(opened.docId, migrateDocument(jsonCopy(raw), { kind: "file" }, fakeMigration().ports).docId, "the file's id does not depend on the speed");
+  assert.equal(migrateDocument(jsonCopy({ ...raw, wordsPerMinute: 170 }), { kind: "file", readingSpeed: 180 }, fakeMigration().ports).wordsPerMinute, 170);
+});
+
 test("normalize comes from the table: it runs on a field the document holds, and undefined removes the field", () => {
   const seen: unknown[] = [];
   const probe: StateField = {
