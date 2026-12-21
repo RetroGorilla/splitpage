@@ -1,6 +1,8 @@
 import { createSceneBoundaryRemoval } from "../../application/editing/scene-boundary.ts";
 import { removeSceneCommand } from "../../application/commands/scenes.ts";
-import { sceneGroups, soleBeatSceneMovedBy } from "../../core/document/scenes.ts";
+import { shiftBeatsTarget } from "../../application/commands/rows.ts";
+import { sceneGroups, scenesEmptiedBy, soleBeatSceneMovedBy } from "../../core/document/scenes.ts";
+import type { DocumentScene } from "../../core/document/scenes.ts";
 import { mountSceneBoundary } from "../../features/editing/scene-boundary.ts";
 import { mountSceneControls } from "../../features/rows/scene-controls.ts";
 import { documentReader } from "./ports/document.ts";
@@ -11,7 +13,15 @@ import { focusMemory, rowDrag, sceneView } from "./editor-owners.ts";
 import { stopDragScroll, updateDragScroll } from "./rows.ts";
 import { breakUndoGroup } from "./undo.ts";
 
-export function mountSceneHeaders(): { confirmMove: (rowId: string, dir: -1 | 1) => boolean; dispose: () => void } {
+interface SceneHeadersMount {
+  readonly confirmMove: (rowId: string, dir: -1 | 1) => boolean;
+  readonly confirmBeatsMove: (rowIds: readonly string[], dir: -1 | 1) => boolean;
+  readonly dispose: () => void;
+}
+
+let mounted: SceneHeadersMount | null = null;
+
+export function mountSceneHeaders(): SceneHeadersMount {
   const controls = mountSceneControls(window, {
     document: documentReader, edits, scenes: sceneView(), focus: focusMemory(),
     drag: rowDrag(), ids, notices, scroll: updateDragScroll, stopScroll: stopDragScroll
@@ -44,11 +54,31 @@ export function mountSceneHeaders(): { confirmMove: (rowId: string, dir: -1 | 1)
   syncInput();
   const offChange = documentReader.onChange(syncInput);
   const offReplaced = documentReader.onReplaced(() => { syncInput(); controls.reset(); });
-  function confirmMove(rowId: string, dir: -1 | 1): boolean {
-    const doc = documentReader.current();
-    const scene = doc && edits.allowed() ? soleBeatSceneMovedBy(doc, rowId, dir) : undefined;
+  function held(scene: DocumentScene | undefined, dir: -1 | 1): boolean {
     if (!scene) { boundary.cancel(); return false; }
     return !boundary.press(scene.id, dir < 0 ? "Alt+ArrowUp" : "Alt+ArrowDown");
   }
-  return { confirmMove, dispose() { offChange(); offReplaced(); input?.dispose(); boundary.dispose(); controls.dispose(); } };
+  function confirmMove(rowId: string, dir: -1 | 1): boolean {
+    const doc = documentReader.current();
+    return held(doc && edits.allowed() ? soleBeatSceneMovedBy(doc, rowId, dir) : undefined, dir);
+  }
+  function confirmBeatsMove(rowIds: readonly string[], dir: -1 | 1): boolean {
+    const doc = documentReader.current();
+    const shift = doc && edits.allowed() ? shiftBeatsTarget(doc.rows, rowIds, dir) : null;
+    return held(doc && shift ? scenesEmptiedBy(doc, new Set(shift.ordered))[0] : undefined, dir);
+  }
+  const headers: SceneHeadersMount = {
+    confirmMove,
+    confirmBeatsMove,
+    dispose() {
+      if (mounted === headers) mounted = null;
+      offChange(); offReplaced(); input?.dispose(); boundary.dispose(); controls.dispose();
+    }
+  };
+  mounted = headers;
+  return headers;
+}
+
+export function confirmBeatsMove(rowIds: readonly string[], dir: -1 | 1): boolean {
+  return mounted?.confirmBeatsMove(rowIds, dir) ?? false;
 }

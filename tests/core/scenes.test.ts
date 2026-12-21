@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../../src/core/migrate.ts";
-import { sceneForBeat } from "../../src/core/document/scenes.ts";
+import { sceneForBeat, scenesAfterRemoval, scenesEmptiedBy } from "../../src/core/document/scenes.ts";
 import { mergeSceneLayout } from "../../src/core/merge/scenes.ts";
 import { fakeMigration } from "./migrate-ports.ts";
 import { fakePorts } from "./merge/fakes.ts";
@@ -9,6 +9,18 @@ import { mergeStateFields } from "../../src/core/merge/states.ts";
 
 const rows = ["a", "b", "c", "d"].map(id => ({ id }));
 const scenes = [{ id: "s1", name: "Opening", firstSceneId: "a" }, { id: "s2", name: "Ending", firstSceneId: "c" }];
+
+test("the scenes a move empties are the scenes whose every beat moves, the same ones removal drops", () => {
+  const doc = { rows: ["a", "b", "c", "d", "e"].map(id => ({ id })), sections: [
+    { id: "s1", name: "One", firstSceneId: "a" }, { id: "s2", name: "Two", firstSceneId: "c" }, { id: "s3", name: "Three", firstSceneId: "e" }
+  ] };
+  for (const moving of [[], ["a"], ["c"], ["c", "d"], ["b", "c", "d", "e"], ["a", "b", "c", "d", "e"]]) {
+    const set = new Set(moving), kept = new Set(scenesAfterRemoval(doc, set)?.map(scene => scene.id));
+    assert.deepEqual(scenesEmptiedBy(doc, set).map(scene => scene.id), doc.sections.map(scene => scene.id).filter(id => !kept.has(id)));
+  }
+  assert.deepEqual(scenesEmptiedBy(doc, new Set(["c", "d", "e"])).map(scene => scene.id), ["s2", "s3"]);
+  assert.deepEqual(scenesEmptiedBy({ rows: doc.rows }, new Set(["a"])), []);
+});
 
 test("sections r2: removing a header retains the predecessor after its original scene leaves", () => {
   const base = { rows: ["a", "b", "c"].map(id => ({ id })), sections: [

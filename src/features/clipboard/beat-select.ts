@@ -535,15 +535,20 @@ function takeOut(ids: string[], stage?: BeatRemovalStage) {
   return entry === before ? null : entry;
 }
 
-export function moveSelectedBeats(dir: -1 | 1) {
+function shiftSelectedBeats(dir: -1 | 1): "moved" | "held" | "unchanged" {
   const ids = selectedBeatIds();
-  if (!ids.length) return false;
+  if (!ids.length) return "unchanged";
+  if ((ports as BeatSelectPorts).holdMove(ids, dir)) return "held";
   (ports as BeatSelectPorts).undo.breakCoalescing();
   const outcome = (ports as BeatSelectPorts).edits.run(shiftBeatsCommand(ids, dir));
-  if (outcome.kind !== "applied" && outcome.kind !== "committed") return false;
+  if (outcome.kind !== "applied" && outcome.kind !== "committed") return "unchanged";
   paint();
   (ports as BeatSelectPorts).production.scheduleRefresh();
-  return true;
+  return "moved";
+}
+
+export function moveSelectedBeats(dir: -1 | 1) {
+  return shiftSelectedBeats(dir) === "moved";
 }
 
 export function deleteSelectedBeats() {
@@ -730,10 +735,12 @@ function ensureMenu() {
     const btn = (e.target as Element).closest<HTMLButtonElement>("[data-scene-action]");
     if (!btn || btn.disabled) return;
     const action = btn.getAttribute("data-scene-action");
+    if (action === "move-up" || action === "move-down") {
+      if (shiftSelectedBeats(action === "move-up" ? -1 : 1) !== "held") closeBeatMenu();
+      return;
+    }
     closeBeatMenu();
-    if (action === "move-up") moveSelectedBeats(-1);
-    else if (action === "move-down") moveSelectedBeats(1);
-    else if (action === "copy") runClipboardCommand(false);
+    if (action === "copy") runClipboardCommand(false);
     else if (action === "cut") runClipboardCommand(true);
     else if (action === "delete") deleteSelectedBeats();
     else if (action === "new") newScriptFromSelection();

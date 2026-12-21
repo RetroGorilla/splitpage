@@ -93,16 +93,30 @@ test("headings and single, multiple and scene moves follow logical order", () =>
   );
   assert.deepEqual(f.readRows(a)[1], { kind: "heading", id: "H", name: "Name" });
   assert(f.moveBlocks(a, ["A", "B"], "C"));
+  assert.deepEqual(
+    f.readRows(a).map((r) => r.id),
+    ["A", "B", "C"],
+  );
   assert(f.moveBlocks(a, ["B"], null));
-  assert(f.removeHeading(a, "H"));
   assert.deepEqual(
     f.readRows(a).map((r) => r.id),
     ["A", "C", "B"],
   );
   assert.equal(a.undo().kind, "written");
+  assert.equal(a.undo().kind, "written");
   assert.deepEqual(
     f.readRows(a).map((r) => r.id),
-    ["A", "C", "H", "B"],
+    ["C", "H", "A", "B"],
+  );
+  assert(f.removeHeading(a, "H"));
+  assert.deepEqual(
+    f.readRows(a).map((r) => r.id),
+    ["C", "A", "B"],
+  );
+  assert.equal(a.undo().kind, "written");
+  assert.deepEqual(
+    f.readRows(a).map((r) => r.id),
+    ["C", "H", "A", "B"],
   );
 });
 test("concurrent move tie chooses first and Undo reveals the peer move", () => {
@@ -448,4 +462,60 @@ test("native plain, comment, link and production marks can be set and cleared", 
     assert(f.formatRange(s, "A", 0, 2, { [key]: null }));
     assert.equal(f.runs(s, "A")[0]?.attributes?.[key], undefined);
   }
+});
+
+function scenes() {
+  const [a, b] = pair(seed(["a", "b", "c", "d"]));
+  assert(f.createHeading(a, "P", "One", "A"));
+  assert(f.createHeading(a, "Q", "Two", "C"));
+  assert(f.createHeading(a, "R", "Three", "D"));
+  sync(a, b);
+  a.undoManager.clear();
+  b.undoManager.clear();
+  return [a, b] as const;
+}
+const outline = (s: f.Format4Session) => f.readRows(s).map((r) => (r.kind === "heading" ? "#" : "") + r.id);
+test("moving every beat out of a scene removes its heading in the same step, and one Undo restores both", () => {
+  for (const [blocks, target, expected] of [
+    [["C"], "B", ["#P", "A", "C", "B", "#R", "D"]],
+    [["C"], null, ["#P", "A", "B", "#R", "D", "C"]],
+    [["C", "D"], "P", ["C", "D", "#P", "A", "B"]],
+    [["A", "B"], "R", ["#Q", "C", "A", "B", "#R", "D"]],
+  ] as const) {
+    const [a, b] = scenes();
+    const before = outline(a);
+    assert(f.moveBlocks(a, blocks, target));
+    assert.deepEqual(outline(a), expected);
+    sync(a, b);
+    assert.equal(a.undoManager.undoStack.length, 1);
+    assert.equal(a.undo().kind, "written");
+    assert.deepEqual(outline(a), before);
+    sync(a, b);
+    assert.deepEqual(outline(b), before);
+  }
+});
+test("a beat drop at a scene or at the end lands above headings that have no beats, and a heading move does not", () => {
+  const [a, b] = scenes();
+  assert(f.deleteBeat(a, "C"));
+  assert.deepEqual(outline(a), ["#P", "A", "B", "#Q", "#R", "D"]);
+  assert.equal(f.moveBlocks(a, ["B"], "R"), false);
+  assert(f.moveBlocks(a, ["A"], "R"));
+  assert.deepEqual(outline(a), ["#P", "B", "A", "#Q", "#R", "D"]);
+  sync(a, b);
+  assert(f.deleteBeat(a, "D"));
+  assert(f.moveBlocks(a, ["B"], null));
+  assert.deepEqual(outline(a), ["#P", "A", "B", "#Q", "#R"]);
+  assert(f.moveBlocks(a, ["P", "A", "B"], null));
+  assert.deepEqual(outline(a), ["#Q", "#R", "#P", "A", "B"]);
+  sync(a, b);
+});
+test("a peer moving a beat into a scene someone else empties keeps every beat, and both copies agree", () => {
+  const [a, b] = scenes();
+  assert(f.moveBlocks(a, ["C"], "P"));
+  assert(f.moveBlocks(b, ["A"], "C"));
+  assert.deepEqual(sync(a, b).map((r) => r.id), ["C", "B", "A", "D"]);
+  assert.deepEqual(outline(a), ["C", "#P", "B", "A", "#R", "D"]);
+  assert.equal(a.undo().kind, "written");
+  sync(a, b);
+  assert.deepEqual(outline(b), ["#P", "B", "#Q", "A", "C", "#R", "D"]);
 });

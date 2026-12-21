@@ -1,0 +1,89 @@
+# why: the second press, the open menu and the drop depend on real focus, clicks and keys, so the presses here are real.
+
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; window.T = window.__sceneSelectTest; window.S = window.__sharedTest; window.opened = 0; window.load = function(count, last){ var old = F.state(); window.opened++; var rows = []; for (var i = 1; i <= count; i++) rows.push({ id: 'r' + i, visualText: 'V' + i, audioText: 'Words of beat ' + i + ' go here.', status: 'todo' }); F.openFile(new File([JSON.stringify({ schema: 2, title: 'Selection move ' + window.opened, paragraphsDecided: true, rows: rows, sections: [ { id: 'SA', name: 'Alpha', firstSceneId: 'r1' }, { id: 'SB', name: 'Bravo', firstSceneId: 'r3' }, { id: 'SC', name: 'Charlie', firstSceneId: last } ], comments: [] })], 'selection-move-' + window.opened + '.splitpage')); return old; }; window.row = function(id){ return document.querySelector('#rows .row[data-id="' + id + '"]'); }; window.cell = function(id){ return row(id).querySelector('.audio-cell .cell-editable'); }; window.pt = function(el, fx){ var r = el.getBoundingClientRect(); return { x: r.left + r.width * (fx === undefined ? 0.5 : fx), y: r.top + r.height / 2 }; }; window.audio = function(id){ return pt(cell(id), 0.9); }; window.shared = false; window.doc = function(){ return window.shared ? S.read().app : F.state(); }; window.ids = function(){ return doc().rows.map(function(r){ return r.id; }).join(','); }; window.scenes = function(){ return (doc().sections || []).map(function(s){ return s.name + ':' + s.firstSceneId; }).join(','); }; window.hint = function(id){ var el = document.querySelector('#rows [data-section-id="' + id + '"] .section-hint'); return el ? el.textContent : ''; }; window.menu = function(){ return document.getElementById('scene-menu'); }; window.menuItem = function(action){ return menu().querySelector('[data-scene-action="' + action + '"]'); }; window.settled = function(){ return Array.prototype.every.call(document.querySelectorAll('#rows .row'), function(r){ return r.getAnimations().length === 0; }); }; window.out = function(){ if (document.activeElement) document.activeElement.blur(); getSelection().removeAllRanges(); return true; }; return true; })()
+eval window.dragRow = function(from, to, after){ var dt = new DataTransfer(), source = row(from), grip = source.querySelector('[data-action="drag-grip"]'), target = row(to), r = target.getBoundingClientRect(), g = grip.getBoundingClientRect(), y = after ? r.bottom - 3 : r.top + 3; grip.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: g.left + 2, clientY: g.top + 2 })); var ev = function(type, el, yy){ el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 40, clientY: yy })); }; ev('dragstart', source, g.top + 2); ev('dragover', target, y); ev('drop', target, y); ev('dragend', source, y); return true; }; true
+eval window.undoAt = function(id){ out(); cell(id).focus(); return true; }; true
+
+eval window.old = load(4, 'r4'); true
+wait F.state() !== old && F.state().title === 'Selection move 1' && !!row('r4') && settled()
+eval window.before = JSON.stringify(F.state()); out(); true
+mouse ctrl click audio('r3')
+expect T.ids().join() === 'r3'
+key alt ArrowUp
+expect JSON.stringify(F.state()) === before
+expect hint('SB') === 'Press again to remove the scene header'
+key alt ArrowUp
+wait ids() === 'r1,r3,r2,r4'
+expect scenes() === 'Alpha:r1,Charlie:r4'
+expect T.ids().join() === 'r3'
+eval window.moved = JSON.stringify(F.state()); true
+key Escape
+wait settled()
+eval dragRow('r3', 'r4', false)
+wait ids() === 'r1,r2,r3,r4'
+expect scenes() === 'Alpha:r1,Charlie:r4'
+eval undoAt('r1')
+key ctrl KeyZ
+wait JSON.stringify(F.state()) === moved
+key ctrl KeyZ
+wait JSON.stringify(F.state()) === before
+
+eval window.old = load(4, 'r4'); true
+wait F.state() !== old && F.state().title === 'Selection move 2' && !!row('r4') && settled()
+eval window.before = JSON.stringify(F.state()); out(); true
+mouse ctrl click audio('r3')
+mouse right audio('r3')
+wait !menu().hidden
+mouse click pt(menuItem('move-up'))
+expect JSON.stringify(F.state()) === before
+expect hint('SB') === 'Press again to remove the scene header'
+expect !menu().hidden
+mouse click pt(menuItem('move-up'))
+wait ids() === 'r1,r3,r2,r4'
+expect scenes() === 'Alpha:r1,Charlie:r4'
+expect menu().hidden
+
+eval window.old = load(5, 'r5'); true
+wait F.state() !== old && F.state().title === 'Selection move 3' && !!row('r5') && settled()
+eval window.before = JSON.stringify(F.state()); out(); true
+mouse ctrl click audio('r3')
+mouse ctrl click audio('r4')
+expect T.ids().join() === 'r3,r4'
+key alt ArrowDown
+expect JSON.stringify(F.state()) === before
+expect hint('SB') === 'Press again to remove the scene header'
+mouse ctrl click audio('r1')
+mouse ctrl click audio('r1')
+expect hint('SB') === ''
+key alt ArrowDown
+expect JSON.stringify(F.state()) === before
+key alt ArrowDown
+wait ids() === 'r1,r2,r5,r3,r4'
+expect scenes() === 'Alpha:r1,Charlie:r5'
+
+eval window.old = load(4, 'r4'); true
+wait F.state() !== old && F.state().title === 'Selection move 4' && !!row('r4') && settled()
+eval window.agree = function(){ return JSON.stringify(S.read().app) === JSON.stringify(S.read().peer); }; window.shared = true; S.enter()
+wait S.read().peer !== null
+wait settled()
+eval window.before = JSON.stringify(S.read().app); out(); true
+mouse ctrl click audio('r3')
+key alt ArrowUp
+expect hint('SB') === 'Press again to remove the scene header'
+key alt ArrowUp
+wait ids() === 'r1,r3,r2,r4' && agree()
+expect scenes() === 'Alpha:r1,Charlie:r4'
+key Escape
+wait settled()
+eval dragRow('r3', 'r4', false)
+wait ids() === 'r1,r2,r3,r4' && agree()
+expect scenes() === 'Alpha:r1,Charlie:r4'
+eval undoAt('r1')
+key ctrl KeyZ
+wait ids() === 'r1,r3,r2,r4' && agree()
+key ctrl KeyZ
+wait JSON.stringify(S.read().app) === before && agree()
+eval window.shared = false; S.leave()
+wait S.read().peer === null

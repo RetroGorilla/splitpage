@@ -43,7 +43,8 @@ function paintedRows(): string {
   return ["r1", "r2", "r3"].map((id) => rowHtml(id)).join("");
 }
 
-function beatSelect(rowsHtml = "", screen: ScreenState = CLEAR_SCREEN, pasteElsewhere: () => boolean = () => false) {
+function beatSelect(rowsHtml = "", screen: ScreenState = CLEAR_SCREEN, pasteElsewhere: () => boolean = () => false,
+  holdMove: BeatSelectPorts["holdMove"] = () => false) {
   document.body.innerHTML = '<div id="rows">' + rowsHtml + "</div>";
   const edits = fakeEdits();
   const notices = fakeNotices();
@@ -72,10 +73,57 @@ function beatSelect(rowsHtml = "", screen: ScreenState = CLEAR_SCREEN, pasteElse
     nonce: () => "n1",
     screen: () => screen,
     sharing: () => false,
-    pasteElsewhere
+    pasteElsewhere,
+    holdMove
   };
   return { owner: mountBeatSelect(ports), edits, notices, calls, held };
 }
+
+function pressAlt(key: "ArrowUp" | "ArrowDown"): void {
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key, altKey: true, bubbles: true, cancelable: true }));
+}
+
+function menuButton(action: string): HTMLButtonElement {
+  return document.querySelector('#scene-menu [data-scene-action="' + action + '"]') as HTMLButtonElement;
+}
+
+function openMenuOn(id: string): void {
+  cellOf(id).dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+}
+
+test("beat selection: Alt+Up and Alt+Down ask the scene boundary first, and a held press moves nothing", () => {
+  const asked: [readonly string[], number][] = [];
+  let hold = true;
+  const { owner, edits } = beatSelect(paintedRows(), CLEAR_SCREEN, () => false, (ids, dir) => { asked.push([ids, dir]); return hold; });
+  edits.answer(APPLIED);
+  pressOn(cellOf("r2"), { ctrlKey: true });
+  pressAlt("ArrowUp");
+  assert.deepEqual(asked, [[["r2"], -1]]);
+  assert.equal(edits.ran.length, 0);
+  hold = false;
+  pressAlt("ArrowDown");
+  assert.deepEqual(asked, [[["r2"], -1], [["r2"], 1]]);
+  assert.deepEqual(edits.ran.map(command => command.structure), [{ kind: "shift-beats", ids: ["r2"], direction: 1 }]);
+  owner.dispose();
+});
+
+test("beat selection: a held Move beats menu item keeps the menu open so a second click confirms it", () => {
+  let hold = true;
+  const { owner, edits } = beatSelect(paintedRows(), CLEAR_SCREEN, () => false, () => hold);
+  edits.answer(APPLIED);
+  pressOn(cellOf("r2"), { ctrlKey: true });
+  openMenuOn("r2");
+  const menu = document.getElementById("scene-menu") as HTMLElement;
+  assert.equal(menu.hidden, false);
+  menuButton("move-up").click();
+  assert.equal(menu.hidden, false);
+  assert.equal(edits.ran.length, 0);
+  hold = false;
+  menuButton("move-up").click();
+  assert.equal(menu.hidden, true);
+  assert.deepEqual(edits.ran.map(command => command.structure), [{ kind: "shift-beats", ids: ["r2"], direction: -1 }]);
+  owner.dispose();
+});
 
 function press(key: string): void {
   window.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true }));

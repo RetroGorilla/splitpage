@@ -3,6 +3,8 @@ import type { SceneBoundaryRemoval } from "../../application/editing/scene-bound
 import { soleBeatSceneMovedBy } from "../../core/document/scenes.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 
+const MOVE_CONTROL = '[data-action="move-up"],[data-action="move-down"],[data-scene-action="move-up"],[data-scene-action="move-down"]';
+
 export interface SceneBoundaryPorts {
   readonly document: Pick<DocumentReader, "current">;
   readonly boundary: SceneBoundaryRemoval;
@@ -36,14 +38,14 @@ export function mountSceneBoundary(window: Window, ports: SceneBoundaryPorts): {
         return;
       }
     }
-    const onMove = !!event.target.closest?.('[data-action="move-up"],[data-action="move-down"]');
+    const onMove = !!event.target.closest?.(MOVE_CONTROL);
     const activates = onMove && (key === "Enter" || key === " ");
     if (activates && event.repeat) event.preventDefault();
     if (!["Alt", "Shift", "Control", "Meta"].includes(key) && !activates) cancel();
   }, true);
   for (const type of ["pointerdown", "mousedown", "click", "beforeinput", "input", "paste", "cut", "compositionstart", "blur"]) {
     life.listen(doc, type, event => {
-      if (!event.target.closest?.('[data-action="move-up"],[data-action="move-down"]')) cancel();
+      if (!event.target.closest?.(MOVE_CONTROL)) cancel();
     }, true);
   }
   life.listen(doc, "selectionchange", () => { if (caret && !sameCaret(window.getSelection())) cancel(); });
