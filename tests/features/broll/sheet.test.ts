@@ -108,7 +108,7 @@ function fixture() {
     production: { entries: () => production },
     records: {
       brollEntries: () => entriesOf(doc),
-      addBrollProp: (id, name) => recordCommandRun(edits, shared, s => addShotPropCommand(id, name, s)),
+      addBrollProp: (id, name) => recordCommandRun(edits, addShotPropCommand(id, name)),
       renameBrollInScript: (entry, name) => {
         renamed.push([entry.id, name]);
         const rec = doc.brollShots.find(r => r.id === entry.id);

@@ -1,8 +1,5 @@
 import type { FormatMark } from "../text/runs.ts";
 import type { StoredImageRef } from "../document/text-policy.ts";
-import type { RowStatusId } from "../document/timing.ts";
-import type { TagStatusId } from "../document/tags.ts";
-import type { BrollStatusId } from "../document/broll.ts";
 
 export type SharedContentRef = string & { readonly sharedContentRef: unique symbol };
 export type SharedJsonValue = null | boolean | number | string | readonly SharedJsonValue[] | SharedJsonFields;
@@ -56,19 +53,6 @@ export interface SharedSegmentCreate extends SharedOperationAuthor {
   readonly at: SharedIdentityGap;
   readonly fields: SharedJsonFields;
 }
-export interface SharedSegmentRetire extends SharedOperationAuthor {
-  readonly kind: "segment-retire" | "segment-restore";
-  readonly beat: SharedContentRef;
-  readonly creator: string;
-  readonly observed: string;
-}
-export interface SharedHeadingRetire extends SharedOperationAuthor {
-  readonly kind: "heading-retire" | "heading-restore";
-  readonly heading: SharedContentRef;
-  readonly segment: SharedContentRef;
-  readonly creator: string;
-  readonly observed: string;
-}
 export interface SharedBeatSplit extends SharedOperationAuthor {
   readonly kind: "split";
   readonly target: SharedTextAddress;
@@ -85,23 +69,6 @@ export interface SharedBeatJoin extends SharedOperationAuthor {
   readonly into: SharedContentRef;
   readonly glue: " " | "";
 }
-export interface SharedJoinGlue extends SharedOperationAuthor {
-  readonly kind: "join-glue";
-  readonly joins: readonly SharedContentRef[];
-  readonly glue: " " | "";
-}
-export interface SharedJoinRetire extends SharedOperationAuthor {
-  readonly kind: "join-retire";
-  readonly joins: readonly SharedContentRef[];
-}
-export interface SharedSplitRetire extends SharedOperationAuthor {
-  readonly kind: "split-retire";
-  readonly beat: SharedContentRef;
-}
-export interface SharedSplitRestore extends SharedOperationAuthor {
-  readonly kind: "split-restore";
-  readonly beat: SharedContentRef;
-}
 export interface SharedSoftRemove extends SharedOperationAuthor {
   readonly kind: "remove";
   readonly removalKind: "beat" | "range" | "header" | "became-heading";
@@ -112,10 +79,6 @@ export interface SharedSoftRemove extends SharedOperationAuthor {
   readonly components: readonly SharedContentRef[];
   readonly gallery: readonly SharedContentRef[];
   readonly at: number;
-}
-export interface SharedRestore extends SharedOperationAuthor {
-  readonly kind: "restore";
-  readonly removals: readonly SharedContentRef[];
 }
 export interface SharedSegmentMove extends SharedOperationAuthor {
   readonly kind: "segment-move";
@@ -156,21 +119,6 @@ export interface SharedRecordCreate extends SharedOperationAuthor {
   readonly fields: SharedJsonFields;
 }
 export type SharedFieldValue = { readonly value: SharedJsonValue; readonly clear?: false } | { readonly clear: true };
-export type SharedRecordSet = SharedOperationAuthor & {
-  readonly kind: "record-set";
-  readonly target: SharedRecordAddress;
-  readonly field: string;
-} & SharedFieldValue;
-export interface SharedRecordRevive extends SharedOperationAuthor {
-  readonly kind: "record-revive";
-  readonly target: SharedRecordAddress;
-  readonly field?: "props" | "links";
-  readonly entry?: SharedContentRef;
-}
-export interface SharedRecordDelete extends SharedOperationAuthor {
-  readonly kind: "record-delete";
-  readonly target: SharedRecordAddress;
-}
 export interface SharedScalarAddress {
   readonly scope: "document" | "beat" | "heading";
   readonly record: SharedContentRef;
@@ -180,62 +128,6 @@ export type SharedScalarSet = SharedOperationAuthor & {
   readonly target: SharedScalarAddress;
   readonly field: string;
 } & SharedFieldValue;
-export type SharedStatusEvent = SharedOperationAuthor & {
-  readonly kind: "status";
-  readonly parents: readonly SharedContentRef[];
-  readonly prior?: SharedJsonValue;
-} & (
-  | { readonly target: { readonly scope: "beat"; readonly record: SharedContentRef }; readonly value: RowStatusId }
-  | { readonly target: { readonly scope: "tag"; readonly record: SharedContentRef }; readonly value: TagStatusId }
-  | { readonly target: { readonly scope: "shot"; readonly record: SharedContentRef }; readonly value: BrollStatusId }
-);
-export interface SharedRestoredUnit {
-  readonly unit: SharedContentRef;
-  readonly left: SharedContentRef | null;
-  readonly value: SharedInlineValue;
-  readonly marks: readonly SharedContentRef[];
-}
-export interface SharedTextRestore extends SharedOperationAuthor {
-  readonly kind: "text-restore";
-  readonly target: SharedTextAddress;
-  readonly units: readonly SharedRestoredUnit[];
-}
-export interface SharedMarkRetract extends SharedOperationAuthor {
-  readonly kind: "mark-retract";
-  readonly target: SharedTextAddress;
-  readonly occurrences: readonly SharedContentRef[];
-}
-export interface SharedGalleryRetire extends SharedOperationAuthor {
-  readonly kind: "gallery-retire" | "gallery-restore";
-  readonly record: SharedContentRef;
-}
-export type SharedStatusRetire = SharedOperationAuthor & {
-  readonly kind: "status-retire";
-  readonly event: SharedContentRef;
-} & Pick<SharedStatusEvent, "target" | "value">;
-export function sharedRecoveryKinds() {
-  return ["removed-beat", "removed-heading", "crossing-tag", "deleted-tag", "gallery-overflow",
-    "unprojectable-fragment", "comment-without-words", "reply-without-comment", "scene-with-no-beats", "deleted-person", "deleted-record"] as const;
-}
-export interface SharedRecoveryName { readonly kind: ReturnType<typeof sharedRecoveryKinds>[number]; readonly key: string }
-export interface SharedRecoveryDiscard extends SharedOperationAuthor {
-  readonly kind: "discard";
-  readonly entry: SharedRecoveryName;
-  readonly removals: readonly SharedContentRef[];
-}
-export interface SharedDiscardRetire extends SharedOperationAuthor {
-  readonly kind: "discard-retire";
-  readonly discard: string;
-}
-export type SharedOperation = SharedTextInsert | SharedTextDelete | SharedMarkChange | SharedSegmentCreate | SharedSegmentRetire | SharedHeadingRetire | SharedBeatSplitBefore
-  | SharedBeatSplit | SharedBeatJoin | SharedJoinGlue | SharedJoinRetire | SharedSplitRetire | SharedSplitRestore | SharedSoftRemove | SharedRestore | SharedSegmentMove
-  | SharedHeadingCreate | SharedHeadingFinalize | SharedHeadingRemove | SharedRecordCreate | SharedRecordSet
-  | SharedRecordDelete | SharedRecordRevive | SharedScalarSet | SharedStatusEvent | SharedTextRestore | SharedMarkRetract | SharedStatusRetire
-  | SharedRecoveryDiscard | SharedDiscardRetire | SharedGalleryRetire;
-
-export function replaceObservedText(
-  deletion: SharedTextDelete, insertion: SharedTextInsert
-): readonly [SharedTextInsert, SharedTextDelete] {
-  // why: T01 composition retains the painted insertion gap only when insertion precedes observed deletion.
-  return [insertion, deletion];
-}
+export type SharedOperation = SharedTextInsert | SharedTextDelete | SharedMarkChange | SharedSegmentCreate | SharedBeatSplit | SharedBeatSplitBefore
+  | SharedBeatJoin | SharedSoftRemove | SharedSegmentMove | SharedHeadingCreate | SharedHeadingFinalize | SharedHeadingRemove
+  | SharedRecordCreate | SharedScalarSet;

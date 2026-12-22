@@ -739,36 +739,37 @@ const isolatedRegistryActions = [
     box.value = "Crane";
     win.document.body.append(box);
     applyGearQuickAdd();
-  }, kind: "record-create" },
+  }, tags: ["Crane"], people: ["Ada"] },
   { name: "deleting a tag from its card", act: () => {
     const button = win.document.createElement("button");
     armDeleteTag(button, "gear hat");
     armDeleteTag(button, "gear hat");
-  }, kind: "record-delete" },
+  }, tags: [], people: ["Ada"] },
   { name: "bulk deleting selected tags", act: (h: ReturnType<typeof fixture>) => {
     h.selection.toggle("gear hat");
     bulkDeleteSelected();
-  }, kind: "record-delete" },
-  { name: "adding a person from the production panel", act: () => { addPersonForTag(null, "Bo"); }, kind: "record-create" },
+  }, tags: [], people: ["Ada"] },
+  { name: "adding a person from the production panel", act: () => { addPersonForTag(null, "Bo"); }, tags: ["Hat"], people: ["Ada", "Bo"] },
   { name: "deleting a person", act: () => {
     const button = win.document.createElement("button");
     armPersonDelete(button, "p1");
     armPersonDelete(button, "p1");
-  }, kind: "record-delete" }
+  }, tags: ["Hat"], people: [] }
 ];
 
-for (const action of isolatedRegistryActions) test("isolated tag panel shared planning: " + action.name, () => {
+for (const action of isolatedRegistryActions) test("isolated tag panel planning: " + action.name, () => {
   const h = fixture("gear");
   const doc = { ...h.doc, people: [{ id: "p1", name: "Ada" }] };
   h.document.replace(doc);
-  const shared = { author: () => ({ id: "editor_1", by: "Ada" }), ranks: () => [], heads: () => [] };
-  const owner = startTagPanels({ ...h.ports, shared: { ports: () => shared, refused: () => assert.fail("registry write refused") } });
+  const owner = startTagPanels(h.ports);
   try {
     action.act(h);
     assert.equal(h.edits.ran.length, 1);
-    const capabilities = createSessionCapabilities("shared", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) });
+    const capabilities = createSessionCapabilities("standalone", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) });
     const plan = h.edits.ran[0]?.plan(doc, capabilities);
-    assert.ok(plan && !("refused" in plan) && plan.shared);
-    assert.ok(plan.shared.operations.some(operation => operation.kind === action.kind));
+    assert.ok(plan && !("refused" in plan));
+    const after = structuredClone(doc);
+    plan.apply(after);
+    assert.deepEqual([after.productionTags.map(tag => tag?.name), after.people.map(person => person?.name)], [action.tags, action.people]);
   } finally { owner.dispose(); }
 });

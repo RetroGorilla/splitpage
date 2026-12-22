@@ -7,18 +7,12 @@ import { renameTagCommand, retagCommand } from "./production-records.ts";
 import type { TagRef } from "./production-records.ts";
 import type { TagRenamePlanner } from "./tag-rewrites.ts";
 import type { ShotFields } from "./broll-records.ts";
-import type { SharedRecordPorts } from "./shared-records.ts";
 import type { RewritePlanner } from "./document-edit.ts";
 import type { Command, CommonDocumentSession, DocumentView } from "../session/document-session.ts";
 import type { StampPorts } from "../session/ports.ts";
 
 export interface ProductionActionPorts {
   readonly run: (command: Command) => boolean;
-  readonly edit?: (build: (shared?: SharedRecordPorts) => Command) => boolean;
-}
-
-function runRecord(ports: ProductionActionPorts, build: (shared?: SharedRecordPorts) => Command): boolean {
-  return ports.edit ? ports.edit(build) : ports.run(build());
 }
 
 interface TagEditPorts extends ProductionActionPorts {
@@ -54,9 +48,9 @@ export function removeTag(cat: string, name: string, ports: RemoveTagPorts): num
 
 export function newBrollRecord(fields: ShotFields | null | undefined, ports: NewBrollPorts): DocumentShot | null {
   const rec = newBrollShot(ports.ids.id("bs"), fields || {});
-  return runRecord(ports, shared => addShotCommand(rec, shared)) ? rec : null;
+  return ports.run(addShotCommand(rec)) ? rec : null;
 }
 
 export function removeBrollProp(shotId: string, ref: string, ports: ProductionActionPorts): boolean {
-  return runRecord(ports, shared => removeShotPropCommand(shotId, ref, shared));
+  return ports.run(removeShotPropCommand(shotId, ref));
 }

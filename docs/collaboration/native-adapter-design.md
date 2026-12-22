@@ -1900,9 +1900,10 @@ to R10, R13, R17; Q02, Q04, Q06, Q07. Dropped after E3: U10.
 | Adapter: projection, indexes, hydration, text import | Rewritten: the incremental reader and one conversion |
 | Adapter: buffer, painted base, recorded selection | Replaced by the composition fold |
 | Adapter: move refusal | Goes: moves are in |
-| Core: `operations.ts`, `read-operation.ts`, `base-reference.ts` | Change: text by cell, offset and base; operations for dropped rules go |
-| Core: `undo-record.ts` | Goes; a description keeps label, selection, typing key |
-| Core: `recovery.ts`, `removal-state.ts` | Change: removed beats, and their kept records, are not listed; removed headings and local refused text stay |
+| Core: `operations.ts`, `read-operation.ts` | Gone. The operations the text and structure commands still emit are in `src/core/flow/operation-types.ts` |
+| Core: `base-reference.ts` | Stays |
+| Core: `undo-record.ts` | Gone; a description keeps label, selection, typing key |
+| Core: `recovery.ts`, `removal-state.ts` | Gone: the shared session's wiring passes an empty recovery list, whose types are in `shared-session.ts` |
 | Core: `merge/review.ts`; feature: `merge/banner.ts` | Reused by the offline notice, with new wording |
 | Application: `shared-session.ts` | Stays |
 | Application: `shared-undo.ts`, `replayed-steps.ts` | Shrink to admission and the grouping rule |

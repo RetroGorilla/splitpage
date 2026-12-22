@@ -224,8 +224,8 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   }
 
   function notesSave(id: string): TypedSave {
-    return (text, quiet) => {
-      const run = writers.setNotes(id, text, quiet);
+    return text => {
+      const run = writers.setNotes(id, text);
       if (run === "gone") return plainText(text).trim() ? "gone" : "saved";
       return heldWrite(run);
     };

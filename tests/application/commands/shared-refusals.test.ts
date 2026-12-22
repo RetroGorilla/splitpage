@@ -11,17 +11,15 @@ import { fileTitleCommand, titleCommand } from "../../../src/application/command
 import { documentIdStamp, editStamp } from "../../../src/application/commands/save-stamps.ts";
 import { initializeFlowParagraphs, standaloneFlowCommand } from "../../../src/application/commands/flow.ts";
 import { rewriteCellsCommand } from "../../../src/application/commands/document-edit.ts";
-import { deleteTagsCommand, gearQuickAddCommand, renameTagCommand, retagCommand, tagCellsCommand } from "../../../src/application/commands/production-records.ts";
-import { recordCommandRun } from "../../../src/application/commands/shared-records.ts";
+import { renameTagCommand, retagCommand, tagCellsCommand } from "../../../src/application/commands/production-records.ts";
+import { createSessionCapabilities } from "../../../src/application/session/capabilities.ts";
 import { SHARED_SESSION_DISABLED } from "../../../src/application/session/ports.ts";
-import { changeSet } from "../../../src/application/session/change-set.ts";
 import { sharedCommandRefusalNotice } from "../../../src/bootstrap/wiring/ports/shared-command-notices.ts";
 import { beatPos, caretAt, typeWithMarks } from "../../../src/core/flow/flow.ts";
 import type { FlowDoc } from "../../../src/core/flow/flow.ts";
-import { readOperation } from "../../../src/core/collab/read-operation.ts";
 import { builderOperationCoverage } from "../../core/collab/coverage-fixture.ts";
 import { createFlowLoadRuntime } from "../../core/flow/load.ts";
-import { fakeReplica, sharedCommand, sharedHarness } from "../session/shared-session-support.ts";
+import { fakeReplica, sharedHarness } from "../session/shared-session-support.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeNotices } from "../../features/fakes.ts";
@@ -76,12 +74,32 @@ for (const [builder] of refused) {
       const make = factories[builder]; assert.ok(make);
       const outcome = h.session.run(make(doc));
       assert.equal(outcome.kind, "rejected");
-      const move = ["moveBeatCommand", "moveBeatsCommand", "shiftBeatsCommand", "swapBeatsCommand", "moveSceneCommand"].includes(builder);
-      assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [[move ? SHARED_SESSION_DISABLED.moves : "This is not available in a shared session yet.", "warn"]]);
+      assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [["This is not available in a shared session yet.", "warn"]]);
       assert.deepEqual(replica.port.project(), before);
-      assert.deepEqual([h.undo, h.executed, h.published], [[], [], []]);
+      assert.deepEqual([h.undo, h.published], [[], []]);
       assert.equal(h.session.generation(), 0);
     } finally { h.session.dispose(); }
+  });
+}
+
+const MOVES: Readonly<Record<string, () => Command>> = {
+  moveBeatCommand: () => moveBeatCommand("R1", "R2", true),
+  moveBeatsCommand: () => moveBeatsCommand(["R1"], "R2", true),
+  shiftBeatsCommand: () => shiftBeatsCommand(["R1"], 1),
+  swapBeatsCommand: () => swapBeatsCommand("R1", 1),
+  "swapBeatsCommand at an absent beat": () => swapBeatsCommand("absent", 1),
+  moveSceneCommand: () => moveSceneCommand("H1", "H2", true)
+};
+
+for (const [name, make] of Object.entries(MOVES)) {
+  test(`D23: ${name} asks moves before it plans, and its reason reaches the notice as written`, () => {
+    const allowed = () => ({ allowed: true }) as const;
+    const doc = migrateRows({ rows: [{ id: "R1", audioText: "abc" }, { id: "R2", audioText: "def" }], sections: [{ id: "H1", name: "First", firstSceneId: "R1" }] }, fakeMigration().ports);
+    const plan = make().plan(doc, createSessionCapabilities("shared", { edit: allowed, comment: allowed }));
+    assert.deepEqual(plan && "refused" in plan ? plan : "not refused", { refused: SHARED_SESSION_DISABLED.moves });
+    const notices = fakeNotices();
+    sharedCommandRefusalNotice(notices.notices)(SHARED_SESSION_DISABLED.moves);
+    assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [[SHARED_SESSION_DISABLED.moves, "warn"]]);
   });
 }
 
@@ -92,96 +110,10 @@ for (const reason of ["flow-clipboard-records-unavailable", "move-in-shared-sess
     const h = sharedHarness(replica.port, { refused: sharedCommandRefusalNotice(notices.notices) });
     try {
       const before = replica.port.project();
-      assert.equal(h.session.run({ name: "served-command", needs: "edit", plan: () => ({ refused: reason }) }).kind, "rejected");
+      assert.deepEqual(h.session.refuse(reason), { kind: "rejected", reason, notified: true });
       assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [["This is not available in a shared session yet.", "warn"]]);
       assert.deepEqual(replica.port.project(), before);
       assert.deepEqual(h.undo, []);
     } finally { h.session.dispose(); }
   });
 }
-
-for (const reason of ["tag-text-rewrite", "records-without-id"]) {
-  test(`rule 73: served record builder refusal ${reason} warns once without writes or standalone undo`, () => {
-    const replica = replicaOf({ rows: [{ id: "R1", audioText: "abc", visualText: "Cup" }] }), notices = fakeNotices();
-    const h = sharedHarness(replica.port, { refused: sharedCommandRefusalNotice(notices.notices) });
-    const shared = { author: () => ({ id: "w1_1", by: "Editor" }), ranks: () => [], heads: () => [] };
-    try {
-      const before = replica.port.project();
-      const command = reason === "tag-text-rewrite"
-        ? deleteTagsCommand([{ cat: "prop", name: "Cup", unlabel: true }], rewrites, stamps, shared)
-        : gearQuickAddCommand(() => ({ remove: [], register: [{ id: "", cat: "gear", name: "Cup", owner: "", notes: "", status: "needed" }], added: 1, removed: 0 }), shared);
-      assert.deepEqual(h.session.run(command), { kind: "rejected", reason, notified: true });
-      assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [["This is not available in a shared session yet.", "warn"]]);
-      assert.deepEqual(replica.port.project(), before);
-      assert.deepEqual([h.undo, h.executed, h.published], [[], [], []]);
-    } finally { h.session.dispose(); }
-  });
-}
-
-test("D23: a swap at an absent beat still asks moves and shows its reason", () => {
-  const replica = replicaOf({ rows: [{ id: "R1", audioText: "abc" }] });
-  const notices = fakeNotices();
-  const h = sharedHarness(replica.port, { refused: sharedCommandRefusalNotice(notices.notices) });
-  try {
-    const before = replica.port.project();
-    assert.equal(h.session.run(swapBeatsCommand("absent", 1)).kind, "rejected");
-    assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [[SHARED_SESSION_DISABLED.moves, "warn"]]);
-    assert.deepEqual(replica.port.project(), before);
-    assert.deepEqual(h.undo, []);
-  } finally { h.session.dispose(); }
-});
-
-test("a served command still writes, and an executor refusal is visible", () => {
-  const replica = replicaOf({ rows: [{ id: "R1", audioText: "abc" }] });
-  const notices = fakeNotices();
-  const h = sharedHarness(replica.port, { refused: sharedCommandRefusalNotice(notices.notices) });
-  try {
-    const insert = readOperation({ kind: "text-insert", id: "typing", by: "Editor", target: { owner: "R1", segment: "R1", field: "audioText" },
-      at: { left: null, right: '["flow-base","R1","audioText",1]', affinity: "before" }, content: [{ value: "Z", marks: [] }] });
-    const stamp = readOperation({ kind: "scalar", id: "stamp", by: "Editor", target: { scope: "beat", record: "R1" },
-      field: "stamp", value: { at: stamps.clock.nowIso(), by: "Editor" } });
-    assert.ok(insert && stamp);
-    const command = sharedCommand("type", [insert, stamp]);
-    replica.script(operations => {
-      assert.deepEqual(operations.map(operation => operation.kind), ["text-insert", "scalar"]);
-      replica.write("local-command", { rows: [{ id: "R1", audioText: "aZbc" }] });
-      return { ok: true };
-    });
-    assert.equal(h.session.run(command).kind, "applied");
-    assert.equal(h.session.read(doc => doc?.rows[0]?.audioText), "aZbc");
-    assert.equal(notices.shown.length, 0);
-    const before = replica.port.project();
-    const move = readOperation({ kind: "segment-move", id: "move", by: "Editor", segments: ["R1"], observedOrder: ["order-R1"], at: { left: null, right: "order-R1", affinity: "before" } }); assert.ok(move);
-    replica.script(operations => {
-      assert.deepEqual(operations, [move]);
-      return { ok: false, reason: "unhandled-kind" };
-    });
-    assert.equal(h.session.run({ name: "move", needs: "edit", plan: () => ({ changes: changeSet({}), apply: () => { assert.fail(); }, shared: { operations: [move] } }) }).kind, "rejected");
-    assert.deepEqual(replica.port.project(), before);
-    assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [["This is not available in a shared session yet.", "warn"]]);
-  } finally { h.session.dispose(); }
-});
-
-test("held and no-op record commands use the isolated shared runner and report only refusal", () => {
-  const replica = replicaOf({ rows: [{ id: "R1", audioText: "abc" }] }), notices = fakeNotices();
-  const h = sharedHarness(replica.port);
-  const refusal = sharedCommandRefusalNotice(notices.notices);
-  const recordPorts = { author: () => ({ id: "w1_1", by: "Editor" }), ranks: () => [], heads: () => [] };
-  const records = { ports: () => recordPorts, refused: outcome => {
-    if (outcome.kind === "rejected") refusal(outcome.reason);
-  } } satisfies Parameters<typeof recordCommandRun<typeof recordPorts>>[1];
-  const edits = { run: h.session.run, edit: () => assert.fail("record command used the silent edit route") };
-  try {
-    const before = replica.port.project();
-    const noOp = { name: "No record change", needs: "edit", plan: () => null } as const;
-    assert.deepEqual(recordCommandRun(edits, records, () => noOp), { changed: false, held: false });
-    assert.deepEqual(notices.shown, []);
-    const release = h.session.beforeCommand(() => false);
-    try {
-      assert.deepEqual(recordCommandRun(edits, records, () => noOp), { changed: false, held: true });
-    } finally { release(); }
-    assert.deepEqual(notices.shown.map(({ message, kind }) => [message, kind]), [["This is not available in a shared session yet.", "warn"]]);
-    assert.deepEqual(replica.port.project(), before);
-    assert.deepEqual([h.undo, h.executed, h.published], [[], [], []]);
-  } finally { h.session.dispose(); }
-});
