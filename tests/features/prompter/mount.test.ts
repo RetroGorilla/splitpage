@@ -76,6 +76,10 @@ const expected: readonly Registration[] = [
     "click"
   ],
   [
+    "pp-color",
+    "change"
+  ],
+  [
     "pp-size-down",
     "click"
   ],
@@ -165,6 +169,7 @@ export function setup() {
     closeFind: () => false,
     stopVoiceFollow: h.log("stopVoiceFollow"),
     startVoiceFollow: h.log("startVoiceFollow"),
+    chooseTextColor: h.log("chooseTextColor"),
     chooseMicrophone: h.log("chooseMicrophone"),
     setPrompterPlaying: h.log("setPrompterPlaying"),
     setPrompterSpeed: h.log("setPrompterSpeed"),

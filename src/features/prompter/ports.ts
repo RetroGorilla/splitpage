@@ -22,6 +22,7 @@ export interface PrompterPorts {
   readonly closeFind: () => boolean;
   readonly stopVoiceFollow: () => void;
   readonly startVoiceFollow: () => void;
+  readonly chooseTextColor: (name: string) => void;
   readonly chooseMicrophone: (id: string) => void;
   readonly setPrompterPlaying: (value: boolean) => void;
   readonly setPrompterSpeed: (value: number) => void;
@@ -81,7 +82,7 @@ export interface PrompterFeaturePorts {
   readonly panels: Pick<SidePanels, "close" | "closeAll">;
   readonly microphones: MicrophoneDevices;
   readonly changes: PreferenceChanges;
-  readonly preferences: Pick<Preferences, "prompterFlag" | "setPrompterFlag" | "skipOnboardingForPrompter" | "microphone" | "setMicrophone">;
+  readonly preferences: Pick<Preferences, "prompterColor" | "setPrompterColor" | "prompterFlag" | "setPrompterFlag" | "skipOnboardingForPrompter" | "microphone" | "setMicrophone">;
   readonly viewFlags: Pick<ViewFlags, "hideShot">;
   readonly notices: Pick<NoticePort, "show">;
   readonly focus: Pick<FocusMemory<HTMLElement>, "lastRow">;

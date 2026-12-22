@@ -57,6 +57,27 @@ test("Present keeps saved and implicit paragraphs through skipped and empty firs
   } finally { runtime.dispose(); }
 });
 
+test("Present applies the device text colour immediately and keeps it when reopening the script", () => {
+  const h = harness();
+  const runtime = startPrompter(h.ports);
+  const mounted = mountPrompter({ window: win as unknown as Window, ports: runtime });
+  try {
+    runtime.openPrompter();
+    const select = document.querySelector<HTMLSelectElement>("#pp-color");
+    assert.ok(select);
+    assert.equal(select.value, "white");
+    const script = h.reader.document.current();
+    select.value = "mint";
+    select.dispatchEvent(new win.Event("change") as Event);
+    assert.equal(document.getElementById("prompter")?.dataset.textColor, "mint");
+    assert.equal(h.ports.preferences.prompterColor(), "mint");
+    runtime.closePrompter();
+    runtime.openPrompter();
+    assert.equal(select.value, "mint");
+    assert.equal(h.reader.document.current(), script);
+  } finally { mounted.dispose(); runtime.dispose(); }
+});
+
 test("Present reads past a name chip as if it were not there", () => {
   harness();
   const doc = migrateRows({ rows: [{ id: "a", audioText: "chip" }] }, fakeMigration().ports);

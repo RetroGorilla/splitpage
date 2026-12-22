@@ -231,6 +231,27 @@ test("each switch keeps its stored form: rundown 1 or 0, tag icons 1 or none, vi
   assert.deepEqual(announced.map((c) => c.value), ["1", "1", "0", "0", "0", null, null, null]);
 });
 
+test("Present remembers the selected reading colour and only accepts readable presets", () => {
+  const { prefs, storage, announced } = setup();
+  assert.equal(prefs.prompterColor(), "white");
+  assert.equal(prefs.nameOf("splitpage-prompter-color"), "prompterColor");
+  for (const name of ["yellow", "mint", "blue", "white"]) {
+    prefs.setPrompterColor(name);
+    assert.equal(prefs.prompterColor(), name);
+    assert.equal(prefs.appDataExport(settingsAppData()).prompterColor, name === "white" ? null : name);
+  }
+  prefs.setPrompterColor("mint");
+  prefs.setPrompterColor("black");
+  assert.equal(prefs.prompterColor(), "mint");
+  assert.deepEqual(announced.at(-1), { key: "splitpage-prompter-color", value: "mint" });
+  storage.items.set("splitpage-prompter-color", "#111111");
+  assert.equal(prefs.prompterColor(), "white");
+  storage.items.delete("splitpage-prompter-color");
+  assert.deepEqual(prefs.appDataImport({ prompterColor: "black" }, settingsAppData()), []);
+  assert.deepEqual(prefs.appDataImport({ prompterColor: "yellow" }, settingsAppData()), ["prompterColor"]);
+  assert.equal(prefs.prompterColor(), "yellow");
+});
+
 test("the prompter's three switches read on only for 1 and store 1 or 0", () => {
   const { prefs, storage, announced } = setup();
   assert.equal(prefs.prompterFlag("prompterMirror"), false);
@@ -322,6 +343,7 @@ test("the settings carried by Export app data keep their names, keys, order and 
     ["prompterMirror", "splitpage-prompter-mirror"],
     ["prompterFlip", "splitpage-prompter-flip"],
     ["prompterSceneMode", "splitpage-prompter-scene-mode"],
+    ["prompterColor", "splitpage-prompter-color"],
     ["rundownMin", "splitpage-rundown-min"],
     ["videoThumbs", "splitpage-video-thumbs"],
     ["tagIcons", "splitpage-tag-icons"],
@@ -577,7 +599,7 @@ test("comments writes still announce when storage is unavailable", () => {
 
 test("app data owns comments sort validation, announces imports and preserves the export bytes", () => {
   const { prefs, storage, announced } = setup();
-  assert.equal(JSON.stringify(prefs.appDataExport(settingsAppData())), '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":null,"panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}');
+  assert.equal(JSON.stringify(prefs.appDataExport(settingsAppData())), '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":null,"panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}');
   for (const commentsSort of ["unknown", "Recent", "", 1, null]) {
     assert.deepEqual(prefs.appDataImport({ commentsSort }, []), []);
   }
