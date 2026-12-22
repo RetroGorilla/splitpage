@@ -1,9 +1,11 @@
 import "./_legacy-solo.mjs";
+import { replaceNarration, testOnBothEditors } from "./_m4-solo.mjs";
+import { soloUndo } from "./_solo-undo.mjs";
 import { getEditorName } from "../bootstrap/wiring/preferences-owner.ts";
 import { bootApp, closeApp, rewireRunningApp } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 
 window.Element.prototype.scrollBy = function () {};
@@ -14,11 +16,12 @@ const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
-const undo = () => undoOwner().undo();
-const redo = () => undoOwner().redo();
-const undoSizes = () => undoOwner().sizes();
+const history = () => projectedSession() ? soloUndo : undoOwner();
+const undo = () => history().undo();
+const redo = () => history().redo();
+const undoSizes = () => history().sizes();
 const lastUndoEntry = () => undoOwner().last();
-const flushEdits = () => undoOwner().flush();
+const flushEdits = soloUndo.flush;
 const { liveSession, standaloneSession } = await import("../bootstrap/wiring/session-owner.ts");
 const writer = await import("../features/writer/writer.ts");
 const { viewFlags } = await import("../bootstrap/wiring/preferences-owner.ts");
@@ -73,6 +76,13 @@ function lastText(el) {
 function edit(id, text) {
   clock += 5_000;
   const el = cellOf(id, "audioText");
+  if (projectedSession()) {
+    const before = undoSizes().undo;
+    replaceNarration(text, currentDocument().rows.findIndex(r => r.id === id));
+    assert.equal(undoSizes().undo, before + 1);
+    el.blur();
+    return;
+  }
   el.focus();
   const node = lastText(el);
   node.data = text;
@@ -125,7 +135,7 @@ async function replayedOnce(gesture, dir) {
     w.stop();
   }
   assert.equal(liveSession().generation(), generation + 1, "one generation per gesture");
-  assert.deepEqual(w.seen.map((c) => c.kind), ["replay"], "one publication per gesture, as a replay");
+  assert.deepEqual(w.seen.map((c) => c.kind), [projectedSession() ? "edit" : "replay"], "one publication per gesture");
   const moved = dir === "undo" ? { undo: before.undo - 1, redo: before.redo + 1 } : { undo: before.undo + 1, redo: before.redo - 1 };
   assert.deepEqual(undoSizes(), moved, "the move only: no new undo or redo entry");
   assert.equal(row("r1").audioText, dir === "undo" ? "Hello there" : "Hello again");
@@ -134,20 +144,20 @@ async function replayedOnce(gesture, dir) {
 
 beforeEach(() => { clock += 10_000; });
 
-test("6.2 keyboard: Ctrl+Z outside the script reaches the replay transaction once", async () => {
+testOnBothEditors("6.2 keyboard: Ctrl+Z outside the script reaches the replay transaction once", async () => {
   await replayedOnce(() => { document.body.focus(); key(document.body, { key: "z", ctrlKey: true }); }, "undo");
 });
 
-test("6.2 keyboard: Ctrl+Shift+Z and Ctrl+Y redo through the replay transaction once each", async () => {
+testOnBothEditors("6.2 keyboard: Ctrl+Shift+Z and Ctrl+Y redo through the replay transaction once each", async () => {
   await replayedOnce(() => { document.body.focus(); key(document.body, { key: "Z", ctrlKey: true, shiftKey: true }); }, "redo");
   await replayedOnce(() => { document.body.focus(); key(document.body, { key: "y", ctrlKey: true }); }, "redo");
 });
 
-test("6.2 keyboard: Ctrl+Z in a script cell is one gesture and one replay, not one per listener", async () => {
+testOnBothEditors("6.2 keyboard: Ctrl+Z in a script cell is one gesture and one replay, not one per listener", async () => {
   await replayedOnce(() => { const el = cellOf("r2", "audioText"); el.focus(); key(el, { key: "z", ctrlKey: true }); }, "undo");
 });
 
-test("6.2 keyboard: a native control keeps its own undo, and the document is untouched", async () => {
+testOnBothEditors("6.2 keyboard: a native control keeps its own undo, and the document is untouched", async () => {
   await open();
   edit("r1", "Hello again");
   const input = document.createElement("input");
@@ -165,17 +175,17 @@ test("6.2 keyboard: a native control keeps its own undo, and the document is unt
   }
 });
 
-test("6.2 beforeinput: historyUndo and historyRedo on a script cell each make one replay", async () => {
+testOnBothEditors("6.2 beforeinput: historyUndo and historyRedo on a script cell each make one replay", async () => {
   await replayedOnce(() => { const el = cellOf("r1", "audioText"); el.focus(); beforeInput(el, "historyUndo"); }, "undo");
   await replayedOnce(() => { const el = cellOf("r1", "audioText"); el.focus(); beforeInput(el, "historyRedo"); }, "redo");
 });
 
-test("6.2 action route: undo() and redo() are the replay transaction", async () => {
+testOnBothEditors("6.2 action route: undo() and redo() are the replay transaction", async () => {
   await replayedOnce(() => { undo(); }, "undo");
   await replayedOnce(() => { redo(); }, "redo");
 });
 
-test("6.2: solo undo and redo publish the changed text with its last edit attribution intact", async () => {
+testOnBothEditors("6.2: solo undo and redo publish the changed text with its last edit attribution intact", async () => {
   await open();
   edit("r1", "Hello again");
   const { updatedAt, updatedBy } = row("r1");
@@ -201,7 +211,7 @@ test("6.2: solo undo and redo publish the changed text with its last edit attrib
   }
 });
 
-test("6.2: an empty replay changes nothing observable", async () => {
+testOnBothEditors("6.2: an empty replay changes nothing observable", async () => {
   await open();
   const text = docText();
   const generation = liveSession().generation();
@@ -268,7 +278,7 @@ test("6.2: a throw before the commit leaves the document and the history as they
   assert.equal(row("r1").audioText, "Hello there");
 });
 
-test("6.2: a throw after the commit is reported and the document stays committed", async () => {
+testOnBothEditors("6.2: a throw after the commit is reported and the document stays committed", async () => {
   await open();
   edit("r1", "Hello again");
   const sizes = undoSizes();
