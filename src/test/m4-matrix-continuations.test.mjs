@@ -132,6 +132,15 @@ function toasts() {
   return Array.from(document.querySelectorAll("#toast-host .toast:not(.is-leaving)")).map((el) => (el.classList.contains("has-action") ? el.firstChild.nodeValue : el.textContent));
 }
 
+function toastEntries() {
+  return Array.from(document.querySelectorAll("#toast-host .toast:not(.is-leaving)")).map((el) => ({
+    text: el.classList.contains("has-action") ? el.firstChild.nodeValue : el.textContent,
+    warn: el.classList.contains("warn")
+  }));
+}
+
+const PICTURE_NOT_ADDED = "The picture finished loading after the script changed, so it was not added.";
+
 function edits() {
   return { doc: JSON.stringify(currentDocument()), dirty: unsavedChanges(), undo: undoSizes(), top: JSON.stringify(lastUndoEntry() ?? null) };
 }
@@ -222,15 +231,15 @@ function nativePasteCase(id, title, run) {
   });
 }
 
-// why: #2431 tracks the missing notice on a script switch. Check the replacement and its history independently.
 for (const [id, title, next] of [
   ["M1", "opening a different script", () => script("Another script", idOf("b"), ["x1", "x2"])],
   ["M1b", "opening a copy with the same beat ids", () => script("A copy", idOf("c"), ["r1", "r2"])],
   ["M2", "reopening the same script", () => script("Paste target", idOf("a"), ["r1", "r2"])]
 ]) {
-  nativePasteCase(id + "-native", "Format 4: a late paste leaves text, pictures and history alone after " + title, async () => {
+  nativePasteCase(id + "-native", "Format 4: a late paste leaves text, pictures and history alone and warns after " + title, async () => {
     const before = await latePaste(() => reopen(next()));
-    assert.deepEqual(edits(), before);
+    assertDropped(before, "after " + title);
+    assert.deepEqual(toastEntries(), [{ text: PICTURE_NOT_ADDED, warn: true }]);
   });
 }
 

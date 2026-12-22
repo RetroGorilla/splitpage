@@ -2187,7 +2187,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const prepared = video
       ? { refs: undefined, videoFiles: (await readScriptMedia(files, html)).attach.filter(item => item.kind === "videoFile") }
       : await preparePictures(files, html);
-    if (!prepared || !active || native.isClosingOrClosed()) return;
+    if (!prepared) return;
+    if (!active || native.isClosingOrClosed()) {
+      notices.show("The picture finished loading after the script changed, so it was not added.", "warn");
+      return;
+    }
     const current = readSelection(target, document.getSelection());
     if (!canPasteBeats() || native.revision() !== revision || document.activeElement !== target ||
         current?.anchor !== selection.anchor || current.head !== selection.head) { refuseCommand(STALE); return; }
