@@ -35,7 +35,7 @@ import type { NativeTextRange, NativeEditStamp } from "../native/text-commands.t
 import { openEditingUndo } from "../native/undo-commands.ts";
 import { encodeNativeValue, mintNativeId, nativeGalleryOf, sameNativeValue } from "../native/values.ts";
 import type { NativeWriterEdit } from "../native/writer-edit.ts";
-import { allocate, beforeBlock, createHeading, joinBeats, moveBlocks, removeHeading, splitBeat } from "./commands.ts";
+import { allocate, beforeBlock, createHeading, joinBeats, mendNarration, moveBlocks, removeHeading, splitBeat } from "./commands.ts";
 import { startFormat4Document } from "./convert.ts";
 import { cueItems } from "./cue-items.ts";
 import { replaceGallery, changeField } from "./live-fields.ts";
@@ -538,6 +538,7 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
         guardSharedCallback: nativeCallbackGuard(doc), close: () => { closed = true; },
         keepCueItems: cueItems(engine, () => script.reader.rows()),
         ...liveReader(engine, isClosed, standalone && source.kind === "document" ? source.document : undefined),
+        mendNarration: id => { if (!sizeRefusal(true)) mendNarration(engine, id); },
         removedBeat: id => get(engine, beatKey(id), "removed") === true && !get(engine, beatKey(id), "archived"),
         isStoredScript: () => roots.meta.get("title") instanceof Y.Text && !!script.reader.document().docId
       };
