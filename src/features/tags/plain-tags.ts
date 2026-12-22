@@ -158,7 +158,7 @@ function followedField(open: OpenTagField): OpenTagField {
   if (!at || !row) return open;
   const cell = given.text.fromHtml(row[open.cellEl.getAttribute("data-field") === "audioText" ? "audioText" : "visualText"], { media: true });
   const text = projection(cell);
-  if (text === open.text || text.slice(at.from, at.to) !== open.words) return open;
+  if (text === open.text || text.slice(at.from, at.to) !== open.text.slice(open.from, open.to)) return open;
   return { ...open, cellEl: currentFieldCell(open.cellEl), cell, text, from: at.from, to: at.to, stored: open.stored && { text, from: at.from, to: at.to } };
 }
 
@@ -282,9 +282,11 @@ function applyTagField(pick: { cat: TagCategoryId; name: string }, all: boolean)
   }
   if (all) {
     closeTagField(false);
-    const end = endAfterTaggingAll(open.cell, open.words, open.to, pick.cat, shown);
+    // why: Escape restores the whole selection, but typing after tagging belongs before a double-click's trailing space
+    const before = open.follow ? open.from + open.text.slice(open.from, open.to).trimEnd().length : open.to;
+    const end = endAfterTaggingAll(open.cell, open.words, before, pick.cat, shown);
     const hits = given.labels.everywhere(open.words, pick.cat, name, {
-      rowId: open.cellEl.getAttribute("data-id") ?? "", field: open.cellEl.getAttribute("data-field") ?? "", before: open.to, after: end
+      rowId: open.cellEl.getAttribute("data-id") ?? "", field: open.cellEl.getAttribute("data-field") ?? "", before, after: end
     });
     returnToTag(open.cellEl, hits ? end : open.to);
     return true;

@@ -361,6 +361,55 @@ const useAll = () => {
   box.dispatchEvent(new window.Event("change", { bubbles: true }));
 };
 
+for (const surface of ["Split Audio", "Writer"]) {
+  for (const [from, to] of [[3, 8], [4, 9], [3, 9]]) {
+    test(`shared, ${surface}: a spaced selection [${from}, ${to}] follows the words after a co-writer types`, async t => {
+      await open(t, "shared", surface, "One glow two");
+      openField(from, to, surface);
+      await peerTypes(surface);
+      rowOf("vfx").click();
+      await settled();
+      assert.equal(stored(surface), "Now One {vfx:glow|glow} two");
+      caretAt(surface, 12, "after tagging");
+    });
+  }
+
+  for (const all of [false, true]) {
+    test(`shared, ${surface}: a spaced selection follows the second mention when tagging ${all ? "all mentions" : "once"}`, async t => {
+      await open(t, "shared", surface, "One glow two glow here");
+      openField(12, 18, surface);
+      await peerTypes(surface);
+      if (all) useAll();
+      rowOf("vfx").click();
+      await settled();
+      assert.equal(stored(surface), `Now One ${all ? "{vfx:glow|glow}" : "glow"} two {vfx:glow|glow} here`);
+      caretAt(surface, 21, "after tagging");
+    });
+  }
+
+  test(`shared, ${surface}: Escape restores a spaced selection on the second mention after a co-writer types`, async t => {
+    await open(t, "shared", surface, "One glow two glow here");
+    openField(12, 18, surface);
+    await peerTypes(surface);
+    press("Escape");
+    assert.equal(document.querySelector(".tag-field"), null);
+    assert.equal(document.activeElement, hostOf(surface));
+    assert.deepEqual(cellSelection(cellOf(surface)), { from: 16, to: 22 });
+    assert.equal(document.getSelection().toString(), " glow ");
+  });
+
+  test(`shared, ${surface}: a spaced selection changed inside the word cannot tag another mention`, async t => {
+    await open(t, "shared", surface, "One glow two glow here");
+    openField(12, 18, surface);
+    await peerTypes(surface, "a", 15);
+    rowOf("vfx").click();
+    await settled();
+    assert.equal(stored(surface), "One glow two glaow here");
+    assert.equal(document.activeElement, hostOf(surface));
+    assert.match(document.getElementById("toast-host").textContent, /Could not find that text any more/);
+  });
+}
+
 for (const surface of SURFACES) {
   for (const all of [false, true]) {
     test(`shared, ${surface}: a co-writer typing while the tag field is open moves the ${all ? "tags and the caret" : "tag and the caret"} along`, async t => {
