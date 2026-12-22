@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addFormBoxes, createPausedNotes, holdBox, onScreen, openBoxGroup, returnBox, sameName, sameSpot, sameWords, showStored, showStoredAgain, touched,
-  whenStored
+  addFormBoxes, createPausedNotes, holdBox, onScreen, openBoxGroup, returnBox, sameName, sameSpot, sameWords, showStored, showStoredAgain, startTyping,
+  touched, whenStored
 } from "../../../src/features/common/open-boxes.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 
@@ -90,6 +90,24 @@ test("open boxes: letters taken back uncover the newer stored text, once, and on
   stored.defaultValue = stored.value;
   assert.equal(retype(stored, "Blue").value, "Blue", "once the box is stored, going back is a change of its own");
   assert.equal(retype(box("Blue", "Blue!"), "Blue").value, "Blue");
+});
+
+test("open boxes: an edit that starts from the stored text stands, whatever was typed before it", () => {
+  const settled = box("Blue", "Blue!", 5);
+  showStored(settled, "Blue now");
+  startTyping(settled);
+  settled.value = "Blue";
+  showStoredAgain(settled);
+  assert.equal(settled.value, "Blue now", "the letters were the writer's own until now");
+
+  showStored(settled, "Blue now");
+  settled.value = "Blue now!";
+  showStored(settled, "Blue again");
+  settled.value = settled.defaultValue;
+  startTyping(settled);
+  settled.value = "Blue now";
+  showStoredAgain(settled);
+  assert.equal(settled.value, "Blue now", "deleted from the stored text");
 });
 
 test("open boxes: a box is on screen while it is in the page and nothing around it is hidden", () => {

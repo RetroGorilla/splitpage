@@ -372,6 +372,20 @@ test("a prop typed before entry is added once if B-roll is hidden before its fir
   copies(doc => shot(doc).props.map(prop => prop.name), ["Old standalone prop"]);
 });
 
+test("a prop left half typed in a B-roll panel closed before entry stays out of the shared script", async t => {
+  adopt();
+  openShot();
+  blur(type(shotBox("prop"), "Old standalone prop"));
+  openTags();
+  await start();
+  t.after(() => { if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true }); });
+  openShot();
+  assert.equal(need(shotBox("prop")).value, "");
+  assert.deepEqual(strip("#broll-panel"), []);
+  assert.deepEqual(window.__brollTest.drafts(), []);
+  copies(doc => shot(doc).props, []);
+});
+
 test("By scene keeps separate person drafts for two occurrences of the same tag", async t => {
   const markup = name => `<span class="tag-anchor" data-tag-cat="prop" data-tag-name="${name}" contenteditable="false">${name}</span>`;
   await enter(t, { rows: [

@@ -62,6 +62,11 @@ export function keepTypedFrom(box: TextBox, from: string): void {
   if (touched(box)) typedOver.set(box, { from, stored: box.defaultValue });
 }
 
+// why: with nothing of the writer's own in the box, the next edit is made to the stored text and must stand
+export function startTyping(box: TextBox): void {
+  if (!touched(box)) typedOver.delete(box);
+}
+
 // why: letters typed and taken back leave nothing of the writer's own, so a co-writer's newer text shows again
 export function showStoredAgain(box: TextBox): void {
   if (box.value === box.defaultValue || box.value !== typedFrom(box)) return;

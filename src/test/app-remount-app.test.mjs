@@ -113,7 +113,8 @@ const RESOURCE_ROWS = {
   preferenceWatch: ["document splitpage:pref/B", "window storage/B"],
   notSavedCopies: ["window storage/B"],
   openBoxes: [
-    "window input/C", "window input/B", "window compositionstart/B", "window compositionend/B", "window focusout/C", "window keydown/C", "window click/C", "window submit/C", "window pagehide/C"
+    "window beforeinput/C", "window input/C", "window input/B", "window compositionstart/B", "window compositionend/B",
+    "window focusout/C", "window keydown/C", "window click/C", "window submit/C", "window pagehide/C"
   ],
   shortcuts: ["window keydown/B"],
   topbar: [

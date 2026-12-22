@@ -907,12 +907,12 @@ function tagWordsWait(box: string, record: string): boolean {
 }
 
 function openTagBoxes(): TypedBox[] {
-  return heldTagBoxes().filter(el => touched(el) && (onScreen(el) ||
-    tagWordsWait(TAG_DRAFT_BOXES.find(box => el.id === box || el.classList.contains(box)) ?? "", el.getAttribute("data-registry-id") ?? "")));
+  return heldTagBoxes().filter(el => touched(el) && onScreen(el));
 }
 
+// why: a hidden panel is not drawn again after a write, so there the draft counts and not the box
 function undrawnDrafts(): readonly TypedDraft[] {
-  const drawn = heldTagBoxes();
+  const drawn = heldTagBoxes().filter(el => onScreen(el));
   return typed().held().filter(draft => tagWordsWait(draft.box, draft.record) && !drawn.some(el => el.value === draft.text));
 }
 
@@ -960,7 +960,8 @@ function saveOpenTagBoxes(): void {
   }
   for (const draft of undrawnDrafts()) {
     if (draft.box === "tag-rename-input" && nameTaken(tagByRecord(draft.record), draft.text)) continue;
-    typed().submit(draft.box, draft.record, draft.text, heldTagSave(draft));
+    if (isHeld(typed().submit(draft.box, draft.record, draft.text, heldTagSave(draft)))) continue;
+    for (const el of draftBoxes(TAG_PANELS.map(id => "#" + id), draft, true)) if (!onScreen(el)) el.value = el.defaultValue;
   }
 }
 

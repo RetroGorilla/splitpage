@@ -123,8 +123,20 @@ function type(text) {
   for (const letter of text) {
     const box = document.activeElement;
     assert.ok(box?.matches("input, textarea"), "typing goes into a box, not " + box?.outerHTML?.slice(0, 80));
+    box.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: letter }));
     box.setRangeText(letter, box.selectionStart, box.selectionEnd, "end");
     box.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: letter }));
+  }
+}
+
+function eraseTo(text) {
+  const box = document.activeElement, inputType = "deleteContentBackward";
+  while (box.value.length > text.length) {
+    const before = box.value;
+    box.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType }));
+    box.setRangeText("", box.value.length - 1, box.value.length, "end");
+    box.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType }));
+    if (box.value.length >= before.length) return;
   }
 }
 
@@ -684,6 +696,28 @@ for (const c of FIELDS) {
     assert.equal(c.read(hook.read().peer), "Later " + start + "!");
   });
 
+  if (!c.live) for (const [how, settles] of [
+    ["Escape", async () => { press("Escape"); await nextTurn(); }],
+    ["a Save that the co-writer wrote over", async start => { ctrlS(); await settle(); await peer(start + " now"); }],
+    ["a Save and an Undo", async () => { ctrlS(); await settle(); notifiedUndo.undo(); await nextTurn(); }]
+  ]) if (how !== "Escape" || c.escape || !NOTES.some(({ name }) => name === c.name)) test(`a co-writer's words in ${c.name} can be deleted after ${how}`, async t => {
+    await open(t, SHARED);
+    await c.show();
+    const start = need(c.box).value;
+    put(need(c.box));
+    type("x");
+    await peer(start + " now");
+    assert.equal(need(c.box).value, start + "x");
+    await settles(start);
+    put(need(c.box));
+    assert.equal(need(c.box).value, start + " now");
+    eraseTo(start);
+    assert.equal(need(c.box).value, start);
+    elsewhere.focus();
+    await settle();
+    assert.equal(c.read(currentDocument()), start);
+  });
+
   if (!c.live) test(`${c.name} keeps the writer's own words when a co-writer changes it before they are stored`, async t => {
     await open(t, SHARED);
     await c.show();
@@ -807,6 +841,36 @@ for (const [name, close, strip] of [
     await saveNow(opened);
     assert.ok(c.read(currentDocument()).includes("Zed"));
     assert.equal(find(strip), null);
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+for (const [from, show, key, id, old, to] of [
+  ["Gear", openGearPanel, "gear lens", "t_lens", "Lens", openProductionPanel],
+  ["Production", () => { production("prop mug"); }, "prop mug", "t_mug", "Mug", openGearPanel]
+]) {
+  test(`a shared script stores a name half typed in the ${from} panel once, also when another panel has taken its place`, async t => {
+    const opened = await open(t, SHARED), name = () => tagOf(currentDocument(), id).name;
+    const input = "#" + from.toLowerCase() + "-panel .tag-rename-input";
+    show();
+    tagPanelState.setTagExpanded(key);
+    tagPanelState.setTagRenaming(key);
+    renderProduction();
+    put(need(input));
+    type("es");
+    to();
+    await nextTurn();
+    assert.ok(need(input).closest("[hidden]"));
+    assert.equal(unsavedChanges(), true);
+    await saveNow(opened);
+    assert.equal(name(), old + "es");
+    assert.equal(unsavedChanges(), false);
+    assert.notEqual(headerSays(), "Unsaved changes");
+    notifiedUndo.undo();
+    await nextTurn();
+    assert.equal(name(), old);
+    await saveNow(opened);
+    assert.equal(name(), old, "Save leaves the undone name alone");
     assert.equal(unsavedChanges(), false);
   });
 }

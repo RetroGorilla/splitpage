@@ -8,7 +8,7 @@ import { identityChipListeners } from "./title-chrome.ts";
 import { saveStatusListeners } from "./save-status.ts";
 import { localFileMenuControls } from "./local-files.ts";
 import { refreshOpenFileMenu } from "./file-menu-controls.ts";
-import { showStoredAgain } from "../../features/common/open-boxes.ts";
+import { showStoredAgain, startTyping } from "../../features/common/open-boxes.ts";
 import { desktopDocumentListeners } from "./desktop-owners.ts";
 import { mountSharedBannersFeature, refreshWriterChrome, stopViewFeature, syncSharedBanners } from "./views.ts";
 
@@ -27,6 +27,9 @@ function watchOpenBoxes(): () => void {
     if (!(box instanceof HTMLInputElement || box instanceof HTMLTextAreaElement)) return;
     if (!(event as InputEvent).isComposing) showStoredAgain(box);
   };
+  const starting = ({ target }: Event): void => {
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) startTyping(target);
+  };
   const composing = (): void => { openBoxes.rest(); };
   const settled = (): void => { if (openBoxes.shown()) setTimeout(openBoxes.check, 0); };
   // why: a click, Enter or a shortcut can bring back a box with words in it; a plain letter must not cost a check
@@ -35,6 +38,7 @@ function watchOpenBoxes(): () => void {
     if (type === "click" || type === "keydown" && (key === "Enter" || ctrlKey || metaKey || altKey)) setTimeout(openBoxes.check, 0);
     else settled();
   };
+  window.addEventListener("beforeinput", starting, true);
   window.addEventListener("input", takenBack, true);
   window.addEventListener("input", typed);
   window.addEventListener("compositionstart", composing);
@@ -45,6 +49,7 @@ function watchOpenBoxes(): () => void {
   return () => {
     stopSession();
     window.removeEventListener("pagehide", openBoxes.commit, true);
+    window.removeEventListener("beforeinput", starting, true);
     window.removeEventListener("input", takenBack, true);
     window.removeEventListener("input", typed);
     window.removeEventListener("compositionstart", composing);
