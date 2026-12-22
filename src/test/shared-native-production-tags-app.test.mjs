@@ -139,6 +139,28 @@ test("shared tag menu and confirmation stay with their scene when an earlier cop
   assert.equal(currentDocument().rows[1].visualText, "Lamp");
 });
 
+for (const view of ["prep", "cat"]) test("in a shared script an item's notes stay open in Production when Edit tag renames it: " + view, async t => {
+  const { native, peer } = await start(t, "Bring " + lamp("Lamp"), { productionTags: [{ id: "t_lamp", cat: "prop", name: "Lamp" }] });
+  const layout = document.getElementById("root").style;
+  layout.setProperty("--side-panels-beside-script", "1");
+  t.after(() => { layout.removeProperty("--side-panels-beside-script"); });
+  if (view === "cat") panelCard(t, "production", "cat", "prop lamp");
+  else {
+    openProductionPanel();
+    t.after(() => document.getElementById("production-close").click());
+    document.querySelector('#production-modes [data-group="prep"]').click();
+    document.querySelector('#production-list [data-prep="requirements"]').click();
+    document.querySelector('#production-list .prep-resource-name [data-prep="notes"]').click();
+  }
+  const open = () => document.querySelector("#production-list .tag-notes-input")?.closest(".tag-entity").dataset.key;
+  assert.equal(open(), "prop lamp");
+  editMention(0, "Torch").click();
+  await peerTypesInAudio(native, peer);
+  assert.deepEqual(currentDocument().productionTags.map(tag => tag.name), ["Torch"]);
+  assert.equal(document.getElementById("production-panel").hidden, false);
+  assert.equal(open(), "prop torch");
+});
+
 test("shared tag menu keeps the Gear status choice and closes after a pick", async t => {
   const { native, peer } = await start(t, "", { productionTags: [{ id: "t_lamp", cat: "gear", name: "Lamp" }] });
   const card = panelCard(t, "gear", "flat", "gear lamp");

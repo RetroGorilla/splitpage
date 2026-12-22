@@ -18,7 +18,7 @@ import type { DesktopIpcWrappers } from "./ipc-setup.ts";
 import type { createVoiceComposition } from "./voice-composition.ts";
 import type { createPdfPrinter } from "./print-pdf.ts";
 import type { createBlobStore } from "./blob-store.ts";
-import type { FileKeys, createFileRegistry } from "./file-service.ts";
+import type { FileKeys, createFileRegistry, filesLanding } from "./file-service.ts";
 import type { createSavePicks } from "./save-picks.ts";
 import type { createRecents } from "./recents.ts";
 import type { createDocClaims } from "./doc-claims.ts";
@@ -188,6 +188,7 @@ export interface DesktopCloseQuitDependencies extends Pick<DesktopMainCommon, "t
   prompterShare: DesktopTestModeIpcDependencies["prompterShare"];
   voiceHelper: () => Pick<ReturnType<DesktopTestModeIpcDependencies["voiceHelperInstance"]>, "stopAll"> | null;
   bundleCopies: () => Pick<ReturnType<typeof createBundleJobs>, "abortAll" | "busy" | "idle"> | null;
+  filesLanding: typeof filesLanding;
 }
 
 export interface DesktopSessionRestoreDependencies extends Pick<DesktopMainCommon, "tabs" | "windowsById" | "draftStore" | "createTab" | "activateTab">, Pick<ReturnType<typeof createTabRegistry>, "pathToTabId" | "claimRoutingKey" | "firstWindowRecord"> {
