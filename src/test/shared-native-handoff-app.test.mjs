@@ -619,8 +619,11 @@ for (const [what, unsaved, own, notes] of [
   document.getElementById("toast-host").textContent = "";
   assert.deepEqual(await enter(), { ok: true });
   assert.deepEqual([fileConflicts().current(), document.getElementById("file-conflict-modal").hidden], [null, true]);
-  assert.equal(warnings().filter(text => /The previous script was not saved to source\.splitpage/.test(text)).length, notes);
+  const told = () => warnings().filter(text => /The previous script was not saved to source\.splitpage/.test(text)).length;
+  assert.equal(told(), notes);
+  document.getElementById("toast-host").textContent = "";
   assert.deepEqual(hook.leave(), { ok: true });
+  assert.equal(told(), 0, "leaving does not say it again");
 });
 
 test("a failed native entry brings the changed-on-disk dialog back with its merge", async t => {
