@@ -214,23 +214,26 @@ function gearLineShift(box: HTMLTextAreaElement, list: string): number | null {
   return at < 0 ? null : at - from;
 }
 
-let gearTyped: readonly string[] = [];
+const gearTyped = new Map<string, "typing" | "revisited">();
 
 // why: a co-writer can add the very line being typed, and typing on must not take their item off the list
-function gearStart(box: HTMLTextAreaElement | null): string[] {
-  return (box?.defaultValue ?? "").split("\n").filter(line => !gearTyped.includes(line));
+function gearStart(box: HTMLTextAreaElement | null, raw: string): string[] {
+  const shown = (box?.defaultValue ?? "").split("\n");
+  if (!gearTyped.size) return shown;
+  const original = new Set(shown);
+  // why: only a removal on a later visit is unambiguous. A different line may still be the writer finishing theirs
+  const removing = raw.split("\n").every(line => !line.trim() || original.has(line));
+  return shown.filter(line => !gearTyped.has(line) || removing && gearTyped.get(line) === "revisited");
 }
 
 function fillGearQuickAdd(startOver = false) {
   const box = (document.getElementById("gear-quickadd-input") as HTMLTextAreaElement | null);
   if (!box) return;
-  const focused = document.activeElement === box, list = gearNames().join("\n");
-  if (box.value === list && box.defaultValue !== list) {
-    const start = gearStart(box);
-    box.defaultValue = list;
-    gearTyped = list.split("\n").filter(line => !start.includes(line));
+  const focused = document.activeElement === box, names = gearNames(), list = names.join("\n");
+  if (box.value === list && box.defaultValue !== list) box.defaultValue = list;
+  if ((startOver || !focused) && box.value === box.defaultValue) {
+    for (const line of gearTyped.keys()) gearTyped.set(line, "revisited");
   }
-  if (startOver || !focused && box.value === box.defaultValue) gearTyped = [];
   // why: the box keeps the list its writer started from, so Update list can tell their changes from everybody else's
   if (box.value !== box.defaultValue && (!startOver || focused)) return;
   const draft = sharedRegistryLife() ? typed().draft("gear-quickadd-input", "") : null;
@@ -239,6 +242,7 @@ function fillGearQuickAdd(startOver = false) {
   const shift = focused ? gearLineShift(box, list) : null, { selectionStart, selectionEnd, selectionDirection } = box;
   // why: letters typed after a jump would change another item, so a list without the cursor's line waits for the writer
   if (focused && shift === null && !startOver) return;
+  for (const line of gearTyped.keys()) if (!names.includes(line)) gearTyped.delete(line);
   box.value = list;
   box.defaultValue = list;
   if (shift !== null) box.setSelectionRange(selectionStart + shift, selectionEnd + shift, selectionDirection);
@@ -251,15 +255,15 @@ export function applyGearQuickAdd() {
 function gearSave(raw: string): TypedWrite {
   const native = (ports as TagPanelPorts).shared.native?.();
   const box = document.getElementById("gear-quickadd-input") as HTMLTextAreaElement | null;
-  if (native && box?.defaultValue === raw) { fillGearQuickAdd(); return "saved"; }
-  const list = rebasedQuickAdd(raw, gearStart(box).join("\n"), gearNames());
+  if (native && box?.defaultValue === raw) { gearTyped.clear(); fillGearQuickAdd(); return "saved"; }
+  const list = rebasedQuickAdd(raw, gearStart(box, raw).join("\n"), gearNames());
   function planned(doc: DocumentView | null) { return (planQuickAdd as PanelQuickAddRead)(doc, (ports as TagPanelPorts).text.productionReaders, list, currentProductionIndex()); }
   const plan = (ports as TagPanelPorts).document.read(planned);
   const added = plan.added, removed = plan.removed;
 
   const run = native?.gear(list) ?? editRecords(shared => gearQuickAddCommand(planned, shared));
   if (run.held) return heldWrite(run);
-  gearTyped = [];
+  gearTyped.clear();
   if (box?.value === raw) box.defaultValue = raw;
   if (!run.changed) { fillGearQuickAdd(); return "saved"; }
   if (!native) renderProduction();
@@ -874,7 +878,15 @@ function typedBoxesIn(rootIds: readonly string[]): TypedBox[] {
 let typedLife: { readonly ports: TagPanelPorts | null; readonly shared: object | null; readonly epoch: number } | null = null;
 
 function alreadyStored({ box, record, text }: TypedDraft): boolean {
-  if (box === "gear-quickadd-input") return text === gearNames().join("\n");
+  if (box === "gear-quickadd-input") {
+    const names = gearNames();
+    if (text !== names.join("\n")) return false;
+    // why: the matching draft can be released while Gear is hidden, before the next fill of the box
+    const input = document.getElementById(box) as HTMLTextAreaElement | null;
+    const shown = new Set(input?.defaultValue.split("\n"));
+    for (const name of names) if (!shown.has(name)) gearTyped.set(name, "typing");
+    return true;
+  }
   const item = targetByRecord(record)?.item;
   if (!item) return false;
   if (box === "tag-notes-input") return (item.notes ?? "") === cappedLongText(plainText(text), 2000);
@@ -882,11 +894,14 @@ function alreadyStored({ box, record, text }: TypedDraft): boolean {
   return box === "tag-rename-input" && shownName(item) === cappedText(text, 80);
 }
 
-// why: a co-writer's rename gives the item a new key, and the name box its writer has open belongs to the item
-function renamingFollows(boxes: readonly TypedBox[]): void {
+let renameItem: { key: string; id: string } | null = null;
+
+// why: a hidden panel can still have a box for a different item that used to have this name
+function renamingFollows(): void {
   const view = (ports as TagPanelPorts).view, key = view.tagRenamingKey();
-  const box = boxes.find(el => el.classList.contains("tag-rename-input") && el.getAttribute("data-key") === key);
-  const item = targetByRecord(box?.getAttribute("data-registry-id") ?? "")?.item;
+  if (!key) { renameItem = null; return; }
+  const item = renameItem?.key === key ? tagByRecord(renameItem.id) : findTagByKey(key);
+  renameItem = item?.id ? { key: item.key, id: item.id } : null;
   if (item && item.key !== key) view.setTagRenaming(item.key);
 }
 
@@ -899,6 +914,8 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   const active = document.activeElement;
   const roots = rootIds.map(id => "#" + id), boxes = typedBoxesIn(rootIds);
   if (!sameLife) {
+    gearTyped.clear();
+    renameItem = null;
     // why: a draw that renders nothing leaves the boxes standing, and their text belongs to the lifetime before
     for (const el of boxes) {
       if ((ports as TagPanelPorts).shared.standalone?.() && el.classList.contains("tag-rename-input") &&
@@ -909,7 +926,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   }
   // why: a box nobody typed in says nothing about the words held for its item, so a redraw never lets go of them
   if (shared) for (const el of boxes) if (el.classList.contains("tag-notes-input") && unsavedTyping(el)) reviseTagBox(el);
-  if (shared) { typed().letGo(alreadyStored); renamingFollows(boxes); }
+  if (shared) { typed().letGo(alreadyStored); renamingFollows(); }
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);
     return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value,

@@ -465,6 +465,10 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
         if (links) { links.innerHTML = linksHtml(target.value); links.hidden = !links.childElementCount; }
       } else if (isTag(target, "input") && target.classList.contains("broll-insp-rename-input")) {
         drafts.revise(RENAME_BOX, id, target.value, target.defaultValue);
+        if (target.value === target.defaultValue) {
+          const entry = writers.entry(id);
+          if (entry?.name === target.value) renameFollows(entry);
+        }
       } else if (isTag(target, "input") && target.classList.contains("broll-insp-prop-input")) {
         drafts.revise(PROP_BOX, id, target.value, target.defaultValue);
       }
@@ -499,13 +503,17 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     return false;
   }
 
-  function redraw(root: HTMLElement, e: BrollEntry, rebuilt: InspectorPart | null = null): void {
-    root.classList.toggle("is-reshoot", e.reshoot);
+  function renameFollows(e: BrollEntry): void {
     // why: a name box with nothing of its writer's own shows a co-writer's new name, so Enter has to start from that one
     if (renameTarget?.id === e.id && drafts.draft(RENAME_BOX, e.id) === null) {
       renameTarget = e;
       renameDrafts.set(e.id, e);
     }
+  }
+
+  function redraw(root: HTMLElement, e: BrollEntry, rebuilt: InspectorPart | null = null): void {
+    root.classList.toggle("is-reshoot", e.reshoot);
+    renameFollows(e);
     for (const part of PARTS) {
       const old = root.querySelector<HTMLElement>(':scope > [data-part="' + part + '"]');
       const next = buildPart(part, e);
@@ -546,6 +554,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       host.append(missing);
       return;
     }
+    renameFollows(e);
     host.replaceChildren(buildRoot(e));
   }
 

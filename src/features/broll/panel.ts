@@ -717,6 +717,7 @@ function reviseBox(box: PanelInput): void {
   const kind = box.id === "broll-bulk-input" ? box.id : BROLL_BOXES.find(name => box.id === name || box.classList.contains(name));
   if (!kind) return;
   typed().revise(kind, kind === "broll-bulk-input" ? box.getAttribute("data-kind") ?? "location" : box.getAttribute("data-id") ?? "", box.value, box.defaultValue);
+  if (kind === "broll-rename-input" && box.value === box.defaultValue) renameFollows(box.value);
   box.toggleAttribute("data-unsaved", box.value !== box.defaultValue);
 }
 
@@ -727,9 +728,9 @@ function alreadyStored({ box, record, text }: TypedDraft): boolean {
 }
 
 // why: a name box with nothing of its writer's own shows a co-writer's new name, so Enter has to start from that one
-function renameFollows(): void {
+function renameFollows(shown?: string): void {
   const id = renameTarget?.id, now = id ? entryById(id) : null;
-  if (!id || !now || typed().draft("broll-rename-input", id) !== null) return;
+  if (!id || !now || shown !== undefined && now.name !== shown || typed().draft("broll-rename-input", id) !== null) return;
   renameTarget = now;
   renameDrafts.set(id, now);
 }
