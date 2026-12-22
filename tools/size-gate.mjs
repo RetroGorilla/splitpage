@@ -269,7 +269,7 @@ export function run({ repo = REPO, mode = "check", base = null, print = console.
   for (const e of raised) {
     const from = e.was === null ? `was added by hand at ${e.lines}` : `was raised by hand from ${e.was} to ${e.lines}`;
     const actual = e.actual === null ? `nothing over ${plural(limitOf(e))} has that name` : `the real size is ${e.actual}`;
-    printError(`  raised ${nameOf(e)}: its entry ${from}, but ${actual} (correct it with \`node tools/size-gate.mjs --prune\`)`);
+    printError(`  raised ${nameOf(e)}: its entry ${from}, but ${actual} (correct it with \`node tools/size-gate.mjs --prune\`; merge main first if this passes on your branch)`);
   }
   for (const e of smaller) printError(`  warning: smaller ${nameOf(e)}: ${plural(e.lines)}, the baseline says ${e.recorded} (lower it with \`node tools/size-gate.mjs --prune\`)`);
   for (const e of resolved.filter((old) => unmatched.includes(old))) {

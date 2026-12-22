@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { BASELINE_FILE, FILE_LIMIT, FUNCTION_LIMIT, compareSizes, formatBaseline, functionSizes, isMeasured, lineCount, run } from "./size-gate.mjs";
+import { REPO } from "./source-scan.mjs";
 
 let passed = 0;
 const failures = [];
@@ -117,11 +118,14 @@ const body = (lines, line = "  x();") => Array(lines - 2).fill(line);
 const fn = (name, lines) => [`export function ${name}() {`, ...body(lines), "}"].join("\n") + "\n";
 const flat = (lines) => "x();\n".repeat(lines);
 
+function git(repo, ...args) {
+  const r = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(r.stderr);
+}
+
 function commit(repo, message) {
-  for (const args of [["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message]]) {
-    const r = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
-    if (r.status !== 0) throw new Error(r.stderr);
-  }
+  git(repo, "add", "-A");
+  git(repo, "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message);
 }
 
 function put(repo, path, text) {
@@ -129,8 +133,8 @@ function put(repo, path, text) {
   writeFileSync(join(repo, path), text);
 }
 
-function repoWith(files) {
-  const repo = mkdtempSync(join(work, "repo-"));
+function repoWith(files, parent = work) {
+  const repo = mkdtempSync(join(parent, "repo-"));
   spawnSync("git", ["init", "-q"], { cwd: repo });
   spawnSync("git", ["config", "core.autocrlf", "false"], { cwd: repo });
   mkdirSync(join(repo, "tools"));
@@ -173,9 +177,8 @@ const saveEntries = (repo, entries) => writeFileSync(join(repo, BASELINE_FILE), 
   saveEntries(repo, [{ file: "src/a.ts", lines: 950 }, { file: "src/a.ts", function: "big", lines: 401 }]);
   const loose = runIn(repo, "check", "HEAD");
   check("an entry raised by hand past the real size fails", loose.code === 1 && loose.err.includes("raised src/a.ts: its entry was raised by hand from 900 to 950, but the real size is 901"), loose.err);
+  check("it says how to correct it, also when only the merge with main fails", loose.err.includes("(correct it with `node tools/size-gate.mjs --prune`; merge main first if this passes on your branch)"), loose.err);
   check("an entry raised by hand to the exact size does not", !loose.err.includes("big"), loose.err);
-  spawnSync("git", ["update-ref", "refs/remotes/origin/main", "HEAD"], { cwd: repo });
-  eq("without a base commit the branch point from origin/main is used", runIn(repo, "check").code, 1);
   eq("prune lowers it to the real size", [runIn(repo, "prune").code, entriesOf(repo)[0].lines, runIn(repo, "check", "HEAD").code], [0, 901, 0]);
   eq("a base commit that cannot be read is an error, not a pass", runIn(repo, "check", "nowhere").code, 2);
 
@@ -198,6 +201,21 @@ const saveEntries = (repo, entries) => writeFileSync(join(repo, BASELINE_FILE), 
   check("a new 801-line file fails", long.code === 1 && long.err.includes("new src/new.ts: 801 lines, 1 over the limit of 800 for a file"), long.err);
   put(repo, "src/new.ts", fn("fresh", 300) + flat(500));
   eq("300 and 800 lines pass", runIn(repo, "check", "HEAD").code, 0);
+}
+
+{
+  const repo = repoWith({ "src/a.ts": flat(900) });
+  runIn(repo, "init");
+  commit(repo, "branch point");
+  put(repo, "src/a.ts", flat(880));
+  runIn(repo, "prune");
+  commit(repo, "main moves on");
+  git(repo, "update-ref", "refs/remotes/origin/main", "HEAD");
+  git(repo, "reset", "-q", "--hard", "HEAD~1");
+  saveEntries(repo, [{ file: "src/a.ts", lines: 950 }]);
+  commit(repo, "raised on a branch");
+  const raised = runIn(repo, "check");
+  check("without a base commit, a committed entry is compared with the branch point from origin/main", raised.code === 1 && raised.err.includes("raised by hand from 900 to 950"), raised.err);
 }
 
 {
@@ -224,7 +242,7 @@ const saveEntries = (repo, entries) => writeFileSync(join(repo, BASELINE_FILE), 
   rmSync(join(repo, "src/two/a.ts"));
   const removed = runIn(repo, "check", "HEAD");
   check("a deleted file's entries say the file is gone", removed.err.includes("warning: resolved src/two/a.ts: the file is gone"), removed.err);
-  check("an unrelated new function is not taken for a move",unrelated.code === 1 && unrelated.err.includes("new src/keep.ts:341 other: 460 lines") && !unrelated.err.includes("moved or renamed"), unrelated.err);
+  check("an unrelated new function is not taken for a move", unrelated.code === 1 && unrelated.err.includes("new src/keep.ts:341 other: 460 lines") && !unrelated.err.includes("moved or renamed"), unrelated.err);
 }
 
 {
@@ -243,6 +261,20 @@ console.log("\nthe command:\n");
   const refused = (...args) => { const r = cli(...args); return [r.status, r.stderr.includes("size-gate: unknown argument")]; };
   eq("an unknown argument and a missing commit are refused", [refused("--bogus"), refused("--base"), refused("--prune", "--init")], Array(3).fill([2, true]));
   eq("an unreadable base commit exits with 2", cli("--base", "0".repeat(40)).status, 2);
+
+  const cache = join(REPO, ".cache");
+  mkdirSync(cache, { recursive: true });
+  const parent = mkdtempSync(join(cache, "size-gate-test-"));
+  try {
+    const tools = ["size-gate.mjs", "source-scan.mjs", "dep-report.mjs", "main-module.mjs"].map((name) => [`tools/${name}`, readFileSync(join(import.meta.dirname, name), "utf8")]);
+    const repo = repoWith({ ...Object.fromEntries(tools), "src/a.ts": flat(900) }, parent);
+    const inCopy = (flag) => { const r = spawnSync(process.execPath, ["tools/size-gate.mjs", flag], { cwd: repo, encoding: "utf8", timeout: 60000 }); return [r.status, entriesOf(repo).map((e) => e.lines)]; };
+    eq("--init writes the baseline", inCopy("--init"), [0, [900]]);
+    put(repo, "src/a.ts", flat(850));
+    eq("--prune lowers it", inCopy("--prune"), [0, [850]]);
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
 }
 
 rmSync(work, { recursive: true, force: true });

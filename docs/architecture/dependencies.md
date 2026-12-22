@@ -282,6 +282,8 @@ in `tools/size-baseline.json` with its size, and may stay or shrink.
 - **When it fails.** Move a whole responsibility into a module of its own, and
   put new code there. Review asks which responsibility moved, so do not cut code
   up or squeeze lines to pass the number.
+- **After a shrink.** Run `--prune` in the same PR. Until someone does, the file
+  or function can grow back to its old number.
 - **Raising a number.** No flag does it. Edit the entry by hand, to the exact
   size, and give the reason in the PR body; review has to accept it. The check
   compares the baseline with the one at the branch point from `origin/main` (in

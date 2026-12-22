@@ -103,7 +103,7 @@ committing it; timings vary with runner load.
 
 | Change | Run while working |
 | --- | --- |
-| A pure rule in one feature or core policy | Its unit tests (`npm test -- --only <folder>`), `npm run typecheck`, `npm run lint`, `npm run check:deps`, `npm run check:comments` |
+| A pure rule in one feature or core policy | Its unit tests (`npm test -- --only <folder>`), `npm run typecheck`, `npm run lint`, `npm run check:deps`, `npm run check:comments`, `npm run check:size` |
 | A feature's controller, view or bindings | The feature's tests, and the browser suites for its real input, focus and selection |
 | The in-app guide (`docs/help.md`) | Build with `node build.mjs --test`, inspect the rendered guide and contents links, then run `14-help.txt` and `273-help-actions-every-surface.txt` |
 | A public application contract (session, commands, actions, ports) | Its contract tests and the tests of every caller |

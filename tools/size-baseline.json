@@ -11,7 +11,7 @@
 
     {"file":"desktop/bundle-jobs.ts","function":"createBundleJobs","lines":425},
 
-    {"file":"desktop/close-quit.ts","function":"createCloseQuit","lines":372},
+    {"file":"desktop/close-quit.ts","function":"createCloseQuit","lines":391},
 
     {"file":"desktop/drafts.ts","lines":857},
     {"file":"desktop/drafts.ts","function":"createDraftStore","lines":728},
@@ -117,7 +117,7 @@
 
     {"file":"src/features/tags/outline.ts","function":"renderProductionOutline","lines":338},
 
-    {"file":"src/features/tags/panels.ts","lines":1994},
+    {"file":"src/features/tags/panels.ts","lines":1996},
 
     {"file":"src/features/tags/plain-tags.ts","lines":1010},
 
