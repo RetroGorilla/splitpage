@@ -188,6 +188,8 @@ test("a merge keeps the renamed entry's file path, and both entries' unmerged ed
   assert.deepEqual(mergedInto({ path: "mug.pdf" }, { path: "mug.pdf" }), ["mug.pdf", undefined]);
   assert.deepEqual(mergedInto({ unmergedEdits: [note("A"), note("B")] }, { notes: "C", unmergedEdits: [note("B"), note("C"), note("D"), path("d.pdf")] }),
     [undefined, [note("A"), note("B"), note("D"), path("d.pdf")]], "no value twice, and none the merged entry now holds");
+  assert.deepEqual(mergedInto({ notes: "keep me", unmergedEdits: [note("and me"), note("and"), note("Spare")] }, { notes: "and me" }),
+    [undefined, [note("and"), note("Spare")]], "a note that is now a line of the joined notes is not listed as unmerged too");
 });
 
 test("a merge never overwrites the surviving entry's owner, nor lowers its status, and keeps both notes", () => {
