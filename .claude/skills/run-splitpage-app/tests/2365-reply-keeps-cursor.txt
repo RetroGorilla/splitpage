@@ -46,6 +46,12 @@ wait redrawn()
 key ctrl+shift KeyZ
 expect read()==='ab XYcd|true|5'
 
+# --- a writer who scrolled away from the box is not taken back to it ----------------
+eval L.scrollTop=0;true
+eval peer()
+wait redrawn()
+expect document.activeElement===box()&&L.scrollTop===0
+
 # --- a composition the redraw cuts short leaves the box usable --------------------
 key End
 ime set n
@@ -54,6 +60,18 @@ wait redrawn()
 ime commit
 expect read()==='ab XYcdn|true|8'
 press Q
+key ctrl KeyZ
+expect read()==='ab XYcdn|true|8'
+
+# --- a pause in the typing is an Undo step, also while a co-writer types on ---------
+press  one
+eval window.busy=setInterval(()=>S.nativePeer.type('r1',0,'P'),150);true
+sleep 1300
+press  two
+eval clearInterval(busy);true
+expect read()==='ab XYcdn one two|true|16'
+key ctrl KeyZ
+expect read()==='ab XYcdn one|true|12'
 key ctrl KeyZ
 expect read()==='ab XYcdn|true|8'
 

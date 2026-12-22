@@ -59,8 +59,20 @@ async function open(t, engine) {
   });
 }
 
+// why: a browser tells the page that the focused box is leaving when a redraw takes it out, and jsdom does not
+const markup = Object.getOwnPropertyDescriptor(window.Element.prototype, "innerHTML");
+Object.defineProperty(document.getElementById("comments-list"), "innerHTML", {
+  get() { return markup.get.call(this); },
+  set(html) {
+    const active = document.activeElement;
+    if (this.contains(active)) active.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true }));
+    markup.set.call(this, html);
+  }
+});
+
 function press(letter) {
   const box = document.activeElement;
+  box?.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: letter }));
   if (box?.matches("input")) box.setRangeText(letter, box.selectionStart, box.selectionEnd, "end");
   else {
     const selection = window.getSelection();
@@ -113,6 +125,48 @@ for (const engine of ENGINES) {
     await settle();
     assert.equal(currentDocument().comments[0].replies.at(-1).body, "aqYcd");
     assert.equal(document.querySelector(BODY), null);
+  });
+
+  test(`Undo takes a reply back one pause at a time while the list keeps being drawn again in ${engine.name}`, async t => {
+    await open(t, engine);
+    toggleReplyComposer("C1");
+    setCellSelection(need(BODY), 0);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    await type(engine, "ab");
+    for (let passed = 0; passed < 1000; passed += 100) {
+      t.mock.timers.tick(100);
+      engine.edit();
+      await settle();
+    }
+    await type(engine, "cd");
+    const undo = () => need(BODY).dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "historyUndo" }));
+    undo();
+    assert.equal(words(need(BODY)), "ab");
+    assert.deepEqual(cellSelection(need(BODY)), { from: 2, to: 2 });
+    undo();
+    assert.equal(words(need(BODY)), "");
+  });
+
+  test(`two open replies keep their own text, and the cursor stays in the one being typed in, in ${engine.name}`, async t => {
+    await open(t, engine);
+    const second = '#comments-list .reply-composer[data-for="C2"] .cell-editable';
+    toggleReplyComposer("C2");
+    t.after(() => { if (document.querySelector(second)) toggleReplyComposer("C2"); });
+    setCellSelection(need(second), 0);
+    await type(engine, "wide");
+    toggleReplyComposer("C1");
+    need(BODY).focus();
+    setCellSelection(need(BODY), 0);
+    await type(engine, "near");
+    assert.deepEqual([words(need(BODY)), words(need(second))], ["near", "wide"]);
+    assert.equal(document.activeElement, need(BODY));
+    assert.deepEqual(cellSelection(need(BODY)), { from: 4, to: 4 });
+    need(second).focus();
+    setCellSelection(need(second), 2);
+    await type(engine, "-");
+    assert.deepEqual([words(need(BODY)), words(need(second))], ["near", "wi-de"]);
+    assert.equal(document.activeElement, need(second));
+    assert.deepEqual(cellSelection(need(second)), { from: 3, to: 3 });
   });
 
   test(`the reply's link box keeps its address and cursor, and the link lands on the selected words in ${engine.name}`, async t => {
