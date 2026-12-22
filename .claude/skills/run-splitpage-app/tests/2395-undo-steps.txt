@@ -228,6 +228,8 @@ key ctrl KeyF
 wait document.activeElement.id==='find-input'
 key Escape
 click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+key alt ArrowDown
+expect !drone()
 key ctrl+shift KeyZ
 key ctrl+shift KeyZ
 key ctrl+shift KeyZ
@@ -272,6 +274,8 @@ key ctrl KeyF
 wait document.activeElement.id==='find-input'
 key Escape
 click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+key alt ArrowDown
+expect !drone()
 key ctrl+shift KeyZ
 key ctrl+shift KeyZ
 key ctrl+shift KeyZ

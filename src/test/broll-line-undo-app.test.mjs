@@ -121,7 +121,7 @@ for (const shared of [false, true]) {
   const mode = shared ? "shared" : "own script";
 
   for (const writer of [false, true]) {
-    for (const control of ["Find", "Search", "the view button"]) {
+    for (const control of ["Find", "Search", "the view button", "Alt+Down on the last beat", "a drop in the same position", "a move to a missing beat"]) {
       test(`${mode}, ${writer ? "Writer" : "Split"}: ${control} leaves the words and B-roll shot available to redo`, async t => {
         await open(t, shared);
         let narration = () => cellOf("audioText", "r2");
@@ -152,11 +152,21 @@ for (const shared of [false, true]) {
         } else if (control === "Search") {
           await mouseClick(document.getElementById("btn-command"));
           await press("Escape", { ctrlKey: false });
-        } else {
+        } else if (control === "the view button") {
           if (!writer) await mouseClick(document.getElementById("btn-production"));
           await mouseClick(document.getElementById("btn-split"));
           narration = () => cellOf("audioText", "r2");
+        } else if (control === "Alt+Down on the last beat") {
+          if (writer) writerControls().writerFlowControl().place(caretAt(beatPos("r2", 5)), true);
+          else await click(narration());
+          await press("ArrowDown", { ctrlKey: false, altKey: true });
+        } else {
+          const target = control === "a drop in the same position" ? "r1" : "missing";
+          const result = activeBackend().structure({ kind: "move-beat", id: "r2", target, after: true });
+          assert.equal(result.kind, target === "missing" ? "rejected" : "noop");
+          await settled();
         }
+        assert.deepEqual(shots(), []);
         await click(narration());
         for (let step = 0; step < count; step++) await redo();
         assert.deepEqual([script(), shots()], written);

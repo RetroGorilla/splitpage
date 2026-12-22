@@ -1421,17 +1421,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
 
   function writeWriterFlow(range: FlowRange, operation: (doc: FlowDoc, ports: FlowPorts, shown: DocumentView) => FlowOutcome,
     beforeWrite?: (doc: DocumentView) => void): FlowRange | undefined {
-    let shown = documentReader.current();
+    const shown = documentReader.current();
     if (!shown) { session.refuse(STALE); return; }
     const attribution = editAttribution();
     const ports = { ...writerFlowPorts, operations: { id: randomIds.id("edit"), by: attribution.by } };
-    let outcome = operation(shown as unknown as FlowDoc, ports, shown);
-    if (outcome && "rows" in outcome && keyWaitingBroll()) {
-      publish();
-      shown = documentReader.current();
-      if (!shown) { session.refuse(STALE); return; }
-      outcome = operation(shown as unknown as FlowDoc, ports, shown);
-    }
+    const outcome = operation(shown as unknown as FlowDoc, ports, shown);
     if (!outcome) return;
     if ("refused" in outcome) { refuseCommand(outcome.refused); return; }
     if ("move" in outcome) return { anchor: outcome.move, head: outcome.move };
@@ -1441,6 +1435,10 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (!plan) { session.refuse(UNSUPPORTED); return; }
     const records = outcome.clipboard ? sharedPastedRecords(shown, outcome.clipboard) : undefined;
     if (records === null) { session.refuse(UNSUPPORTED); return; }
+    if (keyWaitingBroll()) {
+      publish();
+      return writeWriterFlow(range, operation, beforeWrite);
+    }
     beforeWrite?.(shown);
     const step = native.commands.writerEdit.withSelection(start, records ? { ...plan, ...records } : plan, attribution);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
@@ -1598,6 +1596,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (!fresh || caret.range || !sameNativeInsertPlacement(shown, doc, row.id, side)) {
         return refuse();
       }
+      keyWaitingBroll();
       insertWriterBeat(row.id, side, caret.before, above, fresh.paragraphStart === true);
       return false;
     }
@@ -1611,6 +1610,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return refuse();
     }
     if (caret.range) return row.paragraphStart === true ? refuse() : true;
+    if (row.paragraphStart) return false;
+    keyWaitingBroll();
     const step = native.commands.setField.withSelection(caret.before, { kind: "beat", id: row.id, field: "paragraphStart" }, true);
     if (step.result.kind === "refused") refuseCommand(step.result.reason);
     if (step.result.kind === "written") {
@@ -1627,9 +1628,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const visual = visualTextSurface.cellAt(cell) === cell;
     const caret = structureCaret(cell, true, visual, visual, writer);
     if (!caret) return;
-    if (keyWaitingBroll(visual ? caret.beat : undefined) && writer) publish();
     if (caret.surface === writerNarration && !caret.range && headingCandidates.has(caret.beat)) {
       if (!paintIsCurrent()) { refuseCommand(STALE); return; }
+      keyWaitingBroll();
       const step = native.commands.finalizeHeading.withSelection(caret.before, caret.beat, caret.offset, true);
       if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
       if (step.result.kind === "written") {
@@ -1644,6 +1645,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       }
     }
     if (writer && !writerSplit(caret, shown)) return;
+    if (keyWaitingBroll(visual ? caret.beat : undefined) && writer) publish();
     const step = visual ? native.commands.splitVisual.withSelection(caret.joined ?? caret.backward ?? caret.range ?? caret.before,
       caret.beat, caret.html ?? "", caret.offset, caret.endOffset, editAttribution())
       : caret.range ? native.commands.deleteAndSplit.withSelection(caret.backward ?? caret.range, caret.range)
@@ -2279,9 +2281,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     const blank = [direction === -1 ? lower : upper, direction === -1 ? upper : lower]
       .find(row => isBlankBeat(doc, row, { cellOf: scriptCellOf }));
-    keyWaitingBroll();
     if (blank) {
       const next = blank === upper ? lower : upper, offset = blank === lower ? length : 0;
+      keyWaitingBroll();
       const step = native.commands.removeRows.withSelection(caret.before, [blank.id]);
       if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
       if (step.result.kind === "unchanged") return;
@@ -2298,6 +2300,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const seam = length + glue.length;
     const solo = joinWithPrevious(doc as unknown as FlowDoc, lower.id, writerFlowPorts);
     const notice = solo && "rows" in solo ? solo.notice : undefined;
+    keyWaitingBroll();
     const step = native.commands.joinRow.withSelection(caret.before, lower.id, point.beat, glue);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
