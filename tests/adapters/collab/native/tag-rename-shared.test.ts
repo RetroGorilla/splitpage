@@ -556,6 +556,38 @@ test("a merge gives the kept item the other's owner, notes and higher status and
   }, undefined, source, true);
 });
 
+test("a merge keeps the renamed item's file path and both items' unmerged edits on every copy, as the single-user merge does (#2357)", TIMEOUT, () => {
+  const notes = (value: string) => ({ field: "notes", value }) as const, path = (value: string) => ({ field: "path", value }) as const;
+  const details = (document: Records, name: string) => {
+    const tag = document.productionTags.find(entry => entry?.name === name);
+    return [tag?.notes, tag?.path, tag?.unmergedEdits ?? []];
+  };
+  for (const [rope, own, expected] of [
+    [{ path: "rope.pdf" }, {}, ["Spare\nRed one", "rope.pdf", []]],
+    [{ path: "rope.pdf" }, { path: "case.pdf", unmergedEdits: [notes("Old case")] }, ["Spare\nRed one", "case.pdf", [notes("Old case"), path("rope.pdf")]]],
+    [{ notes: "", unmergedEdits: [notes("Old rope")] }, { unmergedEdits: [notes("Old case")] }, ["Spare", undefined, [notes("Old case"), notes("Old rope")]]]
+  ] as const) {
+    const base = mergeSource();
+    const source = registrySource({ ...base, productionTags: base.productionTags.map(tag => tag?.id === "t_rope" ? { ...tag, ...rope }
+      : tag?.id === "t_case" ? { ...tag, ...own } : tag) });
+    const single = structuredClone(source) as unknown as LiveRecords;
+    assert.equal(renameRegistryTag(single, "prop", "Rope", "Case"), true);
+    assert.deepEqual(details(single, "Case"), expected);
+    registryCopies((left, right, settle) => {
+      const undo = openNativeUndo(left);
+      try {
+        const before = ["Case", "Rope"].map(name => details(left.reader.document(), name));
+        written(rename(left, "t_rope", "Case"));
+        settle();
+        for (const copy of [left, right]) assert.deepEqual(details(copy.reader.document(), "Case"), expected);
+        assert.equal(undo.undo().kind, "written");
+        settle();
+        for (const copy of [left, right]) assert.deepEqual(["Case", "Rope"].map(name => details(copy.reader.document(), name)), before);
+      } finally { undo.destroy(); }
+    }, undefined, source, true);
+  }
+});
+
 test("a merge into an item Production shows only from a label gives it a record with the merged fields, moves shot props to it, and Undo restores the rest", TIMEOUT, () => {
   registryCopies((left, right, settle) => {
     written(changeNativeRegistry(left, { kind: "remove", collection: "tags", ids: ["t_case"] }));

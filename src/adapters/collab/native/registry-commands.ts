@@ -1,11 +1,11 @@
 import * as Y from "yjs";
 import { BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_PROPS_MAX, BROLL_PROP_NAME_MAX, BROLL_TEXT_MAX, brollStatusId, newBrollShot, normalizeBrollProps } from "../../../core/document/broll.ts";
 import type { BrollProp } from "../../../core/document/broll.ts";
-import { isRuledTagCategory, isTagId, isTagPlaceName, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagPlaceName, tagStatusId, tagStatusRank } from "../../../core/document/tags.ts";
+import { isRuledTagCategory, isTagId, isTagPlaceName, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagPlaceName, tagStatusId } from "../../../core/document/tags.ts";
 import { isPlaceCategory } from "../../../core/production/places.ts";
 import { PATH_MAX, cappedLongText, cappedName, cappedText, plainText } from "../../../core/document/text-policy.ts";
 import type { DocumentShape, DocumentShot, DocumentTag } from "../../../core/document/validated.ts";
-import { mergedTagNotes, PERSON_NAME_MAX } from "../../../core/production/records.ts";
+import { mergedTagDetails, PERSON_NAME_MAX } from "../../../core/production/records.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
 import { brollFullName, brollInCell, brollLineKey, brollMarkerLines, brollNameJoins, brollPropsRenamed, brollRenameRanges, brollSeedLocation, brollSeedRef, inlineBrollNames, planBrollAnchorsInState } from "../../../core/production/broll.ts";
 import type { BrollNameJoin } from "../../../core/production/broll.ts";
@@ -617,10 +617,16 @@ function planRuledRename(script: NativeEditingScript, id: string, fields: Fields
 function planMergedFields(script: NativeEditingScript, from: DocumentTag | undefined, into: DocumentTag, group: readonly string[],
   document: DocumentShape, writes: Write[], entries: Write[]): Refused | null {
   if (!from || !into.id) return null;
-  const fields: Record<string, unknown> = {}, notes = mergedTagNotes(into.notes ?? "", from.notes ?? "").notes;
-  if (!into.owner && from.owner) fields.owner = from.owner;
-  if (notes !== (into.notes ?? "")) fields.notes = notes;
-  if (tagStatusRank(from.status) > tagStatusRank(into.status)) fields.status = from.status;
+  const { fields, unmergedEdits } = mergedTagDetails(into, from);
+  const keepUnmerged = (id: string) => {
+    for (const field of nativeTagFields) {
+      const values = unmergedEdits.flatMap(edit => edit.field === field ? [edit.value] : []);
+      const held = into.unmergedEdits?.filter(edit => edit.field === field).map(edit => edit.value) ?? [];
+      // why: setting a field clears its unmerged edits, so the kept item's own are written again too
+      if (Object.hasOwn(fields, field) ? !values.length : values.every(value => held.includes(value))) continue;
+      writes.push(() => { script.roots.tags.get(id)?.set(nativeTagAlternativesKey(field), values); });
+    }
+  };
   const kept = document.productionTags.filter(tag => !tag?.id || !group.includes(tag.id));
   const moved = (toId: string) => brollPropsRenamed({ brollShots: document.brollShots, productionTags: kept }, from.id,
     from.cat === "prop" ? from.name : "", toId, into.name);
@@ -629,12 +635,14 @@ function planMergedFields(script: NativeEditingScript, from: DocumentTag | undef
   if (live instanceof Y.Map && live.get("removed") !== true) {
     const refusal = Object.keys(fields).length ? planTagFields(script, into.id, fields, false, document, writes) : null;
     if (refusal) return refusal;
-  } else if (Object.keys(fields).length || shots.length) {
+    keepUnmerged(into.id);
+  } else if (Object.keys(fields).length || unmergedEdits.length || shots.length) {
     const order = slots(script.roots.tags, true);
     if (!order) return refuseRecord("stored");
     const created = tagAppender(script, entries, order.at(-1)?.rank ?? null)({ ...defaults("tags"), cat: into.cat, name: into.name });
     if (typeof created !== "string") return created;
     planCreatedTagFields(writes, script.roots.tags, created, fields);
+    keepUnmerged(created);
     shots = moved(created);
   }
   for (const change of shots) {

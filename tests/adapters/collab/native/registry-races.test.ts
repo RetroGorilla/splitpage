@@ -331,6 +331,25 @@ test("same-name tag conflicts stay reachable until a field is edited and return 
   });
 });
 
+test("an unmerged owner is hidden while that person is removed, and returns on undo (#2356)", () => {
+  const edits = [{ field: "notes", value: "Spare" }, { field: "owner", value: "p2" }];
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(left);
+    try {
+      const unmerged = (script: NativeScript) => record(script, "tags", "t_lamp")?.unmergedEdits;
+      assert.deepEqual(unmerged(left), edits);
+      write(left, { kind: "remove", collection: "people", ids: ["p2"] });
+      settle();
+      assert.deepEqual(unmerged(left), edits.slice(0, 1));
+      assert.deepEqual(unmerged(right), edits.slice(0, 1));
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      assert.deepEqual(unmerged(left), edits);
+      assert.deepEqual(unmerged(right), edits);
+    } finally { undo.destroy(); }
+  }, undefined, registrySource({ productionTags: [{ id: "t_lamp", cat: "prop", name: "Lamp", owner: "p1", unmergedEdits: edits }] }), true);
+});
+
 test("removing a folded tag removes both observed records and undo restores both fields", () => {
   registryUndoCopies((left, right, settle) => {
     const first = changeNativeRegistry(left, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Kettle", notes: "Handheld" } });

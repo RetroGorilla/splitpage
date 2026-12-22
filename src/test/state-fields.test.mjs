@@ -83,6 +83,15 @@ test("tag paths and alternatives are normalized and optional through .splitpage 
   verify(migrateRows(file).productionTags);
 });
 
+test("an unmerged owner who is not in the crew is dropped on load (#2356)", () => {
+  const doc = migrateRows({ ...SEED, people: [{ id: "p1", name: "Mara" }], productionTags: [
+    { cat: "prop", name: "Net", unmergedEdits: [{ field: "owner", value: "p1" }, { field: "owner", value: "pGone" }, { field: "notes", value: "pGone" }] },
+    { cat: "prop", name: "Rope", unmergedEdits: [{ field: "owner", value: "pGone" }] }
+  ] });
+  assert.deepEqual(doc.productionTags[0].unmergedEdits, [{ field: "owner", value: "p1" }, { field: "notes", value: "pGone" }]);
+  assert.equal(Object.hasOwn(doc.productionTags[1], "unmergedEdits"), false);
+});
+
 test("missingStateFields names what is actually absent", () => {
   const holed = migrateRows({});
   delete holed.people;

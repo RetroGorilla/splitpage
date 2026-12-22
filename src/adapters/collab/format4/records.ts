@@ -6,6 +6,7 @@ import type { DocumentShape, DocumentReply } from "../../../core/document/valida
 import { nativeInitialRank } from "../native/convert.ts";
 import type { Format4Map } from "./runtime.ts";
 import { nativePackagingRecordsOf, readNativePackaging, writeNativePackagingRecord } from "../native/packaging-records.ts";
+import { nativeTagAlternativesKey, nativeTagFields } from "../native/tag-fields.ts";
 import { encodeNativeValue, nativeFieldKey, nativeFieldName, nativeWellFormed } from "../native/values.ts";
 import type { Format4Roots } from "./roots.ts";
 
@@ -49,6 +50,16 @@ export function updateTagRecord(roots: Format4Roots, tag: NonNullable<DocumentSh
   }
   const tagKey = registryKey(tag.cat, tag.name);
   if (roots.tagKeys.get(id) !== tagKey) roots.tagKeys.set(id, tagKey);
+}
+
+export function updateTagUnmergedEdits(roots: Format4Roots, tag: NonNullable<DocumentShape["productionTags"][number]>) {
+  const record = roots.tags.get(identity(tag.id));
+  for (const field of nativeTagFields) {
+    const key = nativeTagAlternativesKey(field);
+    if (!record?.has(key)) continue;
+    const values = (tag.unmergedEdits ?? []).flatMap(edit => edit.field === field ? [edit.value] : []);
+    if (JSON.stringify(record.get(key)) !== JSON.stringify(values)) record.set(key, values);
+  }
 }
 
 export function addPersonRecord(roots: Format4Roots, person: DocumentShape["people"][number], index: number, record: Format4Map<unknown>) {
