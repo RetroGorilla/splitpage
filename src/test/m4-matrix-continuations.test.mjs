@@ -30,6 +30,7 @@ const { thumbnailsAfterPaste } = await import("../bootstrap/wiring/gallery.ts");
 const annotate = await import("../features/gallery/annotate.ts");
 const { addGalleryVideo, rowSlots } = await import("../core/document/gallery.ts");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
+const { pictures } = await import("../bootstrap/wiring/ports/pictures.ts");
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 function pngDataUrl(red, green, blue) {
@@ -128,15 +129,15 @@ function pastePicture(cell, text) {
   cell.dispatchEvent(event);
 }
 
-function toasts() {
-  return Array.from(document.querySelectorAll("#toast-host .toast:not(.is-leaving)")).map((el) => (el.classList.contains("has-action") ? el.firstChild.nodeValue : el.textContent));
-}
-
 function toastEntries() {
   return Array.from(document.querySelectorAll("#toast-host .toast:not(.is-leaving)")).map((el) => ({
     text: el.classList.contains("has-action") ? el.firstChild.nodeValue : el.textContent,
     warn: el.classList.contains("warn")
   }));
+}
+
+function toasts() {
+  return toastEntries().map((entry) => entry.text);
 }
 
 const PICTURE_NOT_ADDED = "The picture finished loading after the script changed, so it was not added.";
@@ -226,7 +227,7 @@ function nativePasteCase(id, title, run) {
     const previous = soloFormat4Enabled();
     setSoloFormat4Enabled(true);
     t.after(() => setSoloFormat4Enabled(previous));
-    await run();
+    await run(t);
     assert.equal(projectedSession(), true);
   });
 }
@@ -240,6 +241,51 @@ for (const [id, title, next] of [
     const before = await latePaste(() => reopen(next()));
     assertDropped(before, "after " + title);
     assert.deepEqual(toastEntries(), [{ text: PICTURE_NOT_ADDED, warn: true }]);
+  });
+}
+
+function pasteHtmlImage(cell, html, text) {
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  const types = text ? ["text/html", "text/plain"] : ["text/html"];
+  Object.defineProperty(event, "clipboardData", {
+    value: { getData: (type) => (type === "text/html" ? html : type === "text/plain" ? text : ""), files: [], types }
+  });
+  cell.dispatchEvent(event);
+}
+
+nativePasteCase("M1-native-store-failed", "Format 4: a late paste whose picture storage fails does not add a second script-changed warning", async (t) => {
+  t.mock.method(pictures, "persist", async (shas) => [...shas]);
+  const before = await latePaste(() => reopen(script("Another script", idOf("b"), ["x1", "x2"])));
+  assert.deepEqual(edits(), before);
+  assert.deepEqual(toastEntries(), [{ text: "Could not store the picture, so it was not added.", warn: true }]);
+});
+
+for (const [id, label, html, text, expected] of [
+  ["M1-native-html-only-missing", "image-only HTML paste with missing bytes", '<img class="comment-img" data-blob="' + "e".repeat(64) + '">', "",
+    [{ text: "A picture couldn't be added because the image data is unavailable.", warn: true }]],
+  ["M1-native-html-caption-missing", "HTML paste with missing image bytes and a caption", '<strong>Desk</strong><img class="comment-img" data-blob="' + "e".repeat(64) + '">', "",
+    [{ text: "A picture couldn't be added because the image data is unavailable.", warn: true }, { text: PICTURE_NOT_ADDED, warn: true }]]
+]) {
+  nativePasteCase(id, "Format 4: " + label + " finishing after a script switch warns appropriately", async (t) => {
+    let release;
+    const arrived = new Promise((resolve) => {
+      t.mock.method(pictures, "ensureBytes", () => {
+        resolve();
+        return new Promise((done) => { release = () => done([]); });
+      });
+    });
+    showDocument(script("Paste target", idOf("a"), ["r1", "r2"]));
+    const cell = cellOf("r1", "audioText");
+    cell.focus();
+    select(cell, 5);
+    pasteHtmlImage(cell, html, text);
+    await arrived;
+    await reopen(script("Another script", idOf("b"), ["x1", "x2"]));
+    const before = edits();
+    release();
+    await settle();
+    assert.deepEqual(edits(), before);
+    assert.deepEqual(toastEntries(), expected);
   });
 }
 
