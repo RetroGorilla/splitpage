@@ -634,6 +634,12 @@ the app.
   A suite that finds `window.__historyTest` undefined ran against the release
   build (`node build.mjs`, which the optional `npm run verify` also writes).
 
+- **Which editor engine is the page on?** A plain `open` puts a solo script on
+  the native editor (Format 4). For the old engine, use
+  `open /index.html?solo-format4=0`, as suite 289 and nine others do (search
+  `tests/` for the flag). When each one runs is in
+  [session.md, What runs today](../../../docs/architecture/session.md#what-runs-today).
+
 - **A blank page with no error is a blocked stylesheet, not broken JS.** A
   stylesheet that is still pending stops the browser running every classic
   script after it, so if `fonts.googleapis.com` hangs, `<script id="app-logic">`
