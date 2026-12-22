@@ -250,7 +250,7 @@ for (const format4 of [false, true]) {
       assert.deepEqual([fileConflicts().current(), dialog.hidden, said(NOT_SAVED)], [null, true, true]);
     });
 
-    beat("a dialog left over from a Save that then went through is not called unsaved when " + what + " (#2338)", async (t) => {
+    beat("a Save that goes through closes the dialog of an earlier one, so later typing is not blamed on the file when " + what + " (#2338)", async (t) => {
       openSolo(t, source("Standby", "Standby."), { format4 });
       const pilot = fileOf("pilot.splitpage", "Pilot", "One.");
       await open(pilot.handle);
@@ -258,8 +258,13 @@ for (const format4 of [false, true]) {
       const read = pilot.handle.getFile;
       pilot.handle.getFile = async () => { throw new Error("the drive did not answer"); };
       assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+      const dialog = document.getElementById("file-conflict-modal");
+      assert.equal(dialog.hidden, false, "setup: the dialog is open");
       pilot.handle.getFile = read;
       assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+      assert.deepEqual([fileConflicts().current(), dialog.hidden, unsavedChanges()], [null, true, false]);
+      typeAt(splitCell("r1"), 0, "More. ");
+      assert.equal(unsavedChanges(), true, "setup: there is newer typing");
       document.getElementById("toast-host").textContent = "";
       await replace(pilot);
       await turns();

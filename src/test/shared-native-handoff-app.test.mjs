@@ -14,12 +14,13 @@ import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
 import { draftResume, flushDraftNow } from "../bootstrap/wiring/recovery-owners.ts";
 import { draftSource, draftsTesting } from "../bootstrap/wiring/drafts.ts";
 import { useDesktopForTest, restoreDesktop } from "../adapters/desktop/desktop-port.ts";
-import { autoSavePolicy, confirmSavedNow, requestSave, scheduleAutoSave, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { autoSavePolicy, confirmSavedNow, fileConflicts, requestSave, scheduleAutoSave, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentHome, documentLocation, setHome } from "../bootstrap/wiring/location-owner.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { documentOpenings, documentTransitions, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
+import { sharedEntry } from "../bootstrap/wiring/shared-entry.ts";
 import { forceLeaveSharedSession, nativeEditorActive } from "../bootstrap/wiring/shared-session.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
@@ -603,6 +604,25 @@ const entryFaults = [
   }]
 ];
 
+for (const [what, unsaved, own, notes] of [
+  ["says that script was not saved", true, false, 1],
+  ["says nothing when that script has nothing unsaved", false, false, 0],
+  ["says nothing when it is that script which is shared", true, true, 0]
+]) test("native entry closes the changed-on-disk dialog of the script it replaces, and " + what, async t => {
+  draftStore(t);
+  script();
+  setHome("file", { format: "splitpage", name: "source.splitpage", handle: { kind: "file", name: "source.splitpage", _desktopId: "conflict-source" } });
+  if (unsaved) edit("Edited before entry");
+  const entry = sharedEntry(), enterAs = entry.enter;
+  if (own) t.mock.method(entry, "enter", (retained, signal, _handoff, open) => enterAs(retained, signal, { owns: () => true, release: () => {} }, open));
+  fileConflicts().show({ fileName: "source.splitpage", current: null, kind: "project" });
+  document.getElementById("toast-host").textContent = "";
+  assert.deepEqual(await enter(), { ok: true });
+  assert.deepEqual([fileConflicts().current(), document.getElementById("file-conflict-modal").hidden], [null, true]);
+  assert.equal(warnings().filter(text => /The previous script was not saved to source\.splitpage/.test(text)).length, notes);
+  assert.deepEqual(hook.leave(), { ok: true });
+});
+
 for (const [name, reason, arrange] of entryFaults) test(`native entry after ${name} preserves the standalone owners and can retry`, async t => {
   const store = draftStore(t), report = t.mock.method(console, "error", () => {});
   script();
@@ -614,11 +634,14 @@ for (const [name, reason, arrange] of entryFaults) test(`native entry after ${na
   const state = () => ({
     doc: JSON.stringify(currentDocument()), epoch: liveSession().epoch(), generation: liveSession().generation(),
     undo: undoOwner().sizes(), home: currentHome(), writtenOut: documentLocation().writtenOut(), unsaved: unsavedChanges(),
+    conflict: fileConflicts().current(), dialog: document.getElementById("file-conflict-modal").hidden,
     shared: sharedSession(), native: nativeEditorActive(), peer: hook.read().peer
   });
+  fileConflicts().show({ fileName: "source.splitpage", current: null, kind: "project" });
   const release = arrange(t);
   try {
     const before = state();
+    assert.equal(before.dialog, false, "setup: a refused Save has its dialog open");
     assert.ok(before.undo.undo > 0);
     assert.deepEqual([before.home.kind, before.writtenOut, before.unsaved], ["file", true, true]);
     assert.deepEqual(await enter(), { ok: false, reason });

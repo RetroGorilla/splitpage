@@ -6,13 +6,15 @@ import { currentCapabilities, sharedSession } from "./session-owner.ts";
 import { SHARED_ALREADY, SHARED_NOT_RUNNING, SHARED_SWITCHING, activeBackend, enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "./shared-session.ts";
 import type { SharedSwitchOutcome, SharedSwitchPorts } from "./shared-session.ts";
 import type { Home } from "../../application/location/document-location.ts";
+import { previousNotSaved } from "../../application/save/file-conflict.ts";
+import type { FileConflict } from "../../application/save/file-conflict.ts";
 import { sharedCommandRefusalNotice } from "./ports/shared-command-notices.ts";
 import { notices } from "./ports/effects.ts";
 import { openingStatus } from "./ports/transitions.ts";
 import { getEditorName } from "./preferences-owner.ts";
 import { draftResume, flushDraftNow, noteDraftChange } from "./recovery-owners.ts";
 import { draftSource } from "./drafts.ts";
-import { confirmSavedNow, noteSaveChange, unsavedChanges } from "./save-owners.ts";
+import { confirmSavedNow, fileConflicts, noteSaveChange, unsavedChanges } from "./save-owners.ts";
 import { currentHome, documentLocation, setHome } from "./location-owner.ts";
 import { enterRetainedSharedScript, leaveRetainedSharedScript, retainedSharedScriptActive } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
@@ -47,6 +49,7 @@ interface Detached {
   readonly home: Home;
   readonly writtenOut: boolean;
   readonly unsaved: boolean;
+  readonly conflict: FileConflict | null;
 }
 
 function runEvery(steps: readonly (() => void)[]): void {
@@ -57,7 +60,8 @@ function runEvery(steps: readonly (() => void)[]): void {
 
 function reattachDraft(kept: Detached): void {
   runEvery([() => { documentLocation().restoreHome(kept.home); }, () => { documentLocation().markWrittenOut(kept.writtenOut); },
-    () => { if (kept.unsaved && !unsavedChanges()) noteSaveChange(); }, () => { draftSource.resumeWriting(); }]);
+    () => { if (kept.unsaved && !unsavedChanges()) noteSaveChange(); }, () => { draftSource.resumeWriting(); },
+    () => { if (kept.conflict) fileConflicts().show(kept.conflict); }]);
 }
 
 function startSharedEntry(onLeft: () => void) {
@@ -97,7 +101,7 @@ function startSharedEntry(onLeft: () => void) {
         detach: () => {
           const draft = draftSource.detachSource();
           if (!draft.ok) { detachRefused = draft.reason; throw new Error(`The draft writer did not detach: ${draft.reason}`); }
-          detached = { home: currentHome(), writtenOut: documentLocation().writtenOut(), unsaved: unsavedChanges() };
+          detached = { home: currentHome(), writtenOut: documentLocation().writtenOut(), unsaved: unsavedChanges(), conflict: fileConflicts().current() };
           setHome("none"); documentLocation().markWrittenOut(false); confirmSavedNow();
         },
         reattach: () => {
@@ -115,7 +119,11 @@ function startSharedEntry(onLeft: () => void) {
       handoff?.release();
       const result = retained ? await enterRetainedSharedScript(entering, retained, signal)
         : open ? await enterSharedSession(entering, open(entering)) : { ok: false as const, reason: APP_STOPPED };
-      if (result.ok && sharedSession()) return result;
+      if (result.ok && sharedSession()) {
+        // why: a script you share yourself stays on screen; only another script leaves its refused save behind
+        if (!handoff && detached?.unsaved && detached.conflict) notices.show(previousNotSaved(detached.conflict.fileName), "warn");
+        return result;
+      }
       if (result.ok) return { ok: false, reason: APP_STOPPED };
       if (detachRefused) {
         const reason = detachRefused;
