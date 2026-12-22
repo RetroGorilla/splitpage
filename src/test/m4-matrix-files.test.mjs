@@ -1,8 +1,7 @@
 import "./_dom.mjs";
-import { setSoloFormat4Enabled, soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
-import { activeBackend, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
-import { setCellSelection } from "../features/common/cell-selection.ts";
-import { splitCell } from "./_solo-format4.mjs";
+import { soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
+import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
+import { replaceNarration as edit, runOnBothEditors } from "./_m4-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -83,25 +82,6 @@ async function openFrom(target) {
   assert.equal(homeModule.currentHome().handle, target.handle, "and its home holds the file's handle");
 }
 
-function edit(text, index = 0) {
-  const row = currentDocument().rows[index];
-  assert.equal(projectedSession(), soloFormat4Enabled());
-  if (!soloFormat4Enabled()) {
-    row.audioText = text;
-    noteSessionEdit();
-    return;
-  }
-  const cell = splitCell(row.id);
-  cell.focus();
-  setCellSelection(cell, 0, cell.textContent.length);
-  const range = document.getSelection().getRangeAt(0).cloneRange();
-  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: text });
-  Object.defineProperty(event, "getTargetRanges", { value: () => [range.cloneRange()] });
-  assert.equal(cell.dispatchEvent(event), false);
-  assert.equal(activeBackend().flushForCapture(), null);
-  assert.equal(currentDocument().rows[index].audioText, text);
-}
-
 function attachImage(letter) {
   const row = currentDocument().rows[0];
   const imageRef = { sha256: letter.repeat(64), width: 4, height: 4, mime: "image/png" };
@@ -139,25 +119,20 @@ async function openFromDesktop(fake, doc) {
 }
 
 function beat(run) {
-  return async parent => {
-    for (const format4 of [false, true]) await parent.test(format4 ? "Format 4" : "legacy", async t => {
-      setSoloFormat4Enabled(format4);
-      t.after(() => setSoloFormat4Enabled(null));
-      mockClock(t);
-      setAutoSaveEnabled(false);
-      try {
-        await run(t);
-        assert.equal(projectedSession(), format4, "the case finished on the requested editor");
-      } finally {
-        delete window.showSaveFilePicker;
-        window.__desktopTest.restoreBackend();
-        setBlobBackend(null);
-        fileConflicts().close();
-        document.getElementById("save-error-banner").hidden = true;
-        setHome("none");
-      }
-    });
-  };
+  return runOnBothEditors(async t => {
+    mockClock(t);
+    setAutoSaveEnabled(false);
+    try {
+      await run(t);
+    } finally {
+      delete window.showSaveFilePicker;
+      window.__desktopTest.restoreBackend();
+      setBlobBackend(null);
+      fileConflicts().close();
+      document.getElementById("save-error-banner").hidden = true;
+      setHome("none");
+    }
+  });
 }
 
 function setHome(kind, fields) {

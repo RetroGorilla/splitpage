@@ -1,4 +1,7 @@
 import "./_legacy-solo.mjs";
+import { bothEditors, renameScript, replaceNarration } from "./_m4-solo.mjs";
+import { soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
+import { adoptReplacement, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { bootApp, closeApp, rewireRunningApp } from "./_app-boot.mjs";
 import { after } from "node:test";
 import assert from "node:assert/strict";
@@ -53,7 +56,6 @@ const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { adoptRestoredState, migrateDocument } = await import("../bootstrap/startup/document-entry.ts");
 const { standaloneHtmlFor } = await import("../adapters/page/standalone-html.ts");
 const { restoreSnapshotFromCard } = await import("../bootstrap/wiring/history-panel.ts");
-const { noteSessionEdit } = await import("../bootstrap/wiring/session-owner.ts");
 const { confirmSavedNow, saveDoc, setAutoSaveEnabled } = await import("../bootstrap/wiring/save-owners.ts");
 const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 const { exportMetaLine, toMarkdownDoc } = await import("../adapters/formats/export-text.ts");
@@ -81,7 +83,6 @@ const { normalizeVideoLink } = await import("../core/document/gallery.ts");
 after(closeApp);
 
 const { runIdleRefresh } = await import("../features/tags/production-tags.ts");
-const { loadTestDocument } = await import("./_document.mjs");
 const { openDocument, keepSnapshot } = await import("../bootstrap/wiring/transition-owners.ts");
 const refreshed = { into: null };
 await rewireRunningApp({ refresh: (due) => (refreshed.into ? refreshed.into.push(...due) : runIdleRefresh(due)) });
@@ -122,13 +123,19 @@ function demo() {
 }
 
 function useDocument(doc) {
-  loadTestDocument(doc);
+  adoptReplacement(doc);
+  assert.equal(projectedSession(), soloFormat4Enabled());
   flushEdits();
   confirmSavedNow();
   return doc;
 }
 
 function mutateLive() {
+  if (soloFormat4Enabled()) {
+    replaceNarration("Changed audio after capture.");
+    renameScript("A different title");
+    return;
+  }
   const s = currentDocument();
   s.title = "A different title";
   s.wordsPerMinute = 90;
@@ -161,15 +168,15 @@ const EM_DASH = String.fromCharCode(0x2014);
 
 const htmlHead = (doc) => ({ title: (doc.title || "Untitled Script") + " " + EM_DASH + " SplitShare", description: exportMetaLine(exportFacts(doc)) });
 
-rightToday("X1", "buildSplitpageFile gives the captured bytes after the live document changed", serializedAfterMutation((doc) => buildSplitpageFile(doc)));
+bothEditors("X1", "buildSplitpageFile gives the captured bytes after the live document changed", serializedAfterMutation((doc) => buildSplitpageFile(doc)));
 
-rightToday("X2", "buildMarkdownProject gives the captured bytes after the live document changed", serializedAfterMutation((doc) => buildMarkdownProject(doc)));
+bothEditors("X2", "buildMarkdownProject gives the captured bytes after the live document changed", serializedAfterMutation((doc) => buildMarkdownProject(doc)));
 
-rightToday("X3", "standaloneHtmlFor with its head gives the captured bytes after the live document changed", serializedAfterMutation((doc) => standaloneHtmlFor(doc, htmlHead(doc))));
+bothEditors("X3", "standaloneHtmlFor with its head gives the captured bytes after the live document changed", serializedAfterMutation((doc) => standaloneHtmlFor(doc, htmlHead(doc))));
 
-rightToday("X4", "toMarkdownDoc gives the captured bytes after the live document changed", serializedAfterMutation((doc) => toMarkdownDoc(doc)));
+bothEditors("X4", "toMarkdownDoc gives the captured bytes after the live document changed", serializedAfterMutation((doc) => toMarkdownDoc(doc)));
 
-rightToday("X5", "exportFacts gives the captured facts after the live document changed", serializedAfterMutation((doc) => JSON.stringify(exportFacts(doc))));
+bothEditors("X5", "exportFacts gives the captured facts after the live document changed", serializedAfterMutation((doc) => JSON.stringify(exportFacts(doc))));
 
 function undeclaredChanges(before, after, changes) {
   const out = [];
@@ -260,14 +267,14 @@ rightToday("E2c", "a throw in a session listener after a commit gives a distinct
   return off;
 }, "listener failed"));
 
-rightToday("T2a", "a new document opens its epoch at the transition, not at the next render", async () => {
+bothEditors("T2a", "a new document opens its epoch at the transition, not at the next render", async () => {
   useDocument(script("Before new"));
   const epoch = session.epoch();
   const events = await traced(() => startNewScript());
   assertAdoptedAtOnce(events, epoch);
 });
 
-rightToday("T2a-tab", "a new tab's blank document opens its epoch at the transition, not at the next render", async () => {
+bothEditors("T2a-tab", "a new tab's blank document opens its epoch at the transition, not at the next render", async () => {
   useDocument(script("Before new tab"));
   const epoch = session.epoch();
   const events = await traced(async () => {
@@ -284,14 +291,14 @@ rightToday("T2a-boot", "the boot document opens its epoch at the transition, not
   assert.equal(late, null, "the session already held the boot document at every write that follows its assignment: " + JSON.stringify(late));
 });
 
-rightToday("T2b", "an opened file opens its epoch at the transition, not at the next render", async () => {
+bothEditors("T2b", "an opened file opens its epoch at the transition, not at the next render", async () => {
   useDocument(script("Before open"));
   const epoch = session.epoch();
   const events = await traced(() => openDocument({ kind: "file", file: splitpageFile(script("Opened", { docId: "d" + "5".repeat(32) })), handle: null, options: { skipSnapshot: true, silent: true } }));
   assertAdoptedAtOnce(events, epoch);
 });
 
-rightToday("T2d", "a restored draft opens its epoch at the transition, not at the next render", async () => {
+bothEditors("T2d", "a restored draft opens its epoch at the transition, not at the next render", async () => {
   useDocument(script("Before draft"));
   const epoch = session.epoch();
   const draft = script("Draft", { docId: "d" + "7".repeat(32) });
@@ -302,7 +309,7 @@ rightToday("T2d", "a restored draft opens its epoch at the transition, not at th
   assertAdoptedAtOnce(events, epoch);
 });
 
-rightToday("T2e", "a restored history version opens its epoch at the transition, not at the next render", async () => {
+bothEditors("T2e", "a restored history version opens its epoch at the transition, not at the next render", async () => {
   useDocument(script("History"));
   const point = cloneState(currentDocument());
   point.rows[0].audioText = "As it was.";
@@ -322,7 +329,7 @@ function withHeldDesktop() {
   return { fake: fake, held: held, restore: () => window.__desktopTest.restoreBackend() };
 }
 
-rightToday("T1", "Save As and detached recovery fork the id; open, restore and a same-id reopen keep it", async () => {
+bothEditors("T1", "Save As and detached recovery fork the id; open, restore and a same-id reopen keep it", async () => {
   const idOf = (letter) => "d" + letter.repeat(32);
 
   useDocument(script("Fork by Save As", { docId: idOf("1") }));
@@ -415,7 +422,7 @@ async function settleSaves(clock) {
   for (let turn = 0; turn < 40; turn++) await new Promise((resolve) => setImmediate(resolve));
 }
 
-rightToday("T5", "restoring a draft onto an unchanged file schedules no save and leaves the confirmed baseline as it was", async (t) => {
+bothEditors("T5", "restoring a draft onto an unchanged file schedules no save and leaves the confirmed baseline as it was", async (t) => {
   const clock = mockClock(t);
   setAutoSaveEnabled(true);
   useDocument(script("Before restore"));
@@ -435,7 +442,7 @@ rightToday("T5", "restoring a draft onto an unchanged file schedules no save and
   });
 });
 
-rightToday("T5-merge", "restoring a draft onto a changed file merges, halts autosave and leaves the file and baseline as they were", async (t) => {
+bothEditors("T5-merge", "restoring a draft onto a changed file merges, halts autosave and leaves the file and baseline as they were", async (t) => {
   const clock = mockClock(t);
   setAutoSaveEnabled(true);
   useDocument(script("Before merge restore"));
@@ -455,7 +462,7 @@ rightToday("T5-merge", "restoring a draft onto a changed file merges, halts auto
   });
 });
 
-rightToday("T6", "with autosave off, nothing is scheduled after a restore or an edit", async (t) => {
+bothEditors("T6", "with autosave off, nothing is scheduled after a restore or an edit", async (t) => {
   const clock = mockClock(t);
   useDocument(script("Before off"));
   setAutoSaveEnabled(false);
@@ -463,8 +470,7 @@ rightToday("T6", "with autosave off, nothing is scheduled after a restore or an 
     await withRestoredFileDraft("unchanged", async (restored) => {
       assert.equal(restored.outcome, "applied");
       const fileBefore = await restored.onDisk();
-      currentDocument().rows[1].audioText = "Typed after the restore.";
-      noteSessionEdit();
+      replaceNarration("Typed after the restore.", 1);
       await settleSaves(clock);
       assert.equal(await restored.onDisk(), fileBefore, "the file holds what it held: no automatic write with autosave off");
       assert.equal(unsavedChanges(), true, "the work is still unsaved");
@@ -474,7 +480,7 @@ rightToday("T6", "with autosave off, nothing is scheduled after a restore or an 
   }
 });
 
-rightToday("L1a", "a refresh the old document asked for does not run once the document was replaced", async (t) => {
+bothEditors("L1a", "a refresh the old document asked for does not run once the document was replaced", async (t) => {
   const clock = mockClock(t);
   const jobs = [];
   refreshed.into = jobs;
@@ -489,7 +495,7 @@ rightToday("L1a", "a refresh the old document asked for does not run once the do
   assert.equal(jobs.includes("m4-old-document"), false, "the old document's refresh did not run after the replacement: " + jobs.join(","));
 });
 
-rightToday("L1b", "an autosave or draft the old document armed writes nothing for itself once the document was replaced", async (t) => {
+bothEditors("L1b", "an autosave or draft the old document armed writes nothing for itself once the document was replaced", async (t) => {
   const clock = mockClock(t);
   setAutoSaveEnabled(true);
   useDocument(script("Not this one"));
@@ -501,8 +507,7 @@ rightToday("L1b", "an autosave or draft the old document armed writes nothing fo
     await openDocument({ kind: "file", file: await handle.getFile(), handle: handle, options: { skipSnapshot: true, silent: true } });
     held.calls.length = 0;
     const fileBefore = new TextDecoder().decode((await fake.readFile(picked.id)).bytes);
-    currentDocument().rows[0].audioText = "Typed in the old document.";
-    noteSessionEdit();
+    replaceNarration("Typed in the old document.", 0);
     assert.ok(autoSavePolicy().pending(), "an autosave is armed for the old document");
     startNewScript();
     await settleSaves(clock);
@@ -515,24 +520,22 @@ rightToday("L1b", "an autosave or draft the old document armed writes nothing fo
   }
 });
 
-rightToday("L1d", "no subscription made for the old document survives its replacement", () => {
+bothEditors("L1d", "no subscription made for the old document survives its replacement", () => {
   useDocument(script("Subscribed"));
   const heardOld = [];
   liveSession().subscribe((change) => heardOld.push(change.kind));
-  currentDocument().rows[0].audioText = "Typed in the old document.";
-  noteSessionEdit();
+  replaceNarration("Typed in the old document.", 0);
   assert.deepEqual(heardOld, ["edit"], "setup: the subscription hears the document it was made for");
   startNewScript();
   assert.equal(currentDocument().title, "Untitled Script", "the replacement happened");
   const heardNew = [];
   liveSession().subscribe((change) => heardNew.push(change.kind));
-  currentDocument().rows[0].audioText = "Typed in the replacement.";
-  noteSessionEdit();
+  replaceNarration("Typed in the replacement.", 0);
   assert.deepEqual(heardOld, ["edit"], "the old document's subscription heard nothing after the replacement");
   assert.deepEqual(heardNew, ["edit"], "a subscription made for the replacement hears it");
 });
 
-rightToday("L1c", "an object URL made for the old document's session video is revoked once the document was replaced", async () => {
+bothEditors("L1c", "an object URL made for the old document's session video is revoked once the document was replaced", async () => {
   const created = [];
   const revoked = [];
   const make = URL.createObjectURL;

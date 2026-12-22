@@ -1,4 +1,7 @@
-import "./_legacy-solo.mjs";
+import "./_dom.mjs";
+import { bothEditors, renameScript, replaceNarration as typeInto } from "./_m4-solo.mjs";
+import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
+import { soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { after } from "node:test";
 import assert from "node:assert/strict";
@@ -6,13 +9,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { adoptReplacement, currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import {
   createGates,
   createHeldDesktop,
   createHeldFetch,
-  mockClock,
-  rightToday
+  mockClock
 } from "./_m4-matrix.mjs";
 import { cloneState } from "../core/document/clone.ts";
 import { autoSavePolicy, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
@@ -35,7 +37,6 @@ const { flushDraftNow } = await import("../bootstrap/wiring/recovery-owners.ts")
 const { bytesForSync, createMemoryBackend, ensureBytes, has, internDataUrl, isDurableSync, persist, setBackend: setBlobBackend } = await import("../adapters/storage/02c-blobs.ts");
 const { addGalleryPicture } = await import("../core/document/gallery.ts");
 const homeModule = await import("../bootstrap/wiring/location-owner.ts");
-const { loadTestDocument } = await import("./_document.mjs");
 const { openDocument, keepSnapshot } = await import("../bootstrap/wiring/transition-owners.ts");
 const { historyOwner } = await import("../bootstrap/wiring/history.ts");
 
@@ -69,15 +70,23 @@ function splitpageFile(doc, name) {
 }
 
 function useDocument(doc) {
-  loadTestDocument(doc);
+  adoptReplacement(doc);
+  assert.equal(projectedSession(), soloFormat4Enabled());
   flushEdits();
   confirmSavedNow();
   return doc;
 }
 
-function typeInto(text) {
-  currentDocument().rows[0].audioText = text;
-  noteSessionEdit();
+function addPicture(rec, name) {
+  const row = currentDocument().rows[0];
+  if (!soloFormat4Enabled()) {
+    addGalleryPicture(row, rec, name);
+    return;
+  }
+  assert.equal(nativeEditorRecords().gallery(row.id, "", target => {
+    addGalleryPicture(target, rec, name);
+    return true;
+  }).changed, true);
 }
 
 async function endCase() {
@@ -90,6 +99,7 @@ async function endCase() {
 async function cleanly(run) {
   try {
     await run();
+    assert.equal(projectedSession(), soloFormat4Enabled());
   } finally {
     await endCase();
   }
@@ -104,7 +114,7 @@ async function advance(clock, ms) {
   await settleIo();
 }
 
-rightToday("B8", "restoring a draft of an unsaved script writes nothing anywhere", (t) => cleanly(async () => {
+bothEditors("B8", "restoring a draft of an unsaved script writes nothing anywhere", (t) => cleanly(async () => {
   const clock = mockClock(t);
   setAutoSaveEnabled(true);
   const base = script("Restored", { docId: idOf("3") });
@@ -135,7 +145,7 @@ function withDraftWrites() {
   return { last: () => written[written.length - 1], restore: () => window.__desktopTest.restoreBackend() };
 }
 
-rightToday("B10", "a draft whose pictures could not be persisted carries them inline and restores with them", async () => {
+bothEditors("B10", "a draft whose pictures could not be persisted carries them inline and restores with them", async () => {
   const failing = createMemoryBackend();
   failing.put = () => Promise.reject(new Error("blob store full"));
   setBlobBackend(failing);
@@ -146,7 +156,7 @@ rightToday("B10", "a draft whose pictures could not be persisted carries them in
   try {
     useDocument(script("Pictures", { docId: idOf("7") }));
     const rec = internDataUrl(PNG);
-    addGalleryPicture(currentDocument().rows[0], rec, "p.png");
+    addPicture(rec, "p.png");
     typeInto("With a picture.");
     assert.equal((await flushDraftNow()).ok, true);
     const stored = desk.last();
@@ -163,7 +173,7 @@ rightToday("B10", "a draft whose pictures could not be persisted carries them in
   }
 });
 
-rightToday("B10b", "a draft whose pictures are stored locally carries only their refs, and after a restart they come back from the store", async () => {
+bothEditors("B10b", "a draft whose pictures are stored locally carries only their refs, and after a restart they come back from the store", async () => {
   const disk = Object.assign(createMemoryBackend(), { name: "disk", persistent: true });
   setBlobBackend(disk);
   const desk = withDraftWrites();
@@ -172,7 +182,7 @@ rightToday("B10b", "a draft whose pictures are stored locally carries only their
     const rec = internDataUrl(PNG);
     assert.deepEqual(await persist([rec.sha256]), [], "setup: the picture is stored");
     assert.equal(isDurableSync(rec.sha256), true);
-    addGalleryPicture(currentDocument().rows[0], rec, "q.png");
+    addPicture(rec, "q.png");
     typeInto("With a stored picture.");
     assert.equal((await flushDraftNow()).ok, true);
     const stored = desk.last();
@@ -196,7 +206,7 @@ rightToday("B10b", "a draft whose pictures are stored locally carries only their
   }
 });
 
-rightToday("B11", "after a restart, the unsaved work left by the closed session comes back as unsaved work and writes nothing", async (t) => {
+bothEditors("B11", "after a restart, the unsaved work left by the closed session comes back as unsaved work and writes nothing", async (t) => {
   mockClock(t);
   const sent = createHeldFetch({ connection: () => "tab" });
   const uninstall = sent.install();
@@ -228,7 +238,7 @@ function withHeldDesktop() {
   return { fake: fake, held: held, restore: () => window.__desktopTest.restoreBackend() };
 }
 
-rightToday("K1", "a desktop file-draft restore whose document is replaced across its awaits does not overwrite the replacement", async () => {
+bothEditors("K1", "a desktop file-draft restore whose document is replaced across its awaits does not overwrite the replacement", async () => {
   useDocument(script("Before the restore"));
   const original = script("On disk", { docId: idOf("9") });
   const mine = cloneState(original);
@@ -260,7 +270,7 @@ rightToday("K1", "a desktop file-draft restore whose document is replaced across
   }
 });
 
-rightToday("K1b", "a desktop file-draft merge whose document is replaced while its backup is stored does not overwrite the replacement", async () => {
+bothEditors("K1b", "a desktop file-draft merge whose document is replaced while its backup is stored does not overwrite the replacement", async () => {
   useDocument(script("Before the restore"));
   const original = script("On disk", { docId: idOf("9") });
   const disk = cloneState(original);
@@ -373,7 +383,7 @@ async function withHeldDraftStore({ original, mine, originKind = "file" }) {
   };
 }
 
-rightToday("K1-first-save", "a Save picker answered after the desktop startup draft restores still saves the fresh script", (t) => cleanly(async () => {
+bothEditors("K1-first-save", "a Save picker answered after the desktop startup draft restores still saves the fresh script", (t) => cleanly(async () => {
     mockClock(t);
     useDocument(script("Untitled", { docId: idOf("2") }));
     homeModule.setHome("none");
@@ -421,7 +431,7 @@ rightToday("K1-first-save", "a Save picker answered after the desktop startup dr
     }
 }));
 
-rightToday("K1-first-save-draft", "a draft flushed while a first Save is held at its desktop write records no file, and restores untitled", (t) => cleanly(async () => {
+bothEditors("K1-first-save-draft", "a draft flushed while a first Save is held at its desktop write records no file, and restores untitled", (t) => cleanly(async () => {
     mockClock(t);
     const fake = window.__desktopTest.makeFakeBackend();
     const held = createHeldDesktop(fake);
@@ -474,7 +484,6 @@ async function restoreWhileTyping(taken, { times, type }) {
       if (finished) break;
       if (fileOnScreen() && typed < times) {
         type(++typed);
-        noteSessionEdit();
       }
       window.__historyTest.releaseDelayedPut();
       window.__historyTest.injectFault("delay-put");
@@ -485,12 +494,11 @@ async function restoreWhileTyping(taken, { times, type }) {
   const outcome = await restoring;
   if (fileOnScreen() && typed === 0) {
     type(++typed);
-    noteSessionEdit();
   }
   return { outcome, typed };
 }
 
-rightToday("K1c", "a desktop file-draft merge opens the file only once its backup is stored, and the merge arrives with it", async () => {
+bothEditors("K1c", "a desktop file-draft merge opens the file only once its backup is stored, and the merge arrives with it", async () => {
   useDocument(script("Before the restore"));
   const versions = changedFileDraft();
   const { fake, held, restore } = withHeldDesktop();
@@ -517,7 +525,7 @@ rightToday("K1c", "a desktop file-draft merge opens the file only once its backu
   }
 });
 
-rightToday("K1d", "a line typed back to its last saved text in a resumed file is not overwritten by the draft's version of it", async () => {
+bothEditors("K1d", "a line typed back to its last saved text in a resumed file is not overwritten by the draft's version of it", async () => {
   useDocument(script("Before the restore"));
   const versions = changedFileDraft();
   versions.disk.rows[2].audioText = "Disk edit.";
@@ -525,7 +533,7 @@ rightToday("K1d", "a line typed back to its last saved text in a resumed file is
   const { fake, restore } = withHeldDesktop();
   try {
     const taken = await takenFileDraft(fake, versions);
-    const { outcome, typed } = await restoreWhileTyping(taken, { times: 1, type: () => { currentDocument().rows[2].audioText = "Three."; } });
+    const { outcome, typed } = await restoreWhileTyping(taken, { times: 1, type: () => typeInto("Three.", 2) });
     assert.equal(typed, 1, "setup: the user typed into the file once");
     assert.equal(outcome, "merged", "the restore merged the draft");
     assert.equal(currentDocument().rows[2].audioText, "Three.", "the line the user typed is still there");
@@ -536,7 +544,7 @@ rightToday("K1d", "a line typed back to its last saved text in a resumed file is
   }
 });
 
-rightToday("K1e", "an edit typed into a resumed file, as often as the restore waits, survives a crash right after together with the draft's work", async () => {
+bothEditors("K1e", "an edit typed into a resumed file, as often as the restore waits, survives a crash right after together with the draft's work", async () => {
   useDocument(script("Before the restore"));
   const versions = changedFileDraft();
   const desk = await withHeldDraftStore(versions);
@@ -545,7 +553,7 @@ rightToday("K1e", "an edit typed into a resumed file, as often as the restore wa
     let last = "";
     const { typed } = await restoreWhileTyping(taken, { times: Infinity, type: (n) => {
       last = "Typed " + n + ".";
-      currentDocument().rows[2].audioText = last;
+      typeInto(last, 2);
     } });
     assert.ok(typed >= 1, "setup: the user typed into the file");
     const flushed = await flushDraftNow();
@@ -561,7 +569,7 @@ rightToday("K1e", "an edit typed into a resumed file, as often as the restore wa
   }
 });
 
-rightToday("K1f", "a New Script started as the restore reads the screen after a typed-into backup never receives the draft", async () => {
+bothEditors("K1f", "a New Script started as the restore reads the screen after a typed-into backup never receives the draft", async () => {
   useDocument(script("Before the restore"));
   const versions = changedFileDraft();
   const { fake, restore } = withHeldDesktop();
@@ -573,25 +581,35 @@ rightToday("K1f", "a New Script started as the restore reads the screen after a 
     await settleIo(20);
     let armed = false;
     let replacement = null;
-    let typed = "Typed while the backup was stored.";
-    Object.defineProperty(currentDocument().rows[1], "audioText", {
-      configurable: true,
-      enumerable: true,
-      get() {
-        if (armed) {
-          armed = false;
-          startNewScript();
-          replacement = currentDocument();
-        }
-        return typed;
-      },
-      set(value) { typed = value; }
-    });
-    noteSessionEdit();
-    unsubscribe = historyOwner().onHistoryChange(() => { unsubscribe(); armed = true; });
+    if (soloFormat4Enabled()) {
+      typeInto("Typed while the backup was stored.", 1);
+      unsubscribe = historyOwner().onHistoryChange(() => {
+        unsubscribe();
+        startNewScript();
+        replacement = currentDocument();
+      });
+    } else {
+      let typed = "Typed while the backup was stored.";
+      Object.defineProperty(currentDocument().rows[1], "audioText", {
+        configurable: true,
+        enumerable: true,
+        get() {
+          if (armed) {
+            armed = false;
+            startNewScript();
+            replacement = currentDocument();
+          }
+          return typed;
+        },
+        set(value) { typed = value; }
+      });
+      noteSessionEdit();
+      unsubscribe = historyOwner().onHistoryChange(() => { unsubscribe(); armed = true; });
+    }
     window.__historyTest.releaseDelayedPut();
     const outcome = await restoring;
     armed = false;
+    if (soloFormat4Enabled()) assert.ok(replacement, "the backup notification opened a new script during restore");
     if (!replacement) {
       startNewScript();
       replacement = currentDocument();
@@ -608,7 +626,7 @@ rightToday("K1f", "a New Script started as the restore reads the screen after a 
   }
 });
 
-rightToday("K1g", "an edit typed while a file-draft merge stores its backup keeps the draft for the next launch and opens nothing over the edit", async () => {
+bothEditors("K1g", "an edit typed while a file-draft merge stores its backup keeps the draft for the next launch and opens nothing over the edit", async () => {
   useDocument(script("Before the restore"));
   const versions = changedFileDraft();
   const { fake, restore } = withHeldDesktop();
@@ -617,8 +635,7 @@ rightToday("K1g", "an edit typed while a file-draft merge stores its backup keep
     window.__historyTest.injectFault("delay-put");
     const restoring = applyTakenDraft(taken);
     await settleIo(20);
-    currentDocument().rows[1].audioText = "Typed while the backup was stored.";
-    noteSessionEdit();
+    typeInto("Typed while the backup was stored.", 1);
     window.__historyTest.releaseDelayedPut();
     const outcome = await restoring;
     assert.equal(outcome, "kept", "the draft is kept for the next launch");
@@ -632,7 +649,7 @@ rightToday("K1g", "an edit typed while a file-draft merge stores its backup keep
   }
 });
 
-rightToday("K1h", "after typing interrupts a file-draft restore, a crash leaves both the previous draft and the startup edits", async () => {
+bothEditors("K1h", "after typing interrupts a file-draft restore, a crash leaves both the previous draft and the startup edits", async () => {
   useDocument(script("Startup", { docId: idOf("0") }));
   const versions = changedFileDraft();
   const desk = await withHeldDraftStore(versions);
@@ -648,8 +665,7 @@ rightToday("K1h", "after typing interrupts a file-draft restore, a crash leaves 
     assert.equal(currentDocument().title, "Startup");
 
     for (const text of ["Typed after the backup.", "Typed before the crash."]) {
-      currentDocument().rows[1].audioText = text;
-      noteSessionEdit();
+      typeInto(text, 1);
       const flushed = await flushDraftNow();
       assert.equal(flushed.ok, true, "the startup draft write lands: " + JSON.stringify(flushed));
     }
@@ -674,7 +690,7 @@ rightToday("K1h", "after typing interrupts a file-draft restore, a crash leaves 
   }
 });
 
-rightToday("K2", "a desktop draft write that lands after the tab navigated is refused, pauses nothing, and the next write lands", async () => {
+bothEditors("K2", "a desktop draft write that lands after the tab navigated is refused, pauses nothing, and the next write lands", async () => {
   const dir = mkdtempSync(join(tmpdir(), "m4-k2-"));
   const store = createDraftStore({ dir: dir, fs: require("node:fs"), fsp: require("node:fs/promises"), path: require("node:path"), crypto: require("node:crypto"), appVersion: "test", testHooks: { writeDelayMs: 120 } });
   const TAB = "0123456789abcdef0123456789abcdef";
@@ -712,6 +728,7 @@ async function snapshotRestore(setup) {
   const doc = script("History", { docId: idOf("b") });
   await openDocument({ kind: "file", file: splitpageFile(doc), handle: null, options: { skipSnapshot: true, silent: true } });
   confirmSavedNow();
+  assert.equal(projectedSession(), soloFormat4Enabled());
   const point = cloneState(currentDocument());
   point.rows[0].audioText = "As it was.";
   const ticket = keepSnapshot("A point to go back to", point);
@@ -725,7 +742,7 @@ async function snapshotRestore(setup) {
   try {
     await settleIo(20);
     assert.equal(finished, false, "setup: the restore is waiting for its backup");
-    currentDocument().rows[1].audioText = "Typed while the backup was being stored.";
+    typeInto("Typed while the backup was being stored.", 1);
     await setup(doc);
   } finally {
     window.__historyTest.releaseDelayedPut();
@@ -733,22 +750,21 @@ async function snapshotRestore(setup) {
   return restoring;
 }
 
-rightToday("H1", "a history restore that completes after a same-id reopen does not overwrite the reopened session", async () => {
+bothEditors("H1", "a history restore that completes after a same-id reopen does not overwrite the reopened session", async () => {
   const outcome = await snapshotRestore(async (doc) => {
     const replaced = currentDocument();
     await openDocument({ kind: "file", file: splitpageFile(doc), handle: null, options: { skipSnapshot: true, silent: true } });
     confirmSavedNow();
     assert.notEqual(currentDocument(), replaced, "setup: the reopen put a new document in place");
     assert.equal(currentDocument().docId, replaced.docId, "setup: the reopened document has the same id");
-    currentDocument().rows[1].audioText = "Typed in the reopened session.";
-    noteSessionEdit();
+    typeInto("Typed in the reopened session.", 1);
   });
   assert.equal(currentDocument().rows[0].audioText, "One.", "the reopened session's first scene is untouched");
   assert.equal(currentDocument().rows[1].audioText, "Typed in the reopened session.", "its own typing is still there");
   assert.notEqual(outcome, "restored", "the late restore was refused");
 });
 
-rightToday("H1-switch", "a history restore that completes after another document was opened is refused and says so", async () => {
+bothEditors("H1-switch", "a history restore that completes after another document was opened is refused and says so", async () => {
   const other = script("Another script", { docId: idOf("c") });
   const outcome = await snapshotRestore(async () => {
     await openDocument({ kind: "file", file: splitpageFile(other), handle: null, options: { skipSnapshot: true, silent: true } });
@@ -760,12 +776,11 @@ rightToday("H1-switch", "a history restore that completes after another document
   assert.ok(toasts().some((x) => /A different document was opened while restoring, so nothing was restored/.test(x)), "the user is told nothing was restored");
 });
 
-rightToday("H2", "a snapshot holds the document as it was when keepSnapshot was called", async () => {
+bothEditors("H2", "a snapshot holds the document as it was when keepSnapshot was called", async () => {
   useDocument(script("Before the snapshot", { docId: idOf("d") }));
   const ticket = keepSnapshot("Before the edit");
-  currentDocument().rows[0].audioText = "Typed after the snapshot call.";
-  currentDocument().title = "Renamed after the snapshot call";
-  noteSessionEdit();
+  typeInto("Typed after the snapshot call.");
+  renameScript("Renamed after the snapshot call");
   const stored = await ticket.done;
   assert.equal(stored.stored, true);
   const got = await window.__historyTest.read({ docId: idOf("d"), id: ticket.id });
