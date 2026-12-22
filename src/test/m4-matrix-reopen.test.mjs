@@ -93,6 +93,28 @@ for (const format4 of [false, true]) {
     assert.deepEqual([textOf(), unsavedChanges(), said(CHANGED)], [SAVED, false, false]);
   });
 
+  for (const [route, reopen] of [
+    ["", (pilot) => open(pilot.twin())],
+    [" from File > Open", (pilot) => { window.showOpenFilePicker = async () => [pilot.twin()]; return localFilesOwner().openLocalFile(); }]
+  ]) beat("the same file opened three times" + route + " while its save runs opens once, without a word about the others", async (t) => {
+    const { pilot, save, epoch } = await saving(t, format4);
+    const reopenings = [reopen(pilot), reopen(pilot), reopen(pilot)];
+    await turns();
+    assert.equal(liveSession().epoch(), epoch, "setup: they wait");
+    assert.deepEqual(await landed(pilot, save, Promise.all(reopenings)), { kind: "saved", acknowledged: true });
+    assert.equal(liveSession().epoch(), epoch + 1, "the file is open again");
+    assert.deepEqual([textOf(), unsavedChanges(), said(/was not opened again/)], [SAVED, false, false]);
+  });
+
+  beat("a file opened twice while its save runs is not opened over another script, and that is said", async (t) => {
+    const { pilot, save } = await saving(t, format4);
+    const reopenings = [open(pilot.twin()), open(pilot.twin())];
+    await turns();
+    await open(fileOf("other.splitpage", "Other", "Elsewhere.").handle);
+    await landed(pilot, save, Promise.all(reopenings));
+    assert.deepEqual([currentDocument().title, said(CHANGED)], ["Other", true]);
+  });
+
   for (const picker of [false, true]) {
     beat("another script opened meanwhile and typed in stays on screen" + (picker ? ", both opened from File > Open" : ""), async (t) => {
       const { pilot, save } = await saving(t, format4);

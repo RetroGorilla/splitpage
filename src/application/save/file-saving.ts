@@ -178,9 +178,10 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     const home = fileHome();
     return !!picked && !!home && (!openThere || openThere.home !== home || openThere.same);
   };
+  const displaced = () => preserveCapture && !job.sameDocument() && job.alive() && currentSavePermitted(false);
   const stillSaving = () => {
     if (job.sameDocument()) return true;
-    if (!preserveCapture || !job.alive() || !currentSavePermitted(false)) return false;
+    if (!displaced()) return false;
     if (openInPicked()) refusedThere = "open";
     else if (changedThere) refusedThere = "changed";
     else return true;
@@ -269,7 +270,8 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     try {
       body = kind === "splitpage" ? buildSplitpageFile(captured) : buildMarkdownProject(captured);
     } catch (e) {
-      showToast("Could not prepare the file to save.", "error");
+      if (displaced()) refusedThere = { failed: "the file could not be prepared" };
+      else showToast("Could not prepare the file to save.", "error");
       return FAILED;
     }
 
@@ -307,7 +309,10 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       warnImagesLeftOut(imagesLeftOut, handle.name);
       written = picking && !job.sameDocument() ? { kind: "saved", destination: { kind: "file", handle } } : SAVED;
     } else {
-      if (picking && !job.sameDocument()) return CANCELLED;
+      if (picking && !job.sameDocument()) {
+        if (displaced()) refusedThere = "not-downloaded";
+        return CANCELLED;
+      }
       const ok = await deliverFile(filename, body, { savedMsg: "Downloaded " + filename });
       if (!ok) return CANCELLED;
       wrote = true;
@@ -321,15 +326,16 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       written = CANCELLED;
     } else {
       const why = err && (err as Error).message ? (err as Error).message : "please try again";
-      showToast("Could not save — " + why + ".", "error");
+      if (!wrote && displaced()) refusedThere = { failed: why };
+      else showToast("Could not save — " + why + ".", "error");
       if (auto) haltAutoSave("Autosave is paused — the last save failed (" + why + "). Press Save to try again.");
       written = { kind: "failed", error: err };
     }
   } finally {
     if (picked) ports?.files.release(picked.handle);
     else if (reusing) ports?.files.release(reusing.handle as FileSaveHandle);
-    if (refusedThere && !wrote && picked) {
-      void mountedPorts().copies.keep(Object.assign(cloneState(beforeNaming), { docId: docIdAtSave }), picked.handle.name, refusedThere);
+    if (refusedThere && !wrote) {
+      void mountedPorts().copies.keep(Object.assign(cloneState(beforeNaming), { docId: docIdAtSave }), picked?.handle.name, refusedThere);
     }
   }
   return written;

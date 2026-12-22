@@ -460,6 +460,22 @@ test("unsaved: a change noted since the last confirmClean is unsaved, wherever t
   assert.equal(c.unsaved(), false, "but the document has no change since it was last confirmed clean");
 });
 
+test("unsaved: markUnsaved makes a clean document unsaved again without counting a change, until the next confirmClean", () => {
+  const c = world().coordinator;
+  const heard: string[] = [];
+  c.onChange((change) => { heard.push(change); });
+  c.markUnsaved();
+  assert.deepEqual([c.unsaved(), c.changes(), heard], [true, 0, ["change"]]);
+  c.confirmClean();
+  assert.equal(c.unsaved(), false);
+  c.noteChange();
+  c.noteChange();
+  c.markUnsaved();
+  assert.deepEqual([c.unsaved(), c.changes()], [true, 2]);
+  c.confirmClean();
+  assert.deepEqual([c.unsaved(), c.changes()], [false, 2]);
+});
+
 test("unsaved: an acknowledged save does not confirm the document clean; only confirmClean does", async () => {
   const w = world();
   const c = w.coordinator;

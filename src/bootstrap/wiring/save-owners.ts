@@ -223,6 +223,10 @@ export function confirmSavedNow(): void {
   now.coordinator.confirmClean();
 }
 
+export function markUnsaved(): void {
+  running().markUnsaved();
+}
+
 export function confirmBaseline<B>(baseline: B | null): B | null {
   running().confirmBaseline(baseline);
   return baseline;
