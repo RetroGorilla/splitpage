@@ -15,9 +15,86 @@ import { flattenDirections } from "../../core/text/directions.ts";
 import { insertOnOwnLines, sliceCell } from "../../core/text/edits.ts";
 import { cellLength, commentIds, holdsMedia, tagIds, tagNameOf } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
-import { clipboardOfCell, readCellPaste } from "../../features/clipboard/cell-clipboard.ts";
+import { cellFromClipboard, clipboardOfCell, readCellPaste } from "../../features/clipboard/cell-clipboard.ts";
+import { readSelection } from "../../features/common/cell-dom.ts";
 import { inheritOpenedTags } from "../../features/common/clipboard-tags.ts";
+import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
+import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { inertBody, scriptCellOf } from "../richtext.ts";
+
+const PICTURE_NOT_ADDED_AFTER_SWITCH = "The picture finished loading after the script changed, so it was not added.";
+const PICTURE_PASTE_UNSUPPORTED = "native-input-unavailable";
+const PICTURE_PASTE_STALE = "native-selection-stale";
+
+export interface SharedPicturePastePorts {
+  readonly target: (cell: Element) => Element | null;
+  readonly preparePictures?: NativeEditorRecords["preparePictures"] | undefined;
+  readonly native: {
+    readonly revision: () => number;
+    readonly isClosingOrClosed: () => boolean;
+  };
+  readonly admissionRefusal: () => string | null;
+  readonly refuse: (reason: string) => void;
+  readonly isActive: () => boolean;
+  readonly canPasteBeats: () => boolean;
+  readonly isShared: () => boolean;
+  readonly readVideoFiles: (files: readonly File[], html: string) => Promise<NonNullable<NativeWriterEdit["pastedVideoFiles"]>>;
+  readonly warn: (message: string) => void;
+  readonly inline: (target: Element, edit: {
+    kind: "paste";
+    text: string;
+    html: string;
+    pictures?: NativeWriterEdit["pastedPictures"];
+    videoFiles?: NativeWriterEdit["pastedVideoFiles"];
+    revision?: number;
+    videoLinks?: boolean;
+  }) => void;
+}
+
+function htmlWithoutImages(html: string): string {
+  const body = inertBody(html);
+  body.querySelectorAll("img").forEach(image => image.remove());
+  return body.innerHTML;
+}
+
+function hasPastedCaption(html: string, plain: string): boolean {
+  const parsed = cellFromClipboard(html ? htmlWithoutImages(html) : "", plain, { extractMedia: true, cleanLinks: true });
+  return cellLength(parsed.cell) > 0 || parsed.attach.length > 0;
+}
+
+export async function pasteSharedPictureCaption(
+  cell: Element, files: readonly File[], text: string, html: string, ports: SharedPicturePastePorts
+): Promise<void> {
+  const target = ports.target(cell);
+  const selection = target && readSelection(target, document.getSelection());
+  if (!target || !selection || !ports.preparePictures || document.activeElement !== target) {
+    ports.refuse(PICTURE_PASTE_UNSUPPORTED);
+    return;
+  }
+  const revision = ports.native.revision();
+  const refusal = ports.admissionRefusal();
+  if (refusal) { ports.refuse(refusal); return; }
+  const video = !ports.isShared() && files.length > 0 && files.every(file => file.type.startsWith("video/"));
+  const prepared = video
+    ? { refs: undefined, videoFiles: await ports.readVideoFiles(files, html) }
+    : await ports.preparePictures(files, html);
+  if (!prepared) return;
+  if (!ports.isActive() || ports.native.isClosingOrClosed()) {
+    if (!files.length && prepared.refs?.length === 0 && !hasPastedCaption(html, text)) return;
+    ports.warn(PICTURE_NOT_ADDED_AFTER_SWITCH);
+    return;
+  }
+  const current = readSelection(target, document.getSelection());
+  if (!ports.canPasteBeats() || ports.native.revision() !== revision || document.activeElement !== target ||
+      current?.anchor !== selection.anchor || current.head !== selection.head) {
+    ports.refuse(PICTURE_PASTE_STALE);
+    return;
+  }
+  ports.inline(target, {
+    kind: "paste", text, html, pictures: prepared.refs,
+    videoFiles: "videoFiles" in prepared ? prepared.videoFiles : undefined, revision, videoLinks: true
+  });
+}
 
 export function sharedPastedRecords(doc: DocumentView, next: NonNullable<FlowEdit["clipboard"]>) {
   const copies = next.comments.slice(doc.comments.length);
@@ -86,9 +163,7 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element, 
   options: { pictures: boolean; videoLinks: boolean; drop: boolean }) {
   const writerVisual = field === "visualText" && !!cell.closest("#writer");
   if (!writerVisual && options.pictures && /<img\b/i.test(html)) {
-    const body = inertBody(html);
-    body.querySelectorAll("img").forEach(image => image.remove());
-    html = body.innerHTML;
+    html = htmlWithoutImages(html);
   }
   const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }), {
     extractMedia: !writerVisual, cleanLinks: !writerVisual && !options.drop

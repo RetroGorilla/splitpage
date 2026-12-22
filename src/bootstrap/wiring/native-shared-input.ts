@@ -58,7 +58,7 @@ import { migrateRows } from "../document-ports.ts";
 import { scriptCellOf } from "../richtext.ts";
 import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
-import { readSharedCellPaste, readSharedWriterPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
+import { pasteSharedPictureCaption, readSharedCellPaste, readSharedWriterPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
 import { narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { currentRowsRender } from "./render.ts";
@@ -2176,23 +2176,13 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
 
   let active = true;
 
-  async function pastePictureCaption(cell: Element, files: readonly File[], text: string, html: string): Promise<void> {
-    const target = beatPasteTarget(cell);
-    const selection = target && readSelection(target, document.getSelection());
-    if (!target || !selection || !preparePictures || document.activeElement !== target) { refuseCommand(UNSUPPORTED); return; }
-    const revision = native.revision();
-    const refusal = admissionRefusal();
-    if (refusal) { refuseCommand(refusal); return; }
-    const video = !sharedSession() && files.length && files.every(file => file.type.startsWith("video/"));
-    const prepared = video
-      ? { refs: undefined, videoFiles: (await readScriptMedia(files, html)).attach.filter(item => item.kind === "videoFile") }
-      : await preparePictures(files, html);
-    if (!prepared || !active || native.isClosingOrClosed()) return;
-    const current = readSelection(target, document.getSelection());
-    if (!canPasteBeats() || native.revision() !== revision || document.activeElement !== target ||
-        current?.anchor !== selection.anchor || current.head !== selection.head) { refuseCommand(STALE); return; }
-    inlineText(target, { kind: "paste", text, html, pictures: prepared.refs, videoFiles: "videoFiles" in prepared ? prepared.videoFiles : undefined, revision, videoLinks: true });
-  }
+  const pastePictureCaption = (cell: Element, files: readonly File[], text: string, html: string): Promise<void> =>
+    pasteSharedPictureCaption(cell, files, text, html, {
+      target: beatPasteTarget, preparePictures, native, admissionRefusal, refuse: refuseCommand,
+      isActive: () => active, canPasteBeats, isShared: () => !!sharedSession(),
+      readVideoFiles: async (items, source) => (await readScriptMedia(items, source)).attach.filter(item => item.kind === "videoFile"),
+      warn: message => { notices.show(message, "warn"); }, inline: inlineText
+    });
 
   function inlineText(cell: Element, edit: { kind: "line" } | { kind: "cut"; data: DataTransfer } |
     { kind: "paste"; text: string; html: string; pictures?: NativeWriterEdit["pastedPictures"]; videoFiles?: NativeWriterEdit["pastedVideoFiles"]; revision?: number; videoLinks?: boolean; drop?: boolean }): void {
