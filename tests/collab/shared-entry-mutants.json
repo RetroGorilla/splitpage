@@ -461,7 +461,7 @@
     {
       "label": "restore bypasses the hold",
       "file": "src/bootstrap/wiring/transition-owners.ts",
-      "find": "restore: restoration => entered(() => original.restore(restoration), false)",
+      "find": "restore: restoration => entered(() => original.restore(restoration), false, false)",
       "replace": "restore: original.restore",
       "tests": [
         "tests/bootstrap/shared-entry-inventory-enter.test.ts"

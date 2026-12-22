@@ -43,7 +43,7 @@ function harness() {
     document: documentOf({ title: "Before", docId: "d-old", rows: [{ id: "a" }] }) as DocumentView | null,
     home: { kind: "none" } as ReturnType<FileMenuDropdownPorts["place"]["home"]>,
     desktop: false,
-    busy: false, unsaved: false, kept: { label: "kept" } as unknown, recent: [] as unknown[]
+    busy: false, unsaved: false, kept: true, recent: [] as unknown[]
   };
   const notices = fakeNotices();
   const ports: FileMenuDropdownPorts = {
@@ -61,8 +61,7 @@ function harness() {
     },
     recentHandle: (entry) => { calls.push(["makeDesktopHandle", entry]); return { getFile: async () => new win.File(["file"], (entry as NonNullable<typeof entry>).name) }; },
     opening: { open: async (opening) => { calls.push(["openDocument", opening]); return true; } },
-    transitions: { startNew: (arrival) => { calls.push(["startNew", arrival]); assert.ok("document" in arrival.from); return { document: arrival.from.document, forkedFrom: null, kept: false }; } },
-    history: { keep: (...args) => { calls.push(["keepSnapshot", ...args]); return state.kept; } },
+    transitions: { startNew: (arrival) => { calls.push(["startNew", arrival]); assert.ok("document" in arrival.from); return { document: arrival.from.document, forkedFrom: null, kept: state.kept }; } },
     notices: notices.notices,
     saves: { busy: () => state.busy, unsaved: () => state.unsaved },
     saving: { confirmSavedNow: () => { calls.push(["confirmSavedNow"]); } },
@@ -82,6 +81,8 @@ interface Arrival {
   readonly from: { readonly document?: unknown };
   readonly reason: string;
   readonly destination: unknown;
+  readonly keep?: unknown;
+  readonly carry?: unknown;
 }
 
 function names(calls: unknown[][]): unknown[] {
@@ -116,18 +117,17 @@ test("a new script keeps the owners, arguments and order of the document-creatin
   const mounted = startFileMenu(h.ports);
   try {
     assert.equal(mounted.startNewScript(), true);
-    assert.deepEqual(names(h.calls), ["makeId", "migrateRows", "keepSnapshot", "keepSnapshot", "resetProductionPanelState", "startNew", "confirmSavedNow", "syncDocIdentity", "sidePanels.close"]);
+    assert.deepEqual(names(h.calls), ["makeId", "migrateRows", "resetProductionPanelState", "startNew", "confirmSavedNow", "syncDocIdentity", "sidePanels.close"]);
     assert.deepEqual(h.calls[0], ["makeId", "r"]);
     assert.deepEqual(h.calls[1], ["migrateRows", { title: "Untitled Script", rows: [{ id: "r-new", visualText: "", imageRef: null, audioText: "" }], wordsPerMinute: 180 }]);
-    assert.deepEqual(h.calls[2], ["keepSnapshot", "Before starting a new script"]);
-    const arrival = h.calls[5]?.[1] as Arrival;
+    const arrival = h.calls[3]?.[1] as Arrival;
     assert.ok("document" in arrival.from);
     const next = arrival.from.document as { docId: string };
-    assert.deepEqual(h.calls[3], ["keepSnapshot", "Before starting a new script", { ...h.state.document, docId: next.docId }]);
+    assert.deepEqual([arrival.keep, arrival.carry], ["Before starting a new script", true], "the script before is kept, also under the new script's id");
     assert.notEqual(next.docId, "d-old");
     assert.equal(arrival.reason, "startNewScript: a new blank document");
     assert.equal(arrival.destination, NO_DESTINATION);
-    assert.deepEqual(h.calls[8], ["sidePanels.close", "newtab-page"]);
+    assert.deepEqual(h.calls[6], ["sidePanels.close", "newtab-page"]);
     assert.deepEqual(shown(h.notices), [{ message: "New script — the one before is in Version history.", kind: "ok" }]);
   } finally { mounted.dispose(); }
 });
@@ -142,10 +142,11 @@ test("C8 New and demo admission refuses before history, reset, identity and clos
   } finally { mounted.dispose(); }
 });
 
-test("a new script over an empty document keeps no snapshot", () => {
+test("a new script over a document that was not kept does not say it is in Version history", () => {
   page();
   const h = harness();
   h.state.document = documentOf({ title: "Empty", rows: [] });
+  h.state.kept = false;
   const mounted = startFileMenu(h.ports);
   try {
     assert.equal(mounted.startNewScript(), true);
@@ -160,10 +161,10 @@ test("the long demo copies its starter state and creates the document through th
   const mounted = startFileMenu(h.ports);
   try {
     assert.equal(mounted.openLongDemo(), true);
-    assert.deepEqual(names(h.calls), ["migrateRows", "keepSnapshot", "keepSnapshot", "resetProductionPanelState", "startNew", "confirmSavedNow", "syncDocIdentity", "sidePanels.close"]);
+    assert.deepEqual(names(h.calls), ["migrateRows", "resetProductionPanelState", "startNew", "confirmSavedNow", "syncDocIdentity", "sidePanels.close"]);
     assert.deepEqual(h.calls[0], ["migrateRows", LONG_DEMO.state]);
-    assert.deepEqual(h.calls[1], ["keepSnapshot", "Before opening the long demo"]);
-    const arrival = h.calls[4]?.[1] as Arrival;
+    const arrival = h.calls[2]?.[1] as Arrival;
+    assert.deepEqual([arrival.keep, arrival.carry], ["Before opening the long demo", true]);
     assert.equal(arrival.reason, "openLongDemo: a new copy of the long demo");
     assert.equal(arrival.destination, NO_DESTINATION);
     assert.deepEqual(LONG_DEMO.state.rows, [{ id: "d1", audioText: "One" }, { id: "d2", audioText: "Two" }]);

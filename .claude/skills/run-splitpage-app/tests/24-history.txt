@@ -190,9 +190,11 @@ expect F.docId() === __cpTo
 # baseline for "adds nothing" is its count right now, not the original 2
 eval (async function(){ await H.idle(); window.__cpToRecAfterRestore = await H.docRecord(__cpTo); return window.__cpToRecAfterRestore.count; })()
 expect window.__cpToRecAfterRestore.count === 3
-eval (async function(){ await openFixture(__cpFrom, 'Copy From'); window.__cpOk2 = F.reassignDocId(__cpTo, {fromId: __cpFrom, otherTitle: 'Some Other Doc'}); await H.idle(); window.__cpToRec2 = await H.docRecord(__cpTo); return [window.__cpOk2, window.__cpToRec2.count];})()
+# why: the script on screen has no file, so opening the fixture over it keeps its text too, before the copy is repeated
+eval (async function(){ await openFixture(__cpFrom, 'Copy From'); await H.idle(); window.__cpToRecLeft = await H.docRecord(__cpTo); window.__cpOk2 = F.reassignDocId(__cpTo, {fromId: __cpFrom, otherTitle: 'Some Other Doc'}); await H.idle(); window.__cpToRec2 = await H.docRecord(__cpTo); return [window.__cpOk2, window.__cpToRecLeft.count, window.__cpToRec2.count];})()
 expect window.__cpOk2 === true
-expect window.__cpToRec2.count === window.__cpToRecAfterRestore.count
+expect window.__cpToRecLeft.count === 4
+expect window.__cpToRec2.count === window.__cpToRecLeft.count
 
 # =============================================================================
 # quota-always: the restore button arms with no stored backup; a second

@@ -350,6 +350,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
   - No history copy happens before the write is confirmed.
 - **As built:** desktop tab sources are now only `file` and `blank` (`normalizeTabSource` in `desktop/desktop-state.ts`); open-file deduplication uses the path.
 - **Milestone 4 (4.22):** done. `createTransitions` (`src/application/transitions/`, 4.8) is the one writer of `docId` for open, new, restore, recover and publish, and every app caller uses it (saving.md §3). The file writer forks the id only when the write landed and the save still owns its document (4.11), and the history copy runs after a landed write. Tests: `tests/application/transitions.test.ts` ("INV-36: …"), matrix T1, T2*, F1 to F3, F9 and C1 in `src/test/m4-matrix-*.test.mjs`. `docs/HANDOFF.md` §5.36 now points here.
+- **A script with no file:** nothing opens its id again once it is replaced, so its text must stay reachable another way, through any number of replacements: carried into the next unsaved script's Version history, or offered as a new script. An opened file's Version history never receives it (#2055). The replacement never waits for this, and a text that could not be stored is said to be so (saving.md section 5, "A script with no file stays within reach"). Tests: `src/test/m4-matrix-never-saved.test.mjs`.
 
 ### INV-37 — `sha256Hex` and `deriveDocId` are frozen
 

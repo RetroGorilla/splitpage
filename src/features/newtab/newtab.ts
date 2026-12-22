@@ -89,11 +89,11 @@ function starterDocumentState(id: string | null) {
   return starter ? ports.prepareDocument(JSON.parse(JSON.stringify(starter.state))) : null;
 }
 
-function adoptNewDocument(next: ValidatedDocument, reason: string) {
+function adoptNewDocument(next: ValidatedDocument, reason: string, written = false) {
   if (ports.entry.before()) return false;
   const leaves = ports.place.home().kind === "file" || ports.place.home().kind === "import";
   ports.resetProductionPanel();
-  ports.transitions.startNew({ from: { document: next }, reason: reason, destination: leaves ? NO_DESTINATION : undefined });
+  ports.transitions.startNew({ from: { document: next }, reason: reason, destination: leaves ? NO_DESTINATION : undefined, ...(written ? { baseline: null } : {}) });
   ports.saving.confirmSavedNow();
   if (typeof ports.syncIdentity === "function") ports.syncIdentity();
   closeNewTabPage();
@@ -129,7 +129,7 @@ function openPasteAsNewDocument() {
       const next = ports.prepareDocument({ schema: SCHEMA_VERSION, title: "Untitled Script", rows: rows,
         wordsPerMinute: ports.preferences.defaultWpm() });
       scan(next);
-      adoptNewDocument(next, "newtab paste: a new document from pasted text");
+      adoptNewDocument(next, "newtab paste: a new document from pasted text", true);
     }
   });
 }

@@ -188,6 +188,9 @@ test("a script pasted as a new document is timed at the reading speed set for ne
     const arrival = h.arrivals.at(-1);
     assert.ok(arrival && "document" in arrival.from);
     assert.equal(arrival.from.document.wordsPerMinute, 180);
+    assert.equal(arrival.baseline, null, "pasted words are the writer's, so they do not count as unchanged");
+    click("new");
+    assert.equal(h.arrivals.at(-1)?.baseline, undefined, "a blank script is its own baseline");
   } finally { mounted.dispose(); }
 });
 

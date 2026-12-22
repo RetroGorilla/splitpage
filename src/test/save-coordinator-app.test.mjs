@@ -3,7 +3,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createHeldFileHandle, mockClock } from "./_m4-matrix.mjs";
-import { mergeBase, currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { mergeBase, holdMergeBase, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 
 await bootApp();
 
@@ -44,6 +44,7 @@ function heldFile(doc, name) {
 async function openFrom(target) {
   loadTestDocument(script("Placeholder", ID("0")));
   flushEdits();
+  holdMergeBase(cloneState(currentDocument()));
   confirmSavedNow();
   await openDocument({ kind: "file", file: await target.handle.getFile(), handle: target.handle, options: { skipSnapshot: true, silent: true } });
 }

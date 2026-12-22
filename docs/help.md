@@ -229,6 +229,11 @@ touching the source file. **File ▸ Version history…** keeps automatic local
 snapshots on this device before destructive actions (pre-upgrade snapshots stay
 under **Older history** for 90 days).
 
+Replacing a script you never saved to a file does not lose your changes. After
+**File ▸ New script** they stay in the new script's **Version history**. After
+that, or when you open a file, a notice offers **Open as a new script**, again
+at each start until you open or discard it.
+
 ### Import a revised draft
 
 To update script text without losing your breakdown, cast, B-roll or comments,

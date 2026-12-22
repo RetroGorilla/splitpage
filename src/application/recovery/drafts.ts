@@ -469,7 +469,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     return true;
   }
 
-  function adoptUnsavedCopy(mine: ValidatedDocument, detached: boolean, writtenOut: boolean): ValidatedDocument {
+  function adoptUnsavedCopy(mine: ValidatedDocument, detached: boolean, writtenOut: boolean, keep?: string): boolean {
     resetProductionPanelState();
     const arrived = documentTransitions().recover({
       from: { document: mine },
@@ -477,21 +477,19 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
       destination: NO_DESTINATION,
       baseline: null,
       detached,
-      writtenOut
+      writtenOut,
+      keep,
+      carry: true
     });
     if (arrived.forkedFrom) copyDocHistorySafe(arrived.forkedFrom, arrived.document.docId);
     syncDocIdentity();
     noteAbsorbedDirty("recovery");
-    return arrived.document;
+    return arrived.kept;
   }
 
   function openUnsavedCopy(doc: ValidatedDocument, keepLabel: string, notice: string): void {
-    const kept = presentDocument().rows.length ? live().history.keep(keepLabel) : null;
-    const before = kept ? cloneState(presentDocument()) : null;
-    const copy = adoptUnsavedCopy(doc, true, false);
-    // why: an open script with no file has an id nothing opens again, so its text must also be in the copy's own history
-    if (before) live().history.keep(keepLabel, Object.assign(before, { docId: copy.docId }));
-    showToast(notice + (before ? " The script before is in Version history." : ""), "warn", true);
+    const kept = adoptUnsavedCopy(doc, true, false, keepLabel);
+    showToast(notice + (kept ? " The script before is in Version history." : ""), "warn", true);
   }
 
   function recoverAsCopy(t: HeaderedDraft, copy: DraftCopy, mine: ValidatedDocument): DraftRestoreOutcome {
