@@ -1,6 +1,6 @@
 import { BROLL_PROP_NAME_MAX, BROLL_PROPS_MAX, brollPropKey, normalizeBrollProps } from "../document/broll.ts";
 import type { IdSource } from "../document/ports.ts";
-import { isTagPlaceName, normalizeTagName, registryKey, tagStatusRank } from "../document/tags.ts";
+import { dropUnmergedEdits, isTagPlaceName, normalizeTagName, registryKey, tagStatusRank } from "../document/tags.ts";
 import { cappedLongText, cappedText, codePointPrefix, plainText } from "../document/text-policy.ts";
 import type { DocumentShot, DocumentTag } from "../document/validated.ts";
 import { brollPropsRenamed } from "./broll.ts";
@@ -141,7 +141,11 @@ export function addPerson(doc: LiveRecords, name: unknown, ids: IdSource): strin
 
 export function removePerson(doc: LiveRecords, id: string): void {
   doc["people"] = livePeople(doc).filter(function (p) { return p.id !== id; });
-  doc.productionTags.forEach(function (t) { if (t && t.owner === id) t.owner = ""; });
+  doc.productionTags.forEach(function (t) {
+    if (!t) return;
+    if (t.owner === id) t.owner = "";
+    dropUnmergedEdits(t, edit => edit.field === "owner" && edit.value === id);
+  });
   doc.brollShots.forEach(function (b) { if (b.owner === id) b.owner = ""; });
 }
 
