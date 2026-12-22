@@ -69,6 +69,9 @@ type CaptureGroup =
 
 type PresenceSide = NonNullable<PresenceLocation["side"]>;
 
+interface NarrationPlace { readonly row: string; readonly offset: number }
+type PlaceUnits = readonly (Y.RelativePosition | null)[];
+
 function presencePointOf(position: Y.RelativePosition | null): PresencePoint | null {
   const json: unknown = position && Y.relativePositionToJSON(position);
   if (!json || typeof json !== "object") return null;
@@ -426,6 +429,16 @@ export function openEditingSession<S extends NativeEditingScript>(
     group = { kind: "deletion", target, direction, at, caret: Y.createRelativePositionFromTypeIndex(live.text, live.from, -1) };
   }
 
+  function narrationPlace(point: NativeTextRange["from"], liveUnit = false): NarrationPlace | null {
+    try {
+      const assoc = point.assoc === -1 ? -1 : 0, position = resolveNativeTextPoint(script, point, assoc, liveUnit);
+      const owner = position && script.reader.narrationOwner(position.type, position.index, assoc);
+      const row = owner && script.reader.rowMembers(owner.beat)[0]?.id;
+      const offset = position && row ? script.reader.narrationOffset(row, position) : null;
+      return row && offset !== null ? { row, offset } : null;
+    } catch { return null; }
+  }
+
   function presenceVisual(row: string) {
     if (!script.reader.beatBoundary(row)) return null;
     const parts = script.reader.visualCells(row).map(cell => ({ ...cell, view: nativeCellView(cell.items) }));
@@ -604,6 +617,43 @@ export function openEditingSession<S extends NativeEditingScript>(
           return position ? script.reader.narrationOffset(row, position) : null;
         } catch { return null; }
       });
+    },
+    narrationPlace: (point: NativeTextRange["from"]): NarrationPlace | null =>
+      refusal() ? null : perform(() => narrationPlace(point)),
+    trackNarrationPeerSelection: (read: () => { readonly anchor: NarrationPlace; readonly head: NarrationPlace; readonly backward: boolean } | null) => {
+      let paintedPeerRevision = peerRevision;
+      let retained: { readonly anchor: PlaceUnits; readonly head: PlaceUnits } | null = null;
+      const capture = (transaction: Y.Transaction): void => {
+        if (transaction.local || peerRevision !== paintedPeerRevision) return;
+        script.guardSharedCallback(() => {
+          retained = null;
+          const selection = read();
+          if (!selection) return;
+          const { anchor, head, backward } = selection;
+          const units = ({ row, offset }: NarrationPlace, ...sides: (0 | -1)[]) => {
+            const at = script.reader.narrationPaint(row, false);
+            return sides.map(side => at(offset, side));
+          };
+          if (anchor.row === head.row && anchor.offset === head.offset) {
+            const caret = anchor.offset ? units(anchor, -1, 0) : units(anchor, 0, -1);
+            retained = { anchor: caret, head: caret };
+          } else retained = { anchor: units(anchor, backward ? -1 : 0), head: units(head, backward ? 0 : -1) };
+        });
+      };
+      doc.on("beforeTransaction", capture);
+      return {
+        take() {
+          const held = retained;
+          retained = null;
+          paintedPeerRevision = peerRevision;
+          // why: text a peer deleted or rewrote holds no place, and comparing the words finds a better one
+          const place = (units: PlaceUnits) => units.reduce<NarrationPlace | null>((found, unit) =>
+            found ?? (unit && narrationPlace(unit, true)), null);
+          const anchor = held && place(held.anchor), head = held && place(held.head);
+          return anchor && head ? { anchor, head } : null;
+        },
+        dispose: () => { doc.off("beforeTransaction", capture); }
+      };
     },
     trackNarrationPaint: (row: string) => {
       let retained: ReturnType<typeof script.reader.narrationPaint> | null = null;
