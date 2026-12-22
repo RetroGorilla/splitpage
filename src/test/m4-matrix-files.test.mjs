@@ -1,4 +1,8 @@
-import "./_legacy-solo.mjs";
+import "./_dom.mjs";
+import { setSoloFormat4Enabled, soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
+import { activeBackend, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
+import { setCellSelection } from "../features/common/cell-selection.ts";
+import { splitCell } from "./_solo-format4.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -11,8 +15,11 @@ import {
   rightToday
 } from "./_m4-matrix.mjs";
 import { documentLocation } from "../bootstrap/wiring/location-owner.ts";
-import { mergeBase, currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { adoptReplacement, mergeBase, currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 
+window.Element.prototype.scrollBy = () => {};
+window.Element.prototype.scrollIntoView = () => {};
+window.Range.prototype.getClientRects = () => [];
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
 
@@ -32,7 +39,6 @@ const { localFileMenuControls, localFilesOwner, importSavingOwner } = await impo
 const homeModule = await import("../bootstrap/wiring/location-owner.ts");
 const { openPrompterInBrowser } = await import("../bootstrap/wiring/desktop-owners.ts");
 const { makeDesktopHandle } = await import("../adapters/desktop/desktop-handle.ts");
-const { loadTestDocument } = await import("./_document.mjs");
 const { keepSnapshot, openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 const { historyOwner } = await import("../bootstrap/wiring/history.ts");
 const { restoreSnapshotFromCard } = await import("../bootstrap/wiring/history-panel.ts");
@@ -63,7 +69,8 @@ function heldFile(doc, name) {
 }
 
 function useDocument(doc) {
-  loadTestDocument(doc);
+  adoptReplacement(doc);
+  assert.equal(projectedSession(), soloFormat4Enabled());
   flushEdits();
   confirmSavedNow();
   return doc;
@@ -76,9 +83,36 @@ async function openFrom(target) {
   assert.equal(homeModule.currentHome().handle, target.handle, "and its home holds the file's handle");
 }
 
-function edit(text) {
-  currentDocument().rows[0].audioText = text;
-  noteSessionEdit();
+function edit(text, index = 0) {
+  const row = currentDocument().rows[index];
+  assert.equal(projectedSession(), soloFormat4Enabled());
+  if (!soloFormat4Enabled()) {
+    row.audioText = text;
+    noteSessionEdit();
+    return;
+  }
+  const cell = splitCell(row.id);
+  cell.focus();
+  setCellSelection(cell, 0, cell.textContent.length);
+  const range = document.getSelection().getRangeAt(0).cloneRange();
+  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: text });
+  Object.defineProperty(event, "getTargetRanges", { value: () => [range.cloneRange()] });
+  assert.equal(cell.dispatchEvent(event), false);
+  assert.equal(activeBackend().flushForCapture(), null);
+  assert.equal(currentDocument().rows[index].audioText, text);
+}
+
+function attachImage(letter) {
+  const row = currentDocument().rows[0];
+  const imageRef = { sha256: letter.repeat(64), width: 4, height: 4, mime: "image/png" };
+  if (!soloFormat4Enabled()) {
+    row.imageRef = imageRef;
+    return;
+  }
+  assert.equal(nativeEditorRecords().gallery(row.id, "", target => {
+    target.imageRef = imageRef;
+    return true;
+  }).changed, true);
 }
 
 async function turns(count) {
@@ -105,19 +139,24 @@ async function openFromDesktop(fake, doc) {
 }
 
 function beat(run) {
-  return async (t) => {
-    mockClock(t);
-    setAutoSaveEnabled(false);
-    try {
-      await run(t);
-    } finally {
-      delete window.showSaveFilePicker;
-      window.__desktopTest.restoreBackend();
-      setBlobBackend(null);
-      fileConflicts().close();
-      document.getElementById("save-error-banner").hidden = true;
-      setHome("none");
-    }
+  return async parent => {
+    for (const format4 of [false, true]) await parent.test(format4 ? "Format 4" : "legacy", async t => {
+      setSoloFormat4Enabled(format4);
+      t.after(() => setSoloFormat4Enabled(null));
+      mockClock(t);
+      setAutoSaveEnabled(false);
+      try {
+        await run(t);
+        assert.equal(projectedSession(), format4, "the case finished on the requested editor");
+      } finally {
+        delete window.showSaveFilePicker;
+        window.__desktopTest.restoreBackend();
+        setBlobBackend(null);
+        fileConflicts().close();
+        document.getElementById("save-error-banner").hidden = true;
+        setHome("none");
+      }
+    });
   };
 }
 
@@ -315,8 +354,7 @@ rightToday("F2-restore", "a file save that lands after a history restore records
   assert.equal(home.lastModified, target.lastModified(), "the home's timestamp is the one the landed write produced");
   assert.equal(home.diskBase.rows[0].audioText, "A line the restore takes away.", "the home's disk baseline is what the write put on disk");
   assert.equal(unsavedChanges(), true, "the restored version is still unsaved");
-  currentDocument().rows[1].audioText = "Two, revised after the restore.";
-  noteSessionEdit();
+  edit("Two, revised after the restore.", 1);
   await saveDoc();
   assert.equal(fileConflicts().current(), null, "the next save is not taken for an outside change");
   assert.equal(target.commits.length, 2, "and it wrote the file");
@@ -350,8 +388,7 @@ async function writeFromOutside(target, text) {
 
 async function nextSaveKeepsOutsideEdit(target, home) {
   const outside = target.text();
-  currentDocument().rows[1].audioText = "Two, revised after the restore.";
-  noteSessionEdit();
+  edit("Two, revised after the restore.", 1);
   await saveDoc();
   assert.equal(target.text(), outside, "the outside change is still on disk after the next save");
   assert.notEqual(fileConflicts().current(), null, "and that save shows it as a conflict");
@@ -840,7 +877,7 @@ async function restoreDuringPickerWrite(stage, kind, dirty = false) {
   window.showSaveFilePicker = async () => copy.handle;
   const gates = createGates();
   if (stage === "assets") {
-    currentDocument().rows[0].imageRef = { sha256: "b".repeat(64), width: 4, height: 4, mime: "image/png" };
+    attachImage("b");
     gates.hold("blob.get");
     setBlobBackend({ ...createMemoryBackend(), get: async () => { await gates.pass("blob.get"); return null; } });
   } else copy.holdOp(stage);
@@ -933,7 +970,7 @@ async function reopenPickedDuring(stage, after = "stay") {
     return picked.handle;
   };
   if (stage === "assets") {
-    currentDocument().rows[0].imageRef = { sha256: "b".repeat(64), width: 4, height: 4, mime: "image/png" };
+    attachImage("b");
     gates.hold("blob.get");
     setBlobBackend({ ...createMemoryBackend(), get: async () => { await gates.pass("blob.get"); return null; } });
   } else if (stage !== "picker") picked.holdOp(stage);
@@ -1090,7 +1127,7 @@ async function changedKeepingStampDuring(stage, change) {
   window.showSaveFilePicker = async () => picked.handle;
   const gates = createGates();
   if (stage === "assets") {
-    currentDocument().rows[0].imageRef = { sha256: "b".repeat(64), width: 4, height: 4, mime: "image/png" };
+    attachImage("b");
     gates.hold("blob.get");
     setBlobBackend({ ...createMemoryBackend(), get: async () => { await gates.pass("blob.get"); return null; } });
   } else picked.holdOp(stage);
@@ -1156,7 +1193,7 @@ async function desktopPickedDuring({ stage, existing, during, failStats = [] }) 
   edit("Text from the replaced script.");
   const gates = createGates();
   if (stage === "assets") {
-    currentDocument().rows[0].imageRef = { sha256: "b".repeat(64), width: 4, height: 4, mime: "image/png" };
+    attachImage("b");
     gates.hold("blob.get");
     setBlobBackend({ ...createMemoryBackend(), get: async () => { await gates.pass("blob.get"); return null; } });
   } else held.holdOp("saveFileDialog");
@@ -1645,8 +1682,8 @@ rightToday("I1", "an edit while import writeback awaits its bytes leaves the imp
   const target = importDocument();
   await importFrom(target);
   const imported = homeModule.currentHome();
-  currentDocument().rows[0].imageRef = { sha256: "a".repeat(64), width: 4, height: 4, mime: "image/png" };
-  noteSessionEdit();
+  attachImage("a");
+  if (!soloFormat4Enabled()) noteSessionEdit();
   assert.equal(imported.dirty, true, "the import home has unsaved changes");
   const gates = createGates();
   gates.hold("blob.get");
@@ -1697,7 +1734,7 @@ rightToday("I3", "import writeback stores the document as it stood when the writ
     const target = createHeldFileHandle({ name: name, text: source(), lastModified: 1000 });
     await importFrom(target);
     assert.equal(homeModule.currentHome().format, kind, "setup: the " + kind + " file is the import home's format");
-    currentDocument().rows[0].imageRef = { sha256: "a".repeat(64), width: 4, height: 4, mime: "image/png" };
+    attachImage("a");
     edit("Captured words.");
     const gates = createGates();
     gates.hold("blob.get");
