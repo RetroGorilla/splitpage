@@ -1,5 +1,7 @@
 # Stage 2: storage and update admission choices
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 ## Decision page
 
 The present costs come from two different choices: storing a rich birth record for every insertion, and copying the entire shared state before accepting every remote update. A first character adds **320 bytes**, of which **310 bytes are the birth record**. After the edit workload, one new local key stores **5,223 to 5,224 bytes** because its birth names 100 observed mark additions. The stored cost of a key grows with the number of mark additions recorded in its cell, so it is not a fixed per-character rate. The two anchor fields take 145 bytes. Deleting the first character leaves 328 bytes behind. These are exact small-state differences, rather than averages from the larger workload.

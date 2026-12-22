@@ -1,5 +1,7 @@
 # Shared sessions, drafts and version history
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 Package 13 detaches crash drafts and version history through `CapabilityPort`.
 `SHARED_SESSION_DISABLED` already declares both reasons: "Independent drafts are
 not available in a shared session." and "Earlier versions cannot replace a shared

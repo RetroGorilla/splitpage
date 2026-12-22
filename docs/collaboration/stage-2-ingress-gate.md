@@ -1,5 +1,7 @@
 # Ingress gate
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 Each shared document handle has one gate, `IngressGate` in `src/adapters/collab/state.ts`.
 It makes one promise: a revision is announced with exactly its own change. An observer
 that reads the revision and the document during a notification never sees a later write.

@@ -1,5 +1,7 @@
 # Structure projection rules
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 These rules extend the [text projection](stage-2-merged-projection.md). They read
 plain validated data in core; adapters read native segment heads, embedded
 boundaries, mark records, joins and removal flags. Reading changes no shared

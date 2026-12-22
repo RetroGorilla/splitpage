@@ -1,5 +1,7 @@
 # Shared undo
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 In a shared session each person's undo reverses only their own commands, by
 meaning: it removes what the command added and brings back what it removed,
 wherever that now is. It never restores earlier bytes.

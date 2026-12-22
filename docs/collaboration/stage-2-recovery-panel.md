@@ -1,5 +1,7 @@
 # Stage 2 recovery panel (C9)
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 The test build mounts the recovery panel after Settings, before the shared-session hook mount planned in section 4 of the composition plan. The bridge's `sharedRecoverySession()` returns only the running shared owner's `recovery` and `subscribe` ports, or null. It creates no owner and answers null before startup and after shutdown. This is the only addition to `session-owner.ts`.
 
 The feature receives named ports from its wiring. It imports no bridge, adapter or other feature. The switch binding starts its mode listeners and action registration only for the shared lifetime, and releases them on leave or a rolled-back enter. Standalone has no recovery listener or action. Only an open panel subscribes to the shared owner: Close releases that subscription, as do leave and disposal. Standalone input installs no handler and does no new read, allocation or callback. Existing comments/history panel classes provide the presentation; no styles are added.

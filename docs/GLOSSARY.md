@@ -1,6 +1,6 @@
 # Glossary
 
-These are the agreed terms and numbering rules for the terminology change. They describe the intended experience; existing screens may use older wording until the change is complete.
+These are the app's terms and numbering rules. Saved files keep [older names](DOCUMENT-MODEL.md#saved-terminology-names) for some of them.
 
 - **Video:** the whole script.
 - **Scene:** a section of a video, containing beats.

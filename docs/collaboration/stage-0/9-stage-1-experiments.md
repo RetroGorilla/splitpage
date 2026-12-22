@@ -1,5 +1,7 @@
 # Stage 0 closing: the Stage 1 experiment table
 
+> **Historical record (Stage 0, November 2026).** This describes the app at the commit it names, before shared editing was built. Code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](../native-adapter-design.md).
+
 For every Stage 1 trace: where its inputs and expected result are written, which commands in the real editor reach it, which hypotheses and library facts it tests, and what else in the audit bears on it. It is an index. It copies no inputs and no expected results, so there is one place to correct each of them.
 
 Baseline commit: `7fb11553`. Built from the "Serves" cells of artifacts 1 to 6 and 8 (782 tagged rows).

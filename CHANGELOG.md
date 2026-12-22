@@ -878,7 +878,7 @@ is no 0.4.2.
   `~~strike~~` convert as you type. Joining two beats that both have visuals
   now keeps both. The old writer and its Visuals, Numbers and Compact button are
   gone. Older scripts get their paragraphs once, by sentence, the first time
-  they open in the writer. See [The writer](docs/help.md#the-writer).
+  they open in the writer. See [Flowing writer](docs/help.md#flowing-writer).
 - The teleprompter also starts a paragraph at each paragraph break from the
   writer.
 - New words throughout the app. A section is now a **scene**, and a scene is now

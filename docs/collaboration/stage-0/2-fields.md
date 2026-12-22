@@ -1,5 +1,7 @@
 # Stage 0 field inventory
 
+> **Historical record (Stage 0, November 2026).** This describes the app at the commit it names, before shared editing was built. Code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](../native-adapter-design.md).
+
 Every persisted thing in a Splitpage document, with its normalization, writers, export use, today's merge rule and a provisional shared policy (plan section 12, item 2).
 
 Audited against `0ca1929177ffc84bced412ad2be3aa99690761d0`.

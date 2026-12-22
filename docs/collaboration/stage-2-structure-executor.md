@@ -1,5 +1,7 @@
 # Structural operation execution
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 `registerSharedSplitHandlers(handle, { cells })` registers split, split-before and
 segment creation through the operation entry. `cells` is the app's cell decoder,
 called during preparation only. No application caller registers these handlers.

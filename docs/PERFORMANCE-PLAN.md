@@ -6,7 +6,7 @@ Work started from main at `46da415e`. Start with beat insertion. Keep the curren
 
 The combined local build `bd7aceb6b` includes phases 0 through 4, phase 5 tests and phase 6 research. It keeps the original undo behavior and full rendering. See the [five-pair comparison](architecture/performance-record.md#beat-numbering-and-section-totals-2026-12-19) and the [integrated timeline check](architecture/split-rendering-research.md#integrated-timeline-check).
 
-The verification fixes passed all 1,121 files on `0db843852`. The combined local build `9b364ef27` includes those fixes, the incremental timeline and the top-bar height change. See the [combined benchmark](architecture/performance-record.md#timeline-and-top-bar-together). Full verification passed all 1,122 files on `561b7adda`. Seventeen of 18 focused browser suites passed together, including 67, 78, 104 and 601. Suite 288 then passed 128 of 128 checks separately with the chosen solo rule. Undo and Redo preserve the last edit?s author and time in the editor and saved file.
+The verification fixes passed all 1,121 files on `0db843852`. The combined local build `9b364ef27` includes those fixes, the incremental timeline and the top-bar height change. See the [combined benchmark](architecture/performance-record.md#timeline-and-top-bar-together). Full verification passed all 1,122 files on `561b7adda`. Seventeen of 18 focused browser suites passed together, including 67, 78, 104 and 601. Suite 288 then passed 128 of 128 checks separately with the chosen solo rule. Undo and Redo preserve the last edit's author and time in the editor and saved file.
 
 ## What we know
 

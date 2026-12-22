@@ -1,5 +1,7 @@
 # Shared sessions and local file saving
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 Package 13 detaches save destinations and file autosave through `CapabilityPort`.
 `SHARED_SESSION_DISABLED` declares their refusal reasons. The running app still
 creates standalone sessions; this package does not activate the shared owner.

@@ -1,5 +1,7 @@
 # Stage 0 artifact 8: schema hypotheses, expected traces and supported-API questions
 
+> **Historical record (Stage 0, November 2026).** This describes the app at the commit it names, before shared editing was built. Code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](../native-adapter-design.md).
+
 The two schema candidates as buildable layouts, the three buffer mechanisms, every Stage 1 trace with its expected result written by hand, the predicted failures, the checker's deliberate defects, and the Yjs and Hocuspocus behaviours the prototype relies on, checked in package source. It selects nothing; selection is a Stage 1 output.
 
 The required outcomes (expected script, carets, recovery, undo outcome, receipts and status) are binding oracles: Stage 1 may change a layout or mechanism, never an oracle. The `Y`, `H` and `P` rows and every cell that says what a library does are predictions Stage 1 tests; each is marked `read` (from package source) or `run` (observed in a throwaway Node script against the packed packages, 2026-11-09). A row marked "oracle fixed, mechanism open" keeps its expected result while the layout that delivers it is a hypothesis below.

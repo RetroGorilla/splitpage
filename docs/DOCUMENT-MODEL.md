@@ -1,6 +1,6 @@
 # Structured document model — design (issue #85)
 
-Issue #85 is complete and closed. This file keeps the design and measurements at their named commits; its build order and old test gaps are historical. Splitpage 0.4.1 is released. Current work is in [ROADMAP.md](ROADMAP.md) and GitHub issues, not this build order.
+Issue #85 is complete and closed. This file keeps the design and measurements at their named commits; its build order and old test gaps are historical. Numbered file names such as `05-render.js` are the names at that time; [section 9](#9-what-changes-where) gives the current folders. Current work is in [ROADMAP.md](ROADMAP.md) and GitHub issues, not this build order.
 
 ## Saved terminology names
 
@@ -143,7 +143,7 @@ What that costs, with the numbers from when this design began:
 - New inline formatting. Cells remain flat runs with line breaks. Writer
   headings are scenes, and paragraphs derive from beat boundaries and flags;
   neither requires a nested cell format. Lists, fonts and colours remain out of scope.
-- Real-time co-editing inside this model. Collaboration is planned separately
+- Real-time co-editing inside this model. Collaboration is a separate layer
   on Yjs, with a read-only projection onto this model:
   [COLLABORATION-PLAN.md](COLLABORATION-PLAN.md). Standalone editing stays
   save, pull and three-way merge.
@@ -736,7 +736,7 @@ changes are combined"). What building it settled:
 | `14-export.js`, `15-docx.js`, `16-csv.js`, `17-pdf.js`, `20d-formats.js` | `src/adapters/formats/` | read runs via `toPlainText` / `toMarkdown` / `toDocxRuns` (the `.md` project's table stays `htmlToMarkdown`, step 3) |
 | `20-teleprompter.js` | `src/features/prompter/` | word spans from runs |
 | editor wiring | `src/bootstrap/wiring/editor.ts`, `src/features/editing/` | `beforeinput` / keydown routing (§5); paste via `fromHtml` |
-| `server/server.js` (now only a static file server), `shared/blob-policy.ts` | `shared/blob-policy.ts` | unchanged (D2: HTML stays the stored format) |
+| `server/server.ts` (now only a static file server), `shared/blob-policy.ts` | `shared/blob-policy.ts` | unchanged (D2: HTML stays the stored format) |
 
 `execCommand` goes from 17 editing calls to none.
 

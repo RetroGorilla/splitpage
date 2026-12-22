@@ -439,8 +439,9 @@ and app tests passed 11/11. Fourteen browser suites passed 957/957 checks on
 the test build with at most three lanes: 03, 12, 34, 41, 60, 65, 96, 98, 145,
 259, 284, 384 and fixtures 382/383. The last 384 run includes a real headless
 popup and passed 36/36; 382/383 passed 23/23 and 60/60. Free RAM exceeded
-10 GB before final browser runs. Native dialog and saved-PDF checks remain
-for Adam; no desktop PDF branch changed, so no Electron smoke was required.
+10 GB before final browser runs. Native dialog and saved-PDF checks were
+left for Adam, who did them on 2026-10-31. No desktop PDF branch changed, so no
+Electron smoke was required.
 
 Review round 1 repeated the full gate with all 571 files passing. The focused
 adapter/workflow/app tests passed 12/12, including a print call returning after
@@ -449,8 +450,8 @@ checks on a fresh test build with three lanes and 12.7 GB free RAM beforehand.
 The counts at that checkpoint across the fourteen suites total 962/962.
 Browser PDF scope is recorded in INV-60/61 as awaiting Adam's decision.
 Desktop PDF pins dates for same-day bytes; its footer artifact exception was
-accepted by Adam on 2026-10-31 (INV-61). The P4 record did not confirm the
-manual real-dialog/PDF checks. This file has no later confirmation of them.
+accepted by Adam on 2026-10-31 (INV-61). Adam's manual dialog and
+saved-PDF checks on 2026-10-31 came after this record.
 
 The six tests in `tests/adapters/formats/script-print.test.mjs` cover rich text,
 tags/keys/directions/cues, facts, comments/replies, raster/gallery/legacy images,
@@ -489,7 +490,7 @@ Generated `_script-print-*.html` files beside the fixture generator are covered
 by the existing root `_*.html` ignore rule. Remove these temporary test artifacts
 after the run; never commit them.
 They are not built into the release app. No desktop smoke or editing/undo
-performance run is needed for this unwired adapter.
+performance run was needed at this step, before the adapter was wired in.
 
 P2 adds seven content tests in `tests/adapters/formats/list-print.test.mjs`,
 covering both packing categories, all twelve shot filter/group combinations,

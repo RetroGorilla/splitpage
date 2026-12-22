@@ -1,5 +1,7 @@
 # Stage 0 audit 7: performance baseline, tolerance and provisional limits
 
+> **Historical record (Stage 0, November 2026).** This describes the app at the commit it names, before shared editing was built. Code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](../native-adapter-design.md).
+
 The standalone performance baseline that shared-mode results are judged against, with the tolerated regression, the noise treatment and the provisional limits fixed before any prototype number exists (plan [section 12](../../COLLABORATION-PLAN.md), item 7).
 
 Audited against `main` at `0ca1929177ffc84bced412ad2be3aa99690761d0`. The recorder additions are in the same PR (`tools/perf-record.mjs`). The five full runs used branch commit `0ed0c19d772a36d3e30d6fb718b3cb4885015248`; the one re-measured row (section 4, heap) used the recorder as it stands in this PR, which differs from `0ed0c19d` only in reading free memory first and averaging an even sample count. `src/`, `build.mjs` and the driver are unchanged on `main` since the audited commit, so the build measured is the build on `main` today.

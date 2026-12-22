@@ -1,5 +1,7 @@
 # Shared editing rules against native Yjs
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 This is a rule inventory, not approval to replace the adapter. It covers text, marks, structure, records, undo and recovery on fetched `origin/main` at `39cecc099faf3dfd9c0fcbb33f7b60db3d98f938`. It excludes transport, invitations, persistence, images, file saving, presentation controls and release gates. A refusal that limits editing is included; focus, toast wording and panel layout are not. B-roll text and sound cues are included where they affect text or records.
 
 | Decision source | A | B | C | D | Total |

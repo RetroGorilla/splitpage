@@ -6,6 +6,10 @@ a button (the header's, the Writer's, the Settings dialog's, the setup
 wizard's, the New Tab page's), and the desktop app's
 native menu.
 
+Numbered file names such as `18d-command-menu.js` are from before the code moved
+to `src/features/`. They say where an action's code used to be, not where it is.
+`node tools/code-map.mjs` lists the current files and actions.
+
 ## The registry
 
 `src/application/actions.ts` holds the registry. A definition has a stable
