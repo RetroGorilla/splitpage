@@ -174,11 +174,13 @@ const APP_LIFETIME_LISTENERS = [
   "window:beforeunload",
   "window:blur",
   "window:click",
+  "window:compositionend",
   "window:compositionstart",
   "window:cut",
   "window:dragover",
   "window:dragstart",
   "window:drop",
+  "window:focusout",
   "window:input",
   "window:keydown",
   "window:mousedown",
@@ -191,6 +193,7 @@ const APP_LIFETIME_LISTENERS = [
   "window:resize",
   "window:scroll",
   "window:storage",
+  "window:submit",
   "window:touchmove",
   "window:wheel"
 ];

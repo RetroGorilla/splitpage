@@ -739,7 +739,7 @@ const isolatedRegistryActions = [
     box.value = "Crane";
     win.document.body.append(box);
     applyGearQuickAdd();
-  }, tags: ["Crane"], people: ["Ada"] },
+  }, tags: ["Hat", "Crane"], people: ["Ada"] },
   { name: "deleting a tag from its card", act: () => {
     const button = win.document.createElement("button");
     armDeleteTag(button, "gear hat");

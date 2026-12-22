@@ -8,6 +8,7 @@ import type { NoticePort } from "../../application/effects/ports.ts";
 import type { DocumentPlace } from "../../application/location/document-place.ts";
 import type { PreferenceChange, Preferences } from "../../application/preferences/preferences.ts";
 import type { DraftsMount } from "../../application/recovery/drafts-ports.ts";
+import type { OpenBoxes } from "../../application/editing/open-boxes.ts";
 import type { AutoSavePolicy } from "../../application/save/autosave.ts";
 import type { SaveChange, SaveState } from "../../application/save/save-state.ts";
 import type { AutoSaveTarget } from "../../application/save/status.ts";
@@ -24,6 +25,7 @@ export interface DocumentIdentitySync {
 
 export interface SaveStatusPorts {
   readonly saves: Pick<SaveState, "busy" | "unsaved">;
+  readonly openBoxes: Pick<OpenBoxes, "open">;
   readonly autoSave: SaveStatusAutoSave;
   readonly place: Pick<DocumentPlace, "home">;
   readonly preferences: Pick<Preferences, "clock" | "nameOf">;

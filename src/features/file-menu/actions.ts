@@ -28,14 +28,18 @@ export function fileMenuActions(current: () => FileMenuControls | null, ports: F
       words: "store keep write disk",
       availability: () => {
         const can = ports.capability.saveDestinations();
-        if (!can.allowed) return { enabled: false, reason: can.reason };
+        if (!can.allowed && !ports.openBoxes.open()) return { enabled: false, reason: can.reason };
         return current() ? firstRefusal(
           availableUnless(ON_THE_SCRIPT, ports.screen()),
           ports.saves.busy() ? { enabled: false, reason: "" } : { enabled: true }) : UNMOUNTED;
       },
       run: () => {
         const can = ports.capability.saveDestinations();
-        if (!can.allowed) { ports.notices.show(can.reason, "warn"); return; }
+        if (!can.allowed) {
+          if (ports.openBoxes.open()) ports.openBoxes.commit();
+          else ports.notices.show(can.reason, "warn");
+          return;
+        }
         const owner = current();
         if (!owner) return;
         closeFileMenu(owner);
@@ -63,7 +67,9 @@ export function fileMenuActions(current: () => FileMenuControls | null, ports: F
           const owner = current();
           if (!owner) return;
           closeFileMenu(owner);
-          return copy();
+          ports.openBoxes.commit();
+          // why: a shared script shows its own writes a microtask later, and the copy holds what it shows
+          return Promise.resolve().then(copy);
         }
         const can = ports.capability.saveDestinations();
         if (!can.allowed) { ports.notices.show(can.reason, "warn"); return; }

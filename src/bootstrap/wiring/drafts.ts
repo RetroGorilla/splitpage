@@ -18,7 +18,7 @@ import { applyMerge } from "./document-merge.ts";
 import { resetProductionPanelState } from "./production-editing-owners.ts";
 import { applyStashedWork, captureRestore, desktopDrafts, draftResume, stillRestoring } from "./recovery-owners.ts";
 import type { LegacyDraftPorts } from "./recovery-owners.ts";
-import { saveChanges, unsavedChanges } from "./save-owners.ts";
+import { saveChanges, unsavedEdits } from "./save-owners.ts";
 import { mergeBase, noteAbsorbedDirty } from "./session-owner.ts";
 import { documentOpenings, openDocument } from "./transition-owners.ts";
 import { documentReader as portDocument } from "./ports/document.ts";
@@ -45,7 +45,7 @@ function draftsPorts(): DraftsPorts {
     session: { mergeBase: () => mergeBase(), noteAbsorbedDirty: (reason) => { noteAbsorbedDirty(reason as Parameters<typeof noteAbsorbedDirty>[0]); } },
     place: portPlace,
     markWrittenOut: (on) => { documentLocation().markWrittenOut(on); },
-    saves: { unsaved: () => unsavedChanges(), editSeq: () => saveChanges() },
+    saves: { unsaved: () => unsavedEdits(), editSeq: () => saveChanges() },
     notices: portNotices,
     entry: { migrate: (raw) => migrateRows(raw), cell: cellOf },
     identity: { copyHistory: (fromId, toId) => { documentIdentity.copyDocHistorySafe(fromId, toId); }, sync: () => { documentIdentity.syncDocIdentity(); } },

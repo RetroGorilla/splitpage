@@ -3,13 +3,18 @@
 What changed for a person using Splitpage, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are in `VERSION`.
 
-## Unreleased
+## 0.9.1 — 2026-12-22
+
+Save now includes what you are still typing in a note or a name, and unsaved text
+is much harder to lose when you open, reopen, merge or share scripts. In a shared
+script you can copy a link to one beat.
 
 ### Added
 - In a shared script, **Copy link to beat** copies a link that opens the
   script at that beat. It is in a row's **⋯** menu in the table and in the
   Writer beat menu. The link carries no invite: members jump to the beat, and
-  anyone else is asked for the usual invite link.
+  anyone else is asked for the usual invite link. The relay needs 0.9.1 before
+  these links work in a browser.
 
 ### Fixed
 - Typing inside a link keeps the link in one piece again instead of splitting
@@ -25,26 +30,63 @@ What changed for a person using Splitpage, newest first. The format follows
   later dropped above the next scene.
 
 **Saving and opening files**
+- Save now includes what you are still typing in a note, a scene or shot name, a
+  new crew member, a packaging title and similar boxes. Until it is saved the
+  header says "Unsaved changes" and closing asks first. Before, those words could
+  be lost without a warning.
 - When a first Save is refused because its file was opened or changed in the
   meantime, your unsaved text is kept as its own script. Splitpage keeps
   offering **Open as a new script** until you open or discard it.
 - A first Save that finishes after you moved on to another script no longer
   writes over a file whose content changed in the meantime, even when its time
   and size stayed the same.
+- A script you never saved to a file stays within reach however many scripts you
+  open after it. Splitpage offers its text again with **Open as a new script**,
+  also when you join a shared script, or when a first Save fails after you
+  opened something else.
+- A long list of notices scrolls instead of running off the top of the window,
+  and long file names wrap.
 - Reopening a file while it is still being saved waits for the save and opens
   the saved text, instead of showing the older version.
-- Desktop: two tabs or windows can no longer pick the same file for a save that
-  has not finished. The second is told the file is being saved from another tab.
-- Desktop: opening a missing or unsupported file from another window or the
-  command line while Splitpage is running now says so. A file opened during
-  startup no longer leaves an extra blank tab, and Save recognises the same file
-  when it is reached through a link or junction.
+- The "changed on disk" message closes when you open another script, or the same
+  file again, instead of staying over it. If your last changes were not saved to
+  that file, Splitpage says so.
+- Desktop: quitting right after Save waits for the file to be written, instead
+  of losing that save.
+- Desktop: the same script can no longer end up in two tabs when it is opened
+  through a folder link, while another tab is still saving it, or (on macOS)
+  under a name that differs only in letter case. Two tabs can no longer pick the
+  same file for a save that has not finished either.
+- Desktop: opening a file that is missing or that Splitpage can't read now says
+  which file and why, from another window, the command line or at startup. A file
+  opened during startup no longer leaves an extra blank tab.
+
+**Merging and Production items**
 - The merge review reads the file on disk again when it opens and counts a
   change only you made as a difference. For each tag, crew member, B-roll shot
   and comment it says whether the merge takes the file's version, keeps yours or
   combines them.
+- Merging no longer drops your notes, owner or status when both copies added the
+  same tag, and renaming an item onto another keeps its file path. Values that
+  lose stay on the item as an **Unmerged edit**.
+- An unmerged edit you already settled no longer comes back after the next
+  merge, and removing a person from the crew no longer leaves their internal id
+  in one.
 
 **Writing**
+- Typing a note in Gear or Production, or a reply to a comment, no longer loses
+  the cursor when the panel updates.
+- **Update list** in Gear changes only the lines you changed. An item renamed or
+  added while the list was open is no longer deleted.
+- In a shared script, a co-writer's typing no longer moves your cursor in the
+  Writer's Visual box or in **What to film**, or closes the **+ Person** box.
+- In a shared script, a note, name or title box you have clicked into but not
+  typed in shows a co-writer's change at once. It used to write the old text back
+  over it.
+- Pasting an older beat that holds a tag inside another tag gives both the names
+  of their Production items. An item's notes stay open when you rename it with
+  **Edit tag**. Pasting into a very long beat, or renaming a tag in one, no
+  longer fails.
 - After joining two beats, a tag inside a tag that runs across the join can be
   changed again.
 - Backspace at the start of a Visual cell, or Delete at its end, no longer shows
@@ -64,16 +106,37 @@ What changed for a person using Splitpage, newest first. The format follows
   word being read.
 
 **Import and export**
-- A picture that can't be loaded no longer stops a PDF export. It prints as a
-  "Picture unavailable" box, and Splitpage says how many were affected.
+- A picture that can't be loaded no longer stops a PDF export, and one with
+  damaged data no longer prints blank. Either prints as a "Picture unavailable"
+  box, and Splitpage says how many were affected.
 - Warnings about pictures left out of an export appear after the file is saved,
   not behind the save dialog, and no longer appear when you cancel.
+- A Word export you edited and saved in Word opens as your beats again, without
+  an extra first beat, stage directions turned into spoken text or comment
+  numbers in the words.
+- Opening a Word file keeps text in form fields and boxed notes, one-column
+  tables, tables with a picture column, every picture in a paragraph,
+  non-breaking hyphens and the part of a link after `#`.
 - A sound cue in an older Word file is read as a cue when formatting splits its
   `SFX:` label.
 - Two-column Markdown no longer reads typed text that looks like a picture as a
   picture.
+- A CSV file with a "Voiceover", "B-roll" or "Screen" column goes into the right
+  columns, and its sound cues come in as cues. A Splitpage CSV saved again in
+  Excel no longer gets apostrophes in front of lines that start with `-`, `@`,
+  `+` or `=`.
+- CSV and text files saved by Excel or an older Windows program keep their curly
+  quotes, dashes and accents.
+- Pasting from a spreadsheet keeps a cell with line breaks in one beat. Scripts
+  that put `AUDIO:` before `VISUAL:` are paired correctly, and pasting a saved
+  Splitpage `.md` no longer adds extra beats.
+- A file whose title holds words in angle brackets keeps them.
+- The packing list's "Back" heading fits on one line, and the export preview
+  heads its first column "Beat".
 
 ### For relay operators
+- A relay on 0.9.0 keeps working with this version. Update it when you want links
+  to a beat to work in a browser. Storage stays at version 18.
 - Removing someone's access right after they finished downloading a picture or
   version no longer breaks the next request on that connection.
 

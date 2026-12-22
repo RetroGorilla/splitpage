@@ -1,5 +1,5 @@
 type ParsedImportTextRow = ReturnType<typeof parseAlternatingLines>[number];
-import { MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isStackedSectionHeading, markdownExportScript, parseMarkdownTable } from "./markdown-table.ts";
+import { MD_DATA_NOTE, MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isStackedSectionHeading, markdownExportScript, parseMarkdownTable } from "./markdown-table.ts";
 import { MD_BEAT_MEDIA_RE, signedAsStackedCommonMark, signedAsTableCommonMark } from "./stacked-markdown.ts";
 
 function splitImportText(text: string, mode: string) {
@@ -31,8 +31,8 @@ export function detectTwoColumnFormat(text: string) {
   const ownTable = nonBlank.some(line => /^\|\s*#\s*\|\s*(?:Start\s*\|\s*Status\s*\|\s*)?Visual\s*\|\s*Audio\s*\|/i.test(line));
   if (ownTable || pipeLines.length >= 2 && pipeLines.length / nonBlank.length > 0.6) return "table";
 
-  const tabLines = nonBlank.filter(function (l) { return l.indexOf("\t") !== -1; });
-  if (tabLines.length / nonBlank.length > 0.6) return "tab";
+  const rows = tabRows(norm);
+  if (rows.filter(row => row.length > 1).length / rows.length > 0.6) return "tab";
 
   const hasVisualLabel = nonBlank.some(function (l) { return VISUAL_LABEL_RE.test(l); });
   const hasAudioLabel = nonBlank.some(function (l) { return AUDIO_LABEL_RE.test(l); });
@@ -99,13 +99,33 @@ function parseStackedMarkdownExport(text: string, commonMark: boolean) {
   });
 }
 
+// why: a spreadsheet quotes a copied cell that holds a line break; quote marks round one line may be the writer's own.
+function quotedCellEnd(text: string, from: number): number {
+  let end = text.indexOf('"', from + 1);
+  while (end !== -1 && text[end + 1] === '"') end = text.indexOf('"', end + 2);
+  const cell = end === -1 ? "" : text.slice(from, end);
+  return cell.includes("\n") && !cell.includes("\t") && /^[\t\n]?$/.test(text.charAt(end + 1)) ? end : -1;
+}
+
+function tabRows(text: string): string[][] {
+  const src = text.replace(/\r\n/g, "\n"), rows: string[][] = [], cellEnd = /[\t\n]|$/g;
+  let row: string[] = [];
+  for (let at = 0; at <= src.length;) {
+    const quoted = src[at] === '"' ? quotedCellEnd(src, at) : -1;
+    cellEnd.lastIndex = quoted === -1 ? at : quoted + 1;
+    const end = (cellEnd.exec(src) as RegExpExecArray).index;
+    row.push(quoted === -1 ? src.slice(at, end) : src.slice(at + 1, quoted).replace(/""/g, '"'));
+    if (src[end] !== "\t") {
+      if (row.some(cell => cell.trim())) rows.push(row);
+      row = [];
+    }
+    at = end + 1;
+  }
+  return rows;
+}
+
 function parseTabDelimited(text: string) {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const rows: string[][] = [];
-  lines.forEach(function (line) {
-    if (line.trim() === "") return;
-    rows.push(line.split("\t"));
-  });
+  const rows = tabRows(text);
   if (!rows.length) return [];
   let visualIdx = 0, audioIdx = 1, startIdx = 0;
   const header = (rows[0] as string[]).map(function (c) { return c.toLowerCase(); });
@@ -131,19 +151,21 @@ function parseLabeledLines(text: string) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const rows: ParsedImportTextRow[] = [];
   let current: ParsedImportTextRow | null = null, currentField: "visualText" | "audioText" | null = null;
+  const order = lines.map(line => VISUAL_LABEL_RE.test(line) ? "v" : AUDIO_LABEL_RE.test(line) ? "a" : line.trim() ? "." : " ").join("").trim();
+  const count = (mark: RegExp) => order.split(mark).length - 1;
+  // why: an audio line before VISUAL-first pairs is a cold open; blank lines mostly above VISUAL show such pairs.
+  const visualBlocks = count(/ v/) * (count(/a/) - 1) > count(/ a/) * count(/v/);
+  const first = /^(?:av){2,}$/.test(order.replace(/[ .]/g, "")) && !visualBlocks ? "audioText" : "visualText";
   lines.forEach(function (line) {
     const vMatch = line.match(VISUAL_LABEL_RE);
-    const aMatch = !vMatch && line.match(AUDIO_LABEL_RE);
-    if (vMatch) {
-      if (current && (current.visualText || current.audioText)) rows.push(current);
-      current = { visualText: vMatch[2] || "", audioText: "" };
-      currentField = "visualText";
-      return;
-    }
-    if (aMatch) {
-      if (!current) current = { visualText: "", audioText: "" };
-      current.audioText = (current.audioText ? current.audioText + " " : "") + (aMatch[2] || "");
-      currentField = "audioText";
+    const match = vMatch || line.match(AUDIO_LABEL_RE);
+    if (match) {
+      currentField = vMatch ? "visualText" : "audioText";
+      if (!current || currentField === first) {
+        if (current && (current.visualText || current.audioText)) rows.push(current);
+        current = { visualText: "", audioText: "" };
+      }
+      current[currentField] = (current[currentField] ? current[currentField] + " " : "") + (match[2] || "");
       return;
     }
     if (line.trim() === "" || !current || !currentField) return;
@@ -176,7 +198,13 @@ function parseTwoColumnText(text: string) {
   return parseAlternatingLines(text);
 }
 
+function withoutDataBlock(text: string): string {
+  const at = ("\n" + text).indexOf("\n" + MD_DATA_NOTE);
+  return at === -1 ? text : text.slice(0, at);
+}
+
 export function parseImportRows(text: string, mode: string) {
+  text = withoutDataBlock(text);
   if (mode === "twocolumn") return parseTwoColumnText(text);
   return splitImportText(text, mode).map(function (c) { return { visualText: "", audioText: c }; });
 }

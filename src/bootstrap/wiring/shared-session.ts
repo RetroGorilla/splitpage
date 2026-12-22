@@ -39,6 +39,7 @@ export interface SharedSwitchPorts {
   readonly settle: () => void;
   readonly prepare?: () => Promise<string | null>;
   readonly ownsEntry?: () => boolean;
+  readonly keepOutgoing?: (outgoing: ValidatedDocument) => void;
   readonly detach: () => void;
   readonly reattach?: () => void;
   readonly left?: (landed: boolean) => void;
@@ -262,6 +263,8 @@ async function enterAvailableSession(ports: SharedSwitchPorts, releaseEntries: (
     releaseCommands();
     return failed(ports, faults, SHARED_ENTER_FAILED);
   }
+  // why: Version history is refused once the shared session runs, so the outgoing text is stored before the swap
+  faults.attempt(() => { ports.keepOutgoing?.(current); });
   return enter(ports, faults, { kept, hydration, releaseCommands, releaseEntries }, open);
 }
 

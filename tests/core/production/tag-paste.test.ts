@@ -77,9 +77,47 @@ test("a ruled mention inside a Music/SFX mention is rewritten and keeps the oute
   assert.deepEqual(out, normalizeCell([nested("t:sound:rain on cup", "t:prop:blue mug", "blue mug")]));
 });
 
-test("a ruled mention holding another ruled mention pastes as it came, both of them", { timeout: 5000 }, () => {
-  const cell = normalizeCell([nested("t:location:maya's kitchen", "t:cast:maya", "Maya"), tag("location", "maya's kitchen", "'s place")]);
-  assert.equal(pastedTagWords(cell, MUG), cell);
+const KITCHEN: RegistryList = [
+  { id: "t_kitchen", cat: "location", name: "Maya's kitchen", owner: "", notes: "", status: "needed" },
+  { id: "t_maya", cat: "cast", name: "Maya", owner: "", notes: "", status: "needed" }
+];
+const MAYA = "t:cast:Maya", ROOM = "t:location:Maya's kitchen";
+
+test("a ruled mention holding another ruled mention is written as its name, with the inner label on its words in that name", { timeout: 5000 }, () => {
+  const named = normalizeCell([T("At "), nested(ROOM, MAYA, "Maya"), tag("location", "Maya's kitchen", "'s kitchen"), T(".")]);
+  for (const [inner, rest] of [["Maya", "'s place"], ["she", "'s kitchen"], ["she", "'s place"]] as const) {
+    const cell = [T("At "), nested(ROOM, MAYA, inner), tag("location", "Maya's kitchen", rest), T(".")];
+    for (const registry of [KITCHEN, []]) assert.deepEqual(pasted(cell, registry), named, JSON.stringify([inner, rest, registry.length]));
+  }
+  const spelled = pasted([nested("t:location:maya's kitchen", "t:cast:maya", "she"), tag("location", "maya's kitchen", "'s place")], KITCHEN);
+  assert.deepEqual(spelled, normalizeCell([nested(ROOM, MAYA, "Maya"), tag("location", "Maya's kitchen", "'s kitchen")]));
+  assert.equal(pastedTagWords(named, KITCHEN), named);
+});
+
+test("three ruled labels inside each other each read their own name", { timeout: 5000 }, () => {
+  const run = (text: string, ...stack: string[]): Run => T(text, { tag: stack[0] as string, innerTags: stack.slice(1) });
+  const set = "t:prop:Maya's kitchen set";
+  const out = pasted([run("she", set, ROOM, MAYA), run("'s place", set, ROOM), tag("prop", "Maya's kitchen set", " stuff")], KITCHEN);
+  assert.deepEqual(out, normalizeCell([run("Maya", set, ROOM, MAYA), run("'s kitchen", set, ROOM), tag("prop", "Maya's kitchen set", " set")]));
+});
+
+test("a ruled mention whose name has no place for the ruled label inside it pastes as it came, both of them", { timeout: 5000 }, () => {
+  for (const [name, inner, rest] of [["the kitchen", "Maya", "'s place"], ["her kitchen", "her", " kitchen"]] as const) {
+    const cell = normalizeCell([nested("t:location:" + name, MAYA, inner), tag("location", name, rest)]);
+    assert.equal(pastedTagWords(cell, KITCHEN), cell, name);
+  }
+});
+
+test("a ruled mention that loses its tag leaves the ruled mention inside it written as its name", { timeout: 5000 }, () => {
+  const long = " walks past the battered old enamel mug on the windowsill of the kitchen every winter";
+  const removed: PastedTagRemoval[] = [];
+  const out = pastedTagWords(normalizeCell([nested(ROOM, MAYA, "she"), tag("location", "Maya's kitchen", long)]), KITCHEN, removed);
+  assert.deepEqual(out, normalizeCell([tag("cast", "Maya"), T(long)]));
+  assert.deepEqual(removed, [{ cat: "location", name: "Maya's kitchen", why: "long" }]);
+  const split: PastedTagRemoval[] = [];
+  const parts = pastedTagWords(normalizeCell([nested(ROOM, MAYA, "Ma"), B("bs1"), nested(ROOM, MAYA, "y"), tag("location", "Maya's kitchen", "'s place")]), KITCHEN, split);
+  assert.deepEqual(parts, normalizeCell([T("Ma"), B("bs1"), T("y's place")]));
+  assert.deepEqual(new Set(split.map(item => item.cat + " " + item.why)), new Set(["cast split", "location split"]));
 });
 
 test("a free label inside a ruled mention moves onto its words in the name, or the mention pastes as it came", { timeout: 5000 }, () => {
@@ -110,6 +148,17 @@ test("a paste that keeps every tag reports nothing", { timeout: 5000 }, () => {
   pastedTagWords(normalizeCell([T("Pick up the "), tag("prop", "blue mug", "cup"), T(" and "), tag("sound", "rain", "drizzle")]), MUG, removed);
   assert.deepEqual(removed, []);
   assert.equal(pastedTagRemovalNotice(removed), null);
+});
+
+test("a 200,000 character cell pastes whole, with no tag, a tag before or after the text, or a tag over all of it", { timeout: 5000 }, () => {
+  const long = "word ".repeat(40000);
+  const plain = normalizeCell([T(long)]);
+  assert.equal(pastedTagWords(plain, MUG), plain);
+  const named = normalizeCell([tag("prop", "blue mug"), T(" " + long)]);
+  assert.equal(pastedTagWords(named, MUG), named);
+  assert.deepEqual(pasted([tag("prop", "blue mug", "cup"), T(" " + long)]), named);
+  assert.deepEqual(pasted([T(long), tag("prop", "blue mug", "cup")]), normalizeCell([T(long), tag("prop", "blue mug")]));
+  assert.deepEqual(pasted([tag("prop", "blue mug", long)]), plain);
 });
 
 test("a paste with no ruled mention, or none that differs, is returned as it came", { timeout: 5000 }, () => {

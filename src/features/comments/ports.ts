@@ -2,7 +2,7 @@ import type { PictureStore } from "../../application/media/picture-store.ts";
 import type { CommentSorting } from "../../application/comment-sort.ts";
 import type { PersonColorLookup } from "../../core/document/person-colors.ts";
 import type { DeleteConfirm } from "../../application/editing/delete-confirm.ts";
-import type { EditorSelectionPort } from "../../application/editing/selection.ts";
+import type { EditorSelection } from "../../application/editing/selection.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { Preferences } from "../../application/preferences/preferences.ts";
 import type { PreferenceChanges } from "../../application/preferences/preferences.ts";
@@ -29,7 +29,7 @@ export interface CommentStatePorts {
   readonly ids: Pick<IdSource, "id">;
   readonly clock: Clock;
   readonly saves: Pick<SaveState, "dueNow">;
-  readonly selection: EditorSelectionPort;
+  readonly selection: Pick<EditorSelection<Element, Range, Element>, "dropLink" | "heldLink" | "holdLink">;
   readonly deletion: Pick<DeleteConfirm, "armedId" | "arm" | "disarm">;
   readonly ownership: Operations;
   readonly history: HistoryPort;

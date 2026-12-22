@@ -40,6 +40,11 @@ type Folded = { readonly text: string; readonly starts: readonly number[]; reado
 
 type Span = { readonly from: number; readonly to: number };
 
+// why: push(...chars) throws from about 125,000 characters, and then nothing of a long cell is pasted or renamed
+function addChars(out: Char[], chars: readonly Char[]): void {
+  for (const c of chars) out.push(c);
+}
+
 function stackOf(c: Char | undefined): readonly string[] {
   return !c || c.atom ? [] : tagStack(c.marks);
 }
@@ -55,15 +60,15 @@ function samePrefix(a: readonly string[], b: readonly string[], length: number):
   return true;
 }
 
-function mentionsOf(chars: readonly Char[], isOld: (id: string) => boolean): Mention[] {
+function mentionsOf(chars: readonly Char[], isOld: (id: string) => boolean, within: Mention = { from: 0, to: chars.length, depth: 0 }): Mention[] {
   const out: Mention[] = [];
-  let pos = 0;
-  while (pos < chars.length) {
+  let pos = within.from;
+  while (pos < within.to) {
     const stack = stackOf(chars[pos]);
-    const depth = stack.findIndex(isOld);
+    const depth = stack.findIndex(function (id, i) { return i >= within.depth && isOld(id); });
     if (depth === -1) { pos++; continue; }
     let end = pos + 1;
-    while (end < chars.length && samePrefix(stackOf(chars[end]), stack, depth + 1)) end++;
+    while (end < within.to && samePrefix(stackOf(chars[end]), stack, depth + 1)) end++;
     out.push({ from: pos, to: end, depth: depth });
     pos = end;
   }
@@ -231,7 +236,7 @@ export function renameTagWords(cell: readonly Run[], cat: string, oldName: strin
   const folded = caseless(name);
   let updated = 0, done = 0;
   for (const m of mentionsOf(chars, isOld)) {
-    out.push(...chars.slice(done, m.from));
+    addChars(out, chars.slice(done, m.from));
     done = m.to;
     const first = chars[m.from] as TextChar;
     const prefix = tagStack(first.marks).slice(0, m.depth);
@@ -256,7 +261,7 @@ export function renameTagWords(cell: readonly Run[], cat: string, oldName: strin
     out.push(...written);
     updated++;
   }
-  out.push(...chars.slice(done));
+  addChars(out, chars.slice(done));
   const cellOut = implode(out);
   const isItem = (id: string) => sameItem(id, cat, item);
   if (mentionsOf(explode(cellOut), isItem).length < mentionsOf(chars, isNew).length) return { touching: { cat: cat, name: oldName.trim() } };
@@ -494,34 +499,44 @@ export function pastedTagRemovalNotice(removed: readonly PastedTagRemoval[]): st
       first.why === "long" ? "they run past 80 characters." : "a picture or card splits them.");
 }
 
-export function pastedTagWords(cell: readonly Run[], registry: RegistryList, removed?: PastedTagRemoval[]): readonly Run[] {
-  const chars = explode(cell);
-  const out: Char[] = [];
-  let done = 0, changed = false;
-  for (const m of mentionsOf(chars, isRuledLabel)) {
-    const stack = stackOf(chars[m.from]);
-    const own = chars.slice(m.from, m.to);
-    const suffixes = own.map(function (c) { return stackOf(c).slice(m.depth + 1); });
-    out.push(...chars.slice(done, m.from));
-    done = m.to;
-    if (suffixes.some(function (s) { return s.some(isRuledLabel); })) { out.push(...own); continue; }
-    const words = wordsOf(chars, m.from, m.to);
-    const t = tagNameOf(stack[m.depth]) as TagName;
-    const name = (registryEntry(registry, t.cat, t.name)?.name ?? t.name).trim();
-    if (!name || foldedName(words) === foldedName(name)) { out.push(...own); continue; }
-    const long = Array.from(words.trim()).length > NAME_MAX;
-    if (long || splitByCard(chars, m, stack)) {
-      removed?.push({ cat: t.cat, name, why: long ? "long" : "split" });
-      out.push(...unlabelled(own, m.depth));
-      changed = true;
-      continue;
-    }
-    const written = nameOver(chars, m, [...stack.slice(0, m.depth), namedTagId(t.cat, name)], suffixes, name, caseless(name));
-    if (!Array.isArray(written)) { out.push(...own); continue; }
-    out.push(...written);
-    changed = true;
+function pastedMention(
+  chars: readonly Char[], m: Mention, own: readonly Char[], registry: RegistryList, removed: PastedTagRemoval[]
+): readonly Char[] | null {
+  const stack = stackOf(chars[m.from]);
+  const t = tagNameOf(stack[m.depth]) as TagName;
+  const name = (registryEntry(registry, t.cat, t.name)?.name ?? t.name).trim();
+  if (!name || foldedName(wordsOf(own, 0, own.length)) === foldedName(name)) return own;
+  const long = Array.from(wordsOf(chars, m.from, m.to).trim()).length > NAME_MAX;
+  if (long || splitByCard(chars, m, stack)) {
+    removed.push({ cat: t.cat, name, why: long ? "long" : "split" });
+    return unlabelled(own, m.depth);
   }
-  if (!changed) return cell;
-  out.push(...chars.slice(done));
-  return implode(out);
+  const suffixes = own.map(function (c) { return stackOf(c).slice(m.depth + 1); });
+  const written = nameOver(own, { from: 0, to: own.length, depth: m.depth }, [...stack.slice(0, m.depth), namedTagId(t.cat, name)],
+    suffixes, name, caseless(name));
+  return Array.isArray(written) ? written : null;
+}
+
+function pastedRange(
+  chars: readonly Char[], within: Mention, registry: RegistryList, removed: PastedTagRemoval[]
+): Char[] {
+  const out: Char[] = [];
+  let done = within.from;
+  for (const m of mentionsOf(chars, isRuledLabel, within)) {
+    const lost: PastedTagRemoval[] = [];
+    // why: the labels inside are named first, and all of them stay as pasted when the outer name has no place for one
+    const written = pastedMention(chars, m, pastedRange(chars, { ...m, depth: m.depth + 1 }, registry, lost), registry, lost);
+    addChars(out, chars.slice(done, m.from));
+    addChars(out, written ?? chars.slice(m.from, m.to));
+    if (written) removed.push(...lost);
+    done = m.to;
+  }
+  addChars(out, chars.slice(done, within.to));
+  return out;
+}
+
+export function pastedTagWords(cell: readonly Run[], registry: RegistryList, removed: PastedTagRemoval[] = []): readonly Run[] {
+  const chars = explode(cell);
+  const out = pastedRange(chars, { from: 0, to: chars.length, depth: 0 }, registry, removed);
+  return out.length === chars.length && out.every(function (c, i) { return c === chars[i]; }) ? cell : implode(out);
 }

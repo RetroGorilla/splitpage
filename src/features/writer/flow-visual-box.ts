@@ -2,8 +2,8 @@ import { beatPos, caretAt, isCollapsed, withinOneBeat } from "../../core/flow/fl
 import type { FlowDoc, FlowRange, FlowRow } from "../../core/flow/flow.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
 import { formatDuration } from "../../core/production/timing.ts";
-import { posToDom } from "../common/cell-dom.ts";
-import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
+import { mapThroughCell } from "../../core/text/selection.ts";
+import { domKeys, placeSelection, posToDom, readSelection } from "../common/cell-dom.ts";
 import { ensureTrailingCaretSpot } from "../common/dom.ts";
 
 import type { CellRange } from "../../application/editing/cell-editing.ts";
@@ -192,14 +192,18 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
       const row = rowOf(target.head.rowId);
       if (row && ((row.visualText ?? "") !== shownHtml || (restore && !ports.drafting?.(cell)))) {
         shownHtml = row.visualText ?? "";
-        const kept = doc.activeElement === cell ? cellSelection(cell) : null;
+        const kept = doc.activeElement === cell ? readSelection(cell, window.getSelection()) : null;
+        const keys = kept ? domKeys(cell) : [];
         const restore = ports.beforeWrite?.(cell);
         cell.innerHTML = shownHtml;
+        let placed: CellRange | null = null;
         if (kept) {
           ensureTrailingCaretSpot(cell);
-          setCellSelection(cell, kept.from, kept.to);
+          const { anchor, head, affinity } = mapThroughCell(kept, keys, domKeys(cell));
+          placeSelection(cell, window.getSelection(), { anchor, head, affinity });
+          placed = { from: Math.min(anchor, head), to: Math.max(anchor, head) };
         }
-        restore?.(kept);
+        restore?.(placed);
         pictures.innerHTML = ports.thumbnails(row);
       }
     }

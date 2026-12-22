@@ -310,8 +310,7 @@ export function noteDraftComposition(box: Element, on: boolean) {
     commitTyping(box);
     historyNoteSelection(hs, cellSelection(box));
     composing.add(box);
-  } else {
-    composing.delete(box);
+  } else if (composing.delete(box)) {
     const h = histories.get(box);
     if (h && h.pending) schedulePauseCommit(box);
   }

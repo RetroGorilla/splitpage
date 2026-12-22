@@ -17,7 +17,7 @@ import { documentIdentity } from "./ports/document-identity-controls.ts";
 import { awaitHandedDocument, flushSharedDesktopCopy, handDesktopTo, handedDocumentSettled, legacyDesktopDocumentPorts, notifyDesktopDocumentState, startDesktopDocumentState } from "./desktop-owners.ts";
 import { draftsTesting } from "./drafts.ts";
 import { flushDraftNow } from "./recovery-owners.ts";
-import { saveDoc } from "./save-owners.ts";
+import { openBoxes, saveDoc } from "./save-owners.ts";
 import { documentOpenings, openDocument } from "./transition-owners.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { documentReader as portDocument, legacyEdit } from "./ports/document.ts";
@@ -46,7 +46,10 @@ function desktopPorts(): DesktopPorts {
     documents: { open: (opening) => openDocument(opening) },
     saves: { unsaved: portSaves.unsaved, save: () => saveDoc() },
     startup: portStartup,
-    flushDraft: options => flushSharedDesktopCopy(options.fileCopyMode) ?? flushDraftNow(options),
+    flushDraft: options => {
+      openBoxes.commit();
+      return flushSharedDesktopCopy(options.fileCopyMode) ?? flushDraftNow(options);
+    },
     reassignDocId: (toId, message) => documentIdentity.reassignDocId(toId, message),
     documentState: { notify: notifyDesktopDocumentState, settled: handedDocumentSettled, awaitHanded: awaitHandedDocument },
     menuCommands: { run: runMenuCommand }

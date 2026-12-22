@@ -62,8 +62,8 @@ test("C5d refusal cases cover the existing builder decision table exactly", () =
   assert.deepEqual(Object.keys(factories).sort(), refused.map(row => row[0]).sort());
 });
 
-for (const [builder] of refused) {
-  test(`rule 73: ${builder} refuses once, preserves the replica document and records no standalone undo`, () => {
+test("rule 73: each refused builder warns once, preserves the replica document and records no standalone undo", () => {
+  for (const [builder] of refused) {
     const replica = replicaOf({ title: "Title", rows: [{ id: "R1", audioText: "abc" }, { id: "R2", audioText: "def" }],
       sections: [{ id: "H1", name: "First", firstSceneId: "R1" }], comments: [{ id: "C1", rowId: "R1", field: "audioText", body: "Conflict" }] });
     const notices = fakeNotices();
@@ -73,14 +73,14 @@ for (const [builder] of refused) {
       const doc = h.session.read(doc => doc); assert.ok(doc);
       const make = factories[builder]; assert.ok(make);
       const outcome = h.session.run(make(doc));
-      assert.equal(outcome.kind, "rejected");
+      assert.equal(outcome.kind, "rejected", builder);
       assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [["This is not available in a shared session yet.", "warn"]]);
       assert.deepEqual(replica.port.project(), before);
       assert.deepEqual([h.undo, h.published], [[], []]);
       assert.equal(h.session.generation(), 0);
     } finally { h.session.dispose(); }
-  });
-}
+  }
+});
 
 const MOVES: Readonly<Record<string, () => Command>> = {
   moveBeatCommand: () => moveBeatCommand("R1", "R2", true),

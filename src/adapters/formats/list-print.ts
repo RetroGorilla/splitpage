@@ -52,7 +52,7 @@ export function packingPrintSection(input: ListPrintInput, catId: string): Print
 <p>${escapeHtml(input.doc.title || "Untitled Script")} · ${escapeHtml(exportDateText(exportDay(input.doc)))}</p>`;
   const html = items.length ? `${header}<p class="print-meta">${escapeHtml(itemSummary(items, ["have", "sourcing", "needed", "returned"]))}</p>
 <div class="packing-key"><span>Status</span>${TAG_STATUSES.map((status) => `<span>${escapeHtml(status.label)}</span>`).join("")}<em>Fill in each step as it happens</em></div>
-<table class="packing-table"><colgroup><col style="width:5%"><col style="width:5%"><col style="width:38%"><col style="width:16%"><col style="width:21%"><col style="width:15%"></colgroup>
+<table class="packing-table"><colgroup><col style="width:7%"><col style="width:7%"><col style="width:34%"><col style="width:16%"><col style="width:21%"><col style="width:15%"></colgroup>
 <thead><tr><th>Out</th><th>Back</th><th>Item</th><th>Status</th><th>Owner</th><th>Beats</th></tr></thead><tbody>${items.map((item) =>
     `<tr><td>${checkBox("Out")}</td><td>${checkBox("Back")}</td><td><strong>${escapeHtml(item.name)}</strong>${itemDetails(item)}</td>
 <td>${packingStatus(item)}</td><td>${escapeHtml(item.owner)}</td><td>${escapeHtml(item.inScript === "no" ? "Not in script" : item.beats.join(", "))}</td></tr>`).join("")}</tbody></table>

@@ -730,6 +730,13 @@ test("b-roll sheet in the workspace shell: a redraw that removes the focused box
     const addAgain = f.q(host, ".broll-sheet-add-input") as HTMLInputElement;
     assert.equal(addAgain.value, "Harbour at dusk");
     assert.equal(win.document.activeElement, addAgain);
+    assert.equal(addAgain.selectionStart, "Harbour at dusk".length);
+    addAgain.setSelectionRange(8, 10, "backward");
+    shell.render();
+    shell.render();
+    const addMoved = f.q(host, ".broll-sheet-add-input") as HTMLInputElement;
+    assert.equal(win.document.activeElement, addMoved);
+    assert.deepEqual([addMoved.selectionStart, addMoved.selectionEnd, addMoved.selectionDirection], [8, 10, "backward"], "the cursor stays where the writer put it");
 
     box("kite").focus();
     f.type(box("kite"), "Kite line snapped");

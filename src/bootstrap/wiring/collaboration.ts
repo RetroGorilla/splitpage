@@ -35,7 +35,7 @@ import { enterCreatedSharedScript, sharedEntry } from "./shared-entry.ts";
 import { captureOperation, stillOwns } from "./transition-owners.ts";
 import { undoOwner } from "./undo.ts";
 import { holdDesktopDocumentPublication } from "./desktop-owners.ts";
-import { autoSavePolicy, saveBusy, scheduleAutoSave } from "./save-owners.ts";
+import { autoSavePolicy, openBoxes, saveBusy, scheduleAutoSave } from "./save-owners.ts";
 import { mountFileCopyBanner } from "../../features/collaboration/file-copy-banner.ts";
 import { sharedFileCopy } from "./shared-file-copy.ts";
 import { announceCollaboration, mountCollaborationAnnouncements } from "../../features/collaboration/announcements.ts";
@@ -69,6 +69,9 @@ function openLeave() {
     collaboration,
     async saveCopy() {
       if (!stillOwns(context)) return false;
+      openBoxes.commit();
+      // why: a shared script shows its own writes a microtask later, and the copy holds what it shows
+      await Promise.resolve();
       const files = localFileMenuControls();
       const file = await files.buildFileData("splitpage", files.exportBaseName());
       const saved = await fileDelivery.deliver(file.filename, file.data, { savedMsg: "Saved a separate copy" });
@@ -133,6 +136,7 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
         current: documentReader.current,
         hold: () => {
           if (sessionEntryRefusal() || sharedSession() || saveBusy()) throw new Error("The script is already switching or saving.");
+          openBoxes.commit();
           undoOwner().flush();
           return holdSessionCommands("sharing-script");
         },

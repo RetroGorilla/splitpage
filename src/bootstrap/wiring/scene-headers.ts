@@ -11,6 +11,7 @@ import { notices } from "./ports/effects.ts";
 import { ids } from "./ports/identity.ts";
 import { focusMemory, rowDrag, sceneView } from "./editor-owners.ts";
 import { stopDragScroll, updateDragScroll } from "./rows.ts";
+import { openBoxes } from "./save-owners.ts";
 import { breakUndoGroup } from "./undo.ts";
 
 interface SceneHeadersMount {
@@ -67,12 +68,13 @@ export function mountSceneHeaders(): SceneHeadersMount {
     const shift = doc && edits.allowed() ? shiftBeatsTarget(doc.rows, rowIds, dir) : null;
     return holdsRemoval(doc && shift ? scenesEmptiedBy(doc, new Set(shift.ordered))[0] : undefined, dir);
   }
+  const stopBoxes = openBoxes.add(controls.boxes);
   const headers: SceneHeadersMount = {
     confirmMove,
     confirmBeatsMove,
     dispose() {
       if (mounted === headers) mounted = null;
-      offChange(); offReplaced(); input?.dispose(); boundary.dispose(); controls.dispose();
+      stopBoxes(); offChange(); offReplaced(); input?.dispose(); boundary.dispose(); controls.dispose();
     }
   };
   mounted = headers;

@@ -6,7 +6,9 @@ import { BROLL_EDIT_FIELDS, BROLL_NAME_MAX, BROLL_TEXT_MAX } from "../../core/do
 import { tagCategory, tagStatus } from "../../core/production/looks.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
 import { formatTimecode, rowSeconds } from "../../core/production/timing.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
+import { followHidden, holdBox, keepTypedFrom, onScreen, returnBox, returnCursor, sameName, sameSpot, sameWords, touched, typedFrom, whenStored } from "../common/open-boxes.ts";
 import { BROLL_PANEL_GROUPS as GROUPS, brollGroups as brollGroupsFrom, filterCounts, FILTERS, matchesFilter, pageSummaryText, beatLabel, startOf } from "../../core/production/broll-view.ts";
 import { cappedLongText, cappedText, escapeHtml, plainText } from "../../core/document/text-policy.ts";
 import { mountBroll } from "./mount.ts";
@@ -648,21 +650,25 @@ function typedSinceDrawn(el: PanelInput) {
 
 const FIELD_BOX: Record<"notes" | "audioRef" | "location", string> = { notes: "broll-notes-input", audioRef: "broll-ref-input", location: "broll-loc-input" };
 
+function fieldText(field: "notes" | "audioRef" | "location", text: string): string {
+  return field === "location" ? cappedText(text, 80) : cappedLongText(plainText(text), BROLL_TEXT_MAX);
+}
+
 function fieldSave(id: string, field: "notes" | "audioRef" | "location"): TypedSave {
   return text => {
     const rec = brollRecord(id);
     if (!rec) return plainText(text).trim() ? "gone" : "saved";
-    const next = field === "location" ? cappedText(text, 80) : cappedLongText(plainText(text), BROLL_TEXT_MAX);
+    const next = fieldText(field, text);
     if (rec[field] === next) return "saved";
     const change: ShotFields = { [field]: next };
     return heldWrite(setShots([id], change));
   };
 }
 
-function submitField(el: PanelInput): TypedWrite | null {
+function submitField(el: PanelInput, quiet = false): TypedWrite | null {
   const field = recordField(el), id = el.getAttribute("data-id");
   if (!field || id === null || !typedSinceDrawn(el)) return null;
-  const wrote = typed().submit(FIELD_BOX[field], id, el.value, fieldSave(id, field));
+  const wrote = typed().submit(FIELD_BOX[field], id, el.value, fieldSave(id, field), quiet);
   if (wrote === "saved") {
     el.defaultValue = el.value;
     el.removeAttribute("data-unsaved");
@@ -671,12 +677,16 @@ function submitField(el: PanelInput): TypedWrite | null {
 }
 
 let drawingPanel = 0;
-let typedLife: { readonly ports: BrollPanelPorts | null; readonly shared: object; readonly epoch: number } | null = null;
+let typedLife: { readonly ports: BrollPanelPorts | null; readonly shared: object | null; readonly epoch: number } | null = null;
+
+function drawnThisLife(): boolean {
+  return typedLife !== null && typedLife.ports === ports && typedLife.shared === sharedRegistryLife() &&
+    typedLife.epoch === (ports as PanelPortUse).lifetime.epoch();
+}
 
 function sameSharedLife(): boolean {
-  const shared = sharedRegistryLife(), epoch = shared ? (ports as PanelPortUse).lifetime.epoch() : 0;
-  const same = shared !== null && typedLife !== null && typedLife.ports === ports && typedLife.shared === shared && typedLife.epoch === epoch;
-  typedLife = shared ? { ports, shared, epoch } : null;
+  const shared = sharedRegistryLife(), same = shared !== null && drawnThisLife();
+  typedLife = { ports, shared, epoch: (ports as PanelPortUse).lifetime.epoch() };
   if (!same) {
     typed().clear();
     renameDrafts.clear();
@@ -701,39 +711,43 @@ function reviseBox(box: PanelInput): void {
   const kind = box.id === "broll-bulk-input" ? box.id : BROLL_BOXES.find(name => box.id === name || box.classList.contains(name));
   if (!kind) return;
   typed().revise(kind, kind === "broll-bulk-input" ? box.getAttribute("data-kind") ?? "location" : box.getAttribute("data-id") ?? "", box.value, box.defaultValue);
+  if (kind === "broll-rename-input" && box.value === box.defaultValue) renameFollows(box.value);
   box.toggleAttribute("data-unsaved", box.value !== box.defaultValue);
 }
 
+function alreadyStored({ box, record, text }: TypedDraft): boolean {
+  const field = RECORD_INPUTS.find(input => input.cls === box)?.field;
+  if (field) return (brollRecord(record)?.[field] ?? "") === fieldText(field, text);
+  return box === "broll-rename-input" && entryById(record)?.name === cappedText(text, BROLL_NAME_MAX);
+}
+
+// why: a name box with nothing of its writer's own shows a co-writer's new name, so Enter has to start from that one
+function renameFollows(shown?: string): void {
+  const id = renameTarget?.id, now = id ? entryById(id) : null;
+  if (!id || !now || shown !== undefined && now.name !== shown || typed().draft("broll-rename-input", id) !== null) return;
+  renameTarget = now;
+  renameDrafts.set(id, now);
+}
+
 function keepingFocus(container: HTMLElement, draw: () => void) {
-  const keeping = sameSharedLife(), shared = sharedRegistryLife() !== null;
+  const drawnFor = drawnThisLife(), sameLife = sameSharedLife(), shared = sharedRegistryLife() !== null;
   const active = document.activeElement as PanelInput | null;
   const activeKey = active && container.contains(active) ? draftKeyOf(active) : null;
-  if (shared && !keeping) for (const box of container.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])')) box.value = box.defaultValue;
-  if (keeping) {
-    const boxes = Array.from(container.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])'));
-    const dirty = new Set<string>();
-    for (const box of boxes) {
-      if (box.value === box.defaultValue) continue;
-      const key = draftKeyOf(box);
-      if (key) dirty.add(key);
-    }
-    for (const box of boxes) {
-      const key = draftKeyOf(box);
-      if (activeKey && key === activeKey && box !== active) continue;
-      if (box !== active && box.value === box.defaultValue && key && dirty.has(key)) continue;
-      reviseBox(box);
-    }
-  }
+  if (shared && !sameLife) for (const box of container.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])')) box.value = box.defaultValue;
+  // why: a box nobody typed in says nothing about the words held for its shot, so a redraw never lets go of them
+  if (sameLife) for (const { cls } of RECORD_INPUTS) for (const box of container.querySelectorAll<PanelInput>("." + cls)) if (typedSinceDrawn(box)) reviseBox(box);
+  if (shared) typed().letGo(alreadyStored);
+  renameFollows();
   let kept = null;
   if (active && container.contains(active)) {
     const typedBox = active.tagName === "TEXTAREA" || (active.tagName === "INPUT" && active.type === "text");
-    const field = recordField(active), ownValue = field ? typedSinceDrawn(active) : typedBox;
+    const field = recordField(active), ownValue = typedBox && typedSinceDrawn(active);
     const held = field && ownValue ? typed().draft(FIELD_BOX[field], active.getAttribute("data-id") as string) : null;
     const saved = !field || !ownValue || !shared && held !== active.value && submitField(active) === "saved";
-    kept = { key: focusKey(active), typed: typedBox, ownValue: ownValue, saved: saved, value: active.value,
+    kept = { key: focusKey(active), typed: typedBox, ownValue: ownValue, saved: saved, value: active.value, from: typedFrom(active),
              start: typedBox ? active.selectionStart : 0, end: typedBox ? active.selectionEnd : 0 };
   }
-  const unsaved = !keeping ? [] : Array.from(container.querySelectorAll<PanelInput>('input[type="text"], textarea'))
+  const unsaved = !drawnFor ? [] : Array.from(container.querySelectorAll<PanelInput>('input[type="text"], textarea'))
     .filter(el => el !== active && !(activeKey && draftKeyOf(el) === activeKey) && typedSinceDrawn(el) && !recordField(el))
     .map(el => ({ key: focusKey(el), value: el.value }));
   drawingPanel++;
@@ -755,10 +769,13 @@ function keepingFocus(container: HTMLElement, draw: () => void) {
   if (!kept || !kept.key) return;
   const again = container.querySelector<PanelInput>(kept.key);
   if (!again) return;
-  if (kept.ownValue) again.value = kept.value;
-  if (kept.ownValue && kept.saved && recordField(again)) again.defaultValue = kept.value;
+  const stored = kept.typed && !kept.ownValue && sameWords(kept.value, again.value);
+  if (kept.ownValue || stored) again.value = kept.value;
+  if (stored || kept.ownValue && kept.saved && recordField(again)) again.defaultValue = kept.value;
+  else if (kept.ownValue) keepTypedFrom(again, kept.from);
   if (kept.typed) {
-    try { again.setSelectionRange(kept.start, kept.end); } catch (e) { }
+    const spot = (at: number | null): number | null => at === null ? null : sameSpot(kept.value, again.value, at);
+    try { again.setSelectionRange(spot(kept.start), spot(kept.end)); } catch (e) { }
   }
   again.focus({ preventScroll: true });
 }
@@ -824,7 +841,7 @@ function renderBrollViews() {
 
 export function runBrollRefresh() {
   const panel = document.getElementById("broll-panel"), page = brollPageEl();
-  if ((!panel || panel.hidden) && (!page || page.hidden)) sameSharedLife();
+  if ((!panel || panel.hidden) && (!page || page.hidden) && sameSharedLife()) typed().letGo(alreadyStored);
   (ports as PanelPortUse).records.updateBrollBadge();
   renderBrollViews();
 }
@@ -1384,6 +1401,116 @@ function onBrollInput(e: PanelEvent & Partial<Pick<InputEvent, "inputType">>) {
   }
 }
 
+function panelBoxes(): PanelInput[] {
+  const found: PanelInput[] = [];
+  for (const id of BROLL_PANELS) {
+    for (const box of document.getElementById(id)?.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])') ?? []) {
+      if (draftKeyOf(box) !== null) found.push(box);
+    }
+  }
+  return found;
+}
+
+const BROLL_PANELS = ["broll-panel", "broll-page"];
+
+function hiddenBoxesFollow(box: string, record: string, text: string | null): void {
+  for (const id of BROLL_PANELS) {
+    const root = document.getElementById(id);
+    if (root) followHidden(draftBoxes(root, { box, record, text: text ?? "" }, true), text);
+  }
+}
+
+// why: a list on screen names its undrawn words in a strip at its top, so those are not out of sight
+function wordsWait(kind: string, record: string): boolean {
+  return RECORD_INPUTS.some(input => input.cls === kind) || sharedRegistryLife() !== null &&
+    (typed().refused(kind, record) || BROLL_PANELS.some(id => onScreen(document.getElementById(id))));
+}
+
+function openPanelBoxes(): PanelInput[] {
+  return panelBoxes().filter(box => {
+    const [kind, record] = (draftKeyOf(box) as string).split("\0") as [string, string];
+    return touched(box) && (onScreen(box) || wordsWait(kind, record));
+  });
+}
+
+function draftSave(kind: string, record: string): TypedSave {
+  const field = RECORD_INPUTS.find(input => input.cls === kind)?.field;
+  if (field) return fieldSave(record, field);
+  if (kind === "broll-rename-input") return renameSave(record);
+  if (kind === "broll-person-input") return personSave(record);
+  if (kind === "broll-prop-input") return propSave(record);
+  return kind === "broll-bulk-input" ? bulkSave(record) : addSave;
+}
+
+function saveOpenName(box: PanelInput, kind: string, record: string): void {
+  const held = holdBox(box), groupKey = groupKeyOf(box), root = box.closest("#broll-panel, #broll-page"), shown = openId;
+  const renamed = kind === "broll-rename-input", name = cappedText(held.text, BROLL_NAME_MAX);
+  const drawn = (): PanelInput[] => panelBoxes().filter(open => draftKeyOf(open) === kind + "\0" + record);
+  const putBack = (text: string): void => {
+    for (const open of drawn()) {
+      if (renamed) open.defaultValue = open.value;
+      else open.value = open.defaultValue;
+      open.removeAttribute("data-unsaved");
+    }
+    renderBrollViews();
+    const again = drawn();
+    returnBox(again.find(open => root?.contains(open) && groupKeyOf(open) === groupKey) ?? again[0], { ...held, text }, true);
+  };
+  if (renamed && !name) { box.value = box.defaultValue; typed().drop(kind, record); return; }
+  (ports as PanelPortUse).undo.breakCoalescing();
+  if (typed().submit(kind, record, held.text, draftSave(kind, record)) !== "saved") return;
+  openId = shown;
+  if (renamed) {
+    whenStored(() => sameName(entryById(record)?.name ?? "", name), stored => {
+      const entry = entryById(record);
+      if (!stored || !entry || !drafts) return;
+      typed().drop(kind, record);
+      renameTarget = entry;
+      renameDrafts.set(record, entry);
+      putBack(held.text);
+    });
+    return;
+  }
+  if (kind === "broll-person-input") addingPersonFor = record;
+  else if (kind === "broll-bulk-input" && Object.keys(selection).length) bulkInput = record;
+  putBack("");
+}
+
+function saveOpenBoxes(paused: boolean): void {
+  const done = new Set<string>();
+  const cursor = panelBoxes().find(box => box === document.activeElement), held = cursor && holdBox(cursor);
+  const next = (): PanelInput | undefined => openPanelBoxes().find(box => {
+    const field = recordField(box);
+    return !done.has(draftKeyOf(box) as string) && (!paused || field === "notes" || field === "audioRef");
+  });
+  for (let box = next(); box; box = next()) {
+    const key = draftKeyOf(box) as string, at = key.indexOf("\0");
+    done.add(key);
+    if (recordField(box)) submitField(box, paused);
+    else saveOpenName(box, key.slice(0, at), key.slice(at + 1));
+  }
+  for (const draft of typed().held()) {
+    if (done.has(draft.box + "\0" + draft.record) || !wordsWait(draft.box, draft.record) || paused && draft.box !== "broll-notes-input" && draft.box !== "broll-ref-input") continue;
+    typed().submit(draft.box, draft.record, draft.text, draftSave(draft.box, draft.record), paused);
+  }
+  if (!cursor || !held || cursor.isConnected || document.activeElement !== document.body) return;
+  const again = panelBoxes().filter(box => draftKeyOf(box) === draftKeyOf(cursor));
+  const box = again.find(open => groupKeyOf(open) === groupKeyOf(cursor)) ?? again[0];
+  if (box) returnCursor(box, held);
+}
+
+const boxes: OpenBoxGroup = Object.freeze({
+  open: () => {
+    // why: until the panel is drawn for the script now open, its boxes still hold what was typed for the one before
+    if (!drafts || !drawnThisLife()) return false;
+    const drawn = panelBoxes();
+    return openPanelBoxes().length > 0 || drafts.held().some(draft => wordsWait(draft.box, draft.record) &&
+      !drawn.some(box => draftKeyOf(box) === draft.box + "\0" + draft.record));
+  },
+  commit: () => { if (drafts) saveOpenBoxes(false); },
+  pause: () => { if (drafts) saveOpenBoxes(true); }
+});
+
 export function openBrollPanel() {
   if (!(ports as PanelPortUse).document.current()) return;
   const savedGroup = (ports as PanelPortUse).preferences.panelGrouping("broll");
@@ -1608,7 +1735,7 @@ function resetPanelDocumentState(): void {
 
 export function startBrollPanel(nextPorts: BrollPanelPorts): BrollPanelState {
   ports = nextPorts;
-  drafts = createTypedDrafts(BROLL_BOXES, goneDraft);
+  drafts = createTypedDrafts(BROLL_BOXES, goneDraft, hiddenBoxesFollow);
   typedLife = null;
   (ports as PanelPortUse).view.load();
   const savedGroup = (ports as PanelPortUse).preferences.panelGrouping("broll");
@@ -1629,7 +1756,7 @@ export function startBrollPanel(nextPorts: BrollPanelPorts): BrollPanelState {
     unsaved: function () { return drafts ? drafts.orphans() : []; }
   }; }, function (withdraw) { withdrawHook = withdraw; });
   let active = true;
-  return { openShot: function (id) {
+  return { boxes, openShot: function (id) {
     if (!active) return;
     const entry = (ports as PanelPortUse).records.brollEntries().find(shot => shot.id === id);
     if (!entry) return;
