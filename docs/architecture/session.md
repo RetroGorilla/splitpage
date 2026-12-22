@@ -23,7 +23,7 @@ The app has two editor engines. `src/bootstrap/wiring/session-owner.ts` holds on
 | A shared script is left | Old engine first, then the native editor in the same step. It stays on the old engine if Format 4 cannot open the script or the opt-out is on | Starts empty on either |
 | Sharing a script fails partway | The session from before, on the engine it had. If the shared copy closed with changes in it, that copy opens as a solo script instead | Kept, unless the changed copy opened |
 
-A script on the old engine stays there until the next opening, which tries Format 4 again.
+A script on the old engine stays there until it is shared or until the next opening, which tries Format 4 again.
 
 Where this is decided, all under `src/bootstrap/wiring/` unless a path is given:
 
@@ -34,7 +34,14 @@ Where this is decided, all under `src/bootstrap/wiring/` unless a path is given:
 - `sharedUndoRoute()` in `undo.ts` is the native editor's undo, solo or shared. Undo and Redo use it when there is one, and the old engine's `undoOwner()` when there is not. Moving to the native editor empties the old undo owner. A comment or reply box keeps its own undo on both engines ([INV-55](invariants.md#inv-55--a-comment-or-reply-draft-owns-its-undo)).
 - `projectedSession()` is true on the native editor. `sharedSession()` is true only in a shared script.
 
-The command shape in section 3 and the effects in section 4 serve both engines, with one exception: of the effects, a shared script runs only the refresh. [saving.md, Shared scripts](saving.md#shared-scripts) says how its words are kept. The native editor has its own commands for typing, splits, joins, cuts and pastes, so [the text commands](#the-text-commands) mainly describe the old engine.
+The effects in section 4 serve both engines, with one exception: a shared script runs only the refresh. [saving.md, Shared scripts](saving.md#shared-scripts) says how its words are kept.
+
+**An edit written only as a section 3 command does not work on the native editor.** There the session refuses an ordinary command, in solo and shared scripts, with `native-command-unavailable`. The refusal comes before `plan` runs, so nothing is written. Only these get through:
+
+- **A command that carries a `structure` intent** (`DocumentStructureIntent` in `src/application/session/document-session.ts`): whole beats added, removed, moved, joined, archived or pasted, and scene headings. `native-shared-structure.ts` reads the intent, not the command's `plan`, and makes its own writes to the Yjs document.
+- **In a solo script only:** `set-title`, `import-append-rows`, `import-replace-rows` and `rename-tag`. The `cellTextCommand` that tags words in a cell and the title a save takes from its file name skip the session and go straight to the backend (`tagCell`, `setFileTitle`). Each command runs on a copy, and `native-shared-session.ts` writes the result to the Yjs document. A stamp (`stampDocument`) works the same way.
+
+Other edits have native routes of their own: typing, splits, cuts, pastes and formatting in `native-shared-input.ts`; comments, production items, the gallery, packaging and beat fields in `native-shared-records.ts`; Find's replace and bulk tag in `native-shared-find.ts`. A new edit needs one too.
 
 `src/test/solo-format4-lifecycle-app.test.mjs` and `src/test/solo-format4-absorb-app.test.mjs` hold the solo cases.
 
@@ -91,6 +98,8 @@ Recovery that enters as a whole replacement is published as `adopt`, not `recove
 Boot recovery of unsaved work (`openInitialDocument` in `src/bootstrap/startup/initial-document.ts` passes `recovery: true` to `applyStashedWork` in `bootstrap/wiring/recovery-owners.ts`, which forwards it to `applyMerge` only when there is a stash) goes through the same `noteRecovery`, and is one `recovery` change at epoch 1, generation 0, with no undo entry. It runs in the startup session, so the script would stay on the old engine. Only a test build can write such a stash now.
 
 ## 3. The command shape
+
+This section describes the old engine. On the native editor the session refuses a command that carries no `structure` intent, apart from a few in solo scripts ([What runs today](#what-runs-today)).
 
 A `Command` has a `name`, `needs` (`"edit"` or `"nothing"`) and `plan(doc, capability)`, which gets a `DocumentView` and the session's `CapabilityPort` and returns a `Plan`, a `Refusal`, or `null`. A `"nothing"` command can ask the port itself to refuse part of what it does (the typing command does, below). A `Plan` is a `ChangeSet` and an `apply(doc)` function that gets the live `ValidatedDocument`. It may also carry `shared` (a `SharedPlan`: the same edit as a list of shared operations, with an optional base revision), which this session does not read. `session.run(command)` returns a `CommandOutcome`.
 

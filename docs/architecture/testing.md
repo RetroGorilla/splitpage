@@ -311,10 +311,13 @@ L3d PR 3). It is a `DocumentSession` on the old engine and a session over the
 Yjs document on the native editor
 ([session.md, What runs today](session.md#what-runs-today)). The session bridge hands
 it out through `currentDocument()` and `liveDocumentPort`; the old `S` handle
-on it is deleted (L3j). A write into the document must be a session command
-(`runDocumentEdit`, `stampDocument`, an undo replay), so that undo, dirty,
-drafts, saves and displays see it. A write through a read
-(`currentDocument().comments.push(...)`) needs the guard.
+on it is deleted (L3j). On the old engine, a write into the document must be a
+session command (`runDocumentEdit`, `stampDocument`, an undo replay), so that
+undo, dirty, drafts, saves and displays see it. On the native editor, a write
+goes to the Yjs document through the native commands, and undo is that
+document's own; the session refuses most commands and every replay. On either
+engine, a write through a read (`currentDocument().comments.push(...)`) needs
+the guard.
 
 - **The switch.** The document guard (`src/application/identity/document-guard.ts`,
   with the query read by `src/adapters/page/document-guard-query.ts`) reads the page's query once,
@@ -333,9 +336,11 @@ drafts, saves and displays see it. A write through a read
   (a replacement through `liveDocumentPort`, a disk, recovery, merged or
   reloaded document, a merge base) and, after each command, stamp, replay or
   noted edit, replaces any view left in the document with its raw object.
-  Commands change the session's own object. `heldDocument()` gives the raw
-  document, for undo, the records reconciler's identity check, the startup
-  identity check, the merge port and the suites' fixture hook.
+  On the old engine, commands change the session's own object, and
+  `heldDocument()` gives that raw document, for undo, the records reconciler's
+  identity check, the startup identity check, the merge port and the suites'
+  fixture hook. On the native editor `heldDocument()` throws. In a solo script
+  the last three get a copy instead, so a write to it changes nothing.
   `src/test/document-guard.test.mjs` covers the switch, the view, every kind
   of write and the unwrapping.
 - **The runs.** `SPLITPAGE_DOCUMENT_GUARD=1` makes `run-tests.ps1`,
@@ -352,9 +357,9 @@ drafts, saves and displays see it. A write through a read
   out the raw document for the session's own ports; the suites' `__splitpageFormats.state()` hook, which
   hands scripts the raw document so they can seed fixtures; pages opened
   without the flag, as for frozen caches.
-- **Identity.** A raw document and its view are different objects, so code
-  that compares a document handed in by the session with the live one must
-  compare it with `heldDocument()` (B-roll and tag records,
+- **Identity.** A raw document and its view are different objects. On the
+  old engine, code that compares a document handed in by the session with the
+  live one must compare it with `heldDocument()` (B-roll and tag records,
   `derivedRecordsPlan`).
 
 ## Golden fixtures
