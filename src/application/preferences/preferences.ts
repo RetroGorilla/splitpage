@@ -27,6 +27,7 @@ const KEYS = Object.freeze({
   onboarding: "splitpage-onboarding",
   panelGrouping: "splitpage-panel-grouping",
   personColor: "splitpage-person-color",
+  prompterColor: "splitpage-prompter-color",
   prompterFlip: "splitpage-prompter-flip",
   prompterMirror: "splitpage-prompter-mirror",
   prompterSceneMode: "splitpage-prompter-scene-mode",
@@ -130,6 +131,8 @@ export interface Preferences {
   readonly scriptScale: () => number;
   readonly setScriptScale: (scale: number) => void;
   readonly clearScriptScale: () => void;
+  readonly prompterColor: () => string;
+  readonly setPrompterColor: (name: string) => void;
   readonly prompterFlag: (name: PrompterFlag) => boolean;
   readonly setPrompterFlag: (name: PrompterFlag, on: boolean) => void;
   readonly desktopNoticeDismissed: () => boolean;
@@ -143,6 +146,10 @@ export interface Preferences {
 
 export function preferenceKey(name: PreferenceName): string {
   return KEYS[name];
+}
+
+function isPrompterColor(value: string): boolean {
+  return value === "white" || value === "yellow" || value === "mint" || value === "blue";
 }
 
 function isFlag(value: string): boolean {
@@ -169,6 +176,7 @@ export function settingsAppData(): readonly AppDataPref[] {
     { name: "prompterMirror", key: KEYS.prompterMirror, valid: isFlag },
     { name: "prompterFlip", key: KEYS.prompterFlip, valid: isFlag },
     { name: "prompterSceneMode", key: KEYS.prompterSceneMode, valid: isFlag },
+    { name: "prompterColor", key: KEYS.prompterColor, valid: isPrompterColor },
     { name: "rundownMin", key: KEYS.rundownMin, valid: isFlag },
     { name: "videoThumbs", key: KEYS.videoThumbs, valid: isFlag },
     { name: "tagIcons", key: KEYS.tagIcons, valid: isFlag },
@@ -442,6 +450,13 @@ export function createPreferences(ports: PreferencePorts): Preferences {
     },
     setScriptScale: function (scale: number): void { announce(KEYS.scriptScale, String(Math.round(scale * 100) / 100)); },
     clearScriptScale: function (): void { announce(KEYS.scriptScale, null); },
+    prompterColor: function (): string {
+      const name = read(KEYS.prompterColor) ?? "";
+      return isPrompterColor(name) ? name : "white";
+    },
+    setPrompterColor: function (name: string): void {
+      if (isPrompterColor(name)) announce(KEYS.prompterColor, name === "white" ? null : name);
+    },
     prompterFlag: function (name: PrompterFlag): boolean { return read(KEYS[name]) === "1"; },
     setPrompterFlag: function (name: PrompterFlag, on: boolean): void { announce(KEYS[name], on ? "1" : "0"); },
     desktopNoticeDismissed: function (): boolean { return read(KEYS.desktopNotice) === "1"; },

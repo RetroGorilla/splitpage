@@ -306,6 +306,7 @@ export function fakePrompterPorts(initial: DocumentView | null = null) {
   const notices = fakeNotices();
   const calls: unknown[][] = [];
   const state = { open: false, playing: false, skipShot: false, voice: false };
+  let textColor = "white";
   const flags = { prompterMirror: false, prompterFlip: false, prompterSceneMode: false };
   const cellOf: TextServices["cellOf"] = (html) => [{ text: String(html ?? ""), marks: {} }];
   const ports: PrompterFeaturePorts = {
@@ -331,6 +332,8 @@ export function fakePrompterPorts(initial: DocumentView | null = null) {
     },
     changes: { onChange: () => () => {} },
     preferences: {
+      prompterColor: () => textColor,
+      setPrompterColor: (value) => { textColor = value; },
       prompterFlag: (name) => flags[name],
       setPrompterFlag: (name, value) => { flags[name] = value; calls.push([name, value]); },
       skipOnboardingForPrompter: () => { calls.push(["skipOnboarding"]); },

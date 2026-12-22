@@ -4,7 +4,7 @@
     letter-spacing: 0.01em;
   }
   .prompter-line .w { transition: opacity var(--dur-enter) var(--ease-standard); }
-  .prompter-scroll.is-following .w.spoken { opacity: 0.37; }
+  .prompter-scroll.is-following .w.spoken { opacity: var(--pp-muted, 0.37); }
   .prompter-scroll.is-following .w.current-word {
     background: color-mix(in srgb, var(--accent) 35%, transparent);
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);

@@ -113,6 +113,7 @@ export function mountPrompter(mount: { window: Window; ports: PrompterPorts }): 
   life.listen(element("pp-size"), "input", ports.applyPrompterSize);
   life.listen(element("pp-speed-down"), "click", function () { ports.stepPrompterSpeed(-1); });
   life.listen(element("pp-speed-up"), "click", function () { ports.stepPrompterSpeed(1); });
+  life.listen(element("pp-color"), "change", function (e) { ports.chooseTextColor(e.target.value); });
   life.listen(element("pp-size-down"), "click", function () { ports.stepPrompterSize(-1); });
   life.listen(element("pp-size-up"), "click", function () { ports.stepPrompterSize(1); });
   life.listen(element("prompter-scroll"), "scroll", ports.followPrompterLayout, { passive: true });
