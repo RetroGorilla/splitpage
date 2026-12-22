@@ -1,8 +1,8 @@
 import { BROLL_PROP_NAME_MAX, BROLL_PROPS_MAX, brollPropKey, normalizeBrollProps } from "../document/broll.ts";
 import type { IdSource } from "../document/ports.ts";
-import { isTagPlaceName, normalizeTagName, registryKey, tagStatusRank } from "../document/tags.ts";
+import { dropUnmergedEdits, isTagPlaceName, normalizeTagName, registryKey, tagStatusRank, unmergedTagEdits } from "../document/tags.ts";
 import { cappedLongText, cappedText, codePointPrefix, plainText } from "../document/text-policy.ts";
-import type { DocumentShot, DocumentTag } from "../document/validated.ts";
+import type { DocumentShot, DocumentTag, UnmergedTagEdit } from "../document/validated.ts";
 import { brollPropsRenamed } from "./broll.ts";
 import { newRegistryTag, registryEntry, registryIndex } from "./tags.ts";
 import type { RegistryList, RegistryTag } from "./tags.ts";
@@ -141,7 +141,11 @@ export function addPerson(doc: LiveRecords, name: unknown, ids: IdSource): strin
 
 export function removePerson(doc: LiveRecords, id: string): void {
   doc["people"] = livePeople(doc).filter(function (p) { return p.id !== id; });
-  doc.productionTags.forEach(function (t) { if (t && t.owner === id) t.owner = ""; });
+  doc.productionTags.forEach(function (t) {
+    if (!t) return;
+    if (t.owner === id) t.owner = "";
+    dropUnmergedEdits(t, edit => edit.field === "owner" && edit.value === id);
+  });
   doc.brollShots.forEach(function (b) { if (b.owner === id) b.owner = ""; });
 }
 
@@ -197,16 +201,36 @@ export function mergedTagNotes(kept: string, added: string): MergedTagNotes {
   return { notes, whole: false };
 }
 
+type TagDetails = Pick<RegistryTag, "owner" | "notes" | "status" | "path" | "unmergedEdits">;
+
+export interface MergedTagDetails {
+  readonly fields: Partial<Record<UnmergedTagEdit["field"], string>>;
+  readonly unmergedEdits: readonly UnmergedTagEdit[];
+}
+
+export function mergedTagDetails(into: TagDetails, from: TagDetails): MergedTagDetails {
+  const fields: Partial<Record<UnmergedTagEdit["field"], string>> = {};
+  const notes = mergedTagNotes(into.notes ?? "", from.notes ?? "").notes;
+  if (!into.owner && from.owner) fields.owner = from.owner;
+  if (notes !== (into.notes ?? "")) fields.notes = notes;
+  if (from.status && tagStatusRank(from.status) > tagStatusRank(into.status)) fields.status = from.status;
+  if (!into.path && from.path) fields.path = from.path;
+  const kept = { ...into, ...fields };
+  const displaced: UnmergedTagEdit[] = from.path ? [{ field: "path", value: from.path }] : [];
+  return { fields, unmergedEdits: unmergedTagEdits([...(into.unmergedEdits ?? []), ...(from.unmergedEdits ?? []), ...displaced])
+    .filter(edit => edit.value !== kept[edit.field]) };
+}
+
 export function renameRegistryTag(doc: LiveRecords, cat: string, oldName: string, newName: string): boolean {
   let merged = false;
   if (registryKey(cat, newName) !== registryKey(cat, oldName)) {
     const collision = registryEntry(doc.productionTags, cat, newName);
     const oldEntry = registryEntry(doc.productionTags, cat, oldName);
     if (collision && oldEntry && collision !== oldEntry) {
-      if (!collision.owner && oldEntry.owner) collision.owner = oldEntry.owner;
-      const notes = mergedTagNotes(collision.notes ?? "", oldEntry.notes ?? "").notes;
-      if (notes !== (collision.notes ?? "")) collision.notes = notes;
-      if (tagStatusRank(oldEntry.status) > tagStatusRank(collision.status)) collision.status = oldEntry.status;
+      const { fields, unmergedEdits } = mergedTagDetails(collision, oldEntry);
+      Object.assign(collision, fields);
+      if (unmergedEdits.length) collision.unmergedEdits = unmergedEdits;
+      else delete collision.unmergedEdits;
       const at = doc.productionTags.indexOf(oldEntry);
       if (at !== -1) doc.productionTags.splice(at, 1);
       renameBrollProps(doc, oldEntry.id, cat === "prop" ? oldEntry.name : "", collision.id, collision.name);

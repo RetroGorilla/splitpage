@@ -268,6 +268,42 @@ test("updating tags sets status, owner and notes, registering missing entries an
   refused(updateTagsCommand([{ cat: "prop", name: "Net" }], { notes: "Dry" }, ids()));
 });
 
+function withUnmerged(edits: readonly { field: string; value: string }[]): Opened {
+  const h = harness(), raw = scripted();
+  Object.assign((raw.productionTags as object[])[0] as object, { notes: "Dry", unmergedEdits: edits });
+  raw.people = [{ id: "p1", name: "Mara" }, { id: "p2", name: "Sam" }];
+  h.session.adopt(raw);
+  h.log.length = 0;
+  h.published.length = 0;
+  return h;
+}
+
+const UNMERGED = [{ field: "notes", value: "Wet" }, { field: "notes", value: "Patched" }, { field: "owner", value: "p2" },
+  { field: "status", value: "have" }, { field: "path", value: "net.pdf" }] as const;
+
+test("setting a tag's field clears that field's unmerged edits and no others (#2356)", () => {
+  const net = [{ cat: "prop", name: "Net" }];
+  for (const [field, change] of [["notes", { notes: "Wet" }], ["owner", { owner: { id: "p2" } }], ["status", { status: "have" }],
+    ["status", { status: { next: true } }], ["path", { path: "net.pdf" }], ["owner", { owner: { id: "" } }]] as const) {
+    const h = withUnmerged(UNMERGED);
+    applied(h, updateTagsCommand(net, change, ids()));
+    assert.deepEqual(tagOf(h, "prop", "Net")?.unmergedEdits, UNMERGED.filter(edit => edit.field !== field), JSON.stringify(change));
+  }
+  const h = withUnmerged([{ field: "notes", value: "Wet" }]);
+  applied(h, updateTagsCommand(net, { notes: "Dry" }, ids()));
+  assert.equal(Object.hasOwn(tagOf(h, "prop", "Net") ?? {}, "unmergedEdits"), false, "keeping the live value settles the field too");
+  noop(withUnmerged([{ field: "notes", value: "Wet" }]), updateTagsCommand(net, { status: "needed" }, ids()));
+});
+
+test("deleting a person drops them from the unmerged edits of tags (#2356)", () => {
+  const h = withUnmerged(UNMERGED);
+  applied(h, deletePersonCommand("p2"));
+  assert.deepEqual(tagOf(h, "prop", "Net")?.unmergedEdits, UNMERGED.filter(edit => edit.field !== "owner"));
+  const other = withUnmerged(UNMERGED);
+  applied(other, deletePersonCommand("p1"));
+  assert.deepEqual(tagOf(other, "prop", "Net")?.unmergedEdits, UNMERGED);
+});
+
 test("deleting a person clears them as owner of tags and shots", () => {
   const h = opened();
   applied(h, updateTagsCommand([{ cat: "prop", name: "Net" }], { owner: { id: "p1" } }, ids()));
