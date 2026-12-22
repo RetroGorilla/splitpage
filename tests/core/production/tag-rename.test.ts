@@ -202,6 +202,14 @@ test("a sound's cue line is still rewritten by its own path, exactly as before",
     toHtml([cue("SFX: Door bang"), T("\nThen "), tag("sound", "Door bang", "the slam")]));
 });
 
+test("a rename in a 200,000 character cell writes the new name and keeps all the text around it", { timeout: 5000 }, () => {
+  const long = "word ".repeat(40000);
+  for (const [before, after] of [["", " " + long], [long, ""]] as const) {
+    const cell = (name: string) => normalizeCell([T(before), tag("prop", name), T(after)]);
+    assert.deepEqual(renamed(cell("blue mug"), "prop", "blue mug", "red cup"), { cell: cell("red cup"), updated: 1 });
+  }
+});
+
 test("a cell without the item is returned unchanged", () => {
   const cell = normalizeCell([T("x "), tag("prop", "kettle"), T(" "), tag("gear", "mug")]);
   assert.deepEqual(renamed(cell, "prop", "mug", "cup"), { cell: cell, updated: 0 });
