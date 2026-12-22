@@ -373,7 +373,7 @@ function controller(html: string, others = 0, field = "visualText", shared = fal
     changeShared: (target, change) => { sharedChanges.push({ cell: target, change }); return sharedResult; },
     labels: labels.labels,
     occurrence: {
-      rename: () => false, keepShared: () => null, commit: () => ({ kind: "noop" }),
+      rename: () => false, keepShared: () => null, follow: () => null, composed: () => {}, commit: () => ({ kind: "noop" }),
       session: { epoch: () => 0, subscribe: () => () => {} },
       repaint: () => {}, notices: notices.notices
     }

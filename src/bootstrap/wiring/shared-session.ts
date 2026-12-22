@@ -1,6 +1,7 @@
 import { cloneState } from "../../core/document/clone.ts";
 import type { FileTitleChange } from "../../core/document/file-title.ts";
 import type { BundledPathLink } from "../../core/document/gallery.ts";
+import type { TextSpan } from "../../core/text/edits.ts";
 import { stopNativeCaretWait } from "./native-switch-caret.ts";
 import { collaborationState, setSharedRetryLocalWrite } from "./collaboration-owner.ts";
 import type { OfflineBeatReading, OfflineSavedBeat } from "../../application/collaboration/offline-clashes.ts";
@@ -112,10 +113,12 @@ export interface SharedEditorBackend {
     readonly putBack: (beat: OfflineSavedBeat) => boolean;
   };
   readonly paintIsCurrent?: () => boolean;
+  readonly publishHeld?: () => void;
   readonly hasWriterPreview?: (beat: string) => boolean;
   readonly tagVisual?: (cell: Element) => boolean;
   readonly completeBeatTag?: (cell: Element, pick: TypedTagPick) => boolean;
   readonly changeTag?: (cell: HTMLElement, change: SharedTagChange) => SharedTagChangeResult;
+  readonly followWords?: (rowId: string, field: "visualText" | "audioText", from: number, to: number) => (() => TextSpan | null) | null;
   readonly bindWriterPaint?: (root: HTMLElement) => NativeWriterPaintBinding | undefined;
   readonly structure?: (intent: DocumentStructureIntent) => CommandOutcome;
   readonly presenceCarets?: ReturnType<typeof createNativePresenceCarets>;

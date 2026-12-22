@@ -4,7 +4,7 @@ import { isMediaRun, normalizeCell, projection, tagNameOf, tagStack, withTagStac
 import type { Marks, Run } from "../text/runs.ts";
 import { isRuledTagCategory } from "../document/tags.ts";
 import { tagPickOutcome } from "./tag-field.ts";
-import { foldCaseKeepLength, foldedName } from "./tags.ts";
+import { foldCaseKeepLength, foldedName, tagOccurrences } from "./tags.ts";
 
 const WORD_RE = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:-[\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*/gu;
 const EDGE_RE = /[\p{L}\p{M}\p{N}]/u;
@@ -76,6 +76,16 @@ export function untaggedStretch(cell: readonly Run[], from: number, to: number):
   return { from: start, to: end };
 }
 
+export function endAfterTaggingAll(cell: readonly Run[], words: string, to: number, cat: string, name: string): number {
+  const text = projection(cell);
+  let end = to;
+  for (const span of tagOccurrences(cell, words)) {
+    if (span.from >= to) break;
+    if (tagPickOutcome(text.slice(span.from, span.to), cat, name) === "rewrite") end += name.length - (span.to - span.from);
+  }
+  return end;
+}
+
 export interface TaggedSpan {
   readonly from: number;
   readonly to: number;
@@ -101,6 +111,14 @@ function spanOf(chars: readonly Char[], at: number, depth: number): TaggedSpan |
   let to = at + 1;
   while (to < chars.length && holds(stackAt(chars, to), path)) to++;
   return { from, to, depth, id };
+}
+
+export function tagsKeptAround(cell: readonly Run[], from: number, to: number): readonly string[] {
+  const chars = explode(cell);
+  return stackAt(chars, from).filter((_, depth) => {
+    const span = spanOf(chars, from, depth);
+    return !!span && (span.from < from || span.to > to);
+  });
 }
 
 export function taggedSpanAt(cell: readonly Run[], at: number): TaggedSpan | null {

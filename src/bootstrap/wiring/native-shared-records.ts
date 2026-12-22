@@ -9,7 +9,7 @@ import { ASSIGNEE_MAX } from "../../application/commands/comments.ts";
 import type { CommentRecordWriter, ConflictValue } from "../../application/commands/comments.ts";
 import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.ts";
 import type { DocumentSetting } from "../../application/commands/document-settings.ts";
-import type { RegistryEditor, SharedTagRenameRun, TagPlaceRef } from "../../application/commands/registry-editor.ts";
+import type { RegistryEditor, SharedTagRenameRun, TagCaretMove, TagPlaceRef } from "../../application/commands/registry-editor.ts";
 import type { TagChange } from "../../application/commands/production-records.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import { NOTHING_RAN, RECORD_CHANGED, RECORD_REFUSED } from "../../application/commands/shared-records.ts";
@@ -26,6 +26,7 @@ import type { DocumentComment, DocumentReply, DocumentRow } from "../../core/doc
 import type { RowStatusId } from "../../core/document/timing.ts";
 import { addGalleryPicture, galleryFullText, replaceGalleryPicture, rowSlots } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
+import { cellLength } from "../../core/text/runs.ts";
 import { compressImageFile } from "../../features/common/image-compress.ts";
 import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
 import { imageRefOf, inertBody, scriptCellOf } from "../richtext.ts";
@@ -44,7 +45,8 @@ export function createNativeEditorRecords(
   native: NativeRecordsSession, session: () => Admission | null, actor: string, now: () => number, report: ReportPort,
   settle: () => string | null = () => null, restoreImage?: Format4StandaloneWrites["restoreImage"],
   publishStandalone?: (saveNow: boolean) => void, currentEditor: () => string = () => actor,
-  broll?: { readonly pending: (id: string) => ShotLine | undefined; readonly key: (line: ShotLine) => boolean; readonly settle: () => void }
+  broll?: { readonly pending: (id: string) => ShotLine | undefined; readonly key: (line: ShotLine) => boolean; readonly settle: () => void },
+  publishTagged?: () => void
 ) {
   const selections = new Map<string, readonly NativeTextRange[]>();
   const localAppends = new Map<string, { before: ReturnType<typeof nativeGalleryOf>; after: ReturnType<typeof nativeGalleryOf> }>();
@@ -129,13 +131,27 @@ export function createNativeEditorRecords(
     return { run: result, id };
   }
 
-  function tagCaptured(capture: () => ReturnType<typeof native.captureTagRanges>, cat: string, name: string) {
+  function tagCaptured(capture: () => ReturnType<typeof native.captureTagRanges>, cat: string, name: string, caret?: TagCaretMove) {
     let hits = 0;
+    const visual = caret?.field === "visualText";
+    const caretAt = (offset: number) => caret ? native.anchorProjectedCaret(caret.rowId, visual, offset) : null;
+    // why: settling a pending B-roll line can shorten the text before the selected words
+    const before = caret ? caretAt(caret.before) : null;
     const result = writeRegistry(() => {
       const receipt = capture();
       if (!receipt) return { kind: "refused", reason: "value" };
-      const outcome = commands.tagRanges(receipt, cat, name, editAttribution());
-      if (outcome.kind === "written") { hits = outcome.hits; publishStandalone?.(true); }
+      const point = before && visual ? native.resolveTextSelection(before)?.head : null;
+      const live = point && native.visualPoint(point.target.beat, point.offset);
+      const row = caret && native.document().rows.find(item => item.id === caret.rowId);
+      const after = caret && row ? caret.after(scriptCellOf(visual ? row.visualText : row.audioText), live?.offset ?? caret.before) : null;
+      const step = before && commands.tagRanges.withSelection(before, receipt, cat, name, editAttribution());
+      const outcome = step ? step.result : commands.tagRanges(receipt, cat, name, editAttribution());
+      if (outcome.kind === "written") {
+        if (step && after !== null) step.recordAfter(caretAt(after));
+        hits = outcome.hits;
+        publishStandalone?.(true);
+        publishTagged?.();
+      }
       return outcome;
     });
     return { run: result, hits };
@@ -223,13 +239,26 @@ export function createNativeEditorRecords(
         if ("renamed" in outcome) detail = { updated: outcome.renamed.updated, cascade: outcome.renamed.steps };
         return outcome;
       });
+      if (occurrence) publishTagged?.();
       return { ...run, ...detail };
     },
-    keepTagOccurrence: ({ cat, name }, occurrence) => changeRegistry({ kind: "occurrence", cat, name, occurrence }),
+    keepTagOccurrence: ({ cat, name }, occurrence) => {
+      const kept = writeRegistry(() => {
+        const change = { kind: "occurrence", cat, name, occurrence } as const, { rowId, field, offset } = occurrence;
+        const caretAt = (at: number) => native.anchorProjectedCaret(rowId, field === "visualText", at);
+        const before = offset === undefined || occurrence.edited.length ? null : caretAt(offset + cellLength(occurrence.before));
+        if (offset === undefined || !before) return commands.changeRegistry(change);
+        const step = commands.changeRegistry.withSelection(before, change);
+        if (step.result.kind === "written") step.recordAfter(caretAt(offset));
+        return step.result;
+      });
+      publishTagged?.();
+      return kept;
+    },
     removeTags: ids => changeRegistry({ kind: "remove", collection: "tags", ids }),
     tagMentions: ({ cat, name }) => tagCaptured(() => native.captureBulkTags(native.document().rows, name, false), cat, name),
     untaggedMentionCount: name => native.isClosingOrClosed() ? 0 : native.captureBulkTags(native.document().rows, name, false)?.hits ?? 0,
-    tagPhraseMentions: (phrase, { cat, name }) => tagCaptured(() => native.captureTagMentions(native.document().rows, phrase), cat, name),
+    tagPhraseMentions: (phrase, { cat, name }, caret) => tagCaptured(() => native.captureTagMentions(native.document().rows, phrase), cat, name, caret),
     tagOccurrence: ({ rowId, field, words, cellText, from, to }, { cat, name }) => tagCaptured(() => field === "visualText" || field === "audioText"
       ? native.captureTagOccurrence({ row: rowId, cell: field === "visualText" ? "visual" : "narration", words, text: cellText, from, to })
       : null, cat, name),
