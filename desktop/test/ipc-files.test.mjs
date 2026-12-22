@@ -8,8 +8,9 @@ import { test } from "node:test";
 const require = createRequire(import.meta.url);
 const { createFileIpc } = require("../ipc-files.ts");
 const { createRecents } = require("../recents.ts");
-const { createFileRegistry, pathKey } = require("../file-service.ts");
+const { createFileKeys, createFileRegistry, pathKey } = require("../file-service.ts");
 const { createSavePicks } = require("../save-picks.ts");
+const { createTabRegistry } = require("../tab-registry.ts");
 
 function harness(t, saved = {}, reservedCopyPath) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-file-dialog-"));
@@ -32,10 +33,10 @@ function harness(t, saved = {}, reservedCopyPath) {
   const landed = [];
   const handlers = new Map();
   const warnings = [];
-  const pathToTabId = new Map();
-  const tabs = new Map();
+  const fileKeys = createFileKeys();
+  const { tabs, pathToTabId, tabOnFile, indexTabSource, unindexTabSource } = createTabRegistry({ pathKey, fileKeys, sharedScriptKey: () => "" });
   const documents = path.join(root, "Documents");
-  const savePicks = createSavePicks();
+  const savePicks = createSavePicks(fileKeys);
   const prepared = { gate: null, refused: null };
   const { registerFileIpc } = createFileIpc({
     dialog: {
@@ -50,7 +51,7 @@ function harness(t, saved = {}, reservedCopyPath) {
       showMessageBoxSync: (_parent, options) => { warnings.push(options); return 0; }
     },
     documentsPath: () => documents,
-    fileIds, recents, pathToTabId, tabs, savePicks,
+    fileIds, recents, fileKeys, tabOnFile, savePicks,
     tabOf: (event) => event.sender?.tab ?? null, dialogParentFor: () => undefined,
     consumeTestDialogAnswer: () => answers.shift(),
     testDialogsSeen: () => 0, testMode: false, reservedCopyPath,
@@ -67,7 +68,13 @@ function harness(t, saved = {}, reservedCopyPath) {
   const register = (name, handler) => handlers.set(name, handler);
   registerFileIpc({ ipcHandle: register, ipcOn: register });
   return {
-    root, documents, store, recents, fileIds, opened, savedDialogs, answers, noted, landed, warnings, pathToTabId, tabs, savePicks, prepared,
+    root, documents, store, recents, fileIds, opened, savedDialogs, answers, noted, landed, warnings, pathToTabId, tabs, savePicks, prepared, tabOnFile,
+    onFile: (tab, absPath) => {
+      tabs.set(tab.id, tab);
+      unindexTabSource(tab);
+      tab.source = { kind: "file", absPath };
+      indexTabSource(tab);
+    },
     invoke: (name, ...args) => handlers.get("splitpage:" + name)({}, ...args),
     from: (tab, name, ...args) => handlers.get("splitpage:" + name)({ sender: { tab } }, ...args)
   };
@@ -383,6 +390,98 @@ for (const [settles, arrange, check] of [
     assert.ok(await h.from(second, "save-file-dialog", { suggestedName: "Script.md", script: true }), "the settled write frees the file");
   });
 }
+
+for (const openThroughLink of [false, true]) {
+  test(`a Save dialog refuses a file another tab has open when ${openThroughLink ? "that tab" : "the dialog"} reached it through a folder link`, async (t) => {
+    const h = harness(t);
+    const real = path.join(h.root, "Real");
+    fs.mkdirSync(real);
+    fs.writeFileSync(path.join(real, "Script.md"), "open");
+    fs.writeFileSync(path.join(real, "Other.md"), "free");
+    const linked = path.join(h.root, "Linked");
+    fs.symlinkSync(real, linked, "junction");
+    const [open, picked] = openThroughLink ? [linked, real] : [real, linked];
+    const first = { id: "A" };
+    h.answers.push(path.join(open, "Script.md"));
+    const own = await h.from(first, "save-file-dialog", { suggestedName: "Script.md", script: true });
+    await h.from(first, "write-file", own.id, "saved");
+    h.onFile(first, path.join(open, "Script.md"));
+    h.from(first, "release-save-pick", own.id);
+    h.answers.push(path.join(picked, "Script.md"));
+    assert.equal(await h.from({ id: "B" }, "save-file-dialog", { suggestedName: "Script.md", script: true }), null);
+    assert.deepEqual(h.warnings.map((w) => w.message), ["Script.md is already open in another tab."]);
+    h.answers.push(path.join(picked, "Script.md"));
+    assert.ok(await h.from(first, "save-file-dialog", { suggestedName: "Script.md", script: true }), "the tab that has it open can pick it either way");
+    h.answers.push(path.join(picked, "Other.md"));
+    assert.ok(await h.from({ id: "B" }, "save-file-dialog", { suggestedName: "Other.md", script: true }), "another file in the folder is free");
+  });
+}
+
+test("a save that replaces a link leaves the file the link led to open to other tabs", async (t) => {
+  const h = harness(t);
+  const link = path.join(h.root, "Link.md");
+  const target = path.join(h.root, "Target.md");
+  fs.writeFileSync(target, "target");
+  fs.writeFileSync(link, "link");
+  let linked = true;
+  t.mock.method(fs.promises, "realpath", async (p) => linked && p === link ? target : p);
+  const first = { id: "A" };
+  h.answers.push(link);
+  const picked = await h.from(first, "save-file-dialog", { suggestedName: "Link.md", script: true });
+  h.onFile(first, link);
+  assert.equal(h.tabOnFile(target), first, "setup: the link leads to the other file");
+  t.mock.method(fs.promises, "rename", async (from, to) => { fs.renameSync(from, to); linked = false; });
+  await h.from(first, "write-file", picked.id, "saved over the link");
+  assert.equal(h.tabOnFile(target), undefined);
+  assert.equal(h.tabOnFile(link), first);
+});
+
+for (const [settles, arrange, check] of [
+  ["lands", () => {}, async (writing) => assert.equal((await writing).size, 5)],
+  ["fails", (t) => t.mock.method(fs.promises, "rename", async () => { throw new Error("disk full"); }), (writing) => assert.rejects(writing, /disk full/)]
+]) {
+  test("a file a tab saves in place stays held after the tab opens another script, until the save lets it go or its page goes and the write " + settles, async (t) => {
+    const h = harness(t);
+    const first = { id: "A" };
+    const second = { id: "B" };
+    const file = path.join(h.root, "Script.md");
+    fs.writeFileSync(file, "before");
+    const id = h.fileIds.register(file);
+    const pick = async (tab) => {
+      h.answers.push(file);
+      return h.from(tab, "save-file-dialog", { suggestedName: "Script.md", script: true });
+    };
+    h.onFile(first, file);
+    h.from(first, "hold-save-file", id);
+    h.onFile(first, path.join(h.root, "Next.md"));
+    assert.equal(await pick(second), null, "the save has not reached the disk yet");
+    assert.equal(h.warnings.at(-1).message, "Script.md is being saved from another tab.");
+    const gate = Promise.withResolvers();
+    h.prepared.gate = gate.promise;
+    arrange(t, h);
+    const writing = h.from(first, "write-file", id, "first");
+    writing.catch(() => {});
+    h.savePicks.forgetTab(first.id);
+    assert.equal(await pick(second), null, "the write is still running");
+    gate.resolve();
+    await check(writing);
+    t.mock.restoreAll();
+    assert.ok(await pick(second), "the settled write frees the file");
+    h.savePicks.forgetTab(second.id);
+    h.from(second, "hold-save-file", id);
+    h.from(second, "release-save-pick", id);
+    assert.ok(await pick(first), "and a save that says it settled frees it too");
+  });
+}
+
+test("holding an unknown file, or from a page that has no tab, holds nothing", async (t) => {
+  const h = harness(t);
+  const file = path.join(h.root, "Script.md");
+  h.from({ id: "A" }, "hold-save-file", "unknown");
+  h.invoke("hold-save-file", h.fileIds.register(file));
+  h.answers.push(file);
+  assert.ok(await h.from({ id: "B" }, "save-file-dialog", { suggestedName: "Script.md", script: true }));
+});
 
 test("data main cannot write frees the file of a tab that is gone", async (t) => {
   const h = harness(t);

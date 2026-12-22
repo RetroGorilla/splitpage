@@ -104,6 +104,26 @@ test("a second live tab on the same path does not take the path over", () => {
   assert.equal(r.pathToTabId.get("/one"), ID_A);
 });
 
+test("a file is found by any path that reaches it, the path as written first, and never as another tab's own file", () => {
+  const real = new Map([["/link", "/one"], ["/other-link", "/one"]]);
+  const fileKeys = { known: (p) => { const key = pathKey(p); return real.has(key) ? [key, real.get(key)] : [key]; } };
+  const r = createTabRegistry({ sharedScriptKey, pathKey, fileKeys });
+  const a = fileTab(ID_A, "/link"), b = fileTab(ID_B, "/one");
+  r.tabs.set(ID_A, a);
+  r.indexTabSource(a);
+  for (const p of ["/link", "/one", "/ONE", "/other-link"]) assert.equal(r.tabOnFile(p), a, p);
+  assert.equal(r.tabOnFile("/two"), undefined);
+  assert.equal(r.tabOnFile("/one", ID_A), undefined, "a tab is not refused its own file");
+  r.tabs.set(ID_B, b);
+  r.indexTabSource(b);
+  assert.equal(r.tabOnFile("/one"), b, "a restored session can hold both paths; each opens its own tab");
+  assert.equal(r.tabOnFile("/one", ID_B), a);
+  real.delete("/link");
+  assert.equal(r.tabOnFile("/one", ID_B), undefined, "a path that no longer leads to the file is another file");
+  r.tabs.delete(ID_B);
+  assert.equal(r.tabOnFile("/one"), undefined, "a tab that is gone holds nothing");
+});
+
 test("unindexing drops every path the tab holds and leaves others", () => {
   const r = createTabRegistry({ sharedScriptKey, pathKey });
   r.pathToTabId.set("/one", ID_A);

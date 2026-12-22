@@ -2,7 +2,7 @@
 
 
 import type { DesktopMainTab, DesktopMainWindow, DesktopLookupMap } from "./main-types.d.ts";
-import type { DesktopFileService } from "./file-service.ts";
+import type { DesktopFileService, FileKeys } from "./file-service.ts";
 import type { sharedScriptKey as SharedScriptKey } from "../shared/shared-script.ts";
 import type { TAB_OR_WINDOW_ID_RE as DesktopStateIdPattern, mintTabOrWindowId as MintDesktopStateId } from "./desktop-state.ts";
 
@@ -11,7 +11,8 @@ const { TAB_OR_WINDOW_ID_RE, mintTabOrWindowId }: {
   mintTabOrWindowId: typeof MintDesktopStateId;
 } = require("./desktop-state.ts");
 
-function createTabRegistry({ pathKey, sharedScriptKey, sourceChanged }: Pick<DesktopFileService, "pathKey"> & {
+function createTabRegistry({ pathKey, fileKeys, sharedScriptKey, sourceChanged }: Pick<DesktopFileService, "pathKey"> & {
+  fileKeys: Pick<FileKeys, "known">;
   sharedScriptKey: typeof SharedScriptKey;
   sourceChanged?: (tab: Pick<DesktopMainTab, "id" | "source">) => void;
 }) {
@@ -51,6 +52,21 @@ function createTabRegistry({ pathKey, sharedScriptKey, sourceChanged }: Pick<Des
     return true;
   }
 
+  function tabOnFile(absPath: unknown, exceptTabId?: string) {
+    const other = (tabId: string | undefined) => {
+      const tab = tabs.get(tabId);
+      return tab && tab.id !== exceptTabId ? tab : undefined;
+    };
+    const asWritten = other(pathToTabId.get(pathKey(absPath)));
+    if (asWritten) return asWritten;
+    const keys = fileKeys.known(absPath);
+    for (const [key, tabId] of pathToTabId) {
+      const tab = other(tabId);
+      if (tab && fileKeys.known(key).some((k) => keys.includes(k))) return tab;
+    }
+    return undefined;
+  }
+
   function indexTabSource(tab: Pick<DesktopMainTab, "id" | "source">) {
     if (tab.source.kind === "file") claimRoutingKey(pathToTabId, pathKey(tab.source.absPath), tab.id);
     if (tab.source.kind === "shared") claimRoutingKey(sharedToTabId, sharedScriptKey(tab.source), tab.id);
@@ -72,6 +88,7 @@ function createTabRegistry({ pathKey, sharedScriptKey, sourceChanged }: Pick<Des
     mintUniqueWindowId,
     firstWindowRecord,
     claimRoutingKey,
+    tabOnFile,
     indexTabSource,
     unindexTabSource
   };

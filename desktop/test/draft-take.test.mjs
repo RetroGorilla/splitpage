@@ -13,7 +13,7 @@ import { missingFileCopy } from "../../src/application/recovery/draft-restore.ts
 const require = createRequire(import.meta.url);
 const { createDocumentIpc } = require("../ipc-document.ts");
 const { createTabRegistry } = require("../tab-registry.ts");
-const { createFileRegistry, pathKey } = require("../file-service.ts");
+const { createFileKeys, createFileRegistry, pathKey } = require("../file-service.ts");
 const { createDraftStore } = require("../drafts.ts");
 
 const T1 = "1".repeat(32);
@@ -26,7 +26,8 @@ function harness(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "script.splitpage");
   fs.writeFileSync(file, "{\"rows\":[]}");
-  const reg = createTabRegistry({ pathKey, sharedScriptKey });
+  const fileKeys = createFileKeys();
+  const reg = createTabRegistry({ pathKey, fileKeys, sharedScriptKey });
   const fileIds = createFileRegistry();
   const tab = (id, source) => {
     const made = { id, windowId: "w", source, fileId: null, pendingPayload: null, launchIntent: { type: "restore-draft" } };
@@ -42,7 +43,7 @@ function harness(t) {
   };
   const { registerDocumentIpc } = createDocumentIpc({
     tabOf: event => event.tab, fileIds, recents: { note() {} }, windowsById: reg.windowsById, testMode: false,
-    tabs: reg.tabs, pathToTabId: reg.pathToTabId,
+    tabs: reg.tabs, pathToTabId: reg.pathToTabId, tabOnFile: reg.tabOnFile, fileKeys,
     unindexTabSource: reg.unindexTabSource, indexTabSource: reg.indexTabSource,
     applyWindowTitle() {}, pushShellState() {}, persistShellState() {}, docClaims: { record() {} },
     flushPendingPayload() {}, deliverPendingJoin() {}, restoreNotice: { isFor: () => false, deliver() {} },
@@ -74,6 +75,30 @@ test("a draft whose file another tab holds is handed back without the file and l
   assert.equal(draftTab.fileId, null);
   assert.equal(h.reg.pathToTabId.get(pathKey(h.file)), T1);
 });
+
+for (const draftThroughLink of [true, false]) {
+  test(`a draft of a file another tab holds is handed back without it when ${draftThroughLink ? "the draft" : "that tab"} reaches the file through a folder link`, async t => {
+    const h = harness(t);
+    const linkedFolder = path.join(path.dirname(h.file), "Linked");
+    fs.symlinkSync(path.dirname(h.file), linkedFolder, "junction");
+    const linked = path.join(linkedFolder, "script.splitpage");
+    const holding = draftThroughLink ? h.file : linked;
+    const drafted = draftThroughLink ? linked : h.file;
+    const draftOf = absPath => h.useStore({ take: async () => ({ header: { origin: { kind: "file", filePath: absPath } }, stateJson: "{}" }), release() {} });
+    const holder = h.tab(T1, { kind: "blank" });
+    draftOf(holding);
+    assert.equal((await h.take(holder)).fileProblem, null);
+    const draftTab = h.tab(T2, { kind: "blank" });
+    draftOf(drafted);
+    const taken = await h.take(draftTab);
+    assert.equal(taken.fileProblem, "open-elsewhere");
+    assert.equal(taken.file, null);
+    assert.equal(taken.stateJson, "{}", "the recovered text is still handed over");
+    assert.deepEqual(draftTab.source, { kind: "blank" });
+    h.reg.unindexTabSource(holder);
+    assert.equal((await h.take(draftTab)).fileProblem, null, "the refused draft left nothing held, and the freed file opens");
+  });
+}
 
 test("a draft whose file no other tab holds reads it and holds it", async t => {
   const h = harness(t);

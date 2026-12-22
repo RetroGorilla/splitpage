@@ -60,6 +60,7 @@ const CHANNELS = [
 
   { name: "splitpage:open-file-dialog", direction: "invoke", argsSchema: NONE, allowedOrigins: APP },
   { name: "splitpage:save-file-dialog", direction: "invoke", argsSchema: ["object"], allowedOrigins: APP },
+  { name: "splitpage:hold-save-file", direction: "send", argsSchema: ["string"], allowedOrigins: APP },
   { name: "splitpage:release-save-pick", direction: "send", argsSchema: ["string"], allowedOrigins: APP },
   { name: "splitpage:read-file", direction: "invoke", argsSchema: ["string"], allowedOrigins: APP },
   { name: "splitpage:write-file", direction: "invoke", argsSchema: ["string", "bytes"], allowedOrigins: APP },
