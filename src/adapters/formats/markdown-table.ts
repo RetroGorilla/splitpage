@@ -13,6 +13,8 @@ const VISUAL_HEADER_RE = /^(visual|video|scene|shot|b-?roll|image|screen)s?$/i;
 const AUDIO_HEADER_RE = /^(audio|vo|voiceover|voice-over|narration|dialogue|script)s?$/i;
 
 export const MD_EXPORT_TAIL_RE = /^\s*##\s+(Production breakdown|B-roll shot list|Comments)\s*$/;
+export const MD_DATA_NOTE = "<!-- splitpage: everything below is Splitpage's own record of this " +
+  "script. Edit the text above freely; leave this block alone. -->";
 const MD_EXPORT_TABLE_HEADER = "#|start|status|visual|audio|read";
 const MD_OWN_TABLE_HEADERS: readonly string[] = Object.freeze(["#|visual|audio|status", MD_EXPORT_TABLE_HEADER]);
 const MD_SECTION_HEADING_RE = /^## (?:\\[\\`*_[\]<>#|]|[^\\`*_[\]<>#|])+ · (?:[1-9]\d*:)?[0-5]?\d:[0-5]\d$/;

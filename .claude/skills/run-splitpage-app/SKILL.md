@@ -597,6 +597,7 @@ buffered pipeline long after the driver has exited, which looks like a hang.
 | `expect <js>` | **assert** truthy — counts toward the pass/fail total |
 | `expect <js> == <literal>` | assert equals a literal (string/number/bool) |
 | `wait <js>` | assert, polling up to 20 s — for anything async |
+| `still [js]` | assert, up to 20 s, that the page has come to rest: for six frames in a row no finite animation or transition is running and, if `<js>` is given, its value has not changed (`still scrollY`). Use it before measuring a point to click, and instead of a `sleep` that sits out a movement. A looping animation (a spinner) is ignored |
 | `eval <js>` | run and print; no assertion |
 | `click <sel>` | real CDP mouse click at the element's centre |
 | `mouse [ctrl\|shift\|meta] down\|move\|up\|right\|hover\|click <js>` | one real CDP mouse event (`click`: a press and a release) at the point `<js>` returns, with the modifier held on `down`, `move`, `up` and `click` (`{x, y}`, viewport pixels — write a literal as `({x: 1, y: 2})`): `move` holds the left button, so down / move / up is a real drag — a native text selection included; `right` is a right-click; `hover` moves the pointer with no button held (266: a closed header label opening). Measure after the header has settled (`sleep` after a scroll: it condenses a frame later) |

@@ -129,6 +129,7 @@ expect window.__splitpageFormats.state().rows[1].visualText === window.__v1
 jsclick .export-card[data-format="pdf"] input
 wait !!document.querySelector('#export-preview .pv-foot') && document.querySelector('#export-preview .pv-sh').textContent.indexOf('Read') !== -1
 expect !!document.querySelector('#export-preview .pv-foot') && document.querySelector('#export-preview .pv-sh').textContent.indexOf('Read') !== -1
+expect document.querySelector('#export-preview .pv-sh').textContent == BeatVisualAudioRead
 expect document.getElementById('export-summary').textContent == 2 beats with timecodes, status and read times · breakdown and numbered comments at the end
 jsclick .export-card[data-format="md"] input
 jsclick .export-seg input[value="stacked"]

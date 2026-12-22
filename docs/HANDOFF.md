@@ -1058,7 +1058,7 @@ or `SplitpageCueDirection` inside a sound cue, which `docxToRows` reads back;
 the PDF prints them grey italic), and
 `htmlToMarkdown` — the `.md` project's table — `((beat))`, the typing
 notation, so a hand-edited table cell gets them back (`audioDirectionsHtml`,
-`src/adapters/formats/docx.ts`, also run on a `.docx`'s and a paste import's Audio). An older
+`src/adapters/formats/docx.ts`, also run on a `.docx`'s, a `.csv`'s and a paste import's Audio). An older
 copy's sanitiser unwraps the span, so there a direction reads as narration;
 its `.md` table shows the `((beat))` literally. `wordCount` (so
 `rowSeconds`) counts `spokenText`; `prompterSceneHtml` leaves a direction's

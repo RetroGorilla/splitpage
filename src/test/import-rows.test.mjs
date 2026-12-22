@@ -211,6 +211,37 @@ test("a decoded file waits in the modal without touching the document, then appe
   assert.equal(unsavedChanges(), true);
 });
 
+const WINDOWS_TEXT = { "’": 0x92, "–": 0x96, "é": 0xE9 };
+const windowsFile = (text, name) => new File([Uint8Array.from([...text], (c) => WINDOWS_TEXT[c] ?? c.charCodeAt(0))], name);
+
+test("a CSV or text file saved in the Windows code page reads right through the import dialog and File > Open", async () => {
+  useDocument(script());
+  openImportModal();
+  await openDocument({ kind: "import", file: windowsFile("Visual,Audio\nCafé front,It’s my place – really.\n", "plan.csv") });
+  confirm();
+  assert.deepEqual([currentDocument().rows[2].visualText, currentDocument().rows[2].audioText], ["Café front", "It’s my place – really."]);
+  openImportModal();
+  await openDocument({ kind: "import", file: windowsFile("It’s the café.", "notes.txt") });
+  assert.equal(el("import-textarea").value, "It’s the café.");
+  closeImportModal();
+  for (const [name, text] of [["sheet.csv", "Visual,Audio\nHost,It’s the café.\n"], ["notes.txt", "It’s the café."]]) {
+    await openDocument({ kind: "file", file: windowsFile(text, name), handle: null });
+    assert.deepEqual(currentDocument().rows.map((r) => r.audioText), ["It’s the café."], name);
+  }
+});
+
+test("a Markdown heading with words in angle brackets is the whole title, and an ordinary heading claims no origin", async () => {
+  const open = async (heading) => {
+    await openDocument({ kind: "file", file: new File(["# " + heading + "\n\nFirst line.\n"], "notes.md"), handle: null });
+    return [currentDocument().title, currentDocument().titleOrigin];
+  };
+  assert.deepEqual(await open("What is A/B <really>?"), ["What is A/B <really>?", "user"]);
+  assert.deepEqual(await open("Why 3 < 5"), ["Why 3 < 5", undefined]);
+  assert.deepEqual(await open("Plain title"), ["Plain title", undefined]);
+  assert.deepEqual(await open('Lens basics <a name="top"></a>'), ["Lens basics", undefined], "HTML in a heading is markup, not words");
+  assert.deepEqual(await open("<img src='logo.png'/>What is <em>this</em><br/> <really>?"), ["What is this <really>?", "user"]);
+});
+
 test("a pasted script imported as a new document is adopted through the new-document transition and left unsaved", () => {
   const old = useDocument(script());
   clearToasts();
