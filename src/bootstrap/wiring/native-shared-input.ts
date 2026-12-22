@@ -64,12 +64,13 @@ import { narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration,
 import { currentRowsRender } from "./render.ts";
 import { focusMemory, paintGuard, rowDrag } from "./editor-owners.ts";
 import type { NativeTextSurface } from "./native-narration-surfaces.ts";
+import { awaitsNativeCaret } from "./native-switch-caret.ts";
 import { documentReader } from "./ports/document.ts";
 import { productionOwner } from "./ports/production.ts";
 import { currentPlainTags } from "./plain-tags.ts";
 import { text as textServices } from "./ports/text.ts";
 import { notices } from "./ports/effects.ts";
-import { NATIVE_REMOVED_TYPING } from "./ports/shared-command-notices.ts";
+import { NATIVE_REMOVED_TYPING, NATIVE_SPLIT_TYPING } from "./ports/shared-command-notices.ts";
 import { keepCaretInView, readScriptMedia } from "./editor.ts";
 import { thumbnailsAfterPaste } from "./gallery.ts";
 import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
@@ -82,7 +83,7 @@ import { writerEditPlan } from "./native-writer-edit.ts";
 
 interface NativeInputPorts {
   readonly preparePictures?: NativeEditorRecords["preparePictures"];
-  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "readRow" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "usesInlineJoins" | "captureJoinedRange" | "captureTagMentions" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState" | "latestUndoEntry">;
+  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "readRow" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "narrationPlace" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackNarrationPeerSelection" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "usesInlineJoins" | "captureJoinedRange" | "captureTagMentions" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState" | "latestUndoEntry">;
   readonly session: Pick<SharedDocumentSession, "admit" | "refuse" | "run" | "subscribe">;
   readonly editAttribution: () => NativeEditStamp;
   readonly now?: () => number;
@@ -115,7 +116,8 @@ interface SelectionCapture {
   readonly pasteRevision?: number | undefined;
   readonly indices: NativeTextPlacement;
   inserted?: readonly [RelativePoint | null, RelativePoint | null];
-  removed?: "written" | "discarded";
+  removed?: "written" | "discarded" | "refused";
+  moved?: string;
 }
 
 interface MoveEndpoint {
@@ -130,6 +132,7 @@ interface WriterHeadingTarget extends CellRange {
 interface Draft {
   queuedPaste?: string;
   readonly beat: string;
+  readonly moved?: { readonly focused: boolean };
   readonly cell: Element;
   readonly surface: NativeTextSurface;
   readonly field: "audioText" | "visualText" | "title";
@@ -356,6 +359,11 @@ function editingKey(key: KeyboardEvent): boolean {
     || key.altKey && (key.key === "ArrowUp" || key.key === "ArrowDown");
 }
 
+function movesSelection(key: KeyboardEvent): boolean {
+  return key.key.startsWith("Arrow") || /^(Home|End|PageUp|PageDown|Tab)$/.test(key.key)
+    || (key.ctrlKey || key.metaKey) && /^a$/i.test(key.key);
+}
+
 function moveDirection(key: KeyboardEvent): -1 | 1 | null {
   if (!key.altKey || key.ctrlKey || key.metaKey) return null;
   return key.key === "ArrowUp" ? -1 : key.key === "ArrowDown" ? 1 : null;
@@ -451,6 +459,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (event.kind === "size" && event.state !== "full") fullRefused = false;
   });
   let paintedTitle = documentReader.current()?.title;
+  const restingSelection = native.trackNarrationPeerSelection(() => draft || awaitsNativeCaret() || !paintIsCurrent() ? null : readRestingSelection());
   const stopPaint = session.subscribe(change => {
     if (sharedSession() || currentRowsRender()) repaintWriterAfterPublish();
     const title = documentReader.current()?.title ?? "";
@@ -476,14 +485,15 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (focused) syncTitleTrack(input);
     }
     emptyWriter?.paint();
-    const placed = placement;
+    const placed = placement, resting = restingSelection.take();
     placement = null;
     if (!placed) {
+      if (resting) followRestingSelection(resting);
       if (currentWhoList()?.isOpen()) currentWhoList()?.refresh();
       return;
     }
-    const { beat, cell, surface, field } = placed.buffered, fresh = surface.cell(beat);
-    if (!fresh || !surface.mayRestore(cell, fresh)) return;
+    const { beat, moved, cell, surface, field } = placed.buffered, fresh = surface.cell(beat);
+    if (!fresh || !moved?.focused && !surface.mayRestore(cell, fresh)) return;
     const offset = typeof placed.caret === "number" ? placed.caret
       : field === "title" ? native.titleOffset({ from: placed.caret }, -1)
       : native.narrationOffset(beat, { from: placed.caret }, -1);
@@ -496,6 +506,27 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (surface === splitNarration) audioListCaret = typeof placed.caret === "number" ? null : placed.caret;
     }
   });
+
+  function readRestingSelection() {
+    const captured = captureMoveSelection();
+    if (!captured) return null;
+    const place = (cell: Element, offset: number) => ({ row: cell.getAttribute("data-id") ?? "", offset });
+    if (captured.kind === "across") {
+      const { anchor, head, backward } = captured;
+      return { anchor: place(anchor.cell, anchor.offset), head: place(head.cell, head.offset), backward };
+    }
+    const { cell, selection: { anchor, head } } = captured;
+    return { anchor: place(cell, anchor), head: place(cell, head), backward: anchor > head };
+  }
+
+  function followRestingSelection({ anchor, head }: NonNullable<ReturnType<typeof restingSelection.take>>): void {
+    const surface = shownNarrationSurface(), cell = surface.cell(head.row), across = anchor.row !== head.row;
+    if (!cell || across && surface !== writerNarration || !surface.mayRestore(cell, document.activeElement ?? cell)) return;
+    const shown = readRestingSelection();
+    if (shown && [[shown.anchor, anchor], [shown.head, head]].every(([a, b]) => a?.row === b?.row && a?.offset === b?.offset)) return;
+    if (across) writerControls()?.writerFlowControl()?.place({ anchor: beatPos(anchor.row, anchor.offset), head: beatPos(head.row, head.offset) });
+    else surface.place(cell, head.row, anchor.offset, head.offset, false);
+  }
 
   function updateVisualWhoList(beat: string, input?: Pick<InputEvent, "inputType" | "data">): void {
     const who = currentWhoList();
@@ -966,14 +997,30 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (step.result.kind === "written") step.recordAfter(caret);
   }
 
+  // why: a co-writer's split, join or undone join can hand the words beside waiting typing to another beat
+  function followMovedText(waiting: Draft): Draft {
+    const { beat, range, deletion } = waiting;
+    if (paintIsCurrent() || range?.target.cell !== "narration") return waiting;
+    // why: once the beat itself is gone, only words that are still alive show where its text went
+    const gone = !native.readRow(beat) || !native.hasBeatMarker(range.target.beat);
+    const start = native.narrationPlace(range.from, gone), end = range.to === range.from ? start : native.narrationPlace(range.to, gone);
+    if (!start || !end || start.row === beat || end.row !== start.row || end.offset < start.offset) return waiting;
+    const { row } = start, there = narrationRange(row, start.offset, end.offset);
+    if (!there) return waiting;
+    const after = waiting.after && narrationRange(row, end.offset, end.offset), head = narrationRange(row, start.offset, start.offset);
+    const before = deletion ? deletion.direction === -1 ? after : head
+      : waiting.before && "anchor" in waiting.before && after && head ? { anchor: after, head } : there;
+    return { ...waiting, beat: row, moved: { focused: document.activeElement === waiting.cell }, range: there, before, after };
+  }
+
   function finish(selection?: SelectionCapture, moveCaret = true, quiet = false, composed = false): string | null {
-    const buffered = draft, revision = selection?.pasteRevision;
+    const waiting = draft, revision = selection?.pasteRevision;
     // why: a late peer edit must leave the pending draft and its normal flush timer intact
-    if (revision !== undefined && (admissionRefusal() || draft !== buffered || native.revision() !== revision)) return STALE;
+    if (revision !== undefined && (admissionRefusal() || draft !== waiting || native.revision() !== revision)) return STALE;
     clearTimeout(timer);
     timer = undefined;
     if (stopped) return stopped;
-    if (!buffered) {
+    if (!waiting) {
       if (headingComposition || emptyWriter?.composing()) {
         if (!quiet) refuseCommand(PENDING);
         return PENDING;
@@ -981,9 +1028,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (emptyWriter?.hasText()) return emptyWriter.commit(quiet);
       return null;
     }
-    if (buffered.composing) return PENDING;
+    if (waiting.composing) return PENDING;
     const refusal = revision === undefined ? admissionRefusal() : null;
     if (refusal) return stop(refusal, quiet);
+    const buffered = draft = followMovedText(waiting);
+    if (selection && buffered.moved) selection.moved = buffered.beat;
     let result;
     buffered.paint?.dispose();
     clearMovePaint();
@@ -1004,11 +1053,19 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     try {
       if (!result) return stop(STALE, quiet);
+      if (result.kind !== "written" && result.kind !== "unchanged" && result.reason === "range") {
+        draft = null;
+        if (selection) selection.removed = "refused";
+        restore(buffered);
+        publish();
+        session.refuse(NATIVE_SPLIT_TYPING);
+        return null;
+      }
       if (result.kind === "refused") return stop(result.reason, quiet);
       if (result.kind === "recovery") {
-        const { range, selection: { from, to }, text, composition } = buffered;
+        const { range, composition } = buffered;
         if (result.reason !== "missing" || range?.target.cell !== "narration" ||
-          composition || composed || !text || from !== to || native.hasBeatMarker(range.target.beat)) {
+          composition || composed || native.hasBeatMarker(range.target.beat)) {
           return stop(result.reason, quiet);
         }
       }
@@ -1025,7 +1082,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       }
       draft = null;
       if (buffered.endsGroup) native.endTypingGroup();
-      if (result.kind === "unchanged") restore(buffered);
+      if (result.kind === "unchanged") {
+        restore(buffered);
+        const place = moveCaret && buffered.moved && buffered.range ? native.narrationPlace(buffered.range.from) : null;
+        if (place) placement = { buffered, caret: place.offset };
+      }
       if (result.kind === "written") {
         lastWrite = at;
         if (buffered.field === "visualText" && focusMemory().promptMutedFor() === buffered.cell) {
@@ -1059,16 +1120,16 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     return null;
   }
 
-  function restore(buffered: Pick<Draft, "cell" | "selection" | "html">): void {
-    if (buffered.cell instanceof HTMLInputElement) {
-      buffered.cell.value = buffered.html;
-      if (document.activeElement === buffered.cell) buffered.cell.setSelectionRange(buffered.selection.from, buffered.selection.to);
+  function restore({ cell, selection, html, deletion }: Pick<Draft, "cell" | "selection" | "html"> & Partial<Pick<Draft, "deletion">>): void {
+    // why: a press of Backspace or Delete had a caret, and selecting the letters it named would let the next key hit them
+    const from = deletion?.direction === -1 ? selection.to : selection.from, to = deletion ? from : selection.to;
+    if (cell instanceof HTMLInputElement) {
+      cell.value = html;
+      if (document.activeElement === cell) cell.setSelectionRange(from, to);
       return;
     }
-    buffered.cell.innerHTML = buffered.html;
-    if (document.activeElement === buffered.cell || buffered.cell.closest("#writer-doc") === document.activeElement) {
-      setCellSelection(buffered.cell, buffered.selection.from, buffered.selection.to);
-    }
+    cell.innerHTML = html;
+    if (document.activeElement === cell || cell.closest("#writer-doc") === document.activeElement) setCellSelection(cell, from, to);
   }
 
   function settleLeave(): string | null {
@@ -1230,10 +1291,10 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const end = draftEndpoint(buffered, selection.to, -1, selection.from <= buffered.selection.from + buffered.text.length);
     const capture: SelectionCapture = { indices: [start.index, end.index], pasteRevision };
     if (finish(capture, moveCaret) || capture.removed) return null;
-    const fresh = buffered.surface.cell(buffered.beat);
+    const beat = capture.moved ?? buffered.beat, fresh = buffered.surface.cell(beat);
     if (!fresh) { session.refuse(STALE); return null; }
-    const from = resolveDraftEndpoint(buffered.beat, buffered.field, start, capture.inserted?.[0], 0);
-    const to = resolveDraftEndpoint(buffered.beat, buffered.field, end, capture.inserted?.[1], -1);
+    const from = resolveDraftEndpoint(beat, buffered.field, start, capture.inserted?.[0], 0);
+    const to = resolveDraftEndpoint(beat, buffered.field, end, capture.inserted?.[1], -1);
     if (from != null && to != null && from <= to) return { cell: fresh, selection: { from, to } };
     if (keepPreview) {
       if (fresh instanceof HTMLInputElement) fresh.value = oldHtml;
@@ -1511,7 +1572,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const visual = visualTextSurface.cellAt(cell) === cell;
     const surface = visual ? visualTextSurface : narrationSurfaceOf(current.cell);
     const html = visual ? native.document().rows.find(item => item.id === beat)?.visualText : native.narrationHtml(beat);
-    if (current.stale || !row || !surface.painted(current.cell, row) || row[visual ? "visualText" : "audioText"] !== html) {
+    // why: typing follows its words into a joined beat, but a press meant for the beat that is gone is refused once
+    const joinedAway = current.cell !== cell && !native.readRow(cell.getAttribute("data-id") ?? "");
+    if (current.stale || joinedAway || !row || !surface.painted(current.cell, row) || row[visual ? "visualText" : "audioText"] !== html) {
       session.refuse(STALE);
       return null;
     }
@@ -3192,7 +3255,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       }
       if (undoing && cell?.matches(UNDO_SURFACES)) { typedTag.cancel(); return; }
       if (titleInput) {
-        if (key.key === "Enter" || key.key.startsWith("Arrow") || key.key === "Home" || key.key === "End" || key.key === "Tab") {
+        if (key.key === "Enter" || movesSelection(key)) {
           finish();
           native.endDeletionGroup();
         }
@@ -3232,7 +3295,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         return;
       }
       if (!editingKey(key) && !joining && !removeHeading) {
-        if (key.key.startsWith("Arrow") || key.key === "Home" || key.key === "End" || key.key === "Tab") {
+        if (movesSelection(key)) {
           finish();
           native.endDeletionGroup();
         }
@@ -3613,7 +3676,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     if (!draft.composing) {
       const selection: SelectionCapture = { indices: [null, null] };
-      return finish(selection, true, true) ?? (selection.removed === "discarded" ? NATIVE_REMOVED_TYPING : null);
+      return finish(selection, true, true) ?? (selection.removed === "discarded" ? NATIVE_REMOVED_TYPING : selection.removed === "refused" ? NATIVE_SPLIT_TYPING : null);
     }
     refuseCommand(PENDING);
     return PENDING;
@@ -3697,7 +3760,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const selection: SelectionCapture = { indices: [start.preview?.index ?? null, end.preview?.index ?? null] };
     const reason = finish(selection, false);
     if (reason) return { kind: "refused", reason } as const;
-    if (selection.removed) return { kind: "refused", reason: selection.removed === "discarded" ? NATIVE_REMOVED_TYPING : "missing" } as const;
+    if (selection.removed) return { kind: "refused", reason: selection.removed === "discarded" ? NATIVE_REMOVED_TYPING : selection.removed === "refused" ? NATIVE_SPLIT_TYPING : "missing" } as const;
     if (!buffered) publish();
     function resolve(point: NonNullable<typeof start>, index: 0 | 1, assoc: 0 | -1) {
       const { beat, preview } = point, html = native.narrationHtml(beat);
@@ -3771,6 +3834,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       () => { closeTagField(false); },
       () => { closeLink?.(); },
       () => { stopPaint(); },
+      () => { restingSelection.dispose(); },
       () => { stopSize(); },
       () => { stopUnload?.(); },
       () => { window.removeEventListener("pagehide", pageHide); },
