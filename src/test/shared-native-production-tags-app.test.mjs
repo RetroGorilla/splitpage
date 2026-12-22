@@ -2453,36 +2453,43 @@ for (const place of Object.keys(JOINED_PLACES)) {
   }
 }
 
-test("in a shared script a co-writer's edit to the same Audio words while the field is open writes nothing and says so; an edit elsewhere keeps both", async t => {
-  const { native, peer } = await start(t, "", { rows: [{ id: "r1", audioText: "Grab the mugs here", visualText: "Wide" },
-    { id: "r2", audioText: "Then", visualText: "Wide" }] });
-  const host = document.getElementById("toast-host");
-  const shown = () => [...host.querySelectorAll(".toast")].map(toast => toast.textContent);
-  for (const [row, offset, expected] of [["r1", 0, null], ["r2", 0, "Grab the <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"mugs\" contenteditable=\"false\">mugs</span> here"]]) {
+for (const [where, row, offset, inserted] of [
+  ["inside the selection", "r1", 11, "d ju"],
+  ["before the selection", "r1", 0, "So "],
+  ["in another beat", "r2", 0, "So "]
+]) {
+  test("shared Audio tag field with a co-writer typing " + where, async t => {
+    const { native, peer } = await start(t, "", { rows: [{ id: "r1", audioText: "Grab the mugs here", visualText: "Wide" },
+      { id: "r2", audioText: "Then", visualText: "Wide" }] });
+    const host = document.getElementById("toast-host");
+    const shown = () => [...host.querySelectorAll(".toast")].map(toast => toast.textContent);
+    const audio = () => currentDocument().rows.map(item => item.audioText);
     const cell = audioCell();
     cell.focus();
     setCellSelection(cell, 9, 13);
     PLACES["Split Audio"].press(cell);
     assert.equal(fieldInput().value, "mugs");
     const at = peer.commands.anchorText({ beat: row, cell: "narration" }, offset);
-    assert.equal(peer.commands.typeText(at.range, "So ", {}).kind, "written");
+    assert.equal(peer.commands.typeText(at.range, inserted, {}).kind, "written");
     await exchange(native, peer);
     host.innerHTML = "";
     asNew("prop");
     await exchange(native, peer);
-    if (expected === null) {
+    if (where === "inside the selection") {
       assert.equal(shown().length, 1);
       assert.match(shown()[0], /^Could not find that text any more\./);
-      assert.equal(currentDocument().rows[0].audioText, "So Grab the mugs here");
+      assert.deepEqual(audio(), ["Grab the mud jugs here", "Then"]);
       assert.equal(native.commands.undo().kind, "unchanged");
-      assert.equal(peer.commands.undo().kind, "written");
-      await exchange(native, peer);
     } else {
+      const tagged = 'Grab the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="mugs" contenteditable="false">mugs</span> here';
       assert.deepEqual(shown(), []);
-      assert.deepEqual(currentDocument().rows.map(item => item.audioText), [expected, "So Then"]);
+      assert.deepEqual(audio(), row === "r1" ? ["So " + tagged, "Then"] : [tagged, "So Then"]);
       assert.equal(native.commands.undo().kind, "written");
       await exchange(native, peer);
-      assert.deepEqual(currentDocument().rows.map(item => item.audioText), ["Grab the mugs here", "So Then"]);
+      assert.deepEqual(audio(), row === "r1" ? ["So Grab the mugs here", "Then"] : ["Grab the mugs here", "So Then"]);
     }
-  }
-});
+    assert.equal(peer.commands.undo().kind, "written");
+    await exchange(native, peer);
+    assert.deepEqual(audio(), ["Grab the mugs here", "Then"]);
+  });
+}
