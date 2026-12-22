@@ -1201,7 +1201,7 @@ async function caseOpenSaveConflictExport(target, fixturesDir) {
   }
 }
 
-function pdfSmokePng(width, height) {
+function pdfSmokePng(width, height, pixel = () => 0x5a) {
   const chunk = (type, data) => {
     const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
     const len = Buffer.alloc(4);
@@ -1215,7 +1215,7 @@ function pdfSmokePng(width, height) {
   header.writeUInt32BE(height, 4);
   header[8] = 8;
   header[9] = 2;
-  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 0x5a)]);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: width * 3 }, (_, i) => pixel(i)))]);
   const raw = Buffer.concat(Array.from({ length: height }, () => row));
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk("IHDR", header), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
@@ -1359,6 +1359,60 @@ async function caseDesktopPdfUnavailablePicture(target, fixturesDir) {
     }
     const list = (await fetchJson(`http://127.0.0.1:${app.port}/json`)).body || [];
     record(tag + ": no print view is left open", !list.some((t) => (t.url || "").startsWith("splitpage://print/")));
+  } finally {
+    if (app) {
+      await teardown(app, tag);
+      rmrf(app.userDataDir);
+    }
+  }
+}
+
+async function caseDesktopPdfDamagedPictures(target, fixturesDir) {
+  const tag = target.name + " desktop PDF export with damaged pictures";
+  const good = pdfSmokePng(90, 60, (i) => (i * i * 7 + i * 31) % 251);
+  const garbled = Buffer.from(good);
+  garbled.fill(0xab, good.length >> 1, (good.length >> 1) + 60);
+  const pngs = [good.subarray(0, good.length >> 1), garbled, good.subarray(0, good.length - 12), Buffer.concat([good, Buffer.alloc(40, 7)])];
+  const damaged = 3, printed = 4;
+  const title = "Print with damaged pictures";
+  const doc = JSON.parse(fs.readFileSync(path.join(DESKTOP_DIR, "..", "src", "starters", "interview.json"), "utf8"));
+  doc.title = title;
+  doc.rows = Array.from({ length: damaged + printed }, (_, i) => ({ ...doc.rows[0], id: "damaged" + i,
+    ...(pngs[i] && { visualImage: "data:image/png;base64," + pngs[i].toString("base64") }) }));
+  doc.comments = [];
+  const fixturePath = path.join(fixturesDir, "case-pdf-damaged.splitpage");
+  fs.writeFileSync(fixturePath, JSON.stringify(doc), "utf8");
+  const file = path.join(fixturesDir, "case-pdf-damaged.pdf");
+
+  let app = null;
+  try {
+    app = await launchApp(target, { label: "pdf-damaged-pictures", fixtures: [fixturePath], dialogs: [file] });
+    const cdp = app.cdp;
+    await waitForRows(cdp, 20000);
+    const opened = await poll(cdp, "(window.__splitpageFormats.state()||{}).title === " + JSON.stringify(title), 20000).catch(() => false);
+    record(tag + ": the fixture with damaged and irregular PNGs is open", !!opened);
+    await evalPage(cdp, "(function () { var c = document.createElement('canvas'); c.width = 160; c.height = 120; var g = c.getContext('2d');" +
+      " for (var i = 0; i < 300; i++) { g.fillStyle = 'hsl(' + i * 37 % 360 + ' 70% 50%)'; g.fillRect(i * 53 % 160, i * 91 % 120, 9, 7); }" +
+      " var jpeg = atob(c.toDataURL('image/jpeg', 0.85).split(',')[1]);" +
+      " var files = [jpeg.slice(0, jpeg.length / 2 | 0), jpeg.slice(0, -2), jpeg + 'trailing'];" +
+      " window.__splitpageFormats.fixture(function (doc) { files.forEach(function (file, i) { doc.rows[" + pngs.length + " + i].visualImage = 'data:image/jpeg;base64,' + btoa(file); }); }); })()");
+    await evalPage(cdp, "window.__desktopTest.runMenuCommand(\"export-pdf\")", { awaitPromise: false });
+    let size = -1;
+    for (let i = 0; i < 80; i++) {
+      const seen = fs.existsSync(file) ? fs.statSync(file).size : -1;
+      if (seen > 0 && seen === size) break;
+      size = seen;
+      await sleep(250);
+    }
+    record(tag + ": the PDF is written", size > 0, "bytes=" + size);
+    const toasts = await evalPage(cdp, "Array.from(document.querySelectorAll('.toast'), function (t) { return [t.className, t.textContent]; })");
+    record(tag + ": one warning counts the damaged pictures and no error is shown",
+      Array.isArray(toasts) && toasts.filter(([kind, text]) => /\bwarn\b/.test(kind) && text.startsWith(damaged + " pictures could not be loaded")).length === 1 &&
+      !toasts.some(([kind]) => /\berror\b/.test(kind)), JSON.stringify(toasts));
+    if (size > 0) {
+      const facts = pdfFileFacts(file);
+      record(tag + ": every irregular picture is printed and no damaged one is", facts.header && facts.images === printed, "images=" + facts.images);
+    }
   } finally {
     if (app) {
       await teardown(app, tag);
@@ -7774,6 +7828,7 @@ async function runTargetSuite(target, groupFilter) {
     ["first-save title and version", () => caseFirstSaveTitle(target, fixturesDir)],
     ["desktop PDF export: script, packing lists, shot list", () => caseDesktopPdfExport(target, fixturesDir)],
     ["desktop PDF export: a picture that cannot load prints a placeholder", () => caseDesktopPdfUnavailablePicture(target, fixturesDir)],
+    ["desktop PDF export: damaged pictures print placeholders, irregular ones print", () => caseDesktopPdfDamagedPictures(target, fixturesDir)],
     ["second instance", () => caseSecondInstance(target, fixturesDir)],
     ["second instance (relative path)", () => caseSecondInstanceRelativePath(target, fixturesDir)],
     ["desktop handoff: manual join", () => caseDesktopHandoffJoin(target)],
