@@ -1270,8 +1270,11 @@ export function createSurface(ports: SurfacePorts): Surface {
 
   function onMouseDown(event: Event): void {
     if (!composing && beatMenu.openAtTick(event as MouseEvent)) return;
+    const press = event as MouseEvent;
     mouseDown = true;
-    clicks = (event as MouseEvent).detail;
+    clicks = press.detail;
+    // why: the browser clears a selection that is clicked again, and only after mouseup, too late to select the tag there
+    if (press.button === 0 && !press.shiftKey && clicks < 3 && selectClickedTag(press.target as Element)) press.preventDefault();
   }
 
   // why: a triple-click ends at the next paragraph's start, and deleting that would pull the next paragraph up
@@ -1288,13 +1291,16 @@ export function createSurface(ports: SurfacePorts): Surface {
   }
 
   // why: the caret a click leaves inside a locked tag takes no key, so the click selects the tag as it does in Split
-  function selectClickedTag(): void {
+  function selectClickedTag(pressed: Element | null = null): boolean {
     const sel = window.getSelection();
-    const tag = protectedTagAt(elementOf(sel?.focusNode ?? null));
-    if (composing || !tag?.parentNode || !root.contains(tag) || !tag.contains(sel?.anchorNode ?? null)) return;
+    const tag = protectedTagAt(pressed ?? elementOf(sel?.focusNode ?? null));
+    if (composing || !tag?.parentNode || !root.contains(tag)) return false;
+    if (pressed ? !sel || sel.isCollapsed || !sel.containsNode(tag, true) : !tag.contains(sel?.anchorNode ?? null)) return false;
     const index = Array.prototype.indexOf.call(tag.parentNode.childNodes, tag) as number;
     const anchor = posFromDom(tag.parentNode, index), head = posFromDom(tag.parentNode, index + 1);
-    if (anchor && head) place({ anchor, head });
+    if (!anchor || !head) return false;
+    place({ anchor, head });
+    return true;
   }
 
   function onMouseUp(): void {

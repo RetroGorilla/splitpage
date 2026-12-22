@@ -87,6 +87,11 @@ test("caret spots: an arrow press starts from the far side of the spot, and leav
   passCaretSpot(selection, false, true);
   assert.deepEqual([selection.anchorOffset, ...at()], [1, before, 0]);
   passCaretSpot(selection, true, false);
+  assert.deepEqual(at(), [before, 1]);
+  assert.equal(selection.isCollapsed, true);
+  selection.setBaseAndExtent(first as Text, 0, before as Text, 0);
+  passCaretSpot(selection, true, false);
   assert.deepEqual(at(), [before, 0]);
+  assert.equal(selection.anchorNode, first);
   container.remove();
 });

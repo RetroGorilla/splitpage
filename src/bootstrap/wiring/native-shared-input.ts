@@ -42,7 +42,7 @@ import { domKeys, domToPos, posToDom, readSelection } from "../../features/commo
 import { openLinkPopover } from "../../features/common/link-popover.ts";
 import { caretOutOfLinkEnd } from "../../features/common/caret.ts";
 import { cellSelection, setCellSelection } from "../../features/common/cell-selection.ts";
-import { ensureCaretSpots, passCaretSpot } from "../../features/common/dom.ts";
+import { ensureCaretSpots, htmlWithoutSpots, passCaretSpot } from "../../features/common/dom.ts";
 import { placeDropCaret } from "../../features/rows/editor.ts";
 import { cueShortcutHint, DIRECTION_HINT, invalidateRowPaint, linkShortcutHint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
 import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
@@ -1043,7 +1043,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (selection && result.selection) selection.inserted = result.selection;
       }
       const tagging = buffered.field === "visualText" && (currentPlainTags()?.isOpen(buffered.cell)
-        || !sharedSession() && buffered.cell.closest("#rows") && native.readRow(buffered.beat)?.visualText !== buffered.cell.innerHTML);
+        || !sharedSession() && buffered.cell.closest("#rows") && native.readRow(buffered.beat)?.visualText !== htmlWithoutSpots(buffered.cell));
       if (!tagging || !moveCaret || !paintSoloTag(buffered.cell, buffered.surface, buffered.beat, buffered.previewCaret)) publish(buffered);
       if (result.kind === "written" && buffered.surface === writerNarration &&
           (composed || buffered.composition || buffered.selection.from < HEADING_MARKER.length && buffered.text) &&
@@ -3863,5 +3863,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
 }
 
 export function keepNativeFieldPaint(buffered: Pick<Draft, "cell" | "beat" | "field">, row: Parameters<typeof noteFieldPainted>[2] | undefined): void {
-  if (buffered.field !== "title" && row?.[buffered.field] === buffered.cell.innerHTML) noteFieldPainted(buffered.cell, buffered.field, row);
+  if (buffered.field === "title" || !row || !buffered.cell.closest("#rows") || row[buffered.field] !== htmlWithoutSpots(buffered.cell)) return;
+  ensureCaretSpots(buffered.cell);
+  noteFieldPainted(buffered.cell, buffered.field, row);
 }

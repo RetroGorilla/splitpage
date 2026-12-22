@@ -10,6 +10,7 @@ import { changesBetween } from "../../application/session/projection-changes.ts"
 import { enterSharedDocument } from "../../core/migrate.ts";
 import type { DocumentShape, ValidatedDocument } from "../../core/document/validated.ts";
 import { scriptCellOf, sanitizeHtml } from "../richtext.ts";
+import { htmlWithoutSpots } from "../../features/common/dom.ts";
 import { paintRowTimes } from "../../features/rows/render.ts";
 import { scheduleUntaggedScan } from "../../features/tags/production-tags.ts";
 import { keepNativeFieldPaint, mountNativeSharedInput } from "./native-shared-input.ts";
@@ -133,7 +134,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     const writerFlow = writerOpen ? writerControls()?.writerFlowControl() : null;
     const shownCell = !fromPeer && !paintGuard().shown() && !!buffered && !!row && isShownCellChange(lastPublished, snapshot, buffered);
     const splitShown = shownCell && !writerOpen && !!buffered.cell.closest("#rows") && buffered.field !== "title"
-      && row[buffered.field] === buffered.cell.innerHTML;
+      && row[buffered.field] === htmlWithoutSpots(buffered.cell);
     const writerShown = shownCell && writerOpen && buffered.field === "audioText" && !!writerFlow?.canKeepShownBeat
       && buffered.cell instanceof HTMLElement && !!buffered.cell.closest("#writer-doc")
       && writerFlow.canKeepShownBeat(buffered.beat, buffered.cell, row);

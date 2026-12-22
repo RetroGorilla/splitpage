@@ -4,6 +4,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { openSolo, splitCell } from "./_solo-format4.mjs";
 import { beatPos } from "../core/flow/flow.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
+import { paintGuard } from "../bootstrap/wiring/editor-owners.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
@@ -141,3 +142,21 @@ for (const mode of MODES) test(`${mode} Writer: a click on a tag selects it, and
   await settle();
   assert.deepEqual(words("audioText"), ["one  two"]);
 });
+
+for (const mode of MODES) for (const field of ["audioText", "visualText"]) {
+  test(`${mode} Split ${field}: typing in a cell with a tag after a break keeps the displayed edit`, async t => {
+    const told = await open(t, mode, field, ["one/[mug] two"]);
+    const cell = splitCell("r1", field);
+    cell.focus();
+    setCellSelection(cell, 1, 1);
+    const tag = cell.querySelector(".tag-anchor");
+    const shown = t.mock.method(paintGuard(), "whileShown");
+    input(cell, "insertText", span([cell.firstChild, 1]), "x");
+    await settle();
+    assert.deepEqual(words(field), ["oxne/[mug] two"]);
+    assert.equal(shown.mock.callCount(), 1);
+    assert.equal(splitCell("r1", field).querySelector(".tag-anchor"), tag);
+    assert.deepEqual(told, []);
+    if (mode === "shared") assert.deepEqual(shared.read().app, shared.read().peer);
+  });
+}

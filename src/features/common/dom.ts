@@ -40,6 +40,10 @@ function leafBeside(container: Node, node: Node, side: "previousSibling" | "next
   return at.nodeType === 3 && !at.nodeValue ? leafBeside(container, at, side) : at;
 }
 
+export function htmlWithoutSpots(cell: Element): string {
+  return cell.innerHTML.replaceAll(CARET_SPOT, "");
+}
+
 export function isCaretSpot(container: Node, text: Text): boolean {
   if (text.data !== CARET_SPOT) return false;
   const before = leafBeside(container, text, "previousSibling"), after = leafBeside(container, text, "nextSibling");
@@ -53,7 +57,7 @@ export function ensureCaretSpots(container: Element | null | undefined, atStart 
     const outer = locked.parentElement?.closest('[contenteditable="false"]');
     if (outer && container.contains(outer)) continue;
     const before = leafBeside(container, locked, "previousSibling");
-    if (before ? before.nodeName === "BR" : atStart) {
+    if (before ? before.nodeName === "BR" : atStart || locked.matches(".broll-key")) {
       const first = outermost(container, locked, "previousSibling");
       first.parentNode?.insertBefore(document.createTextNode(CARET_SPOT), first);
     }
@@ -62,18 +66,27 @@ export function ensureCaretSpots(container: Element | null | undefined, atStart 
 }
 
 export function passCaretSpot(selection: Selection | null, forward: boolean, extend: boolean): void {
-  if (!selection?.focusNode || !extend && !selection.isCollapsed) return;
-  let node = selection.focusNode, at = selection.focusOffset;
+  const focus = selection?.focusNode;
+  if (!selection || !focus) return;
+  const parent = focus.nodeType === 1 ? focus as Element : focus.parentElement;
+  const cell = parent?.closest(".wr-beat, .cell-editable") ?? parent;
+  if (!cell) return;
+  if (!extend && !selection.isCollapsed && (!cell.contains(selection.anchorNode) || selection.toString() !== CARET_SPOT)) return;
+  let node: Node | null = focus, at = selection.focusOffset;
   if (node.nodeType === 1) {
-    const beside = node.childNodes[forward ? at : at - 1];
-    if (beside?.nodeType !== 3) return;
-    node = beside;
-    at = forward ? 0 : (beside as Text).data.length;
+    node = node.childNodes[forward ? at : at - 1] ?? null;
+    at = forward ? 0 : node?.nodeValue?.length ?? 0;
   }
-  if (node.nodeType !== 3) return;
+  if (node?.nodeType === 3 && at === (forward ? node.nodeValue?.length : 0)) {
+    node = leafBeside(cell, node, forward ? "nextSibling" : "previousSibling");
+    at = forward ? 0 : node?.nodeValue?.length ?? 0;
+  }
+  if (node?.nodeType !== 3) return;
   const text = (node as Text).data, from = at;
   while (text[forward ? at : at - 1] === CARET_SPOT) at += forward ? 1 : -1;
   if (at === from) return;
+  // why: the browser already steps across the word break at the start of a run-on beat
+  if (!forward && at === 0 && node === cell.firstChild && cell.matches(".wr-beat:not(.no-gap)")) return;
   if (extend) selection.extend(node, at);
   else selection.collapse(node, at);
 }
