@@ -717,25 +717,12 @@ function reviseBox(box: PanelInput): void {
 }
 
 function keepingFocus(container: HTMLElement, draw: () => void) {
-  const drawnFor = drawnThisLife(), keeping = sameSharedLife(), shared = sharedRegistryLife() !== null;
+  const drawnFor = drawnThisLife(), sameLife = sameSharedLife(), shared = sharedRegistryLife() !== null;
   const active = document.activeElement as PanelInput | null;
   const activeKey = active && container.contains(active) ? draftKeyOf(active) : null;
-  if (shared && !keeping) for (const box of container.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])')) box.value = box.defaultValue;
-  if (keeping) {
-    const boxes = Array.from(container.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])'));
-    const dirty = new Set<string>();
-    for (const box of boxes) {
-      if (box.value === box.defaultValue) continue;
-      const key = draftKeyOf(box);
-      if (key) dirty.add(key);
-    }
-    for (const box of boxes) {
-      const key = draftKeyOf(box);
-      if (activeKey && key === activeKey && box !== active) continue;
-      if (box !== active && box.value === box.defaultValue && key && dirty.has(key)) continue;
-      reviseBox(box);
-    }
-  }
+  if (shared && !sameLife) for (const box of container.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])')) box.value = box.defaultValue;
+  // why: a box nobody typed in says nothing about the words held for its shot, so a redraw never lets go of them
+  if (sameLife) for (const { cls } of RECORD_INPUTS) for (const box of container.querySelectorAll<PanelInput>("." + cls)) if (typedSinceDrawn(box)) reviseBox(box);
   let kept = null;
   if (active && container.contains(active)) {
     const typedBox = active.tagName === "TEXTAREA" || (active.tagName === "INPUT" && active.type === "text");

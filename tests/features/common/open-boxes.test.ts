@@ -132,6 +132,11 @@ test("open boxes: a hidden copy of a box shows the words that are held, or the s
   assert.deepEqual([seen, copy].map(made => made.hasAttribute("data-unsaved")), [false, true]);
   followHidden([seen, copy], "");
   assert.equal(copy.value, "", "emptied words are held too");
+  const untouched = doc.createElement("textarea");
+  untouched.defaultValue = "Blue";
+  panel.append(untouched);
+  followHidden([untouched], "Blue two");
+  assert.deepEqual([untouched.value, untouched.hasAttribute("data-unsaved")], ["Blue", false], "the next draw fills it");
   followHidden([seen, copy], null);
   assert.deepEqual([seen.value, copy.value, copy.hasAttribute("data-unsaved")], ["Blue one", "Blue", false]);
 });

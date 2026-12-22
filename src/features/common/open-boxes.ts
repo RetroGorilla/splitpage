@@ -28,10 +28,11 @@ export function onScreen(el: Element | null | undefined): boolean {
   return !!el?.isConnected && !el.closest("[hidden]");
 }
 
-// why: a hidden panel is not drawn again after a write, and its old letters would come back over newer words
+// why: a hidden panel is not drawn again after a write, and its old letters would come back over newer words.
+// The next draw puts held words in its other boxes
 export function followHidden(boxes: Iterable<TextBox>, text: string | null): void {
   for (const box of boxes) {
-    if (onScreen(box)) continue;
+    if (onScreen(box) || box.value === box.defaultValue) continue;
     box.value = text ?? box.defaultValue;
     box.toggleAttribute("data-unsaved", text !== null);
   }

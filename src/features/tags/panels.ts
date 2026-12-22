@@ -794,10 +794,8 @@ const TYPED_BOXES = [".tag-notes-input", ".tag-person-input", ".tag-rename-input
 function reviseTagBox(el: TypedBox): void {
   const box = TAG_DRAFT_BOXES.find(box => el.id === box || el.classList.contains(box));
   if (!box) return;
-  const nativeNote = box === "tag-notes-input" && (ports as TagPanelPorts).shared.native?.();
-  const drawn = nativeNote && !unsavedTyping(el) ? el.value : el.defaultValue;
-  typed().revise(box, el.getAttribute("data-registry-id") ?? "", el.value, drawn);
-  el.toggleAttribute("data-unsaved", el.value !== drawn);
+  typed().revise(box, el.getAttribute("data-registry-id") ?? "", el.value, el.defaultValue);
+  el.toggleAttribute("data-unsaved", el.value !== el.defaultValue);
 }
 
 function onTypedInput(event: Event): void {
@@ -843,6 +841,10 @@ function typedBoxKey(el: TypedBox): string {
   return selector;
 }
 
+function panelCopy(el: TypedBox): string {
+  return [el.closest("#production-panel, #gear-panel")?.id, el.classList[0] ?? el.id, el.getAttribute("data-registry-id")].join("\0");
+}
+
 function unsavedTyping(el: TypedBox): boolean {
   if (el.value === el.defaultValue) return false;
   if (!el.classList.contains("tag-notes-input")) return true;
@@ -875,7 +877,8 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
     }
     draw(true); showTagOrphans(rootIds); return;
   }
-  if (shared) for (const el of boxes) reviseTagBox(el);
+  // why: a box nobody typed in says nothing about the words held for its item, so a redraw never lets go of them
+  if (shared) for (const el of boxes) if (el.classList.contains("tag-notes-input") && unsavedTyping(el)) reviseTagBox(el);
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);
     return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value,
@@ -885,11 +888,18 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   draw();
   restoreMenu?.();
   showTagOrphans(rootIds);
-  for (const draft of typed().held()) for (const box of draftBoxes(roots, draft)) { box.value = draft.text; box.setAttribute("data-unsaved", "true"); }
-  for (const box of kept) {
-    const again = typedBoxAt(box.spot);
+  const drawn = kept.map(box => ({ ...box, again: typedBoxAt(box.spot) }));
+  // why: two cards of one item on screen can hold different words, so held ones fill only a panel that has none
+  const typedIn = new Set(drawn.flatMap(({ unsaved, again }) => unsaved && again ? [panelCopy(again)] : []));
+  for (const draft of typed().held()) for (const box of draftBoxes(roots, draft)) {
+    if (typedIn.has(panelCopy(box))) continue;
+    box.value = draft.text;
+    box.setAttribute("data-unsaved", "true");
+  }
+  for (const { again, ...box } of drawn) {
     if (!again) continue;
     if (box.unsaved) again.value = box.value;
+    if (box.unsaved && shared) again.toggleAttribute("data-unsaved", again.value !== again.defaultValue);
     const lost = !document.activeElement || document.activeElement === document.body;
     if (!box.focused || again.disabled || !lost) continue;
     again.focus({ preventScroll: true });

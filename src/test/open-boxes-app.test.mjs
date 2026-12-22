@@ -1040,6 +1040,169 @@ for (const [engine, refused] of [...ENGINES.map(engine => [engine, false]), [SHA
   });
 }
 
+const twice = (cat = "prop", name = "Mug") => {
+  const made = script("Open boxes");
+  for (const row of made.rows) row.visualText = label(cat, name);
+  made.sections.push({ id: "H2", name: "Close", firstSceneId: "r2" });
+  return made;
+};
+const byScene = (key = "prop mug") => { openProductionPanel(); click('#production-modes [data-group="by-scene"]'); tagPanelState.setTagExpanded(key); renderProduction(); };
+const mugBoxes = (selector, key = "prop mug") => [...document.querySelectorAll("#production-panel " + selector + '[data-key="' + key + '"]')];
+const cards = (selector, key) => mugBoxes(selector, key).map(input => input.value + (input.hasAttribute("data-unsaved") ? "*" : ""));
+const away = async (how, back) => {
+  if (how === "opening Gear") openGearPanel();
+  else { click("#production-close"); renderProduction(); }
+  await nextTurn();
+  back();
+  await nextTurn();
+};
+
+for (const how of ["opening Gear", "closing the panel"]) for (const at of [0, 1]) {
+  test(`a shared script keeps words typed in card ${at + 1} of an item that By scene shows twice after ${how}`, async t => {
+    const opened = await open(t, SHARED, twice());
+    byScene();
+    await nextTurn();
+    tagPanelState.setTagAddingPerson("prop mug");
+    renderProduction();
+    assert.equal(mugBoxes(".tag-person-input").length, 2);
+    put(mugBoxes(".tag-person-input")[at]);
+    type("Zed");
+    await away(how, byScene);
+    assert.deepEqual(cards(".tag-person-input"), at ? ["", "Zed*"] : ["Zed*", ""]);
+    assert.equal(unsavedChanges(), true);
+    await saveNow(opened);
+    assert.deepEqual(names(currentDocument().people), ["Ann", "Zed"]);
+    assert.deepEqual(mugBoxes(".tag-person-input").map(input => input.value), ["", ""]);
+    assert.equal(unsavedChanges(), false);
+  });
+
+  test(`a shared script keeps a name typed in card ${at + 1} of an item that By scene shows twice after ${how}`, async t => {
+    const opened = await open(t, SHARED, twice());
+    byScene();
+    tagPanelState.setTagRenaming("prop mug");
+    renderProduction();
+    await nextTurn();
+    put(mugBoxes(".tag-rename-input")[at]);
+    type("s");
+    await away(how, byScene);
+    assert.deepEqual(cards(".tag-rename-input"), at ? ["Mug", "Mugs*"] : ["Mugs*", "Mug"]);
+    assert.equal(unsavedChanges(), true);
+    await saveNow(opened);
+    assert.equal(tagOf(currentDocument(), "t_mug").name, "Mugs");
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+test("a shared script keeps the different words in both cards of an item that By scene shows twice", async t => {
+  await open(t, SHARED, twice());
+  byScene();
+  tagPanelState.setTagRenaming("prop mug");
+  renderProduction();
+  await nextTurn();
+  put(mugBoxes(".tag-rename-input")[0]);
+  type("es");
+  put(mugBoxes(".tag-rename-input")[1]);
+  type("ZZ");
+  await away("opening Gear", byScene);
+  assert.deepEqual(cards(".tag-rename-input"), ["Muges*", "MugZZ*"]);
+});
+
+for (const at of [0, 1]) {
+  test(`a shared script finishes in Gear a name begun in card ${at + 1} of an item that By scene shows twice`, async t => {
+    const opened = await open(t, SHARED, twice("gear", "Lens")), rename = ".tag-rename-input", key = "gear lens";
+    byScene(key);
+    tagPanelState.setTagRenaming(key);
+    renderProduction();
+    await nextTurn();
+    assert.equal(mugBoxes(rename, key).length, 2);
+    put(mugBoxes(rename, key)[at]);
+    type("es");
+    gearCard();
+    await nextTurn();
+    put(need("#gear-panel " + rename));
+    type(" kit");
+    byScene(key);
+    await nextTurn();
+    assert.deepEqual(cards(rename, key), at ? ["Lens", "Lenses kit*"] : ["Lenses kit*", "Lens"]);
+    await saveNow(opened);
+    assert.equal(lensName(), "Lenses kit");
+    assert.equal(unsavedChanges(), false);
+  });
+
+  test(`Save writes a note that a shared script first refused in card ${at + 1} of an item that By scene shows twice`, async t => {
+    const opened = await open(t, SHARED, twice()), release = sharedRecoverySession().hold("test-hold");
+    t.after(release);
+    byScene();
+    await nextTurn();
+    put(mugBoxes(".tag-notes-input")[at]);
+    type(" cup");
+    document.activeElement.blur();
+    renderProduction();
+    await nextTurn();
+    release();
+    assert.equal(mugBoxes(".tag-notes-input")[at].value, "Blue cup");
+    assert.equal(unsavedChanges(), true);
+    await saveNow(opened);
+    assert.equal(tagOf(currentDocument(), "t_mug").notes, "Blue cup");
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+test("a shared script keeps a name typed back to the one the other panel still shows", async t => {
+  const opened = await open(t, SHARED), box = "#production-panel .tag-rename-input";
+  startLensName(LENS_CARDS[0], "");
+  production("gear lens");
+  await nextTurn();
+  put(need(box));
+  type(" wide");
+  pressEnter(box);
+  await nextTurn();
+  assert.equal(lensName(), "Lens wide");
+  tagPanelState.setTagRenaming("gear lens wide");
+  renderProduction();
+  put(need(box));
+  eraseTo("Lens");
+  renderProduction();
+  await nextTurn();
+  openGearPanel();
+  await nextTurn();
+  production("gear lens wide");
+  await nextTurn();
+  assert.equal(need(box).value, "Lens");
+  assert.equal(unsavedChanges(), true);
+  await saveNow(opened);
+  assert.equal(lensName(), "Lens");
+  assert.equal(unsavedChanges(), false);
+});
+
+test("a shared script keeps a refused shot note typed back to the one the B-roll list still shows", async t => {
+  const opened = await open(t, SHARED), read = () => shotOf(currentDocument()).notes;
+  const list = '#broll-panel .broll-notes-input[data-id="b1"]', page = '#broll-page .broll-notes-input[data-id="b1"]';
+  openBrollPanel();
+  productionFootage.open("b1");
+  await nextTurn();
+  openBrollPage();
+  put(need(page));
+  type(" wide");
+  document.activeElement.blur();
+  await nextTurn();
+  assert.equal(read(), "Blue wide");
+  const release = sharedRecoverySession().hold("test-hold");
+  t.after(release);
+  put(need(page));
+  eraseTo("Blue");
+  document.activeElement.blur();
+  await nextTurn();
+  closeBrollPage();
+  await nextTurn();
+  release();
+  assert.equal(need(list).value, "Blue");
+  assert.equal(unsavedChanges(), true);
+  await saveNow(opened);
+  assert.equal(read(), "Blue");
+  assert.equal(unsavedChanges(), false);
+});
+
 test("a taken name that a shared script's panel only shows at its top is not merged by Save either", async t => {
   const opened = await open(t, SHARED, twins()), c = TWINS[1];
   c.show();
