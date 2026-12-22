@@ -113,6 +113,20 @@ function target(root: Root, id: string, removed = false): RecordMap | Refused {
   return map;
 }
 
+export function nativeMergedTagId(script: NativeEditingScript, id: string): string | null {
+  const seen = new Set<string>();
+  while (!seen.has(id)) {
+    seen.add(id);
+    const record = script.roots.tags.get(id);
+    if (!(record instanceof Y.Map)) return null;
+    if (record.get("removed") !== true) return script.reader.tagGroup(id)?.[0] ?? id;
+    const next = record.get("mergedInto");
+    if (!nativeRecordId(next)) return null;
+    id = next;
+  }
+  return null;
+}
+
 function slots(root: Root, keepRemoved: boolean): Slot[] | null {
   const entries: Slot[] = [];
   for (const [id, map] of root) {
@@ -639,7 +653,7 @@ function planRuledRename(script: NativeEditingScript, id: string, fields: Fields
     for (const member of group) {
       const record = target(script.roots.tags, member);
       if (!(record instanceof Y.Map)) return record;
-      writes.push(() => { record.set("removed", true); });
+      writes.push(() => { record.set("mergedInto", into.id); record.set("removed", true); });
     }
     const refusal = planMergedFields(script, document.productionTags.find(tag => tag?.id === canonical) ?? undefined, into, group, document, writes, entries);
     if (refusal) return refusal;

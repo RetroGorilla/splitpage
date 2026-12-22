@@ -8,6 +8,8 @@ type Realm = Window & typeof globalThis;
 const rootEvents = ["click", "mousedown", "input", "focusout", "paste", "keydown", "focusin", "beforeinput", "compositionstart", "compositionend", "dragstart", "dragend", "drop"];
 const targets: Record<string, string[]> = {
   document: ["input", "compositionend"],
+  window: ["pointerup/C", "pointercancel/C", "blur"],
+  "comments-list": ["pointerdown/C"],
   "comment-modal": [...rootEvents, "mousedown", "click"],
   "comments-panel": [...rootEvents, "change"],
   "btn-comments": ["click"], "comments-panel-close": ["click"],
@@ -18,7 +20,7 @@ const targets: Record<string, string[]> = {
 function harness() {
   const win = jsdomWindow() as unknown as Realm;
   const doc = win.document;
-  doc.body.innerHTML = Object.keys(targets).filter((id) => id !== "document").map((id) => '<div id="' + id + '"></div>').join("");
+  doc.body.innerHTML = Object.keys(targets).filter((id) => id !== "document" && id !== "window").map((id) => '<div id="' + id + '"></div>').join("");
   const el = (id: string): HTMLElement => doc.getElementById(id) as HTMLElement;
   el("comments-sort").outerHTML = '<select id="comments-sort"><option value="recent">Recent</option><option value="position">Position</option></select>';
   el("comment-image-input").outerHTML = '<input id="comment-image-input" type="file">';
@@ -34,6 +36,7 @@ function harness() {
     rootClick: (event) => { calls.push("click"); if (!owner?.click(event)) owner?.jumpClick(event); },
     rootMouseDown: log("mousedown"), rootInput: log("input"), rootFocusOut: log("focusout"),
     rootPaste: log("paste"), rootKeydown: log("keydown"),
+    startListPress: log("list-press"), endListPress: log("list-release"),
     authorFields: "#comment-name", limitAuthor: log("author"),
     isDraft: (box) => box.classList.contains("cell-editable"),
     draftUndo: log("undo"), draftRedo: log("redo"),
@@ -66,7 +69,7 @@ function harness() {
     imageError: log("error"), reset: log("reset")
   };
   const records = Object.entries(targets).map(([id, expected]) => {
-    const target: EventTarget = id === "document" ? doc : el(id);
+    const target: EventTarget = id === "document" ? doc : id === "window" ? win : el(id);
     const added: string[] = [];
     const held: { fn: EventListenerOrEventListenerObject | null; key: string }[] = [];
     const active: typeof held = [];
@@ -105,17 +108,18 @@ function harness() {
   return { win, doc, el, ports, state, pending, calls, order, records, mount, fire };
 }
 
-test("comments: all 38 registrations retain order, bubble phase and multiplicity after dispose and remount", () => {
+test("comments: all 42 registrations retain order, phase and multiplicity after dispose and remount", () => {
   const h = harness();
   let owner = h.mount();
   assert.deepEqual(h.order, [
     "document:input", "document:compositionend", "other:early",
     ...rootEvents.map((type) => "comment-modal:" + type),
     ...rootEvents.map((type) => "comments-panel:" + type),
-    "btn-comments:click", "comments-panel-close:click", "resize:init", "comments-panel:change", "sort:init", "comments-sort:change",
+    "btn-comments:click", "comments-panel-close:click", "comments-list:pointerdown/C",
+    "window:pointerup/C", "window:pointercancel/C", "window:blur", "resize:init", "comments-panel:change", "sort:init", "comments-sort:change",
     "comment-close:click", "comment-cancel:click", "comment-post:click", "comment-modal:mousedown", "comment-modal:click", "comment-image-input:change"
   ]);
-  assert.equal(h.records.reduce((total, r) => total + r.active.length, 0), 38);
+  assert.equal(h.records.reduce((total, r) => total + r.active.length, 0), 42);
   owner.mountRoots(); owner.mountControls();
   for (const r of h.records) assert.deepEqual(r.added, r.expected, r.id);
   owner.dispose(); owner.dispose();
@@ -131,9 +135,13 @@ test("comments: all 38 registrations retain order, bubble phase and multiplicity
     for (const type of rootEvents.slice(0, 6)) h.fire(h.el(id), type);
   }
   assert.deepEqual(h.calls, ["click", "close:true", "mousedown", "input", "focusout", "paste", "keydown", "click", "mousedown", "input", "focusout", "paste", "keydown"]);
+  h.calls.length = 0;
+  h.fire(h.el("comments-list"), "pointerdown");
+  for (const type of ["pointerup", "pointercancel", "blur"]) h.fire(h.win, type);
+  assert.deepEqual(h.calls, ["list-press", "list-release", "list-release", "list-release"]);
   owner.dispose();
   h.calls.length = 0;
-  for (const r of h.records) for (const type of new Set(r.expected)) h.fire(r.target, type);
+  for (const r of h.records) for (const type of new Set(r.expected)) h.fire(r.target, type.replace(/\/C$/, ""));
   assert.deepEqual(h.calls, []);
   for (const r of h.records) assert.equal(r.active.length, 0, r.id);
   h.win.close();
@@ -332,10 +340,10 @@ test("comments: disposal removes every listener newest first and silences retain
   }
   const owner = h.mount();
   try {
-    assert.equal(added.length, 38);
+    assert.equal(added.length, 42);
     owner.dispose();
     owner.dispose();
-    assert.equal(removed.length, 38);
+    assert.equal(removed.length, 42);
     assert.deepEqual(removed, [...added].reverse());
     h.calls.length = 0;
     for (const entry of added) {

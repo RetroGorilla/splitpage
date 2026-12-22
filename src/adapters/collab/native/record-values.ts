@@ -7,7 +7,7 @@ import { nativeAvailability } from "./text-commands.ts";
 import type { NativeRefusal } from "./text-commands.ts";
 import { decodeNativeValue, encodeNativeValue, NATIVE_STORED_VALUE_DEPTH, nativeWellFormed, plainRecordArgument, recordBag, sameNativeValue } from "./values.ts";
 
-type RecordRefusal = NativeRefusal | "value" | "taken" | "author" | "stored" | "anchor" | typeof TAG_RENAME_REFUSALS.hidden;
+type RecordRefusal = NativeRefusal | "value" | "taken" | "author" | "stored" | "anchor" | "anchor-gone" | typeof TAG_RENAME_REFUSALS.hidden;
 
 export type NativeRecordOutcome =
   | { readonly kind: "written" }

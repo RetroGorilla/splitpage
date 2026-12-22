@@ -17,6 +17,8 @@ export interface CommentsPorts {
   readonly rootFocusOut: (event: FocusEvent) => void;
   readonly rootPaste: (event: ClipboardEvent) => void;
   readonly rootKeydown: (event: KeyboardEvent) => void;
+  readonly startListPress: (event: PointerEvent) => void;
+  readonly endListPress: (event: Event) => void;
   readonly authorFields: string;
   readonly limitAuthor: (field: HTMLElement) => void;
   readonly isDraft: (box: HTMLElement) => boolean;
@@ -67,7 +69,7 @@ export function mountComments(mount: { window: Window; ports: CommentsPorts }): 
   const doc = win.document;
   const ports = mount.ports;
   const life = createViewLifetime(win, (target) =>
-    target === doc || doc.getElementById((target as HTMLElement).id) === target);
+    target === win || target === doc || doc.getElementById((target as HTMLElement).id) === target);
   const { listen } = life;
   let rootsMounted = false;
   let controlsMounted = false;
@@ -146,6 +148,10 @@ export function mountComments(mount: { window: Window; ports: CommentsPorts }): 
       }
       listen(doc.getElementById("btn-comments"), "click", ports.openPanel);
       listen(doc.getElementById("comments-panel-close"), "click", ports.closePanel);
+      listen(doc.getElementById("comments-list"), "pointerdown", ports.startListPress, true);
+      listen(win, "pointerup", ports.endListPress, true);
+      listen(win, "pointercancel", ports.endListPress, true);
+      listen(win, "blur", ports.endListPress);
     },
     mountControls(): void {
       if (!life.active() || controlsMounted) return;

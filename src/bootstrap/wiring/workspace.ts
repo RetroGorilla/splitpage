@@ -12,9 +12,9 @@ import { actions } from "./ports/actions.ts";
 import { assetFilesPort } from "./ports/asset-files.ts";
 import { fileDocumentReader } from "./ports/document.ts";
 import { sessionEntryRefusal } from "./session-owner.ts";
-import { SHARED_SWITCHING } from "./shared-session.ts";
+import { nativeEditorRecords, SHARED_SWITCHING } from "./shared-session.ts";
 import { edits, undoControl } from "./ports/editing.ts";
-import { notices } from "./ports/effects.ts";
+import { clipboard, notices } from "./ports/effects.ts";
 import { ids } from "./ports/identity.ts";
 import { panelControl } from "./ports/panels.ts";
 import { personColors } from "./ports/person-colors.ts";
@@ -67,6 +67,12 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
     const files = assetFilesPort();
     const columns = tableColumnLayouts();
     const tagPorts: TagSheetPorts = {
+      mergedTagId: id => nativeEditorRecords()?.mergedTagId(id) ?? null,
+      removedInspector: words => {
+        if (words) notices.showAction("The item is gone. Its changes were not saved.", "warn", "Copy changes",
+          () => { void clipboard.copyText(words); }, true);
+        else notices.show("The item is gone.", "warn");
+      },
       document: fileDocumentReader,
       sessions: { switching: () => sessionEntryRefusal() === SHARED_SWITCHING },
       production,

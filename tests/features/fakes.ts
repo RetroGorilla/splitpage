@@ -250,6 +250,10 @@ export function fakeWriterPorts(initial: DocumentView) {
     }) },
     document: reader.document,
     edits: { allowed: () => state.allowed, run: editing.edits.run, text: { ...editing.edits.stamps, cells: () => [] } },
+    capability: {
+      edit: () => state.allowed ? { allowed: true } : { allowed: false, reason: "Editing is paused." },
+      comment: () => ({ allowed: true })
+    },
     text: {
       ...fakeTextServices(document).text,
       htmlToPlainText: (html) => String(html ?? ""),

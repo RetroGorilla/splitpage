@@ -23,6 +23,9 @@ export interface TagSheetNavigation {
 export interface TagSheetInspector {
   readonly inspectItem: (host: HTMLElement, key: string) => void;
   readonly refresh: (host: HTMLElement, key: string) => void;
+  readonly record: (key: string) => string | null;
+  readonly keyFor: (id: string) => string | null;
+  readonly removed: () => void;
   readonly boxes: OpenBoxGroup;
   readonly dispose: () => void;
 }
@@ -60,6 +63,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   let armed: string | null = null;
   let shownBeat: string | null = null;
   let drawing = false;
+  let drawn = "";
 
   function find(key: string): PresentedProductionEntry | null {
     return entries().find(item => item.key === key) ?? null;
@@ -187,6 +191,26 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     }
   }
 
+  function replaceBody(html: string): void {
+    if (!root) return;
+    const owner = root.querySelector('select[data-field="owner"]');
+    const field = owner?.parentElement;
+    const body = field?.parentElement;
+    const next = root.ownerDocument.createElement("template");
+    next.innerHTML = html;
+    const nextOwner = next.content.querySelector('select[data-field="owner"]');
+    const nextField = nextOwner?.parentElement;
+    if (!field || !body || !nextField || owner?.outerHTML !== nextOwner?.outerHTML) {
+      root.replaceChildren(next.content);
+      return;
+    }
+    for (const child of [...body.children]) if (child !== field) child.remove();
+    const children = [...nextField.parentElement?.children ?? []];
+    const at = children.indexOf(nextField);
+    field.before(...children.slice(0, at));
+    field.after(...children.slice(at + 1));
+  }
+
   function draw(): void {
     if (!root) return;
     const key = currentKey();
@@ -199,12 +223,15 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const boxes = [...root.querySelectorAll("[data-field]")].filter(isTextField).filter(box => box === active || touched(box))
       .map(box => ({ field: box.getAttribute("data-field"), held: holdBox(box) }));
     if (!item) {
+      drawn = "";
       root.innerHTML = '<div class="insp-body"><p class="insp-empty">This item is no longer in the list.</p></div>';
       return;
     }
     const html = bodyHtml(item);
+    if (html === drawn) return;
+    drawn = html;
     drawing = true;
-    root.innerHTML = html;
+    replaceBody(html);
     drawing = false;
     fillDrafts(item);
     for (const { field, held } of boxes) returnBox(fieldBox(field), held);
@@ -212,7 +239,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const selector = kept.field ? '[data-field="' + cssAttr(kept.field) + '"]'
       : kept.act ? '[data-act="' + cssAttr(kept.act) + '"]' + (kept.status ? '[data-status="' + cssAttr(kept.status) + '"]' : "") : null;
     const again = selector ? root.querySelector<HTMLElement>(selector) : null;
-    again?.focus({ preventScroll: true });
+    if (again !== active) again?.focus({ preventScroll: true });
   }
 
   function fieldBox(field: string | null): TextBox | null {
@@ -320,7 +347,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
 
   function onFocusOut(event: Event): void {
     const box = event.target as Element;
-    if (!isTextField(box)) return;
+    if (drawing || !isTextField(box)) return;
     const key = currentKey();
     const item = find(key);
     if (!item) return;
@@ -329,7 +356,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (field === "notes" && typed && box.value !== item.notes) ports.writers.setNotes(key, box.value, true);
     else if (field === "path" && typed && box.value !== (item.path ?? "")) ports.writers.setPath(key, box.value, true);
     // why: a redraw takes the box out and puts it back while its writer goes on typing, so nobody has left it
-    if (field === "notes" && !drawing) ports.saves.dueNow();
+    if (field === "notes") ports.saves.dueNow();
   }
 
   function onChange(event: Event): void {
@@ -347,9 +374,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const value = form.querySelector<HTMLInputElement>('[data-field="rename"]')?.value ?? "";
     const next = ports.writers.rename(key, value);
     renaming = null;
-    if (next && next !== key && root) {
-      root.dataset["key"] = next;
-      draw();
+    if (next && next !== key) {
       nav.reopen(next);
       return;
     }
@@ -394,6 +419,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     lifetime?.dispose();
     lifetime = null;
     root = null;
+    drawn = "";
   }
 
   function reset(): void {
@@ -428,13 +454,34 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   }
 
   function refresh(host: HTMLElement, key: string): void {
-    if (!root || !host.contains(root) || currentKey() !== key) { inspect(host, key); return; }
+    if (!root || !host.contains(root)) { inspect(host, key); return; }
+    if (currentKey() !== key) {
+      if (renaming === currentKey()) renaming = key;
+      armed = null;
+      root.dataset["key"] = key;
+    }
     draw();
   }
 
   return Object.freeze({
     inspectItem: inspect,
     refresh,
+    record: (key: string) => {
+      const item = find(key);
+      return item && !namedInScript(item) ? item.id : null;
+    },
+    keyFor: (id: string) => {
+      const current = ports.mergedTagId?.(id) ?? id;
+      const matches = entries().filter(item => item.id === current && !namedInScript(item));
+      return matches.length === 1 ? matches[0]?.key ?? null : null;
+    },
+    removed: () => {
+      const words = [...root?.querySelectorAll("[data-field]") ?? []].filter(isTextField).filter(touched)
+        .map(box => box.value).filter(value => value.trim()).join("\n");
+      // why: detaching the inspector can blur its fields after another item has taken this key
+      reset();
+      ports.removedInspector?.(words);
+    },
     boxes,
     dispose: () => { stopReplaced(); reset(); }
   });

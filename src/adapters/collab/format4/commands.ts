@@ -16,6 +16,7 @@ import { size, delta, locate, validCut, range, partition, put, copy } from "./st
 import type { StrandSpan } from "./strand-spans.ts";
 import { ALLOC, LOCAL, structure, sliceGuard } from "./undo-guard.ts";
 import type { CopyGuard } from "./undo-guard.ts";
+import { commentUnitSpans, recordCommentCopy } from "./comment-copies.ts";
 function visual(s: Format4Session, id: string) {
   const text = s.roots.visuals.get(id);
   if (!text) throw new Error("Missing visual");
@@ -314,6 +315,8 @@ export function joinBeats(s: Format4Session, upper: string, lower: string, glue 
   });
   const glueMarks = sharedGlueMarks(a, b), guard: CopyGuard = { undo: [], redo: [] };
   const continued = glue ? new Map<string, string>() : nativeJoinedKeys(delta(a), delta(b));
+  const narrationCopy = adjacent ? [] : b.flatMap(p => commentUnitSpans(p.text, p.start, p.end));
+  const visualCopy = commentUnitSpans(w, 0, w.length);
   if (!adjacent) for (const p of b) if (p.end > p.start) guard.redo.push(sliceGuard(p.text, p.start, p.end));
   if (w.length) guard.redo.push(sliceGuard(w, 0, w.length));
   return structure(
@@ -334,12 +337,14 @@ export function joinBeats(s: Format4Session, upper: string, lower: string, glue 
         const start = end + glue.length;
         copy(last.text, start, delta(b));
         continueTags(last.text, start, delta(b), continued);
+        recordCommentCopy(s, lower, upper, "narration", narrationCopy, last.text, start, start + size(b));
         if (size(b)) guard.undo.push(sliceGuard(last.text, start, start + size(b)));
       }
       if (w.length) {
         if (v.length) v.insert(v.length, "\n", {});
         const start = v.length;
         copy(v, start, w.toDelta() as NativeDeltaItem[]);
+        recordCommentCopy(s, lower, upper, "visual", visualCopy, v, start, v.length);
         guard.undo.push(sliceGuard(v, start, v.length));
         w.delete(0, w.length);
       }

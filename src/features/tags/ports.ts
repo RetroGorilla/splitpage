@@ -73,6 +73,8 @@ export interface TagSheetOverviewLinks {
 }
 
 export interface TagSheetPorts {
+  readonly mergedTagId?: (id: string) => string | null;
+  readonly removedInspector?: (words: string) => void;
   readonly document: Pick<DocumentReader, "current" | "numbering" | "onReplaced">;
   readonly sessions: { readonly switching: () => boolean };
   readonly production: Pick<ProductionIndexOwner, "entries">;

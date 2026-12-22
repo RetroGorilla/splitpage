@@ -25,6 +25,7 @@ function fixture(existing = false, moving: string | null = null) {
     drag: { dragging: () => moving, end: () => { moving = null; } },
     ids: { id: () => "created" },
     notices: fakeNotices().notices,
+    clipboard: { copyText: async () => true },
     scroll: () => {}, stopScroll: () => {}
   });
   const more = document.querySelector<HTMLButtonElement>(".row-more");

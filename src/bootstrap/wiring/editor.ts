@@ -352,6 +352,7 @@ const editorToolbarPorts: EditorToolbarPorts = {
 };
 
 const caretToolbarPorts: CaretToolbarPorts = {
+  comment: capabilities.comment,
   chromeBottom: chromeBottom,
   narrow: function () { return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches; },
   typedListOpen: function () { return !!tagGhost; }

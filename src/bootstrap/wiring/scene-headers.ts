@@ -7,7 +7,7 @@ import { mountSceneBoundary } from "../../features/editing/scene-boundary.ts";
 import { mountSceneControls } from "../../features/rows/scene-controls.ts";
 import { documentReader } from "./ports/document.ts";
 import { edits } from "./ports/editing.ts";
-import { notices } from "./ports/effects.ts";
+import { clipboard, notices } from "./ports/effects.ts";
 import { ids } from "./ports/identity.ts";
 import { focusMemory, rowDrag, sceneView } from "./editor-owners.ts";
 import { stopDragScroll, updateDragScroll } from "./rows.ts";
@@ -25,7 +25,7 @@ let mounted: SceneHeadersMount | null = null;
 export function mountSceneHeaders(): SceneHeadersMount {
   const controls = mountSceneControls(window, {
     document: documentReader, edits, scenes: sceneView(), focus: focusMemory(),
-    drag: rowDrag(), ids, notices, scroll: updateDragScroll, stopScroll: stopDragScroll
+    drag: rowDrag(), ids, notices, clipboard, scroll: updateDragScroll, stopScroll: stopDragScroll
   });
   const boundary = createSceneBoundaryRemoval({
     timers: {
