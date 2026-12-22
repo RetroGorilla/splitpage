@@ -497,3 +497,125 @@ test("gallery overlay: a toast's Undo that finds a later edit still returns focu
   closeGalleryOverlay();
   owner.dispose();
 });
+
+const ORIGINALS: ImageRef[] = ["1", "2", "3", "4"].map((c) => ({ sha256: c.repeat(64), mime: "image/png", width: 40, height: 30 }));
+const FLATS: ImageRef[] = ["a", "b", "c", "d"].map((c) => ({ sha256: c.repeat(64), mime: "image/png", width: 40, height: 30 }));
+const MARKS = [{ kind: "pen", color: "#e5383b", width: 0.01, points: [0.1, 0.1, 0.2, 0.2] }];
+
+function annotatedSetup(refreshOnEdit = false) {
+  document.body.innerHTML = MODAL;
+  const known = Object.fromEntries([...ORIGINALS, ...FLATS].map((p) => [p.sha256, p]));
+  const doc = migrateRows({ title: "Gallery", rows: [{ id: "r1", visualText: "", audioText: "",
+    imageRef: FLATS[0], imageAnnotation: { imageRef: ORIGINALS[0], marks: MARKS },
+    moreImages: [1, 2, 3].map((i) => ({ imageRef: FLATS[i], annotation: { imageRef: ORIGINALS[i], marks: MARKS } })) }] },
+  fakeMigration(known).ports);
+  const row = doc.rows[0] as unknown as Record<string, unknown>;
+  const notes = fakeNotices();
+  const edits: string[] = [];
+  const ports: GalleryOverlayPorts = {
+    document: fakeDocument(doc).document,
+    notices: notes.notices,
+    ownership: fakeOwnership().ownership,
+    cells: { editGallery: (_rowId, label, edit) => {
+      const changed = !!edit(row as unknown as Parameters<typeof edit>[0]);
+      if (changed) edits.push(label);
+      if (changed && refreshOnEdit) refreshGalleryOverlay();
+      return { changed, held: false };
+    } },
+    undo: { breakCoalescing: () => {}, last: () => null, undo: () => {} },
+    actions: fakeActions().actions,
+    changes: fakePreferenceChanges().changes,
+    pickPicture: () => {},
+    render: { slotPictureHtml: () => "", badgeHtml: () => "" },
+    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, canFetchThumbnail: () => false, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Link" },
+    sessionVideos: { has: () => false, url: () => null },
+    sharedMedia: standaloneMedia,
+    desktop: () => false
+  };
+  return { owner: mountOverlay(ports), row, edits, shown: notes.shown };
+}
+
+function slotState(row: Record<string, unknown>): { sha: string | undefined; marked: boolean }[] {
+  return rowSlots(row).map((slot) => ({ sha: slot.ref?.sha256, marked: !!slot.annotation }));
+}
+
+test("Remove annotations follows the selected picture when an earlier picture is removed before redraw (#2416)", () => {
+  for (const refreshOnEdit of [false, true]) {
+    const { owner, row, edits, shown } = annotatedSetup(refreshOnEdit);
+    openGalleryOverlay("r1", 1);
+    removeGallerySlot(row, 0);
+    press("unannotate");
+    assert.deepEqual(slotState(row), [
+      { sha: ORIGINALS[1]?.sha256, marked: false },
+      { sha: FLATS[2]?.sha256, marked: true },
+      { sha: FLATS[3]?.sha256, marked: true }
+    ]);
+    assert.deepEqual(edits, ["Annotations removed"]);
+    assert.deepEqual(shown, []);
+    assert.equal(selectedTile(), "0");
+    closeGalleryOverlay();
+    owner.dispose();
+  }
+});
+
+test("Remove annotations does nothing when the selected picture is removed before redraw (#2416)", () => {
+  const { owner, row, edits, shown } = annotatedSetup();
+  openGalleryOverlay("r1", 1);
+  removeGallerySlot(row, 1);
+  press("unannotate");
+  assert.deepEqual(slotState(row), [
+    { sha: FLATS[0]?.sha256, marked: true },
+    { sha: FLATS[2]?.sha256, marked: true },
+    { sha: FLATS[3]?.sha256, marked: true }
+  ]);
+  assert.deepEqual(edits, []);
+  assert.deepEqual(shown, []);
+  closeGalleryOverlay();
+  owner.dispose();
+});
+
+test("Shift+Left and Shift+Right follow the selected picture when an earlier picture is removed before redraw (#2416)", () => {
+  const left = annotatedSetup();
+  openGalleryOverlay("r1", 1);
+  removeGallerySlot(left.row, 0);
+  keydown("ArrowLeft", true);
+  assert.deepEqual(slotState(left.row), [
+    { sha: FLATS[1]?.sha256, marked: true },
+    { sha: FLATS[2]?.sha256, marked: true },
+    { sha: FLATS[3]?.sha256, marked: true }
+  ]);
+  assert.deepEqual(left.edits, []);
+  closeGalleryOverlay();
+  left.owner.dispose();
+
+  const right = annotatedSetup();
+  openGalleryOverlay("r1", 1);
+  removeGallerySlot(right.row, 0);
+  keydown("ArrowRight", true);
+  assert.deepEqual(slotState(right.row), [
+    { sha: FLATS[2]?.sha256, marked: true },
+    { sha: FLATS[1]?.sha256, marked: true },
+    { sha: FLATS[3]?.sha256, marked: true }
+  ]);
+  assert.deepEqual(right.edits, ["Moved to 2"]);
+  assert.equal(selectedTile(), "1");
+  closeGalleryOverlay();
+  right.owner.dispose();
+});
+
+test("Shift+Left and Shift+Right do nothing when the selected picture is removed before redraw (#2416)", () => {
+  for (const key of ["ArrowLeft", "ArrowRight"]) {
+    const { owner, row, edits } = annotatedSetup();
+    openGalleryOverlay("r1", 1);
+    removeGallerySlot(row, 1);
+    keydown(key, true);
+    assert.deepEqual(slotState(row), [
+      { sha: FLATS[0]?.sha256, marked: true },
+      { sha: FLATS[2]?.sha256, marked: true },
+      { sha: FLATS[3]?.sha256, marked: true }
+    ]);
+    assert.deepEqual(edits, []);
+    closeGalleryOverlay();
+    owner.dispose();
+  }
+});
