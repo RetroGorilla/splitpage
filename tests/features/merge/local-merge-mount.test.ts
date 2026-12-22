@@ -17,6 +17,7 @@ import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeCapabilities, fakeNotices } from "../fakes.ts";
 import { STATE_FIELDS } from "../../../src/core/document/fields.ts";
 import { newBrollShot } from "../../../src/core/document/broll.ts";
+import { newRegistryTag } from "../../../src/core/production/tags.ts";
 import { canonicalSourceJson } from "../../../src/core/document/load-ids.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
@@ -866,6 +867,25 @@ test("merge review: one tag name added on both sides says the two are combined, 
   const noted = added("t_mine", { owner: "pMe", notes: "Mine" }, [{ id: "pMe", name: "ada" }]);
   assert.deepEqual(await outcomes(noted, theirs), [["Breakdown: Prop Cup", combined], ["Breakdown: Prop Cup", combined]],
     "an owner kept under the merged person's id is not lost");
+});
+
+test("merge review: a prop both copies tagged from the toolbar has one id, and keeps my notes, owner and status (#2329)", { timeout: 10000 }, async () => {
+  const base = doc([row("a", "Hello")]);
+  const tagged = (person: { id: string; name: string }, fields: Record<string, unknown>) => validated({ ...copy(base), people: [person],
+    productionTags: [{ ...newRegistryTag([], "prop", "Cup"), owner: person.id, ...fields }] } as Doc);
+  const mine = tagged({ id: "pSam", name: "Sam" }, { notes: "Mine", status: "sourcing" });
+  const theirs = tagged({ id: "pAda", name: "Ada" }, { notes: "Theirs", status: "have" });
+  const id = theirs.productionTags[0]?.id;
+  assert.equal(mine.productionTags[0]?.id, id);
+  assert.deepEqual(realMerge(base, copy(mine), copy(theirs)).merged.productionTags, [{
+    id, cat: "prop", name: "Cup", owner: "pAda", notes: "Theirs", status: "have",
+    unmergedEdits: [{ field: "notes", value: "Mine" }, { field: "owner", value: "pSam" }, { field: "status", value: "sourcing" }]
+  }]);
+  assert.deepEqual(await breakdownOutcomes(base, mine, theirs), [["Breakdown: Prop Cup", "Changed on both sides — both sets of changes are combined"]]);
+
+  const bare = tagged({ id: "pAda", name: "Ada" }, { owner: "" });
+  assert.deepEqual(realMerge(base, copy(bare), copy(theirs)).merged.productionTags, theirs.productionTags);
+  assert.deepEqual(await breakdownOutcomes(base, bare, theirs), [["Breakdown: Prop Cup", "The file's version is taken"]]);
 });
 
 test("merge review: a tag folded into a renamed one is combined only when the merge keeps its values (#2329)", { timeout: 10000 }, async () => {

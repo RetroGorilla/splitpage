@@ -175,7 +175,8 @@ test("two or more entries for one tag name: a deleted owner gives way to the nex
 test("production tags: a status only ever rises, and two entries for one name become the first", () => {
   const out = mergeProductionTags([], [tag("t_a", "Ladder", { status: "have", owner: "p1" })],
     [tag("t_b", "ladder", { notes: "6 ft" }), tag("t_a", "Ladder", { status: "sourcing" })]);
-  assert.deepEqual(out, [{ cat: "prop", name: "ladder", owner: "p1", notes: "6 ft", status: "have", id: "t_b" }]);
+  assert.deepEqual(out, [{ cat: "prop", name: "ladder", owner: "p1", notes: "6 ft", status: "have", id: "t_b",
+    unmergedEdits: [{ field: "status", value: "sourcing" }] }]);
   assert.deepEqual(mergeProductionTags(null, [tag("t_a", "A", { status: "bogus" })], [])[0]?.status, "needed");
 });
 
@@ -249,11 +250,13 @@ test("production tags: notes both sides edited keep theirs and carry mine as an 
   assert.deepEqual(tagNotes("Two rolls", "Mine", ""), { notes: "", unmerged: [{ field: "notes", value: "Mine" }] });
 });
 
-test("production tags: notes neither side edited, or with no base entry, merge as before (#1899)", () => {
+test("production tags: notes neither side edited, or with no base entry, keep the same live value as before (#1899, #2329)", () => {
   assert.deepEqual(tagNotes("Two rolls", "Two rolls", "Two rolls"), { notes: "Two rolls", unmerged: undefined });
   assert.deepEqual(tagNotes("", "", ""), { notes: "", unmerged: undefined });
   assert.deepEqual(tagNotes(null, "Mine", ""), { notes: "Mine", unmerged: undefined }, "with no base entry, filled beats empty");
-  assert.deepEqual(tagNotes(null, "Mine", "Theirs"), { notes: "Theirs", unmerged: undefined }, "with no base entry theirs stays");
+  assert.deepEqual(tagNotes(null, "", "Theirs"), { notes: "Theirs", unmerged: undefined });
+  assert.deepEqual(tagNotes(null, "Mine", "Theirs"), { notes: "Theirs", unmerged: [{ field: "notes", value: "Mine" }] },
+    "with no base entry theirs stays, and mine is kept aside");
 });
 
 test("production tags: a notes conflict keeps both edits without creating owner or status alternatives on a same-name fold (#1899)", () => {
@@ -282,26 +285,38 @@ const folded = (mine: TagInput, theirs: TagInput, survives?: (id: string) => boo
   return { live: [id, notes, owner, status, path], kept: (unmergedEdits ?? []).map((edit) => edit.field + "=" + edit.value) };
 };
 
-test("production tags: one name added on both sides keeps every differing value of the folded entry as an unmerged edit (#2329)", () => {
-  assert.deepEqual(folded(cupOf("t_m", { notes: "Mine", owner: "p1", status: "sourcing", path: "m.pdf" }),
-    cupOf("t_t", { notes: "Theirs", owner: "p2", status: "have", path: "t.pdf" })),
-  { live: ["t_t", "Theirs", "p2", "have", "t.pdf"], kept: ["notes=Mine", "owner=p1", "status=sourcing", "path=m.pdf"] });
-  assert.deepEqual(folded(cupOf("t_m", { status: "have" }), cupOf("t_t", { status: "sourcing" })),
-    { live: ["t_t", "", "", "have", undefined], kept: ["status=sourcing"] }, "the status that got less far is kept whichever side it came from");
-  assert.deepEqual(folded(cupOf("t_m", { notes: "Mine", owner: "p1" }), cupOf("t_t", { status: "have" })),
-    { live: ["t_t", "Mine", "p1", "have", undefined], kept: [] }, "a value that fills an empty field is not displaced");
+// why: a new tag's id is a hash of its category and name, so two copies that add one name normally share the id
+const MINE_IDS = ["t_t", "t_m"];
+
+test("production tags: one name added on both sides keeps every differing value it displaces as an unmerged edit (#2329)", () => {
+  for (const id of MINE_IDS) {
+    assert.deepEqual(folded(cupOf(id, { notes: "Mine", owner: "p1", status: "sourcing", path: "m.pdf" }),
+      cupOf("t_t", { notes: "Theirs", owner: "p2", status: "have", path: "t.pdf" })),
+    { live: ["t_t", "Theirs", "p2", "have", "t.pdf"], kept: ["notes=Mine", "owner=p1", "status=sourcing", "path=m.pdf"] }, id);
+    assert.deepEqual(folded(cupOf(id, { status: "have" }), cupOf("t_t", { status: "sourcing" })),
+      { live: ["t_t", "", "", "have", undefined], kept: ["status=sourcing"] }, id + ": the status that got less far is kept whichever side it came from");
+    assert.deepEqual(folded(cupOf(id, { notes: "Mine", owner: "p1" }), cupOf("t_t", { status: "have" })),
+      { live: ["t_t", "Mine", "p1", "have", undefined], kept: [] }, id + ": a value that fills an empty field is not displaced");
+  }
 });
 
-test("production tags: a fold of two new entries keeps no empty, default, equal or deleted value aside (#2329)", () => {
+test("production tags: two new entries of one name keep no empty, default, equal or deleted value aside (#2329)", () => {
   const survives = (id: string) => id !== "pGone";
-  assert.deepEqual(folded(cupOf("t_m"), cupOf("t_t", { notes: "Theirs", owner: "p2", status: "have" })).kept, []);
-  assert.deepEqual(folded(cupOf("t_m", { status: "have" }), cupOf("t_t")).kept, [], "their needed status is a default");
-  const same = { notes: "Same", owner: "p1", status: "have" };
-  assert.deepEqual(folded(cupOf("t_m", same), cupOf("t_t", same)).kept, []);
-  assert.deepEqual(folded(cupOf("t_m", { owner: "pGone" }), cupOf("t_t", { owner: "p2" }), survives),
-    { live: ["t_t", "", "p2", "needed", undefined], kept: [] });
-  assert.deepEqual(folded(cupOf("t_m", { owner: "p1" }), cupOf("t_t", { owner: "pGone" }), survives),
-    { live: ["t_t", "", "p1", "needed", undefined], kept: [] });
+  for (const id of MINE_IDS) {
+    assert.deepEqual(folded(cupOf(id), cupOf("t_t", { notes: "Theirs", owner: "p2", status: "have" })).kept, [], id);
+    assert.deepEqual(folded(cupOf(id, { status: "have" }), cupOf("t_t")).kept, [], id + ": their needed status is a default");
+    const same = { notes: "Same", owner: "p1", status: "have" };
+    assert.deepEqual(folded(cupOf(id, same), cupOf("t_t", same)).kept, [], id);
+    assert.deepEqual(folded(cupOf(id, { owner: "pGone" }), cupOf("t_t", { owner: "p2" }), survives),
+      { live: ["t_t", "", "p2", "needed", undefined], kept: [] }, id);
+    assert.deepEqual(folded(cupOf(id, { owner: "p1" }), cupOf("t_t", { owner: "pGone" }), survives),
+      { live: ["t_t", "", "p1", "needed", undefined], kept: [] }, id);
+  }
+});
+
+test("production tags: one side's own duplicate of a new entry is not kept aside (#2329)", () => {
+  const out = mergeProductionTags([], [cupOf("t_m", { notes: "First", owner: "p1" }), cupOf("t_m", { notes: "Second", owner: "p2" })], []);
+  assert.deepEqual(out, [cupOf("t_m", { notes: "First", owner: "p1" })]);
 });
 
 test("production tags: a new entry that folds with one the base or both sides held is not kept aside (#2329)", () => {
@@ -315,22 +330,23 @@ test("production tags: a new entry that folds with one the base or both sides he
   }
 });
 
-test("production tags: merging a fold of two new entries again adds nothing and loses nothing (#2329)", () => {
+test("production tags: merging two new entries of one name again adds nothing and loses nothing (#2329)", () => {
   const values = (tags: ReturnType<typeof mergeProductionTags>) => {
     assert.equal(tags.length, 1);
     const live = tags[0];
     return [live?.notes, live?.owner, live?.status, ...(live?.unmergedEdits ?? []).map((edit) => edit.value)].sort();
   };
-  const full = cupOf("t_m", { notes: "Mine", owner: "p1", status: "sourcing" });
-  for (const mine of [full, cupOf("t_m", { notes: "Mine", owner: "p1" })]) {
+  for (const mine of MINE_IDS.flatMap((id) => [cupOf(id, { notes: "Mine", owner: "p1", status: "sourcing" }), cupOf(id, { notes: "Mine", owner: "p1" })])) {
     const theirs = cupOf("t_t", { notes: "Theirs", owner: "p2", status: "have" });
     const once = mergeProductionTags([], [mine], [theirs]), expected = values(once);
-    assert.deepEqual(expected, ["Mine", "Theirs", "have", "p1", "p2", ...(mine === full ? ["sourcing"] : [])].sort());
+    assert.deepEqual(expected, ["Mine", "Theirs", "have", "p1", "p2", ...(mine.status === "sourcing" ? ["sourcing"] : [])].sort());
     assert.deepEqual(mergeProductionTags([], [mine], [theirs]), once);
     assert.deepEqual(mergeProductionTags(once, once, once), once);
     for (const base of [[], [theirs], [mine]]) {
       assert.deepEqual(mergeProductionTags(base, once, once), once);
       for (const side of [mine, theirs]) {
+        // why: against a base with this id, a side that holds the other value has edited it on purpose
+        if (mine.id === theirs.id && base[0] && base[0] !== side) continue;
         const label = JSON.stringify([base.map((entry) => entry.id), side.id]);
         assert.deepEqual(values(mergeProductionTags(base, once, [side])), expected, label);
         assert.deepEqual(values(mergeProductionTags(base, [side], once)), expected, label);

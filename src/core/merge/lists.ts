@@ -253,7 +253,7 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
       const prior = b ? primaries(b) : [];
       candidates = [...primaries(existing), ...primaries(t)]
         .filter(edit => !prior.some(base => base.field === edit.field && base.value === edit.value));
-    }
+    } else if (!b && theirKeys[k]) candidates = [...filledIn(existing, live), ...filledIn(t, live)];
     if (b && existing.name === b.name && t.name !== b.name) existing.name = t.name;
     if (b && existing.cat === b.cat && t.cat !== b.cat) existing.cat = t.cat as string;
     if (theirKeys[k] ? mineOwnerWins(b, existing.owner, t.owner, live) : ownerGivesWay(existing.owner, t.owner, live)) {
