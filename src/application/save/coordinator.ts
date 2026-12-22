@@ -79,6 +79,7 @@ export interface SaveCoordinator<R, B> {
   readonly noteChange: () => number;
   readonly changes: () => number;
   readonly confirmClean: () => void;
+  readonly markUnsaved: () => void;
   readonly confirmBaseline: (baseline: B | null) => B | null;
   readonly confirmed: (identity?: unknown) => Confirmed<B>;
   readonly dirty: (identity?: unknown) => boolean;
@@ -326,6 +327,12 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     announce("clean");
   }
 
+  function markUnsaved(): void {
+    // why: counting a change nobody made would make a save that is still writing look older than the script
+    cleanAt = Math.min(cleanAt, changes - 1);
+    announce("change");
+  }
+
   function confirmBaseline(baseline: B | null): B | null {
     const record = recordOf(keyNow(), true);
     if (record) record.baseline = baseline;
@@ -360,6 +367,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     },
     changes: function () { return changes; },
     confirmClean: confirmClean,
+    markUnsaved: markUnsaved,
     confirmBaseline: confirmBaseline,
     confirmed: confirmed,
     dirty: function (identity?: unknown) {

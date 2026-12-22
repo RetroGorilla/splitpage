@@ -591,6 +591,54 @@ for (const [what, fileName, why, message] of [
   });
 }
 
+const press = (label: string) => (w: ReturnType<typeof openWindow>) => w.press(label);
+for (const [what, settleText] of [
+  ["opened", press(OPEN)],
+  ["discarded", press("Discard")],
+  ["opened from memory because it could not be stored", async (w: ReturnType<typeof openWindow>) => { w.shared.values.clear(); await w.press(OPEN); }],
+  ["discarded in another window", async (w: ReturnType<typeof openWindow>) => {
+    const second = openWindow(w.shared, w.history);
+    await second.copies.offerKept();
+    await second.press("Discard");
+    w.copies.recordsChanged();
+  }],
+  ["saved in the script that carries it", (w: ReturnType<typeof openWindow>) => { w.copies.saved(idOf("8"), 5); return settle(); }]
+] as const) {
+  test("a first Save that ends badly after its text was " + what + " says so and does not offer it again", async () => {
+    for (const [fileName, why, message] of [
+      ["pilot.md", { failed: "disk full" }, "“Captured, and more.” could not be saved to pilot.md — disk full."],
+      ["pilot.md", "open", "“Captured, and more.” was not saved to pilot.md because that file is open now."],
+      [undefined, "not-downloaded", "“Captured, and more.” was replaced before it could be downloaded."]
+    ] as const) {
+      const w = openWindow();
+      const inMemory = what.includes("memory");
+      w.shared.state.refuseWrites = inMemory;
+      const doc = script("Captured, and more.");
+      w.copies.leaving(doc, carriedTo(w, doc, idOf("8")));
+      await settle();
+      if (!what.includes("carries")) w.copies.leaving(script("", idOf("8")), alone);
+      await settleText(w);
+      const versions = w.history.versions.size;
+      w.shared.state.refuseWrites = false;
+      await w.copies.keep(script("Captured, and more."), fileName, why);
+      await settle();
+      assert.deepEqual(w.live().map((item) => [item.message, item.kind, item.label, item.sticky]), [[message, "warn", undefined, undefined]]);
+      assert.deepEqual([recordsIn(w.shared).length, w.history.versions.size], [0, versions]);
+    }
+  });
+}
+
+test("a script that came back after its text was opened is offered again when a later Save of it is refused", async () => {
+  const w = openWindow();
+  w.copies.leaving(script("Earlier."), alone);
+  await settle();
+  await w.press(OPEN);
+  w.state.neverSaved = false;
+  w.copies.leaving(script("Refused."), alone);
+  await w.copies.keep(script("Refused."), "pilot.md", "open");
+  assert.deepEqual(messages(w), ["The previous script was not saved to pilot.md because that file is open now." + KEPT]);
+});
+
 test("a refused Save of a script that came back and left again as it was does not take over its earlier offer", async () => {
   const w = openWindow();
   w.copies.leaving(script("Earlier."), alone);

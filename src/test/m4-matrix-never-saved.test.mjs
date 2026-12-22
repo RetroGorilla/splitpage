@@ -10,12 +10,13 @@ import { addTitleCommand } from "../application/commands/packaging.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { openLongDemo, startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
+import { draftSource } from "../bootstrap/wiring/drafts.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { currentHome, documentLocation } from "../bootstrap/wiring/location-owner.ts";
 import { mountNotSavedCopiesFeature, stopNotSavedCopiesFeature } from "../bootstrap/wiring/not-saved-copies.ts";
 import { ids } from "../bootstrap/wiring/ports/identity.ts";
 import { requestSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
-import { currentDocument, runDocumentEdit, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument, onSessionChange, runDocumentEdit, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { sharedEntry } from "../bootstrap/wiring/shared-entry.ts";
 import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
@@ -185,6 +186,32 @@ async function join(entry) {
   if (outcome.ok) assert.equal((await copy.flush()).kind, "stored", "setup: the shared copy is on this device");
   await turns();
   return outcome;
+}
+
+async function joinThatFails(t, entry) {
+  const failing = t.mock.method(undoOwner(), "adopt", undoOwner().adopt);
+  failing.mock.mockImplementationOnce(() => { throw new Error("undo reset"); });
+  const logged = t.mock.method(console, "error", () => {});
+  try { return await join(entry); } finally { failing.mock.restore(); logged.mock.restore(); }
+}
+
+async function closeWhileJoining(t, entry, draftHeld) {
+  const detach = draftHeld && t.mock.method(draftSource, "detachSource", () => ({ ok: false, reason: "pending" }));
+  const logged = t.mock.method(console, "error", () => {});
+  let copy = null;
+  const stop = onSessionChange((change) => {
+    if (!copy || !sharedSession() || change.kind !== "adopt") return;
+    const { session } = copy;
+    copy = null;
+    session.ydoc.once("afterTransactionCleanup", () => { throw new Error("during adoption"); });
+    const start = session.commands.anchorText({ beat: session.document().rows[0].id, cell: "narration" }, 0);
+    assert.throws(() => session.commands.typeText(start.range, "KEPT ", {}), /during adoption/);
+  });
+  try {
+    const { ok } = await window.__sharedTest.enterRetained({ ...entry, connect: (replica) => { copy = replica; return () => {}; } });
+    await turns();
+    return ok;
+  } finally { stop(); logged.mock.restore(); if (detach) detach.mock.restore(); }
 }
 
 for (const format4 of [false, true]) {
@@ -495,13 +522,7 @@ for (const format4 of [false, true]) {
   beat("a shared script that could not be joined offers nothing, and the next one that is offers the text once", async (t) => {
     const entry = await sharedScript();
     const id = typed("ALPHA");
-    const adopt = undoOwner().adopt;
-    const failing = t.mock.method(undoOwner(), "adopt", adopt);
-    failing.mock.mockImplementationOnce(() => { throw new Error("undo reset"); });
-    const logged = t.mock.method(console, "error", () => {});
-    assert.equal((await join(entry)).ok, false);
-    failing.mock.restore();
-    logged.mock.restore();
+    assert.equal((await joinThatFails(t, entry)).ok, false);
     assert.equal((await join({ ...entry, script: "nothing-stored", invitation: undefined })).ok, false);
     assert.deepEqual([currentDocument().docId, offered(), records().length], [id, [], 0]);
     assert.deepEqual(await join(entry), { ok: true });
@@ -550,6 +571,43 @@ for (const format4 of [false, true]) {
     assert.deepEqual(await historyWith(id, "EDITED"), ["Before opening another script"]);
   });
 
+  for (const held of [false, true]) {
+    const also = held ? ", also when the draft writer does not let go" : "";
+    beat("a shared script that closes while it is joined and leaves its new words here offers the script they replaced" + also, async (t) => {
+      const entry = await sharedScript();
+      typed("ALPHA");
+      assert.deepEqual([await closeWhileJoining(t, entry, held), wordsHere()], [false, "KEPT SHARED"]);
+      assert.deepEqual([offered(), records().length], [[named("ALPHA")], 1]);
+      await press(OPEN);
+      assert.match(wordsHere(), /ALPHA/);
+    });
+
+    beat("a copy left by a shared script that closed while it was joined has no file and is unsaved" + also, async (t) => {
+      const entry = await sharedScript();
+      const file = await openFile();
+      assert.deepEqual([await closeWhileJoining(t, entry, held), wordsHere()], [false, "KEPT SHARED"]);
+      assert.deepEqual([currentHome().kind, documentLocation().writtenOut(), unsavedChanges(), offered()], ["none", false, true, []]);
+      assert.equal(file.commits.length, 0);
+    });
+  }
+
+  for (const [next, arrive] of [["", null], [", also when a file is opened next", () => openFile()], [", also when the next one can be joined", (entry) => join(entry)]]) {
+    beat("a first Save that lands after a shared script could not be joined saves the script and leaves nothing to offer" + next, async (t) => {
+      const entry = await sharedScript();
+      typed("ALPHA");
+      settleLiveInput();
+      const save = await saveInFlight("close");
+      assert.equal((await joinThatFails(t, entry)).ok, false);
+      assert.deepEqual([wordsHere(), unsavedChanges()], ["ALPHA", true], "setup: the script came back unsaved");
+      await arrive?.(entry);
+      save.release();
+      assert.equal((await save.saving).kind, arrive ? "obsolete" : "saved");
+      await turns();
+      assert.deepEqual([offered(), records().length], [[], 0]);
+      if (!arrive) assert.deepEqual([currentHome().kind, unsavedChanges()], ["file", false]);
+    });
+  }
+
   for (const [ending, arrange, offers] of [
     ["lands", () => {}, []],
     ["fails", (picked) => { picked.failNext("write", new Error("disk full")); }, [named("ALPHA")]],
@@ -568,6 +626,22 @@ for (const format4 of [false, true]) {
     assert.deepEqual([offered(), records().length], [offers, offers.length]);
     assert.equal(toasts().filter((toast) => /ALPHA|previous script|Could not save/.test(toast.textContent) && !/Saved the previous script/.test(toast.textContent)).length, offers.length);
   });
+
+  for (const [label, words] of [[OPEN, "ALPHA"], ["Discard", "On disk."]]) {
+    beat("a first Save that fails after " + label + " was chosen for its text says so and does not offer it again", async () => {
+      typed("ALPHA");
+      settleLiveInput();
+      const save = await saveInFlight();
+      await openFile();
+      await press(label);
+      save.picked.failNext("write", new Error("disk full"));
+      save.release();
+      assert.equal((await save.saving).kind, "failed");
+      await turns();
+      assert.deepEqual([wordsHere(), offered(), records().length], [words, [], 0]);
+      assert.deepEqual(toasts().map((toast) => toast.textContent).filter((text) => /disk full/.test(text)), ["“ALPHA” could not be saved to picked.splitpage — disk full."]);
+    });
+  }
 
   for (const [route, replace] of [["opening a file", () => openFile()], ["New", () => startNew()]]) {
     beat("a first Save whose write fails after " + route + " says so once and offers the text", async () => {
