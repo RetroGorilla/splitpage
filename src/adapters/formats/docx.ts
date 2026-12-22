@@ -922,7 +922,7 @@ function contentChildren(el: Element, localNames: readonly string[]): Element[] 
   });
 }
 
-// why: an unfilled content control holds Word's prompt, such as "Click or tap here to enter text.", not the writer's words.
+// why: an unfilled content control holds Word's prompt ("Click or tap here to enter text."), not the writer's words.
 function dropControlPrompts(xml: Document): void {
   for (const props of Array.from(xml.getElementsByTagNameNS(W_NS, "sdtPr"))) {
     if (!docxFlag(props, "showingPlcHdr") || !props.parentElement) continue;
@@ -1078,9 +1078,10 @@ function isAllBoldPara(pEl: Element): boolean {
   return sawText;
 }
 
+// why: Track Changes keeps a deleted picture in the file, inside w:del or w:moveFrom.
 function allEmbedIds(el: Element): string[] {
   return Array.from(el.getElementsByTagNameNS(A_NS, "blip"), function (b) {
-    return b.getAttributeNS(R_NS, "embed");
+    return b.closest("del, moveFrom") ? null : b.getAttributeNS(R_NS, "embed");
   }).filter((id): id is string => !!id);
 }
 
@@ -1116,7 +1117,7 @@ function expandedHeaderColumn(head: readonly string[], label: RegExp, extra?: Re
   return null;
 }
 
-// why: with no second heading to confirm it, only a bare column word is a heading; anything longer may be the first line.
+// why: with no second heading to confirm it, only a bare column word is a heading; a longer cell may be a line.
 function oneColumnHeading(cell: string): "visual" | "audio" | null {
   const word = cell.replace(/\([^()]*\)/g, "").replace(/[\s:*]+$/, "").replace(/^voice[ -]over$/, "voiceover").replace(/s$/, "");
   if (VISUAL_HEAD.exec(word)?.[0] === word) return "visual";
@@ -1159,7 +1160,7 @@ function exportTailStart(blocks: readonly Element[]): number {
   return blocks.length;
 }
 
-function mapTableColumns(rowsText: readonly (readonly string[])[]): { vi: number; ai: number; skipHeader: boolean } | null {
+function mapTableColumns(rowsText: readonly (readonly string[])[], pictureInFirstRow: boolean): { vi: number; ai: number; skipHeader: boolean } | null {
   const head = (rowsText[0] || []).map(function (t) { return t.toLowerCase().trim(); });
   if (isBreakdownHeader(head)) return null;
   const knownVi = head.findIndex(cell => VISUAL_HEAD.test(cell));
@@ -1182,7 +1183,8 @@ function mapTableColumns(rowsText: readonly (readonly string[])[]): { vi: number
   }
   if (used.length < 2) {
     const only = used[0] ?? -1;
-    const heading = rowsText.length > 1 ? oneColumnHeading(head[only] ?? "") : null;
+    // why: beside a picture, a column word such as "Camera" is that picture's caption.
+    const heading = rowsText.length > 1 && !pictureInFirstRow ? oneColumnHeading(head[only] ?? "") : null;
     return { vi: heading === "visual" ? only : -1, ai: heading === "visual" ? -1 : only, skipHeader: !!heading };
   }
   return { vi: required(used[0]), ai: required(used[1]), skipHeader: false };
@@ -1272,7 +1274,7 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
       }
       const mapping = mapTableColumns(cellHtml.map(function (r) {
         return r.map(function (h) { return exportServices().htmlToPlainText(h); });
-      }));
+      }), trs.slice(0, 1).some(tr => allEmbedIds(tr).length));
       if (!mapping) return;
 
       for (let i = mapping.skipHeader ? 1 : 0; i < cellHtml.length; i++) {

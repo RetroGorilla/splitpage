@@ -189,6 +189,29 @@ test("a table that holds only pictures keeps them, a row at a time, and an empty
   assert.equal(new Set(rows.flatMap((r) => r.pics)).size, 3);
 });
 
+test("a storyboard whose first caption is a column word keeps that picture and caption", async () => {
+  const frame = (id, caption) => row(cell("<w:p>" + picture(id) + "</w:p>"), caption);
+  const beats = async (...tableRows) => (await rowsOf(table(...tableRows))).map((r) => [r.v, r.a, r.pics.length]);
+  assert.deepEqual(await beats(frame("p1", "Camera"), frame("p2", "Lens"), frame("p3", "Script")), [["", "Camera", 1], ["", "Lens", 1], ["", "Script", 1]]);
+  assert.deepEqual(await beats(row(cell("<w:p>" + picture("p1") + "</w:p>" + para("Screen"))), row("Then the drill.")), [["", "Screen", 1], ["", "Then the drill.", 0]]);
+  assert.deepEqual(await beats(row("", "Visual"), frame("p1", "Lens")), [["Lens", "", 1]], "a heading above the pictures is still a heading");
+});
+
+test("a picture that Track Changes deleted, replaced or moved away stays out, in a paragraph and in a table cell", async () => {
+  const [kept] = await rowsOf("<w:p>" + picture("p1") + "</w:p>");
+  assert.equal(kept.pics.length, 1);
+  for (const tag of ["w:del", "w:moveFrom"]) {
+    const gone = "<" + tag + ' w:id="1">' + picture("p2") + "</" + tag + ">";
+    const second = "<w:p>" + picture("p1") + gone + "</w:p>";
+    const replaced = "<w:p>" + gone + '<w:ins w:id="2">' + picture("p1") + "</w:ins></w:p>";
+    for (const paragraph of [second, replaced]) {
+      assert.deepEqual(await rowsOf(paragraph), [kept]);
+      assert.deepEqual((await rowsOf(table(row(cell(paragraph), "Line.")))).map((r) => r.pics), [kept.pics]);
+    }
+    assert.deepEqual(await rowsOf("<w:p>" + gone + "</w:p>"), []);
+  }
+});
+
 test("a non-breaking hyphen from Word is read as a hyphen", async () => {
   const { rows } = await fromWord("word-controls-tables-pictures.docx");
   assert.equal(rows[0].a, "A full-frame T-shirt.");
