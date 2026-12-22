@@ -192,13 +192,16 @@ test("a reply whose comment a co-writer deletes gives up the cursor and keeps th
   assert.equal(need("#comments-list .typed-unsaved-text").value, "ab");
 });
 
-test("the next script's list does not get the last one's reply or its cursor", async t => {
-  await open(t, ENGINES[1]);
+for (const engine of ENGINES.filter(engine => !engine.shared)) test(`the next script's list does not get the last one's reply or its cursor in ${engine.name}`, async t => {
+  await open(t, engine);
   toggleReplyComposer("C1");
   setCellSelection(need(BODY), 0);
-  await type(ENGINES[1], "ab");
+  await type(engine, "ab");
+  const last = need(BODY);
+  press("c");
   adoptReplacement(migrateRows(script("Next script")));
   await settle();
-  assert.equal(document.querySelector(BODY), null);
+  assert.equal(last.isConnected, false);
+  if (engine.native) assert.equal(document.querySelector(BODY), null);
   assert.equal(document.activeElement, document.body);
 });

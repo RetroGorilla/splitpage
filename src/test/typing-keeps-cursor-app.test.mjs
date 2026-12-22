@@ -8,7 +8,7 @@ import { clearProductionSelection } from "../bootstrap/wiring/production-editing
 import { notifiedUndo } from "../bootstrap/wiring/ports/editing.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { tagPanelState } from "../bootstrap/wiring/ports/production.ts";
-import { openGearPanel, openProductionPanel, renderProduction, setTagStatus } from "../features/tags/panels.ts";
+import { bulkAddPerson, openGearPanel, openProductionPanel, renderProduction, setTagStatus } from "../features/tags/panels.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -243,6 +243,19 @@ for (const engine of ENGINES.filter(engine => !engine.shared)) {
     assert.equal(document.querySelector("#production-panel .typed-unsaved, #gear-panel .typed-unsaved"), null);
   });
 
+  test(`a person typed for items that are no longer selected leaves no unsaved text at the top of the list in ${engine.name}`, async t => {
+    await open(t, engine);
+    production("cat")("prop mug");
+    need('#production-list .tag-entity[data-key="prop mug"] .tag-entity-row').dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+    need('[data-action="bulk-person-new"]').click();
+    need("#bulk-person-input").value = "Cy";
+    clearProductionSelection();
+    bulkAddPerson();
+    renderProduction();
+    assert.equal(document.querySelector("#production-panel .typed-unsaved"), null);
+    assert.deepEqual(currentDocument().people.map(person => person.name), ["Ann"]);
+  });
+
   test(`a box the writer closes drops its text and warns of nothing in ${engine.name}`, async t => {
     await open(t, engine);
     production("cat")("prop mug");
@@ -250,6 +263,7 @@ for (const engine of ENGINES.filter(engine => !engine.shared)) {
     boxAt(PLACES[3], "person", "prop mug").value = "Cy";
     need('#production-list [data-action="tag-expand"][data-key="prop mug"]').click();
     assert.equal(document.querySelector("#production-panel .tag-person-input"), null);
+    assert.equal(document.querySelector("#production-panel .typed-unsaved"), null);
     need('#production-list [data-action="tag-expand"][data-key="prop mug"]').click();
     need('#production-list [data-action="tag-person-new"][data-key="prop mug"]').click();
     assert.equal(boxAt(PLACES[3], "person", "prop mug").value, "");

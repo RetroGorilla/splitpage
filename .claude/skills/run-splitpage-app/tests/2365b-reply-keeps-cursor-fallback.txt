@@ -19,6 +19,17 @@ eval other()
 wait redrawn()
 press Y
 expect read()==='ab XYcd|true|5'
+
+# --- the name beside the reply ----------------------------------------------------------
+focus .reply-composer[data-for="c6"] .reply-name-input
+key Home
+press A
+eval other()
+wait redrawn()
+press b
+expect document.activeElement===Q('.reply-composer[data-for="c6"] .reply-name-input')&&document.activeElement.value.startsWith('Ab')&&document.activeElement.selectionStart===2
+
+# --- the writer goes back to the script -----------------------------------------------
 caret #rows .cell-editable[data-id="r3"][data-field="audioText"]
 eval other()
 wait redrawn()

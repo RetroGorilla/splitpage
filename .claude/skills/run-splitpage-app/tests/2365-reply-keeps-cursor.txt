@@ -66,6 +66,16 @@ eval peer()
 wait redrawn()
 press mple.test
 expect document.activeElement.matches('.reply-composer .link-popover input')&&document.activeElement.value==='example.test'
+key ArrowLeft
+key ArrowLeft
+key ArrowLeft
+key ArrowLeft
+key ArrowLeft
+eval peer()
+wait redrawn()
+press s
+expect document.activeElement.value==='examples.test'&&document.activeElement.selectionStart===8
+key Backspace
 key Enter
 wait Q('.reply-composer[data-for="c6"] .cell-editable a')
 expect box().querySelector('a').textContent==='ab'&&box().querySelector('a').getAttribute('href')==='https://example.test'

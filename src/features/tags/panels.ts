@@ -796,10 +796,8 @@ function typedSpot(root: HTMLElement, el: TypedBox): TypedSpot {
   const scene = el.closest("[data-scene-group]")?.getAttribute("data-scene-group") ?? null;
   const prefix = scene === null ? "" : '[data-scene-group="' + cssAttr(scene) + '"] ';
   const record = el.getAttribute("data-registry-id"), cls = el.classList[0];
-  // why: the first note on an item that is only tagged in the script gives it the record it had none of
-  const name = record ? "data-registry-id" : "data-key", value = record || el.getAttribute("data-key");
-  return { root, selector: prefix + typedBoxKey(el), ...(cls && value && (!record || (ports as TagPanelPorts).shared.native?.()) ? {
-    fallback: prefix + "." + cssAttr(cls) + "[" + name + '="' + cssAttr(value) + '"]'
+  return { root, selector: prefix + typedBoxKey(el), ...(record && cls && (ports as TagPanelPorts).shared.native?.() ? {
+    fallback: prefix + "." + cssAttr(cls) + '[data-registry-id="' + cssAttr(record) + '"]'
   } : {}) };
 }
 

@@ -490,6 +490,7 @@ const COMMENT_BOXES = ["comment-body-editable", "reply-composer", "comment-body-
 
 let drafts: TypedDrafts | null = null;
 let draftLife: { readonly shared: object; readonly epoch: number } | null = null;
+let listEpoch: number | null = null;
 let commentRows: Record<string, string> = {};
 let bodyEdit: { id: string; reply: string | undefined; record: string; original: string } | null = null;
 
@@ -1277,9 +1278,7 @@ function keepTypingBox(listEl: HTMLElement): (() => void) | null {
   if (!active || !root) return null;
   const selector = root.matches(".reply-composer") ? '.reply-composer[data-for="' + cssAttr(root.dataset.for) + '"]'
     : '.comment-body-editor[data-record="' + cssAttr(root.dataset.record) + '"]';
-  const field = active.matches("input") ? active as HTMLInputElement : null;
-  const start = field?.selectionStart ?? null, end = field?.selectionEnd ?? null, direction = field?.selectionDirection ?? undefined;
-  const points = field ? null : readSelection(active, window.getSelection());
+  const points = readSelection(active, window.getSelection());
   const selection = (ports as CommentsRuntimePorts).selection, link = selection.heldLink();
   const linked = link && root.contains(link.cell) ? { cell: link.cell, from: domToPos(link.cell, link.range.startContainer, link.range.startOffset),
     to: domToPos(link.cell, link.range.endContainer, link.range.endOffset) } : null;
@@ -1293,16 +1292,13 @@ function keepTypingBox(listEl: HTMLElement): (() => void) | null {
       range.setEnd(to.node, to.offset);
       selection.holdLink(range, linked.cell);
     }
-    if (document.activeElement && document.activeElement !== document.body) return;
     active.focus({ preventScroll: true });
-    if (field && start !== null && end !== null) field.setSelectionRange(start, end, direction);
     if (points) placeSelection(active, window.getSelection(), points);
   };
 }
 
 export function renderComments() {
-  const same = !!drafts && sameCommentLife();
-  if (same) { reviseCommentDrafts(); captureReplyDrafts(); }
+  if (drafts && sameCommentLife()) { reviseCommentDrafts(); captureReplyDrafts(); }
   const doc = (ports as CommentsRuntimePorts).document.current() as CommentsReadDocument | null;
   if (!doc) return;
   if (bodyEdit && !bodyDraftExists(bodyEdit.record, doc.comments)) bodyEdit = null;
@@ -1321,7 +1317,9 @@ export function renderComments() {
   }
   const a = document.activeElement;
   const focusInMenu = !!(a && a.closest && a.closest("#comments-list .comment-menu"));
-  const putBack = same || !commentLife() ? keepTypingBox(listEl) : null;
+  const epoch = (ports as CommentsRuntimePorts).ownership.capture().epoch;
+  const putBack = epoch === listEpoch ? keepTypingBox(listEl) : null;
+  listEpoch = epoch;
   const nums = commentThreadNumbers();
   const card = function (c: CommentRenderRecord) {
     return commentCardHtml(c, c.resolved ? 0 : nums[c.id] || 0);
