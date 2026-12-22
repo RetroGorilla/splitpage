@@ -15,6 +15,7 @@ import { scheduleUntaggedScan } from "../../features/tags/production-tags.ts";
 import { keepNativeFieldPaint, mountNativeSharedInput } from "./native-shared-input.ts";
 import { captureNativeSwitchSelection } from "./native-narration-surfaces.ts";
 import { createNativeEditorRecords } from "./native-shared-records.ts";
+import { currentBrollRecords } from "./broll.ts";
 import { createNativeEditorFind } from "./native-shared-find.ts";
 import { mountNativeRecordEvents } from "./native-shared-record-events.ts";
 import { createNativeEditorStructure } from "./native-shared-structure.ts";
@@ -109,7 +110,11 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       const result = writes.restoreImage(...args);
       if (result.kind === "written") publish(undefined, true);
       return result;
-    } : undefined, writes ? saveNow => { publish(undefined, saveNow); } : undefined, currentEditor);
+    } : undefined, writes ? saveNow => { publish(undefined, saveNow); } : undefined, currentEditor, {
+      pending: id => currentBrollRecords()?.pendingShot(id),
+      key: line => input?.keyShotLine(line.rowId, line) ?? false,
+      settle: () => { input?.keyWaitingBroll(); }
+    });
   let initial: ValidatedDocument | null = null;
   let lastPublished: DocumentShape | null = null;
   let published = native.revision();

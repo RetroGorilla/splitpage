@@ -279,8 +279,8 @@ for (const engine of ENGINES) {
     await open(t, engine);
     production("person")("prop mug");
     put(boxAt(PLACES[4], "notes", "prop mug"), 0);
-    await type("ab");
-    for (const left of ["a", ""]) {
+    await type("ab cd");
+    for (const left of projectedSession() ? ["ab ", ""] : ["ab c", "ab ", "ab", "a", ""]) {
       notifiedUndo.undo();
       await settle();
       assert.equal(stored("prop mug").notes, left);
