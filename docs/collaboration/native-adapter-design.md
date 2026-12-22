@@ -309,6 +309,10 @@ waits for a new caret. App stop and entry rollback release any active wait.
 
 ## Known differences from standalone editing
 
+Most rows were written before 2026-12-18, when solo scripts still used the old engine, so "standalone" in them means
+that engine. Solo scripts now open on Format 4 in this same editor. Try a difference in the app before relying on it.
+[session.md, What runs today](../architecture/session.md#what-runs-today) says which engine runs when.
+
 | Area | What a person sees in the native shared editor | Source |
 | --- | --- | --- |
 | Empty Writer | An empty shared script in Writer shows a first-beat input (`.empty-script-input`) for typing and IME composition, placing the narration caret after the first committed text. On app stop, an unfinished composition in that field is discarded and the empty script lands as an unsaved standalone copy. | [Native hook app tests](../../src/test/shared-native-hook-mapped-app.test.mjs), [native app stop test](../../src/test/shared-native-routes-lifecycle-app.test.mjs) |
@@ -411,7 +415,7 @@ waits for a new caret. App stop and entry rollback release any active wait.
 | Concurrent shot prop moves | Two moves of one prop compete for its rank. Undo of the winning move can clear the rank and put the prop before ranked entries. Redo restores the winning order. See [section 5](#5-accepted-losses). | [#1678](https://github.com/RetroGorilla/splitpage/pull/1678) |
 | Cleared beat status | A cleared status is absent in the shared snapshot. Core reload supplies `todo`. | [#1660](https://github.com/RetroGorilla/splitpage/pull/1660) |
 | Edit size admission | Storage v9 allows local edits and sync at any encoded document size. Each incoming WebSocket payload is limited to one relay transfer, `RELAY_MAX_PAYLOAD_BYTES` in `shared/collaboration-transfer.ts`. | [Relay admission tests](../../tests/adapters/collab/native/server-admission.test.ts), [Session size tests](../../tests/adapters/collab/native/session-size.test.ts) |
-| Solo Format 4 default | Standalone scripts now default to the local Format 4 backend (`engine === "format4"`, `kind === "standalone"`), saving plain JSON without Yjs state, keeping untouched-cell serialization parity, and sharing the editing engine with shared sessions. Temporarily opt out with `?solo-format4=0` or `localStorage.setItem("splitpage-solo-format4", "0")`. The query parameter takes precedence over local storage. | [Solo lifecycle tests](../../src/test/solo-format4-lifecycle-app.test.mjs), [Solo command parity tests](../../src/test/solo-format4-parity-app.test.mjs) |
+| Solo Format 4 default | Standalone scripts now default to the local Format 4 backend (`engine: "projected"`, `kind: "standalone"` in `session-owner.ts`), saving plain JSON without Yjs state, keeping untouched-cell serialization parity, and sharing the editing engine with shared sessions. Temporarily opt out with `?solo-format4=0` or `localStorage.setItem("splitpage-solo-format4", "0")`. The query parameter takes precedence over local storage. | [Solo lifecycle tests](../../src/test/solo-format4-lifecycle-app.test.mjs), [Solo command parity tests](../../src/test/solo-format4-parity-app.test.mjs) |
 | Whole-document absorb in solo Format 4 | Opening a file, reloading from disk, restoring a crash draft, or applying a merge replaces the local Format 4 backend with the absorbed script and clears the local Yjs Undo stack (version history still keeps a pre-merge checkpoint); legacy standalone keeps the pre-absorb undo step on merge. | [Solo absorb tests](../../src/test/solo-format4-absorb-app.test.mjs), [Solo whole-doc tests](../../src/test/solo-format4-whole-app.test.mjs) |
 
 ## Server-stop results and backup runbook
@@ -1904,9 +1908,10 @@ to R10, R13, R17; Q02, Q04, Q06, Q07. Dropped after E3: U10.
 | Adapter: projection, indexes, hydration, text import | Rewritten: the incremental reader and one conversion |
 | Adapter: buffer, painted base, recorded selection | Replaced by the composition fold |
 | Adapter: move refusal | Goes: moves are in |
-| Core: `operations.ts`, `read-operation.ts`, `base-reference.ts` | Change: text by cell, offset and base; operations for dropped rules go |
-| Core: `undo-record.ts` | Goes; a description keeps label, selection, typing key |
-| Core: `recovery.ts`, `removal-state.ts` | Change: removed beats, and their kept records, are not listed; removed headings and local refused text stay |
+| Core: `operations.ts`, `read-operation.ts` | Gone. The operations the text and structure commands still emit are in `src/core/flow/operation-types.ts` |
+| Core: `base-reference.ts` | Stays |
+| Core: `undo-record.ts` | Gone. Native undo uses `Y.UndoManager`. |
+| Core: `recovery.ts`, `removal-state.ts` | Gone: the shared session's wiring passes an empty recovery list, whose types are in `shared-session.ts` |
 | Core: `merge/review.ts`; feature: `merge/banner.ts` | Reused by the offline notice, with new wording |
 | Application: `shared-session.ts` | Stays |
 | Application: `shared-undo.ts`, `replayed-steps.ts` | Shrink to admission and the grouping rule |

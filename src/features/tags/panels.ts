@@ -8,7 +8,7 @@ import type { TagChange, OwnerChoice } from "../../application/commands/producti
 import type { RegistryEditor, SharedTagRenameRun, TagPlaceRef } from "../../application/commands/registry-editor.ts";
 import { PLACE_CATEGORIES, isPlacedItem, productionPlaces, shownTagName } from "../../core/production/places.ts";
 import type { ProductionPlace } from "../../core/production/places.ts";
-import type { DeepReadonly, DocumentView } from "../../application/session/document-session.ts";
+import type { Command, DeepReadonly, DocumentView } from "../../application/session/document-session.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
 import type { TagCategoryLook } from "../../core/production/looks.ts";
 
@@ -40,7 +40,9 @@ import type { TagCategoryId } from "../../core/document/tags.ts";
 import { planQuickAdd, rebasedQuickAdd } from "../../core/production/tags.ts";
 import { addPersonCommand, deletePersonCommand, deleteTagsCommand, gearQuickAddCommand, tagCellsCommand, updateTagsCommand } from "../../application/commands/production-records.ts";
 import { NOTHING_RAN, RECORD_REFUSED, recordCommandRun } from "../../application/commands/shared-records.ts";
-import type { RecordCommandRun, SharedRecordBuild } from "../../application/commands/shared-records.ts";
+import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
+import { followHidden, holdBox, onScreen, returnBox, sameName, sameSpot, touched, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { PERSON_NAME_MAX, mergedTagNotes, personById as personIn, personNamed, registryEntryOf } from "../../core/production/records.ts";
@@ -212,19 +214,35 @@ function gearLineShift(box: HTMLTextAreaElement, list: string): number | null {
   return at < 0 ? null : at - from;
 }
 
+const gearTyped = new Map<string, "typing" | "revisited">();
+
+// why: a co-writer can add the very line being typed, and typing on must not take their item off the list
+function gearStart(box: HTMLTextAreaElement | null, raw: string): string[] {
+  const shown = (box?.defaultValue ?? "").split("\n");
+  if (!gearTyped.size) return shown;
+  const original = new Set(shown);
+  // why: only a removal on a later visit is unambiguous. A different line may still be the writer finishing theirs
+  const removing = raw.split("\n").every(line => !line.trim() || original.has(line));
+  return shown.filter(line => !gearTyped.has(line) || removing && gearTyped.get(line) === "revisited");
+}
+
 function fillGearQuickAdd(startOver = false) {
   const box = (document.getElementById("gear-quickadd-input") as HTMLTextAreaElement | null);
   if (!box) return;
-  const focused = document.activeElement === box;
+  const focused = document.activeElement === box, names = gearNames(), list = names.join("\n");
+  if (box.value === list && box.defaultValue !== list) box.defaultValue = list;
+  if ((startOver || !focused) && box.value === box.defaultValue) {
+    for (const line of gearTyped.keys()) gearTyped.set(line, "revisited");
+  }
   // why: the box keeps the list its writer started from, so Update list can tell their changes from everybody else's
   if (box.value !== box.defaultValue && (!startOver || focused)) return;
   const draft = sharedRegistryLife() ? typed().draft("gear-quickadd-input", "") : null;
   if (draft !== null) { box.value = draft; box.setAttribute("data-unsaved", "true"); return; }
-  const list = gearNames().join("\n");
   if (focused && box.value === list) return;
   const shift = focused ? gearLineShift(box, list) : null, { selectionStart, selectionEnd, selectionDirection } = box;
   // why: letters typed after a jump would change another item, so a list without the cursor's line waits for the writer
   if (focused && shift === null && !startOver) return;
+  for (const line of gearTyped.keys()) if (!names.includes(line)) gearTyped.delete(line);
   box.value = list;
   box.defaultValue = list;
   if (shift !== null) box.setSelectionRange(selectionStart + shift, selectionEnd + shift, selectionDirection);
@@ -237,14 +255,15 @@ export function applyGearQuickAdd() {
 function gearSave(raw: string): TypedWrite {
   const native = (ports as TagPanelPorts).shared.native?.();
   const box = document.getElementById("gear-quickadd-input") as HTMLTextAreaElement | null;
-  if (native && box?.defaultValue === raw) { fillGearQuickAdd(); return "saved"; }
-  const list = rebasedQuickAdd(raw, box?.defaultValue ?? "", gearNames());
+  if (native && box?.defaultValue === raw) { gearTyped.clear(); fillGearQuickAdd(); return "saved"; }
+  const list = rebasedQuickAdd(raw, gearStart(box, raw).join("\n"), gearNames());
   function planned(doc: DocumentView | null) { return (planQuickAdd as PanelQuickAddRead)(doc, (ports as TagPanelPorts).text.productionReaders, list, currentProductionIndex()); }
   const plan = (ports as TagPanelPorts).document.read(planned);
   const added = plan.added, removed = plan.removed;
 
-  const run = native?.gear(list) ?? editRecords(shared => gearQuickAddCommand(planned, shared));
+  const run = native?.gear(list) ?? editRecords(gearQuickAddCommand(planned));
   if (run.held) return heldWrite(run);
+  gearTyped.clear();
   if (box?.value === raw) box.defaultValue = raw;
   if (!run.changed) { fillGearQuickAdd(); return "saved"; }
   if (!native) renderProduction();
@@ -762,8 +781,12 @@ function goneTagDraft(draft: TypedDraft): void {
   (ports as TagPanelPorts).notices.show(tagUnsavedLabel(draft) + ". The text is kept at the top of the list.", "warn");
 }
 
+function draftSelector(box: string, record: string): string {
+  return record ? "." + box + '[data-registry-id="' + cssAttr(record) + '"]' : "#" + box;
+}
+
 function draftBoxes(roots: readonly string[], draft: TypedDraft, includeHidden = false): TypedBox[] {
-  const box = draft.record ? "." + draft.box + '[data-registry-id="' + cssAttr(draft.record) + '"]' : "#" + draft.box;
+  const box = draftSelector(draft.box, draft.record);
   return Array.from(document.querySelectorAll<TypedBox>(roots.map(root => root + " " + box).join(", "))).filter(box => includeHidden || !box.closest("[hidden]"));
 }
 
@@ -788,10 +811,8 @@ const TYPED_BOXES = [".tag-notes-input", ".tag-person-input", ".tag-rename-input
 function reviseTagBox(el: TypedBox): void {
   const box = TAG_DRAFT_BOXES.find(box => el.id === box || el.classList.contains(box));
   if (!box) return;
-  const nativeNote = box === "tag-notes-input" && (ports as TagPanelPorts).shared.native?.();
-  const drawn = nativeNote && !unsavedTyping(el) ? el.value : el.defaultValue;
-  typed().revise(box, el.getAttribute("data-registry-id") ?? "", el.value, drawn);
-  el.toggleAttribute("data-unsaved", el.value !== drawn);
+  typed().revise(box, el.getAttribute("data-registry-id") ?? "", el.value, el.defaultValue);
+  el.toggleAttribute("data-unsaved", el.value !== el.defaultValue);
 }
 
 function onTypedInput(event: Event): void {
@@ -837,6 +858,10 @@ function typedBoxKey(el: TypedBox): string {
   return selector;
 }
 
+function panelCopy(el: TypedBox): string {
+  return [el.closest("#production-panel, #gear-panel")?.id, el.classList[0] ?? el.id, el.getAttribute("data-registry-id")].join("\0");
+}
+
 function unsavedTyping(el: TypedBox): boolean {
   if (el.value === el.defaultValue) return false;
   if (!el.classList.contains("tag-notes-input")) return true;
@@ -852,6 +877,34 @@ function typedBoxesIn(rootIds: readonly string[]): TypedBox[] {
 
 let typedLife: { readonly ports: TagPanelPorts | null; readonly shared: object | null; readonly epoch: number } | null = null;
 
+function alreadyStored({ box, record, text }: TypedDraft): boolean {
+  if (box === "gear-quickadd-input") {
+    const names = gearNames();
+    if (text !== names.join("\n")) return false;
+    // why: the matching draft can be released while Gear is hidden, before the next fill of the box
+    const input = document.getElementById(box) as HTMLTextAreaElement | null;
+    const shown = new Set(input?.defaultValue.split("\n"));
+    for (const name of names) if (!shown.has(name)) gearTyped.set(name, "typing");
+    return true;
+  }
+  const item = targetByRecord(record)?.item;
+  if (!item) return false;
+  if (box === "tag-notes-input") return (item.notes ?? "") === cappedLongText(plainText(text), 2000);
+  if (box === "tag-path-input") return (item.path ?? "") === cappedText(text, PATH_MAX);
+  return box === "tag-rename-input" && shownName(item) === cappedText(text, 80);
+}
+
+let renameItem: { key: string; id: string } | null = null;
+
+// why: a hidden panel can still have a box for a different item that used to have this name
+function renamingFollows(): void {
+  const view = (ports as TagPanelPorts).view, key = view.tagRenamingKey();
+  if (!key) { renameItem = null; return; }
+  const item = renameItem?.key === key ? tagByRecord(renameItem.id) : findTagByKey(key);
+  renameItem = item?.id ? { key: item.key, id: item.id } : null;
+  if (item && item.key !== key) view.setTagRenaming(item.key);
+}
+
 function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (startOver?: boolean) => void): void {
   const epoch = (ports as TagPanelPorts).lifetime.epoch();
   const sameLife = typedLife !== null && typedLife.ports === ports && typedLife.shared === shared && typedLife.epoch === epoch;
@@ -861,6 +914,8 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   const active = document.activeElement;
   const roots = rootIds.map(id => "#" + id), boxes = typedBoxesIn(rootIds);
   if (!sameLife) {
+    gearTyped.clear();
+    renameItem = null;
     // why: a draw that renders nothing leaves the boxes standing, and their text belongs to the lifetime before
     for (const el of boxes) {
       if ((ports as TagPanelPorts).shared.standalone?.() && el.classList.contains("tag-rename-input") &&
@@ -869,27 +924,118 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
     }
     draw(true); showTagOrphans(rootIds); return;
   }
+  // why: a box nobody typed in says nothing about the words held for its item, so a redraw never lets go of them
+  if (shared) for (const el of boxes) if (el.classList.contains("tag-notes-input") && unsavedTyping(el)) reviseTagBox(el);
+  if (shared) { typed().letGo(alreadyStored); renamingFollows(); }
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);
     return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value,
       start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection }] : [];
   });
-  if (shared) for (const el of boxes) reviseTagBox(el);
   const restoreMenu = shared ? rememberTagMenu(active) : null;
   draw();
   restoreMenu?.();
   showTagOrphans(rootIds);
-  for (const draft of typed().held()) for (const box of draftBoxes(roots, draft)) { box.value = draft.text; box.setAttribute("data-unsaved", "true"); }
-  for (const box of kept) {
-    const again = typedBoxAt(box.spot);
+  const drawn = kept.map(box => ({ ...box, again: typedBoxAt(box.spot) }));
+  // why: two cards of one item on screen can hold different words, so held ones fill only a panel that has none
+  const typedIn = new Set(drawn.flatMap(({ unsaved, again }) => unsaved && again ? [panelCopy(again)] : []));
+  for (const draft of typed().held()) for (const box of draftBoxes(roots, draft)) {
+    if (typedIn.has(panelCopy(box))) continue;
+    box.value = draft.text;
+    box.setAttribute("data-unsaved", "true");
+  }
+  for (const { again, ...box } of drawn) {
     if (!again) continue;
     if (box.unsaved) again.value = box.value;
+    if (box.unsaved && shared) again.toggleAttribute("data-unsaved", again.value !== again.defaultValue);
     const lost = !document.activeElement || document.activeElement === document.body;
     if (!box.focused || again.disabled || !lost) continue;
     again.focus({ preventScroll: true });
-    if (box.start !== null && box.end !== null) again.setSelectionRange(box.start, box.end, box.direction ?? undefined);
+    if (box.start === null || box.end === null) continue;
+    again.setSelectionRange(sameSpot(box.value, again.value, box.start), sameSpot(box.value, again.value, box.end), box.direction ?? undefined);
   }
 }
+
+const TAG_PANELS = ["production-panel", "gear-panel"];
+
+function hiddenTagBoxesFollow(box: string, record: string, text: string | null): void {
+  for (const id of TAG_PANELS) {
+    followHidden(document.getElementById(id)?.querySelectorAll<TypedBox>(draftSelector(box, record)) ?? [], text);
+  }
+}
+
+function heldTagBoxes(): TypedBox[] {
+  return typedBoxesIn(TAG_PANELS).filter(el => !el.classList.contains("tag-notes-input"));
+}
+
+// why: a panel on screen names its undrawn words in a strip at its top, so those are not out of sight
+function tagWordsWait(box: string, record: string): boolean {
+  return !!sharedRegistryLife() && (box === "tag-notes-input" || box === "tag-path-input" || typed().refused(box, record) ||
+    TAG_PANELS.some(id => onScreen(document.getElementById(id))));
+}
+
+function openTagBoxes(): TypedBox[] {
+  return heldTagBoxes().filter(el => touched(el) && onScreen(el));
+}
+
+// why: a hidden panel is not drawn again after a write, so there the draft counts and not the box
+function undrawnDrafts(): readonly TypedDraft[] {
+  const drawn = heldTagBoxes().filter(el => onScreen(el));
+  return typed().held().filter(draft => tagWordsWait(draft.box, draft.record) && !drawn.some(el => el.value === draft.text));
+}
+
+function saveTagBox(el: TypedBox): void {
+  if (el.id === "gear-quickadd-input") { applyGearQuickAdd(); return; }
+  const view = (ports as TagPanelPorts).view, held = holdBox(el), key = el.getAttribute("data-key");
+  const panel = el.closest("#production-panel, #gear-panel"), scene = el.closest("[data-scene-group]")?.getAttribute("data-scene-group") ?? null;
+  const renaming = el.classList.contains("tag-rename-input"), bulk = el.id === "bulk-person-input";
+  const putBack = (selector: string, text: string): void => {
+    renderProduction();
+    const inScene = scene === null ? null : panel?.querySelector<TypedBox>('[data-scene-group="' + cssAttr(scene) + '"] ' + selector);
+    returnBox(inScene ?? panel?.querySelector<TypedBox>(selector), { ...held, text }, true);
+  };
+  if (renaming) {
+    if (!held.text.trim()) { el.value = el.defaultValue; return; }
+    const next = saveTagRename(key, held.text, false) ?? key;
+    whenStored(() => { const item = findTagByKey(next); return !!item && (next !== key || sameName(shownName(item), held.text)); }, stored => {
+      if (!stored || !drafts) return;
+      view.setTagRenaming(next);
+      putBack('.tag-rename-input[data-key="' + cssAttr(next) + '"]', held.text);
+    });
+    return;
+  }
+  if (bulk ? typed().submit("bulk-person-input", "", held.text, bulkPersonSave) !== "saved" : addPersonForTag(key, held.text).held) return;
+  el.value = el.defaultValue;
+  view.setTagAddingPerson(bulk ? "__bulk__" : key);
+  putBack(bulk ? "#bulk-person-input" : '.tag-person-input[data-key="' + cssAttr(key) + '"]', "");
+}
+
+function heldTagSave(draft: TypedDraft): TypedSave {
+  const key = tagByRecord(draft.record)?.key ?? null;
+  if (draft.box === "tag-notes-input") return notesSave(key ?? "", draft.record);
+  if (draft.box === "tag-path-input") return pathSave(key ?? "", draft.record);
+  if (draft.box === "tag-person-input") return personSave(key);
+  if (draft.box === "tag-rename-input") return (text, quiet) => renameOnce(key, text, quiet).wrote;
+  return draft.box === "bulk-person-input" ? bulkPersonSave : gearSave;
+}
+
+function saveOpenTagBoxes(): void {
+  const tried = new Set<string>();
+  const next = (): TypedBox | undefined => openTagBoxes().find(el => !tried.has(typedBoxKey(el)));
+  for (let el = next(); el; el = next()) {
+    tried.add(typedBoxKey(el));
+    saveTagBox(el);
+  }
+  for (const draft of undrawnDrafts()) {
+    if (draft.box === "tag-rename-input" && nameTaken(tagByRecord(draft.record), draft.text)) continue;
+    typed().submit(draft.box, draft.record, draft.text, heldTagSave(draft));
+  }
+}
+
+const tagBoxes: OpenBoxGroup = Object.freeze({
+  open: () => drafts !== null && (openTagBoxes().length > 0 || undrawnDrafts().length > 0),
+  commit: () => { if (drafts) saveOpenTagBoxes(); }
+});
 
 function renderProductionPanel() {
   const panel = document.getElementById("production-panel");
@@ -945,7 +1091,7 @@ function renderProductionList(entries?: readonly PresentedProductionEntry[]) {
     const identity = focused ? {
       prep: focused.getAttribute("data-prep"), id: focused.getAttribute("data-id"),
       key: focused.getAttribute("data-key"), row: focused.getAttribute("data-row"),
-      className: focused.className, value: focusedText && (!native || unsavedTyping(focusedText)) ? focusedText.value : null,
+      className: focused.className, text: focusedText?.value ?? null, value: focusedText && (!native || unsavedTyping(focusedText)) ? focusedText.value : null,
       record: matchRecord ? focused.getAttribute("data-registry-id") : null,
       context: focused.closest(".prep-resource")?.getAttribute("data-prep-context") ?? null,
       start: focusedText?.selectionStart ?? null, end: focusedText?.selectionEnd ?? null,
@@ -969,7 +1115,10 @@ function renderProductionList(entries?: readonly PresentedProductionEntry[]) {
       if (next) {
         if (isPrepTextField(next)) {
           if (identity.value !== null) next.value = identity.value;
-          if (identity.start !== null && identity.end !== null) next.setSelectionRange(identity.start, identity.end, identity.direction ?? undefined);
+          const before = identity.text ?? next.value;
+          if (identity.start !== null && identity.end !== null) {
+            next.setSelectionRange(sameSpot(before, next.value, identity.start), sameSpot(before, next.value, identity.end), identity.direction ?? undefined);
+          }
         }
         if (next.matches(":disabled")) next.closest(".prep-resource")?.querySelector<HTMLSelectElement>(".prep-status-select")?.focus({ preventScroll: true });
         else next.focus({ preventScroll: true });
@@ -1110,20 +1259,19 @@ function entryValue(item: PresentedProductionEntry, field: "owner") {
   return entry ? entry[field] || "" : "";
 }
 
-function editRecords(build: SharedRecordBuild, quiet = false) {
-  const shared = (ports as TagPanelPorts).shared;
-  return recordCommandRun((ports as TagPanelPorts).edits, quiet ? { ports: shared.ports, refused: () => {} } : shared, build);
+function editRecords(command: Command): RecordCommandRun {
+  return recordCommandRun((ports as TagPanelPorts).edits, command);
 }
 
 function sharedRegistryLife() {
   const shared = (ports as TagPanelPorts).shared;
-  return shared.standalone?.() ? null : shared.native?.() ?? shared.ports();
+  return shared.standalone?.() ? null : shared.native?.() ?? null;
 }
 
-function removeTags(items: readonly PresentedProductionEntry[], rewrites: boolean, build: SharedRecordBuild): RecordCommandRun {
+function removeTags(items: readonly PresentedProductionEntry[], rewrites: boolean, command: () => Command): RecordCommandRun {
   const shared = (ports as TagPanelPorts).shared;
   const native = shared.native?.();
-  if (!native) return editRecords(build);
+  if (!native) return editRecords(command());
   const ids = items.flatMap(item => item.id ? [item.id] : []);
   if (ids.length !== items.length) {
     shared.refused({ kind: "rejected", reason: "not shared" });
@@ -1133,10 +1281,10 @@ function removeTags(items: readonly PresentedProductionEntry[], rewrites: boolea
   return rewrites && labelled.length ? native.untagMentions(labelled, ids) : native.removeTags(ids);
 }
 
-function updateTags(items: readonly PresentedProductionEntry[], change: TagChange, quiet = false) {
+function updateTags(items: readonly PresentedProductionEntry[], change: TagChange) {
   const p = ports as TagPanelPorts;
   return p.shared.native?.()?.updateTags(items.map(item => ({ ...tagRef(item), id: item.id })), change)
-    ?? editRecords(shared => updateTagsCommand(items.map(tagRef), change, p.ids, shared), quiet);
+    ?? editRecords(updateTagsCommand(items.map(tagRef), change, p.ids));
 }
 
 function findTagByKey(key: string | null) {
@@ -1166,10 +1314,10 @@ function placeRef({ item, rowId, field, ordinal }: ProductionPlace<PresentedProd
   return { ...tagRef(item), rowId, field, ordinal };
 }
 
-function updateTargets(targets: readonly TagTarget[], change: TagChange, quiet = false): RecordCommandRun {
+function updateTargets(targets: readonly TagTarget[], change: TagChange): RecordCommandRun {
   const native = (ports as TagPanelPorts).shared.native?.();
   const placed = native ? targets.flatMap(({ place }) => place ?? []) : [];
-  if (!native || !placed.length) return updateTags([...new Set(targets.map(({ item }) => item))], change, quiet);
+  if (!native || !placed.length) return updateTags([...new Set(targets.map(({ item }) => item))], change);
   return native.updatePlaces(placed.map(placeRef), targets.flatMap(({ item, place }) => place ? [] : [tagRef(item)]), change);
 }
 
@@ -1221,10 +1369,6 @@ export function removeTagLabel(key: string | null): void {
     }
     return;
   }
-  if (!native && sharedRegistryLife()) {
-    (ports as TagPanelPorts).shared.refused({ kind: "rejected", reason: "not shared" });
-    return;
-  }
   const n = native ? removeLabelsShared(native, item) : removeTag(item.cat.id, item.name, tagEditPorts as RemoveTagPorts);
   if (n === null) return;
   (ports as TagPanelPorts).undo.breakCoalescing();
@@ -1242,7 +1386,7 @@ function removeLabelsShared(native: RegistryEditor, item: PresentedProductionEnt
 export function deleteTagFromList(key: string | null): void {
   const item = findTagByKey(key);
   if (!item) return;
-  if (removeTags([item], false, shared => deleteTagsCommand([{ cat: item.cat.id, name: item.name, unlabel: false }], function () { return []; }, (ports as TagPanelPorts).edits.stamps, shared)).held) return;
+  if (removeTags([item], false, () => deleteTagsCommand([{ cat: item.cat.id, name: item.name, unlabel: false }], function () { return []; }, (ports as TagPanelPorts).edits.stamps)).held) return;
   (ports as TagPanelPorts).notices.show("Deleted " + shownName(item) + " from the production list", "ok");
 }
 
@@ -1360,7 +1504,7 @@ function setOwnerOf(items: readonly PresentedProductionEntry[], choice: OwnerCho
   const owner = known ? known.id : "";
   const n = items.filter(function (item) { return (!known && "name" in choice) || entryValue(item, "owner") !== owner; }).length;
   if (!sharedRegistryLife()) closing();
-  const run = updateTags(items, { owner: choice }, quiet);
+  const run = updateTags(items, { owner: choice });
   if (run.held) return run;
   closing();
   if (!quiet) renderProduction();
@@ -1411,9 +1555,9 @@ export function bulkDeleteSelected() {
   const labelled = items.filter(function (item) { return !item.orphaned; }).map(tagRef);
   const unlabelled = (ports as TagPanelPorts).document.read(function (doc) { return retagMentions((ports as TagPanelPorts).text, doc, labelled); });
   if (!sharedRegistryLife()) (ports as TagPanelPorts).selection.clear();
-  if (removeTags(items, labelled.length > 0, build => deleteTagsCommand(items.map(function (item) {
+  if (removeTags(items, labelled.length > 0, () => deleteTagsCommand(items.map(function (item) {
     return { cat: item.cat.id, name: item.name, unlabel: !item.orphaned };
-  }), retagRewrites((ports as TagPanelPorts).text, labelled, null), (ports as TagPanelPorts).edits.stamps, build)).held) return;
+  }), retagRewrites((ports as TagPanelPorts).text, labelled, null), (ports as TagPanelPorts).edits.stamps)).held) return;
   (ports as TagPanelPorts).selection.clear();
   const n = items.length;
   (ports as TagPanelPorts).undo.breakCoalescing();
@@ -1519,11 +1663,10 @@ export function setTagOwner(key: string | null, personId: string) {
 }
 
 function notesSave(key: string, record: string): TypedSave {
-  return (text, quiet) => {
-    const target = sharedRegistryLife() && (record || !(ports as TagPanelPorts).shared.native?.())
-      ? targetByRecord(record) : findTagTarget(key);
+  return text => {
+    const target = sharedRegistryLife() && record ? targetByRecord(record) : findTagTarget(key);
     if (!target) return plainText(text).trim() ? "gone" : "saved";
-    return heldWrite(updateTargets([target], { notes: cappedLongText(plainText(text), 2000) }, quiet));
+    return heldWrite(updateTargets([target], { notes: cappedLongText(plainText(text), 2000) }));
   };
 }
 
@@ -1540,11 +1683,10 @@ export function setTagNotes(key: string | null, text: string, resubmit = false) 
 }
 
 function pathSave(key: string, record: string): TypedSave {
-  return (text, quiet) => {
-    const target = sharedRegistryLife() && (record || !(ports as TagPanelPorts).shared.native?.())
-      ? targetByRecord(record) : findTagTarget(key);
+  return text => {
+    const target = sharedRegistryLife() && record ? targetByRecord(record) : findTagTarget(key);
     if (!target) return text.trim() ? "gone" : "saved";
-    return heldWrite(updateTargets([target], { path: cappedText(text, PATH_MAX) }, quiet));
+    return heldWrite(updateTargets([target], { path: cappedText(text, PATH_MAX) }));
   };
 }
 
@@ -1579,7 +1721,7 @@ export function addTagItem(cat: TagCategoryId, name: string, path: string): Reco
   const clean = placed ? tagPlaceName(cat, typedName, p.ids.id("t")) : typedName;
   const change: TagChange = path.trim() ? { path: cappedText(path, PATH_MAX) } : {};
   const run = p.shared.native?.()?.updateTags([{ cat, name: clean, id: null }], change)
-    ?? editRecords(shared => updateTagsCommand([{ cat, name: clean }], change, p.ids, shared));
+    ?? editRecords(updateTagsCommand([{ cat, name: clean }], change, p.ids));
   if (run.changed) {
     renderProduction();
     p.notices.show("Added " + typedName, "ok");
@@ -1609,8 +1751,8 @@ function personSave(key: string | null): TypedSave {
     const item = findTagByKey(key);
     if (shared && key !== null && !item) return "gone";
     const native = (ports as TagPanelPorts).shared.native?.();
-    const run = item ? updateTags([item], { owner: { name: text } }, quiet)
-      : native?.addPerson(text).run ?? editRecords(shared => addPersonCommand(text, (ports as TagPanelPorts).ids, shared), quiet);
+    const run = item ? updateTags([item], { owner: { name: text } })
+      : native?.addPerson(text).run ?? editRecords(addPersonCommand(text, (ports as TagPanelPorts).ids));
     if (run.held) return heldWrite(run);
     if ((ports as TagPanelPorts).view.tagAddingPersonKey() === key) (ports as TagPanelPorts).view.setTagAddingPerson(null);
     if (!quiet) renderProduction();
@@ -1629,7 +1771,7 @@ export function armPersonDelete(btn: Element, personId: string | null) {
     const person = personById(personId);
     const native = (ports as TagPanelPorts).shared.native?.();
     const result = native && personId ? native.removePerson(personId)
-      : editRecords(shared => (deletePersonCommand as PanelNullableCall<typeof deletePersonCommand, "0">)(personId, shared));
+      : editRecords((deletePersonCommand as PanelNullableCall<typeof deletePersonCommand, "0">)(personId));
     if (result.held) return;
     renderProduction();
     (ports as TagPanelPorts).notices.show("Removed " + (person ? person.name : "that person") +
@@ -1644,14 +1786,31 @@ function renamedNotes(context: string, key: string | null, nextKey: string | nul
   return nextKey !== null && open === key ? prepContext(container, nextKey) : null;
 }
 
-export function saveTagRename(key: string | null, renamed: string): string | null {
+function nameTaken(item: PresentedProductionEntry | null | undefined, renamed: string): boolean {
+  const other = item ? findTagByKey(tagKey(item.cat.id, cappedText(renamed, 80))) : null;
+  if (!other || other.key === item?.key) return false;
+  (ports as TagPanelPorts).notices.show("There is already an item called " + shownName(other) + ". Press Enter to merge the two.", "warn");
+  return true;
+}
+
+export function saveTagRename(key: string | null, renamed: string, merge = true): string | null {
   let result: string | null = key;
-  typed().submit("tag-rename-input", findTagByKey(key)?.id ?? "", renamed, (text, quiet) => {
+  const named = findTagByKey(key);
+  // why: only Enter or the Save button says the name is finished, and a merge of two items is hard to undo later
+  if (!merge && nameTaken(named, renamed)) return key;
+  typed().submit("tag-rename-input", named?.id ?? "", renamed, (text, quiet) => {
     const done = renameOnce(key, text, quiet);
     result = done.key;
     return done.wrote;
   });
   return result;
+}
+
+function renameFromSheet(key: string | null, renamed: string, merge = true): string | null {
+  const record = findTagByKey(key)?.id ?? "", next = saveTagRename(key, renamed, merge);
+  // why: the side panel's box still holds these words after Save, and closing that box gives them up
+  if (!merge) typed().drop("tag-rename-input", record);
+  return next;
 }
 
 export function renameEditedOccurrence(key: string, name: string, occurrence: TagRenameOccurrence): boolean {
@@ -1731,7 +1890,7 @@ function runTagRename(
     return recordRename(run);
   };
   const changed = native ? sharedRename()
-    : renameTag(item.cat.id, item.name, renamed, { ...edit, run: command => recordRename(editRecords(() => command, quiet)), renames: (tag, toName) => {
+    : renameTag(item.cat.id, item.name, renamed, { ...edit, run: command => recordRename(editRecords(command)), renames: (tag, toName) => {
       const plan = renameRewrites(p.text, tag, toName, occurrence);
       return doc => (planned = plan(doc));
     } });
@@ -1943,7 +2102,7 @@ function syncGrouping(p: TagPanelPorts): void {
 
 export function startTagPanels(nextPorts: TagPanelPorts) {
   ports = nextPorts;
-  drafts = createTypedDrafts(TAG_DRAFT_BOXES, goneTagDraft);
+  drafts = createTypedDrafts(TAG_DRAFT_BOXES, goneTagDraft, hiddenTagBoxesFollow);
   typedLife = null;
   syncGrouping(nextPorts);
   const stopPreferenceChanges = nextPorts.changes.onChange(change => {
@@ -1952,7 +2111,7 @@ export function startTagPanels(nextPorts: TagPanelPorts) {
     renderProduction();
   });
   tagEditPorts = {
-    run: command => editRecords(() => command).changed, read: (ports as TagPanelPorts).document.read, stamps: (ports as TagPanelPorts).edits.stamps,
+    run: command => editRecords(command).changed, read: (ports as TagPanelPorts).document.read, stamps: (ports as TagPanelPorts).edits.stamps,
     rewrites: (tags, toName) => retagRewrites((ports as TagPanelPorts).text, tags, toName),
     renames: (tag, toName) => renameRewrites((ports as TagPanelPorts).text, tag, toName),
     mentions: (doc, tags) => retagMentions((ports as TagPanelPorts).text, doc, tags)
@@ -1971,6 +2130,7 @@ export function startTagPanels(nextPorts: TagPanelPorts) {
     };
   }
   return {
+    boxes: tagBoxes,
     openProductionPanel: command(openProductionPanel),
     openGearPanel: command(openGearPanel),
     renderProduction: command(renderProduction),
@@ -1985,7 +2145,7 @@ export function startTagPanels(nextPorts: TagPanelPorts) {
       setNotes: command(setTagNotes),
       setPath: command(setTagPath),
       draft: (...args: Parameters<typeof tagFieldDraft>) => command(tagFieldDraft)(...args) ?? null,
-      rename: (...args: Parameters<typeof saveTagRename>) => command(saveTagRename)(...args) ?? null,
+      rename: (...args: Parameters<typeof renameFromSheet>) => command(renameFromSheet)(...args) ?? null,
       removeLabel: command(removeTagLabel),
       deleteFromList: command(deleteTagFromList),
       tagAll: command(tagAllMentions),

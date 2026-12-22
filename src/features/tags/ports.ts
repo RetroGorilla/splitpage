@@ -6,6 +6,7 @@ import type { PersonColorLookup } from "../../core/document/person-colors.ts";
 import type { CellEditing } from "../../application/editing/cell-editing.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 import type { DeleteConfirm } from "../../application/editing/delete-confirm.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import type { ProductionSelection } from "../../application/editing/production-selection.ts";
 import type { UndoControl } from "../../application/editing/undo-control.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
@@ -35,6 +36,7 @@ import type { RecordCommandRun } from "../../application/commands/shared-records
 import type { TableColumnLayouts } from "../../application/preferences/table-column-layout.ts";
 
 export interface TagPanelMount extends TagPanelCommands {
+  readonly boxes: OpenBoxGroup;
   readonly openProductionPanel: () => void;
   readonly openGearPanel: () => void;
   readonly sheet: TagSheetWriters;
@@ -48,7 +50,7 @@ export interface TagSheetWriters {
   readonly setNotes: (key: string, text: string, resubmit?: boolean) => void;
   readonly setPath: (key: string, text: string, resubmit?: boolean) => void;
   readonly draft: (field: "notes" | "path", key: string) => string | null;
-  readonly rename: (key: string, name: string) => string | null;
+  readonly rename: (key: string, name: string, merge?: boolean) => string | null;
   readonly removeLabel: (key: string) => void;
   readonly deleteFromList: (key: string) => void;
   readonly tagAll: (key: string) => void;

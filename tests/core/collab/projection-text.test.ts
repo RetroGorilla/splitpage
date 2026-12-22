@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chooseSharedProjectionPayload, projectSharedText, projectSharedTextResult } from "../../../src/core/collab/projection/text.ts";
-import { readSharedContentRef } from "../../../src/core/collab/read-operation.ts";
+import type { SharedContentRef } from "../../../src/core/flow/operation-types.ts";
 
 test("projection payload choice compares serialized values by UTF-16 in both arrangements", () => {
   for (const [values, expected] of [[["z", "a"], "a"], [["a", "z"], "a"], [[true, "a"], "a"], [["a", true], "a"], [["\ue000", "😀"], "😀"], [["😀", "\ue000"], "😀"]] as const) {
@@ -10,7 +10,7 @@ test("projection payload choice compares serialized values by UTF-16 in both arr
   assert.equal(chooseSharedProjectionPayload([]), undefined);
 });
 test("projection reuses the plain text serializer for every inline atom from the operation contract", () => {
-  const id = readSharedContentRef("S1"); assert.ok(id);
+  const id = "S1" as SharedContentRef;
   assert.equal(projectSharedText([
     { value: { atom: "broll", id }, marks: [] }, { value: { atom: "who", name: "Ada" }, marks: [] },
     { value: { atom: "image", ref: { sha256: "a".repeat(64) } }, marks: [] },

@@ -25,7 +25,9 @@ export interface TypedDrafts {
   readonly revise: (box: string, record: string, text: string, drawn: string) => void;
   readonly hidden: (rendered: (draft: TypedDraft) => boolean, exists: (draft: TypedDraft) => boolean) => readonly TypedDraft[];
   readonly held: () => readonly TypedDraft[];
+  readonly refused: (box: string, record: string) => boolean;
   readonly orphans: () => readonly TypedDraft[];
+  readonly letGo: (stored: (draft: TypedDraft) => boolean) => void;
   readonly dismiss: (box: string, record: string) => void;
   readonly clear: () => void;
 }
@@ -34,13 +36,19 @@ const keyOf = (box: string, record: string): string => JSON.stringify([box, reco
 
 const plain = (draft: TypedDraft): TypedDraft => ({ box: draft.box, record: draft.record, text: draft.text });
 
-export function createTypedDrafts(boxes: readonly string[], gone: (draft: TypedDraft) => void): TypedDrafts {
+export function createTypedDrafts(boxes: readonly string[], gone: (draft: TypedDraft) => void,
+  changed: (box: string, record: string, text: string | null) => void = () => {}): TypedDrafts {
   const held = new Map<string, TypedDraft>(), orphaned = new Map<string, TypedDraft>();
-  const submitting = new Set<string>();
+  const submitting = new Set<string>(), refused = new Set<string>();
+  function forget(key: string): void {
+    held.delete(key);
+    refused.delete(key);
+  }
+  const textOf = (box: string, record: string): string | null => held.get(keyOf(box, record))?.text ?? null;
   function settle(draft: TypedDraft, outcome: TypedWrite): TypedWrite {
     const key = keyOf(draft.box, draft.record);
-    if (isHeld(outcome)) { held.set(key, draft); return outcome; }
-    held.delete(key);
+    if (isHeld(outcome)) { held.set(key, draft); refused.add(key); return outcome; }
+    forget(key);
     if (outcome === "saved") { orphaned.delete(key); return outcome; }
     const text = plain(draft);
     const told = orphaned.has(key);
@@ -48,31 +56,40 @@ export function createTypedDrafts(boxes: readonly string[], gone: (draft: TypedD
     if (!told) gone(text);
     return outcome;
   }
+  function end(box: string, record: string): void {
+    forget(keyOf(box, record));
+    orphaned.delete(keyOf(box, record));
+    changed(box, record, null);
+  }
   return {
     submit: (box, record, text, save, quiet = false) => {
       if (!boxes.includes(box)) throw new Error("typed drafts: undeclared box " + box);
       const key = keyOf(box, record);
-      held.delete(key);
+      forget(key);
       submitting.add(key);
       try { return settle({ box, record, text }, save(text, quiet)); }
-      finally { submitting.delete(key); }
+      finally { submitting.delete(key); changed(box, record, textOf(box, record)); }
     },
-    draft: (box, record) => held.get(keyOf(box, record))?.text ?? null,
-    drop: (box, record) => { held.delete(keyOf(box, record)); orphaned.delete(keyOf(box, record)); },
+    draft: textOf,
+    drop: end,
     revise: (box, record, text, drawn) => {
-      const key = keyOf(box, record);
+      const key = keyOf(box, record), before = textOf(box, record);
       if (submitting.has(key)) return;
-      if (text === drawn) held.delete(key);
+      if (text === drawn) forget(key);
       else held.set(key, { box, record, text });
+      if (textOf(box, record) !== before) changed(box, record, textOf(box, record));
     },
     hidden: (rendered, exists) => {
       for (const draft of [...held.values()]) if (!exists(draft)) settle(draft, "gone");
       return [...orphaned.values(), ...[...held.values()].filter(draft => !rendered(draft))];
     },
     held: () => [...held.values()].map(plain),
+    refused: (box, record) => refused.has(keyOf(box, record)),
     orphans: () => [...orphaned.values()],
-    dismiss: (box, record) => { held.delete(keyOf(box, record)); orphaned.delete(keyOf(box, record)); },
-    clear: () => { held.clear(); orphaned.clear(); }
+    // why: words the script already has are no longer the writer's own, and a later Save would put them over newer ones
+    letGo: stored => { for (const draft of [...held.values()]) if (stored(draft)) end(draft.box, draft.record); },
+    dismiss: end,
+    clear: () => { held.clear(); refused.clear(); orphaned.clear(); }
   };
 }
 

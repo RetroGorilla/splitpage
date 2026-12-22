@@ -5,7 +5,7 @@ import { presence } from "./ports/desktop-presence.ts";
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import type { HistoryOwner } from "../../application/recovery/history-ports.ts";
 import { draftResume, recoveryStarted } from "./recovery-owners.ts";
-import { unsavedChanges } from "./save-owners.ts";
+import { openBoxes, unsavedEdits } from "./save-owners.ts";
 import { documentReader } from "./ports/document.ts";
 import { currentHome } from "./location-owner.ts";
 import type { DraftFlush } from "../../application/recovery/drafts-ports.ts";
@@ -46,7 +46,7 @@ export function legacyDesktopDocumentPorts(history: Pick<HistoryOwner, "isPristi
       running: presence.running,
       document: function () { return documentReader.current(); },
       restoring: function () { return recoveryStarted() && draftResume().restorePending(); },
-      unsaved: function () { return sharedUnsaved?.() ?? unsavedChanges(); },
+      unsaved: function () { return (sharedUnsaved?.() ?? unsavedEdits()) || openBoxes.open(); },
       pristine: function () { return history.isPristineSeedDocument(); },
       fileId: function (): string | null {
         const home = currentHome();

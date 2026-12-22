@@ -5,7 +5,7 @@ import { fileMenuActions, autosaveActions } from "../../../src/features/file-men
 import type { FileMenuActionPorts, AutosaveActionPorts } from "../../../src/features/file-menu/ports.ts";
 import { mountConflicts } from "../../../src/features/file-menu/mount.ts";
 import type { ConflictsPorts } from "../../../src/features/file-menu/mount.ts";
-import { fakeNotices } from "../fakes.ts";
+import { fakeNotices, fakeOpenBoxes } from "../fakes.ts";
 import { viewHarness } from "../view-harness.ts";
 
 const SHARED = createSessionCapabilities("shared", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) });
@@ -19,6 +19,7 @@ for (const id of ["save", "save-as", "autosave"]) {
       get: (_target, key) => {
         if (key === "capability") return SHARED;
         if (key === "notices") return notices.notices;
+        if (key === "openBoxes") return fakeOpenBoxes().boxes;
         calls.push(String(key));
         if (key === "sharedCopy") return undefined;
         throw new Error("unexpected standalone action port");
@@ -46,6 +47,7 @@ test("shared Save a copy uses the shared export and leaves standalone saving alo
     screen: () => screen,
     desktop: () => true,
     saves: { busy: () => false },
+    openBoxes: { open: () => true, commit: () => { calls.push("commit boxes"); } },
     save: async () => { calls.push("standalone save"); },
     sharedCopy: () => async () => { calls.push("shared export"); },
     openFile: async () => {},
@@ -65,7 +67,7 @@ test("shared Save a copy uses the shared export and leaves standalone saving alo
   assert.ok(action);
   assert.deepEqual(action.availability?.("menu"), { enabled: true });
   await action.run("menu");
-  assert.deepEqual(calls, ["close menu", "shared export"]);
+  assert.deepEqual(calls, ["close menu", "commit boxes", "shared export"]);
 });
 
 for (const id of ["file-conflict-overwrite", "file-conflict-copy"]) {

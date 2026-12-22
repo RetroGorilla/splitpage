@@ -8,7 +8,7 @@ import type { PreferenceName } from "../../../src/application/preferences/prefer
 import { SHARED_CALM_HOLD_MS, mountSaveStatus } from "../../../src/features/title/save-status.ts";
 import { createSharedBanners } from "../../../src/features/title/shared-banners.ts";
 import { mountFileCopyBanner } from "../../../src/features/collaboration/file-copy-banner.ts";
-import { fakeFileCopy, fakeNotices, fakeSaveState } from "../fakes.ts";
+import { fakeFileCopy, fakeNotices, fakeOpenBoxes, fakeSaveState } from "../fakes.ts";
 import { viewHarness } from "../view-harness.ts";
 
 const FORBIDDEN_SERVER_CLAIM = /saved\s+(to|on)\s+(the\s+)?(server|relay)/i;
@@ -23,11 +23,13 @@ function setup(isDesktop = false) {
 
   const collab = createCollaborationState();
   const save = fakeSaveState({ unsaved: false, busy: false });
+  const openBoxes = fakeOpenBoxes();
   const notices = fakeNotices();
   const actions: string[] = [];
 
   const status = mountSaveStatus({
     saves: save.saves,
+    openBoxes: openBoxes.boxes,
     autoSave: { policy: () => ({ halted: () => "", enabled: () => true }), target: () => "file" },
     place: { home: () => ({ kind: "file", handle: { name: "pilot.splitpage" } }) as Home },
     preferences: { clock: () => "24", nameOf: () => "clock" as PreferenceName },
@@ -54,6 +56,7 @@ function setup(isDesktop = false) {
     ...h,
     collab,
     status,
+    openBoxes,
     banners,
     actions,
     cleanup() {
@@ -98,6 +101,24 @@ test("desktop keeps the app update guidance without Refresh", t => {
   assert.equal(h.el("collab-access-text").textContent,
     "This shared script needs a newer version of Splitpage to sync. Your copy on this device is still readable — export a copy before leaving.");
   assert.equal(h.document.getElementById("collab-access-refresh"), null);
+});
+
+test("words still in an open box count as unsaved in a shared script, and a failure on this device comes first", t => {
+  const h = setup();
+  t.after(h.cleanup);
+  h.collab.enter();
+  const read = () => ["data-status", "data-dirty", "data-state", "data-actionable"].map(name => h.el("btn-save").getAttribute(name));
+  h.openBoxes.state.open = true;
+  h.status.listeners().save("change");
+  assert.deepEqual(read(), ["Unsaved changes", "true", "pending", "false"]);
+  assert.equal(h.el("btn-save").title, "The words in an open box are not in the script yet. Leave the box or press Save to add them.");
+  h.collab.setLocalWriteError({ reason: "failed", message: "disk full" });
+  assert.equal(read()[0], "Could not save on this device");
+  h.collab.setLocalWriteError(null);
+  h.openBoxes.state.open = false;
+  h.status.listeners().save("change");
+  assert.notEqual(read()[0], "Unsaved changes");
+  assert.equal(read()[1], "false");
 });
 
 test("a file copy banner mounted after the title stays actionable in Writer", async t => {

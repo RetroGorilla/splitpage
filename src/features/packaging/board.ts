@@ -1,7 +1,10 @@
 import { layerShown } from "../../core/document/packaging.ts";
 import type { PackagingThumbnail } from "../../core/document/packaging.ts";
 import type { Mark } from "../../core/document/gallery.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { drawMarks } from "../common/mark-editor.ts";
+import { openBoxGroup, showStored, touched } from "../common/open-boxes.ts";
+import type { TextBox } from "../common/open-boxes.ts";
 import { carriesFiles, dataTransferFiles, element, icon, iconButton, keepFieldFocus, letterFor, reconcile, targetIndex } from "./parts.ts";
 import type { PackagingContext } from "./parts.ts";
 
@@ -10,6 +13,8 @@ export interface PackagingBoard {
   readonly render: () => void;
   readonly paintMarks: () => void;
   readonly redrawAll: () => void;
+  readonly boxes: OpenBoxGroup;
+  readonly clear: () => void;
   readonly dispose: () => void;
 }
 
@@ -155,8 +160,8 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
     if (kept) media.append(element(document, "span", "pk-tile-kept", kept + " kept"));
     const name = article.querySelector<HTMLInputElement>(".pk-tile-name");
     const note = article.querySelector<HTMLTextAreaElement>(".pk-tile-note");
-    if (name) { name.value = thumb.name; label(name, "Name of thumbnail " + letter); }
-    if (note) { note.value = thumb.note; label(note, "Notes for thumbnail " + letter); }
+    if (name) { showStored(name, thumb.name); label(name, "Name of thumbnail " + letter); }
+    if (note) { showStored(note, thumb.note); label(note, "Notes for thumbnail " + letter); }
     label(article.querySelector('[data-act="markup"]'), "Mark up thumbnail " + letter);
     label(article.querySelector('[data-act="remove"]'), "Remove thumbnail " + letter);
     article.querySelector('[data-act="favourite"]')?.setAttribute("aria-pressed", thumb.favourite ? "true" : "false");
@@ -212,17 +217,20 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
     else if (target.closest(".pk-tile-media")) ctx.select({ thumb: thumb.id });
   }
 
-  function onCommit(event: Event): void {
-    const field = event.target instanceof window.Element ? event.target : null;
-    const thumb = thumbOf(field);
-    if (!thumb || !field) return;
-    if (field.matches(".pk-tile-name") && event.type === "change") {
-      const value = (field as HTMLInputElement).value;
-      if (value !== thumb.name) ctx.ports.writers.renameThumbnail(thumb.id, value);
-    } else if (field.matches(".pk-tile-note") && event.type === "focusout") {
-      const value = (field as HTMLTextAreaElement).value;
-      if (value !== thumb.note) ctx.ports.writers.setThumbnailNote(thumb.id, value);
-    }
+  function commitField(field: TextBox): void {
+    const thumb = thumbOf(field), value = field.value;
+    if (!thumb || !touched(field)) return;
+    const named = field.matches(".pk-tile-name"), { renameThumbnail, setThumbnailNote } = ctx.ports.writers;
+    if (value === (named ? thumb.name : thumb.note) || (named ? renameThumbnail : setThumbnailNote)(thumb.id, value)) field.defaultValue = value;
+  }
+
+  const boxes = openBoxGroup<TextBox>(
+    { boxes: () => grid.querySelectorAll<TextBox>(".pk-tile-name"), commit: commitField },
+    { boxes: () => grid.querySelectorAll<TextBox>(".pk-tile-note"), notes: true, commit: commitField }
+  );
+
+  function onLeave(event: Event): void {
+    if (event.target instanceof window.Element && event.target.matches(".pk-tile-name, .pk-tile-note")) commitField(event.target as TextBox);
   }
 
   function onKeyDown(event: KeyboardEvent): void {
@@ -302,8 +310,8 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
 
   const listeners: [EventTarget, string, EventListener][] = [
     [grid, "click", onClick as EventListener],
-    [grid, "change", onCommit],
-    [grid, "focusout", onCommit],
+    [grid, "change", onLeave],
+    [grid, "focusout", onLeave],
     [grid, "keydown", onKeyDown as EventListener],
     [grid, "dragstart", onDragStart as EventListener],
     [grid, "dragend", onDragEnd],
@@ -329,6 +337,8 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
     render,
     paintMarks,
     redrawAll: function () { listed = null; render(); },
+    boxes,
+    clear: function () { for (const box of grid.querySelectorAll<TextBox>("input, textarea")) box.value = box.defaultValue; },
     dispose: function () {
       listeners.forEach(function ([target, type, listener]) { target.removeEventListener(type, listener); });
       if (observer) observer.disconnect();

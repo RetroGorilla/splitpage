@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { applyFlowOperations } from "./operation-applier.ts";
 import { createFlowLoadRuntime } from "./load.ts";
 import { flowBaseReference } from "../../../src/core/collab/base-reference.ts";
-import { readOperation } from "../../../src/core/collab/read-operation.ts";
+import { readOperation } from "./read-operation.ts";
 
 function operation(raw: unknown) { const result = readOperation(raw); assert.ok(result); return result; }
 const target = Object.freeze({ owner: "R1", segment: "R1", field: "audioText" });

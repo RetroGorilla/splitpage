@@ -18,6 +18,7 @@ import type { ViewFlags } from "../../src/application/preferences/view-flags.ts"
 import type { SidePanels } from "../../src/application/side-panels.ts";
 import type { Command, CommandOutcome, DocumentView, SessionListener } from "../../src/application/session/document-session.ts";
 import type { UndoControl } from "../../src/application/editing/undo-control.ts";
+import type { OpenBoxes } from "../../src/application/editing/open-boxes.ts";
 import type { NoticeChoice, NoticeKind, NoticePort } from "../../src/application/effects/ports.ts";
 import type { DocumentEdits } from "../../src/application/session/document-edits.ts";
 import type { PresenceCaretsPorts, PresenceViewPorts, SharedPopoverPorts } from "../../src/features/collaboration/ports.ts";
@@ -45,6 +46,15 @@ import type { PackagingPorts, PackagingWriters } from "../../src/features/packag
 
 export function fakeCollaboration(): Pick<CollaborationReads, "snapshot"> {
   return { snapshot: () => IDLE_COLLABORATION_SNAPSHOT };
+}
+
+export function fakeOpenBoxes() {
+  const state = { open: false, commits: 0 };
+  const boxes: Pick<OpenBoxes, "open" | "commit"> = {
+    open: () => state.open,
+    commit: () => { state.commits++; state.open = false; }
+  };
+  return { boxes, state };
 }
 
 export function fakeFileCopy() {
@@ -133,7 +143,7 @@ export function fakeSharedCommands(): SharedCommandGuard {
 }
 const standaloneRefusal = (): never => { throw new Error("a standalone caller reported a shared refusal"); };
 export function fakeStandaloneRecords(): EditorRegistryCommands {
-  return { native: () => null, ports: () => null, refused: standaloneRefusal };
+  return { native: () => null, refused: standaloneRefusal };
 }
 export function fakeStandaloneGallery(): SharedGalleryCommands {
   return { editNative: () => null };
