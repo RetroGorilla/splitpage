@@ -92,7 +92,9 @@ function scenePlacement(doc: SceneDocument, intent: SceneMoveIntent) {
   }
   if (!moving || !target) return null;
   const first = sceneFirstBeatId(moving.scene);
-  if (moving === target) return { first, previous: null, drop: null, same: true };
+  if (moving === target || (intent.after ? moving.start === target.end : moving.end === target.start)) {
+    return { first, previous: null, drop: null, same: true };
+  }
   const moved = new Set(doc.rows.slice(moving.start, moving.end).map(row => row.id));
   const rows = doc.rows.filter(row => !moved.has(row.id));
   const anchor = doc.rows[intent.after ? target.end - 1 : target.start]?.id;
@@ -107,6 +109,15 @@ function scenePlacement(doc: SceneDocument, intent: SceneMoveIntent) {
 function upperOf<Row extends { readonly id: string }>(rows: readonly Row[], id: string): Row | undefined {
   const at = rows.findIndex(row => row.id === id);
   return at > 0 ? rows[at - 1] : undefined;
+}
+
+function beatsAlreadyBefore(doc: SceneDocument, ids: readonly string[], drop: NativeMoveBlock | null): boolean {
+  const first = doc.rows.findIndex(row => row.id === ids[0]);
+  if (first < 0 || ids.some((id, i) => doc.rows[first + i]?.id !== id)) return false;
+  const next = doc.rows[first + ids.length];
+  const heading = next && sceneBeforeBeat(doc, next.id);
+  return heading ? drop?.kind === "heading" && drop.id === heading.id
+    : next ? drop?.kind === "beat" && drop.id === next.id : drop === null;
 }
 
 export function createNativeEditorStructure({ native, session, input, paintedMembers, publish, report }: NativeStructurePorts) {
@@ -169,6 +180,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           const attribution = { by: sessionStamps.editor.name(), at: sessionStamps.clock.nowIso() };
           if (intent.id === null) {
             const target = before.rows.findLast(row => native.hasBeatMarker(row.id))?.id ?? null;
+            typing.keyWaitingBroll();
             if (target) {
               after ??= anchor(target, 0);
               step = native.commands.insertAdjacentBeat.withSelection(after, target, "below", attribution);
@@ -181,6 +193,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           if (!sameNativeInsertPlacement(shownInsert, before, intent.id, "below")) return owner.refuse(UNAVAILABLE);
           const selection = menu?.visual ?? (intent.focus === "visual" ? typing.visualSelection(intent.id) : after);
           after = selection ?? anchor(intent.id, 0, intent.focus);
+          typing.keyWaitingBroll(intent.focus === "visual" ? intent.id : undefined);
           step = native.commands.insertAdjacentBeat.withSelection(after, intent.id, "below", attribution);
           if (step.result.kind === "written" && intent.focus) {
             landing = step.result.created;
@@ -206,6 +219,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           const first = plan.changes.rowsInserted[0];
           if (!edit || !first || !edit.create.some(row => row.id === first)) return owner.refuse(UNAVAILABLE);
           const attribution = { by: sessionStamps.editor.name(), at: sessionStamps.clock.nowIso() };
+          typing.keyWaitingBroll(intent.id);
           step = native.commands.writerEdit.withSelection(pasteVisual ?? after ?? anchor(intent.id, 0), {
             ...edit, ...records, ...(next.title !== doc.title ? { title: next.title } : {})
           }, attribution);
@@ -216,6 +230,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           const rows = intent.restore ? archivedBeats(before) : before.rows;
           if (!rows.some(row => row.id === intent.id)) return owner.refuse("missing");
           const target = { kind: "editor-beat", id: intent.id, field: "beatArchived" } as const;
+          typing.keyWaitingBroll();
           step = intent.restore ? native.commands.clearField.withSelection(after, target)
             : native.commands.setField.withSelection(after, target, true);
           break;
@@ -224,6 +239,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           const at = before.rows.findIndex(row => row.id === intent.id);
           if (at < 0) return owner.refuse("missing");
           const selection = current?.range ?? anchor(intent.id, 0);
+          typing.keyWaitingBroll();
           step = native.commands.removeRows.withSelection(selection, [intent.id]);
           if (!current || current.row === intent.id) {
             landing = (before.rows[at + 1] ?? before.rows[at - 1])?.id;
@@ -251,6 +267,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
             for (const member of live) members.push(member);
           }
           if (intent.stage && !intent.stage(before, ids, Object.freeze(members))) return { kind: "noop" };
+          typing.keyWaitingBroll();
           step = native.commands.removeRows.withSelection(current?.range ?? anchor(ids[0] as string, 0), members);
           if (current && ids.includes(current.row)) after = null;
           break;
@@ -260,6 +277,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           if (!name || sceneBeforeBeat(before, intent.beat)) return { kind: "noop" };
           if (!at) return owner.refuse("missing");
           after ??= at;
+          typing.keyWaitingBroll();
           step = native.commands.createHeading.withSelection(after, at, intent.id, name);
           break;
         }
@@ -269,13 +287,16 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           if (!scene) return owner.refuse("missing");
           after ??= anchor(sceneFirstBeatId(scene), 0);
           if (intent.kind === "remove-heading") {
+            typing.keyWaitingBroll();
             step = native.commands.removeHeading.withSelection(after, intent.id);
           } else {
             const name = cappedText(intent.name, 200);
-            if (!name) return { kind: "noop" };
-            const length = (storedSceneName(before, intent.id) ?? scene.name).length;
+            const previous = storedSceneName(before, intent.id) ?? scene.name;
+            if (!name || name === previous) return { kind: "noop" };
+            const length = previous.length;
             const range = native.commands.anchorText({ beat: intent.id, cell: "name" }, 0, length);
             if (range.kind === "refused") return owner.refuse(range.reason);
+            typing.keyWaitingBroll();
             step = native.commands.renameHeading.withSelection(after, range.range, name);
           }
           break;
@@ -286,8 +307,9 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           if (!shown || !live || shown.target !== live.target) return owner.refuse(UNAVAILABLE);
           if (intent.kind === "move-beat" && (shown.previous !== live.previous
             || shown.drop?.kind !== live.drop?.kind || shown.drop?.id !== live.drop?.id)) return owner.refuse(UNAVAILABLE);
-          if (!shown.target) return { kind: "noop" };
+          if (!shown.target || beatsAlreadyBefore(before, [intent.id], live.drop)) return { kind: "noop" };
           after ??= anchor(intent.id, 0);
+          typing.keyWaitingBroll();
           step = native.commands.moveBlocks.withSelection(after, [{ kind: "beat", id: intent.id }], live.drop);
           break;
         }
@@ -299,8 +321,9 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
             || shownMany.ordered.some((id, i) => id !== live.ordered[i])) return owner.refuse(UNAVAILABLE);
           if (intent.kind === "move-beats" && (shownMany.previous !== live.previous
             || shownMany.drop?.kind !== live.drop?.kind || shownMany.drop?.id !== live.drop?.id)) return owner.refuse(UNAVAILABLE);
-          if (!shownMany.target || !live.ordered.length) return { kind: "noop" };
+          if (!shownMany.target || !live.ordered.length || beatsAlreadyBefore(before, live.ordered, live.drop)) return { kind: "noop" };
           after ??= anchor(live.ordered[0] as string, 0);
+          typing.keyWaitingBroll();
           step = native.commands.moveBlocks.withSelection(after, live.ordered.map(id => ({ kind: "beat", id })), live.drop);
           break;
         }
@@ -310,6 +333,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
             || shownScene.drop !== live.drop) return owner.refuse(UNAVAILABLE);
           if (live.same) return { kind: "noop" };
           after ??= anchor(live.first, 0);
+          typing.keyWaitingBroll();
           step = intent.opening
             ? native.commands.moveHeading.withSelection(after, intent.id, { kind: "beat", id: intent.opening.beat }, intent.opening.id)
             : native.commands.moveHeading.withSelection(after, intent.id, live.drop === null ? null : { kind: "heading", id: live.drop });
@@ -329,6 +353,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           const end = native.narrationCaret(upper.id, length), into = native.readRow(upper.id)?.members.at(-1) ?? upper.id;
           if (!end) return owner.refuse(UNAVAILABLE);
           const glue = length && cellLength(b) && !/\s$/.test(projection(a)) ? " " : "";
+          typing.keyWaitingBroll();
           step = native.commands.joinRow.withSelection(flowSelection(intent.selection) ?? after ?? anchor(lower.id, 0), lower.id, into, glue);
           seam = cellLength(b) ? native.narrationCaret(upper.id, length + glue.length, true) : end;
           after = seam && anchor(seam.beat, seam.offset);

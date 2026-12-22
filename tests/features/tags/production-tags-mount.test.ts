@@ -318,21 +318,21 @@ test("a tag change in a Writer beat is one tagging edit of the stored beat betwe
   } finally { owner.dispose(); win.document.body.innerHTML = ""; }
 });
 
-test("registering a tag and finding a new person plan shared registry writes in isolation", () => {
+test("registering a tag and finding a new person plan one registry write each in isolation", () => {
   const h = fixture();
   const doc = migrateRows({ title: "Production", rows: [{ id: "R1" }] }, h.migration.ports);
   const { document } = fakeDocument(doc);
-  const shared = { author: () => ({ id: "editor_1", by: "Ada" }), ranks: () => [], heads: () => [] };
-  const owner = startProductionTags({ ...h.ports, document, shared: { ports: () => shared, refused: () => assert.fail("registry write refused") } });
+  const owner = startProductionTags({ ...h.ports, document });
   try {
     registerProductionTag("prop", "Mug");
     findOrAddPerson("Ada");
     assert.deepEqual(h.edits.ran.map(command => command.name), ["register-tag", "add-person"]);
-    const capabilities = createSessionCapabilities("shared", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) });
+    const capabilities = createSessionCapabilities("standalone", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) });
     for (const command of h.edits.ran) {
       const plan = command.plan(doc, capabilities);
-      assert.ok(plan && !("refused" in plan) && plan.shared);
-      assert.deepEqual(plan.shared.operations.map(operation => operation.kind), ["record-create"]);
+      assert.ok(plan && !("refused" in plan));
+      plan.apply(doc);
     }
+    assert.deepEqual([doc.productionTags.map(tag => tag?.name), doc.people.map(person => person?.name)], [["Mug"], ["Ada"]]);
   } finally { owner.dispose(); }
 });

@@ -32,7 +32,7 @@ interface BrollAnchors {
 
 export interface BrollRecordsPorts {
   readonly notices: Pick<NoticePort, "show">;
-  readonly document: Pick<DocumentReader, "current" | "read" | "numbering">;
+  readonly document: Pick<DocumentReader, "current" | "read" | "numbering" | "onReplaced">;
   readonly edits: Pick<DocumentEdits, "run" | "edit" | "stamps" | "text">;
   readonly shared: EditorRegistryCommands;
   readonly cells: Pick<CellEditing<Element>, "edit">;
@@ -59,6 +59,7 @@ interface BrollRecords {
 }
 
 export interface BrollRecordsMount extends BrollRecords {
+  readonly pendingShot: (id: string) => { readonly id: string; readonly ordinal: number; readonly name: string; readonly rowId: string } | undefined;
   readonly dispose: () => void;
 }
 

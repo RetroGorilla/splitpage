@@ -3,6 +3,7 @@ import type { NativeWriterEdit } from "./writer-edit.ts";
 import * as Y from "yjs";
 import { ALLOC } from "../format4/undo-guard.ts";
 import { continuesSharedTypingWord } from "../../../application/editing/undo/shared-undo.ts";
+import { sameTagPlaceStem } from "../../../core/document/tags.ts";
 import type { ValidatedDocument } from "../../../core/document/validated.ts";
 import type { MigratePorts } from "../../../core/migrate.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
@@ -26,7 +27,8 @@ import { moveNativeBlocks, moveNativeHeading } from "./move-commands.ts";
 import { changeNativePackaging } from "./packaging.ts";
 import { clearNativeField, setNativeField } from "./record-commands.ts";
 import { setNativeMeta } from "./meta-commands.ts";
-import { changeNativeRegistry, closeNativeBroll } from "./registry-commands.ts";
+import { changeNativeRegistry, closeNativeBroll, typeNativeTagField } from "./registry-commands.ts";
+import type { NativeRegistryChange, NativeTagFieldTyping, NativeTypedTagField } from "./registry-commands.ts";
 import { beforeNativeWrite, openNativeScript, withNativeCommand } from "./script.ts";
 import type { NativeScript, NativeEditingScript } from "./script.ts";
 import { createNativeSizeTracker, resolveNativeSizeOptions } from "./size.ts";
@@ -65,9 +67,13 @@ type ChangeListener = (change: NativeSessionChange) => void;
 
 type CaptureGroup =
   | { readonly kind: "typing"; readonly target: NativeTextTarget; readonly endsInSpace: boolean }
-  | { readonly kind: "deletion"; readonly target: NativeTextTarget; readonly direction: -1 | 1; readonly at: number; readonly caret: Y.RelativePosition };
+  | { readonly kind: "deletion"; readonly target: NativeTextTarget; readonly direction: -1 | 1; readonly at: number; readonly caret: Y.RelativePosition }
+  | { readonly kind: "tag-field"; readonly typed: NativeTypedTagField; readonly at: number };
 
 type PresenceSide = NonNullable<PresenceLocation["side"]>;
+
+interface NarrationPlace { readonly row: string; readonly offset: number }
+type PlaceUnits = readonly (Y.RelativePosition | null)[];
 
 function presencePointOf(position: Y.RelativePosition | null): PresencePoint | null {
   const json: unknown = position && Y.relativePositionToJSON(position);
@@ -81,7 +87,7 @@ function presencePointOf(position: Y.RelativePosition | null): PresencePoint | n
   });
 }
 
-const DELETE_PAUSE_MS = 1000;
+const GROUP_PAUSE_MS = 1000;
 const COMPOUND_RANGE_REFUSAL = Object.freeze({ kind: "refused", reason: "range" } as const);
 
 function openSessionScript(doc: Y.Doc, source: NativeSessionSource, sizeRefusal: NonNullable<NativeScript["sizeRefusal"]>) {
@@ -419,11 +425,31 @@ export function openEditingSession<S extends NativeEditingScript>(
 
   function beforeDeletion(target: NativeTextTarget, live: NativeLiveRange, direction: -1 | 1, at: number): void {
     const previous = group?.kind === "deletion" && group.target.beat === target.beat && group.target.cell === target.cell
-      && group.direction === direction && at - group.at < DELETE_PAUSE_MS ? group : null;
+      && group.direction === direction && at - group.at < GROUP_PAUSE_MS ? group : null;
     const caret = previous && Y.createAbsolutePositionFromRelativePosition(previous.caret, doc);
     const edge = direction === -1 ? live.pieces.at(-1) ?? live : live;
     if (!caret || caret.type !== edge.text || caret.index !== (direction === -1 ? edge.until : edge.from)) undo.stopCapturing();
     group = { kind: "deletion", target, direction, at, caret: Y.createRelativePositionFromTypeIndex(live.text, live.from, -1) };
+  }
+
+  function beforeTagField(typed: NativeTypedTagField, at: number): void {
+    const last = group?.kind === "tag-field" && at - group.at < GROUP_PAUSE_MS ? group.typed : null;
+    const grows = ({ before, after }: NativeTypedTagField) => after.length > before.length;
+    const words = (text: string) => text.split(/\S+/).length;
+    // why: the first note on one beat's effect gives that effect an item of its own, under the same words
+    const same = last?.cat === typed.cat && last.field === typed.field && sameTagPlaceStem(last.name, typed.name);
+    if (!same || grows(last) !== grows(typed) || words(typed.after) > words(typed.before)) undo.stopCapturing();
+    group = { kind: "tag-field", typed, at };
+  }
+
+  function narrationPlace(point: NativeTextRange["from"], liveUnit = false): NarrationPlace | null {
+    try {
+      const assoc = point.assoc === -1 ? -1 : 0, position = resolveNativeTextPoint(script, point, assoc, liveUnit);
+      const owner = position && script.reader.narrationOwner(position.type, position.index, assoc);
+      const row = owner && (!liveUnit || owner.inside) && script.reader.rowMembers(owner.beat)[0]?.id;
+      const offset = position && row ? script.reader.narrationOffset(row, position) : null;
+      return row && offset !== null ? { row, offset } : null;
+    } catch { return null; }
   }
 
   function presenceVisual(row: string) {
@@ -502,7 +528,9 @@ export function openEditingSession<S extends NativeEditingScript>(
     setField: bind(edits.setNativeField, writing),
     setMeta: bind(setNativeMeta, writing),
     clearField: bind(edits.clearNativeField, writing),
-    changeRegistry: bind(changeNativeRegistry, writing),
+    changeRegistry: bind((script: S, change: NativeRegistryChange) => changeNativeRegistry(script, change), writing),
+    typeTagField: bind((script: S, change: NativeTagFieldTyping, at: number) =>
+      typeNativeTagField(script, change, typed => beforeTagField(typed, at)), writing, false),
     changePackaging: bind(changeNativePackaging, writing),
     closeBroll: bind(closeNativeBroll, adding),
     createComment: bind((script, comment: NativeNewComment) => createNativeComment(script, comment, body), adding),
@@ -522,7 +550,7 @@ export function openEditingSession<S extends NativeEditingScript>(
     endTypingGroup,
     stopCapturing: endTypingGroup,
     latestUndoEntry: (): number | null => undo.latest(),
-    undoMarks: Object.freeze({ nextRedo: undo.nextRedo, mark: undo.mark, lifetime: undo.lifetime }),
+    undoMarks: Object.freeze({ nextRedo: undo.nextRedo, redoEntries: () => undo.redoStack, mark: undo.mark, lifetime: undo.lifetime }),
     clearUndoHistory,
     clearUndoAfterRestore(complete: () => void): void {
       if (closing) return;
@@ -604,6 +632,43 @@ export function openEditingSession<S extends NativeEditingScript>(
           return position ? script.reader.narrationOffset(row, position) : null;
         } catch { return null; }
       });
+    },
+    narrationPlace: (point: NativeTextRange["from"], liveUnit = false): NarrationPlace | null =>
+      refusal() ? null : perform(() => narrationPlace(point, liveUnit)),
+    trackNarrationPeerSelection: (read: () => { readonly anchor: NarrationPlace; readonly head: NarrationPlace; readonly backward: boolean } | null) => {
+      let paintedPeerRevision = peerRevision;
+      let retained: { readonly anchor: PlaceUnits; readonly head: PlaceUnits } | null = null;
+      const capture = (transaction: Y.Transaction): void => {
+        if (transaction.local || peerRevision !== paintedPeerRevision) return;
+        script.guardSharedCallback(() => {
+          retained = null;
+          const selection = read();
+          if (!selection) return;
+          const { anchor, head, backward } = selection;
+          const units = ({ row, offset }: NarrationPlace, ...sides: (0 | -1)[]) => {
+            const at = script.reader.narrationPaint(row, false);
+            return sides.map(side => at(offset, side));
+          };
+          if (anchor.row === head.row && anchor.offset === head.offset) {
+            const caret = anchor.offset ? units(anchor, -1, 0) : units(anchor, 0, -1);
+            retained = { anchor: caret, head: caret };
+          } else retained = { anchor: units(anchor, backward ? -1 : 0), head: units(head, backward ? 0 : -1) };
+        });
+      };
+      doc.on("beforeTransaction", capture);
+      return {
+        take() {
+          const held = retained;
+          retained = null;
+          paintedPeerRevision = peerRevision;
+          // why: text a peer deleted or rewrote holds no place, and comparing the words finds a better one
+          const place = (units: PlaceUnits) => units.reduce<NarrationPlace | null>((found, unit) =>
+            found ?? (unit && narrationPlace(unit, true)), null);
+          const anchor = held && place(held.anchor), head = held && place(held.head);
+          return anchor && head ? { anchor, head } : null;
+        },
+        dispose: () => { doc.off("beforeTransaction", capture); }
+      };
     },
     trackNarrationPaint: (row: string) => {
       let retained: ReturnType<typeof script.reader.narrationPaint> | null = null;

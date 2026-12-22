@@ -110,7 +110,7 @@ function fixture(scriptProp = false) {
       brollEntries: () => entriesOf(doc).map(entry => scriptProp && entry.id === "gulls"
         ? { ...entry, props: [...entry.props, { key: "n:rope", id: "", name: "Rope", status: "", auto: true, hand: false, tracked: false, ref: "" }] }
         : entry),
-      addBrollProp: (id, name) => recordCommandRun(edits, shared, s => addShotPropCommand(id, name, s)),
+      addBrollProp: (id, name) => recordCommandRun(edits, addShotPropCommand(id, name)),
       renameBrollInScript: (entry, name) => {
         renamed.push([entry.id, name]);
         const rec = doc.brollShots.find(r => r.id === entry.id);
@@ -353,6 +353,24 @@ test("b-roll inspector: notes reach every copy of a multi-prop row live without 
   f.fire(notes, "change");
   assert.equal(f.stored("gulls").notes, "Wide lens, low tide https://maps.example.org/pier");
   assert.equal(notes.defaultValue, notes.value);
+});
+
+test("b-roll inspector: a redraw leaves a focused dropdown open until its own choice changes, then shows that one with the focus", () => {
+  const f = fixture();
+  f.row("gulls").click();
+  for (const field of ["location", "owner"] as const) {
+    const box = () => f.q(f.insp, ".broll-insp-" + field) as HTMLSelectElement;
+    const before = box();
+    before.focus();
+    f.stored("gulls").notes = "Changed beside " + field;
+    f.render();
+    assert.equal(box(), before);
+    assert.equal(win.document.activeElement, before);
+    f.stored("gulls")[field] = "";
+    f.render();
+    assert.equal(box().value, "");
+    assert.equal(win.document.activeElement, box());
+  }
 });
 
 test("b-roll inspector: jump, rename and two-step delete", () => {

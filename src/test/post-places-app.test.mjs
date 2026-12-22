@@ -408,7 +408,8 @@ test("a change made from a row that another person has since moved is refused, n
   doc.rows[0].visualText = label("rapi", "rapid zoom") + " plus " + label("flare", "lens flare");
   openSolo(t, doc);
   const live = structuredClone(currentDocument()), changes = [], refused = [];
-  const native = { isClosingOrClosed: () => false, document: () => live, commands: { changeRegistry: change => { changes.push(change); return { kind: "written" }; } } };
+  const written = change => { changes.push(change); return { kind: "written" }; };
+  const native = { isClosingOrClosed: () => false, document: () => live, commands: { changeRegistry: written, typeTagField: written } };
   const { registry } = createNativeEditorRecords(native, () => ({ admit: () => null, refuse: reason => refused.push(reason) }), "Ann", () => 0, assert.fail);
   const change = () => registry.updatePlaces([{ cat: "vfx", name: "rapi", rowId: "r1", field: "visualText", ordinal: 0 }], [], { path: "rapi.mov" });
   change();

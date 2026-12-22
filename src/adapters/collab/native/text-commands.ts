@@ -267,7 +267,11 @@ export function anchorNativeText(script: NativeEditingScript, target: NativeText
   if (unavailable) return { kind: "refused", reason: unavailable };
   const checked = readTarget(target);
   if (!checked) return { kind: "refused", reason: "range" };
-  const cells = liveCells(script, checked);
+  let cells = liveCells(script, checked);
+  if (!cells.length && checked.cell === "narration" && "strandCells" in script) {
+    script.mendNarration(checked.beat);
+    cells = liveCells(script, checked);
+  }
   if (!cells.length) return { kind: "refused", reason: "missing" };
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from) return { kind: "refused", reason: "range" };
   const plain = isPlainCell(checked.cell);
@@ -408,11 +412,11 @@ function resolve(position: PlainPosition, doc: Y.Doc): Y.AbsolutePosition | null
   try { return Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(position), doc); } catch { return null; }
 }
 
-export function resolveNativeTextPoint(script: NativeEditingScript, point: unknown, assoc: 0 | -1): Y.AbsolutePosition | null {
+export function resolveNativeTextPoint(script: NativeEditingScript, point: unknown, assoc: 0 | -1, liveUnit = false): Y.AbsolutePosition | null {
   if (assoc !== 0 && assoc !== -1) return null;
   try {
     const checked = plainPosition(point, assoc, new Map());
-    return checked && resolve(checked, script.doc);
+    return checked && (!liveUnit || checked.item && !unitGone(checked, script.doc)) ? resolve(checked, script.doc) : null;
   } catch { return null; }
 }
 

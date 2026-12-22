@@ -1,0 +1,12 @@
+open
+viewport 1280 800
+wait document.querySelector('#rows .row .audio-cell .cell-editable')
+caret #rows .row:nth-of-type(1) .audio-cell .cell-editable
+press These words should move by a small amount on every frame of playback. A few more words make this line wrap several times at the largest size.
+jsclick #btn-present
+wait document.querySelectorAll('#prompter-content .w').length > 20
+eval window.moves = (function motion() { const el = id => document.getElementById(id); const word = document.querySelector("#prompter-content .w"); const size = el("pp-size"); const play = el("pp-play"); const saved = window.requestAnimationFrame; const speed = el("pp-speed"); const oldSize = size.value; const oldSpeed = speed.value; const set = (input, value) => { input.value = value; input.dispatchEvent(new Event("input")); }; const result = []; try { set(size, size.max); for (const n of [2, 5]) { set(speed, n); el("prompter-scroll").scrollTop = 0; let frame; window.requestAnimationFrame = cb => { frame = cb; return 987654; }; play.click(); const positions = []; for (let i = 0; i <= 60; i++) { frame(i * 1000 / 60); positions.push(word.getBoundingClientRect().top); } play.click(); const step = (positions[0] - positions[60]) / 60; result.push(step > 0 && positions.every((pos, i) => Math.abs(positions[0] - pos - i * step) < 0.01)); } } finally { window.requestAnimationFrame = saved; if (play.classList.contains("is-active")) play.click(); set(speed, oldSpeed); set(size, oldSize); el("prompter-scroll").scrollTop = 0; } return result; })()
+expect window.moves[0] === true
+expect window.moves[1] === true
+expect !document.getElementById('prompter-content').style.translate
+jsclick #pp-close

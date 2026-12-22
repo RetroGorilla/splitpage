@@ -1,0 +1,295 @@
+# Undo and Redo with real keys, in a script of one's own and then a shared one:
+# redo after undoing past a B-roll line that Ctrl+Enter left brings back the
+# beat written after it; one Undo takes a letter out of a B-roll line; a note
+# typed in the Production inspector goes back by the word; Ctrl+Z right after a
+# choice in an inspector's dropdown takes the choice back; a B-roll line whose
+# shot was undone gets it back with the next edit or in Production; undoing a
+# B-roll line's first name leaves no "Untitled shot".
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.load=title=>F.openFile(new File([JSON.stringify({schema:2,title,paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:''},{id:'r2',audioText:'Two',visualText:'<span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> pier'}],brollShots:[{id:'bs1',name:'pier',status:'unshot',origin:'script'}],productionTags:[{id:'t_lamp',cat:'prop',name:'Lamp',status:'needed',notes:''}],people:[{id:'p_ann',name:'Ann'}],comments:[]})],title+'.splitpage'));window.doc=()=>F.state();window.words=()=>doc().rows.map(r=>(r.visualText+'/'+r.audioText).replace(/<[^>]+>/g,'')).join('|');window.shots=()=>doc().brollShots.map(s=>s.id+':'+s.name).join('|');window.lamp=()=>doc().productionTags.find(t=>t.name==='Lamp');window.on=s=>document.activeElement===Q(s);window.NOTES='#workspace .tag-insp [data-field="notes"]';window.OWNER='#workspace .tag-insp select[data-field="owner"]';window.PIER='#workspace .broll-insp-owner';load('Own undo steps');true
+wait F.state().title==='Own undo steps' && !!Q('#rows .cell-editable[data-id="r2"]')
+
+# ===== a script of one's own ====================================================
+click #rows .cell-editable[data-id="r1"][data-field="visualText"]
+press B-roll: drone
+key ctrl Enter
+wait doc().rows.length===3
+press New picture
+wait words()==='B-roll: drone/One|New picture/|B-roll: pier/Two'
+eval window.written=words()+shots();true
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+wait words()==='/One|B-roll: pier/Two'
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+wait words()+shots()===written
+
+click #rows .cell-editable[data-id="r2"][data-field="visualText"]
+key End
+press s
+click #rows .cell-editable[data-id="r1"][data-field="audioText"]
+wait words().includes('B-roll: piers/Two') && shots().includes('bs1:piers')
+key ctrl KeyZ
+wait words()+shots()===written
+key ctrl+shift KeyZ
+wait words().includes('B-roll: piers/Two') && shots().includes('bs1:piers')
+
+click #btn-production
+click #workspace .sheet-tab[data-view-id="items"]
+wait !!Q('#workspace tr.srow[data-key="prop lamp"]')
+click #workspace tr.srow[data-key="prop lamp"]
+wait !!Q(NOTES)
+click #workspace .tag-insp [data-field="notes"]
+press low and far
+expect lamp().notes==='low and far'
+eval Q(NOTES).blur()
+key ctrl KeyZ
+wait lamp().notes==='low and '
+key ctrl KeyZ
+wait lamp().notes==='low '
+key ctrl KeyZ
+wait !lamp().notes && Q(NOTES).value===''
+key ctrl+shift KeyZ
+wait lamp().notes==='low '
+
+eval Q(OWNER).focus()
+key ArrowDown
+wait lamp().owner==='p_ann' && Q(OWNER).value==='p_ann' && on(OWNER)
+key ctrl KeyZ
+wait !lamp().owner && Q(OWNER).value==='' && on(OWNER)
+click #workspace .sheet-tab[data-view-id="broll"]
+wait !!Q('#workspace tr[data-id="bs1"]')
+click #workspace tr[data-id="bs1"]
+wait !!Q(PIER)
+eval Q(PIER).focus()
+key ArrowDown
+wait doc().brollShots.find(s=>s.id==='bs1').owner==='p_ann' && Q(PIER).value==='p_ann' && on(PIER)
+key ctrl KeyZ
+wait !doc().brollShots.find(s=>s.id==='bs1').owner && Q(PIER).value==='' && on(PIER)
+
+# ===== own script: a B-roll line whose shot was undone ==========================
+click #btn-split
+wait Q('#workspace').hidden
+eval window.drone=()=>doc().brollShots.find(s=>s.name==='drone');load('Own shot undone');true
+wait F.state().title==='Own shot undone' && !!Q('#rows .cell-editable[data-id="r2"]')
+click #rows .cell-editable[data-id="r1"][data-field="visualText"]
+press B-roll: drone shot
+key ctrl KeyZ
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+key ctrl+shift KeyZ
+wait words()==='B-roll: drone shot/One|B-roll: pier/Two'
+key ctrl KeyZ
+key Backspace
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+wait words()==='B-roll: drone/One|B-roll: pier/Two' && !!drone()
+key ctrl KeyZ
+wait shots()==='bs1:pier'
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+key End
+press  and more
+wait words()==='B-roll: drone/One|B-roll: pier/Two and more' && !!drone()
+click #btn-production
+click #workspace .sheet-tab[data-view-id="broll"]
+wait !!Q('#workspace tr:not([data-id="bs1"]) .broll-sheet-filmed')
+click #workspace tr:not([data-id="bs1"]) .broll-sheet-filmed
+wait drone().status==='shot'
+click #workspace tr:not([data-id="bs1"]) .broll-sheet-notes-input
+press Dawn only
+key Tab
+wait drone().notes==='Dawn only'
+
+# ===== own script: a B-roll line first left without a name ======================
+click #btn-split
+wait Q('#workspace').hidden
+eval load('Own line named later');true
+wait F.state().title==='Own line named later' && !!Q('#rows .cell-editable[data-id="r2"]')
+click #rows .cell-editable[data-id="r1"][data-field="visualText"]
+press B-roll:
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+click #rows .cell-editable[data-id="r1"][data-field="visualText"]
+key End
+press  drone
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+wait !!drone()
+click #rows .cell-editable[data-id="r1"][data-field="visualText"]
+key End
+press s
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+wait shots().endsWith(':drones')
+key ctrl KeyZ
+wait !!drone()
+key ctrl KeyZ
+wait shots()==='bs1:pier' && !words().includes('drone')
+click #btn-production
+click #workspace .sheet-tab[data-view-id="broll"]
+wait !!Q('#workspace tr[data-id="bs1"]')
+expect !Q('#workspace').textContent.includes('Untitled shot')
+
+# ===== a shared script ==========================================================
+click #btn-split
+wait Q('#workspace').hidden
+eval load('Shared undo steps');true
+wait F.state().title==='Shared undo steps' && !!Q('#rows .cell-editable[data-id="r2"]')
+eval S.enter()
+wait S.read().peer!==null
+eval window.doc=()=>S.read().app;true
+click #rows .cell-editable[data-id="r1"][data-field="visualText"]
+press B-roll: drone
+key ctrl Enter
+wait doc().rows.length===3
+press New picture
+wait words()==='B-roll: drone/One|New picture/|B-roll: pier/Two'
+eval window.written=words()+shots();true
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+wait words()==='/One|B-roll: pier/Two'
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+wait words()+shots()===written
+
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+wait shots()==='bs1:pier'
+click #btn-production
+click #workspace .sheet-tab[data-view-id="broll"]
+wait !!Q('#workspace tr:not([data-id="bs1"]) .broll-sheet-filmed')
+click #workspace tr:not([data-id="bs1"]) .broll-sheet-filmed
+wait drone().status==='shot'
+
+click #workspace .sheet-tab[data-view-id="items"]
+wait !!Q('#workspace tr.srow[data-key="prop lamp"]')
+click #workspace tr.srow[data-key="prop lamp"]
+wait !!Q(NOTES)
+click #workspace .tag-insp [data-field="notes"]
+press low and far
+wait lamp().notes==='low and far'
+eval Q(NOTES).blur()
+key ctrl KeyZ
+wait lamp().notes==='low and '
+key ctrl KeyZ
+key ctrl KeyZ
+wait !lamp().notes && Q(NOTES).value===''
+eval Q(OWNER).focus()
+key ArrowDown
+wait lamp().owner==='p_ann' && Q(OWNER).value==='p_ann' && on(OWNER)
+key ctrl KeyZ
+wait !lamp().owner && Q(OWNER).value==='' && on(OWNER)
+wait JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+
+eval S.leave();true
+
+# ===== Own: Find keeps Redo, and the side panel accepts the first click =====
+click #btn-split
+wait Q('#workspace').hidden
+eval window.doc=()=>F.state();load('Own focus and footage');true
+wait F.state().title==='Own focus and footage' && !!Q('#rows .cell-editable[data-id="r2"]')
+eval if(Q('#broll-panel').hidden)Q('#btn-broll').click();true
+wait !Q('#broll-panel').hidden
+click #rows .cell-editable[data-id="r1"][data-field="visualText"]
+press B-roll: drone
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+wait !!drone()
+key End
+press  one two three
+wait words().endsWith('/Two one two three')
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+wait words().endsWith('/Two') && !drone()
+key ctrl KeyF
+wait document.activeElement.id==='find-input'
+key Escape
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+key alt ArrowDown
+expect !drone()
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+wait words().endsWith('/Two one two three') && !!drone()
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+wait !drone() && words().startsWith('B-roll: drone/One')
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+wait !!Q('#broll-panel .broll-row[data-id]:not([data-id="bs1"]) .broll-check')
+click #broll-panel .broll-row[data-id]:not([data-id="bs1"]) .broll-check
+wait drone()?.status==='shot'
+
+# ===== Shared: Find keeps Redo, and the side panel accepts the first click =====
+click #btn-split
+wait Q('#workspace').hidden
+eval window.doc=()=>F.state();load('Shared focus and footage');true
+wait F.state().title==='Shared focus and footage' && !!Q('#rows .cell-editable[data-id="r2"]')
+eval S.enter()
+wait S.read().peer!==null
+eval window.doc=()=>S.read().app;true
+eval if(Q('#broll-panel').hidden)Q('#btn-broll').click();true
+wait !Q('#broll-panel').hidden
+click #rows .cell-editable[data-id="r1"][data-field="visualText"]
+press B-roll: drone
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+wait !!drone()
+key End
+press  one two three
+wait words().endsWith('/Two one two three')
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+wait words().endsWith('/Two') && !drone()
+key ctrl KeyF
+wait document.activeElement.id==='find-input'
+key Escape
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+key alt ArrowDown
+expect !drone()
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+wait words().endsWith('/Two one two three') && !!drone()
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+wait !drone() && words().startsWith('B-roll: drone/One')
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+wait !!Q('#broll-panel .broll-row[data-id]:not([data-id="bs1"]) .broll-check')
+click #broll-panel .broll-row[data-id]:not([data-id="bs1"]) .broll-check
+wait drone()?.status==='shot'
+wait JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)

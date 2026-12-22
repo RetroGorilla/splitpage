@@ -37,12 +37,14 @@ import { text } from "./ports/text.ts";
 
 type NativeRecordsSession = ReturnType<typeof openNativeSession>;
 type Admission = Pick<SharedDocumentSession, "admit" | "refuse">;
+type ShotLine = NonNullable<Parameters<NativeRecordsSession["commands"]["closeBroll"]>[3]> & { readonly rowId: string };
 const STALE_BEAT = "That beat no longer exists.";
 
 export function createNativeEditorRecords(
   native: NativeRecordsSession, session: () => Admission | null, actor: string, now: () => number, report: ReportPort,
   settle: () => string | null = () => null, restoreImage?: Format4StandaloneWrites["restoreImage"],
-  publishStandalone?: (saveNow: boolean) => void, currentEditor: () => string = () => actor
+  publishStandalone?: (saveNow: boolean) => void, currentEditor: () => string = () => actor,
+  broll?: { readonly pending: (id: string) => ShotLine | undefined; readonly key: (line: ShotLine) => boolean; readonly settle: () => void }
 ) {
   const selections = new Map<string, readonly NativeTextRange[]>();
   const localAppends = new Map<string, { before: ReturnType<typeof nativeGalleryOf>; after: ReturnType<typeof nativeGalleryOf> }>();
@@ -92,12 +94,28 @@ export function createNativeEditorRecords(
     return !!field && shown.rows.find(row => row.id === comment.rowId)?.[field] !== latest.rows.find(row => row.id === comment.rowId)?.[field];
   }
 
-  function writeRegistry(write: () => NativeRecordOutcome, saveNow = true): RecordCommandRun {
-    return run("edit", write, undefined, false, settle, saveNow);
+  function writeRegistry(write: () => NativeRecordOutcome | { readonly kind: "refused"; readonly reason: string },
+    saveNow = true, shotIds: readonly string[] = []): RecordCommandRun {
+    return run("edit", () => {
+      if (broll) {
+        for (const id of shotIds) {
+          const line = broll.pending(id);
+          if (line && !broll.key(line)) return { kind: "refused", reason: REWRITE_CELL_CHANGED };
+        }
+        broll.settle();
+      }
+      return write();
+    }, undefined, false, settle, saveNow);
+  }
+
+  function sendRegistry(change: NativeRegistryChange): NativeRecordOutcome {
+    // why: a note or path is written at every letter, and Undo takes typing back by the word
+    const typed = (change.kind === "updateTags" || change.kind === "updatePlaces") && ("notes" in change.fields || "path" in change.fields);
+    return typed ? commands.typeTagField(change, now()) : commands.changeRegistry(change);
   }
 
   function changeRegistry(change: NativeRegistryChange, checked?: () => boolean, saveNow = true): RecordCommandRun {
-    return writeRegistry(() => checked && !checked() ? { kind: "refused", reason: "missing" } : commands.changeRegistry(change), saveNow);
+    return writeRegistry(() => checked && !checked() ? { kind: "refused", reason: "missing" } : sendRegistry(change), saveNow);
   }
 
   function createRegistry(change: Extract<NativeRegistryChange, { kind: "create" }>, existing?: () => string) {
@@ -171,7 +189,7 @@ export function createNativeEditorRecords(
       return write ? writeRegistry(() => {
         const latest = places.flatMap(place => latestPlace(place) ?? []);
         return latest.length === places.length
-          ? commands.changeRegistry({ kind: "updatePlaces", places: latest, tags: tags.map(({ cat, name }) => ({ cat, name })), ...write })
+          ? sendRegistry({ kind: "updatePlaces", places: latest, tags: tags.map(({ cat, name }) => ({ cat, name })), ...write })
           : { kind: "refused", reason: "missing" };
       }, change.notes === undefined) : NOTHING_RAN;
     },
@@ -225,22 +243,23 @@ export function createNativeEditorRecords(
       return changeRegistry({ kind: "gear", names: [...names.values()] });
     },
     addShot: name => createRegistry({ kind: "create", collection: "shots", fields: { name, origin: "list" } }),
-    renameScriptShot: ({ id, rowId, name: previous, markerless, ordinal }, name) => run("edit", () => {
+    renameScriptShot: ({ id, rowId, name: previous, markerless, ordinal }, name) => writeRegistry(() => {
       if (!rowId || previous === undefined) return { kind: "refused", reason: REWRITE_CELL_CHANGED };
-      const result = commands.changeRegistry({ kind: "renameScriptShot", id, rowId, previous, name, ...(markerless ? { unkeyed: ordinal } : {}) });
+      const result = commands.changeRegistry({ kind: "renameScriptShot", id, rowId, previous, name,
+        ...(markerless && !broll?.pending(id) ? { unkeyed: ordinal } : {}) });
       return result.kind === "refused" && result.reason === "anchor" ? { kind: "refused", reason: REWRITE_CELL_CHANGED } : result;
-    }, undefined, false, settle),
+    }, true, [id]),
     setShots: (ids, fields, owner) => {
       const ownerName = owner && "name" in owner ? cappedText(owner.name, PERSON_NAME_MAX) : undefined;
       if (ownerName === "") return NOTHING_RAN;
-      return changeRegistry({ kind: "set", collection: "shots", ids,
+      return writeRegistry(() => sendRegistry({ kind: "set", collection: "shots", ids,
         fields: owner && "id" in owner ? { ...fields, owner: owner.id } : fields,
-        ...(ownerName === undefined ? {} : { ownerName }) });
+          ...(ownerName === undefined ? {} : { ownerName }) }), true, ids);
     },
     removeShot: id => changeRegistry({ kind: "remove", collection: "shots", ids: [id] }),
     addShotProp: (id, raw) => {
       const prop = cappedText(raw, BROLL_PROP_NAME_MAX);
-      return prop ? changeRegistry({ kind: "addProp", id, prop }) : NOTHING_RAN;
+        return prop ? writeRegistry(() => sendRegistry({ kind: "addProp", id, prop }), true, [id]) : NOTHING_RAN;
     },
     removeShotProp: (id, prop) => changeRegistry({ kind: "removeProp", id, prop })
   };

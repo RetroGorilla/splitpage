@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { TestContext } from "node:test";
+import type * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
 import type { Format4StandaloneWrites } from "../../../../src/adapters/collab/format4/live-session.ts";
+import { decodeNativeValue, nativeFieldKey } from "../../../../src/adapters/collab/native/values.ts";
 import { documentIdStamp, editStamp } from "../../../../src/application/commands/save-stamps.ts";
 import { fileTitleCommand } from "../../../../src/application/commands/title.ts";
 import { changeSet } from "../../../../src/application/session/change-set.ts";
@@ -115,6 +117,35 @@ test("save stamps persist without Undo, and an undone title keeps the newer stam
   written(session.commands.undo());
   assert.deepEqual(read(session.document()), ["Untitled Script", undefined, id, 4, "Jo", at]);
   assert.equal(session.commands.undo().kind, "unchanged");
+});
+
+test("a shot's stored name follows its line through a rename, a later edit and Undo of both, and its details stay", t => {
+  const { session } = solo(t, {
+    rows: [{ id: "A", audioText: "alpha", visualText: '<span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> drone' }],
+    brollShots: [{ id: "bs1", name: "drone", status: "shot", notes: "Dawn", origin: "script" }]
+  });
+  const { commands } = session;
+  const seen = () => {
+    const [shot] = session.document().brollShots, line = session.document().rows[0]?.visualText ?? "";
+    const record = session.ydoc.getMap("shots").get("bs1") as Y.Map<unknown>;
+    return [line.replace(/<[^>]+>/g, ""), decodeNativeValue(record.get(nativeFieldKey("name")))?.value, shot?.status, shot?.notes];
+  };
+  const details = ["shot", "Dawn"];
+  written(commands.changeRegistry({ kind: "renameScriptShot", id: "bs1", rowId: "A", previous: "drone", name: "crane" }));
+  assert.deepEqual(seen(), ["B-roll: crane", "crane", ...details]);
+  const end = commands.anchorText({ beat: "A", cell: "visual" }, 7, 7);
+  assert.equal(end.kind, "anchored");
+  written(commands.typeText(end.range, "s", {}));
+  assert.equal(commands.closeBroll("A").kind, "written");
+  assert.deepEqual(seen(), ["B-roll: cranes", "cranes", ...details]);
+  written(commands.undo());
+  assert.deepEqual(seen(), ["B-roll: crane", "crane", ...details]);
+  written(commands.undo());
+  assert.deepEqual(seen(), ["B-roll: drone", "drone", ...details]);
+  assert.equal(commands.undo().kind, "unchanged");
+  written(commands.redo());
+  written(commands.redo());
+  assert.deepEqual(seen(), ["B-roll: cranes", "cranes", ...details]);
 });
 
 test("an unknown stamp is rejected before it is planned and an empty plan is a no-op", t => {

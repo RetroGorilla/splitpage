@@ -88,8 +88,7 @@
     position: absolute; inset: 0;
     overflow-y: auto;
     scrollbar-width: none;
-    padding: 40vh 8vw;
-    padding-block: 50cqh calc(50cqh - 1px);
+    padding-inline: 8vw;
     --pp-dim: rgba(0, 0, 0, 0.37);
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--pp-dim) 24px, var(--pp-dim) calc(50% - 4px), var(--black) 50%, var(--black) calc(100% - 24px), transparent 100%);
     mask-image: linear-gradient(to bottom, transparent 0, var(--pp-dim) 24px, var(--pp-dim) calc(50% - 4px), var(--black) 50%, var(--black) calc(100% - 24px), transparent 100%);
@@ -102,7 +101,14 @@
   .prompter-scroll.mirror { transform: scaleX(-1); }
   .prompter-scroll.flip { transform: scaleY(-1); }
   .prompter-scroll.mirror.flip { transform: scale(-1, -1); }
-  #prompter-content { font-size: var(--pp-size); line-height: 1.42; }
+  #prompter-content {
+    /* why: words keep the same offset origin and reading-line padding when playback translates the text */
+    position: relative;
+    padding-block: 40vh;
+    padding-block: 50cqh calc(50cqh - 1px);
+    font-size: var(--pp-size);
+    line-height: 1.42;
+  }
   .prompter-line {
     font-family: var(--font-script);
     font-weight: 600;
