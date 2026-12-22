@@ -136,7 +136,7 @@ function startSharedEntry(onLeft: () => void) {
         return result;
       }
       // why: the dialog offers its merge only once the failed entry has let go of the commands
-      if (back.draft?.conflict && currentHome() === back.draft.home && !fileConflicts().current()) fileConflicts().show(back.draft.conflict);
+      if (live && back.draft?.conflict && currentHome() === back.draft.home && !fileConflicts().current()) fileConflicts().show(back.draft.conflict);
       if (result.ok) return { ok: false, reason: APP_STOPPED };
       if (detachRefused) {
         const reason = detachRefused;
