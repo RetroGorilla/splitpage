@@ -1,6 +1,10 @@
 {
   "tests": ["tests/core/merge"],
   "mutants": [
+    {"label":"tag-settled-edit-returns","file":"src/core/merge/lists.ts","find":"const settled = b && theirKeys[k] ? settledEdits(b, existing, t) : [];","replace":"const settled: UnmergedTagEdit[] = [];"},
+    {"label":"tag-settled-by-both-only","file":"src/core/merge/lists.ts","find":"[theirs, mine].some(side => !holdsEdit(","replace":"[theirs, mine].every(side => !holdsEdit("},
+    {"label":"tag-settled-picked-value-lost","file":"src/core/merge/lists.ts","find":"[theirs, mine].every(side => side[edit.field] !== edit.value)","replace":"true"},
+    {"label":"tag-live-value-unmerged","file":"src/core/merge/lists.ts","find":"...(conflicts ?? [])]).filter(edit => edit.value !== e[edit.field]);","replace":"...(conflicts ?? [])]);"},
     {"label":"lcs-limit-small","file":"src/core/merge/cells.ts","find":"const LCS_LIMIT = 4000000;","replace":"const LCS_LIMIT = 100;"},
     {"label":"lcs-tie-break","file":"src/core/merge/cells.ts","find":">= ((dp[x] as Int32Array)[y + 1] as number)) x++;","replace":"> ((dp[x] as Int32Array)[y + 1] as number)) x++;"},
     {"label":"atom-takes-mine","file":"src/core/merge/cells.ts","find":"Object.assign({}, (bc as AtomChar).atom","replace":"Object.assign({}, (ac as AtomChar).atom"},

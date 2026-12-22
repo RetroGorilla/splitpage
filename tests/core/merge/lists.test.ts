@@ -355,6 +355,34 @@ test("production tags: merging two new entries of one name again adds nothing an
   }
 });
 
+test("production tags: an unmerged edit one copy settled does not come back from the other (#2361)", () => {
+  const edit = (field: "notes" | "owner" | "status" | "path", value: string) => ({ field, value });
+  const base = cupOf("t_t", { notes: "Blue", owner: "p1", status: "have", path: "blue.pdf", unmergedEdits: [edit("notes", "Red"), edit("notes", "Green"),
+    edit("owner", "p2"), edit("status", "sourcing"), edit("path", "red.pdf")] });
+  const kept = base.unmergedEdits ?? [], without = (...fields: string[]) => kept.filter((entry) => !fields.includes(entry.field));
+  const both = (one: TagInput, other: TagInput, expected: ReturnType<typeof folded>, label: string) => {
+    assert.deepEqual(folded(one, other, undefined, [base]), expected, label + ", mine");
+    assert.deepEqual(folded(other, one, undefined, [base]), expected, label + ", theirs");
+  };
+  both({ ...base, notes: "Red", unmergedEdits: without("notes") }, base,
+    { live: ["t_t", "Red", "p1", "have", "blue.pdf"], kept: ["owner=p2", "status=sourcing", "path=red.pdf"] }, "picked notes");
+  both({ ...base, owner: "p2", path: "red.pdf", unmergedEdits: without("owner", "path") }, base,
+    { live: ["t_t", "Blue", "p2", "have", "red.pdf"], kept: ["notes=Red", "notes=Green", "status=sourcing"] }, "picked owner and path");
+  both({ ...base, unmergedEdits: without("notes") }, { ...base, unmergedEdits: without("owner") },
+    { live: ["t_t", "Blue", "p1", "have", "blue.pdf"], kept: ["status=sourcing", "path=red.pdf"] }, "each kept what it had");
+  both(base, base, { live: ["t_t", "Blue", "p1", "have", "blue.pdf"], kept: kept.map((entry) => entry.field + "=" + entry.value) }, "no copy settled one");
+});
+
+test("production tags: a value a copy picked stays an unmerged edit when the merge ends up with another (#2361)", () => {
+  const base = cupOf("t_t", { notes: "Blue", owner: "p1", status: "have",
+    unmergedEdits: [{ field: "notes", value: "Red" }, { field: "notes", value: "Green" }, { field: "status", value: "sourcing" }] });
+  const status = base.unmergedEdits?.slice(2), notes = base.unmergedEdits?.slice(0, 2);
+  const red = { ...base, notes: "Red", unmergedEdits: status }, green = { ...base, notes: "Green", unmergedEdits: status };
+  assert.deepEqual(folded(red, green, undefined, [base]), { live: ["t_t", "Green", "p1", "have", undefined], kept: ["status=sourcing", "notes=Red"] });
+  assert.deepEqual(folded({ ...base, status: "sourcing", unmergedEdits: notes }, base, undefined, [base]),
+    { live: ["t_t", "Blue", "p1", "have", undefined], kept: ["notes=Red", "notes=Green", "status=sourcing"] });
+});
+
 test("foldKeepsTag holds only when every value a folded tag had set is live or unmerged on the one that stays (#2329)", () => {
   const people = [{ id: "p1", name: "Sam" }, { id: "p2", name: "Ada" }, { id: "p3", name: "sam" }, { id: "p4", name: "Bo" }];
   const keeps = (from: TagInput, into: TagInput) => foldKeepsTag(cupOf("t_m", from), cupOf("t_t", into), people, people.slice(0, 2));

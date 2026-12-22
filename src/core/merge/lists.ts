@@ -177,6 +177,16 @@ function filledIn(tag: TagInput, survives: PersonSurvives): UnmergedTagEdit[] {
   return primaries(tag).filter(edit => edit.field === "status" ? edit.value !== TAG_STATUS_IDS[0] : edit.field !== "owner" || survives(edit.value));
 }
 
+function holdsEdit(edits: readonly UnmergedTagEdit[] | undefined, edit: UnmergedTagEdit): boolean {
+  return !!edits?.some(other => other.field === edit.field && other.value === edit.value);
+}
+
+// why: a value one copy picked is still needed here, because the merge can end up with another one
+function settledEdits(base: TagInput, theirs: TagInput, mine: TagInput): UnmergedTagEdit[] {
+  return unmergedTagEdits(base.unmergedEdits).filter(edit => [theirs, mine].some(side => !holdsEdit(side.unmergedEdits, edit)) &&
+    [theirs, mine].every(side => side[edit.field] !== edit.value));
+}
+
 export function foldKeepsTag(folded: TagInput, into: TagInput, people: PersonList, mergedPeople: PersonList): boolean {
   const remap = personIdRemap(people, mergedPeople);
   const kept = unmergedTagEdits([...primaries(into), ...(into.unmergedEdits ?? [])]);
@@ -248,6 +258,7 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
     }
     newInTheirs.delete(existing);
     const b = baseById[k];
+    const settled = b && theirKeys[k] ? settledEdits(b, existing, t) : [];
     let candidates: UnmergedTagEdit[] = [];
     if (existing.sharedFold || t.sharedFold) {
       const prior = b ? primaries(b) : [];
@@ -282,6 +293,7 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
       existing.status = tagStatusId(t.status) || TAG_STATUS_IDS[0];
     }
     keepUnmergedEdits(existing, t);
+    if (settled.length) existing.unmergedEdits = existing.unmergedEdits?.filter(edit => !holdsEdit(settled, edit));
     keepDisplacedEdits(existing, candidates);
   });
   const byKey = idMap<TagEntry>();
@@ -312,10 +324,9 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
   });
   for (const e of merged) {
     const notes = notesOf(e), conflicts = noteConflicts.get(e);
-    if (notes === e.notes && !conflicts) continue;
     e.notes = notes;
-    const edits = unmergedTagEdits([...(e.unmergedEdits ?? []), ...(conflicts ?? [])])
-      .filter(edit => edit.field !== "notes" || edit.value !== notes);
+    if (!e.unmergedEdits && !conflicts) continue;
+    const edits = unmergedTagEdits([...(e.unmergedEdits ?? []), ...(conflicts ?? [])]).filter(edit => edit.value !== e[edit.field]);
     if (edits.length) e.unmergedEdits = edits;
     else delete e.unmergedEdits;
   }
