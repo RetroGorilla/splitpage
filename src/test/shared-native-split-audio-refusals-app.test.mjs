@@ -167,7 +167,8 @@ function expectation(route, state) {
   const typed = pending ? "abcXdef" : "abcdef";
   const [from, to] = state === "selection" ? [2, 4] : pending || state === "composition" ? [4, 4] : [3, 3];
   const base = { rows: baseRows, from, to, packets: 0, steps: 0, warnings: warning };
-  if (state === "composition") return base;
+  if (state === "composition") return route.type === "cut" || route.type === "drop" ? base
+    : { ...base, warnings: [["An edit is still in progress. Finish it before trying again.", "warn"]] };
   const result = (audio, offset, count = 1) => ({
     rows: [["r1", audio, "abcdef"], baseRows[1]], from: offset, to: offset,
     packets: count + Number(pending), steps: count + Number(pending), warnings: []

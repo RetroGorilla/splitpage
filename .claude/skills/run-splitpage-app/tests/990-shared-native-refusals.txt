@@ -89,7 +89,7 @@ eval clear();at('r1','audioText',5);true
 wait noToast()
 ime set k
 eval window.before=snap();window.prevented=clip('paste',Q('r1','audioText'),'pasted');true
-expect window.prevented && one(NOT) && snap() === window.before
+expect window.prevented && one("An edit is still in progress. Finish it before trying again.") && snap() === window.before
 ime commit k
 wait A('r1','audioText') === 'abcqwkdef' && same()
 expect Q('r1','audioText').textContent === 'abcqwkdef' && document.activeElement === Q('r1','audioText') && C('r1','audioText') === 6

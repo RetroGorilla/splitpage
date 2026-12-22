@@ -9,7 +9,7 @@ import { setCellSelection } from "../features/common/cell-selection.ts";
 const ROWS = [["r1", "one two"], ["r2", "three four five"], ["r3", "Last"]];
 const JOINED = "one two three four five";
 const REMOVED = ["Typing was discarded because a peer removed this beat.", "warn"];
-const UNAVAILABLE = ["This is not available in a shared session yet.", "warn"];
+const STALE = ["The editor lost your place. Click where you want to edit and try again.", "warn"];
 
 for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
   const name = `${view}${legacy ? ", old format" : ""}`;
@@ -152,10 +152,10 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     assert.equal(split(), true);
     await f.agree(["one two three fourA five", "Last"]);
     assert.deepEqual(f.caret(), { row: 0, anchor: 19, head: 19 });
-    assert.deepEqual(notices(f), [UNAVAILABLE]);
+    assert.deepEqual(notices(f), [STALE]);
     assert.equal(split(), true);
     await f.agree(["one two three fourA", " five", "Last"]);
-    assert.deepEqual(notices(f), [UNAVAILABLE]);
+    assert.deepEqual(notices(f), [STALE]);
   });
 
   for (const [key, press, selected, moved, again, expected] of [

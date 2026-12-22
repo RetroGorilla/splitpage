@@ -5,7 +5,7 @@ wait F.state().title === 'Shared Split spaces'
 eval window.cell=(id,field='visualText')=>document.querySelector('#rows .cell-editable[data-id="'+id+'"][data-field="'+field+'"]');window.splitWhiteSpace=()=>['visualText','audioText'].map(field=>getComputedStyle(cell('r1',field)).whiteSpace).join();window.standaloneWhiteSpace=splitWhiteSpace();true
 eval S.enter()
 wait S.read().peer !== null
-eval window.agree=(id,html,field='visualText')=>[S.read().app,S.read().peer].every(doc=>doc.rows.find(r=>r.id===id)[field]===html)&&cell(id,field).innerHTML===html;window.clean=()=>!document.querySelector('#toast-host .toast.warn');window.seed=cell('r2').innerHTML;true
+eval window.shown=(id,field)=>cell(id,field).innerHTML.replaceAll('\u200b','');window.agree=(id,html,field='visualText')=>[S.read().app,S.read().peer].every(doc=>doc.rows.find(r=>r.id===id)[field]===html)&&shown(id,field)===html;window.clean=()=>!document.querySelector('#toast-host .toast.warn');window.seed=shown('r2');true
 expect cell('r2').querySelectorAll('.broll-key[contenteditable="false"]').length === 2
 caret #rows .visual-cell .cell-editable[data-id=r1]
 key Space
