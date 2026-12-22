@@ -43,7 +43,7 @@ The app has two:
 - **Native editor:** solo scripts open on it, over a Format 4 Yjs document held in memory, and every shared script uses it. Input goes through `src/bootstrap/wiring/native-shared-input.ts`, and undo is the Yjs document's own.
 - **Old engine:** `DocumentSession` and the undo owner in `src/application/editing/undo/`. It runs before the first script opens, while Format 4 is switched off (`?solo-format4=0`), and when Format 4 cannot open a script.
 
-A change to typing, splits, pasting or undo made only in the old engine does not reach most scripts. Tests that import `src/test/_legacy-solo.mjs` open solo scripts on the old engine, so passing them does not show that the native editor works. Every case is in [session.md, What runs today](docs/architecture/session.md#what-runs-today).
+A change to typing, splits, pasting or undo made only in the old engine does not reach most scripts. Importing `src/test/_legacy-solo.mjs` sets the old engine as the default for that file. Individual tests can switch engines. For a case that applies to both, use `testOnBothEditors` from `src/test/_m4-solo.mjs` and check that the `legacy` and `Format 4` subtests both ran. See [What runs today](docs/architecture/session.md#what-runs-today) for the engine selection rules.
 
 ## Finding your way for a feature change
 
@@ -66,7 +66,7 @@ These come from the maintainer. Each one has been broken by an agent before.
 5. **Features take named ports.** Build ports from `src/bootstrap/wiring/ports/` and owner types narrowed with `Pick`; never turn a file's import list into a port field by field: [feature-ports.md, Rule 2](docs/architecture/feature-ports.md#rule-2-a-port-is-built-from-shared-ports-owner-types-and-the-features-own-needs).
 6. **Stay in scope.** No features nobody asked for. Fix a bug that was already there only for data loss, a crash, or something that blocks the task, and in its own PR. Fix it in the current PR only when that PR depends on it, exposes it or makes it worse, and never in a structural PR (rule 3). File anything else as an issue.
 7. **One name per exported type.** Two modules may not export a type or interface with the same name. Import the existing one when it means the same thing, otherwise pick a name that says the difference. `tools/test-code-map.mjs` enforces this.
-8. **Baselines never grow.** `tools/dep-baseline.json` and `tools/comment-baseline.json` may lose entries, never gain them. A resolved entry only warns; drop it with `--prune` when you see the warning.
+8. **Baselines never grow.** `tools/dep-baseline.json` and `tools/comment-baseline.json` may lose entries, never gain them. The sizes of big files and functions in `tools/size-baseline.json` only go down, by moving a whole responsibility out, not by cutting code up to pass the number. A resolved entry only warns; drop it with `--prune` when you see the warning.
 9. **Read the invariants before touching saving, merging, history, undo or the document format.** [HANDOFF.md](docs/HANDOFF.md) and [invariants.md](docs/architecture/invariants.md). Several tests exist only to hold them in place.
 10. **PR titles and bodies name no AI model or tool.** The one exception is the `claude-projects-attribution` comment and its project link at the top of a PR body.
 11. **New source is strict TypeScript.** Everything under `src/features/`, `src/application/` and `src/adapters/` already is. Do not add JavaScript there.
@@ -81,6 +81,7 @@ npm test -- --only src/features/find      # a folder or file
 npm run typecheck                         # about 30 s
 npm run check:deps                        # about 7 s
 npm run check:comments
+npm run check:size                        # big files and functions may only shrink
 npm run lint                              # about 45 s
 node tools/code-map.mjs                   # prints the feature map; fails on duplicate type names
 ```

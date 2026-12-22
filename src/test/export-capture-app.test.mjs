@@ -1,6 +1,7 @@
-import "./_legacy-solo.mjs";
+import "./_dom.mjs";
+import { openSoloDocument, replaceNarration, testOnBothEditors } from "./_m4-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import test, { after } from "node:test";
+import { after } from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 
@@ -12,13 +13,11 @@ const { setHome } = await import("../bootstrap/wiring/location-owner.ts");
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { standaloneHtmlFor } = await import("../adapters/page/standalone-html.ts");
 const { confirmSavedNow } = await import("../bootstrap/wiring/save-owners.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
-const flushEdits = () => undoOwner().flush();
+const { settleBeforeCapture: flushEdits } = await import("../bootstrap/wiring/settle-document-input.ts");
 const { exportMetaLine, toMarkdownDoc, toMarkdownTableDoc } = await import("../adapters/formats/export-text.ts");
 const { captureExportDocument } = await import("../bootstrap/wiring/export-capture.ts");
 const { exportFacts } = await import("../adapters/formats/export-kit.ts");
 const { buildMarkdownProject, buildSplitpageCopy, buildSplitpageFile, parseProjectFileState } = await import("../adapters/formats/project-file.ts");
-const { loadTestDocument } = await import("./_document.mjs");
 const { exportAssetsNow } = await import("../adapters/formats/export-assets.ts");
 const { exportFormats } = await import("../bootstrap/wiring/export-registry.ts");
 const { blobStore, intern } = await import("../adapters/storage/02c-blobs.ts");
@@ -26,12 +25,12 @@ const { blobStore, intern } = await import("../adapters/storage/02c-blobs.ts");
 const FILE_NAME = "e15-private-plan.md";
 
 function useDemo() {
-  loadTestDocument(migrateRows(JSON.parse(JSON.stringify(LONG_DEMO.state))));
+  openSoloDocument(migrateRows(JSON.parse(JSON.stringify(LONG_DEMO.state))));
   flushEdits();
   confirmSavedNow();
 }
 
-test("E15: a capture taken with a file home holds no file name or handle", () => {
+testOnBothEditors("E15: a capture taken with a file home holds no file name or handle", () => {
   useDemo();
   setHome("file", { handle: { name: FILE_NAME, kind: "file" }, format: "md", name: FILE_NAME });
   try {
@@ -56,7 +55,7 @@ test("E15: a capture taken with a file home holds no file name or handle", () =>
   }
 });
 
-test("an exported Splitpage copy is the saved file without the document's id, so opening it starts a new history", () => {
+testOnBothEditors("an exported Splitpage copy is the saved file without the document's id, so opening it starts a new history", () => {
   useDemo();
   const doc = captureExportDocument();
   const saved = JSON.parse(buildSplitpageFile(doc));
@@ -67,22 +66,24 @@ test("an exported Splitpage copy is the saved file without the document's id, so
   assert.deepEqual(copy, saved);
 });
 
-test("a capture is taken from the live document at once and is frozen; the live document stays writable", () => {
+testOnBothEditors("a capture is taken from the live document at once and is frozen; the live document stays writable", () => {
   useDemo();
   const doc = captureExportDocument();
   assert.equal(doc.document.title, currentDocument().title);
   assert.notEqual(doc.document, currentDocument());
   assert.ok(Object.isFrozen(doc.document.rows[0]));
   assert.throws(() => { doc.document.rows[0].audioText = "x"; }, TypeError);
-  currentDocument().rows[0].audioText = "Still writable";
+  const captured = doc.document.rows[0].audioText;
+  replaceNarration("Still writable");
+  assert.equal(doc.document.rows[0].audioText, captured);
   assert.equal(currentDocument().rows[0].audioText, "Still writable");
 });
 
-test("Splitpage exports and bundled copies reopen with captured gallery pictures and workspace records", async () => {
+testOnBothEditors("Splitpage exports and bundled copies reopen with captured gallery pictures and workspace records", async () => {
   const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
   const [cover, flat, original, thumbnail] = [1, 2, 3, 4].map(n => intern(Buffer.concat([gif, Buffer.from([n])])));
   const marks = [{ kind: "text", x: 0.5, y: 0.5, size: 0.1, color: "#ffffff", text: "Here" }];
-  loadTestDocument(migrateRows({
+  openSoloDocument(migrateRows({
     rows: [{ id: "r1", imageRef: cover, moreImages: [{ imageRef: flat, annotation: { imageRef: original, marks } }] }],
     productionTags: [{ cat: "sound", name: "Theme", path: "mix/theme.wav" }, { cat: "prop", name: "Lamp" }],
     brollShots: [{ id: "s1", name: "Close-up", origin: "list", notes: "First angle\nReverse", props: [{ name: "Lamp" }] }],
