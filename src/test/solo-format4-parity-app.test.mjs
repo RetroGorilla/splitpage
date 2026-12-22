@@ -73,6 +73,15 @@ const SCRIPTED_SHOT = {
   brollShots: [{ ...SOURCE.brollShots[0], id: "bs1", name: "Wide", origin: "script" }]
 };
 
+const UNMERGED_MUG = {
+  productionTags: [{ ...SOURCE.productionTags[0], owner: "p1", notes: "Blue one",
+    unmergedEdits: [{ field: "notes", value: "Red one" }, { field: "owner", value: "p2" }] }, SOURCE.productionTags[1]]
+};
+
+function unmergedLeft(fields) {
+  assert.deepEqual((currentDocument().productionTags.find(tag => tag.name === "Mug").unmergedEdits ?? []).map(edit => edit.field), fields);
+}
+
 function titleOriginStays(solo, legacy) {
   assert.equal(legacy.titleOrigin, "user");
   assert.notEqual(solo.titleOrigin, "user");
@@ -292,6 +301,9 @@ const PATHS = {
   "a production item's owner": () => { openProductionPanel(); setTagOwner("prop mug", "p2"); },
   "a production item's notes": () => { openProductionPanel(); setTagNotes("prop mug", "Blue one"); },
   "a production item's path": () => { openProductionPanel(); setTagPath("prop mug", "https://example.test/mug"); },
+  "choosing a production item's unmerged notes": { source: UNMERGED_MUG, run: () => { openProductionPanel(); setTagNotes("prop mug", "Red one"); unmergedLeft(["owner"]); } },
+  "choosing a production item's unmerged owner": { source: UNMERGED_MUG, run: () => { openProductionPanel(); setTagOwner("prop mug", "p2"); unmergedLeft(["notes"]); } },
+  "deleting a person an unmerged edit names": { source: UNMERGED_MUG, run: () => { twice(armPersonDelete, "p2"); unmergedLeft(["notes"]); } },
   "renaming an in-use tag": () => { openProductionPanel(); saveTagRename("prop mug", "Cup"); },
   "renaming an unused tag": () => { openGearPanel(); saveTagRename("gear drone", "Kite"); },
   "removing a tag from the script": () => twice(armRemoveTag, "prop mug"),
