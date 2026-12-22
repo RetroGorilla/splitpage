@@ -356,7 +356,7 @@
       "tests": [
         "src/test/shared-native-record-guards-app.test.mjs"
       ],
-      "file": "src/bootstrap/wiring/native-shared-records.ts",
+      "file": "src/bootstrap/wiring/native-shared-media.ts",
       "find": "if (message && entry !== null) offerGalleryUndo(message, entry);",
       "replace": "if (message && entry !== null) notices.showAction(message, \"ok\", \"Undo\", () => {});"
     },
