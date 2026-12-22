@@ -636,8 +636,8 @@
         "src/test/shared-native-record-drafts-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "      el.value = el.defaultValue;\n    }\n    draw(); showTagOrphans(rootIds); return;",
-      "replace": "    }\n    draw(); showTagOrphans(rootIds); return;"
+      "find": "      el.value = el.defaultValue;\n    }\n    draw(true); showTagOrphans(rootIds); return;",
+      "replace": "    }\n    draw(true); showTagOrphans(rootIds); return;"
     },
     {
       "label": "the b-roll panel keeps drafts across a document or session lifetime",
