@@ -71,7 +71,8 @@ const AUTOSAVE = {
   "application/save/save-state.ts#SaveState.dueNow": {
     "application/save/session-effects.ts": 1,
     "bootstrap/wiring/production.ts": 1,
-    "features/comments/comments.ts": 1
+    "features/comments/comments.ts": 1,
+    "features/tags/sheet-inspector.ts": 1
   },
   "features/file-menu/ports.ts#AutosaveActionPorts.autosave.toggle": { "features/file-menu/actions.ts": 1 }
 };

@@ -16,6 +16,7 @@ interface EntityPorts {
   readonly setTagNotes: (key: string | null, value: string, resubmit?: boolean) => void;
   readonly queueAutoSave: () => void;
   readonly sessionShared: () => boolean;
+  readonly drawing: () => boolean;
 }
 export interface TagsPorts extends EntityPorts, Pick<ButtonActions, "runFromButton"> {
   readonly clickProductionOutline: (e: MouseEvent) => boolean;
@@ -135,6 +136,8 @@ export function mountTagEntityContainer(mount: { window: Window; id: string; por
   });
   listen(el, "focusout", function (e) {
     if (!e.target.classList || !e.target.classList.contains("tag-notes-input")) return;
+    // why: a redraw takes the box out and puts it back while its writer goes on typing, so nobody has left it
+    if (ports.drawing()) return;
     const box = e.target as unknown as HTMLTextAreaElement;
     // why: only a shared session can refuse the typing's own writes, so standalone the blur saves nothing new, as on main
     if (ports.sessionShared() && box.value !== box.defaultValue) ports.setTagNotes(box.getAttribute("data-key"), box.value, true);

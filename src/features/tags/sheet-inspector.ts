@@ -57,6 +57,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   let renaming: string | null = null;
   let armed: string | null = null;
   let shownBeat: string | null = null;
+  let drawing = false;
 
   function find(key: string): PresentedProductionEntry | null {
     return entries().find(item => item.key === key) ?? null;
@@ -198,7 +199,10 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
       root.innerHTML = '<div class="insp-body"><p class="insp-empty">This item is no longer in the list.</p></div>';
       return;
     }
-    root.innerHTML = bodyHtml(item);
+    const html = bodyHtml(item);
+    drawing = true;
+    root.innerHTML = html;
+    drawing = false;
     fillDrafts(item);
     if (!kept) return;
     const selector = kept.field ? '[data-field="' + cssAttr(kept.field) + '"]'
@@ -320,6 +324,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const field = box.getAttribute("data-field");
     if (field === "notes" && box.value !== item.notes) ports.writers.setNotes(key, box.value, true);
     else if (field === "path" && box.value !== (item.path ?? "")) ports.writers.setPath(key, box.value, true);
+    // why: a redraw takes the box out and puts it back while its writer goes on typing, so nobody has left it
+    if (field === "notes" && !drawing) ports.saves.dueNow();
   }
 
   function onChange(event: Event): void {

@@ -12,6 +12,7 @@ import {
   newRegistryTag,
   planQuickAdd,
   planRegistryHealing,
+  rebasedQuickAdd,
   refreshedProductionIndex,
   registryEntry,
   registryIndex,
@@ -745,6 +746,18 @@ test("INV-26: the quick-add plan deletes an orphaned entry whose line went and k
   assert.deepEqual(planQuickAdd(state, readers, ""), { remove: ["Old lens", "Gimbal"], register: [], added: 0, removed: 2 });
   assert.deepEqual(planQuickAdd(state, readers, "Tripod\nSlider\nOld lens\nGimbal"), { remove: [], register: [], added: 0, removed: 0 });
   assert.equal(JSON.stringify(state), before);
+});
+
+test("a typed gear list changes only the lines its writer changed since the box was filled", () => {
+  const filled = "Camera\nLens\nTripod";
+  const rebased = (typed: string, current: string[]): string[] => rebasedQuickAdd(typed, filled, current).split("\n");
+  assert.deepEqual(rebased(filled + "\nDrone", ["Camera", "Lens", "Tripod"]), ["Camera", "Lens", "Tripod", "Drone"]);
+  assert.deepEqual(rebased(filled + "\nDrone", ["Camera B", "Lens", "Tripod"]), ["Camera B", "Lens", "Tripod", "Drone"], "renamed elsewhere");
+  assert.deepEqual(rebased(filled + "\nDrone", ["Boom", "Camera", "Lens", "Tripod"]), ["Boom", "Camera", "Lens", "Tripod", "Drone"], "added elsewhere");
+  assert.deepEqual(rebased(filled + "\nDrone", ["Camera", "Tripod"]), ["Camera", "Tripod", "Drone"], "deleted elsewhere");
+  assert.deepEqual(rebased("Camera\r\nTripod", ["Boom", "Camera", "Lens", "Tripod"]), ["Boom", "Camera", "Tripod"], "the writer took a line out");
+  assert.deepEqual(rebased(" camera \nLENS\n\nTripod\ndrone\nDrone", ["Camera", "Lens", "Tripod", "Drone"]), ["Camera", "Lens", "Tripod", "Drone"], "listed twice or in another case");
+  assert.equal(rebasedQuickAdd("", filled, ["Camera", "Lens", "Tripod"]), "");
 });
 
 test("the quick-add plan adds each new line once, cleaned, with ids minted after the removals", () => {

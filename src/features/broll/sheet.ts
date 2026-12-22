@@ -106,6 +106,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   let adding = false;
   let addDraft = "";
   let addFocused = false;
+  let addBox: HTMLInputElement | null = null;
 
   const inspector: BrollShotInspector = createBrollShotInspector(ports, writers, {
     changed: () => ctx?.render(),
@@ -521,10 +522,12 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       });
     }
     placeNotes(root);
-    const addInput = root.querySelector<HTMLInputElement>(".broll-sheet-add-input");
-    if (addInput && addFocused) {
-      addInput.focus();
-      addInput.setSelectionRange(addInput.value.length, addInput.value.length);
+    const last = addBox;
+    addBox = root.querySelector<HTMLInputElement>(".broll-sheet-add-input");
+    if (addBox && addFocused) {
+      addBox.focus();
+      const end = addBox.value.length;
+      addBox.setSelectionRange(last?.selectionStart ?? end, last?.selectionEnd ?? end, last?.selectionDirection ?? undefined);
     }
   }
 

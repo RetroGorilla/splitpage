@@ -10,6 +10,7 @@ import type { ProductionSelection } from "../../application/editing/production-s
 import type { UndoControl } from "../../application/editing/undo-control.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { WholeFieldTextCommit } from "../../application/editing/ports.ts";
+import type { SaveState } from "../../application/save/save-state.ts";
 import type { DocumentEdits, SharedCommandGuard } from "../../application/session/document-edits.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
 import type { ShotHiding } from "../../application/shot-hiding.ts";
@@ -77,6 +78,7 @@ export interface TagSheetPorts {
   readonly text: Pick<TextServices<HTMLElement>, "productionReaders" | "scriptCellOf">;
   readonly columns: TableColumnLayouts;
   readonly writers: TagSheetWriters;
+  readonly saves: Pick<SaveState, "dueNow">;
   readonly beats: Pick<TagPanelPorts["beats"], "reveal">;
   readonly files: TagSheetFiles;
   readonly links: { readonly open: (url: string) => void };

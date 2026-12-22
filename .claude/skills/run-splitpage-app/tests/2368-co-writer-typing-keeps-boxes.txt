@@ -1,0 +1,95 @@
+# A co-writer types letter by letter in the same script while this writer types,
+# with real keys, in the boxes the notes and reply suites (2364, 2365) leave out:
+# the Visual box in Write, the "+ Person" box for several items, the Gear list,
+# and "What to film" on the B-roll tab. The cursor stays between the same letters.
+open
+viewport 1440 900
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);window.tag=(cat,name)=>'<span class="tag-anchor" data-tag-cat="'+cat+'" data-tag-name="'+name+'" contenteditable="false">'+name+'</span>';F.openFile(new File([JSON.stringify({schema:2,title:'Beside',paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:'Near the door',status:'todo'},{id:'r2',audioText:'Two',visualText:tag('prop','Mug')+' and '+tag('prop','Rope')+' and '+tag('gear','Lens'),status:'todo'}],people:[{id:'p1',name:'Ann'}],productionTags:[{id:'t_mug',cat:'prop',name:'Mug',status:'needed'},{id:'t_rope',cat:'prop',name:'Rope',status:'needed'},{id:'t_lens',cat:'gear',name:'Lens',status:'needed'},{id:'t_camera',cat:'gear',name:'Camera',owner:'p1',notes:'Serial 1234, insured',status:'have'}],comments:[]})],'beside.splitpage'));window.app=()=>S.read().app;window.field=()=>{var b=document.activeElement;return [b.value,b.selectionStart,b.selectionEnd].join('|')};window.peer=(row,field)=>S.nativePeer.type(row,0,'P',field).kind;true
+wait F.state().title==='Beside'
+eval S.enter()
+wait S.read().peer!==null
+
+# ===== the Visual box in Write ==================================================
+click #btn-write
+wait W.on()
+eval W.openVisual('r1')
+wait Q('.wr-flow-visual-text') && !Q('.wr-flow-visual-box').hidden
+eval window.cell=Q('.wr-flow-visual-text');cell.focus();getSelection().collapse(cell.firstChild,4);true
+press X
+eval peer('r1','visualText')
+wait cell.textContent.startsWith('PN')
+press Y
+eval peer('r1','visualText')
+wait cell.textContent.startsWith('PPN')
+press Z
+wait app().rows[0].visualText==='PPNearXYZ the door'
+expect S.read().peer.rows[0].visualText==='PPNearXYZ the door'
+expect document.activeElement===cell
+key Escape
+click #btn-split
+wait !W.on()
+
+# ===== the "+ Person" box for several items ======================================
+eval window.__desktopTest.runMenuCommand('panel-production');Q('#production-modes [data-group="cat"]').click();true
+eval ['prop mug','prop rope'].forEach(key=>Q('#production-list .tag-entity[data-key="'+key+'"] .tag-entity-row').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true})));Q('[data-action="bulk-person-new"]').click();true
+eval peer('r1')
+wait app().rows[0].audioText==='POne'
+wait document.activeElement===Q('#bulk-person-input')
+press Co
+eval peer('r1')
+wait app().rows[0].audioText==='PPOne'
+key ArrowLeft
+press l
+eval peer('r1')
+wait app().rows[0].audioText==='PPPOne'
+press e
+expect document.activeElement===Q('#bulk-person-input')&&field()==='Cleo|3|3'
+key Enter
+wait app().people.some(p=>p.name==='Cleo')
+expect (function(){var id=app().people.find(p=>p.name==='Cleo').id;return app().productionTags.filter(t=>t.owner===id).map(t=>t.name).sort().join()==='Mug,Rope'})()
+
+# ===== the Gear list: an item renamed and one added while the list is typed ======
+jsclick #btn-gear
+wait Q('#gear-quickadd-input').value==='Camera\nLens'
+eval (function(){var b=Q('#gear-quickadd-input');b.focus();b.setSelectionRange(b.value.length,b.value.length);return document.activeElement===b})()
+key Enter
+press Sla
+eval S.nativePeer.registry({kind:'set',collection:'tags',ids:['t_camera'],fields:{name:'Camera B'},attribution:{by:'Co-writer',at:'2026-12-21T10:00:00.000Z'}}).kind
+eval S.nativePeer.registry({kind:'create',collection:'tags',fields:{cat:'gear',name:'Boom'}}).kind
+wait app().productionTags.some(t=>t.name==='Boom')
+press te
+expect document.activeElement===Q('#gear-quickadd-input')&&document.activeElement.value==='Camera\nLens\nSlate'
+click #gear-quickadd-save
+wait app().productionTags.some(t=>t.name==='Slate')
+expect app().productionTags.filter(t=>t.cat==='gear').map(t=>t.name).sort().join()==='Boom,Camera B,Lens,Slate'
+expect (function(){var t=app().productionTags.find(t=>t.name==='Camera B');return [t.id,t.owner,t.notes,t.status].join('|')==='t_camera|p1|Serial 1234, insured|have'})()
+wait Q('#gear-quickadd-input').value==='Boom\nCamera B\nLens\nSlate'
+
+# ===== the Gear list: two items added before the writer types the next letter =====
+eval (function(){var b=Q('#gear-quickadd-input');b.focus();b.setSelectionRange(b.value.length,b.value.length);return document.activeElement===b})()
+eval ['Anvil','Zoom'].map(name=>S.nativePeer.registry({kind:'create',collection:'tags',fields:{cat:'gear',name:name}}).kind).join()
+wait Q('#gear-quickadd-input').value==='Anvil\nBoom\nCamera B\nLens\nSlate\nZoom'
+press s
+expect document.activeElement===Q('#gear-quickadd-input')&&document.activeElement.value==='Anvil\nBoom\nCamera B\nLens\nSlates\nZoom'
+click #gear-quickadd-save
+wait app().productionTags.some(t=>t.name==='Slates')
+expect app().productionTags.filter(t=>t.cat==='gear').map(t=>t.name).sort().join()==='Anvil,Boom,Camera B,Lens,Slates,Zoom'
+jsclick #gear-close
+
+# ===== "What to film" on the B-roll tab ==========================================
+click #btn-production
+click #workspace .sheet-tab[data-view-id="broll"]
+wait Q('#workspace .broll-sheet-add')
+click #workspace .broll-sheet-add
+wait document.activeElement.matches('#workspace .broll-sheet-add-input')
+press Fery
+key ArrowLeft
+eval window.oldBox=document.activeElement;peer('r1')
+wait !oldBox.isConnected
+press r
+eval window.oldBox=document.activeElement;peer('r1')
+wait !oldBox.isConnected
+expect document.activeElement.matches('#workspace .broll-sheet-add-input')&&field()==='Ferry|4|4'
+eval S.leave()
+quit

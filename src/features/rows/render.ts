@@ -756,8 +756,8 @@ function resetTransientUiState(keep: boolean): void {
     document.querySelectorAll("#rows .gutter-btn.danger.armed").forEach(disarmDeleteButton);
     ports.deletes().disarm("comment");
     ports.deletes().disarm("tag");
+    ports.tagPanel.setTagAddingPerson(null);
   }
-  ports.tagPanel.setTagAddingPerson(null);
 }
 
 function followArmedRow(rowsEl: Element, peer: ChangeSet | null): void {

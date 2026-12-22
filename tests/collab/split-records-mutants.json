@@ -595,13 +595,13 @@
       "replace": "  if (!p) { p.notices.show(message, \"ok\"); return; }"
     },
     {
-      "label": "the tag panels keep typed drafts across a redraw in standalone too",
+      "label": "the tag panels lose typed text at a redraw in standalone",
       "tests": [
         "src/test/panel-drafts-standalone-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "  const shared = sharedRegistryLife();\n  if (!shared) { typedLife = null; typed().clear(); draw(); return; }",
-      "replace": "  const shared = sharedRegistryLife() ?? (ports as TagPanelPorts);\n  if (!shared) { typedLife = null; typed().clear(); draw(); return; }"
+      "find": "  try { keepingTyped(sharedRegistryLife(), [",
+      "replace": "  try { if (!sharedRegistryLife()) draw(); else keepingTyped(sharedRegistryLife(), ["
     },
     {
       "label": "the b-roll panel keeps typed drafts across a redraw in standalone too",
@@ -618,8 +618,8 @@
         "src/test/shared-native-record-drafts-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "  const prefix = scene === null ? \"\" : '[data-scene-group=\"' + cssAttr(scene) + '\"] ';\n  const record = el.getAttribute(\"data-registry-id\"), cls = el.classList[0];\n  return { root, selector: prefix + typedBoxKey(el),",
-      "replace": "  const prefix = \"\";\n  const record = el.getAttribute(\"data-registry-id\"), cls = el.classList[0];\n  return { root, selector: prefix + typedBoxKey(el),"
+      "find": "  const prefix = scene === null ? \"\" : '[data-scene-group=\"' + cssAttr(scene) + '\"] ';",
+      "replace": "  const prefix = \"\";"
     },
     {
       "label": "the tag panels keep drafts across a document or session lifetime",
