@@ -93,7 +93,6 @@ interface NativeInputPorts {
 }
 
 const EDITABLE = "#rows .cell-editable, #writer-doc, .wr-flow-visual-text, #doc-title, #writer-title";
-const SCRIPT_AREA = "#rows, #writer, #doc-title, #writer-title";
 const UNDO_SURFACES = "#rows .cell-editable, #writer-doc, .wr-flow-visual-text";
 const ROW_MENU_BUTTON = '#rows [data-action="row-menu"]';
 const HISTORY = /^history(Undo|Redo)$/;
@@ -436,7 +435,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   const movePaint = new Map<Element, TrackedPaint>();
   const brollSteps = new Map<number, string>();
   const heldBroll = new Set<string>();
-  let inScript = true;
   let titleTrack: { readonly input: HTMLInputElement; readonly paint: ReturnType<NativeInputPorts["native"]["trackTitlePaint"]> } | null = null;
   function clearTitleTrack(): void {
     titleTrack?.paint.dispose();
@@ -459,7 +457,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const beat = brollSteps.get(entry);
       if (beat) heldBroll.add(beat);
     }
-    if (!waiting.length) keyHeldBroll();
   });
   let paintedTitle = documentReader.current()?.title;
   const stopPaint = session.subscribe(change => {
@@ -1006,7 +1003,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         const start = native.resolveTextSelection(buffered.range)?.anchor.offset;
         if (start !== undefined) visualCaret = start + buffered.text.length;
       }
-      keyWaitingBroll();
+      keyWaitingBroll(buffered.field === "visualText" ? buffered.beat : undefined);
       if (!buffered.deletion && lastWrite !== null && at - lastWrite >= GROUP_PAUSE_MS) native.endTypingGroup();
       result = commit(buffered, native, selection?.indices ?? [null, null], true, visualCaret ?? undefined);
     } catch (error) {
@@ -1424,17 +1421,22 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
 
   function writeWriterFlow(range: FlowRange, operation: (doc: FlowDoc, ports: FlowPorts, shown: DocumentView) => FlowOutcome,
     beforeWrite?: (doc: DocumentView) => void): FlowRange | undefined {
-    const shown = documentReader.current();
+    let shown = documentReader.current();
     if (!shown) { session.refuse(STALE); return; }
-    const beforeDoc = shown as unknown as FlowDoc;
     const attribution = editAttribution();
     const ports = { ...writerFlowPorts, operations: { id: randomIds.id("edit"), by: attribution.by } };
-    const outcome = operation(beforeDoc, ports, shown);
+    let outcome = operation(shown as unknown as FlowDoc, ports, shown);
+    if (outcome && "rows" in outcome && keyWaitingBroll()) {
+      publish();
+      shown = documentReader.current();
+      if (!shown) { session.refuse(STALE); return; }
+      outcome = operation(shown as unknown as FlowDoc, ports, shown);
+    }
     if (!outcome) return;
     if ("refused" in outcome) { refuseCommand(outcome.refused); return; }
     if ("move" in outcome) return { anchor: outcome.move, head: outcome.move };
     const start = writerSelection(range);
-    const plan = writerEditPlan(beforeDoc, outcome, range, ports, !sharedSession());
+    const plan = writerEditPlan(shown as unknown as FlowDoc, outcome, range, ports, !sharedSession());
     if (!start) { session.refuse(STALE); return; }
     if (!plan) { session.refuse(UNSUPPORTED); return; }
     const records = outcome.clipboard ? sharedPastedRecords(shown, outcome.clipboard) : undefined;
@@ -1625,6 +1627,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const visual = visualTextSurface.cellAt(cell) === cell;
     const caret = structureCaret(cell, true, visual, visual, writer);
     if (!caret) return;
+    if (keyWaitingBroll(visual ? caret.beat : undefined) && writer) publish();
     if (caret.surface === writerNarration && !caret.range && headingCandidates.has(caret.beat)) {
       if (!paintIsCurrent()) { refuseCommand(STALE); return; }
       const step = native.commands.finalizeHeading.withSelection(caret.before, caret.beat, caret.offset, true);
@@ -2276,6 +2279,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     const blank = [direction === -1 ? lower : upper, direction === -1 ? upper : lower]
       .find(row => isBlankBeat(doc, row, { cellOf: scriptCellOf }));
+    keyWaitingBroll();
     if (blank) {
       const next = blank === upper ? lower : upper, offset = blank === lower ? length : 0;
       const step = native.commands.removeRows.withSelection(caret.before, [blank.id]);
@@ -3124,10 +3128,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     if (event.type === "focusin") {
       if (titleInput) syncTitleTrack(titleInput);
-      const entered = !!target?.closest(SCRIPT_AREA);
-      // why: Production can only edit a line that has its shot, so a waiting line gets it on the way out of the script
-      if (inScript && !entered) queueMicrotask(keyHeldBroll);
-      inScript = entered;
       return;
     }
     if (event.type === "focusout") {
@@ -3516,7 +3516,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       || brollNameJoins(visual, () => true).size > 0);
     function finishBroll(): void {
       if (!closeBroll || !beat || stopped || draft?.cell === cell || admissionRefusal()) return;
-      // why: a new step clears the redo steps, so the shot waits for the next edit or for leaving the script
+      // why: a new step clears the redo steps, so the shot waits for an edit
       const waits = native.undoMarks.redoEntries().length > 0;
       if (keyBroll(beat, waits)) publish();
       if (waits) heldBroll.add(beat);
@@ -3544,11 +3544,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     });
   }
 
-  function keyBroll(beat: string, keepsRedo = false): boolean {
-    heldBroll.delete(beat);
+  function keyBroll(beat: string, keepsRedo = false, requested?: Parameters<typeof native.commands.closeBroll>[3]): boolean {
+    if (!requested) heldBroll.delete(beat);
     try {
       const before = native.latestUndoEntry();
-      const result = native.commands.closeBroll(beat, editAttribution(), keepsRedo);
+      const result = native.commands.closeBroll(beat, editAttribution(), keepsRedo, requested);
       const step = native.latestUndoEntry();
       if (step !== null && step !== before) brollSteps.set(step, beat);
       if (result.kind === "refused") refuseCommand(result.reason);
@@ -3559,17 +3559,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
   }
 
-  function keyWaitingBroll(): boolean {
-    const focused = document.activeElement;
-    const editing = focused && visualTextSurface.cellAt(focused)?.getAttribute("data-id");
+  function keyWaitingBroll(except?: string): boolean {
+    if (!heldBroll.size || !active || stopped || admissionRefusal()) return false;
     let keyed = false;
-    for (const beat of [...heldBroll]) if (beat !== editing) keyed = keyBroll(beat) || keyed;
+    for (const beat of heldBroll) if (beat !== except) keyed = keyBroll(beat) || keyed;
     return keyed;
-  }
-
-  function keyHeldBroll(): void {
-    if (!heldBroll.size || !active || stopped || draft || admissionRefusal()) return;
-    if (keyWaitingBroll()) publish();
   }
 
   function settleBlur(buffered: Draft): void {
@@ -3836,6 +3830,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
   return {
     finish,
+    keyWaitingBroll,
+    keyShotLine: (beat: string, requested: NonNullable<Parameters<typeof keyBroll>[2]>) => keyBroll(beat, false, requested),
     beforePeerTagPaint,
     completeBeatTag,
     tagVisual: (cell: Element): boolean => {

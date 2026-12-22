@@ -201,3 +201,91 @@ wait lamp().owner==='p_ann' && Q(OWNER).value==='p_ann' && on(OWNER)
 key ctrl KeyZ
 wait !lamp().owner && Q(OWNER).value==='' && on(OWNER)
 wait JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+
+eval S.leave();true
+
+# ===== Own: Find keeps Redo, and the side panel accepts the first click =====
+click #btn-split
+wait Q('#workspace').hidden
+eval window.doc=()=>F.state();load('Own focus and footage');true
+wait F.state().title==='Own focus and footage' && !!Q('#rows .cell-editable[data-id="r2"]')
+eval if(Q('#broll-panel').hidden)Q('#btn-broll').click();true
+wait !Q('#broll-panel').hidden
+click #rows .cell-editable[data-id="r1"][data-field="visualText"]
+press B-roll: drone
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+wait !!drone()
+key End
+press  one two three
+wait words().endsWith('/Two one two three')
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+wait words().endsWith('/Two') && !drone()
+key ctrl KeyF
+wait document.activeElement.id==='find-input'
+key Escape
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+wait words().endsWith('/Two one two three') && !!drone()
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+wait !drone() && words().startsWith('B-roll: drone/One')
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+wait !!Q('#broll-panel .broll-row[data-id]:not([data-id="bs1"]) .broll-check')
+click #broll-panel .broll-row[data-id]:not([data-id="bs1"]) .broll-check
+wait drone()?.status==='shot'
+
+# ===== Shared: Find keeps Redo, and the side panel accepts the first click =====
+click #btn-split
+wait Q('#workspace').hidden
+eval window.doc=()=>F.state();load('Shared focus and footage');true
+wait F.state().title==='Shared focus and footage' && !!Q('#rows .cell-editable[data-id="r2"]')
+eval S.enter()
+wait S.read().peer!==null
+eval window.doc=()=>S.read().app;true
+eval if(Q('#broll-panel').hidden)Q('#btn-broll').click();true
+wait !Q('#broll-panel').hidden
+click #rows .cell-editable[data-id="r1"][data-field="visualText"]
+press B-roll: drone
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+wait !!drone()
+key End
+press  one two three
+wait words().endsWith('/Two one two three')
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+wait words().endsWith('/Two') && !drone()
+key ctrl KeyF
+wait document.activeElement.id==='find-input'
+key Escape
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+key ctrl+shift KeyZ
+wait words().endsWith('/Two one two three') && !!drone()
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+key ctrl KeyZ
+wait !drone() && words().startsWith('B-roll: drone/One')
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+wait !!Q('#broll-panel .broll-row[data-id]:not([data-id="bs1"]) .broll-check')
+click #broll-panel .broll-row[data-id]:not([data-id="bs1"]) .broll-check
+wait drone()?.status==='shot'
+wait JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)

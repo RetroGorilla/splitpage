@@ -232,7 +232,8 @@ function deleteNativeBrollBreak(text: Y.Text, items: readonly NativeDeltaItem[],
   return base + start;
 }
 
-export function closeNativeBroll(script: NativeEditingScript, beat: string, stamp?: NativeEditStamp, keepsRedo = false): NativeRecordOutcome {
+export function closeNativeBroll(script: NativeEditingScript, beat: string, stamp?: NativeEditStamp, keepsRedo = false,
+  requested?: { readonly id: string; readonly ordinal: number; readonly name: string }): NativeRecordOutcome {
   const unavailable = nativeWriteAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
@@ -258,6 +259,8 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
     const solo = "strandCells" in script && script.standalone;
     if (!solo && !joins.size && !lines.some(({ marker }) => !marker.key || claims.get(marker.id)?.state === "unnamed")) return RECORD_UNCHANGED;
     const found = brollInCell(inlineBrollNames(view.runs, joins)), rows = script.reader.rows();
+    if (requested && (!nativeRecordId(requested.id) || !lines[requested.ordinal] || lines[requested.ordinal]?.marker.key
+      || found[requested.ordinal]?.name !== requested.name)) return refuseRecord("anchor");
     const { readers, plainTextOf } = nativeRegistryProduction(rows);
     const row = rows.find(row => row.id === beat), order = slots(root, true);
     if (!order) return refuseRecord("stored");
@@ -267,6 +270,7 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
       ? planBrollAnchorsInState(script.reader.document(), readers, { id: () => "", docId: () => "" }) : null;
     const writer = mintNativeId(script.doc, "");
     for (const [ordinal, { line, marker }] of lines.entries()) {
+      if (requested && ordinal !== requested.ordinal) continue;
       const shot = found[ordinal], source = view.text.slice(line.start, line.end);
       const join = joins.get(line.start);
       const breakRange = join && visualRange(script, beat, nativeStoredOffset(view, join.from),
@@ -313,7 +317,8 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
         if (!point) continue;
         markerSource = `${point.client.toString(36)}-${point.clock.toString(36)}`;
       }
-      const id = existing || (solo ? "bs" + mintNativeTagId(script.doc, ordinal).slice(2).replace("-", "")
+      if (requested && existing && existing !== requested.id) return refuseRecord("anchor");
+      const id = existing || requested?.id || (solo ? "bs" + mintNativeTagId(script.doc, ordinal).slice(2).replace("-", "")
         : `bs-visual-${markerSource}-${writer}-${ordinal.toString(36)}`);
       if (!existing && root.has(id)) return refuseRecord("taken");
       if (!existing) {

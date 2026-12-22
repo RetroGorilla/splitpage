@@ -22,7 +22,7 @@ function setup(doc: ValidatedDocument | null, shared: BrollRecordsPorts["shared"
   let next = 0;
   const ports: BrollRecordsPorts = {
     notices: fakeNotices().notices,
-    document: { numbering: () => deriveDocumentNumbering(doc ?? { rows: [] }), current: () => doc, read: (select) => select(doc) },
+    document: { numbering: () => deriveDocumentNumbering(doc ?? { rows: [] }), current: () => doc, read: (select) => select(doc), onReplaced: () => () => {} },
     edits: { ...edits.edits, text: { ...edits.edits.stamps, cells: (html: string) => cellOf(html) } },
     shared,
     cells: { edit: (cell, change) => { cellEdits.push(change); return cell; } },

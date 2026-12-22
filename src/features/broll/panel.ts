@@ -842,7 +842,9 @@ function entryById(id: string | null) {
 }
 
 function brollRecord(id: unknown) {
-  return (ports as PanelPortUse).document.read(function (doc) { return shotIn(doc, id); });
+  const p = ports as PanelPortUse;
+  return p.document.read(function (doc) { return shotIn(doc, id); })
+    ?? (typeof id === "string" && p.shared.native?.() ? entryById(id)?.rec : null);
 }
 
 function personById(id: unknown) {
@@ -871,7 +873,7 @@ function bulkUpdate(fields: ShotFields, describe: (n: number) => string, owner?:
   (ports as PanelPortUse).undo.breakCoalescing();
   const n = ids.filter(function (id) {
     const rec = brollRecord(id);
-    return rec && Object.keys(fields).some(function (k) { return (rec as NonNullable<ReturnType<typeof brollRecord>>)[k] !== fields[k]; });
+    return rec && Object.entries(fields).some(function ([key, value]) { return Reflect.get(rec, key) !== value; });
   }).length;
   const run = n ? setShots(ids, fields, owner, quiet) : { changed: false, held: false };
   if (run.held) return run;

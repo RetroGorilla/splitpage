@@ -147,7 +147,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
       const paintedRows = intent.kind === "remove-beats" ? documentReader.current()?.rows : null;
       const selected = intent.kind === "remove-beats"
         ? new Map(intent.ids.map(id => [id, paintedMembers(id)])) : null;
-      const pasteRevision = pasting ? native.revision() : null;
+      let pasteRevision = pasting ? native.revision() : null;
       const admission = owner.admit();
       if (admission?.kind === "failed") throw admission.error;
       if (admission) return admission.notified ? admission : owner.refuse(admission.reason);
@@ -158,6 +158,11 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
       const movedSelection = captured ? typing.settleMoveSelection(captured) : null;
       const pending = movedSelection ? movedSelection.kind === "refused" && movedSelection.reason : typing.beforePress();
       if (pending) return { kind: "rejected", reason: pending, notified: true };
+      if (pasteRevision !== null && native.revision() !== pasteRevision) return owner.refuse("native-selection-stale");
+      if (typing.keyWaitingBroll(pasting ? intent.id : undefined) && pasting) {
+        publish(false);
+        pasteRevision = native.revision();
+      }
       const before = native.document();
       const current = moving ? null : typing.currentCaret();
       let after: NativeUndoSelectionInput | null = (movedSelection?.kind === "ready" ? movedSelection.range : current?.range) ?? null;

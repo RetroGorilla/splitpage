@@ -1,12 +1,15 @@
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { menuItem } from "./_row-menu.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { closeWorkspace } from "../bootstrap/wiring/ports/workspace.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
-import { activeBackend } from "../bootstrap/wiring/shared-session.ts";
+import { activeBackend, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
+import { cellEditing } from "../bootstrap/wiring/editor-owners.ts";
+import { currentBrollRecords } from "../bootstrap/wiring/broll.ts";
 import { beatPos, caretAt } from "../core/flow/flow.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
 
@@ -26,10 +29,10 @@ const cellOf = (field, rowId = "r1") => {
 
 const KEYED = '<span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> drone';
 
-async function open(t, shared, visualText = "") {
+async function open(t, shared, visualText = "", otherVisual = "Wide") {
   writerControls().closeWriter();
   adoptReplacement(migrateRows({ schema: 2, title: "B-roll line", paragraphsDecided: true, rows: [
-    { id: "r1", audioText: "Pour the coffee", visualText }, { id: "r2", audioText: "Other", visualText: "Wide" }
+    { id: "r1", audioText: "Pour the coffee", visualText }, { id: "r2", audioText: "Other", visualText: otherVisual }
   ], brollShots: visualText === KEYED ? [{ id: "bs1", name: "drone", status: "shot", notes: "Dawn", origin: "script" }] : [] }));
   if (!shared) return;
   assert.deepEqual(await hook.enter(), { ok: true });
@@ -38,6 +41,15 @@ async function open(t, shared, visualText = "") {
 
 async function click(cell) {
   cell.focus();
+  await settled();
+}
+
+async function mouseClick(button) {
+  assert.ok(button);
+  button.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
+  await click(button);
+  button.dispatchEvent(new window.MouseEvent("mouseup", { bubbles: true }));
+  if (button.isConnected) button.click();
   await settled();
 }
 
@@ -107,6 +119,186 @@ async function pressUntil(step, done) {
 
 for (const shared of [false, true]) {
   const mode = shared ? "shared" : "own script";
+
+  for (const writer of [false, true]) {
+    for (const control of ["Find", "Search", "the view button"]) {
+      test(`${mode}, ${writer ? "Writer" : "Split"}: ${control} leaves the words and B-roll shot available to redo`, async t => {
+        await open(t, shared);
+        let narration = () => cellOf("audioText", "r2");
+        if (writer) {
+          writerControls().openWriter();
+          t.after(() => writerControls().closeWriter());
+          const flow = writerControls().writerFlowControl();
+          flow.openVisual("r1");
+          type(document.querySelector(".wr-flow-visual-text"), 0, "B-roll: drone");
+          await press("Escape", { ctrlKey: false });
+          flow.place(caretAt(beatPos("r2", 5)), true);
+          narration = () => document.querySelector("#writer-doc");
+          typeOn(" words");
+        } else {
+          type(cellOf("visualText"), 0, "B-roll: drone");
+          await click(narration());
+          type(narration(), 5, " words");
+        }
+        const written = [script(), shots()];
+        assert.equal(written[0][1][1], "Other words");
+        assert.equal(written[1].length, 1);
+        const count = await pressUntil(undo, () => shots().length === 0);
+        assert.equal(script()[1][1], "Other");
+        if (control === "Find") {
+          await press("f");
+          assert.equal(document.activeElement.id, "find-input");
+          await press("Escape", { ctrlKey: false });
+        } else if (control === "Search") {
+          await mouseClick(document.getElementById("btn-command"));
+          await press("Escape", { ctrlKey: false });
+        } else {
+          if (!writer) await mouseClick(document.getElementById("btn-production"));
+          await mouseClick(document.getElementById("btn-split"));
+          narration = () => cellOf("audioText", "r2");
+        }
+        await click(narration());
+        for (let step = 0; step < count; step++) await redo();
+        assert.deepEqual([script(), shots()], written);
+      });
+    }
+
+    test(`${mode}, ${writer ? "Writer" : "Split"}: joining a beat with a waiting B-roll line carries its shot into the join`, async t => {
+      await open(t, shared, "Wide", "");
+      type(cellOf("visualText", "r2"), 0, "B-roll: drone");
+      await click(cellOf("audioText"));
+      await undo();
+      assert.deepEqual(shots(), []);
+      if (writer) {
+        writerControls().openWriter();
+        t.after(() => writerControls().closeWriter());
+        writerControls().writerFlowControl().place(caretAt(beatPos("r2", 0)), true);
+      } else {
+        const cell = cellOf("audioText", "r2");
+        await click(cell);
+        document.getSelection().collapse(cell.firstChild, 0);
+      }
+      await press("Backspace", { ctrlKey: false, altKey: writer });
+      assert.equal(script().length, 1);
+      assert.deepEqual(shots().map(([, name]) => name), ["drone"]);
+      await tickAndNote(t, "After the join");
+      assert.deepEqual(currentDocument().brollShots.map(({ status, notes }) => [status, notes]), [["shot", "After the join"]]);
+    });
+  }
+
+  for (const edit of ["Ctrl+Enter", "delete", "move"]) {
+    test(`${mode}: one Undo takes back ${edit} after a shot is undone`, async t => {
+      await open(t, shared);
+      type(cellOf("visualText"), 0, "B-roll: drone");
+      await click(cellOf("audioText", "r2"));
+      await undo();
+      assert.deepEqual(shots(), []);
+      const before = script();
+      if (edit === "Ctrl+Enter") await press("Enter");
+      else if (edit === "delete") {
+        await mouseClick(menuItem("r1", "delete-row"));
+        await mouseClick(menuItem("r1", "delete-row"));
+        await click(cellOf("audioText", "r2"));
+      }
+      else cellEditing().moveRow("r2", "r1", false);
+      await settled();
+      assert.notDeepEqual(script(), before);
+      await undo();
+      assert.deepEqual(script(), before);
+      assert.deepEqual(shots().map(([, name]) => name), ["drone"]);
+      if (edit === "delete") {
+        await tickAndNote(t, "Restored");
+        assert.deepEqual(currentDocument().brollShots.map(({ status, notes }) => [status, notes]), [["shot", "Restored"]]);
+      }
+    });
+  }
+
+  test(`${mode}: the first mouse click in the B-roll side panel marks a waiting line filmed`, async t => {
+    await open(t, shared);
+    await mouseClick(document.getElementById("btn-broll"));
+    t.after(() => { if (!document.getElementById("broll-panel").hidden) document.getElementById("btn-broll").click(); });
+    type(cellOf("visualText"), 0, "B-roll: drone");
+    await click(cellOf("audioText", "r2"));
+    await undo();
+    assert.deepEqual(shots(), []);
+    await mouseClick(document.querySelector('#broll-panel [data-action="broll-status-toggle"]'));
+    assert.deepEqual(currentDocument().brollShots.map(({ name, status }) => [name, status]), [["drone", "shot"]]);
+  });
+
+  test(`${mode}: a note attaches to the same row when Undo takes back its shot in Production`, async t => {
+    await open(t, shared);
+    t.after(closeWorkspace);
+    type(cellOf("visualText"), 0, "B-roll: drone");
+    await click(cellOf("audioText", "r2"));
+    await mouseClick(document.getElementById("btn-production"));
+    await mouseClick(document.querySelector('#workspace .sheet-tab[data-view-id="broll"]'));
+    await undo();
+    assert.deepEqual(shots(), []);
+    const note = () => document.querySelector("#workspace .broll-sheet-notes-input");
+    const id = note().dataset.id;
+    for (const value of ["D", "Dawn"]) {
+      const box = note();
+      await click(box);
+      box.value = value;
+      box.dispatchEvent(new window.Event("input", { bubbles: true }));
+      box.dispatchEvent(new window.Event("change", { bubbles: true }));
+      await settled();
+      assert.equal(note().dataset.id, id);
+      assert.deepEqual(currentDocument().brollShots.map(shot => [shot.id, shot.notes]), [[id, value]]);
+    }
+  });
+
+  for (const change of ["rename", "prop", "fields"]) {
+    test(`${mode}: ${change} can be the first change to a shot whose key was undone`, async t => {
+      await open(t, shared);
+      type(cellOf("visualText"), 0, "B-roll: drone");
+      await click(cellOf("audioText", "r2"));
+      await undo();
+      const records = currentBrollRecords(), entry = records.brollEntries()[0];
+      assert.deepEqual(shots(), []);
+      if (change === "rename") assert.equal(records.renameBrollInScript(entry, "pier").changed, true);
+      else if (change === "prop") assert.equal(records.addBrollProp(entry.id, "Lamp").changed, true);
+      else assert.equal(nativeEditorRecords().registry.setShots([entry.id], { reshoot: true, location: "Docks" }, { name: "Jo" }).changed, true);
+      await settled();
+      const [shot] = currentDocument().brollShots;
+      assert.equal(shot.id, entry.id);
+      if (change === "rename") assert.deepEqual([shot.name, script()[0][0]], ["pier", "B-roll: pier"]);
+      else if (change === "prop") assert.deepEqual(shot.props.map(prop => prop.name), ["Lamp"]);
+      else assert.deepEqual([shot.reshoot, shot.location, currentDocument().people.find(person => person.id === shot.owner)?.name], [true, "Docks", "Jo"]);
+    });
+  }
+
+  test(`${mode}: the next edit restores the waiting line alongside a shot that was already keyed`, async t => {
+    await open(t, shared, "", "");
+    type(cellOf("visualText"), 0, "B-roll: drone");
+    await click(cellOf("audioText", "r2"));
+    type(cellOf("visualText", "r2"), 0, "B-roll: pier");
+    await click(cellOf("audioText"));
+    await undo();
+    await undo();
+    assert.deepEqual(shots().map(([, name]) => name), ["drone"]);
+    await redo();
+    await redo();
+    assert.deepEqual(shots().map(([, name]) => name), ["drone", "pier"]);
+    await undo();
+    type(cellOf("audioText"), 0, "More ");
+    await settled();
+    assert.deepEqual(shots().map(([, name]) => name), ["drone", "pier"]);
+  });
+
+  test(`${mode}: replacing the script with the same beat IDs discards its waiting lines`, async t => {
+    await open(t, shared);
+    type(cellOf("visualText"), 0, "B-roll: drone");
+    await click(cellOf("audioText", "r2"));
+    await undo();
+    const id = currentBrollRecords().brollEntries()[0].id;
+    if (shared) assert.deepEqual(hook.leave(), { ok: true });
+    await open(t, shared);
+    type(cellOf("audioText", "r2"), 5, "!");
+    await settled();
+    assert.equal(currentBrollRecords().pendingShot(id), undefined);
+    assert.deepEqual(shots(), []);
+  });
 
   test(`${mode}: redo after undoing past a B-roll line brings back what was written after it`, async t => {
     await open(t, shared);
@@ -395,3 +587,48 @@ for (const shared of [false, true]) {
     assert.deepEqual([script(), shots()], [written, named]);
   });
 }
+
+for (const peerEdit of ["edit", "delete", "key"]) {
+  test(`shared: a co-writer can ${peerEdit} a waiting line before the next local edit`, async t => {
+    await open(t, true);
+    type(cellOf("visualText"), 0, "B-roll: drone");
+    await click(cellOf("audioText", "r2"));
+    await undo();
+    assert.deepEqual(shots(), []);
+    const peer = hook.nativePeer;
+    const change = peerEdit === "edit" ? peer.type("r1", 13, "s", "visualText")
+      : peerEdit === "delete" ? peer.removeBeat("r1") : peer.closeBroll("r1");
+    assert.equal(change.kind, "written");
+    await settled();
+    const keyed = shots();
+    type(cellOf("audioText", "r2"), 5, "!");
+    await settled();
+    assert.deepEqual(shots().map(([, name]) => name), peerEdit === "edit" ? ["drones"] : peerEdit === "key" ? ["drone"] : []);
+    if (peerEdit === "key") assert.deepEqual(shots(), keyed);
+    const { app, peer: copy } = hook.read();
+    assert.deepEqual(app, copy);
+  });
+}
+
+test("shared: one narration edit gives two waiting beats their shots", async t => {
+  await open(t, true, "", "");
+  for (const [beat, name] of [["r1", "drone"], ["r2", "pier"]]) {
+    assert.equal(hook.nativePeer.type(beat, 0, "B-roll: " + name, "visualText").kind, "written");
+  }
+  await settled();
+  await click(cellOf("visualText"));
+  await click(cellOf("visualText", "r2"));
+  await click(cellOf("audioText"));
+  assert.deepEqual(shots().map(([, name]) => name), ["drone", "pier"]);
+  await undo();
+  await undo();
+  assert.deepEqual(shots(), []);
+  type(cellOf("audioText"), 0, "A ");
+  await settled();
+  assert.deepEqual(shots().map(([, name]) => name).sort(), ["drone", "pier"]);
+  await undo();
+  assert.equal(script()[0][1], "Pour the coffee");
+  assert.equal(shots().length, 2);
+  const { app, peer } = hook.read();
+  assert.deepEqual(app, peer);
+});
