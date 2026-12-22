@@ -730,9 +730,6 @@ function alreadyStored({ box, record, text }: TypedDraft): boolean {
 function renameFollows(): void {
   const id = renameTarget?.id, now = id ? entryById(id) : null;
   if (!id || !now || typed().draft("broll-rename-input", id) !== null) return;
-  for (const box of document.querySelectorAll<PanelInput>('.broll-rename-input[data-id="' + cssAttr(id) + '"]')) {
-    if (typedSinceDrawn(box) && cappedText(box.value, BROLL_NAME_MAX) !== now.name) return;
-  }
   renameTarget = now;
   renameDrafts.set(id, now);
 }

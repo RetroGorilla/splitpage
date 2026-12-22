@@ -1454,6 +1454,64 @@ for (const c of RENAMES) {
   }
 }
 
+for (const c of RENAMES.slice(2, 4)) test(`${c.name} half typed when a co-writer renames the shot is not written over their name`, async t => {
+  const { show } = await open(t, SHARED);
+  c.show();
+  put(need(c.box));
+  type("Zed");
+  c.peer("Pierhead");
+  await nextTurn();
+  await redrawn();
+  pressEnter(c.box);
+  await nextTurn();
+  assert.equal(show.mock.calls.filter(call => call.arguments[1] === "warn").length, 1);
+  assert.equal(need(c.box).value, c.start + "Zed");
+  assert.equal(c.read(currentDocument()), "Pierhead");
+  assert.equal(c.read(hook.read().peer), "Pierhead");
+  assert.equal(unsavedChanges(), true);
+});
+
+for (const engine of SOLO) for (const [how, finish] of [["Enter", c => { pressEnter(c.box); }], ["Save", ctrlS]]) test(`the B-roll list name typed on in ${engine.name} after an Undo is stored by ${how}`, async t => {
+  const c = box("the B-roll list name of a shot in the script");
+  await open(t, engine);
+  c.show();
+  put(need(c.box));
+  type(" two");
+  pressEnter(c.box);
+  await nextTurn();
+  assert.equal(c.read(currentDocument()), "Dock two");
+  c.show();
+  put(need(c.box));
+  type("Zed");
+  notifiedUndo.undo();
+  await nextTurn();
+  await redrawn();
+  assert.equal(c.read(currentDocument()), "Dock");
+  assert.equal(need(c.box).value, "Dock twoZed");
+  need(c.box).focus();
+  finish(c);
+  await nextTurn();
+  assert.equal(c.read(currentDocument()), "Dock twoZed");
+});
+
+test("lines taken out of a shared script's Gear list after a Save are removed, a co-writer's item too", async t => {
+  const opened = await open(t, SHARED);
+  openGearPanel();
+  put(need("#gear-quickadd-input"));
+  type("\nTripod");
+  peerGear("Tripod");
+  await nextTurn();
+  await redrawn();
+  type(" small");
+  await saveNow(opened);
+  await redrawn();
+  assert.equal(need("#gear-quickadd-input").value, "Lens\nTripod\nTripod small");
+  assert.equal(document.activeElement, need("#gear-quickadd-input"));
+  eraseTo("Lens");
+  await saveNow(opened);
+  assert.deepEqual(gearNamesNow(), ["Lens"]);
+});
+
 for (const c of RENAMES.slice(0, 2)) test(`${c.name} stays open when its writer types the name a co-writer has just given the item`, async t => {
   await open(t, SHARED);
   c.show();
