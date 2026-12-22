@@ -3,7 +3,7 @@
   "private": true,
   "license": "MIT",
   "version": "0.0.0",
-  "description": "Build, lint and test tooling for Splitpage. Yjs supplies the collaboration runtime; esbuild builds the bundle, eslint checks every source tree in it (see eslint.config.mjs), TypeScript type-checks the new source folders and parses source for the dependency and comment gates, and jsdom lends the unit tests a DOM (see build.mjs and src/test/_dom.mjs).",
+  "description": "Build, lint and test tooling for Splitpage. Yjs supplies the collaboration runtime; esbuild builds the bundle, eslint checks every source tree in it (see eslint.config.mjs), TypeScript type-checks the new source folders and parses source for the dependency, comment and size gates, and jsdom lends the unit tests a DOM (see build.mjs and src/test/_dom.mjs).",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
@@ -15,9 +15,10 @@
     "lint": "eslint . --max-warnings 0",
     "check:deps": "node tools/dep-report.mjs",
     "check:comments": "node tools/comment-gate.mjs",
+    "check:size": "node tools/size-gate.mjs",
     "typecheck": "node tools/typecheck.mjs",
     "mutants": "node tools/mutants.mjs",
-    "verify": "npm run lint && npm run typecheck && npm run check:deps && npm run check:comments && node build.mjs && node tools/build-preload.mjs && git diff --exit-code -- sw.js && node tools/check-preload.mjs && npm run test:all"
+    "verify": "npm run lint && npm run typecheck && npm run check:deps && npm run check:comments && npm run check:size && node build.mjs && node tools/build-preload.mjs && git diff --exit-code -- sw.js && node tools/check-preload.mjs && npm run test:all"
   },
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"

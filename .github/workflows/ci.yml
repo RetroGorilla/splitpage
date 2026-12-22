@@ -85,6 +85,8 @@ jobs:
       SPLITPAGE_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-node@v7
         with:
@@ -113,6 +115,9 @@ jobs:
 
       - name: No new comments
         run: npm run check:comments
+
+      - name: No growing files or functions
+        run: npm run check:size -- --base HEAD~1
 
       - name: Build index.html and stamp sw.js
         if: needs.changes.outputs.app == 'true'

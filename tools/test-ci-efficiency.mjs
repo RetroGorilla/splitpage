@@ -16,11 +16,14 @@ assert.equal(ci.jobs.changes.outputs.code, "${{ steps.classify.outputs.code }}")
 assert.equal(ci.jobs.tests.if, "needs.changes.outputs.root_due == 'true'");
 for (const name of appSteps) assert.equal(steps.find((s) => s.name === name)?.if, "needs.changes.outputs.app == 'true'", name);
 assert.equal(steps.find((s) => s.name === "Upload the built app")?.if, "needs.changes.outputs.app == 'true' && github.event_name == 'push'");
-for (const name of ["Lint", "Types", "Layers and dependencies", "No new comments"]) {
+for (const name of ["Lint", "Types", "Layers and dependencies", "No new comments", "No growing files or functions"]) {
   const step = steps.find((s) => s.name === name);
   assert.ok(step, name);
   assert.equal(step.if, undefined, name);
+  assert.equal(step["continue-on-error"], undefined, name);
 }
+assert.equal(steps.find((s) => s.name === "No growing files or functions").run, "npm run check:size -- --base HEAD~1");
+assert.equal(steps.find((s) => s.uses?.startsWith("actions/checkout@")).with["fetch-depth"], 2);
 assert.equal(steps.some((s) => s.run?.includes("npm run test:all")), false);
 const cache = steps.find((s) => s.name === "Select persistent Chromium cache");
 assert.equal(ci.jobs.checks.env.PLAYWRIGHT_BROWSERS_PATH, undefined);
