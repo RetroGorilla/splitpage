@@ -9,9 +9,9 @@ import { fakeDocument, fakeScreen, fakeSidekickPanels } from "../fakes.ts";
 import { viewHarness } from "../view-harness.ts";
 import { SIDEKICK_ENTRIES, SIDEKICK_SHOTS, sidekickDocument } from "./fixtures.ts";
 
-function setup() {
+function setup(source = sidekickDocument()) {
   const h = viewHarness();
-  const doc = fakeDocument(sidekickDocument());
+  const doc = fakeDocument(source);
   const sidePanels = fakeSidekickPanels(h.document);
   let lastRow: string | null = "a";
   const calls: string[] = [];
@@ -35,6 +35,18 @@ function setup() {
   const body = (): HTMLElement => h.el("beat-panel-body");
   return { h, doc, mounted, calls, sidePanels, body, before, focus: (row: string | null): void => { lastRow = row; } };
 }
+
+test("the Beat panel separates lines in its script and comment summaries", t => {
+  const source = sidekickDocument();
+  const rows = source.rows.map(row => row.id === "a" ? { ...row, audioText: "<div>First line<br>Second line</div><div>Third line</div>" } : row);
+  const comments = source.comments.map(comment => comment.id === "c1" ? { ...comment, body: "<p>Line one</p><p>Line two</p>" } : comment);
+  const s = setup({ ...source, rows, comments });
+  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
+  s.mounted.openBeat();
+  assert.match(s.body().textContent ?? "", /First line Second line Third line/);
+  s.h.fire(s.body().querySelector('.sk-row[data-item="c1"]') as Element, "click");
+  assert.match(s.body().textContent ?? "", /Line one Line two/);
+});
 
 test("opening the sidekick shows the focused beat with its sections and labels both tab headers", (t) => {
   const s = setup();

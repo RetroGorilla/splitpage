@@ -2,7 +2,7 @@ import type { LengthHolder } from "../../core/document/timing.ts";
 import { hasSetLength, parseBeatLength } from "../../core/document/timing.ts";
 import { estimatedSeconds, formatDuration, rowSeconds } from "../../core/production/timing.ts";
 import { cssAttr } from "../common/dom.ts";
-import { openBoxGroup } from "../common/open-boxes.ts";
+import { appShortcutFromTextBox, openBoxGroup } from "../common/open-boxes.ts";
 import { beatAt, beatLengthCommand } from "../../application/commands/beat-length.ts";
 
 import type { ReadTimePorts } from "./ports.ts";
@@ -153,7 +153,7 @@ function onEditorKeydown(e: KeyboardEvent) {
     e.stopPropagation();
     closeReadTimeEditor(false, false);
   } else {
-    if (!((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s")) e.stopPropagation();
+    if (!appShortcutFromTextBox(e)) e.stopPropagation();
     if (editing) editing.input.removeAttribute("aria-invalid");
   }
 }

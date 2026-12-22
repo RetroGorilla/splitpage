@@ -35,6 +35,16 @@ const copy = (value) => JSON.parse(JSON.stringify(value));
 const look = () => copy({ rows: held().rows.map((r) => [r.visualText, r.audioText]), tags: held().productionTags, shots: held().brollShots });
 const ports = { run: runDocumentEdit, renames: (tag, name) => renameRewrites(portText, tag, name), stamps: sessionStamps };
 
+test("B-roll locations follow a location rename and merge in one undo step each", async () => {
+  await open([[span("location", "Harbour", "Harbour")]], [
+    { id: "t_harbour", cat: "location", name: "Harbour" }, { id: "t_pier", cat: "location", name: "Pier" }
+  ], [{ id: "bs1", name: "Wide", origin: "list", location: "HARBOUR" }, { id: "bs2", name: "Close", origin: "list", location: "Beach" }]);
+  const renamed = await renamedOnce("location", "Harbour", "Old harbour");
+  assert.deepEqual(renamed.done.shots.map(shot => shot.location), ["Old harbour", "Beach"]);
+  const merged = await renamedOnce("location", "Old harbour", "pier");
+  assert.deepEqual(merged.done.shots.map(shot => shot.location), ["Pier", "Beach"]);
+});
+
 function span(cat, name, inner) {
   return '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + inner + "</span>";
 }

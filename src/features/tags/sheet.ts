@@ -97,7 +97,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
 
   function tableView(id: string, label: string, opts: {
     readonly pool: () => readonly PresentedProductionEntry[];
-    readonly groups: (items: readonly PresentedProductionEntry[]) => TagSheetGroup[];
+    readonly groups: (items: readonly PresentedProductionEntry[], ctx: TagSheetRenderContext) => TagSheetGroup[];
     readonly count: () => number;
     readonly empty: string;
     readonly noun: string;
@@ -123,9 +123,10 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
           else draft = null;
         }
         const items = visible(ctx, opts.pool());
+        const groups = opts.groups(items, ctx);
         shown = new Set(items.map(item => item.key));
         const root = freshRoot(host, "tag-sheet-" + id);
-        root.innerHTML = (items.length ? sheet.html(opts.groups(items), ctx) : '<div class="sec-empty">' + escapeHtml(emptyText(ctx, opts.noun, opts.empty)) + '</div>') +
+        root.innerHTML = (groups.length ? sheet.html(groups, ctx) : '<div class="sec-empty">' + escapeHtml(emptyText(ctx, opts.noun, opts.empty)) + '</div>') +
           (opts.addHtml ? '<div class="inline-add">' + opts.addHtml(draft !== null) + '</div>' : "");
         if (draft) {
           const form = root.querySelector<HTMLFormElement>("[data-add-form]");
@@ -176,12 +177,13 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     });
   }
 
-  function byPerson(items: readonly PresentedProductionEntry[]): TagSheetGroup[] {
+  function byPerson(items: readonly PresentedProductionEntry[], ctx: TagSheetRenderContext): TagSheetGroup[] {
     const people = ports.document.current()?.people ?? [];
     const known = new Set(people.map(person => person.id));
     const groups: TagSheetGroup[] = people.flatMap(person => {
       const group = items.filter(item => item.owner === person.id);
-      return group.length ? [{ label: person.name + " (" + group.length + " · " + toPrepCount(group) + " to prep)", items: group }] : [];
+      if (group.length) return [{ label: person.name + " (" + group.length + " · " + toPrepCount(group) + " to prep)", items: group }];
+      return ctx.scope || ctx.query.trim() ? [] : [{ label: person.name + " (0)", items: group }];
     });
     const loose = items.filter(item => !item.owner || !known.has(item.owner));
     if (loose.length) groups.push({ label: "Unassigned (" + loose.length + " · " + toPrepCount(loose) + " to prep)", items: loose });
@@ -287,7 +289,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
   const prep: TagSheetView = {
     id: "prep",
     label: "Prep",
-    count: () => onSetItems().filter(item => item.status === "needed" || item.status === "sourcing").length,
+    count: () => onSetItems().filter(item => item.mentions.length && (item.status === "needed" || item.status === "sourcing")).length,
     render(host, ctx) {
       lastCtx = ctx;
       const root = freshRoot(host, "tag-sheet-prep");

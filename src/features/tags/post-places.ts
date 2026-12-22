@@ -66,7 +66,10 @@ export function createPostPlaces(ports: Pick<TagSheetPorts, "document" | "produc
       setPath: (id: string, text: string, resubmit?: boolean) => { writers.setPath(keyOf(id), text, resubmit); },
       draft: (field: "notes" | "path", id: string) => writers.draft(field, keyOf(id)),
       rename: (id: string, name: string, merge?: boolean) => writers.rename(keyOf(id), name, merge),
-      removeLabel: (id: string) => { writers.removeLabel(keyOf(id)); },
+      removeLabel: (id: string) => {
+        const cueRow = entries().find(item => item.key === id)?.mentions.some(mention => mention.cue);
+        writers.removeLabel(keyOf(id), cueRow ? true : undefined);
+      },
       deleteFromList: (id: string) => { writers.deleteFromList(keyOf(id)); },
       tagAll: (id: string) => { writers.tagAll(keyOf(id)); },
       untagged: (id: string) => writers.untagged(keyOf(id))

@@ -2,10 +2,10 @@ import "../../../src/test/_dom.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../../../src/core/migrate.ts";
-import { setVideoThumbnail, videoLinkKey } from "../../../src/core/document/gallery.ts";
+import { removeGallerySlot, rowSlots, setVideoThumbnail, videoLinkKey } from "../../../src/core/document/gallery.ts";
 import type { ImageRef } from "../../../src/core/document/ports.ts";
 import type { GalleryOverlayPorts } from "../../../src/features/gallery/ports.ts";
-import { startGalleryOverlay as mountOverlay, announceGalleryEdit, closeGalleryOverlay, openGalleryOverlay } from "../../../src/features/gallery/overlay.ts";
+import { startGalleryOverlay as mountOverlay, announceGalleryEdit, closeGalleryOverlay, openGalleryOverlay, refreshGalleryOverlay } from "../../../src/features/gallery/overlay.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeActions, fakeDocument, fakeNotices, fakeOwnership, fakePreferenceChanges } from "../fakes.ts";
 
@@ -332,6 +332,29 @@ function mixedSetup() {
 function videoOrder(row: Record<string, unknown>): string[] {
   return ((row.moreImages ?? []) as { links?: { href?: string }[] }[]).flatMap((item) => (item.links ?? []).map((link) => link.href?.slice(-1) ?? ""));
 }
+
+test("an open gallery keeps the selected and dragged pictures when an earlier picture is removed", () => {
+  const selected = mixedSetup();
+  openGalleryOverlay("r1", 5);
+  removeGallerySlot(selected.row, 1);
+  refreshGalleryOverlay();
+  press("remove");
+  const remaining = rowSlots(selected.row).flatMap(slot => slot.ref ? [slot.ref.sha256] : []);
+  closeGalleryOverlay();
+  selected.owner.dispose();
+
+  const dragged = mixedSetup();
+  openGalleryOverlay("r1");
+  document.querySelector('#gallery-modal [data-slot="5"]')?.dispatchEvent(new window.Event("dragstart", { bubbles: true }));
+  removeGallerySlot(dragged.row, 1);
+  document.querySelector('#gallery-modal [data-slot="3"]')?.dispatchEvent(new window.Event("drop", { bubbles: true, cancelable: true }));
+  const order = rowSlots(dragged.row).flatMap(slot => slot.ref ? [slot.ref.sha256] : []);
+  closeGalleryOverlay();
+  dragged.owner.dispose();
+
+  assert.deepEqual(remaining, [STILLS[0]?.sha256, STILLS[2]?.sha256, STILLS[4]?.sha256]);
+  assert.deepEqual(order, [STILLS[0]?.sha256, STILLS[3]?.sha256, STILLS[2]?.sha256, STILLS[4]?.sha256]);
+});
 
 function keydown(key: string, shiftKey = false): void {
   (document.activeElement ?? document.getElementById("gallery-modal"))?.dispatchEvent(new window.KeyboardEvent("keydown", { key, shiftKey, bubbles: true }));

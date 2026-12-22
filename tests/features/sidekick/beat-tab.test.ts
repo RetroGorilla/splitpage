@@ -73,6 +73,15 @@ test("the inspector shows one item with its place in the section and steps withi
   assert.equal(steppedPlace(first, -1).index, 0);
 });
 
+test("the inspector names the workspace it opens for a tag", () => {
+  const sections = view("a").sections;
+  const post = sections.find(section => section.id === "post");
+  const onset = sections.find(section => section.id === "onset");
+  assert.ok(post && onset);
+  assert.match(inspectorHtml({ section: post, index: 0 }), /data-inspector="open">Show in Post</);
+  assert.match(inspectorHtml({ section: onset, index: 0 }), /data-inspector="open">Show in Production</);
+});
+
 test("a beat lists its own VFX tags by the words in the script, one line for each, and never a stored key", () => {
   const price = SIDEKICK_ENTRIES.find(entry => entry.key === "vfx:price");
   assert.ok(price);

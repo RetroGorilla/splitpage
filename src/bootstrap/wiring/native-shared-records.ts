@@ -262,7 +262,7 @@ export function createNativeEditorRecords(
     tagOccurrence: ({ rowId, field, words, cellText, from, to }, { cat, name }) => tagCaptured(() => field === "visualText" || field === "audioText"
       ? native.captureTagOccurrence({ row: rowId, cell: field === "visualText" ? "visual" : "narration", words, text: cellText, from, to })
       : null, cat, name),
-    untagMentions: (tags, removed) => changeRegistry({ kind: "untag", tags: tags.map(({ cat, name }) => ({ cat, name })), ids: removed, attribution: editAttribution() }),
+    untagMentions: (tags, removed, cuesOnly) => changeRegistry({ kind: "untag", tags: tags.map(({ cat, name }) => ({ cat, name })), ids: removed, ...(cuesOnly && { cuesOnly }), attribution: editAttribution() }),
     gear: raw => {
       const names = new Map<string, string>();
       for (const line of raw.split(/\r\n|\r|\n/)) {

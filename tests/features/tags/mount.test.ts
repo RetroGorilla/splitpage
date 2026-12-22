@@ -226,6 +226,19 @@ test("holding a finger inside inline prep notes does not start bulk selection", 
   h.win.close();
 });
 
+test("a long press selects the Production card when its timer is delayed", () => {
+  const h = harness(), owner = h.mount();
+  try {
+    const card = h.card();
+    h.fire(card, "pointerdown", { pointerType: "touch", pointerId: 1, timeStamp: 100 });
+    h.fire(card, "pointerup", { pointerType: "touch", pointerId: 1, timeStamp: 800 });
+    h.tick();
+    const click = h.fire(card, "click");
+    assert.deepEqual(h.calls, ["select:prop:Hat"]);
+    assert.equal(click.defaultPrevented, true);
+  } finally { owner.dispose(); h.win.close(); }
+});
+
 test("a notes box leaving saves, and one a redraw takes out does not", () => {
   const h = harness();
   const owner = h.mount();
