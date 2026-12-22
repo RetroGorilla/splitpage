@@ -529,9 +529,10 @@ function removeAnnotations() {
   if (run.held) return;
   if (!run.changed) {
     (ports as OverlayPortUse).notices.show("Could not go back to the original — the gallery already shows that picture.", "warn");
+    refreshGalleryOverlay();
     return;
   }
-  if (view) {
+  if (view && view.rowId === rowId) {
     view.sel = at;
     view.selectedKey = itemKey({ ...slot, ref: original, annotation: null });
     refreshGalleryOverlay();

@@ -137,10 +137,15 @@ export function createGalleryZoom(ports: GalleryZoomPorts): GalleryZoom {
     }
   }
 
+  function resetStage(): void {
+    if (animTimer !== null) { clearTimeout(animTimer); animTimer = null; }
+    document.getElementById("gallery-zoom-stage")?.classList.remove("is-animating", "is-dragging");
+  }
+
   function close(quiet?: boolean): void {
     if (!state) return;
     state = null;
-    if (animTimer !== null) { clearTimeout(animTimer); animTimer = null; }
+    resetStage();
     zoomEl().hidden = true;
     zoomStage().innerHTML = "";
     if (!quiet) ports.returnFocus();
@@ -270,7 +275,7 @@ export function createGalleryZoom(ports: GalleryZoomPorts): GalleryZoom {
     if (disposed) return;
     disposed = true;
     state = null;
-    if (animTimer !== null) { clearTimeout(animTimer); animTimer = null; }
+    resetStage();
     while (offs.length) (offs.pop() as () => void)();
   }
 
