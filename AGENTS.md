@@ -43,7 +43,7 @@ The app has two:
 - **Native editor:** solo scripts open on it, over a Format 4 Yjs document held in memory, and every shared script uses it. Input goes through `src/bootstrap/wiring/native-shared-input.ts`, and undo is the Yjs document's own.
 - **Old engine:** `DocumentSession` and the undo owner in `src/application/editing/undo/`. It runs before the first script opens, while Format 4 is switched off (`?solo-format4=0`), and when Format 4 cannot open a script.
 
-A change to typing, splits, pasting or undo made only in the old engine does not reach most scripts. Tests that import `src/test/_legacy-solo.mjs` open solo scripts on the old engine, so passing them does not show that the native editor works. Every case is in [session.md, What runs today](docs/architecture/session.md#what-runs-today).
+A change to typing, splits, pasting or undo made only in the old engine does not reach most scripts. Importing `src/test/_legacy-solo.mjs` sets the old engine as the default for that file. Individual tests can switch engines. For a case that applies to both, use `testOnBothEditors` from `src/test/_m4-solo.mjs` and check that the `legacy` and `Format 4` subtests both ran. See [What runs today](docs/architecture/session.md#what-runs-today) for the engine selection rules.
 
 ## Finding your way for a feature change
 

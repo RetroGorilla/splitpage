@@ -43,7 +43,11 @@ The effects in section 4 serve both engines, with one exception: a shared script
 
 Other edits have native routes of their own: typing, splits, cuts, pastes and formatting in `native-shared-input.ts`; comments, production items, the gallery, packaging and beat fields in `native-shared-records.ts`; Find's replace and bulk tag in `native-shared-find.ts`. A new edit needs one too.
 
-`src/test/solo-format4-lifecycle-app.test.mjs` and `src/test/solo-format4-absorb-app.test.mjs` hold the solo cases.
+**Testing both solo editors.** In `src/test/`, use `testOnBothEditors` from [`_m4-solo.mjs`](../../src/test/_m4-solo.mjs) for an app test and `bothEditors` for a numbered matrix case. Each runs the case once per editor and checks the active engine. Open the script inside the case. Use `openSoloDocument` for a prepared document or exercise the actual file or recovery path. Use `replaceNarration` for a plain text edit. It sends input through the native editor when Format 4 is on.
+
+The file, recovery, session, continuation and export matrices exercise both editors. The undo tests check each editor's own history and selection behaviour. Some cases target one engine, such as a failure inside the old undo owner. Look for the named subtests when checking coverage. Importing `_legacy-solo.mjs` sets the default for the file and still allows a case to switch engines.
+
+For native solo opening and replacement, see [`solo-format4-lifecycle-app.test.mjs`](../../src/test/solo-format4-lifecycle-app.test.mjs) and [`solo-format4-absorb-app.test.mjs`](../../src/test/solo-format4-absorb-app.test.mjs).
 
 ## 1. Purpose
 
