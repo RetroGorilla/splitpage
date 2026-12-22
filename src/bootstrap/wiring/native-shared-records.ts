@@ -26,6 +26,7 @@ import type { DocumentComment, DocumentReply, DocumentRow } from "../../core/doc
 import type { RowStatusId } from "../../core/document/timing.ts";
 import { addGalleryPicture, galleryFullText, replaceGalleryPicture, rowSlots } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
+import { cellLength } from "../../core/text/runs.ts";
 import { compressImageFile } from "../../features/common/image-compress.ts";
 import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
 import { imageRefOf, inertBody, scriptCellOf } from "../richtext.ts";
@@ -217,7 +218,15 @@ export function createNativeEditorRecords(
       return { ...run, ...detail };
     },
     keepTagOccurrence: ({ cat, name }, occurrence) => {
-      const kept = changeRegistry({ kind: "occurrence", cat, name, occurrence });
+      const kept = writeRegistry(() => {
+        const change = { kind: "occurrence", cat, name, occurrence } as const, { rowId, field, offset } = occurrence;
+        const caretAt = (at: number) => native.anchorProjectedCaret(rowId, field === "visualText", at);
+        const before = offset === undefined || occurrence.edited.length ? null : caretAt(offset + cellLength(occurrence.before));
+        if (offset === undefined || !before) return commands.changeRegistry(change);
+        const step = commands.changeRegistry.withSelection(before, change);
+        if (step.result.kind === "written") step.recordAfter(caretAt(offset));
+        return step.result;
+      });
       publishTagged?.();
       return kept;
     },

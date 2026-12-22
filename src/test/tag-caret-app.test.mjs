@@ -285,3 +285,188 @@ for (const mode of MODES) for (const surface of SURFACES) {
     assert.equal(stored(surface), "One {vfx:glow|glow}q two");
   });
 }
+
+const nested = `One <span class="tag-anchor" data-tag-cat="vfx" data-tag-name="big">big ${span("vfx", "lamp")} go</span> two`;
+const EDITED = SURFACES.filter(name => name !== "Writer");
+const openTag = surface => cellOf(surface).querySelector("[data-tag-editing]");
+const inTag = () => document.getSelection().anchorNode;
+
+async function peerTypes(surface, text = "Now ", offset = 0) {
+  window.__sharedTest.nativePeer.type("r1", offset, text, isVisual(surface) ? "visualText" : "audioText");
+  await settled();
+}
+
+for (const surface of EDITED) for (const cat of ["prop", "vfx"]) {
+  test(`shared, ${surface}: an emptied ${cat} tag takes letters after a co-writer typed`, async t => {
+    await open(t, "shared", surface, `One ${span(cat, "glow")} two`);
+    editTag(surface, 0, "");
+    openTag(surface).textContent = "";
+    openTag(surface).dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+    await peerTypes(surface);
+    assert.equal(shownText(surface), "Now One  two");
+    assert.equal(openTag(surface).textContent, "\u200b");
+    assert.ok(openTag(surface).contains(inTag()));
+    assert.equal(document.getSelection().anchorOffset, 1, "a browser takes no letter before the invisible character");
+  });
+}
+
+for (const surface of EDITED) {
+  test(`shared, ${surface}: Edit tag inside another tag keeps taking letters after a co-writer typed`, async t => {
+    await open(t, "shared", surface, nested);
+    editTag(surface, 1, "cu");
+    openTag(surface).focus();
+    setCellSelection(openTag(surface), 2);
+    await peerTypes(surface);
+    assert.equal(openTag(surface)?.textContent, "cu");
+    assert.ok(cellOf(surface).contains(document.activeElement), "the focus stays in the cell");
+    assert.deepEqual(cellSelection(openTag(surface)), { from: 2, to: 2 });
+    openTag(surface).focus();
+    finishEdit.Enter(surface);
+    await settled();
+    assert.equal(shownText(surface), "Now One big cu go two");
+    caretAt(surface, 17, "after editing");
+  });
+}
+
+for (const mode of ["solo", "shared"]) for (const surface of EDITED) {
+  test(`${mode}, ${surface}: after Edit tag on a tag inside another tag the caret is after the outer tag`, async t => {
+    await open(t, mode, surface, nested);
+    const tag = cellOf(surface).querySelectorAll(".tag-anchor")[1];
+    tag.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    document.getElementById("tag-edit-action").click();
+    for (const words of ["c", "cu", "cup"]) {
+      const now = openTag(surface);
+      assert.ok(now, "Edit tag is still open");
+      now.focus();
+      now.textContent = words;
+      setCellSelection(now, words.length);
+      now.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: words.at(-1) }));
+      assert.ok(cellOf(surface).contains(document.activeElement), "the focus stays in the cell after " + words);
+      assert.deepEqual(cellSelection(openTag(surface)), { from: words.length, to: words.length });
+    }
+    finishEdit.Enter(surface);
+    await settled();
+    assert.equal(shownText(surface), "One big cup go two");
+    // why: a closed tag takes no letters, so the first place to type after the inner tag is after the outer one
+    caretAt(surface, 14, "after editing");
+    await type("x");
+    assert.equal(shownText(surface), "One big cup gox two");
+    assert.match(currentDocument().rows[1][isVisual(surface) ? "visualText" : "audioText"], /<\/span> go<\/span>x two$/);
+  });
+}
+
+const useAll = () => {
+  const box = document.querySelector(".tag-field input[type=checkbox]");
+  box.checked = true;
+  box.dispatchEvent(new window.Event("change", { bubbles: true }));
+};
+
+for (const surface of SURFACES) {
+  for (const all of [false, true]) {
+    test(`shared, ${surface}: a co-writer typing while the tag field is open moves the ${all ? "tags and the caret" : "tag and the caret"} along`, async t => {
+      await open(t, "shared", surface, "One glow two glow");
+      openField(13, 17, surface);
+      await peerTypes(surface);
+      if (all) useAll();
+      rowOf("vfx").click();
+      await settled();
+      const tagged = `Now One ${all ? "{vfx:glow|glow}" : "glow"} two {vfx:glow|glow}`;
+      assert.equal(stored(surface), tagged);
+      caretAt(surface, 21, "after tagging");
+      await type("xy");
+      assert.equal(stored(surface), tagged + "xy");
+      assert.equal(currentDocument().sections[0].name, "Kitchen");
+    });
+  }
+
+  test(`shared, ${surface}: a refused tag leaves the caret in the beat when a co-writer changed the words`, async t => {
+    await open(t, "shared", surface, "One glow two");
+    openField(4, 8, surface);
+    await peerTypes(surface, "a", 6);
+    rowOf("vfx").click();
+    await settled();
+    assert.equal(stored(surface), "One glaow two");
+    assert.equal(document.activeElement, hostOf(surface));
+    const caret = cellSelection(cellOf(surface));
+    assert.ok(caret && caret.from >= 4 && caret.to <= 9, "the caret is at the words: " + JSON.stringify(caret));
+  });
+
+  test(`shared, ${surface}: a tag change refused because a co-writer typed leaves the caret after the tag`, async t => {
+    await open(t, "shared", surface, `One ${span("vfx", "glow")} two`);
+    openField(4, 8, surface);
+    await peerTypes(surface);
+    document.querySelector('.tag-field .tag-field-kind[data-tag-cat="sound"]').click();
+    await settled();
+    assert.equal(document.querySelector(".tag-field"), null);
+    assert.equal(stored(surface), "Now One {vfx:glow|glow} two");
+    caretAt(surface, 12, "after the refusal");
+  });
+
+  test(`shared, ${surface}: Escape in the tag field after a co-writer typed goes back to the words`, async t => {
+    await open(t, "shared", surface, "One glow two");
+    openField(4, 8, surface);
+    await peerTypes(surface);
+    document.querySelector(".tag-field-input").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    assert.equal(document.querySelector(".tag-field"), null);
+    assert.equal(document.activeElement, hostOf(surface));
+    assert.equal(document.getSelection().toString().replaceAll("\u200b", ""), "glow");
+  });
+}
+
+for (const surface of EDITED) {
+  test(`shared, ${surface}: a character being composed in Edit tag is finished before a co-writer's text comes in`, async t => {
+    await open(t, "shared", surface, `One ${span("prop", "glow")} two`);
+    editTag(surface, 0, "cu");
+    const tag = openTag(surface), compose = (type, data) => tag.dispatchEvent(new window.CompositionEvent(type, { bubbles: true, data }));
+    const show = words => {
+      tag.firstChild.data = words;
+      setCellSelection(tag, words.length);
+      tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertCompositionText", isComposing: true }));
+    };
+    compose("compositionstart", "");
+    show("cuni");
+    const text = tag.firstChild;
+    await peerTypes(surface);
+    assert.equal(openTag(surface), tag, "the tag being composed in is not painted again");
+    assert.equal(tag.firstChild, text);
+    assert.equal(shownText(surface), "One cuni two");
+    show("cu日");
+    compose("compositionend", "日");
+    await settled();
+    assert.equal(shownText(surface), "Now One cu日 two");
+    assert.deepEqual(cellSelection(openTag(surface)), { from: 3, to: 3 });
+    finishEdit.Enter(surface);
+    await settled();
+    assert.equal(stored(surface), "Now One {prop:cu日|cu日} two");
+    caretAt(surface, 11, "after editing");
+  });
+
+  if (surface === "Writer Visual box") continue;
+  test(`shared, ${surface}: Done while a character is being composed keeps it and the co-writer's text`, async t => {
+    await open(t, "shared", surface, `One ${span("prop", "glow")} two`);
+    editTag(surface, 0, "cu");
+    openTag(surface).dispatchEvent(new window.CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+    openTag(surface).firstChild.data = "cup";
+    await peerTypes(surface);
+    finishEdit.Done();
+    for (const place of [cellOf(surface), document]) place.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true, data: "" }));
+    await settled();
+    assert.equal(stored(surface), "Now One {prop:cup|cup} two");
+    assert.equal(shownText(surface), "Now One cup two");
+  });
+}
+
+for (const mode of ["solo", "shared"]) for (const surface of EDITED) {
+  test(`${mode}, ${surface}: undoing the removal of a tag leaves the caret after it`, async t => {
+    await open(t, mode, surface, `One ${span("prop", "glow")} two`);
+    editTag(surface, 0, "");
+    openTag(surface).textContent = "";
+    openTag(surface).dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+    finishEdit.Enter(surface);
+    await settled();
+    assert.equal(stored(surface), "One  two");
+    caretAt(surface, 4, "after removing");
+    await undoTo(surface, "One {prop:glow|glow} two", 8);
+    await undoTo(surface, "One  two", 4, "y");
+  });
+}

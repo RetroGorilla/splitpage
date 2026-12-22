@@ -145,6 +145,7 @@ export interface PlainTagPorts {
     readonly rename: (key: string, name: string, occurrence: TagRenameOccurrence) => boolean;
     readonly keepShared: (tag: TagRef, occurrence: TagRenameOccurrence) => RecordCommandRun | null;
     readonly follow: (rowId: string, field: "visualText" | "audioText", from: number, to: number) => (() => TextSpan | null) | null;
+    readonly composed: () => void;
     readonly commit: WholeFieldTextCommit["commit"];
     readonly session: Pick<CommonDocumentSession, "epoch" | "subscribe">;
     readonly repaint: () => void;
@@ -195,6 +196,7 @@ export interface PlainTagControl {
   readonly finishEditing: (cell?: Element, cancel?: boolean) => boolean;
   readonly finishOccurrenceDraft: () => void;
   readonly draftingOccurrence: (cell: Element) => boolean;
+  readonly composingOccurrence: () => boolean;
   readonly noteInput: (cellEl: Element) => void;
   readonly cancel: () => void;
   readonly close: () => boolean;

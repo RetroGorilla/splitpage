@@ -1869,6 +1869,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return fresh && live ? shownRange(fresh, Math.min(live.from, live.to), Math.max(live.from, live.to)) : null;
     };
     const saved = shownRange(cell, offset, endOffset);
+    const caretAtWords = (): void => {
+      const fresh = visualTextSurface.cell(beat), at = range && shownVisualSelection(native.resolveTextSelection(range), beat);
+      const end = at ? Math.max(at.from, at.to) : endOffset;
+      if (fresh) visualTextSurface.place(fresh, beat, end, end, false);
+    };
     const restore = (): void => {
       const fresh = visualTextSurface.cell(beat);
       if (!fresh) return;
@@ -1879,6 +1884,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       }
       const live = liveSelection();
       if (live) visualTextSurface.place(fresh, beat, backward ? live.to : live.from, backward ? live.from : live.to, false);
+      else caretAtWords();
     };
     const apply = (pick: TagFieldPick, all: boolean): boolean => {
       const name = cappedText(pick.name, 80);
@@ -1892,6 +1898,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const start = live ? Math.min(live.from, live.to) + phrase.lead : 0, end = live ? Math.max(live.from, live.to) - phrase.trail : 0;
       if (!live || !current || projection(current).slice(start, end) !== phrase.text || sliceCell(current, start, end).some(run => run.marks.tag)) {
         closeTagField(false);
+        caretAtWords();
         notices.show("Those words changed. Select them again.", "warn");
         return false;
       }

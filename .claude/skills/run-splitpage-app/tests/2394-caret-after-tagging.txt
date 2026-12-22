@@ -1,9 +1,11 @@
 open
 wait document.querySelector('#rows .row')
-eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);window.tag=(c,n)=>'<span class="tag-anchor" data-tag-cat="'+c+'" data-tag-name="'+n+'">'+n+'</span>';window.openDoc=(v,a)=>F.openFile(new File([JSON.stringify({schema:2,title:'Caret '+v.length+' '+a.length,paragraphsDecided:true,sections:[{id:'H1',name:'Kitchen',firstSceneId:'r0'}],rows:[{id:'r0',audioText:'First words',visualText:'Wide'},{id:'r1',audioText:a,visualText:v}],productionTags:[]})],'d.splitpage'));window.doc=()=>S.read().peer?S.read().app:F.state();window.same=()=>!S.read().peer||JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.words=f=>String(doc().rows[1][f]).replace(/<span class="tag-anchor" data-tag-cat="([^"]*)" data-tag-name="([^"]*)"[^>]*>(.*?)<\/span>/g,'{$1:$3}');window.cell=f=>Q('#rows .cell-editable[data-id="r1"][data-field="'+f+'"]');window.shown=e=>e.textContent.replace(/\u200b/g,'');window.put=(c,a,b)=>{c.focus();const n=document.createTreeWalker(c,4).nextNode();getSelection().setBaseAndExtent(n,a,n,b);document.dispatchEvent(new Event('selectionchange'));return true};window.fr=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(()=>r(true),60))));true
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);window.tag=(c,n)=>'<span class="tag-anchor" data-tag-cat="'+c+'" data-tag-name="'+n+'">'+n+'</span>';window.openDoc=(v,a)=>F.openFile(new File([JSON.stringify({schema:2,title:'Caret '+v.length+' '+a.length,paragraphsDecided:true,sections:[{id:'H1',name:'Kitchen',firstSceneId:'r0'}],rows:[{id:'r0',audioText:'First words',visualText:'Wide'},{id:'r1',audioText:a,visualText:v}],productionTags:[]})],'d.splitpage'));window.doc=()=>S.read().peer?S.read().app:F.state();window.same=()=>!S.read().peer||JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.words=f=>String(doc().rows[1][f]).replace(/<span class="tag-anchor" data-tag-cat="([^"]*)" data-tag-name="([^"]*)"[^>]*>(.*?)<\/span>/g,'{$1:$3}');window.cell=f=>Q('#rows .cell-editable[data-id="r1"][data-field="'+f+'"]');window.shown=e=>e.textContent.replace(/\u200b/g,'');window.put=(c,a,b)=>{c.focus();const n=document.createTreeWalker(c,4).nextNode();getSelection().setBaseAndExtent(n,a,n,b);document.dispatchEvent(new Event('selectionchange'));return true};window.fr=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(()=>r(true),60))));window.steady=async s=>{let last='';for(let i=0;i<60;i++){await fr();const e=Q(s),b=e&&e.getBoundingClientRect(),now=b&&b.width?[b.x,b.y,b.width,b.height].join():'';if(now&&now===last)return true;last=now}return false};window.box=()=>Q('.wr-flow-visual-text');window.nest=()=>'One <span class="tag-anchor" data-tag-cat="vfx" data-tag-name="big">big '+tag('vfx','lamp')+' go</span> two';window.pick=(c,i)=>{c.querySelectorAll('.tag-anchor')[i].dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}));return fr()};true
 eval openDoc('One glow two','One glow two')
 wait words('audioText')==='One glow two'
 eval put(cell('audioText'),4,8)
+wait getSelection().toString()==='glow'
+expect steady('#rows .row[data-id=r1] .audio-cell [data-cmd=tag]')
 click #rows .row[data-id=r1] .audio-cell [data-cmd=tag]
 wait Q('.tag-field')!==null
 click .tag-field .tag-field-new[data-tag-cat="vfx"]
@@ -19,8 +21,9 @@ wait words('audioText')==='One glowq two'
 expect document.activeElement===cell('audioText')&&shown(cell('audioText'))==='One glowq two'
 eval openDoc('One '+tag('vfx','glow')+' two','One glow two ')
 wait words('visualText')==='One {vfx:glow} two'&&words('audioText').startsWith('One glow two')
+expect steady('#rows .row[data-id=r1] .visual-cell .tag-anchor')
 click #rows .row[data-id=r1] .visual-cell .tag-anchor
-eval fr()
+expect steady('#tag-edit-action')
 click #tag-edit-action
 press cup
 key Enter
@@ -33,6 +36,8 @@ wait words('visualText')==='Wide shot'
 click #btn-write
 wait W.on()
 eval (Q('#writer-doc').focus(),W.place({anchor:{kind:'beat',rowId:'r1',offset:4},head:{kind:'beat',rowId:'r1',offset:8}}),document.dispatchEvent(new Event('selectionchange')),true)
+wait getSelection().toString()==='glow'
+expect steady('.writer-bar .wr-fmt[data-cmd="tag"]')
 click .writer-bar .wr-fmt[data-cmd="tag"]
 wait Q('.tag-field')!==null
 click .tag-field .tag-field-new[data-tag-cat="vfx"]
@@ -47,14 +52,17 @@ wait words('visualText')==='One {prop:glow} two'
 eval S.enter()
 wait S.read().peer!==null&&same()
 eval put(cell('audioText'),4,8)
+wait getSelection().toString()==='glow'
+expect steady('#rows .row[data-id=r1] .audio-cell [data-cmd=tag]')
 click #rows .row[data-id=r1] .audio-cell [data-cmd=tag]
 wait Q('.tag-field')!==null
 click .tag-field .tag-field-new[data-tag-cat="vfx"]
 wait Q('.tag-field')===null
 press xy
 wait words('audioText')==='One {vfx:glow}xy two'&&same()
+expect steady('#rows .row[data-id=r1] .visual-cell .tag-anchor')
 click #rows .row[data-id=r1] .visual-cell .tag-anchor
-eval fr()
+expect steady('#tag-edit-action')
 click #tag-edit-action
 press cu
 eval S.nativePeer.type('r1',0,'Now ','visualText');fr()
@@ -65,4 +73,68 @@ wait Q('[data-tag-editing]')===null
 press xy
 wait words('visualText')==='Now One {prop:cup}xy two'&&same()
 expect document.activeElement===cell('visualText')&&shown(cell('visualText'))==='Now One cupxy two'
+eval openDoc('One '+tag('prop','glow')+' two',nest())
+wait words('visualText')==='One {prop:glow} two'
+eval S.enter()
+wait S.read().peer!==null&&same()
+eval pick(cell('visualText'),0)
+expect steady('#tag-edit-action')
+click #tag-edit-action
+key Backspace
+eval S.nativePeer.type('r1',0,'Now ','visualText');fr()
+press hat
+key Enter
+wait Q('[data-tag-editing]')===null
+press x
+wait words('visualText')==='Now One {prop:hat}x two'&&same()
+eval pick(cell('visualText'),0)
+expect steady('#tag-edit-action')
+click #tag-edit-action
+press cu
+ime set ni
+eval S.nativePeer.type('r1',0,'So ','visualText');fr()
+expect shown(cell('visualText'))==='Now One cunix two'
+ime commit 日
+wait shown(cell('visualText'))==='So Now One cu日x two'
+key Enter
+wait Q('[data-tag-editing]')===null
+press y
+wait words('visualText')==='So Now One {prop:cu日}yx two'&&same()
+eval pick(cell('audioText'),1)
+expect steady('#tag-edit-action')
+click #tag-edit-action
+press cup
+key Enter
+wait Q('[data-tag-editing]')===null
+press x
+wait shown(cell('audioText'))==='One big cup gox two'&&doc().rows[1].audioText.replace(/<[^>]*>/g,'')==='One big cup gox two'&&same()
+eval S.leave();true
+eval openDoc(nest(),'One glow two glow')
+wait shown(cell('audioText'))==='One glow two glow'
+eval S.enter()
+wait S.read().peer!==null&&same()
+click #btn-write
+wait W.on()
+eval (Q('#writer-doc').focus(),W.place({anchor:{kind:'beat',rowId:'r1',offset:13},head:{kind:'beat',rowId:'r1',offset:17}}),document.dispatchEvent(new Event('selectionchange')),true)
+wait getSelection().toString()==='glow'
+key ctrl+shift KeyL
+wait Q('.tag-field')!==null
+eval S.nativePeer.type('r1',0,'Now ','audioText');fr()
+expect steady('.tag-field .tag-field-new[data-tag-cat=vfx]')
+click .tag-field .tag-field-new[data-tag-cat="vfx"]
+wait Q('.tag-field')===null
+press xy
+wait words('audioText')==='Now One glow two {vfx:glow}xy'&&same()
+expect doc().sections[0].name==='Kitchen'
+eval W.openVisual('r1');fr()
+eval pick(box(),1)
+expect steady('#tag-edit-action')
+click #tag-edit-action
+press cu
+eval S.nativePeer.type('r1',0,'Now ','visualText');fr()
+press p
+key Enter
+wait Q('[data-tag-editing]')===null
+press x
+wait shown(box())==='Now One big cup gox two'&&doc().rows[1].visualText.replace(/<[^>]*>/g,'')==='Now One big cup gox two'&&same()
 quit

@@ -113,6 +113,7 @@ export interface SharedEditorBackend {
     readonly putBack: (beat: OfflineSavedBeat) => boolean;
   };
   readonly paintIsCurrent?: () => boolean;
+  readonly publishHeld?: () => void;
   readonly hasWriterPreview?: (beat: string) => boolean;
   readonly tagVisual?: (cell: Element) => boolean;
   readonly completeBeatTag?: (cell: Element, pick: TypedTagPick) => boolean;

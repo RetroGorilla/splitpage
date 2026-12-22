@@ -19,6 +19,7 @@ import { createNativeEditorFind } from "./native-shared-find.ts";
 import { mountNativeRecordEvents } from "./native-shared-record-events.ts";
 import { createNativeEditorStructure } from "./native-shared-structure.ts";
 import { followNativeWords } from "./native-tag-follow.ts";
+import { currentPlainTags } from "./plain-tags.ts";
 import { nativeUndoRoute } from "./native-shared-undo.ts";
 import { createNativePresenceCarets } from "./native-presence-carets.ts";
 import { paintGuard } from "./editor-owners.ts";
@@ -173,11 +174,15 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       requestRefresh("broll");
     }
   }
+  function publishHeld(): void {
+    // why: painting the cell would end the character being composed in Edit tag and leave its letters in the tag
+    if (!input?.buffered() && !currentPlainTags()?.composingOccurrence()) publish();
+  }
   const stop = native.subscribe(event => {
     try {
       if (event.kind === "size") return;
       if (event.kind === "changed") {
-        if (!input?.buffered()) publish();
+        publishHeld();
       } else {
         terminal = event.state;
         if (event.reason === "requested") {
@@ -304,6 +309,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       }
     },
     paintIsCurrent,
+    publishHeld,
     hasWriterPreview: beat => input?.hasWriterPreview(beat) ?? false,
     tagVisual: cell => input?.tagVisual(cell) ?? false,
     changeTag: (cell, change) => input?.changeTag(cell, change) ?? "refused",
