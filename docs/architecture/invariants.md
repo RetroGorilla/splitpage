@@ -591,12 +591,12 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 ### INV-58 — Export decoration is skipped on re-import
 
 - **Behaviour:** Anything an export prints besides the script is skipped when the file is read back, whether it was exported before or after the export changes:
-  - **.docx:** the named Splitpage styles.
+  - **.docx:** the named Splitpage styles, also under the ids Word gives them when it saves the file.
   - **Markdown:** the meta, facts and marker patterns and the tail headings.
   - **CSV:** its own header, a cut at its own Comments line, and empty Total and Target rows.
 
   The `.docx` fixtures are the old writer's output and are never regenerated.
-- **Tests:** `src/test/docx-reimport.test.mjs`, with `src/test/fixtures/splitpage-3.0.0-beta.8.docx` and `src/test/fixtures/splitpage-3.0.0-beta.8-narration.docx`; `tests/adapters/formats/markdown-table.test.mjs` ("the new stacked export reads back as exactly its scenes, and nothing round them", "a stacked export written before #169's look still reads back as its scenes"); `src/test/text-exports.test.mjs` ("the new sheet reopens as exactly its scenes: no totals, no comments", "a sheet exported before #169's columns reopens as its scenes…"); browser `41-export-polish.txt`.
+- **Tests:** `src/test/docx-reimport.test.mjs`, with `src/test/fixtures/splitpage-3.0.0-beta.8.docx` and `src/test/fixtures/splitpage-3.0.0-beta.8-narration.docx`; `tests/adapters/formats/docx-from-word.test.mjs`, with exports edited and saved in Word 16; `tests/adapters/formats/markdown-table.test.mjs` ("the new stacked export reads back as exactly its scenes, and nothing round them", "a stacked export written before #169's look still reads back as its scenes"); `src/test/text-exports.test.mjs` ("the new sheet reopens as exactly its scenes: no totals, no comments", "a sheet exported before #169's columns reopens as its scenes…"); browser `41-export-polish.txt`.
 - **Owner:** `src/adapters/formats` (import readers) · **Milestone:** 5 · **Class:** keep
 - **Replacement:** —
 - **Acceptance:** the named tests and fixtures pass unchanged against the registry's import readers.
