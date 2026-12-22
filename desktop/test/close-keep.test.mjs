@@ -10,6 +10,7 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { checkFileGone, copyKept, holdKeep, releaseKeep, runCloseCheck, lastWindowClose, FILE_CHECK_TIMEOUT_MS } = require(path.join(here, "..", "close-keep.ts"));
 const { createCloseQuit } = require(path.join(here, "..", "close-quit.ts"));
+const { filesLanding, writeFileEntry } = require(path.join(here, "..", "file-service.ts"));
 
 const cases = [];
 const test = (name, fn) => cases.push({ name, fn });
@@ -120,6 +121,81 @@ for (const problem of ["changed", "unavailable", "missing"]) {
     });
   }
 }
+
+function quittingApp() {
+  const app = new EventEmitter();
+  const state = { quits: 0, exited: false, stopped: 0 };
+  app.quit = () => {
+    state.quits++;
+    let prevented = false;
+    const event = { preventDefault() { prevented = true; } };
+    app.emit("before-quit", event);
+    if (!prevented) app.emit("will-quit", event);
+    state.exited = !prevented;
+  };
+  createCloseQuit({
+    app, tabs: new Map(), windowsById: new Map(), liveWindows: () => [], bundleCopies: () => undefined, filesLanding,
+    draftStore: () => null, prompterShare: () => null, voiceHelper: () => ({ stopAll() { state.stopped++; } })
+  }).registerQuitHandlers();
+  return { app, state };
+}
+
+function heldWrite(name) {
+  const folder = fs.mkdtempSync(path.join(dir, "landing-"));
+  const target = path.join(folder, name);
+  fs.writeFileSync(target, "old", "utf8");
+  const gate = Promise.withResolvers();
+  const atRename = Promise.withResolvers();
+  const io = { ...fs.promises, async rename(from, to) { atRename.resolve(); await gate.promise; return fs.promises.rename(from, to); } };
+  return { folder, target, atRename: atRename.promise, release: gate, saved: writeFileEntry(target, Buffer.from("new"), io) };
+}
+
+test("quitting while a save is being written waits until the file has landed, and leaves no temp file", async () => {
+  const { app, state } = quittingApp();
+  const write = heldWrite("Doc.splitpage");
+  await write.atRename;
+  assert.equal(fs.readdirSync(write.folder).length, 2, "setup: the temp file is beside the script");
+  app.quit();
+  app.quit();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([state.quits, state.exited, state.stopped], [2, false, 0]);
+  write.release.resolve();
+  await write.saved;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([state.quits, state.exited, state.stopped], [3, true, 1]);
+  assert.deepEqual(fs.readdirSync(write.folder), ["Doc.splitpage"]);
+  assert.equal(fs.readFileSync(write.target, "utf8"), "new");
+});
+
+test("quitting after a save landed or failed goes straight through", async () => {
+  const landed = heldWrite("Landed.splitpage");
+  landed.release.resolve();
+  await landed.saved;
+  const failed = heldWrite("Failed.splitpage");
+  await failed.atRename;
+  failed.release.reject(new Error("the drive refused"));
+  await assert.rejects(failed.saved, /refused/);
+  const { app, state } = quittingApp();
+  app.quit();
+  assert.deepEqual([state.quits, state.exited, state.stopped], [1, true, 1]);
+});
+
+test("a write that never settles holds the quit for five seconds at most", async () => {
+  const { app, state } = quittingApp();
+  const write = heldWrite("Stuck.splitpage");
+  await write.atRename;
+  const real = globalThis.setTimeout;
+  const waits = [];
+  globalThis.setTimeout = (run, ms) => { waits.push({ run, ms }); return 0; };
+  try { app.quit(); } finally { globalThis.setTimeout = real; }
+  assert.deepEqual(waits.map(wait => wait.ms), [5000]);
+  assert.equal(state.exited, false);
+  waits[0].run();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([state.quits, state.exited, state.stopped], [2, true, 1]);
+  write.release.resolve();
+  await write.saved;
+});
 
 test("a file still in place is not gone", async () => {
   assert.equal(await checkFileGone(stat, file, 2000), false);
