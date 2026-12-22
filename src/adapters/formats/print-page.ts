@@ -3,6 +3,7 @@ import { base64Encode } from "../../core/document/media.ts";
 import { sniffImageMime } from "../../../shared/blob-policy.ts";
 import type { ExportPicture } from "../../application/export/assets.ts";
 import { PRINT_COLORS } from "./export-kit.ts";
+import { pictureDamaged } from "./damaged-picture.ts";
 
 export interface PrintSection {
   id: string;
@@ -20,6 +21,8 @@ export function printPicture(picture: ExportPicture | null, alt: string): string
   if (!picture || (mime !== "image/png" && mime !== "image/jpeg" && mime !== "image/webp" && mime !== "image/gif")) {
     return '<span class="image-unavailable">[image unavailable]</span>';
   }
+  // why: a picture with no source never loads, so both print routes give it the box and the count of one that failed
+  if (pictureDamaged(picture.bytes)) return `<img alt="${escapeHtml(alt)}">`;
   return `<img src="data:${mime};base64,${base64Encode(picture.bytes)}" alt="${escapeHtml(alt)}">`;
 }
 

@@ -28,7 +28,7 @@ async function setup(t) {
   const store = createDesktopStateStore(options);
   const files = createFileRegistry();
   const occupied = new Set();
-  const reopen = () => createSharedFileCopies(createDesktopStateStore(options), files, key => occupied.has(key));
+  const reopen = () => createSharedFileCopies(createDesktopStateStore(options), files, async chosen => occupied.has(pathKey(chosen)));
   const record = { ...identity, absPath, docId, fingerprint: fileFingerprint(original), missing: 0 };
   assert.ok(await store.write(state => { state.sharedFileCopies = [record]; }));
   const body = (title, fileId = docId) => Buffer.from(JSON.stringify({ docId: fileId, title }));
@@ -119,13 +119,30 @@ test("failed writes and cancelled or reserved destinations leave the association
   assert.deepEqual(await readFile(replacement), body);
 });
 
+test("a new copy's path is kept from other tabs while it is checked, and a refused or failed check gives it back", async t => {
+  const h = await setup(t);
+  const replacement = join(h.root, "New copy.splitpage");
+  for (const answer of [() => true, () => { throw new Error("no answer"); }]) {
+    const asked = Promise.withResolvers(), proceed = Promise.withResolvers();
+    const service = createSharedFileCopies(h.store, h.files, async () => { asked.resolve(); await proceed.promise; return answer(); });
+    const writing = service.write(key, h.body("Current script", anotherId), 0, "new", anotherId, async () => replacement)
+      .catch(error => error);
+    await asked.promise;
+    assert.equal(service.reserved(replacement), true);
+    proceed.resolve();
+    await writing;
+    assert.equal(service.reserved(replacement), false);
+    assert.equal((await readdir(h.root)).includes("New copy.splitpage"), false, "nothing was written");
+  }
+});
+
 test("an erased replica cannot keep its source reserved after a desktop state write fails", async t => {
   const h = await setup(t);
   let allowStateWrites = false;
   const service = createSharedFileCopies({
     read: h.store.read,
     write: mutate => allowStateWrites ? h.store.write(mutate) : Promise.resolve(false)
-  }, h.files, () => false);
+  }, h.files, async () => false);
   assert.ok(service.reserved(h.absPath));
   assert.equal(await service.releaseOrphan(key), false);
   assert.equal(service.reserved(h.absPath), false);
@@ -146,7 +163,7 @@ test("orphan cleanup checks ownership when the desktop state write takes effect"
       await proceed.promise;
       return h.store.write(mutate);
     }
-  }, h.files, () => false);
+  }, h.files, async () => false);
   let ownsRecovery = true;
   const removal = service.releaseOrphan(key, () => ownsRecovery);
   await writing.promise;

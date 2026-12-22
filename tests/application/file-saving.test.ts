@@ -124,6 +124,7 @@ function harness(setup: Setup = {}) {
       holds: () => Promise.resolve(true),
       same: (a, b) => Promise.resolve(a === b),
       fingerprint: () => Promise.resolve("1:0"),
+      hold: () => {},
       release: () => {},
       isAbort: (error) => !!error && (error as { name?: string }).name === "AbortError"
     },
@@ -352,6 +353,34 @@ test("a save to the open file checks the disk, writes, then confirms the documen
     "imagesLeftOut:0:pilot.md"
   ]);
   assert.deepEqual(h.toasts, ["Saved to pilot.md"]);
+});
+
+test("a save to the open file holds it before the disk is read and lets that file go once however the save ends", async () => {
+  const other = { kind: "file", handle: fileHandle("other.md"), format: "md", name: "other.md" } as unknown as Home;
+  const endings: readonly (readonly [string, Setup, WriterResult["kind"]])[] = [
+    ["saved", {}, "saved"],
+    ["failed", { writeFails: new Error("disk full") }, "failed"],
+    ["refused", { check: { ok: false, current: { lastModified: 99 } } }, "refused"]
+  ];
+  for (const [name, setup, kind] of endings) {
+    const h = harness({ home: { ...FILE_HOME }, writtenOut: true, ...setup });
+    const held: string[] = [];
+    const checkConflict = h.ports.files.checkConflict;
+    Object.assign(h.ports.files, {
+      hold: (handle: FileSaveHandle) => { held.push("hold:" + handle.name); },
+      release: (handle: FileSaveHandle) => { held.push("release:" + handle.name); },
+      checkConflict: async (handle: FileSaveHandle, lastModified: number | null | undefined) => {
+        assert.deepEqual(held, ["hold:pilot.md"], name);
+        await Promise.resolve();
+        h.state.home = other;
+        return checkConflict(handle, lastModified);
+      }
+    });
+    try {
+      assert.equal((await write(h, "save")).kind, kind, name);
+      assert.deepEqual(held, ["hold:pilot.md", "release:pilot.md"], name + ": the file the save wrote, not the one the tab has open now");
+    } finally { h.mounted.dispose(); }
+  }
 });
 
 test("a file changed on disk refuses a manual save with the conflict and halts an automatic one", async () => {

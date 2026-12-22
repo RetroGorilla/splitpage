@@ -207,7 +207,10 @@ function loadMain(world) {
   process.env.SPLITPAGE_TEST = "0";
   process.env.SPLITPAGE_NO_UPDATE_CHECK = "1";
   process.env.SPLITPAGE_USER_DATA = userData;
-  world.main = load({}, fakeRequire, { exports: {} }, mainPath, desktop);
+  const argv = process.argv;
+  process.argv = ["electron", "app", ...world.launchArgs(world)];
+  try { world.main = load({}, fakeRequire, { exports: {} }, mainPath, desktop); }
+  finally { process.argv = argv; }
   const handlers = new Map();
   world.main.registerDocumentIpc({ ipcHandle: (name, handler) => handlers.set(name, handler), ipcOn: (name, handler) => handlers.set(name, handler) });
   world.send = (tab, name, ...args) => handlers.get(`splitpage:${name}`)({ sender: tab.view.webContents }, ...args);
@@ -216,11 +219,12 @@ function loadMain(world) {
   world.main.initDraftStore();
 }
 
-function makeWorld(collabUi = false) {
+function makeWorld(collabUi = false, launchArgs = () => []) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "lifecycle-order-"));
   const world = {
     userData,
     collabUi,
+    launchArgs,
     entries: [],
     sent: [],
     unreadable: new Set(),
@@ -270,7 +274,7 @@ function makeWorld(collabUi = false) {
 }
 
 const cases = [];
-const test = (name, fn, collabUi = false) => cases.push({ name, fn, collabUi });
+const test = (name, fn, collabUi = false, launchArgs) => cases.push({ name, fn, collabUi, launchArgs });
 
 async function sharedFileTab(world) {
   const window = world.window();
@@ -514,6 +518,20 @@ test("a missing file handed over while startup restore is pending is named once 
   assert.equal(w.notices.length, 1);
 });
 
+test("missing and non-script files Splitpage is started with are named in one notice after restore, and the rest open", async (w) => {
+  assert.equal(w.notices.length, 0);
+  w.main.restoreSessionAtLaunch();
+  w.main.finishLaunchRestore();
+  assert.equal(fileTabsFor(w, w.existing).length, 1);
+  const [rec] = w.main.windowsById.values();
+  assert.deepEqual(w.notices.map(({ parent, options }) => [parent, options.message, options.detail]), [[
+    rec.win, "Could not open 2 files.",
+    "gone.md isn't there any more — it may have been moved or deleted.\nreport.pdf isn't a file type Splitpage opens."
+  ]]);
+  w.main.finishLaunchRestore();
+  assert.equal(w.notices.length, 1);
+}, false, (w) => [w.gone, path.join(w.userData, "report.pdf"), w.existing]);
+
 test("a refusal named while its window is still hidden waits until that window is shown", async (w) => {
   w.app.emit("second-instance", {}, ["electron", "app", w.gone], w.userData);
   const rec = w.window();
@@ -578,6 +596,79 @@ test("an edited tab that asks where to open a file is answered a new tab, and th
   assert.equal((await sentTo(w, target, "splitpage:open-file")).name, "present.md");
   assert.equal(sentCount(w, target, "splitpage:open-file-started"), 1);
   assert.deepEqual(w.sent.filter((s) => s.contents === asking.view.webContents && /open-file/.test(s.channel)), []);
+});
+
+function linkTo(w) {
+  const linked = path.join(w.userData, "linked");
+  fs.symlinkSync(w.userData, linked, "junction");
+  return path.join(linked, path.basename(w.existing));
+}
+
+for (const openThroughLink of [false, true]) {
+  test(`a file another tab has open is found when ${openThroughLink ? "that tab" : "the new open"} goes through a folder link`, async (w) => {
+    const rec = w.window();
+    const linked = linkTo(w);
+    const [first, second] = openThroughLink ? [linked, w.existing] : [w.existing, linked];
+    const { tabId } = w.main.routeOpenPath(first, { fromWindowId: rec.id });
+    const holder = w.main.tabs.get(tabId);
+    const asking = w.tab(w.window(), "T2");
+    asking.ready = true;
+    const count = w.main.tabs.size;
+    assert.deepEqual(await w.send(asking, "route-open", { kind: "file", fileId: w.main.fileIds.register(second) }), { where: "other-tab" });
+    assert.deepEqual(asking.source, { kind: "blank" });
+    assert.deepEqual(await w.send(holder, "route-open", { kind: "file", fileId: w.main.fileIds.register(second) }), { where: "this-tab" }, "its own tab is not refused");
+    w.main.finishLaunchRestore();
+    w.app.emit("second-instance", {}, ["electron", "app", second], w.userData);
+    assert.equal(w.main.tabs.size, count, "a file handed over by the system goes to that tab too");
+    assert.deepEqual(holder.source, { kind: "file", absPath: first });
+    assert.deepEqual(w.notices, []);
+    w.main.requestCloseTab(holder.id);
+    await w.until("closed W1");
+    assert.deepEqual(await w.send(asking, "route-open", { kind: "file", fileId: w.main.fileIds.register(second) }), { where: "this-tab" }, "a closed tab holds nothing");
+  });
+}
+
+test("a tab restored on a file is found through a folder link before its page is made", async (w) => {
+  const r = restored(w, [{ tabs: [1, 2], active: 2 }]);
+  const linked = path.join(path.dirname(linkTo(w)), path.basename(r.paths[0]));
+  assert.equal(w.main.routeOpenPath(linked, { fromWindowId: r.rec(0).id }).tabId, restoreId(1));
+  assert.equal(w.main.tabs.size, 2);
+});
+
+test("a file another tab is still saving for the first time is refused with a notice, and opens once that save lets go", async (w) => {
+  const holder = w.tab(w.window(), "T1");
+  const rec = w.window();
+  const asking = w.tab(rec, "T2");
+  asking.ready = true;
+  const picks = w.main.savePicks;
+  assert.equal(await picks.claim(picks.ticket(holder.id), w.existing, true, () => "held"), "held");
+  const ask = (file) => w.send(asking, "route-open", { kind: "file", fileId: w.main.fileIds.register(file) });
+  assert.deepEqual(await ask(w.existing), { where: "cancelled" });
+  assert.deepEqual(w.notices.map(({ parent, options }) => [parent, options.message, options.detail]), [[rec.win,
+    "present.md is being saved from another tab.",
+    "That tab has a save to this file that has not finished. Open it again once that save is done."]]);
+  assert.equal(w.main.tabs.size, 2, "no tab is made for it");
+  assert.deepEqual(asking.source, { kind: "blank" });
+  assert.deepEqual(await ask(linkTo(w)), { where: "cancelled" }, "nor through a folder link");
+  picks.release(holder.id, "held");
+  assert.deepEqual(await ask(w.existing), { where: "this-tab" });
+  assert.equal(w.notices.length, 2);
+});
+
+test("the tab that is saving a file may open it in place, and is told when it would open in a new tab", async (w) => {
+  const rec = w.window();
+  const holder = w.tab(rec, "T1");
+  holder.ready = true;
+  const picks = w.main.savePicks;
+  await picks.claim(picks.ticket(holder.id), w.existing, true, () => "held");
+  const ask = () => w.send(holder, "route-open", { kind: "file", fileId: w.main.fileIds.register(w.existing) });
+  holder.pristine = false;
+  assert.deepEqual(await ask(), { where: "cancelled" });
+  assert.deepEqual(w.notices.map(({ options }) => options.message), ["present.md is being saved from this tab."]);
+  assert.equal(w.main.tabs.size, 1);
+  holder.pristine = true;
+  assert.deepEqual(await ask(), { where: "this-tab" });
+  assert.equal(w.notices.length, 1);
 });
 
 const restoreId = (n) => String(n).repeat(32);
@@ -1307,6 +1398,20 @@ for (const [ending, end] of pickEndings) {
   });
 }
 
+for (const [ending, end] of pickEndings) {
+  test(`a file its tab was saving in place is let go when ${ending}`, async (w) => {
+    const rec = w.window();
+    const holder = w.tab(rec, "T1", { file: w.existing });
+    const other = w.tab(w.window(), "T2");
+    const picks = w.main.savePicks;
+    const pick = (id) => picks.claim(picks.ticket(other.id), w.existing, true, () => id);
+    picks.hold(holder.id, "home", w.existing);
+    assert.equal(await pick("refused"), null);
+    await end(holder, rec, w);
+    assert.equal(await pick("free"), "free");
+  });
+}
+
 test("a pick answered after its page navigated away is not kept for the tab", async (w) => {
   const holder = w.tab(w.window(), "T1");
   const other = w.tab(w.window(), "T2");
@@ -1322,7 +1427,7 @@ const saved = { test: process.env.SPLITPAGE_TEST, noUpdate: process.env.SPLITPAG
 const restoreEnv = (name, value) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
 const failures = [];
 for (const c of cases) {
-  const world = makeWorld(c.collabUi);
+  const world = makeWorld(c.collabUi, c.launchArgs);
   try {
     await c.fn(world);
     console.log(`ok   - ${c.name}`);

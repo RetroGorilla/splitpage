@@ -18,7 +18,7 @@ import { mentionedTagKeys, separatePlaces } from "../../../core/production/separ
 import { noFreeze } from "../../../core/document/freeze.ts";
 import type { ProductionReaders } from "../../../core/production/ports.ts";
 import { toHtml } from "../../../core/text/html.ts";
-import { addPersonRecord, addTagRecord, readRegistryRecords, updateTagRecord } from "./records.ts";
+import { addPersonRecord, addTagRecord, readRegistryRecords, updateTagRecord, updateTagUnmergedEdits } from "./records.ts";
 import { gallerySize, galleryJoinRefusal, foldGallerySlots } from "../../../core/document/gallery.ts";
 import { HEADING_MARKER, SCENE_NAME_MAX, startsParagraph } from "../../../core/flow/flow.ts";
 import { headingLine } from "../../../core/text/edits.ts";
@@ -387,9 +387,11 @@ function standaloneWrites(script: LiveScript) {
           const tag = tags.get(old.id);
           const record = roots.tags.get(old.id);
           if (!tag) record?.set("removed", true);
-          else if (old.name !== tag.name || old.owner !== tag.owner || old.notes !== tag.notes || old.status !== tag.status) {
-            if (record) updateTagRecord(roots, tag);
-            else addTagRecord(roots, tag, next.productionTags.indexOf(tag), new Y.Map());
+          else if (JSON.stringify(old) !== JSON.stringify(tag)) {
+            if (record) {
+              updateTagRecord(roots, tag);
+              updateTagUnmergedEdits(roots, tag);
+            } else addTagRecord(roots, tag, next.productionTags.indexOf(tag), new Y.Map());
           }
         }
         for (const shot of next.brollShots) {

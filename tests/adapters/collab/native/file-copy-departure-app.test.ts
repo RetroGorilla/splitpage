@@ -72,7 +72,7 @@ async function harness(directory: string, failure: "changed" | "unavailable" | "
   const state: DesktopStoredState = { version: 2, windows: [], recents: [],
     sharedFileCopies: [{ ...identity, absPath: original, docId, fingerprint: fileFingerprint(originalBytes), missing: 0 }] };
   const files = createFileRegistry();
-  const copies = createSharedFileCopies({ read: () => state, async write(mutate) { mutate(state); return true; } }, files, () => false);
+  const copies = createSharedFileCopies({ read: () => state, async write(mutate) { mutate(state); return true; } }, files, async () => false);
   const native = replicasAt(directory, undefined, desktopTestCipher(randomBytes(32)));
   const made = native.window();
   let fault = failure === "unavailable";

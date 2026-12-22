@@ -6,12 +6,13 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 
 const require = createRequire(import.meta.url);
+const { createFileKeys } = require("../file-service.ts");
 const { createSavePicks } = require("../save-picks.ts");
 
-function world(t) {
+function world(t, platform = process.platform) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-save-picks-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const picks = createSavePicks();
+  const picks = createSavePicks(createFileKeys(platform));
   let minted = 0;
   const pick = (tabId, absPath, keep = true) => picks.claim(tabId === null ? null : picks.ticket(tabId), absPath, keep, () => "id" + (++minted));
   return { root, picks, pick };
@@ -40,6 +41,99 @@ test("a picked file is refused through a folder link, whether the file exists ye
   assert.ok(await pick("A", path.join(linked, "New.md")));
   assert.equal(await pick("B", path.join(real, "New.md")), null, "a file not written yet, picked through the link");
   assert.ok(await pick("B", path.join(linked, "Else.md")), "another name in the same folder is free");
+});
+
+function diskOf(t, files, folders = {}) {
+  const missing = p => Object.assign(new Error("ENOENT: no such file or directory, realpath '" + p + "'"), { code: "ENOENT" });
+  t.mock.method(fs.promises, "realpath", async p => {
+    const base = path.basename(p);
+    if (!path.extname(base)) return folders[base] ? path.join(path.dirname(p), folders[base]) : p;
+    const found = files(base);
+    if (!found) throw missing(p);
+    return path.join(path.dirname(p), found);
+  });
+}
+
+test("on macOS two new names that differ only by letter case are one file, and on Linux they are two", async t => {
+  for (const [platform, one] of [["darwin", true], ["win32", true], ["linux", false]]) {
+    const { root, picks, pick } = world(t, platform);
+    diskOf(t, () => null);
+    const id = await pick("A", path.join(root, "Script.md"));
+    assert.equal(await pick("B", path.join(root, "script.md")) === null, one, platform);
+    assert.ok(await pick("A", path.join(root, "SCRIPT.md")), platform + ": its own tab may pick either spelling");
+    assert.ok(await pick("B", path.join(root, "Other.md")), platform);
+    picks.release("A", id);
+    picks.forgetTab("A");
+    assert.ok(await pick("B", path.join(root, "script.md")), platform + ": both spellings are free again");
+    t.mock.restoreAll();
+  }
+});
+
+test("on macOS a new name is known through a folder link and through its folder's own spelling", async t => {
+  const { root, pick } = world(t, "darwin");
+  diskOf(t, () => null, { Linked: "Real", real: "Real" });
+  assert.ok(await pick("A", path.join(root, "Real", "Script.md")));
+  assert.equal(await pick("B", path.join(root, "Linked", "script.md")), null);
+  assert.equal(await pick("B", path.join(root, "real", "script.md")), null, "a disk that ignores case answers with the folder's own name");
+  assert.ok(await pick("B", path.join(root, "REAL", "script.md")), "a disk that keeps them apart has another folder there");
+});
+
+test("on macOS files that exist are compared by their own names, so two that differ only by case stay two", async t => {
+  const { root, pick } = world(t, "darwin");
+  diskOf(t, name => ["Script.md", "script.md"].includes(name) ? name : null);
+  assert.ok(await pick("A", path.join(root, "Script.md")));
+  assert.ok(await pick("B", path.join(root, "script.md")), "a case-sensitive disk holds both files");
+  assert.ok(await pick("C", path.join(root, "SCRIPT.md")), "and a new third name is neither of them");
+});
+
+test("on macOS another spelling of a file that exists is that file on a disk that ignores case", async t => {
+  const { root, pick } = world(t, "darwin");
+  diskOf(t, name => name.toLowerCase() === "script.md" ? "Script.md" : null);
+  assert.ok(await pick("A", path.join(root, "script.md")));
+  assert.equal(await pick("B", path.join(root, "Script.md")), null);
+  assert.equal(await pick("B", path.join(root, "SCRIPT.md")), null);
+});
+
+test("on macOS a first save that lands stays held under every spelling until it is let go", async t => {
+  const { root, picks, pick } = world(t, "darwin");
+  let landed = false;
+  diskOf(t, name => landed && name.toLowerCase() === "script.md" ? "Script.md" : null);
+  const id = await pick("A", path.join(root, "Script.md"));
+  landed = true;
+  assert.equal(await pick("B", path.join(root, "script.md")), null);
+  picks.release("A", id);
+  assert.ok(await pick("B", path.join(root, "script.md")));
+});
+
+test("a file a tab is saving in place is refused to other tabs until the save lets it go, however it ends", async t => {
+  const { root, picks, pick } = world(t);
+  const file = path.join(root, "Script.md");
+  for (const end of [() => picks.release("A", "home"), () => picks.forgetTab("A")]) {
+    picks.hold("A", "home", file);
+    assert.equal(await pick("B", file), null);
+    assert.equal(picks.savingTab(file, "B")?.tabId, "A");
+    assert.equal(picks.savingTab(file, "A"), null, "its own tab is not refused");
+    assert.equal(picks.savingTab(path.join(root, "Other.md"), "B"), null);
+    end();
+    assert.equal(picks.savingTab(file, "B"), null);
+  }
+});
+
+test("a page that saves its file again after a reload keeps the file held while the write of the page before still runs", async t => {
+  const { root, picks, pick } = world(t);
+  const file = path.join(root, "Script.md");
+  picks.hold("A", "home", file);
+  const gate = Promise.withResolvers();
+  const writing = picks.whileWriting("home", () => gate.promise);
+  picks.forgetTab("A");
+  assert.equal(picks.savingTab(file, "A")?.tabId, null, "the reloaded page is another script");
+  picks.hold("A", "home", file);
+  assert.equal(picks.savingTab(file, "A"), null);
+  picks.release("A", "home");
+  assert.equal(await pick("B", file), null, "the earlier write is still running");
+  gate.resolve();
+  await writing;
+  assert.ok(await pick("B", file));
 });
 
 test("a pick is let go when its tab releases it, and only its own tab can release it", async t => {

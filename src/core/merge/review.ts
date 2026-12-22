@@ -51,6 +51,11 @@ export function mergeItemSummary(bits: readonly unknown[]): string {
   return bits.filter(function (b) { return b; }).join(" · ");
 }
 
+export interface ReviewFold<T> {
+  keyOf: (it: T) => string;
+  keeps: (folded: T, into: T) => boolean;
+}
+
 export function mergeListEntries<T>(
   label: string,
   mineList: readonly (T | null | undefined)[] | null | undefined,
@@ -58,8 +63,12 @@ export function mergeListEntries<T>(
   mergedList: readonly (T | null | undefined)[] | null | undefined,
   keyOf: (it: T) => string,
   nameOf: (it: T) => string,
-  summaryOf: (it: T) => string
+  summaryOf: (it: T) => string,
+  sameName?: ReviewFold<T>
 ): ReviewEntry[] {
+  function foldMate(list: readonly (T | null | undefined)[] | null | undefined, it: T): T | null {
+    return sameName && (list || []).find(function (other) { return other && sameName.keyOf(other) === sameName.keyOf(it); }) || null;
+  }
   const mineMap = idMap<T>(), theirMap = idMap<T>(), mergedMap = idMap<T>(), order: string[] = [], seen = idMap<boolean>();
   (mineList || []).forEach(function (it) { if (it) mineMap[keyOf(it)] = it; });
   (theirList || []).forEach(function (it) { if (it) theirMap[keyOf(it)] = it; });
@@ -76,10 +85,14 @@ export function mergeListEntries<T>(
     const m = mineMap[k], t = theirMap[k], g = mergedMap[k];
     const ms = m ? summaryOf(m) : "", ts = t ? summaryOf(t) : "";
     if (ms === ts) return;
-    const pair = mergeDiffPairHtml(ms, ts);
+    const pair = mergeDiffPairHtml(ms, ts), it = (m || t) as T;
+    const mate = g || m && t ? null : foldMate(mergedList, it);
+    // why: an item that folded into another of its name shares its outcome, unless one of its values was lost
+    const into = mate && sameName?.keeps(it, mate) ? mate : null;
+    const mine = into ? foldMate(mineList, it) : m, theirs = into ? foldMate(theirList, it) : t, kept = into || g;
     entries.push({
-      label: label + ": " + nameOf((m || t) as T),
-      outcome: mergedListOutcome(m ? ms : null, t ? ts : null, g ? summaryOf(g) : null),
+      label: label + ": " + nameOf(it),
+      outcome: mergedListOutcome(mine ? summaryOf(mine) : null, theirs ? summaryOf(theirs) : null, kept ? summaryOf(kept) : null),
       mineHtml: pair.mine,
       theirsHtml: pair.theirs
     });

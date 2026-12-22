@@ -50,6 +50,7 @@ export interface DesktopPort extends HistoryDesktopPort {
   readonly writeFile: (id: DesktopIpcArgs<"splitpage:write-file">[0], bytes: Uint8Array) => Promise<DesktopIpcResult<"splitpage:write-file">>;
   readonly statFile: DesktopCall<"splitpage:stat-file">;
   readonly sameFile: DesktopCall<"splitpage:same-file">;
+  readonly holdSaveFile: (id: DesktopIpcArgs<"splitpage:hold-save-file">[0]) => void;
   readonly releaseSavePick: (id: DesktopIpcArgs<"splitpage:release-save-pick">[0]) => void;
   readonly routeOpen: DesktopCall<"splitpage:route-open">;
   readonly listRecents: DesktopCall<"splitpage:recents-list">;
@@ -127,7 +128,7 @@ export type DesktopMember = keyof DesktopPort;
 export const DESKTOP_PORT_MEMBERS = [
   "isDesktop", "platform", "appVersion", "tabId", "windowId", "launchIntent",
   "hadPriorSession", "firstTabOfLaunch", "hasDraftToRestore",
-  "openFileDialog", "saveFileDialog", "readFile", "writeFile", "statFile", "sameFile", "releaseSavePick", "routeOpen",
+  "openFileDialog", "saveFileDialog", "readFile", "writeFile", "statFile", "sameFile", "holdSaveFile", "releaseSavePick", "routeOpen",
   "listRecents", "removeRecent", "clearRecents",
   "onRestoreNotice", "onReassignDocId", "onOpenFileStarted", "onOpenFile", "onOpenFileFailed", "onMenuCommand", "setDocumentState",
   "writeDraft", "discardDraft", "takeDraft", "draftRestoreDone", "onDraftFlush",

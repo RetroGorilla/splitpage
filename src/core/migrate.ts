@@ -368,7 +368,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     }
     if (t.sharedFold !== true) delete t.sharedFold;
     if (Object.hasOwn(t, "unmergedEdits")) {
-      const edits = unmergedTagEdits(t.unmergedEdits);
+      const edits = unmergedTagEdits(t.unmergedEdits).filter(function (edit) { return edit.field !== "owner" || knownPeople[edit.value]; });
       if (edits.length) t.unmergedEdits = edits;
       else delete t.unmergedEdits;
     }

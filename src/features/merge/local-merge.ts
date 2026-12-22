@@ -34,7 +34,8 @@ import {
   mergeListEntries,
   mergeRowFate
 } from "../../core/merge/review.ts";
-import type { RowUnchanged } from "../../core/merge/review.ts";
+import type { ReviewFold, RowUnchanged } from "../../core/merge/review.ts";
+import { foldKeepsTag } from "../../core/merge/lists.ts";
 
 type MergeReviewDecision = { outcome: ReturnType<typeof mergeTextField>["outcome"] | ReturnType<typeof mergeFieldOutcome>; marks?: ReturnType<typeof mergeTextField>["marks"] };
 type MergeReviewEntry = Omit<ReturnType<typeof mergeListEntries>[number], "outcome"> & { outcome: ReturnType<typeof mergeListEntries>[number]["outcome"] | ReturnType<typeof mergeFieldOutcome>; text?: ReturnType<typeof mergeDiffPairHtml>["mine"] | undefined };
@@ -222,7 +223,8 @@ interface ListReview {
 }
 
 function listReview<T>(key: ReviewedList, group: string, label: string,
-  keyOf: (it: T) => string, nameOf: (it: T) => string, summaryOf: (it: T) => string): ListReview {
+  keyOf: (it: T) => string, nameOf: (it: T) => string, summaryOf: (it: T) => string,
+  foldOf?: (mine: MergeReviewDocument, theirs: MergeReviewDocument, merged: MergeReviewDocument) => ReviewFold<T>): ListReview {
   const items = function (doc: MergeReviewDocument) { return doc[key] as unknown as readonly (T | null | undefined)[]; };
   const summaries = function (doc: MergeReviewDocument) {
     const out = new Map<string, string>();
@@ -231,7 +233,9 @@ function listReview<T>(key: ReviewedList, group: string, label: string,
   };
   return {
     key, group,
-    entries: function (mine, theirs, merged) { return mergeListEntries(label, items(mine), items(theirs), items(merged), keyOf, nameOf, summaryOf); },
+    entries: function (mine, theirs, merged) {
+      return mergeListEntries(label, items(mine), items(theirs), items(merged), keyOf, nameOf, summaryOf, foldOf?.(mine, theirs, merged));
+    },
     shown: function (mine, theirs) {
       const m = summaries(mine), t = summaries(theirs);
       return new Set([...m.keys(), ...t.keys()].filter(function (k) { return (m.get(k) ?? "") !== (t.get(k) ?? ""); }));
@@ -249,6 +253,12 @@ const REVIEWED_LISTS: readonly ListReview[] = [
       // why: a merged tag keeps the losing side's edit as an unmerged edit, so its summary must differ from the file's
       return mergeItemSummary([tagPlaceWords(t.name), st ? st.label : "Needed", t.owner, t.notes, t.path,
         ...(t.unmergedEdits ?? []).map(function (edit) { return edit.value; })]);
+    },
+    function (mine, theirs, merged) {
+      return {
+        keyOf: function (t) { return registryKey(t.cat, t.name); },
+        keeps: function (folded, into) { return foldKeepsTag(folded, into, [...theirs.people, ...mine.people], merged.people); }
+      };
     }),
   listReview<DocumentShape["people"][number]>("people", "Crew", "Crew",
     function (p) { return normalizeTagName(p.name); },

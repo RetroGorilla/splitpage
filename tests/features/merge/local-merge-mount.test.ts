@@ -17,6 +17,7 @@ import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeCapabilities, fakeNotices } from "../fakes.ts";
 import { STATE_FIELDS } from "../../../src/core/document/fields.ts";
 import { newBrollShot } from "../../../src/core/document/broll.ts";
+import { newRegistryTag } from "../../../src/core/production/tags.ts";
 import { canonicalSourceJson } from "../../../src/core/document/load-ids.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
@@ -833,6 +834,80 @@ test("merge review says what the merge does with a tag or comment one side delet
     ["Comment: " + walkNote.author, "mine", "Your version is kept"]
   ]);
   assert.doesNotMatch(r.text, /Both sides are kept/);
+});
+
+async function breakdownOutcomes(base: Doc & ValidatedDocument, mine: Doc & ValidatedDocument, theirs: Doc & ValidatedDocument) {
+  await reviewed(base, mine, theirs);
+  return Array.from(win.document.querySelectorAll(".merge-entry"), (e) =>
+    [(e.querySelector(".merge-entry-head")?.firstChild as Text).textContent, e.querySelector(".merge-entry-outcome")?.textContent])
+    .filter(([label]) => label?.startsWith("Breakdown"));
+}
+
+test("merge review: one tag name added on both sides says the two are combined, as the merge keeps the folded values (#2329)", { timeout: 10000 }, async () => {
+  const base = doc([row("a", "Hello")]);
+  const added = (id: string, extra: Record<string, unknown>, people: unknown[] = []) => validated({ ...copy(base), people,
+    productionTags: [{ id, cat: "prop", name: "Cup", owner: "", notes: "", status: "needed", ...extra }] } as Doc);
+  const outcomes = (mine: Doc & ValidatedDocument, theirs: Doc & ValidatedDocument) => breakdownOutcomes(base, mine, theirs);
+  const combined = "Changed on both sides — both sets of changes are combined", taken = "The file's version is taken";
+  const mine = added("t_mine", { notes: "Mine", owner: "pSam", status: "sourcing" }, [{ id: "pSam", name: "Sam" }]);
+  const theirs = added("t_file", { notes: "Theirs", owner: "pAda", status: "have" }, [{ id: "pAda", name: "Ada" }]);
+  assert.deepEqual(realMerge(base, copy(mine), copy(theirs)).merged.productionTags, [{
+    id: "t_file", cat: "prop", name: "Cup", owner: "pAda", notes: "Theirs", status: "have",
+    unmergedEdits: [{ field: "notes", value: "Mine" }, { field: "owner", value: "pSam" }, { field: "status", value: "sourcing" }]
+  }]);
+  assert.deepEqual(await outcomes(mine, theirs), [["Breakdown: Prop Cup", combined], ["Breakdown: Prop Cup", combined]]);
+
+  const plain = added("t_mine", {});
+  assert.deepEqual(realMerge(base, copy(plain), copy(theirs)).merged.productionTags, theirs.productionTags);
+  assert.deepEqual(await outcomes(plain, theirs), [["Breakdown: Prop Cup", taken], ["Breakdown: Prop Cup", taken]]);
+
+  const here = added("t_mine", { owner: "pMe" }, [{ id: "pMe", name: "ada" }]);
+  assert.deepEqual(realMerge(base, copy(here), copy(theirs)).merged.productionTags, theirs.productionTags, "one person under two ids is no difference");
+
+  const noted = added("t_mine", { owner: "pMe", notes: "Mine" }, [{ id: "pMe", name: "ada" }]);
+  assert.deepEqual(await outcomes(noted, theirs), [["Breakdown: Prop Cup", combined], ["Breakdown: Prop Cup", combined]],
+    "an owner kept under the merged person's id is not lost");
+});
+
+test("merge review: a prop both copies tagged from the toolbar has one id, and keeps my notes, owner and status (#2329)", { timeout: 10000 }, async () => {
+  const base = doc([row("a", "Hello")]);
+  const tagged = (person: { id: string; name: string }, fields: Record<string, unknown>) => validated({ ...copy(base), people: [person],
+    productionTags: [{ ...newRegistryTag([], "prop", "Cup"), owner: person.id, ...fields }] } as Doc);
+  const mine = tagged({ id: "pSam", name: "Sam" }, { notes: "Mine", status: "sourcing" });
+  const theirs = tagged({ id: "pAda", name: "Ada" }, { notes: "Theirs", status: "have" });
+  const id = theirs.productionTags[0]?.id;
+  assert.equal(mine.productionTags[0]?.id, id);
+  assert.deepEqual(realMerge(base, copy(mine), copy(theirs)).merged.productionTags, [{
+    id, cat: "prop", name: "Cup", owner: "pAda", notes: "Theirs", status: "have",
+    unmergedEdits: [{ field: "notes", value: "Mine" }, { field: "owner", value: "pSam" }, { field: "status", value: "sourcing" }]
+  }]);
+  assert.deepEqual(await breakdownOutcomes(base, mine, theirs), [["Breakdown: Prop Cup", "Changed on both sides — both sets of changes are combined"]]);
+
+  const bare = tagged({ id: "pAda", name: "Ada" }, { owner: "" });
+  assert.deepEqual(realMerge(base, copy(bare), copy(theirs)).merged.productionTags, theirs.productionTags);
+  assert.deepEqual(await breakdownOutcomes(base, bare, theirs), [["Breakdown: Prop Cup", "The file's version is taken"]]);
+});
+
+test("merge review: a tag folded into a renamed one is combined only when the merge keeps its values (#2329)", { timeout: 10000 }, async () => {
+  const mug = { id: "t_mug", cat: "prop", name: "Mug", owner: "", notes: "", status: "needed" };
+  const base = validated({ ...doc([row("a", "Hello")]), productionTags: [mug] } as Doc);
+  const withTags = (...tags: Record<string, unknown>[]) => validated({ ...copy(base), productionTags: tags } as Doc);
+  const mergedTags = (mine: Doc & ValidatedDocument, theirs: Doc & ValidatedDocument) => realMerge(base, copy(mine), copy(theirs)).merged.productionTags;
+  const combined = "Changed on both sides — both sets of changes are combined";
+  const renamed = withTags({ ...mug, name: "Cup", notes: "Red one" });
+  const added = withTags(mug, { ...mug, id: "t_cup", name: "Cup", notes: "Borrow from Ada", status: "have" });
+  const kept = [{ ...mug, name: "Cup", notes: "Red one", status: "have" }];
+
+  assert.deepEqual(mergedTags(added, renamed), kept, "the added tag's notes are gone");
+  assert.deepEqual((await breakdownOutcomes(base, added, renamed)).at(-1), ["Breakdown: Prop Cup", "The file's version is taken"]);
+
+  assert.deepEqual(mergedTags(renamed, added), kept, "the added tag's notes are gone");
+  assert.deepEqual((await breakdownOutcomes(base, renamed, added)).at(-1), ["Breakdown: Prop Cup", "Your version is kept"]);
+
+  const bare = withTags({ ...mug, name: "Cup", status: "have" });
+  const noted = withTags(mug, { ...mug, id: "t_cup", name: "Cup", notes: "Borrow from Ada" });
+  assert.deepEqual(mergedTags(noted, bare), [{ ...mug, name: "Cup", notes: "Borrow from Ada", status: "have" }]);
+  assert.deepEqual((await breakdownOutcomes(base, noted, bare)).at(-1), ["Breakdown: Prop Cup", combined], "nothing of the added tag is lost");
 });
 
 test("merge review reads the file again when it opens, and reviews and records the newer copy", async () => {
