@@ -341,6 +341,11 @@ const PATHS = {
 
   "cutting text": () => { const cell = select("r2", "audioText", 0, 5), board = clipboard(); clipEvent("cut", cell, board); },
   "pasting text": () => { clipEvent("paste", select("r2", "audioText", 4, 4), clipboard({ "text/plain": " pasted", "text/html": " <b>pasted</b>" })); },
+  "pasting a Location holding a Cast tag, both reading differently": () => {
+    const place = (person, rest) => tagged("location", "Maya's kitchen", tagged("cast", "Maya", person) + rest);
+    clipEvent("paste", select("r3", "visualText", 0, 0), clipboard({ "text/plain": "she's place", "text/html": place("she", "'s place") }));
+    assert.equal(textOf("r3", "visualText"), place("Maya", "'s kitchen") + "Another mug");
+  },
   "cutting selected beats": () => {
     beats(["r3", "r4"]);
     document.activeElement?.blur();

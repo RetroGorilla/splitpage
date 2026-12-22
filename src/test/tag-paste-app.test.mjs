@@ -122,6 +122,20 @@ test("a pasted mention whose item this script lacks creates the item under that 
   assert.equal(items(), registry);
 });
 
+test("a pasted Location holding a Cast tag, both reading differently, pastes with both items' names", { timeout: 20000 }, async () => {
+  for (const known of [true, false]) {
+    await open(known ? [MUG, { ...MUG, id: "t_k", cat: "location", name: "Maya's kitchen" }, { ...MUG, id: "t_m", cat: "cast", name: "Maya" }] : [MUG]);
+    const registry = items();
+    const html = " at " + TAG("location", "Maya's kitchen", TAG("cast", "Maya", "she") + "'s place");
+    assert.equal(pasteAtEnd("r1", html, " at she's place"), 1);
+    assert.equal(row("r1").audioText, "Hello there at " + TAG("location", "Maya's kitchen", TAG("cast", "Maya") + "'s kitchen"));
+    assert.deepEqual(currentDocument().productionTags.map((item) => item.name).sort(), ["Maya", "Maya's kitchen", "blue mug"]);
+    assert.equal(undo().ok, true);
+    assert.equal(row("r1").audioText, "Hello there");
+    assert.equal(items(), registry);
+  }
+});
+
 test("a case-only difference and Music/SFX and VFX mentions paste exactly as they came", { timeout: 20000 }, async () => {
   await open([MUG]);
   const html = " " + TAG("prop", "blue mug", "Blue Mug") + " " + TAG("sound", "rain", "drizzle") + " " + TAG("vfx", "lens flare", "a glow");
