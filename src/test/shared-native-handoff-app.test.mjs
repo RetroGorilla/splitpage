@@ -623,6 +623,30 @@ for (const [what, unsaved, own, notes] of [
   assert.deepEqual(hook.leave(), { ok: true });
 });
 
+test("a failed native entry brings the changed-on-disk dialog back with its merge", async t => {
+  draftStore(t);
+  t.mock.method(console, "error", () => {});
+  script();
+  const pilot = createHeldFileHandle({ name: "pilot.splitpage",
+    text: buildSplitpageFile(exportDocumentOf(migrateRows({ title: "Pilot", rows: [{ id: "r1", audioText: "One.", visualText: "" }] }))) });
+  await openDocument({ kind: "file", file: await pilot.handle.getFile(), handle: pilot.handle, options: { skipSnapshot: true, silent: true } });
+  edit("Typed. One.");
+  const outside = await pilot.twin().createWritable();
+  await outside.write(pilot.text().replace("One.", "Changed outside."));
+  await outside.close();
+  const dialog = document.getElementById("file-conflict-modal"), merge = document.getElementById("file-conflict-merge");
+  const settled = async () => { for (let turn = 0; turn < 30; turn++) await new Promise(resolve => { setImmediate(resolve); }); };
+  assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+  await settled();
+  assert.deepEqual([dialog.hidden, merge.hidden], [false, false], "setup: the dialog offers a merge");
+  const adopt = failOnce(t, undoOwner(), "adopt", new Error("undo reset"));
+  assert.deepEqual(await enter(), { ok: false, reason: "enter-failed" });
+  adopt.mock.restore();
+  await settled();
+  assert.deepEqual([fileConflicts().current()?.fileName, dialog.hidden, merge.hidden, unsavedChanges()], ["pilot.splitpage", false, false, true]);
+  fileConflicts().close();
+});
+
 for (const [name, reason, arrange] of entryFaults) test(`native entry after ${name} preserves the standalone owners and can retry`, async t => {
   const store = draftStore(t), report = t.mock.method(console, "error", () => {});
   script();

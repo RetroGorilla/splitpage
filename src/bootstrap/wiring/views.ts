@@ -243,10 +243,15 @@ function closeConflictWithItsFile(): () => void {
   return place.onChange(function () {
     if (place.home() === home) return;
     home = place.home();
-    if (!fileConflicts().current()) return;
-    fileConflicts().close();
-    currentMergeReview()?.cancel();
+    if (fileConflicts().current()) fileConflicts().close();
   });
+}
+
+function showConflict(): void {
+  const conflict = fileConflicts().current();
+  localFileMenuControls().showFileConflictView(conflict);
+  // why: a merge window opened from the dialog has nothing left to merge once the conflict is closed
+  if (!conflict) currentMergeReview()?.cancel();
 }
 
 export function mountConflictsFeature(): ReturnType<typeof mountConflicts> {
@@ -269,7 +274,7 @@ export function mountConflictsFeature(): ReturnType<typeof mountConflicts> {
     };
     return mountConflicts({ window: window, ports: ports });
   }, function () {
-    return [function () { return fileConflicts().onChange(function () { localFileMenuControls().showFileConflictView(fileConflicts().current()); }); }, closeConflictWithItsFile];
+    return [function () { return fileConflicts().onChange(showConflict); }, closeConflictWithItsFile];
   });
 }
 

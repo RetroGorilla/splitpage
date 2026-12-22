@@ -323,6 +323,19 @@ for (const format4 of [false, true]) {
     });
   }
 
+  beat("a save that goes through closes the merge window an earlier refused one offered (#2338)", async (t) => {
+    const { pilot, dialog } = await changedOutside(t, format4);
+    await requestSave({ kind: "save" });
+    await turns();
+    const review = document.getElementById("merge-review-modal");
+    document.getElementById("file-conflict-merge").click();
+    await turns();
+    assert.equal(review.hidden, false, "setup: the merge window is open");
+    amendHome(currentHome(), { lastModified: (await pilot.handle.getFile()).lastModified });
+    assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+    assert.deepEqual([fileConflicts().current(), review.hidden, dialog.hidden], [null, true, true]);
+  });
+
   beat("reopening a file while its save is still finding the change on disk says what was not saved (#2338)", async (t) => {
     const { pilot, dialog } = await changedOutside(t, format4);
     const gates = createGates(), read = pilot.handle.getFile, docId = currentDocument().docId;

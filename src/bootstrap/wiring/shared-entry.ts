@@ -50,6 +50,7 @@ interface Detached {
   readonly writtenOut: boolean;
   readonly unsaved: boolean;
   readonly conflict: FileConflict | null;
+  readonly notSavedTo: string | null;
 }
 
 function runEvery(steps: readonly (() => void)[]): void {
@@ -60,8 +61,11 @@ function runEvery(steps: readonly (() => void)[]): void {
 
 function reattachDraft(kept: Detached): void {
   runEvery([() => { documentLocation().restoreHome(kept.home); }, () => { documentLocation().markWrittenOut(kept.writtenOut); },
-    () => { if (kept.unsaved && !unsavedChanges()) noteSaveChange(); }, () => { draftSource.resumeWriting(); },
-    () => { if (kept.conflict) fileConflicts().show(kept.conflict); }]);
+    () => { if (kept.unsaved && !unsavedChanges()) noteSaveChange(); }, () => { draftSource.resumeWriting(); }]);
+}
+
+function tellNotSaved(gone: Detached): void {
+  if (gone.notSavedTo) notices.show(previousNotSaved(gone.notSavedTo), "warn");
 }
 
 function startSharedEntry(onLeft: () => void) {
@@ -75,7 +79,7 @@ function startSharedEntry(onLeft: () => void) {
     const kept = detached;
     detached = null;
     // why: the landed copy has a new docId and was never saved, so it is unsaved (rules 75 and 76)
-    const marks = landed && kept ? [() => { noteSaveChange(); }, () => { noteDraftChange(); }] : [];
+    const marks = landed && kept ? [() => { noteSaveChange(); }, () => { noteDraftChange(); }, () => { tellNotSaved(kept); }] : [];
     runEvery([onLeft, ...(kept ? [() => { draftSource.resumeWriting(); }] : []), ...marks]);
   };
   const enter = async (retained: RetainedSharedScript | undefined, signal?: AbortSignal,
@@ -91,6 +95,7 @@ function startSharedEntry(onLeft: () => void) {
       await Promise.resolve();
       const standalone = currentCapabilities();
       const common = { edit: standalone.edit, comment: standalone.edit };
+      const back: { draft: Detached | null } = { draft: null };
       const refusal = (): string | null => (!live ? APP_STOPPED : null)
         ?? (signal?.aborted ? "opening-pending" : null) ?? sharedEntryRefusal(ready, composing || !!activeBackend()?.isComposing?.());
       const entering: SharedSwitchPorts = {
@@ -101,12 +106,16 @@ function startSharedEntry(onLeft: () => void) {
         detach: () => {
           const draft = draftSource.detachSource();
           if (!draft.ok) { detachRefused = draft.reason; throw new Error(`The draft writer did not detach: ${draft.reason}`); }
-          detached = { home: currentHome(), writtenOut: documentLocation().writtenOut(), unsaved: unsavedChanges(), conflict: fileConflicts().current() };
+          const unsaved = unsavedChanges(), conflict = fileConflicts().current();
+          // why: a script you share yourself stays on screen; only another script leaves its refused save behind
+          const notSavedTo = !handoff && unsaved && conflict ? conflict.fileName : null;
+          detached = { home: currentHome(), writtenOut: documentLocation().writtenOut(), unsaved, conflict, notSavedTo };
           setHome("none"); documentLocation().markWrittenOut(false); confirmSavedNow();
         },
         reattach: () => {
           const kept = detached;
           detached = null;
+          back.draft = kept;
           if (kept) reattachDraft(kept);
         },
         left,
@@ -120,10 +129,14 @@ function startSharedEntry(onLeft: () => void) {
       const result = retained ? await enterRetainedSharedScript(entering, retained, signal)
         : open ? await enterSharedSession(entering, open(entering)) : { ok: false as const, reason: APP_STOPPED };
       if (result.ok && sharedSession()) {
-        // why: a script you share yourself stays on screen; only another script leaves its refused save behind
-        if (!handoff && detached?.unsaved && detached.conflict) notices.show(previousNotSaved(detached.conflict.fileName), "warn");
+        if (detached) {
+          tellNotSaved(detached);
+          detached = { ...detached, notSavedTo: null };
+        }
         return result;
       }
+      // why: the dialog offers its merge only once the failed entry has let go of the commands
+      if (back.draft?.conflict && currentHome() === back.draft.home && !fileConflicts().current()) fileConflicts().show(back.draft.conflict);
       if (result.ok) return { ok: false, reason: APP_STOPPED };
       if (detachRefused) {
         const reason = detachRefused;
