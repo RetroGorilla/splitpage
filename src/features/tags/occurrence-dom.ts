@@ -55,26 +55,29 @@ export function placeOccurrenceButton(button: HTMLButtonElement, tag: HTMLElemen
 
 export function syncSettledLiveTag(
   cell: HTMLElement, tag: HTMLElement, latest: string | null | undefined,
-  beforeLength: number | null, tagFrom: number | null, caret: CellRange | null
+  beforeLength: number | null, caret: CellRange | null
 ): { readonly tag: HTMLElement; readonly at: number } | null {
-  if (typeof latest !== "string" || beforeLength === null || tagFrom === null) return null;
+  if (typeof latest !== "string" || beforeLength === null) return null;
+  const cellTags = Array.from(cell.querySelectorAll<HTMLElement>(".tag-anchor"));
+  const tagIndex = cellTags.indexOf(tag);
+  if (tagIndex === -1) return null;
   const holder = cell.ownerDocument.createElement("div");
   holder.innerHTML = latest;
   const afterLength = domToPos(holder, holder, holder.childNodes.length);
   if (afterLength === null || afterLength === beforeLength) return null;
-  const targetFrom = tagFrom + (afterLength - beforeLength);
-  const next = Array.from(holder.querySelectorAll<HTMLElement>(".tag-anchor")).find(candidate =>
-    candidate.dataset.tagCat === tag.dataset.tagCat &&
-    candidate.dataset.tagName === tag.dataset.tagName &&
-    domToPos(holder, candidate, 0) === targetFrom);
-  if (!next) return null;
+  const holderTags = Array.from(holder.querySelectorAll<HTMLElement>(".tag-anchor"));
+  if (holderTags.length !== cellTags.length) return null;
+  const next = holderTags[tagIndex];
+  if (!next || next.dataset.tagCat !== tag.dataset.tagCat || next.dataset.tagName !== tag.dataset.tagName) return null;
+  const nextFrom = domToPos(holder, next, 0);
+  if (nextFrom === null) return null;
   cell.replaceChildren(...holder.childNodes);
   ensureCaretSpots(cell);
   next.setAttribute("data-tag-editing", "");
   next.setAttribute("contenteditable", "true");
   if (caret && next.textContent !== ZWSP) setCellSelection(next, caret.from, caret.to);
   else caretInsideTag(next);
-  return { tag: next, at: targetFrom };
+  return { tag: next, at: nextFrom };
 }
 
 export function holdEmptyTag(tag: HTMLElement): void {

@@ -116,7 +116,7 @@
 
     {"file":"src/features/tags/mount.ts","function":"mountTags","lines":307},
 
-    {"file":"src/features/tags/occurrence-editor.ts","function":"createTagOccurrenceEditor","lines":357},
+    {"file":"src/features/tags/occurrence-editor.ts","function":"createTagOccurrenceEditor","lines":356},
 
     {"file":"src/features/tags/outline.ts","function":"renderProductionOutline","lines":338},
 

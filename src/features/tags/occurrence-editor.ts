@@ -286,7 +286,6 @@ export function createTagOccurrenceEditor(ports: {
         const prior = current.draft;
         const commit = prior.prepare(current.tag, current.cell.innerHTML);
         const beforeLength = domToPos(current.cell, current.cell, current.cell.childNodes.length);
-        const tagFrom = domToPos(current.cell, current.tag, 0);
         current.draft = null;
         // why: keep the cell marked as drafting while its live letter repaints, or a shifted B-roll line closes Edit tag
         committing = true;
@@ -294,7 +293,7 @@ export function createTagOccurrenceEditor(ports: {
         finally { committing = false; }
         if (editing === current) {
           noteCaret();
-          const synced = syncSettledLiveTag(current.cell, current.tag, prior.storedHtml(), beforeLength, tagFrom, current.caret);
+          const synced = syncSettledLiveTag(current.cell, current.tag, prior.storedHtml(), beforeLength, current.caret);
           if (synced) { current.tag = synced.tag; current.at = synced.at; }
           current.draft = ports.draft?.(current.cell, current.tag) ?? null;
         }

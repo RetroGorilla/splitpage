@@ -377,3 +377,37 @@ test("shared: keepTagOccurrence rejects a stale occurrence.original even when a 
   assert.equal(currentDocument().brollShots.length, 1);
   peersAgree();
 });
+
+test("solo, Split Visual: editing the second identical VFX tag before a pending B-roll line leaves the first untouched", async t => {
+  await open(t, "solo", `${span("vfx", "glow")}, ${span("vfx", "glow")}<br>`);
+  place("Split Visual", 11);
+  await type("B-roll: drone");
+  cellOf("Split Audio").focus();
+  await settled();
+  assert.equal(currentDocument().brollShots.length, 1);
+  press("z", { ctrlKey: true });
+  await settled();
+  assert.equal(currentDocument().brollShots.length, 0);
+  assert.equal(stored(), "{vfx:glow|glow}, {vfx:glow|glow}<br>B-roll: drone");
+
+  editTag("Split Visual", 1, "cup");
+  document.getElementById("tag-edit-action").click();
+  await settled();
+
+  assert.equal(stored(), "{vfx:glow|glow}, {vfx:glow|cup}<br>[B-roll:] drone");
+  assert.equal(currentDocument().brollShots.length, 1);
+  assert.equal(currentDocument().brollShots[0].name, "drone");
+  caretAt("Split Visual", 9, "after Done");
+
+  for (const words of ["cu", "c", "glow"]) {
+    press("z", { ctrlKey: true });
+    await settled();
+    assert.equal(stored(), `{vfx:glow|glow}, {vfx:glow|${words}}<br>[B-roll:] drone`);
+  }
+  for (const words of ["c", "cu", "cup"]) {
+    press("y", { ctrlKey: true });
+    await settled();
+    assert.equal(stored(), `{vfx:glow|glow}, {vfx:glow|${words}}<br>[B-roll:] drone`);
+  }
+  caretAt("Split Visual", 9, "after Redo");
+});
