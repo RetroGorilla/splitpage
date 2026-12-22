@@ -428,7 +428,7 @@ test("editing a shared VFX cue keeps its nested prop and accepts descriptions lo
   assert.deepEqual(native.document(), before);
 });
 
-test("a peer edit during a shared sound cue draft keeps the original words and the peer change", async t => {
+test("a peer edit beside a shared sound cue being edited keeps the drafted words and the peer change", async t => {
   const { native, peer } = await start(t, 'Hear <span class="tag-anchor" data-tag-cat="sound" data-tag-name="Weather">rain</span>');
   const show = t.mock.method(notices, "show", () => {});
   editMention(0, "thunder");
@@ -436,12 +436,17 @@ test("a peer edit during a shared sound cue draft keeps the original words and t
   assert.equal(at.kind, "anchored");
   assert.equal(peer.commands.typeText(at.range, "Now ", {}).kind, "written");
   await exchange(native, peer);
-  assert.equal(visual().textContent.replaceAll(String.fromCharCode(0x200b), ""), "Now Hear rain");
-  assert.equal(visual().querySelector("[data-tag-editing]"), null);
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Tag edit wasn't applied because the text changed.", "warn"]]);
+  assert.equal(shownVisual(), "Now Hear thunder");
+  assert.equal(visual().querySelector("[data-tag-editing]").textContent, "thunder");
+  assert.equal(currentDocument().rows[0].visualText, native.document().rows[0].visualText);
+  document.getElementById("tag-edit-action").click();
+  await exchange(native, peer);
+  assert.equal(shownVisual(), "Now Hear thunder");
+  assert.deepEqual(tags(), [["sound", "Weather", "thunder"]]);
+  assert.deepEqual(show.mock.calls, []);
 });
 
-test("a peer's same-cell edit keeps the peer text and reports the discarded tag draft", { timeout: 10000 }, async t => {
+test("a peer's same-cell edit beside a prop being edited keeps the peer text and the drafted name", { timeout: 10000 }, async t => {
   const { native, peer } = await start(t, 'Bring <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Hat">Hat</span>');
   const show = t.mock.method(notices, "show", () => {});
   const tag = visual().querySelector(".tag-anchor");
@@ -454,9 +459,158 @@ test("a peer's same-cell edit keeps the peer text and reports the discarded tag 
   assert.equal(at.kind, "anchored");
   assert.equal(peer.commands.typeText(at.range, "Now ", {}).kind, "written");
   await exchange(native, peer);
-  assert.equal(visual().textContent.replace(/\u200b/g, ""), "Now Bring Hat");
+  assert.equal(shownVisual(), "Now Bring Cap");
+  assert.equal(visual().querySelector("[data-tag-editing]").textContent, "Cap");
+  assert.match(currentDocument().rows[0].visualText, />Hat</, "the draft is not stored yet");
+  assert.deepEqual(show.mock.calls, []);
+  document.getElementById("tag-edit-action").click();
+  await exchange(native, peer);
+  assert.equal(shownVisual(), "Now Bring Cap");
+  assert.deepEqual(tags(), [["prop", "Cap", "Cap"]]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Renamed to Cap and updated 1 mention", "ok"]]);
+  assert.equal(native.commands.undo().kind, "written");
+  await exchange(native, peer);
+  assert.equal(shownVisual(), "Now Bring Hat", "undo takes back the rename and leaves the peer's words");
+});
+
+const peerWrites = (peer, cell, from, to, text) => {
+  const at = peer.commands.anchorText({ beat: "r1", cell }, from, to);
+  assert.equal(at.kind, "anchored");
+  const outcome = text ? peer.commands.typeText(at.range, text, {}) : peer.commands.deleteText(at.range);
+  assert.equal(outcome.kind, "written");
+};
+const cueOf = (cat, name, words = name) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}">${words}</span>`;
+
+for (const field of ["visualText", "audioText"]) for (const cat of ["prop", "vfx"]) {
+  const cell = field === "visualText" ? "visual" : "narration";
+  const shown = () => document.querySelector(`#rows .cell-editable[data-id="r1"][data-field="${field}"]`);
+  const words = () => shown().textContent.replaceAll(String.fromCharCode(0x200b), "");
+  const startCell = (t, html) => field === "visualText" ? start(t, html) : start(t, "Wide", { rows: [{ id: "r1", audioText: html, visualText: "Wide" }] });
+  function edit(index, letters) {
+    const tag = shown().querySelectorAll(".tag-anchor")[index];
+    tag.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    document.getElementById("tag-edit-action").click();
+    typeDraft(letters, letters.length);
+  }
+  function typeDraft(letters, caret) {
+    const tag = shown().querySelector("[data-tag-editing]");
+    tag.textContent = letters;
+    setCellSelection(tag, caret);
+    tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: letters.at(-1) }));
+  }
+
+  test(`Edit tag on a ${cat} in shared ${field} follows the tag through a co-writer's typing on both sides`, { timeout: 20000 }, async t => {
+    const { native, peer } = await startCell(t, "One " + cueOf(cat, "glow") + " two");
+    const show = t.mock.method(notices, "show", () => {});
+    edit(0, "cu");
+    peerWrites(peer, cell, 0, 0, "Now ");
+    await exchange(native, peer);
+    assert.equal(words(), "Now One cu two");
+    assert.equal(document.activeElement, shown());
+    assert.deepEqual(cellSelection(shown()), { from: 10, to: 10 }, "the caret stays in the tag");
+    typeDraft("cup", 2);
+    peerWrites(peer, cell, 16, 16, " end");
+    peerWrites(peer, cell, 12, 12, "!");
+    await exchange(native, peer);
+    assert.equal(words(), "Now One cup! two end");
+    assert.deepEqual(cellSelection(shown()), { from: 10, to: 10 });
+    document.getElementById("tag-edit-action").click();
+    await exchange(native, peer);
+    assert.equal(words(), "Now One cup! two end");
+    assert.deepEqual(cellSelection(shown()), { from: 11, to: 11 }, "the caret is right after the tag");
+    assert.equal(peer.document().rows[0][field].replace(/<[^>]*>/g, ""), "Now One cup! two end");
+    assert.doesNotMatch(show.mock.calls.map(call => call.arguments[0]).join(), /wasn't applied/);
+  });
+
+  for (const [what, change] of [
+    ["types inside the tag", peer => peerWrites(peer, cell, 6, 6, "a")],
+    ["deletes a letter of the tag", peer => peerWrites(peer, cell, 4, 5)],
+    ["deletes the tag", peer => peerWrites(peer, cell, 4, 8)],
+    ["removes the item", peer => {
+      const { cat: from, name } = peer.document().productionTags[0];
+      assert.equal(peer.commands.changeRegistry({ kind: "untag", tags: [{ cat: from, name }], ids: [], attribution: { by: "Peer", at: "2026-11-13T10:00:00.000Z" } }).kind, "written");
+    }]
+  ]) {
+    test(`Edit tag on a ${cat} in shared ${field} ends with the notice when a co-writer ${what}`, { timeout: 20000 }, async t => {
+      const { native, peer } = await startCell(t, "One " + cueOf(cat, "glow") + " two");
+      const show = t.mock.method(notices, "show", () => {});
+      edit(0, "cup");
+      change(peer);
+      await exchange(native, peer);
+      assert.equal(shown().querySelector("[data-tag-editing]"), null);
+      assert.equal(words(), native.document().rows[0][field].replace(/<[^>]*>/g, ""));
+      assert.doesNotMatch(words(), /cup/);
+      assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Tag edit wasn't applied because the text changed.", "warn"]]);
+    });
+  }
+}
+
+test("Edit tag in the shared Writer Visual box follows a co-writer's typing in the same beat", { timeout: 20000 }, async t => {
+  const { native, peer } = await start(t, "One " + cueOf("vfx", "glow") + " two");
+  const show = t.mock.method(notices, "show", () => {});
+  writerControls().openWriter();
+  t.after(() => writerControls().closeWriter());
+  window.__writerFlowTest.openVisual("r1");
+  const box = () => document.querySelector('.wr-flow-visual-text[data-id="r1"]');
+  box().querySelector(".tag-anchor").dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  document.getElementById("tag-edit-action").click();
+  const tag = box().querySelector("[data-tag-editing]");
+  tag.textContent = "cup";
+  setCellSelection(tag, 1);
+  tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "p" }));
+  peerWrites(peer, "visual", 0, 0, "Now ");
+  await exchange(native, peer);
+  assert.equal(box().querySelector("[data-tag-editing]")?.textContent, "cup");
+  assert.equal(document.activeElement, box());
+  assert.deepEqual(cellSelection(box()), { from: 9, to: 9 });
+  document.getElementById("tag-edit-action").click();
+  await exchange(native, peer);
+  assert.equal(native.document().rows[0].visualText.replace(/<[^>]*>/g, ""), "Now One cup two");
+  assert.equal(box().textContent.replaceAll(String.fromCharCode(0x200b), ""), "Now One cup two");
+  assert.deepEqual(cellSelection(box()), { from: 11, to: 11 });
+  assert.deepEqual(show.mock.calls, []);
+});
+
+test("Edit tag on a shared cue ends with the notice when a co-writer changes the tag's category", { timeout: 20000 }, async t => {
+  const { native, peer } = await start(t, "One " + cueOf("vfx", "glow") + " two");
+  const show = t.mock.method(notices, "show", () => {});
+  editMention(0, "cup");
+  assert.equal(peer.commands.changeTag(target, { id: namedTagId("vfx", "glow"), start: 4, end: 8, depth: 0, cat: "sound", name: "glow", words: "glow" }).kind, "written");
+  await exchange(native, peer);
   assert.equal(visual().querySelector("[data-tag-editing]"), null);
+  assert.deepEqual(tags(), [["sound", "glow", "glow"]]);
   assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Tag edit wasn't applied because the text changed.", "warn"]]);
+});
+
+test("a shared tag emptied in Edit tag stays open for a new name through a co-writer's typing", { timeout: 20000 }, async t => {
+  const { native, peer } = await start(t, "Bring " + lamp("Lamp") + " now");
+  editMention(0, "");
+  peerWrites(peer, "visual", 0, 0, "Now ");
+  await exchange(native, peer);
+  const open = visual().querySelector("[data-tag-editing]");
+  assert.equal(open?.textContent, "\u200b");
+  open.textContent = "Torch";
+  open.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "h" }));
+  document.getElementById("tag-edit-action").click();
+  await exchange(native, peer);
+  assert.equal(shownVisual(), "Now Bring Torch now");
+  assert.deepEqual(tags(), [["prop", "Torch", "Torch"]]);
+});
+
+test("Edit tag on a tag in a joined shared cell follows a co-writer's typing in the row above it", { timeout: 20000 }, async t => {
+  const { native, peer } = await start(t, "", { rows: [
+    { id: "r1", audioText: "One", visualText: "Wide" }, { id: "r2", audioText: "Two", visualText: "Bring " + lamp("Lamp") }
+  ] });
+  assert.equal(peer.commands.joinRow("r2", "r1", " ").kind, "written");
+  await exchange(native, peer);
+  editMention(0, "Torch");
+  peerWrites(peer, "visual", 0, 0, "Now ");
+  await exchange(native, peer);
+  assert.equal(visual().querySelector("[data-tag-editing]").textContent, "Torch");
+  document.getElementById("tag-edit-action").click();
+  await exchange(native, peer);
+  assert.deepEqual(tags(), [["prop", "Torch", "Torch"]]);
+  assert.match(shownVisual(), /^Now Wide\s*Bring Torch$/);
 });
 
 test("shared Gear Quick Add undo keeps a peer's label and edited entry through reload", async t => {
@@ -2299,36 +2453,43 @@ for (const place of Object.keys(JOINED_PLACES)) {
   }
 }
 
-test("in a shared script a co-writer's edit to the same Audio words while the field is open writes nothing and says so; an edit elsewhere keeps both", async t => {
-  const { native, peer } = await start(t, "", { rows: [{ id: "r1", audioText: "Grab the mugs here", visualText: "Wide" },
-    { id: "r2", audioText: "Then", visualText: "Wide" }] });
-  const host = document.getElementById("toast-host");
-  const shown = () => [...host.querySelectorAll(".toast")].map(toast => toast.textContent);
-  for (const [row, offset, expected] of [["r1", 0, null], ["r2", 0, "Grab the <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"mugs\" contenteditable=\"false\">mugs</span> here"]]) {
+for (const [where, row, offset, inserted] of [
+  ["inside the selection", "r1", 11, "d ju"],
+  ["before the selection", "r1", 0, "So "],
+  ["in another beat", "r2", 0, "So "]
+]) {
+  test("shared Audio tag field with a co-writer typing " + where, async t => {
+    const { native, peer } = await start(t, "", { rows: [{ id: "r1", audioText: "Grab the mugs here", visualText: "Wide" },
+      { id: "r2", audioText: "Then", visualText: "Wide" }] });
+    const host = document.getElementById("toast-host");
+    const shown = () => [...host.querySelectorAll(".toast")].map(toast => toast.textContent);
+    const audio = () => currentDocument().rows.map(item => item.audioText);
     const cell = audioCell();
     cell.focus();
     setCellSelection(cell, 9, 13);
     PLACES["Split Audio"].press(cell);
     assert.equal(fieldInput().value, "mugs");
     const at = peer.commands.anchorText({ beat: row, cell: "narration" }, offset);
-    assert.equal(peer.commands.typeText(at.range, "So ", {}).kind, "written");
+    assert.equal(peer.commands.typeText(at.range, inserted, {}).kind, "written");
     await exchange(native, peer);
     host.innerHTML = "";
     asNew("prop");
     await exchange(native, peer);
-    if (expected === null) {
+    if (where === "inside the selection") {
       assert.equal(shown().length, 1);
       assert.match(shown()[0], /^Could not find that text any more\./);
-      assert.equal(currentDocument().rows[0].audioText, "So Grab the mugs here");
+      assert.deepEqual(audio(), ["Grab the mud jugs here", "Then"]);
       assert.equal(native.commands.undo().kind, "unchanged");
-      assert.equal(peer.commands.undo().kind, "written");
-      await exchange(native, peer);
     } else {
+      const tagged = 'Grab the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="mugs" contenteditable="false">mugs</span> here';
       assert.deepEqual(shown(), []);
-      assert.deepEqual(currentDocument().rows.map(item => item.audioText), [expected, "So Then"]);
+      assert.deepEqual(audio(), row === "r1" ? ["So " + tagged, "Then"] : [tagged, "So Then"]);
       assert.equal(native.commands.undo().kind, "written");
       await exchange(native, peer);
-      assert.deepEqual(currentDocument().rows.map(item => item.audioText), ["Grab the mugs here", "So Then"]);
+      assert.deepEqual(audio(), row === "r1" ? ["So Grab the mugs here", "Then"] : ["Grab the mugs here", "So Then"]);
     }
-  }
-});
+    assert.equal(peer.commands.undo().kind, "written");
+    await exchange(native, peer);
+    assert.deepEqual(audio(), ["Grab the mugs here", "Then"]);
+  });
+}

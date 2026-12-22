@@ -20,7 +20,7 @@ import { sceneHeaderHtml, sceneRowEntries } from "./scene-rows.ts";
 import { sceneGroups } from "../../core/document/scenes.ts";
 import { videoLinkLabel } from "../../core/document/gallery.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
-import { ensureTrailingCaretSpot } from "../common/dom.ts";
+import { ensureCaretSpots } from "../common/dom.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 import { writerCaretBeat, writerFocusTarget } from "../common/writer-focus.ts";
 import { safeHref } from "../../core/document/text-policy.ts";
@@ -450,7 +450,7 @@ function newRowEl(row: Row): SignedRow {
   const p = rowParts(row);
   const el: SignedRow = nodeFromHtml(rowHtmlFromParts(row, p));
   el[ROW_SIG] = p;
-  el.querySelectorAll(".cell-editable").forEach(ensureTrailingCaretSpot);
+  el.querySelectorAll(".cell-editable").forEach(cell => { ensureCaretSpots(cell); });
   return el;
 }
 
@@ -498,7 +498,7 @@ function planRowPatch(rowEl: SignedRow, row: Row): RowPatch | null {
     const old = rowPartEl(rowEl, k);
     if (!old) return null;
     const fresh = nodeFromHtml(k === "gutter" ? rowGutterHtml(row, p.gutter) : p[k]);
-    if (k === "visualText" || k === "audioText") ensureTrailingCaretSpot(fresh.querySelector(".cell-editable"));
+    if (k === "visualText" || k === "audioText") ensureCaretSpots(fresh.querySelector(".cell-editable"));
     parts.push({ key: k, el: old, fresh: fresh });
   }
   return { p, parts, renumber };
@@ -724,7 +724,7 @@ function commitRows(rowsEl: Element, plan: RowsPlan, pinned: Element | null | un
   for (let j = 0; inOrder && j < nodes.length; j++) inOrder = rowsEl.children[j] === nodes[j];
   if (!inOrder) nodes.forEach(function (n) { rowsEl.appendChild(n); });
 
-  rowsEl.querySelectorAll(".cell-editable").forEach(ensureTrailingCaretSpot);
+  rowsEl.querySelectorAll(".cell-editable").forEach(cell => { ensureCaretSpots(cell); });
 }
 
 function captureRenderFocus(rowsEl: Element | null): RenderFocus | null {
