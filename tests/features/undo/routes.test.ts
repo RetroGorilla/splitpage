@@ -146,11 +146,11 @@ test("Alt, plain keys and a gesture already handled do nothing", () => {
   routes.dispose();
 });
 
-test("a focused field or a non-script editable owns its undo, and a focused script cell does not", () => {
+test("a focused field or a non-script editable owns its undo, and a focused dropdown or script cell does not", () => {
   const p = page();
   const h = harness(p);
   const routes = h.mount();
-  for (const id of ["field", "area", "pick", "rows-note", "writer-note"]) {
+  for (const id of ["field", "area", "rows-note", "writer-note"]) {
     p.byId(id).focus();
     assert.equal(p.doc.activeElement, p.byId(id));
     const e = new p.win.KeyboardEvent("keydown", { key: "z", ctrlKey: true, cancelable: true });
@@ -163,6 +163,10 @@ test("a focused field or a non-script editable owns its undo, and a focused scri
   p.byId("writer-script").focus();
   assert.equal(routes.key(new p.win.KeyboardEvent("keydown", { key: "z", ctrlKey: true, cancelable: true })), true);
   assert.deepEqual(h.replays, ["redo", "undo"]);
+  p.byId("pick").focus();
+  assert.equal(p.doc.activeElement, p.byId("pick"));
+  assert.equal(keydown(p, p.byId("pick"), "z", { ctrlKey: true }).defaultPrevented, true);
+  assert.deepEqual(h.replays, ["redo", "undo", "undo"]);
   routes.dispose();
 });
 

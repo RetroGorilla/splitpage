@@ -96,8 +96,14 @@ export function createNativeEditorRecords(
     return run("edit", write, undefined, false, settle, saveNow);
   }
 
+  function sendRegistry(change: NativeRegistryChange): NativeRecordOutcome {
+    // why: a note or path is written at every letter, and Undo takes typing back by the word
+    const typed = (change.kind === "updateTags" || change.kind === "updatePlaces") && ("notes" in change.fields || "path" in change.fields);
+    return typed ? commands.typeTagField(change, now()) : commands.changeRegistry(change);
+  }
+
   function changeRegistry(change: NativeRegistryChange, checked?: () => boolean, saveNow = true): RecordCommandRun {
-    return writeRegistry(() => checked && !checked() ? { kind: "refused", reason: "missing" } : commands.changeRegistry(change), saveNow);
+    return writeRegistry(() => checked && !checked() ? { kind: "refused", reason: "missing" } : sendRegistry(change), saveNow);
   }
 
   function createRegistry(change: Extract<NativeRegistryChange, { kind: "create" }>, existing?: () => string) {
@@ -171,7 +177,7 @@ export function createNativeEditorRecords(
       return write ? writeRegistry(() => {
         const latest = places.flatMap(place => latestPlace(place) ?? []);
         return latest.length === places.length
-          ? commands.changeRegistry({ kind: "updatePlaces", places: latest, tags: tags.map(({ cat, name }) => ({ cat, name })), ...write })
+          ? sendRegistry({ kind: "updatePlaces", places: latest, tags: tags.map(({ cat, name }) => ({ cat, name })), ...write })
           : { kind: "refused", reason: "missing" };
       }, change.notes === undefined) : NOTHING_RAN;
     },

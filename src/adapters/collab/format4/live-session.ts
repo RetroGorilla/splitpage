@@ -26,6 +26,7 @@ import { cellLength, projection } from "../../../core/text/runs.ts";
 import { useNativeWriterClientId } from "../native/client-id.ts";
 import { renameNativeHeading } from "../native/heading-commands.ts";
 import { galleryContentAdded } from "../native/record-commands.ts";
+import { followNativeShotNames } from "../native/registry-commands.ts";
 import { nativeBusy, nativeCallbackGuard } from "../native/script.ts";
 import type { StrandEditingScript } from "../native/script.ts";
 import { openEditingSession } from "../native/editing-session.ts";
@@ -313,6 +314,7 @@ function standaloneWrites(script: LiveScript) {
   });
   function afterHistory(direction: "undo" | "redo") {
     if (script.closed()) return;
+    followNativeShotNames(script);
     if (direction === "undo") {
       const stale = autoThumbs.filter(({ rowId, slotKey, posterKey, ref }) =>
         roots.fields.get(slotKey + "/owner") === rowId && sameNativeValue(roots.fields.get(slotKey + "/ref"), ref) && !hasPoster(slotKey, posterKey));

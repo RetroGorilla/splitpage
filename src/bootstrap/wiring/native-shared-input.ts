@@ -75,6 +75,7 @@ import { thumbnailsAfterPaste } from "./gallery.ts";
 import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
 import { titleCommand } from "../../application/commands/title.ts";
 import { editAllowed, sessionStamps, sharedSession } from "./session-owner.ts";
+import { replayingNativeUndo } from "./native-shared-undo.ts";
 import { sharedUndoRoute } from "./undo.ts";
 import { repaintWriterAfterPublish, stepWriterHistory, writerControls, writerFlowPorts } from "./writer.ts";
 import { currentWhoList } from "./who-list.ts";
@@ -82,7 +83,7 @@ import { writerEditPlan } from "./native-writer-edit.ts";
 
 interface NativeInputPorts {
   readonly preparePictures?: NativeEditorRecords["preparePictures"];
-  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "readRow" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "usesInlineJoins" | "captureJoinedRange" | "captureTagMentions" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState" | "latestUndoEntry">;
+  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "readRow" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "usesInlineJoins" | "captureJoinedRange" | "captureTagMentions" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState" | "latestUndoEntry" | "undoMarks">;
   readonly session: Pick<SharedDocumentSession, "admit" | "refuse" | "run" | "subscribe">;
   readonly editAttribution: () => NativeEditStamp;
   readonly now?: () => number;
@@ -433,6 +434,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     readonly dispose: () => void;
   } | null = null;
   const movePaint = new Map<Element, TrackedPaint>();
+  const brollSteps = new Map<number, string>();
   let titleTrack: { readonly input: HTMLInputElement; readonly paint: ReturnType<NativeInputPorts["native"]["trackTitlePaint"]> } | null = null;
   function clearTitleTrack(): void {
     titleTrack?.paint.dispose();
@@ -3486,6 +3488,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
   }
   function leaveTextCell(cell: Element, next: EventTarget | null): void {
+    const replayed = replayingNativeUndo();
     const buffered = draft && cell.contains(draft.cell) ? draft : null;
     const settle = () => { if (buffered && draft === buffered) settleBlur(buffered); };
     const beat = cell.getAttribute("data-id");
@@ -3500,8 +3503,13 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       || brollNameJoins(visual, () => true).size > 0);
     function finishBroll(): void {
       if (!closeBroll || !beat || stopped || draft?.cell === cell || admissionRefusal()) return;
+      // why: a new write clears the redo steps, and keying that Undo took back returns with them
+      if (replayed || native.undoMarks.redoEntries().some(entry => brollSteps.get(entry) === beat)) return;
       try {
+        const before = native.latestUndoEntry();
         const result = native.commands.closeBroll(beat, editAttribution());
+        const step = native.latestUndoEntry();
+        if (step !== null && step !== before) brollSteps.set(step, beat);
         if (result.kind === "refused") refuseCommand(result.reason);
         if (result.kind === "written") publish();
       } catch (error) { report(error); }

@@ -35,6 +35,12 @@ declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 
 const NOTHING: SharedUndoOutcome = Object.freeze({ ok: false, empty: true });
 
+let replaying = false;
+
+export function replayingNativeUndo(): boolean {
+  return replaying;
+}
+
 export function nativeUndoRoute({ native, standalone, admission, input, publish, warn }: NativeUndoRoutePorts): SharedUndoRoute {
   function press(direction: UndoDirection): NativePress {
     if (standalone && undoOwner().isHeld()) return { outcome: NOTHING };
@@ -87,6 +93,7 @@ export function nativeUndoRoute({ native, standalone, admission, input, publish,
     replay: (direction: UndoDirection) => {
       if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:start");
       let notice: string | null;
+      replaying = true;
       try {
         const writerFocused = document.activeElement?.id === "writer-doc";
         const { outcome, selection, narrationPlacementLost } = press(direction);
@@ -97,7 +104,10 @@ export function nativeUndoRoute({ native, standalone, admission, input, publish,
           if (documentReader.current()?.rows.length) waitForNativeCaret("writer");
           else stopNativeCaretWait("writer");
         }
-      } finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:end"); }
+      } finally {
+        replaying = false;
+        if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:end");
+      }
       if (notice) warn(notice);
     }
   });
