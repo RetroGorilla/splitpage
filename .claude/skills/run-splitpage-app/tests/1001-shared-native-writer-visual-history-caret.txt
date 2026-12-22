@@ -96,7 +96,7 @@ wait check('Pour the coffee','')&&narrationAt('Pour the coffee',0)
 key ctrl KeyY
 wait check('Pour the coffee','B-roll: Close up')&&narrationAt('Pour the coffee',0)
 press x
-wait check('xPour the coffee','B-roll: Close up')
+wait check('xPour the coffee',keyed('Close up'))
 expect narrationAt('xPour the coffee',1)
 expect document.querySelector('#toast-host .toast.warn')===null
 eval window.projection=S.read().app;window.left=S.leave();true

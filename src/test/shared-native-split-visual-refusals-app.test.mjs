@@ -172,6 +172,9 @@ function expectedNotices(route, state, edit) {
   if (route.name === "Tab" && (state === "selection" || state === "composition")) return [];
   if ((route.name === "cut" || marks.has(route.name)) && state !== "composition") return [];
   if (edit || state !== "composition" && route.name.startsWith("history")) return [];
+  if (state === "composition" && route.type !== "cut" && route.type !== "drop") {
+    return [["An edit is still in progress. Finish it before trying again.", "warn"]];
+  }
   return [warning];
 }
 

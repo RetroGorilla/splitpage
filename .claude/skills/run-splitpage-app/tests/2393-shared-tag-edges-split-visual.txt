@@ -1,0 +1,179 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);window.app=()=>S.read().peer?S.read().app:F.state();window.html=t=>t.replace(/\//g,'<br>').replace(/\[([^\]]+)\]/g,'<span class="tag-anchor" data-tag-cat="prop" data-tag-name="$1" contenteditable="false">$1</span>').replace(/\{([^}]+)\}/g,'<span class="broll-key" data-broll-id="bs1" contenteditable="false">$1</span>');window.plain=h=>{const d=document.createElement('div');d.innerHTML=h;d.querySelectorAll('br').forEach(n=>n.replaceWith('/'));d.querySelectorAll('.broll-key').forEach(n=>n.replaceWith('{'+n.textContent+'}'));d.querySelectorAll('.tag-anchor').forEach(n=>n.replaceWith('['+n.textContent+']'));return d.textContent.replace(/\u00a0/g,' ').replace(/\u200b/g,'')};true
+eval window.host=()=>Q('#rows .cell-editable[data-id="r1"][data-field="visualText"]');window.load=(name,...texts)=>{if(W.on())Q('#wr-close').click();if(S.read().peer)S.leave();const shot=texts.join('').includes('{');return F.openFile(new File([JSON.stringify({schema:5,title:name,paragraphsDecided:true,brollShots:shot?[{id:'bs1',name:'shot'}]:[],rows:texts.map((t,i)=>({id:'r'+(i+1),visualText:html(t.replace('^','')),paragraphStart:!i||t[0]==='^'}))})],name+'.splitpage')).then(()=>true)};window.words=()=>app().rows.map(r=>plain(r.visualText||'')).join('¶');true
+eval window.look=()=>{const s=getSelection(),h=host();if(!s.rangeCount||!h.contains(s.anchorNode)||!h.contains(s.focusNode))return 'the caret is outside';const c=h.cloneNode(true),r=s.getRangeAt(0),twin=n=>{const p=[];for(;n!==h;n=n.parentNode)p.unshift([...n.parentNode.childNodes].indexOf(n));return p.reduce((x,i)=>x.childNodes[i],c)},a=twin(r.startContainer),b=twin(r.endContainer),m=document.createRange();m.setStart(b,r.endOffset);m.insertNode(document.createTextNode(s.isCollapsed?'|':'>'));if(!s.isCollapsed){m.setStart(a,r.startOffset);m.insertNode(document.createTextNode('<'))}[...c.querySelectorAll('.wr-beat')].slice(1).forEach(x=>x.prepend('¶'));const seen=plain(c.innerHTML),stored=words();if(seen.replace(/[|<>]/g,'')!==stored)return 'shown '+seen+' stored '+stored;if(S.read().peer&&JSON.stringify(S.read().app)!==JSON.stringify(S.read().peer))return 'the copies differ';const t=[...document.querySelectorAll('#toast-host .toast')].map(x=>x.textContent).find(x=>/available/.test(x));return t||seen};true
+eval window.put=n=>{const h=host();h.focus();const s=getSelection(),all=document.createTreeWalker(h);let left=n,t;while((t=all.nextNode())){if(t.nodeName==='BR')left--;if(t.nodeType!==3)continue;const size=t.data.replace(/\u200b/g,'').length;if(left<=size&&t.parentElement===h&&(left<size||!t.nextSibling||t.nextSibling.nodeName==='BR'||n&&left===size&&size)){s.collapse(t,t.data.length-size+left);return true}left-=size}return false}
+eval window.side=(sel,dx)=>{const r=Q(sel).getBoundingClientRect();return dx<0?{x:r.left+dx,y:r.top+r.height/2}:{x:r.right+dx,y:r.top+r.height/2}};true
+eval load('Case 1','Say [mug]')
+wait F.state().title==='Case 1'
+eval S.enter()
+wait S.read().peer!==null
+eval put(1)
+key End
+press x
+wait look()==='Say [mug]x|'
+key ctrl KeyZ
+wait look()==='Say [mug]|'
+key Backspace
+wait look()==='Say |'
+key ctrl KeyZ
+wait look()==='Say [mug]|'
+key ctrl KeyY
+wait look()==='Say |'
+press y
+wait look()==='Say y|'
+eval load('Case 2','[mug] two')
+wait F.state().title==='Case 2'
+eval S.enter()
+wait S.read().peer!==null
+eval put(6)
+key Home
+wait look()==='|[mug] two'
+press x
+wait look()==='x|[mug] two'
+key ctrl KeyZ
+wait look()==='|[mug] two'
+key Delete
+wait look()==='| two'
+key ctrl KeyZ
+wait look()==='|[mug] two'
+eval load('Case 3','one/[mug] two')
+wait F.state().title==='Case 3'
+eval S.enter()
+wait S.read().peer!==null
+eval put(3)
+key Delete
+wait look()==='one|[mug] two'
+key ctrl KeyZ
+wait look()==='one|/[mug] two'
+key ctrl KeyY
+wait look()==='one|[mug] two'
+key Delete
+wait look()==='one| two'
+eval load('Case 4','one/[mug] two')
+wait F.state().title==='Case 4'
+eval S.enter()
+wait S.read().peer!==null
+eval put(7)
+key Backspace
+wait look()==='one/| two'
+press x
+wait look()==='one/x| two'
+key Backspace
+wait look()==='one/| two'
+key Backspace
+wait look()==='one| two'
+eval load('Case 5','one/[mug] two')
+wait F.state().title==='Case 5'
+eval S.enter()
+wait S.read().peer!==null
+eval put(7)
+key Home
+wait look()==='one/|[mug] two'
+press x
+wait look()==='one/x|[mug] two'
+key ctrl KeyZ
+wait look()==='one/|[mug] two'
+key ArrowLeft
+wait look()==='one|/[mug] two'
+key ArrowRight
+wait look()==='one/|[mug] two'
+key ArrowRight
+wait look()==='one/[mug]| two'
+key ArrowLeft
+wait look()==='one/|[mug] two'
+key Backspace
+wait look()==='one|[mug] two'
+eval load('Case 6','one [mug] said')
+wait F.state().title==='Case 6'
+eval S.enter()
+wait S.read().peer!==null
+eval put(4)
+key shift Enter
+wait look()==='one /|[mug] said'
+press fo
+wait look()==='one /fo|[mug] said'
+key Backspace
+wait look()==='one /f|[mug] said'
+key Backspace
+wait look()==='one /|[mug] said'
+key Backspace
+wait look()==='one |[mug] said'
+eval load('Case 7','one [mug] said')
+wait F.state().title==='Case 7'
+eval S.enter()
+wait S.read().peer!==null
+eval put(4)
+key shift Enter
+wait look()==='one /|[mug] said'
+key ctrl KeyZ
+wait look()==='one |[mug] said'
+key ctrl KeyY
+wait look()==='one /|[mug] said'
+press x
+wait look()==='one /x|[mug] said'
+eval load('Case 8','Say [mug]')
+wait F.state().title==='Case 8'
+eval S.enter()
+wait S.read().peer!==null
+eval put(1)
+key End
+key ArrowLeft
+wait look()==='Say |[mug]'
+key ArrowLeft
+wait look()==='Say| [mug]'
+key ArrowRight
+wait look()==='Say |[mug]'
+key ArrowRight
+wait look()==='Say [mug]|'
+eval load('Case 9','one [mug] said')
+wait F.state().title==='Case 9'
+eval S.enter()
+wait S.read().peer!==null
+eval put(4)
+key Enter
+wait look()==='one /|[mug] said'
+press x
+wait look()==='one /x|[mug] said'
+key Backspace
+wait look()==='one /|[mug] said'
+key Backspace
+wait look()==='one |[mug] said'
+eval load('Case 10','one/[mug] two')
+wait F.state().title==='Case 10'
+eval S.enter()
+wait S.read().peer!==null
+mouse click side('#rows .row[data-id="r1"] .tag-anchor',-2)
+wait look()==='one/|[mug] two'
+press x
+wait look()==='one/x|[mug] two'
+eval load('Case 11','Wide {B-roll:}')
+wait F.state().title==='Case 11'
+eval S.enter()
+wait S.read().peer!==null
+eval put(1)
+key End
+key Backspace
+wait look()==='Wide |'
+key ctrl KeyZ
+wait look()==='Wide {B-roll:}|'
+eval load('Case 12','one/{B-roll:} two')
+wait F.state().title==='Case 12'
+eval S.enter()
+wait S.read().peer!==null
+eval put(11)
+key Home
+wait look()==='one/|{B-roll:} two'
+press x
+wait look()==='one/x|{B-roll:} two'
+eval load('Case 13','one/{B-roll:} two')
+wait F.state().title==='Case 13'
+eval S.enter()
+wait S.read().peer!==null
+eval put(11)
+key Backspace
+wait look()==='one/| two'
+key ctrl KeyZ
+wait look()==='one/{B-roll:}| two'
+quit

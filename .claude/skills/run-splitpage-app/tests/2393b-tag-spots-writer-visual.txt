@@ -1,0 +1,197 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);window.app=()=>S.read().peer?S.read().app:F.state();window.html=t=>t.replace(/\//g,'<br>').replace(/\[([^\]]+)\]/g,'<span class="tag-anchor" data-tag-cat="prop" data-tag-name="$1" contenteditable="false">$1</span>').replace(/\{([^}]+)\}/g,'<span class="broll-key" data-broll-id="bs1" contenteditable="false">$1</span>');window.plain=h=>{const d=document.createElement('div');d.innerHTML=h;d.querySelectorAll('br').forEach(n=>n.replaceWith('/'));d.querySelectorAll('.broll-key').forEach(n=>n.replaceWith('{'+n.textContent+'}'));d.querySelectorAll('.tag-anchor').forEach(n=>n.replaceWith('['+n.textContent+']'));return d.textContent.replace(/\u00a0/g,' ').replace(/\u200b/g,'')};true
+eval window.host=()=>Q('.wr-flow-visual-text');window.load=(name,...texts)=>{if(W.on())Q('#wr-close').click();if(S.read().peer)S.leave();const shot=texts.join('').includes('{');return F.openFile(new File([JSON.stringify({schema:5,title:name,paragraphsDecided:true,brollShots:shot?[{id:'bs1',name:'shot'}]:[],rows:texts.map((t,i)=>({id:'r'+(i+1),visualText:html(t.replace('^','')),paragraphStart:!i||t[0]==='^'}))})],name+'.splitpage')).then(()=>true)};window.words=()=>app().rows.map(r=>plain(r.visualText||'')).join('¶');true
+eval window.look=()=>{const s=getSelection(),h=host();if(!s.rangeCount||!h.contains(s.anchorNode)||!h.contains(s.focusNode))return 'the caret is outside';const c=h.cloneNode(true),r=s.getRangeAt(0),twin=n=>{const p=[];for(;n!==h;n=n.parentNode)p.unshift([...n.parentNode.childNodes].indexOf(n));return p.reduce((x,i)=>x.childNodes[i],c)},a=twin(r.startContainer),b=twin(r.endContainer),m=document.createRange();m.setStart(b,r.endOffset);m.insertNode(document.createTextNode(s.isCollapsed?'|':'>'));if(!s.isCollapsed){m.setStart(a,r.startOffset);m.insertNode(document.createTextNode('<'))}[...c.querySelectorAll('.wr-beat')].slice(1).forEach(x=>x.prepend('¶'));const seen=plain(c.innerHTML),stored=words();if(seen.replace(/[|<>]/g,'')!==stored)return 'shown '+seen+' stored '+stored;if(S.read().peer&&JSON.stringify(S.read().app)!==JSON.stringify(S.read().peer))return 'the copies differ';const t=[...document.querySelectorAll('#toast-host .toast')].map(x=>x.textContent).find(x=>/available/.test(x));return t||seen};true
+eval window.put=n=>{const h=host();h.focus();const s=getSelection(),all=document.createTreeWalker(h);let left=n,t;while((t=all.nextNode())){if(t.nodeName==='BR')left--;if(t.nodeType!==3)continue;const size=t.data.replace(/\u200b/g,'').length;if(left<=size&&t.parentElement===h&&(left<size||!t.nextSibling||t.nextSibling.nodeName==='BR'||left===size&&(n&&size||!size&&t.data))){s.collapse(t,t.data.length-size+left);return true}left-=size}return false}
+eval load('Case 1','one/x[mug] two')
+wait F.state().title==='Case 1'
+click #btn-write
+wait W.on()
+sleep 260
+eval W.openVisual('r1');true
+wait host()?.dataset.id==='r1'
+eval put(5)
+key Backspace
+wait look()==='one/|[mug] two'
+press y
+wait look()==='one/y|[mug] two'
+key Backspace
+wait look()==='one/|[mug] two'
+key ArrowLeft
+wait look()==='one|/[mug] two'
+key ArrowRight
+wait look()==='one/|[mug] two'
+key Backspace
+wait look()==='one|[mug] two'
+eval load('Case 2','Say [mug]x')
+wait F.state().title==='Case 2'
+click #btn-write
+wait W.on()
+sleep 260
+eval W.openVisual('r1');true
+wait host()?.dataset.id==='r1'
+eval put(8)
+key Backspace
+wait look()==='Say [mug]|'
+press y
+wait look()==='Say [mug]y|'
+key Backspace
+wait look()==='Say [mug]|'
+key Backspace
+wait look()==='Say |'
+eval load('Case 3','one/[mug] two')
+wait F.state().title==='Case 3'
+click #btn-write
+wait W.on()
+sleep 260
+eval W.openVisual('r1');true
+wait host()?.dataset.id==='r1'
+eval put(4)
+press ab
+wait look()==='one/ab|[mug] two'
+key ArrowLeft
+wait look()==='one/a|b[mug] two'
+key ArrowLeft
+wait look()==='one/|ab[mug] two'
+key ArrowLeft
+wait look()==='one|/ab[mug] two'
+key ArrowRight
+wait look()==='one/|ab[mug] two'
+key ArrowRight
+wait look()==='one/a|b[mug] two'
+eval load('Case 4','a[mug] b')
+wait F.state().title==='Case 4'
+click #btn-write
+wait W.on()
+sleep 260
+eval W.openVisual('r1');true
+wait host()?.dataset.id==='r1'
+eval put(1)
+key Backspace
+wait look()==='|[mug] b'
+key ArrowRight
+wait look()==='[mug]| b'
+key ArrowLeft
+wait look()==='|[mug] b'
+press x
+wait look()==='x|[mug] b'
+eval load('Case 5','[mug] b')
+wait F.state().title==='Case 5'
+click #btn-write
+wait W.on()
+sleep 260
+eval W.openVisual('r1');true
+wait host()?.dataset.id==='r1'
+eval put(5)
+key Home
+wait look()==='|[mug] b'
+key shift Home
+key ArrowRight
+wait look()==='[mug]| b'
+press x
+wait look()==='[mug]x| b'
+eval load('Case 6','[mug] b')
+wait F.state().title==='Case 6'
+click #btn-write
+wait W.on()
+sleep 260
+eval W.openVisual('r1');true
+wait host()?.dataset.id==='r1'
+eval put(5)
+key Home
+wait look()==='|[mug] b'
+key shift ArrowLeft
+key ArrowRight
+wait look()==='[mug]| b'
+eval load('Case 7','{B-roll:} ab')
+wait F.state().title==='Case 7'
+click #btn-write
+wait W.on()
+sleep 260
+eval W.openVisual('r1');true
+wait host()?.dataset.id==='r1'
+eval put(9)
+key Home
+wait look()==='|{B-roll:} ab'
+press x
+wait look()==='x|{B-roll:} ab'
+key ctrl KeyZ
+wait look()==='|{B-roll:} ab'
+key ArrowRight
+wait look()==='{B-roll:}| ab'
+key shift Home
+wait look()==='<{B-roll:}> ab'
+key Delete
+wait look()==='| ab'
+key ctrl KeyZ
+wait look()==='<{B-roll:}> ab'
+eval load('Case 8','{B-roll:} ab')
+wait F.state().title==='Case 8'
+click #btn-write
+wait W.on()
+sleep 260
+eval W.openVisual('r1');true
+wait host()?.dataset.id==='r1'
+eval put(9)
+key Home
+wait look()==='|{B-roll:} ab'
+key Delete
+wait look()==='| ab'
+key ctrl KeyZ
+wait look()==='|{B-roll:} ab'
+key ArrowRight
+wait look()==='{B-roll:}| ab'
+key ArrowLeft
+wait look()==='|{B-roll:} ab'
+key Backspace
+wait look()==='|{B-roll:} ab'
+eval load('Case 9','{B-roll:} ab/{B-roll:} cd')
+wait F.state().title==='Case 9'
+click #btn-write
+wait W.on()
+sleep 260
+eval W.openVisual('r1');true
+wait host()?.dataset.id==='r1'
+eval put(9)
+key ctrl Home
+wait look()==='|{B-roll:} ab/{B-roll:} cd'
+key ArrowDown
+key Home
+wait look()==='{B-roll:} ab/|{B-roll:} cd'
+key ArrowLeft
+wait look()==='{B-roll:} ab|/{B-roll:} cd'
+eval load('Case 10','one/[mug] two')
+wait F.state().title==='Case 10'
+click #btn-write
+wait W.on()
+sleep 260
+eval W.openVisual('r1');true
+wait host()?.dataset.id==='r1'
+eval put(4)
+ime set 日
+ime commit 日本
+sleep 80
+wait look()==='one/日本|[mug] two'
+ime set 語
+ime commit 語が
+sleep 80
+wait look()==='one/日本語が|[mug] two'
+eval load('Case 11','Say [mug]')
+wait F.state().title==='Case 11'
+click #btn-write
+wait W.on()
+sleep 260
+eval W.openVisual('r1');true
+wait host()?.dataset.id==='r1'
+eval put(1)
+key End
+ime set 日
+ime commit 日本
+sleep 80
+wait look()==='Say [mug]日本|'
+ime set 語
+ime commit 語が
+sleep 80
+wait look()==='Say [mug]日本語が|'
+quit

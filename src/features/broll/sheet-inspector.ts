@@ -485,9 +485,16 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     });
   }
 
+  function showsStored(select: HTMLSelectElement): boolean {
+    const e = writers.entry(select.closest(".broll-insp")?.getAttribute("data-id") ?? "");
+    const stored = select.getAttribute("data-act") === "owner" ? e?.owner : e?.location;
+    return normalizeTagName(select.value) === normalizeTagName(stored);
+  }
+
   function typingIn(el: Element | null): boolean {
     if (!el) return false;
-    return el.tagName === "TEXTAREA" || el.tagName === "SELECT" || (el.tagName === "INPUT" && (el as HTMLInputElement).type === "text");
+    if (isTag(el, "select")) return showsStored(el);
+    return el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && (el as HTMLInputElement).type === "text");
   }
 
   function focusKey(el: Element): string {
