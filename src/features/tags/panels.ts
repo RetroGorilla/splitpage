@@ -1281,10 +1281,10 @@ function removeTags(items: readonly PresentedProductionEntry[], rewrites: boolea
   return rewrites && labelled.length ? native.untagMentions(labelled, ids) : native.removeTags(ids);
 }
 
-function updateTags(items: readonly PresentedProductionEntry[], change: TagChange) {
+function updateTags(items: readonly PresentedProductionEntry[], change: TagChange, saveNow?: boolean) {
   const p = ports as TagPanelPorts;
-  return p.shared.native?.()?.updateTags(items.map(item => ({ ...tagRef(item), id: item.id })), change)
-    ?? editRecords(updateTagsCommand(items.map(tagRef), change, p.ids));
+  return p.shared.native?.()?.updateTags(items.map(item => ({ ...tagRef(item), id: item.id })), change, saveNow)
+    ?? editRecords(updateTagsCommand(items.map(tagRef), change, p.ids, saveNow));
 }
 
 function findTagByKey(key: string | null) {
@@ -1314,11 +1314,11 @@ function placeRef({ item, rowId, field, ordinal }: ProductionPlace<PresentedProd
   return { ...tagRef(item), rowId, field, ordinal };
 }
 
-function updateTargets(targets: readonly TagTarget[], change: TagChange): RecordCommandRun {
+function updateTargets(targets: readonly TagTarget[], change: TagChange, saveNow?: boolean): RecordCommandRun {
   const native = (ports as TagPanelPorts).shared.native?.();
   const placed = native ? targets.flatMap(({ place }) => place ?? []) : [];
-  if (!native || !placed.length) return updateTags([...new Set(targets.map(({ item }) => item))], change);
-  return native.updatePlaces(placed.map(placeRef), targets.flatMap(({ item, place }) => place ? [] : [tagRef(item)]), change);
+  if (!native || !placed.length) return updateTags([...new Set(targets.map(({ item }) => item))], change, saveNow);
+  return native.updatePlaces(placed.map(placeRef), targets.flatMap(({ item, place }) => place ? [] : [tagRef(item)]), change, saveNow);
 }
 
 function targetRecord(key: string, { item, place }: TagTarget): string {
@@ -1695,11 +1695,11 @@ export function setTagNotes(key: string | null, text: string, resubmit = false) 
   typed().submit("tag-notes-input", record, text, notesSave(key, record));
 }
 
-function pathSave(key: string, record: string): TypedSave {
+function pathSave(key: string, record: string, saveNow = false): TypedSave {
   return text => {
     const target = sharedRegistryLife() && record ? targetByRecord(record) : findTagTarget(key);
     if (!target) return text.trim() ? "gone" : "saved";
-    return heldWrite(updateTargets([target], { path: cappedText(text, PATH_MAX) }));
+    return heldWrite(updateTargets([target], { path: cappedText(text, PATH_MAX) }, saveNow));
   };
 }
 
@@ -1712,7 +1712,7 @@ export function setTagPath(key: string | null, text: string, resubmit = false): 
     typed().revise("tag-path-input", record, text, target.item.path ?? "");
     return;
   }
-  typed().submit("tag-path-input", record, text, pathSave(key, record));
+  typed().submit("tag-path-input", record, text, pathSave(key, record, resubmit));
 }
 
 export function tagFieldDraft(field: "notes" | "path", key: string | null): string | null {
@@ -1733,8 +1733,8 @@ export function addTagItem(cat: TagCategoryId, name: string, path: string): Reco
   // why: the script may already use this name for other words, and a new item must not share that item's details
   const clean = placed ? tagPlaceName(cat, typedName, p.ids.id("t")) : typedName;
   const change: TagChange = path.trim() ? { path: cappedText(path, PATH_MAX) } : {};
-  const run = p.shared.native?.()?.updateTags([{ cat, name: clean, id: null }], change)
-    ?? editRecords(updateTagsCommand([{ cat, name: clean }], change, p.ids));
+  const run = p.shared.native?.()?.updateTags([{ cat, name: clean, id: null }], change, true)
+    ?? editRecords(updateTagsCommand([{ cat, name: clean }], change, p.ids, true));
   if (run.changed) {
     renderProduction();
     p.notices.show("Added " + typedName, "ok");

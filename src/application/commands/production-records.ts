@@ -167,14 +167,15 @@ function tagEntry(live: DocumentShape, tag: TagRef): { entry: NonNullable<Docume
   return rec ? { entry: rec, added: true } : null;
 }
 
-export function updateTagsCommand(tags: readonly TagRef[], change: TagChange, ids: IdSource): Command {
+export function updateTagsCommand(tags: readonly TagRef[], change: TagChange, ids: IdSource, saveNow?: boolean): Command {
   const path = change.path === undefined ? undefined : cappedText(change.path, PATH_MAX);
   return {
     name: "update-tags",
     needs: "edit",
     plan: function (doc): Plan | null {
-      // why: notes arrive one letter at a time, so they wait for the autosave pause as typing in the script does
-      return planByTrial("update-tags", doc, changeSet({ docFields: TAGGED_FIELDS, saveNow: change.notes === undefined }), function (live) {
+      // why: notes and typed paths arrive one letter at a time, so they wait for the autosave pause
+      const immediate = saveNow ?? (change.notes === undefined && change.path === undefined);
+      return planByTrial("update-tags", doc, changeSet({ docFields: TAGGED_FIELDS, saveNow: immediate }), function (live) {
         let changed = false;
         const owner = change.owner === undefined ? undefined : chosenOwner(live, change.owner, ids);
         if (change.owner !== undefined && "name" in change.owner && !owner) return false;

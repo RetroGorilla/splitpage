@@ -1,0 +1,49 @@
+# A file path typed in the Post inspector waits for the pause in the typing
+# before autosave writes the file, as item notes do. Save, closing, and leaving
+# the field still see and write the typed path. Runs on the default solo engine
+# and the old engine.
+open
+wait document.querySelector('#rows .row')
+eval window.setup=function(){window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);var doc={schema:2,title:'Path writes',rows:[{id:'r1',visualText:'<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="Glow" contenteditable="false">Glow</span>',audioText:'One.',status:'todo'}],people:[],productionTags:[{id:'t_glow',cat:'vfx',name:'Glow',status:'needed'}],comments:[]};var text=JSON.stringify(doc);window.written=0;window.body='';window.handle={name:'paths.splitpage',_mtime:Date.now()-100000,createWritable:async function(){return {write:async function(b){body=typeof b==='string'?b:await new Response(b).text();},close:async function(){written++;handle._mtime=Date.now();}};},getFile:async function(){return new File([text],'paths.splitpage',{lastModified:handle._mtime});}};window.field=()=>Q('#workspace .tag-insp [data-field="path"]');window.saved=()=>JSON.parse(body).productionTags[0].path;window.asks=()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true}));return F.openFile(new File([text],'paths.splitpage',{lastModified:handle._mtime}),handle);};true
+eval sessionStorage.setItem('setup',setup.toString());setup()
+wait F.state().title==='Path writes'
+click #btn-post
+click #workspace .sheet-tab[data-view-id="vfx"]
+click #workspace tr.srow [data-col="element"]
+wait !!field()
+click #workspace .tag-insp [data-field="path"]
+eval window.written=0;document.activeElement===field()
+press edit/glow
+expect field().value==='edit/glow'&&F.state().productionTags[0].path==='edit/glow'&&document.activeElement===field()&&written===0&&asks()
+wait written===1
+expect saved()==='edit/glow'&&!asks()
+press .mov
+expect written===1&&F.state().productionTags[0].path==='edit/glow.mov'&&asks()
+eval window.savedAt=performance.now();true
+key ctrl KeyS
+wait written===2
+expect performance.now()-savedAt<1500
+expect saved()==='edit/glow.mov'&&!asks()
+press .bak
+expect written===2&&F.state().productionTags[0].path==='edit/glow.mov.bak'&&asks()
+eval window.left=performance.now();field().blur();true
+wait written===3
+expect performance.now()-left<1500
+expect saved()==='edit/glow.mov.bak'&&!asks()
+
+# ===== the old engine ===========================================================
+open /index.html?solo-format4=0
+wait document.querySelector('#rows .row')
+eval (0,eval)('('+sessionStorage.getItem('setup')+')()')
+wait F.state().title==='Path writes'
+click #btn-post
+click #workspace .sheet-tab[data-view-id="vfx"]
+click #workspace tr.srow [data-col="element"]
+wait !!field()
+click #workspace .tag-insp [data-field="path"]
+eval window.written=0;document.activeElement===field()
+press edit/old.mov
+expect field().value==='edit/old.mov'&&F.state().productionTags[0].path==='edit/old.mov'&&document.activeElement===field()&&written===0&&asks()
+wait written===1
+expect saved()==='edit/old.mov'&&!asks()
+quit
