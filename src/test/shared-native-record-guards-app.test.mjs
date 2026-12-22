@@ -1276,7 +1276,7 @@ test("registry commands wait for active composition and leave its draft in the e
   assert.deepEqual(registry.addPerson("Cam"), { run: { changed: false, held: true }, id: "" });
   assert.deepEqual(hook.read().app.people, []);
   assert.deepEqual(hook.read().peer.people, []);
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [[unsupported, "warn"]]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["An edit is still in progress. Finish it before trying again.", "warn"]]);
   target.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true, data: "x" }));
   await Promise.resolve();
   assert.equal(hook.read().app.rows[0].audioText, "Hexllo");

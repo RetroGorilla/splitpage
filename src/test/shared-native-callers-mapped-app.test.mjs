@@ -39,6 +39,8 @@ await bootApp();
 after(closeApp);
 
 const warning = ["This is not available in a shared session yet.", "warn"];
+const stale = ["The editor lost your place. Click where you want to edit and try again.", "warn"];
+const pending = ["An edit is still in progress. Finish it before trying again.", "warn"];
 const source = [
   { id: "r1", audioText: "abcdef", visualText: "Wide", paragraphStart: true },
   { id: "r2", audioText: "Other", visualText: "Scene" },
@@ -2123,14 +2125,14 @@ test("Split: a peer split before the selection requires a new selection for Alt+
     assert.deepEqual(audio(app()), ["abcdefgh", "Other", "Third"]);
     assert.equal(key(f.cell(), "Enter", modifiers), true);
     agree(f, ["aXbcd", "efgh", "Other", "Third"]);
-    assert.deepEqual(f.notices(), [warning]);
+    assert.deepEqual(f.notices(), [stale]);
     assert.equal(key(f.place(id, 1), "Enter", modifiers), true);
     agree(f, modifiers.altKey ? ["aXbcd", "e", "fgh", "Other", "Third"] : ["aXbcd", "efgh", "", "Other", "Third"]);
     history(document.activeElement);
     agree(f, ["aXbcd", "efgh", "Other", "Third"]);
     history(document.activeElement);
     agree(f, ["abcd", "efgh", "Other", "Third"]);
-    assert.deepEqual(f.notices(), [warning]);
+    assert.deepEqual(f.notices(), [stale]);
   });
 });
 
@@ -2304,20 +2306,20 @@ for (const field of ["audioText", "visualText"]) {
     composePreview(node, "X");
     const before = selectionSnapshot(node), state = f.native.encodeState();
     const plain = ["text/plain"], rich = ["text/plain", "text/html"];
-    const refuse = (gesture, warned) => {
+    const refuse = (gesture, expected) => {
       const beforeCount = f.notices().length;
       assert.equal(gesture(), true);
-      assert.deepEqual(f.notices().slice(beforeCount), warned ? [warning] : []);
+      assert.deepEqual(f.notices().slice(beforeCount), expected ? [expected] : []);
       assert.deepEqual(selectionSnapshot(node), before);
       assert.deepEqual(f.native.encodeState(), state);
     };
-    refuse(() => transfer(node, "paste", plain), true);
-    refuse(() => transfer(node, "paste", plain), false);
-    refuse(() => input(node, "insertFromPaste"), false);
-    refuse(() => transfer(node, "paste", rich), true);
-    refuse(() => transfer(node, "cut", plain), true);
-    refuse(() => transfer(node, "drop", plain), true);
-    refuse(() => transfer(f.cell("r2", field), "drop", plain), true);
+    refuse(() => transfer(node, "paste", plain), pending);
+    refuse(() => transfer(node, "paste", plain), null);
+    refuse(() => input(node, "insertFromPaste"), null);
+    refuse(() => transfer(node, "paste", rich), warning);
+    refuse(() => transfer(node, "cut", plain), warning);
+    refuse(() => transfer(node, "drop", plain), warning);
+    refuse(() => transfer(f.cell("r2", field), "drop", plain), warning);
     compose(node, "end", "X");
     agree(f, [field === "audioText" ? "abcXdef" : "abcdef", "Other", "Third"]);
     assert.equal(app().rows[0].visualText, field === "visualText" ? "WidXe" : "Wide");
