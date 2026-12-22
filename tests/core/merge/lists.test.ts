@@ -5,7 +5,7 @@ import { BROLL_PROPS_MAX } from "../../../src/core/document/broll.ts";
 import { tagPlaceName } from "../../../src/core/document/tags.ts";
 import { STATE_FIELDS } from "../../../src/core/document/fields.ts";
 import {
-  LIST_MERGERS, mergeBrollProps, mergeBrollShots, mergePeople, mergeProductionTags, personIdRemap, personSurvives, repointOwners
+  LIST_MERGERS, foldKeepsTag, mergeBrollProps, mergeBrollShots, mergePeople, mergeProductionTags, personIdRemap, personSurvives, repointOwners
 } from "../../../src/core/merge/lists.ts";
 import type { BrollShotEntry, ListMerger, TagInput } from "../../../src/core/merge/lists.ts";
 import { jsonCopy } from "./fakes.ts";
@@ -337,6 +337,19 @@ test("production tags: merging a fold of two new entries again adds nothing and 
       }
     }
   }
+});
+
+test("foldKeepsTag holds only when every value a folded tag had set is live or unmerged on the one that stays (#2329)", () => {
+  const people = [{ id: "p1", name: "Sam" }, { id: "p2", name: "Ada" }, { id: "p3", name: "sam" }, { id: "p4", name: "Bo" }];
+  const keeps = (from: TagInput, into: TagInput) => foldKeepsTag(cupOf("t_m", from), cupOf("t_t", into), people, people.slice(0, 2));
+  const into: TagInput = { notes: "Theirs", owner: "p2", status: "have", path: "t.pdf",
+    unmergedEdits: [{ field: "notes", value: "Mine" }, { field: "owner", value: "p1" }] };
+  assert.equal(keeps({}, into), true, "an empty tag has nothing to lose");
+  assert.equal(keeps({ notes: "Mine", owner: "p2", status: "have", path: "t.pdf" }, into), true);
+  for (const lost of [{ notes: "Other" }, { status: "sourcing" }, { path: "m.pdf" }]) assert.equal(keeps(lost, into), false, JSON.stringify(lost));
+  assert.equal(keeps({ owner: "p3" }, into), true, "Sam under a second id");
+  assert.equal(keeps({ owner: "p4" }, into), true, "a deleted owner is not kept by any merge");
+  assert.equal(keeps({ owner: "p1" }, { owner: "p2" }), false);
 });
 
 test("repointOwners moves an unmerged owner with its person, and drops one that is now the owner (#2329)", () => {

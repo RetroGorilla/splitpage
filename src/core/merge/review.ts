@@ -51,6 +51,11 @@ export function mergeItemSummary(bits: readonly unknown[]): string {
   return bits.filter(function (b) { return b; }).join(" · ");
 }
 
+export interface ReviewFold<T> {
+  keyOf: (it: T) => string;
+  keeps: (folded: T, into: T) => boolean;
+}
+
 export function mergeListEntries<T>(
   label: string,
   mineList: readonly (T | null | undefined)[] | null | undefined,
@@ -59,10 +64,10 @@ export function mergeListEntries<T>(
   keyOf: (it: T) => string,
   nameOf: (it: T) => string,
   summaryOf: (it: T) => string,
-  foldKeyOf?: (it: T) => string
+  fold?: ReviewFold<T>
 ): ReviewEntry[] {
   function foldMate(list: readonly (T | null | undefined)[] | null | undefined, it: T): T | null {
-    return foldKeyOf && (list || []).find(function (other) { return other && foldKeyOf(other) === foldKeyOf(it); }) || null;
+    return fold && (list || []).find(function (other) { return other && fold.keyOf(other) === fold.keyOf(it); }) || null;
   }
   const mineMap = idMap<T>(), theirMap = idMap<T>(), mergedMap = idMap<T>(), order: string[] = [], seen = idMap<boolean>();
   (mineList || []).forEach(function (it) { if (it) mineMap[keyOf(it)] = it; });
@@ -81,8 +86,9 @@ export function mergeListEntries<T>(
     const ms = m ? summaryOf(m) : "", ts = t ? summaryOf(t) : "";
     if (ms === ts) return;
     const pair = mergeDiffPairHtml(ms, ts), it = (m || t) as T;
-    // why: an item gone because it folded into another of its name shares the outcome of the one that stayed
-    const into = g || m && t ? null : foldMate(mergedList, it);
+    const mate = g || m && t ? null : foldMate(mergedList, it);
+    // why: an item that folded into another of its name shares its outcome, unless the fold lost one of its values
+    const into = mate && fold?.keeps(it, mate) ? mate : null;
     const mine = into ? foldMate(mineList, it) : m, theirs = into ? foldMate(theirList, it) : t, kept = into || g;
     entries.push({
       label: label + ": " + nameOf(it),
