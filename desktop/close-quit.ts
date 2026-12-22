@@ -26,15 +26,18 @@ const { unsavedTitles, unsavedDialogFor, decisionFor }: {
   decisionFor: typeof UnsavedDialog.decisionFor;
 } = require("./unsaved-dialog.ts");
 
+const FILE_LANDING_BUDGET_MS = 5000;
+
 function createCloseQuit({
   app, dialog, testMode: TEST_MODE, tabs, windowsById, liveWindows, tabHasFile, tabIsUnsaved, draftsHasDraft,
   requestDraftFlush, draftFlushBudgetMs: DRAFT_FLUSH_BUDGET_MS, draftStore, draftsList,
   draftsDiscardForUserDecision, draftsDiscardClean, consumeTestDialogAnswer, activateTab, focusWindow,
-  destroyTabView, startInstallerNow, prompterShare, voiceHelper, bundleCopies, hasSharedFileCopy, chooseSharedFileCopy
+  destroyTabView, startInstallerNow, prompterShare, voiceHelper, bundleCopies, filesLanding, hasSharedFileCopy, chooseSharedFileCopy
 }: DesktopCloseQuitDependencies) {
   let quitConfirmed = false;
   let holdingForCopies = false;
   let copiesForced = false;
+  let fileWait: "none" | "waiting" | "over" = "none";
   let quitKeepingDrafts = false;
   const sessionEndKeep = { holder: "session-end" };
   let sessionWritesFrozen = false;
@@ -192,6 +195,23 @@ function createCloseQuit({
     return true;
   }
 
+  function holdForFiles(event: { preventDefault: () => void }): boolean {
+    const landing = fileWait === "none" ? filesLanding() : null;
+    if (fileWait !== "waiting" && !landing) return false;
+    event.preventDefault();
+    if (!landing) return true;
+    fileWait = "waiting";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // why: a write to a drive that went away may never settle, and it must not keep the app from closing
+    const outOfTime = new Promise<void>((resolve) => { timer = setTimeout(resolve, FILE_LANDING_BUDGET_MS); });
+    void Promise.race([landing, outOfTime]).then(() => {
+      clearTimeout(timer);
+      fileWait = "over";
+      app.quit();
+    });
+    return true;
+  }
+
   function settleDraftsForClose(tabIds: (string | undefined)[], discardUnsaved: boolean, reason: string) {
     const unsaved: (string | undefined)[] = [];
     const clean: (string | undefined)[] = [];
@@ -307,7 +327,7 @@ function createCloseQuit({
       installQuitWatcher = done;
       app.quit();
       if (installQuitWatchdog) installQuitWatchdog.stop();
-      installQuitWatchdog = createQuitWatchdog(3000, () => quitKeepingDrafts || holdingForCopies, () => {
+      installQuitWatchdog = createQuitWatchdog(3000, () => quitKeepingDrafts || holdingForCopies || fileWait === "waiting", () => {
         installQuitWatchdog = null;
         if (settled) return;
         installOnQuit = false;
@@ -363,7 +383,8 @@ function createCloseQuit({
       if (process.platform !== "darwin") app.quit();
     });
 
-    app.on("will-quit", () => {
+    app.on("will-quit", (event) => {
+      if (holdForFiles(event)) return;
       if (installOnQuit) {
         installOnQuit = false;
         const started = startInstallerNow();
