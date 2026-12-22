@@ -587,7 +587,7 @@ final scheme test makes redundant.
 
 ### Collaboration mutants in CI
 
-Every `tests/collab/*-mutants.json` file (26 manifests, 449 entries after #1750; 16 other entries sit outside the nightly glob in `tests/features/find/shared-refusal-mutants.json` and `tools/paragraph-mutants.json`) runs
+Every `tests/collab/*-mutants.json` file (16 other entries sit outside the nightly glob in `tests/features/find/shared-refusal-mutants.json` and `tools/paragraph-mutants.json`) runs
 nightly in `nightly.yml`, not in pull request CI. "Collaboration mutants
 baseline (fast set)" runs one baseline for the whole set, and "Collaboration
 mutants (fast set)" runs six shards in parallel.
@@ -665,8 +665,8 @@ through them `mergeStates`. `mergeStates`, `mergeStateFields`,
 brand changes no bytes; `checkJs` is off, so it constrains `.ts` callers only.
 `planBrollAnchorsInState` and `planBrollRecordsInState` are the unguarded bodies
 of `planBrollAnchors` and `planBrollRecords`. They take the rows and shots alone,
-for `sharedBrollIntroducedByText`, which plans on a shared projection with one
-cell replaced, not on a migrated document.
+for callers such as `nativeShotLinePlan` that plan on shared rows, not on a
+migrated document.
 
 A type carries the brand when the brand's property or its `unique symbol` key
 is reachable from it, directly or through an alias, a union, an intersection,

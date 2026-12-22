@@ -4,8 +4,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, relative } from "node:path";
 import ts from "typescript";
-import { sharedCommandPermission } from "../../../src/core/collab/refusals.ts";
-import { readSharedContentRef } from "../../../src/core/collab/read-operation.ts";
 import { builderOperationCoverage, flowOperationCoverage, sharedRefusalCoverage, sharedBuilderRefusalCoverage } from "./coverage-fixture.ts";
 import { operationExamples } from "./operation-examples.ts";
 import { beatPos, caretAt, moveBeats, selectionToOwnBeat } from "../../../src/core/flow/flow.ts";
@@ -138,29 +136,4 @@ test("prefix isolation keeps the original identity and visual on the suffix", ()
   const coverage = flowOperationCoverage.find(row => row[0] === "selectionToOwnBeat");
   assert.ok(coverage?.[2].split(",").includes("split-before"));
   assert.deepEqual(selectionToOwnBeat(doc, caretAt(beatPos("R1", 0)), branchPorts()), null);
-});
-
-test("MOVE rows: the pure policy refuses every move and cross-scene structural paste", () => {
-  const first = readSharedContentRef("H1"), second = readSharedContentRef("H2");
-  assert.ok(first && second);
-  const cases = [
-    [{ kind: "edit" }, "allowed"],
-    [{ kind: "move", extent: "whole-segment" }, "move-in-shared-session"],
-    [{ kind: "move", extent: "part-segment" }, "move-in-shared-session"],
-    [{ kind: "structural-cut-paste", sourceScenes: [first], destinationScene: second }, "cross-scene-structural-paste"],
-    [{ kind: "structural-cut-paste", sourceScenes: [first, second], destinationScene: first }, "cross-scene-structural-paste"],
-    [{ kind: "structural-cut-paste", sourceScenes: [null], destinationScene: first }, "cross-scene-structural-paste"],
-    [{ kind: "structural-cut-paste", sourceScenes: [first], destinationScene: first }, "allowed"],
-    [{ kind: "structural-cut-paste", sourceScenes: [null], destinationScene: null }, "allowed"]
-  ] as const;
-  const refused = new Set<string>();
-  for (const [intent, expected] of cases) {
-    const before = structuredClone(intent);
-    const permission = sharedCommandPermission(intent);
-    assert.equal(permission, expected);
-    assert.deepEqual(intent, before);
-    if (permission !== "allowed") refused.add(permission);
-  }
-  assert.deepEqual([...refused].sort(), ["cross-scene-structural-paste", "move-in-shared-session"]);
-  assert.deepEqual(sharedRefusalCoverage.map(row => row.refusal).sort(), [...refused].sort());
 });

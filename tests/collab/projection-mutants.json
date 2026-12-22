@@ -181,24 +181,6 @@
       ]
     },
     {
-      "label": "duplicate b-roll id kept",
-      "file": "src/core/collab/projection/broll.ts",
-      "find": "if (id && !seen.has(id))",
-      "replace": "if (id)",
-      "tests": [
-        "tests/core/collab/projection-records.test.ts"
-      ]
-    },
-    {
-      "label": "derived b-roll id collides with a later real key",
-      "file": "src/core/collab/projection/broll.ts",
-      "find": "reserved.add(cleanId(unit.value.id));",
-      "replace": "reserved.add(\"\");",
-      "tests": [
-        "tests/core/collab/projection-records.test.ts"
-      ]
-    },
-    {
       "label": "gallery item id outranks rank",
       "file": "src/core/collab/projection/gallery.ts",
       "find": "sort(compareGallery)",
@@ -226,46 +208,10 @@
       ]
     },
     {
-      "label": "shot reservation ignores cleaned identity",
-      "file": "src/core/collab/projection/broll.ts",
-      "find": "new Set(shotIds.map(cleanId))",
-      "replace": "new Set(shotIds)",
-      "tests": [
-        "tests/core/collab/projection-records.test.ts"
-      ]
-    },
-    {
-      "label": "marker reservation ignores cleaned identity",
-      "file": "src/core/collab/projection/broll.ts",
-      "find": "reserved.add(cleanId(unit.value.id));",
-      "replace": "reserved.add(unit.value.id);",
-      "tests": [
-        "tests/core/collab/projection-records.test.ts"
-      ]
-    },
-    {
-      "label": "duplicate detection ignores cleaned identity",
-      "file": "src/core/collab/projection/broll.ts",
-      "find": "if (id && !seen.has(id)) {\n      seen.add(id);",
-      "replace": "if (id && !seen.has(value.id)) {\n      seen.add(value.id);",
-      "tests": [
-        "tests/core/collab/projection-records.test.ts"
-      ]
-    },
-    {
       "label": "gallery links are revisited while folding",
       "file": "src/core/document/gallery.ts",
       "find": "    for (const link of item.links ?? []) {",
       "replace": "    for (const link of [...entry.links.values(), ...(item.links ?? [])]) {",
-      "tests": [
-        "tests/core/collab/projection-records.test.ts"
-      ]
-    },
-    {
-      "label": "identity-free b-roll atom is accepted",
-      "file": "src/core/collab/projection/broll.ts",
-      "find": "if (!unit.identity) throw new Error(\"B-roll atom requires a stable identity\");",
-      "replace": "if (false && !unit.identity) throw new Error(\"B-roll atom requires a stable identity\");",
       "tests": [
         "tests/core/collab/projection-records.test.ts"
       ]

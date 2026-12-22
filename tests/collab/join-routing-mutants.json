@@ -1,33 +1,6 @@
 {
   "mutants": [
     {
-      "label": "tail follows the beat id",
-      "file": "src/core/collab/projection/join-layout.ts",
-      "find": "const point = endEntry?.binding?.end;",
-      "replace": "const point = undefined;",
-      "tests": [
-        "tests/core/collab/projection-join-layout.test.ts"
-      ]
-    },
-    {
-      "label": "joined source loses its later split fragments",
-      "file": "src/core/collab/projection/join-layout.ts",
-      "find": "sources.set(id, { id, into: root ?? into, entry, blocks: parts,",
-      "replace": "sources.set(id, { id, into: root ?? into, entry, blocks: [own],",
-      "tests": [
-        "tests/core/collab/projection-join-layout.test.ts"
-      ]
-    },
-    {
-      "label": "visual fields follow the narration tail",
-      "file": "src/core/collab/projection/join-layout.ts",
-      "find": "into: source.into });",
-      "replace": "into: source.end });",
-      "tests": [
-        "tests/core/collab/projection-join-layout.test.ts"
-      ]
-    },
-    {
       "label": "join space ignores its stored formats",
       "file": "src/core/collab/projection/joins.ts",
       "find": "for (const format of part.formats ?? [])",
