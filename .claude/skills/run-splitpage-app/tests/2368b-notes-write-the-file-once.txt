@@ -1,7 +1,7 @@
 # A note typed in Production waits for the pause in the typing before autosave
 # writes the file, as words typed in the script do, and leaving the box writes
-# it at once: on the engine a script opens on, then on the old one. The autosave
-# timing is the app's own.
+# it at once: in the panel and in the sheet's side panel on the engine a script
+# opens on, then in the panel on the old one. The autosave timing is the app's own.
 open
 wait document.querySelector('#rows .row')
 eval window.setup=function(){window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);var doc={schema:2,title:'Note writes',rows:[{id:'r1',visualText:'The <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Kettle" contenteditable="false">kettle</span>',audioText:'It sings.',status:'todo'}],people:[],productionTags:[{id:'t_kettle',cat:'prop',name:'Kettle',status:'needed'}],comments:[]};var text=JSON.stringify(doc);window.written=0;window.body='';window.handle={name:'writes.splitpage',_mtime:Date.now()-100000,createWritable:async function(){return {write:async function(b){body=typeof b==='string'?b:await new Response(b).text();},close:async function(){written++;handle._mtime=Date.now();}};},getFile:async function(){return new File([text],'writes.splitpage',{lastModified:handle._mtime});}};window.note=()=>Q('#production-list .tag-notes-input');window.saved=()=>JSON.parse(body).productionTags[0].notes;return F.openFile(new File([text],'writes.splitpage',{lastModified:handle._mtime}),handle);};true
@@ -17,6 +17,23 @@ expect written===1
 eval note().blur();true
 wait written===2
 expect saved()==='borrow the red one, not blue'
+
+# ===== the side panel of the Production sheet ===================================
+click #btn-production
+click #workspace .sheet-tab[data-view-id="items"]
+click #workspace tr.srow[data-key="prop kettle"] [data-col="item"]
+wait !!Q('#workspace .tag-insp [data-field="notes"]')
+click #workspace .tag-insp [data-field="notes"]
+eval window.drawn=Q('#workspace .tag-insp [data-field="notes"]');document.activeElement.setSelectionRange(0,document.activeElement.value.length);written=0;document.activeElement===drawn
+press ask Mara first
+expect written===0&&!drawn.isConnected&&document.activeElement===Q('#workspace .tag-insp [data-field="notes"]')&&document.activeElement.value==='ask Mara first'
+wait written===1
+press , then Jon
+expect written===1
+eval window.left=performance.now();document.activeElement.blur();true
+wait written===2
+expect performance.now()-left<1500
+expect saved()==='ask Mara first, then Jon'
 
 # ===== the old engine ===========================================================
 open /index.html?solo-format4=0

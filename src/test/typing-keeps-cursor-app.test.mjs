@@ -11,6 +11,7 @@ import { clearProductionSelection } from "../bootstrap/wiring/production-editing
 import { notifiedUndo } from "../bootstrap/wiring/ports/editing.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { tagPanelState } from "../bootstrap/wiring/ports/production.ts";
+import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { posToDom, readSelection } from "../features/common/cell-dom.ts";
 import { armDeleteTag, bulkAddPerson, openGearPanel, openProductionPanel, renderProduction, saveTagRename, setTagStatus } from "../features/tags/panels.ts";
@@ -100,7 +101,7 @@ const stored = key => currentDocument().productionTags.find(tag => tag && `${tag
 
 // why: a browser tells the page that the focused box is leaving when a redraw takes it out, and jsdom does not
 const markup = Object.getOwnPropertyDescriptor(window.Element.prototype, "innerHTML");
-for (const list of ["production-list", "production-bulk", "gear-list"]) Object.defineProperty(document.getElementById(list), "innerHTML", {
+const tellLeaving = el => Object.defineProperty(el, "innerHTML", {
   get() { return markup.get.call(this); },
   set(html) {
     const active = document.activeElement;
@@ -108,6 +109,7 @@ for (const list of ["production-list", "production-bulk", "gear-list"]) Object.d
     markup.set.call(this, html);
   }
 });
+for (const list of ["production-list", "production-bulk", "gear-list"]) tellLeaving(document.getElementById(list));
 
 function deleteItem(key) {
   const button = document.createElement("button");
@@ -211,10 +213,22 @@ for (const engine of ENGINES) {
     saveTagRename("gear camera", "Drone");
     await settle();
     assert.equal(box.value, "Boom\nDrone\nLens\nTripod");
-    box.focus();
+    put(box, "Boom\nDr".length);
     deleteItem("gear boom");
     await settle();
     assert.equal(box.value, "Drone\nLens\nTripod", "with the cursor in it too");
+    assert.deepEqual(caret(box), [2, 2], "and the cursor stays in its line");
+  });
+
+  test(`the Gear list box shows the next script's items when the cursor was left in it in ${engine.name}`, async t => {
+    await open(t, engine, "Script A", UNTAGGED);
+    gear("flat")(null);
+    const box = need("#gear-quickadd-input");
+    put(box, "Boom\nCam".length);
+    if (engine.shared) hook.leave();
+    adoptReplacement(migrateRows(script("Script B")));
+    await settle();
+    assert.equal(box.value, "Lens\nTripod");
   });
 
   test(`Update list changes only the lines the writer changed, not items changed meanwhile, in ${engine.name}`, async t => {
@@ -276,6 +290,41 @@ for (const engine of ENGINES) {
   });
 }
 
+test("gear items a co-writer adds or renames never move the cursor in the Gear list box to another item", async t => {
+  await open(t, ENGINES[2], "Typing", UNTAGGED);
+  gear("flat")(null);
+  const box = need("#gear-quickadd-input");
+  const names = () => currentDocument().productionTags.filter(tag => tag?.cat === "gear").map(tag => tag.name).sort();
+  const peer = async change => {
+    assert.equal(hook.nativePeer.registry({ collection: "tags", ...change }).kind, "written");
+    await settle();
+  };
+  const updateList = async () => { need("#gear-quickadd-save").click(); await settle(); };
+
+  put(box, "Boom\nCamera".length);
+  await peer({ kind: "create", fields: { cat: "gear", name: "Anvil" } });
+  await peer({ kind: "create", fields: { cat: "gear", name: "Zoom" } });
+  assert.equal(box.value, "Anvil\nBoom\nCamera\nLens\nTripod\nZoom");
+  assert.deepEqual(caret(box), ["Anvil\nBoom\nCamera".length, "Anvil\nBoom\nCamera".length]);
+  await type(" B");
+  await updateList();
+  assert.deepEqual(names(), ["Anvil", "Boom", "Camera B", "Lens", "Tripod", "Zoom"]);
+
+  box.setSelectionRange("Anvil\nBoom\nCam".length, "Anvil\nBoom\nCamera".length, "backward");
+  await peer({ kind: "create", fields: { cat: "gear", name: "Apple box" } });
+  assert.equal(box.value, "Anvil\nApple box\nBoom\nCamera B\nLens\nTripod\nZoom");
+  assert.equal(box.value.slice(...caret(box)), "era");
+  assert.equal(box.selectionDirection, "backward");
+
+  put(box, "Anvil\nApple box\nBoom".length);
+  await peer({ kind: "set", ids: [stored("gear boom").id], fields: { name: "Pole" } });
+  assert.equal(box.value, "Anvil\nApple box\nBoom\nCamera B\nLens\nTripod\nZoom", "a list without the cursor's own line waits");
+  await type("s");
+  await updateList();
+  assert.deepEqual(names(), ["Anvil", "Apple box", "Booms", "Camera B", "Lens", "Pole", "Tripod", "Zoom"]);
+  assert.equal(box.value, names().join("\n"));
+});
+
 for (const [kind, box, start] of [
   ["one item's", '#production-list .tag-person-input[data-key="prop mug"]', () => { need('#production-list [data-action="tag-person-new"][data-key="prop mug"]').click(); }],
   ["the bulk", "#bulk-person-input", () => {
@@ -330,22 +379,29 @@ for (const engine of ENGINES.filter(engine => !engine.shared)) {
     setHome("file", { handle: file.handle, format: "splitpage", name: "Typing.splitpage" });
     confirmSavedNow();
     setAutoSaveEnabled(true);
-    t.after(() => { autoSavePolicy().clear(); setAutoSaveEnabled(false); });
-    for (const [place, group] of [[PLACES[3], "cat"], [PLACES[4], "person"]]) {
-      const before = file.commits.length;
-      production(group)("prop mug");
-      put(boxAt(place, "notes", "prop mug"), 0);
+    t.after(() => { autoSavePolicy().clear(); setAutoSaveEnabled(false); closeWorkspace(); });
+    const card = (place, group) => () => { production(group)("prop mug"); return () => boxAt(place, "notes", "prop mug"); };
+    const sidePanel = () => {
+      openWorkspace("production", "items");
+      openWorkspaceInspector("prop mug");
+      tellLeaving(need("#workspace .tag-insp"));
+      return () => need('#workspace .tag-insp [data-field="notes"]');
+    };
+    for (const show of [card(PLACES[3], "cat"), card(PLACES[4], "person"), sidePanel]) {
+      const before = file.commits.length, box = show(), first = box();
+      put(first, 0);
       for (const letter of "abc") {
         await type(letter);
         assert.equal(autoSavePolicy().pending(), true, "waiting after " + letter);
       }
+      assert.notEqual(box(), first, "the box was drawn again meanwhile");
       assert.equal(file.commits.length, before);
-      boxAt(place, "notes", "prop mug").blur();
+      box().blur();
       for (let i = 0; i < 200 && file.commits.length === before; i++) await settle();
       assert.equal(file.commits.length, before + 1);
       assert.equal(JSON.parse(new TextDecoder().decode(file.commits.at(-1).bytes)).productionTags[0].notes, stored("prop mug").notes);
     }
-    assert.equal(stored("prop mug").notes, "abcabc");
+    assert.equal(stored("prop mug").notes, "abcabcabc");
   });
 
   test(`text typed in one script's boxes never reaches the next script in ${engine.name}`, async t => {

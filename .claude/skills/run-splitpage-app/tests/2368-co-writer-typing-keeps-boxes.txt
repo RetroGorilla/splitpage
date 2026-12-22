@@ -65,6 +65,16 @@ wait app().productionTags.some(t=>t.name==='Slate')
 expect app().productionTags.filter(t=>t.cat==='gear').map(t=>t.name).sort().join()==='Boom,Camera B,Lens,Slate'
 expect (function(){var t=app().productionTags.find(t=>t.name==='Camera B');return [t.id,t.owner,t.notes,t.status].join('|')==='t_camera|p1|Serial 1234, insured|have'})()
 wait Q('#gear-quickadd-input').value==='Boom\nCamera B\nLens\nSlate'
+
+# ===== the Gear list: two items added before the writer types the next letter =====
+eval (function(){var b=Q('#gear-quickadd-input');b.focus();b.setSelectionRange(b.value.length,b.value.length);return document.activeElement===b})()
+eval ['Anvil','Zoom'].map(name=>S.nativePeer.registry({kind:'create',collection:'tags',fields:{cat:'gear',name:name}}).kind).join()
+wait Q('#gear-quickadd-input').value==='Anvil\nBoom\nCamera B\nLens\nSlate\nZoom'
+press s
+expect document.activeElement===Q('#gear-quickadd-input')&&document.activeElement.value==='Anvil\nBoom\nCamera B\nLens\nSlates\nZoom'
+click #gear-quickadd-save
+wait app().productionTags.some(t=>t.name==='Slates')
+expect app().productionTags.filter(t=>t.cat==='gear').map(t=>t.name).sort().join()==='Anvil,Boom,Camera B,Lens,Slates,Zoom'
 jsclick #gear-close
 
 # ===== "What to film" on the B-roll tab ==========================================

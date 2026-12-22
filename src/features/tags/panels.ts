@@ -206,15 +206,28 @@ function gearNames(): string[] {
     .sort(function (a, b) { return a.localeCompare(b); });
 }
 
-function fillGearQuickAdd(reopened = false) {
+function gearLineShift(box: HTMLTextAreaElement, list: string): number | null {
+  const from = box.value.lastIndexOf("\n", box.selectionStart - 1) + 1, to = box.value.indexOf("\n", box.selectionEnd);
+  const at = ("\n" + list + "\n").indexOf("\n" + box.value.slice(from, to < 0 ? undefined : to) + "\n");
+  return at < 0 ? null : at - from;
+}
+
+function fillGearQuickAdd(startOver = false) {
   const box = (document.getElementById("gear-quickadd-input") as HTMLTextAreaElement | null);
   if (!box) return;
+  const focused = document.activeElement === box;
   // why: the box keeps the list its writer started from, so Update list can tell their changes from everybody else's
-  if (box.value !== box.defaultValue && (!reopened || document.activeElement === box)) return;
+  if (box.value !== box.defaultValue && (!startOver || focused)) return;
   const draft = sharedRegistryLife() ? typed().draft("gear-quickadd-input", "") : null;
   if (draft !== null) { box.value = draft; box.setAttribute("data-unsaved", "true"); return; }
-  box.value = gearNames().join("\n");
-  box.defaultValue = box.value;
+  const list = gearNames().join("\n");
+  if (focused && box.value === list) return;
+  const shift = focused ? gearLineShift(box, list) : null, { selectionStart, selectionEnd, selectionDirection } = box;
+  // why: letters typed after a jump would change another item, so a list without the cursor's line waits for the writer
+  if (focused && shift === null && !startOver) return;
+  box.value = list;
+  box.defaultValue = list;
+  if (shift !== null) box.setSelectionRange(selectionStart + shift, selectionEnd + shift, selectionDirection);
 }
 
 export function applyGearQuickAdd() {
@@ -224,7 +237,7 @@ export function applyGearQuickAdd() {
 function gearSave(raw: string): TypedWrite {
   const native = (ports as TagPanelPorts).shared.native?.();
   const box = document.getElementById("gear-quickadd-input") as HTMLTextAreaElement | null;
-  if (native && box?.defaultValue === raw) return "saved";
+  if (native && box?.defaultValue === raw) { fillGearQuickAdd(); return "saved"; }
   const list = rebasedQuickAdd(raw, box?.defaultValue ?? "", gearNames());
   function planned(doc: DocumentView | null) { return (planQuickAdd as PanelQuickAddRead)(doc, (ports as TagPanelPorts).text.productionReaders, list, currentProductionIndex()); }
   const plan = (ports as TagPanelPorts).document.read(planned);
@@ -701,10 +714,10 @@ function renderProductionByShoot(entries?: readonly PresentedProductionEntry[]) 
 }
 
 export function renderProduction() {
-  const draw = (): void => {
+  const draw = (startOver = false): void => {
     renderProductionPanel();
     renderGearList();
-    if (!document.getElementById("gear-panel")?.hidden) fillGearQuickAdd();
+    if (!document.getElementById("gear-panel")?.hidden) fillGearQuickAdd(startOver);
     followArmedTag();
   };
   drawingTags++;
@@ -839,7 +852,7 @@ function typedBoxesIn(rootIds: readonly string[]): TypedBox[] {
 
 let typedLife: { readonly ports: TagPanelPorts | null; readonly shared: object | null; readonly epoch: number } | null = null;
 
-function keepingTyped(shared: object | null, rootIds: readonly string[], draw: () => void): void {
+function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (startOver?: boolean) => void): void {
   const epoch = (ports as TagPanelPorts).lifetime.epoch();
   const sameLife = typedLife !== null && typedLife.ports === ports && typedLife.shared === shared && typedLife.epoch === epoch;
   typedLife = { ports, shared, epoch };
@@ -854,7 +867,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
           el.getAttribute("data-document-epoch") === String(epoch)) continue;
       el.value = el.defaultValue;
     }
-    draw(); showTagOrphans(rootIds); return;
+    draw(true); showTagOrphans(rootIds); return;
   }
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);

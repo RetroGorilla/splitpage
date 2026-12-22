@@ -84,6 +84,7 @@ export function sheetFixture(options: { canPick?: boolean; picked?: string | nul
     text: { productionReaders: migration.ports.readers, scriptCellOf: html => migration.ports.readers.cellOf(String(html ?? "")) },
     columns,
     writers,
+    saves: { dueNow: () => { calls.push(["save"]); } },
     beats: { reveal: id => { calls.push(["jump", id]); } },
     files: {
       reveal: path => { calls.push(["reveal", path]); },
