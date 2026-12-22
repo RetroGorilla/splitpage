@@ -12,6 +12,8 @@ import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/reta
 import { sharedEntry } from "../../../../src/bootstrap/wiring/shared-entry.ts";
 import { documentTransitions } from "../../../../src/bootstrap/wiring/transition-owners.ts";
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
+import { setHome } from "../../../../src/bootstrap/wiring/location-owner.ts";
+import { fileConflicts, noteSaveChange } from "../../../../src/bootstrap/wiring/save-owners.ts";
 import { notices } from "../../../../src/bootstrap/wiring/ports/effects.ts";
 import { settleBeforeCapture } from "../../../../src/bootstrap/wiring/settle-document-input.ts";
 import { currentDocument, sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
@@ -72,6 +74,10 @@ for (const reason of ["stopped", "failed"] as const) {
     seedReplica(native, { A: "Shared narration" });
     assert.equal((await replica.flush()).kind, "stored");
     const original = currentDocument()?.docId;
+    const said = t.mock.method(notices, "show", () => {});
+    setHome("file", { format: "splitpage", name: "source.splitpage", handle: null });
+    noteSaveChange();
+    fileConflicts().show({ fileName: "source.splitpage", current: null, kind: "project" });
     const started = eventResult<undefined>(), completion = eventResult<boolean>();
     const closed = eventResult<string>();
     native.subscribe(change => { if (change.kind === "closed") closed.resolve(change.reason); });
@@ -108,6 +114,8 @@ for (const reason of ["stopped", "failed"] as const) {
     assert.equal(sharedSession(), false);
     assert.notEqual(currentDocument()?.docId, original);
     assert.equal(currentDocument()?.rows[0]?.audioText, "Kept Shared narration");
+    assert.equal(fileConflicts().current(), null);
+    assert.equal(said.mock.calls.filter(call => String(call.arguments[0]).startsWith("The previous script was not saved to source.splitpage,")).length, 1);
 
     const cell = narrationCell();
     cell.focus();

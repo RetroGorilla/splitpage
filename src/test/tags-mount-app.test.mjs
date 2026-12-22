@@ -10,10 +10,11 @@ await bootApp();
 const { mountTagsFeature } = await import("../bootstrap/wiring/production.ts");
 const { documentTransitions, openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 const { render } = await import("../features/rows/render.ts");
-const { openProductionPanel, saveTagRename } = await import("../features/tags/panels.ts");
+const { openProductionPanel, renderProduction, saveTagRename } = await import("../features/tags/panels.ts");
+const { prepContext } = await import("../features/tags/outline.ts");
 const { notices } = await import("../bootstrap/wiring/ports/effects.ts");
 const { tagKey } = await import("../core/document/tags.ts");
-const { selectedKeys, clearProductionSelection } = await import("../bootstrap/wiring/production-editing-owners.ts");
+const { selectedKeys, clearProductionSelection, tagPanelState } = await import("../bootstrap/wiring/production-editing-owners.ts");
 import { soloUndo } from "./_solo-undo.mjs";
 const { liveSession } = await import("../bootstrap/wiring/session-owner.ts");
 const { renameTag } = await import("../application/commands/production-actions.ts");
@@ -308,6 +309,43 @@ test("cutting or deleting a mention's whole text keeps Edit tag open, so a repla
   assert.equal(currentDocument().rows[0].visualText, "", "a mention still empty when the edit finishes is removed");
   assert.equal(currentDocument().productionTags[0].name, "Hat");
 });
+
+for (const format4 of [true, false]) for (const view of ["prep", "cat"]) {
+  test("an item's notes stay open in Production when Edit tag renames it: " + view + (format4 ? "" : ", older engine"), { timeout: 5000 }, t => {
+    setSoloFormat4Enabled(format4);
+    const layout = document.getElementById("root").style;
+    layout.setProperty("--side-panels-beside-script", "1");
+    t.after(() => {
+      layout.removeProperty("--side-panels-beside-script");
+      tagPanelState().resetTagPanel();
+      document.getElementById("production-close").click();
+      setSoloFormat4Enabled(null);
+      openMentions();
+    });
+    openMentions([["Bring " + hat(), ""]]);
+    openProductionPanel();
+    document.querySelector('#production-modes [data-group="' + view + '"]').click();
+    if (view === "prep") {
+      document.querySelector('#production-list [data-prep="requirements"]').click();
+      tagPanelState().prep().toggleNotes(prepContext("beat:r1", tagKey("prop", "Hat")));
+    } else tagPanelState().setTagExpanded(tagKey("prop", "Hat"));
+    const openNotes = () => {
+      renderProduction();
+      assert.equal(document.getElementById("production-panel").hidden, false);
+      return document.querySelector("#production-list .tag-notes-input")?.closest(".tag-entity").dataset.key;
+    };
+    assert.equal(openNotes(), "prop hat");
+    const refused = editMention();
+    refused.input("Hat ".repeat(30));
+    refused.done();
+    assert.equal(openNotes(), "prop hat", "a refused rename leaves them open");
+    const edit = editMention();
+    edit.input("Cap");
+    edit.done();
+    assert.equal(currentDocument().productionTags[0].name, "Cap");
+    assert.equal(openNotes(), "prop cap");
+  });
+}
 
 test("emptying one of two touching mentions of one item removes it and leaves the other exactly as stored", { timeout: 5000 }, () => {
   const bold = hat("<strong>Hat</strong>");

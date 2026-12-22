@@ -98,8 +98,8 @@ const { registerHandoffScheme, writeHandoffEntry }: {
 } = require("./handoff-registration.ts");
 const { createDraftStore, MAX_BODY_BYTES }: { createDraftStore: typeof Drafts.createDraftStore; MAX_BODY_BYTES: typeof Drafts.MAX_BODY_BYTES } = require("./drafts.ts");
 const {
-  filesToOpenFrom, pathKey, createFileKeys, createFileRegistry, readFileEntry
-}: { filesToOpenFrom: typeof FileService.filesToOpenFrom; pathKey: typeof FileService.pathKey; createFileKeys: typeof FileService.createFileKeys; createFileRegistry: typeof FileService.createFileRegistry; readFileEntry: typeof FileService.readFileEntry } = require("./file-service.ts");
+  filesToOpenFrom, pathKey, createFileKeys, createFileRegistry, readFileEntry, filesLanding
+}: { filesToOpenFrom: typeof FileService.filesToOpenFrom; pathKey: typeof FileService.pathKey; createFileKeys: typeof FileService.createFileKeys; createFileRegistry: typeof FileService.createFileRegistry; readFileEntry: typeof FileService.readFileEntry; filesLanding: typeof FileService.filesLanding } = require("./file-service.ts");
 const { createDocClaims }: { createDocClaims: typeof DocClaims.createDocClaims } = require("./doc-claims.ts");
 const { createRecents }: { createRecents: typeof Recents.createRecents } = require("./recents.ts");
 const { createThemeChoice, backgroundColorFor, titleBarOverlayFor, boundsIfVisible }: { createThemeChoice: typeof WindowAppearance.createThemeChoice; backgroundColorFor: typeof WindowAppearance.backgroundColorFor; titleBarOverlayFor: typeof WindowAppearance.titleBarOverlayFor; boundsIfVisible: typeof WindowAppearance.boundsIfVisible } = require("./window-appearance.ts");
@@ -335,7 +335,7 @@ const {
   requestDraftFlush, draftFlushBudgetMs: DRAFT_FLUSH_BUDGET_MS, draftStore: () => draftStore, draftsList,
   draftsDiscardForUserDecision, draftsDiscardClean, consumeTestDialogAnswer, activateTab, focusWindow,
   destroyTabView, startInstallerNow, prompterShare: voice.prompterShare, voiceHelper: voice.voiceHelper,
-  bundleCopies: () => bundleJobs,
+  bundleCopies: () => bundleJobs, filesLanding,
   hasSharedFileCopy: tab => !!fileCopies && tab.source.kind === "shared" && !!fileCopies.lookup(sharedScriptKey(tab.source)),
   chooseSharedFileCopy: (tab, problem, verb) => askFileCopyChoice(tab, problem, verb.toLowerCase())
 });

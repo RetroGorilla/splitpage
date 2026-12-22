@@ -9,8 +9,8 @@ import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
-import { currentHome } from "../bootstrap/wiring/location-owner.ts";
-import { requestSave, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { amendHome, currentHome } from "../bootstrap/wiring/location-owner.ts";
+import { autoSavePolicy, fileConflicts, requestSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument, liveSession, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { documentOpenings, openDocument } from "../bootstrap/wiring/transition-owners.ts";
@@ -25,6 +25,7 @@ after(closeApp);
 const SAVED = "Saved. One.";
 const CHANGED = /pilot\.splitpage was not opened again — the script on screen changed while it was being saved\./;
 const FAILED = /pilot\.splitpage was not opened again — saving it failed, so the script on screen stays as it is\./;
+const NOT_SAVED = /The previous script was not saved to pilot\.splitpage, because that file changed on disk\./;
 const LATE = /pilot\.splitpage is still being saved, so it was not opened again\. Try again in a moment\./;
 
 let ids = 0;
@@ -56,6 +57,19 @@ async function saving(t, format4) {
   await pilot.arrivedAt("close");
   t.after(() => { pilot.gates.releaseAll("file.close"); delete window.showOpenFilePicker; });
   return { pilot, save, docId: currentDocument().docId, epoch: liveSession().epoch() };
+}
+
+async function changedOutside(t, format4) {
+  openSolo(t, source("Standby", "Standby."), { format4 });
+  document.getElementById("toast-host").textContent = "";
+  const pilot = fileOf("pilot.splitpage", "Pilot", "One.");
+  await open(pilot.handle);
+  typeAt(splitCell("r1"), 0, "Typed. ");
+  const outside = await pilot.twin().createWritable();
+  await outside.write(pilot.text().replace("One.", "Changed outside."));
+  await outside.close();
+  t.after(() => { fileConflicts().close(); });
+  return { pilot, dialog: document.getElementById("file-conflict-modal") };
 }
 
 async function landed(pilot, save, reopening) {
@@ -192,6 +206,154 @@ for (const format4 of [false, true]) {
     assert.equal((await landed(pilot, save, reopening)).kind, "failed");
     assert.deepEqual([currentDocument().title, textOf()], ["Pilot", "One."]);
     assert.equal(said(FAILED), false);
+  });
+
+  for (const [what, arriving] of [
+    ["the same file is opened again", (pilot) => pilot.twin()],
+    ["another file is opened", () => fileOf("other.splitpage", "Other", "Elsewhere.").handle],
+    ["a new script is started", () => null]
+  ]) {
+    const replace = async (pilot) => {
+      const handle = arriving(pilot);
+      if (handle) await open(handle);
+      else assert.equal(startNewScript(), true);
+    };
+    beat("the changed-on-disk dialog closes when " + what + " (#2338)", async (t) => {
+      const { pilot, dialog } = await changedOutside(t, format4);
+      assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+      await turns();
+      assert.deepEqual([fileConflicts().current()?.fileName, dialog.hidden], ["pilot.splitpage", false], "setup: the dialog is open");
+      amendHome(currentHome(), { lastModified: currentHome().lastModified });
+      assert.deepEqual([fileConflicts().current()?.fileName, dialog.hidden], ["pilot.splitpage", false], "a new stamp on the same open file leaves it open");
+      await replace(pilot);
+      await turns();
+      assert.deepEqual([fileConflicts().current(), dialog.hidden, said(NOT_SAVED)], [null, true, true]);
+    });
+
+    beat("a refused save whose dialog is not on screen yet is named when " + what + " (#2338)", async (t) => {
+      const { pilot, dialog } = await changedOutside(t, format4);
+      const gates = createGates(), read = pilot.handle.getFile;
+      gates.hold("merge");
+      t.after(() => { gates.releaseAll("merge"); });
+      pilot.handle.getFile = async () => {
+        const file = await read(), text = file.text.bind(file);
+        file.text = async () => { await gates.pass("merge"); return text(); };
+        return file;
+      };
+      assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+      await turns();
+      assert.deepEqual([fileConflicts().current()?.fileName, dialog.hidden], ["pilot.splitpage", true], "setup: the dialog waits for a look at the file");
+      pilot.handle.getFile = read;
+      await replace(pilot);
+      gates.releaseAll("merge");
+      await turns();
+      assert.deepEqual([fileConflicts().current(), dialog.hidden, said(NOT_SAVED)], [null, true, true]);
+    });
+
+    beat("a Save that goes through closes the dialog of an earlier one, so later typing is not blamed on the file when " + what + " (#2338)", async (t) => {
+      openSolo(t, source("Standby", "Standby."), { format4 });
+      const pilot = fileOf("pilot.splitpage", "Pilot", "One.");
+      await open(pilot.handle);
+      typeAt(splitCell("r1"), 0, "Typed. ");
+      const read = pilot.handle.getFile;
+      pilot.handle.getFile = async () => { throw new Error("the drive did not answer"); };
+      assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+      const dialog = document.getElementById("file-conflict-modal");
+      assert.equal(dialog.hidden, false, "setup: the dialog is open");
+      pilot.handle.getFile = read;
+      assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+      assert.deepEqual([fileConflicts().current(), dialog.hidden, unsavedChanges()], [null, true, false]);
+      typeAt(splitCell("r1"), 0, "More. ");
+      assert.equal(unsavedChanges(), true, "setup: there is newer typing");
+      document.getElementById("toast-host").textContent = "";
+      await replace(pilot);
+      await turns();
+      assert.deepEqual([fileConflicts().current(), said(NOT_SAVED)], [null, false]);
+    });
+
+    beat("the merge window closes with its dialog when " + what + " (#2338)", async (t) => {
+      const { pilot, dialog } = await changedOutside(t, format4);
+      await requestSave({ kind: "save" });
+      await turns();
+      const review = document.getElementById("merge-review-modal");
+      document.getElementById("file-conflict-merge").click();
+      await turns();
+      assert.equal(review.hidden, false, "setup: the merge window is open");
+      await replace(pilot);
+      await turns();
+      assert.deepEqual([review.hidden, document.getElementById("merge-review-list").innerHTML, dialog.hidden], [true, "", true]);
+    });
+
+    for (const kind of ["save", "autosave"]) beat((kind === "save" ? "a save" : "an autosave") + " that finds the change on disk only after " + what + " opens no dialog and says what was not saved (#2338)", async (t) => {
+      const { pilot, dialog } = await changedOutside(t, format4);
+      if (kind === "autosave") {
+        const enabled = autoSavePolicy().enabled();
+        setAutoSaveEnabled(true);
+        t.after(() => { setAutoSaveEnabled(enabled); });
+      }
+      const gates = createGates();
+      const handle = arriving(pilot);
+      const file = handle && await handle.getFile();
+      const read = pilot.handle.getFile;
+      gates.hold("check");
+      gates.hold("parse");
+      t.after(() => { gates.releaseAll("check"); gates.releaseAll("parse"); });
+      pilot.handle.getFile = async () => { await gates.pass("check"); return read(); };
+      if (file) {
+        const text = file.text.bind(file);
+        file.text = async () => { await gates.pass("parse"); return text(); };
+      }
+      const opening = file ? openDocument({ kind: "file", file, handle, options: { silent: true } }) : null;
+      await turns();
+      const save = requestSave({ kind });
+      await turns();
+      gates.releaseAll("parse");
+      if (opening) await opening;
+      else await replace(pilot);
+      await turns();
+      const epoch = liveSession().epoch(), text = textOf(currentDocument().rows[0].id);
+      assert.notEqual(currentHome().handle, pilot.handle, "setup: the other script is open");
+      gates.releaseAll("check");
+      assert.equal((await save).kind, "refused");
+      await turns();
+      assert.deepEqual([fileConflicts().current(), dialog.hidden], [null, true]);
+      assert.ok(said(NOT_SAVED));
+      assert.equal(autoSavePolicy().halted(), "", "autosave of the script on screen goes on");
+      assert.deepEqual([liveSession().epoch(), textOf(currentDocument().rows[0].id)], [epoch, text]);
+    });
+  }
+
+  beat("a save that goes through closes the merge window an earlier refused one offered (#2338)", async (t) => {
+    const { pilot, dialog } = await changedOutside(t, format4);
+    await requestSave({ kind: "save" });
+    await turns();
+    const review = document.getElementById("merge-review-modal");
+    document.getElementById("file-conflict-merge").click();
+    await turns();
+    assert.equal(review.hidden, false, "setup: the merge window is open");
+    amendHome(currentHome(), { lastModified: (await pilot.handle.getFile()).lastModified });
+    assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+    assert.deepEqual([fileConflicts().current(), review.hidden, dialog.hidden], [null, true, true]);
+  });
+
+  beat("reopening a file while its save is still finding the change on disk says what was not saved (#2338)", async (t) => {
+    const { pilot, dialog } = await changedOutside(t, format4);
+    const gates = createGates(), read = pilot.handle.getFile, docId = currentDocument().docId;
+    gates.hold("check");
+    t.after(() => { gates.releaseAll("check"); });
+    pilot.handle.getFile = async () => { await gates.pass("check"); return read(); };
+    const save = requestSave({ kind: "save" });
+    await turns();
+    const reopening = open(pilot.twin());
+    await turns();
+    assert.equal(textOf(), "Typed. One.", "setup: the reopen waits for the save");
+    gates.releaseAll("check");
+    assert.equal((await save).kind, "refused");
+    await reopening;
+    await turns();
+    assert.deepEqual([textOf(), fileConflicts().current(), dialog.hidden, said(NOT_SAVED)], ["Changed outside.", null, true, true]);
+    const labels = (await historyOwner().listDocHistory(docId)).entries.map((entry) => entry.label);
+    assert.ok(labels.includes("Before opening pilot.splitpage"), "the typed text is in History");
   });
 
   beat("a save that finishes while File > Open is reading the file is not missed", async (t) => {

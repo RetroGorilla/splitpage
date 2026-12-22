@@ -52,7 +52,7 @@ const MERGE = {
   "features/merge/ports.ts#MergeReviewControl.offer": { "bootstrap/wiring/merge-review.ts": 1 },
   "features/merge/ports.ts#MergeReviewControl.open": { "bootstrap/wiring/views.ts": 1 },
   "features/merge/ports.ts#MergeReviewControl.confirm": { "bootstrap/wiring/views.ts": 1 },
-  "features/merge/ports.ts#MergeReviewControl.cancel": { "bootstrap/wiring/views.ts": 1 },
+  "features/merge/ports.ts#MergeReviewControl.cancel": { "bootstrap/wiring/views.ts": 2 },
   "features/merge/ports.ts#MergeReviewPorts.recovery.applyStashedWork": { "features/merge/local-merge.ts": 1 },
   "features/merge/banner.ts#mountMergeBanner": { "bootstrap/wiring/editor.ts": 3 },
   "features/merge/banner.ts#MergeBanner.show": { "bootstrap/wiring/editor.ts": 1 },
