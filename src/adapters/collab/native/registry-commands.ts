@@ -232,7 +232,7 @@ function deleteNativeBrollBreak(text: Y.Text, items: readonly NativeDeltaItem[],
   return base + start;
 }
 
-export function closeNativeBroll(script: NativeEditingScript, beat: string, stamp?: NativeEditStamp): NativeRecordOutcome {
+export function closeNativeBroll(script: NativeEditingScript, beat: string, stamp?: NativeEditStamp, keepsRedo = false): NativeRecordOutcome {
   const unavailable = nativeWriteAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
@@ -262,7 +262,7 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
     const row = rows.find(row => row.id === beat), order = slots(root, true);
     if (!order) return refuseRecord("stored");
     let rank = order.at(-1)?.rank ?? null;
-    const writes: Write[] = [], splices: Write[] = [], names: Write[] = [];
+    const writes: Write[] = [], splices: Write[] = [], names: Write[] = [], named: string[] = [];
     const anchors = solo
       ? planBrollAnchorsInState(script.reader.document(), readers, { id: () => "", docId: () => "" }) : null;
     const writer = mintNativeId(script.doc, "");
@@ -290,7 +290,8 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
         if ((claims.get(marker.id)?.state === "unnamed" || solo && root.has(marker.id)) && shot?.name) {
           const record = target(root, marker.id);
           if (!(record instanceof Y.Map)) return record;
-          if (!planFields(solo && stored(record, "name") ? names : writes, record, { name: shot.name, desc: shot.desc })) return refuseRecord("stored");
+          if (solo && !stored(record, "name")) named.push(marker.id);
+          if (!planFields(solo ? names : writes, record, { name: shot.name, desc: shot.desc })) return refuseRecord("stored");
         }
         if (join && breakRange) splices.push(() => {
           const from = deleteNativeBrollBreak(breakRange.text, items, view, join, breakRange.base);
@@ -337,10 +338,12 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
         }
       });
     }
-    if (!splices.length && !writes.length && !names.length) return RECORD_UNCHANGED;
+    const steps = !keepsRedo && splices.length + writes.length > 0;
+    if (!steps && !names.length) return RECORD_UNCHANGED;
     script.prepareWrite?.();
     if (names.length) script.doc.transact(() => { runWrites(names); }, SHOT_NAME_ORIGIN);
-    if (!splices.length && !writes.length) return RECORD_WRITTEN;
+    if (named.length && "strandCells" in script) script.shotsNamed?.(named);
+    if (!steps) return RECORD_WRITTEN;
     return script.doc.transact(() => {
       if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
       runWrites(splices.reverse());
@@ -351,11 +354,15 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
   });
 }
 
-export function followNativeShotNames(script: NativeEditingScript): void {
-  const writes: Write[] = [], seen = new Set<string>();
+export function followNativeShotNames<Step extends object>(script: NativeEditingScript, namedAt: Map<string, Step>, steps: readonly Step[]): void {
+  const writes: Write[] = [], seen = new Set<string>(), latest = steps.at(-1);
   for (const { visual } of script.reader.rows()) for (const { id, name, desc } of brollInCell(visual)) {
     const record = script.roots.shots.get(id);
-    if (!name || seen.has(id) || !(record instanceof Y.Map) || record.get("removed") === true || !stored(record, "name")) continue;
+    if (seen.has(id) || !(record instanceof Y.Map) || record.get("removed") === true) continue;
+    const kept = !!stored(record, "name"), step = namedAt.get(id), undone = !!step && !steps.includes(step);
+    // why: a name deleted by hand keeps its shot's details, so only Undo of the typing that gave the name empties it
+    if (name ? !kept && !step : !kept || !undone) continue;
+    if (name && undone && latest) namedAt.set(id, latest);
     seen.add(id);
     planFields(writes, record, { name, desc });
   }

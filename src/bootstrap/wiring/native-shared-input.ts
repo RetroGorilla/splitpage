@@ -75,7 +75,6 @@ import { thumbnailsAfterPaste } from "./gallery.ts";
 import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
 import { titleCommand } from "../../application/commands/title.ts";
 import { editAllowed, sessionStamps, sharedSession } from "./session-owner.ts";
-import { replayingNativeUndo } from "./native-shared-undo.ts";
 import { sharedUndoRoute } from "./undo.ts";
 import { repaintWriterAfterPublish, stepWriterHistory, writerControls, writerFlowPorts } from "./writer.ts";
 import { currentWhoList } from "./who-list.ts";
@@ -94,6 +93,7 @@ interface NativeInputPorts {
 }
 
 const EDITABLE = "#rows .cell-editable, #writer-doc, .wr-flow-visual-text, #doc-title, #writer-title";
+const SCRIPT_AREA = "#rows, #writer, #doc-title, #writer-title";
 const UNDO_SURFACES = "#rows .cell-editable, #writer-doc, .wr-flow-visual-text";
 const ROW_MENU_BUTTON = '#rows [data-action="row-menu"]';
 const HISTORY = /^history(Undo|Redo)$/;
@@ -435,6 +435,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   } | null = null;
   const movePaint = new Map<Element, TrackedPaint>();
   const brollSteps = new Map<number, string>();
+  const heldBroll = new Set<string>();
+  let inScript = true;
   let titleTrack: { readonly input: HTMLInputElement; readonly paint: ReturnType<NativeInputPorts["native"]["trackTitlePaint"]> } | null = null;
   function clearTitleTrack(): void {
     titleTrack?.paint.dispose();
@@ -451,6 +453,13 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
   const stopSize = native.subscribe(event => {
     if (event.kind === "size" && event.state !== "full") fullRefused = false;
+    if (event.kind !== "changed" || !brollSteps.size && !heldBroll.size) return;
+    const waiting = native.undoMarks.redoEntries();
+    for (const entry of waiting) {
+      const beat = brollSteps.get(entry);
+      if (beat) heldBroll.add(beat);
+    }
+    if (!waiting.length) keyHeldBroll();
   });
   let paintedTitle = documentReader.current()?.title;
   const stopPaint = session.subscribe(change => {
@@ -997,6 +1006,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         const start = native.resolveTextSelection(buffered.range)?.anchor.offset;
         if (start !== undefined) visualCaret = start + buffered.text.length;
       }
+      keyWaitingBroll();
       if (!buffered.deletion && lastWrite !== null && at - lastWrite >= GROUP_PAUSE_MS) native.endTypingGroup();
       result = commit(buffered, native, selection?.indices ?? [null, null], true, visualCaret ?? undefined);
     } catch (error) {
@@ -3114,6 +3124,10 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     if (event.type === "focusin") {
       if (titleInput) syncTitleTrack(titleInput);
+      const entered = !!target?.closest(SCRIPT_AREA);
+      // why: Production can only edit a line that has its shot, so a waiting line gets it on the way out of the script
+      if (inScript && !entered) queueMicrotask(keyHeldBroll);
+      inScript = entered;
       return;
     }
     if (event.type === "focusout") {
@@ -3488,7 +3502,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
   }
   function leaveTextCell(cell: Element, next: EventTarget | null): void {
-    const replayed = replayingNativeUndo();
     const buffered = draft && cell.contains(draft.cell) ? draft : null;
     const settle = () => { if (buffered && draft === buffered) settleBlur(buffered); };
     const beat = cell.getAttribute("data-id");
@@ -3503,16 +3516,10 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       || brollNameJoins(visual, () => true).size > 0);
     function finishBroll(): void {
       if (!closeBroll || !beat || stopped || draft?.cell === cell || admissionRefusal()) return;
-      // why: a new write clears the redo steps, and keying that Undo took back returns with them
-      if (replayed || native.undoMarks.redoEntries().some(entry => brollSteps.get(entry) === beat)) return;
-      try {
-        const before = native.latestUndoEntry();
-        const result = native.commands.closeBroll(beat, editAttribution());
-        const step = native.latestUndoEntry();
-        if (step !== null && step !== before) brollSteps.set(step, beat);
-        if (result.kind === "refused") refuseCommand(result.reason);
-        if (result.kind === "written") publish();
-      } catch (error) { report(error); }
+      // why: a new step clears the redo steps, so the shot waits for the next edit or for leaving the script
+      const waits = native.undoMarks.redoEntries().length > 0;
+      if (keyBroll(beat, waits)) publish();
+      if (waits) heldBroll.add(beat);
     }
     if (next && next !== document.body) {
       const departed = !sameCell(next);
@@ -3535,6 +3542,34 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         finishBroll();
       }
     });
+  }
+
+  function keyBroll(beat: string, keepsRedo = false): boolean {
+    heldBroll.delete(beat);
+    try {
+      const before = native.latestUndoEntry();
+      const result = native.commands.closeBroll(beat, editAttribution(), keepsRedo);
+      const step = native.latestUndoEntry();
+      if (step !== null && step !== before) brollSteps.set(step, beat);
+      if (result.kind === "refused") refuseCommand(result.reason);
+      return result.kind === "written";
+    } catch (error) {
+      report(error);
+      return false;
+    }
+  }
+
+  function keyWaitingBroll(): boolean {
+    const focused = document.activeElement;
+    const editing = focused && visualTextSurface.cellAt(focused)?.getAttribute("data-id");
+    let keyed = false;
+    for (const beat of [...heldBroll]) if (beat !== editing) keyed = keyBroll(beat) || keyed;
+    return keyed;
+  }
+
+  function keyHeldBroll(): void {
+    if (!heldBroll.size || !active || stopped || draft || admissionRefusal()) return;
+    if (keyWaitingBroll()) publish();
   }
 
   function settleBlur(buffered: Draft): void {

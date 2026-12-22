@@ -3,8 +3,11 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { closeWorkspace } from "../bootstrap/wiring/ports/workspace.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
+import { activeBackend } from "../bootstrap/wiring/shared-session.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
+import { beatPos, caretAt } from "../core/flow/flow.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -33,15 +36,52 @@ async function open(t, shared, visualText = "") {
   t.after(() => { if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true }); });
 }
 
+async function click(cell) {
+  cell.focus();
+  await settled();
+}
+
+async function tickAndNote(t, text) {
+  t.after(closeWorkspace);
+  const need = selector => { const el = document.querySelector(selector); assert.ok(el, selector); return el; };
+  const press = async selector => { need(selector).focus(); await settled(); need(selector).click(); await settled(); };
+  await press("#btn-production");
+  await press('#workspace .sheet-tab[data-view-id="broll"]');
+  await press("#workspace .broll-sheet-filmed");
+  const box = need("#workspace .broll-sheet-notes-input");
+  box.focus();
+  box.value = text;
+  box.dispatchEvent(new window.Event("input", { bubbles: true }));
+  box.dispatchEvent(new window.Event("change", { bubbles: true }));
+  box.blur();
+  await settled();
+  closeWorkspace();
+  await settled();
+}
+
 function type(cell, at, characters) {
   cell.focus();
   const point = posToDom(cell, at);
   document.getSelection().setBaseAndExtent(point.node, point.offset, point.node, point.offset);
+  typeOn(characters);
+}
+
+function typeOn(characters) {
   for (const character of characters) {
     const event = new window.InputEvent("beforeinput", { inputType: "insertText", data: character, bubbles: true, cancelable: true });
     Object.defineProperty(event, "getTargetRanges", { value: () => [document.getSelection().getRangeAt(0).cloneRange()] });
     assert.equal(document.activeElement.dispatchEvent(event), false);
   }
+  settleBeforeCapture();
+}
+
+function deleteName(cell) {
+  cell.focus();
+  const from = posToDom(cell, 1), to = posToDom(cell, cell.textContent.length - "B-roll:".length + 1);
+  document.getSelection().setBaseAndExtent(from.node, from.offset, to.node, to.offset);
+  const event = new window.InputEvent("beforeinput", { inputType: "deleteContentBackward", bubbles: true, cancelable: true });
+  Object.defineProperty(event, "getTargetRanges", { value: () => [document.getSelection().getRangeAt(0).cloneRange()] });
+  assert.equal(cell.dispatchEvent(event), false);
   settleBeforeCapture();
 }
 
@@ -106,14 +146,197 @@ for (const shared of [false, true]) {
     assert.deepEqual([script(), shots()], [written, named]);
   });
 
-  test(`${mode}: a B-roll line cut short by undo still gets its shot when the cell is left`, async t => {
+  test(`${mode}: a B-roll line cut short by undo keeps its redo step when the cell is left`, async t => {
     await open(t, shared);
     type(cellOf("visualText"), 0, "B-roll: drone shot");
     await undo();
     assert.deepEqual([script()[0][0].trim(), shots()], ["B-roll: drone", []]);
-    cellOf("audioText", "r2").focus();
+    await click(cellOf("audioText", "r2"));
+    await redo();
+    assert.equal(script()[0][0], "B-roll: drone shot");
+    await click(cellOf("audioText", "r2"));
+    assert.deepEqual(shots().map(([, name]) => name), ["drone shot"]);
+  });
+
+  test(`${mode}: a B-roll line cut short by undo gets its shot from the next edit, in one undo step before it`, async t => {
+    await open(t, shared);
+    type(cellOf("visualText"), 0, "B-roll: drone shot");
+    await undo();
+    await click(cellOf("audioText", "r2"));
+    type(cellOf("audioText", "r2"), 5, "!");
     await settled();
+    const written = script(), named = shots();
+    assert.deepEqual([written.map(([, audio]) => audio), named.map(([, name]) => name)], [["Pour the coffee", "Other!"], ["drone"]]);
+    await undo();
+    assert.deepEqual([script()[1][1], shots()], ["Other", named]);
+    await redo();
+    assert.deepEqual([script(), shots()], [written, named]);
+  });
+
+  for (const next of ["an edit in another beat", "going straight to Production"]) {
+    test(`${mode}: after undoing past the shot of a B-roll line, ${next} gives it a shot that Production can edit`, async t => {
+      await open(t, shared);
+      type(cellOf("visualText"), 0, "B-roll: drone");
+      await press("Enter");
+      await pressUntil(undo, () => script().length === 2);
+      assert.deepEqual([script()[0][0], shots()], ["B-roll: drone", []]);
+      if (next === "an edit in another beat") {
+        await click(cellOf("audioText", "r2"));
+        type(cellOf("audioText", "r2"), 5, " and more");
+        await settled();
+        assert.equal(script()[1][1], "Other and more");
+        assert.deepEqual(shots().map(([, name]) => name), ["drone"]);
+      }
+      await tickAndNote(t, "Dawn only");
+      assert.deepEqual(currentDocument().brollShots.map(({ name, status, notes }) => [name, status, notes]), [["drone", "shot", "Dawn only"]]);
+    });
+  }
+
+  test(`${mode}: undoing past the shot of a B-roll line from another cell gives the shot back with the next edit there`, async t => {
+    await open(t, shared);
+    type(cellOf("visualText"), 0, "B-roll: drone shot");
+    await click(cellOf("audioText"));
+    type(cellOf("audioText"), 0, "Well ");
+    await pressUntil(undo, () => shots().length === 0);
+    assert.deepEqual(script()[0], ["B-roll: drone shot", "Pour the coffee"]);
+    await click(cellOf("audioText"));
+    type(cellOf("audioText"), 0, "So ");
+    await settled();
+    assert.deepEqual([script()[0], shots().map(([, name]) => name)], [["B-roll: drone shot", "So Pour the coffee"], ["drone shot"]]);
+  });
+
+  test(`${mode}: writing on in a B-roll line after undoing past its shot waits until the line is left`, async t => {
+    await open(t, shared);
+    type(cellOf("visualText"), 0, "B-roll: drone");
+    await click(cellOf("audioText", "r2"));
+    await pressUntil(undo, () => shots().length === 0);
+    type(cellOf("visualText"), 13, "s");
+    await settled();
+    assert.deepEqual([script()[0][0], shots()], ["B-roll: drones", []]);
+    await click(cellOf("audioText", "r2"));
+    assert.deepEqual([script()[0][0], shots().map(([, name]) => name)], ["B-roll: drones", ["drones"]]);
+    await undo();
+    assert.deepEqual([script()[0][0], shots()], ["B-roll: drones", []]);
+  });
+
+  test(`${mode}: a name typed onto an empty B-roll line whose shot was undone lands after the label`, async t => {
+    await open(t, shared);
+    type(cellOf("visualText"), 0, "B-roll:");
+    await click(cellOf("audioText", "r2"));
+    await undo();
+    assert.equal(cellOf("visualText").querySelector(".broll-key"), null);
+    await click(cellOf("audioText", "r2"));
+    type(cellOf("visualText"), 7, "drone");
+    await click(cellOf("audioText", "r2"));
+    assert.deepEqual([script()[0][0], shots().map(([, name]) => name)], ["B-roll: drone", ["drone"]]);
+  });
+
+  test(`${mode}: adding a beat elsewhere after undoing past the shot of a B-roll line gives the line its shot`, async t => {
+    await open(t, shared);
+    type(cellOf("visualText"), 0, "B-roll: drone");
+    await click(cellOf("audioText", "r2"));
+    await pressUntil(undo, () => shots().length === 0);
+    await click(cellOf("audioText", "r2"));
+    await press("Enter");
+    assert.deepEqual([script().length, shots().map(([, name]) => name)], [3, ["drone"]]);
+  });
+
+  test(`${mode}: the Writer gives a B-roll line its shot back with the next words after undoing past it`, async t => {
+    await open(t, shared);
+    writerControls().openWriter();
+    t.after(() => { writerControls().closeWriter(); });
+    const flow = writerControls().writerFlowControl();
+    const visual = () => document.querySelector(".wr-flow-visual-text");
+    flow.openVisual("r1");
+    type(visual(), 0, "B-roll: drone");
+    await press("Escape", { ctrlKey: false });
     assert.deepEqual(shots().map(([, name]) => name), ["drone"]);
+    flow.place(caretAt(beatPos("r2", 5)), true);
+    typeOn("x");
+    await pressUntil(undo, () => shots().length === 0);
+    assert.deepEqual(script(), [["B-roll: drone", "Pour the coffee"], ["Wide", "Other"]]);
+    flow.openVisual("r1");
+    await settled();
+    await press("Escape", { ctrlKey: false });
+    flow.place(caretAt(beatPos("r2", 5)), true);
+    typeOn("yy");
+    await settled();
+    assert.deepEqual([script(), shots().map(([, name]) => name)], [[["B-roll: drone", "Pour the coffee"], ["Wide", "Otheryy"]], ["drone"]]);
+  });
+
+  test(`${mode}: undoing the name of a B-roll line first left empty takes its shot back out of Production`, async t => {
+    await open(t, shared);
+    type(cellOf("visualText"), 0, "B-roll:");
+    await click(cellOf("audioText", "r2"));
+    const empty = script()[0][0];
+    assert.deepEqual([empty.trim(), shots()], ["B-roll:", []]);
+    type(cellOf("visualText"), empty.length === 7 ? 1 : 2, "drone");
+    await click(cellOf("audioText", "r2"));
+    const first = shots();
+    assert.deepEqual(first.map(([, name]) => name), ["drone"]);
+    const end = cellOf("visualText").textContent.length - "B-roll:".length + 1;
+    type(cellOf("visualText"), end, "s");
+    await click(cellOf("audioText", "r2"));
+    const second = shots();
+
+    const presses = await pressUntil(undo, () => script()[0][0].trim() === "B-roll:");
+    assert.deepEqual([presses, shots()], [shared ? 3 : 2, []]);
+    await pressUntil(redo, () => script()[0][0].includes("drone") && shots().length === 1);
+    assert.deepEqual(shots(), first);
+    await pressUntil(redo, () => script()[0][0].includes("drones"));
+    assert.deepEqual(shots(), second);
+  });
+
+  test(`${mode}: undoing one word of the first name of a B-roll line keeps the redo step and the shot's name`, async t => {
+    await open(t, shared);
+    type(cellOf("visualText"), 0, "B-roll: ");
+    await click(cellOf("audioText", "r2"));
+    type(cellOf("visualText"), 2, "drone shot");
+    await undo();
+    await click(cellOf("audioText", "r2"));
+    if (!shared) assert.deepEqual(shots().map(([, name]) => name), ["drone"]);
+    await redo();
+    assert.equal(script()[0][0], "B-roll: drone shot");
+    await click(cellOf("audioText", "r2"));
+    assert.deepEqual(shots().map(([, name]) => name), ["drone shot"]);
+  });
+
+  test(`${mode}: a B-roll name typed and deleted before the line was left stays out of Production after undo and redo`, async t => {
+    await open(t, shared);
+    type(cellOf("visualText"), 0, "B-roll: ");
+    await click(cellOf("audioText", "r2"));
+    type(cellOf("visualText"), 2, "drone");
+    deleteName(cellOf("visualText"));
+    await click(cellOf("audioText", "r2"));
+    const written = script();
+    assert.deepEqual([written[0][0].trim(), shots()], ["B-roll:", []]);
+    const presses = await pressUntil(undo, () => script()[0][0] === "");
+    for (let i = 0; i < presses; i++) await redo();
+    assert.deepEqual([script(), shots()], [written, []]);
+  });
+
+  for (const cleared of shared ? [false] : [false, true]) test(`${mode}: a B-roll name deleted by hand keeps the shot's details through later undos${cleared ? ", also when the undo steps before it were cleared" : ""}`, async t => {
+    await open(t, shared);
+    type(cellOf("visualText"), 0, "B-roll:");
+    await click(cellOf("audioText", "r2"));
+    type(cellOf("visualText"), cellOf("visualText").textContent.length - "B-roll:".length + 1, "drone");
+    await click(cellOf("audioText", "r2"));
+    await undo();
+    assert.deepEqual([script()[0][0].trim(), shots()], [shared ? "B-roll: drone" : "B-roll:", []]);
+    await redo();
+    await tickAndNote(t, "Dawn only");
+    const kept = () => currentDocument().brollShots.map(({ status, notes }) => [status, notes]);
+    assert.deepEqual(kept(), [["shot", "Dawn only"]]);
+    if (cleared) activeBackend().clearUndo();
+
+    deleteName(cellOf("visualText"));
+    await click(cellOf("audioText", "r2"));
+    assert.equal(script()[0][0].trim(), "B-roll:");
+    type(cellOf("audioText", "r2"), 5, "!");
+    await undo();
+    assert.deepEqual([script()[1][1], kept()], ["Other", [["shot", "Dawn only"]]]);
+    await undo();
+    assert.deepEqual([script()[0][0].trim(), kept()], ["B-roll: drone", [["shot", "Dawn only"]]]);
   });
 
   test(`${mode}: one undo takes a letter out of a B-roll line that was left, and one redo brings it back`, async t => {
@@ -152,7 +375,7 @@ for (const shared of [false, true]) {
     if (!shared) assert.deepEqual(shots().map(([, name]) => name), ["drone over town"]);
   });
 
-  test(`${mode}: a B-roll line left plain by redo keeps later redo steps and gets its shot when the cell is next left`, async t => {
+  test(`${mode}: a B-roll line left plain by redo gets its shot with the next edit, and undo and redo keep both`, async t => {
     await open(t, shared);
     type(cellOf("visualText"), 0, "B-roll: drone");
     await press("Enter");
@@ -162,17 +385,13 @@ for (const shared of [false, true]) {
     assert.deepEqual(shots(), []);
 
     type(cellOf("visualText", currentDocument().rows[1].id), 0, "Other picture");
-    const written = script();
+    await settled();
+    const written = script(), named = shots();
     assert.deepEqual(written, [["B-roll: drone", "Pour the coffee"], ["Other picture", ""], ["Wide", "Other"]]);
+    assert.deepEqual(named.map(([, name]) => name), ["drone"]);
     const presses = await pressUntil(undo, () => script().length === 2);
-    assert.equal(document.activeElement, cellOf("visualText"));
+    assert.deepEqual([document.activeElement, shots()], [cellOf("visualText"), []]);
     for (let i = 0; i < presses; i++) await redo();
-    assert.deepEqual([script(), shots()], [written, []]);
-
-    cellOf("visualText").focus();
-    await settled();
-    cellOf("audioText", "r2").focus();
-    await settled();
-    assert.deepEqual(shots().map(([, name]) => name), ["drone"]);
+    assert.deepEqual([script(), shots()], [written, named]);
   });
 }
