@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { currentDocument, projectedSession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
-import { forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { forceLeaveSharedSession, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
+import { scriptCellOf } from "../bootstrap/richtext.ts";
 import { documentTransitions } from "../bootstrap/wiring/transition-owners.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { beatPos, caretAt as flowCaret } from "../core/flow/flow.ts";
@@ -146,7 +147,7 @@ for (const mode of ["solo", "shared"]) {
         await settled();
 
         assert.equal(stored(), `${prefix}One ${tag("cup")} two and three`);
-        assert.equal(shownText(surface), `${keyed ? "B-roll: drone" : "B-roll: drone"}One cup two and three`);
+        assert.equal(shownText(surface), "B-roll: droneOne cup two and three");
         assert.equal(currentDocument().brollShots.length, keyed ? 1 : 0);
         if (keyed) assert.equal(currentDocument().brollShots[0].name, "drone");
         if (cat === "prop") {
@@ -284,7 +285,7 @@ test("shared, Split Visual: Edit tag follows a co-writer's B-roll edit and still
   peersAgree();
 });
 
-test("shared, Split Visual: Edit tag works when the cell holds a tag right after B-roll: with no space", async t => {
+test("shared, Split Visual: Edit tag works when a line break separates B-roll: and the tag", async t => {
   await open(t, "shared", `<br>${span("vfx", "glow")} two`);
   place("Split Visual", 0);
   await type("B-roll:");
@@ -300,6 +301,79 @@ test("shared, Split Visual: Edit tag works when the cell holds a tag right after
   document.getElementById("tag-edit-action").click();
   await settled();
   assert.equal(stored(), "[B-roll:] {vfx:glow|cup} two");
+  assert.equal(currentDocument().brollShots.length, 1);
+  peersAgree();
+});
+
+for (const surface of ["Split Visual", "Writer Visual box"]) {
+  test(`solo, ${surface}: Edit tag types a letter then empties a live VFX tag after undoing a B-roll shot`, async t => {
+    await open(t, "solo", `<br>One ${span("vfx", "glow")} two and three`);
+    await setupUndoneBroll(surface, "vfx");
+
+    editTag(surface, 0, "c");
+    const openTag = cellOf(surface).querySelector("[data-tag-editing]");
+    assert.ok(openTag, "Edit tag stays open after typing the first letter");
+    openTag.textContent = "";
+    setCellSelection(openTag, 0);
+    openTag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+    document.getElementById("tag-edit-action").click();
+    await settled();
+
+    assert.equal(stored(), "[B-roll:] drone<br>One  two and three");
+    assert.equal(currentDocument().brollShots.length, 1);
+    assert.equal(currentDocument().brollShots[0].name, "drone");
+    caretAt(surface, 12, "after emptying");
+
+    press("z", { ctrlKey: true });
+    await settled();
+    assert.equal(stored(), "[B-roll:] drone<br>One {vfx:glow|c} two and three");
+    caretAt(surface, 13, "after undoing empty");
+
+    press("z", { ctrlKey: true });
+    await settled();
+    assert.equal(stored(), "[B-roll:] drone<br>One {vfx:glow|glow} two and three");
+    caretAt(surface, 16, "after undoing typed letter");
+
+    press("y", { ctrlKey: true });
+    await settled();
+    assert.equal(stored(), "[B-roll:] drone<br>One {vfx:glow|c} two and three");
+    caretAt(surface, 13, "after redoing typed letter");
+
+    press("y", { ctrlKey: true });
+    await settled();
+    assert.equal(stored(), "[B-roll:] drone<br>One  two and three");
+    caretAt(surface, 12, "after redoing empty");
+  });
+}
+
+test("shared: renameTag rejects a stale occurrence.original even when a pending B-roll line settles", async t => {
+  await open(t, "shared", `<br>One ${span("prop", "glow")} two and three`);
+  await setupUndoneBroll("Split Visual", "prop");
+  const propId = currentDocument().productionTags.find(item => item.cat === "prop" && item.name === "glow").id;
+  const staleOriginal = currentDocument().rows[1].visualText.replace("One ", "Zero ");
+  const run = nativeEditorRecords().registry.renameTag(propId, "cup", {
+    rowId: "r1", field: "visualText", ordinal: 0, offset: 18, original: staleOriginal,
+    before: scriptCellOf("glow"), edited: scriptCellOf("cup")
+  });
+  await settled();
+  assert.equal(run.changed, false);
+  assert.equal(stored(), "[B-roll:] drone<br>One {prop:glow|glow} two and three");
+  assert.equal(currentDocument().brollShots.length, 1);
+  assert.deepEqual(currentDocument().productionTags.map(item => [item.cat, item.name]), [["prop", "glow"]]);
+  peersAgree();
+});
+
+test("shared: keepTagOccurrence rejects a stale occurrence.original even when a pending B-roll line settles", async t => {
+  await open(t, "shared", `<br>One ${span("vfx", "glow")} two and three`);
+  await setupUndoneBroll("Split Visual", "vfx");
+  const staleOriginal = currentDocument().rows[1].visualText.replace("One ", "Zero ");
+  const run = nativeEditorRecords().registry.keepTagOccurrence({ cat: "vfx", name: "glow" }, {
+    rowId: "r1", field: "visualText", ordinal: 0, offset: 18, original: staleOriginal,
+    before: scriptCellOf("glow"), edited: scriptCellOf("cup")
+  });
+  await settled();
+  assert.equal(run.changed, false);
+  assert.equal(stored(), "[B-roll:] drone<br>One {vfx:glow|glow} two and three");
   assert.equal(currentDocument().brollShots.length, 1);
   peersAgree();
 });

@@ -4,7 +4,7 @@ import type { CellRange } from "../../application/editing/cell-editing.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { ensureCaretSpots } from "../common/dom.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
-import { caretInsideTag, freshOccurrenceCell, occurrenceCellOf, placeOccurrenceButton, tidyTagDraft } from "./occurrence-dom.ts";
+import { caretInsideTag, freshOccurrenceCell, holdEmptyTag, occurrenceCellOf, placeOccurrenceButton, reopenEmptyTag, syncSettledLiveTag, tidyTagDraft } from "./occurrence-dom.ts";
 import type { openOccurrenceDraft } from "./occurrence-draft.ts";
 import { ZWSP } from "./plain-tag-text.ts";
 
@@ -35,27 +35,11 @@ export function createTagOccurrenceEditor(ports: {
   let composing = false;
   let committing = false;
 
-  function holdEmpty(current: Editing): void {
-    current.tag.replaceChildren(document.createTextNode(ZWSP));
-    caretInsideTag(current.tag);
-  }
-
   function reopenEmpty(current: Editing, at: number): boolean {
     if (!current.draft || !current.cell.isConnected) return false;
-    const cat = current.tag.getAttribute("data-tag-cat"), name = current.tag.getAttribute("data-tag-name");
-    const holder = current.cell.ownerDocument.createElement("div");
-    holder.innerHTML = current.draft.emptied(current.cell, at);
-    // why: a mention touching another of its item merges with it in stored text; the cell then stays as it is
-    const tag = Array.from(holder.querySelectorAll<HTMLElement>(".tag-anchor")).find(candidate =>
-      candidate.getAttribute("data-tag-cat") === cat && candidate.getAttribute("data-tag-name") === name &&
-      domToPos(holder, candidate, 0) === at && !(candidate.textContent ?? "").trim());
+    const tag = reopenEmptyTag(current.cell, current.tag, current.draft.emptied(current.cell, at), at);
     if (!tag) return false;
-    current.cell.replaceChildren(...holder.childNodes);
-    ensureCaretSpots(current.cell);
     current.tag = tag;
-    tag.setAttribute("data-tag-editing", "");
-    tag.setAttribute("contenteditable", "true");
-    holdEmpty(current);
     return true;
   }
 
@@ -297,15 +281,23 @@ export function createTagOccurrenceEditor(ports: {
       if (!current?.draft || !current.cell.contains(event.target as Node) || (event as InputEvent).isComposing) return;
       // why: an emptied mention stays open for a replacement name, even where the browser dropped its empty element
       if (!current.tag.isConnected) { if (current.at !== null) reopenEmpty(current, current.at); refresh(); }
-      else if (!current.tag.textContent) holdEmpty(current);
+      else if (!current.tag.textContent) holdEmptyTag(current.tag);
       else if (current.draft.live) {
-        const commit = current.draft.prepare(current.tag, current.cell.innerHTML);
+        const prior = current.draft;
+        const commit = prior.prepare(current.tag, current.cell.innerHTML);
+        const beforeLength = domToPos(current.cell, current.cell, current.cell.childNodes.length);
+        const tagFrom = domToPos(current.cell, current.tag, 0);
         current.draft = null;
         // why: keep the cell marked as drafting while its live letter repaints, or a shifted B-roll line closes Edit tag
         committing = true;
         try { commit(); }
         finally { committing = false; }
-        if (editing === current) current.draft = ports.draft?.(current.cell, current.tag) ?? null;
+        if (editing === current) {
+          noteCaret();
+          const synced = syncSettledLiveTag(current.cell, current.tag, prior.storedHtml(), beforeLength, tagFrom, current.caret);
+          if (synced) { current.tag = synced.tag; current.at = synced.at; }
+          current.draft = ports.draft?.(current.cell, current.tag) ?? null;
+        }
       }
       noteCaret();
     }, true);

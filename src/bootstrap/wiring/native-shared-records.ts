@@ -53,7 +53,7 @@ function createOccurrenceSettler(native: NativeRecordsSession, occurrence?: TagR
       if (!unchanged || typeof nextOriginal !== "string" || nextOriginal === original) return occurrence;
       const point = anchor && native.resolveTextSelection(anchor)?.head;
       const live = point && native.visualPoint(point.target.beat, point.offset);
-      if (offset !== undefined && !live) return occurrence;
+      if (offset !== undefined && (!live || live.row !== rowId)) return occurrence;
       return { ...occurrence, original: nextOriginal, ...(live ? { offset: live.offset } : {}) };
     }
   };

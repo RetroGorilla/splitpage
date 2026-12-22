@@ -1,4 +1,8 @@
+import type { CellRange } from "../../application/editing/cell-editing.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
+import { domToPos } from "../common/cell-dom.ts";
+import { setCellSelection } from "../common/cell-selection.ts";
+import { ensureCaretSpots } from "../common/dom.ts";
 import { ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
 
 export const OCCURRENCE_CELLS = "#rows .cell-editable, .wr-flow-visual-text";
@@ -47,4 +51,50 @@ export function placeOccurrenceButton(button: HTMLButtonElement, tag: HTMLElemen
   if (!button.classList.contains("is-visible")) button.classList.add("is-visible");
   if (button.style.left !== left) button.style.left = left;
   if (button.style.top !== top) button.style.top = top;
+}
+
+export function syncSettledLiveTag(
+  cell: HTMLElement, tag: HTMLElement, latest: string | null | undefined,
+  beforeLength: number | null, tagFrom: number | null, caret: CellRange | null
+): { readonly tag: HTMLElement; readonly at: number } | null {
+  if (typeof latest !== "string" || beforeLength === null || tagFrom === null) return null;
+  const holder = cell.ownerDocument.createElement("div");
+  holder.innerHTML = latest;
+  const afterLength = domToPos(holder, holder, holder.childNodes.length);
+  if (afterLength === null || afterLength === beforeLength) return null;
+  const targetFrom = tagFrom + (afterLength - beforeLength);
+  const next = Array.from(holder.querySelectorAll<HTMLElement>(".tag-anchor")).find(candidate =>
+    candidate.dataset.tagCat === tag.dataset.tagCat &&
+    candidate.dataset.tagName === tag.dataset.tagName &&
+    domToPos(holder, candidate, 0) === targetFrom);
+  if (!next) return null;
+  cell.replaceChildren(...holder.childNodes);
+  ensureCaretSpots(cell);
+  next.setAttribute("data-tag-editing", "");
+  next.setAttribute("contenteditable", "true");
+  if (caret && next.textContent !== ZWSP) setCellSelection(next, caret.from, caret.to);
+  else caretInsideTag(next);
+  return { tag: next, at: targetFrom };
+}
+
+export function holdEmptyTag(tag: HTMLElement): void {
+  tag.replaceChildren(document.createTextNode(ZWSP));
+  caretInsideTag(tag);
+}
+
+export function reopenEmptyTag(cell: HTMLElement, previous: HTMLElement, emptiedHtml: string, at: number): HTMLElement | null {
+  const cat = previous.getAttribute("data-tag-cat"), name = previous.getAttribute("data-tag-name");
+  const holder = cell.ownerDocument.createElement("div");
+  holder.innerHTML = emptiedHtml;
+  // why: a mention touching another of its item merges with it in stored text; the cell then stays as it is
+  const tag = Array.from(holder.querySelectorAll<HTMLElement>(".tag-anchor")).find(candidate =>
+    candidate.getAttribute("data-tag-cat") === cat && candidate.getAttribute("data-tag-name") === name &&
+    domToPos(holder, candidate, 0) === at && !(candidate.textContent ?? "").trim());
+  if (!tag) return null;
+  cell.replaceChildren(...holder.childNodes);
+  ensureCaretSpots(cell);
+  tag.setAttribute("data-tag-editing", "");
+  tag.setAttribute("contenteditable", "true");
+  holdEmptyTag(tag);
+  return tag;
 }
