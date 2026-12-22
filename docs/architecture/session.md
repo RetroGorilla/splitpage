@@ -18,7 +18,7 @@ The app has two editor engines. `src/bootstrap/wiring/session-owner.ts` holds on
 | A shared script stored as Format 4, as every new share is | Native editor | The document's own history, which holds your edits and never a co-writer's |
 | A shared script stored as Format 1, 2 or 3 | Native editor, over the older storage code in `src/adapters/collab/native/` | The same |
 | Startup, before the first script arrives | Old engine, holding no script | Old undo owner, empty |
-| Format 4 cannot open the script | Old engine. The error goes to the console and no notice is shown | Old undo owner |
+| Format 4 cannot open the script | Old engine. A notice explains the switch and the device keeps a local diagnostic record | Old undo owner |
 | The opt-out is on: `?solo-format4=0` in the address, or `splitpage-solo-format4` set to `0` in local storage | Old engine, for each script opened while it is on | Old undo owner |
 | A shared script is left | Old engine first, then the native editor in the same step. It stays on the old engine if Format 4 cannot open the script or the opt-out is on | Starts empty on either |
 | Sharing a script fails partway | The session from before, on the engine it had. If the shared copy closed with changes in it, that copy opens as a solo script instead | Kept, unless the changed copy opened |
@@ -27,8 +27,8 @@ A script on the old engine stays there until it is shared or until the next open
 
 Where this is decided, all under `src/bootstrap/wiring/` unless a path is given:
 
-- `trySoloFormat4` in `solo-format4.ts` opens a solo script on the native editor and returns `false` when it cannot. It reads the opt-out at each opening, and the address wins over local storage. A change from outside to a script already on the native editor does not read it.
-- `adoptReplacement` (openings) and `absorbSolo` (changes from outside) in `session-owner.ts` go to the old engine when it returns `false`.
+- `trySoloFormat4` in `solo-format4.ts` opens a solo script on the native editor and returns `"opened"`, `"skipped"` for an opt-out, or the failed stage and error. It reads the opt-out at each opening, and the address wins over local storage. A change from outside to a script already on the native editor does not read it.
+- `adoptReplacement` (openings) and `absorbSolo` (changes from outside) in `session-owner.ts` use the old engine if the native editor fails to open. An opt-out also uses the old engine and shows no failure notice.
 - `shared-session.ts` enters a shared script through `adoptShared`, and leaves it through `landStandalone` and `upgradeStandalone`.
 - `openNativeSession` in `src/adapters/collab/native/session.ts` reads which format a shared script is stored in.
 - `sharedUndoRoute()` in `undo.ts` is the native editor's undo, solo or shared. Undo and Redo use it when there is one, and the old engine's `undoOwner()` when there is not. Moving to the native editor empties the old undo owner. A comment or reply box keeps its own undo on both engines ([INV-55](invariants.md#inv-55--a-comment-or-reply-draft-owns-its-undo)).
@@ -69,6 +69,14 @@ It does not own these yet:
 App listeners use `onSessionChange` in `session-owner.ts`, which retains them and re-attaches them when the session is replaced. Direct `subscribe` listeners remain bound to one session and are dropped on disposal. `liveSession()` is used in production by `writer.ts`, `ports/document.ts`, `transition-owners.ts`, `editor-owners.ts` and `undo.ts` under `src/bootstrap/wiring/`. `onDocumentReplaced(listener)` publishes replacement notifications.
 
 ## 2. Lifecycle
+
+When Format 4 fails, the bridge reports a fallback after the older editor has the script. `adoptReplacement` covers opening a script and recovering a copy from a failed shared entry. `absorbSolo` covers disk and merge changes, reloads and recovery changes. `upgradeStandalone` covers the copy that lands when leaving a shared script. The session's document lifetime limits the advisory to one per opening. Reopening is suggested for ordinary opens and disk changes or reloads that fail for reasons other than known conversion errors. The advisory uses the existing toast stack, where save errors and other notices keep their place.
+
+`createEditorFallbacks` keeps the newest 20 failures in device-local browser storage under `splitpage-editor-fallbacks`. Each entry contains the date, app version, route, a built-in error name and a message. Known conversion messages are kept verbatim. Other messages describe the failed setup stage so that private script and file details stay out of the record. The record stays on the device. Run this in the browser console to read the list.
+
+```js
+console.table(JSON.parse(localStorage.getItem("splitpage-editor-fallbacks") ?? "[]"))
+```
 
 This section describes the old engine. On the native editor, the same calls in `session-owner.ts` open a new Format 4 document instead ([What runs today](#what-runs-today)).
 

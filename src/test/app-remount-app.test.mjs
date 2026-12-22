@@ -135,6 +135,7 @@ const RESOURCE_ROWS = {
   prompterTimeline: ["#pp-rundown click/B", "#pp-rundown keydown/B"],
   prompterFocus: ["document focusin/B"],
   prompterMicrophone: ["#pp-mic change/B"],
+  prompterColour: ["#pp-color change/B"],
   prompterControls: ["#pp-hide-controls click/B", "#pp-show-controls click/B"],
   presentNav: ["#pp-scroll-mode click/B", "window pointermove/B", "div.flow-seg click/C"],
   sceneControls: ["document pointerdown/C", "document pointercancel/B", "window blur/B", "document click/B", "document dragstart/C", "document dragover/C", "document drop/C", "document dragend/C", "document keydown/B"],

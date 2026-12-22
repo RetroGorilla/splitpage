@@ -475,6 +475,12 @@ export function disposePrompterView(): void {
   state.cuedWord = -1;
 }
 
+function applyTextColor(name: string): void {
+  const select = document.getElementById("pp-color") as HTMLSelectElement;
+  select.value = name;
+  (document.getElementById("prompter") as HTMLElement).dataset.textColor = select.value || "white";
+}
+
 function applyPrompterOrientation(): void {
   const scroller = document.getElementById("prompter-scroll") as HTMLElement;
   scroller.classList.toggle("mirror", prompterMirror);
@@ -853,6 +859,7 @@ export function openPrompter(): void {
   (document.getElementById("prompter-scroll") as HTMLElement).scrollTop = 0;
   state.readingAnchor = null;
   setPrompterPlaying(false);
+  applyTextColor(ports.preferences.prompterColor());
   applyPrompterDefaultSize();
   applyPrompterSize();
   applyPrompterOrientation();
@@ -1075,7 +1082,9 @@ function hearMicrophones(): void {
   if (hearingMicrophones) return;
   const owner = ports;
   const stopPreferences = ports.changes.onChange(function (change) {
-    if (ports !== owner || change.name !== "microphone") return;
+    if (ports !== owner) return;
+    if (change.name === "prompterColor" && change.elsewhere) applyTextColor(ports.preferences.prompterColor());
+    if (change.name !== "microphone") return;
     refreshMicrophoneChoices();
     const running = ports.state.voiceFollowing() || state.voiceStarting;
     if (running && ports.microphones.support() === "yes" && ports.preferences.microphone() !== state.voiceWanted) {
@@ -1646,6 +1655,11 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
   if (launch) startPrompterLaunch(launch);
 
   return {
+    chooseTextColor: function (name) {
+      ports.preferences.setPrompterColor(name);
+      applyTextColor(name);
+      document.getElementById("pp-play")?.focus({ preventScroll: true });
+    },
     chooseMicrophone: function (id) {
       ports.preferences.setMicrophone(id);
       document.getElementById("pp-play")?.focus({ preventScroll: true });
