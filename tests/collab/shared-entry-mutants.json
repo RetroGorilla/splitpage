@@ -452,8 +452,8 @@
     {
       "label": "recover bypasses the hold",
       "file": "src/bootstrap/wiring/transition-owners.ts",
-      "find": "recover: recovery => entered(() => original.recover(recovery), false)",
-      "replace": "recover: original.recover",
+      "find": "recover: recovery => tellingNotSaved(() => entered(() => original.recover(recovery), false))",
+      "replace": "recover: recovery => tellingNotSaved(() => original.recover(recovery))",
       "tests": [
         "tests/bootstrap/shared-entry-inventory-enter.test.ts"
       ]
