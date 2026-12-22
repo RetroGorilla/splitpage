@@ -244,6 +244,20 @@ test("updating tags sets status, owner and notes, registering missing entries an
   refused(updateTagsCommand([{ cat: "prop", name: "Net" }], { notes: "Dry" }, ids()));
 });
 
+test("updateTagsCommand defers saveNow for typed notes and paths unless asked to save immediately", () => {
+  const net = [{ cat: "prop", name: "Net" }];
+  const savesNow = (change: Parameters<typeof updateTagsCommand>[1], saveNow?: boolean) => {
+    const h = opened();
+    assert.equal(runConfined(h.session, updateTagsCommand(net, change, ids(), saveNow)).kind, "applied");
+    return h.published.at(-1)?.changes.saveNow;
+  };
+  assert.equal(savesNow({ notes: "Dry" }), false);
+  assert.equal(savesNow({ path: "edit/net.mov" }), false);
+  assert.equal(savesNow({ path: "edit/net.mov" }, true), true);
+  assert.equal(savesNow({ status: "ready" }), true);
+  assert.equal(savesNow({ owner: { id: "p1" } }), true);
+});
+
 function withUnmerged(edits: readonly { field: string; value: string }[]): Opened {
   const h = harness(), raw = scripted();
   Object.assign((raw.productionTags as object[])[0] as object, { notes: "Dry", unmergedEdits: edits });

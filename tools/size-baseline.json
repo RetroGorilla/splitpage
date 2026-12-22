@@ -94,8 +94,6 @@
 
     {"file":"src/features/find/find.ts","lines":877},
 
-    {"file":"src/features/gallery/overlay.ts","lines":864},
-
     {"file":"src/features/gallery/video-bundles.ts","function":"startVideoBundles","lines":431},
 
     {"file":"src/features/history/panel.ts","function":"startHistoryPanel","lines":404},
