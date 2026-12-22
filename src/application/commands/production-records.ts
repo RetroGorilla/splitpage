@@ -1,5 +1,5 @@
 import type { IdSource } from "../../core/document/ports.ts";
-import { nextTagStatus } from "../../core/document/tags.ts";
+import { dropUnmergedEdits, nextTagStatus } from "../../core/document/tags.ts";
 import { PATH_MAX, cappedText } from "../../core/document/text-policy.ts";
 import type { DocumentShape } from "../../core/document/validated.ts";
 import {
@@ -202,6 +202,7 @@ export function updateTagsCommand(tags: readonly TagRef[], change: TagChange, id
             else delete entry.path;
             changed = true;
           }
+          if (dropUnmergedEdits(entry, edit => change[edit.field] !== undefined)) changed = true;
         });
         return changed;
       }, sharedRecordTrial(doc, shared));

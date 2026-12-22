@@ -175,6 +175,23 @@ test("renaming onto a name already in the registry keeps one entry, with the own
   assert.deepEqual(doc.brollShots.map((s) => s.props), [[{ id: "t_mug", name: "Mug" }], [{ id: "t_mug", name: "Mug" }]], "shots by id and by bare name both follow the merge");
 });
 
+test("a merge keeps the renamed entry's file path, and both entries' unmerged edits (#2357)", () => {
+  const note = (value: string) => ({ field: "notes", value }) as const, path = (value: string) => ({ field: "path", value }) as const;
+  const mergedInto = (mug: Partial<DocumentTag>, cup: Partial<DocumentTag>) => {
+    const doc = records({ productionTags: [tagged("prop", "Mug", mug), tagged("prop", "Cup", cup)] });
+    assert.equal(renameRegistryTag(doc, "prop", "Cup", "Mug"), true);
+    assert.equal(doc.productionTags.length, 1);
+    return [doc.productionTags[0]?.path, doc.productionTags[0]?.unmergedEdits];
+  };
+  assert.deepEqual(mergedInto({}, { path: "cup.pdf" }), ["cup.pdf", undefined], "an empty path is filled");
+  assert.deepEqual(mergedInto({ path: "mug.pdf" }, { path: "cup.pdf" }), ["mug.pdf", [path("cup.pdf")]]);
+  assert.deepEqual(mergedInto({ path: "mug.pdf" }, { path: "mug.pdf" }), ["mug.pdf", undefined]);
+  assert.deepEqual(mergedInto({ unmergedEdits: [note("A"), note("B")] }, { notes: "C", unmergedEdits: [note("B"), note("C"), note("D"), path("d.pdf")] }),
+    [undefined, [note("A"), note("B"), note("D"), path("d.pdf")]], "no value twice, and none the merged entry now holds");
+  assert.deepEqual(mergedInto({ notes: "keep me", unmergedEdits: [note("and me"), note("and"), note("Spare")] }, { notes: "and me" }),
+    [undefined, [note("and"), note("Spare")]], "a note that is now a line of the joined notes is not listed as unmerged too");
+});
+
 test("a merge never overwrites the surviving entry's owner, nor lowers its status, and keeps both notes", () => {
   const doc = records({
     productionTags: [

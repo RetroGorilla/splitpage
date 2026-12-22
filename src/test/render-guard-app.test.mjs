@@ -15,7 +15,7 @@ window.scrollTo = function () {};
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
 
-const { currentDocument, liveSession, mergeBase } = await import("../bootstrap/wiring/session-owner.ts");
+const { currentDocument, holdMergeBase, liveSession, mergeBase } = await import("../bootstrap/wiring/session-owner.ts");
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { restoreSnapshotFromCard } = await import("../bootstrap/wiring/history-panel.ts");
 const { applyMerge } = await import("../bootstrap/wiring/document-merge.ts");
@@ -126,6 +126,7 @@ function fresh(title) {
   loadTestDocument(migrateRows(table304Document(title)));
   flushEdits();
   renderAbsorbed();
+  holdMergeBase(cloneState(currentDocument()));
   confirmSavedNow();
   localFileMenuControls().updateFileChip();
   document.getElementById("identity-name").textContent = "Stale name";

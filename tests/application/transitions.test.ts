@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTransitions } from "../../src/application/transitions/transitions.ts";
 import type { Transitions } from "../../src/application/transitions/transitions.ts";
+import type { KeptOnLeaving } from "../../src/application/transitions/ports.ts";
 import type { ValidatedDocument } from "../../src/core/document/validated.ts";
 import { migrateRows } from "../../src/core/migrate.ts";
 import { fakeMigration } from "../core/migrate-ports.ts";
@@ -14,6 +15,8 @@ interface Destination {
 interface World {
   transitions: Transitions<Destination>;
   log: string[];
+  copies: string[][];
+  left: KeptOnLeaving[];
   live: () => ValidatedDocument | null;
   destination: () => Destination;
   baseline: () => string | null;
@@ -32,6 +35,8 @@ function idOf(digit: string): string {
 function world(opened?: { doc: ValidatedDocument; writtenOut: boolean; destination: Destination }): World {
   const migration = fakeMigration();
   const log: string[] = [];
+  const copies: string[][] = [];
+  const left: KeptOnLeaving[] = [];
   let live: ValidatedDocument | null = opened ? opened.doc : null;
   let epoch = opened ? 1 : 0;
   let destination: Destination = opened ? opened.destination : NOWHERE;
@@ -60,13 +65,20 @@ function world(opened?: { doc: ValidatedDocument; writtenOut: boolean; destinati
     history: {
       keep: function (label, doc) {
         log.push("keep:" + label + ":" + (doc ? doc.title : (live ? live.title : "none")));
+        if (doc) copies.push([label, doc.docId, doc.title]);
         return label === "not stored" ? null : { label: label };
       }
+    },
+    leaving: function (outgoing, kept) {
+      assert.equal(outgoing, live, "the script being replaced is still the live one");
+      left.push(kept);
     }
   });
   return {
     transitions: transitions,
     log: log,
+    copies: copies,
+    left: left,
     live: function () { return live; },
     destination: function () { return destination; },
     baseline: function () { return baseline; },
@@ -204,4 +216,59 @@ test("a snapshot the history port does not store reports kept false, and the tra
   const arrived = w.transitions.open({ from: { document: scriptWith("From disk", idOf("2")) }, reason: "opened", keep: "not stored" });
   assert.equal(arrived.kept, false);
   assert.equal(w.live()?.title, "From disk");
+});
+
+test("open, startNew and recover each tell once which script they replace, before it is replaced; restore, a reload, the same script and an empty start tell nothing", () => {
+  const next = (digit: string) => ({ from: { document: scriptWith("Next", idOf(digit)) }, reason: "next" });
+  for (const go of [
+    (w: World) => w.transitions.open(next("2")),
+    (w: World) => w.transitions.startNew(next("2")),
+    (w: World) => w.transitions.recover({ ...next("2"), detached: true, baseline: null })
+  ]) {
+    const w = opened(false);
+    go(w);
+    assert.deepEqual(w.left, [{ ticket: null, carried: null }]);
+  }
+  for (const go of [
+    (w: World) => w.transitions.restore(next("2")),
+    (w: World) => w.transitions.open({ ...next("2"), reload: true }),
+    (w: World) => w.transitions.open(next("1"))
+  ]) {
+    const w = opened(false);
+    go(w);
+    assert.deepEqual(w.left, []);
+  }
+  const first = world();
+  first.transitions.open(next("2"));
+  assert.deepEqual(first.left, []);
+});
+
+test("carry also stores the replaced script under the id that replaces it, minted ids included, and only when it was kept at all", () => {
+  const fresh = opened(false);
+  fresh.transitions.startNew({ from: { document: scriptWith("New", idOf("2")) }, reason: "new", keep: "Before", carry: true });
+  assert.deepEqual(fresh.copies, [["Before", idOf("2"), "Open"]]);
+  assert.deepEqual(fresh.left, [{ ticket: { label: "Before" }, carried: { docId: idOf("2"), ticket: { label: "Before" } } }]);
+  assert.equal(fresh.live()?.docId, idOf("2"));
+
+  const recovered = opened(false);
+  const arrived = recovered.transitions.recover({ from: { document: scriptWith("Copy", idOf("3")) }, reason: "copy", keep: "Before", carry: true, detached: true, baseline: null });
+  assert.deepEqual(recovered.copies, [["Before", arrived.document.docId, "Open"]]);
+  assert.notEqual(arrived.document.docId, idOf("3"));
+
+  const refused = opened(false);
+  refused.transitions.startNew({ from: { document: scriptWith("New", idOf("2")) }, reason: "new", keep: "not stored", carry: true });
+  assert.deepEqual([refused.copies, refused.left], [[], [{ ticket: null, carried: null }]]);
+});
+
+test("#2055: open has no way to store the replaced script under the opened file's id", () => {
+  const w = opened(false);
+  const opening = { from: { document: scriptWith("File", idOf("2")) }, reason: "opened", keep: "Before opening", destination: FILE };
+  w.transitions.open(opening);
+  assert.deepEqual([w.copies, w.left], [[], [{ ticket: { label: "Before opening" }, carried: null }]]);
+});
+
+test("startNew takes no baseline when it is told the new text is the writer's own", () => {
+  const w = opened(true);
+  w.transitions.startNew({ from: { document: scriptWith("Pasted", idOf("2")) }, reason: "paste", baseline: null });
+  assert.equal(w.baseline(), null);
 });

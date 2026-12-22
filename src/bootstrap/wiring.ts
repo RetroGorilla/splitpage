@@ -47,6 +47,7 @@ import { startRecovery } from "./wiring/recovery-owners.ts";
 import type { LegacyDraftPorts, LegacyRecoveryPorts } from "./wiring/recovery-owners.ts";
 import { saveDestinations, startSaves } from "./wiring/save-owners.ts";
 import type { LegacyAutoSavePorts, LegacySaveDestination, LegacySavePorts } from "./wiring/save-owners.ts";
+import { keepLeavingScript } from "./wiring/not-saved-copies.ts";
 import { settleBeforeCapture } from "./wiring/settle-document-input.ts";
 import { trySoloFormat4 } from "./wiring/solo-format4.ts";
 import { liveDocumentPort, liveSession, saveDocumentLifetime, startSessionBridge } from "./wiring/session-owner.ts";
@@ -447,7 +448,7 @@ export function wireApp(deps: WiringDeps): Wiring {
   build("save destinations", () => registerDestinations(checkedDestinations(deps.destinations())), (drop) => drop);
   build("transitions", () => startTransitions({ ...deps.transitions, live: liveDocumentPort }, () => {
     if (typeof document !== "undefined") blurFocusedBrollNote(document);
-  }, settleBeforeCapture), (stop) => stop);
+  }, settleBeforeCapture, keepLeavingScript), (stop) => stop);
   build("document sources", () => registerSources(checkedSources(deps.sources())), (drop) => drop);
   build("merge", () => startMerge(checkedMerge(deps.merge())), (stop) => stop);
   build("recovery", () => startRecovery(checkedRecovery(deps.recovery())), (stop) => stop);
