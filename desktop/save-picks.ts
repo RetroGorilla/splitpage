@@ -1,28 +1,12 @@
 "use strict";
 
-import type { DesktopNativePath, DesktopNativeFsPromises } from "./native-inputs.d.ts";
-import type { DesktopFileService } from "./file-service.ts";
-
-const path: DesktopNativePath = require("node:path");
-const fsp: DesktopNativeFsPromises = require("node:fs/promises");
-const { pathKey }: Pick<DesktopFileService, "pathKey"> = require("./file-service.ts");
+import type { FileKeys } from "./file-service.ts";
 
 type SavePickTicket = { readonly tabId: string; readonly epoch: number };
 
 type HeldSavePick = { tabId: string | null; readonly keys: readonly string[]; writes: number };
 
-async function realPathOf(given: string): Promise<string> {
-  try { return await fsp.realpath(given); } catch { }
-  try { return path.join(await fsp.realpath(path.dirname(given)), path.basename(given)); } catch { }
-  return given;
-}
-
-async function keysOf(absPath: string): Promise<string[]> {
-  const given = path.resolve(absPath);
-  return [...new Set([pathKey(given), pathKey(await realPathOf(given))])];
-}
-
-function createSavePicks() {
+function createSavePicks(fileKeys: Pick<FileKeys, "known" | "read">) {
   const held = new Map<string, HeldSavePick>();
   const epochs = new Map<string, number>();
   let minted = 0;
@@ -39,7 +23,7 @@ function createSavePicks() {
   async function claim(asker: SavePickTicket | null, absPath: string, keep: boolean, mint: () => string): Promise<string | null> {
     // why: a displaced save can land and let its file go during the wait, and this dialog's Replace answer never saw it
     const before = [...held.values()];
-    const keys = await keysOf(absPath);
+    const keys = await fileKeys.read(absPath);
     for (const pick of [...before, ...held.values()]) {
       if (asker && pick.tabId === asker.tabId) continue;
       if (pick.keys.some(key => keys.includes(key))) return null;
@@ -48,6 +32,21 @@ function createSavePicks() {
     // why: a page that navigated or closed while its dialog was open can never say its save settled
     if (keep && asker && epochs.get(asker.tabId) === asker.epoch) held.set(id, { tabId: asker.tabId, keys, writes: 0 });
     return id;
+  }
+
+  function hold(tabId: string, id: string, absPath: string): void {
+    const pick = held.get(id);
+    // why: a reloaded page can save its file again under the same id while the write of the page before still runs
+    if (pick) pick.tabId = tabId;
+    else held.set(id, { tabId, keys: fileKeys.known(absPath), writes: 0 });
+  }
+
+  function savingTab(absPath: string, openingTabId: string | undefined): { readonly tabId: string | null } | null {
+    const keys = fileKeys.known(absPath);
+    for (const { tabId, keys: theirs } of held.values()) {
+      if ((tabId === null || tabId !== openingTabId) && theirs.some(key => keys.includes(key))) return { tabId };
+    }
+    return null;
   }
 
   async function whileWriting<T>(id: string, write: () => Promise<T>): Promise<T> {
@@ -78,7 +77,7 @@ function createSavePicks() {
     for (const [id, pick] of held) if (pick.tabId === tabId) letGo(id, pick);
   }
 
-  return { ticket, claim, whileWriting, release, forgetTab };
+  return { ticket, claim, hold, savingTab, whileWriting, release, forgetTab };
 }
 
 export type { SavePickTicket, createSavePicks };

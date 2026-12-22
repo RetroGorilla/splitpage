@@ -12,7 +12,7 @@ const fs: typeof NodeFs = require("node:fs");
 const { pathKey }: { pathKey: typeof FilePathKey } = require("./file-service.ts");
 
 function createSessionRestore({
-  app, BrowserWindow, desktopState, draftStore, draftsList, tabs, windowsById, pathToTabId, claimRoutingKey,
+  app, BrowserWindow, desktopState, draftStore, draftsList, tabs, windowsById, pathToTabId, claimRoutingKey, fileKeys,
   createTabWindow, createTab, activateTab, liveWindows, firstWindowRecord, payloadForSource, routeLaunchFile,
   argvFilesToOpen, restoreNotice, persistShellState, canRestoreShared, restoreShared
 }: DesktopSessionRestoreDependencies) {
@@ -113,6 +113,7 @@ function createSessionRestore({
               skipped.push({ name: path.basename(pt.source.absPath), reason: problem });
               continue;
             }
+            fileKeys.reached(pt.source.absPath);
             const tab = createTab(rec.id, {
               tabId: pt.tabId,
               source: pt.source,

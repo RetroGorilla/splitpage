@@ -9,7 +9,7 @@ import { sharedScriptKey } from "../../shared/shared-script.ts";
 const require = createRequire(import.meta.url);
 const { createSessionRestore } = require("../session-restore.ts");
 const { createTabRegistry } = require("../tab-registry.ts");
-const { pathKey } = require("../file-service.ts");
+const { createFileKeys, pathKey } = require("../file-service.ts");
 
 function restoreWith(t, windowTabs, drafts, { activeTabId = null, store = { hasDraft: () => false } } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "restore-claim-"));
@@ -17,7 +17,8 @@ function restoreWith(t, windowTabs, drafts, { activeTabId = null, store = { hasD
   const file = path.join(dir, "script.splitpage");
   fs.writeFileSync(file, "{}");
   const windowId = "w".repeat(32);
-  const reg = createTabRegistry({ pathKey, sharedScriptKey });
+  const fileKeys = createFileKeys();
+  const reg = createTabRegistry({ pathKey, fileKeys, sharedScriptKey });
   const window = { id: windowId, activeTabId: null, tabIds: [] };
   const held = [];
   const notices = [];
@@ -25,7 +26,7 @@ function restoreWith(t, windowTabs, drafts, { activeTabId = null, store = { hasD
     desktopState: { read: () => ({ windows: [{ windowId, activeTabId, tabs: windowTabs(file) }] }) },
     draftsList: () => drafts(file, windowId),
     draftStore: () => store && { hold: id => held.push(id), ...store },
-    tabs: reg.tabs, windowsById: reg.windowsById, pathToTabId: reg.pathToTabId, claimRoutingKey: reg.claimRoutingKey,
+    tabs: reg.tabs, windowsById: reg.windowsById, pathToTabId: reg.pathToTabId, claimRoutingKey: reg.claimRoutingKey, fileKeys,
     createTabWindow: () => { reg.windowsById.set(window.id, window); return window; },
     createTab: (id, o) => {
       const tab = { id: reg.mintUniqueTabId(o.tabId), windowId: id, source: o.source, launchIntent: o.launchIntent, pendingPayload: o.pendingPayload, deferred: !!o.deferred, title: o.title };

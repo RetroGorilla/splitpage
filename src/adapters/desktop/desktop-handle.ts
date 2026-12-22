@@ -18,6 +18,7 @@ export interface DesktopFileHandle {
   readonly requestPermission: () => Promise<"granted">;
   readonly isSameEntry: (other: unknown) => Promise<boolean>;
   readonly stat: () => Promise<{ readonly lastModified: number; readonly size: number } | null>;
+  readonly holdSave: () => void;
   readonly releasePick: () => void;
 }
 
@@ -100,6 +101,7 @@ export function makeDesktopHandle(entry: Pick<DesktopFileEntry, "id" | "name"> |
       return otherId === id || (await bridge().sameFile(id, otherId)) === true;
     },
     stat: function () { return bridge().statFile(id); },
+    holdSave: function () { bridge().holdSaveFile(id); },
     releasePick: function () { bridge().releaseSavePick(id); }
   };
   return handle;

@@ -133,11 +133,19 @@ export async function fileFingerprint(handle: object): Promise<string> {
   }
 }
 
-export function releasePick(handle: object): void {
-  const release = (handle as { readonly releasePick?: unknown }).releasePick;
+function tell(handle: object, name: "holdSave" | "releasePick"): void {
+  const method = (handle as { readonly [K in typeof name]?: unknown })[name];
   try {
-    if (typeof release === "function") release.call(handle);
+    if (typeof method === "function") method.call(handle);
   } catch { }
+}
+
+export function holdSave(handle: object): void {
+  tell(handle, "holdSave");
+}
+
+export function releasePick(handle: object): void {
+  tell(handle, "releasePick");
 }
 
 function hasFileTimestamp(lastModified: number | null | undefined): boolean {

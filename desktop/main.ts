@@ -98,8 +98,8 @@ const { registerHandoffScheme, writeHandoffEntry }: {
 } = require("./handoff-registration.ts");
 const { createDraftStore, MAX_BODY_BYTES }: { createDraftStore: typeof Drafts.createDraftStore; MAX_BODY_BYTES: typeof Drafts.MAX_BODY_BYTES } = require("./drafts.ts");
 const {
-  filesToOpenFrom, pathKey, createFileRegistry, readFileEntry
-}: { filesToOpenFrom: typeof FileService.filesToOpenFrom; pathKey: typeof FileService.pathKey; createFileRegistry: typeof FileService.createFileRegistry; readFileEntry: typeof FileService.readFileEntry } = require("./file-service.ts");
+  filesToOpenFrom, pathKey, createFileKeys, createFileRegistry, readFileEntry
+}: { filesToOpenFrom: typeof FileService.filesToOpenFrom; pathKey: typeof FileService.pathKey; createFileKeys: typeof FileService.createFileKeys; createFileRegistry: typeof FileService.createFileRegistry; readFileEntry: typeof FileService.readFileEntry } = require("./file-service.ts");
 const { createDocClaims }: { createDocClaims: typeof DocClaims.createDocClaims } = require("./doc-claims.ts");
 const { createRecents }: { createRecents: typeof Recents.createRecents } = require("./recents.ts");
 const { createThemeChoice, backgroundColorFor, titleBarOverlayFor, boundsIfVisible }: { createThemeChoice: typeof WindowAppearance.createThemeChoice; backgroundColorFor: typeof WindowAppearance.backgroundColorFor; titleBarOverlayFor: typeof WindowAppearance.titleBarOverlayFor; boundsIfVisible: typeof WindowAppearance.boundsIfVisible } = require("./window-appearance.ts");
@@ -300,11 +300,12 @@ const TABSTRIP_ALLOWLIST: typeof STATIC_ALLOWLIST = {
   "/tabstrip.css": { file: "tabstrip.css", type: "text/css; charset=utf-8" }
 };
 
+const fileKeys = createFileKeys();
 const {
   tabs, windowsById, webContentsIdToTabId, pathToTabId, sharedTab,
-  mintUniqueTabId, mintUniqueWindowId, firstWindowRecord, claimRoutingKey, indexTabSource, unindexTabSource
+  mintUniqueTabId, mintUniqueWindowId, firstWindowRecord, claimRoutingKey, tabOnFile, indexTabSource, unindexTabSource
 } = createTabRegistry({
-  pathKey, sharedScriptKey,
+  pathKey, fileKeys, sharedScriptKey,
   sourceChanged: (tab) => bundleJobs.noteScript(tab.id, tab.source.kind === "file" && typeof tab.source.absPath === "string" ? tab.source.absPath : null)
 });
 
@@ -519,14 +520,17 @@ const desktopState = createDesktopStateStore({
 const recents = createRecents({ store: desktopState, pathKey, fileIds, shared: COLLAB_UI && sharedScriptKey });
 const fileCopies = COLLAB_UI ? (() => {
   const { createSharedFileCopies }: { createSharedFileCopies: typeof CreateSharedFileCopies } = require("./shared-file-copy.ts");
-  return createSharedFileCopies(desktopState, fileIds, key => pathToTabId.has(key));
+  return createSharedFileCopies(desktopState, fileIds, async absPath => {
+    await fileKeys.read(absPath);
+    return !!tabOnFile(absPath);
+  });
 })() : undefined;
 const shareSources = new WeakMap<Electron.WebContents, { id: string; record: SharedFileRecord; complete: boolean }>();
 const sharedRecoveryAttempts = new WeakMap<DesktopMainTab, object>();
 
 const { hadPriorSession, isRestoringSession, restoreSessionAtLaunch, registerActivate } = createSessionRestore({
   app, BrowserWindow, desktopState, draftStore: () => draftStore, draftsList, tabs, windowsById, pathToTabId,
-  claimRoutingKey, createTabWindow, createTab, activateTab, liveWindows, firstWindowRecord, payloadForSource,
+  claimRoutingKey, fileKeys, createTabWindow, createTab, activateTab, liveWindows, firstWindowRecord, payloadForSource,
   routeLaunchFile, argvFilesToOpen, restoreNotice, persistShellState,
   restoreShared: COLLAB_UI,
   canRestoreShared: source => COLLAB_UI && !!retainedSharedScript(source)
@@ -1026,7 +1030,7 @@ async function openPrompterInBrowser(tab: DesktopMainTab | null, opts?: { chromi
 
 const videoEmbed: typeof VideoEmbed = require(path.join(SHARED_ROOT, "video-embed.ts"));
 const bundleCopier = createBundleCopier({ bundleFiles: videoEmbed });
-const savePicks = createSavePicks();
+const savePicks = createSavePicks(fileKeys);
 const bundleJobs = createBundleJobs({
   copier: bundleCopier,
   exporter: createBundleExporter({ bundleFiles: videoEmbed, publisher: bundleCopier }),
@@ -1697,6 +1701,14 @@ async function routeFileCopy(record: SharedFileRecord, options?: OpenPathOptions
   return created ? { where: "new-tab", tabId: created.id } : null;
 }
 
+function noticeFileBeingSaved(w: DesktopMainWindow, name: string, here: boolean): void {
+  dialog.showMessageBox(w.win, {
+    type: "warning", buttons: ["OK"], defaultId: 0, cancelId: 0,
+    message: `${name} is being saved from ${here ? "this" : "another"} tab.`,
+    detail: `${here ? "This" : "That"} tab has a save to this file that has not finished. Open it again once that save is done.`
+  }).catch(() => {});
+}
+
 function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult | Promise<OpenPathResult> {
   const o = opts || {};
   const copy = typeof absPath === "string" ? fileCopies?.forPath(absPath) : undefined;
@@ -1707,19 +1719,25 @@ function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult
     if (!fs.statSync(absPath).isFile()) return null;
     resolved = path.resolve(absPath);
   } catch { return null; }
+  fileKeys.reached(resolved);
 
-  const existingId = pathToTabId.get(pathKey(resolved));
-  const existing = existingId ? tabs.get(existingId) : null;
+  const existing = tabOnFile(resolved);
   if (existing) {
     activateTab(existing.id);
     focusWindow(existing.windowId);
-    return { where: existingId === o.fromTabId ? "this-tab" : "other-tab", tabId: existing.id };
+    return { where: existing.id === o.fromTabId ? "this-tab" : "other-tab", tabId: existing.id };
   }
 
   const w = windowRecordFor(o.fromWindowId);
   if (!w) return null;
-  const target = tabs.get(o.fromTabId) || tabs.get(w.activeTabId);
-  if (target && target.source.kind !== "shared" && target.pristine && target.ready) {
+  const asked = tabs.get(o.fromTabId) || tabs.get(w.activeTabId);
+  const target = asked && asked.source.kind !== "shared" && asked.pristine && asked.ready ? asked : null;
+  const saving = savePicks.savingTab(resolved, target?.id);
+  if (saving) {
+    noticeFileBeingSaved(w, path.basename(resolved), saving.tabId !== null && saving.tabId === o.fromTabId);
+    return { where: "cancelled", tabId: o.fromTabId ?? w.activeTabId ?? "" };
+  }
+  if (target) {
     unindexTabSource(target);
     target.source = { kind: "file", absPath: resolved };
     indexTabSource(target);
@@ -1857,10 +1875,11 @@ function routeLaunchFile(absPath: string) {
     if (!fs.statSync(absPath).isFile()) return;
     resolved = path.resolve(absPath);
   } catch { return; }
+  fileKeys.reached(resolved);
 
-  const existingId = pathToTabId.get(pathKey(resolved));
-  if (existingId && tabs.has(existingId)) {
-    activateTab(existingId);
+  const existing = tabOnFile(resolved);
+  if (existing) {
+    activateTab(existing.id);
     return;
   }
 
@@ -2397,7 +2416,7 @@ function focusSharedTab(name: string, except?: DesktopMainTab, leaseOwner?: numb
 }
 
 const { registerFileIpc } = createFileIpc({
-  dialog, documentsPath: () => app.getPath("documents"), fileIds, pathToTabId, tabs, recents, tabOf, dialogParentFor,
+  dialog, documentsPath: () => app.getPath("documents"), fileIds, fileKeys, tabOnFile, recents, tabOf, dialogParentFor,
   consumeTestDialogAnswer, testDialogsSeen: () => testDialogsSeen, bundleJobs, savePicks, testMode: TEST_MODE,
   ...(fileCopies && { reservedCopyPath: fileCopies.reserved })
 });
@@ -2550,7 +2569,7 @@ const { registerTabStripIpc, routeSharedRecent } = createTabStripIpc({
 
 const { registerDocumentIpc } = createDocumentIpc({
   documentStateChanged: scheduleTabSuspension,
-  tabOf, tabs, pathToTabId, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
+  tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
   routeOpenPath, draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
   draftsPreviousSession: () => draftsPreviousSession, pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent,

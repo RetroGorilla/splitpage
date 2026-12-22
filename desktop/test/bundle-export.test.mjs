@@ -15,7 +15,7 @@ const { createShellIpc } = require(path.join(here, "..", "ipc-shell.ts"));
 const { createFileIpc } = require(path.join(here, "..", "ipc-files.ts"));
 const { createSavePicks } = require(path.join(here, "..", "save-picks.ts"));
 const { createRecents } = require(path.join(here, "..", "recents.ts"));
-const { createFileRegistry, pathKey } = require(path.join(here, "..", "file-service.ts"));
+const { createFileKeys, createFileRegistry, pathKey } = require(path.join(here, "..", "file-service.ts"));
 const { createBundleCopier } = require(path.join(here, "..", "bundle-copy.ts"));
 const { createBundleExporter } = require(path.join(here, "..", "bundle-export.ts"));
 const { createBundleJobs } = require(path.join(here, "..", "bundle-jobs.ts"));
@@ -104,10 +104,11 @@ function harness({ source, copierOptions = {}, exporterOptions = {}, onSend, res
     tabOf, shell: { openPath: async () => "", openExternal: async () => {} },
     testMode: false, testVideoOpens: [], videoFileGrants: new Map(grants.map(([token, p]) => [token, { path: p, sender: 7, move: null }])), ATTACHABLE_FILE, openableVideoPath, bundleJobs
   });
+  const fileKeys = createFileKeys();
   const { registerFileIpc } = createFileIpc({
     dialog: dialog || { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) },
-    documentsPath: () => os.tmpdir(), fileIds, recents, pathToTabId: new Map(), tabs, tabOf, dialogParentFor: () => undefined,
-    consumeTestDialogAnswer: () => answers.shift(), testDialogsSeen: () => 0, testMode: false, bundleJobs, savePicks: createSavePicks()
+    documentsPath: () => os.tmpdir(), fileIds, recents, fileKeys, tabOnFile: () => undefined, tabOf, dialogParentFor: () => undefined,
+    consumeTestDialogAnswer: () => answers.shift(), testDialogsSeen: () => 0, testMode: false, bundleJobs, savePicks: createSavePicks(fileKeys)
   });
   const register = { ipcHandle: (name, fn) => { handlers.set(name, fn); }, ipcOn: (name, fn) => { listeners.set(name, fn); }, ipcOnSync: () => {} };
   registerShellIpc(register);
