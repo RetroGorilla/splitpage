@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-const MODULE = fileURLToPath(new URL("../../../src/core/collab/recovery.ts", import.meta.url));
+const MODULE = fileURLToPath(new URL("../../../src/application/session/shared-session.ts", import.meta.url));
 const NOTE = new URL("../../../docs/collaboration/stage-2-recovery-model.md", import.meta.url);
 
 const ENTRIES: Readonly<Record<string, readonly string[]>> = {

@@ -1,4 +1,5 @@
 import type { CollaborationReads } from "../../application/collaboration/state.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import type { ClipboardPort, NoticePort } from "../../application/effects/ports.ts";
 import type { PictureStore } from "../../application/media/picture-store.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
@@ -52,5 +53,6 @@ export interface PackagingMount {
   readonly view: PackagingScreenView;
   readonly shown: () => boolean;
   readonly markupOpen: () => boolean;
+  readonly boxes: readonly OpenBoxGroup[];
   readonly dispose: () => void;
 }

@@ -1,5 +1,11 @@
 import { defaultTagOf } from "../../text/runs.ts";
-import type { SharedProjectionUnit } from "./units.ts";
+import type { SharedInlineValue, SharedMarkValue } from "../../flow/operation-types.ts";
+
+export interface SharedProjectionUnit {
+  readonly identity?: { readonly client: number; readonly clock: number };
+  readonly value: SharedInlineValue;
+  readonly marks: readonly { readonly kind: SharedMarkValue["kind"]; readonly id?: string; readonly value: true | string }[];
+}
 
 export interface SharedTagProjectionRejection {
   readonly kind: "crossing-tag" | "deleted-tag";

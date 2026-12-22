@@ -1,5 +1,3 @@
-import type { SharedOperation } from "../../core/collab/operations.ts";
-import type { SharedCommandDescription } from "../../core/collab/undo-record.ts";
 import type { DocumentShape, ValidatedDocument } from "../../core/document/validated.ts";
 import type { ReportGalleryOverflow } from "../../core/document/gallery.ts";
 import type { FlowRange, FlowSelectionPair } from "../../core/flow/flow.ts";
@@ -18,19 +16,11 @@ export type DeepReadonly<T> =
 
 export type DocumentView = DeepReadonly<ValidatedDocument>;
 
-export interface SharedPlan {
-  readonly operations: readonly SharedOperation[];
-  readonly base?: number;
-  readonly undo?: false;
-  readonly description?: SharedCommandDescription;
-}
-
 export interface Plan {
   readonly selection?: FlowSelectionPair;
   readonly insertion?: TextInsertion;
   readonly changes: ChangeSet;
   readonly apply: (doc: ValidatedDocument) => void;
-  readonly shared?: SharedPlan;
 }
 
 export interface CommandRefusal {

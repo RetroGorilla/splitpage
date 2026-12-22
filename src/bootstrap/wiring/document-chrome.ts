@@ -1,17 +1,62 @@
-import { onSessionChange } from "./session-owner.ts";
+import { onRefresh, onSessionChange } from "./session-owner.ts";
 import { onCollaborationChange } from "./collaboration-owner.ts";
 import { sharedSaveStatus } from "../../application/save/status.ts";
 import { documentLocation } from "./location-owner.ts";
 import { onPreferenceChange, viewFlags } from "./preferences-owner.ts";
-import { onSaveChange } from "./save-owners.ts";
+import { onSaveChange, openBoxes } from "./save-owners.ts";
 import { identityChipListeners } from "./title-chrome.ts";
 import { saveStatusListeners } from "./save-status.ts";
 import { localFileMenuControls } from "./local-files.ts";
 import { refreshOpenFileMenu } from "./file-menu-controls.ts";
+import { showStoredAgain, startTyping } from "../../features/common/open-boxes.ts";
 import { desktopDocumentListeners } from "./desktop-owners.ts";
 import { mountSharedBannersFeature, refreshWriterChrome, stopViewFeature, syncSharedBanners } from "./views.ts";
 
 let stopChrome: (() => void) | null = null;
+
+const BOX_EVENTS = Object.freeze(["focusout", "keydown", "click", "submit"]);
+
+function watchOpenBoxes(): () => void {
+  const typed = (event: Event): void => {
+    const box = event.target;
+    if (!(box instanceof HTMLInputElement || box instanceof HTMLTextAreaElement)) return;
+    if (!(event as InputEvent).isComposing) openBoxes.typed();
+  };
+  const takenBack = (event: Event): void => {
+    const box = event.target;
+    if (!(box instanceof HTMLInputElement || box instanceof HTMLTextAreaElement)) return;
+    if (!(event as InputEvent).isComposing) showStoredAgain(box);
+  };
+  const starting = ({ target }: Event): void => {
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) startTyping(target);
+  };
+  const composing = (): void => { openBoxes.rest(); };
+  const settled = (): void => { if (openBoxes.shown()) setTimeout(openBoxes.check, 0); };
+  // why: a click, Enter or a shortcut can bring back a box with words in it; a plain letter must not cost a check
+  const acted = (event: Event): void => {
+    const { type, key, ctrlKey, metaKey, altKey } = event as KeyboardEvent;
+    if (type === "click" || type === "keydown" && (key === "Enter" || ctrlKey || metaKey || altKey)) setTimeout(openBoxes.check, 0);
+    else settled();
+  };
+  window.addEventListener("beforeinput", starting, true);
+  window.addEventListener("input", takenBack, true);
+  window.addEventListener("input", typed);
+  window.addEventListener("compositionstart", composing);
+  window.addEventListener("compositionend", typed);
+  for (const name of BOX_EVENTS) window.addEventListener(name, acted, true);
+  window.addEventListener("pagehide", openBoxes.commit, true);
+  const stops = [onSessionChange(settled), onRefresh(settled)];
+  return () => {
+    for (const stop of stops) stop();
+    window.removeEventListener("pagehide", openBoxes.commit, true);
+    window.removeEventListener("beforeinput", starting, true);
+    window.removeEventListener("input", takenBack, true);
+    window.removeEventListener("input", typed);
+    window.removeEventListener("compositionstart", composing);
+    window.removeEventListener("compositionend", typed);
+    for (const name of BOX_EVENTS) window.removeEventListener(name, acted, true);
+  };
+}
 
 export function mountDocumentChromeFeature(): void {
   stopDocumentChromeFeature();
@@ -45,6 +90,7 @@ export function mountDocumentChromeFeature(): void {
       syncSharedBanners();
     })
   );
+  stops.push(watchOpenBoxes());
   status.paint();
   syncSharedBanners();
   const identity = identityChipListeners();

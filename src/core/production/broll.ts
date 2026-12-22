@@ -528,7 +528,8 @@ export function brollEntries(
   ids: IdSource,
   plainTextOf: FieldText,
   numbering: DocumentNumbering = deriveDocumentNumbering(state),
-  keepLine?: (id: string) => boolean
+  keepLine?: (id: string) => boolean,
+  unkeyedId?: (rowId: string, ordinal: number, name: string) => string
 ): BrollEntry[] {
   const shots = state.brollShots;
   const byId = shotIndexById(shots);
@@ -545,7 +546,7 @@ export function brollEntries(
     const at = brollMatchRecord(found, claimed, byId, held, shots);
     let rec: BrollShot;
     if (at === -1) {
-      const fields = seedFields(state, found, found.id || ids.id("bs"), readers, plainTextOf);
+      const fields = seedFields(state, found, found.id || (unkeyedId?.(found.rowId, found.ordinal, found.name) ?? ids.id("bs")), readers, plainTextOf);
       rec = Object.assign({ status: BROLL_STATUS_IDS[0], props: [], origin: "script" }, fields) as BrollSeed;
     } else {
       rec = shots[at] as BrollShot;

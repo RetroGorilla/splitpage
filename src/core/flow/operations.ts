@@ -1,4 +1,4 @@
-import type { SharedContentRef, SharedOperation, SharedTextAddress, SharedInsertionChunk, SharedJsonFields, SharedMarkValue, SharedJsonValue } from "../collab/operations.ts";
+import type { SharedContentRef, SharedOperation, SharedTextAddress, SharedInsertionChunk, SharedJsonFields, SharedMarkValue, SharedJsonValue } from "./operation-types.ts";
 import { flowBaseReference } from "../collab/base-reference.ts";
 import { clamp, clampRange, explode } from "../text/edits.ts";
 import { cellLength, normalizeCell, projection, tagStack } from "../text/runs.ts";

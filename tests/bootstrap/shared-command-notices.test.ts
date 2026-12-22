@@ -16,7 +16,7 @@ for (const reason of ["visual-selection-unavailable", "buffer-heading-changed"])
       report({ kind: "rejected", reason });
       assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [["This is not available in a shared session yet.", "warn"]]);
       assert.deepEqual(replica.port.project(), before);
-      assert.deepEqual([h.undo, h.executed, h.published, fallback.reports], [[], [], [], []]);
+      assert.deepEqual([h.undo, h.published, fallback.reports], [[], [], []]);
       report(h.session.refuse(reason));
       assert.equal(notices.shown.length, 2);
       assert.deepEqual(fallback.reports, []);

@@ -89,7 +89,11 @@ for (const [mode, open] of Object.entries(MODES)) {
     assert.equal(liveSession().run(deleteBeatCommand("b")).kind, "applied");
     await settle();
     assert.equal(controls(), 0);
-    openLink("c", "audioText");
+    const input = openLink("c", "audioText");
     assert.equal(controls(), 3);
+    press(input, "Escape");
+    await settle();
+    cell("c", "audioText").focus();
+    assert.equal(controls(), 0);
   });
 }

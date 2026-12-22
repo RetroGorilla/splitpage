@@ -44,10 +44,15 @@ breakdown for props/locations/cast/VFX/sound.
   `desktop/stage.mjs` all copy the repo-root file out verbatim. `--check`
   reports on both, separately, so two stale outputs are not found one at a
   time.
-- **Document edits go through `DocumentSession`**, run through
-  `src/bootstrap/wiring/session-owner.ts`.
-  [docs/architecture/session.md](architecture/session.md) describes the
-  session, the effect scheduler and the command shape as built.
+- **There are two editor engines.** Solo and shared scripts open on the
+  native editor, over a Yjs document. The old engine (`DocumentSession` and its
+  own undo owner) runs only before the first script opens, when Format 4 is
+  switched off, and when Format 4 cannot open a script.
+  `src/bootstrap/wiring/session-owner.ts` holds whichever session is running.
+  Parts of this file name the old engine's functions for typing, splits and
+  undo. [session.md, What runs today](architecture/session.md#what-runs-today)
+  has every case, and the rest of that file describes the session, the effect
+  scheduler and the command shape as built.
 - **The shipped app must stay one self-contained file.** Save writes
   `"<!doctype html>" + document.documentElement.outerHTML` with the document
   spliced into `#state-data` (`buildPublishHtml`, `PAGE_SHELL`). That's why
@@ -375,10 +380,12 @@ completion ghost, which wins outright. Visual column only, deliberately.
 
 Paragraphs derive from the saved beat flags and implicit scene boundaries.
 `flowOf` supplies headings and paragraphs to one narration host; beat spans
-retain their row identity, with no second document or import step. Native
-input syncs one beat, and structural operations run through `flowCommand`.
-The session reconciles comments and records the directed before and after
-selection. Full repaints map incoming changes through the shared text
+retain their row identity, with no second document or import step. On the old
+engine the browser's own input syncs one beat, structural operations run
+through `flowCommand`, and the session reconciles comments and records the
+directed before and after selection. On the native editor
+`src/bootstrap/wiring/native-shared-input.ts` takes the input instead. Full
+repaints map incoming changes through the shared text
 selection logic; paint, undo and stale-screen guards prevent stale text
 from being written back during focus changes.
 
@@ -395,7 +402,8 @@ Narration exports mirror this outward: one paragraph per row, read back by
 
 Alt+Enter in `#rows` splits the focused field at the caret, leaving the
 other column untouched on the original row. `splitField(cellEl)` in `src/features/rows/beats.ts`
-reads `field` off `data-field` and runs `splitBeatCommand`. The writer's
+reads `field` off `data-field` and runs `splitBeatCommand`. The native editor
+takes Alt+Enter itself (`split` in `native-shared-input.ts`). The writer's
 flow commands implement its beat and paragraph decisions using the same
 text primitives. A split operates on the cell's model (#85): the caret as a
 model position (`cellSelection`), a selection deleted first, `splitCell`,
@@ -637,7 +645,8 @@ tabs**.
   name the job lists falls back to the old folder, and that fallback dies
   with the job. For Don't copy, the choice answer gives the old files' paths
   for the planned names; the save writes them, and the document adopts them
-  as part of the save with no undo step (`amendRows` on the undo owner), so
+  as part of the save with no undo step (`relinkVideoPaths` on the native
+  editor, `amendRows` on the old engine's undo owner), so
   main remembers nothing. Every Save As that retargets the document clears
   its undo and redo history at the commit, and Undo and Redo do nothing while
   that save is under way, so no undo restores a bundled name the new folder lacks.
@@ -1058,7 +1067,7 @@ or `SplitpageCueDirection` inside a sound cue, which `docxToRows` reads back;
 the PDF prints them grey italic), and
 `htmlToMarkdown` — the `.md` project's table — `((beat))`, the typing
 notation, so a hand-edited table cell gets them back (`audioDirectionsHtml`,
-`src/adapters/formats/docx.ts`, also run on a `.docx`'s and a paste import's Audio). An older
+`src/adapters/formats/docx.ts`, also run on a `.docx`'s, a `.csv`'s and a paste import's Audio). An older
 copy's sanitiser unwraps the span, so there a direction reads as narration;
 its `.md` table shows the `((beat))` literally. `wordCount` (so
 `rowSeconds`) counts `spokenText`; `prompterSceneHtml` leaves a direction's
@@ -1290,14 +1299,14 @@ shared ports, actions and tests; [AGENTS.md](../AGENTS.md) has the layer rules.
 | `src/bootstrap/wiring/` | one module per feature or owner: builds its ports from the real owners and mounts it; the `*-owner(s).ts` modules hold the app's single owners (session, location, preferences, saves, recovery, editor) |
 | `src/bootstrap/wiring/ports/` | shared ports, one module per responsibility (document, editing, effects, files, saving, screen, text, transitions…) |
 | `src/features/<name>/` | one part of the screen each (rows, writer, prompter, tags, broll, file-menu, find, gallery, comments, history, settings, title…); `features/common/` holds stateless DOM helpers |
-| `src/application/session/` | the document session (`document-session.ts`), change sets, merge (`apply-merge.ts`, `merge-incoming.ts`, `session-merge.ts`) |
-| `src/application/commands/` | document edits as session commands: cell text, split and join, clipboard, scene length and status, rows, comments, b-roll and production records |
-| `src/application/editing/` | cell editing, the selection, focus memory, the paint guard, row drag, delete confirmation, and the undo stack (`undo/`) |
+| `src/application/session/` | the old engine's document session (`document-session.ts`), the native editor's solo and shared session (`shared-session.ts`), change sets, merge (`apply-merge.ts`, `merge-incoming.ts`, `session-merge.ts`) |
+| `src/application/commands/` | document edits as session commands: cell text, split and join, clipboard, scene length and status, rows, comments, b-roll and production records. The old engine runs them all; the native editor takes only a few ([session.md, What runs today](architecture/session.md#what-runs-today)) |
+| `src/application/editing/` | cell editing, the selection, focus memory, the paint guard, row drag, delete confirmation, and the old engine's undo stack (`undo/`) |
 | `src/application/save/` | the save coordinator, autosave, file saving and import write-back (deprecated, switched off 2026-10-30), save completion, export capture, the status selector |
 | `src/application/recovery/` | crash-safe drafts (`drafts.ts`), the capture schedule, draft restore and resume, the history owner (`history.ts`) |
 | `src/application/transitions/` | bringing a document in: new, open, import, restore (`transitions.ts`, `local-files.ts`) |
 | `src/application/` (other) | preferences, document location and identity (with the document guard), production index and b-roll records, media and picture store, files and recents, export registry and services, screen and screen state, actions, shortcuts |
-| `src/adapters/` | `richtext/` (HTML in and out of cells), `formats/` (DOCX, PDF, CSV/XLSX, Markdown, the `.splitpage` file), `storage/` (blobs, gallery, history IndexedDB, desktop drafts), `files/`, `desktop/`, `page/`, `identity/`, `production/` |
+| `src/adapters/` | `collab/` (the Yjs document under the native editor: `format4/` for solo scripts and new shares, `native/` for older shares and the relay connection), `richtext/` (HTML in and out of cells), `formats/` (DOCX, PDF, CSV/XLSX, Markdown, the `.splitpage` file), `storage/` (blobs, gallery, history IndexedDB, desktop drafts), `files/`, `desktop/`, `page/`, `identity/`, `production/` |
 | `src/core/` | pure rules: `document/`, `text/` (runs, marks, steps, anchors), `merge/`, `production/`, `migrate.ts` |
 | `src/starters/` | the starter scripts and the 30-scene long demo |
 | `src/styles/` | `base.css`, `layout.css`, `components.css` and the `overrides*.css` files that must follow specific feature styles |

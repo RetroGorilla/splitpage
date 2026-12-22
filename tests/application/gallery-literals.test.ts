@@ -36,7 +36,7 @@ function documentWith(changed: Readonly<Record<string, Fields>>, stamped: Readon
 function standalone(before: Fields, literal: GalleryLiteral): Fields {
   const live: ValidatedDocument = { ...migrateRows({}, fakeMigration().ports), ...structuredClone(before) };
   const plan = galleryCommand(literal.beat, literal.edit, alice).plan(live, createSessionCapabilities("standalone", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) }));
-  assert.ok(plan && !("refused" in plan) && plan.shared === undefined);
+  assert.ok(plan && !("refused" in plan));
   plan.apply(live);
   return live as unknown as Fields;
 }
@@ -125,6 +125,5 @@ test("the standalone gallery plan names only its changed fields and stamps", () 
   const capability = createSessionCapabilities("standalone", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) });
   const plan = galleryCommand("R1", row => removeGallerySlot(row, 0), alice).plan(before, capability);
   assert.ok(plan && !("refused" in plan));
-  assert.equal(plan.shared, undefined);
   assert.deepEqual(plan.changes.cells.map(cell => cell.field), ["imageName", "imageRef", "moreImages", "updatedAt", "updatedBy"]);
 });

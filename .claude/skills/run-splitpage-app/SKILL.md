@@ -597,6 +597,7 @@ buffered pipeline long after the driver has exited, which looks like a hang.
 | `expect <js>` | **assert** truthy — counts toward the pass/fail total |
 | `expect <js> == <literal>` | assert equals a literal (string/number/bool) |
 | `wait <js>` | assert, polling up to 20 s — for anything async |
+| `still [js]` | assert, up to 20 s, that the page has come to rest: for six frames in a row no finite animation or transition is running and, if `<js>` is given, its value has not changed (`still scrollY`). Use it before measuring a point to click, and instead of a `sleep` that sits out a movement. A looping animation (a spinner) is ignored |
 | `eval <js>` | run and print; no assertion |
 | `click <sel>` | real CDP mouse click at the element's centre |
 | `mouse [ctrl\|shift\|meta] down\|move\|up\|right\|hover\|click <js>` | one real CDP mouse event (`click`: a press and a release) at the point `<js>` returns, with the modifier held on `down`, `move`, `up` and `click` (`{x, y}`, viewport pixels — write a literal as `({x: 1, y: 2})`): `move` holds the left button, so down / move / up is a real drag — a native text selection included; `right` is a right-click; `hover` moves the pointer with no button held (266: a closed header label opening). Measure after the header has settled (`sleep` after a scroll: it condenses a frame later) |
@@ -633,6 +634,12 @@ the app.
   like a change that had no effect. `node build.mjs --test --check` answers it.
   A suite that finds `window.__historyTest` undefined ran against the release
   build (`node build.mjs`, which the optional `npm run verify` also writes).
+
+- **Which editor engine is the page on?** A plain `open` puts a solo script on
+  the native editor (Format 4). For the old engine, use
+  `open /index.html?solo-format4=0`, as suite 289 and nine others do (search
+  `tests/` for the flag). When each one runs is in
+  [session.md, What runs today](../../../docs/architecture/session.md#what-runs-today).
 
 - **A blank page with no error is a blocked stylesheet, not broken JS.** A
   stylesheet that is still pending stops the browser running every classic

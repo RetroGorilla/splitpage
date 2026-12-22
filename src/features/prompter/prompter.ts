@@ -2,7 +2,7 @@ import { endsSentence } from "../../core/text/sentences.ts";
 import { flowOf } from "../../core/flow/flow.ts";
 import { numberHtml } from "../common/number-html.ts";
 import { VOICE_FLOW_MS, voiceJump } from "./voice-match.ts";
-import { formatTimecode, rowSeconds } from "../../core/production/timing.ts";
+import { estimatedSeconds, formatTimecode, rowSeconds } from "../../core/production/timing.ts";
 import { withoutCues } from "../../core/text/cues.ts";
 import { withoutWho } from "../../core/text/who.ts";
 import { sliceCell } from "../../core/text/edits.ts";
@@ -56,19 +56,14 @@ type PrompterTestHooks = {
   updateStatus: () => void;
 };
 
-interface PlayBeat {
-  readonly guideEnd: number;
-  readonly half: number;
-  readonly pxPerSec: number;
-}
-
 interface PrompterState {
   prompterSpeed: number;
   prompterRAF: number | null;
   prompterLastTs: number | null;
   playPx: number;
   playScrollTop: number | null;
-  playBeat: PlayBeat | null;
+  playRate: number;
+  readingSeconds: number;
   voiceAdvancedAt: number | null;
   recognition: VoiceRecognition | null;
   voiceStarting: boolean;
@@ -107,12 +102,13 @@ interface PrompterState {
 
 function freshState(): PrompterState {
   return {
-    prompterSpeed: 42,
+    prompterSpeed: 10,
     prompterRAF: null,
     prompterLastTs: null,
     playPx: 0,
     playScrollTop: null,
-    playBeat: null,
+    playRate: 0,
+    readingSeconds: 0,
     voiceAdvancedAt: null,
     recognition: null,
     voiceStarting: false,
@@ -276,8 +272,10 @@ export function buildPrompterContent(): void {
   state.beatSeconds = [];
   state.beatStartSec = [];
   let t = 0;
+  state.readingSeconds = 0;
   source.forEach(function (row) {
     const secs = rowSeconds(row, doc, ports.text.productionReaders);
+    state.readingSeconds += row.lengthSeconds === undefined ? secs : estimatedSeconds(row, doc, ports.text.productionReaders);
     state.beatStartSec.push(t);
     state.beatSeconds.push(secs);
     t += secs;
@@ -588,7 +586,7 @@ function refitPrompterBar(): void {
 
 function keepReadingPlace(anchor: ReadingAnchor | null): void {
   if (ports.state.isOpen()) returnToReadingAnchor(document.getElementById("prompter-scroll") as HTMLElement, anchor);
-  state.playBeat = null;
+  if (ports.state.isPlaying()) state.playRate = readingRate();
   updatePrompterStatus();
   refreshBeatEnd();
 }
@@ -738,6 +736,7 @@ function rebuildForBeatChange(): void {
   voiceFromReadingLine = fromReadingLine;
   const readingAt = reading ? wordAtPlace(reading) : -1;
   if (readingAt !== -1) scroller.scrollTop = Math.max(0, (state.promptWords[readingAt] as PromptWord).el.offsetTop - readingShift);
+  if (ports.state.isPlaying()) state.playRate = readingRate();
   if (spoken) {
     state.wordCursor = wordAtPlace(spoken);
     const at = state.speakable.findIndex((word) => word >= state.wordCursor);
@@ -877,7 +876,7 @@ export function closePrompter(): void {
 }
 
 export function setPrompterPlaying(on: boolean): void {
-  if (on && searching) return;
+  if (on && (searching || ports.state.isPlaying())) return;
   if (on && ports.state.voiceFollowing()) stopVoiceFollow();
   ports.state.setPlaying(on);
   const btn = document.getElementById("pp-play") as HTMLElement;
@@ -893,10 +892,14 @@ export function setPrompterPlaying(on: boolean): void {
     state.prompterLastTs = null;
     const scroller = document.getElementById("prompter-scroll") as HTMLElement;
     state.playPx = scroller.scrollTop;
-    state.playBeat = measurePlayBeat(scroller, state.playPx);
+    state.playRate = readingRate();
+    (document.getElementById("prompter-content") as HTMLElement).style.willChange = "translate";
     state.playScrollTop = state.playPx;
     state.prompterRAF = requestAnimationFrame(prompterTick);
-  } else if (state.prompterRAF) {
+  } else if (state.prompterRAF !== null) {
+    const content = document.getElementById("prompter-content") as HTMLElement;
+    content.style.translate = "";
+    content.style.willChange = "";
     cancelAnimationFrame(state.prompterRAF);
     state.prompterRAF = null;
   }
@@ -908,17 +911,12 @@ function prompterTick(ts: number): void {
   const dt = (ts - state.prompterLastTs) / 1000;
   state.prompterLastTs = ts;
   const before = scroller.scrollTop;
-  if (state.playScrollTop === null || Math.abs(before - state.playScrollTop) > 1) {
-    state.playPx = before;
-    state.playBeat = null;
-  }
-  let beat = state.playBeat;
-  if (!beat || state.playPx + beat.half >= beat.guideEnd) beat = state.playBeat = measurePlayBeat(scroller, state.playPx);
-  state.playPx += state.prompterSpeed / PROMPTER_SPEED_BASE * beat.pxPerSec * dt;
+  if (before !== state.playScrollTop) state.playPx = before;
+  state.playPx += state.prompterSpeed / 10 * state.playRate * dt;
   scroller.scrollTop = state.playPx;
   const now = scroller.scrollTop;
   state.playScrollTop = now;
-  if (beatEndPassedAt(now)) {
+  if (beatEndPassedAt(state.playPx)) {
     setPrompterPlaying(false);
     advanceBeatAfterAutoPause();
     return;
@@ -927,22 +925,16 @@ function prompterTick(ts: number): void {
     setPrompterPlaying(false);
     return;
   }
+  // why: browser scrolling rounds to device pixels, so paint the remaining fraction on the text
+  (document.getElementById("prompter-content") as HTMLElement).style.translate = "0 " + (now - state.playPx) + "px";
   state.prompterRAF = requestAnimationFrame(prompterTick);
 }
 
-function measurePlayBeat(scroller: HTMLElement, scrollTop: number): PlayBeat {
-  const half = scroller.clientHeight / 2;
+function readingRate(): number {
   const words = state.promptWords;
-  if (!words.length || !state.beatRowIds.length) return { guideEnd: Infinity, half, pxPerSec: PROMPTER_SPEED_BASE };
-  const beat = beatAtWord(readingPosition(scroller));
-  const start = state.beatWordStart[beat] as number, end = state.beatWordEnd[beat] as number;
-  const untimed = (): PlayBeat => ({ guideEnd: end < words.length ? guideAtPosition(end) : Infinity, half, pxPerSec: PROMPTER_SPEED_BASE });
-  const secs = state.beatSeconds[beat] as number;
-  if (end <= start || !(secs > 0)) return untimed();
-  const top = (words[start] as PromptWord).el.offsetTop;
-  const bottom = end < words.length ? (words[end] as PromptWord).el.offsetTop : (words[end - 1] as PromptWord).el.offsetTop + state.promptLinePx;
-  if (bottom <= top || scrollTop + half >= bottom) return untimed();
-  return { guideEnd: bottom, half, pxPerSec: (bottom - top) / secs };
+  const first = words[0], last = words.at(-1);
+  if (!first || !last || !state.readingSeconds) return 42;
+  return (last.el.offsetTop - first.el.offsetTop + state.promptLinePx) / state.readingSeconds;
 }
 
 export function applyPrompterSize(): void {
@@ -975,9 +967,6 @@ export function stepPrompterSize(dir: number): void {
   applyPrompterSize();
 }
 
-const PROMPTER_SPEED_STEP = 6;
-const PROMPTER_SPEED_BASE = 42;
-
 export function setPrompterSpeed(value: number): void {
   const input = document.getElementById("pp-speed") as HTMLInputElement;
   state.prompterSpeed = Math.max(Number(input.min), Math.min(Number(input.max), Math.round(value)));
@@ -986,11 +975,11 @@ export function setPrompterSpeed(value: number): void {
 }
 
 export function stepPrompterSpeed(dir: number): void {
-  setPrompterSpeed(state.prompterSpeed + dir * PROMPTER_SPEED_STEP);
+  setPrompterSpeed(state.prompterSpeed + dir);
 }
 
 function syncSpeedReadout(): void {
-  setText(document.getElementById("pp-speed-value"), (state.prompterSpeed / PROMPTER_SPEED_BASE).toFixed(1) + "×");
+  setText(document.getElementById("pp-speed-value"), (state.prompterSpeed / 10).toFixed(1) + "×");
 }
 
 function setVoiceStatus(msg: string, kind: string): void {

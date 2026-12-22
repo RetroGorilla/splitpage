@@ -176,6 +176,8 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
   const offReplaced = ports.document.onReplaced(function () {
     markup?.replaced();
     chosen = { thumb: null, title: null };
+    titles.clear();
+    board.clear();
     drawn = null;
     refresh();
   });
@@ -196,6 +198,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     },
     shown,
     markupOpen,
+    boxes: [titles.boxes, board.boxes],
     dispose: function () {
       if (disposed) return;
       disposed = true;
