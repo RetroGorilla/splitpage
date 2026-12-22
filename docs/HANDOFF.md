@@ -960,9 +960,10 @@ empty value, a status of "needed" or a person who does not survive the
 merge. A new tag's id is a hash of its category and name, so two such tags
 normally share an id and merge by it; two ids fold by name (#2329). A merge
 with no base treats every tag this way. An unmerged edit the base held and one
-copy no longer has stays gone, unless that copy picked its value and the merge
-ends up with another one. A value the merged tag holds is never also an
-unmerged edit of it (#2361). A shot's `notes`,
+copy no longer has stays gone. If that copy picked its value and the merge
+ends up with another one, a note, path or status stays as an unmerged edit;
+of two owners each picked by one copy, only one is kept. A value the merged
+tag holds is never also an unmerged edit of it (#2361). A shot's `notes`,
 `audioRef` and `location` take a one-sided edit only when the shot ID occurs
 once in the base and each copy. In other cases, filled beats empty and the
 incoming value wins when both values are filled (#1899).

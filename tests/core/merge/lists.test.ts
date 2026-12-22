@@ -383,6 +383,32 @@ test("production tags: a value a copy picked stays an unmerged edit when the mer
     { live: ["t_t", "Blue", "p1", "have", undefined], kept: ["notes=Red", "notes=Green", "status=sourcing"] });
 });
 
+test("production tags: settling the last unmerged edit of an item loses nothing of the one it folds with (#2361)", () => {
+  const red = [{ field: "notes", value: "Red" }] as const;
+  const base = tag("t_mug", "Mug", { notes: "Blue", owner: "p1", unmergedEdits: red });
+  const renamed = { ...base, name: "Cup" }, settled = tag("t_mug", "Mug", { notes: "Blue", owner: "p1" });
+  const theirCup = cupOf("t_cup", { notes: "Green", owner: "p3" });
+  const kept = (mine: TagInput[], theirs: TagInput[]) => {
+    const out = mergeProductionTags([base], mine, theirs);
+    assert.deepEqual(out.map((item) => item.name), ["Cup"]);
+    const { notes, owner, unmergedEdits } = out[0] ?? {};
+    return new Set([notes, owner, ...(unmergedEdits ?? []).map((edit) => edit.value)]);
+  };
+  const all = new Set(["Blue", "p1", "Green", "p3"]);
+  assert.deepEqual(kept([renamed], [settled, theirCup]), all, "mine renamed it");
+  assert.deepEqual(kept([settled, theirCup], [renamed]), all, "theirs renamed it");
+});
+
+test("production tags: a place's own item keeps an unmerged edit that the item it came from also had (#2361)", () => {
+  const red = [{ field: "notes", value: "Red" }] as const;
+  const base = tag("t_zoom", "zoom", { cat: "vfx", notes: "Blue", unmergedEdits: red });
+  const own = { ...base, id: "t_own", name: tagPlaceName("vfx", "zoom", "A", "zoom"), unmergedEdits: undefined };
+  const named = (list: TagInput[]) => list.find((item) => item.name === own.name)?.unmergedEdits;
+  for (const [mine, theirs] of [[own, { ...own, unmergedEdits: red }], [{ ...own, unmergedEdits: red }, own]] as const) {
+    assert.deepEqual(named(mergeProductionTags([base], [base, mine], [base, theirs])), red);
+  }
+});
+
 test("foldKeepsTag holds only when every value a folded tag had set is live or unmerged on the one that stays (#2329)", () => {
   const people = [{ id: "p1", name: "Sam" }, { id: "p2", name: "Ada" }, { id: "p3", name: "sam" }, { id: "p4", name: "Bo" }];
   const keeps = (from: TagInput, into: TagInput) => foldKeepsTag(cupOf("t_m", from), cupOf("t_t", into), people, people.slice(0, 2));

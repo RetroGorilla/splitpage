@@ -214,7 +214,7 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
   // why: the same-name fold must decide owner and status alternatives using the original fold inputs.
   const mergedNotes = new Map<TagEntry, string>();
   const noteConflicts = new Map<TagEntry, UnmergedTagEdit[]>();
-  const newInTheirs = new Set<TagEntry>(), newInMine = new Set<TagEntry>();
+  const newInTheirs = new Set<TagEntry>(), newInMine = new Set<TagEntry>(), settledIn = new Set<TagEntry>();
   function notesOf(tag: TagEntry): string { return mergedNotes.get(tag) ?? tag.notes; }
   function keepUnmergedEdits(into: TagEntry, from: TagInput): void {
     if (from.sharedFold) into.sharedFold = true;
@@ -258,7 +258,8 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
     }
     newInTheirs.delete(existing);
     const b = baseById[k];
-    const settled = b && theirKeys[k] ? settledEdits(b, existing, t) : [];
+    // why: a place's own item never took over these edits, so lacking one is not a sign that somebody settled it
+    const settled = b && theirKeys[k] && !k.startsWith("place:") ? settledEdits(b, existing, t) : [];
     let candidates: UnmergedTagEdit[] = [];
     if (existing.sharedFold || t.sharedFold) {
       const prior = b ? primaries(b) : [];
@@ -293,7 +294,10 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
       existing.status = tagStatusId(t.status) || TAG_STATUS_IDS[0];
     }
     keepUnmergedEdits(existing, t);
-    if (settled.length) existing.unmergedEdits = existing.unmergedEdits?.filter(edit => !holdsEdit(settled, edit));
+    if (settled.length) {
+      settledIn.add(existing);
+      existing.unmergedEdits = existing.unmergedEdits?.filter(edit => !holdsEdit(settled, edit));
+    }
     keepDisplacedEdits(existing, candidates);
   });
   const byKey = idMap<TagEntry>();
@@ -302,7 +306,7 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
     const first = byKey[key];
     if (!first) { byKey[key] = e; return true; }
     const bothNew = newInTheirs.has(first) && newInMine.has(e);
-    const candidates = bothNew || first.sharedFold || e.sharedFold || first.unmergedEdits?.length || e.unmergedEdits?.length
+    const candidates = bothNew || [first, e].some(tag => tag.sharedFold || tag.unmergedEdits?.length || settledIn.has(tag))
       ? [...filledIn(first, live), ...filledIn(e, live)] : [];
     const firstNotes = notesOf(first), foldedNotes = notesOf(e);
     const firstConflicts = noteConflicts.get(first), foldedConflicts = noteConflicts.get(e);
