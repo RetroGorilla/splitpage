@@ -25,6 +25,10 @@ function plainTextIn(document: Document): (html: string) => string {
   return function (html: string): string {
     if (!html) return "";
     template.innerHTML = html;
+    for (const line of template.content.querySelectorAll("br, div, p, li, blockquote, h1, h2, h3, h4, h5, h6")) {
+      line.before(" ");
+      if (line.tagName !== "BR") line.after(" ");
+    }
     return (template.content.textContent ?? "").replace(/\s+/g, " ").trim();
   };
 }

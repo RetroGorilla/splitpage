@@ -201,6 +201,23 @@ test("saving a B-roll panel note on blur keeps the pressed Filmed button connect
   assert.equal(doc.brollShots[1]?.status, "shot");
 });
 
+test("the B-roll panel counts selected shots hidden by its filter", t => {
+  const h = fixture();
+  win.document.body.innerHTML = '<div id="broll-panel"><div id="broll-controls"></div><div id="broll-list"></div><div id="broll-bulk"></div></div>';
+  const doc = migrateRows({ rows: [{ id: "r1" }] }, fakeMigration().ports);
+  const entries = [makePropShot("s1", "Wide", 0, []), { ...makePropShot("s2", "Close", 1, []), status: "shot" as const }];
+  h.view.setFilter("all");
+  const state = startBrollPanel({ ...h.ports, document: fakeDocument(doc).document, records: { ...h.ports.records, brollEntries: () => entries } });
+  const mounted = mountBrollPanel({ exportAs: () => {} });
+  t.after(() => { mounted.dispose(); state.dispose(); });
+  state.openBrollPanel();
+  for (const id of ["s1", "s2"]) {
+    win.document.querySelector('.broll-row-main[data-id="' + id + '"]')?.dispatchEvent(new win.MouseEvent("click", { bubbles: true, ctrlKey: true }));
+  }
+  win.document.querySelector<HTMLElement>('[data-filter="unshot"]')?.click();
+  assert.equal(win.document.querySelector(".broll-bulk-n")?.textContent, "2 selected, 1 not shown");
+});
+
 test("renaming a multi-prop shot from its second group form saves the edited name", () => {
   const h = fixture();
   storage.setItem("splitpage-broll-view", JSON.stringify({ filter: "all", group: "prop", pageGroup: "prop" }));

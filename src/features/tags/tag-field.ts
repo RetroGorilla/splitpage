@@ -324,6 +324,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
     compute();
   });
   life.listen(input, "keydown", event => {
+    if (appShortcutFromTextBox(event)) return;
     event.stopPropagation();
     if (state.cats) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); stepCat(event.key === "ArrowUp"); }
@@ -427,3 +428,4 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   input.select();
   return { element: root, close: finish, refresh };
 }
+import { appShortcutFromTextBox } from "../common/open-boxes.ts";

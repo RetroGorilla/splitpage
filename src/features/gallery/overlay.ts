@@ -1,4 +1,4 @@
-import { annotateGallerySlot, fixedGalleryCover, galleryAtAddLimit, galleryLimitNotice, locatedVideoKey, moveGallerySlot, removeGallerySlot, rowSlots, setVideoThumbnail, videoLinkKey, videoLinkLabel } from "../../core/document/gallery.ts";
+import { annotateGallerySlot, fixedGalleryCover, galleryAtAddLimit, galleryItemKey, galleryLimitNotice, locatedVideoKey, moveGallerySlot, removeGallerySlot, rowSlots, setVideoThumbnail, videoLinkKey, videoLinkLabel } from "../../core/document/gallery.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
@@ -23,6 +23,8 @@ interface OverlayPortUse extends Omit<GalleryOverlayPorts, "document"> {
 interface GalleryView {
   rowId: string;
   sel: number;
+  selectedKey?: string | undefined;
+  slotKeys: string[];
   videos: boolean;
   playing: string | null;
   refused: string | null;
@@ -49,7 +51,11 @@ interface GalleryPlay {
 let ports: GalleryOverlayPorts | null = null;
 let view: GalleryView | null = null;
 let returnFocus: HTMLElement | SVGElement | null = null;
-let dragFrom = -1;
+let dragFrom: string | null = null;
+
+function itemKey(slot: Slot): string {
+  return galleryItemKey({ imageRef: slot.ref, links: slot.links }) || slot.dataUrl || videoLinkKey(slot.links[0]);
+}
 
 function modal() { return document.getElementById("gallery-modal") as HTMLElement; }
 
@@ -68,7 +74,8 @@ export function openGalleryOverlay(rowId: string | null, slot?: number, videosOn
   const got = rowOf(rowId);
   if (!got || !rowSlots(got.row).length) return;
   returnFocus = document.activeElement as HTMLElement | SVGElement | null;
-  view = { rowId: rowId as string, sel: slot || 0, videos: !!videosOnly, playing: null, refused: null };
+  dragFrom = null;
+  view = { rowId: rowId as string, sel: slot || 0, slotKeys: [], videos: !!videosOnly, playing: null, refused: null };
   const slots = rowSlots(got.row);
   const shown = shownSlots(slots);
   if (shown.indexOf((view as GalleryView).sel) === -1) (view as GalleryView).sel = shown.length ? shown[0] as number : 0;
@@ -97,7 +104,7 @@ export function refreshGalleryOverlay() {
   const got = rowOf((view as GalleryView).rowId);
   if (!got || !rowSlots(got.row).length) { closeGalleryOverlay(); return; }
   const hadFocus = modal().contains(document.activeElement);
-  paint();
+  paint(true);
   if (zoom) {
     if (zoomSlots().indexOf((view as GalleryView).sel) === -1) closeZoom();
     else paintZoom();
@@ -117,11 +124,17 @@ function shownAtOrBefore(shown: readonly number[], sel: number): number {
 
 function plural(n: number, one: string) { return n + " " + one + (n === 1 ? "" : "s"); }
 
-function paint() {
-  const got = rowOf((view as GalleryView).rowId);
+function paint(followSelection = false) {
+  const active = view as GalleryView;
+  const got = rowOf(active.rowId);
   const slots = rowSlots((got as { row: unknown; index: number; }).row);
+  active.slotKeys = slots.map(itemKey);
   let shown = shownSlots(slots);
   if (!shown.length) { (view as GalleryView).videos = false; shown = shownSlots(slots); }
+  if (followSelection) {
+    const selected = shown.find(i => active.slotKeys[i] === active.selectedKey);
+    if (selected !== undefined) active.sel = selected;
+  }
   if (shown.indexOf((view as GalleryView).sel) === -1) (view as GalleryView).sel = shownAtOrBefore(shown, (view as GalleryView).sel);
   if ((view as GalleryView).sel >= slots.length) (view as GalleryView).sel = slots.length - 1;
   const n = slots.length;
@@ -141,6 +154,7 @@ function paint() {
 
   const sel = (view as GalleryView).sel;
   const slot = slots[sel] as Slot;
+  active.selectedKey = active.slotKeys[sel];
   const poster = slotPoster(slot as Slot);
   const still = !!(slot.ref || slot.dataUrl);
   const pos = shown.indexOf(sel);
@@ -451,7 +465,11 @@ export function offerGalleryUndo(msg: string, entry: unknown) {
 function focusAfterToast(edited: { rowId: string; sel: number } | null) {
   if (!view) return;
   const got = rowOf(view.rowId);
-  if (!zoom && got && edited && edited.rowId === view.rowId && shownSlots(rowSlots(got.row)).indexOf(edited.sel) !== -1) view.sel = edited.sel;
+  if (!zoom && got && edited && edited.rowId === view.rowId) {
+    const slots = rowSlots(got.row);
+    const slot = slots[edited.sel];
+    if (slot && shownSlots(slots).includes(edited.sel)) view.selectedKey = itemKey(slot);
+  }
   refreshGalleryOverlay();
   if (!view) return;
   const target = zoom ? zoomEl() : modal().querySelector<HTMLElement>(".scene-gallery-grid-tile.is-selected");
@@ -475,30 +493,35 @@ function step(by: number) {
 function moveTo(from: number, to: number) {
   if (from === to) return;
   const rowId = (view as GalleryView).rowId;
-  if ((ports as OverlayPortUse).cells.editGallery(rowId, "Moved to " + (to + 1), function (row) { return moveGallerySlot(row, from, to); }).changed) {
-    (view as GalleryView).sel = to;
+  const slot = rowSlots(rowOf(rowId)?.row)[from];
+  if (slot && (ports as OverlayPortUse).cells.editGallery(rowId, "Moved to " + (to + 1), function (row) { return moveGallerySlot(row, from, to); }).changed) {
+    (view as GalleryView).selectedKey = itemKey(slot);
     refreshGalleryOverlay();
   }
 }
 
 function makeCover() {
-  if (!(view as GalleryView).sel) return;
-  const from = (view as GalleryView).sel;
-  const rowId = (view as GalleryView).rowId;
+  const { rowId, selectedKey } = view as GalleryView;
+  const from = rowSlots(rowOf(rowId)?.row).findIndex(slot => itemKey(slot) === selectedKey);
+  if (from <= 0) return;
   if ((ports as OverlayPortUse).cells.editGallery(rowId, "Made the cover", function (row) { return moveGallerySlot(row, from, 0); }).changed) {
-    (view as GalleryView).sel = 0;
     refreshGalleryOverlay();
   }
 }
 
 function removeSelected() {
-  const at = (view as GalleryView).sel;
-  const rowId = (view as GalleryView).rowId;
-  const slot = rowSlots((rowOf(rowId) as { row: unknown; index: number; }).row)[at];
-  const what = slotPoster(slot as Slot) ? "Video" : "Picture";
+  const { rowId, selectedKey } = view as GalleryView;
+  const slots = rowSlots(rowOf(rowId)?.row);
+  const at = slots.findIndex(slot => itemKey(slot) === selectedKey);
+  const slot = slots[at];
+  if (!slot) { refreshGalleryOverlay(); return; }
+  const what = slotPoster(slot) ? "Video" : "Picture";
   if ((ports as OverlayPortUse).cells.editGallery(rowId, what + " removed", function (row) { return removeGallerySlot(row, at); }).held) return;
   if (view) {
-    (view as GalleryView).sel = Math.max(0, at - 1);
+    const slots = rowSlots(rowOf(rowId)?.row);
+    const neighbour = slots[shownAtOrBefore(shownSlots(slots), Math.max(0, at - 1))];
+    view.sel = Math.max(0, at - 1);
+    view.selectedKey = neighbour && itemKey(neighbour);
     refreshGalleryOverlay();
   }
 }
@@ -575,12 +598,12 @@ function onDragStart(e: DragEvent) {
   const tile = (e.target as Element).closest && (e.target as Element).closest('.scene-gallery-grid-tile[data-gact="pick"]');
   if (!tile || !view) return;
   if (tile.getAttribute("draggable") === "false") { e.preventDefault(); return; }
-  dragFrom = Number(tile.getAttribute("data-slot"));
+  dragFrom = view.slotKeys[Number(tile.getAttribute("data-slot"))] ?? null;
   try { (e.dataTransfer as DataTransfer).effectAllowed = "move"; (e.dataTransfer as DataTransfer).setData("text/plain", ""); } catch (err) {}
 }
 
 function onDragOver(e: DragEvent) {
-  if (dragFrom === -1) return;
+  if (dragFrom === null) return;
   const tile = (e.target as Element).closest && (e.target as Element).closest('.scene-gallery-grid-tile[data-gact="pick"]');
   if (!tile || tile.getAttribute("draggable") === "false") return;
   e.preventDefault();
@@ -589,13 +612,17 @@ function onDragOver(e: DragEvent) {
 }
 
 function onDrop(e: DragEvent) {
-  if (dragFrom === -1) return;
+  if (dragFrom === null) return;
   e.preventDefault();
   e.stopPropagation();
   const tile = (e.target as Element).closest && (e.target as Element).closest('.scene-gallery-grid-tile[data-gact="pick"]');
-  const from = dragFrom;
-  dragFrom = -1;
-  if (tile && view) moveTo(from, Number(tile.getAttribute("data-slot")));
+  const key = dragFrom;
+  dragFrom = null;
+  if (!tile || !view) return;
+  const target = view.slotKeys[Number(tile.getAttribute("data-slot"))];
+  const keys = rowSlots(rowOf(view.rowId)?.row).map(itemKey);
+  const from = keys.indexOf(key), to = target === undefined ? -1 : keys.indexOf(target);
+  if (from !== -1 && to !== -1) moveTo(from, to);
 }
 
 let zoom: GalleryZoom | null = null;
@@ -790,7 +817,7 @@ export function startGalleryOverlay(given: GalleryOverlayPorts): GalleryOverlayM
   ports = given;
   view = null;
   returnFocus = null;
-  dragFrom = -1;
+  dragFrom = null;
   zoom = null;
   const offs: (() => void)[] = [];
   let disposed = false;
@@ -811,7 +838,7 @@ export function startGalleryOverlay(given: GalleryOverlayPorts): GalleryOverlayM
   listen(m, "dragstart", onDragStart);
   listen(m, "dragover", onDragOver);
   listen(m, "drop", onDrop);
-  listen(m, "dragend", function () { dragFrom = -1; });
+  listen(m, "dragend", function () { dragFrom = null; });
   listen(document.getElementById("gallery-close") as HTMLElement, "click", closeGalleryOverlay);
   const z = zoomEl();
   if (z) {

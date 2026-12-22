@@ -7,6 +7,8 @@ import { keepEditedOccurrence, renameTagCascade } from "../../core/production/ta
 import type { TagRenameBlock, TagRenameStep } from "../../core/production/tag-rename.ts";
 import { registryEntry, retagCell } from "../../core/production/tags.ts";
 import { toHtml } from "../../core/text/html.ts";
+import { cappedName } from "../../core/document/text-policy.ts";
+import { editCues } from "../../core/text/cues.ts";
 import { holdsMedia, namedTagId } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 
@@ -125,6 +127,16 @@ export function renameRewrites<Body>(text: RetagText<Body>, tag: TagName, toName
 
 export function retagRewrites<Body>(text: RetagText<Body>, tags: readonly TagName[], toName: string | null): RewritePlanner {
   return function (doc) { return retagAll(text, doc, tags, toName).rewrites; };
+}
+
+export function removeCueRewrites<Body>(text: RetagText<Body>, name: string): RewritePlanner {
+  const key = normalizeTagName(name);
+  return doc => doc.rows.flatMap(row => TAGGED_FIELDS.flatMap(field => {
+    const html = htmlOf(row[field]);
+    if (!text.productionReaders.tagsInField(html).some(tag => tag.cue && normalizeTagName(tag.name) === key)) return [];
+    const next = editCues(text.scriptCellOf(html), cue => normalizeTagName(cappedName(cue, 80)) === key, null);
+    return [{ rowId: row.id, field, html: toHtml(next) }];
+  }));
 }
 
 export function retagMentions<Body>(text: RetagText<Body>, doc: DocumentView | null, tags: readonly TagName[]): number {

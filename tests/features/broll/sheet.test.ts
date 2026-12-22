@@ -73,7 +73,7 @@ function entriesOf(doc: ValidatedDocument): BrollEntry[] {
   });
 }
 
-function fixture() {
+function fixture(scriptProp = false) {
   win.document.body.innerHTML = '<div id="list"></div><div id="insp"></div>';
   const list = win.document.getElementById("list") as HTMLElement;
   const insp = win.document.getElementById("insp") as HTMLElement;
@@ -107,7 +107,9 @@ function fixture() {
     ids: { id: prefix => prefix + "new", docId: () => "doc" },
     production: { entries: () => production },
     records: {
-      brollEntries: () => entriesOf(doc),
+      brollEntries: () => entriesOf(doc).map(entry => scriptProp && entry.id === "gulls"
+        ? { ...entry, props: [...entry.props, { key: "n:rope", id: "", name: "Rope", status: "", auto: true, hand: false, tracked: false, ref: "" }] }
+        : entry),
       addBrollProp: (id, name) => recordCommandRun(edits, shared, s => addShotPropCommand(id, name, s)),
       renameBrollInScript: (entry, name) => {
         renamed.push([entry.id, name]);
@@ -277,6 +279,13 @@ test("b-roll sheet: reshoot rows are tinted and flagged, the filmed box toggles 
   assert.equal(f.state.inspected, "kite");
   assert.ok(f.row("kite").classList.contains("active"));
   assert.equal(f.q(f.insp, ".broll-insp-num").textContent, "A6.1");
+});
+
+test("the B-roll Inspector shows script props without a remove button", () => {
+  const f = fixture(true);
+  f.view.inspectItem(f.insp, "gulls");
+  assert.match(f.insp.querySelector(".broll-insp-props")?.textContent ?? "", /Rope/);
+  assert.deepEqual([...f.insp.querySelectorAll(".broll-insp-prop-remove")].map(button => button.getAttribute("aria-label")), ["Remove prop Kite", "Remove prop Boat"]);
 });
 
 test("b-roll inspector: status, reshoot, location, owner and props edit the shot", () => {

@@ -33,7 +33,7 @@ import type { SessionEdits, NativeSessionOptions, NativeSessionSource } from "..
 import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot, encodeNativeEditStamp, writeNativeEditStamp } from "../native/text-commands.ts";
 import type { NativeTextRange, NativeEditStamp } from "../native/text-commands.ts";
 import { openEditingUndo } from "../native/undo-commands.ts";
-import { encodeNativeValue, mintNativeId, nativeGalleryOf, sameNativeValue } from "../native/values.ts";
+import { encodeNativeValue, mintNativeId, nativeFieldKey, nativeGalleryOf, sameNativeValue } from "../native/values.ts";
 import type { NativeWriterEdit } from "../native/writer-edit.ts";
 import { allocate, beforeBlock, createHeading, joinBeats, moveBlocks, removeHeading, splitBeat } from "./commands.ts";
 import { startFormat4Document } from "./convert.ts";
@@ -395,9 +395,9 @@ function standaloneWrites(script: LiveScript) {
           }
         }
         for (const shot of next.brollShots) {
-          if (shot.props !== oldShots.get(shot.id)?.props) {
-            roots.shots.get(shot.id)?.set(NATIVE_SHOT_PROPS, newNativeShotProps(normalizeBrollProps(shot.props, [])));
-          }
+          const old = oldShots.get(shot.id), record = roots.shots.get(shot.id);
+          if (shot.props !== old?.props) record?.set(NATIVE_SHOT_PROPS, newNativeShotProps(normalizeBrollProps(shot.props, [])));
+          if (shot.location !== old?.location) record?.set(nativeFieldKey("location"), encodeNativeValue(shot.location));
         }
       });
       return written;

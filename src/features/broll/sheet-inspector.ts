@@ -155,8 +155,8 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
         return '<span class="broll-insp-label">Props</span>' +
           (e.props.length
             ? '<ul class="broll-insp-props">' + e.props.map(p => '<li class="broll-insp-prop"><span>' + escapeHtml(p.name) + '</span>' +
-                '<button type="button" class="broll-insp-prop-remove" data-act="prop-remove" data-ref="' + escapeHtml(p.ref) + '" aria-label="' +
-                  escapeHtml("Remove prop " + p.name) + '">×</button></li>').join("") + '</ul>'
+                (p.ref ? '<button type="button" class="broll-insp-prop-remove" data-act="prop-remove" data-ref="' + escapeHtml(p.ref) + '" aria-label="' +
+                  escapeHtml("Remove prop " + p.name) + '">×</button>' : '') + '</li>').join("") + '</ul>'
             : '<p class="broll-muted">No props yet</p>');
       case "prop-add":
         return '<form class="broll-insp-prop-add" data-act="prop-form">' +

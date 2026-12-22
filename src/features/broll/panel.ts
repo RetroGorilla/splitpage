@@ -567,13 +567,14 @@ function selectedIds(entries: readonly PanelShot[]) {
   return entries.filter(function (e) { return selection[e.id]; }).map(function (e) { return e.id; });
 }
 
-function bulkBarHtml(entries: readonly PanelShot[]) {
+function bulkBarHtml(entries: readonly PanelShot[], shown: readonly PanelShot[]) {
   const chosen = entries.filter(function (e) { return selection[e.id]; });
   if (!chosen.length) return "";
+  const hidden = chosen.length - selectedIds(shown).length;
   const allShot = chosen.every(function (e) { return e.status === "shot"; });
   const allFlagged = chosen.every(function (e) { return e.reshoot; });
   return '<div class="broll-bulk-row">' +
-      '<span class="broll-bulk-n">' + chosen.length + ' selected</span>' +
+      '<span class="broll-bulk-n">' + chosen.length + ' selected' + (hidden ? ', ' + hidden + ' not shown' : '') + '</span>' +
       '<button type="button" class="broll-bulk-btn btn-outline is-small" data-action="broll-bulk-shot">' +
         icon("check") + (allShot ? 'Mark to film' : 'Mark filmed') + '</button>' +
       '<select class="broll-bulk-select" id="broll-bulk-owner" aria-label="Assign the selected shots">' +
@@ -824,7 +825,7 @@ export function renderBroll() {
             groupHeadHtml(g, starts) + g.items.map(function (e) { return rowHtml(e, starts); }).join("") + '</div>';
         }).join("")
       : emptyListHtml(entries));
-    const bar = bulkBarHtml(entries);
+    const bar = bulkBarHtml(entries, shown);
     bulk.innerHTML = bar;
     bulk.hidden = !bar;
   });

@@ -69,7 +69,7 @@ export type NativeRegistryChange =
   | { readonly kind: "cycleTagStatus"; readonly ids: readonly string[] }
   | { readonly kind: "remove" | "restore"; readonly collection: Collection; readonly ids: readonly string[] }
   | { readonly kind: "untag"; readonly tags: readonly { readonly cat: string; readonly name: string }[]; readonly ids: readonly string[];
-      readonly attribution?: NativeEditStamp }
+      readonly attribution?: NativeEditStamp; readonly cuesOnly?: true }
   | { readonly kind: "move"; readonly collection: Collection; readonly id: string; readonly before: string | null }
   | { readonly kind: "addProp" | "removeProp"; readonly id: string; readonly prop: string }
   | { readonly kind: "moveProp"; readonly id: string; readonly prop: string; readonly before: string | null }
@@ -586,8 +586,8 @@ function planRuledRename(script: NativeEditingScript, id: string, fields: Fields
   const into = namedTag(document, cat, fields.name), merged = !!into && into.id !== canonical;
   if (merged && (Object.keys(fields).length > 1 || occurrence)) return refuseRecord("value");
   const shown = document.productionTags.find(tag => tag?.id === canonical)?.name ?? name;
-  const text = planNativeTagRenameText(script, document.productionTags, String(cat), shown, merged && into ? into.name : String(fields.name),
-    occurrence ?? undefined);
+  const next = merged && into ? into.name : String(fields.name);
+  const text = planNativeTagRenameText(script, document.productionTags, String(cat), shown, next, occurrence ?? undefined);
   if (typeof text === "string") return refuseRecord(text);
   if ("blocked" in text) return Object.freeze({ kind: "refused", reason: "value", blocked: text.blocked });
   for (const step of text.steps) {
@@ -606,6 +606,19 @@ function planRuledRename(script: NativeEditingScript, id: string, fields: Fields
     }
     const refusal = planMergedFields(script, document.productionTags.find(tag => tag?.id === canonical) ?? undefined, into, group, document, writes, entries);
     if (refusal) return refusal;
+  }
+  const locations = new Map(text.steps.filter(step => step.cat === "location").map(step => [normalizeTagName(step.from), step.to]));
+  if (cat === "location") locations.set(normalizeTagName(shown), next);
+  if (locations.size) {
+    for (const shot of document.brollShots) {
+      const location = locations.get(normalizeTagName(shot.location));
+      if (location === undefined || location === shot.location) continue;
+      for (const id of shotTargets(script, [shot.id])) {
+        const record = target(script.roots.shots, id);
+        if (!(record instanceof Y.Map)) return record;
+        if (!planFields(writes, record, { location })) return refuseRecord("stored");
+      }
+    }
   }
   const stamp = encodeNativeEditStamp(attribution as NativeEditStamp | undefined);
   if (stamp === null) return refuseRecord("value");
@@ -897,14 +910,14 @@ function removeOrRestore(script: NativeEditingScript, collection: Collection, id
 }
 
 // why: removing a tag's labels from the script, and deleting the entries with them, is one write and one Undo step
-function untag(script: NativeEditingScript, tags: unknown, ids: unknown, attribution: unknown): RegistryPlan {
+function untag(script: NativeEditingScript, tags: unknown, ids: unknown, attribution: unknown, cuesOnly: unknown): RegistryPlan {
   const items = Array.isArray(tags) && tags.length ? tags.flatMap(tag => recordBag(tag) && tagCategoryId(tag.cat) && trimmed(tag.name, 80)
     ? [{ cat: String(tag.cat), name: tag.name }] : []) : [];
   const removed = listOf(ids, nativeRecordId), encoded = attribution === undefined ? undefined : encodeNativeEditStamp(attribution as NativeEditStamp);
   if (!items.length || items.length !== (tags as unknown[]).length || !removed || encoded === null) return refuseRecord("value");
   const removal = removed.length ? removeOrRestore(script, "tags", removed, false) : planWrites([]);
   if (!("writes" in removal)) return removal;
-  const text = planNativeUntagText(script, items);
+  const text = planNativeUntagText(script, items, cuesOnly === true);
   const stamps = encoded ? text.rows.map(row => () => writeNativeEditStamp(script, row, encoded)) : [];
   const writes = [...removal.writes, ...text.writes, ...stamps];
   if (text.rows.length && "strandCells" in script && script.syncVisualOwners) writes.push(() => script.syncVisualOwners?.(text.rows));
@@ -1088,7 +1101,7 @@ function applyChange(script: NativeEditingScript, change: Fields, entries: Write
   if (kind === "updateTags") return updateTags(script, change.tags, fields, ownerName, change.cycle, entries);
   if (kind === "updatePlaces") return updatePlaces(script, change, entries);
   if (kind === "untagPlace") return untagPlace(script, change.place, change.attribution);
-  if (kind === "untag") return untag(script, change.tags, change.ids, change.attribution);
+  if (kind === "untag") return untag(script, change.tags, change.ids, change.attribution, change.cuesOnly);
   if (kind === "occurrence") {
     const occurrence = occurrenceOf(change.occurrence), { cat, name } = change;
     if (!occurrence || !trimmed(name, 80)) return refuseRecord("value");

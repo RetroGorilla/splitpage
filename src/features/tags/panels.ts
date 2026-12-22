@@ -38,7 +38,7 @@ import { idMap } from "../../core/document/id-map.ts";
 import { PATH_MAX, cappedLongText, cappedText, escapeHtml, plainText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import { planQuickAdd, rebasedQuickAdd } from "../../core/production/tags.ts";
-import { addPersonCommand, deletePersonCommand, deleteTagsCommand, gearQuickAddCommand, tagCellsCommand, updateTagsCommand } from "../../application/commands/production-records.ts";
+import { addPersonCommand, deletePersonCommand, deleteTagsCommand, gearQuickAddCommand, retagCommand, tagCellsCommand, updateTagsCommand } from "../../application/commands/production-records.ts";
 import { NOTHING_RAN, RECORD_REFUSED, recordCommandRun } from "../../application/commands/shared-records.ts";
 import type { RecordCommandRun, SharedRecordBuild } from "../../application/commands/shared-records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
@@ -46,7 +46,7 @@ import { followHidden, holdBox, onScreen, returnBox, sameName, sameSpot, touched
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { PERSON_NAME_MAX, mergedTagNotes, personById as personIn, personNamed, registryEntryOf } from "../../core/production/records.ts";
-import { renameRewrites, retagMentions, retagRewrites } from "../../application/commands/tag-rewrites.ts";
+import { removeCueRewrites, renameRewrites, retagMentions, retagRewrites } from "../../application/commands/tag-rewrites.ts";
 import type { TagRenameOccurrence, TagRenamePlan } from "../../application/commands/tag-rewrites.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../core/production/tag-rename.ts";
 
@@ -1339,7 +1339,7 @@ export function jumpToTag(rowId: string | null, key: string | null) {
   });
 }
 
-export function removeTagLabel(key: string | null): void {
+export function removeTagLabel(key: string | null, cuesOnly?: true): void {
   const target = findTagTarget(key);
   if (!target) return;
   const { item, place } = target;
@@ -1357,10 +1357,23 @@ export function removeTagLabel(key: string | null): void {
     (ports as TagPanelPorts).shared.refused({ kind: "rejected", reason: "not shared" });
     return;
   }
-  const n = native ? removeLabelsShared(native, item) : removeTag(item.cat.id, item.name, tagEditPorts as RemoveTagPorts);
+  const n = cuesOnly ? removeCueLabels(native, item)
+    : native ? removeLabelsShared(native, item) : removeTag(item.cat.id, item.name, tagEditPorts as RemoveTagPorts);
   if (n === null) return;
   (ports as TagPanelPorts).undo.breakCoalescing();
   (ports as TagPanelPorts).notices.show("Removed " + shownName(item) + " from " + n + " mention" + (n === 1 ? "" : "s"), "ok");
+}
+
+function removeCueLabels(native: RegistryEditor | null | undefined, item: PresentedProductionEntry): number | null {
+  const count = item.mentions.filter(mention => mention.cue).length;
+  if (!count) return 0;
+  const tag = tagRef(item);
+  if (native) {
+    const run = native.untagMentions([tag], [], true);
+    return run.held ? null : run.changed ? count : 0;
+  }
+  const edit = tagEditPorts as RemoveTagPorts;
+  return edit.run(retagCommand(removeCueRewrites((ports as TagPanelPorts).text, tag.name), edit.stamps)) ? count : 0;
 }
 
 function removeLabelsShared(native: RegistryEditor, item: PresentedProductionEntry): number | null {

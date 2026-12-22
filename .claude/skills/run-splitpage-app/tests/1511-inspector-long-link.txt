@@ -1,0 +1,16 @@
+open
+viewport 1000 800
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;F.openFile(new File([JSON.stringify({schema:2,title:'Long notes link',rows:[{id:'r1',audioText:'First line.<br>Second line.'}],productionTags:[{id:'t_hat',cat:'prop',name:'Hat',notes:'https://drive.google.com/drive/folders/'+ 'x'.repeat(100)}]})],'long-link.splitpage'))
+wait F.state().title==='Long notes link'
+click #btn-production
+click #workspace .sheet-tab[data-view-id="items"]
+click #workspace tr.srow[data-key="prop hat"]
+wait document.querySelector('#workspace .tag-insp .url-link')
+expect (()=>{const el=document.querySelector('#workspace .tag-insp .url-link');return el.scrollWidth<=el.clientWidth})()
+expect (()=>{const icon=document.querySelector('#workspace .tag-insp .url-link .sheet-ic').getBoundingClientRect();return icon.width===14&&icon.height===14})()
+eval document.documentElement.setAttribute('data-theme','light');true
+shot inspector-long-link-light
+eval document.documentElement.setAttribute('data-theme','dark');true
+shot inspector-long-link-dark
+quit
