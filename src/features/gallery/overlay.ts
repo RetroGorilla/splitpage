@@ -527,15 +527,22 @@ function removeSelected() {
 }
 
 function removeAnnotations() {
-  const at = (view as GalleryView).sel;
-  const slot = rowSlots((rowOf((view as GalleryView).rowId) as { row: unknown; index: number; }).row)[at];
-  if (!slot || !slot.annotation) return;
+  const { rowId, selectedKey } = view as GalleryView;
+  const slots = rowSlots(rowOf(rowId)?.row);
+  const at = slots.findIndex(slot => itemKey(slot) === selectedKey);
+  const slot = slots[at];
+  if (!slot || !slot.annotation) { refreshGalleryOverlay(); return; }
   const original = slot.annotation.imageRef;
-  const run = (ports as OverlayPortUse).cells.editGallery((view as GalleryView).rowId, "Annotations removed", function (row) { return annotateGallerySlot(row, at, null, original, []); });
+  const run = (ports as OverlayPortUse).cells.editGallery(rowId, "Annotations removed", function (row) { return annotateGallerySlot(row, at, null, original, []); });
   if (run.held) return;
   if (!run.changed) {
     (ports as OverlayPortUse).notices.show("Could not go back to the original — the gallery already shows that picture.", "warn");
     return;
+  }
+  if (view) {
+    view.sel = at;
+    view.selectedKey = itemKey({ ...slot, ref: original, annotation: null });
+    refreshGalleryOverlay();
   }
   const btn = modal().querySelector<HTMLElement>('[data-gact="annotate"]');
   if (btn) btn.focus({ preventScroll: true });
@@ -579,10 +586,14 @@ function onKeydown(e: KeyboardEvent) {
     e.preventDefault();
     const by = e.key === "ArrowRight" ? 1 : -1;
     if (e.shiftKey) {
-      const shown = shownSlots(rowSlots((rowOf((view as GalleryView).rowId) as { row: unknown; index: number; }).row));
-      const k = shown.indexOf((view as GalleryView).sel);
+      const { rowId, selectedKey } = view;
+      const slots = rowSlots(rowOf(rowId)?.row);
+      const at = slots.findIndex(slot => itemKey(slot) === selectedKey);
+      if (at === -1) { refreshGalleryOverlay(); return; }
+      const shown = shownSlots(slots);
+      const k = shown.indexOf(at);
       const to = k === -1 ? undefined : shown[k + by];
-      if (to !== undefined) moveTo((view as GalleryView).sel, to);
+      if (to !== undefined) moveTo(at, to);
     } else {
       step(by);
     }
