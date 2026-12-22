@@ -1144,6 +1144,8 @@ async function desktopPickedDuring({ stage, existing, during, failStats = [] }) 
     stats++;
     return failStats.includes(stats) ? Promise.reject(Object.assign(new Error("EIO: i/o error, stat"), { code: "EIO" })) : stat.call(this, id);
   };
+  const inPlace = [];
+  fake.holdSaveFile = (id) => { inPlace.push(id); };
   const released = [];
   fake.releaseSavePick = (id) => { released.push(id); };
   const held = createHeldDesktop(fake);
@@ -1169,7 +1171,7 @@ async function desktopPickedDuring({ stage, existing, during, failStats = [] }) 
   }
   const outcome = await saving;
   await turns(40);
-  return { outcome, fake, pickedId, released };
+  return { outcome, fake, pickedId, inPlace, released };
 }
 
 async function openAgainOnDesktop(fake, id) {
@@ -1244,14 +1246,16 @@ test("desktop: a displaced first Save leaves alone a file someone else created a
   await assertKeptNotSaved("that file changed after it was chosen");
 }));
 
-for (const [ending, expected, during] of [
-  ["lands after another script opened", { kind: "obsolete", here: false }, async () => { assert.equal(startNewScript(), true, "setup: a new script replaced the document"); }],
-  ["is refused because its file is open now", { kind: "cancelled" }, (fake, id) => openAgainOnDesktop(fake, id())]
+for (const [ending, expected, savedInPlace, during] of [
+  ["lands after another script opened", { kind: "obsolete", here: false }, 0, async () => { assert.equal(startNewScript(), true, "setup: a new script replaced the document"); }],
+  ["is refused because its file is open now", { kind: "cancelled" }, 1, (fake, id) => openAgainOnDesktop(fake, id())]
 ]) {
   test("desktop: a displaced first Save that " + ending + " lets main forget its pick once", { timeout: 6000 }, beat(async () => {
-    const { outcome, pickedId, released } = await desktopPickedDuring({ stage: "assets", existing: true, during });
+    const { outcome, pickedId, inPlace, released } = await desktopPickedDuring({ stage: "assets", existing: true, during });
     assert.deepEqual(outcome, expected);
-    assert.deepEqual(released, [pickedId]);
+    assert.equal(inPlace.length, savedInPlace);
+    assert.equal(inPlace.includes(pickedId), false);
+    assert.deepEqual(released, [...inPlace, pickedId], "the reopened file's own save let its file go before that");
   }));
 }
 
@@ -1285,6 +1289,41 @@ test("desktop: a first Save lets main forget its pick only after the picked file
   const id = homeModule.currentHome().handle._desktopId;
   assert.deepEqual(released, [{ id, home: id }]);
 }));
+
+for (const fails of [false, true]) {
+  test("desktop: a Save to the open file holds it before anything is read and lets it go once after another script opened and its write " + (fails ? "failed" : "landed"), { timeout: 6000 }, beat(async () => {
+    const fake = window.__desktopTest.makeFakeBackend({ history: true });
+    const id = fake._addFile("open.splitpage", buildSplitpageFile(exportDocumentOf(script("Open file", { docId: ID("d") }))));
+    const log = [];
+    fake.holdSaveFile = (held) => { log.push(["hold", held]); };
+    fake.releaseSavePick = (held) => { log.push(["release", held]); };
+    for (const name of ["statFile", "writeFile"]) {
+      const real = fake[name];
+      fake[name] = async function (...args) {
+        log.push([name, args[0]]);
+        if (name === "writeFile" && fails) throw new Error("disk full");
+        return real.apply(this, args);
+      };
+    }
+    const held = createHeldDesktop(fake);
+    window.__desktopTest.setBackend(held.desktop);
+    const handle = makeDesktopHandle({ id, name: "open.splitpage" });
+    await openDocument({ kind: "file", file: await handle.getFile(), handle, options: { silent: true } });
+    edit("Typed in the open file.");
+    log.length = 0;
+    held.holdOp("writeFile");
+    const saving = requestSave({ kind: "save" });
+    await held.arrivedAt("writeFile");
+    assert.deepEqual(log[0], ["hold", id]);
+    assert.equal(startNewScript(), true, "setup: a new script replaced the document");
+    await turns(40);
+    assert.equal(log.some(([what]) => what === "release"), false, "the file stays held while the write runs");
+    held.releaseOp("writeFile");
+    await saving;
+    await turns(40);
+    assert.deepEqual(log.filter(([what]) => what === "hold" || what === "release"), [["hold", id], ["release", id]]);
+  }));
+}
 
 test("desktop: a first Save whose write fails lets main forget its pick and leaves the script unsaved", { timeout: 6000 }, beat(async () => {
   const { released } = desktopFirstSave(async () => { throw new Error("disk full"); });

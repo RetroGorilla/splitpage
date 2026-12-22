@@ -18,7 +18,7 @@ import type { DesktopIpcWrappers } from "./ipc-setup.ts";
 import type { createVoiceComposition } from "./voice-composition.ts";
 import type { createPdfPrinter } from "./print-pdf.ts";
 import type { createBlobStore } from "./blob-store.ts";
-import type { createFileRegistry } from "./file-service.ts";
+import type { FileKeys, createFileRegistry } from "./file-service.ts";
 import type { createSavePicks } from "./save-picks.ts";
 import type { createRecents } from "./recents.ts";
 import type { createDocClaims } from "./doc-claims.ts";
@@ -55,7 +55,8 @@ export interface DesktopMainCommon {
   moveTabToWindow: (tabId: string, windowId: string, index?: number) => boolean;
 }
 
-export interface DesktopFileIpcDependencies extends Pick<DesktopMainCommon, "tabOf" | "tabs" | "fileIds" | "recents" | "testMode"> {
+export interface DesktopFileIpcDependencies extends Pick<DesktopMainCommon, "tabOf" | "fileIds" | "recents" | "testMode">, Pick<ReturnType<typeof createTabRegistry>, "tabOnFile"> {
+  fileKeys: Pick<FileKeys, "read" | "same">;
   reservedCopyPath?: (absPath: string) => boolean;
   documentsPath: () => string;
   dialog: {
@@ -66,14 +67,14 @@ export interface DesktopFileIpcDependencies extends Pick<DesktopMainCommon, "tab
     }) => ReturnType<Dialog["showSaveDialog"]>;
   };
   dialogParentFor: (event: DesktopIpcEvent) => BrowserWindow | undefined;
-  pathToTabId: Map<string, string>;
   consumeTestDialogAnswer: () => unknown;
   testDialogsSeen: () => number;
   bundleJobs: Pick<ReturnType<typeof createBundleJobs>, "noteSaveTarget" | "prepareWrite" | "planSave" | "chooseSave" | "exportPlanToken" | "noteExportTarget" | "planExport" | "startExport">;
-  savePicks: Pick<ReturnType<typeof createSavePicks>, "ticket" | "claim" | "whileWriting" | "release">;
+  savePicks: Pick<ReturnType<typeof createSavePicks>, "ticket" | "claim" | "hold" | "whileWriting" | "release">;
 }
 
-export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, "tabOf" | "tabs" | "fileIds" | "recents" | "windowsById" | "testMode" | "draftStore" | "draftsPreviousSession"> {
+export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, "tabOf" | "tabs" | "fileIds" | "recents" | "windowsById" | "testMode" | "draftStore" | "draftsPreviousSession">, Pick<ReturnType<typeof createTabRegistry>, "tabOnFile"> {
+  fileKeys: Pick<FileKeys, "reached">;
   pathToTabId: Map<string, string>;
   documentStateChanged?: (tab: DesktopMainTab) => void;
   canAttachFile?: (tab: DesktopMainTab, absPath: string) => boolean;
@@ -190,6 +191,7 @@ export interface DesktopCloseQuitDependencies extends Pick<DesktopMainCommon, "t
 }
 
 export interface DesktopSessionRestoreDependencies extends Pick<DesktopMainCommon, "tabs" | "windowsById" | "draftStore" | "createTab" | "activateTab">, Pick<ReturnType<typeof createTabRegistry>, "pathToTabId" | "claimRoutingKey" | "firstWindowRecord"> {
+  fileKeys: Pick<FileKeys, "reached">;
   canRestoreShared?: (source: Extract<DesktopMainTab["source"], { kind: "shared" }>) => boolean;
   app: Pick<App, "on">;
   BrowserWindow: Pick<typeof BrowserWindow, "getAllWindows">;

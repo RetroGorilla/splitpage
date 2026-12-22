@@ -88,6 +88,9 @@ if (location.origin === "splitpage://app") {
     sameFile(a, b) {
       return invoke("splitpage:same-file", a, b);
     },
+    holdSaveFile(id) {
+      send("splitpage:hold-save-file", id);
+    },
     releaseSavePick(id) {
       send("splitpage:release-save-pick", id);
     },

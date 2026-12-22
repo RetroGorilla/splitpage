@@ -335,6 +335,7 @@ export interface DesktopIpcContract {
   "splitpage:bundle-export": DesktopChannelCall<[string, string], DesktopWireBundleExport>;
   "splitpage:stat-file": DesktopChannelCall<[string], { lastModified: number; size: number } | null>;
   "splitpage:same-file": DesktopChannelCall<[string, string], boolean>;
+  "splitpage:hold-save-file": DesktopChannelCall<[string], void>;
   "splitpage:release-save-pick": DesktopChannelCall<[string], void>;
   "splitpage:recents-list": DesktopChannelCall<[], DesktopWireRecent[]>;
   "splitpage:recents-remove": DesktopChannelCall<[string], DesktopWireRecent[]>;

@@ -11,7 +11,7 @@ const { createShellIpc } = require(path.join(here, "..", "ipc-shell.ts"));
 const { createFileIpc } = require(path.join(here, "..", "ipc-files.ts"));
 const { createSavePicks } = require(path.join(here, "..", "save-picks.ts"));
 const { createRecents } = require(path.join(here, "..", "recents.ts"));
-const { createFileRegistry, pathKey } = require(path.join(here, "..", "file-service.ts"));
+const { createFileKeys, createFileRegistry, pathKey } = require(path.join(here, "..", "file-service.ts"));
 const { createBundleCopier } = require(path.join(here, "..", "bundle-copy.ts"));
 const { createBundleJobs } = require(path.join(here, "..", "bundle-jobs.ts"));
 const { createCloseQuit } = require(path.join(here, "..", "close-quit.ts"));
@@ -131,13 +131,14 @@ function harness({ source = null, grants = [], testMode = false, holdCopy = null
     testMode, testVideoOpens, videoFileGrants, ATTACHABLE_FILE, openableVideoPath,
     resolveBundledFile: bundleFiles.resolveBundledFile, bundleJobs
   });
+  const fileKeys = createFileKeys();
   const { registerFileIpc } = createFileIpc({
     dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: saveDialog },
     documentsPath: () => os.tmpdir(),
-    fileIds, recents, pathToTabId: new Map(), tabs,
+    fileIds, recents, fileKeys, tabOnFile: () => undefined,
     tabOf, dialogParentFor: () => undefined,
     consumeTestDialogAnswer: () => answers.shift(),
-    testDialogsSeen: () => 0, testMode: false, bundleJobs, savePicks: createSavePicks()
+    testDialogsSeen: () => 0, testMode: false, bundleJobs, savePicks: createSavePicks(fileKeys)
   });
   const register = {
     ipcHandle: (name, fn) => { handlers.set(name, fn); },
