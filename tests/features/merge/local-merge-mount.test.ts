@@ -835,6 +835,33 @@ test("merge review says what the merge does with a tag or comment one side delet
   assert.doesNotMatch(r.text, /Both sides are kept/);
 });
 
+test("merge review: one tag name added on both sides says the two are combined, as the merge keeps the folded values (#2329)", { timeout: 10000 }, async () => {
+  const base = doc([row("a", "Hello")]);
+  const added = (id: string, extra: Record<string, unknown>, people: unknown[] = []) => validated({ ...copy(base), people,
+    productionTags: [{ id, cat: "prop", name: "Cup", owner: "", notes: "", status: "needed", ...extra }] } as Doc);
+  const outcomes = async (mine: Doc & ValidatedDocument, theirs: Doc & ValidatedDocument) => {
+    await reviewed(base, mine, theirs);
+    return Array.from(win.document.querySelectorAll(".merge-entry"), (e) =>
+      [(e.querySelector(".merge-entry-head")?.firstChild as Text).textContent, e.querySelector(".merge-entry-outcome")?.textContent])
+      .filter(([label]) => label?.startsWith("Breakdown"));
+  };
+  const combined = "Changed on both sides — both sets of changes are combined", taken = "The file's version is taken";
+  const mine = added("t_mine", { notes: "Mine", owner: "pSam", status: "sourcing" }, [{ id: "pSam", name: "Sam" }]);
+  const theirs = added("t_file", { notes: "Theirs", owner: "pAda", status: "have" }, [{ id: "pAda", name: "Ada" }]);
+  assert.deepEqual(realMerge(base, copy(mine), copy(theirs)).merged.productionTags, [{
+    id: "t_file", cat: "prop", name: "Cup", owner: "pAda", notes: "Theirs", status: "have",
+    unmergedEdits: [{ field: "notes", value: "Mine" }, { field: "owner", value: "pSam" }, { field: "status", value: "sourcing" }]
+  }]);
+  assert.deepEqual(await outcomes(mine, theirs), [["Breakdown: Prop Cup", combined], ["Breakdown: Prop Cup", combined]]);
+
+  const plain = added("t_mine", {});
+  assert.deepEqual(realMerge(base, copy(plain), copy(theirs)).merged.productionTags, theirs.productionTags);
+  assert.deepEqual(await outcomes(plain, theirs), [["Breakdown: Prop Cup", taken], ["Breakdown: Prop Cup", taken]]);
+
+  const here = added("t_mine", { owner: "pMe" }, [{ id: "pMe", name: "ada" }]);
+  assert.deepEqual(realMerge(base, copy(here), copy(theirs)).merged.productionTags, theirs.productionTags, "one person under two ids is no difference");
+});
+
 test("merge review reads the file again when it opens, and reviews and records the newer copy", async () => {
   const base = doc([row("r1", "one")]);
   let onDisk = doc([row("r1", "one two")]), stamp = 1234;

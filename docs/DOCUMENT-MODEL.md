@@ -279,7 +279,9 @@ runs until step 6, for no gain the registry id does not already give.
   assignment on the other are one item with both (a rename is taken from
   whichever side made it; both did, differently: theirs). Two ids that now
   name one item fold into the first, the way a rename onto an existing name
-  already folds. The on-disk merge review lists the breakdown by id too.
+  already folds. When each side added one of the two, the values the fold
+  displaces stay on the surviving item as unmerged edits (#2329). The on-disk
+  merge review lists the breakdown by id too.
 - The one case ids do not fix: I rename an item while you edit a cell that
   still has the old name's span. Merged, your cell keeps the old name, and
   the heal gives it an entry of its own — as it does today.

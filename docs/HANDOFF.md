@@ -953,7 +953,11 @@ side without one never removes it, #259); `rows[].status` and
 `owner` and a tag's `notes` take the side that changed them since the base,
 clearing included. A tag's notes both sides changed keep theirs and carry
 mine as an "Unmerged edit" (`unmergedEdits`). New notes alternatives leave
-the same-name fold's owner and status rules as they were. A shot's `notes`,
+the same-name fold's owner and status rules as they were. When each side
+added a tag of one name and neither is in the base, the fold keeps every
+notes, owner, status and path value it displaces as an unmerged edit, except
+an empty value, a status of "needed" or a person who does not survive the
+merge (#2329). A shot's `notes`,
 `audioRef` and `location` take a one-sided edit only when the shot ID occurs
 once in the base and each copy. In other cases, filled beats empty and the
 incoming value wins when both values are filled (#1899).

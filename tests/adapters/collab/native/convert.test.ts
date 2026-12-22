@@ -8,6 +8,8 @@ import { convertToNativeScript, NATIVE_SEGMENT_BEATS, nativeInitialRank } from "
 import { nativeBlockOf } from "../../../../src/adapters/collab/native/inline.ts";
 import type { NativeDeltaItem } from "../../../../src/adapters/collab/native/inline.ts";
 import { nativeSegmentSpans } from "../../../../src/adapters/collab/native/reader.ts";
+import { changeNativeRegistry } from "../../../../src/adapters/collab/native/registry-commands.ts";
+import { mergeProductionTags } from "../../../../src/core/merge/lists.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { removeNativeRows } from "../../../../src/adapters/collab/native/structure-commands.ts";
@@ -147,6 +149,28 @@ test("conversion keeps a tag's path and its alternatives and omits absent or emp
   const script = convertedScript(source), late = joinedScript(script, 2);
   try {
     for (const copy of [script, late]) assert.deepEqual(copy.reader.document().productionTags, expected);
+  } finally {
+    late.doc.destroy();
+    script.doc.destroy();
+  }
+});
+
+test("a tag folded by a file merge keeps its unmerged values in a shared script, and setting a field resolves them (#2329)", () => {
+  const cup = (id: string, notes: string, owner: string, status: string) => ({ id, cat: "prop", name: "Cup", notes, owner, status });
+  const source = migrateRows({ people: [{ id: "p1", name: "Sam" }, { id: "p2", name: "Ada" }],
+    productionTags: mergeProductionTags([], [cup("t_mine", "Mine", "p1", "sourcing")], [cup("t_file", "Theirs", "p2", "have")]) });
+  const expected = [{ ...cup("t_file", "Theirs", "p2", "have"), unmergedEdits: [
+    { field: "notes", value: "Mine" }, { field: "owner", value: "p1" }, { field: "status", value: "sourcing" }] }];
+  assert.deepEqual(source.productionTags, expected);
+  const script = convertedScript(source), late = joinedScript(script, 2);
+  try {
+    for (const copy of [script, late]) assert.deepEqual(copy.reader.document().productionTags, expected);
+    const use = (fields: Record<string, unknown>) =>
+      assert.equal(changeNativeRegistry(late, { kind: "set", collection: "tags", ids: ["t_file"], fields }).kind, "written");
+    use({ notes: "Mine" });
+    assert.deepEqual(late.reader.document().productionTags[0]?.unmergedEdits, expected[0]?.unmergedEdits.slice(1));
+    use({ owner: "p1", status: "sourcing" });
+    assert.deepEqual(late.reader.document().productionTags, [cup("t_file", "Mine", "p1", "sourcing")]);
   } finally {
     late.doc.destroy();
     script.doc.destroy();
