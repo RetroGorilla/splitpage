@@ -911,6 +911,25 @@ function directChildren(el: Element, localName: string): Element[] {
   return Array.from(el.children).filter(function (n) { return n.localName === localName; });
 }
 
+const WRAPPERS = ["sdt", "sdtContent", "customXml"];
+
+// why: a control with a docPartObj is one Word fills in itself: a table of contents or a cover page.
+function contentChildren(el: Element, localNames: readonly string[]): Element[] {
+  return Array.from(el.children).flatMap(function (n): Element[] {
+    if (localNames.includes(n.localName)) return [n];
+    if (!WRAPPERS.includes(n.localName) || directChildren(n, "sdtPr").some(props => directChildren(props, "docPartObj").length)) return [];
+    return contentChildren(n, localNames);
+  });
+}
+
+// why: an unfilled content control holds Word's prompt ("Click or tap here to enter text."), not the writer's words.
+function dropControlPrompts(xml: Document): void {
+  for (const props of Array.from(xml.getElementsByTagNameNS(W_NS, "sdtPr"))) {
+    if (!docxFlag(props, "showingPlcHdr") || !props.parentElement) continue;
+    Array.from(props.parentElement.getElementsByTagNameNS(W_NS, "r")).forEach(function (r) { r.remove(); });
+  }
+}
+
 function docxFlag(props: Element | null | undefined, name: string): boolean {
   if (!props) return false;
   const el = props.getElementsByTagNameNS(W_NS, name)[0];
@@ -920,6 +939,21 @@ function docxFlag(props: Element | null | undefined, name: string): boolean {
   if (val === null || val === undefined || val === "") return true;
   const v = String(val).toLowerCase();
   return !(v === "0" || v === "false" || v === "none" || v === "off");
+}
+
+// why: saving an export in Word gives each of its styles the style's name without spaces as its id.
+const WORD_SAVED_STYLE_IDS: ReadonlyMap<string, string> = new Map([
+  ["Documentdetails", META_STYLE], ["Stagedirection", DIRECTION_STYLE], ["Soundcue", CUE_STYLE], ["Soundcuedirection", CUE_DIRECTION_STYLE],
+  ["Commentmarker", MARKER_STYLE], ["B-rollkey", BROLL_STYLE], ["Beatnumber", BEAT_NO_STYLE], ["Scenenumber", BEAT_NO_STYLE]
+]);
+
+function restoreOwnStyleIds(xml: Document): void {
+  for (const tag of ["pStyle", "rStyle"]) {
+    for (const el of Array.from(xml.getElementsByTagNameNS(W_NS, tag))) {
+      const own = WORD_SAVED_STYLE_IDS.get(el.getAttributeNS(W_NS, "val") || "");
+      if (own) el.setAttributeNS(W_NS, "w:val", own);
+    }
+  }
 }
 
 function runStyleName(rEl: Element): string {
@@ -965,6 +999,7 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
       if (ln === "t") piece += escapeHtml(child.textContent || "");
       else if (ln === "br" || ln === "cr") piece += "<br>";
       else if (ln === "tab") piece += " ";
+      else if (ln === "noBreakHyphen") piece += "-";
     });
     if (chip) piece = piece.replace(CHIP_PAD_ENDS, "");
     if (!piece) return "";
@@ -988,8 +1023,9 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
           html += runToHtml(child, href);
           break;
         case "hyperlink": {
-          const rid = child.getAttributeNS(R_NS, "id");
-          appendRuns(child, rid ? linkMap[rid] ?? null : null);
+          const rid = child.getAttributeNS(R_NS, "id"), anchor = child.getAttributeNS(W_NS, "anchor");
+          const target = rid ? linkMap[rid] ?? null : null;
+          appendRuns(child, target && anchor && !target.includes("#") ? target + "#" + anchor : target);
           break;
         }
         case "sdt": {
@@ -1042,15 +1078,11 @@ function isAllBoldPara(pEl: Element): boolean {
   return sawText;
 }
 
+// why: Track Changes keeps a deleted picture in the file, inside w:del or w:moveFrom.
 function allEmbedIds(el: Element): string[] {
   return Array.from(el.getElementsByTagNameNS(A_NS, "blip"), function (b) {
-    return b.getAttributeNS(R_NS, "embed");
+    return b.closest("del, moveFrom") ? null : b.getAttributeNS(R_NS, "embed");
   }).filter((id): id is string => !!id);
-}
-
-function firstEmbedId(el: Element): string | null {
-  const blip = el.getElementsByTagNameNS(A_NS, "blip")[0];
-  return blip ? blip.getAttributeNS(R_NS, "embed") : null;
 }
 
 const VISUAL_HEAD = /^(?:video|visual|picture|image|shots?|action|camera|b-?roll|screen|graphics?)\b/;
@@ -1083,6 +1115,13 @@ function expandedHeaderColumn(head: readonly string[], label: RegExp, extra?: Re
     }
   }
   return null;
+}
+
+// why: with no second heading to confirm it, only a bare column word is a heading; a longer cell may be a line.
+function oneColumnHeading(cell: string): "visual" | "audio" | null {
+  const word = cell.replace(/\([^()]*\)/g, "").replace(/[\s:*]+$/, "").replace(/^voice[ -]over$/, "voiceover").replace(/s$/, "");
+  if (VISUAL_HEAD.exec(word)?.[0] === word) return "visual";
+  return VOICEOVER_HEAD.test(word) || AUDIO_HEAD.exec(word)?.[0] === word ? "audio" : null;
 }
 
 const BREAKDOWN_HEADERS = [
@@ -1121,7 +1160,7 @@ function exportTailStart(blocks: readonly Element[]): number {
   return blocks.length;
 }
 
-function mapTableColumns(rowsText: readonly (readonly string[])[]): { vi: number; ai: number; skipHeader: boolean } | null {
+function mapTableColumns(rowsText: readonly (readonly string[])[], pictureInFirstRow: boolean): { vi: number; ai: number; skipHeader: boolean } | null {
   const head = (rowsText[0] || []).map(function (t) { return t.toLowerCase().trim(); });
   if (isBreakdownHeader(head)) return null;
   const knownVi = head.findIndex(cell => VISUAL_HEAD.test(cell));
@@ -1142,7 +1181,12 @@ function mapTableColumns(rowsText: readonly (readonly string[])[]): { vi: number
     const hasText = rowsText.some(function (r) { return (r[c] || "").trim(); });
     if (hasText) used.push(c);
   }
-  if (used.length < 2) return null;
+  if (used.length < 2) {
+    const only = used[0] ?? -1;
+    // why: beside a picture, a column word such as "Camera" is that picture's caption.
+    const heading = rowsText.length > 1 && !pictureInFirstRow ? oneColumnHeading(head[only] ?? "") : null;
+    return { vi: heading === "visual" ? only : -1, ai: heading === "visual" ? -1 : only, skipHeader: !!heading };
+  }
   return { vi: required(used[0]), ai: required(used[1]), skipHeader: false };
 }
 
@@ -1168,11 +1212,14 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
   const bodyEl = xml.getElementsByTagNameNS(W_NS, "body")[0];
   if (!bodyEl) throw new Error("no-body");
   const styleBytes = await zip.get("word/styles.xml");
-  const marksEveryCue = !!styleBytes && new TextDecoder().decode(styleBytes).indexOf('w:styleId="' + CUE_DIRECTION_STYLE + '"') !== -1;
+  const styles = styleBytes ? new TextDecoder().decode(styleBytes) : "";
+  const definesStyle = (id: string) => styles.includes('w:styleId="' + id + '"');
+  const ownStyles = definesStyle(EXPORT_TABLE_STYLE_ID);
+  if (ownStyles) restoreOwnStyleIds(xml);
+  const marksEveryCue = definesStyle(CUE_DIRECTION_STYLE) || (ownStyles && definesStyle("Soundcuedirection"));
 
-  let blocks = Array.from(bodyEl.children).filter(function (n) {
-    return n.localName === "p" || n.localName === "tbl";
-  });
+  dropControlPrompts(xml);
+  let blocks = contentChildren(bodyEl, ["p", "tbl"]);
   const ownExport = blocks.some(function (n) {
     return n.localName === "tbl" ? tableStyleName(n) === EXPORT_TABLE_STYLE : paraStyleName(n) === META_STYLE.toLowerCase();
   });
@@ -1207,16 +1254,16 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
   blocks.forEach(function (node) {
     if (node.localName === "tbl") {
       flush();
-      const trs = directChildren(node, "tr");
+      const trs = contentChildren(node, ["tr"]);
       const cellHtml: string[][] = [], cellEls: Element[][] = [], cellLinks: VideoLink[][] = [];
       for (let t = 0; t < trs.length; t++) {
-        const tcs = directChildren(required(trs[t]), "tc");
+        const tcs = contentChildren(required(trs[t]), ["tc"]);
         const rowLinks: VideoLink[] = [];
         cellEls.push(tcs);
         cellLinks.push(rowLinks);
         cellHtml.push(tcs.map(function (tc) {
           const parts: string[] = [];
-          directChildren(tc, "p").forEach(function (pEl) {
+          contentChildren(tc, ["p"]).forEach(function (pEl) {
             const vl = docxVideoLinksOf(pEl, linkMap);
             if (vl) { vl.forEach(function (l) { rowLinks.push(l); }); return; }
             const h = docxParaToHtml(pEl, linkMap, paraOpts);
@@ -1227,7 +1274,7 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
       }
       const mapping = mapTableColumns(cellHtml.map(function (r) {
         return r.map(function (h) { return exportServices().htmlToPlainText(h); });
-      }));
+      }), trs.slice(0, 1).some(tr => allEmbedIds(tr).length));
       if (!mapping) return;
 
       for (let i = mapping.skipHeader ? 1 : 0; i < cellHtml.length; i++) {
@@ -1253,8 +1300,7 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
 
     const html = docxParaToHtml(node, linkMap, paraOpts);
     const plain = exportServices().htmlToPlainText(html);
-    const embedId = firstEmbedId(node);
-    const target = embedId ? imageMap[embedId] || null : null;
+    const [target, ...more] = new Set(allEmbedIds(node).map(id => imageMap[id]).filter((t): t is string => !!t));
     if (!plain && !target) return;
 
     if (isHeadingPara(node)) {
@@ -1267,10 +1313,11 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
     if (target) {
       if (pending && !pending.imageRef && !pending._pendingImage) {
         pending._pendingImage = target;
+        pending._pendingMore = more;
         if (plain) pending.visualText = pending.visualText ? pending.visualText + "<br>" + html : html;
       } else {
         flush();
-        pending = newRow({ visualText: plain ? html : "", _pendingImage: target });
+        pending = newRow({ visualText: plain ? html : "", _pendingImage: target, _pendingMore: more });
       }
       return;
     }

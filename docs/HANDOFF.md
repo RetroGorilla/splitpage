@@ -1077,6 +1077,10 @@ its font or size. A file whose `styles.xml` defines `SplitpageCueDirection`
 marks every cue, so there an unmarked line is never one. In any other file
 (an older export, a hand-made one) a line is a cue when it starts with
 `SFX:`/`Music:` outside a direction (`importCues` with `directionsNeverCue`).
+Saving an export in Word renames these ids to the style's name without spaces
+(`Soundcue`, `Soundcuedirection`, `Documentdetails`...). In a file that still
+defines `SplitpageTable`, `restoreOwnStyleIds` maps them back before anything
+is read.
 
 **Images are references, not bytes** (#82). The document state never holds
 image bytes; the bytes live once, content-addressed by SHA-256, in a blob
