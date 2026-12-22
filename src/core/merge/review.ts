@@ -64,10 +64,10 @@ export function mergeListEntries<T>(
   keyOf: (it: T) => string,
   nameOf: (it: T) => string,
   summaryOf: (it: T) => string,
-  fold?: ReviewFold<T>
+  sameName?: ReviewFold<T>
 ): ReviewEntry[] {
   function foldMate(list: readonly (T | null | undefined)[] | null | undefined, it: T): T | null {
-    return fold && (list || []).find(function (other) { return other && fold.keyOf(other) === fold.keyOf(it); }) || null;
+    return sameName && (list || []).find(function (other) { return other && sameName.keyOf(other) === sameName.keyOf(it); }) || null;
   }
   const mineMap = idMap<T>(), theirMap = idMap<T>(), mergedMap = idMap<T>(), order: string[] = [], seen = idMap<boolean>();
   (mineList || []).forEach(function (it) { if (it) mineMap[keyOf(it)] = it; });
@@ -87,8 +87,8 @@ export function mergeListEntries<T>(
     if (ms === ts) return;
     const pair = mergeDiffPairHtml(ms, ts), it = (m || t) as T;
     const mate = g || m && t ? null : foldMate(mergedList, it);
-    // why: an item that folded into another of its name shares its outcome, unless the fold lost one of its values
-    const into = mate && fold?.keeps(it, mate) ? mate : null;
+    // why: an item that folded into another of its name shares its outcome, unless one of its values was lost
+    const into = mate && sameName?.keeps(it, mate) ? mate : null;
     const mine = into ? foldMate(mineList, it) : m, theirs = into ? foldMate(theirList, it) : t, kept = into || g;
     entries.push({
       label: label + ": " + nameOf(it),
