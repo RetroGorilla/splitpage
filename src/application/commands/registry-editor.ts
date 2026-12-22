@@ -1,3 +1,4 @@
+import type { Run } from "../../core/text/runs.ts";
 import type { ShotFields } from "./broll-records.ts";
 import type { OwnerChoice, TagChange, TagRef } from "./production-records.ts";
 import type { RecordCommandRun, SharedRecordCommands } from "./shared-records.ts";
@@ -16,7 +17,7 @@ export interface TagCaretMove {
   readonly rowId: string;
   readonly field: string;
   readonly before: number;
-  readonly after: number;
+  readonly after: (cell: readonly Run[], before: number) => number;
 }
 
 export interface RegistryEditor {

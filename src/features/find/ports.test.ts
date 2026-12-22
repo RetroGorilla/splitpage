@@ -35,7 +35,7 @@ test("rules 73 and 88: Find bulk tagging and Split replace-all refuse once befor
       assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [["This is not available in a shared session yet.", "warn"]]);
       assert.deepEqual(replica.port.project(), before);
       assert.deepEqual(shared.undo, []);
-      assert.deepEqual(shared.executed, []);
+      assert.deepEqual(shared.published, []);
     }
   } finally { mounted.dispose(); shared.session.dispose(); win.close(); }
 });

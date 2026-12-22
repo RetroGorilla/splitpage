@@ -6,6 +6,7 @@ import type { BrollPanelState } from "../../../src/features/broll/ports.ts";
 import { fakeScreen } from "../fakes.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 
+const boxes = { open: () => false, commit: () => {} };
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 (globalThis as unknown as Record<string, unknown>).document = win.document;
 
@@ -19,10 +20,10 @@ test("B-roll actions refuse while unmounted, retain loading availability, and fo
   try {
     assert.equal(registry.invoke("panel-broll", "button").kind, "unavailable");
     assert.equal(calls.length, 0);
-    current = { openShot: () => {}, openBrollPanel: () => { calls.push("first"); }, dispose: () => {} };
+    current = { openShot: () => {}, openBrollPanel: () => { calls.push("first"); }, boxes, dispose: () => {} };
     screen.state.loading = true;
     assert.equal(registry.invoke("panel-broll", "button").kind, "ran");
-    current = { openShot: () => {}, openBrollPanel: () => { calls.push("second"); }, dispose: () => {} };
+    current = { openShot: () => {}, openBrollPanel: () => { calls.push("second"); }, boxes, dispose: () => {} };
     assert.equal(registry.invoke("panel-broll", "button").kind, "ran");
     screen.state.dialog = true;
     assert.equal(registry.invoke("panel-broll", "button").kind, "unavailable");

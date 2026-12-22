@@ -284,11 +284,15 @@ function applyTagField(pick: { cat: TagCategoryId; name: string }, all: boolean)
     closeTagField(false);
     // why: Escape restores the whole selection, but typing after tagging belongs before a double-click's trailing space
     const before = open.follow ? open.from + open.text.slice(open.from, open.to).trimEnd().length : open.to;
-    const end = endAfterTaggingAll(open.cell, open.words, before, pick.cat, shown);
+    let end: number | undefined;
     const hits = given.labels.everywhere(open.words, pick.cat, name, {
-      rowId: open.cellEl.getAttribute("data-id") ?? "", field: open.cellEl.getAttribute("data-field") ?? "", before, after: end
+      rowId: open.cellEl.getAttribute("data-id") ?? "", field: open.cellEl.getAttribute("data-field") ?? "", before,
+      after: (cell, at) => {
+        end = endAfterTaggingAll(cell, open.words, at, pick.cat, shown);
+        return end;
+      }
     });
-    returnToTag(open.cellEl, hits ? end : open.to);
+    returnToTag(open.cellEl, hits ? end ?? endAfterTaggingAll(open.cell, open.words, before, pick.cat, shown) : open.to);
     return true;
   }
   if (open.stored) {

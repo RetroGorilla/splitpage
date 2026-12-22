@@ -104,7 +104,7 @@ export interface SharedEditorBackend {
   readonly landing: () => ValidatedDocument | null;
   readonly live: (on: boolean) => void;
   readonly dispose: (attempt: (step: () => void) => boolean) => void;
-  readonly unsupportedCommands?: string;
+  readonly unsupportedCommands: string;
   readonly readOnly?: boolean;
   readonly nativeRecords?: NativeEditorRecords;
   readonly nativeFind?: FindNativeAccess;
@@ -307,9 +307,8 @@ async function enter(ports: SharedSwitchPorts, faults: Faults, prepared: { reado
       const shared = createSharedSession({
         replica: backend.replica, entry: owner.entry, undo: { record: () => {} },
         effects: { ...owner.effects, refresh: jobs => { if (alive) owner.refresh(jobs); } },
-        capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after, refused: ports.commandRefused,
-        prepareCommand: owner.prepareCommand,
-        ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {}),
+        report: ports.report, timers: ports.timers, after: owner.after, refused: ports.commandRefused,
+        prepareCommand: owner.prepareCommand, unsupportedCommands: backend.unsupportedCommands,
         get readOnlyReason() { return backend.readOnly ? VIEWER_READ_ONLY : undefined; }
       });
       const route = backend.structure;

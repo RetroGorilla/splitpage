@@ -10,11 +10,13 @@ import { changesBetween } from "../../application/session/projection-changes.ts"
 import { enterSharedDocument } from "../../core/migrate.ts";
 import type { DocumentShape, ValidatedDocument } from "../../core/document/validated.ts";
 import { scriptCellOf, sanitizeHtml } from "../richtext.ts";
+import { htmlWithoutSpots } from "../../features/common/dom.ts";
 import { paintRowTimes } from "../../features/rows/render.ts";
 import { scheduleUntaggedScan } from "../../features/tags/production-tags.ts";
 import { keepNativeFieldPaint, mountNativeSharedInput } from "./native-shared-input.ts";
 import { captureNativeSwitchSelection } from "./native-narration-surfaces.ts";
 import { createNativeEditorRecords } from "./native-shared-records.ts";
+import { currentBrollRecords } from "./broll.ts";
 import { createNativeEditorFind } from "./native-shared-find.ts";
 import { mountNativeRecordEvents } from "./native-shared-record-events.ts";
 import { createNativeEditorStructure } from "./native-shared-structure.ts";
@@ -47,7 +49,6 @@ export function nativePublication() {
     project: () => document,
     changes: () => WHOLE_PROJECTION,
     recovery: () => [],
-    execute: () => ({ ok: false, reason: UNSUPPORTED }),
     observe: listener => { observe = listener; return () => { observe = null; }; }
   };
   return {
@@ -112,7 +113,11 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       const result = writes.restoreImage(...args);
       if (result.kind === "written") publish(undefined, true);
       return result;
-    } : undefined, writes ? saveNow => { publish(undefined, saveNow); } : undefined, currentEditor, () => { publish(); });
+    } : undefined, writes ? saveNow => { publish(undefined, saveNow); } : undefined, currentEditor, {
+      pending: id => currentBrollRecords()?.pendingShot(id),
+      key: line => input?.keyShotLine(line.rowId, line) ?? false,
+      settle: () => { input?.keyWaitingBroll(); }
+    }, () => { publish(); });
   let initial: ValidatedDocument | null = null;
   let lastPublished: DocumentShape | null = null;
   let published = native.revision();
@@ -135,7 +140,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     const writerFlow = writerOpen ? writerControls()?.writerFlowControl() : null;
     const shownCell = !fromPeer && !paintGuard().shown() && !!buffered && !!row && isShownCellChange(lastPublished, snapshot, buffered);
     const splitShown = shownCell && !writerOpen && !!buffered.cell.closest("#rows") && buffered.field !== "title"
-      && row[buffered.field] === buffered.cell.innerHTML;
+      && row[buffered.field] === htmlWithoutSpots(buffered.cell);
     const writerShown = shownCell && writerOpen && buffered.field === "audioText" && !!writerFlow?.canKeepShownBeat
       && buffered.cell instanceof HTMLElement && !!buffered.cell.closest("#writer-doc")
       && writerFlow.canKeepShownBeat(buffered.beat, buffered.cell, row);

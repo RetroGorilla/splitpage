@@ -1,22 +1,74 @@
-import type { SharedOperation } from "../../core/collab/operations.ts";
-import type { SharedCommandDescription } from "../../core/collab/undo-record.ts";
-import type { SharedProjectionChanges } from "../../core/collab/projection/changes.ts";
-import type { SharedRecoveryEntry } from "../../core/collab/recovery.ts";
+import type { SharedProjectionGalleryOverflow } from "../../core/collab/projection/gallery.ts";
+import type { SharedTagProjectionRejection } from "../../core/collab/projection/tag-extents.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { WHOLE_DOCUMENT, changeSet } from "./change-set.ts";
 import type { ChangeSet, SessionChange, TransactionKind } from "./change-set.ts";
-import { DISPOSED, NO_DOCUMENT } from "./document-session.ts";
-import type { AbsorbedKind, StandaloneDocumentSession, Command, CommandOutcome, CommandRefusal, CommonDocumentSession, DocumentView, Plan, SessionCounters, SessionListener, SharedPlan } from "./document-session.ts";
+import { DISPOSED } from "./document-session.ts";
+import type { AbsorbedKind, StandaloneDocumentSession, CommandOutcome, CommonDocumentSession, DocumentView, SessionCounters, SessionListener } from "./document-session.ts";
 import { attempt, createEffectScheduler } from "./effects.ts";
 import type { RefreshTiming } from "./effects.ts";
-import type { CapabilityPort, DocumentEntry, EffectPort, ReportPort, TimerPort, UndoPort } from "./ports.ts";
+import type { DocumentEntry, EffectPort, ReportPort, TimerPort, UndoPort } from "./ports.ts";
 import { changesBetween } from "./projection-changes.ts";
+
+export interface SharedProjectionRowChange {
+  readonly id: string;
+  readonly fields: readonly string[];
+}
+
+export interface SharedProjectionChanges {
+  readonly whole: boolean;
+  readonly added: readonly string[];
+  readonly removed: readonly string[];
+  readonly moved: readonly string[];
+  readonly changed: readonly SharedProjectionRowChange[];
+  readonly fields: readonly string[];
+}
+
+export type SharedProjectionFragmentReason = "missing-boundary" | "invalid-prefix" | "missing-beat" | "wrong-shape-beat" | "unowned-beat" | "foreign-segment" | "duplicate-boundary" | "invalid-beat-id";
+
+export interface SharedBufferRecoveryMetadata {
+  readonly bufferSourceOwner: string;
+  readonly bufferPaintedBase: number;
+}
+
+export interface SharedRemovalBufferSource { readonly beat: string; readonly metadata: SharedBufferRecoveryMetadata }
+
+export interface SharedRecoveryRemoval {
+  readonly ids: readonly string[];
+  readonly by: string;
+  readonly edited: readonly { readonly client: number; readonly clock: number }[];
+}
+
+export type SharedRecoveryEntry =
+  | (SharedTagProjectionRejection & { readonly rowId: string; readonly field: "audioText" | "visualText"; readonly start: string | null })
+  | (SharedProjectionGalleryOverflow & { readonly kind: "gallery-overflow"; readonly rowId: string })
+  | { readonly kind: "removed-beat"; readonly row: Readonly<Record<string, unknown>>; readonly members: readonly string[]; readonly removal?: SharedRecoveryRemoval;
+    readonly buffer?: readonly SharedRemovalBufferSource[]; readonly splitBy?: string; readonly comments?: readonly string[] }
+  | { readonly kind: "comment-without-words"; readonly comment: string; readonly rowId: string | null; readonly field: string | null }
+  | { readonly kind: "reply-without-comment"; readonly reply: string; readonly commentId: string }
+  | { readonly kind: "unprojectable-fragment"; readonly reason: SharedProjectionFragmentReason; readonly owner: string | null; readonly segment: string;
+    readonly field: "audioText" | "heading"; readonly from: number; readonly to: number; readonly html: string; readonly start: string | null }
+  | { readonly kind: "scene-with-no-beats"; readonly heading: Readonly<Record<string, unknown>>; readonly beforeRowId: string | null }
+  | { readonly kind: "removed-heading"; readonly heading: Readonly<Record<string, unknown>>; readonly removal?: SharedRecoveryRemoval }
+  | { readonly kind: "deleted-person"; readonly person: string; readonly name: string; readonly by: string;
+    readonly owners: readonly { readonly collection: "tags" | "shots"; readonly record: string }[]; readonly mentions: readonly string[] }
+  | SharedDeletedRecordEntry;
+
+export interface SharedDeletedRecordEntry {
+  readonly kind: "deleted-record";
+  readonly collection: "comments" | "replies" | "people" | "tags" | "shots" | "gallery";
+  readonly record: string;
+  readonly field: "props" | "links" | null;
+  readonly entry: string | null;
+  readonly fields: Readonly<Record<string, unknown>>;
+  readonly by: string;
+  readonly changed: readonly string[];
+  readonly state: string;
+}
 
 export type ReplicaOrigin = "local" | "local-command" | "local-undo" | "hydration" | "remote" | "cleanup";
 
 export interface ReplicaFailure { readonly error: unknown }
-
-export type ReplicaExecution = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 export interface ReplicaPort {
   readonly revision: () => number;
@@ -26,7 +78,6 @@ export interface ReplicaPort {
   readonly project: () => unknown;
   readonly changes: () => SharedProjectionChanges;
   readonly recovery: () => readonly SharedRecoveryEntry[];
-  readonly execute: (operations: readonly SharedOperation[], options: { readonly base: number; readonly description: SharedCommandDescription | null }) => ReplicaExecution;
   readonly observe: (listener: (origin: ReplicaOrigin | null, failure?: ReplicaFailure) => void) => () => void;
 }
 
@@ -35,14 +86,13 @@ export interface SharedSessionPorts {
   readonly entry: DocumentEntry;
   readonly undo: Pick<UndoPort, "record">;
   readonly effects: EffectPort;
-  readonly capability: CapabilityPort;
   readonly report: ReportPort;
   readonly timers: TimerPort;
   readonly timing?: RefreshTiming | undefined;
   readonly after?: SessionCounters | undefined;
   readonly refused?: ((reason: string) => void) | undefined;
   readonly prepareCommand?: (() => void) | undefined;
-  readonly unsupportedCommands?: string;
+  readonly unsupportedCommands: string;
   readonly readOnlyReason?: string | undefined;
 }
 
@@ -77,8 +127,6 @@ export const WHOLE_PROJECTION: SharedProjectionChanges = Object.freeze({
   fields: Object.freeze([])
 });
 
-export const NOT_SHARED = "not shared";
-
 export const REENTERED = "reentered";
 
 interface ProjectionStep {
@@ -86,17 +134,6 @@ interface ProjectionStep {
   readonly changes: ChangeSet;
   readonly rows: SharedProjectionChanges;
   readonly recovery: readonly SharedRecoveryEntry[];
-}
-
-interface Landed {
-  readonly change: SessionChange;
-  readonly errors: readonly unknown[];
-}
-
-interface Running {
-  readonly plan: Plan;
-  landed: Landed | null;
-  lost: { readonly error: unknown } | null;
 }
 
 export const ORIGIN_KINDS: Readonly<Record<ReplicaOrigin, TransactionKind>> = Object.freeze({
@@ -138,7 +175,6 @@ function createProjection(ports: SharedSessionPorts, initialKind: AbsorbedKind =
   let generation = ports.after ? ports.after.generation : 0;
   let disposed = false;
   let delivering = false;
-  let running: Running | null = null;
   let entered = false;
 
   function refuse(reason: string): CommandOutcome {
@@ -154,13 +190,11 @@ function createProjection(ports: SharedSessionPorts, initialKind: AbsorbedKind =
     return { document: next, changes: previous ? changesBetween(previous, next) : WHOLE_DOCUMENT, rows: rows, recovery: ports.replica.recovery() };
   }
 
-  function deliver(kind: TransactionKind, changes: ChangeSet, rows: SharedProjectionChanges, mine: Running | null, failure: ReplicaFailure | undefined): Landed {
+  function deliver(kind: TransactionKind, changes: ChangeSet, rows: SharedProjectionChanges, failure: ReplicaFailure | undefined): void {
     const errors: unknown[] = failure ? [failure.error] : [];
     const told = listeners.slice(), toldRows = rowListeners.slice();
     const change: SessionChange = Object.freeze({ kind: kind, epoch: epoch, generation: generation, changes: changes });
-    // why: assumed rule 29 on #1414: undoing a recovery entry would throw the kept typing away.
-    const recorded = mine?.plan.shared?.undo !== false;
-    if (kind === "edit") attempt(errors, function () { if (recorded) ports.undo.record(changes, mine?.plan.selection); });
+    if (kind === "edit") attempt(errors, function () { ports.undo.record(changes); });
     if (kind === "edit" || kind === "replay") scheduler.pass(change).forEach(function (error) { errors.push(error); });
     told.forEach(function (listener) {
       attempt(errors, function () { listener(change); });
@@ -169,7 +203,6 @@ function createProjection(ports: SharedSessionPorts, initialKind: AbsorbedKind =
       attempt(errors, function () { listener(rows, change); });
     });
     errors.forEach(function (error) { ports.report(error); });
-    return { change: change, errors: errors };
   }
 
   function receive(origin: ReplicaOrigin | null, failure?: ReplicaFailure): void {
@@ -181,12 +214,10 @@ function createProjection(ports: SharedSessionPorts, initialKind: AbsorbedKind =
       if (failure) ports.report(failure.error);
       return;
     }
-    const mine = origin === "local-command" && running && !running.landed && !running.lost ? running : null;
     let step: ProjectionStep;
     try {
       step = projectionStep(document);
     } catch (error) {
-      if (mine) mine.lost = { error: error };
       missed = true;
       if (failure) ports.report(failure.error);
       ports.report(error);
@@ -202,43 +233,15 @@ function createProjection(ports: SharedSessionPorts, initialKind: AbsorbedKind =
     if (ports.replica.isStamp?.()) return;
     if (kind === "adopt" || kind === "recovery") epoch++;
     if (kind === "edit" || kind === "replay") generation++;
-    const declared = mine && kind === "edit" ? mine.plan.changes : null;
     const changes = kind === "adopt" ? WHOLE_DOCUMENT
-      : declared ? changeSet({ ...step.changes, derive: declared.derive, saveNow: declared.saveNow })
       : kind === "edit" && ports.replica.saveNow?.() ? changeSet({ ...step.changes, saveNow: true }) : step.changes;
     const outer = delivering;
     delivering = true;
     try {
-      const landed = deliver(kind, changes, kind === "adopt" ? WHOLE_PROJECTION : step.rows, mine, failure);
-      if (mine) mine.landed = landed;
+      deliver(kind, changes, kind === "adopt" ? WHOLE_PROJECTION : step.rows, failure);
     } finally {
       delivering = outer;
     }
-  }
-
-  function execute(name: string, plan: Plan, shared: SharedPlan, base: number): CommandOutcome {
-    const mine: Running = { plan: plan, landed: null, lost: null };
-    running = mine;
-    try {
-      const described = shared.undo === false ? null : shared.description ?? { label: name, selection: null, typing: null };
-      // why: standalone keeps the plan's selection with its undo entry; the shared record keeps it for the replay
-      const cells = plan.changes.cells.flatMap(cell => cell.rowId !== null && cell.field !== null ? [{ rowId: cell.rowId, field: cell.field }] : []);
-      const description = described ? { ...described, ...plan.selection ? { recorded: plan.selection } : {}, ...cells.length ? { cells } : {} } : described;
-      const result = ports.replica.execute(shared.operations, { base: base, description: description });
-      if (!result.ok) return { kind: "rejected", reason: result.reason };
-    } catch (error) {
-      if (!mine.landed) return { kind: "failed", error: error };
-      ports.report(error);
-      const done = mine.landed.change;
-      return { kind: "committed", generation: done.generation, changes: done.changes, errors: mine.landed.errors.concat([error]) };
-    } finally {
-      running = null;
-    }
-    if (mine.lost) return { kind: "failed", error: mine.lost.error };
-    if (!mine.landed) return { kind: "noop" };
-    const done = mine.landed.change;
-    if (mine.landed.errors.length) return { kind: "committed", generation: done.generation, changes: done.changes, errors: mine.landed.errors.slice() };
-    return { kind: "applied", generation: done.generation, changes: done.changes };
   }
 
   function admit(): SharedAdmissionRefusal | null {
@@ -261,39 +264,15 @@ function createProjection(ports: SharedSessionPorts, initialKind: AbsorbedKind =
     return disposed ? { kind: "rejected", reason: DISPOSED } : null;
   }
 
-  function run(command: Command): CommandOutcome {
+  function run(): CommandOutcome {
     const refused = admit();
     if (refused) return refused;
     entered = true;
     try {
-      const outcome = decide(command);
-      return outcome.kind === "rejected" ? refuse(outcome.reason) : outcome;
+      return refuse(ports.unsupportedCommands);
     } finally {
       entered = false;
     }
-  }
-
-  function decide(command: Command): CommandOutcome {
-    if (ports.unsupportedCommands) return { kind: "rejected", reason: ports.unsupportedCommands };
-    const doc = document;
-    if (!doc) return { kind: "rejected", reason: NO_DOCUMENT };
-    if (command.needs === "edit") {
-      const can = ports.capability.edit();
-      if (!can.allowed) return { kind: "rejected", reason: can.reason };
-    }
-    const planned = revision;
-    let plan: Plan | CommandRefusal | null;
-    try {
-      plan = command.plan(doc, ports.capability);
-    } catch (error) {
-      return { kind: "failed", error: error };
-    }
-    if (!plan) return { kind: "noop" };
-    if ("refused" in plan) return { kind: "rejected", reason: plan.refused };
-    if (!plan.shared) return { kind: "rejected", reason: NOT_SHARED };
-    if (!plan.shared.operations.length) return { kind: "noop" };
-    const shared = plan.shared;
-    return execute(command.name, plan, shared, shared.base ?? planned);
   }
 
   const stop = ports.replica.observe(receive);
@@ -307,7 +286,7 @@ function createProjection(ports: SharedSessionPorts, initialKind: AbsorbedKind =
     noteEdit(changes = WHOLE_DOCUMENT) {
       if (disposed) return;
       generation++;
-      deliver("edit", changes, WHOLE_PROJECTION, null, undefined);
+      deliver("edit", changes, WHOLE_PROJECTION, undefined);
     }
   };
   const session: SharedDocumentSession = {

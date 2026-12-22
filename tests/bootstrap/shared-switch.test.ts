@@ -5,7 +5,6 @@ import { startDocumentGuard } from "../../src/application/identity/document-guar
 import { createSessionCapabilities } from "../../src/application/session/capabilities.ts";
 import { changeSet } from "../../src/application/session/change-set.ts";
 import type { Command } from "../../src/application/session/document-session.ts";
-import { readOperation } from "../../src/core/collab/read-operation.ts";
 import { migrateRows } from "../../src/core/migrate.ts";
 import {
   currentCapabilities, currentDocument, holdMergeBase, liveSession, mergeBase, sharedRecoverySession, onDocumentReplaced, onRefresh, runCommand, sessionEntryRefusal, sharedSession, standaloneSession, startSessionBridge
@@ -17,17 +16,16 @@ import {
 } from "../../src/bootstrap/wiring/shared-session.ts";
 import { fakeMigration } from "../core/migrate-ports.ts";
 import { fakeClock } from "../application/session-fakes.ts";
-import { fakeReplica } from "../application/session/shared-session-support.ts";
-import { createSharedUndo } from "../../src/application/editing/undo/shared-undo.ts";
-import { sharedUndoActions } from "../../src/application/editing/undo/shared-undo-actions.ts";
-import type { SharedUndo } from "../../src/application/editing/undo/shared-undo.ts";
+import { fakeReplica, sharedCommand, UNSUPPORTED } from "../application/session/shared-session-support.ts";
+import type { SharedUndoOutcome } from "../../src/application/editing/undo/shared-undo.ts";
 import type { SharedDocumentSession } from "../../src/application/session/shared-session.ts";
 import type { SharedEditorBackend, SharedSwitchPorts } from "../../src/bootstrap/wiring/shared-session.ts";
 import type { ValidatedDocument } from "../../src/core/document/validated.ts";
 
 interface SwitchParts {
   readonly session: SharedDocumentSession;
-  readonly undo: SharedUndo;
+  readonly writeLength: (value: number) => void;
+  readonly undoSizes: () => { readonly undo: number; readonly redo: number };
   readonly closed: () => boolean;
   readonly observers: () => number;
   readonly author: { readonly next: () => string | null };
@@ -61,39 +59,37 @@ function enterTestSession(ports: SwitchPorts) {
       snapshot = { ...snapshot, rows: snapshot.rows.map(row => row.id === "R1" ? { ...row, lengthSeconds: length } : row) };
       fake.write("local-command", snapshot);
     };
-    const undo = createSharedUndo({
-      now: ports.now,
-      supports: kind => kind === "scalar",
-      reverse: record => {
-        const part = record.parts[0];
-        assert.ok(part?.kind === "scalar" && !part.prior.clear && typeof part.prior.value === "number");
-        setLength(part.prior.value);
-        return { ok: true, effective: true, selection: null, inverse: { ...record, parts: [{ ...part, prior: part.written, written: part.prior }] } };
-      }
-    });
-    fake.script(operations => {
-      const operation = operations[0];
-      assert.ok(operations.length === 1 && operation?.kind === "scalar" && !operation.clear && typeof operation.value === "number");
-      const written = operation.value, prior = length;
-      undo.perform(() => {
-        setLength(written);
-        return { label: "length", parts: [{ kind: "scalar", target: operation.target, field: operation.field, prior: { value: prior }, written: { value: written } }], selection: null, typing: null };
-      });
-      return { ok: true };
-    });
+    const undone: number[] = [], redone: number[] = [];
+    const writeLength = (value: number) => {
+      assert.ok(parts);
+      assert.equal(parts.session.admit(), null);
+      undone.push(length);
+      redone.length = 0;
+      setLength(value);
+    };
+    const step = (admission: Pick<SharedDocumentSession, "admit">, from: number[], to: number[]): SharedUndoOutcome => {
+      const refused = admission.admit();
+      if (refused?.kind === "failed") throw refused.error;
+      if (refused) return { ok: false, reason: refused.reason };
+      const value = from.pop();
+      if (value === undefined) return { ok: false, empty: true };
+      to.push(length);
+      setLength(value);
+      return { ok: true, effective: true, label: "length", selection: null };
+    };
     const backend: SharedEditorBackend = {
+      unsupportedCommands: UNSUPPORTED,
       replica: {
         ...fake.port,
-        execute: (operations, options) => closed ? { ok: false, reason: "closed" } : fake.port.execute(operations, options),
         observe: listener => {
           const stop = fake.port.observe(listener);
           subscriptions.add(stop);
           return () => { subscriptions.delete(stop); stop(); };
         }
       },
-      undo: admission => ({ actions: sharedUndoActions(admission, undo), breakGroup: undo.breakGroup }),
+      undo: admission => ({ actions: { undo: () => step(admission, undone, redone), redo: () => step(admission, redone, undone) }, breakGroup: () => {} }),
       bind: session => {
-        parts ??= { session, undo, closed: () => closed, observers: fake.observers, author: { next: () => live ? "test-writer_" + ++serial : null } };
+        parts ??= { session, writeLength, undoSizes: () => ({ undo: undone.length, redo: redone.length }), closed: () => closed, observers: fake.observers, author: { next: () => live ? "test-writer_" + ++serial : null } };
         mountedParts.set(session, parts);
         ports.bindings.enter(parts);
       },
@@ -219,13 +215,6 @@ function start(): Switch {
   };
 }
 
-function lengthCommand(value = 7): Command {
-  const operation = readOperation({ kind: "scalar", id: "len" + String(value), by: "Ada", target: { scope: "beat", record: "R1" }, field: "lengthSeconds", value });
-  assert.ok(operation);
-  return { name: "length", needs: "edit", plan: () => ({ changes: changeSet({ cells: [{ rowId: "R1", field: "lengthSeconds" }] }),
-    apply: () => { throw new Error("standalone"); }, shared: { operations: [operation] } }) };
-}
-
 const titleCommand = (title: string): Command => ({ name: "title", needs: "edit", plan: () => ({ changes: changeSet({ docFields: ["title"] }), apply: live => { live.title = title; } }) });
 const textCommand = (text: string): Command => ({ name: "text", needs: "edit", plan: () => ({ changes: changeSet({ cells: [{ rowId: "R1", field: "audioText" }] }),
   apply: live => { const row = live.rows[0]; if (row) row.audioText = text; } }) });
@@ -241,9 +230,8 @@ test("command refusals reach the supplied callback once while entry refusal is c
   try {
     assert.deepEqual(await enterTestSession(ports), { ok: true });
     assert.equal(entries, 2);
-    assert.deepEqual(s.entered().session.run({ name: "refused-command", needs: "edit", plan: () => ({ refused: "command-refused" }) }),
-      { kind: "rejected", reason: "command-refused", notified: true });
-    assert.deepEqual(refusals, ["command-refused"]);
+    assert.deepEqual(s.entered().session.run(sharedCommand("refused-command")), { kind: "rejected", reason: UNSUPPORTED, notified: true });
+    assert.deepEqual(refusals, [UNSUPPORTED]);
     assert.equal(entries, 2);
     assert.equal(currentDocument()?.title, "Pilot");
     assert.deepEqual(leaveSharedSession(ports), { ok: true });
@@ -259,7 +247,7 @@ function standaloneUsable(title = "Again"): void {
 }
 
 function sharedGone(parts: SwitchParts): void {
-  assert.deepEqual([parts.closed(), parts.observers(), parts.author.next(), parts.session.run(lengthCommand()).kind], [true, 0, null, "rejected"]);
+  assert.deepEqual([parts.closed(), parts.observers(), parts.author.next(), parts.session.run(sharedCommand("length")).kind], [true, 0, null, "rejected"]);
 }
 
 test("C8 a nested switch refuses through the same entry hold and cannot replace its scope", async () => {
@@ -412,7 +400,7 @@ test("class A, a replacement listener throwing while the shared owner is adopted
     s.arm("replaced-while-shared");
     assert.deepEqual(await enterTestSession(s.ports), { ok: true });
     assert.deepEqual([state(), s.reported], [[true, true, true, "Pilot"], ["Error: fault at replaced-while-shared"]]);
-    assert.equal(runCommand(lengthCommand()).kind, "applied");
+    s.entered().writeLength(7);
     assert.deepEqual(leaveSharedSession(s.ports), { ok: true });
     assert.deepEqual([state(), length()], [[false, false, false, "Pilot"], 7]);
     await roundTrip(s, "Pilot");
@@ -507,7 +495,7 @@ for (const fault of LEAVE_FAULTS_A_KEPT) {
       assert.deepEqual([state(), s.reported[0], parts.session.admit(), parts.closed()], [[true, true, true, "Pilot"], "Error: fault at " + fault, null, false]);
       assert.ok(parts.author.next());
       if (fault !== "bindings.settle") assert.equal(s.log.at(-1), "bindings.enter:false");
-      assert.equal(runCommand(lengthCommand()).kind, "applied");
+      parts.writeLength(7);
       assert.deepEqual(leaveSharedSession(s.ports), { ok: true });
       assert.deepEqual([state(), length()], [[false, false, false, "Pilot"], 7]);
       sharedGone(parts);
@@ -524,7 +512,7 @@ for (const fault of LEAVE_FAULTS_A_LANDED) {
     try {
       assert.deepEqual(await enterTestSession(s.ports), { ok: true });
       const parts = s.entered();
-      assert.equal(runCommand(lengthCommand()).kind, "applied");
+      parts.writeLength(7);
       s.arm(fault);
       if (fault === "report") s.arm("destroy");
       assert.deepEqual(leaveSharedSession(s.ports), { ok: true });
@@ -553,10 +541,10 @@ for (const where of ["docId", "migrate"] as const) {
     const s = start();
     try {
       assert.deepEqual(await enterTestSession(s.ports), { ok: true });
-      assert.equal(runCommand(lengthCommand()).kind, "applied");
+      s.entered().writeLength(7);
       const outcomes: unknown[] = [];
       const inside = (): void => {
-        outcomes.push(runCommand(lengthCommand(9)));
+        outcomes.push(runCommand(sharedCommand("length")));
         const route = sharedUndoRoute();
         if (route) outcomes.push(stepSharedUndo(route, "undo", () => {}));
       };
@@ -572,12 +560,12 @@ test("leaving copies the projection after the bindings settle on restart: an edi
   const s = start();
   try {
     assert.deepEqual(await enterTestSession(s.ports), { ok: true });
-    s.onLeave(() => { assert.equal(runCommand(lengthCommand()).kind, "applied"); });
+    s.onLeave(() => { s.entered().writeLength(7); });
     assert.deepEqual(leaveSharedSession(s.ports), { ok: true });
     assert.equal(length(), 7);
     s.onLeave(() => {});
     assert.deepEqual(await enterTestSession(s.ports), { ok: true });
-    assert.equal(runCommand(lengthCommand(9)).kind, "applied");
+    s.entered().writeLength(9);
     s.onLeave(() => { const route = sharedUndoRoute(); assert.ok(route); assert.equal(stepSharedUndo(route, "undo", () => {}).ok, true); });
     assert.deepEqual(leaveSharedSession(s.ports), { ok: true });
     assert.equal(length(), 7);
@@ -589,7 +577,7 @@ for (const where of ["docId", "migrate"] as const) {
     const s = start();
     try {
       const outcomes: unknown[] = [];
-      const inside = (): void => { if (!sharedSession()) outcomes.push(runCommand(lengthCommand(9))); };
+      const inside = (): void => { if (!sharedSession()) outcomes.push(runCommand(sharedCommand("length"))); };
       if (where === "docId") s.onDocId(inside); else s.onMigrate(inside);
       assert.deepEqual(await enterTestSession(s.ports), { ok: true });
       assert.deepEqual([outcomes[0], length()], [{ kind: "rejected", reason: SHARED_SWITCHING }, 3]);
@@ -597,17 +585,17 @@ for (const where of ["docId", "migrate"] as const) {
   });
 }
 
-test("Ctrl+Z while shared reaches the shared undo owner: a shared command is recorded and undone, with no warning", async () => {
+test("Ctrl+Z while shared reaches the shared undo owner: a shared edit is recorded and undone, with no warning", async () => {
   const s = start();
   try {
     assert.deepEqual(await enterTestSession(s.ports), { ok: true });
-    assert.equal(runCommand(lengthCommand()).kind, "applied");
-    assert.deepEqual([length(), s.entered().undo.sizes().undo], [7, 1]);
+    s.entered().writeLength(7);
+    assert.deepEqual([length(), s.entered().undoSizes().undo], [7, 1]);
     const route = sharedUndoRoute();
     assert.ok(route);
     const warned: string[] = [];
     assert.equal(stepSharedUndo(route, "undo", message => { warned.push(message); }).ok, true);
-    assert.deepEqual([length(), s.entered().undo.sizes(), warned], [3, { undo: 0, redo: 1, dropped: 0 }, []]);
+    assert.deepEqual([length(), s.entered().undoSizes(), warned], [3, { undo: 0, redo: 1 }, []]);
   } finally { s.stop(); }
 });
 
@@ -642,7 +630,7 @@ for (const [name, leave] of Object.entries(WAYS_OUT)) {
     try {
       assert.deepEqual(await enterTestSession(s.ports), { ok: true });
       const parts = s.entered();
-      assert.equal(runCommand(lengthCommand()).kind, "applied");
+      parts.writeLength(7);
       s.log.length = 0;
       let landedAtLeft: unknown = null;
       Object.assign(s.ports, { left: (landed: boolean) => { s.log.push("left:" + String(landed)); landedAtLeft = [sharedSession(), switchParts(), length()]; } });

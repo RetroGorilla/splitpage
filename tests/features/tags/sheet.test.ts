@@ -378,6 +378,18 @@ test("notes typing writes live, updates the note cell, and survives an inspector
   set.dispose();
 });
 
+test("leaving a notes box nobody typed in writes nothing, also when the item already has newer notes", () => {
+  const h = sheetFixture();
+  const { set, byId } = views(h);
+  byId("items").inspectItem?.(h.inspectorHost, "prop hat");
+  const notes = h.inspectorHost.querySelector<HTMLTextAreaElement>('[data-field="notes"]');
+  notes?.focus();
+  h.document.edit({ ...h.doc, productionTags: h.doc.productionTags.map(tag => tag?.id === "t_hat" ? { ...tag, notes: "Newer" } : tag) } as typeof h.doc);
+  notes?.blur();
+  assert.deepEqual(h.calls.filter(call => call[0] === "notes"), []);
+  set.dispose();
+});
+
 test("held drafts fill the inspector boxes", () => {
   const h = sheetFixture();
   h.drafts.set("notes|prop hat", "Unsaved words");
@@ -569,8 +581,11 @@ test("an unmerged edit offers Use this, and the banner goes once the value match
   assert.equal(h.inspectorHost.querySelector('[data-act="mine"]'), null);
   const use = h.inspectorHost.querySelector('[data-act="theirs"]');
   assert.equal(use?.textContent, "Use this");
+  const notes = () => h.inspectorHost.querySelector<HTMLTextAreaElement>('textarea[data-field="notes"]') as HTMLTextAreaElement;
+  notes().value = "Not stored";
   if (entry) entry["notes"] = "Wool";
   click(use);
+  assert.equal(notes().value, "Wool");
   assert.deepEqual(h.calls.at(-1), ["notes", "prop hat", "Wool", true]);
   assert.equal(banners().length, 0);
   set.dispose();

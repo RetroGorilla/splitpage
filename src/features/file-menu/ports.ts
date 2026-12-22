@@ -1,5 +1,6 @@
 import type { CollaborationReads } from "../../application/collaboration/state.ts";
 import type { FileCopyReads } from "../../application/collaboration/file-copy.ts";
+import type { OpenBoxes } from "../../application/editing/open-boxes.ts";
 import type { MenuItemPort, NoticePort } from "../../application/effects/ports.ts";
 import type { ExportCardDecl, ExportChoice, ExportRegistry, FileNameOptions } from "../../application/export/registry.ts";
 import type { RecentFileData, RecentFiles } from "../../application/files/recent-files.ts";
@@ -132,6 +133,7 @@ export interface FileMenuDropdownPorts {
   readonly transitions: Pick<Transitions<DocumentDestination>, "startNew">;
   readonly notices: Pick<NoticePort, "show">;
   readonly saves: Pick<SaveState, "busy" | "unsaved">;
+  readonly openBoxes: Pick<OpenBoxes, "open">;
   readonly saving: SaveConfirmation;
   readonly preferences: Pick<Preferences, "defaultWpm" | "clock">;
   readonly panels: Pick<SidePanels, "close">;
@@ -154,6 +156,7 @@ export interface FileMenuActionPorts {
   readonly desktop: () => boolean;
   readonly saves: Pick<SaveState, "busy">;
   readonly save: (options?: { saveAs?: boolean }) => Promise<void>;
+  readonly openBoxes: Pick<OpenBoxes, "open" | "commit">;
   readonly sharedCopy?: (() => (() => Promise<void>) | undefined) | undefined;
   readonly openFile: () => Promise<unknown>;
   readonly openImport: () => void;

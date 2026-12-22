@@ -519,3 +519,46 @@ for (const mode of ["solo", "shared"]) for (const surface of EDITED) {
     await undoTo(surface, "One  two", 4, "y");
   });
 }
+
+for (const mode of ["solo", "shared"]) for (const surface of ["Split Visual", "Writer Visual box"]) {
+  test(`${mode}, ${surface}: Tag every mention with a pending B-roll line`, async t => {
+    await open(t, mode, "Split Visual", "<br>A cup, a cup and a cup", [{ id: "t_mug", cat: "prop", name: "Blue mug" }]);
+    place("Split Visual", 0);
+    await type("B-roll: drone");
+    cellOf("Split Audio").focus();
+    await settled();
+    assert.equal(currentDocument().brollShots.length, 1);
+    press("z", { ctrlKey: true });
+    await settled();
+    assert.equal(currentDocument().brollShots.length, 0);
+    assert.equal(stored(surface), "B-roll: drone<br>A cup, a cup and a cup");
+    if (surface === "Writer Visual box") {
+      writerControls().openWriter();
+      window.__writerFlowTest.openVisual("r1");
+    }
+    openField(23, 26, surface);
+    fillName("Blue mug");
+    document.querySelector(".tag-field-all input").checked = true;
+    rowOf("prop").click();
+    await settled();
+    const shot = currentDocument().brollShots[0];
+    assert.equal(shot.name, "drone");
+    const mug = "{prop:Blue mug|Blue mug}";
+    const line = () => stored(surface).split("<br>")[1];
+    const tagged = `A ${mug}, a ${mug} and a ${mug}`;
+    assert.equal(line(), tagged);
+    caretAt(surface, 30, "after tagging");
+    press("z", { ctrlKey: true });
+    await settled();
+    assert.equal(line(), "A cup, a cup and a cup");
+    assert.equal(currentDocument().brollShots[0].id, shot.id);
+    caretAt(surface, 20, "after Undo");
+    press("y", { ctrlKey: true });
+    await settled();
+    assert.equal(line(), tagged);
+    assert.equal(currentDocument().brollShots[0].id, shot.id);
+    caretAt(surface, 30, "after Redo");
+    await type("x");
+    assert.equal(line(), `A ${mug}, a ${mug}x and a ${mug}`);
+  });
+}

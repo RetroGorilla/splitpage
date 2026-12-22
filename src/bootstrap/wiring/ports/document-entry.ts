@@ -5,12 +5,16 @@ import { desktopPort } from "../../../adapters/desktop/desktop-port.ts";
 import { notices } from "./effects.ts";
 import { entryCapabilities } from "./capabilities.ts";
 import { finishRuledTagEdit } from "../plain-tags.ts";
+import { openBoxes } from "../save-owners.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
 export const documentEntry: DocumentEntryAdmission = { before: () => {
   const permission = entryCapabilities.documentEntry();
-  if (permission.allowed) finishRuledTagEdit();
+  if (permission.allowed) {
+    finishRuledTagEdit();
+    openBoxes.commit();
+  }
   if (permission.allowed && !sharedSession()) return null;
   const result = permission.allowed ? leaveRunningSharedSession(false) : { ok: false, reason: permission.reason } as const;
   if (result.ok) {
@@ -24,6 +28,8 @@ export const documentEntry: DocumentEntryAdmission = { before: () => {
     }
     return null;
   }
-  notices.show("This is not available in a shared session yet.", "warn");
+  notices.show(result.reason === "shared-copy-unsaved"
+    ? "Your last words are still being saved on this device. Try again in a moment."
+    : "This is not available in a shared session yet.", "warn");
   return { refused: result.reason };
 } };

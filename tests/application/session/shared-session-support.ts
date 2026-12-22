@@ -1,23 +1,18 @@
 import { createSharedSession } from "../../../src/application/session/shared-session.ts";
-import { createSessionCapabilities } from "../../../src/application/session/capabilities.ts";
-import type { ReplicaExecution, ReplicaFailure, ReplicaOrigin, ReplicaPort, SharedDocumentSession } from "../../../src/application/session/shared-session.ts";
-import { changeSet } from "../../../src/application/session/change-set.ts";
+import type { ReplicaFailure, ReplicaOrigin, ReplicaPort, SharedDocumentSession } from "../../../src/application/session/shared-session.ts";
 import type { SessionChange } from "../../../src/application/session/change-set.ts";
 import type { Command, SessionCounters } from "../../../src/application/session/document-session.ts";
-import type { Capability } from "../../../src/application/session/ports.ts";
-import type { SharedOperation } from "../../../src/core/collab/operations.ts";
-import type { SharedCommandDescription } from "../../../src/core/collab/undo-record.ts";
 import { enterSharedDocument } from "../../../src/core/migrate.ts";
-import type { FlowSelectionPair } from "../../../src/core/flow/flow.ts";
-import { compareSharedProjections } from "../../../src/core/collab/projection/changes.ts";
+import { expectedProjectionChanges } from "../../collab/projection-changes-oracle.ts";
 import { fakeClock } from "../session-fakes.ts";
 import type { FakeClock } from "../session-fakes.ts";
+
+export const UNSUPPORTED = "unsupported here";
 
 export interface SharedHarnessHooks {
   refused?: (reason: string) => void;
   record?: () => void;
   effect?: (name: "dirty" | "draft" | "save") => void;
-  asked?: () => void;
   after?: SessionCounters;
 }
 
@@ -25,54 +20,48 @@ export interface SharedHarness {
   session: SharedDocumentSession;
   log: string[];
   published: SessionChange[];
-  undo: { changes: SessionChange["changes"]; selection: FlowSelectionPair | undefined }[];
-  executed: { operations: readonly SharedOperation[]; base: number }[];
-  described: (SharedCommandDescription | null)[];
+  undo: SessionChange["changes"][];
   refreshes: string[][];
   reported: unknown[];
   clock: FakeClock;
-  deny: (reason: string | null) => void;
 }
 
 export function sharedHarness(replica: ReplicaPort, hooks: SharedHarnessHooks = {}): SharedHarness {
   const log: string[] = [], published: SessionChange[] = [], refreshes: string[][] = [], reported: unknown[] = [];
-  const undo: SharedHarness["undo"] = [], executed: SharedHarness["executed"] = [], described: SharedHarness["described"] = [];
+  const undo: SharedHarness["undo"] = [];
   const clock = fakeClock();
-  let denied: string | null = null;
-  const can = (): Capability => { hooks.asked?.(); return denied === null ? { allowed: true } : { allowed: false, reason: denied }; };
   const session = createSharedSession({
     refused: hooks.refused,
+    unsupportedCommands: UNSUPPORTED,
     replica: {
       revision: replica.revision,
       ...(replica.isPeerProjection ? { isPeerProjection: replica.isPeerProjection } : {}),
+      ...(replica.saveNow ? { saveNow: replica.saveNow } : {}),
       project: () => { log.push("project"); return replica.project(); },
       changes: replica.changes,
       recovery: replica.recovery,
-      execute: (operations, options) => { log.push("execute"); executed.push({ operations, base: options.base }); described.push(options.description); return replica.execute(operations, options); },
       observe: replica.observe
     },
     entry: enterSharedDocument,
-    undo: { record: (changes, selection) => { log.push("undo.record"); undo.push({ changes, selection }); hooks.record?.(); } },
+    undo: { record: changes => { log.push("undo.record"); undo.push(changes); hooks.record?.(); } },
     effects: {
       dirty: change => { log.push("dirty:" + change.generation); hooks.effect?.("dirty"); },
       draft: change => { log.push("draft:" + change.generation); hooks.effect?.("draft"); },
       save: change => { log.push("save:" + change.generation); hooks.effect?.("save"); },
       refresh: jobs => { log.push("refresh"); refreshes.push(Array.from(jobs).sort()); }
     },
-    capability: createSessionCapabilities("shared", { edit: can, comment: can }),
     report: error => { log.push("report"); reported.push(error); },
     timers: clock,
     after: hooks.after
   });
   session.subscribe(change => { published.push(change); log.push("publish:" + change.kind); });
-  return { session, log, published, undo, executed, described, refreshes, reported, clock, deny: reason => { denied = reason; } };
+  return { session, log, published, undo, refreshes, reported, clock };
 }
 
 export interface FakeReplica {
   port: ReplicaPort;
   write: (origin: ReplicaOrigin | null, document: Record<string, unknown>, failure?: ReplicaFailure) => void;
   echo: (origin: ReplicaOrigin | null) => void;
-  script: (next: (operations: readonly SharedOperation[]) => ReplicaExecution) => void;
   fail: (error: Error | null) => void;
   observers: () => number;
 }
@@ -81,42 +70,22 @@ export function fakeReplica(initial: Record<string, unknown> | null = null): Fak
   const listeners = new Set<Parameters<ReplicaPort["observe"]>[0]>();
   let revision = initial ? 1 : 0, held: Record<string, unknown> = initial ?? {}, failing: Error | null = null;
   let before: Record<string, unknown> | null = null;
-  let script: (operations: readonly SharedOperation[]) => ReplicaExecution = () => ({ ok: true });
   const tell = (origin: ReplicaOrigin | null, failure?: ReplicaFailure): void => { for (const listener of [...listeners]) listener(origin, failure); };
   return {
     port: {
       revision: () => revision,
       project: () => { if (failing) throw failing; return JSON.parse(JSON.stringify(held)) as unknown; },
-      changes: () => compareSharedProjections(before, held),
+      changes: () => expectedProjectionChanges(before, held),
       recovery: () => [],
-      execute: (operations, options) => options.base === revision ? script(operations) : { ok: false, reason: "stale-base" },
       observe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; }
     },
     write: (origin, document, failure) => { before = revision ? held : null; held = document; revision++; tell(origin, failure); },
     echo: tell,
-    script: next => { script = next; },
     fail: error => { failing = error; },
     observers: () => listeners.size
   };
 }
 
-export interface SharedCommandOptions {
-  base?: number;
-  derive?: readonly string[];
-  saveNow?: boolean;
-  selection?: FlowSelectionPair;
-  needs?: "edit" | "nothing";
-}
-
-export function sharedCommand(name: string, operations: readonly SharedOperation[], options: SharedCommandOptions = {}): Command {
-  return {
-    name,
-    needs: options.needs ?? "edit",
-    plan: () => ({
-      ...(options.selection ? { selection: options.selection } : {}),
-      changes: changeSet({ whole: true, derive: options.derive ?? [], saveNow: options.saveNow ?? false }),
-      apply: () => { throw new Error("A shared session applied a standalone plan"); },
-      shared: options.base === undefined ? { operations } : { operations, base: options.base }
-    })
-  };
+export function sharedCommand(name: string): Command {
+  return { name, needs: "edit", plan: () => { throw new Error("A shared session planned a command"); } };
 }

@@ -10,8 +10,10 @@ Object.assign(globalThis, { SPLITPAGE_COLLAB_UI: true });
 const { bootApp, closeApp } = await import("../../../../src/test/_app-boot.mjs");
 const { requestRetainedLeave } = await import("../../../../src/bootstrap/wiring/collaboration.ts");
 const { currentDocument, sharedSession } = await import("../../../../src/bootstrap/wiring/session-owner.ts");
+const { appActions } = await import("../../../../src/bootstrap/wiring/ports/actions.ts");
 const { notices } = await import("../../../../src/bootstrap/wiring/ports/effects.ts");
 const { restoreDesktop, useDesktopForTest } = await import("../../../../src/adapters/desktop/desktop-port.ts");
+const { openBrollPanel } = await import("../../../../src/features/broll/panel.ts");
 
 before(async () => {
   localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
@@ -76,4 +78,39 @@ test("Save a copy first warns about a left-out picture once the copy is written,
   assert.equal(shown()[0], "Saved a separate copy");
   assert.match(shown()[1] ?? "", /^Pictures left out of .*Pending reference\.png$/);
   assert.equal(sharedSession(), false);
+});
+
+test("Save a copy, from the menu and before leaving, writes the words still in an open box into the copy", { timeout: 10_000 }, async t => {
+  const source = seedSession({ A: "Narration" });
+  const state = source.encodeState();
+  source.close();
+  const { enterRetained } = (window as unknown as { __sharedTest: {
+    enterRetained: (entry: RetainedSharedScript) => Promise<SharedSwitchOutcome>;
+  } }).__sharedTest;
+  assert.deepEqual(await enterRetained({
+    deployment: "local-fixture", script: "leave-copy-open-box", pictureOrigin: window.location.origin, connect: () => () => {},
+    invitation: { state, token: randomBytes(32).toString("base64url") }
+  }), { ok: true });
+  let copy = "";
+  useDesktopForTest({
+    setDocumentState: () => {},
+    saveFileDialog: ({ suggestedName }) => Promise.resolve({ id: "fixture", name: String(suggestedName) }),
+    writeFile: (_id, bytes) => { copy = new TextDecoder().decode(bytes); return Promise.resolve({ lastModified: 1, size: bytes.byteLength }); }
+  });
+  t.after(restoreDesktop);
+  openBrollPanel();
+  const type = (words: string): void => {
+    const box = document.getElementById("broll-add-input") as HTMLInputElement;
+    box.value = words;
+    box.dispatchEvent(new window.InputEvent("input", { bubbles: true }));
+  };
+  type("Harbour");
+  assert.equal(appActions.invoke("save-as", "menu").kind, "ran");
+  while (!copy) await delay(10, undefined, { signal: t.signal });
+  assert.match(copy, /Harbour/);
+  type("City at night");
+  assert.equal(requestRetainedLeave(), true);
+  document.querySelector<HTMLButtonElement>("[data-save-copy]")?.click();
+  while (document.querySelector("#leave-script-modal")) await delay(10, undefined, { signal: t.signal });
+  assert.match(copy, /City at night/);
 });

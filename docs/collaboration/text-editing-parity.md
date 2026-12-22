@@ -1,5 +1,7 @@
 # Shared text-editing parity
 
+"Standalone" in this file means the old editor engine: the mounted comparisons switch Format 4 off. Solo scripts now normally open on the same native editor as shared ones ([What runs today](../architecture/session.md#what-runs-today)), so try a difference in a solo script before relying on it.
+
 ## Acceptance
 
 Standalone Split and standalone Writer are the references for their respective shared views. For each gesture, give both modes the same document and selection. Compare the resulting text, markup, beat and scene structure, caret direction and undo/redo behavior. Apply the shared update to a second replica and compare both documents. Cover keyboard shortcuts and the browser events used by the context menu.

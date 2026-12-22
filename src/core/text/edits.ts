@@ -143,6 +143,17 @@ export function sliceCell(cell: CellInput, from: number, to?: number): Run[] {
   return implode(chars.slice(r.from, r.to));
 }
 
+export function wholeTags(cell: CellInput, from: number, to: number): TextSpan {
+  const chars = explode(cell);
+  const cuts = (pos: number): boolean => {
+    const tag = chars[pos]?.marks?.tag;
+    return tag !== undefined && chars[pos - 1]?.marks?.tag === tag;
+  };
+  while (cuts(from)) from--;
+  while (cuts(to)) to++;
+  return { from, to };
+}
+
 export function insertText(cell: CellInput, pos: number, text: string, marks?: Marks): Run[] {
   const chars = explode(cell);
   pos = clamp(cell, pos);

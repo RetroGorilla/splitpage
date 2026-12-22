@@ -1,7 +1,6 @@
 import { createUndo } from "../../application/editing/undo/undo.ts";
 import type { ReplayRunner, Undo, UndoDirection, UndoHooks, UndoPorts } from "../../application/editing/undo/undo.ts";
-import type { SharedUndo, SharedUndoOutcome } from "../../application/editing/undo/shared-undo.ts";
-import type { SharedUndoActions } from "../../application/editing/undo/shared-undo-actions.ts";
+import type { SharedUndoActions, SharedUndoOutcome } from "../../application/editing/undo/shared-undo.ts";
 import { sharedUndoNotice } from "../../application/editing/undo/shared-undo-notice.ts";
 import type { StampPorts, UndoPort } from "../../application/session/ports.ts";
 import { fromHtml } from "../richtext.ts";
@@ -28,7 +27,7 @@ export interface SharedUndoRoute {
   readonly depth?: () => number;
   readonly redoDepth?: () => number;
   readonly actions: SharedUndoActions;
-  readonly breakGroup: SharedUndo["breakGroup"];
+  readonly breakGroup: () => void;
   readonly replay?: (direction: UndoDirection) => void;
   readonly latest?: () => unknown;
 }

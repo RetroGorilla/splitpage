@@ -65,7 +65,7 @@ export function createPostPlaces(ports: Pick<TagSheetPorts, "document" | "produc
       setNotes: (id: string, text: string, resubmit?: boolean) => { writers.setNotes(keyOf(id), text, resubmit); },
       setPath: (id: string, text: string, resubmit?: boolean) => { writers.setPath(keyOf(id), text, resubmit); },
       draft: (field: "notes" | "path", id: string) => writers.draft(field, keyOf(id)),
-      rename: (id: string, name: string) => writers.rename(keyOf(id), name),
+      rename: (id: string, name: string, merge?: boolean) => writers.rename(keyOf(id), name, merge),
       removeLabel: (id: string) => { writers.removeLabel(keyOf(id)); },
       deleteFromList: (id: string) => { writers.deleteFromList(keyOf(id)); },
       tagAll: (id: string) => { writers.tagAll(keyOf(id)); },

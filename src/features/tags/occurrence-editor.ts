@@ -2,7 +2,7 @@ import { domToPos } from "../common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
-import { ensureTrailingCaretSpot } from "../common/dom.ts";
+import { ensureCaretSpots } from "../common/dom.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
 import type { openOccurrenceDraft } from "./occurrence-draft.ts";
 import { ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
@@ -61,7 +61,7 @@ export function createTagOccurrenceEditor(ports: {
       domToPos(holder, candidate, 0) === at && !(candidate.textContent ?? "").trim());
     if (!tag) return false;
     current.cell.replaceChildren(...holder.childNodes);
-    ensureTrailingCaretSpot(current.cell);
+    ensureCaretSpots(current.cell);
     current.tag = tag;
     tag.setAttribute("data-tag-editing", "");
     tag.setAttribute("contenteditable", "true");
@@ -150,7 +150,7 @@ export function createTagOccurrenceEditor(ports: {
     const active = document.activeElement;
     const typing = active === document.body || active === button || current.cell.contains(active) || cell.contains(active);
     cell.replaceChildren(...holder.childNodes);
-    ensureTrailingCaretSpot(cell);
+    ensureCaretSpots(cell);
     const draft = ports.draft?.(cell, tag);
     if (!draft) return false;
     current.initial = cell.innerHTML;
@@ -176,7 +176,7 @@ export function createTagOccurrenceEditor(ports: {
     close(current);
     if (current.cell.isConnected && current.cell.contains(current.tag)) {
       current.cell.innerHTML = latest ?? "";
-      ensureTrailingCaretSpot(current.cell);
+      ensureCaretSpots(current.cell);
     }
     current.draft.noticeChanged();
     return true;
@@ -207,7 +207,7 @@ export function createTagOccurrenceEditor(ports: {
       }
       if (current.draft.live && current.cell.isConnected) {
         current.cell.innerHTML = current.draft.storedHtml() ?? current.initial;
-        ensureTrailingCaretSpot(current.cell);
+        ensureCaretSpots(current.cell);
         // why: letters of a live edit are stored without a repaint, and a cell not painted since takes no typing
         current.draft.repaint();
       }

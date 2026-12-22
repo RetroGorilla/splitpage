@@ -1,31 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fakeReplica, sharedCommand, sharedHarness } from "./shared-session-support.ts";
-import { readOperation } from "../../../src/core/collab/read-operation.ts";
+import { UNSUPPORTED, fakeReplica, sharedCommand, sharedHarness } from "./shared-session-support.ts";
 
 function fixture() {
   const replica = fakeReplica({ title: "Admission", rows: [{ id: "R1", audioText: "ab" }] });
-  const harness = sharedHarness(replica.port);
-  const operation = readOperation({ kind: "scalar", id: "length", by: "Alice", target: { scope: "beat", record: "R1" }, field: "lengthSeconds", value: 7 });
-  assert.ok(operation);
-  return { ...harness, command: sharedCommand("length", [operation]) };
+  return { ...sharedHarness(replica.port), command: sharedCommand("length") };
 }
 
-test("local admission refusal and failure happen before planning; unregister lets the same command through", () => {
+const REACHED = { kind: "rejected", reason: UNSUPPORTED };
+
+test("local admission refusal and failure come before the command itself; unregister lets the same command through", () => {
   const h = fixture(), error = new Error("admission failure");
-  let plans = 0;
-  const command = { ...h.command, plan: (...args: Parameters<typeof h.command.plan>) => { plans++; return h.command.plan(...args); } };
   try {
     const stop = h.session.beforeCommand(() => false);
-    assert.deepEqual(h.session.run(command), { kind: "rejected", reason: "buffer-pending" });
-    assert.deepEqual([plans, h.executed.length, h.undo.length], [0, 0, 0]);
+    assert.deepEqual(h.session.run(h.command), { kind: "rejected", reason: "buffer-pending" });
+    assert.equal(h.undo.length, 0);
     stop(); stop();
     const stopFailure = h.session.beforeCommand(() => { throw error; });
-    assert.deepEqual(h.session.run(command), { kind: "failed", error });
-    assert.deepEqual([plans, h.executed.length, h.undo.length], [0, 0, 0]);
+    assert.deepEqual(h.session.run(h.command), { kind: "failed", error });
+    assert.equal(h.undo.length, 0);
     stopFailure();
-    assert.deepEqual(h.session.run(command), { kind: "noop" });
-    assert.deepEqual([plans, h.executed.length], [1, 1]);
+    assert.deepEqual(h.session.run(h.command), REACHED);
   } finally { h.session.dispose(); }
 });
 
@@ -40,20 +35,20 @@ test("a listener that announces its refusal marks the refusal notified, and a si
     assert.deepEqual(h.session.admit(), { kind: "rejected", reason: "buffer-pending" });
     stopSilent();
     assert.equal(h.session.admit(), null);
-    assert.equal(h.executed.length, 0);
   } finally { h.session.dispose(); }
 });
 
-test("admission can flush a command before the next plan without recursively calling itself", () => {
+test("admission can run a command before the waiting one without recursively calling itself", () => {
   const h = fixture(), order: string[] = [];
   try {
     h.session.beforeCommand(() => {
       order.push("admit");
-      const outcome = h.session.run({ ...h.command, plan: (...args) => { order.push("typing"); return h.command.plan(...args); } });
-      assert.equal(outcome.kind, "noop");
+      assert.deepEqual(h.session.run(h.command), REACHED);
+      order.push("typing");
       return true;
     });
-    assert.equal(h.session.run({ ...h.command, plan: (...args) => { order.push("next"); return h.command.plan(...args); } }).kind, "noop");
+    assert.deepEqual(h.session.run(h.command), REACHED);
+    order.push("next");
     assert.deepEqual(order, ["admit", "typing", "next"]);
   } finally { h.session.dispose(); }
 });
@@ -65,5 +60,5 @@ test("disposing during admission refuses the waiting command and clears admissio
   assert.deepEqual(h.session.run(h.command), { kind: "rejected", reason: "disposed" });
   h.session.beforeCommand(() => { assert.fail("A disposed session must not register an admission"); });
   assert.deepEqual(h.session.run(h.command), { kind: "rejected", reason: "disposed" });
-  assert.deepEqual([calls, h.executed.length], [1, 0]);
+  assert.equal(calls, 1);
 });

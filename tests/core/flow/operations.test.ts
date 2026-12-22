@@ -12,7 +12,7 @@ import { cellLength, projection } from "../../../src/core/text/runs.ts";
 import { flowOperationCoverage } from "../collab/coverage-fixture.ts";
 import { applyFlowOperations } from "./operation-applier.ts";
 import { flowBaseReference, readFlowBaseReference } from "../../../src/core/collab/base-reference.ts";
-import { readOperation } from "../../../src/core/collab/read-operation.ts";
+import { readOperation } from "./read-operation.ts";
 import { cleanId } from "../../../src/core/document/text-policy.ts";
 
 const rt = createFlowLoadRuntime(), cells = rt.ports.cells;

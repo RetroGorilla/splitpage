@@ -37,40 +37,13 @@
       ]
     },
     {
-      "label": "registering a production tag still calls the standalone command in a shared session",
-      "tests": [
-        "tests/features/tags/production-tags-mount.test.ts"
-      ],
-      "file": "src/features/tags/production-tags.ts",
-      "find": "registerTagCommand({ cat: cat, name: String(name == null ? \"\" : name) }, shared)",
-      "replace": "registerTagCommand({ cat: cat, name: String(name == null ? \"\" : name) })"
-    },
-    {
-      "label": "finding or adding a person still calls the standalone command in a shared session",
-      "tests": [
-        "tests/features/tags/production-tags-mount.test.ts"
-      ],
-      "file": "src/features/tags/production-tags.ts",
-      "find": "addPersonCommand(name, (randomIds as NonNullable<typeof randomIds>), shared)",
-      "replace": "addPersonCommand(name, (randomIds as NonNullable<typeof randomIds>))"
-    },
-    {
-      "label": "adding a prop to a shot still calls the standalone command in a shared session",
-      "tests": [
-        "tests/features/broll/records.test.ts"
-      ],
-      "file": "src/features/broll/records.ts",
-      "find": "addShotPropCommand(shotId, rawName, shared)",
-      "replace": "addShotPropCommand(shotId, rawName)"
-    },
-    {
       "label": "the b-roll status toggle still calls the standalone command in a shared session",
       "tests": [
         "src/test/shared-native-registries-app.test.mjs"
       ],
       "file": "src/features/broll/panel.ts",
       "find": "  return !setShots([(id as string)], fields).held;",
-      "replace": "  return !editShots(() => setShotsCommand([(id as string)], fields, undefined, (ports as PanelPortUse).ids)).held;"
+      "replace": "  return !recordCommandRun((ports as PanelPortUse).edits, setShotsCommand([(id as string)], fields, undefined, (ports as PanelPortUse).ids)).held;"
     },
     {
       "label": "the b-roll bulk update still calls the standalone command in a shared session",
@@ -78,8 +51,8 @@
         "src/test/shared-native-record-drafts-app.test.mjs"
       ],
       "file": "src/features/broll/panel.ts",
-      "find": "  const run = n ? setShots(ids, fields, owner, quiet) : { changed: false, held: false };",
-      "replace": "  const run = n ? editShots(() => setShotsCommand(ids, fields, owner, (ports as PanelPortUse).ids), quiet) : { changed: false, held: false };"
+      "find": "  const run = n ? setShots(ids, fields, owner) : { changed: false, held: false };",
+      "replace": "  const run = n ? recordCommandRun((ports as PanelPortUse).edits, setShotsCommand(ids, fields, owner, (ports as PanelPortUse).ids)) : { changed: false, held: false };"
     },
     {
       "label": "the b-roll bulk assign to a new person still calls the standalone command in a shared session",
@@ -87,8 +60,8 @@
         "src/test/shared-native-record-drafts-app.test.mjs"
       ],
       "file": "src/features/broll/panel.ts",
-      "find": "  const run = setShots(ids, {}, { name }, quiet);",
-      "replace": "  const run = editShots(() => setShotsCommand(ids, {}, { name }, (ports as PanelPortUse).ids), quiet);"
+      "find": "  const run = setShots(ids, {}, { name });",
+      "replace": "  const run = recordCommandRun((ports as PanelPortUse).edits, setShotsCommand(ids, {}, { name }, (ports as PanelPortUse).ids));"
     },
     {
       "label": "the b-roll delete still calls the standalone command in a shared session",
@@ -96,8 +69,8 @@
         "src/test/shared-native-registries-app.test.mjs"
       ],
       "file": "src/features/broll/panel.ts",
-      "find": "  const removed = (ports as PanelPortUse).shared.native?.()?.removeShot(e.id) ?? editShots(shared => deleteShotCommand(e.id, shared));",
-      "replace": "  const removed = editShots(() => deleteShotCommand(e.id));"
+      "find": "  const removed = (ports as PanelPortUse).shared.native?.()?.removeShot(e.id) ?? recordCommandRun((ports as PanelPortUse).edits, deleteShotCommand(e.id));",
+      "replace": "  const removed = recordCommandRun((ports as PanelPortUse).edits, deleteShotCommand(e.id));"
     },
     {
       "label": "the b-roll new person for a shot still calls the standalone command in a shared session",
@@ -105,35 +78,8 @@
         "src/test/shared-native-registries-app.test.mjs"
       ],
       "file": "src/features/broll/panel.ts",
-      "find": "    const run = setShots([id], {}, { name: text }, quiet);",
-      "replace": "    const run = editShots(() => setShotsCommand([id], {}, { name: text }, (ports as PanelPortUse).ids), quiet);"
-    },
-    {
-      "label": "adding a shot from the b-roll panel still calls the standalone command in a shared session",
-      "tests": [
-        "tests/application/commands/production-actions.test.ts"
-      ],
-      "file": "src/application/commands/production-actions.ts",
-      "find": "return runRecord(ports, shared => addShotCommand(rec, shared)) ? rec : null;",
-      "replace": "return ports.run(addShotCommand(rec)) ? rec : null;"
-    },
-    {
-      "label": "removing a prop from a shot still calls the standalone command in a shared session",
-      "tests": [
-        "tests/application/commands/production-actions.test.ts"
-      ],
-      "file": "src/application/commands/production-actions.ts",
-      "find": "return runRecord(ports, shared => removeShotPropCommand(shotId, ref, shared));",
-      "replace": "return ports.run(removeShotPropCommand(shotId, ref));"
-    },
-    {
-      "label": "the gear quick add still calls the standalone command in a shared session",
-      "tests": [
-        "tests/features/tags/panel-mount.test.ts"
-      ],
-      "file": "src/features/tags/panels.ts",
-      "find": "gearQuickAddCommand(planned, shared)",
-      "replace": "gearQuickAddCommand(planned)"
+      "find": "    const run = setShots([id], {}, { name: text });",
+      "replace": "    const run = recordCommandRun((ports as PanelPortUse).edits, setShotsCommand([id], {}, { name: text }, (ports as PanelPortUse).ids));"
     },
     {
       "label": "updating tags still calls the standalone command in a shared session",
@@ -141,44 +87,8 @@
         "src/test/shared-native-registries-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "  return p.shared.native?.()?.updateTags(items.map(item => ({ ...tagRef(item), id: item.id })), change)\n    ?? editRecords(shared => updateTagsCommand(items.map(tagRef), change, p.ids, shared), quiet);",
-      "replace": "  return editRecords(() => updateTagsCommand(items.map(tagRef), change, p.ids), quiet);"
-    },
-    {
-      "label": "deleting a tag from its card still calls the standalone command in a shared session",
-      "tests": [
-        "tests/features/tags/panel-mount.test.ts"
-      ],
-      "file": "src/features/tags/panels.ts",
-      "find": "function () { return []; }, (ports as TagPanelPorts).edits.stamps, shared)",
-      "replace": "function () { return []; }, (ports as TagPanelPorts).edits.stamps)"
-    },
-    {
-      "label": "bulk deleting selected tags still calls the standalone command in a shared session",
-      "tests": [
-        "tests/features/tags/panel-mount.test.ts"
-      ],
-      "file": "src/features/tags/panels.ts",
-      "find": "retagRewrites((ports as TagPanelPorts).text, labelled, null), (ports as TagPanelPorts).edits.stamps, build)",
-      "replace": "retagRewrites((ports as TagPanelPorts).text, labelled, null), (ports as TagPanelPorts).edits.stamps)"
-    },
-    {
-      "label": "adding a person from the production panel still calls the standalone command in a shared session",
-      "tests": [
-        "tests/features/tags/panel-mount.test.ts"
-      ],
-      "file": "src/features/tags/panels.ts",
-      "find": "addPersonCommand(text, (ports as TagPanelPorts).ids, shared)",
-      "replace": "addPersonCommand(text, (ports as TagPanelPorts).ids)"
-    },
-    {
-      "label": "deleting a person still calls the standalone command in a shared session",
-      "tests": [
-        "tests/features/tags/panel-mount.test.ts"
-      ],
-      "file": "src/features/tags/panels.ts",
-      "find": "(personId, shared)",
-      "replace": "(personId)"
+      "find": "  return p.shared.native?.()?.updateTags(items.map(item => ({ ...tagRef(item), id: item.id })), change)\n    ?? editRecords(updateTagsCommand(items.map(tagRef), change, p.ids));",
+      "replace": "  return editRecords(updateTagsCommand(items.map(tagRef), change, p.ids));"
     },
     {
       "label": "editing the gallery still calls the standalone command in a shared session",
@@ -235,31 +145,13 @@
       "replace": "editComment(addReplyCommand"
     },
     {
-      "label": "a refused record command shows no notice",
-      "tests": [
-        "tests/application/commands/shared-refusals.test.ts"
-      ],
-      "file": "src/application/commands/shared-records.ts",
-      "find": "  records.refused(outcome);\n",
-      "replace": "\n"
-    },
-    {
-      "label": "a shared record command runs through the silent edit that drops its refusal",
-      "tests": [
-        "tests/application/commands/shared-refusals.test.ts"
-      ],
-      "file": "src/application/commands/shared-records.ts",
-      "find": "  const outcome = edits.run(build(shared));",
-      "replace": "  const outcome = edits.edit(build(shared)) ? { kind: \"applied\" as const } : { kind: \"noop\" as const };"
-    },
-    {
       "label": "a refused bulk tag delete still shows its success toast",
       "tests": [
         "src/test/shared-native-record-refusal-parity-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "(ports as TagPanelPorts).edits.stamps, build)).held) return;",
-      "replace": "(ports as TagPanelPorts).edits.stamps, build)).held && false) return;"
+      "find": "labelled, null), (ports as TagPanelPorts).edits.stamps)).held) return;",
+      "replace": "labelled, null), (ports as TagPanelPorts).edits.stamps)).held && false) return;"
     },
     {
       "label": "a refused bulk tag delete drops the selection before the command runs",
@@ -267,8 +159,8 @@
         "src/test/shared-native-record-refusal-parity-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "  if (!sharedRegistryLife()) (ports as TagPanelPorts).selection.clear();\n  if (removeTags(items, labelled.length > 0, build => deleteTagsCommand(",
-      "replace": "  (ports as TagPanelPorts).selection.clear();\n  if (removeTags(items, labelled.length > 0, build => deleteTagsCommand("
+      "find": "  if (!sharedRegistryLife()) (ports as TagPanelPorts).selection.clear();\n  if (removeTags(items, labelled.length > 0, () => deleteTagsCommand(",
+      "replace": "  (ports as TagPanelPorts).selection.clear();\n  if (removeTags(items, labelled.length > 0, () => deleteTagsCommand("
     },
     {
       "label": "removing a shared tag with no mentions omits the zero-count notice",
@@ -278,24 +170,6 @@
       "file": "src/features/tags/panels.ts",
       "find": "  if (!n) return 0;\n  const run = native.untagMentions([tag], []);",
       "replace": "  if (!n) return null;\n  const run = native.untagMentions([tag], []);"
-    },
-    {
-      "label": "a refused record command reports nothing held, so its caller closes and clears as if it had saved",
-      "tests": [
-        "tests/application/commands/shared-refusals.test.ts"
-      ],
-      "file": "src/application/commands/shared-records.ts",
-      "find": "  records.refused(outcome);\n  return { changed: false, held: true };",
-      "replace": "  records.refused(outcome);\n  return { changed: false, held: false };"
-    },
-    {
-      "label": "a shared record command that changes nothing reports itself held, so its caller keeps the box open instead of cleaning up",
-      "tests": [
-        "tests/application/commands/shared-refusals.test.ts"
-      ],
-      "file": "src/application/commands/shared-records.ts",
-      "find": "outcome.kind === \"committed\", held: false };",
-      "replace": "outcome.kind === \"committed\", held: outcome.kind !== \"applied\" && outcome.kind !== \"committed\" };"
     },
     {
       "label": "a refused picture edit reports nothing held, so the gallery moves its selection as if it had removed",
@@ -363,8 +237,8 @@
     {
       "label": "a refused shot add clears the typed name and announces success",
       "file": "src/application/commands/production-actions.ts",
-      "find": "  return runRecord(ports, shared => addShotCommand(rec, shared)) ? rec : null;",
-      "replace": "  runRecord(ports, shared => addShotCommand(rec, shared));\n  return rec;",
+      "find": "  return ports.run(addShotCommand(rec)) ? rec : null;",
+      "replace": "  ports.run(addShotCommand(rec));\n  return rec;",
       "tests": [
         "tests/application/commands/production-actions.test.ts"
       ]
@@ -502,13 +376,13 @@
       ],
       "file": "src/bootstrap/wiring/production-tags.ts",
       "find": "shared: sharedRecordCommands,",
-      "replace": "shared: { ports: () => null, refused: () => {} },"
+      "replace": "shared: { refused: () => {} },"
     },
     {
       "label": "a b-roll redraw takes the typed value as the comparison base even when its write was refused",
       "file": "src/features/broll/panel.ts",
-      "find": "if (kept.ownValue && kept.saved && recordField(again)) again.defaultValue = kept.value;",
-      "replace": "if (kept.ownValue && recordField(again)) again.defaultValue = kept.value;",
+      "find": "if (stored || kept.ownValue && kept.saved && recordField(again)) again.defaultValue = kept.value;",
+      "replace": "if (stored || kept.ownValue && recordField(again)) again.defaultValue = kept.value;",
       "tests": [
         "src/test/shared-native-record-drafts-mapped-app.test.mjs"
       ]
@@ -609,8 +483,8 @@
         "src/test/panel-drafts-standalone-app.test.mjs"
       ],
       "file": "src/features/broll/panel.ts",
-      "find": "  const shared = sharedRegistryLife(), epoch = shared ? (ports as PanelPortUse).lifetime.epoch() : 0;",
-      "replace": "  const shared = sharedRegistryLife() ?? (ports as PanelPortUse), epoch = shared ? (ports as PanelPortUse).lifetime.epoch() : 0;"
+      "find": "  const shared = sharedRegistryLife(), same = shared !== null && drawnThisLife();",
+      "replace": "  const shared = sharedRegistryLife(), same = drawnThisLife();"
     },
     {
       "label": "a tag draft's key leaves out its scene, so two occurrences of one tag share a box",
@@ -645,8 +519,8 @@
         "src/test/shared-native-record-drafts-app.test.mjs"
       ],
       "file": "src/features/broll/panel.ts",
-      "find": "const same = shared !== null && typedLife !== null && typedLife.ports === ports && typedLife.shared === shared && typedLife.epoch === epoch;",
-      "replace": "const same = shared !== null;"
+      "find": "  return typedLife !== null && typedLife.ports === ports && typedLife.shared === sharedRegistryLife() &&\n    typedLife.epoch === (ports as PanelPortUse).lifetime.epoch();",
+      "replace": "  return typedLife !== null;"
     },
     {
       "label": "a refused b-roll write is remembered past its session",
@@ -687,7 +561,7 @@
     {
       "label": "typing back to the drawn value keeps the draft",
       "file": "src/features/common/typed-drafts.ts",
-      "find": "      if (text === drawn) held.delete(key);",
+      "find": "      if (text === drawn) forget(key);",
       "replace": "      if (text === drawn) return;",
       "tests": [
         "src/features/common/typed-drafts.test.ts"

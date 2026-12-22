@@ -18,7 +18,7 @@ import { autoLinkCell } from "../../core/text/links.ts";
 import { cellLength } from "../../core/text/runs.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { createFlowVisualBox } from "./flow-visual-box.ts";
-import { ensureTrailingCaretSpot } from "../common/dom.ts";
+import { ensureCaretSpots } from "../common/dom.ts";
 import { clipboardContent, clipboardEndsInBlock, clipboardInlineSpaces, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
 import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
@@ -189,7 +189,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       const next = line ?? placed ?? insertCell(rest, selection.from, piece);
       const restore = ports.visualBeforeWrite?.(cell);
       cell.innerHTML = toHtml(next.cell);
-      ensureTrailingCaretSpot(cell);
+      ensureCaretSpots(cell);
       const at = line?.pos ?? placed?.end ?? selection.from + cellLength(named);
       setCellSelection(cell, at, at);
       restore?.({ from: at, to: at });
