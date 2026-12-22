@@ -119,7 +119,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
         return renameTarget?.id === e.id
           ? '<form class="broll-insp-rename" data-act="rename-form">' +
               '<input type="text" class="broll-insp-rename-input" data-id="' + id + '" maxlength="200" aria-label="Shot name" value="' +
-                escapeHtml(drafts.draft(RENAME_BOX, e.id) ?? e.name ?? "") + '">' +
+                escapeHtml(e.name ?? "") + '">' +
               '<button type="submit" class="btn-outline is-small">Save</button>' +
               '<button type="button" class="btn-outline is-small" data-act="rename-cancel">Cancel</button>' +
             '</form>'
@@ -160,7 +160,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       case "prop-add":
         return '<form class="broll-insp-prop-add" data-act="prop-form">' +
             '<input type="text" class="broll-insp-prop-input" data-id="' + id + '" list="broll-insp-prop-options" maxlength="80" ' +
-              'placeholder="Add prop" aria-label="Add prop" value="' + escapeHtml(drafts.draft(PROP_BOX, e.id) ?? "") + '">' +
+              'placeholder="Add prop" aria-label="Add prop">' +
             '<button type="submit" class="btn-outline is-small">Add prop</button>' +
             '<datalist id="broll-insp-prop-options">' + propOptions().map(n => '<option value="' + escapeHtml(n) + '"></option>').join("") + '</datalist>' +
           '</form>';
@@ -195,6 +195,10 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     if (notes && shown !== e.notes) {
       notes.value = shown;
       notes.setAttribute("data-unsaved", "true");
+    }
+    for (const box of [RENAME_BOX, PROP_BOX]) {
+      const input = el.querySelector<HTMLInputElement>("." + box), draft = drafts.draft(box, e.id);
+      if (input && draft !== null) input.value = draft;
     }
     return el;
   }
@@ -515,7 +519,16 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     }
   }
 
+  function letGoOfStored(): void {
+    drafts.letGo(({ box, record, text }) => {
+      if (box === PROP_BOX || !writers.has(record, box === NOTES_BOX ? "notes" : "name", text)) return false;
+      if (box === NOTES_BOX) liveNotes.delete(record);
+      return true;
+    });
+  }
+
   function inspect(host: HTMLElement, id: string): void {
+    letGoOfStored();
     release();
     const e = writers.entry(id);
     if (renameTarget?.id !== id) renameTarget = null;
@@ -540,6 +553,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   return {
     inspectItem: inspect,
     refresh(host, id) {
+      letGoOfStored();
       const root = host.querySelector<HTMLElement>(":scope > .broll-insp");
       const e = writers.entry(id);
       if (!life || !root || rootId(root) !== id || !e) { inspect(host, id); return; }

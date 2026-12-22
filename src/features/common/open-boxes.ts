@@ -32,7 +32,9 @@ export function onScreen(el: Element | null | undefined): boolean {
 // The next draw puts held words in its other boxes
 export function followHidden(boxes: Iterable<TextBox>, text: string | null): void {
   for (const box of boxes) {
-    if (onScreen(box) || box.value === box.defaultValue) continue;
+    const drawn = box.value === box.defaultValue;
+    if (drawn && text === null) box.removeAttribute("data-unsaved");
+    if (drawn || onScreen(box)) continue;
     box.value = text ?? box.defaultValue;
     box.toggleAttribute("data-unsaved", text !== null);
   }

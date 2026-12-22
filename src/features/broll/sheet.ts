@@ -520,6 +520,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
 
   function draw(host: HTMLElement, c: BrollSheetRenderContext): void {
     ctx = c;
+    drafts.letGo(draft => draft.box === NOTES_BOX && writers.has(draft.record, "notes", draft.text));
     const all = writers.entries();
     const live = new Set(all.map(e => e.id));
     for (const id of [...selection]) if (!live.has(id)) selection.delete(id);

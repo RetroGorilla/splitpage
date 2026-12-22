@@ -217,12 +217,12 @@ function gearLineShift(box: HTMLTextAreaElement, list: string): number | null {
 function fillGearQuickAdd(startOver = false) {
   const box = (document.getElementById("gear-quickadd-input") as HTMLTextAreaElement | null);
   if (!box) return;
-  const focused = document.activeElement === box;
+  const focused = document.activeElement === box, list = gearNames().join("\n");
+  if (box.value === list) box.defaultValue = list;
   // why: the box keeps the list its writer started from, so Update list can tell their changes from everybody else's
   if (box.value !== box.defaultValue && (!startOver || focused)) return;
   const draft = sharedRegistryLife() ? typed().draft("gear-quickadd-input", "") : null;
   if (draft !== null) { box.value = draft; box.setAttribute("data-unsaved", "true"); return; }
-  const list = gearNames().join("\n");
   if (focused && box.value === list) return;
   const shift = focused ? gearLineShift(box, list) : null, { selectionStart, selectionEnd, selectionDirection } = box;
   // why: letters typed after a jump would change another item, so a list without the cursor's line waits for the writer
@@ -860,6 +860,15 @@ function typedBoxesIn(rootIds: readonly string[]): TypedBox[] {
 
 let typedLife: { readonly ports: TagPanelPorts | null; readonly shared: object | null; readonly epoch: number } | null = null;
 
+function alreadyStored({ box, record, text }: TypedDraft): boolean {
+  if (box === "gear-quickadd-input") return text === gearNames().join("\n");
+  const item = targetByRecord(record)?.item;
+  if (!item) return false;
+  if (box === "tag-notes-input") return (item.notes ?? "") === cappedLongText(plainText(text), 2000);
+  if (box === "tag-path-input") return (item.path ?? "") === cappedText(text, PATH_MAX);
+  return box === "tag-rename-input" && shownName(item) === cappedText(text, 80);
+}
+
 function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (startOver?: boolean) => void): void {
   const epoch = (ports as TagPanelPorts).lifetime.epoch();
   const sameLife = typedLife !== null && typedLife.ports === ports && typedLife.shared === shared && typedLife.epoch === epoch;
@@ -879,6 +888,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   }
   // why: a box nobody typed in says nothing about the words held for its item, so a redraw never lets go of them
   if (shared) for (const el of boxes) if (el.classList.contains("tag-notes-input") && unsavedTyping(el)) reviseTagBox(el);
+  if (shared) typed().letGo(alreadyStored);
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);
     return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value,

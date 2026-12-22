@@ -1203,6 +1203,134 @@ test("a shared script keeps a refused shot note typed back to the one the B-roll
   assert.equal(unsavedChanges(), false);
 });
 
+const peerSet = (collection, id, fields) => { assert.equal(hook.nativePeer.registry({ kind: "set", collection, ids: [id], fields }).kind, "written"); };
+const shotCard = action => () => { openBrollPanel(); productionFootage.open("b1"); if (action) click(`#broll-panel [data-action="${action}"][data-id="b1"]`); };
+const ALSO_STORED = [
+  { ...box("the B-roll list Note"), store: text => { peerSet("shots", "b1", { notes: text }); }, leave: () => { elsewhere.focus(); } },
+  { ...box("the B-roll list location"), store: text => { peerSet("shots", "b1", { location: text }); }, leave: () => { pressEnter(box("the B-roll list location").box); } },
+  { name: "the B-roll list line", box: '#broll-panel .broll-ref-input[data-id="b1"]', show: shotCard("broll-ref-edit"), read: doc => shotOf(doc).audioRef ?? "",
+    store: text => { peerSet("shots", "b1", { audioRef: text }); }, leave: () => { elsewhere.focus(); } },
+  { ...box("the Production item name"), store: text => { peerSet("tags", "t_lens", { name: text }); }, leave: () => { elsewhere.focus(); } },
+  { name: "the Production item note", box: '#production-panel .tag-notes-input[data-registry-id="t_mug"]', show: () => { production("prop mug"); },
+    read: doc => tagOf(doc, "t_mug").notes, store: text => { peerSet("tags", "t_mug", { notes: text }); }, leave: () => { elsewhere.focus(); } }
+];
+
+for (const c of ALSO_STORED) for (const refused of [false, true]) for (const [where, go] of [["still in the box", () => {}], ["out of the box", c.leave],
+  ["in a closed panel", panelX(c.box.includes("broll") ? "broll" : "production")]]) if (refused || where !== "in a closed panel") {
+  test(`words ${refused ? "a shared script refused from" : "typed in"} ${c.name} that a co-writer stored too are not written over a later change, with the writer ${where}`, async t => {
+    const opened = await open(t, SHARED);
+    c.show();
+    put(need(c.box));
+    const release = refused ? sharedRecoverySession().hold("test-hold") : () => {};
+    t.after(release);
+    type("Zed");
+    const words = need(c.box).value;
+    if (refused) {
+      ctrlS();
+      go();
+      await nextTurn();
+      assert.equal(unsavedChanges(), true);
+      release();
+    }
+    c.store(words);
+    await nextTurn();
+    await redrawn();
+    if (!refused) { go(); await nextTurn(); }
+    assert.equal(unsavedChanges(), false, "the script has the words");
+    assert.notEqual(headerSays(), "Unsaved changes");
+    assert.equal(find(".typed-unsaved"), null);
+    c.store("Red");
+    await nextTurn();
+    await redrawn();
+    assert.equal(unsavedChanges(), false);
+    await saveNow(opened);
+    assert.equal(c.read(currentDocument()), "Red");
+    assert.equal(c.read(hook.read().peer), "Red");
+  });
+}
+
+const scriptShotName = text => {
+  const now = scriptShot(currentDocument());
+  assert.equal(hook.nativePeer.delete("r2", 2, 2 + now.length, "visualText").kind, "written");
+  assert.equal(hook.nativePeer.type("r2", 2, text, "visualText").kind, "written");
+};
+const PEER_NAMES = [
+  ["the B-roll side panel shot name", text => { peerSet("shots", "b1", { name: text }); }],
+  ["the B-roll list location", text => { peerSet("shots", "b1", { location: text }); }],
+  ["the B-roll side panel name of a shot in the script", scriptShotName], ["the B-roll list name of a shot in the script", scriptShotName],
+  ["the tag side panel name", text => { peerSet("tags", "t_lens", { name: text }); }],
+  ["the Production item name", text => { peerSet("tags", "t_lens", { name: text }); }]
+].map(([name, peer]) => ({ ...box(name), peer, named: true }));
+
+for (const c of [...PEER_NAMES, ...FIELDS.filter(field => !field.live)]) for (const typed of c.named ? ["", "Zed"] : ["Zed"]) {
+  test(`${c.name} ${typed ? "holding words a co-writer stored too" : "that nobody typed in"} never writes over a co-writer's next words`, async t => {
+    const opened = await open(t, SHARED);
+    const store = async text => { c.peer(text); await nextTurn(); await redrawn(); };
+    await c.show();
+    put(need(c.box));
+    type(typed);
+    if (typed) await store(need(c.box).value);
+    await store("Red");
+    assert.equal(unsavedChanges(), false);
+    await saveNow(opened);
+    assert.equal(c.read(currentDocument()), "Red");
+    assert.equal(c.read(hook.read().peer), "Red");
+  });
+}
+
+for (const c of [...PEER_NAMES, box("the B-roll side panel new prop")]) {
+  test(`${c.name} keeps words typed on and taken back after a co-writer's edit elsewhere`, async t => {
+    const opened = await open(t, SHARED);
+    c.show();
+    put(need(c.box));
+    type("Zed");
+    const words = need(c.box).value;
+    peerSet("shots", "b1", { owner: "p1" });
+    peerSet("tags", "t_lens", { owner: "p1" });
+    await nextTurn();
+    await redrawn();
+    type("!");
+    eraseTo(words);
+    assert.equal(unsavedChanges(), true);
+    await saveNow(opened);
+    assert.deepEqual([c.read(currentDocument())].flat(), [words]);
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+test("a shared script's Gear list that a co-writer made the same is not written over a later change", async t => {
+  const opened = await open(t, SHARED), gear = () => names(currentDocument().productionTags.filter(tag => tag.cat === "gear"));
+  openGearPanel();
+  put(need("#gear-quickadd-input"));
+  type("\nZed");
+  assert.equal(hook.nativePeer.registry({ kind: "create", collection: "tags", fields: { cat: "gear", name: "Zed" } }).kind, "written");
+  await nextTurn();
+  assert.equal(unsavedChanges(), false);
+  assert.equal(need("#gear-quickadd-input").hasAttribute("data-unsaved"), false);
+  const zed = currentDocument().productionTags.find(tag => tag.name === "Zed").id;
+  assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "tags", ids: [zed] }).kind, "written");
+  await nextTurn();
+  await saveNow(opened);
+  assert.deepEqual(gear(), ["Lens"]);
+});
+
+for (const [name, selector, show, words, finish] of [
+  ["the Gear list", "#gear-quickadd-input", openGearPanel, "\nZed", () => { click("#gear-quickadd-save"); }],
+  ["the B-roll list new shot", "#broll-add-input", openBrollPanel, "Zed", () => { press("Enter"); }]
+]) {
+  test(`${name} in a shared script loses its unsaved outline once its words are stored`, async t => {
+    await open(t, SHARED);
+    show();
+    put(need(selector));
+    type(words);
+    assert.equal(need(selector).hasAttribute("data-unsaved"), true);
+    finish();
+    await nextTurn();
+    assert.equal(unsavedChanges(), false);
+    assert.equal(need(selector).hasAttribute("data-unsaved"), false);
+  });
+}
+
 test("a taken name that a shared script's panel only shows at its top is not merged by Save either", async t => {
   const opened = await open(t, SHARED, twins()), c = TWINS[1];
   c.show();
