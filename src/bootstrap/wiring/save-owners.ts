@@ -190,6 +190,8 @@ export function requestSave(request: LegacySaveRequest): Promise<SaveOutcome> {
         if (current.allowed) now.conflicts.show(outcome.conflict);
         else showToast(outcome.reason, "warn");
       }
+      // why: a save that lands settles the conflict an earlier one found, for example on a drive that has come back
+      if (outcome.kind === "saved" && started === now && now.conflicts.current()) now.conflicts.close();
       return outcome;
     });
 }

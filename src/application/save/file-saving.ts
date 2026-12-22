@@ -20,6 +20,7 @@ import type { Operations } from "../session/operation.ts";
 import type { AutoSaveChange } from "./autosave.ts";
 import type { DestinationKey, SaveJob, SaveLanding, WriterResult } from "./coordinator.ts";
 import type { SaveDestination } from "./destinations.ts";
+import { previousNotSaved } from "./file-conflict.ts";
 import type { LandedWrite, SaveCompletion } from "./save-completion.ts";
 import type { NotSavedReason } from "../recovery/not-saved-copies.ts";
 import type { BundleSaveWindow, FileSaveDialogs, FileSaveHandle, FileSavePorts, FileSaveRequest, FileSaveTarget, FileSavingMount, FileSavingPorts } from "./file-saving-ports.ts";
@@ -113,12 +114,14 @@ function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, pub
       publish?.();
       mountedCompletion().confirmWrite({ captured, published, forkDocId, docIdAtSave, seqAtSave, landed: landed(), naming, links, retargeted });
       if (forkDocId) job.moved();
+      mountedPorts().copies.saved(docIdAtSave, seqAtSave);
     },
     obsolete: function () {
       const still = retargeted || !tied || !job.alive() ? null : landed();
       // why: a history restore keeps the home but not the save; its stamp must be this write's or the next Save is a conflict
       if (still && currentSavePermitted()) mountedCompletion().recordLanding(still, published);
       adoptSavedCopyDocId(forkDocId, docIdAtSave, false);
+      mountedPorts().copies.saved(docIdAtSave, seqAtSave);
     }
   };
 }
@@ -244,6 +247,11 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       const check = await checkFileConflict(reusing.handle as FileSaveHandle, homeAtSave.lastModified as number | null | undefined);
       if (!check.ok) {
         if ("denied" in check) throw new Error("permission to change " + (reusing.handle as FileSaveHandle).name + " was withdrawn, so use Save a copy or open the file again");
+        // why: the conflict belongs to the script this save started on, and the dialog acts on the one open now
+        if (currentHome() !== homeAtSave && currentSavePermitted(false)) {
+          showToast(previousNotSaved((reusing.handle as FileSaveHandle).name), "warn");
+          return CONFLICTED;
+        }
         if (!auto) return { kind: "refused", reason: FILE_CHANGED, conflict: { fileName: (reusing.handle as FileSaveHandle).name, current: check.current, kind: "project" } };
         haltAutoSave("Autosave is paused — " + (reusing.handle as FileSaveHandle).name +
                      " changed on disk since it was opened. Press Save to sort it out.");

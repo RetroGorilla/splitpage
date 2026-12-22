@@ -68,7 +68,7 @@ export interface FileSavingPorts {
   readonly history: Pick<Undo, "amendRows" | "hold" | "reset"> & {
     readonly relinkVideoPaths?: (links: readonly BundledPathLink[]) => "applied" | "unchanged" | "refused" | undefined;
   };
-  readonly copies: Pick<NotSavedCopies, "keep">;
+  readonly copies: Pick<NotSavedCopies, "keep" | "saved">;
   readonly deferred: FileSavingDeferredPorts;
   readonly ids: Pick<IdSource, "docId">;
   readonly clock: Clock;

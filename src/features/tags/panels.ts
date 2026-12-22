@@ -1722,10 +1722,12 @@ function runTagRename(
   const cascade = changed ? (planned as TagRenamePlan | null)?.cascade ?? [] : [];
   if (changed) {
     const prep = p.view.prep();
-    for (const step of cascade) {
+    for (const step of [{ cat: item.cat.id, from: item.name, to: clean }, ...cascade]) {
+      const key = tagKey(step.cat, step.from), nextKey = tagKey(step.cat, step.to);
       const notes = prep.current().notes;
-      const moved = notes === null ? null : renamedNotes(notes, tagKey(step.cat, step.from), tagKey(step.cat, step.to));
+      const moved = notes === null ? null : renamedNotes(notes, key, nextKey);
       if (notes !== null && moved !== null) prep.renameNotes(notes, moved);
+      if (p.view.tagExpandedKey() === key) p.view.setTagExpanded(nextKey);
     }
     p.undo.breakCoalescing();
     p.notices.show("Renamed to " + (native ? clean : plainText(renamed).trim()) +

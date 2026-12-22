@@ -67,7 +67,7 @@ function harness(t: TestContext, mode: "assets" | "picker" | "bundle" | "failure
     capability: capabilities,
     edits: { edit: () => { touch("edit"); return false; } },
     history: { hold: () => { touch("hold"); return undoOwner().hold(); }, amendRows: () => { touch("amend rows"); return "unchanged"; }, reset: () => { touch("reset undo"); } },
-    copies: { keep: () => { touch("keep copy"); return Promise.resolve(); } },
+    copies: { keep: () => { touch("keep copy"); return Promise.resolve(); }, saved: () => {} },
     deferred: { copyHistory: () => {}, syncIdentity: () => { touch("identity"); }, setBaseline: () => { touch("baseline"); } },
     ids: { docId: () => "d33333333333333333333333333333333" }, clock: { nowIso: () => "2026-11-12T00:00:00.000Z" },
     document: { current: () => { touch("current document"); return currentDocument(); }, stamp: (...args) => { touch("stamp"); return stampDocument(...args); } },
@@ -139,10 +139,13 @@ for (const mode of ["standalone", "shared"] as const) {
     await h.entered;
     h.replace(false, mode);
     h.release();
-    assert.deepEqual(await saving, { kind: "refused", reason: "The file changed on disk since it was opened", conflict: { fileName: "old.splitpage", current: null, kind: "project" } });
-    assert.deepEqual(fileConflicts().current(), mode === "standalone" ? { fileName: "old.splitpage", current: null, kind: "project" } : null);
-    assert.deepEqual(h.notices.shown.map(({ message, kind }) => [message, kind]), mode === "standalone" ? [] : [["The file changed on disk since it was opened", "warn"]]);
-    assert.deepEqual(h.notices.shown.map(({ label, action }) => [label, action]), mode === "standalone" ? [] : [[undefined, undefined]]);
+    const refused = { kind: "refused", reason: "The file changed on disk since it was opened" };
+    assert.deepEqual(await saving, mode === "standalone" ? refused : { ...refused, conflict: { fileName: "old.splitpage", current: null, kind: "project" } });
+    assert.equal(fileConflicts().current(), null, "its dialog would act on the replacement (#2338)");
+    assert.deepEqual(h.notices.shown.map(({ message, kind }) => [message, kind]), [[mode === "standalone"
+      ? "The previous script was not saved to old.splitpage, because that file changed on disk."
+      : "The file changed on disk since it was opened", "warn"]]);
+    assert.deepEqual(h.notices.shown.map(({ label, action }) => [label, action]), [[undefined, undefined]]);
     assert.deepEqual(h.writes, []);
     assert.deepEqual(h.effects, []);
     assert.deepEqual(h.location.home(), { kind: "none" });

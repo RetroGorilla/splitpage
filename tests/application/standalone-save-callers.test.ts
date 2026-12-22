@@ -46,7 +46,7 @@ const DESTINATIONS = {
   "features/file-menu/mount.ts#ConflictsPorts.saveDoc": { "features/file-menu/mount.ts": 2 },
   "features/file-menu/mount.ts#ConflictsPorts.buildFileData": { "features/file-menu/mount.ts": 1 },
   "features/file-menu/mount.ts#ConflictsPorts.deliverFile": { "features/file-menu/mount.ts": 1 },
-  "application/save/file-conflict.ts#FileConflicts.show": { "bootstrap/wiring/save-owners.ts": 1 }
+  "application/save/file-conflict.ts#FileConflicts.show": { "bootstrap/wiring/save-owners.ts": 1, "bootstrap/wiring/shared-entry.ts": 1 }
 };
 
 const AUTOSAVE = {

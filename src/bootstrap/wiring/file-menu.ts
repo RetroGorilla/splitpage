@@ -19,7 +19,7 @@ import { preferenceValues } from "./ports/preferences.ts";
 import { resetProductionPanel } from "./ports/production.ts";
 import { confirmation, saves } from "./ports/saving.ts";
 import { screen } from "./ports/screen.ts";
-import { history, opening, openingActivity, transitions } from "./ports/transitions.ts";
+import { opening, openingActivity, transitions } from "./ports/transitions.ts";
 import { fileMenu } from "./file-menu-controls.ts";
 import { migrateRows } from "../document-ports.ts";
 import { documentIdentity } from "./ports/document-identity-controls.ts";
@@ -48,7 +48,6 @@ export function mountFileMenuDropdownFeature(): FileMenuDropdownMount {
       recentHandle: (entry) => makeDesktopHandle(entry),
       opening,
       transitions,
-      history,
       notices,
       saves,
       saving: confirmation,

@@ -994,7 +994,7 @@ body:has([role="menu"]:not([hidden]), .anchor-popover, .link-popover:not([hidden
 .toast-dismiss svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; }
 .toast-dismiss:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
 .toast-dismiss:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.toast.has-action { gap: var(--space-12); padding-right: var(--space-8); }
+.toast.has-action { gap: var(--space-12); padding-right: var(--space-8); overflow-wrap: anywhere; }
 .toast-action {
   flex: none;
   height: 28px;

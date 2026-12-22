@@ -276,15 +276,15 @@ function makeWorld(collabUi = false, launchArgs = () => []) {
 const cases = [];
 const test = (name, fn, collabUi = false, launchArgs) => cases.push({ name, fn, collabUi, launchArgs });
 
-async function sharedFileTab(world) {
+async function sharedFileTab(world, absPath = world.existing) {
   const window = world.window();
   const source = { kind: "shared", deployment: "relay", script: "script" };
   const tab = world.main.createTab(window.id, { source, launchIntent: { type: "open-shared" } });
   const sender = tab.view.webContents;
   sender.mainFrame = {};
   const event = { sender, senderFrame: sender.mainFrame };
-  const record = { deployment: source.deployment, script: source.script, absPath: world.existing,
-    docId: "d" + "a".repeat(32), fingerprint: fileFingerprint(fs.readFileSync(world.existing)), missing: 0 };
+  const record = { deployment: source.deployment, script: source.script, absPath,
+    docId: "d" + "a".repeat(32), fingerprint: fileFingerprint(fs.existsSync(absPath) ? fs.readFileSync(absPath) : ""), missing: 0 };
   assert.equal(await world.main.desktopState.write(state => {
     state.sharedScripts = [{ deployment: source.deployment, script: source.script, title: "Shared", relayUrl: "wss://relay.example/", at: 1 }];
     state.sharedFileCopies = [record];
@@ -635,6 +635,45 @@ test("a tab restored on a file is found through a folder link before its page is
   assert.equal(w.main.tabs.size, 2);
 });
 
+test("a file handed over through a folder link before the launch finishes goes to the tab that has it open", async (w) => {
+  const blank = w.tab(w.window(), "T1");
+  w.main.activateTab(blank.id);
+  const { tabId } = w.main.routeOpenPath(w.existing, { fromWindowId: w.window().id });
+  const linked = linkTo(w);
+  const count = w.main.tabs.size;
+  w.app.emit("second-instance", {}, ["electron", "app", linked], w.userData);
+  w.main.finishLaunchRestore();
+  assert.equal(w.main.tabs.size, count);
+  assert.deepEqual(blank.source, { kind: "blank" }, "the untitled tab does not take the file");
+  assert.deepEqual([...w.main.tabs.values()].filter((tab) => tab.source.kind === "file").map((tab) => tab.id), [tabId]);
+});
+
+test("a tab that keeps a shared script's file copy is found by the file's real path after a restart", async (w) => {
+  const linked = linkTo(w);
+  const { window, tab, record } = await sharedFileTab(w, linked);
+  tab.sharedAttached = true;
+  const written = await w.main.fileCopies.write("relay/script", Buffer.from("Copy"), 0, "check", record.docId, async () => null);
+  assert.equal(written.kind, "file-copy-written");
+  assert.equal(await w.main.fileCopies.forget("relay/script"), true);
+  tab.sharedAttached = false;
+  await w.send(tab, "set-document-state", { fileId: written.id });
+  assert.deepEqual(tab.source, { kind: "file", absPath: linked });
+  assert.equal((await w.main.routeOpenPath(w.existing, { fromWindowId: window.id })).tabId, tab.id);
+  assert.equal(w.main.tabs.size, 1);
+}, true);
+
+test("a new file copy of a shared script is refused for a file another tab has open through a folder link", async (w) => {
+  const { window, record } = await sharedFileTab(w, w.gone);
+  const linked = linkTo(w);
+  w.main.routeOpenPath(w.existing, { fromWindowId: window.id });
+  const before = fs.readFileSync(w.existing);
+  const copy = (absPath) => w.main.fileCopies.write("relay/script", Buffer.from("Copy"), 0, "new", "d" + "b".repeat(32), async () => absPath);
+  assert.deepEqual(await copy(linked), { kind: "file-copy-problem", problem: "unavailable" });
+  assert.deepEqual(fs.readFileSync(w.existing), before);
+  assert.deepEqual(w.main.fileCopies.forPath(w.gone), record);
+  assert.equal((await copy(path.join(path.dirname(linked), "free.splitpage"))).kind, "file-copy-written");
+}, true);
+
 test("a file another tab is still saving for the first time is refused with a notice, and opens once that save lets go", async (w) => {
   const holder = w.tab(w.window(), "T1");
   const rec = w.window();
@@ -816,6 +855,8 @@ test("window close without files: question, settle, freeze, close", async (w) =>
     "draft discard [T1] close-without-saving",
     "draft discardClean T2",
     "probe W1 closing",
+    "view closed T1",
+    "view closed T2",
     "closed W1",
     ...QUITS_AFTER_LAST_WINDOW
   ]);
@@ -832,7 +873,7 @@ test("window close cancelled: nothing settled, session writes continue", async (
   assert.deepEqual(w.entries, ["close W1", ASK_ONE_LEAVE, "close prevented W1", "state-write"]);
 });
 
-test("closing one of two windows leaves session writes on", async (w) => {
+test("closing one of two windows ends its page and leaves session writes on", async (w) => {
   const first = w.window();
   w.tab(first, "T1", { dirty: true });
   const second = w.window();
@@ -847,6 +888,7 @@ test("closing one of two windows leaves session writes on", async (w) => {
     "draft discard [T1] close-without-saving",
     "probe W1 closing",
     "state-write",
+    "view closed T1",
     "state-write",
     "closed W1"
   ]);
@@ -869,6 +911,8 @@ test("window close with a gone file whose kept copy is late: question, wait, rec
     "draft discard [T1] close-without-saving",
     "close W1",
     "probe W1 closing",
+    "view closed T1",
+    "view closed T2",
     "closed W1",
     ...QUITS_AFTER_LAST_WINDOW
   ]);
@@ -890,6 +934,7 @@ test("window close with a gone file whose copy is kept in time asks once", async
     "flush answered T1",
     "close W1",
     "probe W1 closing",
+    "view closed T1",
     "closed W1",
     ...QUITS_AFTER_LAST_WINDOW
   ]);
@@ -954,6 +999,8 @@ test("a new edit while the close waits is asked about before closing", async (w)
     "draft discard [T1,T2] close-without-saving",
     "close W1",
     "probe W1 closing",
+    "view closed T1",
+    "view closed T2",
     "closed W1",
     ...QUITS_AFTER_LAST_WINDOW
   ]);
@@ -1054,6 +1101,7 @@ test("closing the last tab closes its window", async (w) => {
     "close W1",
     "draft discardClean T1",
     "probe W1 closing",
+    "view closed T1",
     "closed W1",
     ...QUITS_AFTER_LAST_WINDOW
   ]);
@@ -1078,9 +1126,11 @@ test("quit with file tabs: question, settle, freeze, quit", async (w) => {
     "probe quitting",
     "close W1",
     "probe W1 closing",
+    "view closed T1",
     "closed W1",
     "close W2",
     "probe W2 closing",
+    "view closed T2",
     "closed W2",
     "draft markCleanExit",
     "quit done"
@@ -1148,6 +1198,7 @@ test("quit without file tabs rechecks before settling", async (w) => {
     "probe quitting",
     "close W1",
     "probe W1 closing",
+    "view closed T1",
     "closed W1",
     "draft markCleanExit",
     "quit done"
@@ -1210,6 +1261,9 @@ test("session end: freeze, mark, flush every unsaved tab, closes go through", as
     "probe after session end",
     "close W1",
     "probe W1 closing",
+    "view closed T1",
+    "view closed T2",
+    "view closed T3",
     "closed W1",
     ...QUITS_AFTER_LAST_WINDOW
   ]);

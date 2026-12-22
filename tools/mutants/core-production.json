@@ -114,6 +114,12 @@
       "replace": "return merged || renamed;"
     },
     {
+      "label": "rename-joined-note-unmerged",
+      "file": "src/core/production/records.ts",
+      "find": "edit.field === \"notes\" ? !asLines(notes).includes(asLines(edit.value)) : edit.value !== kept[edit.field]",
+      "replace": "edit.value !== kept[edit.field]"
+    },
+    {
       "label": "add-prop-cap",
       "file": "src/core/production/records.ts",
       "find": "props.length >= BROLL_PROPS_MAX) return false;",

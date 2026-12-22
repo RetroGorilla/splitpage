@@ -99,6 +99,14 @@ async function settle(clock) {
   assert.equal(host.children.length, 0, "transient notices expire before the lifetime ledger");
 }
 
+async function discardKeptText(name) {
+  const discards = () => [...document.querySelectorAll("#toast-host button")].filter((button) => button.textContent === "Discard");
+  for (let turn = 0; !discards().length && turn < 100; turn++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(discards().length, 1, "one sticky offer stays: the never-saved text two replacements back");
+  assert.ok(discards()[0].closest(".toast").textContent.includes("“" + name + "” was never saved to a file."));
+  discards()[0].click();
+}
+
 async function finish(clock) {
   clock.reset();
   for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve));
@@ -239,6 +247,7 @@ test("E9: a replaced document leaves no listener, observer, timer, refresh or ob
   await openDocument({ kind: "file", file: new File([buildSplitpageFile(exportDocumentOf(script("Opened")))], "a.splitpage", { lastModified: 1 }), handle: null, options: { skipSnapshot: true, silent: true } });
   await openDocument({ kind: "file", file: new File([buildSplitpageFile(exportDocumentOf(script("Opened again")))], "b.splitpage", { lastModified: 1 }), handle: null, options: { skipSnapshot: true, silent: true } });
   clock.tick(60 * 60 * 1000);
+  await discardKeptText("Round 2");
   await settle(clock);
 
   assert.deepEqual(jobs.filter((job) => job.startsWith("m4-lifecycle")), [], "no refresh an old document asked for ran after the replacements");

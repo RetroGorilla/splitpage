@@ -33,20 +33,24 @@ type SharedStorage = ReturnType<typeof sharedStorage>;
 
 function sharedHistory() {
   const versions = new Map<string, { label: string; json: string }>();
-  const state = { result: { stored: true } as HistoryWriteResult, persistent: true, listed: true, readable: true, damaged: 0, hold: null as Promise<void> | null };
+  const state = { result: { stored: true } as HistoryWriteResult, persistent: true, listed: true, readable: true, damaged: 0, hold: null as Promise<void> | null, fail: null as Error | null };
   return { versions, state };
 }
 
 type SharedHistory = ReturnType<typeof sharedHistory>;
 
-function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHistory = sharedHistory()) {
+function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHistory = sharedHistory(), claimed?: Map<string, symbol>) {
   const { notices, shown } = fakeNotices();
   const opened: { doc: ValidatedDocument; keep: string; notice: string }[] = [];
   const reported: unknown[] = [];
-  const state = { open: (): boolean => true };
+  const me = Symbol("window");
+  const state: { open: () => boolean; openId: string | null; neverSaved: boolean; base: ValidatedDocument | null; changes: number } = {
+    open: () => true, openId: null, neverSaved: true, base: null, changes: 1
+  };
   const ports: NotSavedCopiesPorts = {
     history: {
       keep: (label, src) => {
+        if (history.state.fail) throw history.state.fail;
         const id = "snap" + (history.versions.size + 1);
         const json = JSON.stringify(src);
         const docId = String((src as { readonly docId?: unknown }).docId);
@@ -69,6 +73,15 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
     },
     storage: () => shared.storage,
     notices,
+    script: { openId: () => state.openId, neverSaved: () => state.neverSaved, base: () => state.base, changes: () => state.changes },
+    claims: {
+      take: (key) => {
+        if (!claimed) return Promise.resolve(true);
+        if (!claimed.has(key)) claimed.set(key, me);
+        return Promise.resolve(claimed.get(key) === me);
+      },
+      drop: (key) => { if (claimed?.get(key) === me) claimed.delete(key); }
+    },
     migrate: (raw) => migrateRows(raw, fakeMigration().ports),
     open: (doc, keep, notice) => {
       const ok = state.open();
@@ -88,7 +101,11 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
     else item.also?.run();
     await settle();
   };
-  return { copies, shown, live, press, opened, reported, state, shared, history };
+  const close = () => {
+    copies.dispose();
+    for (const [key, owner] of [...(claimed ?? [])]) if (owner === me) claimed?.delete(key);
+  };
+  return { copies, keep: ports.history.keep, shown, live, press, close, opened, reported, state, shared, history };
 }
 
 async function settle(): Promise<void> {
@@ -357,4 +374,321 @@ test("a stopped owner shows nothing, and a text refused just before still gets i
   await keeping;
   assert.equal(w.shown.length, 0);
   assert.equal(recordsIn(w.shared).length, 1, "the next start can still offer it");
+});
+
+const never = (words: string) => "“" + words + "” was never saved to a file.";
+const KEPT = " Its text is kept as a script of its own.";
+const LOST = " Its text could not be kept, so open it as a new script before closing this notice.";
+const idOf = (digit: string) => "d" + digit.repeat(32);
+const messages = (w: ReturnType<typeof openWindow>) => w.live().map((item) => item.message);
+const alone = { ticket: null, carried: null };
+
+function carriedTo(w: ReturnType<typeof openWindow>, doc: ValidatedDocument, docId: string) {
+  const keep = (as: string) => w.keep("Before starting a new script", { ...doc, docId: as });
+  return { ticket: keep(doc.docId), carried: { docId, ticket: keep(docId) } };
+}
+
+test("a never-saved text that was replaced is stored under its own id, recorded and offered at once", async () => {
+  const w = openWindow();
+  w.copies.leaving(script("Alpha words."), alone);
+  await settle();
+  assert.deepEqual([...w.history.versions.entries()].map(([key, version]) => [key, version.label]), [[DOC + "/snap1", "Before opening another script"]]);
+  assert.equal(recordsIn(w.shared).length, 1);
+  assert.deepEqual(w.live().map((item) => [item.message, item.kind, item.label, item.also?.label, item.sticky]), [[never("Alpha words.") + KEPT, "warn", OPEN, "Discard", true]]);
+  await w.press(OPEN);
+  assert.deepEqual(w.opened.map((item) => [textOf(item.doc), item.keep, item.notice]), [["Alpha words.", "Before opening the script that was never saved",
+    "The script that was never saved to a file is open here as an unsaved copy — save it somewhere to keep it."]]);
+  assert.equal(recordsIn(w.shared).length, 0);
+});
+
+test("a script with a file, a blank one and an unchanged one are not kept; one with no base is", async () => {
+  for (const [offers, arrange] of [
+    [0, (w: ReturnType<typeof openWindow>) => { w.state.neverSaved = false; return script("Words."); }],
+    [0, () => script("")],
+    [0, (w: ReturnType<typeof openWindow>) => { w.state.base = script("Words."); return script("Words."); }],
+    [1, (w: ReturnType<typeof openWindow>) => { w.state.base = script("Words"); return script("Words."); }],
+    [1, () => script("Words.")]
+  ] as const) {
+    const w = openWindow();
+    w.copies.leaving(arrange(w), alone);
+    await settle();
+    assert.deepEqual([w.live().length, recordsIn(w.shared).length, w.history.versions.size], [offers, offers, offers]);
+  }
+});
+
+test("a text the next script carries stays quiet until that script is replaced too, even by a blank one or while it is still being stored", async () => {
+  for (const held of [false, true]) {
+    const history = sharedHistory();
+    const write = heldWrite();
+    if (held) history.state.hold = write.held;
+    const w = openWindow(sharedStorage(), history);
+    const doc = script("Alpha words.");
+    w.copies.leaving(doc, carriedTo(w, doc, idOf("8")));
+    await settle();
+    assert.deepEqual([messages(w), recordsIn(w.shared).length], [[], held ? 0 : 1]);
+    w.copies.leaving(script("", idOf("8")), alone);
+    write.release();
+    await settle();
+    assert.deepEqual([messages(w), recordsIn(w.shared).length], [[never("Alpha words.") + KEPT], 1]);
+    w.copies.leaving(script("", idOf("9")), alone);
+    await settle();
+    assert.equal(w.shown.length, 1, "it is said once");
+  }
+});
+
+test("scripts replaced one right after the other are each kept, and named by title or first words", async () => {
+  const w = openWindow();
+  w.copies.leaving(script("Tom and Jerry went out for a very long walk along the river that day."), alone);
+  w.copies.leaving({ ...script("Beta.", idOf("8")), title: "Pilot" }, alone);
+  w.copies.leaving(script("", idOf("9")), alone);
+  await settle();
+  assert.deepEqual(messages(w), [never("Tom and Jerry went out for a very long w…") + KEPT, never("Pilot") + KEPT]);
+  assert.equal(recordsIn(w.shared).length, 2);
+});
+
+test("a text offered at once and one offered later never read the same, and both stay true after more replacements", async () => {
+  const w = openWindow();
+  w.copies.leaving(script("The good draft."), alone);
+  await settle();
+  assert.deepEqual(messages(w), [never("The good draft.") + KEPT]);
+  w.state.neverSaved = false;
+  w.copies.leaving(script("On disk.", idOf("8")), alone);
+  w.state.neverSaved = true;
+  w.copies.leaving(script("Junk.", idOf("9")), alone);
+  await settle();
+  assert.deepEqual(messages(w), [never("The good draft.") + KEPT, never("Junk.") + KEPT]);
+});
+
+for (const [why, arrange] of [
+  ["the version could not be stored", (w: ReturnType<typeof openWindow>) => { w.history.state.result = { stored: false, code: "quota" }; }],
+  ["Version history only lasts as long as this window", (w: ReturnType<typeof openWindow>) => { w.history.state.persistent = false; }],
+  ["the record could not be written", (w: ReturnType<typeof openWindow>) => { w.shared.state.refuseWrites = true; }]
+] as const) {
+  test("a replaced text is said not to be kept at once when " + why + ", also when the next script carries it", async () => {
+    const w = openWindow();
+    arrange(w);
+    const doc = script("Alpha words.");
+    w.copies.leaving(doc, carriedTo(w, doc, idOf("8")));
+    await settle();
+    assert.deepEqual([messages(w), recordsIn(w.shared).length], [[never("Alpha words.") + LOST], 0]);
+    await w.press(OPEN);
+    assert.equal(textOf(w.opened[0]?.doc), "Alpha words.");
+  });
+}
+
+for (const [why, records, arrange] of [
+  ["neither copy could be stored", 0, (w: ReturnType<typeof openWindow>) => { w.history.state.result = { stored: false, code: "quota" }; return carriedTo(w, script("Alpha words."), idOf("8")); }],
+  ["Version history only lasts as long as this window", 0, (w: ReturnType<typeof openWindow>) => { w.history.state.persistent = false; return carriedTo(w, script("Alpha words."), idOf("8")); }],
+  ["only the carried copy was refused", 1, (w: ReturnType<typeof openWindow>) => ({ ...carriedTo(w, script("Alpha words."), idOf("8")), carried: { docId: idOf("8"), ticket: null } })]
+] as const) {
+  test("saving the next script does not settle a text its file does not hold, when " + why, async () => {
+    for (const early of [false, true]) {
+      const w = openWindow();
+      w.copies.leaving(script("Alpha words."), arrange(w));
+      if (!early) await settle();
+      w.copies.saved(idOf("8"), 5);
+      await settle();
+      assert.deepEqual([messages(w), recordsIn(w.shared).length], [[never("Alpha words.") + (records ? KEPT : LOST)], records]);
+      await w.press(OPEN);
+      assert.equal(textOf(w.opened[0]?.doc), "Alpha words.");
+    }
+  });
+}
+
+test("a text whose copy in the next script's history failed is offered at once", async () => {
+  const w = openWindow();
+  const doc = script("Alpha words.");
+  w.copies.leaving(doc, { ...carriedTo(w, doc, idOf("8")), carried: { docId: idOf("8"), ticket: null } });
+  await settle();
+  assert.deepEqual(messages(w), [never("Alpha words.") + KEPT]);
+});
+
+test("a history that throws is reported, and the text is still offered from memory", async () => {
+  const w = openWindow();
+  const failure = new Error("no room");
+  w.history.state.fail = failure;
+  w.copies.leaving(script("Alpha words."), alone);
+  await settle();
+  assert.deepEqual([w.reported, messages(w)], [[failure], [never("Alpha words.") + LOST]]);
+});
+
+test("the later text of one script takes the place of its earlier one", async () => {
+  const w = openWindow();
+  w.copies.leaving(script("Alpha."), alone);
+  await settle();
+  w.copies.leaving(script("Alpha, longer."), alone);
+  await settle();
+  assert.deepEqual([w.live().length, recordsIn(w.shared).length], [1, 1]);
+  await w.press(OPEN);
+  assert.equal(textOf(w.opened[0]?.doc), "Alpha, longer.");
+});
+
+test("a refused Save of a script already kept as it was replaced names the file, and opens the later text", async () => {
+  for (const settled of [true, false]) {
+    const w = openWindow();
+    w.copies.leaving(script("Captured, and more."), alone);
+    if (settled) await settle();
+    await w.copies.keep(script("Captured."), "pilot.md", "open");
+    await settle();
+    assert.deepEqual(messages(w), ["The previous script was not saved to pilot.md because that file is open now." + KEPT]);
+    assert.equal(recordsIn(w.shared).length, 1);
+    const next = openWindow(w.shared, w.history);
+    await next.copies.offerKept();
+    assert.deepEqual(messages(next), ["A script that was not saved to pilot.md is still kept as a script of its own."]);
+    await w.press(OPEN);
+    assert.equal(textOf(w.opened[0]?.doc), "Captured, and more.");
+    assert.equal(recordsIn(w.shared).length, 0);
+  }
+});
+
+test("a refused Save of a script that came back and left again as it was does not take over its earlier offer", async () => {
+  const w = openWindow();
+  w.copies.leaving(script("Earlier."), alone);
+  await settle();
+  w.state.neverSaved = false;
+  w.copies.leaving(script("Refused."), alone);
+  await w.copies.keep(script("Refused."), "pilot.md", "open");
+  await settle();
+  assert.deepEqual(messages(w), [never("Earlier.") + KEPT, "The previous script was not saved to pilot.md because that file is open now." + KEPT]);
+  await w.press(OPEN);
+  assert.deepEqual(w.opened.map((item) => textOf(item.doc)), ["Earlier."]);
+  await w.press(OPEN);
+  assert.deepEqual(w.opened.map((item) => textOf(item.doc)), ["Earlier.", "Refused."]);
+});
+
+test("a save takes away the text it wrote, and a text the saved script carries, also while they are being stored", async () => {
+  for (const held of [false, true]) {
+    for (const [left, save] of [
+      [0, (w: ReturnType<typeof openWindow>) => { w.copies.saved(DOC, 1); }],
+      [1, (w: ReturnType<typeof openWindow>) => { w.copies.saved(DOC, 0); }],
+      [1, (w: ReturnType<typeof openWindow>) => { w.copies.saved(idOf("9"), 1); }],
+      [0, (w: ReturnType<typeof openWindow>) => { w.copies.saved(idOf("8"), 5); }]
+    ] as const) {
+      const history = sharedHistory();
+      const write = heldWrite();
+      if (held) history.state.hold = write.held;
+      const w = openWindow(sharedStorage(), history);
+      const doc = script("Alpha words.");
+      w.copies.leaving(doc, carriedTo(w, doc, idOf("8")));
+      await settle();
+      save(w);
+      write.release();
+      await settle();
+      w.copies.leaving(script("", idOf("8")), alone);
+      await settle();
+      assert.deepEqual([w.live().length, recordsIn(w.shared).length], [left, left]);
+    }
+  }
+});
+
+test("a save closes a notice that is already open", async () => {
+  const w = openWindow();
+  w.copies.leaving(script("Alpha words."), alone);
+  await settle();
+  w.copies.saved(DOC, 1);
+  assert.deepEqual([w.live().length, recordsIn(w.shared).length], [0, 0]);
+});
+
+const STILL = "“Alpha words.” was never saved to a file and is still kept as a script of its own.";
+
+test("a start leaves a text to the window that can offer it while that window lives, also after a restart", async () => {
+  const claimed = new Map<string, symbol>();
+  const w = openWindow(sharedStorage(), sharedHistory(), claimed);
+  const doc = script("Alpha words.");
+  w.copies.leaving(doc, carriedTo(w, doc, idOf("8")));
+  await settle();
+  const start = () => openWindow(w.shared, w.history, claimed);
+  const beside = start();
+  await beside.copies.offerKept();
+  assert.deepEqual([messages(beside), recordsIn(w.shared).length], [[], 1]);
+
+  w.close();
+  const [first, second] = [start(), start()];
+  await Promise.all([first.copies.offerKept(), second.copies.offerKept()]);
+  assert.deepEqual([messages(first), messages(second)], [[STILL], []], "two windows that start together do not both offer it");
+  const third = start();
+  await third.copies.offerKept();
+  assert.deepEqual(messages(third), [], "nor does one that starts while the offer is on screen elsewhere");
+
+  first.close();
+  const last = start();
+  await last.copies.offerKept();
+  assert.deepEqual(messages(last), [STILL]);
+});
+
+test("a text a start could not read is left for the next start, also while this window lives", async () => {
+  const claimed = new Map<string, symbol>();
+  const w = openWindow(sharedStorage(), sharedHistory(), claimed);
+  w.copies.leaving(script("Alpha words."), alone);
+  await settle();
+  w.close();
+  w.history.state.readable = false;
+  const blocked = openWindow(w.shared, w.history, claimed);
+  await blocked.copies.offerKept();
+  assert.deepEqual(messages(blocked), []);
+  w.history.state.readable = true;
+  const next = openWindow(w.shared, w.history, claimed);
+  await next.copies.offerKept();
+  assert.deepEqual(messages(next), [STILL]);
+  w.history.state.readable = false;
+  await next.press(OPEN);
+  assert.match(next.shown.at(-1)?.message ?? "", /will be offered again at the next start/);
+  w.history.state.readable = true;
+  const last = openWindow(w.shared, w.history, claimed);
+  await last.copies.offerKept();
+  assert.deepEqual(messages(last), [STILL]);
+});
+
+test("a quiet text another window discarded does not come back when it is due", async () => {
+  const w = openWindow();
+  const doc = script("Alpha words.");
+  w.copies.leaving(doc, carriedTo(w, doc, idOf("8")));
+  await settle();
+  const second = openWindow(w.shared, w.history);
+  await second.copies.offerKept();
+  await second.press("Discard");
+  w.copies.leaving(script("", idOf("8")), alone);
+  await settle();
+  assert.equal(w.shown.length, 0);
+});
+
+test("a start forgets the text of the script that is open", async () => {
+  const w = openWindow();
+  w.copies.leaving(script("Alpha words."), alone);
+  await settle();
+  const next = openWindow(w.shared, w.history);
+  next.state.openId = DOC;
+  await next.copies.offerKept();
+  assert.deepEqual([next.shown.length, recordsIn(w.shared).length], [0, 0]);
+});
+
+test("a never-saved text that is gone, unreachable, taken elsewhere or cannot open is named without a file", async () => {
+  const start = async () => {
+    const w = openWindow();
+    w.copies.leaving(script("Alpha words."), alone);
+    await settle();
+    return w;
+  };
+  const gone = await start();
+  gone.history.versions.clear();
+  const next = openWindow(gone.shared, gone.history);
+  await next.copies.offerKept();
+  assert.equal(next.shown.at(-1)?.message, "The script that was never saved to a file is no longer in Version history, so it cannot be opened.");
+
+  const first = await start();
+  const later = openWindow(first.shared, first.history);
+  await later.copies.offerKept();
+  later.history.state.readable = false;
+  await later.press(OPEN);
+  assert.equal(later.shown.at(-1)?.message, "Version history is not available right now. The script that was never saved to a file will be offered again at the next start.");
+
+  const taken = await start();
+  taken.shared.values.clear();
+  await taken.press(OPEN);
+  assert.equal(taken.shown.at(-1)?.message, "The script that was never saved to a file was already opened or discarded in another window.");
+
+  const failed = await start();
+  failed.state.open = () => { throw new Error("no"); };
+  await failed.press(OPEN);
+  assert.ok(failed.shown.some((item) => item.message === "Could not open the script that was never saved to a file."));
 });

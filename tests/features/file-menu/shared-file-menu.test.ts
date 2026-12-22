@@ -40,7 +40,6 @@ function setup() {
     recentHandle: () => ({ getFile: async () => new h.window.File([""], "x.splitpage") }),
     opening: { open: async () => true },
     transitions: { startNew: (arrival) => ({ document: "document" in arrival.from ? arrival.from.document : doc, forkedFrom: null, kept: false }) },
-    history: { keep: () => null },
     notices: fakeNotices().notices,
     saves: { busy: () => false, unsaved: () => false },
     saving: { confirmSavedNow: () => {} },

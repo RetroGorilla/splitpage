@@ -505,6 +505,20 @@ for (const [view, field] of [["Split", "audioText"], ["Split", "visualText"], ["
     assert.deepEqual(f.notices(), []);
   });
 
+  test(view + ": a pasted Location holding a Cast tag reads both items' names in " + field, async t => {
+    const f = await enter(t, { view });
+    if (view === "Writer") f.writer.writerFlowControl().openVisual("r1");
+    const tag = (cat, name, words) => '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + words + '</span>';
+    const place = (person, rest) => tag("location", "Maya's kitchen", tag("cast", "Maya", person) + rest);
+    pasteHtml(f.place("r1", 1, 3, field), place("she", "'s place"), "she's place");
+    const before = source[0][field];
+    const expected = before.slice(0, 1) + place("Maya", "'s kitchen") + before.slice(3);
+    assert.equal(app().rows[0][field], expected);
+    agree(f, [field === "audioText" ? expected : "abcdef", "Other", "Third"]);
+    assert.deepEqual(app().productionTags.map(tag => tag.name).sort(), ["Maya", "Maya's kitchen"]);
+    assert.deepEqual(f.notices(), []);
+  });
+
   for (const [label, html, plain, at, to, content, end] of [
     ["heading", "<h2>Scene</h2>", "Scene", 1, 3, "<br>Scene<br>", 7],
     ["list", "<ul><li>a</li><li>b</li></ul>", "a\nb", 0, 0, "\u2022 a<br>\u2022 b<br>", 7],
