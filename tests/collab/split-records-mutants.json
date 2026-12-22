@@ -601,7 +601,7 @@
       ],
       "file": "src/features/tags/panels.ts",
       "find": "  try { keepingTyped(sharedRegistryLife(), [",
-      "replace": "  try { if (!sharedRegistryLife()) draw(false); else keepingTyped(sharedRegistryLife(), ["
+      "replace": "  try { if (!sharedRegistryLife()) draw(); else keepingTyped(sharedRegistryLife(), ["
     },
     {
       "label": "the b-roll panel keeps typed drafts across a redraw in standalone too",
@@ -636,8 +636,8 @@
         "src/test/shared-native-record-drafts-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "      el.value = el.defaultValue;\n    }\n    draw(true); showTagOrphans(rootIds); return;",
-      "replace": "    }\n    draw(true); showTagOrphans(rootIds); return;"
+      "find": "      el.value = el.defaultValue;\n    }\n    draw(); showTagOrphans(rootIds); return;",
+      "replace": "    }\n    draw(); showTagOrphans(rootIds); return;"
     },
     {
       "label": "the b-roll panel keeps drafts across a document or session lifetime",

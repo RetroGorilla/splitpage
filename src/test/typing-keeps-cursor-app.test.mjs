@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
+import { setHome } from "../bootstrap/wiring/location-owner.ts";
+import { autoSavePolicy, confirmSavedNow, setAutoSaveEnabled } from "../bootstrap/wiring/save-owners.ts";
 import { adoptReplacement, currentDocument, projectedSession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { clearProductionSelection } from "../bootstrap/wiring/production-editing-owners.ts";
 import { notifiedUndo } from "../bootstrap/wiring/ports/editing.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { tagPanelState } from "../bootstrap/wiring/ports/production.ts";
-import { bulkAddPerson, openGearPanel, openProductionPanel, renderProduction, setTagStatus } from "../features/tags/panels.ts";
+import { writerControls } from "../bootstrap/wiring/writer.ts";
+import { posToDom, readSelection } from "../features/common/cell-dom.ts";
+import { armDeleteTag, bulkAddPerson, openGearPanel, openProductionPanel, renderProduction, saveTagRename, setTagStatus } from "../features/tags/panels.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -22,7 +27,7 @@ const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resol
 const label = (cat, name) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}" contenteditable="false">${name}</span>`;
 const need = selector => { const el = document.querySelector(selector); assert.ok(el, selector); return el; };
 
-const script = title => ({ schema: 2, title, paragraphsDecided: true,
+const script = (title, tags = []) => ({ schema: 2, title, paragraphsDecided: true,
   rows: [
     { id: "r1", audioText: "One", visualText: `A ${label("prop", "Mug")} ${label("gear", "Lens")}`, status: "todo" },
     { id: "r2", audioText: "Two", visualText: `B ${label("prop", "Mug")} ${label("gear", "Lens")} ${label("prop", "Lamp")} ${label("gear", "Tripod")}`, status: "todo" }
@@ -30,8 +35,10 @@ const script = title => ({ schema: 2, title, paragraphsDecided: true,
   sections: [{ id: "H1", name: "Open", firstSceneId: "r1" }, { id: "H2", name: "Close", firstSceneId: "r2" }],
   people: [{ id: "p1", name: "Ann" }],
   productionTags: [{ id: "t_mug", cat: "prop", name: "Mug", owner: "p1", notes: "", status: "needed" },
-    { id: "t_lens", cat: "gear", name: "Lens", owner: "", notes: "", status: "needed" }]
+    { id: "t_lens", cat: "gear", name: "Lens", owner: "", notes: "", status: "needed" }, ...structuredClone(tags)]
 });
+const UNTAGGED = [{ id: "t_camera", cat: "gear", name: "Camera", owner: "p1", notes: "Serial 1234, insured", status: "have" },
+  { id: "t_boom", cat: "gear", name: "Boom", owner: "", notes: "", status: "needed" }];
 
 const ENGINES = [
   { name: "a solo script", start: () => { setSoloFormat4Enabled(true); }, check: () => { assert.ok(projectedSession() && !sharedSession()); } },
@@ -39,10 +46,10 @@ const ENGINES = [
   { name: "a shared script", shared: true, start: () => { setSoloFormat4Enabled(true); }, check: () => { assert.ok(sharedSession()); } }
 ];
 
-async function open(t, engine, title = "Typing") {
+async function open(t, engine, title = "Typing", tags = []) {
   engine.start();
   clearProductionSelection();
-  adoptReplacement(migrateRows(script(title)));
+  adoptReplacement(migrateRows(script(title, tags)));
   t.mock.method(notices, "show", () => {});
   if (engine.shared) assert.deepEqual(await hook.enter(), { ok: true });
   t.after(() => {
@@ -101,6 +108,12 @@ for (const list of ["production-list", "production-bulk", "gear-list"]) Object.d
     markup.set.call(this, html);
   }
 });
+
+function deleteItem(key) {
+  const button = document.createElement("button");
+  armDeleteTag(button, key);
+  armDeleteTag(button, key);
+}
 
 function put(box, from, to = from) {
   box.focus();
@@ -190,6 +203,50 @@ for (const engine of ENGINES) {
     assert.deepEqual(caret(need("#gear-quickadd-input")), [6, 6]);
   });
 
+  test(`the Gear list box nobody has typed in follows the items in ${engine.name}`, async t => {
+    await open(t, engine, "Typing", UNTAGGED);
+    gear("flat")(null);
+    const box = need("#gear-quickadd-input");
+    assert.equal(box.value, "Boom\nCamera\nLens\nTripod");
+    saveTagRename("gear camera", "Drone");
+    await settle();
+    assert.equal(box.value, "Boom\nDrone\nLens\nTripod");
+    box.focus();
+    deleteItem("gear boom");
+    await settle();
+    assert.equal(box.value, "Drone\nLens\nTripod", "with the cursor in it too");
+  });
+
+  test(`Update list changes only the lines the writer changed, not items changed meanwhile, in ${engine.name}`, async t => {
+    await open(t, engine, "Typing", UNTAGGED);
+    gear("flat")(null);
+    const box = need("#gear-quickadd-input");
+    put(box, box.value.length);
+    await type("\nWarp");
+    box.blur();
+    saveTagRename("gear camera", "Camera B");
+    deleteItem("gear boom");
+    if (engine.shared) assert.equal(hook.nativePeer.registry({ kind: "create", collection: "tags", fields: { cat: "gear", name: "Slate" } }).kind, "written");
+    await settle();
+    assert.equal(box.value, "Boom\nCamera\nLens\nTripod\nWarp", "the typed list stays as it is");
+    need("#gear-quickadd-save").click();
+    await settle();
+    const names = ["Camera B", "Lens", ...(engine.shared ? ["Slate"] : []), "Tripod", "Warp"];
+    assert.equal(box.value, names.join("\n"));
+    const { id, owner, notes, status } = stored("gear camera b");
+    assert.deepEqual({ id, owner, notes, status }, { id: "t_camera", owner: "p1", notes: "Serial 1234, insured", status: "have" });
+    assert.equal(stored("gear camera"), undefined);
+    assert.equal(stored("gear boom"), undefined);
+
+    put(box, 0, "Camera B\n".length);
+    box.setRangeText("");
+    box.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+    need("#gear-quickadd-save").click();
+    await settle();
+    assert.equal(stored("gear camera b"), undefined, "a line the writer takes out still deletes its item");
+    assert.equal(box.value, names.slice(1).join("\n"));
+  });
+
   test(`the panels do not take the cursor back from a writer who moved on in ${engine.name}`, async t => {
     await open(t, engine);
     production("cat")("prop mug");
@@ -219,7 +276,78 @@ for (const engine of ENGINES) {
   });
 }
 
+for (const [kind, box, start] of [
+  ["one item's", '#production-list .tag-person-input[data-key="prop mug"]', () => { need('#production-list [data-action="tag-person-new"][data-key="prop mug"]').click(); }],
+  ["the bulk", "#bulk-person-input", () => {
+    need('#production-list .tag-entity[data-key="prop mug"] .tag-entity-row').dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+    need('[data-action="bulk-person-new"]').click();
+  }]
+]) test(`${kind} person box stays open while a co-writer types in the script`, async t => {
+  await open(t, ENGINES[2]);
+  production("cat")("prop mug");
+  start();
+  put(need(box), 0);
+  const peer = () => { assert.equal(hook.nativePeer.type("r1", 0, "P").kind, "written"); };
+  peer();
+  await settle();
+  assert.equal(document.activeElement, need(box), "before the first letter too");
+  await type("Cyd", peer);
+  assert.equal(need(box).value, "Cyd");
+  assert.equal(document.activeElement, need(box));
+  assert.deepEqual(caret(need(box)), [3, 3]);
+});
+
+test("the Visual box in the Write view keeps the cursor between the same letters while a co-writer types before it", async t => {
+  await open(t, ENGINES[2]);
+  writerControls().openWriter();
+  t.after(() => { writerControls().closeWriter(); });
+  writerControls().writerFlowControl().openVisual("r2");
+  const cell = need(".wr-flow-visual-text");
+  const place = (anchor, head = anchor) => {
+    const a = posToDom(cell, anchor), h = posToDom(cell, head);
+    window.getSelection().setBaseAndExtent(a.node, a.offset, h.node, h.offset);
+  };
+  const points = () => { const { anchor, head } = readSelection(cell, window.getSelection()); return [anchor, head]; };
+  const peer = async text => {
+    assert.equal(hook.nativePeer.type("r2", 0, text, "visualText").kind, "written");
+    await settle();
+  };
+  cell.focus();
+  place(1);
+  await peer("PQ");
+  assert.equal(cell.textContent.slice(0, 5), "PQB M");
+  assert.deepEqual(points(), [3, 3]);
+  place(3, 1);
+  await peer("R");
+  assert.deepEqual(points(), [4, 2], "a selection stays on the same letters, and keeps its direction");
+  assert.equal(window.getSelection().toString(), "QB");
+});
+
 for (const engine of ENGINES.filter(engine => !engine.shared)) {
+  test(`typed notes wait for a pause before the file is written, and leaving the box writes them at once, in ${engine.name}`, async t => {
+    await open(t, engine);
+    const file = createHeldFileHandle({ name: "Typing.splitpage", text: "" });
+    setHome("file", { handle: file.handle, format: "splitpage", name: "Typing.splitpage" });
+    confirmSavedNow();
+    setAutoSaveEnabled(true);
+    t.after(() => { autoSavePolicy().clear(); setAutoSaveEnabled(false); });
+    for (const [place, group] of [[PLACES[3], "cat"], [PLACES[4], "person"]]) {
+      const before = file.commits.length;
+      production(group)("prop mug");
+      put(boxAt(place, "notes", "prop mug"), 0);
+      for (const letter of "abc") {
+        await type(letter);
+        assert.equal(autoSavePolicy().pending(), true, "waiting after " + letter);
+      }
+      assert.equal(file.commits.length, before);
+      boxAt(place, "notes", "prop mug").blur();
+      for (let i = 0; i < 200 && file.commits.length === before; i++) await settle();
+      assert.equal(file.commits.length, before + 1);
+      assert.equal(JSON.parse(new TextDecoder().decode(file.commits.at(-1).bytes)).productionTags[0].notes, stored("prop mug").notes);
+    }
+    assert.equal(stored("prop mug").notes, "abcabc");
+  });
+
   test(`text typed in one script's boxes never reaches the next script in ${engine.name}`, async t => {
     await open(t, engine, "Script A");
     production("cat")("prop mug");

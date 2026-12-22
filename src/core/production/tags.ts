@@ -406,22 +406,30 @@ export function planRegistryHealing(
   return plan;
 }
 
-export function planQuickAdd(state: ValidatedDocument, readers: ProductionReaders, raw: string, index?: ProductionIndex): QuickAddPlan {
-  const wanted = idMap<string>(), order: string[] = [];
+function quickAddLines(raw: string): Map<string, string> {
+  const names = new Map<string, string>();
   raw.split(/\r\n|\r|\n/).forEach(function (line) {
-    const name = cappedText(line, 80);
-    if (!name) return;
-    const key = normalizeTagName(name);
-    if (wanted[key]) return;
-    wanted[key] = name;
-    order.push(key);
+    const name = cappedText(line, 80), key = normalizeTagName(name);
+    if (name && !names.has(key)) names.set(key, name);
   });
+  return names;
+}
+
+export function rebasedQuickAdd(typed: string, filled: string, current: readonly string[]): string {
+  const wanted = quickAddLines(typed), shown = quickAddLines(filled), names = quickAddLines(current.join("\n"));
+  for (const key of shown.keys()) if (!wanted.has(key)) names.delete(key);
+  for (const [key, name] of wanted) if (!shown.has(key) && !names.has(key)) names.set(key, name);
+  return Array.from(names.values()).join("\n");
+}
+
+export function planQuickAdd(state: ValidatedDocument, readers: ProductionReaders, raw: string, index?: ProductionIndex): QuickAddPlan {
+  const wanted = quickAddLines(raw);
 
   const ix = index || deriveProductionIndex(state, readers);
   const plan: QuickAddPlan = { remove: [], register: [], added: 0, removed: 0 };
   let work = state.productionTags.slice();
   ix.entries.filter(function (e) { return e.catId === "gear"; }).forEach(function (item) {
-    if (wanted[normalizeTagName(item.name)] !== undefined) return;
+    if (wanted.has(normalizeTagName(item.name))) return;
     if (!item.orphaned) return;
     plan.remove.push(item.name);
     const key = registryKey("gear", item.name);
@@ -430,8 +438,7 @@ export function planQuickAdd(state: ValidatedDocument, readers: ProductionReader
     if (before !== work.length) plan.removed++;
   });
 
-  order.forEach(function (key) {
-    const name = wanted[key] as string;
+  wanted.forEach(function (name) {
     if (!registryEntry(work, "gear", name)) plan.added++;
     const rec = newRegistryTag(work, "gear", name);
     if (!rec) return;

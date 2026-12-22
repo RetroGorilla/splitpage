@@ -182,7 +182,8 @@ export function updateTagsCommand(tags: readonly TagRef[], change: TagChange, id
     name: "update-tags",
     needs: "edit",
     plan: function (doc): Plan | CommandRefusal | null {
-      return planByTrial("update-tags", doc, changeSet({ docFields: TAGGED_FIELDS, saveNow: true }), function (live) {
+      // why: notes arrive one letter at a time, so they wait for the autosave pause as typing in the script does
+      return planByTrial("update-tags", doc, changeSet({ docFields: TAGGED_FIELDS, saveNow: change.notes === undefined }), function (live) {
         let changed = false;
         const owner = change.owner === undefined ? undefined : chosenOwner(live, change.owner, ids);
         if (change.owner !== undefined && "name" in change.owner && !owner) return false;

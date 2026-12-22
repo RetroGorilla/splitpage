@@ -1,0 +1,31 @@
+# A note typed in Production waits for the pause in the typing before autosave
+# writes the file, as words typed in the script do, and leaving the box writes
+# it at once: on the engine a script opens on, then on the old one. The autosave
+# timing is the app's own.
+open
+wait document.querySelector('#rows .row')
+eval window.setup=function(){window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);var doc={schema:2,title:'Note writes',rows:[{id:'r1',visualText:'The <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Kettle" contenteditable="false">kettle</span>',audioText:'It sings.',status:'todo'}],people:[],productionTags:[{id:'t_kettle',cat:'prop',name:'Kettle',status:'needed'}],comments:[]};var text=JSON.stringify(doc);window.written=0;window.body='';window.handle={name:'writes.splitpage',_mtime:Date.now()-100000,createWritable:async function(){return {write:async function(b){body=typeof b==='string'?b:await new Response(b).text();},close:async function(){written++;handle._mtime=Date.now();}};},getFile:async function(){return new File([text],'writes.splitpage',{lastModified:handle._mtime});}};window.note=()=>Q('#production-list .tag-notes-input');window.saved=()=>JSON.parse(body).productionTags[0].notes;return F.openFile(new File([text],'writes.splitpage',{lastModified:handle._mtime}),handle);};true
+eval sessionStorage.setItem('setup',setup.toString());setup()
+wait F.state().title==='Note writes'
+eval window.__desktopTest.runMenuCommand('panel-production');Q('#production-modes [data-group="cat"]').click();Q('#production-list [data-action="tag-expand"]').click();note().focus();window.written=0;true
+press borrow the red one
+expect note().value==='borrow the red one'&&document.activeElement===note()&&written===0
+wait written===1
+expect saved()==='borrow the red one'
+press , not blue
+expect written===1
+eval note().blur();true
+wait written===2
+expect saved()==='borrow the red one, not blue'
+
+# ===== the old engine ===========================================================
+open /index.html?solo-format4=0
+wait document.querySelector('#rows .row')
+eval (0,eval)('('+sessionStorage.getItem('setup')+')()')
+wait F.state().title==='Note writes'
+eval window.__desktopTest.runMenuCommand('panel-production');Q('#production-modes [data-group="cat"]').click();Q('#production-list [data-action="tag-expand"]').click();note().focus();window.written=0;true
+press borrow the red one
+expect note().value==='borrow the red one'&&document.activeElement===note()&&written===0
+wait written===1
+expect saved()==='borrow the red one'
+quit

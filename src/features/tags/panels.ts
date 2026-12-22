@@ -37,7 +37,7 @@ import { cssAttr } from "../common/dom.ts";
 import { idMap } from "../../core/document/id-map.ts";
 import { PATH_MAX, cappedLongText, cappedText, escapeHtml, plainText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
-import { planQuickAdd } from "../../core/production/tags.ts";
+import { planQuickAdd, rebasedQuickAdd } from "../../core/production/tags.ts";
 import { addPersonCommand, deletePersonCommand, deleteTagsCommand, gearQuickAddCommand, tagCellsCommand, updateTagsCommand } from "../../application/commands/production-records.ts";
 import { NOTHING_RAN, RECORD_REFUSED, recordCommandRun } from "../../application/commands/shared-records.ts";
 import type { RecordCommandRun, SharedRecordBuild } from "../../application/commands/shared-records.ts";
@@ -109,7 +109,7 @@ export function openGearPanel() {
   if (!(ports as TagPanelPorts).document.current()) return;
   syncGrouping(ports as TagPanelPorts);
   (ports as TagPanelPorts).panels.open("gear-panel");
-  fillGearQuickAdd();
+  fillGearQuickAdd(true);
   renderProduction();
 }
 
@@ -201,15 +201,19 @@ export function renderGearList() {
   }
 }
 
-function fillGearQuickAdd() {
+function gearNames(): string[] {
+  return gearEntries().map(function (e) { return e.name; })
+    .sort(function (a, b) { return a.localeCompare(b); });
+}
+
+function fillGearQuickAdd(reopened = false) {
   const box = (document.getElementById("gear-quickadd-input") as HTMLTextAreaElement | null);
   if (!box) return;
-  if (document.activeElement === box && box.value !== box.defaultValue) return;
+  // why: the box keeps the list its writer started from, so Update list can tell their changes from everybody else's
+  if (box.value !== box.defaultValue && (!reopened || document.activeElement === box)) return;
   const draft = sharedRegistryLife() ? typed().draft("gear-quickadd-input", "") : null;
   if (draft !== null) { box.value = draft; box.setAttribute("data-unsaved", "true"); return; }
-  const names = gearEntries().map(function (e) { return e.name; })
-    .sort(function (a, b) { return a.localeCompare(b); });
-  box.value = names.join("\n");
+  box.value = gearNames().join("\n");
   box.defaultValue = box.value;
 }
 
@@ -221,13 +225,14 @@ function gearSave(raw: string): TypedWrite {
   const native = (ports as TagPanelPorts).shared.native?.();
   const box = document.getElementById("gear-quickadd-input") as HTMLTextAreaElement | null;
   if (native && box?.defaultValue === raw) return "saved";
-  function planned(doc: DocumentView | null) { return (planQuickAdd as PanelQuickAddRead)(doc, (ports as TagPanelPorts).text.productionReaders, raw, currentProductionIndex()); }
+  const list = rebasedQuickAdd(raw, box?.defaultValue ?? "", gearNames());
+  function planned(doc: DocumentView | null) { return (planQuickAdd as PanelQuickAddRead)(doc, (ports as TagPanelPorts).text.productionReaders, list, currentProductionIndex()); }
   const plan = (ports as TagPanelPorts).document.read(planned);
   const added = plan.added, removed = plan.removed;
 
-  const run = native?.gear(raw) ?? editRecords(shared => gearQuickAddCommand(planned, shared));
+  const run = native?.gear(list) ?? editRecords(shared => gearQuickAddCommand(planned, shared));
   if (run.held) return heldWrite(run);
-  if (native && box?.value === raw) box.defaultValue = raw;
+  if (box?.value === raw) box.defaultValue = raw;
   if (!run.changed) { fillGearQuickAdd(); return "saved"; }
   if (!native) renderProduction();
   if (!sharedRegistryLife()) fillGearQuickAdd();
@@ -696,10 +701,10 @@ function renderProductionByShoot(entries?: readonly PresentedProductionEntry[]) 
 }
 
 export function renderProduction() {
-  const draw = (fresh: boolean): void => {
+  const draw = (): void => {
     renderProductionPanel();
     renderGearList();
-    if ((fresh || (ports as TagPanelPorts).shared.native?.()) && !document.getElementById("gear-panel")?.hidden) fillGearQuickAdd();
+    if (!document.getElementById("gear-panel")?.hidden) fillGearQuickAdd();
     followArmedTag();
   };
   drawingTags++;
@@ -708,6 +713,10 @@ export function renderProduction() {
 }
 
 let drawingTags = 0;
+
+export function drawingTagPanels(): boolean {
+  return drawingTags > 0;
+}
 
 const TAG_DRAFT_BOXES = ["tag-notes-input", "tag-path-input", "tag-person-input", "tag-rename-input", "bulk-person-input", "gear-quickadd-input"];
 
@@ -830,7 +839,7 @@ function typedBoxesIn(rootIds: readonly string[]): TypedBox[] {
 
 let typedLife: { readonly ports: TagPanelPorts | null; readonly shared: object | null; readonly epoch: number } | null = null;
 
-function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (fresh: boolean) => void): void {
+function keepingTyped(shared: object | null, rootIds: readonly string[], draw: () => void): void {
   const epoch = (ports as TagPanelPorts).lifetime.epoch();
   const sameLife = typedLife !== null && typedLife.ports === ports && typedLife.shared === shared && typedLife.epoch === epoch;
   typedLife = { ports, shared, epoch };
@@ -845,7 +854,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
           el.getAttribute("data-document-epoch") === String(epoch)) continue;
       el.value = el.defaultValue;
     }
-    draw(true); showTagOrphans(rootIds); return;
+    draw(); showTagOrphans(rootIds); return;
   }
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);
@@ -854,7 +863,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   });
   if (shared) for (const el of boxes) reviseTagBox(el);
   const restoreMenu = shared ? rememberTagMenu(active) : null;
-  draw(false);
+  draw();
   restoreMenu?.();
   showTagOrphans(rootIds);
   for (const draft of typed().held()) for (const box of draftBoxes(roots, draft)) { box.value = draft.text; box.setAttribute("data-unsaved", "true"); }
