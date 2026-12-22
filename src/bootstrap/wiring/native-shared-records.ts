@@ -457,7 +457,7 @@ export function createNativeEditorRecords(
           }
           return result;
         });
-        return anchorGone ? { ...wrote, held: true, anchorGone: true as const } : wrote;
+        return anchorGone ? { ...RECORD_REFUSED, anchorGone: true as const } : wrote;
       },
       cancel: (id: string) => { selections.delete(id); },
       reply: (id: string, reply: DocumentReply) => run("comment", () =>
