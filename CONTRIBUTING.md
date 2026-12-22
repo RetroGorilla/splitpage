@@ -27,6 +27,7 @@ type (`bug`, `enhancement`, `documentation`, `accessibility`).
    npm run typecheck
    npm run check:deps
    npm run check:comments
+   npm run check:size
    ```
    Run the focused checks for what you changed: the table in
    [docs/architecture/testing.md](docs/architecture/testing.md#what-to-run-for-which-change)
