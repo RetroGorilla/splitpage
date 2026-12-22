@@ -13,6 +13,14 @@ export interface Arrival<D> {
   readonly keep?: string | undefined;
 }
 
+export interface CarryingArrival<D> extends Arrival<D> {
+  readonly carry?: boolean | undefined;
+}
+
+export interface NewArrival<D> extends CarryingArrival<D> {
+  readonly baseline?: null;
+}
+
 export interface Opening<D> extends Arrival<D> {
   readonly writtenOut?: boolean | undefined;
   readonly reload?: boolean;
@@ -23,7 +31,7 @@ export interface Restoration {
   readonly from: Incoming;
 }
 
-export interface Recovery<D> extends Arrival<D> {
+export interface Recovery<D> extends CarryingArrival<D> {
   readonly detached: boolean;
   readonly baseline: ValidatedDocument | null;
   readonly writtenOut?: boolean | undefined;
@@ -37,7 +45,7 @@ export interface Arrived {
 
 export interface Transitions<D> {
   readonly open: (opening: Opening<D>) => Arrived;
-  readonly startNew: (arrival: Arrival<D>) => Arrived;
+  readonly startNew: (arrival: NewArrival<D>) => Arrived;
   readonly restore: (restoration: Restoration) => Arrived;
   readonly recover: (recovery: Recovery<D>) => Arrived;
   readonly copyId: () => string;
@@ -48,11 +56,17 @@ export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> 
     return "document" in from ? from.document : ports.entry(from.raw, onGalleryOverflow);
   }
 
-  function keep(arrival: Arrival<D>): boolean {
-    if (arrival.keep === undefined) return false;
+  function leave(arrival: CarryingArrival<D>, next: ValidatedDocument, reload = false): boolean {
     const live = ports.live.current();
-    if (!live || !live.rows.length) return false;
-    return !!ports.history.keep(arrival.keep);
+    if (!live) return false;
+    const label = live.rows.length ? arrival.keep : undefined;
+    const ticket = label === undefined ? null : ports.history.keep(label) || null;
+    // why: a script with no file has an id nothing opens again, so its text must also be in the next script's history
+    const carried = ticket && arrival.carry
+      ? { docId: next.docId, ticket: ports.history.keep(label as string, Object.assign({}, live, { docId: next.docId })) }
+      : null;
+    if (!reload && live.docId !== next.docId) ports.leaving?.(live, { ticket, carried });
+    return !!ticket;
   }
 
   function arrive(doc: ValidatedDocument, forkedFrom: string | null, kept: boolean, reload?: boolean): Arrived {
@@ -69,14 +83,14 @@ export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> 
 
   function open(opening: Opening<D>): Arrived {
     const doc = enter(opening.from, opening.onGalleryOverflow);
-    const kept = keep(opening);
+    const kept = leave(opening, doc, opening.reload);
     return settle(opening, doc, opening.writtenOut, arrive(doc, null, kept, opening.reload));
   }
 
-  function startNew(arrival: Arrival<D>): Arrived {
+  function startNew(arrival: NewArrival<D>): Arrived {
     const doc = enter(arrival.from);
-    const kept = keep(arrival);
-    return settle(arrival, doc, false, arrive(doc, null, kept));
+    const kept = leave(arrival, doc);
+    return settle(arrival, arrival.baseline === null ? null : doc, false, arrive(doc, null, kept));
   }
 
   function restore(restoration: Restoration): Arrived {
@@ -88,9 +102,9 @@ export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> 
 
   function recover(recovery: Recovery<D>): Arrived {
     const doc = enter(recovery.from);
-    const kept = keep(recovery);
     const forkedFrom = recovery.detached ? doc.docId : null;
     if (recovery.detached) doc.docId = ports.identity.mint();
+    const kept = leave(recovery, doc);
     const writtenOut = recovery.detached ? false : recovery.writtenOut;
     return settle(recovery, recovery.baseline, writtenOut, arrive(doc, forkedFrom, kept));
   }

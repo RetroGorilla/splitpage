@@ -1,3 +1,4 @@
+import { cloneState } from "../../core/document/clone.ts";
 import type { FileTitleChange } from "../../core/document/file-title.ts";
 import type { BundledPathLink } from "../../core/document/gallery.ts";
 import { stopNativeCaretWait } from "./native-switch-caret.ts";
@@ -460,6 +461,8 @@ function leaveAvailableSession(ports: SharedSwitchPorts, preserveSelection: bool
     faults.attempt(selection.dispose);
     if (landedDocument && sessionStarted() && !sharedSession() && documentReader.current() === landedDocument) faults.attempt(selection.restore);
   }
+  // why: a copy landed by choice is still in the shared script, and one a failure landed may be the only one there is
+  if ((explicitLeave || documentSwitch) && !recovered) faults.attempt(() => { holdMergeBase(cloneState(landed)); });
   const left = ports.left;
   if (left) faults.attempt(() => { left(true); });
   faults.report(ports);

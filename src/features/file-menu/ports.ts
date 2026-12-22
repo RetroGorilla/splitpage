@@ -11,7 +11,7 @@ import type { DocumentReader } from "../../application/session/document-reader.t
 import type { CapabilityPort } from "../../application/session/ports.ts";
 import type { SidePanels } from "../../application/side-panels.ts";
 import type { TextServices } from "../../application/text/services.ts";
-import type { DocumentDestination, DocumentEntryAdmission, DocumentOpeningActivity, HistoryPort } from "../../application/transitions/ports.ts";
+import type { DocumentDestination, DocumentEntryAdmission, DocumentOpeningActivity } from "../../application/transitions/ports.ts";
 import type { DocumentOpening } from "../../application/transitions/sources.ts";
 import type { Transitions } from "../../application/transitions/transitions.ts";
 import type { IdSource } from "../../core/document/ports.ts";
@@ -130,7 +130,6 @@ export interface FileMenuDropdownPorts {
   readonly recentHandle: (entry: RecentFileData | undefined) => { readonly getFile: () => Promise<File> };
   readonly opening: DocumentOpening;
   readonly transitions: Pick<Transitions<DocumentDestination>, "startNew">;
-  readonly history: HistoryPort;
   readonly notices: Pick<NoticePort, "show">;
   readonly saves: Pick<SaveState, "busy" | "unsaved">;
   readonly saving: SaveConfirmation;

@@ -30,12 +30,15 @@ expect F.state().title==='Untitled Script'
 expect !F.writtenOut()
 expect (function(){var e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented})()
 expect said('The script before is in Version history.')
-expect records().length===0
 eval (async function(){await window.__historyTest.idle();return true})()
+wait records().length===1
+expect JSON.parse(localStorage.getItem(records()[0])).fileName===undefined
+expect offers().length===0
 jsclick [data-file-action="history"]
 wait document.getElementById('history-list').textContent.includes('Before opening the script not saved to picked.splitpage')
 eval window.showSaveFilePicker=async()=>({kind:'file',name:'kept.splitpage',isSameEntry:async()=>false,getFile:async()=>new File([''],'kept.splitpage',{lastModified:1000}),createWritable:async()=>({write:async()=>{},close:async()=>({lastModified:2000}),abort:async()=>{}})});F.save()
 wait F.writtenOut()
+wait records().length===0
 
 open
 wait document.querySelector('#rows .row')

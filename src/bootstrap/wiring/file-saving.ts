@@ -13,7 +13,7 @@ import { getEditorName, preferences } from "./preferences-owner.ts";
 import { autoSavePolicy, confirmSavedNow, flushAutoSave, haltAutoSave, resumeAutoSave, saveChanges, unsavedChanges } from "./save-owners.ts";
 import { activeBackend } from "./shared-session.ts";
 import { runDocumentEdit } from "./session-owner.ts";
-import { keepNotSavedCopy } from "./not-saved-copies.ts";
+import { keepNotSavedCopy, keptTextSaved } from "./not-saved-copies.ts";
 import { documentReader, stamping } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { fileDelivery } from "./ports/files.ts";
@@ -40,7 +40,7 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
         else undoOwner().reset();
       }
     },
-    copies: { keep: keepNotSavedCopy },
+    copies: { keep: keepNotSavedCopy, saved: keptTextSaved },
     ids,
     clock,
     document: { current: documentReader.current, stamp: stamping.stamp },

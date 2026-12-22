@@ -6,7 +6,7 @@ import { createDocumentSources } from "../../application/transitions/sources.ts"
 import type { DocumentSource, DocumentSources } from "../../application/transitions/sources.ts";
 import { createTransitions } from "../../application/transitions/transitions.ts";
 import type { Transitions } from "../../application/transitions/transitions.ts";
-import type { DestinationPort, DocumentDestination, DocumentOpeningActivity, HistoryPort, IdentityPort, LiveDocumentPort } from "../../application/transitions/ports.ts";
+import type { DestinationPort, DocumentDestination, DocumentOpeningActivity, HistoryPort, IdentityPort, LeavingPort, LiveDocumentPort } from "../../application/transitions/ports.ts";
 import { migrateRows } from "../document-ports.ts";
 import { currentHome } from "./location-owner.ts";
 import { previousNotSaved } from "../../application/save/file-conflict.ts";
@@ -57,7 +57,7 @@ function running(): Started {
   return started;
 }
 
-export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplacement?: () => void, settle = (): void => {}): () => void {
+export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplacement?: () => void, settle = (): void => {}, leaving?: LeavingPort): () => void {
   if (started) throw new Error("The document transitions are already started; stop them first");
   const operations = createOperations({
     session: {
@@ -80,15 +80,22 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     live: ports.live,
     destination: ports.destination,
     identity: ports.identity,
-    history: ports.history
+    history: ports.history,
+    leaving: (outgoing, kept) => { unblocking(() => { leaving?.(outgoing, kept); }); }
   });
-  function entered<T>(run: () => T, leaveFirst: boolean): T {
+  function unblocking(run: () => void): void {
+    try { run(); } catch (error) { console.error(error); }
+  }
+  function entered<T>(run: () => T, leaveFirst: boolean, replacing = true): T {
     const shared = leaveFirst && sharedSession();
     const permission = leaveFirst ? null : entryCapabilities.documentEntry();
     const refusal = leaveFirst ? documentEntry.before() : permission && !permission.allowed ? { refused: permission.reason } : null;
     if (refusal) throw new Error(refusal.refused);
     if (!leaveFirst) finishRuledTagEdit();
-    if (!shared) return run();
+    if (!shared) {
+      if (replacing && ports.live.current()) unblocking(settle);
+      return run();
+    }
     const release = holdSessionCommands("document-entry");
     try { return run(); } finally { release(); }
   }
@@ -106,7 +113,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     },
     startNew: arrival => tellingNotSaved(() => entered(() => original.startNew(arrival), true)),
     recover: recovery => tellingNotSaved(() => entered(() => original.recover(recovery), false)),
-    restore: restoration => entered(() => original.restore(restoration), false),
+    restore: restoration => entered(() => original.restore(restoration), false, false),
     copyId: original.copyId
   };
   const mine: Started = Object.freeze({
