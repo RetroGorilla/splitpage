@@ -15,7 +15,7 @@ import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
-import { seedRelaySession } from "./relay-harness.ts";
+import { clientSocketFrom, seedRelaySession } from "./relay-harness.ts";
 import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -64,9 +64,7 @@ async function main(): Promise<void> {
   const sockets: WebSocket[] = [];
   const WebSocketBefore = globalThis.WebSocket;
   Object.defineProperty(globalThis, "WebSocket", {
-    configurable: true, writable: true, value: class extends WebSocket {
-      constructor(url: string) { super(url, { origin: ORIGIN }); }
-    }
+    configurable: true, writable: true, value: clientSocketFrom(ORIGIN)
   });
 
   function startContainer(name: string): void {

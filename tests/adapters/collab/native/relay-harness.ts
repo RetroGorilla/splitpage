@@ -27,6 +27,22 @@ export function seedRelaySession() {
   }, sessionOptions);
 }
 
+const CLOSED_WHILE_CONNECTING = "WebSocket was closed before the connection was established";
+
+export function clientSocketFrom(origin: string) {
+  return class extends WebSocket {
+    constructor(url: string) { super(url, { origin }); }
+
+    override close(code?: number, data?: string | Buffer): void {
+      // why: the provider drops its listeners before it closes, and ws reports closing a connecting socket as an error
+      if (this.readyState === WebSocket.CONNECTING) this.on("error", error => {
+        if (error.message !== CLOSED_WHILE_CONNECTING && this.listenerCount("error") === 1) throw error;
+      });
+      super.close(code, data);
+    }
+  };
+}
+
 export class RelaySignals {
   private readonly changed = new EventEmitter();
   private readonly signal: AbortSignal;
