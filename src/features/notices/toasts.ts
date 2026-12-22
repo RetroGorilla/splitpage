@@ -9,6 +9,7 @@ const LEAVE_MS = 220;
 export function createToasts(window: Window): NoticePort {
   const document = window.document;
   const repeated = new Map<string, Toast>();
+  let placedAt = 0;
 
   function restoreFocus(origin: HTMLElement | null): void {
     const scope = document.querySelector<HTMLElement>('.modal-backdrop:not([hidden]), #cmdk:not([hidden])') ||
@@ -76,14 +77,19 @@ export function createToasts(window: Window): NoticePort {
     el.refresh = () => {
       if (leaving) return;
       const focused = el.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+      // why: the end also moves when a font loads or the window shrinks, so only a list scrolled back up is left alone
+      const following = host.scrollTop >= placedAt || host.scrollTop + host.clientHeight >= host.scrollHeight - 1;
       if (host.lastElementChild !== el) {
         host.appendChild(el);
         focused?.focus({ preventScroll: true });
       }
+      if (following) {
+        host.scrollTop = host.scrollHeight;
+        placedAt = host.scrollTop;
+      }
       window.clearTimeout(timer);
       if (!sticky) timer = window.setTimeout(dismiss, actions.length ? ACTION_MS : QUICK_MS);
     };
-    host.appendChild(el);
     document.getElementById(kind === "error" ? "toast-alert" : "toast-status")?.appendChild(announcement);
     el.refresh();
     return el;

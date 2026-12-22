@@ -11,7 +11,7 @@ import { migrateRows } from "../document-ports.ts";
 import { currentHome } from "./location-owner.ts";
 import { previousNotSaved } from "../../application/save/file-conflict.ts";
 import { notices } from "./ports/effects.ts";
-import { confirmedGeneration, fileConflicts, unsavedChanges } from "./save-owners.ts";
+import { confirmedGeneration, fileConflicts, openBoxes, unsavedChanges } from "./save-owners.ts";
 import { holdSessionCommands, liveSession, onDocumentReplaced, sharedSession } from "./session-owner.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
@@ -91,7 +91,10 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     const permission = leaveFirst ? null : entryCapabilities.documentEntry();
     const refusal = leaveFirst ? documentEntry.before() : permission && !permission.allowed ? { refused: permission.reason } : null;
     if (refusal) throw new Error(refusal.refused);
-    if (!leaveFirst) finishRuledTagEdit();
+    if (!leaveFirst) {
+      finishRuledTagEdit();
+      openBoxes.commit();
+    }
     if (!shared) {
       if (replacing && ports.live.current()) unblocking(settle);
       return run();

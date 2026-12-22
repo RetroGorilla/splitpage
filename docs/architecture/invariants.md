@@ -239,9 +239,9 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 
 ### INV-26 — Quick-add forgets only what it added
 
-- **Behaviour:** A quick-add box that tracks items whether or not the script mentions them adds a registry entry for each new line. When a line is removed, it deletes that entry only if the item is orphaned; an item still tagged in the script stays.
-- **Tests:** `tests/core/production/tags.test.ts` ("INV-26: the quick-add plan deletes an orphaned entry whose line went and keeps one still tagged in the script"); `tests/core/production/golden.test.ts` (the Gear quick add against `production-gear-quick-add`); browser `12-gear.txt` ("removing a line un-tracks it, UNLESS it's still tagged live").
-- **Owner:** `src/core/production` (reconciliation plan, `planQuickAdd`), `src/features/tags/panels.ts` (the caller) · **Milestone:** 2 · **Class:** keep
+- **Behaviour:** A quick-add box that tracks items whether or not the script mentions them adds a registry entry for each new line. When a line is removed, it deletes that entry only if the item is orphaned; an item still tagged in the script stays. Only lines the writer changed since the box was filled count: an item renamed, added or deleted elsewhere meanwhile stays as it is now.
+- **Tests:** `tests/core/production/tags.test.ts` ("INV-26: the quick-add plan deletes an orphaned entry whose line went and keeps one still tagged in the script", "a typed gear list changes only the lines its writer changed since the box was filled"); `src/test/typing-keeps-cursor-app.test.mjs` (Update list after items changed meanwhile, on every engine); `tests/core/production/golden.test.ts` (the Gear quick add against `production-gear-quick-add`); browser `12-gear.txt` ("removing a line un-tracks it, UNLESS it's still tagged live").
+- **Owner:** `src/core/production` (reconciliation plan, `planQuickAdd` and `rebasedQuickAdd`), `src/features/tags/panels.ts` (the caller) · **Milestone:** 2 · **Class:** keep
 - **Replacement:** —
 - **Acceptance:** new unit test: for a removed line, the quick-add reconciliation plan deletes an orphaned entry and keeps a live-tagged one. `12-gear.txt` passes.
 
@@ -351,7 +351,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
   - No history copy happens before the write is confirmed.
 - **As built:** desktop tab sources are now only `file` and `blank` (`normalizeTabSource` in `desktop/desktop-state.ts`); open-file deduplication uses the path.
 - **Milestone 4 (4.22):** done. `createTransitions` (`src/application/transitions/`, 4.8) is the one writer of `docId` for open, new, restore, recover and publish, and every app caller uses it (saving.md §3). The file writer forks the id only when the write landed and the save still owns its document (4.11), and the history copy runs after a landed write. Tests: `tests/application/transitions.test.ts` ("INV-36: …"), matrix T1, T2*, F1 to F3, F9 and C1 in `src/test/m4-matrix-*.test.mjs`. `docs/HANDOFF.md` §5.36 now points here.
-- **A script with no file:** nothing opens its id again once it is replaced, so its text must stay reachable another way, through any number of replacements: carried into the next unsaved script's Version history, or offered as a new script. An opened file's Version history never receives it (#2055). The replacement never waits for this, and a text that could not be stored is said to be so (saving.md section 5, "A script with no file stays within reach"). Tests: `src/test/m4-matrix-never-saved.test.mjs`.
+- **A script with no file:** nothing opens its id again once it is replaced, so its text must stay reachable another way, through any number of replacements: carried into the next unsaved script's Version history, or offered as a new script. Joining or reopening a shared script counts as a replacement. An opened file's Version history never receives it (#2055), and neither does a shared script's. The replacement never waits for this, and a text that could not be stored is said to be so (saving.md section 5, "A script with no file stays within reach"). Tests: `src/test/m4-matrix-never-saved.test.mjs`.
 
 ### INV-37 — `sha256Hex` and `deriveDocId` are frozen
 
@@ -592,12 +592,12 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 ### INV-58 — Export decoration is skipped on re-import
 
 - **Behaviour:** Anything an export prints besides the script is skipped when the file is read back, whether it was exported before or after the export changes:
-  - **.docx:** the named Splitpage styles.
-  - **Markdown:** the meta, facts and marker patterns and the tail headings.
-  - **CSV:** its own header, a cut at its own Comments line, and empty Total and Target rows.
+  - **.docx:** the named Splitpage styles, also under the ids Word gives them when it saves the file.
+  - **Markdown:** the meta, facts and marker patterns, the tail headings and a saved `.md` file's data block.
+  - **CSV:** its own header (with or without its quotes, which Excel drops), a cut at its own Comments line, and empty Total and Target rows.
 
   The `.docx` fixtures are the old writer's output and are never regenerated.
-- **Tests:** `src/test/docx-reimport.test.mjs`, with `src/test/fixtures/splitpage-3.0.0-beta.8.docx` and `src/test/fixtures/splitpage-3.0.0-beta.8-narration.docx`; `tests/adapters/formats/markdown-table.test.mjs` ("the new stacked export reads back as exactly its scenes, and nothing round them", "a stacked export written before #169's look still reads back as its scenes"); `src/test/text-exports.test.mjs` ("the new sheet reopens as exactly its scenes: no totals, no comments", "a sheet exported before #169's columns reopens as its scenes…"); browser `41-export-polish.txt`.
+- **Tests:** `src/test/docx-reimport.test.mjs`, with `src/test/fixtures/splitpage-3.0.0-beta.8.docx` and `src/test/fixtures/splitpage-3.0.0-beta.8-narration.docx`; `tests/adapters/formats/docx-from-word.test.mjs`, with exports edited and saved in Word 16; `tests/adapters/formats/markdown-table.test.mjs` ("the new stacked export reads back as exactly its scenes, and nothing round them", "a stacked export written before #169's look still reads back as its scenes"); `src/test/text-exports.test.mjs` ("the new sheet reopens as exactly its scenes: no totals, no comments", "a sheet exported before #169's columns reopens as its scenes…"); browser `41-export-polish.txt`.
 - **Owner:** `src/adapters/formats` (import readers) · **Milestone:** 5 · **Class:** keep
 - **Replacement:** —
 - **Acceptance:** the named tests and fixtures pass unchanged against the registry's import readers.

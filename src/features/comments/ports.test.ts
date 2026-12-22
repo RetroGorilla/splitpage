@@ -63,7 +63,7 @@ function fixture() {
     ids: { id: (prefix) => prefix + "_new" },
     clock,
     saves: { dueNow: () => { calls.push("dueNow"); } },
-    selection: { dropLink: () => {} },
+    selection: { dropLink: () => {}, heldLink: () => null, holdLink: () => {} },
     deletion: { armedId: () => null, arm: () => {}, disarm: () => {} },
     ownership: {
       capture: () => ({ epoch: 1, docId: "d1", destination: null, destinationGeneration: 1, generation: 1 }),

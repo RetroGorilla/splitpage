@@ -5,6 +5,7 @@ eval F.openFile(doc())
 wait F.state().title === 'Beat menu'
 click #btn-write
 wait W.on()
+still
 expect tick('r2')
 mouse click window.pt
 wait !menu().hidden
@@ -19,6 +20,7 @@ wait S.read().peer !== null && agree()
 eval clr()
 click #btn-write
 wait W.on()
+still
 expect tick('r1')
 mouse click window.pt
 wait !menu().hidden

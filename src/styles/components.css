@@ -781,7 +781,7 @@
   .annotate-swatch::before { inset: 7px; }
 }
 body:has(.annotate-overlay:not([hidden])) #toast-host:has(> *) {
-  bottom: calc(52px + env(safe-area-inset-bottom));
+  --toast-bottom: calc(52px + env(safe-area-inset-bottom));
 }
 .add-row-bar { position: relative; padding: 18px 0 var(--space-4); display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .add-row-btn {
@@ -914,9 +914,10 @@ body:has(.annotate-overlay:not([hidden])) #toast-host:has(> *) {
 }
 .empty-state .btn-accent { margin-top: var(--space-14); }
 #toast-host {
+  --toast-bottom: 20px;
   pointer-events: none;
   position: fixed;
-  bottom: 20px;
+  bottom: var(--toast-bottom);
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -925,12 +926,25 @@ body:has(.annotate-overlay:not([hidden])) #toast-host:has(> *) {
   z-index: 200;
   align-items: center;
 }
+/* why: a scrolling box cuts off the notices' shadows, so it only scrolls once there are enough to outgrow the window */
+#toast-host:has(> :nth-child(3)) {
+  width: min(460px, 100vw);
+  max-height: calc(100dvh - var(--toast-bottom) + 20px);
+  margin: -20px 0;
+  padding: 20px var(--space-16);
+  overflow: hidden auto;
+  scroll-padding: 20px 0;
+  /* why: presses beside the notices go through to the script, so a scroll bar here could not be dragged */
+  scrollbar-width: none;
+}
+#toast-host::-webkit-scrollbar { display: none; }
 /* why: an empty host is checked first, so typing does not rescan the whole page for open menus */
 body:has([role="menu"]:not([hidden]), .anchor-popover, .link-popover:not([hidden]), .video-popover:not([hidden])) #toast-host:has(> *) {
   z-index: 20;
 }
 .toast {
   pointer-events: auto;
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-10);
@@ -944,6 +958,7 @@ body:has([role="menu"]:not([hidden]), .anchor-popover, .link-popover:not([hidden
   background: var(--surface-2);
   border: 1px solid var(--border-strong);
   color: var(--text);
+  overflow-wrap: anywhere;
   animation: toast-in var(--dur-enter) var(--ease-enter);
 }
 .toast.ok, .toast.warn, .toast.error { padding-left: var(--space-12); }
@@ -994,7 +1009,7 @@ body:has([role="menu"]:not([hidden]), .anchor-popover, .link-popover:not([hidden
 .toast-dismiss svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; }
 .toast-dismiss:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
 .toast-dismiss:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.toast.has-action { gap: var(--space-12); padding-right: var(--space-8); overflow-wrap: anywhere; }
+.toast.has-action { gap: var(--space-12); padding-right: var(--space-8); }
 .toast-action {
   flex: none;
   height: 28px;
@@ -1007,9 +1022,10 @@ body:has([role="menu"]:not([hidden]), .anchor-popover, .link-popover:not([hidden
   cursor: pointer;
 }
 .toast-action:hover, .toast-action:focus-visible { background: color-mix(in srgb, var(--text) 7%, var(--surface-2)); border-color: var(--text-faint); }
-.toast.has-choices { display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-8) var(--space-10); min-width: min(300px, calc(100vw - 32px)); }
-.toast.has-choices .toast-actions { grid-row: 2; grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: var(--space-8); }
-.toast.has-choices .toast-dismiss { grid-row: 1; grid-column: 3; }
+.toast.is-sticky.has-action { display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-8) var(--space-10); min-width: min(300px, calc(100vw - 32px)); }
+.toast.is-sticky.has-action > :is(.toast-action, .toast-actions) { grid-row: 2; grid-column: 2 / -1; justify-self: start; }
+.toast.is-sticky.has-action .toast-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.toast.is-sticky.has-action .toast-dismiss { grid-row: 1; grid-column: 3; }
 .toast.is-leaving {
   opacity: 0;
   transform: translateY(6px);
@@ -2041,7 +2057,7 @@ body:has(> .writer:not([hidden])) .tagging-help { z-index: 147; }
     color: var(--text-faint);
   }
   .phone-tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #toast-host { bottom: calc(88px + env(safe-area-inset-bottom)); }
+  #toast-host { --toast-bottom: calc(88px + env(safe-area-inset-bottom)); }
   @media (max-width: 480px) {
     .tour-overlay .tour-card { bottom: calc(88px + env(safe-area-inset-bottom)); }
   }

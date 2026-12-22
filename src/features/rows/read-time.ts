@@ -2,6 +2,7 @@ import type { LengthHolder } from "../../core/document/timing.ts";
 import { hasSetLength, parseBeatLength } from "../../core/document/timing.ts";
 import { estimatedSeconds, formatDuration, rowSeconds } from "../../core/production/timing.ts";
 import { cssAttr } from "../common/dom.ts";
+import { openBoxGroup } from "../common/open-boxes.ts";
 import { beatAt, beatLengthCommand } from "../../application/commands/beat-length.ts";
 
 import type { ReadTimePorts } from "./ports.ts";
@@ -58,7 +59,7 @@ function openReadTimeEditor(btn: HTMLElement | null) {
   const input = document.createElement("input");
   input.type = "text";
   input.className = "row-read-input";
-  input.value = prefill;
+  input.defaultValue = prefill;
   input.setAttribute("inputmode", "text");
   input.setAttribute("autocomplete", "off");
   input.setAttribute("spellcheck", "false");
@@ -86,8 +87,7 @@ function closeReadTimeEditor(commit: boolean, fromBlur?: boolean) {
       const secs = parseBeatLength(text);
       if (typeof secs === "number" && isNaN(secs)) {
         if (!fromBlur) {
-          ed.input.setAttribute("aria-invalid", "true");
-          (ports as ReadTimePortUse).notices.show("That isn’t a length — try 1:30, 90 or 1m30s. Leave it empty to use the estimate.", "error");
+          sayNoLength(ed.input);
           ed.input.select();
           return false;
         }
@@ -109,6 +109,23 @@ function closeReadTimeEditor(commit: boolean, fromBlur?: boolean) {
   refocus(ed, !fromBlur);
   return true;
 }
+
+function sayNoLength(input: HTMLInputElement) {
+  input.setAttribute("aria-invalid", "true");
+  (ports as ReadTimePortUse).notices.show("That isn’t a length — try 1:30, 90 or 1m30s. Leave it empty to use the estimate.", "error");
+}
+
+function saveOpenLength(input: HTMLInputElement) {
+  const ed = editing;
+  if (!ed || !ports) return;
+  const text = input.value.trim(), secs = parseBeatLength(text);
+  if (typeof secs === "number" && isNaN(secs)) { sayNoLength(input); return; }
+  const row = (ports as ReadTimePortUse).document.read((beatAt as ReadTimeBeatAt)(ed.rowId))?.row;
+  const same = !!row && (hasSetLength(row as LengthHolder) ? (row as LengthHolder).lengthSeconds : null) === secs;
+  if (same || setBeatLength(ed.rowId, secs)) ed.prefill = input.defaultValue = text;
+}
+
+const lengthBoxes = openBoxGroup({ boxes: () => editing ? [editing.input] : [], commit: saveOpenLength });
 
 function teardown(ed: ReadTimeEditor) {
   ed.input.removeEventListener("keydown", onEditorKeydown);
@@ -136,7 +153,7 @@ function onEditorKeydown(e: KeyboardEvent) {
     e.stopPropagation();
     closeReadTimeEditor(false, false);
   } else {
-    e.stopPropagation();
+    if (!((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s")) e.stopPropagation();
     if (editing) editing.input.removeAttribute("aria-invalid");
   }
 }
@@ -149,7 +166,7 @@ export function startReadTime(given: ReadTimePorts) {
   ports = given;
   const offs: (() => void)[] = [];
   let disposed = false;
-  const owner = { dispose: function () {
+  const owner = { boxes: lengthBoxes, dispose: function () {
     if (disposed) return;
     disposed = true;
     closeReadTimeEditor(false, true);

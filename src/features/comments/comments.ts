@@ -49,6 +49,7 @@ import {
   unwrapCommentAnchorCommand
 } from "../../application/commands/comments.ts";
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
+import { domToPos, placeSelection, posToDom, readSelection } from "../common/cell-dom.ts";
 import { cssAttr } from "../common/dom.ts";
 import {
   commentMatchesFilterMode,
@@ -489,6 +490,7 @@ const COMMENT_BOXES = ["comment-body-editable", "reply-composer", "comment-body-
 
 let drafts: TypedDrafts | null = null;
 let draftLife: { readonly shared: object; readonly epoch: number } | null = null;
+let listEpoch: number | null = null;
 let commentRows: Record<string, string> = {};
 let bodyEdit: { id: string; reply: string | undefined; record: string; original: string } | null = null;
 
@@ -1269,6 +1271,32 @@ export function captureReplyDrafts() {
 
 const COMMENTS_HINT_HTML = '<p class="comments-hint">To start a thread, select words in the script and choose Comment.</p>';
 
+// why: the box itself goes back, not only its text, so its cursor, Undo steps and open link box outlive the redraw
+function keepTypingBox(listEl: HTMLElement): (() => void) | null {
+  const active = document.activeElement as HTMLElement | null;
+  const root = active?.closest<HTMLElement>("#comments-list .reply-composer, #comments-list .comment-body-editor");
+  if (!active || !root) return null;
+  const selector = root.matches(".reply-composer") ? '.reply-composer[data-for="' + cssAttr(root.dataset.for) + '"]'
+    : '.comment-body-editor[data-record="' + cssAttr(root.dataset.record) + '"]';
+  const points = readSelection(active, window.getSelection());
+  const selection = (ports as CommentsRuntimePorts).selection, link = selection.heldLink();
+  const linked = link && root.contains(link.cell) ? { cell: link.cell, from: domToPos(link.cell, link.range.startContainer, link.range.startOffset),
+    to: domToPos(link.cell, link.range.endContainer, link.range.endOffset) } : null;
+  return () => {
+    const drawn = listEl.querySelector(selector);
+    if (!drawn) return;
+    drawn.replaceWith(root);
+    if (linked && linked.from !== null && linked.to !== null) {
+      const from = posToDom(linked.cell, linked.from), to = posToDom(linked.cell, linked.to), range = document.createRange();
+      range.setStart(from.node, from.offset);
+      range.setEnd(to.node, to.offset);
+      selection.holdLink(range, linked.cell);
+    }
+    active.focus({ preventScroll: true });
+    if (points) placeSelection(active, window.getSelection(), points);
+  };
+}
+
 export function renderComments() {
   if (drafts && sameCommentLife()) { reviseCommentDrafts(); captureReplyDrafts(); }
   const doc = (ports as CommentsRuntimePorts).document.current() as CommentsReadDocument | null;
@@ -1289,6 +1317,9 @@ export function renderComments() {
   }
   const a = document.activeElement;
   const focusInMenu = !!(a && a.closest && a.closest("#comments-list .comment-menu"));
+  const epoch = (ports as CommentsRuntimePorts).ownership.capture().epoch;
+  const putBack = epoch === listEpoch ? keepTypingBox(listEl) : null;
+  listEpoch = epoch;
   const nums = commentThreadNumbers();
   const card = function (c: CommentRenderRecord) {
     return commentCardHtml(c, c.resolved ? 0 : nums[c.id] || 0);
@@ -1306,6 +1337,7 @@ export function renderComments() {
     const box = draft.box === "reply-composer" ? listEl.querySelector<HTMLElement>('.reply-composer[data-for="' + safeId(draft.record, "c") + '"] .cell-editable') : null;
     if (box) { box.innerHTML = draft.text; box.setAttribute("data-unsaved", "true"); }
   }
+  putBack?.();
   if (commentMenuFor) {
     placeCommentMenu();
     if (focusInMenu) focusCommentMenuItem();

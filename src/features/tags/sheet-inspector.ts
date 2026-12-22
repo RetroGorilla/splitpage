@@ -2,7 +2,10 @@ import { escapeHtml } from "../../core/document/text-policy.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
 import { TAG_STATUSES, tagStatus } from "../../core/production/looks.ts";
 import { personById } from "../../core/production/records.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
+import { holdBox, onScreen, returnBox, sameName, touched, whenStored } from "../common/open-boxes.ts";
+import type { TextBox } from "../common/open-boxes.ts";
 import { tagStatusLampHtml } from "../common/tag-status.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import type { WorkspaceScope } from "../common/workspace-scope.ts";
@@ -20,10 +23,9 @@ export interface TagSheetNavigation {
 export interface TagSheetInspector {
   readonly inspectItem: (host: HTMLElement, key: string) => void;
   readonly refresh: (host: HTMLElement, key: string) => void;
+  readonly boxes: OpenBoxGroup;
   readonly dispose: () => void;
 }
-
-type TextField = HTMLInputElement | HTMLTextAreaElement;
 
 const URL_PATTERN = /https?:\/\/[^\s<>"')\]]+/gi;
 const MENTION_LIMIT = 12;
@@ -45,7 +47,7 @@ function urlListHtml(notes: string): string {
     escapeHtml("Open " + url) + '">' + sheetIconHtml("i-link") + '<span>' + escapeHtml(shortUrl(url)) + '</span></button>').join("");
 }
 
-function isTextField(el: Element | null): el is TextField {
+function isTextField(el: Element | null): el is TextBox {
   return !!el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT");
 }
 
@@ -57,6 +59,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   let renaming: string | null = null;
   let armed: string | null = null;
   let shownBeat: string | null = null;
+  let drawing = false;
 
   function find(key: string): PresentedProductionEntry | null {
     return entries().find(item => item.key === key) ?? null;
@@ -178,7 +181,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   function fillDrafts(item: PresentedProductionEntry): void {
     if (!root) return;
     for (const field of ["notes", "path"] as const) {
-      const box = root.querySelector<TextField>('[data-field="' + field + '"]');
+      const box = fieldBox(field);
       const draft = ports.writers.draft(field, item.key);
       if (box && draft !== null) { box.value = draft; box.setAttribute("data-unsaved", "true"); }
     }
@@ -191,27 +194,29 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const doc = root.ownerDocument;
     const active = doc.activeElement && root.contains(doc.activeElement) ? doc.activeElement : null;
     const kept = active ? {
-      field: active.getAttribute("data-field"), act: active.getAttribute("data-act"), status: active.getAttribute("data-status"),
-      text: isTextField(active) ? { value: active.value, start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection } : null
+      field: active.getAttribute("data-field"), act: active.getAttribute("data-act"), status: active.getAttribute("data-status")
     } : null;
+    const boxes = [...root.querySelectorAll("[data-field]")].filter(isTextField).filter(box => box === active || touched(box))
+      .map(box => ({ field: box.getAttribute("data-field"), held: holdBox(box) }));
     if (!item) {
       root.innerHTML = '<div class="insp-body"><p class="insp-empty">This item is no longer in the list.</p></div>';
       return;
     }
-    root.innerHTML = bodyHtml(item);
+    const html = bodyHtml(item);
+    drawing = true;
+    root.innerHTML = html;
+    drawing = false;
     fillDrafts(item);
-    if (!kept) return;
+    for (const { field, held } of boxes) returnBox(fieldBox(field), held);
+    if (!kept || boxes.some(box => box.held.focused)) return;
     const selector = kept.field ? '[data-field="' + cssAttr(kept.field) + '"]'
       : kept.act ? '[data-act="' + cssAttr(kept.act) + '"]' + (kept.status ? '[data-status="' + cssAttr(kept.status) + '"]' : "") : null;
     const again = selector ? root.querySelector<HTMLElement>(selector) : null;
-    if (!again) return;
-    if (kept.text && isTextField(again)) {
-      again.value = kept.text.value;
-      again.focus({ preventScroll: true });
-      if (kept.text.start !== null && kept.text.end !== null) again.setSelectionRange(kept.text.start, kept.text.end, kept.text.direction ?? undefined);
-      return;
-    }
-    again.focus({ preventScroll: true });
+    again?.focus({ preventScroll: true });
+  }
+
+  function fieldBox(field: string | null): TextBox | null {
+    return root?.querySelector<TextBox>('input[data-field="' + cssAttr(field) + '"], textarea[data-field="' + cssAttr(field) + '"]') ?? null;
   }
 
   function syncNoteCells(key: string, notes: string): void {
@@ -238,6 +243,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   }
 
   function applyTheirs(key: string, field: string, value: string): void {
+    const box = fieldBox(field);
+    if (box) box.value = value;
     if (field === "notes") ports.writers.setNotes(key, value, true);
     else if (field === "path") ports.writers.setPath(key, value, true);
     else if (field === "owner") ports.writers.setOwner(key, value);
@@ -318,8 +325,11 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const item = find(key);
     if (!item) return;
     const field = box.getAttribute("data-field");
-    if (field === "notes" && box.value !== item.notes) ports.writers.setNotes(key, box.value, true);
-    else if (field === "path" && box.value !== (item.path ?? "")) ports.writers.setPath(key, box.value, true);
+    const typed = touched(box);
+    if (field === "notes" && typed && box.value !== item.notes) ports.writers.setNotes(key, box.value, true);
+    else if (field === "path" && typed && box.value !== (item.path ?? "")) ports.writers.setPath(key, box.value, true);
+    // why: a redraw takes the box out and puts it back while its writer goes on typing, so nobody has left it
+    if (field === "notes" && !drawing) ports.saves.dueNow();
   }
 
   function onChange(event: Event): void {
@@ -345,6 +355,31 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     }
     changed();
   }
+
+  function openRename(): TextBox | null {
+    const box = fieldBox("rename");
+    return box && onScreen(box) && touched(box) ? box : null;
+  }
+
+  function saveRename(): void {
+    const box = openRename();
+    if (!box) return;
+    const key = currentKey(), held = holdBox(box), panel = root;
+    if (!held.text.trim()) { box.value = box.defaultValue; return; }
+    const next = ports.writers.rename(key, held.text, false) ?? key;
+    whenStored(() => next === key ? sameName(find(key)?.name ?? "", held.text) : !!find(next), stored => {
+      if (!stored || !panel || root !== panel) return;
+      renaming = next;
+      panel.dataset["key"] = next;
+      if (next === key) changed(); else nav.reopen(next);
+      returnBox(fieldBox("rename"), held, true);
+    });
+  }
+
+  const boxes: OpenBoxGroup = {
+    open: () => openRename() !== null,
+    commit: saveRename
+  };
 
   function onKeydown(event: KeyboardEvent): void {
     if (event.key !== "Escape" || (event.target as Element).getAttribute("data-field") !== "rename") return;
@@ -400,6 +435,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   return Object.freeze({
     inspectItem: inspect,
     refresh,
+    boxes,
     dispose: () => { stopReplaced(); reset(); }
   });
 }

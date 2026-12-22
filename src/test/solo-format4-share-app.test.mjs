@@ -6,6 +6,7 @@ import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-p
 import { makeFakeDesktopBackend } from "../adapters/desktop/fake-desktop.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { openBrollPanel } from "../features/broll/panel.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
 
@@ -25,7 +26,7 @@ async function until(check) {
   assert.fail("Timed out waiting for " + check);
 }
 
-test("sharing a solo Format 4 script uploads its latest text and leaves the open script alone", async t => {
+async function share(t, typeWords) {
   openSolo(t, { title: "Solo", rows: [
     { id: "r1", audioText: "Hello", visualText: "Look" }, { id: "r2", audioText: "There", visualText: "" }
   ] });
@@ -39,7 +40,7 @@ test("sharing a solo Format 4 script uploads its latest text and leaves the open
     }
   });
   t.after(restoreDesktop);
-  typeAt(splitCell("r1"), 5, " again");
+  typeWords();
 
   assert.equal(appActions.invoke("share-script", "menu").kind, "ran");
   const dialog = document.getElementById("share-script-modal");
@@ -53,7 +54,21 @@ test("sharing a solo Format 4 script uploads its latest text and leaves the open
   assert.equal(dialog.querySelector("[role=status]").textContent, "Could not reach the relay. Try again when it’s available.");
   assert.equal(uploads.length, 1);
   assert.equal(uploads[0].address, "https://relay.example");
-  const sent = format4ToDocument(createFormat4Session(uploads[0].bytes));
+  return { before, sent: format4ToDocument(createFormat4Session(uploads[0].bytes)) };
+}
+
+test("sharing uploads the words still in an open box", async t => {
+  const { sent } = await share(t, () => {
+    openBrollPanel();
+    const box = document.getElementById("broll-add-input");
+    box.value = "City at night";
+    box.dispatchEvent(new window.InputEvent("input", { bubbles: true }));
+  });
+  assert.deepEqual(sent.brollShots.map(shot => shot.name), ["City at night"]);
+});
+
+test("sharing a solo Format 4 script uploads its latest text and leaves the open script alone", async t => {
+  const { before, sent } = await share(t, () => { typeAt(splitCell("r1"), 5, " again"); });
   assert.deepEqual(sent.rows.map(row => [row.audioText, row.visualText]), [["Hello again", "Look"], ["There", ""]]);
   assert.equal(JSON.stringify(currentDocument()), before);
 });

@@ -88,7 +88,7 @@ test("every accepted visual heading is recognised, in the singular and the plura
 });
 
 test("every accepted audio heading is recognised, in the singular and the plural", () => {
-  for (const word of ["audio", "voice", "vo", "narration", "dialogue", "script", "line"]) {
+  for (const word of ["audio", "voice", "voiceover", "vo", "narration", "dialogue", "script", "line"]) {
     for (const head of [word, word + "s", word.toUpperCase()]) {
       assert.deepEqual(rows(`Notes,Visual,${head}\nx,V,A`), [["V", "A"]], head);
     }
@@ -96,10 +96,50 @@ test("every accepted audio heading is recognised, in the singular and the plural
   assert.deepEqual(rows("Notes,Visual,Voice over\nx,V,A"), [["V", "A"]]);
 });
 
+test("a Voiceover column is the narration, in front of the visuals or after a time column", () => {
+  assert.deepEqual(rows("Voiceover,Visual\nWelcome back.,Host"), [["Host", "Welcome back."]]);
+  assert.deepEqual(rows("Time,Visual,Voiceover\n0:00,Host,Welcome back."), [["Host", "Welcome back."]]);
+});
+
+test("B-roll and Screen head the visuals when no other column does", () => {
+  for (const head of ["B-roll", "Broll", "Screen"]) {
+    assert.deepEqual(rows(`Audio,${head}\nWelcome back.,Host`), [["Host", "Welcome back."]], head);
+    assert.deepEqual(rows(`${head},Visual,Audio\nCutaway,Host,Welcome back.`), [["Host", "Welcome back."]], head);
+    assert.deepEqual(rows(`Time,Status,Voiceover,${head},Location\n0:00,todo,Welcome back.,Host,Oslo`), [["Host", "Welcome back."]], head);
+    assert.deepEqual(rows(`Audio,Notes,${head}\nWelcome back.,slow,Host`), [["Host", "Welcome back."]], head);
+    assert.deepEqual(rows(`Beat,Audio,${head}\n1,Welcome back.,Host\n2,The lens.,`), [["Host", "Welcome back."], ["", "The lens."]], head);
+  }
+});
+
+test("beside a visuals column with a heading of its own, B-roll and Screen are left out as before", () => {
+  const beats = [["Host at desk", "Welcome back."], ["Lens close up", "This is the lens."]];
+  for (const extra of ["B-roll", "Screen"]) {
+    for (const [visual, audio] of [["Shot description", "Audio"], ["Description", "VO"], ["A-roll", "Audio"], ["On camera", "Voiceover"], ["Scene", "Audio"]]) {
+      assert.deepEqual(rows(`${visual},${audio},${extra}\nHost at desk,Welcome back.,city skyline\nLens close up,This is the lens.,`), beats, visual);
+      for (const index of ["#", "Clip"]) {
+        assert.deepEqual(rows(`${index},${visual},${audio},${extra}\n1,Host at desk,Welcome back.,city skyline\n2,Lens close up,This is the lens.,`), beats, visual);
+      }
+    }
+  }
+  assert.deepEqual(rows("On camera,Words,Voice actor,B-roll\nHost,Welcome back.,Sam,city"), [["Host", "Welcome back."]]);
+  assert.deepEqual(rows("Audio,Shot description,B-roll\nWelcome back.,Host at desk,city"), [["Welcome back.", "Host at desk"]], "read by position, so the picture is not lost");
+});
+
+test("without a header a first beat that says B-roll, Screen or Voiceover is kept", () => {
+  for (const cells of ["B-roll,Welcome back to the channel.", "Screen,Open the settings page.", "Voiceover,Welcome back.", "Welcome back.,B-roll", "Host at desk,Voiceover: welcome back"]) {
+    assert.deepEqual(rows(cells + "\nHost,Today we look at lenses."), [cells.split(","), ["Host", "Today we look at lenses."]], cells);
+  }
+});
+
+test("a heading that only starts with Voiceover is not the narration", () => {
+  assert.deepEqual(rows("Voiceover artist,Visual,Audio\nSam,Host at desk,Welcome back."), [["Host at desk", "Welcome back."]]);
+  assert.deepEqual(rows("Beat,Voiceover recorded,Visual,Audio\n1,yes,Host at desk,Welcome back."), [["Host at desk", "Welcome back."]]);
+});
+
 test("a heading that only contains a keyword is not that column", () => {
   assert.deepEqual(rows("x,Picture notes,Audio\nV,A,B"), [["V", "A"]]);
   assert.deepEqual(rows("x,Stock picture,Audio\nV,A,B"), [["V", "A"]]);
-  assert.deepEqual(rows("x,Visual,Voiceover\nV,A,B"), [["V", "A"]]);
+  assert.deepEqual(rows("x,B-roll notes,Audio\nV,A,B"), [["V", "A"]]);
   assert.deepEqual(rows("x,Visual,Background audio\nV,A,B"), [["V", "A"]]);
 });
 

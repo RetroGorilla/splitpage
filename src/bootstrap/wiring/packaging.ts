@@ -21,6 +21,7 @@ import { pictures } from "./ports/pictures.ts";
 import { ownership } from "./ports/saving.ts";
 import { screen } from "./ports/screen.ts";
 import { sharedRecordCommands } from "./ports/shared-commands.ts";
+import { openBoxes } from "./save-owners.ts";
 import { text } from "./ports/text.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { nativeEditorRecords } from "./shared-session.ts";
@@ -95,7 +96,7 @@ export function mountPackagingFeature(): PackagingMount {
       readSeconds
     };
     return startPackaging(ports);
-  });
+  }, owner => owner.boxes.map(group => () => openBoxes.add(group)));
 }
 
 export const stopPackagingFeature = packaging.stop;

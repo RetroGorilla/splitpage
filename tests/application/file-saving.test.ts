@@ -287,6 +287,36 @@ test("a displaced first save lets its picked file go before it keeps the text, s
   } finally { h.mounted.dispose(); }
 });
 
+for (const [what, picks, setup, arrange, outcome, name, why, toast] of [
+  ["cannot be written", true, { writeFails: new Error("disk full") }, () => {}, "failed", "picked.md", { failed: "disk full" }, "Could not save — disk full."],
+  ["cannot be prepared", true, {}, (h: ReturnType<typeof harness>) => { Object.assign(h.ports.formats, { buildMarkdown: () => { throw new Error("no memory"); } }); },
+    "failed", "picked.md", { failed: "the file could not be prepared" }, "Could not prepare the file to save."],
+  ["was to be downloaded", false, {}, () => {}, "cancelled", undefined, "not-downloaded", null]
+] as const) for (const state of ["replaced", "still open", "replaced, with saving off"] as const) {
+  test("a first save that " + what + " " + (state === "replaced" ? "hands over the replaced script's text instead of a toast" : "keeps no text of a script that is " + state), async () => {
+    const handle = fileHandle("picked.md");
+    const h = harness({ ...setup, pick: picks ? { kind: "handle", handle, picked: true } : { kind: "download" } });
+    arrange(h);
+    const kept: unknown[] = [];
+    Object.assign(h.ports.copies, { keep: (doc: { docId: string }, fileName: unknown, reason: unknown) => { kept.push([doc.docId, fileName, reason]); return Promise.resolve(); } });
+    Object.assign(h.ports.saves, { unsaved: () => true });
+    let replaced = false;
+    const { value } = job("save");
+    Object.assign(h.ports.pictures, { ensureBytes: () => { replaced = state !== "still open"; return Promise.resolve([]); } });
+    if (state === "replaced, with saving off") {
+      const saveDestinations = () => replaced ? { allowed: false, reason: "a shared script is open" } : { allowed: true };
+      Object.assign(h.ports, { capability: { ...h.ports.capability, saveDestinations } });
+    }
+    try {
+      const result = await h.mounted.destination().write({ ...value, sameDocument: () => !replaced });
+      const took = state === "replaced";
+      assert.equal(result.kind, took ? outcome : state === "still open" ? (toast ? "failed" : "saved") : "cancelled");
+      assert.deepEqual(kept, took ? [[OLD_ID, name, why]] : []);
+      assert.deepEqual(h.toasts.filter((text) => /^Could not/.test(text)), state === "still open" && toast ? [toast] : []);
+    } finally { h.mounted.dispose(); }
+  });
+}
+
 test("the owner of refused texts gets one only after its file was let go, and still offers it when its history throws", async () => {
   const handle = fileHandle("picked.md");
   const h = harness({ pick: { kind: "handle", handle, picked: true } });
@@ -302,7 +332,7 @@ test("the owner of refused texts gets one only after its file was let go, and st
     },
     storage: () => null,
     notices,
-    script: { openId: () => null, neverSaved: () => true, base: () => null, changes: () => 0 },
+    script: { openId: () => null, neverSaved: () => true, unsaved: () => true, base: () => null, changes: () => 0 },
     claims: { take: () => Promise.resolve(true), drop() {} },
     migrate: (raw) => migrateRows(raw, fakeMigration().ports),
     open: () => true,

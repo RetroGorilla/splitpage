@@ -148,7 +148,7 @@ for (const format4 of [false, true]) {
 
     await startAgain();
     assert.equal(offers().length, 1);
-    assert.ok(said(/A script that was not saved to picked\.splitpage is still kept as a script of its own\./));
+    assert.ok(said(/“Typed\. Refused\.” was not saved to picked\.splitpage and is still kept as a script of its own\./));
     await press(OPEN);
     assert.equal(textOf(), "Typed. Refused.");
     assert.equal(currentDocument().title, "Untitled Script");

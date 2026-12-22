@@ -207,7 +207,7 @@ What each effect does in the app (`createSessionEffects(ports)` in `src/applicat
 
 | Effect | Does |
 | --- | --- |
-| `dirty` | `noteSaveChange()`: the coordinator's change count rises, so `unsavedChanges()` is true |
+| `dirty` | `noteSaveChange()`: the coordinator's change count rises, so `unsavedEdits()` is true |
 | `draft` | `noteDraftChange()` (`bootstrap/wiring/recovery-owners.ts`, forwarding to the drafts owner) |
 | `save` | Sets the save buttons to "Save •" unless a save is running, calls `scheduleAutoSave()`, marks the imported file's home dirty and updates the file chip, and calls `queueAutoSave()` last when the change set has `saveNow` |
 | `refresh` | `runIdleRefresh` in `features/tags/production-tags.ts`, passed to `wireApp` as `refresh` |

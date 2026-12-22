@@ -28,7 +28,7 @@ expect true
 # =============================================================================
 eval (async function(){ await H.resetForTest(); var base = F.clone(F.state()); base.docId = mkId('1'); var mine = F.clone(base); mine.rows[0].audioText = 'STASH-CONSUMED-EDIT'; sessionStorage.setItem('splitpage-conflict-stash', JSON.stringify({ at: new Date().toISOString(), by: 'Tester', base: base, mine: mine })); return true; })()
 goto /index.html
-eval (function(){window.F = window.__splitpageFormats; window.D = window.__desktopTest; window.H = window.__historyTest; window.mkId = function(ch){ return 'd' + String(ch).repeat(32); }; return !!(F && D);})()
+eval (function(){window.F = window.__splitpageFormats; window.D = window.__desktopTest; window.H = window.__historyTest; window.mkId = function(ch){ return 'd' + String(ch).repeat(32); }; window.__markToasts = function(){ document.querySelectorAll('.toast').forEach(function(t){ t.setAttribute('data-seen', ''); }); }; window.__newToasts = function(){ return Array.from(document.querySelectorAll('.toast.warn.is-sticky:not([data-seen])'), function(t){ return t.textContent; }).join(' | '); }; return !!(F && D);})()
 expect true
 wait F.docId() === mkId('1')
 wait !document.getElementById('merge-banner').hidden
@@ -42,11 +42,13 @@ wait document.getElementById('merge-banner').hidden
 # =============================================================================
 
 # ---- no write per keystroke; a burst lands at the max interval -------------
-eval (function(){window.fakeW1 = D.makeFakeBackend(); D.setBackend(window.fakeW1); D.drafts.setTiming({idle: 300, max: 800}); D.markDirtyForTest(); window.__w1SoloWrites = window.fakeW1._drafts.writes; return true;})()
+eval (function(){window.fakeW1 = D.makeFakeBackend(); D.setBackend(window.fakeW1); D.drafts.setTiming({idle: 300, max: 800}); window.__w1Edits = []; window.__w1Times = []; window.__w1Edit = function(){ window.__w1Edits.push(performance.now()); D.markDirtyForTest(); }; var write = window.fakeW1.writeDraft; window.fakeW1.writeDraft = function(p){ window.__w1Times.push({ at: performance.now(), upTo: p.editSeq }); return write.apply(this, arguments); }; D.markDirtyForTest(); window.__w1SoloWrites = window.fakeW1._drafts.writes; return true;})()
 expect window.__w1SoloWrites === 0
-eval (async function(){ await D.drafts.flushNow(); window.__w1Base = window.fakeW1._drafts.current.header.editSeq; window.__w1BaseWrites = window.fakeW1._drafts.writes; var n = 0; await new Promise(function(resolve){ var iv = setInterval(function(){ D.markDirtyForTest(); n++; if (n >= 30) { clearInterval(iv); setTimeout(resolve, 1200); } }, 100); }); window.__w1N = n; window.__w1FinalWrites = window.fakeW1._drafts.writes; window.__w1FinalEditSeq = window.fakeW1._drafts.current.header.editSeq; return true; })()
+eval (async function(){ await D.drafts.flushNow(); window.__w1Base = window.fakeW1._drafts.current.header.editSeq; window.__w1BaseWrites = window.fakeW1._drafts.writes; window.__w1Edits = []; window.__w1Times = []; var n = 0; await new Promise(function(resolve){ var iv = setInterval(function(){ window.__w1Edit(); n++; if (n >= 30) { clearInterval(iv); setTimeout(resolve, 1200); } }, 100); }); window.__w1N = n; window.__w1FinalWrites = window.fakeW1._drafts.writes; window.__w1FinalEditSeq = window.fakeW1._drafts.current.header.editSeq; return true; })()
 expect (window.__w1FinalWrites - window.__w1BaseWrites) >= 3
-expect (window.__w1FinalWrites - window.__w1BaseWrites) <= 5
+# every write waited out the 300 ms pause or the 800 ms maximum, by the page's own clock: edits that come slowly may take more writes than edits that come on time
+eval (function(){ var from = 0; window.__w1Early = window.__w1Times.filter(function(w){ var first = window.__w1Edits[from], last = window.__w1Edits[w.upTo - window.__w1Base - 1]; from = w.upTo - window.__w1Base; return !(w.at - last >= 295 || w.at - first >= 795); }).length; return JSON.stringify([window.__w1Times.length, window.__w1Edits.length, window.__w1Early]); })()
+expect window.__w1Times.length === window.__w1FinalWrites - window.__w1BaseWrites && window.__w1Early === 0
 expect window.__w1FinalEditSeq === (window.__w1Base + window.__w1N)
 
 # ---- an edit during a slow write is drafted and rebased; a clean save discards
@@ -155,7 +157,7 @@ expect F.docId() === mkId('8')
 
 # ---- missing file → untitled copy; a detached copy gets a new docId + copy event
 eval (function(){ window.__r7aEvBefore = F.docIdEvents().length; return true; })()
-eval (async function(){ await H.resetForTest(); window.fakeR7a = D.makeFakeBackend(); D.setBackend(window.fakeR7a); var base = F.clone(F.state()); base.docId = mkId('9'); var mine = F.clone(base); mine.rows[0].audioText = 'R7A-EDIT'; window.__r7aTaken = { header: { docIdWrittenOut: true, origin: { kind: 'file', fileName: 'missing9.splitpage' } }, file: null, fileProblem: null, stateJson: JSON.stringify(mine), baseJson: JSON.stringify(base) }; window.__r7aOutcome = await D.drafts.applyForTest(window.__r7aTaken); return true; })()
+eval (async function(){ await H.resetForTest(); window.__markToasts(); window.fakeR7a = D.makeFakeBackend(); D.setBackend(window.fakeR7a); var base = F.clone(F.state()); base.docId = mkId('9'); var mine = F.clone(base); mine.rows[0].audioText = 'R7A-EDIT'; window.__r7aTaken = { header: { docIdWrittenOut: true, origin: { kind: 'file', fileName: 'missing9.splitpage' } }, file: null, fileProblem: null, stateJson: JSON.stringify(mine), baseJson: JSON.stringify(base) }; window.__r7aOutcome = await D.drafts.applyForTest(window.__r7aTaken); return true; })()
 expect window.__r7aOutcome === 'untitled-copy'
 expect /^d[0-9a-f]{32}$/.test(F.docId())
 expect F.docId() !== mkId('9')
@@ -164,7 +166,7 @@ expect F.docIdEvents().length === window.__r7aEvBefore + 1
 expect window.__r7aLastEv.type === 'copy'
 expect window.__r7aLastEv.from === mkId('9')
 expect window.__r7aLastEv.to === F.docId()
-eval (function(){ var toasts = document.querySelectorAll('.toast.warn.is-sticky'); window.__r7aToast = toasts[toasts.length - 1].textContent; return true; })()
+eval window.__r7aToast = window.__newToasts()
 expect window.__r7aToast.indexOf('missing9.splitpage') !== -1
 
 # ---- both ids embedded and different: a different script → untitled copy --
@@ -178,9 +180,9 @@ eval (async function(){ await H.resetForTest(); window.fakeR7c = D.makeFakeBacke
 expect window.__r7cOutcome === 'unreadable'
 
 # ---- import origin → always an unsaved copy --------------------------------
-eval (async function(){ await H.resetForTest(); window.fakeR7d = D.makeFakeBackend(); D.setBackend(window.fakeR7d); var base = F.clone(F.state()); base.docId = mkId('d'); var mine = F.clone(base); mine.rows[0].audioText = 'R7D-EDIT'; window.__r7dTaken = { header: { docIdWrittenOut: false, origin: { kind: 'import', importName: 'notes.docx' } }, file: null, fileProblem: null, stateJson: JSON.stringify(mine), baseJson: null }; window.__r7dOutcome = await D.drafts.applyForTest(window.__r7dTaken); return true; })()
+eval (async function(){ await H.resetForTest(); window.__markToasts(); window.fakeR7d = D.makeFakeBackend(); D.setBackend(window.fakeR7d); var base = F.clone(F.state()); base.docId = mkId('d'); var mine = F.clone(base); mine.rows[0].audioText = 'R7D-EDIT'; window.__r7dTaken = { header: { docIdWrittenOut: false, origin: { kind: 'import', importName: 'notes.docx' } }, file: null, fileProblem: null, stateJson: JSON.stringify(mine), baseJson: null }; window.__r7dOutcome = await D.drafts.applyForTest(window.__r7dTaken); return true; })()
 expect window.__r7dOutcome === 'untitled-copy'
-eval (function(){ var toasts = document.querySelectorAll('.toast.warn.is-sticky'); window.__r7dToast = toasts[toasts.length - 1].textContent; return true; })()
+eval window.__r7dToast = window.__newToasts()
 expect window.__r7dToast.indexOf('notes.docx') !== -1
 
 # ---- a draft equal to its base compares equal, ignoring rev/who/when/docId
@@ -194,11 +196,11 @@ expect window.__r7eDifferent === false
 
 # ---- this version opens no server documents, so the draft opens as an
 # untitled script with all its content straight away ----
-eval (async function(){ await H.resetForTest(); window.fakeSrvA = D.makeFakeBackend(); D.setBackend(window.fakeSrvA); var base = F.clone(F.state()); base.docId = mkId('3'); var mine = F.clone(base); mine.rows[0].audioText = 'SRV-UNAVAIL-EDIT'; window.__srvATaken = { header: { writtenAt: Date.now(), docIdWrittenOut: true, origin: { kind: 'server', server: { base: '', docId: 'srv-unavailable-1', rev: 0 } } }, stateJson: JSON.stringify(mine), baseJson: null }; window.__srvAOutcome = await D.drafts.applyForTest(window.__srvATaken); return true; })()
+eval (async function(){ await H.resetForTest(); window.__markToasts(); window.fakeSrvA = D.makeFakeBackend(); D.setBackend(window.fakeSrvA); var base = F.clone(F.state()); base.docId = mkId('3'); var mine = F.clone(base); mine.rows[0].audioText = 'SRV-UNAVAIL-EDIT'; window.__srvATaken = { header: { writtenAt: Date.now(), docIdWrittenOut: true, origin: { kind: 'server', server: { base: '', docId: 'srv-unavailable-1', rev: 0 } } }, stateJson: JSON.stringify(mine), baseJson: null }; window.__srvAOutcome = await D.drafts.applyForTest(window.__srvATaken); return true; })()
 expect window.__srvAOutcome === 'applied'
 expect F.docId() === mkId('3')
 expect F.state().rows[0].audioText === 'SRV-UNAVAIL-EDIT'
-eval (function(){ var toasts = document.querySelectorAll('.toast.warn.is-sticky'); window.__srvAToast = toasts[toasts.length - 1].textContent; return true; })()
+eval window.__srvAToast = window.__newToasts()
 expect window.__srvAToast.indexOf('Restored your unsaved script') !== -1
 
 # =============================================================================
