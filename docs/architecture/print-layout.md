@@ -448,7 +448,7 @@ adapter/workflow/app tests passed 12/12, including a print call returning after
 cancellation. Changed suites 65, 96 and 384 passed 55/55, 81/81 and 36/36
 checks on a fresh test build with three lanes and 12.7 GB free RAM beforehand.
 The counts at that checkpoint across the fourteen suites total 962/962.
-Browser PDF scope is recorded in INV-60/61 as awaiting Adam's decision.
+Adam accepted the browser PDF scope recorded in INV-60/61 on 2026-12-21.
 Desktop PDF pins dates for same-day bytes; its footer artifact exception was
 accepted by Adam on 2026-10-31 (INV-61). Adam's manual dialog and
 saved-PDF checks on 2026-10-31 came after this record.
