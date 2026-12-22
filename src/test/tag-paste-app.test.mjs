@@ -186,6 +186,14 @@ test("pasted beats from another script read their items' names, and one undo rem
   assert.equal(items(), registry);
 });
 
+test("pasted beats arrive when one cell holds 130,000 characters", { timeout: 20000 }, async () => {
+  await open([MUG]);
+  const words = "word ".repeat(26000) + "end";
+  const beat = (id, audioText) => ({ id, visualText: "", audioText, status: "todo" });
+  assert.equal(pasteBeats("split", [beat("x1", words), beat("x2", "Grab the " + TAG("prop", "mug", "cup"))]), 1);
+  assert.deepEqual(currentDocument().rows.slice(3).map((r) => r.audioText), [words, "Grab the " + TAG("prop", "mug")]);
+});
+
 const LONG = "the battered old enamel mug that sat on the windowsill of the farmhouse kitchen all winter";
 const MUG_ITEM = { id: "t_mug", cat: "prop", name: "mug", owner: "", notes: "", status: "needed" };
 const LAMP_ITEM = { id: "t_lamp", cat: "prop", name: "lamp", owner: "", notes: "", status: "needed" };

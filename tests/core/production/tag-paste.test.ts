@@ -150,6 +150,17 @@ test("a paste that keeps every tag reports nothing", { timeout: 5000 }, () => {
   assert.equal(pastedTagRemovalNotice(removed), null);
 });
 
+test("a 200,000 character cell pastes whole, with no tag, a tag before or after the text, or a tag over all of it", { timeout: 5000 }, () => {
+  const long = "word ".repeat(40000);
+  const plain = normalizeCell([T(long)]);
+  assert.equal(pastedTagWords(plain, MUG), plain);
+  const named = normalizeCell([tag("prop", "blue mug"), T(" " + long)]);
+  assert.equal(pastedTagWords(named, MUG), named);
+  assert.deepEqual(pasted([tag("prop", "blue mug", "cup"), T(" " + long)]), named);
+  assert.deepEqual(pasted([T(long), tag("prop", "blue mug", "cup")]), normalizeCell([T(long), tag("prop", "blue mug")]));
+  assert.deepEqual(pasted([tag("prop", "blue mug", long)]), plain);
+});
+
 test("a paste with no ruled mention, or none that differs, is returned as it came", { timeout: 5000 }, () => {
   const plain = normalizeCell([T("no tags here", { b: true })]);
   assert.equal(pastedTagWords(plain, MUG), plain);

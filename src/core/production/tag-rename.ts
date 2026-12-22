@@ -40,6 +40,11 @@ type Folded = { readonly text: string; readonly starts: readonly number[]; reado
 
 type Span = { readonly from: number; readonly to: number };
 
+// why: push(...chars) throws from about 125,000 characters, and then nothing of a long cell is pasted or renamed
+function addChars(out: Char[], chars: readonly Char[]): void {
+  for (const c of chars) out.push(c);
+}
+
 function stackOf(c: Char | undefined): readonly string[] {
   return !c || c.atom ? [] : tagStack(c.marks);
 }
@@ -231,7 +236,7 @@ export function renameTagWords(cell: readonly Run[], cat: string, oldName: strin
   const folded = caseless(name);
   let updated = 0, done = 0;
   for (const m of mentionsOf(chars, isOld)) {
-    out.push(...chars.slice(done, m.from));
+    addChars(out, chars.slice(done, m.from));
     done = m.to;
     const first = chars[m.from] as TextChar;
     const prefix = tagStack(first.marks).slice(0, m.depth);
@@ -256,7 +261,7 @@ export function renameTagWords(cell: readonly Run[], cat: string, oldName: strin
     out.push(...written);
     updated++;
   }
-  out.push(...chars.slice(done));
+  addChars(out, chars.slice(done));
   const cellOut = implode(out);
   const isItem = (id: string) => sameItem(id, cat, item);
   if (mentionsOf(explode(cellOut), isItem).length < mentionsOf(chars, isNew).length) return { touching: { cat: cat, name: oldName.trim() } };
@@ -521,11 +526,12 @@ function pastedRange(
     const lost: PastedTagRemoval[] = [];
     // why: the labels inside are named first, and all of them stay as pasted when the outer name has no place for one
     const written = pastedMention(chars, m, pastedRange(chars, { ...m, depth: m.depth + 1 }, registry, lost), registry, lost);
-    out.push(...chars.slice(done, m.from), ...written ?? chars.slice(m.from, m.to));
+    addChars(out, chars.slice(done, m.from));
+    addChars(out, written ?? chars.slice(m.from, m.to));
     if (written) removed.push(...lost);
     done = m.to;
   }
-  out.push(...chars.slice(done, within.to));
+  addChars(out, chars.slice(done, within.to));
   return out;
 }
 
