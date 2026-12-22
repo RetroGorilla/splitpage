@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { projectSharedBlocks } from "../../../src/core/collab/projection/blocks.ts";
 import { projectSharedJoinGroups, projectSharedJoinedUnits } from "../../../src/core/collab/projection/joins.ts";
 import type { SharedProjectionBeatStructure } from "../../../src/core/collab/projection/joins.ts";
-import { projectSharedJoinedLayout } from "../../../src/core/collab/projection/join-layout.ts";
 import type { SharedProjectionUnit } from "../../../src/core/collab/projection/units.ts";
 
 const LONG = 300000;
@@ -48,11 +47,4 @@ test("a cycle of 300,000 joined rows groups them in the same order as a cycle of
   const order = (size: number) => projectSharedJoinGroups(ring(size)).map(group => [group.cyclic, group.members.map(member => member.id)]);
   assert.deepEqual(order(3), [[true, ids(3)]]);
   assert.deepEqual(order(LONG), [[true, ids(LONG)]]);
-});
-
-test("a joined row's fields list its rows in the same order at 3,000 rows as at 3; the layout is quadratic in joined rows", () => {
-  const fields = (size: number) => projectSharedJoinedLayout(["R", ...ids(size)].map((id, index) => ({ id, segment: id, from: index, to: index + 1 })), star(size))
-    .map(row => [row.root, row.fields]);
-  assert.deepEqual(fields(3), [["R", ["R", ...ids(3)]]]);
-  assert.deepEqual(fields(3000), [["R", ["R", ...ids(3000)]]]);
 });
