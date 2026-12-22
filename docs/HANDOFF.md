@@ -961,8 +961,9 @@ merge. A new tag's id is a hash of its category and name, so two such tags
 normally share an id and merge by it; two ids fold by name (#2329). A merge
 with no base treats every tag this way. An unmerged edit the base held and one
 copy no longer has stays gone. If that copy picked its value and the merge
-ends up with another one, a note, path or status stays as an unmerged edit;
-of two owners each picked by one copy, only one is kept. A value the merged
+ends up with another one, a note or path stays as an unmerged edit, and so does
+a status when the other copy picked none; of two owners or two statuses each
+picked by one copy, only the one the merge uses is kept. A value the merged
 tag holds is never also an unmerged edit of it (#2361). A shot's `notes`,
 `audioRef` and `location` take a one-sided edit only when the shot ID occurs
 once in the base and each copy. In other cases, filled beats empty and the
