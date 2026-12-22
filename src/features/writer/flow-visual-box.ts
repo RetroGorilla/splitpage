@@ -2,9 +2,9 @@ import { beatPos, caretAt, isCollapsed, withinOneBeat } from "../../core/flow/fl
 import type { FlowDoc, FlowRange, FlowRow } from "../../core/flow/flow.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
 import { formatDuration } from "../../core/production/timing.ts";
-import { posToDom } from "../common/cell-dom.ts";
-import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
-import { ensureTrailingCaretSpot } from "../common/dom.ts";
+import { mapThroughCell } from "../../core/text/selection.ts";
+import { domKeys, placeSelection, posToDom, readSelection } from "../common/cell-dom.ts";
+import { ensureCaretSpots } from "../common/dom.ts";
 
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 
@@ -100,6 +100,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     if (!ports.blocked()) return false;
     dirty = false;
     cell.innerHTML = first ? "" : shownHtml;
+    ensureCaretSpots(cell);
     const at = posToDom(cell, Number.MAX_SAFE_INTEGER);
     window.getSelection()?.setBaseAndExtent(at.node, at.offset, at.node, at.offset);
     return true;
@@ -156,6 +157,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     else cell.removeAttribute("tabindex");
     cell.dataset.id = row.id;
     cell.innerHTML = first ? "" : row.visualText ?? "";
+    ensureCaretSpots(cell);
     shownHtml = row.visualText ?? "";
     pictures.innerHTML = first ? "" : ports.thumbnails(row);
     box.hidden = false;
@@ -192,14 +194,22 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
       const row = rowOf(target.head.rowId);
       if (row && ((row.visualText ?? "") !== shownHtml || (restore && !ports.drafting?.(cell)))) {
         shownHtml = row.visualText ?? "";
-        const kept = doc.activeElement === cell ? cellSelection(cell) : null;
+        const kept = cell.contains(doc.activeElement) ? readSelection(cell, window.getSelection()) : null;
+        const keys = kept ? domKeys(cell) : [];
         const restore = ports.beforeWrite?.(cell);
-        cell.innerHTML = shownHtml;
-        if (kept) {
-          ensureTrailingCaretSpot(cell);
-          setCellSelection(cell, kept.from, kept.to);
+        // why: an open tag edit has already put the new text around its unsaved letters, and a repaint would drop them
+        if (!ports.drafting?.(cell)) {
+          cell.innerHTML = shownHtml;
+          ensureCaretSpots(cell);
+          let placed: CellRange | null = null;
+          if (kept) {
+            if (!cell.contains(doc.activeElement)) cell.focus({ preventScroll: true });
+            const { anchor, head, affinity } = mapThroughCell(kept, keys, domKeys(cell));
+            placeSelection(cell, window.getSelection(), { anchor, head, affinity });
+            placed = { from: Math.min(anchor, head), to: Math.max(anchor, head) };
+          }
+          restore?.(placed);
         }
-        restore?.(kept);
         pictures.innerHTML = ports.thumbnails(row);
       }
     }

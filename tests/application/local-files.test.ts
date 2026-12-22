@@ -560,6 +560,25 @@ for (const [when, stage] of [["read", "read"], ["parsed", "parse"]] as const) {
   });
 }
 
+for (const elsewhere of [false, true]) {
+  test("openings of one file that wait for the same save open it once, and " + (elsewhere ? "say so when another script came first" : "the others end without a word"), async () => {
+    const h = savingHarness();
+    const stop = h.owner.startLocalFiles({ ...h.ports,
+      writes: { inFlight: () => h.ports.writes.inFlight().map((write) => ({ ...write, writes: async () => true })) },
+      transitions: { open: (opening) => { h.state.epoch++; return h.ports.transitions.open(opening); } } });
+    try {
+      const openings = [0, 1, 2].map(() => Promise.resolve(h.owner.projectFileSource()
+        .open({ kind: "file", file: h.file, handle: { ...PICKED }, options: { silent: true } })));
+      await settledTurns();
+      if (elsewhere) { h.state.epoch++; h.location.setHome("none"); }
+      h.finish(0, SAVE_LANDED);
+      assert.deepEqual(await Promise.all(openings), [!elsewhere, false, false]);
+      assert.deepEqual(h.notices.shown.map(({ message }) => message), elsewhere
+        ? Array.from({ length: 3 }, () => "Pilot.csv was not opened again — the script on screen changed while it was being saved.") : []);
+    } finally { stop(); }
+  });
+}
+
 test("a parsed project opens synchronously; reload closes the conflict before reading", async () => {
   const h = harness();
   const stop = h.owner.startLocalFiles(h.ports);

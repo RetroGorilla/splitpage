@@ -1,7 +1,7 @@
 import { projection } from "../../text/runs.ts";
 import type { FormatMark } from "../../text/runs.ts";
 import { projectSharedTextResult } from "./text.ts";
-import type { SharedProjectionUnit } from "./units.ts";
+import type { SharedProjectionUnit } from "./tag-extents.ts";
 import { projectSharedGroupGallery } from "./gallery.ts";
 
 export interface SharedProjectionBeatStructure {

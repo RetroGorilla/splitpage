@@ -1,7 +1,8 @@
 import { domToPos } from "../common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
+import type { CellRange } from "../../application/editing/cell-editing.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
-import { ensureTrailingCaretSpot } from "../common/dom.ts";
+import { ensureCaretSpots } from "../common/dom.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
 import type { openOccurrenceDraft } from "./occurrence-draft.ts";
 import { ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
@@ -18,6 +19,7 @@ export function createTagOccurrenceEditor(ports: {
   readonly shared?: () => boolean;
   readonly draft?: (cell: HTMLElement, tag: HTMLElement) => OccurrenceDraft | null;
   readonly clipboard?: DraftClipboard;
+  readonly composed?: () => void;
 }) {
   const life = createViewLifetime(window);
   const button = document.createElement("button");
@@ -28,9 +30,10 @@ export function createTagOccurrenceEditor(ports: {
   button.hidden = true;
   document.body.append(button);
   let selected: HTMLElement | null = null;
-  type Editing = { cell: HTMLElement; tag: HTMLElement; draft: OccurrenceDraft | null; initial: string; removed: boolean; at: number | null };
+  type Editing = { cell: HTMLElement; tag: HTMLElement; draft: OccurrenceDraft | null; initial: string; removed: boolean; at: number | null; caret: CellRange | null };
   let editing: Editing | null = null;
   let draftLife: ReturnType<typeof createViewLifetime> | null = null;
+  let composing = false;
 
   function caretInside(tag: HTMLElement): void {
     const range = document.createRange();
@@ -58,7 +61,7 @@ export function createTagOccurrenceEditor(ports: {
       domToPos(holder, candidate, 0) === at && !(candidate.textContent ?? "").trim());
     if (!tag) return false;
     current.cell.replaceChildren(...holder.childNodes);
-    ensureTrailingCaretSpot(current.cell);
+    ensureCaretSpots(current.cell);
     current.tag = tag;
     tag.setAttribute("data-tag-editing", "");
     tag.setAttribute("contenteditable", "true");
@@ -90,7 +93,10 @@ export function createTagOccurrenceEditor(ports: {
   }
 
   function refresh(): void {
-    if (editing && (!editing.cell.isConnected || !editing.tag.isConnected)) finish();
+    if (editing && (!editing.cell.isConnected || !editing.tag.isConnected)) {
+      discardChanged();
+      if (editing && (!editing.cell.isConnected || !editing.tag.isConnected)) finish();
+    }
     const tag = editing?.tag ?? selected;
     if (!tag?.isConnected || !cellOf(tag) || !tag.getClientRects().length) {
       if (!button.hidden) button.hidden = true;
@@ -110,6 +116,7 @@ export function createTagOccurrenceEditor(ports: {
 
   function close(current: NonNullable<typeof editing>): void {
     editing = null;
+    composing = false;
     draftLife?.dispose();
     draftLife = null;
     current.tag.removeAttribute("data-tag-editing");
@@ -118,15 +125,58 @@ export function createTagOccurrenceEditor(ports: {
     button.hidden = true;
   }
 
+  function noteCaret(): void {
+    const caret = editing && cellSelection(editing.tag);
+    if (editing && caret) editing.caret = caret;
+  }
+
+  function endComposing(): void {
+    if (!composing) return;
+    noteCaret();
+    composing = false;
+    ports.composed?.();
+  }
+
+  function followChange(current: Editing, latest: string): boolean {
+    const at = current.draft?.wordsNow(), cell = freshCell(current.cell);
+    if (!at || !cell) return false;
+    const holder = cell.ownerDocument.createElement("div");
+    holder.innerHTML = latest;
+    const tag = Array.from(holder.querySelectorAll<HTMLElement>(".tag-anchor")).find(candidate =>
+      candidate.dataset.tagCat === current.tag.dataset.tagCat && candidate.dataset.tagName === current.tag.dataset.tagName &&
+      domToPos(holder, candidate, 0) === at.from && domToPos(holder, candidate, candidate.childNodes.length) === at.to);
+    if (!tag) return false;
+    noteCaret();
+    const active = document.activeElement;
+    const typing = active === document.body || active === button || current.cell.contains(active) || cell.contains(active);
+    cell.replaceChildren(...holder.childNodes);
+    ensureCaretSpots(cell);
+    const draft = ports.draft?.(cell, tag);
+    if (!draft) return false;
+    current.initial = cell.innerHTML;
+    tag.replaceChildren(...current.tag.childNodes);
+    Object.assign(current, { cell, tag, draft, at: at.from });
+    tag.setAttribute("data-tag-editing", "");
+    tag.setAttribute("contenteditable", "true");
+    if (typing) {
+      cell.focus({ preventScroll: true });
+      // why: the browser takes no letters before the invisible character that holds an emptied tag open
+      if (current.caret && tag.textContent !== ZWSP) setCellSelection(tag, current.caret.from, current.caret.to);
+      else caretInside(tag);
+    }
+    return true;
+  }
+
   function discardChanged(): boolean {
     const current = editing;
     if (!current?.draft) return false;
     const latest = current.draft.changedHtml();
     if (latest === undefined) return false;
+    if (latest !== null && followChange(current, latest)) return false;
     close(current);
     if (current.cell.isConnected && current.cell.contains(current.tag)) {
       current.cell.innerHTML = latest ?? "";
-      ensureTrailingCaretSpot(current.cell);
+      ensureCaretSpots(current.cell);
     }
     current.draft.noticeChanged();
     return true;
@@ -134,16 +184,19 @@ export function createTagOccurrenceEditor(ports: {
 
   function finish(cancel = false): boolean {
     if (!editing) return false;
-    if (discardChanged()) return true;
+    endComposing();
+    if (!editing || discardChanged()) return true;
     const current = editing;
-    const returnFocus = document.activeElement === button || (!!current.draft && document.activeElement === current.cell);
+    const returnFocus = document.activeElement === button || (!!current.draft && current.cell.contains(document.activeElement));
     if (!cancel && (current.cell.isConnected || !current.draft)) ports.settle(current.draft ? current.cell : undefined);
     if (editing !== current || discardChanged()) return true;
     close(current);
     if (current.draft && current.tag.isConnected) tidyDraft(current.tag);
-    const after =current.tag.isConnected && !cancel
+    const after = current.tag.isConnected && !cancel
       ? domToPos(current.cell, current.tag, current.tag.childNodes.length)
       : cellSelection(current.cell)?.from;
+    const index = current.removed ? -1 : [...current.cell.querySelectorAll(".tag-anchor")].indexOf(current.tag);
+    const count = current.cell.querySelectorAll(".tag-anchor").length;
     if (current.draft) {
       const html = current.cell.innerHTML;
       if (html !== current.initial) {
@@ -152,15 +205,22 @@ export function createTagOccurrenceEditor(ports: {
         if (current.cell.isConnected) current.cell.innerHTML = current.initial;
         commit?.();
       }
+      if (current.draft.live && current.cell.isConnected) {
+        current.cell.innerHTML = current.draft.storedHtml() ?? current.initial;
+        ensureCaretSpots(current.cell);
+        // why: letters of a live edit are stored without a repaint, and a cell not painted since takes no typing
+        current.draft.repaint();
+      }
     }
     const active = document.activeElement;
-    const mayFocus = current.draft ? active === document.body || active === button || active === current.cell : current.tag.isConnected;
-    if (returnFocus && mayFocus) {
-      const cell = freshCell(current.cell);
-      if (cell) {
-        cell.focus({ preventScroll: true });
-        if (after != null) setCellSelection(cell, after);
-      }
+    const cell = freshCell(current.cell);
+    const mayFocus = current.draft ? active === document.body || active === button || !!cell?.contains(active) : current.tag.isConnected;
+    if (returnFocus && mayFocus && cell) {
+      cell.focus({ preventScroll: true });
+      // why: a rename changes the item's other mentions too, so the tag is found by its place among the tags
+      const tags = cell.querySelectorAll<HTMLElement>(".tag-anchor"), tag = tags.length === count ? tags[index] : undefined;
+      const at = tag ? domToPos(cell, tag, tag.childNodes.length) : after;
+      if (at != null) setCellSelection(cell, at);
     }
     return true;
   }
@@ -174,7 +234,7 @@ export function createTagOccurrenceEditor(ports: {
     const draft = needsDraft ? ports.draft?.(cell, tag) ?? null : null;
     if (needsDraft && ports.draft && !draft) return;
     ports.prepare?.();
-    editing = { cell, tag, draft, initial: draft ? cell.innerHTML : "", removed: false, at: domToPos(cell, tag, 0) };
+    editing = { cell, tag, draft, initial: draft ? cell.innerHTML : "", removed: false, at: domToPos(cell, tag, 0), caret: null };
     if (draft) {
       listenWhileDrafting();
       draftLife?.release(draft.onChange(discardChanged));
@@ -186,6 +246,7 @@ export function createTagOccurrenceEditor(ports: {
     range.selectNodeContents(tag);
     window.getSelection()?.removeAllRanges();
     window.getSelection()?.addRange(range);
+    noteCaret();
     refresh();
   }
 
@@ -223,6 +284,7 @@ export function createTagOccurrenceEditor(ports: {
   });
   life.listen(document, "selectionchange", () => {
     if (editing) {
+      noteCaret();
       const selection = window.getSelection();
       if (editing.draft && editing.cell.contains(selection?.anchorNode ?? null) &&
         (!editing.tag.contains(selection?.anchorNode ?? null) || !editing.tag.contains(selection?.focusNode ?? null))) finish();
@@ -250,6 +312,10 @@ export function createTagOccurrenceEditor(ports: {
       if (next instanceof Element && !editing.cell.contains(next) &&
         !next.closest("#tag-edit-action, .mini-toolbar, .tag-field, #tag-open-hint, #tag-ghost")) finish();
     }, true);
+    active.listen(window, "compositionstart", event => {
+      if (editing?.draft && editing.cell.contains(event.target)) composing = true;
+    }, true);
+    active.listen(window, "compositionend", endComposing, true);
     active.listen(window, "beforeinput", event => {
       if (!editing?.draft || !editing.cell.contains(event.target) || event.isComposing) return;
       if (editing.tag.isConnected) editing.at = domToPos(editing.cell, editing.tag, 0);
@@ -275,6 +341,7 @@ export function createTagOccurrenceEditor(ports: {
         commit();
         current.draft = ports.draft?.(current.cell, current.tag) ?? null;
       }
+      noteCaret();
     }, true);
 
     for (const type of ["cut", "paste"] as const) {
@@ -301,10 +368,11 @@ export function createTagOccurrenceEditor(ports: {
     finishDraft: () => { if (editing?.draft) finish(); },
     refresh,
     drafting: (cell: Element) => editing?.cell === cell && !!editing.draft,
+    composing: () => composing,
     beforeWrite(cell: Element): (() => void) | null {
       const saved = editing;
       if (!saved || saved.cell !== cell || !saved.tag.isConnected) return null;
-      if (discardChanged()) return null;
+      if (discardChanged() || saved.cell !== cell) return null;
       const from = domToPos(cell, saved.tag, 0);
       const cat = saved.tag.getAttribute("data-tag-cat"), name = saved.tag.getAttribute("data-tag-name");
       return () => {
@@ -334,7 +402,7 @@ export function createTagOccurrenceEditor(ports: {
       if (editing) {
         const current = editing;
         close(current);
-        if (current.draft && current.cell.isConnected) current.cell.innerHTML = current.initial;
+        if (current.draft && current.cell.isConnected) current.cell.innerHTML = (current.draft.live && current.draft.storedHtml()) || current.initial;
       }
       selected = null;
       life.dispose();

@@ -9,7 +9,7 @@ import { holdsMedia, namedTagId, projection, tagNameOf } from "../../core/text/r
 import { registryEntryOf } from "../../core/production/records.ts";
 import { isBlankTagName, tagOccurrences } from "../../core/production/tags.ts";
 import { tagChangeOutcome, tagPickOutcome } from "../../core/production/tag-field.ts";
-import { changeTaggedSpan, nameRunAround, tagChangeBlock, taggedSpanAt, taggedSpanCovering, tagWordAtCaret } from "../../core/production/tag-word.ts";
+import { changeTaggedSpan, endAfterTaggingAll, nameRunAround, tagChangeBlock, taggedSpanAt, taggedSpanCovering, tagWordAtCaret } from "../../core/production/tag-word.ts";
 import type { TagChangeBlock, TaggedSpan } from "../../core/production/tag-word.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
@@ -105,6 +105,7 @@ interface OpenTagField {
   readonly to: number;
   readonly words: string;
   readonly handle: TagFieldHandle;
+  readonly follow?: ReturnType<PlainTagPorts["occurrence"]["follow"]>;
   readonly change?: TaggedSpan;
 }
 
@@ -138,7 +139,9 @@ function editableHost(cellEl: HTMLElement): HTMLElement {
 }
 
 function currentFieldCell(cell: HTMLElement): HTMLElement {
-  if (cell.isConnected || !cell.closest(".field-wrap") || !cell.dataset.id || !cell.dataset.field) return cell;
+  if (cell.isConnected || !cell.dataset.id || !cell.dataset.field) return cell;
+  if (cell.matches(".wr-beat")) return document.querySelector<HTMLElement>('#writer-doc .wr-beat[data-id="' + cssAttr(cell.dataset.id) + '"]') ?? cell;
+  if (!cell.closest(".field-wrap")) return cell;
   return document.querySelector<HTMLElement>('#rows .cell-editable[data-id="' + cssAttr(cell.dataset.id) +
     '"][data-field="' + cssAttr(cell.dataset.field) + '"]') ?? cell;
 }
@@ -149,12 +152,28 @@ export function repaintTagFieldTrigger(): void {
   if (fresh !== tagField.cellEl) showTagFieldOpen(fresh, null, true);
 }
 
+function followedField(open: OpenTagField): OpenTagField {
+  const at = open.follow?.(), given = tagPorts();
+  const row = at && given.document.current()?.rows.find(item => item.id === open.cellEl.getAttribute("data-id"));
+  if (!at || !row) return open;
+  const cell = given.text.fromHtml(row[open.cellEl.getAttribute("data-field") === "audioText" ? "audioText" : "visualText"], { media: true });
+  const text = projection(cell);
+  if (text === open.text || text.slice(at.from, at.to) !== open.text.slice(open.from, open.to)) return open;
+  return { ...open, cellEl: currentFieldCell(open.cellEl), cell, text, from: at.from, to: at.to, stored: open.stored && { text, from: at.from, to: at.to } };
+}
+
 function closeTagField(restore: boolean): void {
   const open = tagField;
   if (!open) return;
   tagField = null;
   open.handle.close(false);
   showTagFieldOpen(currentFieldCell(open.cellEl), null);
+  const followed = restore ? followedField(open) : open;
+  if (followed !== open && followed.cellEl.isConnected) {
+    editableHost(followed.cellEl).focus({ preventScroll: true });
+    setCellSelection(followed.cellEl, followed.change ? followed.to : followed.from, followed.to);
+    return;
+  }
   if (!restore || !open.cellEl.isConnected || open.cellEl.innerHTML !== open.html) return;
   editableHost(open.cellEl).focus({ preventScroll: true });
   const sel = window.getSelection();
@@ -227,7 +246,8 @@ function openTagFieldAt(cellEl: HTMLElement): TagCaretRefusal | null {
     }
   });
   if (!handle) return "elsewhere";
-  tagField = { cellEl, stored, range: saved, back: null, html: cellEl.innerHTML, cell, text, from, to, words, handle };
+  const follow = stored && from < to ? given.occurrence.follow(cellEl.getAttribute("data-id") ?? "", field, from, to) : null;
+  tagField = { cellEl, stored, range: saved, back: null, html: cellEl.innerHTML, cell, text, from, to, words, handle, follow };
   showTagFieldOpen(cellEl, saved);
   return null;
 }
@@ -236,8 +256,15 @@ function insertedLength(before: readonly Run[], after: readonly Run[], from: num
   return projection(after).length - (projection(before).length - (to - from));
 }
 
+function returnToTag(cell: HTMLElement, end: number): void {
+  const fresh = currentFieldCell(cell);
+  if (!fresh.isConnected) return;
+  editableHost(fresh).focus({ preventScroll: true });
+  setCellSelection(fresh, end, end);
+}
+
 function applyTagField(pick: { cat: TagCategoryId; name: string }, all: boolean): boolean {
-  const open = tagField;
+  const open = tagField && followedField(tagField);
   if (!open) return false;
   const given = tagPorts();
   const notices = given.occurrence.notices;
@@ -255,16 +282,28 @@ function applyTagField(pick: { cat: TagCategoryId; name: string }, all: boolean)
   }
   if (all) {
     closeTagField(false);
-    given.labels.everywhere(open.words, pick.cat, name);
+    // why: Escape restores the whole selection, but typing after tagging belongs before a double-click's trailing space
+    const before = open.follow ? open.from + open.text.slice(open.from, open.to).trimEnd().length : open.to;
+    let end: number | undefined;
+    const hits = given.labels.everywhere(open.words, pick.cat, name, {
+      rowId: open.cellEl.getAttribute("data-id") ?? "", field: open.cellEl.getAttribute("data-field") ?? "", before,
+      after: (cell, at) => {
+        end = endAfterTaggingAll(cell, open.words, at, pick.cat, shown);
+        return end;
+      }
+    });
+    returnToTag(open.cellEl, hits ? end ?? endAfterTaggingAll(open.cell, open.words, before, pick.cat, shown) : open.to);
     return true;
   }
   if (open.stored) {
     closeTagField(false);
-    given.labels.occurrence({
+    const start = run ? from : open.stored.from;
+    const tagged = given.labels.occurrence({
       rowId: open.cellEl.getAttribute("data-id") ?? "", field: open.cellEl.getAttribute("data-field") ?? "",
-      words, cellText: open.stored.text, from: run ? from : open.stored.from, to: run ? to : open.stored.to
+      words, cellText: open.stored.text, from: start, to: run ? to : open.stored.to
     }, pick.cat, name);
-    if (open.cellEl.isConnected) editableHost(open.cellEl).focus({ preventScroll: true });
+    const end = open.stored.text.indexOf(words, start) + (outcome === "rewrite" ? shown : words).length;
+    returnToTag(open.cellEl, tagged ? end : open.to);
     return true;
   }
   if (!open.cellEl.isConnected || projection(given.text.fromHtml(given.text.storedHtmlFromDom(open.cellEl.innerHTML), { media: true })) !== open.text) {
@@ -384,7 +423,8 @@ function openTagChange(cellEl: HTMLElement, cell: readonly Run[], span: TaggedSp
     }
   });
   if (!handle) return "elsewhere";
-  tagField = { cellEl, stored: null, range: saved, back, html: cellEl.innerHTML, cell, text, from: span.from, to: span.to, words, handle, change: span };
+  const follow = given.occurrence.follow(cellEl.getAttribute("data-id") ?? "", cellEl.getAttribute("data-field") === "audioText" ? "audioText" : "visualText", span.from, span.to);
+  tagField = { cellEl, stored: null, range: saved, back, html: cellEl.innerHTML, cell, text, from: span.from, to: span.to, words, handle, follow, change: span };
   showTagFieldOpen(cellEl, saved);
   return null;
 }
@@ -410,6 +450,7 @@ function applyTagChange(pick: { cat: TagCategoryId; name: string }): boolean {
   const block = now && projection(now) === open.text ? tagChangeBlock(now, span, id, rewrite) : { reason: "stale" as const };
   if (block) {
     closeTagField(false);
+    returnToTag(open.cellEl, followedField(open).to);
     notices.show(block.reason === "stale" ? "That tag changed. Click in it and press Tag again." : "That tag can't change: it " + blockText(block) + ".", "warn");
     return false;
   }
@@ -959,7 +1000,8 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
         },
         shared: given.nativeChange ?? given.shared,
         draft: (cell, tag) => openOccurrenceDraft(given, cell, tag),
-        clipboard: (cell, data, cut) => editOccurrenceClipboard(given, cell, data, cut)
+        clipboard: (cell, data, cut) => editOccurrenceClipboard(given, cell, data, cut),
+        composed: given.occurrence.composed
       });
       occurrence = editor;
       return () => {
@@ -988,6 +1030,7 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
     },
     finishOccurrenceDraft: () => { occurrence?.finishDraft(); },
     draftingOccurrence: cell => occurrence?.drafting(cell) ?? false,
+    composingOccurrence: () => occurrence?.composing() ?? false,
     noteInput: notePlainTagInput,
     cancel: cancelPlainTag,
     close: closePlainTag,

@@ -30,7 +30,7 @@ function harness() {
   doc.body.append(anchor);
   const calls: string[] = [];
   const log = (name: string) => (...args: unknown[]): void => { const values = args.filter((v) => !(v instanceof win.Event)); calls.push(name + (values.length ? ":" + values.map(String).join(",") : "")); };
-  const state = { epoch: 0, selected: [] as string[], touch: false, armed: false, adding: null as string | null, expanded: null as string | null, group: "cat" };
+  const state = { epoch: 0, selected: [] as string[], touch: false, armed: false, drawing: false, adding: null as string | null, expanded: null as string | null, group: "cat" };
   const pending = new Map<number, { ms: number; fn: () => void }>();
   const held: (() => void)[] = [];
   const cleared: number[] = [];
@@ -45,7 +45,7 @@ function harness() {
     renderProduction: log("render"),
     saveTagRename: (key, value) => { log("rename-save")(key, value); return key; }, addPersonForTag: (key, value) => { log("person-save")(key, value); return { changed: true, held: false }; },
     setRenaming: log("renaming"), renaming: () => null, setAddingPerson: (v) => { state.adding = v; log("adding")(v); },
-    setTagOwner: log("owner"), setTagNotes: log("notes"), queueAutoSave: log("autosave"), sessionShared: () => false,
+    setTagOwner: log("owner"), setTagNotes: log("notes"), queueAutoSave: log("autosave"), sessionShared: () => false, drawing: () => state.drawing,
     acceptTagGhost: log("ghost"), acceptUntaggedMention: log("suggest"),
     armBulkDelete: log("arm-bulk"), clearProductionSelection: log("clear"),
     disarmBulkDelete: log("disarm-bulk"), hideTagGhost: log("hide-ghost"), hideTagGhostForScroll: (scrolled) => { calls.push("scroll-ghost:" + (scrolled as Element).id); },
@@ -222,6 +222,36 @@ test("holding a finger inside inline prep notes does not start bulk selection", 
   assert.equal(h.pending.size, 0);
   h.tick();
   assert.equal(h.calls.some(call => call.startsWith("select:")), false);
+  owner.dispose();
+  h.win.close();
+});
+
+test("a long press selects the Production card when its timer is delayed", () => {
+  const h = harness(), owner = h.mount();
+  try {
+    const card = h.card();
+    h.fire(card, "pointerdown", { pointerType: "touch", pointerId: 1, timeStamp: 100 });
+    h.fire(card, "pointerup", { pointerType: "touch", pointerId: 1, timeStamp: 800 });
+    h.tick();
+    const click = h.fire(card, "click");
+    assert.deepEqual(h.calls, ["select:prop:Hat"]);
+    assert.equal(click.defaultPrevented, true);
+  } finally { owner.dispose(); h.win.close(); }
+});
+
+test("a notes box leaving saves, and one a redraw takes out does not", () => {
+  const h = harness();
+  const owner = h.mount();
+  h.card().insertAdjacentHTML("beforeend", '<textarea class="tag-notes-input" data-key="prop:Hat"></textarea>');
+  const notes = h.card().querySelector("textarea");
+  assert.ok(notes);
+  h.calls.length = 0;
+  h.state.drawing = true;
+  h.fire(notes, "focusout");
+  assert.deepEqual(h.calls, []);
+  h.state.drawing = false;
+  h.fire(notes, "focusout");
+  assert.deepEqual(h.calls, ["autosave"]);
   owner.dispose();
   h.win.close();
 });

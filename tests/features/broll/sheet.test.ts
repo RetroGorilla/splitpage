@@ -73,7 +73,7 @@ function entriesOf(doc: ValidatedDocument): BrollEntry[] {
   });
 }
 
-function fixture() {
+function fixture(scriptProp = false) {
   win.document.body.innerHTML = '<div id="list"></div><div id="insp"></div>';
   const list = win.document.getElementById("list") as HTMLElement;
   const insp = win.document.getElementById("insp") as HTMLElement;
@@ -107,8 +107,10 @@ function fixture() {
     ids: { id: prefix => prefix + "new", docId: () => "doc" },
     production: { entries: () => production },
     records: {
-      brollEntries: () => entriesOf(doc),
-      addBrollProp: (id, name) => recordCommandRun(edits, shared, s => addShotPropCommand(id, name, s)),
+      brollEntries: () => entriesOf(doc).map(entry => scriptProp && entry.id === "gulls"
+        ? { ...entry, props: [...entry.props, { key: "n:rope", id: "", name: "Rope", status: "", auto: true, hand: false, tracked: false, ref: "" }] }
+        : entry),
+      addBrollProp: (id, name) => recordCommandRun(edits, addShotPropCommand(id, name)),
       renameBrollInScript: (entry, name) => {
         renamed.push([entry.id, name]);
         const rec = doc.brollShots.find(r => r.id === entry.id);
@@ -279,6 +281,13 @@ test("b-roll sheet: reshoot rows are tinted and flagged, the filmed box toggles 
   assert.equal(f.q(f.insp, ".broll-insp-num").textContent, "A6.1");
 });
 
+test("the B-roll Inspector shows script props without a remove button", () => {
+  const f = fixture(true);
+  f.view.inspectItem(f.insp, "gulls");
+  assert.match(f.insp.querySelector(".broll-insp-props")?.textContent ?? "", /Rope/);
+  assert.deepEqual([...f.insp.querySelectorAll(".broll-insp-prop-remove")].map(button => button.getAttribute("aria-label")), ["Remove prop Kite", "Remove prop Boat"]);
+});
+
 test("b-roll inspector: status, reshoot, location, owner and props edit the shot", () => {
   const f = fixture();
   f.row("gulls").click();
@@ -344,6 +353,24 @@ test("b-roll inspector: notes reach every copy of a multi-prop row live without 
   f.fire(notes, "change");
   assert.equal(f.stored("gulls").notes, "Wide lens, low tide https://maps.example.org/pier");
   assert.equal(notes.defaultValue, notes.value);
+});
+
+test("b-roll inspector: a redraw leaves a focused dropdown open until its own choice changes, then shows that one with the focus", () => {
+  const f = fixture();
+  f.row("gulls").click();
+  for (const field of ["location", "owner"] as const) {
+    const box = () => f.q(f.insp, ".broll-insp-" + field) as HTMLSelectElement;
+    const before = box();
+    before.focus();
+    f.stored("gulls").notes = "Changed beside " + field;
+    f.render();
+    assert.equal(box(), before);
+    assert.equal(win.document.activeElement, before);
+    f.stored("gulls")[field] = "";
+    f.render();
+    assert.equal(box().value, "");
+    assert.equal(win.document.activeElement, box());
+  }
 });
 
 test("b-roll inspector: jump, rename and two-step delete", () => {
@@ -730,6 +757,13 @@ test("b-roll sheet in the workspace shell: a redraw that removes the focused box
     const addAgain = f.q(host, ".broll-sheet-add-input") as HTMLInputElement;
     assert.equal(addAgain.value, "Harbour at dusk");
     assert.equal(win.document.activeElement, addAgain);
+    assert.equal(addAgain.selectionStart, "Harbour at dusk".length);
+    addAgain.setSelectionRange(8, 10, "backward");
+    shell.render();
+    shell.render();
+    const addMoved = f.q(host, ".broll-sheet-add-input") as HTMLInputElement;
+    assert.equal(win.document.activeElement, addMoved);
+    assert.deepEqual([addMoved.selectionStart, addMoved.selectionEnd, addMoved.selectionDirection], [8, 10, "backward"], "the cursor stays where the writer put it");
 
     box("kite").focus();
     f.type(box("kite"), "Kite line snapped");

@@ -75,6 +75,20 @@ test("the field opens with the words prefilled and selected", options, () => {
   assert.match(v.handle.element.querySelector(".tag-field-title")?.textContent ?? "", /Tag “mugs” as/);
 });
 
+test("tag names keep input editing keys and pass global shortcuts to the app", options, t => {
+  const v = view(MUGS, request("mugs"));
+  const seen: string[] = [];
+  const listener = (event: KeyboardEvent) => { seen.push(event.key); };
+  win.addEventListener("keydown", listener);
+  t.after(() => win.removeEventListener("keydown", listener));
+  for (const key of ["s", "f", "k", "e", "o", "z", "a", "c", "v"]) {
+    const event = new win.KeyboardEvent("keydown", { key, metaKey: true, bubbles: true, cancelable: true });
+    v.input.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, false, key);
+  }
+  assert.deepEqual(seen, ["s", "f", "k", "e", "o"]);
+});
+
 test("the field says when it opened above the words, so the toolbar can step aside", options, () => {
   const box = (top: number) => () => ({ left: 40, top, right: 90, bottom: top + 20, width: 50, height: 20, x: 40, y: top, toJSON: () => ({}) }) as DOMRect;
   Object.defineProperty(win, "innerHeight", { configurable: true, value: 600 });
@@ -373,7 +387,7 @@ function controller(html: string, others = 0, field = "visualText", shared = fal
     changeShared: (target, change) => { sharedChanges.push({ cell: target, change }); return sharedResult; },
     labels: labels.labels,
     occurrence: {
-      rename: () => false, keepShared: () => null, commit: () => ({ kind: "noop" }),
+      rename: () => false, keepShared: () => null, follow: () => null, composed: () => {}, commit: () => ({ kind: "noop" }),
       session: { epoch: () => 0, subscribe: () => () => {} },
       repaint: () => {}, notices: notices.notices
     }

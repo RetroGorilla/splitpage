@@ -65,6 +65,92 @@ test("tab-separated import keeps tabs in Visual when Visual is the last named co
   assert.deepEqual(parseImportRows(text, "twocolumn"), [{ visualText: "Wide shot.", audioText: "Hello" }]);
 });
 
+const labeled = (...lines: string[]) => {
+  assert.equal(detectTwoColumnFormat(lines.join("\n")), "labels");
+  return parseImportRows(lines.join("\n"), "twocolumn")?.map(row => [row.visualText, row.audioText]);
+};
+
+test("labels that put every AUDIO before its VISUAL pair the words with the picture under them", () => {
+  assert.deepEqual(labeled("AUDIO: Welcome back.", "And hello.", "VISUAL: Host at the desk", "", "AUDIO: This is the lens.", "VISUAL: Close up", "of the lens"), [
+    ["Host at the desk", "Welcome back. And hello."], ["Close up of the lens", "This is the lens."]
+  ]);
+});
+
+test("one audio line before VISUAL and AUDIO pairs stays a beat of its own", () => {
+  assert.deepEqual(labeled("NARRATION: Cold open.", "VISUAL: Host", "AUDIO: Welcome.", "VISUAL: Lens", "AUDIO: The lens."), [
+    ["", "Cold open."], ["Host", "Welcome."], ["Lens", "The lens."]
+  ]);
+  assert.deepEqual(labeled("NARRATION: Cold open.", "VISUAL: Host"), [["", "Cold open."], ["Host", ""]]);
+  assert.deepEqual(labeled("VISUAL: Host", "AUDIO: Welcome.", "AUDIO: Again.", "VISUAL: Lens"), [["Host", "Welcome. Again."], ["Lens", ""]]);
+});
+
+test("a cold open before blocks that start with VISUAL stays a beat of its own when the last picture has no words", () => {
+  assert.deepEqual(labeled("NARRATION: Cold open.", "", "VISUAL: Host", "at the desk", "AUDIO: Welcome.", "", "VISUAL: End card"), [
+    ["", "Cold open."], ["Host at the desk", "Welcome."], ["End card", ""]
+  ]);
+  assert.deepEqual(labeled("NARRATION: Cold open.", "VISUAL: Host", "AUDIO: Welcome.", "", "VISUAL: Lens", "AUDIO: The lens.", "", "VISUAL: End card"), [
+    ["", "Cold open."], ["Host", "Welcome."], ["Lens", "The lens."], ["End card", ""]
+  ]);
+  const audioFirst = [["Host", "Welcome."], ["Lens", "The lens."]];
+  assert.deepEqual(labeled("AUDIO: Welcome.", "VISUAL: Host", "AUDIO: The lens.", "VISUAL: Lens"), audioFirst, "no blank lines");
+  assert.deepEqual(labeled("AUDIO: Welcome.", "", "VISUAL: Host", "", "AUDIO: The lens.", "", "VISUAL: Lens"), audioFirst, "a blank line between all of them");
+});
+
+const pasted = (text: string) => {
+  assert.equal(detectTwoColumnFormat(text), "tab");
+  return parseImportRows(text, "twocolumn")?.map(row => [row.visualText, row.audioText]);
+};
+
+test("a spreadsheet cell with line breaks stays one cell, its doubled quotes single again", () => {
+  assert.deepEqual(pasted('Audio\tVisual\r\n"Line one\nline two\n\nShe said ""hi"""\tShelf\r\nLast.\t"Wide\nClose"\r\n'), [
+    ["Shelf", 'Line one\nline two\n\nShe said "hi"'],
+    ["Wide\nClose", "Last."]
+  ]);
+  assert.deepEqual(pasted('Shelf\t"""Hi""\nthere"'), [["Shelf", '"Hi"\nthere']]);
+});
+
+test("one spreadsheet column keeps one audio beat per copied cell, including tabs and blank lines inside cells", () => {
+  const text = 'Intro\r\n"Line one\nline two\n\nShe said ""hi"""\r\n"A\tB"\r\n"Two\nlines"\r\nLast.';
+  assert.equal(detectTwoColumnFormat(text), null);
+  assert.deepEqual(parseImportRows(text, "paragraph"), [
+    { visualText: "", audioText: "Intro" },
+    { visualText: "", audioText: 'Line one\nline two\n\nShe said "hi"' },
+    { visualText: "", audioText: "A\tB" },
+    { visualText: "", audioText: "Two\nlines" },
+    { visualText: "", audioText: "Last." }
+  ]);
+  assert.deepEqual(parseImportRows('"A\tB"\n"C\tD"', "paragraph"), [
+    { visualText: "", audioText: "A\tB" }, { visualText: "", audioText: "C\tD" }
+  ]);
+  assert.equal(detectTwoColumnFormat('"A\tB"\n"C\tD"'), null);
+  assert.deepEqual(parseImportRows('"One\n\nShe said ""hi"""\nLast.', "paragraph")?.map(row => row.audioText), [
+    'One\n\nShe said "hi"', "Last."
+  ]);
+  assert.deepEqual(parseImportRows('"\nA\tB\n"', "paragraph")?.map(row => row.audioText), ["\nA\tB\n"]);
+});
+
+test("paragraph paste preserves dialogue quotes, quotes around prose, mid-paragraph quotes and unbalanced quotes", () => {
+  for (const [text, expected] of [
+    ['"Hello."\n"Goodbye."', ['"Hello."\n"Goodbye."']],
+    ['"I am still speaking\non the next line."', ['"I am still speaking\non the next line."']],
+    ['"One paragraph.\n\nStill speaking."', ['"One paragraph.', 'Still speaking."']],
+    ['She said "hello" and waved.', ['She said "hello" and waved.']],
+    ['"Unclosed\n\nAnother paragraph.', ['"Unclosed', 'Another paragraph.']],
+    ['"Hello," she said.\n\n"Goodbye," he said.', ['"Hello," she said.', '"Goodbye," he said.']],
+    ['"A single ""quoted"" line."', ['"A single ""quoted"" line."']]
+  ] as const) {
+    assert.equal(detectTwoColumnFormat(text), null);
+    assert.deepEqual(parseImportRows(text, "paragraph")?.map(row => row.audioText), expected);
+  }
+});
+
+test("a writer's own quote marks in tab-separated text stay, in one cell or over two beats", () => {
+  assert.deepEqual(pasted('"Hello," she said\tShelf\n"Goodbye."\tDoor'), [['"Hello," she said', "Shelf"], ['"Goodbye."', "Door"]]);
+  assert.deepEqual(pasted('Shelf\t"Hello there.\nDoor\tBye now."'), [["Shelf", '"Hello there.'], ["Door", 'Bye now."']]);
+  assert.deepEqual(pasted('"Hello there.\tShelf\n"Bye now."\tDoor'), [['"Hello there.', "Shelf"], ['"Bye now."', "Door"]]);
+  assert.deepEqual(pasted('Shelf\t"\nDoor\tBye.'), [["Shelf", '"'], ["Door", "Bye."]]);
+});
+
 test("detection keeps its label and delimiter thresholds", () => {
   assert.equal(detectTwoColumnFormat("Visual: Forest\nAudio: Hello"), "labels");
   assert.equal(detectTwoColumnFormat("Introduction\nVisual: Forest\nAudio: Hello"), null);

@@ -13,7 +13,6 @@ import type { CapabilityPort } from "../../../src/application/session/ports.ts";
 import type { RecordsReconciler } from "../../../src/application/production/broll-records.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
-import { readOperation } from "../../../src/core/collab/read-operation.ts";
 import {
   adoptReplacement, adoptShared, currentCapabilities, currentDocument, heldDocument, landStandalone, liveSession, onDocumentReplaced,
   onSessionChange, runCommand, saveDocumentLifetime, sharedRecoverySession, sharedSession, standaloneSession, startSessionBridge
@@ -22,10 +21,8 @@ import type { OwnerSwap, SharedOwnerPorts } from "../../../src/bootstrap/wiring/
 import { fileDocumentReader } from "../../../src/bootstrap/wiring/ports/document.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeClock } from "../session-fakes.ts";
-import { fakeReplica, sharedCommand } from "./shared-session-support.ts";
+import { UNSUPPORTED, fakeReplica, sharedCommand } from "./shared-session-support.ts";
 import type { FakeReplica } from "./shared-session-support.ts";
-
-const LENGTH = readOperation({ kind: "scalar", id: "o1", by: "A", target: { scope: "beat", record: "R1" }, field: "lengthSeconds", value: 7 });
 
 const REFUSED = "standalone only while the session is shared: ";
 
@@ -102,7 +99,7 @@ function enter(replica: FakeReplica = fakeReplica()): Entered {
     owner = createSharedSession({
       replica: replica.port, entry: ports.entry, undo: { record: () => {} },
       effects: { dirty: () => {}, draft: () => {}, save: () => {}, refresh: () => {} },
-      capability: ports.capability, report: error => { throw error; }, timers: fakeClock(), after: ports.after
+      unsupportedCommands: UNSUPPORTED, report: error => { throw error; }, timers: fakeClock(), after: ports.after
     });
     return owner;
   }, capabilities("shared"));
@@ -157,16 +154,12 @@ test("D3, D37: entering builds the shared owner with the old owner's counters an
   } finally { made.stop(); }
 });
 
-test("D3: the shared capabilities answer once entered, and an edit through the bridge goes to the replica", () => {
+test("D3: the shared capabilities answer once entered, and a command through the bridge is answered by the shared owner, unplanned", () => {
   const made = start();
   try {
-    const entered = hydrated(made);
+    hydrated(made);
     assert.equal(currentCapabilities().edit().allowed, true);
-    assert.ok(LENGTH);
-    let executed = 0;
-    entered.replica.script(() => { executed++; return { ok: true }; });
-    const outcome = runCommand(sharedCommand("noop-edit", [LENGTH]));
-    assert.deepEqual([executed, outcome.kind], [1, "noop"]);
+    assert.deepEqual(runCommand(sharedCommand("noop-edit")), { kind: "rejected", reason: UNSUPPORTED });
   } finally { made.stop(); }
 });
 

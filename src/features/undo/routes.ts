@@ -56,7 +56,7 @@ export function mountUndoRoutes(mount: UndoRoutesMount): UndoRoutes {
 
   function ownsItsUndo(el: Element | null): boolean {
     if (!el || el === realm.document.body) return false;
-    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") return true;
     if (el instanceof realm.HTMLElement && el.isContentEditable) return !scriptCellAround(el);
     return false;
   }

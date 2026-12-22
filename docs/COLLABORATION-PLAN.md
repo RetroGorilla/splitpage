@@ -230,6 +230,8 @@ Capture selection anchors against the matching editor version before projecting 
 ### Undo and rendering
 
 > Superseded on 2026-11-19 in part: one-second typing groups and the 200-entry limit (decision 8). Accepted losses: note section 5.
+>
+> Superseded again on 2026-12-18: solo scripts open on Format 4 and use that document's own undo. The older undo owner serves only the old engine ([session.md, What runs today](architecture/session.md#what-runs-today)).
 
 Shared sessions use selective undo scoped to their local action origins. Standalone sessions retain the existing undo owner. Preserve current typing groups and compound-action boundaries; remote updates, hydration, projection and derived bookkeeping do not enter local undo. Undo may reset on restart in v1.
 

@@ -1,15 +1,18 @@
 import type { CommonDocumentSession, StandaloneDocumentSession } from "../../application/session/document-session.ts";
-import type { EditorRegistryCommands } from "../../application/commands/registry-editor.ts";
+import type { EditorRegistryCommands, TagCaretMove } from "../../application/commands/registry-editor.ts";
 import type { FocusMemory } from "../../application/editing/focus-memory.ts";
 import type { ViewFlags } from "../../application/preferences/view-flags.ts";
 import type { PersonColorLookup } from "../../core/document/person-colors.ts";
 import type { CellEditing } from "../../application/editing/cell-editing.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
+import type { TextSpan } from "../../core/text/edits.ts";
 import type { DeleteConfirm } from "../../application/editing/delete-confirm.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import type { ProductionSelection } from "../../application/editing/production-selection.ts";
 import type { UndoControl } from "../../application/editing/undo-control.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { WholeFieldTextCommit } from "../../application/editing/ports.ts";
+import type { SaveState } from "../../application/save/save-state.ts";
 import type { DocumentEdits, SharedCommandGuard } from "../../application/session/document-edits.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
 import type { ShotHiding } from "../../application/shot-hiding.ts";
@@ -34,6 +37,7 @@ import type { RecordCommandRun } from "../../application/commands/shared-records
 import type { TableColumnLayouts } from "../../application/preferences/table-column-layout.ts";
 
 export interface TagPanelMount extends TagPanelCommands {
+  readonly boxes: OpenBoxGroup;
   readonly openProductionPanel: () => void;
   readonly openGearPanel: () => void;
   readonly sheet: TagSheetWriters;
@@ -47,8 +51,8 @@ export interface TagSheetWriters {
   readonly setNotes: (key: string, text: string, resubmit?: boolean) => void;
   readonly setPath: (key: string, text: string, resubmit?: boolean) => void;
   readonly draft: (field: "notes" | "path", key: string) => string | null;
-  readonly rename: (key: string, name: string) => string | null;
-  readonly removeLabel: (key: string) => void;
+  readonly rename: (key: string, name: string, merge?: boolean) => string | null;
+  readonly removeLabel: (key: string, cuesOnly?: true) => void;
   readonly deleteFromList: (key: string) => void;
   readonly tagAll: (key: string) => void;
   readonly untagged: (key: string) => number;
@@ -69,6 +73,8 @@ export interface TagSheetOverviewLinks {
 }
 
 export interface TagSheetPorts {
+  readonly mergedTagId?: (id: string) => string | null;
+  readonly removedInspector?: (words: string) => void;
   readonly document: Pick<DocumentReader, "current" | "numbering" | "onReplaced">;
   readonly sessions: { readonly switching: () => boolean };
   readonly production: Pick<ProductionIndexOwner, "entries">;
@@ -77,6 +83,7 @@ export interface TagSheetPorts {
   readonly text: Pick<TextServices<HTMLElement>, "productionReaders" | "scriptCellOf">;
   readonly columns: TableColumnLayouts;
   readonly writers: TagSheetWriters;
+  readonly saves: Pick<SaveState, "dueNow">;
   readonly beats: Pick<TagPanelPorts["beats"], "reveal">;
   readonly files: TagSheetFiles;
   readonly links: { readonly open: (url: string) => void };
@@ -104,7 +111,7 @@ export interface TagOccurrenceChange {
 
 export interface TagSelectionLabels {
   readonly count: (words: string) => number;
-  readonly everywhere: (words: string, cat: TagCategoryId, name: string) => number;
+  readonly everywhere: (words: string, cat: TagCategoryId, name: string, caret: TagCaretMove) => number;
   readonly occurrence: (target: TagOccurrenceTarget, cat: TagCategoryId, name: string) => boolean;
   readonly change: (change: TagOccurrenceChange) => boolean;
 }
@@ -141,6 +148,8 @@ export interface PlainTagPorts {
   readonly occurrence: {
     readonly rename: (key: string, name: string, occurrence: TagRenameOccurrence) => boolean;
     readonly keepShared: (tag: TagRef, occurrence: TagRenameOccurrence) => RecordCommandRun | null;
+    readonly follow: (rowId: string, field: "visualText" | "audioText", from: number, to: number) => (() => TextSpan | null) | null;
+    readonly composed: () => void;
     readonly commit: WholeFieldTextCommit["commit"];
     readonly session: Pick<CommonDocumentSession, "epoch" | "subscribe">;
     readonly repaint: () => void;
@@ -191,6 +200,7 @@ export interface PlainTagControl {
   readonly finishEditing: (cell?: Element, cancel?: boolean) => boolean;
   readonly finishOccurrenceDraft: () => void;
   readonly draftingOccurrence: (cell: Element) => boolean;
+  readonly composingOccurrence: () => boolean;
   readonly noteInput: (cellEl: Element) => void;
   readonly cancel: () => void;
   readonly close: () => boolean;

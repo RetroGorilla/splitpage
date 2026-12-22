@@ -145,7 +145,9 @@ for (const { label, offset, narration } of scenarios) for (const order of ["loca
       window.dispatchEvent(new window.Event("pagehide"));
     } else {
       press("Enter", caller === "Alt+Enter" ? { altKey: true } : { ctrlKey: true });
-      assert.deepEqual(warnings(), accepted ? [] : [warning]);
+      const stale = "The editor lost your place. Click where you want to edit and try again.";
+      const unsupported = caller === "Ctrl+Enter" && (offset === 7 || offset === null);
+      assert.deepEqual(warnings(), accepted ? [] : [unsupported ? warning : stale]);
       toastHost().replaceChildren();
     }
 

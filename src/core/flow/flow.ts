@@ -7,14 +7,14 @@ import { normalizeBeatLength, rowStatusId } from "../document/timing.ts";
 import { normalizeScenes, scenesAfterRemoval as removedSceneAnchors, scenesInOrder, withSceneFirstBeat, newScene } from "../document/scenes.ts";
 import type { DocumentScene } from "../document/scenes.ts";
 import type { DocumentShape } from "../document/validated.ts";
-import { breakLine, clamp, clampRange, deleteRange, headingLine, insertCell, insertText, joinCells, markThroughout, replaceText, setMark, sliceCell, splitCell } from "../text/edits.ts";
+import { breakLine, clamp, clampRange, deleteRange, headingLine, insertCell, insertText, joinCells, markThroughout, replaceText, setMark, sliceCell, splitCell, wholeTags } from "../text/edits.ts";
 import { autoLinkCell } from "../text/links.ts";
 import { toHtml } from "../text/html.ts";
 import { cellLength, commentIds, normalizeCell, OBJ, projection } from "../text/runs.ts";
 import type { MarkName, Marks, Run } from "../text/runs.ts";
 import { describeFlow, flowIdentity } from "./operations.ts";
 import type { FlowOperationRequest, FlowOperationTrace } from "./operations.ts";
-import type { SharedOperation } from "../collab/operations.ts";
+import type { SharedOperation } from "./operation-types.ts";
 
 export const SCENE_NAME_MAX = 200;
 
@@ -642,8 +642,9 @@ export function backspaceAt(doc: FlowDoc, pos: FlowPos, ports: FlowPorts, option
   if (options.tick === "join") return joinWithPrevious(doc, row.id, ports);
   const cell = ports.cells(prev.audioText);
   const rows = doc.rows.slice();
-  rows[index - 1] = writeCell(prev, deleteRange(cell, prevLength - 1, prevLength));
-  ports.trace?.delete(prev.id, cell, prevLength - 1, prevLength);
+  const { from } = wholeTags(cell, prevLength - 1, prevLength);
+  rows[index - 1] = writeCell(prev, deleteRange(cell, from, prevLength));
+  ports.trace?.delete(prev.id, cell, from, prevLength);
   const shorter = cellLength(ports.cells((rows[index - 1] as FlowRow).audioText));
   return edit(doc, rows, caretAt(beatPos(prev.id, shorter)));
 }
@@ -676,8 +677,9 @@ export function deleteForwardAt(doc: FlowDoc, pos: FlowPos, ports: FlowPorts): F
   const cell = ports.cells(next.audioText);
   if (!cellLength(cell)) return { move: beatPos(next.id, 0) };
   const rows = doc.rows.slice();
-  rows[index + 1] = writeCell(next, deleteRange(cell, 0, 1));
-  ports.trace?.delete(next.id, cell, 0, 1);
+  const { to } = wholeTags(cell, 0, 1);
+  rows[index + 1] = writeCell(next, deleteRange(cell, 0, to));
+  ports.trace?.delete(next.id, cell, 0, to);
   return edit(doc, rows, caretAt(pos));
 }
 

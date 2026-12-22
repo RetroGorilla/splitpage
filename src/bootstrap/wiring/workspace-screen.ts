@@ -34,19 +34,24 @@ export interface WorkspaceScreen {
 interface ScopeChoice {
   readonly kind: WorkspaceScope["kind"];
   readonly id: string;
+  readonly sceneId?: string | undefined;
 }
 
 export function resolveWorkspaceScope(
   document: Pick<DocumentReader, "current" | "numbering">, choice: ScopeChoice
 ): WorkspaceScope | null {
   const doc = document.current();
-  const beat = doc ? document.numbering().beats[choice.id] : undefined;
-  if (!doc || !beat) return null;
-  if (choice.kind === "beat") return { kind: "beat", id: choice.id, label: "Beat " + beat.full, rowIds: new Set([choice.id]) };
-  const rows = doc.rows.slice(beat.scene.start, beat.scene.end);
-  if (rows[0]?.id !== choice.id) return null;
+  if (!doc) return null;
+  const numbering = document.numbering();
+  const beat = numbering.beats[choice.id];
+  if (choice.kind === "beat") return beat ? { kind: "beat", id: choice.id, label: "Beat " + beat.full, rowIds: new Set([choice.id]) } : null;
+  const scene = choice.sceneId ? numbering.scenes.find(scene => scene.id === choice.sceneId) : beat?.scene;
+  if (!scene) return null;
+  const rows = doc.rows.slice(scene.start, scene.end);
+  const first = rows[0]?.id;
+  if (!first || !choice.sceneId && (first !== choice.id || scene.id)) return null;
   return {
-    kind: "scene", id: choice.id, label: "Scene " + beat.scene.letter + (beat.scene.name ? " — " + beat.scene.name : ""),
+    kind: "scene", id: first, label: "Scene " + scene.letter + (scene.name ? " — " + scene.name : ""),
     rowIds: new Set(rows.map((row) => row.id))
   };
 }
@@ -117,7 +122,7 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
   function choose(next: ScopeChoice): boolean {
     if (disposed || !shown || !takesScope(kindOf(workspace.stored()))) return false;
     if (!resolveWorkspaceScope(ports.document, next)) return false;
-    choice = choice?.kind === next.kind && choice.id === next.id ? null : next;
+    choice = choice?.kind === next.kind && (next.sceneId ? choice.sceneId === next.sceneId : !choice.sceneId && choice.id === next.id) ? null : next;
     ports.scopeChanged();
     shell.render();
     return true;
@@ -127,7 +132,7 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
     const doc = ports.document.current();
     const beat = doc ? ports.document.numbering().beats[rowId] : undefined;
     const first = beat ? doc?.rows[beat.scene.start]?.id : undefined;
-    return first !== undefined && choose({ kind: "scene", id: first });
+    return first !== undefined && choose({ kind: "scene", id: first, sceneId: beat?.scene.id ?? undefined });
   }
 
   function clearScope(): void {

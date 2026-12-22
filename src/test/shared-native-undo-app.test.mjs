@@ -37,6 +37,8 @@ after(closeApp);
 
 const hook = window.__sharedTest;
 const renderNotice = notices.show;
+const STALE = ["The editor lost your place. Click where you want to edit and try again.", "warn"];
+const PENDING = ["An edit is still in progress. Finish it before trying again.", "warn"];
 const UNAVAILABLE = ["This is not available in a shared session yet.", "warn"];
 const cell = (id = "r1") => document.querySelector('#rows .cell-editable[data-id="' + id + '"][data-field="audioText"]');
 const beat = (id = "r1") => document.querySelector('#writer-doc .wr-beat[data-id="' + id + '"]');
@@ -735,7 +737,7 @@ test("Writer: Markdown Enter cannot run during composition or after a stale typi
   assert.equal(beforeInput(root(), "insertParagraph", null), true);
   assert.equal(app(), "# Intro");
   assert.deepEqual(hook.read().app.sections ?? [], []);
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [PENDING]);
   assert.deepEqual(hook.read().peer, hook.read().app);
   compose(root(), "end", "");
   view.caret("r1", 7);
@@ -2400,7 +2402,7 @@ for (const [name, kind] of Object.entries(views)) {
     await Promise.resolve();
     assert.equal(hook.read().app.rows[1].audioText, "YWorld");
     assert.deepEqual(hook.read().peer, hook.read().app);
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [PENDING]);
   });
 
   for (const visual of name === "Split" ? [false, true] : [true]) {
@@ -2587,7 +2589,7 @@ for (const [name, kind] of Object.entries(views)) {
     assert.equal(visual.textContent, "Loxok");
     assert.equal(hook.read().app.rows[0].visualText, "Look");
     assert.equal(hook.read().peer.rows[0].visualText, "<strong>Look</strong>");
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [STALE]);
   });
 
   test(name + ": joined Visual text accepts typing at the start of the inherited member", async t => {
@@ -2711,7 +2713,7 @@ for (const [name, kind] of Object.entries(views)) {
     assert.equal(hook.read().app.rows[1].audioText, "YWorld");
     await Promise.resolve();
     assert.deepEqual(hook.read().peer, hook.read().app);
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [PENDING]);
   });
 
   for (const field of ["audioText", "visualText"]) test(name + ": undo the whole replacement word in " + field, async t => {
@@ -2804,7 +2806,7 @@ for (const [name, kind] of Object.entries(views)) {
       compose(kind.surface(), "start", "");
       document.getElementById(button).click();
       assert.equal(app(), "cup end");
-      assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+      assert.deepEqual(show.mock.calls.map(call => call.arguments), [PENDING]);
       compose(kind.surface(), "end", "");
       typeKeys(kind.surface(), "x");
       assert.equal(app(), "cup end");
@@ -2826,7 +2828,7 @@ for (const [name, kind] of Object.entries(views)) {
       document.getElementById(button).click();
       assert.equal(app(), "cup end");
       assert.equal(peer(), "Ycup end");
-      assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+      assert.deepEqual(show.mock.calls.map(call => call.arguments), [STALE]);
     });
   }
 }
@@ -3025,7 +3027,7 @@ test("Writer: a stale heading cannot supply the range for a rename", async t => 
   const before = hook.read();
   assert.equal(beforeInput(root(), "insertText", "X"), true);
   assert.deepEqual(hook.read(), before);
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [STALE]);
 });
 
 test("Split: Visual Ctrl+Enter matches standalone and replays its selection", async t => {
@@ -3330,7 +3332,7 @@ test("Writer: a cross-beat move with untracked peer paint leaves the selection a
   assert.deepEqual([live.anchorNode, live.anchorOffset, live.focusNode, live.focusOffset], [from.node, from.offset, to.node, to.offset]);
   assert.deepEqual([app(0), app(1), peer(0), peer(1)], ["Hello", "aaaaa", "Hello", "aaaaaa"]);
   assert.equal(beat("r1").textContent.replace(/\u200b/g, ""), "HXello");
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [STALE]);
 });
 
 function selectAcrossWriter(view) {
@@ -3651,7 +3653,7 @@ for (const [name, kind] of Object.entries(views)) {
       assert.equal(peerEdit.kind, "written");
       assert.deepEqual(rowOrder(), ["r1", "r2", "r3"]);
       assert.equal(press(kind.surface(), "Enter"), true);
-      assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+      assert.deepEqual(show.mock.calls.map(call => call.arguments), [remove ? STALE : UNAVAILABLE]);
       await Promise.resolve();
       assert.deepEqual(rowOrder(), remove ? ["r2", "r3"] : ["r1", "r3", "r2"]);
       assert.deepEqual(hook.read().peer, hook.read().app);
@@ -3665,7 +3667,7 @@ for (const [name, kind] of Object.entries(views)) {
     const before = kind.at(view, "r1");
     for (const shiftKey of [false, true]) assert.equal(press(kind.surface(), "Enter", { shiftKey }), true);
     assert.deepEqual(rowOrder(), ["r1", "r2"]);
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [PENDING]);
     assert.deepEqual(kind.at(view, "r1"), before);
     compose(kind.surface(), "end", "");
   });
@@ -3930,7 +3932,7 @@ for (const [name, kind] of Object.entries(views)) {
     await Promise.resolve();
     assert.deepEqual(hook.read().app.rows.map(row => row.audioText), ["YHello"]);
     assert.deepEqual(hook.read().peer, hook.read().app);
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [STALE]);
   });
 
   test(name + ": Enter after a stale typing stop is consumed silently", async t => {
@@ -3938,11 +3940,11 @@ for (const [name, kind] of Object.entries(views)) {
     kind.caret(view, "r1", 2);
     assert.equal(hook.nativePeer.type("r1", 0, "Y").kind, "written");
     typeKeys(kind.surface(), "x");
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [STALE]);
     assert.equal(press(kind.surface(), "Enter", { ctrlKey: false }), true);
     assert.equal(press(kind.surface(), "Enter", { ctrlKey: false }), true);
     assert.equal(beforeInput(kind.surface(), "insertParagraph", null), true);
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [STALE]);
     assert.deepEqual(hook.read().app.rows.map(row => row.audioText), ["Hello"]);
     assert.equal(kind.host("r1").textContent.replace(/\u200b/g, ""), "Hexllo");
     assert.equal(peer(), "YHello");
@@ -4203,7 +4205,7 @@ for (const [name, kind] of Object.entries(views)) {
     assert.equal(compose(kind.surface(), "start", ""), false);
     assert.equal(press(kind.surface(), "z", { isComposing: true }), true);
     assert.equal(app(), "Helloab");
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [PENDING]);
     assert.equal(compose(kind.surface(), "end", "c"), false);
     await flushed();
     assert.equal(app(), "Helloabc");
@@ -4217,7 +4219,7 @@ for (const [name, kind] of Object.entries(views)) {
     assert.equal(compose(kind.surface(), "start", ""), false);
     press(document.body, "z");
     assert.equal(app(), "Helloab");
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [PENDING]);
     assert.equal(compose(kind.surface(), "end", "c"), false);
     await flushed();
     assert.equal(app(), "Helloabc");
@@ -4231,7 +4233,7 @@ for (const [name, kind] of Object.entries(views)) {
     assert.equal(hook.nativePeer.type("r1", 0, "Y").kind, "written");
     kind.caret(view, "r1", 2);
     assert.equal(beforeInput(kind.surface(), "insertText", "x"), true);
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [STALE]);
     assert.equal(press(kind.surface(), "z"), true);
     assert.equal(press(kind.surface(), "z"), true);
     assert.equal(show.mock.callCount(), 1);
@@ -4246,7 +4248,7 @@ for (const [name, kind] of Object.entries(views)) {
     for (const from of [3, 2, 2]) assert.equal(deleteIn(kind.surface(), kind.host("r1"), from, from + 1), true);
     assert.equal(app(), "Hello");
     assert.equal(kind.host("r1").textContent.replace(/\u200b/g, ""), "Helo");
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), [UNAVAILABLE]);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [STALE]);
   });
 
   test(name + ": a one-second pause between typed letters ends the undo step", async t => {

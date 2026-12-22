@@ -2,6 +2,7 @@ import type { ExportServices } from "../../application/export/services.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
 import type { ImportedRow } from "../../application/formats/import-formats.ts";
 import type { TableCell } from "./export-projections.ts";
+import { audioDirectionsHtml } from "./docx.ts";
 import { beatFacts, breakdownRows, breakdownTable, brollTable, commentBodyText } from "./export-projections.ts";
 import { exportBrollBeats, exportComments, exportFacts } from "./export-kit.ts";
 import { makeId } from "../identity/ids.ts";
@@ -192,31 +193,61 @@ function looksLikeIndexColumn(table: readonly (readonly string[])[], from: numbe
   return checked > 0;
 }
 
+const CSV_INDEX_OR_TIME = /^(no\.?|#|number|index|time|timecode|start|end|duration|length)$/;
+const CSV_AUXILIARY = /^(status|notes?|comments?)$/;
+const CSV_AUDIO_HEADING = /^(?:audio|voice(?:[ -]?over)?|vo|narration|dialogue|script|line)s?(?:\s*\([^()]*\))?$/;
+
+// why: beside a column that may hold the visuals under another name, such as "Shot description", B-roll is extra.
+function cutawaysAsVisual(table: readonly (readonly string[])[], head: readonly string[], cutaways: number, audio: number): number {
+  const numbered = looksLikeIndexColumn(table, 1);
+  const other = head.slice(0, Math.max(cutaways, audio)).some((name, i) =>
+    i !== cutaways && i !== audio && !(i === 0 && numbered) && !CSV_INDEX_OR_TIME.test(name) && !CSV_AUXILIARY.test(name));
+  return other ? -1 : cutaways;
+}
+
+function inferCsvColumn(table: readonly (readonly string[])[], head: readonly string[], named: number, numbered: boolean): number {
+  const column = head.findIndex((name, i) => i !== named && !(i === 0 && numbered) && name !== "beat" && !CSV_INDEX_OR_TIME.test(name));
+  return column === -1 && table.some(row => row.length > head.length) ? head.length : column;
+}
+
 export function csvToRows(text: unknown): ImportedRow[] {
   const source = String(text || "").replace(/^\uFEFF/, "");
-  const guarded = source.split(/\r?\n/, 1)[0] === CSV_GUARDED_HEAD;
-  const table = parseCsv(source);
+  const table = parseCsv(source), headLine = source.split(/\r?\n/, 1)[0];
+  // why: Excel drops the header's quotes when it saves; a cell with a bare prefix shows an older, unescaped export.
+  const guarded = headLine === CSV_GUARDED_HEAD ||
+    headLine === CSV_HEAD.join(",") && !table.some(row => row.some(cell => /^[=+@-]/.test(cell)));
   const first = table[0];
   if (!first) return [];
   let vi: number, ai: number, start = 0;
   const head = first.map(function (c) { return c.trim().toLowerCase(); });
-  const hv = head.findIndex(function (c) { return /^(visual|video|picture|image|shot|action)s?$/.test(c); });
-  const ha = head.findIndex(function (c) { return /^(audio|voice|vo|narration|dialogue|script|line)s?\b/.test(c); });
-  const looksLikeHeader = hv !== -1 || ha !== -1 ||
+  const namedVisual = head.findIndex(function (c) { return /^(visual|video|picture|image|shot|action)s?$/.test(c); });
+  const namedAudio = head.findIndex(function (c) { return /^(audio|voice|vo|narration|dialogue|script|line)s?\b/.test(c); });
+  const cutaways = head.findIndex(function (c) { return /^(b-?roll|screen)s?$/.test(c); });
+  const ha = head.findIndex(function (c, i) { return i === namedAudio || /^voiceovers?$/.test(c); });
+  const hv = namedVisual === -1 && cutaways !== -1 && ha !== -1 ? cutawaysAsVisual(table, head, cutaways, ha) : namedVisual;
+  // why: "B-roll" or "Voiceover" alone may be a first beat's own words, so only the two together make a header.
+  const looksLikeHeader = namedVisual !== -1 || namedAudio !== -1 || cutaways !== -1 && ha !== -1 ||
     head.some(function (c) { return /^(scene|beat|shot|no\.?|#|number|index)$/.test(c); });
 
   if (hv !== -1 && ha !== -1) {
     vi = hv; ai = ha; start = 1;
-  } else if (first.length >= 3 && looksLikeIndexColumn(table, looksLikeHeader ? 1 : 0)) {
-    vi = 1; ai = 2;
-  } else if (first.length === 2 && looksLikeIndexColumn(table, looksLikeHeader ? 1 : 0)) {
-    vi = 1; ai = -1;
   } else {
-    vi = 0; ai = 1;
+    const numbered = first.length >= 2 && looksLikeIndexColumn(table, looksLikeHeader ? 1 : 0);
+    // why: an audio prefix by itself can label a different column, such as "Voice actor".
+    const audio = looksLikeHeader ? head.findIndex(name => CSV_AUDIO_HEADING.test(name)) : -1;
+    if (hv !== -1 && !(hv === 0 && numbered)) {
+      vi = hv; ai = inferCsvColumn(table, head, hv, numbered);
+    } else if (audio !== -1 && !(audio === 0 && numbered)) {
+      vi = inferCsvColumn(table, head, audio, numbered); ai = audio;
+    } else if (numbered) {
+      vi = 1; ai = first.length >= 3 ? 2 : -1;
+    } else {
+      vi = 0; ai = 1;
+    }
   }
   if (looksLikeHeader && start === 0) start = 1;
 
-  const ours = (head[0] === "scene" || head[0] === "beat") && head.indexOf("status") !== -1 && hv !== -1 && ha !== -1;
+  const ours = (head[0] === "scene" || head[0] === "beat") && head.indexOf("status") !== -1 && namedVisual !== -1 && namedAudio !== -1;
 
   const out: ImportedRow[] = [];
   for (let i = start; i < table.length; i++) {
@@ -229,7 +260,7 @@ export function csvToRows(text: unknown): ImportedRow[] {
       id: makeId(),
       visualText: escapeHtml(v).replace(/\n/g, "<br>"),
       imageRef: null,
-      audioText: escapeHtml(a).replace(/\n/g, "<br>")
+      audioText: audioDirectionsHtml(escapeHtml(a).replace(/\n/g, "<br>"))
     });
   }
   return out;

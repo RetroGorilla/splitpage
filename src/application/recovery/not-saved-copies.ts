@@ -13,8 +13,9 @@ import { hasWriting, sameWriting, writingName } from "./kept-writing.ts";
 export const NOT_SAVED_COPY_PREFIX = "splitpage-not-saved-copy:";
 
 const OPEN_AS_NEW = "Open as a new script";
+const BEFORE_ANOTHER = "Before opening another script";
 
-export type NotSavedReason = "open" | "changed";
+export type NotSavedReason = "open" | "changed" | "not-downloaded" | { readonly failed: string };
 
 export interface NotSavedCopyStorage extends KeyValueStorage {
   readonly length: number;
@@ -28,6 +29,7 @@ export interface NotSavedCopiesPorts {
   readonly script: {
     readonly openId: () => string | null;
     readonly neverSaved: () => boolean;
+    readonly unsaved: () => boolean;
     readonly base: () => DocumentView | null;
     readonly changes: () => number;
   };
@@ -42,8 +44,9 @@ export interface NotSavedCopiesPorts {
 }
 
 export interface NotSavedCopies {
-  readonly keep: (doc: ValidatedDocument, fileName: string, why: NotSavedReason) => Promise<void>;
+  readonly keep: (doc: ValidatedDocument, fileName: string | undefined, why: NotSavedReason) => Promise<void>;
   readonly leaving: LeavingPort;
+  readonly joining: (outgoing: DocumentView, stays: boolean) => (arrived: DocumentView | null) => void;
   readonly saved: (docId: string, changes: number) => void;
   readonly offerKept: () => Promise<void>;
   readonly recordsChanged: () => void;
@@ -64,6 +67,8 @@ interface NotSavedOffer {
   readonly fileName: string | undefined;
   readonly message: string;
   readonly read: () => Promise<NotSavedText>;
+  readonly shown?: (notice: Notice) => void;
+  readonly done?: () => void;
 }
 
 interface LeftText {
@@ -75,7 +80,7 @@ interface LeftText {
   quiet: boolean;
   settled: boolean;
   record: NotSavedRecord | null;
-  refusal: { readonly fileName: string; readonly why: NotSavedReason } | null;
+  refusal: { readonly fileName: string | undefined; readonly why: NotSavedReason } | null;
   notice: Notice | null;
 }
 
@@ -98,13 +103,21 @@ function scriptNotSaved(fileName: string | undefined): string {
   return "script that was " + (fileName === undefined ? "never saved to a file" : "not saved to " + fileName);
 }
 
-function neverSaved(doc: DocumentView): string {
-  return "“" + writingName(doc) + "” was never saved to a file";
+function named(doc: DocumentView): string {
+  return "“" + writingName(doc) + "”";
 }
 
-function refused(refusal: NonNullable<LeftText["refusal"]>): string {
-  return "The previous script was not saved to " + refusal.fileName +
-    (refusal.why === "open" ? " because that file is open now." : " because that file changed after it was chosen.");
+function wasNotSaved(doc: DocumentView, fileName?: string): string {
+  return named(doc) + " was " + (fileName === undefined ? "never saved to a file" : "not saved to " + fileName);
+}
+
+function refused({ fileName, why }: NonNullable<LeftText["refusal"]>, doc: DocumentView, who = "The previous script"): string {
+  if (why === "not-downloaded") return named(doc) + " was replaced before it could be downloaded.";
+  if (typeof why === "object") {
+    return (fileName === undefined ? named(doc) + " could not be saved" : who + " could not be saved to " + fileName) + " — " + why.failed + ".";
+  }
+  return who + " was not saved to " + fileName +
+    (why === "open" ? " because that file is open now." : " because that file changed after it was chosen.");
 }
 
 function offerText(sentence: string, stored: boolean): string {
@@ -117,6 +130,8 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
   let active = true;
   const offered = new Map<string, Notice>();
   const left = new Map<string, LeftText>();
+  const dealtWith = new Set<string>();
+  let joiningText: LeftText | null = null;
 
   function storage(): NotSavedCopyStorage {
     const found = ports.storage();
@@ -133,9 +148,14 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
 
   function forget(key: string): void {
     offered.delete(key);
-    for (const [docId, text] of left) if (text.record && recordKey(text.record) === key) left.delete(docId);
     try { storage().removeItem(key); } catch (e) {}
     ports.claims.drop(key);
+  }
+
+  function finish(docId: string): void {
+    left.delete(docId);
+    // why: a Save of this text may still be running, and must not offer it again when it fails
+    dealtWith.add(docId);
   }
 
   function settledElsewhere(key: string | null): boolean {
@@ -198,12 +218,12 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     ports.notices.show("The " + scriptNotSaved(fileName) + " is no longer in Version history, so it cannot be opened.", "warn", true);
   }
 
-  function offer(given: NotSavedOffer): Notice {
+  function offer(given: NotSavedOffer): void {
     const { key } = given;
-    const discard = key === null ? undefined : { label: "Discard", run: function () { forget(key); } };
+    const discard = key === null ? undefined : { label: "Discard", run: function () { given.done?.(); forget(key); } };
     const notice = ports.notices.showAction(given.message, "warn", OPEN_AS_NEW, function () { void open(given); }, true, discard);
     if (key !== null) offered.set(key, notice);
-    return notice;
+    given.shown?.(notice);
   }
 
   async function open(given: NotSavedOffer): Promise<void> {
@@ -232,18 +252,45 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
       ports.report(error);
       ports.notices.show("Could not open the " + script + ".", "error");
     }
-    if (!opened) offer(given);
-    else if (key !== null) forget(key);
+    if (!opened) { offer(given); return; }
+    given.done?.();
+    if (key !== null) forget(key);
   }
 
   function offerLeft(docId: string, text: LeftText): void {
     const { record, refusal, doc } = text;
     const key = record && recordKey(record);
-    if (settledElsewhere(key)) { left.delete(docId); return; }
-    text.notice = offer({
-      key, fileName: refusal?.fileName, message: offerText(refusal ? refused(refusal) : neverSaved(doc) + ".", record !== null),
-      read: function () { return Promise.resolve(cloneState(doc)); }
+    if (settledElsewhere(key)) { finish(docId); return; }
+    offer({
+      key, fileName: refusal?.fileName, message: offerText(refusal ? refused(refusal, doc) : wasNotSaved(doc) + ".", record !== null),
+      read: function () { return Promise.resolve(cloneState(doc)); },
+      shown: function (notice) { text.notice = notice; },
+      done: function () { if (left.get(docId) === text) finish(docId); }
     });
+  }
+
+  function departing(outgoing: DocumentView, carrier: string | null): LeftText | null {
+    if (!ports.script.neverSaved() || !hasWriting(outgoing) || sameWriting(outgoing, ports.script.base(), ports.migrate)) return null;
+    return {
+      doc: cloneState(outgoing) as ValidatedDocument, changes: ports.script.changes(), carrier, carried: false, carrierSaved: false,
+      quiet: carrier !== null, settled: false, record: null, refusal: null, notice: null
+    };
+  }
+
+  function makeDue(outgoingId: string): void {
+    for (const [docId, text] of left) {
+      if (!text.quiet) continue;
+      text.quiet = false;
+      if (text.settled) offerLeft(docId, text);
+    }
+    // why: a refused Save of this departure must not take over the offer of an earlier one
+    if (left.get(outgoingId)?.settled) left.delete(outgoingId);
+    dealtWith.delete(outgoingId);
+  }
+
+  function leave(text: LeftText, kept: KeptOnLeaving): void {
+    left.set(text.doc.docId, text);
+    settleLeft(text.doc.docId, text, kept).catch(ports.report);
   }
 
   async function settleLeft(docId: string, text: LeftText, kept: KeptOnLeaving): Promise<void> {
@@ -268,18 +315,22 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
   }
 
   function drop(docId: string, text: LeftText): void {
-    left.delete(docId);
+    finish(docId);
     if (text.record) dismiss(recordKey(text.record));
     text.notice?.dismiss();
   }
 
   return Object.freeze({
-    keep: async function (doc: ValidatedDocument, fileName: string, why: NotSavedReason): Promise<void> {
-      const kept = cloneState(doc);
+    keep: async function (doc: ValidatedDocument, fileName: string | undefined, why: NotSavedReason): Promise<void> {
       const refusal = { fileName, why };
-      const version = keepVersion("Not saved to " + fileName, kept);
       const text = left.get(doc.docId);
-      if (text && !settledElsewhere(text.record && recordKey(text.record))) {
+      if (dealtWith.has(doc.docId) || (text && settledElsewhere(text.record && recordKey(text.record)))) {
+        if (active) ports.notices.show(refused(refusal, doc, named(doc)), "warn");
+        return;
+      }
+      const kept = cloneState(doc);
+      const version = keepVersion("Not saved to " + (fileName ?? "a file"), kept);
+      if (text) {
         // why: the script was kept again as it was replaced, and that later text is the one worth opening
         text.refusal = refusal;
         text.quiet = false;
@@ -293,29 +344,29 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
       const record = stored && recordOf(stored, fileName);
       if (!active) return;
       offer({
-        key: record && recordKey(record), fileName, message: offerText(refused(refusal), record !== null),
+        key: record && recordKey(record), fileName, message: offerText(refused(refusal, kept), record !== null),
         read: function () { return Promise.resolve(cloneState(kept)); }
       });
     },
     leaving: function (outgoing: DocumentView, kept: KeptOnLeaving): void {
-      for (const [docId, text] of left) {
-        if (!text.quiet) continue;
-        text.quiet = false;
-        if (text.settled) offerLeft(docId, text);
-      }
-      // why: a refused Save of this departure must not take over the offer of an earlier one
-      if (left.get(outgoing.docId)?.settled) left.delete(outgoing.docId);
-      if (!ports.script.neverSaved() || !hasWriting(outgoing) || sameWriting(outgoing, ports.script.base(), ports.migrate)) return;
-      const doc = cloneState(outgoing) as ValidatedDocument;
-      const text: LeftText = {
-        doc, changes: ports.script.changes(), carrier: kept.carried?.docId ?? null, carried: false, carrierSaved: false,
-        quiet: kept.carried !== null, settled: false, record: null, refusal: null, notice: null
+      makeDue(outgoing.docId);
+      const text = departing(outgoing, kept.carried?.docId ?? null);
+      if (text) leave(text, { ticket: kept.ticket ?? keepVersion(BEFORE_ANOTHER, text.doc), carried: kept.carried });
+    },
+    joining: function (outgoing: DocumentView, stays: boolean): (arrived: DocumentView | null) => void {
+      const text = stays ? null : departing(outgoing, null);
+      joiningText = text;
+      // why: nothing can be stored once the shared session runs, so unsaved changes to a file are kept here too
+      const ticket = text || (!stays && ports.script.unsaved()) ? keepVersion(BEFORE_ANOTHER, text?.doc ?? outgoing) : null;
+      return function (arrived) {
+        const landed = joiningText !== text;
+        joiningText = null;
+        makeDue(outgoing.docId);
+        if (text && !landed && !sameWriting(text.doc, arrived, ports.migrate)) leave(text, { ticket, carried: null });
       };
-      left.set(doc.docId, text);
-      const ticket = kept.ticket ?? keepVersion("Before opening another script", doc);
-      settleLeft(doc.docId, text, { ticket, carried: kept.carried }).catch(ports.report);
     },
     saved: function (docId: string, changes: number): void {
+      if (joiningText?.doc.docId === docId && joiningText.changes === changes) joiningText = null;
       for (const [id, text] of left) {
         if (text.carrier === docId) text.carrierSaved = true;
         // why: the saved file only stands in for this text once its own history is known to have stored the copy
@@ -335,7 +386,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
         offer({
           key,
           fileName: record.fileName,
-          message: (record.fileName === undefined ? neverSaved(found) + " and" : "A " + scriptNotSaved(record.fileName)) + " is still kept as a script of its own.",
+          message: wasNotSaved(found, record.fileName) + " and is still kept as a script of its own.",
           read: function () { return readStored(record); }
         });
       }

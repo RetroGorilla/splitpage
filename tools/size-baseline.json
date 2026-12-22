@@ -27,25 +27,26 @@
 
     {"file":"src/adapters/collab/format4/live-reader.ts","function":"liveReader","lines":387},
 
-    {"file":"src/adapters/collab/native/editing-session.ts","function":"openEditingSession","lines":626},
+    {"file":"src/adapters/collab/native/editing-session.ts","lines":821},
+    {"file":"src/adapters/collab/native/editing-session.ts","function":"openEditingSession","lines":686},
 
     {"file":"src/adapters/collab/native/local-store.ts","function":"attachNativeLocalStore","lines":346},
 
     {"file":"src/adapters/collab/native/reader.ts","lines":1846},
 
-    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1142},
+    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1217},
 
     {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":564},
     {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":424},
 
-    {"file":"src/adapters/collab/native/text-commands.ts","lines":1185},
+    {"file":"src/adapters/collab/native/text-commands.ts","lines":1216},
 
     {"file":"src/adapters/collab/native/visual-prefix.ts","lines":1331},
     {"file":"src/adapters/collab/native/visual-prefix.ts","function":"orderVisualPrefixes","lines":615},
 
     {"file":"src/adapters/collab/native/writer-edit.ts","function":"planFlow","lines":459},
 
-    {"file":"src/adapters/formats/docx.ts","lines":1458},
+    {"file":"src/adapters/formats/docx.ts","lines":1545},
 
     {"file":"src/adapters/storage/history-backends.ts","function":"createHistoryBackends","lines":414},
 
@@ -59,15 +60,15 @@
     {"file":"src/application/recovery/history.ts","lines":966},
     {"file":"src/application/recovery/history.ts","function":"startHistory","lines":911},
 
-    {"file":"src/application/transitions/local-files.ts","function":"startLocalFiles","lines":412},
+    {"file":"src/application/transitions/local-files.ts","function":"startLocalFiles","lines":422},
 
-    {"file":"src/bootstrap/wiring/editor.ts","lines":1008},
+    {"file":"src/bootstrap/wiring/editor.ts","lines":1009},
 
-    {"file":"src/bootstrap/wiring/native-shared-input.ts","lines":3862},
-    {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":3470},
-    {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput > intercept","lines":476},
+    {"file":"src/bootstrap/wiring/native-shared-input.ts","lines":3996},
+    {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":3592},
+    {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput > intercept","lines":478},
 
-    {"file":"src/bootstrap/wiring/native-shared-records.ts","function":"createNativeEditorRecords","lines":436},
+    {"file":"src/bootstrap/wiring/native-shared-records.ts","function":"createNativeEditorRecords","lines":491},
 
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1113},
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":808},
@@ -75,25 +76,25 @@
 
     {"file":"src/core/document/gallery.ts","lines":1150},
 
-    {"file":"src/core/flow/flow.ts","lines":1309},
+    {"file":"src/core/flow/flow.ts","lines":1311},
 
-    {"file":"src/features/broll/panel.ts","lines":1656},
+    {"file":"src/features/broll/panel.ts","lines":1780},
 
-    {"file":"src/features/broll/sheet-inspector.ts","function":"createBrollShotInspector","lines":428},
+    {"file":"src/features/broll/sheet-inspector.ts","function":"createBrollShotInspector","lines":534},
 
-    {"file":"src/features/broll/sheet.ts","function":"createBrollSheetView","lines":486},
+    {"file":"src/features/broll/sheet.ts","function":"createBrollSheetView","lines":522},
 
     {"file":"src/features/clipboard/beat-select.ts","lines":864},
 
     {"file":"src/features/collaboration/shared-popover.ts","function":"mountSharedPopover","lines":439},
 
-    {"file":"src/features/comments/comments.ts","lines":1354},
+    {"file":"src/features/comments/comments.ts","lines":1411},
 
     {"file":"src/features/common/mark-editor.ts","function":"createMarkEditor","lines":513},
 
     {"file":"src/features/find/find.ts","lines":877},
 
-    {"file":"src/features/gallery/overlay.ts","lines":837},
+    {"file":"src/features/gallery/overlay.ts","lines":864},
 
     {"file":"src/features/gallery/video-bundles.ts","function":"startVideoBundles","lines":431},
 
@@ -101,40 +102,42 @@
 
     {"file":"src/features/history/shared-panel.ts","function":"createSharedHistoryPanel","lines":676},
 
-    {"file":"src/features/packaging/board.ts","function":"createPackagingBoard","lines":303},
+    {"file":"src/features/packaging/board.ts","function":"createPackagingBoard","lines":308},
 
-    {"file":"src/features/prompter/prompter.ts","lines":1699},
+    {"file":"src/features/prompter/prompter.ts","lines":1732},
 
-    {"file":"src/features/rows/render.ts","lines":1575},
+    {"file":"src/features/rows/render.ts","lines":1611},
 
-    {"file":"src/features/rows/scene-controls.ts","function":"mountSceneControls","lines":356},
+    {"file":"src/features/rows/scene-controls.ts","function":"mountSceneControls","lines":391},
 
     {"file":"src/features/rundown/rundown.ts","lines":1474},
 
     {"file":"src/features/settings/app-data.ts","function":"mountAppData","lines":435},
 
-    {"file":"src/features/tags/occurrence-editor.ts","function":"createTagOccurrenceEditor","lines":331},
+    {"file":"src/features/tags/mount.ts","function":"mountTags","lines":307},
+
+    {"file":"src/features/tags/occurrence-editor.ts","function":"createTagOccurrenceEditor","lines":398},
 
     {"file":"src/features/tags/outline.ts","function":"renderProductionOutline","lines":338},
 
-    {"file":"src/features/tags/panels.ts","lines":1996},
+    {"file":"src/features/tags/panels.ts","lines":2187},
 
-    {"file":"src/features/tags/plain-tags.ts","lines":1010},
+    {"file":"src/features/tags/plain-tags.ts","lines":1053},
 
-    {"file":"src/features/tags/production-tags.ts","lines":903},
+    {"file":"src/features/tags/production-tags.ts","lines":901},
 
-    {"file":"src/features/tags/sheet-inspector.ts","function":"createTagSheetInspector","lines":354},
+    {"file":"src/features/tags/sheet-inspector.ts","function":"createTagSheetInspector","lines":432},
 
-    {"file":"src/features/tags/sheet.ts","function":"createProductionSheetViews","lines":355},
+    {"file":"src/features/tags/sheet.ts","function":"createProductionSheetViews","lines":367},
 
-    {"file":"src/features/tags/tag-field.ts","function":"openTagField","lines":317},
+    {"file":"src/features/tags/tag-field.ts","function":"openTagField","lines":318},
 
-    {"file":"src/features/workspace/shell.ts","function":"createWorkspaceShell","lines":356},
+    {"file":"src/features/workspace/shell.ts","function":"createWorkspaceShell","lines":395},
 
-    {"file":"src/features/writer/flow-surface.ts","lines":1437},
-    {"file":"src/features/writer/flow-surface.ts","function":"createSurface","lines":1313},
+    {"file":"src/features/writer/flow-surface.ts","lines":1476},
+    {"file":"src/features/writer/flow-surface.ts","function":"createSurface","lines":1351},
 
-    {"file":"src/features/writer/flow-visual-box.ts","function":"createFlowVisualBox","lines":316},
+    {"file":"src/features/writer/flow-visual-box.ts","function":"createFlowVisualBox","lines":326},
 
     {"file":"src/features/writer/flow-writer.ts","function":"createFlowWriter","lines":368}
   ]

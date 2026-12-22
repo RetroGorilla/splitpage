@@ -4,7 +4,8 @@ import type { PresentedProductionEntry, TagRecordsPlan } from "../../core/produc
 import type { FieldHtml, ProductionRow, FieldTag } from "../../core/production/ports.ts";
 import type { Run, TextRun } from "../../core/text/runs.ts";
 import type { TextSpan } from "../../core/text/edits.ts";
-import type { DeepReadonly, DocumentView, Stamp } from "../../application/session/document-session.ts";
+import type { Command, DeepReadonly, DocumentView, Stamp } from "../../application/session/document-session.ts";
+import type { TagCaretMove } from "../../application/commands/registry-editor.ts";
 import type { CellRewrite } from "../../application/commands/document-edit.ts";
 
 type TagCompletion = Pick<PresentedProductionEntry, "name" | "mentions" | "cat">;
@@ -49,8 +50,6 @@ import { toHtml } from "../../core/text/html.ts";
 import { changeTaggedSpan } from "../../core/production/tag-word.ts";
 import { changeSet } from "../../application/session/change-set.ts";
 import { addPersonCommand, registerTagCommand, tagCellsCommand } from "../../application/commands/production-records.ts";
-import { runRecordCommand } from "../../application/commands/shared-records.ts";
-import type { SharedRecordBuild } from "../../application/commands/shared-records.ts";
 import { personNamed, registryEntryById as registryEntryByIdIn } from "../../core/production/records.ts";
 
 let currentDocument: ProductionTagPorts["document"]["current"] | null;
@@ -74,9 +73,8 @@ let showToast: ProductionTagPorts["notices"]["show"] | null;
 let randomIds: ProductionTagPorts["ids"] | null;
 let recordEdits: Pick<ProductionTagPorts, "edits" | "shared" | "completeSharedBeat"> | null;
 
-function editRecords(build: SharedRecordBuild) {
-  const use = recordEdits as NonNullable<typeof recordEdits>;
-  return runRecordCommand(use.edits, use.shared, build);
+function editRecords(command: Command) {
+  return (recordEdits as NonNullable<typeof recordEdits>).edits.edit(command);
 }
 
 function safeId(id: unknown, prefix: string) { return safeIdFrom(id, prefix, (randomIds as NonNullable<typeof randomIds>)); }
@@ -195,7 +193,7 @@ export function collectTagsFromRows(rows: readonly ProductionRow[] | null | unde
 export function registerProductionTag(cat: string, name: unknown) {
   const native = recordEdits?.shared.native?.();
   if (native) return native.registerTag(cat, name).changed;
-  return editRecords(shared => registerTagCommand({ cat: cat, name: String(name == null ? "" : name) }, shared));
+  return editRecords(registerTagCommand({ cat: cat, name: String(name == null ? "" : name) }));
 }
 
 export function registryEntryById(id: string) {
@@ -205,7 +203,7 @@ export function registryEntryById(id: string) {
 export function findOrAddPerson(name: string) {
   const native = recordEdits?.shared.native?.();
   if (native) return native.addPerson(name).id;
-  editRecords(shared => addPersonCommand(name, (randomIds as NonNullable<typeof randomIds>), shared));
+  editRecords(addPersonCommand(name, (randomIds as NonNullable<typeof randomIds>)));
   const person = (readSession as NonNullable<typeof readSession>)(function (doc) { return personNamed(doc, name); });
   return person ? person.id : "";
 }
@@ -442,7 +440,7 @@ export function updateTagGhost(cellEl: Element, previous = tagGhost) {
   if (!rule || !isDismissedWrap(cellEl, node, openAt)) dismissedWrap = null;
   if (!rule || dismissedWrap) return;
   const phrase = node.data.slice(openAt + 1, offset);
-  if (!phrase || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase) || !WORD_CHAR.test(Array.from(phrase)[0] as string)) return;
+  if (!phrase || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase) || phrase.includes(rule.close) || !WORD_CHAR.test(Array.from(phrase)[0] as string)) return;
 
   const list = typedTagList(typedListItems(rule.cat), phrase, TYPED_LIST_LIMIT);
   const rect = range.getClientRects()[0];
@@ -745,11 +743,11 @@ function occurrenceFieldHtml(doc: DocumentView | null, target: Pick<TagOccurrenc
   return row ? String(row[target.field] ?? "") : undefined;
 }
 
-export function tagEveryMention(phrase: string, cat: string, name: string): number {
+export function tagEveryMention(phrase: string, cat: string, name: string, caret?: TagCaretMove): number {
   const native = recordEdits?.shared.native?.();
   if (native) {
     const spelling = (readSession as NonNullable<typeof readSession>)(function (doc) { return itemSpelling(doc, cat, name); });
-    return native.tagPhraseMentions(String(phrase || "").trim(), { cat: cat, name: spelling }).hits;
+    return native.tagPhraseMentions(String(phrase || "").trim(), { cat: cat, name: spelling }, caret).hits;
   }
   if ((sharedCommands as NonNullable<typeof sharedCommands>).refuseUnsupported()) return 0;
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();

@@ -1,5 +1,5 @@
 import { SAVED_JUST_NOW_MS, savedStatusText, savedWhenText } from "../../../shared/clock.ts";
-import { flowSaveStatus, saveStatus, sharedSaveStatus } from "../../application/save/status.ts";
+import { UNSAVED_LABEL, flowSaveStatus, saveStatus, sharedSaveStatus } from "../../application/save/status.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 import type { SaveStatusPorts, SaveStatusListeners, SaveStatusMount } from "./ports.ts";
 import type { SaveStatusInput, SaveStatusLine, SharedSaveStatusView } from "../../application/save/status.ts";
@@ -29,7 +29,7 @@ const SAVE_ICON_SYMBOL: Readonly<Record<SaveIcon, string>> = Object.freeze({
 export function sharedSaveIcon(shared: Pick<SharedSaveStatusView, "label" | "state">): SaveIcon {
   if (shared.state === "warn") return shared.label.startsWith("Offline") ? "offline" : "alert";
   if (shared.state === "ok") return shared.label === SERVER_SAVED_LABEL ? "server-saved" : "saved";
-  return "syncing";
+  return shared.label === UNSAVED_LABEL ? "unsaved" : "syncing";
 }
 
 export function localSaveIcon(input: Pick<SaveStatusInput, "busy" | "dirty" | "target" | "autoSaveOn">, problem: boolean): SaveIcon {
@@ -104,6 +104,7 @@ function saveStatusInput(): SaveStatusInput {
   return {
     busy: (ports as SaveStatusPorts).saves.busy(),
     dirty: (ports as SaveStatusPorts).saves.unsaved(),
+    boxOpen: (ports as SaveStatusPorts).openBoxes.open(),
     halted: autosave.halted(),
     autoSaveOn: autosave.enabled(),
     target: target,
@@ -227,7 +228,8 @@ function paintSharedSaveStatusNow(shared: SharedSaveStatusView, dirty: boolean) 
 function updateSaveStatus() {
   const collab = (ports as SaveStatusPorts).collaboration.snapshot();
   if (collab.active) {
-    paintSharedSaveStatus(sharedSaveStatus(collab), collab.localPending || collab.localWriteError !== null);
+    const boxOpen = (ports as SaveStatusPorts).openBoxes.open();
+    paintSharedSaveStatus(sharedSaveStatus(collab, boxOpen), boxOpen || collab.localPending || collab.localWriteError !== null);
     return;
   }
   stopCalmHold();

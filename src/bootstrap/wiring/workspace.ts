@@ -12,14 +12,15 @@ import { actions } from "./ports/actions.ts";
 import { assetFilesPort } from "./ports/asset-files.ts";
 import { fileDocumentReader } from "./ports/document.ts";
 import { sessionEntryRefusal } from "./session-owner.ts";
-import { SHARED_SWITCHING } from "./shared-session.ts";
+import { nativeEditorRecords, SHARED_SWITCHING } from "./shared-session.ts";
 import { edits, undoControl } from "./ports/editing.ts";
-import { notices } from "./ports/effects.ts";
+import { clipboard, notices } from "./ports/effects.ts";
 import { ids } from "./ports/identity.ts";
 import { panelControl } from "./ports/panels.ts";
 import { personColors } from "./ports/person-colors.ts";
 import { production } from "./ports/production.ts";
 import { rows } from "./ports/rows.ts";
+import { saves } from "./ports/saving.ts";
 import { sharedRecordCommands } from "./ports/shared-commands.ts";
 import { shotHiding } from "./ports/shot-hiding.ts";
 import { tableColumnLayouts } from "./ports/table-columns.ts";
@@ -29,6 +30,7 @@ import {
 } from "./ports/workspace.ts";
 import { viewFlags } from "./preferences-owner.ts";
 import { packagingViews } from "./packaging.ts";
+import { openBoxes } from "./save-owners.ts";
 import { currentTagPanels } from "./production.ts";
 import { POST_VIEW_ORDER, PRODUCTION_VIEW_ORDER, createWorkspaceScreen, orderedViews, workspaceExport, workspacePrint } from "./workspace-screen.ts";
 import type { WorkspaceScreen } from "./workspace-screen.ts";
@@ -47,8 +49,8 @@ const sheetWriters: TagSheetWriters = {
   setNotes: (key, value, resubmit) => { writers()?.setNotes(key, value, resubmit); },
   setPath: (key, value, resubmit) => { writers()?.setPath(key, value, resubmit); },
   draft: (field, key) => writers()?.draft(field, key) ?? null,
-  rename: (key, name) => writers()?.rename(key, name) ?? null,
-  removeLabel: (key) => { writers()?.removeLabel(key); },
+  rename: (key, name, merge) => writers()?.rename(key, name, merge) ?? null,
+  removeLabel: (key, cuesOnly) => { writers()?.removeLabel(key, cuesOnly); },
   deleteFromList: (key) => { writers()?.deleteFromList(key); },
   tagAll: (key) => { writers()?.tagAll(key); },
   untagged: (key) => writers()?.untagged(key) ?? 0,
@@ -65,6 +67,12 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
     const files = assetFilesPort();
     const columns = tableColumnLayouts();
     const tagPorts: TagSheetPorts = {
+      mergedTagId: id => nativeEditorRecords()?.mergedTagId(id) ?? null,
+      removedInspector: words => {
+        if (words) notices.showAction("The item is gone. Its changes were not saved.", "warn", "Copy changes",
+          () => { void clipboard.copyText(words); }, true);
+        else notices.show("The item is gone.", "warn");
+      },
       document: fileDocumentReader,
       sessions: { switching: () => sessionEntryRefusal() === SHARED_SWITCHING },
       production,
@@ -77,6 +85,7 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
       text,
       columns,
       writers: sheetWriters,
+      saves,
       beats: {
         reveal: (rowId) => {
           leaveForScript();
@@ -128,9 +137,11 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
       },
       shell: createWorkspaceShell
     });
+    const stopBoxes = [...productionSheets.boxes, ...postSheets.boxes, broll.boxes].map(openBoxes.add);
     return {
       ...made,
       dispose: () => {
+        for (const stop of stopBoxes) stop();
         made.dispose();
         broll.dispose();
         postSheets.dispose();

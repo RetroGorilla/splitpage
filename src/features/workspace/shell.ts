@@ -104,6 +104,8 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   let exitSelect: (() => void) | null = null;
   let inspection: string | null = null;
   let renderedInspection: string | null = null;
+  let inspectedRecord: string | null = null;
+  let pendingInspection: { readonly id: string; readonly view: string } | null = null;
   let tabButtons: HTMLButtonElement[] = [];
 
   function renderTabs(views: readonly WorkspaceView[]): void {
@@ -154,7 +156,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     render();
   }
 
-  function renderInspector(sameView: boolean): void {
+  function renderInspector(continues: boolean): void {
     if (inspection === null || !view?.inspectItem) {
       cancelGlide(inspector, INSPECTOR_GLIDE_ID);
       inspector.remove();
@@ -164,12 +166,13 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     }
 
     const focused = document.activeElement;
-    if (sameView && renderedInspection === inspection && inspectorBody.contains(focused)) {
+    if (continues) {
       if (view.refreshInspector) {
         view.refreshInspector(inspectorBody, inspection);
+        renderedInspection = inspection;
         return;
       }
-      if (isEditing(focused)) return;
+      if (inspectorBody.contains(focused) && isEditing(focused)) return;
     }
 
     if (inspector.parentNode !== split) {
@@ -218,8 +221,29 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     }
     if (kind !== nextKind) search.value = "";
     const scope = nextKind === null ? null : ports.getScope?.() ?? null;
-    const hasItem = renderedInspection === inspection ? nextView?.canKeepInspector ?? nextView?.hasItem : nextView?.hasItem;
-    if (!sameView || !nextView?.inspectItem || (inspection !== null && hasItem?.(inspection, scope) === false)) inspection = null;
+    let continues = sameView && renderedInspection !== null && renderedInspection === inspection;
+    if (!sameView || !nextView?.inspectItem) {
+      inspection = inspectedRecord = null;
+      pendingInspection = null;
+    } else if (inspection !== null) {
+      const hasItem = continues ? nextView.canKeepInspector ?? nextView.hasItem : nextView.hasItem;
+      const id = nextView.inspectorRecord?.(inspection) ?? null;
+      const replacedRecord = inspectedRecord !== null && id !== inspectedRecord;
+      if (hasItem?.(inspection, scope) === false || (continues && replacedRecord)) {
+        const nextKey = continues && inspectedRecord ? nextView.inspectorKey?.(inspectedRecord) : null;
+        if (nextKey && (nextView.canKeepInspector ?? nextView.hasItem)?.(nextKey, scope) !== false) inspection = nextKey;
+        else {
+          if (continues && !nextKey && (id === null || replacedRecord)) nextView.inspectorRemoved?.();
+          inspection = inspectedRecord = null;
+          continues = false;
+        }
+      }
+    }
+    if (inspection !== null) {
+      const id = nextView?.inspectorRecord?.(inspection) ?? null;
+      continues ||= sameView && renderedInspection !== null && id !== null && id === inspectedRecord;
+      inspectedRecord = id;
+    }
     kind = nextKind;
     view = nextView;
     sheet.hidden = !view;
@@ -230,7 +254,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     if (kind) tabs.setAttribute("aria-label", TAB_LABELS[kind]);
     if (owned && sameView && list.childElementCount > 0) {
       activeBar.hidden = true;
-      renderInspector(sameView);
+      renderInspector(continues);
       bulk.remove();
       return;
     }
@@ -271,7 +295,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     if (listFocus && list.contains(listFocus) && document.activeElement === document.body) listFocus.focus({ preventScroll: true });
 
     if (tabShift !== null) glideIn(ownerWindow, list, tabGlide(tabShift));
-    renderInspector(sameView);
+    renderInspector(continues);
 
     bulk.replaceChildren();
     if (exitSelect && view?.renderBulkBar) {
@@ -287,6 +311,18 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
 
   function openInspector(id: string): void {
     if (!lifetime.active() || !view?.inspectItem) return;
+    pendingInspection = null;
+    if (view.hasItem?.(id, ports.getScope?.()) === false) {
+      const request = { id, view: view.id };
+      pendingInspection = request;
+      // why: a shared command can return before its own new item reaches the screen
+      queueMicrotask(() => {
+        if (pendingInspection !== request || view?.id !== request.view) return;
+        pendingInspection = null;
+        if (view.hasItem?.(request.id, ports.getScope?.()) !== false) openInspector(request.id);
+      });
+      return;
+    }
     const focusWasInList = list.contains(document.activeElement);
     inspection = id;
     render();
@@ -294,6 +330,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   }
 
   function closeInspector(): void {
+    pendingInspection = null;
     if (!lifetime.active() || inspection === null) return;
     const restoreFocus = inspector.contains(document.activeElement);
     inspection = null;
@@ -303,7 +340,8 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
 
   function resetDocumentState(): void {
     leaveSelection();
-    inspection = null;
+    inspection = inspectedRecord = null;
+    pendingInspection = null;
     pressing = false;
     if (heldTimer) timers.clearTimeout(heldTimer);
     heldTimer = 0;
@@ -367,6 +405,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   });
   lifetime.release(() => {
     inspection = null;
+    pendingInspection = null;
     sheet.remove();
   });
   render();

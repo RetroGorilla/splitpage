@@ -8,7 +8,7 @@ import { escapeHtml } from "../core/document/text-policy.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { withPageHead } from "../core/document/ids.ts";
 import { cellOf } from "../bootstrap/richtext.ts";
-import { toPlainText } from "../core/text/projections.ts";
+import { spokenText, toPlainText } from "../core/text/projections.ts";
 import { mountProductionTagsFeature as initTags } from "../bootstrap/wiring/production-tags.ts";
 import { exportMetaLine } from "../adapters/formats/export-text.ts";
 import { buildBreakdownCsv, buildBrollCsv, buildCsv, csvToRows } from "../adapters/formats/csv.ts";
@@ -111,6 +111,16 @@ test("CSV formula prefixes are protected on export and restored on reimport", ()
     beats.map(row => row.map(escapeHtml)));
 });
 
+test("a sound cue line in a CSV is a cue again, not words to read, and ((words)) are a direction", () => {
+  loadTestDocument(migrateRows({ schema: 2, rows: [{ id: "r0", visualText: "SFX: board", audioText: '<span class="audio-cue">SFX: click</span><br>Welcome &amp; hello.' }] }));
+  const [own] = csvToRows(buildCsv(liveDoc()));
+  assert.equal(own.audioText, currentDocument().rows[0].audioText);
+  assert.equal(own.visualText, "SFX: board", "only the Audio column holds cues");
+  assert.equal(spokenText(cellOf(own.audioText)), "Welcome & hello.");
+  const [theirs] = csvToRows('Visual,Audio\nHost,"((smiles)) Welcome.\nMusic: theme"');
+  assert.equal(theirs.audioText, '<span class="stage-dir">smiles</span> Welcome.<br><span class="audio-cue">Music: theme</span>');
+});
+
 test("CSV import keeps numbered empty beats and recognizes scene-qualified indexes", () => {
   loadTestDocument(migrateRows({ rows: [{ id: "r0" }, { id: "r1", audioText: "Credits" }] }));
   const values = csv => csvToRows(csv).map(row => [row.visualText, row.audioText]);
@@ -119,10 +129,19 @@ test("CSV import keeps numbered empty beats and recognizes scene-qualified index
 });
 
 test("CSV import preserves leading apostrophes in external and older Splitpage sheets", () => {
-  for (const csv of ["Visual,Audio\n'- Wide,'=2+3", HEAD.join(",") + "\r\n1,,Ready,,,'- Wide,'=2+3,,,"]) {
-    assert.deepEqual(csvToRows(csv).map(row => [row.visualText, row.audioText]),
-      [[escapeHtml("'- Wide"), escapeHtml("'=2+3")]]);
+  for (const csv of ["Visual,Audio\n'- Wide,'=2+3", HEAD.join(",") + "\r\n1,,Ready,,,'- Wide,'=2+3,,,\r\n2,,Ready,,,Close,- Bye,,,"]) {
+    const [first] = csvToRows(csv);
+    assert.deepEqual([first.visualText, first.audioText], [escapeHtml("'- Wide"), escapeHtml("'=2+3")]);
   }
+});
+
+test("our own CSV saved again by Excel, which drops the header's quotes, still takes its protection off", () => {
+  loadTestDocument(migrateRows({ schema: 2, title: "Saved in Excel", rows: [
+    { id: "r0", visualText: "- Wide shot", audioText: "@Sam walks in" }, { id: "r1", visualText: "'=2+3", audioText: "'Twas quiet" }
+  ] }));
+  const saved = buildCsv(liveDoc()).replace('"Visual"', "Visual");
+  assert.equal(saved.slice(1).split("\r\n", 1)[0], HEAD.join(","), "setup: the header Excel writes");
+  assert.deepEqual(csvToRows(saved).map(row => [row.visualText, row.audioText]), [["- Wide shot", "@Sam walks in"], ["'=2+3", "'Twas quiet"]]);
 });
 
 test("a sheet exported before #169's columns reopens as its scenes, its comments left out", () => {

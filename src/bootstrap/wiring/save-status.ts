@@ -10,12 +10,14 @@ import { place } from "./ports/location.ts";
 import { saveStatusPreferences } from "./ports/preferences.ts";
 import { autoSaves, saves } from "./ports/saving.ts";
 import { draftChanges } from "./ports/startup.ts";
+import { openBoxes } from "./save-owners.ts";
 
 const saveStatus = owned<SaveStatusMount>();
 
 export function mountSaveStatusFeature(identity: DocumentIdentitySync = { sync: () => documentIdentity.syncDocIdentity() }): SaveStatusMount {
   return saveStatus.replace(() => mountSaveStatus({
     saves,
+    openBoxes,
     autoSave: autoSaves,
     place,
     preferences: saveStatusPreferences,

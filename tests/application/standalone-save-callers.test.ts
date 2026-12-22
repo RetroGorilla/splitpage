@@ -52,6 +52,7 @@ const DESTINATIONS = {
 const AUTOSAVE = {
   "application/save/autosave.ts#AutoSavePolicyPorts.timers": { "application/save/autosave.ts": 5 },
   "application/session/ports.ts#TimerPort.start": {
+    "application/editing/open-boxes.ts": 2,
     "application/editing/scene-boundary.ts": 1,
     "application/save/autosave.ts": 2,
     "application/session/effects.ts": 2,
@@ -71,7 +72,8 @@ const AUTOSAVE = {
   "application/save/save-state.ts#SaveState.dueNow": {
     "application/save/session-effects.ts": 1,
     "bootstrap/wiring/production.ts": 1,
-    "features/comments/comments.ts": 1
+    "features/comments/comments.ts": 1,
+    "features/tags/sheet-inspector.ts": 1
   },
   "features/file-menu/ports.ts#AutosaveActionPorts.autosave.toggle": { "features/file-menu/actions.ts": 1 }
 };

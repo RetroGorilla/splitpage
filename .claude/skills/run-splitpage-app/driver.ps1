@@ -358,6 +358,26 @@ function Wait-For([string]$Expr, [int]$TimeoutMs = 15000) {
   throw "timed out after ${TimeoutMs}ms waiting for: $Expr"
 }
 
+function Wait-Still([string]$Watched, [int]$TimeoutMs = 20000) {
+  $value = if ($Watched) { $Watched } else { 'null' }
+  return Invoke-Js @"
+(async () => {
+  const frame = () => new Promise(r => requestAnimationFrame(r));
+  const moving = () => document.getAnimations().some(a => (a.pending || a.playState === 'running') && (!a.effect || Number.isFinite(a.effect.getComputedTiming().endTime)));
+  const read = () => JSON.stringify(($value));
+  const until = performance.now() + $TimeoutMs;
+  let last = read(), same = 0;
+  while (same < 6) {
+    if (performance.now() > until) return false;
+    await frame();
+    const now = read();
+    same = now === last && !moving() ? same + 1 : 0;
+    last = now;
+  }
+  return true; })()
+"@ ($TimeoutMs + 10000)
+}
+
 function Add-FreezeFlag([string]$Url) {
   $hash = $Url.IndexOf('#')
   $head = if ($hash -ge 0) { $Url.Substring(0, $hash) } else { $Url }
@@ -654,6 +674,10 @@ function Invoke-Line([string]$line) {
     'wait'    { $script:Checks++
                 try { Wait-For $rest 20000 | Out-Null; Out1 "PASS (waited) $rest" }
                 catch { $script:Failures++; Out1 "FAIL (timeout) $rest"; }
+              }
+    'still'   { $script:Checks++
+                if (Wait-Still $rest) { Out1 "PASS (still) $rest".TrimEnd() }
+                else { $script:Failures++; Out1 "FAIL (still moving) $rest".TrimEnd() }
               }
     'waitsel' { Wait-For "document.querySelector('$rest')" 20000 | Out-Null; Out1 "ok: $rest" }
     'click'   { Click-El $rest }

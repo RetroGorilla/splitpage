@@ -32,7 +32,7 @@ test("consumers import richtext functions directly from their owners", () => {
     ["src/bootstrap/wiring/ports/text.ts", 'import { cellOf, scriptCellOf, fromHtml, htmlToMarkdown, inertBody, cleanPastedCell, sanitizeHtml, storedHtmlFromDom } from "../../richtext.ts";'],
     ["src/bootstrap/wiring/editor.ts", 'import { sanitizeHtml, storedHtmlFromDom } from "../richtext.ts";'],
     ["src/bootstrap/wiring/comments.ts", 'import { storedImageHtml } from "../../core/document/text-policy.ts";'],
-    ["src/bootstrap/wiring/broll.ts", 'import { ensureTrailingCaretSpot } from "../../features/common/dom.ts";']
+    ["src/bootstrap/wiring/broll.ts", 'import { ensureCaretSpots } from "../../features/common/dom.ts";']
   ] as const;
   for (const [file, declaration] of imports) {
     const source = readFileSync(new URL("../../" + file, import.meta.url), "utf8");

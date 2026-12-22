@@ -26,9 +26,10 @@ import type { BrollRecordsMount } from "../../features/broll/ports.ts";
 import { createBrollRecords } from "../../features/broll/records.ts";
 import { domToPos } from "../../features/common/cell-dom.ts";
 import { owned } from "../../features/routing/owned.ts";
-import { ensureTrailingCaretSpot } from "../../features/common/dom.ts";
+import { ensureCaretSpots } from "../../features/common/dom.ts";
 import { cellEditing, paintGuard } from "./editor-owners.ts";
 import { scriptCellOf } from "../richtext.ts";
+import { openBoxes } from "./save-owners.ts";
 import { currentDocument, heldDocument, requestRefresh } from "./session-owner.ts";
 
 const broll = owned<BrollRecordsMount>();
@@ -38,7 +39,7 @@ export function mountBrollFeature(): BrollRecordsMount {
     const text = portText;
     const records = createBrollRecords({
       notices: portNotices,
-      document: { current: portDocument.current, read: portDocument.read, numbering: portDocument.numbering },
+      document: portDocument,
       edits: portEdits,
       shared: sharedRecordCommands,
       cells: { edit: (cell, change) => cellEditing().edit(cell, change) },
@@ -46,7 +47,7 @@ export function mountBrollFeature(): BrollRecordsMount {
       text,
       scriptCellOf,
       ids: randomIds,
-      caretSpot: ensureTrailingCaretSpot,
+      caretSpot: ensureCaretSpots,
       position: domToPos,
       anchors: {
         inRows: (rows) => anchorBrollInGivenRows(portDocument.current(), rows, { readers: text.productionReaders, ids: randomIds, cellOf: text.cellOf, scriptCellOf: text.scriptCellOf, inertBody: text.inertBody, sanitize: text.sanitizeHtml, declined: brollAnchoring.declined })
@@ -121,7 +122,7 @@ export function mountBrollPanelStateFeature(): BrollPanelState {
       }
     };
     return mountPanelState(ports);
-  });
+  }, state => [() => openBoxes.add(state.boxes)]);
 }
 
 export function mountBrollPanelFeature(ports: BrollPanelEventsPorts): { dispose: () => void } {

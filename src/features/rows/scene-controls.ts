@@ -3,12 +3,14 @@ import type { DocumentEdits } from "../../application/session/document-edits.ts"
 import type { SceneView } from "../../application/editing/scene-view.ts";
 import type { FocusMemory } from "../../application/editing/focus-memory.ts";
 import type { RowDrag } from "../../application/editing/row-drag.ts";
-import type { NoticePort } from "../../application/effects/ports.ts";
+import type { ClipboardPort, NoticePort } from "../../application/effects/ports.ts";
 import type { IdSource } from "../../core/document/ports.ts";
 import { addSceneCommand, moveSceneCommand, removeSceneCommand, renameSceneCommand } from "../../application/commands/scenes.ts";
 import { moveBeatCommand, moveBeatsCommand } from "../../application/commands/rows.ts";
 import { sceneBeforeBeat, sceneFirstBeatId, sceneForBeat, sceneGroups } from "../../core/document/scenes.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
+import { holdBox, openBoxGroup, returnBox, sameName, showStoredAgain, startTyping, touched } from "../common/open-boxes.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { closeRowMenus } from "./row-menu.ts";
 
@@ -19,7 +21,8 @@ export interface SceneControlsPorts {
   readonly focus: Pick<FocusMemory<Element>, "focusedRow">;
   readonly drag: Pick<RowDrag, "dragging" | "end"> & Partial<Pick<RowDrag, "draggingIds">>;
   readonly ids: Pick<IdSource, "id">;
-  readonly notices: Pick<NoticePort, "show">;
+  readonly notices: NoticePort;
+  readonly clipboard: ClipboardPort;
   readonly scroll: (x: number, y: number) => void;
   readonly stopScroll: () => void;
 }
@@ -33,6 +36,7 @@ interface SceneDropBoundary {
 
 export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
   readonly hint: (id: string | null, text: string) => void;
+  readonly boxes: OpenBoxGroup;
   readonly reset: () => void;
   readonly dispose: () => void;
 } {
@@ -45,6 +49,8 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     readonly sceneId: string | null;
     readonly beatId: string;
     readonly line: HTMLFormElement;
+    readonly input: HTMLInputElement;
+    readonly save: (name: string, focus: boolean) => void;
     readonly returnTo: HTMLElement | null;
     readonly settle: (focus: boolean) => void;
   } | null = null;
@@ -94,7 +100,8 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     };
   }
   function cancelName(motion = false, restoreFocus = true): void {
-    const line = naming?.line, returnTo = naming?.returnTo;
+    const line = naming?.line, previous = naming?.returnTo;
+    const returnTo = previous?.isConnected ? previous : line?.closest(".section-header")?.querySelector<HTMLElement>(".section-name");
     naming = null;
     const restore = (): void => {
       if (restoreFocus && !naming && returnTo?.isConnected &&
@@ -107,7 +114,7 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     }
     if (restoreFocus && returnTo?.isConnected && !motion) returnTo.focus();
   }
-  function nameAt(parent: Element, sceneId: string | null, beatId: string, value: string, save: (name: string, focus: boolean) => void): void {
+  function nameAt(parent: Element, sceneId: string | null, beatId: string, value: string, save: (name: string, focus: boolean) => void, stay = false): void {
     if (!parent.isConnected) return;
     cancelName();
     if (naming) return;
@@ -115,10 +122,12 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     const made = doc.createElement("form");
     made.className = "section-rename";
     const input = doc.createElement("input");
-    input.type = "text"; input.value = value;
+    input.type = "text"; input.defaultValue = value;
     input.maxLength = 200;
     input.setAttribute("aria-label", "Scene name");
     made.append(input);
+    input.addEventListener("beforeinput", () => startTyping(input));
+    input.addEventListener("input", () => showStoredAgain(input));
     function settle(focus: boolean): void {
       if (naming?.line !== made) return;
       if (!liveName()) { cancelName(false, false); return; }
@@ -143,19 +152,39 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     });
     const heading = parent.matches(".section-header") ? parent.querySelector('[role="heading"]') : null;
     if (heading) heading.append(made); else parent.before(made);
-    naming = { sceneId, beatId, line: made, returnTo, settle };
+    naming = { sceneId, beatId, line: made, input, save, returnTo, settle };
     animateName(made, false);
-    input.focus(); input.select();
+    input.focus({ preventScroll: stay });
+    if (!stay) input.select();
   }
-  function rename(id: string, parent: Element): void {
+  function rename(id: string, parent: Element, stay = false): void {
     const state = ports.document.current();
     const scene = state && sceneGroups(state).find(group => group.scene.id === id)?.scene;
     if (!scene) return;
     nameAt(parent, id, sceneFirstBeatId(scene), scene.name, (name, focus) => {
       ports.edits.run(renameSceneCommand(id, name));
       if (focus) header(id)?.querySelector<HTMLButtonElement>(".section-name")?.focus();
-    });
+    }, stay);
   }
+  function saveOpenName(input: HTMLInputElement): void {
+    const open = naming, name = input.value.trim();
+    if (!open || !ports.edits.allowed()) return;
+    if (!name) { input.value = input.defaultValue; return; }
+    const held = holdBox(input);
+    naming = null;
+    open.save(name, false);
+    const state = ports.document.current();
+    const scene = state && (open.sceneId === null ? sceneBeforeBeat(state, open.beatId)
+      : sceneGroups(state).find(group => group.scene.id === open.sceneId)?.scene);
+    const parent = scene && sameName(scene.name, name) ? header(scene.id) : null;
+    if (!scene || !parent) { naming = open; return; }
+    animations.get(open.line)?.cancel(); animations.delete(open.line); open.line.remove();
+    parent.querySelector<HTMLElement>(".section-name")?.focus({ preventScroll: true });
+    rename(scene.id, parent, true);
+    for (const [line, animation] of animations) if (parent.contains(line)) { animation.cancel(); animations.delete(line); }
+    returnBox(parent.querySelector<HTMLInputElement>(".section-rename input"), held, true);
+  }
+  const boxes = openBoxGroup({ boxes: () => naming && liveName() ? [naming.input] : [], commit: saveOpenName });
   function reset(): void {
     cancelName();
     for (const [line, animation] of animations) { animation.cancel(); line.remove(); }
@@ -165,7 +194,15 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
   const Observer = doc.defaultView?.MutationObserver;
   const rows = doc.getElementById("rows");
   if (Observer && rows) {
-    const observer = new Observer(() => { if (naming && !liveName()) cancelName(false, false); });
+    const observer = new Observer(() => {
+      if (!naming || liveName()) return;
+      const input = naming.input;
+      const words = touched(input) && input.value.trim() ? input.value : "";
+      cancelName(false, false);
+      if (words) ports.notices.showAction("The scene is gone. Its name was not saved.", "warn", "Copy name",
+        () => { void ports.clipboard.copyText(words); }, true);
+      else ports.notices.show("The scene is gone.", "warn");
+    });
     observer.observe(rows, { childList: true, subtree: true });
     life.release(() => observer.disconnect());
   }
@@ -383,6 +420,7 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
       const live = doc.getElementById("section-hint-live");
       if (live) live.textContent = active ? text : "";
     },
+    boxes,
     reset,
     dispose() { life.dispose(); reset(); }
   };

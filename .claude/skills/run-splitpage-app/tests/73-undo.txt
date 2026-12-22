@@ -12,40 +12,34 @@
 open
 wait document.querySelectorAll('#rows .row').length > 0
 eval window.__rows0 = document.querySelectorAll('#rows .row').length
-eval (function(){ window.U = window.__undoTest; window.F = window.__splitpageFormats; window.aud = function (i) { return F.state().rows[i].audioText; }; window.__a0 = aud(0); return U.sizes().undo; })()
+eval (function(){ window.U = window.__undoTest; window.F = window.__splitpageFormats; window.aud = function (i) { return F.state().rows[i].audioText; }; window.__a0 = aud(0); window.__clock = Date.now(); Date.now = function () { return window.__clock; }; return U.sizes().undo; })()
 expect U.sizes().undo === 0
 
 # --- typing: one word at a time ---------------------------------------------
+# The clock stands still, so slow keys never read as a pause; the pauses below are set by hand.
 eval (function(){ var c = document.querySelector('#rows .row .audio-cell .cell-editable'); c.focus(); var r = document.createRange(); r.selectNodeContents(c); r.collapse(false); var s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; })()
 press  alpha bravo
-sleep 300
-expect aud(0).indexOf('alpha bravo') !== -1
+wait aud(0).indexOf('alpha bravo') !== -1
 key ctrl KeyZ
-sleep 200
-expect aud(0).indexOf('bravo') === -1
+wait aud(0).indexOf('bravo') === -1
 expect aud(0).indexOf('alpha') !== -1
 key ctrl KeyZ
-sleep 200
-expect aud(0).indexOf('alpha') === -1
+wait aud(0).indexOf('alpha') === -1
 # the space typed before the first word was an entry of its own
 key ctrl KeyZ
-sleep 200
-expect aud(0) === window.__a0
+wait aud(0) === window.__a0
 # the caret is back in the cell it came from
 expect document.activeElement.getAttribute('data-field') == audioText
 key ctrl+shift KeyZ
 sleep 200
 key ctrl+shift KeyZ
-sleep 200
-expect aud(0).indexOf('alpha') !== -1
+wait aud(0).indexOf('alpha') !== -1
 key ctrl+shift KeyZ
-sleep 200
-expect aud(0).indexOf('alpha bravo') !== -1
+wait aud(0).indexOf('alpha bravo') !== -1
 # the browser's own undo, as the Edit menu sends it, is the document's
 eval (function(){ var c = document.querySelector('#rows .row .audio-cell .cell-editable'); var ev = new InputEvent('beforeinput', { inputType: 'historyUndo', bubbles: true, cancelable: true }); c.dispatchEvent(ev); window.__hu = ev.defaultPrevented; return true; })()
-sleep 200
 expect window.__hu === true
-expect aud(0).indexOf('bravo') === -1
+wait aud(0).indexOf('bravo') === -1
 
 # --- a deleted scene comes back, from outside any cell -----------------------
 eval (function(){ window.__secondId = F.state().rows[1].id; return true; })()
@@ -72,8 +66,7 @@ wait F.state().rows[0].status === window.__st
 # --- the title undoes like a script cell, about a word at a time (2026-12-09) --
 eval (function(){ var t = document.getElementById('doc-title'); t.focus(); t.value = 'T'; t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText' })); t.setSelectionRange(1, 1); t.blur(); t.focus(); t.setSelectionRange(1, 1); return F.state().title; })()
 press  new title
-sleep 100
-expect F.state().title === 'T new title'
+wait F.state().title === 'T new title'
 key ctrl KeyZ
 wait F.state().title === 'T new '
 expect document.getElementById('doc-title').value === 'T new '
@@ -89,10 +82,12 @@ wait F.state().title === 'T new '
 key ctrl KeyY
 wait F.state().title === 'T new title'
 expect document.title.indexOf('T new title') === 0
-sleep 1100
+eval window.__clock += 1100
 press s
-sleep 1100
+wait F.state().title === 'T new titles'
+eval window.__clock += 1100
 press !
+wait F.state().title === 'T new titles!'
 key ctrl KeyZ
 wait F.state().title === 'T new titles'
 key ctrl KeyZ
@@ -103,8 +98,7 @@ wait F.state().title === 'T new '
 # --- the 300-character cap and angle brackets are unchanged ---------------------
 eval (function(){ var t = document.getElementById('doc-title'); t.value = 'a<b>' + 'x'.repeat(294); t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText' })); t.setSelectionRange(298, 298); return F.state().title.length; })()
 press yzw
-sleep 100
-expect F.state().title === 'a<b>' + 'x'.repeat(294) + 'yz'
+wait F.state().title === 'a<b>' + 'x'.repeat(294) + 'yz'
 key ctrl KeyZ
 wait F.state().title === 'a<b>' + 'x'.repeat(294)
 eval document.activeElement.blur()
@@ -114,8 +108,7 @@ click #btn-write
 wait !document.getElementById('writer').hidden
 eval (function(){ var t = document.getElementById('writer-title'); t.focus(); t.value = 'W'; t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText' })); t.blur(); t.focus(); t.setSelectionRange(1, 1); return F.state().title; })()
 press  is here
-sleep 100
-expect F.state().title === 'W is here'
+wait F.state().title === 'W is here'
 key ctrl KeyZ
 wait F.state().title === 'W is '
 expect document.getElementById('writer-title').value === 'W is '

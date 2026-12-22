@@ -16,6 +16,7 @@ interface EntityPorts {
   readonly setTagNotes: (key: string | null, value: string, resubmit?: boolean) => void;
   readonly queueAutoSave: () => void;
   readonly sessionShared: () => boolean;
+  readonly drawing: () => boolean;
 }
 export interface TagsPorts extends EntityPorts, Pick<ButtonActions, "runFromButton"> {
   readonly clickProductionOutline: (e: MouseEvent) => boolean;
@@ -135,6 +136,8 @@ export function mountTagEntityContainer(mount: { window: Window; id: string; por
   });
   listen(el, "focusout", function (e) {
     if (!e.target.classList || !e.target.classList.contains("tag-notes-input")) return;
+    // why: a redraw takes the box out and puts it back while its writer goes on typing, so nobody has left it
+    if (ports.drawing()) return;
     const box = e.target as unknown as HTMLTextAreaElement;
     // why: only a shared session can refuse the typing's own writes, so standalone the blur saves nothing new, as on main
     if (ports.sessionShared() && box.value !== box.defaultValue) ports.setTagNotes(box.getAttribute("data-key"), box.value, true);
@@ -149,10 +152,12 @@ export function mountTags(mount: { window: Window; ports: TagsPorts }): TagsRout
   const life = createViewLifetime(mount.window, () => true);
   const { listen } = life;
   const timers = new Set<number>();
-  const touchPress = { timer: null as number | null, key: null as string | null, fired: false, x: 0, y: 0 };
+  const holdMs = 450;
+  const touchPress = { timer: null as number | null, select: null as (() => void) | null, fired: false, x: 0, y: 0, start: 0, pointer: 0 };
   function cancelTouchPress(): void {
     if (touchPress.timer !== null) realm.clearTimeout(touchPress.timer);
     touchPress.timer = null;
+    touchPress.select = null;
   }
   const list = doc.getElementById("production-list");
   if (list) {
@@ -161,26 +166,35 @@ export function mountTags(mount: { window: Window; ports: TagsPorts }): TagsRout
       const card = e.target.closest(".tag-entity");
       if (!card) return;
       if (e.target.closest(".tag-entity-detail, .prep-resource-detail, .tag-rename-input")) return;
-      touchPress.key = card.getAttribute("data-key");
+      const key = card.getAttribute("data-key");
       touchPress.fired = false;
       touchPress.x = e.clientX; touchPress.y = e.clientY;
+      touchPress.start = e.timeStamp;
+      touchPress.pointer = e.pointerId;
       cancelTouchPress();
       const owns = ports.capture();
-      touchPress.timer = realm.setTimeout(function () {
+      const select = function () {
+        if (touchPress.select !== select) return;
+        cancelTouchPress();
         if (!life.active() || !owns() || !card.isConnected) return;
-        touchPress.timer = null;
         touchPress.fired = true;
-        ports.toggleCardSelection(touchPress.key || "");
+        ports.toggleCardSelection(key || "");
         if (realm.navigator.vibrate) realm.navigator.vibrate(10);
-      }, 450);
+      };
+      touchPress.select = select;
+      touchPress.timer = realm.setTimeout(select, holdMs);
     });
 
     listen(list, "pointermove", function (e) {
-      if (!touchPress.timer) return;
+      if (e.pointerId !== touchPress.pointer || !touchPress.select) return;
       if (Math.abs(e.clientX - touchPress.x) > 10 || Math.abs(e.clientY - touchPress.y) > 10) cancelTouchPress();
     });
-    listen(list, "pointerup", cancelTouchPress);
-    listen(list, "pointercancel", cancelTouchPress);
+    listen(list, "pointerup", function (e) {
+      if (e.pointerId !== touchPress.pointer) return;
+      if (e.timeStamp - touchPress.start >= holdMs) touchPress.select?.();
+      else cancelTouchPress();
+    });
+    listen(list, "pointercancel", function (e) { if (e.pointerId === touchPress.pointer) cancelTouchPress(); });
 
     listen(list, "click", function (e) {
       if (touchPress.fired) {
@@ -433,7 +447,6 @@ export function mountTags(mount: { window: Window; ports: TagsPorts }): TagsRout
       life.dispose();
       cancelTouchPress();
       touchPress.fired = false;
-      touchPress.key = null;
       timers.forEach((timer) => realm.clearTimeout(timer));
       timers.clear();
     }

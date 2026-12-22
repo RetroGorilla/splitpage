@@ -45,18 +45,19 @@ import { startMerge } from "./wiring/document-merge.ts";
 import type { LegacyMergePorts } from "./wiring/document-merge.ts";
 import { startRecovery } from "./wiring/recovery-owners.ts";
 import type { LegacyDraftPorts, LegacyRecoveryPorts } from "./wiring/recovery-owners.ts";
-import { saveDestinations, startSaves } from "./wiring/save-owners.ts";
+import { openBoxes, saveDestinations, startSaves } from "./wiring/save-owners.ts";
 import type { LegacyAutoSavePorts, LegacySaveDestination, LegacySavePorts } from "./wiring/save-owners.ts";
 import { keepLeavingScript } from "./wiring/not-saved-copies.ts";
 import { settleBeforeCapture } from "./wiring/settle-document-input.ts";
 import { trySoloFormat4 } from "./wiring/solo-format4.ts";
+import { createEditorFallbacks } from "../application/session/editor-fallbacks.ts";
+import { showAdvisory } from "./wiring/effects-owner.ts";
 import { liveDocumentPort, liveSession, saveDocumentLifetime, startSessionBridge } from "./wiring/session-owner.ts";
 import type { SessionBridgePorts, SessionUndoPorts } from "./wiring/session-owner.ts";
 import type { RecordsReconciler } from "../application/production/broll-records.ts";
 import { captureOperation, documentSources, startTransitions, stillOwns } from "./wiring/transition-owners.ts";
 import type { LegacyDocumentSource, LegacyTransitionPorts } from "./wiring/transition-owners.ts";
 import { routeUndoReplays, sharedUndoRoute, startUndo, undoOwner, undoPorts, undoSessionPort } from "./wiring/undo.ts";
-import { blurFocusedBrollNote } from "../features/broll/sheet.ts";
 import { exposeTestHook } from "../features/common/test-hooks.ts";
 import { capabilities, entryCapabilities } from "./wiring/ports/capabilities.ts";
 import { finishRuledTagEdit } from "./wiring/plain-tags.ts";
@@ -434,7 +435,13 @@ export function wireApp(deps: WiringDeps): Wiring {
     const stopIndex = wireProductionIndex(deps.bulkTags);
     const stopGuard = startDocumentGuard(documentGuardAsked(window.location.search), console.error);
     try {
-      const stopSession = startSessionBridge({ ...legacySessionPorts(deps), openSolo: trySoloFormat4 });
+      const editorFallback = createEditorFallbacks({
+        storage: () => window.localStorage,
+        now: () => new Date(),
+        version: () => window.document.querySelector('meta[name="splitpage-version"]')?.getAttribute("content") ?? "unknown",
+        notice: showAdvisory
+      });
+      const stopSession = startSessionBridge({ ...legacySessionPorts(deps), openSolo: trySoloFormat4, editorFallback });
       return () => {
         try { stopSession(); } finally { stopGuard(); stopIndex(); }
       };
@@ -446,9 +453,7 @@ export function wireApp(deps: WiringDeps): Wiring {
   }, (stop) => stop);
   build("saves", () => startSaves(checkedSaves(deps.saves({ capture: captureOperation, stillOwns, documentLifetime: saveDocumentLifetime })), deps.timers ?? SYSTEM_TIMERS), (stop) => stop);
   build("save destinations", () => registerDestinations(checkedDestinations(deps.destinations())), (drop) => drop);
-  build("transitions", () => startTransitions({ ...deps.transitions, live: liveDocumentPort }, () => {
-    if (typeof document !== "undefined") blurFocusedBrollNote(document);
-  }, settleBeforeCapture, keepLeavingScript), (stop) => stop);
+  build("transitions", () => startTransitions({ ...deps.transitions, live: liveDocumentPort }, openBoxes.commit, settleBeforeCapture, keepLeavingScript), (stop) => stop);
   build("document sources", () => registerSources(checkedSources(deps.sources())), (drop) => drop);
   build("merge", () => startMerge(checkedMerge(deps.merge())), (stop) => stop);
   build("recovery", () => startRecovery(checkedRecovery(deps.recovery())), (stop) => stop);

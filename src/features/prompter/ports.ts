@@ -14,12 +14,15 @@ import type { ScreenState } from "../../application/screen.ts";
 import type { ButtonActions } from "../../application/actions.ts";
 import type { DocumentEntryAdmission, DocumentOpeningActivity } from "../../application/transitions/ports.ts";
 
+export type PrompterSeek = number | "next" | "previous" | "first" | "last";
+
 export interface PrompterPorts {
   readonly disposeRuntime: () => void;
   readonly closePrompter: () => void;
   readonly closeFind: () => boolean;
   readonly stopVoiceFollow: () => void;
   readonly startVoiceFollow: () => void;
+  readonly chooseTextColor: (name: string) => void;
   readonly chooseMicrophone: (id: string) => void;
   readonly setPrompterPlaying: (value: boolean) => void;
   readonly setPrompterSpeed: (value: number) => void;
@@ -37,6 +40,7 @@ export interface PrompterPorts {
   readonly setPrompterFlip: (value: boolean) => void;
   readonly setPrompterBeatMode: (value: boolean) => void;
   readonly setPrompterControlsHidden: (value: boolean) => void;
+  readonly seekBeat: (target: PrompterSeek) => void;
   readonly stepBeat: (value: number) => void;
   readonly voiceActive: () => boolean;
   readonly playing: () => boolean;
@@ -78,7 +82,7 @@ export interface PrompterFeaturePorts {
   readonly panels: Pick<SidePanels, "close" | "closeAll">;
   readonly microphones: MicrophoneDevices;
   readonly changes: PreferenceChanges;
-  readonly preferences: Pick<Preferences, "prompterFlag" | "setPrompterFlag" | "skipOnboardingForPrompter" | "microphone" | "setMicrophone">;
+  readonly preferences: Pick<Preferences, "prompterColor" | "setPrompterColor" | "prompterFlag" | "setPrompterFlag" | "skipOnboardingForPrompter" | "microphone" | "setMicrophone">;
   readonly viewFlags: Pick<ViewFlags, "hideShot">;
   readonly notices: Pick<NoticePort, "show">;
   readonly focus: Pick<FocusMemory<HTMLElement>, "lastRow">;

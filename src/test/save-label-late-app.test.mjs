@@ -1,6 +1,7 @@
-import "./_legacy-solo.mjs";
+import "./_dom.mjs";
+import { openSoloDocument, replaceNarration as edit, testOnBothEditors } from "./_m4-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import test, { after } from "node:test";
+import { after } from "node:test";
 import assert from "node:assert/strict";
 import { createHeldFileHandle, mockClock } from "./_m4-matrix.mjs";
 
@@ -9,19 +10,16 @@ window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 after(closeApp);
 
-const { currentDocument, noteSessionEdit } = await import("../bootstrap/wiring/session-owner.ts");
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const saves = await import("../bootstrap/wiring/save-owners.ts");
 const { autoSavePolicy, confirmSavedNow, saveDoc, setAutoSaveEnabled } = saves;
 const homeModule = await import("../bootstrap/wiring/location-owner.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
-const { loadTestDocument } = await import("./_document.mjs");
+const { settleBeforeCapture: flushEdits } = await import("../bootstrap/wiring/settle-document-input.ts");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 const { flowSaveStatus, saveStatus } = await import("../application/save/status.ts");
 const { importSavingOwner } = await import("../bootstrap/wiring/local-files.ts");
-const flushEdits = () => undoOwner().flush();
 
 const ID = (letter) => "d" + letter.repeat(32);
 const SAVED = { label: "Autosave off", disabled: false, actionable: true, status: "Saved" };
@@ -39,15 +37,10 @@ function heldFile(doc, name) {
 }
 
 async function openFrom(target) {
-  loadTestDocument(script("Placeholder", ID("0")));
+  openSoloDocument(script("Placeholder", ID("0")));
   flushEdits();
   confirmSavedNow();
   await openDocument({ kind: "file", file: await target.handle.getFile(), handle: target.handle, options: { skipSnapshot: true, silent: true } });
-}
-
-function edit(text) {
-  currentDocument().rows[0].audioText = text;
-  noteSessionEdit();
 }
 
 function painted() {
@@ -96,7 +89,7 @@ function beat(run) {
   };
 }
 
-test("I-20: an edit made while a save runs leaves the label dirty once the save lands", beat(async () => {
+testOnBothEditors("I-20: an edit made while a save runs leaves the label dirty once the save lands", beat(async () => {
   const target = heldFile(script("One", ID("a")), "one.splitpage");
   await openFrom(target);
   edit("Before.");
@@ -109,7 +102,7 @@ test("I-20: an edit made while a save runs leaves the label dirty once the save 
   settledAs(UNSAVED);
 }));
 
-test("I-20: a save that lands after another document was opened and edited shows that document's state", beat(async () => {
+testOnBothEditors("I-20: a save that lands after another document was opened and edited shows that document's state", beat(async () => {
   const target = heldFile(script("Two", ID("b")), "two.splitpage");
   await openFrom(target);
   edit("Before.");
@@ -124,7 +117,7 @@ test("I-20: a save that lands after another document was opened and edited shows
   settledAs(UNSAVED);
 }));
 
-test("I-20: a save whose file is being reopened stays busy, then the reopened file reads saved", beat(async () => {
+testOnBothEditors("I-20: a save whose file is being reopened stays busy, then the reopened file reads saved", beat(async () => {
   const target = heldFile(script("Three", ID("d")), "three.splitpage");
   await openFrom(target);
   edit("Before.");
@@ -143,7 +136,7 @@ test("I-20: a save whose file is being reopened stays busy, then the reopened fi
   settledAs(SAVED);
 }));
 
-test("I-20: a second save waiting behind the first, with an edit during the second, ends dirty", beat(async () => {
+testOnBothEditors("I-20: a second save waiting behind the first, with an edit during the second, ends dirty", beat(async () => {
   const target = heldFile(script("Four", ID("e")), "four.splitpage");
   await openFrom(target);
   edit("First.");
@@ -161,7 +154,7 @@ test("I-20: a second save waiting behind the first, with an edit during the seco
   settledAs(UNSAVED);
 }));
 
-test("I-20: a save that fails after an edit leaves the label dirty", beat(async () => {
+testOnBothEditors("I-20: a save that fails after an edit leaves the label dirty", beat(async () => {
   const target = heldFile(script("Five", ID("f")), "five.splitpage");
   await openFrom(target);
   edit("Before.");
@@ -175,7 +168,7 @@ test("I-20: a save that fails after an edit leaves the label dirty", beat(async 
   settledAs(UNSAVED);
 }));
 
-test("I-20: a Save As waiting behind a running save stays busy, then ends dirty after an edit during it", beat(async () => {
+testOnBothEditors("I-20: a Save As waiting behind a running save stays busy, then ends dirty after an edit during it", beat(async () => {
   const target = heldFile(script("Six", ID("g")), "six.splitpage");
   await openFrom(target);
   edit("First.");
@@ -198,8 +191,8 @@ test("I-20: a Save As waiting behind a running save stays busy, then ends dirty 
   settledAs(UNSAVED);
 }));
 
-test("I-20: an untitled save that picks a file while the user types, with a second Save queued, ends saved", beat(async () => {
-  loadTestDocument(script("Seven", ID("h")));
+testOnBothEditors("I-20: an untitled save that picks a file while the user types, with a second Save queued, ends saved", beat(async () => {
+  openSoloDocument(script("Seven", ID("h")));
   flushEdits();
   confirmSavedNow();
   edit("First.");
@@ -217,7 +210,7 @@ test("I-20: an untitled save that picks a file while the user types, with a seco
   assert.ok(copy.text().includes("Second."), "the queued save wrote the later edit");
 }));
 
-test("I-20: an autosave that runs while the user types and presses Save ends saved", beat(async () => {
+testOnBothEditors("I-20: an autosave that runs while the user types and presses Save ends saved", beat(async () => {
   const target = heldFile(script("Eight", ID("i")), "eight.splitpage");
   await openFrom(target);
   setAutoSaveEnabled(true);
@@ -237,9 +230,9 @@ test("I-20: an autosave that runs while the user types and presses Save ends sav
   }
 }));
 
-test("I-20: an import writeback that lands late repaints from the save state", beat(async () => {
+testOnBothEditors("I-20: an import writeback that lands late repaints from the save state", beat(async () => {
   const target = createHeldFileHandle({ name: "nine.txt", text: "Hello", lastModified: 1000 });
-  loadTestDocument(script("Nine", ID("j")));
+  openSoloDocument(script("Nine", ID("j")));
   flushEdits();
   homeModule.setHome("import", { name: "nine.txt", format: "txt", dirty: false, handle: target.handle, inPlace: true, lastModified: 1000 });
   confirmSavedNow();
@@ -254,7 +247,7 @@ test("I-20: an import writeback that lands late repaints from the save state", b
   settledAs({ ...UNSAVED, label: "Not saved yet" });
 }));
 
-test("I-20: a save from a stopped app that lands after the restart leaves the new app's label alone", beat(async () => {
+testOnBothEditors("I-20: a save from a stopped app that lands after the restart leaves the new app's label alone", beat(async () => {
   const target = heldFile(script("Ten", ID("k")), "ten.splitpage");
   await openFrom(target);
   edit("Before.");

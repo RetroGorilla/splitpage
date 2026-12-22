@@ -928,7 +928,7 @@ a tag rename closes its box before the outcome | src/features/tags/panels.ts | s
 a refused scene-prep Ready still shows its success notice | src/features/tags/panels.ts | src/test/shared-native-registries-app.test.mjs | tests/collab/split-records-mutants.json
 a refused scene-prep status choice still shows its success notice | src/features/tags/panels.ts | src/test/shared-native-registries-app.test.mjs | tests/collab/split-records-mutants.json
 rule 157: the shared scene-prep notice offers an Undo that reads the standalone owner | src/features/tags/panels.ts | src/test/shared-native-registries-app.test.mjs | tests/collab/split-records-mutants.json
-the tag panels keep typed drafts across a redraw in standalone too | src/features/tags/panels.ts | src/test/panel-drafts-standalone-app.test.mjs | tests/collab/split-records-mutants.json
+the tag panels lose typed text at a redraw in standalone | src/features/tags/panels.ts | src/test/panel-drafts-standalone-app.test.mjs | tests/collab/split-records-mutants.json
 the b-roll panel keeps typed drafts across a redraw in standalone too | src/features/broll/panel.ts | src/test/panel-drafts-standalone-app.test.mjs | tests/collab/split-records-mutants.json
 a tag draft's key leaves out its scene, so two occurrences of one tag share a box | src/features/tags/panels.ts | src/test/shared-native-record-drafts-app.test.mjs | tests/collab/split-records-mutants.json
 the tag panels keep drafts across a document or session lifetime | src/features/tags/panels.ts | src/test/shared-native-record-drafts-app.test.mjs | tests/collab/split-records-mutants.json

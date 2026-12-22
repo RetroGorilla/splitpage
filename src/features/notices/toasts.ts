@@ -6,9 +6,11 @@ const QUICK_MS = 2600;
 const ACTION_MS = 6000;
 const LEAVE_MS = 220;
 
-export function createToasts(window: Window): NoticePort {
+export function createToasts(window: Window): NoticePort & { showAdvisory: (message: string) => void } {
   const document = window.document;
   const repeated = new Map<string, Toast>();
+  let placedAt = 0;
+  let advisory: Toast | undefined;
 
   function restoreFocus(origin: HTMLElement | null): void {
     const scope = document.querySelector<HTMLElement>('.modal-backdrop:not([hidden]), #cmdk:not([hidden])') ||
@@ -28,7 +30,7 @@ export function createToasts(window: Window): NoticePort {
   }
 
   function add(message: string, kind: NoticeKind | undefined, sticky: boolean | undefined,
-    actions: readonly NoticeChoice[] = [], onDismiss?: () => void): Toast {
+    actions: readonly NoticeChoice[] = [], onDismiss?: () => void, atStart = false): Toast {
     const host = document.getElementById("toast-host") as HTMLElement;
     const origin = document.activeElement as HTMLElement | null;
     const el = document.createElement("div") as unknown as Toast;
@@ -76,14 +78,21 @@ export function createToasts(window: Window): NoticePort {
     el.refresh = () => {
       if (leaving) return;
       const focused = el.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-      if (host.lastElementChild !== el) {
+      // why: the end also moves when a font loads or the window shrinks, so only a list scrolled back up is left alone
+      const following = host.scrollTop >= placedAt || host.scrollTop + host.clientHeight >= host.scrollHeight - 1;
+      if (atStart) {
+        if (host.firstElementChild !== el) host.prepend(el);
+      } else if (host.lastElementChild !== el) {
         host.appendChild(el);
         focused?.focus({ preventScroll: true });
+      }
+      if (following) {
+        host.scrollTop = host.scrollHeight;
+        placedAt = host.scrollTop;
       }
       window.clearTimeout(timer);
       if (!sticky) timer = window.setTimeout(dismiss, actions.length ? ACTION_MS : QUICK_MS);
     };
-    host.appendChild(el);
     document.getElementById(kind === "error" ? "toast-alert" : "toast-status")?.appendChild(announcement);
     el.refresh();
     return el;
@@ -107,5 +116,10 @@ export function createToasts(window: Window): NoticePort {
     return add(message, kind, sticky, [{ label, run: onAction }, ...(also ? [also] : [])]);
   }
 
-  return { show, showAction };
+  function showAdvisory(message: string): void {
+    advisory?.dismiss();
+    advisory = add(message, "warn", false, [], () => { advisory = undefined; }, true);
+  }
+
+  return { show, showAction, showAdvisory };
 }

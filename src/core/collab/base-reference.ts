@@ -1,4 +1,4 @@
-import type { SharedContentRef, SharedTextAddress } from "./operations.ts";
+import type { SharedContentRef, SharedTextAddress } from "../flow/operation-types.ts";
 
 export interface FlowBaseSpan {
   readonly owner: string;

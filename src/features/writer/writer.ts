@@ -22,6 +22,7 @@ interface WriterRedoBoundary {
 }
 let currentDocument: WriterFeaturePorts["document"]["current"] | null;
 let editAllowed: WriterFeaturePorts["edits"]["allowed"] | null;
+let capability: WriterFeaturePorts["capability"] | null;
 let productionReaders: WriterFeaturePorts["text"]["productionReaders"] | null;
 let htmlToPlainText: WriterFeaturePorts["text"]["htmlToPlainText"] | null;
 let editorSelection: WriterFeaturePorts["editing"]["selection"] | null;
@@ -140,8 +141,10 @@ export function updateWriterFormatState() {
   const crossBeat = !!range && !withinOneBeat(range);
   const comment = document.querySelector<HTMLButtonElement>('.writer-bar .wr-fmt[data-cmd="comment"]');
   if (comment) {
-    comment.disabled = crossBeat;
-    comment.title = crossBeat ? "Comments must stay within one beat." : "Comment on the selected words";
+    const access = capability && capability.comment();
+    comment.disabled = crossBeat || access?.allowed === false;
+    comment.title = access?.allowed === false ? access.reason
+      : crossBeat ? "Comments must stay within one beat." : "Comment on the selected words";
   }
   ["tag", "link"].forEach(command => {
     const button = document.querySelector<HTMLButtonElement>('.writer-bar .wr-fmt[data-cmd="' + command + '"]');
@@ -320,7 +323,6 @@ export function writerUndoStep(dir: string) {
   return true;
 }
 
-const VIEWING_ONLY = "Viewing only — you can comment on this script, but not change it.";
 const REFUSAL_BURST_MS = 2000;
 const EDIT_CHORDS = ["z", "y", "b", "i", "u"];
 const GUARDED_EVENTS = ["keydown", "beforeinput", "input", "paste", "cut", "click"];
@@ -328,7 +330,8 @@ let lastRefusalAt = 0;
 
 function refuseWriterEdit() {
   const now = Date.now();
-  if (now - lastRefusalAt > REFUSAL_BURST_MS) (showToast as WriterFeaturePorts["notices"]["show"])(VIEWING_ONLY, "warn");
+  const access = capability && capability.edit();
+  if (now - lastRefusalAt > REFUSAL_BURST_MS && access?.allowed === false) (showToast as WriterFeaturePorts["notices"]["show"])(access.reason, "warn");
   lastRefusalAt = now;
 }
 
@@ -344,7 +347,10 @@ function isEditKey(e: KeyboardEvent) {
 function attemptsEdit(e: Event) {
   const target = e.target as Element | null;
   if (!target || !target.closest) return false;
-  if (e.type === "click") return !!target.closest(".wr-fmt");
+  if (e.type === "click") {
+    const button = target.closest(".wr-fmt");
+    return !!button && (button.getAttribute("data-cmd") !== "comment" || !capability || !capability.comment().allowed);
+  }
   if (!target.closest("#writer-doc.is-flow, .wr-flow-visual-text") && target.id !== "writer-title") return false;
   return e.type !== "keydown" || isEditKey(e as KeyboardEvent);
 }
@@ -400,6 +406,7 @@ export function startWriter(given: WriterFeaturePorts) {
   flowMaker = given.flow;
   currentDocument = given.document.current;
   editAllowed = given.edits.allowed;
+  capability = given.capability;
   productionReaders = given.text.productionReaders;
   htmlToPlainText = given.text.htmlToPlainText;
   editorSelection = given.editing.selection;
@@ -450,6 +457,7 @@ export function startWriter(given: WriterFeaturePorts) {
       lastRefusalAt = 0;
       currentDocument = null;
       editAllowed = null;
+      capability = null;
       productionReaders = null;
       htmlToPlainText = null;
       editorSelection = null;

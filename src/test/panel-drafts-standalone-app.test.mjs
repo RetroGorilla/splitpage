@@ -54,35 +54,48 @@ function brollOpen() {
   openBrollPanel();
   if (!document.querySelector('#broll-panel [data-action="broll-person-new"][data-id="b1"]')) $('#broll-panel [data-action="broll-expand"][data-id="b1"]').click();
 }
-const otherStatus = () => { $(LAMP_STATUS).click(); };
+const otherStatus = () => { $(LAMP_STATUS).focus(); $(LAMP_STATUS).click(); };
 function tidy() {
   for (const box of document.querySelectorAll(".tag-rename-input")) press(box, "Escape");
   document.activeElement?.blur?.();
   clearProductionSelection();
 }
 
-const ROWS = [
+const TAG_ROWS = [
   { name: "a tag person box, then another tag's status", arrange: () => { mode("cat"); typeIn(personBox("#production-panel"), "Cy"); }, redraw: otherStatus,
-    drafts: [], focus: ["tag-status-pill", "prop lamp", ""] },
+    drafts: [["tag-person-input", "prop mug", "", "Cy"]], focus: ["tag-status-pill", "prop lamp", ""] },
   { name: "a tag rename box, then another tag's status", arrange: () => { mode("cat"); typeIn(renameBox("#production-panel"), "Cup"); }, redraw: otherStatus,
-    drafts: [["tag-rename-input", "prop mug", "", "Mug"]], focus: ["tag-status-pill", "prop lamp", ""] },
+    drafts: [["tag-rename-input", "prop mug", "", "Cup"]], focus: ["tag-status-pill", "prop lamp", ""] },
   { name: "the bulk person box, then a redraw", arrange: () => {
     mode("cat");
     $(`#production-panel .tag-entity${MUG} .tag-entity-row`).dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
     $('[data-action="bulk-person-new"]').click(); typeIn($("#bulk-person-input"), "Cy");
-  }, redraw: renderProduction, drafts: [], focus: "body" },
+  }, redraw: renderProduction, drafts: [["ev-field", "", "", "Cy"]], focus: ["ev-field", "", ""] },
   { name: "a tag rename box in By scene, then another tag's status", arrange: () => { mode("by-scene"); typeIn(renameBox(scene(0)), "Cup"); }, redraw: otherStatus,
-    drafts: [["tag-rename-input", "prop mug", ":scene:0", "Mug"], ["tag-rename-input", "prop mug", ":scene:1", "Mug"]], focus: ["tag-status-pill", "prop lamp", ":scene:1"] },
+    drafts: [["tag-rename-input", "prop mug", ":scene:0", "Cup"], ["tag-rename-input", "prop mug", ":scene:1", "Mug"]], focus: ["tag-status-pill", "prop lamp", ":scene:1"] },
   { name: "two person boxes for one tag in By scene, then another tag's status", arrange: () => {
     mode("by-scene"); typeIn(personBox(scene(0)), "Alice"); typeIn(personBox(scene(1)), "Bob");
-  }, redraw: otherStatus, drafts: [], focus: ["tag-status-pill", "prop lamp", ":scene:1"] },
+  }, redraw: otherStatus, drafts: [["tag-person-input", "prop mug", ":scene:0", "Alice"], ["tag-person-input", "prop mug", ":scene:1", "Bob"]],
+  focus: ["tag-status-pill", "prop lamp", ":scene:1"] }
+];
+
+for (const row of TAG_ROWS) test(`a redraw keeps the text typed in ${row.name}`, () => {
+  open();
+  try {
+    row.arrange();
+    row.redraw();
+    assert.deepEqual([drafts(), focusAt()], [row.drafts, row.focus]);
+  } finally { tidy(); }
+});
+
+const ROWS = [
   { name: "a b-roll prop box left without Enter, then a redraw", arrange: () => { brollOpen(); typeIn($('#broll-panel .broll-prop-input[data-id="b1"]'), "Lamp"); document.activeElement.blur(); },
-    redraw: runBrollRefresh, drafts: [], focus: "body" },
+    redraw: runBrollRefresh, drafts: [["broll-prop-input", "b1", "", "Lamp"]], focus: "body" },
   { name: "the focused b-roll notes box, then a redraw", arrange: () => { brollOpen(); typeIn($('#broll-panel .broll-notes-input[data-id="b1"]'), "Wide"); },
     redraw: runBrollRefresh, drafts: [["broll-notes-input", "b1", "", "Wide"]], focus: ["broll-notes-input", "b1", ""], notes: "Wide" }
 ];
 
-for (const row of ROWS) test(`standalone panel drafts as on main: ${row.name}`, () => {
+for (const row of ROWS) test(`a redraw keeps the text typed in ${row.name}`, () => {
   open();
   try {
     row.arrange();

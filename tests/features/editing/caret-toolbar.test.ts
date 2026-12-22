@@ -74,7 +74,7 @@ function page(options: { narrow?: boolean } = {}) {
   const dispose = mountCaretToolbar({
     window: win,
     rows: byId("rows"),
-    ports: { chromeBottom: () => 60, narrow: () => !!options.narrow, typedListOpen: () => listOpen }
+    ports: { chromeBottom: () => 60, narrow: () => !!options.narrow, typedListOpen: () => listOpen, comment: () => ({ allowed: true }) }
   });
   function caret(id: string, at: number): void {
     const cell = byId(id);

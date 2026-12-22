@@ -44,7 +44,7 @@ function fixture() {
     ids: { id: (prefix) => prefix + "_new" },
     clock,
     saves: { dueNow: () => {} },
-    selection: { dropLink: () => {} },
+    selection: { dropLink: () => {}, heldLink: () => null, holdLink: () => {} },
     deletion: { armedId: () => "C1", arm: () => {}, disarm: () => {} },
     ownership: { capture: () => ({ epoch: 1, docId: "d1", destination: null, destinationGeneration: 1, generation: 1 }), stillOwns: () => true },
     history: { keep: () => {} },
@@ -61,7 +61,7 @@ function planned(commands: readonly Command[]) {
   return commands.map(command => {
     const plan = command.plan(structuredClone(DOC), capabilities);
     assert.ok(plan && !("refused" in plan));
-    return plan.shared;
+    return command.name;
   });
 }
 
@@ -78,7 +78,7 @@ test("D26: standalone comment controls plan resolve, assignment, removal and unw
   const owner = startComments(fake.ports);
   try {
     drive();
-    assert.deepEqual(planned(fake.commands), [undefined, undefined, undefined, undefined]);
+    assert.deepEqual(planned(fake.commands), ["toggle-resolve-comment", "set-comment-assignee", "delete-comment", "unwrap-comment-anchor"]);
   } finally { owner.dispose(); }
 });
 

@@ -102,10 +102,12 @@ export const updatePreferences: Pick<Preferences, "desktopNoticeDismissed" | "di
   dismissDesktopNotice: () => preferences().dismissDesktopNotice()
 };
 
-export const prompterPreferences: Pick<Preferences, "prompterFlag" | "setPrompterFlag" | "skipOnboardingForPrompter" | "microphone" | "setMicrophone"> = {
+export const prompterPreferences: Pick<Preferences, "prompterColor" | "setPrompterColor" | "prompterFlag" | "setPrompterFlag" | "skipOnboardingForPrompter" | "microphone" | "setMicrophone"> = {
   microphone: () => preferences().microphone(),
   setMicrophone: (id) => preferences().setMicrophone(id),
   prompterFlag: (name) => preferences().prompterFlag(name),
+  prompterColor: () => preferences().prompterColor(),
+  setPrompterColor: (name) => preferences().setPrompterColor(name),
   setPrompterFlag: (name, value) => preferences().setPrompterFlag(name, value),
   skipOnboardingForPrompter: () => preferences().skipOnboardingForPrompter()
 };

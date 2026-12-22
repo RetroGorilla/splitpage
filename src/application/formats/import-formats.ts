@@ -1,5 +1,6 @@
 import type { ImageRef } from "../../core/document/ports.ts";
 import type { DocumentRow, ValidatedDocument } from "../../core/document/validated.ts";
+import type { LocalFileAccess } from "../files/local-file-access.ts";
 
 export type ImportIntoNewDocument = (rows: DocumentRow[], scan: (doc: ValidatedDocument) => void) => void;
 
@@ -16,6 +17,7 @@ export interface ImportedRow extends DocumentRow {
 }
 
 export interface ImportFormats {
+  readonly text: LocalFileAccess["text"];
   readonly parse: (text: string, mode: string) => ImportTextRow[] | null;
   readonly detect: (text: string) => string | null;
   readonly normalize: (rows: readonly ImportTextRow[] | null, sanitize: (html: string) => string) => ImportedRow[];

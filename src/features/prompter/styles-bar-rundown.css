@@ -4,7 +4,7 @@
     letter-spacing: 0.01em;
   }
   .prompter-line .w { transition: opacity var(--dur-enter) var(--ease-standard); }
-  .prompter-scroll.is-following .w.spoken { opacity: 0.37; }
+  .prompter-scroll.is-following .w.spoken { opacity: var(--pp-muted, 0.37); }
   .prompter-scroll.is-following .w.current-word {
     background: color-mix(in srgb, var(--accent) 35%, transparent);
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
@@ -58,27 +58,38 @@
     box-sizing: border-box;
     padding: 0 40px;
   }
+  .pp-rundown:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .pp-rd-track {
     position: relative;
     flex: 1;
     display: flex;
     align-items: center;
-    gap: 3px;
-    height: 6px;
+    --pp-gap: min(3px, calc(25% / max(1, var(--pp-blocks, 1))));
+    gap: var(--pp-gap);
+    height: 100%;
   }
   .pp-rd-block {
     flex: 0 1 0;
     min-width: 0;
+    height: 100%;
+    cursor: pointer;
+    display: grid;
+    align-items: center;
+  }
+  .pp-rd-block::before {
+    content: "";
     height: 6px;
     border-radius: 2px;
     background: var(--border);
   }
-  .pp-rd-block.is-played { background: var(--text); }
-  .pp-rd-block.is-current { background: linear-gradient(to right, var(--text) var(--p, 0%), var(--border) var(--p, 0%)); }
+  .pp-rd-block.is-played::before { background: var(--text); }
+  .pp-rd-block.is-current::before { background: linear-gradient(to right, var(--text) var(--p, 0%), var(--border) var(--p, 0%)); }
+  .pp-rd-block:hover::before { outline: 1px solid var(--accent); }
   .pp-rd-head {
+    pointer-events: none;
     position: absolute;
     top: 50%;
-    left: calc((100% - (var(--pp-blocks, 1) - 1) * 3px) * var(--pp-at, 0) + var(--pp-i, 0) * 3px);
+    left: calc((100% - (var(--pp-blocks, 1) - 1) * var(--pp-gap)) * var(--pp-at, 0) + var(--pp-i, 0) * var(--pp-gap));
     width: 10px;
     height: 10px;
     margin: -5px 0 0 -5px;

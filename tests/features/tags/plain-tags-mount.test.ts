@@ -47,7 +47,7 @@ function fixture(html: string, model: string | Run[]) {
     changeShared: () => "refused",
     labels: fakeTagSelectionLabels().labels,
     occurrence: {
-      rename: () => false, keepShared: () => null, commit: () => ({ kind: "noop" }),
+      rename: () => false, keepShared: () => null, follow: () => null, composed: () => {}, commit: () => ({ kind: "noop" }),
       session: { epoch: () => 0, subscribe: () => () => {} },
       repaint: () => {}, notices: fakeNotices().notices
     }

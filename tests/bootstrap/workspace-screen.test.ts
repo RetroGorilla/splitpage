@@ -107,6 +107,7 @@ function fixture(t: TestContext) {
   return {
     window, document, host, workspace, screen, panels, log, rendered, viewCalls, savedViews, tabs, selected, setWriter, replaceDocument,
     scopeChanges: (): number => scopeChanges,
+    applyEdit: (next: ValidatedDocument) => { doc = next; screen.render(); },
     badge: (): string | null => {
       const bar = host.querySelector<HTMLElement>(".active-bar");
       const scope = host.querySelector<HTMLElement>(".sheet-scope");
@@ -347,6 +348,17 @@ test("a scene chosen in the rundown filters to every beat in it, from any of its
   assert.equal(f.badge(), "Scene B — Outro");
   assert.equal(f.screen.selectBeat("r3"), true, "a beat replaces the scene");
   assert.equal(f.badge(), "Beat B.1");
+});
+
+test("a named scene stays selected after its first beat moves", t => {
+  const f = fixture(t);
+  f.screen.open("production");
+  assert.equal(f.screen.selectScene("r1"), true);
+  f.applyEdit(scriptOf(["r2", "r1", "r3"], [
+    { id: "s1", name: "Intro", firstSceneId: "r2" }, { id: "s2", name: "Outro", firstSceneId: "r3" }
+  ]));
+  assert.deepEqual([...(f.screen.scope()?.rowIds ?? [])], ["r2", "r1"]);
+  assert.match(f.badge() ?? "", /Intro$/);
 });
 
 test("the filter follows tab changes and Production to Post, and Clear removes it", (t) => {

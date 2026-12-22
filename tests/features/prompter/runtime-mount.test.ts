@@ -16,8 +16,8 @@ import type { DesktopPort } from "../../../src/adapters/desktop/desktop-port.ts"
 import type { Run } from "../../../src/core/text/runs.ts";
 import { NO_CHANGES } from "../../../src/application/session/change-set.ts";
 import type { ChangeSet } from "../../../src/application/session/change-set.ts";
-import type { DocumentView, SessionListener } from "../../../src/application/session/document-session.ts";
-import { rowSeconds } from "../../../src/core/production/timing.ts";
+import type { SessionListener } from "../../../src/application/session/document-session.ts";
+import { DEFAULT_WPM } from "../../../src/core/document/timing.ts";
 
 const realm = globalThis as unknown as Record<string, unknown>;
 const win = dom.window;
@@ -55,6 +55,27 @@ test("Present keeps saved and implicit paragraphs through skipped and empty firs
     assert.deepEqual(Array.from(document.querySelectorAll(".prompter-line"), line => line.textContent),
       ["First", "Second", "Third.", "Fourth", "Fifth continues"]);
   } finally { runtime.dispose(); }
+});
+
+test("Present applies the device text colour immediately and keeps it when reopening the script", () => {
+  const h = harness();
+  const runtime = startPrompter(h.ports);
+  const mounted = mountPrompter({ window: win as unknown as Window, ports: runtime });
+  try {
+    runtime.openPrompter();
+    const select = document.querySelector<HTMLSelectElement>("#pp-color");
+    assert.ok(select);
+    assert.equal(select.value, "white");
+    const script = h.reader.document.current();
+    select.value = "mint";
+    select.dispatchEvent(new win.Event("change") as Event);
+    assert.equal(document.getElementById("prompter")?.dataset.textColor, "mint");
+    assert.equal(h.ports.preferences.prompterColor(), "mint");
+    runtime.closePrompter();
+    runtime.openPrompter();
+    assert.equal(select.value, "mint");
+    assert.equal(h.reader.document.current(), script);
+  } finally { mounted.dispose(); runtime.dispose(); }
 });
 
 test("Present reads past a name chip as if it were not there", () => {
@@ -610,6 +631,118 @@ test("Beat mode keeps the extra reading line from Find when a peer inserts anoth
   } finally { runtime.dispose(); }
 });
 
+for (const playing of [false, true]) test("The Present timeline jumps to the selected beat and keeps play " + (playing ? "on" : "off"), t => {
+  const beats = [
+    { id: "first", audioText: "One two." },
+    { id: "untimed", audioText: "Three four.", lengthSeconds: 0 },
+    { id: "silent", audioText: "", lengthSeconds: 12 },
+    { id: "last", audioText: "Five six seven." }
+  ];
+  const { runtime, scroller } = liveBeatHarness(t, beats, true);
+  const mounted = mountPrompter({ window: win as unknown as Window, ports: runtime });
+  try {
+    runtime.openPrompter();
+    const blocks = document.querySelectorAll<HTMLElement>("#pp-rd-track .pp-rd-block");
+    assert.equal(blocks.length, 3);
+    runtime.setPrompterPlaying(playing);
+    blocks[2]?.click();
+    assert.equal(scroller.scrollTop, 400);
+    assert.equal(document.getElementById("pp-scene-readout")?.textContent, "Beat A.4 of 4");
+    assert.equal(runtime.playing(), playing);
+    blocks[0]?.click();
+    assert.equal(scroller.scrollTop, 0);
+    blocks[1]?.click();
+    assert.equal(scroller.scrollTop, 400);
+    assert.equal(runtime.playing(), playing);
+  } finally { mounted.dispose(); runtime.dispose(); }
+});
+
+for (const beatMode of [false, true]) test("The timeline remembers a beat on a shared line until scrolling away, beat mode " + beatMode, () => {
+  const h = harness();
+  h.flags.prompterSceneMode = beatMode;
+  h.reader.replace(migrateRows({ rows: [
+    { id: "a", audioText: "We went", lengthSeconds: 12 },
+    { id: "b", audioText: "to the park.", lengthSeconds: 8 },
+    { id: "c", audioText: "Final scene.", lengthSeconds: 8 }
+  ] }, fakeMigration().ports));
+  const runtime = startPrompter(h.ports);
+  const mounted = mountPrompter({ window: win as unknown as Window, ports: runtime });
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  try {
+    runtime.openPrompter();
+    Object.defineProperty(scroller, "clientHeight", { value: 400 });
+    document.querySelectorAll("#prompter-content .w").forEach((word, i) => Object.defineProperty(word, "offsetTop", { value: i < 5 ? 200 : 300 }));
+    const blocks = document.querySelectorAll<HTMLElement>(".pp-rd-block");
+    blocks[2]?.click();
+    blocks[1]?.click();
+    runtime.updatePrompterStatus();
+    assert.equal(document.getElementById("pp-elapsed")?.textContent, "00:12");
+    assert.equal(document.getElementById("pp-rundown")?.getAttribute("aria-valuenow"), "12");
+    assert.ok(blocks[1]?.classList.contains("is-current"));
+    scroller.scrollTop = 100;
+    runtime.updatePrompterStatus();
+    assert.ok(blocks[2]?.classList.contains("is-current"));
+    scroller.scrollTop = 0;
+    runtime.updatePrompterStatus();
+    assert.ok(blocks[0]?.classList.contains("is-current"));
+  } finally { mounted.dispose(); runtime.dispose(); }
+});
+
+test("Follow My Voice starts matching where the reader scrolled before clicking Listen on desktop", async () => {
+  const { h, ports } = desktopMicrophoneHarness("");
+  const prefix = Array.from({ length: 100 }, (_, i) => "word" + i).join(" ");
+  h.reader.replace(migrateRows({ rows: [{ id: "a", audioText: prefix + " the first line the reader says out loud." }] }, fakeMigration().ports));
+  const runtime = startPrompter(ports);
+  try {
+    runtime.openPrompter();
+    const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+    Object.defineProperty(scroller, "clientHeight", { value: 400 });
+    scroller.scrollTo = () => {};
+    document.querySelectorAll("#prompter-content .w").forEach((word, i) => Object.defineProperty(word, "offsetTop", { value: 200 + Math.floor(i / 5) * 100 }));
+    scroller.scrollTop = 2000;
+    await runtime.startVoiceFollow();
+    const listener = lastDesktopListener();
+    listener.onstart?.();
+    assert.match(document.getElementById("pp-voice-status")?.textContent ?? "", /Listening/);
+    listener.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "the first line the reader says" } }] });
+    assert.equal(document.querySelector("#prompter-content .current-word")?.textContent, "says");
+  } finally { runtime.dispose(); }
+});
+
+test("The timeline keys seek while following voice and the next phrase matches at the new beat", async t => {
+  const recognition = {
+    onstart: null as (() => void) | null,
+    onresult: null as ((event: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null,
+    start() { this.onstart?.(); }, stop() {}
+  };
+  const { runtime, scroller } = liveBeatHarness(t, [
+    { id: "first", audioText: Array.from({ length: 100 }, (_, i) => "word" + i).join(" ") + "." },
+    { id: "last", audioText: "Start reading here again." }
+  ], false, { available: () => true, hasRelay: () => true, createRelay: () => recognition });
+  const mounted = mountPrompter({ window: win as unknown as Window, ports: runtime });
+  scroller.scrollTo = () => {};
+  const timeline = document.getElementById("pp-rundown") as HTMLElement;
+  const key = (key: string) => timeline.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }) as KeyboardEvent);
+  const highlighted = () => document.querySelector("#prompter-content .current-word")?.textContent;
+  try {
+    runtime.openPrompter();
+    await runtime.startVoiceFollow();
+    runtime.setPrompterControlsHidden(false);
+    assert.equal(key("End"), false);
+    assert.equal(highlighted(), "Start");
+    assert.equal(scroller.scrollTop, 10000);
+    recognition.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "Start reading here" } }] });
+    assert.equal(highlighted(), "here");
+    key("ArrowLeft");
+    assert.equal(highlighted(), "word0");
+    key("ArrowRight");
+    assert.equal(highlighted(), "Start");
+    key("Home");
+    assert.equal(scroller.scrollTop, 0);
+    assert.equal(runtime.voiceActive(), true);
+  } finally { mounted.dispose(); runtime.dispose(); }
+});
+
 test("Find pauses voice and playback, cues the matched scene, and resumes voice near a distant match", async () => {
   harness();
   const words = Array.from({ length: 220 }, (_, i) => "word" + i);
@@ -771,7 +904,7 @@ function playingPrompter(t: TestContext) {
       time += 1000 / 60;
     }
   };
-  return { runtime, scroller, frames, top: () => scrollTop, rendered };
+  return { runtime, scroller, frames, top: () => scrollTop, rendered, frame };
 }
 
 test("Play at 1.0× reads the script in its read time, so the clock's elapsed time keeps pace with play", (t) => {
@@ -779,6 +912,7 @@ test("Play at 1.0× reads the script in its read time, so the clock's elapsed ti
   try {
     const total = Number((document.getElementById("pp-remaining")?.textContent ?? "").replace("−", "").split(":").reduce((m, s) => String(Number(m) * 60 + Number(s))));
     assert.ok(total > 20, "read time " + total);
+    p.runtime.setPrompterSpeed(10);
     p.runtime.setPrompterPlaying(true);
     p.frames(total / 2);
     p.runtime.updatePrompterStatus();
@@ -790,7 +924,7 @@ test("Play at 1.0× reads the script in its read time, so the clock's elapsed ti
 test("Play at 0.3× still moves when the browser rounds scrollTop to whole pixels", (t) => {
   const p = playingPrompter(t);
   try {
-    p.runtime.setPrompterSpeed(13);
+    p.runtime.setPrompterSpeed(3);
     p.runtime.setPrompterPlaying(true);
     p.frames(5);
     assert.equal(p.runtime.playing(), true);
@@ -798,13 +932,58 @@ test("Play at 0.3× still moves when the browser rounds scrollTop to whole pixel
   } finally { p.runtime.dispose(); }
 });
 
+for (const speed of [2, 5]) test("Play draws every fractional frame at " + speed / 10 + "× and releases it on pause", t => {
+  const p = playingPrompter(t);
+  try {
+    const content = document.getElementById("prompter-content") as HTMLElement;
+    p.runtime.setPrompterSpeed(speed);
+    p.runtime.setPrompterPlaying(true);
+    const tick = (time: number) => {
+      const next = p.frame.mock.calls.at(-1)?.arguments[0];
+      assert.ok(next);
+      next(time);
+      return p.top() - (parseFloat(content.style.translate.split(" ")[1] ?? "0") || 0);
+    };
+    const start = tick(0);
+    const step = (19 * 80 + 60 * 1.42) / (120 / DEFAULT_WPM * 60) * (speed / 10) / 60;
+    for (let i = 1; i <= 60; i++) assert.ok(Math.abs(tick(i * 1000 / 60) - start - i * step) < 0.001, "frame " + i);
+    p.scroller.scrollTop = 301;
+    assert.ok(Math.abs(tick(1016.66667) - 301 - step) < 0.001);
+    p.runtime.setPrompterPlaying(false);
+    assert.equal(content.style.translate, "");
+  } finally { p.runtime.dispose(); }
+});
+
+test("Rapid speed changes take effect on the next frame in exact tenths", t => {
+  const p = playingPrompter(t);
+  try {
+    p.runtime.setPrompterSpeed(10);
+    p.runtime.setPrompterPlaying(true);
+    const tick = (ms: number) => {
+      const next = p.frame.mock.calls.at(-1)?.arguments[0];
+      assert.ok(next);
+      next(ms);
+    };
+    tick(0);
+    for (const n of [11, 12, 13, 14, 13, 12]) {
+      p.runtime.stepPrompterSpeed(n > Number((document.getElementById("pp-speed") as HTMLInputElement).value) ? 1 : -1);
+      assert.equal(document.getElementById("pp-speed-value")?.textContent, (n / 10).toFixed(1) + "×");
+    }
+    tick(1000);
+    assert.equal(p.top(), Math.round((19 * 80 + 60 * 1.42) / (120 / DEFAULT_WPM * 60) * 1.2));
+    p.runtime.stepPrompterSpeed(-1);
+    tick(2000);
+    assert.equal(p.top(), Math.round((19 * 80 + 60 * 1.42) / (120 / DEFAULT_WPM * 60) * 2.3));
+  } finally { p.runtime.dispose(); }
+});
+
 type TimedBeat = { id: string; audioText: string; lengthSeconds?: number };
 
-function timedPlayback(t: TestContext, beats: TimedBeat[], perLine: number) {
+function timedPlayback(t: TestContext, beats: TimedBeat[], perLine: number, runs?: Run[]) {
   harness();
   const doc = migrateRows({ rows: beats }, fakeMigration().ports);
   const h = fakePrompterPorts(doc);
-  const runtime = startPrompter(h.ports);
+  const runtime = startPrompter(runs ? { ...h.ports, text: { ...h.ports.text, cellOf: () => runs } } : h.ports);
   const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
   runtime.openPrompter();
   const rendered = Array.from(document.querySelectorAll<HTMLElement>("#prompter-content .w"));
@@ -824,44 +1003,50 @@ function timedPlayback(t: TestContext, beats: TimedBeat[], perLine: number) {
     next(time);
     time += 1000 / 60;
   };
-  const beatSeconds = (id: string) => rowSeconds(doc.rows.find((row) => row.id === id) as DocumentView["rows"][number], doc, h.ports.text.productionReaders);
+  const expected = (topOf(rendered.length - 1) + 60 * 1.42 - topOf(0)) / (rendered.length / DEFAULT_WPM * 60);
+  runtime.setPrompterSpeed(10);
+  runtime.setPrompterPlaying(true);
+  step();
   const speedOnWord = (word: number) => {
-    runtime.setPrompterSpeed(42);
-    runtime.setPrompterPlaying(true);
     while (runtime.playing() && scrollTop + 200 < topOf(word)) step();
     assert.equal(runtime.playing(), true);
     const from = scrollTop;
     for (let i = 0; i < 6; i++) step();
     return (scrollTop - from) * 10;
   };
-  return { runtime, topOf, beatSeconds, speedOnWord };
+  return { runtime, expected, speedOnWord };
 }
 
-test("Play reads each beat after one with a set length of 0s at that beat's own read time", (t) => {
+test("Emphasis inside a word does not slow playback or apply the beat's time override", t => {
+  const p = timedPlayback(t, [{ id: "a", audioText: "Good morning.", lengthSeconds: 30 }], 4, [
+    { text: "Good ", marks: {} }, { text: "morn", marks: { b: true } }, { text: "ing.", marks: {} }
+  ]);
+  try {
+    assert.equal(document.querySelectorAll("#prompter-content .w").length, 3);
+    assert.equal(document.getElementById("pp-remaining")?.textContent, "−00:30");
+    assert.ok(Math.abs(p.speedOnWord(0) - 60 * 1.42 / (2 * 60 / DEFAULT_WPM)) < 0.001);
+  } finally { p.runtime.dispose(); }
+});
+
+test("Play keeps one speed before, during and after a beat set to 0s", (t) => {
   const p = timedPlayback(t, [
     { id: "a", audioText: "One two three four." },
     { id: "b", audioText: "Five six.", lengthSeconds: 0 },
     { id: "c", audioText: "Seven eight nine ten eleven twelve." }
   ], 1);
   try {
-    const expected = (p.topOf(11) + 60 * 1.42 - p.topOf(6)) / p.beatSeconds("c");
-    assert.ok(Math.abs(expected - 42) > 20, "read speed " + expected);
-    const speed = p.speedOnWord(8);
-    assert.ok(Math.abs(speed - expected) < 1, "speed " + speed + " px/s, beat's read speed " + expected);
+    for (const word of [0, 4, 8]) assert.ok(Math.abs(p.speedOnWord(word) - p.expected) < 0.001, "word " + word);
   } finally { p.runtime.dispose(); }
 });
 
-test("Play reads the next beats at their own read time after a beat that ends partway along a line", (t) => {
+test("Play keeps one speed through beats that end partway along a line", (t) => {
   const p = timedPlayback(t, [
     { id: "a", audioText: "one two three four five six" },
     { id: "b", audioText: "seven eight nine ten eleven twelve." },
     { id: "c", audioText: "Thirteen fourteen fifteen sixteen seventeen eighteen." }
   ], 4);
   try {
-    const expected = (p.topOf(17) + 60 * 1.42 - p.topOf(12)) / p.beatSeconds("c");
-    assert.ok(Math.abs(expected - 42) > 20, "read speed " + expected);
-    const speed = p.speedOnWord(16);
-    assert.ok(Math.abs(speed - expected) < 1, "speed " + speed + " px/s, beat's read speed " + expected);
+    for (const word of [0, 8, 16]) assert.ok(Math.abs(p.speedOnWord(word) - p.expected) < 0.001, "word " + word);
   } finally { p.runtime.dispose(); }
 });
 
@@ -1776,6 +1961,7 @@ const DESKTOP_MIC_TWO = "{0.0.1.00000000}.{22222222-2222-4222-8222-222222222222}
 
 class DesktopListener {
   static made: { microphone: string; listener: DesktopListener }[] = [];
+  onresult: ((event: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null = null;
   onstart: (() => void) | null = null;
   onend: (() => void) | null = null;
   onerror: ((event: { error: string }) => void) | null = null;

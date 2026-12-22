@@ -29,8 +29,8 @@ function titleOf(item: SidekickItem): string {
   return item.name;
 }
 
-function openLabel(item: SidekickItem): string {
-  if (item.kind === "tag") return "Show in Production";
+function openLabel(item: SidekickItem, section: SidekickSection): string {
+  if (item.kind === "tag") return section.id === "post" ? "Show in Post" : "Show in Production";
   if (item.kind === "shot") return "Open shot";
   return "Open thread";
 }
@@ -55,7 +55,7 @@ export function inspectorHtml(place: InspectorPlace): string {
     '<p class="sk-insp-kind">' + escapeHtml(place.section.title) + '</p>' +
     '<h3 class="sk-insp-title" tabindex="-1">' + escapeHtml(titleOf(item)) + '</h3>' +
     '<dl class="sk-fields">' + fieldsHtml(item) + '</dl>' +
-    '<div class="sk-insp-foot"><button type="button" class="btn-outline is-small" data-inspector="open">' + escapeHtml(openLabel(item)) + '</button></div>' +
+    '<div class="sk-insp-foot"><button type="button" class="btn-outline is-small" data-inspector="open">' + escapeHtml(openLabel(item, place.section)) + '</button></div>' +
   '</div>';
 }
 

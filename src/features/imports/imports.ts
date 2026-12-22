@@ -14,6 +14,7 @@ let window: Window | null = null, document: Document | null = null;
 function parseImportRows(text: string, mode: string) { return (ports as ImportDialogPorts).formats.parse(text, mode); }
 function detectTwoColumnFormat(text: string) { return (ports as ImportDialogPorts).formats.detect(text); }
 function normalizeImportedRows(rows: Parameters<ImportDialogPorts["formats"]["normalize"]>[0], sanitize: Parameters<ImportDialogPorts["formats"]["normalize"]>[1]) { return (ports as ImportDialogPorts).formats.normalize(rows, sanitize); }
+function fileText(file: Parameters<ImportDialogPorts["formats"]["text"]>[0]) { return (ports as ImportDialogPorts).formats.text(file); }
 function csvToRows(text: string) { return (ports as ImportDialogPorts).formats.csv(text); }
 function docxToRows(file: Parameters<ImportDialogPorts["formats"]["docx"]>[0]) { return (ports as ImportDialogPorts).formats.docx(file); }
 function sanitizeHtml(html: string) { return (ports as ImportDialogPorts).text.sanitizeHtml(html); }
@@ -222,7 +223,7 @@ async function handleImportFile(file: LocalFileOpening["file"]) {
     let rows;
     try {
       if (kind === "csv") {
-        rows = csvToRows(await file.text());
+        rows = csvToRows(await fileText(file));
       } else {
         const parsed = await docxToRows(file);
         rows = parsed.rows;
@@ -245,7 +246,7 @@ async function handleImportFile(file: LocalFileOpening["file"]) {
   }
   let text;
   try {
-    text = await file.text();
+    text = await fileText(file);
   } catch (err) {
     if (stillAsked(asked)) showToast("Could not read that file.", "error");
     return;

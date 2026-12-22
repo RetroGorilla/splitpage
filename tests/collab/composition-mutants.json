@@ -14,11 +14,11 @@
     },
     {
       "label": "undo skips the session's admission",
-      "file": "src/application/editing/undo/shared-undo-actions.ts",
-      "find": "    const refused = session.admit();",
-      "replace": "    const refused = null as ReturnType<typeof session.admit>;",
+      "file": "src/bootstrap/wiring/native-shared-undo.ts",
+      "find": "    const refused = admission.admit();",
+      "replace": "    const refused = null as ReturnType<typeof admission.admit>;",
       "tests": [
-        "tests/bootstrap/shared-switch.test.ts"
+        "tests/bootstrap/native-shared-entry.test.ts"
       ]
     },
     {
@@ -106,8 +106,8 @@
     {
       "label": "the undo route arrives only after the shared owner is seen",
       "file": "src/bootstrap/wiring/shared-session.ts",
-      "find": "    made.stopRoute = routeSharedUndo(backend.undo(admission));\n    const denyEdit = () => ({ allowed: false as const, reason: VIEWER_READ_ONLY });\n    const common = {\n      edit: () => backend.readOnly ? denyEdit() : ports.common.edit(),\n      comment: () => backend.readOnly ? denyEdit() : ports.common.comment()\n    };\n    made.swap = collectReplacementErrors(faults.errors, () => adoptShared(owner => {\n      const shared = createSharedSession({\n        replica: backend.replica, entry: owner.entry, undo: { record: () => {} },\n        effects: { ...owner.effects, refresh: jobs => { if (alive) owner.refresh(jobs); } },\n        capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after, refused: ports.commandRefused,\n        prepareCommand: owner.prepareCommand,\n        ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {}),\n        get readOnlyReason() { return backend.readOnly ? VIEWER_READ_ONLY : undefined; }\n      });\n      const route = backend.structure;\n      const session = route ? { ...shared,\n        run: (command: Parameters<SharedDocumentSession[\"run\"]>[0]) => command.structure ? route(command.structure) : shared.run(command)\n      } : shared;\n      made.session = session;\n      made.releaseSession = session.hold(SHARED_SWITCHING);\n      return session;\n    }, createSessionCapabilities(\"shared\", common)));",
-      "replace": "    const denyEdit = () => ({ allowed: false as const, reason: VIEWER_READ_ONLY });\n    const common = {\n      edit: () => backend.readOnly ? denyEdit() : ports.common.edit(),\n      comment: () => backend.readOnly ? denyEdit() : ports.common.comment()\n    };\n    made.swap = collectReplacementErrors(faults.errors, () => adoptShared(owner => {\n      const shared = createSharedSession({\n        replica: backend.replica, entry: owner.entry, undo: { record: () => {} },\n        effects: { ...owner.effects, refresh: jobs => { if (alive) owner.refresh(jobs); } },\n        capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after, refused: ports.commandRefused,\n        prepareCommand: owner.prepareCommand,\n        ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {}),\n        get readOnlyReason() { return backend.readOnly ? VIEWER_READ_ONLY : undefined; }\n      });\n      const route = backend.structure;\n      const session = route ? { ...shared,\n        run: (command: Parameters<SharedDocumentSession[\"run\"]>[0]) => command.structure ? route(command.structure) : shared.run(command)\n      } : shared;\n      made.session = session;\n      made.releaseSession = session.hold(SHARED_SWITCHING);\n      return session;\n    }, createSessionCapabilities(\"shared\", common)));\n    made.stopRoute = routeSharedUndo(backend.undo(admission));",
+      "find": "    made.stopRoute = routeSharedUndo(backend.undo(admission));\n    const denyEdit = () => ({ allowed: false as const, reason: VIEWER_READ_ONLY });\n    const common = {\n      edit: () => backend.readOnly ? denyEdit() : ports.common.edit(),\n      comment: () => backend.readOnly ? denyEdit() : ports.common.comment()\n    };\n    made.swap = collectReplacementErrors(faults.errors, () => adoptShared(owner => {\n      const shared = createSharedSession({\n        replica: backend.replica, entry: owner.entry, undo: { record: () => {} },\n        effects: { ...owner.effects, refresh: jobs => { if (alive) owner.refresh(jobs); } },\n        report: ports.report, timers: ports.timers, after: owner.after, refused: ports.commandRefused,\n        prepareCommand: owner.prepareCommand, unsupportedCommands: backend.unsupportedCommands,\n        get readOnlyReason() { return backend.readOnly ? VIEWER_READ_ONLY : undefined; }\n      });\n      const route = backend.structure;\n      const session = route ? { ...shared,\n        run: (command: Parameters<SharedDocumentSession[\"run\"]>[0]) => command.structure ? route(command.structure) : shared.run(command)\n      } : shared;\n      made.session = session;\n      made.releaseSession = session.hold(SHARED_SWITCHING);\n      return session;\n    }, createSessionCapabilities(\"shared\", common)));",
+      "replace": "    const denyEdit = () => ({ allowed: false as const, reason: VIEWER_READ_ONLY });\n    const common = {\n      edit: () => backend.readOnly ? denyEdit() : ports.common.edit(),\n      comment: () => backend.readOnly ? denyEdit() : ports.common.comment()\n    };\n    made.swap = collectReplacementErrors(faults.errors, () => adoptShared(owner => {\n      const shared = createSharedSession({\n        replica: backend.replica, entry: owner.entry, undo: { record: () => {} },\n        effects: { ...owner.effects, refresh: jobs => { if (alive) owner.refresh(jobs); } },\n        report: ports.report, timers: ports.timers, after: owner.after, refused: ports.commandRefused,\n        prepareCommand: owner.prepareCommand, unsupportedCommands: backend.unsupportedCommands,\n        get readOnlyReason() { return backend.readOnly ? VIEWER_READ_ONLY : undefined; }\n      });\n      const route = backend.structure;\n      const session = route ? { ...shared,\n        run: (command: Parameters<SharedDocumentSession[\"run\"]>[0]) => command.structure ? route(command.structure) : shared.run(command)\n      } : shared;\n      made.session = session;\n      made.releaseSession = session.hold(SHARED_SWITCHING);\n      return session;\n    }, createSessionCapabilities(\"shared\", common)));\n    made.stopRoute = routeSharedUndo(backend.undo(admission));",
       "tests": [
         "tests/bootstrap/shared-switch.test.ts"
       ]
@@ -241,8 +241,8 @@
     {
       "label": "leaving keeps the landed copy clean, so the next flush discards the stored draft",
       "file": "src/bootstrap/wiring/shared-entry.ts",
-      "find": "[() => { noteSaveChange(); }, () => { noteDraftChange(); }]",
-      "replace": "[() => { noteDraftChange(); }]",
+      "find": "() => { noteSaveChange(); }, () => { noteDraftChange(); }",
+      "replace": "() => { noteDraftChange(); }",
       "tests": [
         "src/test/shared-native-handoff-app.test.mjs"
       ]

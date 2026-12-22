@@ -1,0 +1,40 @@
+open
+viewport 1440 900
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.rows=Array.from({length:30},(_,i)=>({id:'r'+i,audioText:i===0?'Check <span class="cmt-anchor" data-cmt="c1">this</span> sentence':'Two words in beat '+i,visualText:'',status:'todo'}));F.openFile(new File([JSON.stringify({schema:2,title:'Shared screen stability',paragraphsDecided:true,rows,comments:[{id:'c1',rowId:'r0',field:'audioText',anchorId:'c1',body:'Check the wording',quotedText:'this',author:'Ann',createdAt:'2026-11-13T10:00:00.000Z',replies:[]}]})],'shared-screens.splitpage'));true
+wait F.state().title==='Shared screen stability'
+eval S.enter()
+wait S.read().peer!==null
+jsclick #btn-comments
+wait Q('#comments-list .comment-reply-open')
+eval window.reply=Q('#comments-list .comment-reply-open');window.point=()=>{const r=reply.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}};true
+wait (p=>document.elementFromPoint(p.x,p.y)?.closest('.comment-reply-open')===reply)(point())
+eval window.down=point();true
+mouse down down
+eval S.nativePeer.type('r1',0,'Peer ').kind
+wait Q('#rows [data-id="r1"] .cell-editable[data-field="audioText"]').textContent.startsWith('Peer ')
+mouse up down
+wait Q('#comments-list .reply-composer .cell-editable')
+expect reply.isConnected===false
+jsclick #comments-panel-close
+mouse hover ({x:3,y:3})
+eval window.line=Q('#rows [data-id="r20"] .cell-editable[data-field="audioText"]');line.focus({preventScroll:true});getSelection().collapse(line.firstChild,0);line.getBoundingClientRect();true
+wait !document.getAnimations().some(a=>a.transitionProperty==='min-height'&&a.effect.target.closest('.row')===line.closest('.row'))
+eval window.scrollBy(0,line.getBoundingClientRect().top-407);true
+wait Q('.topbar').classList.contains('is-condensed')&&!Q('.topbar').classList.contains('is-condensing')
+eval window.scrollBy(0,line.getBoundingClientRect().top-407);true
+wait Math.abs(line.getBoundingClientRect().top-407)<2
+eval window.y=line.getBoundingClientRect().top;window.samples=[];window.running=true;window.sample=()=>{samples.push(line.getBoundingClientRect().top);if(running)requestAnimationFrame(sample)};requestAnimationFrame(sample);true
+eval S.nativePeer.split('r2',4).kind
+wait S.read().app.rows.length===31
+eval S.nativePeer.split('r3',4).kind
+wait S.read().app.rows.length===32
+eval S.nativePeer.split('r4',4).kind
+wait S.read().app.rows.length===33
+eval S.nativePeer.undoPeer().kind
+wait S.read().app.rows.length<33
+eval new Promise(resolve=>setTimeout(()=>{running=false;resolve(true)},250))
+expect document.activeElement===line
+eval [y,Math.min(...samples),Math.max(...samples),samples.length]
+expect samples.length>4&&samples.every(top=>Math.abs(y-top)<3)
+quit

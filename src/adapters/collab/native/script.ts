@@ -6,6 +6,22 @@ import type { NativeWatch } from "./reader.ts";
 import { declareNativeRoots } from "./roots.ts";
 import type { NativeRoots } from "./roots.ts";
 
+interface NativeUnitId { readonly client: number; readonly clock: number }
+
+interface NativeRangePoint {
+  readonly type: NativeUnitId;
+  readonly item: NativeUnitId | null;
+  readonly tname: null;
+  readonly assoc: number;
+}
+
+export interface NativeRangeData {
+  readonly target: { readonly beat: string; readonly cell: "narration" | "visual" | "name" | "title" };
+  readonly from: NativeRangePoint;
+  readonly to: NativeRangePoint | null;
+  readonly seen: ReadonlyMap<number, number>;
+}
+
 export interface NativeScript {
   readonly galleryOwnership?: undefined | {
     readonly join: (upper: string, lower: string) => (() => void) | GalleryJoinRefusal | "stored";
@@ -25,9 +41,11 @@ export interface NativeScript {
 }
 
 export interface StrandEditingScript extends Omit<NativeScript, "roots" | "reader" | "origin"> {
+  readonly followCommentCopies: (range: NativeRangeData) => NativeRangeData | null;
   readonly standalone?: boolean;
   readonly preserveTagSource?: (row: string, visual: boolean) => void;
   readonly syncVisualOwners?: (beats: readonly string[], removed?: readonly string[]) => void;
+  readonly shotsNamed?: (ids: readonly string[]) => void;
   readonly keepCueItems: (beats: readonly string[], removed?: readonly string[]) => (() => void) | undefined;
   readonly origin: string;
   readonly roots: Pick<NativeRoots, "meta" | "visuals" | "comments" | "replies" | "people" | "tags" | "tagKeys" |
@@ -41,6 +59,7 @@ export interface StrandEditingScript extends Omit<NativeScript, "roots" | "reade
     readonly visualCells: (id: string) => readonly NativeEditingCell[];
   };
   readonly isStoredScript: () => boolean;
+  readonly mendNarration: (beat: string) => void;
   readonly removedBeat: (id: string) => boolean;
   readonly strandCells: (beat: string, cell: "narration" | "visual" | "name") => NativeEditingCell[];
 }

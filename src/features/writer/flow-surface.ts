@@ -17,6 +17,7 @@ import { hasSetLength } from "../../core/document/timing.ts";
 import { formatDuration } from "../../core/production/timing.ts";
 import type { MarkName, Marks, Run } from "../../core/text/runs.ts";
 import { domKeys, domToPos, posToDom } from "../common/cell-dom.ts";
+import { ensureCaretSpots, isCaretSpot, protectedTagAt } from "../common/dom.ts";
 import { createFlowBeatMenu } from "./flow-beat-menu.ts";
 import type { EditorSelection } from "../../application/editing/selection.ts";
 import type { CommonDocumentSession, DocumentStructureIntent } from "../../application/session/document-session.ts";
@@ -188,6 +189,7 @@ export function createSurface(ports: SurfacePorts): Surface {
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = node as Text;
       const keepFirst = lead && text === first;
+      if (isCaretSpot(el, text)) continue;
       const keepEnd = !text.nextSibling && text.previousSibling?.nodeName === "BR" && text.parentNode === el;
       for (let at = text.data.length - 1; at >= 0; at--) {
         if (text.data[at] !== ZWSP) continue;
@@ -195,12 +197,12 @@ export function createSurface(ports: SurfacePorts): Surface {
         text.deleteData(at, 1);
       }
     }
-    if (!lead) return;
-    if (isText(first)) {
+    if (lead && isText(first)) {
       if (first.data[0] !== ZWSP) first.insertData(0, ZWSP);
-    } else {
+    } else if (lead) {
       el.insertBefore(document.createTextNode(ZWSP), first);
     }
+    ensureCaretSpots(el, true);
   }
 
   function decorate(el: HTMLElement, row: FlowRow, label: string): void {
@@ -443,7 +445,6 @@ export function createSurface(ports: SurfacePorts): Surface {
   // why: the app paints from outside on undo, reloads and merges; a beat whose text changed gets a new DOM, so the
   // selection is carried across by model position. Composing text must never be repainted, so that waits.
   function remapForRepaint(range: FlowRange): FlowRange | null {
-    if (!isCollapsed(range)) return rangeExists(range) && rangeFits(range) ? range : null;
     const key = (pos: FlowPos) => pos.kind === "beat" ? "beat:" + pos.rowId : "heading:" + pos.sceneId;
     const shown = new Map(Array.from(root.querySelectorAll<HTMLElement>(".wr-beat, .wr-heading"), el =>
       [el.classList.contains("wr-beat") ? "beat:" + el.dataset.id : "heading:" + el.dataset.scene, el]));
@@ -452,15 +453,33 @@ export function createSurface(ports: SurfacePorts): Surface {
       ? [["heading:" + block.scene.id, block.scene.name.split("")]] as [string, readonly string[]][]
       : block.beats.map(row => ["beat:" + row.id, editorKeys(cellOf(row))] as [string, readonly string[]])));
     const world = { epoch, order: [...current.keys()], keys: (id: string) => current.get(id) ?? null };
-    const resolve = (anchor: FlowPos, head: FlowPos) => {
-      const el = shown.get(key(anchor));
-      if (!el) return null;
-      return resolveSelection(takeSnapshot({ epoch, rowId: key(anchor), field: "audioText", anchor: anchor.offset,
-        head: head.offset, affinity: anchor.offset > 0 ? "backward" : "forward" }, anchor.kind === "beat" ? domKeys(el) : (el.textContent ?? "").split(""), [...shown.keys()]), world);
+    const order = [...shown.keys()];
+    const shownKeys = (pos: FlowPos): readonly string[] | null => {
+      const el = shown.get(key(pos));
+      return el ? pos.kind === "beat" ? domKeys(el) : (el.textContent ?? "").split("") : null;
     };
-    const point = (id: string, offset: number): FlowPos => id.startsWith("beat:") ? beatPos(id.slice(5), offset) : headingPos(id.slice(8), offset);
-    const mapped = resolve(range.anchor, range.head);
-    return mapped ? { anchor: point(mapped.rowId, mapped.anchor), head: point(mapped.rowId, mapped.head) } : null;
+    const resolve = (pos: FlowPos, inside: -1 | 0 | 1): FlowPos | null => {
+      const id = key(pos), keys = shownKeys(pos);
+      if (!keys) return null;
+      if (inside === -1 && !pos.offset) return current.has(id) ? pos : null;
+      const snapshot = takeSnapshot({ epoch, rowId: id, field: "audioText", anchor: pos.offset, head: pos.offset + inside,
+        affinity: pos.offset > 0 ? "backward" : "forward" }, keys, order);
+      const mapped = resolveSelection(snapshot, world);
+      if (!mapped || snapshot.selection.anchor !== snapshot.selection.head && mapped.anchor === mapped.head) return null;
+      return mapped.rowId.startsWith("beat:") ? beatPos(mapped.rowId.slice(5), mapped.anchor) : headingPos(mapped.rowId.slice(8), mapped.anchor);
+    };
+    if (!isCollapsed(range)) {
+      const backward = (order.indexOf(key(range.anchor)) - order.indexOf(key(range.head)) || range.anchor.offset - range.head.offset) > 0;
+      const anchor = resolve(range.anchor, backward ? -1 : 1), head = resolve(range.head, backward ? 1 : -1);
+      if (anchor && head) return { anchor, head };
+      if (rangeFits(range) && [range.anchor, range.head].every(pos => {
+        const keys = shownKeys(pos);
+        return !keys || keys.length === current.get(key(pos))?.length;
+      })) return range;
+    }
+    // why: an end whose own letter is gone marks no words any more, and guessing would let the next key hit others
+    const caret = resolve(range.head, 0);
+    return caret && caretAt(caret);
   }
 
   function repaint(restore = false): void {
@@ -477,10 +496,12 @@ export function createSurface(ports: SurfacePorts): Surface {
     if (before && !focused) window.getSelection()?.removeAllRanges();
     paint();
     if (!before || !focused) return;
-    const now = selection();
+    const now = selection(), live = window.getSelection();
     const doc = ports.doc();
+    // why: moving a kept beat can leave the browser's selection beside it, where no key can type
+    const strayed = [live?.anchorNode, live?.focusNode].some(node => !node || !elementOf(node)?.closest(".wr-beat, .wr-heading"));
     // why: painting can preserve a browser-generated selection while Writer is still waiting for explicit placement
-    if (!now || comparePos(doc, now.anchor, before.anchor) !== 0 || comparePos(doc, now.head, before.head) !== 0) applySelection(before);
+    if (!now || strayed || comparePos(doc, now.anchor, before.anchor) !== 0 || comparePos(doc, now.head, before.head) !== 0) applySelection(before);
     noteSelection();
   }
 
@@ -1268,8 +1289,11 @@ export function createSurface(ports: SurfacePorts): Surface {
 
   function onMouseDown(event: Event): void {
     if (!composing && beatMenu.openAtTick(event as MouseEvent)) return;
+    const press = event as MouseEvent;
     mouseDown = true;
-    clicks = (event as MouseEvent).detail;
+    clicks = press.detail;
+    // why: the browser clears a selection that is clicked again, and only after mouseup, too late to select the tag there
+    if (press.button === 0 && !press.shiftKey && clicks < 3 && selectClickedTag(press.target as Element)) press.preventDefault();
   }
 
   // why: a triple-click ends at the next paragraph's start, and deleting that would pull the next paragraph up
@@ -1285,7 +1309,21 @@ export function createSurface(ports: SurfacePorts): Surface {
     place({ anchor: beatPos((block.beats[0] as FlowRow).id, 0), head: beatPos(last.id, beatLength(last.id)) });
   }
 
+  // why: the caret a click leaves inside a locked tag takes no key, so the click selects the tag as it does in Split
+  function selectClickedTag(pressed: Element | null = null): boolean {
+    const sel = window.getSelection();
+    const tag = protectedTagAt(pressed ?? elementOf(sel?.focusNode ?? null));
+    if (composing || !tag?.parentNode || !root.contains(tag)) return false;
+    if (pressed ? !sel || sel.isCollapsed || !sel.containsNode(tag, true) : !tag.contains(sel?.anchorNode ?? null)) return false;
+    const index = Array.prototype.indexOf.call(tag.parentNode.childNodes, tag) as number;
+    const anchor = posFromDom(tag.parentNode, index), head = posFromDom(tag.parentNode, index + 1);
+    if (!anchor || !head) return false;
+    place({ anchor, head });
+    return true;
+  }
+
   function onMouseUp(): void {
+    if (mouseDown) selectClickedTag();
     mouseDown = false;
     if (clicks === 3) trimTripleClick();
     clicks = 0;
@@ -1384,6 +1422,7 @@ export function createSurface(ports: SurfacePorts): Surface {
         if ((next.textContent || "").replace(ZWSP_ALL, "")) break;
       }
       if (headingCandidates.has(rowId)) headingLineEnds.set(el, projection(cellOf(row)).indexOf("\n"));
+      syncSpots(el, !el.classList.contains("no-gap"), false);
     },
     focusBack,
     inputTarget(event) {

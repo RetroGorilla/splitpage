@@ -565,10 +565,10 @@ test("shared redraws keep a body edit and only Save submits it", async t => {
   assert.equal(typed.hasAttribute("data-unsaved"), true);
 
   const redraw = async id => {
-    const before = body();
+    const before = find('[data-id="thread"]');
     assert.equal(hook.nativePeer.removeComment(id).kind, "written");
     await Promise.resolve();
-    assert.notEqual(body(), before);
+    assert.notEqual(find('[data-id="thread"]'), before);
     assert.equal(body().textContent, "Keep my edit");
     assert.equal(body().hasAttribute("data-unsaved"), true);
     for (const copy of [hook.read().app, hook.read().peer]) {
@@ -1276,7 +1276,7 @@ test("registry commands wait for active composition and leave its draft in the e
   assert.deepEqual(registry.addPerson("Cam"), { run: { changed: false, held: true }, id: "" });
   assert.deepEqual(hook.read().app.people, []);
   assert.deepEqual(hook.read().peer.people, []);
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [[unsupported, "warn"]]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["An edit is still in progress. Finish it before trying again.", "warn"]]);
   target.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true, data: "x" }));
   await Promise.resolve();
   assert.equal(hook.read().app.rows[0].audioText, "Hexllo");

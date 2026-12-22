@@ -57,11 +57,13 @@ export const cells: Pick<CellEditing<Element>, "edit" | "open"> = {
   open: (cell, separate) => cellEditing().open(cell, separate)
 };
 
-export const selection: Pick<EditorSelection<Element, Range, Element>, "dropLink" | "remember" | "forget" | "paintedEpoch" | "resolve"> = {
+export const selection: Pick<EditorSelection<Element, Range, Element>, "holdLink" | "heldLink" | "dropLink" | "remember" | "forget" | "paintedEpoch" | "resolve"> = {
   remember: (taken) => editorSelection().remember(taken),
   resolve: () => editorSelection().resolve(),
   forget: () => { editorSelection().forget(); },
   paintedEpoch: (root) => editorSelection().paintedEpoch(root),
+  holdLink: (range, cell) => { editorSelection().holdLink(range, cell); },
+  heldLink: () => editorSelection().heldLink(),
   dropLink: () => { editorSelection().dropLink(); }
 };
 

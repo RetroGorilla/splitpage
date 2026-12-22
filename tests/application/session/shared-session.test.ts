@@ -1,15 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NOT_SHARED, ORIGIN_KINDS, REENTERED, WHOLE_PROJECTION } from "../../../src/application/session/shared-session.ts";
-import type { ReplicaOrigin } from "../../../src/application/session/shared-session.ts";
+import { ORIGIN_KINDS, REENTERED, WHOLE_PROJECTION } from "../../../src/application/session/shared-session.ts";
+import type { ReplicaOrigin, SharedRecoveryEntry } from "../../../src/application/session/shared-session.ts";
 import { DISPOSED, NO_DOCUMENT } from "../../../src/application/session/document-session.ts";
-import type { Command, CommandOutcome } from "../../../src/application/session/document-session.ts";
-import { changeSet } from "../../../src/application/session/change-set.ts";
-import type { SharedRecoveryEntry } from "../../../src/core/collab/recovery.ts";
-import type { SharedOperation } from "../../../src/core/collab/operations.ts";
-import { readOperation } from "../../../src/core/collab/read-operation.ts";
-import type { FlowSelectionPair } from "../../../src/core/flow/flow.ts";
-import { fakeReplica, sharedCommand, sharedHarness } from "./shared-session-support.ts";
+import type { CommandOutcome } from "../../../src/application/session/document-session.ts";
+import { UNSUPPORTED, fakeReplica, sharedCommand, sharedHarness } from "./shared-session-support.ts";
 
 const NOTHING = { whole: false, cells: [], rowsInserted: [], rowsRemoved: [], rowsMoved: false, runsMoved: false, docFields: [], derive: [], saveNow: false };
 const LENGTH_CELL = { ...NOTHING, cells: [{ rowId: "R1", field: "lengthSeconds" }] };
@@ -27,41 +22,24 @@ function timed(seconds: number): Record<string, unknown> {
   return script({ rows: [{ id: "R1", status: "todo", audioText: "ab", lengthSeconds: seconds }, { id: "R2", status: "todo", audioText: "cd" }] });
 }
 
-function operation(value: unknown): SharedOperation {
-  const read = readOperation(value);
-  assert.ok(read);
-  return read;
-}
-
-const LENGTH = operation({ kind: "scalar", id: "o1", by: "A", target: { scope: "beat", record: "R1" }, field: "lengthSeconds", value: 7 });
-
 test("before anything is applied the session holds no document and refuses a command without calling the replica", () => {
   const replica = fakeReplica(), h = sharedHarness(replica.port);
   assert.equal(h.session.read(doc => doc), null);
   assert.deepEqual([h.session.epoch(), h.session.generation(), h.session.revision()], [0, 0, 0]);
-  assert.deepEqual(h.session.run(sharedCommand("length", [LENGTH])), { kind: "rejected", reason: NO_DOCUMENT });
+  assert.deepEqual(h.session.run(sharedCommand("length")), { kind: "rejected", reason: UNSUPPORTED });
   assert.deepEqual(h.log, []);
   assert.equal(NO_DOCUMENT, "no document");
 });
 
-test("a plan that asks the comment capability gets the same answer as an edit: allowed it runs, denied it is rejected with the reason and nothing reaches the replica", () => {
-  const replica = fakeReplica(script()), h = sharedHarness(replica.port);
-  const answers: unknown[] = [];
-  const command: Command = {
-    name: "comment", needs: "nothing",
-    plan: (_doc, capability) => {
-      const can = capability.comment();
-      answers.push(can);
-      return can.allowed ? { changes: changeSet({ whole: true }), apply: () => { throw new Error("A shared session applied a standalone plan"); }, shared: { operations: [LENGTH] } } : { refused: can.reason };
-    }
-  };
-  replica.script(() => { replica.write("local-command", timed(7)); return { ok: true }; });
-  assert.deepEqual(h.session.run(command), { kind: "applied", generation: 1, changes: LENGTH_CELL });
-  h.deny("read only");
-  assert.deepEqual(h.session.run(command), { kind: "rejected", reason: "read only" });
-  assert.deepEqual(h.session.run(sharedCommand("length", [LENGTH])), { kind: "rejected", reason: "read only" });
-  assert.deepEqual(answers, [{ allowed: true }, { allowed: false, reason: "read only" }]);
-  assert.equal(h.executed.length, 1);
+test("every command is refused with the backend's reason: it is never planned and nothing reaches the document, undo, effects or subscribers", () => {
+  const replica = fakeReplica(script()), told: string[] = [];
+  const h = sharedHarness(replica.port), loud = sharedHarness(replica.port, { refused: reason => { told.push(reason); } });
+  assert.deepEqual(h.session.run(sharedCommand("plain")), { kind: "rejected", reason: UNSUPPORTED });
+  assert.deepEqual(loud.session.run(sharedCommand("plain")), { kind: "rejected", reason: UNSUPPORTED, notified: true });
+  assert.deepEqual(told, [UNSUPPORTED]);
+  assert.deepEqual(h.log, ["project"]);
+  assert.deepEqual([h.published, h.undo, h.reported], [[], [], []]);
+  assert.deepEqual([h.session.read(doc => doc?.title), h.session.generation(), h.session.revision()], ["Title", 0, 1]);
 });
 
 test("each transaction that advances the replica becomes exactly one change, its kind set by the origin; one that advances nothing becomes none", () => {
@@ -95,7 +73,7 @@ test("each transaction that advances the replica becomes exactly one change, its
   assert.deepEqual([h.session.epoch(), h.session.generation(), h.session.revision()], [1, 2, 6]);
 });
 
-test("a remote change records no undo entry, runs no effect, arms no refresh, issues no operation and leaves the generation", () => {
+test("a remote change records no undo entry, runs no effect, arms no refresh and leaves the generation", () => {
   const replica = fakeReplica(script()), h = sharedHarness(replica.port);
   replica.write("remote", timed(7));
   replica.write("remote", timed(9));
@@ -103,7 +81,6 @@ test("a remote change records no undo entry, runs no effect, arms no refresh, is
   assert.deepEqual(h.published.map(change => change.kind), ["remote", "remote", "remote"]);
   assert.deepEqual(h.published.map(change => change.changes), [LENGTH_CELL, LENGTH_CELL, { ...NOTHING, cells: [{ rowId: "R1", field: "lengthSeconds" }], docFields: ["title"] }]);
   assert.deepEqual(h.undo, []);
-  assert.deepEqual(h.executed, []);
   assert.deepEqual(h.log, ["project", "project", "publish:remote", "project", "publish:remote", "project", "publish:remote"]);
   assert.equal(h.clock.armed(), 0);
   assert.equal(h.session.generation(), 0);
@@ -127,14 +104,14 @@ test("the kind of every origin the port names is literal data; any other origin 
     "A shared transaction had an origin the session does not recognise: toString"
   ]);
   assert.deepEqual(h.log, ["project", "project", "report", "publish:remote", "project", "report", "publish:remote", "project", "report", "publish:remote"]);
-  assert.deepEqual([h.undo, h.executed, h.session.generation(), h.clock.armed()], [[], [], 0, 0]);
+  assert.deepEqual([h.undo, h.session.generation(), h.clock.armed()], [[], 0, 0]);
   const empty = fakeReplica(), first = sharedHarness(empty.port);
   empty.write(null, script());
   assert.deepEqual(first.published, [{ kind: "adopt", epoch: 1, generation: 0, changes: { ...NOTHING, whole: true } }]);
   assert.deepEqual(first.log, ["project", "report", "publish:adopt"]);
 });
 
-test("a local publication outside any command is an edit: it advances the generation, runs dirty, draft and save, and is not a peer projection", () => {
+test("a local publication is an edit: it advances the generation, runs dirty, draft and save, and is not a peer projection", () => {
   const replica = fakeReplica(script()), h = sharedHarness({ ...replica.port, isPeerProjection: () => false });
   replica.write("local", timed(7));
   replica.write("local", timed(9));
@@ -147,16 +124,8 @@ test("a local publication outside any command is an edit: it advances the genera
     "project", "undo.record", "dirty:1", "draft:1", "save:1", "publish:edit",
     "project", "undo.record", "dirty:2", "draft:2", "save:2", "publish:edit"
   ]);
-  assert.deepEqual(h.undo.map(entry => entry.selection), [undefined, undefined]);
-  assert.deepEqual([h.executed, h.reported, h.session.generation(), h.session.isPeerProjection()], [[], [], 2, false]);
-});
-
-test("a local publication that lands while a command runs is not that command's result", () => {
-  const replica = fakeReplica(script()), h = sharedHarness(replica.port);
-  replica.script(() => { replica.write("local", timed(7)); return { ok: true }; });
-  assert.deepEqual(h.session.run(sharedCommand("length", [LENGTH], { derive: ["timing"] })), { kind: "noop" });
-  assert.deepEqual(h.published, [{ kind: "edit", epoch: 1, generation: 1, changes: LENGTH_CELL }]);
-  assert.equal(h.clock.armed(), 0);
+  assert.deepEqual(h.undo, [LENGTH_CELL, LENGTH_CELL]);
+  assert.deepEqual([h.reported, h.session.generation(), h.session.isPeerProjection(), h.clock.armed()], [[], 2, false, 0]);
 });
 
 test("a remote change to the title, the comments, the headings or a record names that document field and no cell", () => {
@@ -198,171 +167,49 @@ test("a session made over a loaded replica holds its document at a new epoch and
   assert.deepEqual(h.published, [{ kind: "edit", epoch: 5, generation: 10, changes: LENGTH_CELL }]);
 });
 
-test("a local command is one execute at the held revision, one transaction and one edit; the plan's derive, saveNow and selection ride along", () => {
-  const replica = fakeReplica(script()), h = sharedHarness(replica.port, undefined);
-  replica.script(() => { replica.write("local-command", timed(7)); return { ok: true }; });
-  const selection: FlowSelectionPair = {
-    before: { anchor: { kind: "beat", rowId: "R1", offset: 0 }, head: { kind: "beat", rowId: "R1", offset: 0 } },
-    after: { anchor: { kind: "beat", rowId: "R1", offset: 1 }, head: { kind: "beat", rowId: "R1", offset: 1 } }
-  };
-  const changes = { ...LENGTH_CELL, derive: ["production"], saveNow: true };
-  assert.deepEqual(h.session.run(sharedCommand("length", [LENGTH], { derive: ["production"], saveNow: true, selection })), { kind: "applied", generation: 1, changes });
-  assert.deepEqual(h.executed, [{ operations: [LENGTH], base: 1 }]);
-  assert.deepEqual(h.published, [{ kind: "edit", epoch: 1, generation: 1, changes }]);
-  assert.deepEqual(h.undo, [{ changes, selection }]);
-  assert.deepEqual(h.log, ["project", "execute", "project", "undo.record", "dirty:1", "draft:1", "save:1", "publish:edit"]);
-  assert.equal(h.session.read(doc => doc?.rows[0]?.["lengthSeconds"]), 7);
-  h.clock.advance(180);
-  assert.deepEqual(h.refreshes, [["production"]]);
+test("a local command's transaction is one edit and one undo entry, and a replica that asks for a save now marks that change alone", () => {
+  let now = true;
+  const replica = fakeReplica(script()), h = sharedHarness({ ...replica.port, saveNow: () => now });
+  replica.write("local-command", timed(7));
+  now = false;
+  replica.write("local-command", timed(8));
+  const changes = { ...LENGTH_CELL, saveNow: true };
+  assert.deepEqual(h.published, [{ kind: "edit", epoch: 1, generation: 1, changes }, { kind: "edit", epoch: 1, generation: 2, changes: LENGTH_CELL }]);
+  assert.deepEqual(h.undo, [changes, LENGTH_CELL]);
+  assert.equal(h.session.read(doc => doc?.rows[0]?.["lengthSeconds"]), 8);
 });
 
-test("a plan that declares no undo entry is one edit with its effect pass; the undo port is not told, and the next ordinary command is", () => {
-  const replica = fakeReplica(script()), h = sharedHarness(replica.port);
-  replica.script(() => { replica.write("local-command", timed(7)); return { ok: true }; });
-  const kept: Command = { name: "kept", needs: "edit", plan: () => ({
-    changes: changeSet({}), apply: () => { throw new Error("A shared session applied a standalone plan"); }, shared: { operations: [LENGTH], undo: false }
-  }) };
-  assert.deepEqual(h.session.run(kept), { kind: "applied", generation: 1, changes: LENGTH_CELL });
-  assert.deepEqual(h.published, [{ kind: "edit", epoch: 1, generation: 1, changes: LENGTH_CELL }]);
-  assert.deepEqual(h.undo, []);
-  assert.deepEqual(h.log, ["project", "execute", "project", "dirty:1", "draft:1", "save:1", "publish:edit"]);
-  replica.script(() => { replica.write("local-command", timed(8)); return { ok: true }; });
-  assert.equal(h.session.run(sharedCommand("length", [LENGTH])).kind, "applied");
-  assert.deepEqual(h.undo, [{ changes: LENGTH_CELL, selection: undefined }]);
-});
-
-test("a command the replica refuses, on a stale base or by a handler, makes no change and calls no subscriber, undo or effect", () => {
-  const replica = fakeReplica(script()), h = sharedHarness(replica.port);
-  replica.write("remote", timed(3));
-  h.log.length = 0;
-  h.published.length = 0;
-  assert.deepEqual(h.session.run(sharedCommand("stale", [LENGTH], { base: 1 })), { kind: "rejected", reason: "stale-base" });
-  replica.script(() => ({ ok: false, reason: "missing-target" }));
-  assert.deepEqual(h.session.run(sharedCommand("refused", [LENGTH])), { kind: "rejected", reason: "missing-target" });
-  assert.deepEqual(h.executed, [{ operations: [LENGTH], base: 1 }, { operations: [LENGTH], base: 2 }]);
-  assert.deepEqual(h.published, []);
-  assert.deepEqual(h.undo, []);
-  assert.deepEqual(h.log, ["execute", "execute"]);
-  assert.deepEqual([h.session.generation(), h.session.revision(), h.clock.armed()], [0, 2, 0]);
-  assert.equal(h.session.read(doc => doc?.rows[0]?.["lengthSeconds"]), 3);
-});
-
-test("a command whose plan has no shared part is rejected as not shared: its apply never runs and nothing reaches the replica, undo, effects or subscribers", () => {
-  const replica = fakeReplica(script()), h = sharedHarness(replica.port);
-  let applied = 0;
-  const plain: Command = { name: "plain", needs: "edit", plan: () => ({ changes: changeSet({ cells: [{ rowId: "R1", field: "lengthSeconds" }] }), apply: doc => { applied++; doc.title = "Written"; } }) };
-  assert.deepEqual(h.session.run(plain), { kind: "rejected", reason: "not shared" });
-  assert.equal(NOT_SHARED, "not shared");
-  assert.equal(applied, 0);
-  assert.deepEqual(h.log, ["project"]);
-  assert.deepEqual([h.published, h.undo, h.executed, h.reported], [[], [], [], []]);
-  assert.deepEqual([h.session.read(doc => doc?.title), h.session.generation(), h.session.revision()], ["Title", 0, 1]);
-});
-
-test("commands that never reach the replica: no plan, a refusal, no capability, a throw, no shared part, no operations", () => {
-  const replica = fakeReplica(script()), h = sharedHarness(replica.port);
-  const boom = new Error("plan");
-  const plain: Command = { name: "plain", needs: "edit", plan: () => ({ changes: changeSet({ whole: true }), apply: () => { throw new Error("applied"); } }) };
-  const outcomes: CommandOutcome[] = [
-    h.session.run({ name: "none", needs: "edit", plan: () => null }),
-    h.session.run({ name: "refuses", needs: "edit", plan: () => ({ refused: "not here" }) }),
-    h.session.run({ name: "throws", needs: "edit", plan: () => { throw boom; } }),
-    h.session.run(plain),
-    h.session.run(sharedCommand("empty", []))
-  ];
-  h.deny("read only");
-  outcomes.push(h.session.run(sharedCommand("denied", [LENGTH])));
-  let asked = false;
-  outcomes.push(h.session.run({ name: "asks", needs: "nothing", plan: (_doc, capability) => { asked = !capability.edit().allowed; return null; } }));
-  assert.deepEqual(outcomes, [
-    { kind: "noop" },
-    { kind: "rejected", reason: "not here" },
-    { kind: "failed", error: boom },
-    { kind: "rejected", reason: NOT_SHARED },
-    { kind: "noop" },
-    { kind: "rejected", reason: "read only" },
-    { kind: "noop" }
-  ]);
-  assert.equal(asked, true);
-  assert.equal(NOT_SHARED, "not shared");
-  assert.deepEqual(h.log, ["project"]);
-  assert.deepEqual(h.published, []);
-});
-
-test("an accepted list that writes nothing is a no-op", () => {
-  const replica = fakeReplica(script()), h = sharedHarness(replica.port);
-  assert.deepEqual(h.session.run(sharedCommand("same", [LENGTH])), { kind: "noop" });
-  assert.deepEqual(h.log, ["project", "execute"]);
-  assert.equal(h.session.generation(), 0);
-});
-
-for (const during of ["edit", "remote"] as const) {
-  test(`re-entry: a command issued while a ${during} change is delivered is rejected as reentered and reaches no replica`, () => {
+for (const [during, origin] of [["edit", "local-command"], ["remote", "remote"]] as const) {
+  test(`re-entry: a command issued while a ${during} change is delivered is rejected as reentered`, () => {
     const replica = fakeReplica(script()), h = sharedHarness(replica.port);
-    replica.script(() => { replica.write("local-command", timed(7)); return { ok: true }; });
     const nested: CommandOutcome[] = [];
-    const stop = h.session.subscribe(() => { nested.push(h.session.run(sharedCommand("nested", [LENGTH]))); });
-    if (during === "edit") assert.deepEqual(h.session.run(sharedCommand("outer", [LENGTH])).kind, "applied");
-    else replica.write("remote", timed(5));
+    const stop = h.session.subscribe(() => { nested.push(h.session.run(sharedCommand("nested"))); });
+    replica.write(origin, timed(7));
     assert.deepEqual(nested, [{ kind: "rejected", reason: REENTERED }]);
-    assert.equal(h.executed.length, during === "edit" ? 1 : 0);
     assert.equal(h.published.length, 1);
     stop();
-    assert.equal(h.session.run(sharedCommand("after", [LENGTH])).kind, "applied");
+    assert.deepEqual(h.session.run(sharedCommand("after")), { kind: "rejected", reason: UNSUPPORTED });
     assert.equal(REENTERED, "reentered");
   });
 }
 
-test("re-entry: one command issued while another is planning is rejected as reentered, and the outer command applies alone", () => {
-  const replica = fakeReplica(script()), inner: CommandOutcome[] = [];
-  const h = sharedHarness(replica.port);
-  replica.script(() => { replica.write("local-command", timed(7)); return { ok: true }; });
-  const outcome = h.session.run({
-    name: "outer", needs: "edit",
-    plan: () => {
-      inner.push(h.session.run(sharedCommand("planned", [LENGTH])));
-      return { changes: changeSet({ whole: true }), apply: () => { throw new Error("applied"); }, shared: { operations: [LENGTH] } };
-    }
-  });
-  assert.deepEqual(inner, [{ kind: "rejected", reason: REENTERED }]);
-  assert.deepEqual(outcome, { kind: "applied", generation: 1, changes: LENGTH_CELL });
-  assert.deepEqual(h.executed, [{ operations: [LENGTH], base: 1 }]);
+test("re-entry: a command issued while another's refusal is told is rejected as reentered, and the next command is not", () => {
+  const replica = fakeReplica(script()), inner: CommandOutcome[] = [], told: string[] = [];
+  const h = sharedHarness(replica.port, { refused: reason => { told.push(reason); if (told.length < 4) inner.push(h.session.run(sharedCommand("told"))); } });
+  const refused = { kind: "rejected", reason: UNSUPPORTED, notified: true };
+  assert.deepEqual(h.session.run(sharedCommand("outer")), refused);
+  assert.deepEqual(h.session.run(sharedCommand("after")), refused);
+  assert.deepEqual(inner, [{ kind: "rejected", reason: REENTERED }, { kind: "rejected", reason: REENTERED }]);
+  assert.deepEqual(told, [UNSUPPORTED, UNSUPPORTED]);
 });
 
-test("re-entry: a command issued while another is planning or being asked for capability is rejected as reentered, and the outer command applies alone", () => {
-  const replica = fakeReplica(script()), inner: CommandOutcome[] = [];
-  let ask = false;
-  const h = sharedHarness(replica.port, { asked: () => { if (ask) inner.push(h.session.run(sharedCommand("asked", [LENGTH]))); } });
-  replica.script(() => { replica.write("local-command", timed(7)); return { ok: true }; });
-  const outer: Command = {
-    name: "outer", needs: "edit",
-    plan: () => {
-      inner.push(h.session.run(sharedCommand("planned", [LENGTH])));
-      return { changes: changeSet({ whole: true }), apply: () => { throw new Error("applied"); }, shared: { operations: [LENGTH] } };
-    }
-  };
-  ask = true;
-  assert.deepEqual(h.session.run(outer), { kind: "applied", generation: 1, changes: LENGTH_CELL });
-  ask = false;
-  assert.deepEqual(inner, [{ kind: "rejected", reason: "reentered" }, { kind: "rejected", reason: "reentered" }]);
-  assert.deepEqual(h.executed, [{ operations: [LENGTH], base: 1 }]);
-  assert.deepEqual(h.published, [{ kind: "edit", epoch: 1, generation: 1, changes: LENGTH_CELL }]);
-  assert.deepEqual([h.undo.length, h.session.generation(), h.session.revision()], [1, 1, 2]);
-  assert.deepEqual(h.log, ["project", "execute", "project", "undo.record", "dirty:1", "draft:1", "save:1", "publish:edit"]);
-  const boom = new Error("plan");
-  assert.deepEqual(h.session.run({ name: "throws", needs: "edit", plan: () => { throw boom; } }), { kind: "failed", error: boom });
-  replica.script(() => ({ ok: true }));
-  assert.deepEqual(h.session.run(sharedCommand("after", [LENGTH])), { kind: "noop" });
-});
-
-test("re-entry: a command issued from undo recording, an effect or a handler inside execute is rejected the same way", () => {
+test("re-entry: a command issued from undo recording or an effect is rejected the same way", () => {
   const replica = fakeReplica(script()), nested: CommandOutcome[] = [];
-  const again = (): void => { nested.push(h.session.run(sharedCommand("nested", [LENGTH]))); };
+  const again = (): void => { nested.push(h.session.run(sharedCommand("nested"))); };
   const h = sharedHarness(replica.port, { record: again, effect: name => { if (name === "save") again(); } });
-  replica.script(() => { again(); replica.write("local-command", timed(7)); return { ok: true }; });
-  assert.equal(h.session.run(sharedCommand("outer", [LENGTH])).kind, "applied");
-  assert.deepEqual(nested, [{ kind: "rejected", reason: REENTERED }, { kind: "rejected", reason: REENTERED }, { kind: "rejected", reason: REENTERED }]);
-  assert.equal(h.executed.length, 1);
+  replica.write("local-command", timed(7));
+  assert.deepEqual(nested, [{ kind: "rejected", reason: REENTERED }, { kind: "rejected", reason: REENTERED }]);
+  assert.equal(h.published.length, 1);
 });
 
 test("a subscriber reads the new projection and revision during its notification", () => {
@@ -391,31 +238,17 @@ test("readAt gives the held document with the revision it was projected at, in o
   assert.deepEqual([replica.port.revision(), read()], [3, [2, "Theirs"]]);
 });
 
-test("a throw in undo recording, an effect or a subscriber is reported once, the later steps still run and the command is committed", () => {
+test("a throw in undo recording, an effect or a subscriber is reported once, the later steps still run and the edit is published", () => {
   const replica = fakeReplica(script());
   const undo = new Error("undo"), draft = new Error("draft"), listener = new Error("listener");
   const h = sharedHarness(replica.port, { record: () => { throw undo; }, effect: name => { if (name === "draft") throw draft; } });
   h.session.subscribe(() => { throw listener; });
-  replica.script(() => { replica.write("local-command", timed(7)); return { ok: true }; });
-  assert.deepEqual(h.session.run(sharedCommand("length", [LENGTH])), { kind: "committed", generation: 1, changes: LENGTH_CELL, errors: [undo, draft, listener] });
+  replica.write("local-command", timed(7));
+  assert.deepEqual(h.published, [{ kind: "edit", epoch: 1, generation: 1, changes: LENGTH_CELL }]);
   assert.deepEqual(h.reported, [undo, draft, listener]);
-  assert.deepEqual(h.log, ["project", "execute", "project", "undo.record", "dirty:1", "draft:1", "save:1", "publish:edit", "report", "report", "report"]);
+  assert.deepEqual(h.log, ["project", "project", "undo.record", "dirty:1", "draft:1", "save:1", "publish:edit", "report", "report", "report"]);
   replica.write("remote", script());
   assert.deepEqual(h.reported, [undo, draft, listener, listener]);
-});
-
-test("a replica that throws before its transaction fails the command; one that throws after it leaves the change committed", () => {
-  const replica = fakeReplica(script()), h = sharedHarness(replica.port);
-  const early = new Error("early"), late = new Error("late");
-  replica.script(() => { throw early; });
-  assert.deepEqual(h.session.run(sharedCommand("early", [LENGTH])), { kind: "failed", error: early });
-  assert.deepEqual([h.published.length, h.reported.length, h.session.generation()], [0, 0, 0]);
-  replica.script(() => { replica.write("local-command", timed(7)); throw late; });
-  assert.deepEqual(h.session.run(sharedCommand("late", [LENGTH])), { kind: "committed", generation: 1, changes: LENGTH_CELL, errors: [late] });
-  assert.deepEqual(h.reported, [late]);
-  assert.deepEqual(h.published, [{ kind: "edit", epoch: 1, generation: 1, changes: LENGTH_CELL }]);
-  replica.script(() => ({ ok: true }));
-  assert.deepEqual(h.session.run(sharedCommand("after", [LENGTH])), { kind: "noop" });
 });
 
 test("a projection that throws is reported, publishes nothing and keeps the held document; the next one reports everything since", () => {
@@ -426,9 +259,7 @@ test("a projection that throws is reported, publishes nothing and keeps the held
   assert.deepEqual(h.reported, [broken]);
   assert.deepEqual(h.published, []);
   assert.deepEqual([h.session.revision(), h.session.read(doc => doc?.rows[0]?.["lengthSeconds"])], [1, undefined]);
-  assert.deepEqual(h.session.run(sharedCommand("behind", [LENGTH])), { kind: "rejected", reason: "stale-base" });
-  replica.script(() => { replica.write("local-command", timed(8)); return { ok: true }; });
-  assert.deepEqual(h.session.run(sharedCommand("lost", [LENGTH], { base: 2 })), { kind: "failed", error: broken });
+  replica.write("local-command", timed(8));
   assert.deepEqual(h.reported, [broken, broken]);
   assert.deepEqual([h.published.length, h.undo.length, h.session.generation()], [0, 0, 0]);
   replica.fail(null);
@@ -449,7 +280,7 @@ test("dispose stops observing the replica, drops the document and subscribers, a
   let heard = 0;
   h.session.subscribe(() => { heard++; })();
   replica.write("remote", timed(8));
-  assert.deepEqual(h.session.run(sharedCommand("late", [LENGTH])), { kind: "rejected", reason: DISPOSED });
+  assert.deepEqual(h.session.run(sharedCommand("late")), { kind: "rejected", reason: DISPOSED });
   assert.deepEqual([h.published.length, heard, h.clock.armed(), h.session.read(doc => doc)], [0, 0, 0, null]);
   assert.deepEqual(h.log, ["project"]);
 });
@@ -498,12 +329,8 @@ test("a local write whose projection had to retry publishes once, reports its er
   const replica = fakeReplica(timed(3)), h = sharedHarness(replica.port);
   const broken = new Error("retry projection"), rows: unknown[] = [];
   h.session.subscribeRows(changed => { rows.push(changed); });
-  replica.script(() => {
-    replica.write("local-command", timed(7), { error: broken });
-    return { ok: true };
-  });
-  assert.deepEqual(h.session.run(sharedCommand("length", [LENGTH])),
-    { kind: "committed", generation: 1, changes: LENGTH_CELL, errors: [broken] });
+  replica.write("local-command", timed(7), { error: broken });
+  assert.deepEqual(h.published, [{ kind: "edit", epoch: 1, generation: 1, changes: LENGTH_CELL }]);
   assert.deepEqual(h.reported, [broken]);
   assert.deepEqual(rows, [WHOLE_PROJECTION]);
   assert.equal(h.session.read(doc => doc?.rows[0]?.lengthSeconds), 7);

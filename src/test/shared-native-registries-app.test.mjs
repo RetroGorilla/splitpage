@@ -620,7 +620,7 @@ test("a refused native production owner change restores the published selection 
   } finally {
     narration.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true }));
   }
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["This is not available in a shared session yet.", "warn"]]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["An edit is still in progress. Finish it before trying again.", "warn"]]);
 });
 
 for (const panel of ["production", "b-roll"]) test(`an accepted native ${panel} owner choice stays visible until publication`, async t => {

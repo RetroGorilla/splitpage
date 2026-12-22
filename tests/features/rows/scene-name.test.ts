@@ -44,6 +44,7 @@ function sceneNamePage() {
     drag: { dragging: () => null, end: () => {} },
     ids: { id: () => "created" },
     notices: fakeNotices().notices,
+    clipboard: { copyText: async () => true },
     scroll: () => {},
     stopScroll: () => {}
   });

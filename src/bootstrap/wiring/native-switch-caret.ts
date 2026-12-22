@@ -5,6 +5,8 @@ const SCRIPT_TEXT = '#writer-doc, .wr-flow-visual-text, #rows .cell-editable:is(
 const UNPLACED = "data-native-caret-unplaced";
 let stopWaiting: (() => void) | null = null;
 
+export function awaitsNativeCaret(): boolean { return stopWaiting !== null; }
+
 export function stopNativeCaretWait(scope?: "writer"): void {
   if (stopWaiting && (!scope || document.body.getAttribute(UNPLACED) === scope)) stopWaiting();
 }

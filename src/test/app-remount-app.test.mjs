@@ -112,6 +112,10 @@ const RESOURCE_ROWS = {
   appearance: ["window storage/B"],
   preferenceWatch: ["document splitpage:pref/B", "window storage/B"],
   notSavedCopies: ["window storage/B"],
+  openBoxes: [
+    "window beforeinput/C", "window input/C", "window input/B", "window compositionstart/B", "window compositionend/B",
+    "window focusout/C", "window keydown/C", "window click/C", "window submit/C", "window pagehide/C"
+  ],
   shortcuts: ["window keydown/B"],
   topbar: [
     "#btn-split click/B", "#btn-flow-present click/B", "#btn-post click/B", "#btn-packaging click/B",
@@ -128,13 +132,16 @@ const RESOURCE_ROWS = {
     "#doc-title blur/B", "#writer-title blur/B"
   ],
   tagOccurrence: ["document mousedown/C", "document click/B", "document selectionchange/B"],
+  prompterTimeline: ["#pp-rundown click/B", "#pp-rundown keydown/B"],
   prompterFocus: ["document focusin/B"],
   prompterMicrophone: ["#pp-mic change/B"],
+  prompterColour: ["#pp-color change/B"],
   prompterControls: ["#pp-hide-controls click/B", "#pp-show-controls click/B"],
   presentNav: ["#pp-scroll-mode click/B", "window pointermove/B", "div.flow-seg click/C"],
   sceneControls: ["document pointerdown/C", "document pointercancel/B", "window blur/B", "document click/B", "document dragstart/C", "document dragover/C", "document drop/C", "document dragend/C", "document keydown/B"],
   phoneBar: ["#phone-bar click/B"],
   commentBackdropFocus: ["#comment-modal mousedown/B"],
+  commentListPress: ["#comments-list pointerdown/C", "window pointerup/C", "window pointercancel/C", "window blur/B"],
   sharedTestHook: ["document compositionstart/C", "document compositionend/C"],
   presentChoices: ["#btn-present-more click/B", "#btn-present-more keydown/B", "#present-menu-browser click/B", "#present-menu keydown/B", "#present-split focusout/B"],  writerZoom: ["#writer wheel/B"],
   sharedBanners: [

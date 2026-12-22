@@ -1,9 +1,8 @@
 import { cleanMarks, defaultTagOf, normalizeCell } from "../../text/runs.ts";
 import type { Marks, Run } from "../../text/runs.ts";
 import { toHtml } from "../../text/html.ts";
-import type { SharedProjectionUnit } from "./units.ts";
 import { projectSharedTagExtents } from "./tag-extents.ts";
-import type { SharedTagProjectionRejection } from "./tag-extents.ts";
+import type { SharedProjectionUnit, SharedTagProjectionRejection } from "./tag-extents.ts";
 
 export function chooseSharedProjectionPayload(values: readonly (true | string)[]): true | string | undefined {
   return [...values].sort((a, b) => JSON.stringify(a) < JSON.stringify(b) ? -1 : JSON.stringify(a) > JSON.stringify(b) ? 1 : 0)[0];

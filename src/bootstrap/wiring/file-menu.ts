@@ -6,7 +6,7 @@ import { makeDesktopHandle } from "../../adapters/desktop/desktop-handle.ts";
 import { autosaveActions as autosaveDefinitions, fileMenuActions as definitions } from "../../features/file-menu/actions.ts";
 import { startFileMenu as mountFileMenuDropdown } from "../../features/file-menu/file-menu.ts";
 import type { FileMenuDropdownMount, FileMenuDropdownPorts } from "../../features/file-menu/ports.ts";
-import { autoSavePolicy, saveDoc, savesStarted, toggleAutoSave } from "./save-owners.ts";
+import { autoSavePolicy, openBoxes, saveDoc, savesStarted, toggleAutoSave } from "./save-owners.ts";
 import { documentReader } from "./ports/document.ts";
 import { collaboration } from "./ports/collaboration.ts";
 import { recents } from "./ports/desktop.ts";
@@ -50,6 +50,7 @@ export function mountFileMenuDropdownFeature(): FileMenuDropdownMount {
       transitions,
       notices,
       saves,
+      openBoxes,
       saving: confirmation,
       preferences: preferenceValues,
       panels: panelControl,
@@ -78,6 +79,7 @@ export function fileMenuActions(): ActionDefinition[] {
     desktop: presence.running,
     saves,
     save: (options) => saveDoc(options),
+    openBoxes,
     sharedCopy,
     openFile: () => localFilesOwner().openLocalFile(),
     openImport: () => { importControls()?.openImportModal(); }

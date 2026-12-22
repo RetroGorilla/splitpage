@@ -12,7 +12,7 @@ export interface CommentRecordWriter {
   readonly standalone?: boolean;
   readonly restoresImages?: boolean;
   readonly author: string;
-  readonly add: (comment: DocumentComment) => RecordCommandRun;
+  readonly add: (comment: DocumentComment) => RecordCommandRun & { readonly anchorGone?: true };
   readonly cancel: (id: string) => void;
   readonly reply: (id: string, reply: DocumentReply) => RecordCommandRun;
   readonly body: (id: string, reply: string | undefined, html: string) => RecordCommandRun;

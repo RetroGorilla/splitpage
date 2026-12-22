@@ -48,6 +48,14 @@ const expected: readonly Registration[] = [
     "change"
   ],
   [
+    "pp-rundown",
+    "click"
+  ],
+  [
+    "pp-rundown",
+    "keydown"
+  ],
+  [
     "pp-play",
     "click"
   ],
@@ -66,6 +74,10 @@ const expected: readonly Registration[] = [
   [
     "pp-speed-up",
     "click"
+  ],
+  [
+    "pp-color",
+    "change"
   ],
   [
     "pp-size-down",
@@ -157,6 +169,7 @@ export function setup() {
     closeFind: () => false,
     stopVoiceFollow: h.log("stopVoiceFollow"),
     startVoiceFollow: h.log("startVoiceFollow"),
+    chooseTextColor: h.log("chooseTextColor"),
     chooseMicrophone: h.log("chooseMicrophone"),
     setPrompterPlaying: h.log("setPrompterPlaying"),
     setPrompterSpeed: h.log("setPrompterSpeed"),
@@ -174,6 +187,7 @@ export function setup() {
     setPrompterFlip: h.log("setPrompterFlip"),
     setPrompterBeatMode: h.log("setPrompterSceneMode"),
     setPrompterControlsHidden: h.log("setPrompterControlsHidden"),
+    seekBeat: h.log("seekBeat"),
     stepBeat: h.log("stepScene"),
     voiceActive: () => false,
     playing: () => false,

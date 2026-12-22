@@ -38,6 +38,7 @@ test("before the save coordinator is started, every accessor throws instead of r
   assert.throws(() => bridge.saveRunning(), /not started yet/);
   assert.throws(() => bridge.noteSaveChange(), /not started yet/);
   assert.throws(() => bridge.confirmSavedNow(), /not started yet/);
+  assert.throws(() => bridge.markUnsaved(), /not started yet/);
   assert.throws(() => bridge.confirmBaseline(null), /not started yet/);
   assert.throws(() => bridge.confirmedGeneration(), /not started yet/);
   assert.throws(() => bridge.saveChanges(), /not started yet/);

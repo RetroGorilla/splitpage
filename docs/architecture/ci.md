@@ -61,7 +61,7 @@ cache layout. No new schedule or runner routing is introduced.
 Every browser suite, four lanes, on `CI_RUNNER`, once a day and on demand. The
 nightly root matrix runs all 887 discovered unit, desktop and tool tests across ten shards. The
 collaboration mutants run here too. `mutants-fast-baseline` and `mutants-fast`
-(six shards) run every `tests/collab/*-mutants.json` (26 manifests, 449 entries after #1750; 16 other entries sit outside the nightly glob). [Testing](testing.md#collaboration-mutants-in-ci) describes the baseline and shards.
+(six shards) run every `tests/collab/*-mutants.json` (16 other entries sit outside the nightly glob). [Testing](testing.md#collaboration-mutants-in-ci) describes the baseline and shards.
 When a job fails, `mutants-fast-report` opens or comments on the issue "Nightly collaboration mutants failed".
 
 | Where | Why |

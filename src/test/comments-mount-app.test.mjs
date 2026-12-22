@@ -20,6 +20,8 @@ const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const rootEvents = ["click", "mousedown", "input", "focusout", "paste", "keydown", "focusin", "beforeinput", "compositionstart", "compositionend", "dragstart", "dragend", "drop"];
 const targets = {
   document: ["input", "compositionend"],
+  window: ["pointerup/C", "pointercancel/C", "blur"],
+  "comments-list": ["pointerdown/C"],
   "comment-modal": [...rootEvents, "mousedown", "click"], "comments-panel": [...rootEvents, "change"],
   "btn-comments": ["click"], "comments-panel-close": ["click"], "comments-sort": ["change"],
   "comment-close": ["click"], "comment-cancel": ["click"], "comment-post": ["click"], "comment-image-input": ["change"]
@@ -90,15 +92,15 @@ test("comments app: every document, root and control registration is removed and
   mountCommentsFeature().dispose();
   const order = [];
   const records = Object.entries(targets).map(([id, expected]) => {
-    const target = id === "document" ? document : document.getElementById(id);
+    const target = id === "document" ? document : id === "window" ? window : document.getElementById(id);
     const added = [];
     const active = [];
     const add = target.addEventListener;
     const remove = target.removeEventListener;
     const phase = (options) => typeof options === "boolean" ? options : !!options?.capture;
     target.addEventListener = function (type, fn, options) {
-      assert.equal(phase(options), false, id + ":" + type);
-      added.push(type); active.push({ type, fn, capture: phase(options) }); order.push(id + ":" + type);
+      const registration = type + (phase(options) ? "/C" : "");
+      added.push(registration); active.push({ type, fn, capture: phase(options) }); order.push(id + ":" + registration);
       if (id === "comments-sort") assert.equal(this.value, commentSorting.current());
       return add.call(this, type, fn, options);
     };
@@ -116,10 +118,11 @@ test("comments app: every document, root and control registration is removed and
     assert.deepEqual(order, [
       "document:input", "document:compositionend",
       ...rootEvents.map((type) => "comment-modal:" + type), ...rootEvents.map((type) => "comments-panel:" + type),
-      "btn-comments:click", "comments-panel-close:click", "comments-panel:change", "comments-sort:change",
+      "btn-comments:click", "comments-panel-close:click", "comments-list:pointerdown/C",
+      "window:pointerup/C", "window:pointercancel/C", "window:blur", "comments-panel:change", "comments-sort:change",
       "comment-close:click", "comment-cancel:click", "comment-post:click", "comment-modal:mousedown", "comment-modal:click", "comment-image-input:change"
     ]);
-    assert.equal(order.length, 38);
+    assert.equal(order.length, 42);
     for (const r of records) assert.deepEqual(r.added, r.expected, r.id);
     owner.dispose(); owner.dispose();
     for (const r of records) assert.equal(r.active.length, 0, r.id);
