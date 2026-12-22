@@ -87,8 +87,8 @@
         "src/test/shared-native-registries-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "  return p.shared.native?.()?.updateTags(items.map(item => ({ ...tagRef(item), id: item.id })), change)\n    ?? editRecords(updateTagsCommand(items.map(tagRef), change, p.ids));",
-      "replace": "  return editRecords(updateTagsCommand(items.map(tagRef), change, p.ids));"
+      "find": "  return p.shared.native?.()?.updateTags(items.map(item => ({ ...tagRef(item), id: item.id })), change, saveNow)\n    ?? editRecords(updateTagsCommand(items.map(tagRef), change, p.ids, saveNow));",
+      "replace": "  return editRecords(updateTagsCommand(items.map(tagRef), change, p.ids, saveNow));"
     },
     {
       "label": "editing the gallery still calls the standalone command in a shared session",
@@ -356,7 +356,7 @@
       "tests": [
         "src/test/shared-native-record-guards-app.test.mjs"
       ],
-      "file": "src/bootstrap/wiring/native-shared-records.ts",
+      "file": "src/bootstrap/wiring/native-shared-media.ts",
       "find": "if (message && entry !== null) offerGalleryUndo(message, entry);",
       "replace": "if (message && entry !== null) notices.showAction(message, \"ok\", \"Undo\", () => {});"
     },

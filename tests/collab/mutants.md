@@ -915,7 +915,7 @@ a refused bulk Mark filmed drops the selection | src/features/broll/panel.ts | s
 assigning a tag's owner drops change.owner | src/application/commands/production-records.ts | tests/application/commands/records-shared.test.ts | tests/collab/split-records-mutants.json
 assigning a known owner clears the owner instead | src/application/commands/production-records.ts | tests/application/commands/records-shared.test.ts | tests/collab/split-records-mutants.json
 creating a person while assigning creates nobody | src/application/commands/production-records.ts | tests/application/commands/records-shared.test.ts | tests/collab/split-records-mutants.json
-rule 152: a shared picture toast offers an inert Undo | src/bootstrap/wiring/native-shared-records.ts | src/test/shared-native-record-guards-app.test.mjs | tests/collab/split-records-mutants.json
+rule 152: a shared picture toast offers an inert Undo | src/bootstrap/wiring/native-shared-media.ts | src/test/shared-native-record-guards-app.test.mjs | tests/collab/split-records-mutants.json
 the comment wiring passes no shared port | src/bootstrap/wiring/comments.ts | src/test/shared-native-typed-boxes-mapped-app.test.mjs | tests/collab/split-records-mutants.json
 the record wiring for the production tags passes no shared port | src/bootstrap/wiring/production-tags.ts | src/test/shared-native-registries-app.test.mjs | tests/collab/split-records-mutants.json
 a b-roll redraw takes the typed value as the comparison base even when its write was refused | src/features/broll/panel.ts | src/test/shared-native-record-drafts-mapped-app.test.mjs | tests/collab/split-records-mutants.json

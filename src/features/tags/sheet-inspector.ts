@@ -356,7 +356,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (field === "notes" && typed && box.value !== item.notes) ports.writers.setNotes(key, box.value, true);
     else if (field === "path" && typed && box.value !== (item.path ?? "")) ports.writers.setPath(key, box.value, true);
     // why: a redraw takes the box out and puts it back while its writer goes on typing, so nobody has left it
-    if (field === "notes") ports.saves.dueNow();
+    if (field === "notes" || field === "path") ports.saves.dueNow();
   }
 
   function onChange(event: Event): void {

@@ -1,14 +1,12 @@
 import type { Format4StandaloneWrites } from "../../adapters/collab/format4/live-session.ts";
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
-import type { NativePackagingChange } from "../../adapters/collab/native/packaging.ts";
 import type { NativeRecordOutcome } from "../../adapters/collab/native/record-values.ts";
 import type { NativeTextRange } from "../../adapters/collab/native/text-commands.ts";
-import { nativeGalleryOf, sameNativeValue } from "../../adapters/collab/native/values.ts";
-import type { GalleryEdit } from "../../application/commands/gallery.ts";
 import { ASSIGNEE_MAX } from "../../application/commands/comments.ts";
 import type { CommentRecordWriter, ConflictValue } from "../../application/commands/comments.ts";
 import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.ts";
 import type { DocumentSetting } from "../../application/commands/document-settings.ts";
+import type { TagRenameOccurrence } from "../../application/commands/tag-rewrites.ts";
 import type { RegistryEditor, SharedTagRenameRun, TagCaretMove, TagPlaceRef } from "../../application/commands/registry-editor.ts";
 import type { TagChange } from "../../application/commands/production-records.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
@@ -24,22 +22,42 @@ import { BROLL_PROP_NAME_MAX } from "../../core/document/broll.ts";
 import type { NativeRegistryChange } from "../../adapters/collab/native/registry-commands.ts";
 import type { DocumentComment, DocumentReply, DocumentRow } from "../../core/document/validated.ts";
 import type { RowStatusId } from "../../core/document/timing.ts";
-import { addGalleryPicture, galleryFullText, replaceGalleryPicture, rowSlots } from "../../core/document/gallery.ts";
-import type { ImageRef } from "../../core/document/ports.ts";
 import { cellLength } from "../../core/text/runs.ts";
-import { compressImageFile } from "../../features/common/image-compress.ts";
-import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
-import { imageRefOf, inertBody, scriptCellOf } from "../richtext.ts";
+import { scriptCellOf } from "../richtext.ts";
+import { createNativeEditorMedia } from "./native-shared-media.ts";
 import { capabilities } from "./ports/capabilities.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
-import { pictures } from "./ports/pictures.ts";
 import { text } from "./ports/text.ts";
 
 type NativeRecordsSession = ReturnType<typeof openNativeSession>;
 type Admission = Pick<SharedDocumentSession, "admit" | "refuse">;
 type ShotLine = NonNullable<Parameters<NativeRecordsSession["commands"]["closeBroll"]>[3]> & { readonly rowId: string };
 const STALE_BEAT = "That beat no longer exists.";
+
+function createOccurrenceSettler(native: NativeRecordsSession, occurrence?: TagRenameOccurrence) {
+  if (!occurrence || occurrence.field !== "visualText" || occurrence.original === undefined) {
+    return { before: undefined, current: () => occurrence };
+  }
+  const { rowId, field, offset, original } = occurrence;
+  let anchor: ReturnType<typeof native.anchorProjectedCaret> = null;
+  let unchanged = false;
+  const html = () => native.document().rows.find(row => row.id === rowId)?.[field];
+  return {
+    before: () => {
+      unchanged = html() === original;
+      if (unchanged && offset !== undefined) anchor = native.anchorProjectedCaret(rowId, true, offset);
+    },
+    current: (): TagRenameOccurrence | undefined => {
+      const nextOriginal = html();
+      if (!unchanged || typeof nextOriginal !== "string" || nextOriginal === original) return occurrence;
+      const point = anchor && native.resolveTextSelection(anchor)?.head;
+      const live = point && native.visualPoint(point.target.beat, point.offset);
+      if (offset !== undefined && (!live || live.row !== rowId)) return occurrence;
+      return { ...occurrence, original: nextOriginal, ...(live ? { offset: live.offset } : {}) };
+    }
+  };
+}
 
 export function createNativeEditorRecords(
   native: NativeRecordsSession, session: () => Admission | null, actor: string, now: () => number, report: ReportPort,
@@ -49,7 +67,6 @@ export function createNativeEditorRecords(
   publishTagged?: () => void
 ) {
   const selections = new Map<string, readonly NativeTextRange[]>();
-  const localAppends = new Map<string, { before: ReturnType<typeof nativeGalleryOf>; after: ReturnType<typeof nativeGalleryOf> }>();
 
   function refuse(reason: string, owner: Admission | null, beat = false): RecordCommandRun {
     if (reason === "full") notices.show("This shared script is full. Export a copy to keep working.", "warn");
@@ -97,9 +114,10 @@ export function createNativeEditorRecords(
   }
 
   function writeRegistry(write: () => NativeRecordOutcome | { readonly kind: "refused"; readonly reason: string },
-    saveNow = true, shotIds: readonly string[] = []): RecordCommandRun {
+    saveNow = true, shotIds: readonly string[] = [], beforeBrollSettle?: () => void): RecordCommandRun {
     return run("edit", () => {
       if (broll) {
+        beforeBrollSettle?.();
         for (const id of shotIds) {
           const line = broll.pending(id);
           if (line && !broll.key(line)) return { kind: "refused", reason: REWRITE_CELL_CHANGED };
@@ -200,20 +218,20 @@ export function createNativeEditorRecords(
       const name = cappedName(String(raw ?? ""), 80);
       return isBlankTagName(name) ? NOTHING_RAN : changeRegistry({ kind: "create", collection: "tags", fields: { cat, name } });
     },
-    updatePlaces: (places, tags, change) => {
+    updatePlaces: (places, tags, change, saveNow) => {
       const write = tagFieldWrite(change);
       return write ? writeRegistry(() => {
         const latest = places.flatMap(place => latestPlace(place) ?? []);
         return latest.length === places.length
           ? sendRegistry({ kind: "updatePlaces", places: latest, tags: tags.map(({ cat, name }) => ({ cat, name })), ...write })
           : { kind: "refused", reason: "missing" };
-      }, change.notes === undefined) : NOTHING_RAN;
+      }, saveNow ?? (change.notes === undefined && change.path === undefined)) : NOTHING_RAN;
     },
     untagPlace: shown => writeRegistry(() => {
       const place = latestPlace(shown);
       return place ? commands.changeRegistry({ kind: "untagPlace", place, attribution: editAttribution() }) : { kind: "refused", reason: "missing" };
     }),
-    updateTags: (tags, change) => {
+    updateTags: (tags, change, saveNow) => {
       const write = tagFieldWrite(change);
       if (!write) return NOTHING_RAN;
       return changeRegistry({ kind: "updateTags", tags: tags.map(({ cat, name }) => ({ cat, name })), ...write }, () => {
@@ -224,34 +242,38 @@ export function createNativeEditorRecords(
           const tag = current.get(registry.canonicalTagId(id));
           return !!tag && registryKey(tag.cat, tag.name) === registryKey(cat, name);
         });
-      }, change.notes === undefined);
+      }, saveNow ?? (change.notes === undefined && change.path === undefined));
     },
     renameTag: (id, name, occurrence) => {
       if (!name) return NOTHING_RAN;
       let detail: Omit<SharedTagRenameRun, keyof RecordCommandRun> = {};
+      const settler = createOccurrenceSettler(native, occurrence);
       const run = writeRegistry(() => {
         if (!id) return { kind: "refused", reason: "missing" };
-        const outcome = commands.changeRegistry({ kind: "set", collection: "tags", ids: [id], fields: { name }, attribution: editAttribution(), ...(occurrence ? { occurrence } : {}) });
+        const current = settler.current();
+        const outcome = commands.changeRegistry({ kind: "set", collection: "tags", ids: [id], fields: { name }, attribution: editAttribution(), ...(current ? { occurrence: current } : {}) });
         if ("blocked" in outcome) {
           detail = { blocked: outcome.blocked };
           return { kind: "unchanged" };
         }
         if ("renamed" in outcome) detail = { updated: outcome.renamed.updated, cascade: outcome.renamed.steps };
         return outcome;
-      });
+      }, true, [], settler.before);
       if (occurrence) publishTagged?.();
       return { ...run, ...detail };
     },
     keepTagOccurrence: ({ cat, name }, occurrence) => {
+      const settler = createOccurrenceSettler(native, occurrence);
       const kept = writeRegistry(() => {
-        const change = { kind: "occurrence", cat, name, occurrence } as const, { rowId, field, offset } = occurrence;
+        const current = settler.current() ?? occurrence;
+        const change = { kind: "occurrence", cat, name, occurrence: current } as const, { rowId, field, offset } = current;
         const caretAt = (at: number) => native.anchorProjectedCaret(rowId, field === "visualText", at);
-        const before = offset === undefined || occurrence.edited.length ? null : caretAt(offset + cellLength(occurrence.before));
+        const before = offset === undefined || current.edited.length ? null : caretAt(offset + cellLength(current.before));
         if (offset === undefined || !before) return commands.changeRegistry(change);
         const step = commands.changeRegistry.withSelection(before, change);
         if (step.result.kind === "written") step.recordAfter(caretAt(offset));
         return step.result;
-      });
+      }, true, [], settler.before);
       publishTagged?.();
       return kept;
     },
@@ -292,193 +314,21 @@ export function createNativeEditorRecords(
     },
     removeShotProp: (id, prop) => changeRegistry({ kind: "removeProp", id, prop })
   };
-  function gallery(rowId: string, message: string, edit: GalleryEdit, append?: readonly string[]): RecordCommandRun {
-    return run("edit", () => {
-      if (native.isClosingOrClosed()) return { kind: "refused", reason: "closed" };
-      const shown = documentReader.current()?.rows.find(row => row.id === rowId);
-      const latest = native.document().rows.find(row => row.id === rowId);
-      if (!shown || !latest) return { kind: "refused", reason: "missing" };
-      const before = nativeGalleryOf(shown), current = nativeGalleryOf(latest);
-      if (!sameNativeValue(before, current)) {
-        const local = localAppends.get(rowId);
-        if (append && local && sameNativeValue(local.before, before) && sameNativeValue(local.after, current)
-          && append.every(sha => rowSlots(latest).some(slot => slot.ref?.sha256 === sha))) return { kind: "unchanged" };
-        return { kind: "refused", reason: "value" };
-      }
-      const row = JSON.parse(JSON.stringify(latest)) as DocumentRow;
-      if (!edit(row)) return { kind: "unchanged" };
-      const after = nativeGalleryOf(row);
-      const result = commands.setField({ kind: "gallery", id: rowId }, after);
-      if (append && result.kind === "written") {
-        const local = { before, after };
-        localAppends.set(rowId, local);
-        queueMicrotask(() => { if (localAppends.get(rowId) === local) localAppends.delete(rowId); });
-      }
-      return result;
-    }, () => {
-      // why: read without settling, so words still being typed don't become the step this notice undoes
-      const entry = native.latestUndoEntry();
-      if (message && entry !== null) offerGalleryUndo(message, entry);
-      else if (message) notices.show(message, "ok");
-    }, true, undefined, false);
-  }
-
-  async function storePictures(shas: readonly string[]): Promise<boolean> {
-    // why: cleanup can fail after a gallery reference commits, so its bytes must already be durable
-    const missing = await pictures.persist(shas);
-    return !missing.length && shas.every(sha => pictures.isDurable(sha));
-  }
-
-  async function preparePictures(files: readonly File[], html = "") {
-    try {
-      const urls = await Promise.all(files.map(file => compressImageFile(file, 1000, 0.78)));
-      const refs = urls.map((url, index) => {
-        const ref = pictures.internDataUrl(url);
-        if (!ref) throw new Error("not a picture the registry takes");
-        return { ref, name: files[index]?.name ?? "" };
-      });
-      if (!files.length && html) {
-        const hashes = new Set<string>();
-        let linkOnly = false;
-        for (const image of inertBody(html).querySelectorAll("img")) {
-          const ref = imageRefOf(image);
-          if (ref) hashes.add(ref.sha256);
-          else linkOnly = true;
-        }
-        if (linkOnly) notices.show("A picture couldn't be added because only a link was copied. Save it, then paste or drop the file.", "warn");
-        await pictures.ensureBytes([...hashes]);
-        for (const sha of hashes) {
-          const ref = pictures.recordFor(sha);
-          if (ref && pictures.has(sha)) refs.push({ ref, name: "" });
-        }
-        if (refs.length < hashes.size) notices.show("A picture couldn't be added because the image data is unavailable.", "warn");
-      }
-      const shas = refs.map(({ ref }) => ref.sha256);
-      if (shas.length && !await storePictures(shas)) {
-        notices.show("Could not store the picture, so it was not added.", "warn");
-        return;
-      }
-      return { refs, shas };
-    } catch {
-      notices.show("Could not use that image.", "error");
-      return;
-    }
-  }
-
-  async function addPictures(rowId: string, files: readonly File[], slot?: number): Promise<void> {
-    const shown = documentReader.current()?.rows.find(row => row.id === rowId);
-    if (!shown) { refuse("missing", session(), true); return; }
-    try {
-      const prepared = await preparePictures(files);
-      if (!prepared) return;
-      const { refs, shas } = prepared;
-      const latest = documentReader.current()?.rows.find(row => row.id === rowId);
-      if (!session() || latest && slot !== undefined && !sameNativeValue(nativeGalleryOf(shown), nativeGalleryOf(latest))) {
-        notices.show("The picture finished loading after the script changed, so it was not added.", "warn");
-        return;
-      }
-      const number = documentReader.numbering().beats[rowId]?.full ?? "";
-      const message = (refs.length === 1 ? "Picture" : "Pictures") + (slot === undefined ? " added to" : " replaced in") + " beat " + number;
-      let full = 0;
-      gallery(rowId, message, row => {
-        if (slot !== undefined && refs[0]) return replaceGalleryPicture(row, slot, refs[0].ref, refs[0].name);
-        full = refs.filter(({ ref, name }) => addGalleryPicture(row, ref, name) === -1).length;
-        return full < refs.length;
-      }, slot === undefined ? shas : undefined);
-      if (full) notices.show(galleryFullText(number, documentReader.current()?.rows.find(row => row.id === rowId)), "warn");
-    } catch {
-      notices.show("Could not use that image.", "error");
-    }
-  }
-
-  function changePackaging(change: NativePackagingChange): RecordCommandRun {
-    return run("edit", () => commands.changePackaging(change), undefined, false, undefined, false);
-  }
-
-  function createPackaging(change: NativePackagingChange): { readonly run: RecordCommandRun; readonly id: string } {
-    let id = "";
-    const result = run("edit", () => {
-      const outcome = commands.changePackaging(change);
-      if ("created" in outcome) id = outcome.created;
-      return outcome;
-    }, undefined, false, undefined, false);
-    return { run: result, id };
-  }
-
-  async function addThumbnails(files: readonly File[]): Promise<readonly string[]> {
-    const owner = session();
-    if (!owner) { refuse("closed", owner); return []; }
-    try {
-      const urls = await Promise.all(files.map(file => compressImageFile(file, 1280, 0.78)));
-      const refs = urls.map((url, index) => {
-        const ref = pictures.internDataUrl(url);
-        if (!ref) throw new Error("not a picture the registry takes");
-        return { ref, name: files[index]?.name ?? "" };
-      });
-      if (!await storePictures(refs.map(({ ref }) => ref.sha256))) {
-        notices.show("Could not store the picture, so it was not added.", "warn");
-        return [];
-      }
-      if (session() !== owner) {
-        notices.show("The picture finished loading after the script changed, so it was not added.", "warn");
-        return [];
-      }
-      const ids: string[] = [];
-      for (const { ref, name } of refs) {
-        const added = createPackaging({ kind: "addThumbnail", imageRef: ref, name });
-        if (!added.id) break;
-        ids.push(added.id);
-      }
-      return ids;
-    } catch {
-      notices.show("Could not use that image.", "error");
-      return [];
-    }
-  }
-
-  function addThumbnail(imageRef: ImageRef, name: string): RecordCommandRun {
-    if (!pictures.isDurable(imageRef.sha256)) {
-      notices.show("Could not store the picture, so it was not added.", "warn");
-      return RECORD_REFUSED;
-    }
-    return createPackaging({ kind: "addThumbnail", imageRef, name }).run;
-  }
-
-  const packaging = {
-    addThumbnails,
-    addThumbnail,
-    removeThumbnail: (id: string) => changePackaging({ kind: "removeThumbnail", id }),
-    moveThumbnail: (id: string, to: number) => changePackaging({ kind: "moveThumbnail", id, to }),
-    renameThumbnail: (id: string, name: string) => changePackaging({ kind: "renameThumbnail", id, name }),
-    setThumbnailNote: (id: string, note: string) => changePackaging({ kind: "thumbnailNote", id, note }),
-    setFavourite: (id: string, on: boolean) => changePackaging({ kind: "favourite", id, on }),
-    setLayerMarks: (id: string, person: string, marks: unknown) => changePackaging({ kind: "layerMarks", id, person, marks }),
-    saveMarkup: (id: string, person: string, marks: unknown, note: string | null) =>
-      changePackaging({ kind: "markup", id, person, ...(marks === null ? {} : { marks }), ...(note === null ? {} : { note }) }),
-    clearLayer: (id: string, person: string) => changePackaging({ kind: "clearLayer", id, person }),
-    unclearLayer: (id: string, person: string) => changePackaging({ kind: "unclearLayer", id, person }),
-    addTitle: (text: string) => createPackaging({ kind: "addTitle", text }),
-    editTitle: (id: string, text: string) => changePackaging({ kind: "editTitle", id, text }),
-    removeTitle: (id: string) => changePackaging({ kind: "removeTitle", id }),
-    moveTitle: (id: string, to: number) => changePackaging({ kind: "moveTitle", id, to }),
-    addPair: (thumb: string, title: string) => createPackaging({ kind: "addPair", thumb, title }),
-    removePair: (id: string) => changePackaging({ kind: "removePair", id }),
-    setPairReady: (id: string, on: boolean) => changePackaging({ kind: "pairReady", id, on })
-  };
+  const media = createNativeEditorMedia({ native, session, run, refuse });
 
   return {
     registry,
     mergedTagId: native.mergedTagId,
-    packaging,
+    packaging: media.packaging,
     beatField: (rowId: string, field: "status" | "lengthSeconds", value: RowStatusId | number | null) => run("edit", () => {
       const target = { kind: "editor-beat" as const, id: rowId, field };
       return value === null ? commands.clearField(target) : commands.setField(target, value);
     }, undefined, true),
     documentSetting: (setting: DocumentSetting) => run("edit", () => commands.setMeta(setting)),
-    gallery: (rowId: string, message: string, edit: GalleryEdit) => gallery(rowId, message, edit),
-    storePicture: async (picture: ImageRef) => await storePictures([picture.sha256]) ? picture : null,
-    preparePictures,
-    addPictures,
+    gallery: media.gallery,
+    storePicture: media.storePicture,
+    preparePictures: media.preparePictures,
+    addPictures: media.addPictures,
     anchor: (id: string, rowId: string, field: "audioText" | "visualText", from: number, to: number, html: string) => run("comment", () => {
       if (native.isClosingOrClosed()) return { kind: "refused", reason: "closed" };
       if (native.document().rows.find(row => row.id === rowId)?.[field] !== html) return { kind: "refused", reason: "anchor" };
