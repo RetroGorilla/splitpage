@@ -2,6 +2,7 @@ import type { ExportServices } from "../../application/export/services.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
 import type { ImportedRow } from "../../application/formats/import-formats.ts";
 import type { TableCell } from "./export-projections.ts";
+import { audioDirectionsHtml } from "./docx.ts";
 import { beatFacts, breakdownRows, breakdownTable, brollTable, commentBodyText } from "./export-projections.ts";
 import { exportBrollBeats, exportComments, exportFacts } from "./export-kit.ts";
 import { makeId } from "../identity/ids.ts";
@@ -194,14 +195,17 @@ function looksLikeIndexColumn(table: readonly (readonly string[])[], from: numbe
 
 export function csvToRows(text: unknown): ImportedRow[] {
   const source = String(text || "").replace(/^\uFEFF/, "");
-  const guarded = source.split(/\r?\n/, 1)[0] === CSV_GUARDED_HEAD;
-  const table = parseCsv(source);
+  const table = parseCsv(source), headLine = source.split(/\r?\n/, 1)[0];
+  // why: Excel drops the header's quotes when it saves; a cell with a bare prefix shows an older, unescaped export.
+  const guarded = headLine === CSV_GUARDED_HEAD ||
+    headLine === CSV_HEAD.join(",") && !table.some(row => row.some(cell => /^[=+@-]/.test(cell)));
   const first = table[0];
   if (!first) return [];
   let vi: number, ai: number, start = 0;
   const head = first.map(function (c) { return c.trim().toLowerCase(); });
-  const hv = head.findIndex(function (c) { return /^(visual|video|picture|image|shot|action)s?$/.test(c); });
-  const ha = head.findIndex(function (c) { return /^(audio|voice|vo|narration|dialogue|script|line)s?\b/.test(c); });
+  let hv = head.findIndex(function (c) { return /^(visual|video|picture|image|shot|action)s?$/.test(c); });
+  if (hv === -1) hv = head.findIndex(function (c) { return /^(b-?roll|screen)s?$/.test(c); });
+  const ha = head.findIndex(function (c) { return /^(audio|voice|voiceover|vo|narration|dialogue|script|line)s?\b/.test(c); });
   const looksLikeHeader = hv !== -1 || ha !== -1 ||
     head.some(function (c) { return /^(scene|beat|shot|no\.?|#|number|index)$/.test(c); });
 
@@ -229,7 +233,7 @@ export function csvToRows(text: unknown): ImportedRow[] {
       id: makeId(),
       visualText: escapeHtml(v).replace(/\n/g, "<br>"),
       imageRef: null,
-      audioText: escapeHtml(a).replace(/\n/g, "<br>")
+      audioText: audioDirectionsHtml(escapeHtml(a).replace(/\n/g, "<br>"))
     });
   }
   return out;

@@ -316,8 +316,10 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
     setHome("import", importFields);
   } else {
     resetProductionPanelState();
+    // why: a file's title is plain text. Without an origin, loading cuts words in angle brackets out of it.
+    const origin = /<[^>]*>/.test(openedTitle) ? { titleOrigin: "user" } : {};
     documentTransitions().open({
-      from: { raw: { schema: SCHEMA_VERSION, title: openedTitle, rows: newRows, wordsPerMinute: ports.preferences.defaultWpm() } },
+      from: { raw: { schema: SCHEMA_VERSION, title: openedTitle, ...origin, rows: newRows, wordsPerMinute: ports.preferences.defaultWpm() } },
       reason: "loadFileIntoEditor: the imported document as it was just read",
       keep: "Before opening " + (file as LocalFileData).name,
       destination: NO_DESTINATION,

@@ -584,6 +584,10 @@ try {
         if (kind.startsWith("shots") || kind.startsWith("script")) { assert.match(result.text, /Shot description line 109/); checks++; }
         if (kind.startsWith("gear")) { assert.match(result.text, /Spare 089/); checks++; }
       }
+      if (/^(prop|gear)-(rich|long)$/.test(kind)) {
+        const lines = await evaluate("Array.from(document.querySelectorAll('.packing-table th'), e => { const range = document.createRange(); range.selectNodeContents(e); return e.textContent + ' ' + range.getClientRects().length; })");
+        assert.deepEqual(lines, ["Out 1", "Back 1", "Item 1", "Status 1", "Owner 1", "Beats 1"], `${kind}: each packing heading is on one line`); checks++;
+      }
       if (kind === "script-rich" || kind === "script-long") {
         assert.match(result.text, /End reply/); checks++;
         const order = await evaluate("Array.from(document.querySelectorAll('section'), e => e.id)");

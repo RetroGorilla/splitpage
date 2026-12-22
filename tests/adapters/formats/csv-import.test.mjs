@@ -88,7 +88,7 @@ test("every accepted visual heading is recognised, in the singular and the plura
 });
 
 test("every accepted audio heading is recognised, in the singular and the plural", () => {
-  for (const word of ["audio", "voice", "vo", "narration", "dialogue", "script", "line"]) {
+  for (const word of ["audio", "voice", "voiceover", "vo", "narration", "dialogue", "script", "line"]) {
     for (const head of [word, word + "s", word.toUpperCase()]) {
       assert.deepEqual(rows(`Notes,Visual,${head}\nx,V,A`), [["V", "A"]], head);
     }
@@ -96,10 +96,22 @@ test("every accepted audio heading is recognised, in the singular and the plural
   assert.deepEqual(rows("Notes,Visual,Voice over\nx,V,A"), [["V", "A"]]);
 });
 
+test("a Voiceover column is the narration, in front of the visuals or after a time column", () => {
+  assert.deepEqual(rows("Voiceover,Visual\nWelcome back.,Host"), [["Host", "Welcome back."]]);
+  assert.deepEqual(rows("Time,Visual,Voiceover\n0:00,Host,Welcome back."), [["Host", "Welcome back."]]);
+});
+
+test("B-roll and Screen head the visuals when no other column does", () => {
+  for (const head of ["B-roll", "Broll", "Screen"]) {
+    assert.deepEqual(rows(`Audio,${head}\nWelcome back.,Host`), [["Host", "Welcome back."]], head);
+    assert.deepEqual(rows(`${head},Visual,Audio\nCutaway,Host,Welcome back.`), [["Host", "Welcome back."]], head);
+  }
+});
+
 test("a heading that only contains a keyword is not that column", () => {
   assert.deepEqual(rows("x,Picture notes,Audio\nV,A,B"), [["V", "A"]]);
   assert.deepEqual(rows("x,Stock picture,Audio\nV,A,B"), [["V", "A"]]);
-  assert.deepEqual(rows("x,Visual,Voiceover\nV,A,B"), [["V", "A"]]);
+  assert.deepEqual(rows("x,B-roll notes,Audio\nV,A,B"), [["V", "A"]]);
   assert.deepEqual(rows("x,Visual,Background audio\nV,A,B"), [["V", "A"]]);
 });
 
