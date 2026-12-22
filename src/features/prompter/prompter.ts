@@ -15,7 +15,7 @@ import type { CellInput, Run } from "../../core/text/runs.ts";
 import type { PrompterRecognition } from "../../application/prompter-services.ts";
 import { microphoneChoices } from "../../application/microphones.ts";
 import type { MicrophoneChoice } from "../../application/microphones.ts";
-import type { PrompterFeaturePorts, PrompterRuntime } from "./ports.ts";
+import type { PrompterFeaturePorts, PrompterRuntime, PrompterSeek } from "./ports.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
 type PrompterSpeechResult = { readonly isFinal: boolean; readonly 0: { readonly transcript: string } };
@@ -98,6 +98,7 @@ interface PrompterState {
   beatWordStart: number[];
   beatWordEnd: number[];
   promptBeatIndex: number;
+  cuedWord: number;
   promptBeatEnd: BeatEnd | null;
   promptBeatFind: BeatFindMatch | null;
   promptSizeDefaultSet: number | null;
@@ -142,6 +143,7 @@ function freshState(): PrompterState {
     beatWordStart: [],
     beatWordEnd: [],
     promptBeatIndex: -1,
+    cuedWord: -1,
     promptBeatEnd: null,
     promptBeatFind: null,
     promptSizeDefaultSet: null,
@@ -158,7 +160,6 @@ let voiceSession = 0;
 let wakeLockGen = 0;
 let prompterLeaveSeq = 0;
 let searching = false;
-let voiceFromReadingLine = false;
 const viewListeners = new Set<() => void>();
 const PHONE_BAR_QUERY = "(max-width: 760px)";
 const SHORT_WINDOW_QUERY = "(max-height: 820px)";
@@ -286,7 +287,7 @@ export function buildPrompterContent(): void {
   renderPrompterRundown();
   const skip = document.getElementById("pp-skip-shot");
   if (skip) skip.setAttribute("aria-pressed", ports.state.skipsShot() ? "true" : "false");
-  voiceFromReadingLine = false;
+  state.cuedWord = -1;
   for (const listener of viewListeners) listener();
 }
 
@@ -295,10 +296,10 @@ function renderPrompterRundown(): void {
   if (!track) return;
   let html = "";
   let count = 0;
-  state.rundownBlockIndex = state.beatSeconds.map(function (secs) {
+  state.rundownBlockIndex = state.beatSeconds.map(function (secs, i) {
     const before = count;
     if (secs > 0) {
-      html += '<span class="pp-rd-block" style="flex-grow:' + Math.round(secs * 1000) / 1000 + '"></span>';
+      html += '<span class="pp-rd-block" data-beat="' + i + '" style="flex-grow:' + Math.round(secs * 1000) / 1000 + '"></span>';
       count++;
     }
     return before;
@@ -329,10 +330,12 @@ function readingPosition(scroller: HTMLElement): number {
     mid = (lo + hi) >> 1;
     if ((words[mid] as PromptWord).el.offsetTop >= top - state.promptLinePx / 2) hi = mid; else lo = mid + 1;
   }
+  // why: consecutive beats can share a line, so its first word can precede the beat the reader chose
+  if (state.cuedWord < lo || state.cuedWord > last) state.cuedWord = -1;
   const next = last + 1;
   const nextTop = next < n ? (words[next] as PromptWord).el.offsetTop : top + state.promptLinePx;
   const frac = nextTop > top ? Math.min(1, Math.max(0, (guide - top) / (nextTop - top))) : 0;
-  return lo + frac * (next - lo);
+  return Math.max(state.cuedWord, lo + frac * (next - lo));
 }
 
 function guideAtPosition(pos: number): number {
@@ -425,6 +428,7 @@ export function updatePrompterStatus(): void {
   if (clock) clock.setAttribute("aria-label", "Elapsed " + readText + ", " + leftText + " left");
   const bar = document.getElementById("pp-rundown");
   if (bar) {
+    bar.tabIndex = state.promptWords.length && state.promptTotalSec ? 0 : -1;
     bar.setAttribute("aria-valuemax", String(total));
     bar.setAttribute("aria-valuenow", String(Math.min(read, total)));
     bar.setAttribute("aria-valuetext", readText + " of " + formatTimecode(total));
@@ -470,7 +474,7 @@ export function disposePrompterView(): void {
   releaseWakeLock();
   prompterReturnFocus = null;
   searching = false;
-  voiceFromReadingLine = false;
+  state.cuedWord = -1;
 }
 
 function applyPrompterOrientation(): void {
@@ -648,8 +652,30 @@ function cueBeat(idx: number): boolean {
   updateBeatReadout();
   state.promptBeatEnd = measureBeatEnd(scroller);
   scroller.scrollTop = Math.max(0, firstWord.offsetTop - (state.promptBeatEnd?.guideTop ?? 0));
+  state.cuedWord = state.beatWordStart[idx] as number;
   updatePrompterStatus();
   return true;
+}
+
+function seekBeat(target: PrompterSeek): void {
+  if (searching || !ports.state.isOpen() || !state.promptWords.length || !state.promptTotalSec) return;
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  let beat: number;
+  if (typeof target === "number") {
+    if (!state.rundownBlockEls[target]) return;
+    beat = findNonEmptyBeatIndex(target, 1);
+    if (beat === -1) beat = findNonEmptyBeatIndex(target, -1);
+  } else {
+    const dir = target === "previous" || target === "last" ? -1 : 1;
+    const current = state.promptBeatMode ? state.promptBeatIndex : beatAtWord(readingPosition(scroller));
+    const start = target === "first" ? 0 : target === "last" ? state.beatRowIds.length - 1 : current + dir;
+    beat = findNonEmptyBeatIndex(start, dir);
+  }
+  if (!cueBeat(beat)) return;
+  if (ports.state.voiceFollowing() || state.voiceStarting) {
+    resetVoiceCursor(state.beatWordStart[beat] as number);
+    applySpokenUpTo(state.wordCursor);
+  } else clearSpokenHighlights();
 }
 
 export function stepBeat(dir: number): void {
@@ -733,10 +759,10 @@ function rebuildForBeatChange(): void {
   const spoken = ports.state.voiceFollowing() ? wordPlace(state.wordCursor) : null;
   const beatRows = state.promptBeatIndex === -1 ? null : state.beatRowIds.slice(state.promptBeatIndex);
   const findPlace = state.promptBeatFind ? wordPlace(state.promptBeatFind.word) : null;
-  const fromReadingLine = voiceFromReadingLine;
+  const cued = state.cuedWord === readingWord;
   buildPrompterContent();
-  voiceFromReadingLine = fromReadingLine;
   const readingAt = reading ? wordAtPlace(reading) : -1;
+  if (cued) state.cuedWord = readingAt;
   if (readingAt !== -1) scroller.scrollTop = Math.max(0, (state.promptWords[readingAt] as PromptWord).el.offsetTop - readingShift);
   if (spoken) {
     state.wordCursor = wordAtPlace(spoken);
@@ -1244,6 +1270,15 @@ const DESKTOP_VOICE_WARNINGS: Record<string, () => string> = {
 };
 const CLEARABLE_VOICE_WARNINGS = ["no-signal", "too-quiet", "blocked-all", "blocked-desktop"];
 
+function resetVoiceCursor(readingWord: number): void {
+  state.finalTranscript = "";
+  state.interimTranscript = "";
+  state.voiceAdvancedAt = null;
+  const restart = state.speakable.findIndex(at => at >= readingWord);
+  state.speakCursor = readingWord < 0 ? -1 : restart < 0 ? state.speakable.length - 1 : restart;
+  state.wordCursor = state.speakable[state.speakCursor] ?? -1;
+}
+
 export async function startVoiceFollow(): Promise<void> {
   if (searching) return;
   const owner = ports;
@@ -1276,14 +1311,9 @@ export async function startVoiceFollow(): Promise<void> {
   state.voiceStarting = true;
   const mySession = ++voiceSession;
   setPrompterPlaying(false);
-  state.finalTranscript = "";
-  state.interimTranscript = "";
-  const readingWord = voiceFromReadingLine ? Math.floor(readingPosition(document.getElementById("prompter-scroll") as HTMLElement)) : -1;
-  const restart = state.speakable.findIndex((at) => at >= readingWord);
-  state.speakCursor = readingWord < 0 ? -1 : restart < 0 ? state.speakable.length - 1 : restart;
-  state.wordCursor = state.speakable[state.speakCursor] ?? -1;
+  const readingWord = ports.state.isOpen() ? Math.floor(readingPosition(document.getElementById("prompter-scroll") as HTMLElement)) : 0;
+  resetVoiceCursor(readingWord > 0 ? readingWord : -1);
   state.voiceRestarts = 0;
-  state.voiceAdvancedAt = null;
   state.voiceMicName = "";
   state.voiceMicFellBack = false;
   clearSpokenHighlights();
@@ -1653,7 +1683,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
       let index = state.promptWords.findIndex((entry) => entry.el === word);
       if (index < 0) index = state.promptWords.findIndex((entry) => range.comparePoint(entry.el, 0) >= 0);
       if (index < 0) index = state.promptWords.length - 1;
-      voiceFromReadingLine = true;
+      state.cuedWord = index;
       clearSpokenHighlights();
       if (state.promptBeatMode) {
         const beat = index < 0 ? -1 : state.beatWordEnd.findIndex((end) => end > index);
@@ -1672,7 +1702,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
     setPrompterPlaying, setPrompterSpeed, applyPrompterSize, stepPrompterSpeed, stepPrompterSize,
     updatePrompterStatus, updatePrompterLayout, followPrompterLayout, buildPrompterContent, updateVoiceAvailability,
     cueBeatForCurrentPosition, updateBeatReadout, setPrompterMirror, setPrompterFlip,
-    setPrompterBeatMode, setPrompterControlsHidden, stepBeat, acquireWakeLock, wireTagEntityContainer,
+    setPrompterBeatMode, setPrompterControlsHidden, seekBeat, stepBeat, acquireWakeLock, wireTagEntityContainer,
     disposeRuntime,
     voiceActive: function () { return ports.state.voiceFollowing(); },
     playing: function () { return ports.state.isPlaying(); },

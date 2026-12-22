@@ -108,6 +108,17 @@ export function mountPrompter(mount: { window: Window; ports: PrompterPorts }): 
     if (ports.voiceActive()) ports.stopVoiceFollow(); else ports.startVoiceFollow();
   });
   life.listen(element("pp-mic"), "change", function (e) { ports.chooseMicrophone(e.target.value); });
+  life.listen(element("pp-rundown"), "click", function (e) {
+    const block = e.target.closest<HTMLElement>(".pp-rd-block");
+    if (block) ports.seekBeat(Number(block.dataset.beat));
+  });
+  life.listen(element("pp-rundown"), "keydown", function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.key === "Home" ? "first" : e.key === "End" ? "last"
+      : e.key === "ArrowLeft" || e.key === "ArrowDown" ? "previous"
+      : e.key === "ArrowRight" || e.key === "ArrowUp" ? "next" : null;
+    if (target) { e.preventDefault(); ports.seekBeat(target); }
+  });
   life.listen(element("pp-play"), "click", function () { ports.setPrompterPlaying(!ports.playing()); });
   life.listen(element("pp-speed"), "input", function (e) { ports.setPrompterSpeed(Number(e.target.value)); });
   life.listen(element("pp-size"), "input", ports.applyPrompterSize);

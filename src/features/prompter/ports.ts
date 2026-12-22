@@ -14,6 +14,8 @@ import type { ScreenState } from "../../application/screen.ts";
 import type { ButtonActions } from "../../application/actions.ts";
 import type { DocumentEntryAdmission, DocumentOpeningActivity } from "../../application/transitions/ports.ts";
 
+export type PrompterSeek = number | "next" | "previous" | "first" | "last";
+
 export interface PrompterPorts {
   readonly disposeRuntime: () => void;
   readonly closePrompter: () => void;
@@ -37,6 +39,7 @@ export interface PrompterPorts {
   readonly setPrompterFlip: (value: boolean) => void;
   readonly setPrompterBeatMode: (value: boolean) => void;
   readonly setPrompterControlsHidden: (value: boolean) => void;
+  readonly seekBeat: (target: PrompterSeek) => void;
   readonly stepBeat: (value: number) => void;
   readonly voiceActive: () => boolean;
   readonly playing: () => boolean;

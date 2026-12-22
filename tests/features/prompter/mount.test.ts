@@ -48,6 +48,14 @@ const expected: readonly Registration[] = [
     "change"
   ],
   [
+    "pp-rundown",
+    "click"
+  ],
+  [
+    "pp-rundown",
+    "keydown"
+  ],
+  [
     "pp-play",
     "click"
   ],
@@ -174,6 +182,7 @@ export function setup() {
     setPrompterFlip: h.log("setPrompterFlip"),
     setPrompterBeatMode: h.log("setPrompterSceneMode"),
     setPrompterControlsHidden: h.log("setPrompterControlsHidden"),
+    seekBeat: h.log("seekBeat"),
     stepBeat: h.log("stepScene"),
     voiceActive: () => false,
     playing: () => false,
