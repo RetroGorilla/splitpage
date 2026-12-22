@@ -4,25 +4,35 @@ import type { DesktopNativePath, DesktopNativeFsPromises } from "./native-inputs
 
 import type * as NodeFs from "node:fs";
 import type * as NodeCrypto from "node:crypto";
+import type * as NodeUrl from "node:url";
 
 const path: DesktopNativePath = require("node:path");
 const fs: typeof NodeFs = require("node:fs");
 const fsp: DesktopNativeFsPromises = require("node:fs/promises");
 const crypto: typeof NodeCrypto = require("node:crypto");
+const { fileURLToPath }: Pick<typeof NodeUrl, "fileURLToPath"> = require("node:url");
 
 const OPENABLE_EXTENSIONS = [".splitpage", ".md", ".html", ".htm", ".docx", ".txt", ".csv"];
 
 const RENAME_RETRY_CODES = new Set<string | undefined>(["EPERM", "EACCES", "EBUSY"]);
 const RENAME_ATTEMPTS = 5;
 const RENAME_RETRY_MS = 20;
+const REAL_PATH_LIMIT_MS = 1000;
 
 type RefusedLaunchFile = { name: string; reason: "missing" | "unsupported" };
+
+// why: the Linux app entry takes %U, so a file manager may hand a file over as its file: address
+function launchPathOf(argument: string): string {
+  if (!/^file:\/\//i.test(argument)) return argument;
+  try { return fileURLToPath(argument); } catch { return argument; }
+}
 
 function filesToOpenFrom(list: string[], baseDir: string) {
   const files: string[] = [];
   const refused: RefusedLaunchFile[] = [];
-  for (const item of list) {
-    if (item.startsWith("-")) continue;
+  for (const argument of list) {
+    if (argument.startsWith("-")) continue;
+    const item = launchPathOf(argument);
     const name = path.basename(item);
     const ext = path.extname(item).toLowerCase();
     if (!OPENABLE_EXTENSIONS.includes(ext)) { refused.push({ name, reason: "unsupported" }); continue; }
@@ -40,6 +50,70 @@ function pathKey(absPath: unknown, platform: string = process.platform) {
   const resolved = path.resolve(absPath);
   return platform === "win32" ? resolved.toLowerCase() : resolved;
 }
+
+type DiskPath = { real: string; isNew: boolean };
+
+async function diskPathOf(given: string): Promise<DiskPath> {
+  let isNew = false;
+  try { return { real: await fsp.realpath(given), isNew }; }
+  catch (error) { isNew = (error as NodeJS.ErrnoException | null)?.code === "ENOENT"; }
+  try { return { real: path.join(await fsp.realpath(path.dirname(given)), path.basename(given)), isNew }; }
+  catch { return { real: given, isNew }; }
+}
+
+async function diskPathInTime(given: string): Promise<DiskPath | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      diskPathOf(given),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), REAL_PATH_LIMIT_MS); })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function createFileKeys(platform: string = process.platform) {
+  const realKeys = new Map<string, string>();
+
+  function remember(given: string, realPath: string): void {
+    const key = pathKey(given, platform);
+    const real = pathKey(realPath, platform);
+    if (real === key) realKeys.delete(key);
+    else realKeys.set(key, real);
+  }
+
+  function known(absPath: unknown): string[] {
+    const key = pathKey(absPath, platform);
+    const real = realKeys.get(key);
+    return real === undefined ? [key] : [key, real];
+  }
+
+  // why: this blocks, so it is only for a path a stat has just reached; an offline drive never gets here
+  function reached(absPath: string): void {
+    try { remember(absPath, fs.realpathSync.native(absPath)); } catch { }
+  }
+
+  async function read(absPath: string): Promise<string[]> {
+    const given = path.resolve(absPath);
+    const found = await diskPathInTime(given);
+    if (!found) return known(given);
+    remember(given, found.real);
+    if (platform !== "darwin" || !found.isNew) return known(given);
+    // why: a usual macOS disk has one file for both spellings, but a file that exists is known by its real name alone
+    return [...known(given), "new:" + path.join(path.dirname(found.real), path.basename(found.real).toLowerCase())];
+  }
+
+  async function same(a: string, b: string): Promise<boolean> {
+    if (pathKey(a, platform) === pathKey(b, platform)) return true;
+    const [first, second] = await Promise.all([read(a), read(b)]);
+    return first.some((key) => second.includes(key));
+  }
+
+  return { known, reached, read, same };
+}
+
+type FileKeys = ReturnType<typeof createFileKeys>;
 
 function createFileRegistry() {
   const paths = new Map<string, unknown>();
@@ -142,11 +216,12 @@ async function writeFileEntry(absPath: unknown, buffer: Buffer, io: Pick<typeof 
   }
 }
 
-export type { RefusedLaunchFile, filesToOpenFrom, pathKey, createFileRegistry, fileFingerprint, readFileEntry, toBuffer, atomicWrite, writeFileEntry };
+export type { RefusedLaunchFile, FileKeys, filesToOpenFrom, pathKey, createFileKeys, createFileRegistry, fileFingerprint, readFileEntry, toBuffer, atomicWrite, writeFileEntry };
 
 export type DesktopFileService = {
   filesToOpenFrom: typeof filesToOpenFrom;
   pathKey: typeof pathKey;
+  createFileKeys: typeof createFileKeys;
   createFileRegistry: typeof createFileRegistry;
   fileFingerprint: typeof fileFingerprint;
   readFileEntry: typeof readFileEntry;
@@ -158,6 +233,7 @@ export type DesktopFileService = {
 module.exports = {
   filesToOpenFrom,
   pathKey,
+  createFileKeys,
   createFileRegistry,
   fileFingerprint,
   readFileEntry,

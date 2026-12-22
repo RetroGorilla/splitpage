@@ -21,7 +21,7 @@ function scriptKey(record: SharedFileRecord): string {
   return record.deployment + "/" + record.script;
 }
 
-function createSharedFileCopies(store: Store, files: Registry, occupied: (key: string) => boolean) {
+function createSharedFileCopies(store: Store, files: Registry, occupied: (absPath: string) => Promise<boolean>) {
   const busyPaths = new Set<string>();
   const busyScripts = new Map<string, Promise<void>>();
   const conflicts = new Map<string, string | null>();
@@ -95,9 +95,10 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (key: s
       const absPath = newFile ? await pick() : record.absPath;
       if (!absPath || !path.isAbsolute(absPath)) return unavailable;
       const key = pathKey(absPath);
-      if (newFile && (reserved(absPath) || occupied(key))) return unavailable;
+      if (newFile && reserved(absPath)) return unavailable;
       writingKey = key;
       busyPaths.add(key);
+      if (newFile && await occupied(absPath)) return unavailable;
       const observed = await fingerprint(absPath);
       const allowed = newFile || observed === record.fingerprint ||
         (mode === "overwrite" && conflicts.has(name) && observed === conflicts.get(name));

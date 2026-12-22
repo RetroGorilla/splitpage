@@ -140,8 +140,14 @@ export function repointOwners(lists: readonly unknown[], remap: Readonly<Record<
   lists.forEach(function (list) {
     (Array.isArray(list) ? list as unknown[] : []).forEach(function (e) {
       if (!e || typeof e !== "object") return;
-      const item = e as { owner?: unknown };
+      const item = e as { owner?: unknown; unmergedEdits?: unknown };
       if (typeof item.owner === "string" && item.owner && remap[item.owner]) item.owner = remap[item.owner];
+      const edits = unmergedTagEdits(item.unmergedEdits);
+      if (!edits.some(edit => edit.field === "owner" && remap[edit.value])) return;
+      const kept = unmergedTagEdits(edits.map(edit => edit.field === "owner" ? { field: edit.field, value: remap[edit.value] ?? edit.value } : edit))
+        .filter(edit => edit.field !== "owner" || edit.value !== item.owner);
+      if (kept.length) item.unmergedEdits = kept;
+      else delete item.unmergedEdits;
     });
   });
 }
@@ -158,6 +164,26 @@ function placeBases(baseTags: TagList, mineTags: TagList, theirTags: TagList): M
     if (source) out.set(key, source);
   }
   return out;
+}
+
+function primaries(tag: TagInput): UnmergedTagEdit[] {
+  const edits: UnmergedTagEdit[] = [{ field: "notes", value: tag.notes || "" }, { field: "owner", value: tag.owner || "" },
+    { field: "status", value: tagStatusId(tag.status) || TAG_STATUS_IDS[0] }];
+  if (tag.path) edits.push({ field: "path", value: tag.path });
+  return edits;
+}
+
+function filledIn(tag: TagInput, survives: PersonSurvives): UnmergedTagEdit[] {
+  return primaries(tag).filter(edit => edit.field === "status" ? edit.value !== TAG_STATUS_IDS[0] : edit.field !== "owner" || survives(edit.value));
+}
+
+export function foldKeepsTag(folded: TagInput, into: TagInput, people: PersonList, mergedPeople: PersonList): boolean {
+  const remap = personIdRemap(people, mergedPeople);
+  const kept = unmergedTagEdits([...primaries(into), ...(into.unmergedEdits ?? [])]);
+  return unmergedTagEdits(filledIn(folded, personSurvives(people, mergedPeople))).every(function (edit) {
+    const value = edit.field === "owner" ? remap[edit.value] ?? edit.value : edit.value;
+    return kept.some(function (other) { return other.field === edit.field && other.value === value; });
+  });
 }
 
 export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirTags: TagList, survives?: PersonSurvives): TagEntry[] {
@@ -178,18 +204,13 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
   // why: the same-name fold must decide owner and status alternatives using the original fold inputs.
   const mergedNotes = new Map<TagEntry, string>();
   const noteConflicts = new Map<TagEntry, UnmergedTagEdit[]>();
+  const newInTheirs = new Set<TagEntry>(), newInMine = new Set<TagEntry>();
   function notesOf(tag: TagEntry): string { return mergedNotes.get(tag) ?? tag.notes; }
   function keepUnmergedEdits(into: TagEntry, from: TagInput): void {
     if (from.sharedFold) into.sharedFold = true;
     if (!from.unmergedEdits?.length) return;
     const edits = unmergedTagEdits([...(into.unmergedEdits ?? []), ...from.unmergedEdits]);
     if (edits.length) into.unmergedEdits = edits;
-  }
-  function primaries(tag: TagInput): UnmergedTagEdit[] {
-    const edits: UnmergedTagEdit[] = [{ field: "notes", value: tag.notes || "" }, { field: "owner", value: tag.owner || "" },
-      { field: "status", value: tagStatusId(tag.status) || TAG_STATUS_IDS[0] }];
-    if (tag.path) edits.push({ field: "path", value: tag.path });
-    return edits;
   }
   function keepDisplacedEdits(into: TagEntry, candidates: UnmergedTagEdit[]): void {
     if (!candidates.length) return;
@@ -211,6 +232,7 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
     if (dropped[k] || byId[k]) return;
     byId[k] = entryOf(t);
     theirKeys[k] = true;
+    if (!baseById[k]) newInTheirs.add(byId[k]);
     out.push(byId[k]);
   });
   (mineTags || []).forEach(function (t) {
@@ -220,16 +242,18 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
     const existing = byId[k];
     if (!existing) {
       byId[k] = entryOf(t);
+      if (!baseById[k]) newInMine.add(byId[k]);
       out.push(byId[k]);
       return;
     }
+    newInTheirs.delete(existing);
     const b = baseById[k];
     let candidates: UnmergedTagEdit[] = [];
     if (existing.sharedFold || t.sharedFold) {
       const prior = b ? primaries(b) : [];
       candidates = [...primaries(existing), ...primaries(t)]
         .filter(edit => !prior.some(base => base.field === edit.field && base.value === edit.value));
-    }
+    } else if (!b && theirKeys[k]) candidates = [...filledIn(existing, live), ...filledIn(t, live)];
     if (b && existing.name === b.name && t.name !== b.name) existing.name = t.name;
     if (b && existing.cat === b.cat && t.cat !== b.cat) existing.cat = t.cat as string;
     if (theirKeys[k] ? mineOwnerWins(b, existing.owner, t.owner, live) : ownerGivesWay(existing.owner, t.owner, live)) {
@@ -265,8 +289,9 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
     const key = registryKey(e.cat, e.name);
     const first = byKey[key];
     if (!first) { byKey[key] = e; return true; }
-    const candidates = first.sharedFold || e.sharedFold || first.unmergedEdits?.length || e.unmergedEdits?.length
-      ? [...primaries(first), ...primaries(e)] : [];
+    const bothNew = newInTheirs.has(first) && newInMine.has(e);
+    const candidates = bothNew || first.sharedFold || e.sharedFold || first.unmergedEdits?.length || e.unmergedEdits?.length
+      ? [...filledIn(first, live), ...filledIn(e, live)] : [];
     const firstNotes = notesOf(first), foldedNotes = notesOf(e);
     const firstConflicts = noteConflicts.get(first), foldedConflicts = noteConflicts.get(e);
     if (firstConflicts || foldedConflicts || (candidates.length && (firstNotes !== first.notes || foldedNotes !== e.notes))) {

@@ -59,5 +59,19 @@ expect __actualPrint.images.length === 0 && __actualPrint.html.split('<main>')[1
 wait document.getElementById('toast-host').textContent.includes('1 picture could not be loaded')
 expect document.getElementById('toast-host').textContent.includes('Print request sent to your browser.') && !document.getElementById('toast-host').textContent.includes('Could not prepare')
 wait __actualPopup.closed
+eval (async function(){var D=await import('/tests/adapters/print/damaged-picture-files.js');window.__printFiles=async function(files,title){window.__actualPrint=null;document.getElementById('toast-host').textContent='';var rows=Object.keys(files).map(function(name,i){var s='';files[name].forEach(function(b){s+=String.fromCharCode(b);});return {id:'pic'+i,visualText:name,audioText:'Words',status:'todo',visualImage:'data:image/'+(files[name][0]===255?'jpeg':'png')+';base64,'+btoa(s)};});await F.openFile(new File([JSON.stringify({schema:2,title:title,rows:rows})],title+'.splitpage'));document.querySelector('[data-file-action="export-pdf"]').click();return rows.length;};window.__damaged=D.damagedFiles();window.__irregular=D.irregularFiles();window.__damagedRows=await __printFiles(__damaged,'Damaged pictures');return true;})()
+wait !!window.__actualPrint && __actualPrint.title === 'Damaged pictures'
+expect __damagedRows === 15 && __actualPrint.images.length === 0
+expect __actualPrint.html.split('<main>')[1].split('class="picture-unavailable">Picture unavailable<').length === 16
+wait document.getElementById('toast-host').textContent.includes('15 pictures could not be loaded')
+expect document.getElementById('toast-host').textContent.includes('Print request sent to your browser.')
+wait __actualPopup.closed
+eval (async function(){window.__irregularRows=await __printFiles(__irregular,'Irregular pictures');return true;})()
+wait !!window.__actualPrint && __actualPrint.title === 'Irregular pictures'
+expect __irregularRows === 34 && __actualPrint.images.length === 34 && __actualPrint.images.every(Boolean)
+expect !__actualPrint.html.split('<main>')[1].includes('picture-unavailable')
+wait document.getElementById('toast-host').textContent.includes('Print request sent to your browser.')
+expect !document.getElementById('toast-host').textContent.includes('could not be loaded')
+wait __actualPopup.closed
 eval (function(){window.open=__realOpen;return true;})()
 quit
