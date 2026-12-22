@@ -1205,18 +1205,36 @@ test("a shared script keeps a refused shot note typed back to the one the B-roll
 
 const peerSet = (collection, id, fields) => { assert.equal(hook.nativePeer.registry({ kind: "set", collection, ids: [id], fields }).kind, "written"); };
 const shotCard = action => () => { openBrollPanel(); productionFootage.open("b1"); if (action) click(`#broll-panel [data-action="${action}"][data-id="b1"]`); };
+const scriptShotName = text => {
+  const now = scriptShot(currentDocument());
+  assert.equal(hook.nativePeer.delete("r2", 2, 2 + now.length, "visualText").kind, "written");
+  assert.equal(hook.nativePeer.type("r2", 2, text, "visualText").kind, "written");
+};
+const PEER_NAMES = [
+  ["the B-roll side panel shot name", text => { peerSet("shots", "b1", { name: text }); }],
+  ["the B-roll list location", text => { peerSet("shots", "b1", { location: text }); }],
+  ["the B-roll side panel name of a shot in the script", scriptShotName], ["the B-roll list name of a shot in the script", scriptShotName],
+  ["the tag side panel name", text => { peerSet("tags", "t_lens", { name: text }); }],
+  ["the Production item name", text => { peerSet("tags", "t_lens", { name: text }); }]
+].map(([name, peer]) => ({ ...box(name), peer, named: true }));
+
+const leaveBox = () => { elsewhere.focus(); };
 const ALSO_STORED = [
-  { ...box("the B-roll list Note"), store: text => { peerSet("shots", "b1", { notes: text }); }, leave: () => { elsewhere.focus(); } },
-  { ...box("the B-roll list location"), store: text => { peerSet("shots", "b1", { location: text }); }, leave: () => { pressEnter(box("the B-roll list location").box); } },
+  { ...box("the B-roll list Note"), store: text => { peerSet("shots", "b1", { notes: text }); }, leave: leaveBox, close: panelX("broll") },
+  { ...box("the B-roll list location"), store: text => { peerSet("shots", "b1", { location: text }); }, leave: () => { pressEnter(box("the B-roll list location").box); }, close: panelX("broll") },
   { name: "the B-roll list line", box: '#broll-panel .broll-ref-input[data-id="b1"]', show: shotCard("broll-ref-edit"), read: doc => shotOf(doc).audioRef ?? "",
-    store: text => { peerSet("shots", "b1", { audioRef: text }); }, leave: () => { elsewhere.focus(); } },
-  { ...box("the Production item name"), store: text => { peerSet("tags", "t_lens", { name: text }); }, leave: () => { elsewhere.focus(); } },
+    store: text => { peerSet("shots", "b1", { audioRef: text }); }, leave: leaveBox, close: panelX("broll") },
+  { ...box("the B-roll list name of a shot in the script"), store: scriptShotName, leave: leaveBox, close: panelX("broll") },
+  { ...box("the B-roll side panel shot name"), store: text => { peerSet("shots", "b1", { name: text }); }, leave: leaveBox, close: byX },
+  { ...box("the B-roll side panel Notes"), store: text => { peerSet("shots", "b1", { notes: text }); }, leave: leaveBox, close: byX },
+  { ...box("the Production item name"), store: text => { peerSet("tags", "t_lens", { name: text }); }, leave: leaveBox, close: panelX("production") },
   { name: "the Production item note", box: '#production-panel .tag-notes-input[data-registry-id="t_mug"]', show: () => { production("prop mug"); },
-    read: doc => tagOf(doc, "t_mug").notes, store: text => { peerSet("tags", "t_mug", { notes: text }); }, leave: () => { elsewhere.focus(); } }
+    read: doc => tagOf(doc, "t_mug").notes, store: text => { peerSet("tags", "t_mug", { notes: text }); }, leave: leaveBox, close: panelX("production") },
+  ...FIELDS.filter(field => field.name.includes("File path")).map(field => ({ ...field, store: field.peer, leave: leaveBox, close: byX }))
 ];
 
 for (const c of ALSO_STORED) for (const refused of [false, true]) for (const [where, go] of [["still in the box", () => {}], ["out of the box", c.leave],
-  ["in a closed panel", panelX(c.box.includes("broll") ? "broll" : "production")]]) if (refused || where !== "in a closed panel") {
+  ["in a closed panel", () => { elsewhere.focus(); c.close(); }]]) if (refused || where !== "in a closed panel") {
   test(`words ${refused ? "a shared script refused from" : "typed in"} ${c.name} that a co-writer stored too are not written over a later change, with the writer ${where}`, async t => {
     const opened = await open(t, SHARED);
     c.show();
@@ -1249,19 +1267,6 @@ for (const c of ALSO_STORED) for (const refused of [false, true]) for (const [wh
   });
 }
 
-const scriptShotName = text => {
-  const now = scriptShot(currentDocument());
-  assert.equal(hook.nativePeer.delete("r2", 2, 2 + now.length, "visualText").kind, "written");
-  assert.equal(hook.nativePeer.type("r2", 2, text, "visualText").kind, "written");
-};
-const PEER_NAMES = [
-  ["the B-roll side panel shot name", text => { peerSet("shots", "b1", { name: text }); }],
-  ["the B-roll list location", text => { peerSet("shots", "b1", { location: text }); }],
-  ["the B-roll side panel name of a shot in the script", scriptShotName], ["the B-roll list name of a shot in the script", scriptShotName],
-  ["the tag side panel name", text => { peerSet("tags", "t_lens", { name: text }); }],
-  ["the Production item name", text => { peerSet("tags", "t_lens", { name: text }); }]
-].map(([name, peer]) => ({ ...box(name), peer, named: true }));
-
 for (const c of [...PEER_NAMES, ...FIELDS.filter(field => !field.live)]) for (const typed of c.named ? ["", "Zed"] : ["Zed"]) {
   test(`${c.name} ${typed ? "holding words a co-writer stored too" : "that nobody typed in"} never writes over a co-writer's next words`, async t => {
     const opened = await open(t, SHARED);
@@ -1275,6 +1280,23 @@ for (const c of [...PEER_NAMES, ...FIELDS.filter(field => !field.live)]) for (co
     await saveNow(opened);
     assert.equal(c.read(currentDocument()), "Red");
     assert.equal(c.read(hook.read().peer), "Red");
+    if (!c.name.endsWith("Notes")) return;
+    for (const shown of document.querySelectorAll('#workspace .broll-sheet-notes-input[data-id="b1"], #workspace .broll-insp-notes')) assert.equal(shown.value, "Red");
+  });
+}
+
+for (const name of ["the B-roll side panel shot name", "the B-roll side panel new prop"]) {
+  test(`words half typed in ${name} are there again when the panel is opened again`, async t => {
+    await open(t, SHARED);
+    const c = box(name);
+    c.show();
+    put(need(c.box));
+    type("Zed");
+    const words = need(c.box).value;
+    byX();
+    await nextTurn();
+    c.show();
+    assert.equal(need(c.box).value, words);
   });
 }
 
@@ -1310,6 +1332,10 @@ test("a shared script's Gear list that a co-writer made the same is not written 
   const zed = currentDocument().productionTags.find(tag => tag.name === "Zed").id;
   assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "tags", ids: [zed] }).kind, "written");
   await nextTurn();
+  elsewhere.focus();
+  renderProduction();
+  assert.equal(need("#gear-quickadd-input").value, "Lens");
+  assert.equal(need("#gear-quickadd-input").hasAttribute("data-unsaved"), false);
   await saveNow(opened);
   assert.deepEqual(gear(), ["Lens"]);
 });

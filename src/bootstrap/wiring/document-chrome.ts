@@ -1,4 +1,4 @@
-import { onSessionChange } from "./session-owner.ts";
+import { onRefresh, onSessionChange } from "./session-owner.ts";
 import { onCollaborationChange } from "./collaboration-owner.ts";
 import { sharedSaveStatus } from "../../application/save/status.ts";
 import { documentLocation } from "./location-owner.ts";
@@ -45,9 +45,9 @@ function watchOpenBoxes(): () => void {
   window.addEventListener("compositionend", typed);
   for (const name of BOX_EVENTS) window.addEventListener(name, acted, true);
   window.addEventListener("pagehide", openBoxes.commit, true);
-  const stopSession = onSessionChange(settled);
+  const stops = [onSessionChange(settled), onRefresh(settled)];
   return () => {
-    stopSession();
+    for (const stop of stops) stop();
     window.removeEventListener("pagehide", openBoxes.commit, true);
     window.removeEventListener("beforeinput", starting, true);
     window.removeEventListener("input", takenBack, true);

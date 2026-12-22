@@ -23,6 +23,7 @@ export interface BrollShotInspector {
   readonly inspectItem: (host: HTMLElement, id: string) => void;
   readonly refresh: (host: HTMLElement, id: string) => void;
   readonly liveNote: (id: string) => string | null;
+  readonly letGoOfStored: () => void;
   readonly boxes: OpenBoxGroup;
   readonly reset: () => void;
 }
@@ -528,7 +529,6 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   }
 
   function inspect(host: HTMLElement, id: string): void {
-    letGoOfStored();
     release();
     const e = writers.entry(id);
     if (renameTarget?.id !== id) renameTarget = null;
@@ -553,13 +553,13 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   return {
     inspectItem: inspect,
     refresh(host, id) {
-      letGoOfStored();
       const root = host.querySelector<HTMLElement>(":scope > .broll-insp");
       const e = writers.entry(id);
       if (!life || !root || rootId(root) !== id || !e) { inspect(host, id); return; }
       redraw(root, e);
     },
     liveNote: id => liveNotes.get(id) ?? null,
+    letGoOfStored,
     boxes,
     reset() {
       release();
