@@ -91,6 +91,20 @@ test("`base` and `mine` are normalised, so a caller hands over what it holds", (
   assert.equal(out.result.stats.rowsFromMe, 1);
 });
 
+test("an unmerged owner follows a person both copies added, and is not dropped as unknown (#2356)", () => {
+  reset();
+  const id = freshId(), tag = { id: "t_mug", cat: "prop", name: "Mug" };
+  const copy = (people, tags) => migrateRows({ ...mk(id), people, productionTags: tags });
+  const out = applyMerge({
+    base: copy([], [tag]),
+    mine: copy([{ id: "pA", name: "Sam" }], [{ ...tag, unmergedEdits: [{ field: "owner", value: "pA" }] }]),
+    theirs: copy([{ id: "pB", name: "Sam" }], [tag]),
+    source: "stash", mergeOnly: true
+  });
+  assert.deepEqual(out.state.people.map((person) => person.id), ["pB"]);
+  assert.deepEqual(out.state.productionTags[0].unmergedEdits, [{ field: "owner", value: "pB" }]);
+});
+
 test("`theirs` arrives as it is: lists of the wrong shape in it merge as their objects, and applyMerge hands back a migrated state (#304)", () => {
   reset();
   const id = freshId();
