@@ -34,7 +34,7 @@ A PR that moves code keeps the bugs it moves. Each one is filed as an issue and 
 
 ## 3. Automated checks
 
-- **CI on PRs into main** (the `gate` job): lint, type check, dependency gate, comment gate, the build with its `sw.js` stamp check, `test:all`, the core and content-security-policy browser suites.
+- **CI on PRs into main** (the `gate` job): lint, type check, dependency gate, comment gate, size gate, the build with its `sw.js` stamp check, `test:all`, the core and content-security-policy browser suites.
 - **Locally before review:** the browser suites for the affected areas, chosen with the change table in [testing.md](testing.md#what-to-run-for-which-change).
 - **Full browser run before merge** for:
   - changes to document loading and migration (`src/core/migrate.ts`), `build.mjs`, or the test harness or driver
@@ -67,6 +67,7 @@ An independent agent review is sufficient (Adam, 2026-10-23). In those tiers the
 | Dependency direction | Do new imports respect the layers? Is every accepted gate exception justified? |
 | Core purity | Nothing the dependency gate bans: no clock reads, no ambient randomness, no platform globals. Time and randomness come in through the ports. Pure date operations are fine. |
 | Comments | No new comments except [reason comments](dependencies.md#comment-gate), including in workflow and config files. Does each reason explain why, not what? |
+| Size | When a file or function in `tools/size-baseline.json` got smaller, which responsibility moved out, and where to? Code cut up only to pass the [size gate](dependencies.md#size-gate) is a finding. If a number was raised by hand, is the PR's reason good enough? |
 | Behavior preservation | Does the refactor change behavior? Is every intended change called out and routed per §2? |
 | Goldens | Are golden files changed only in a commit of their own via `src/test/golden-helpers.mjs`, with the diff explained, and never in a structural PR? |
 | User-facing text | Do toasts and refusal messages, and the PR's suggested CHANGELOG line, match what the code actually does? The PR does not edit CHANGELOG or help.md (§7). |

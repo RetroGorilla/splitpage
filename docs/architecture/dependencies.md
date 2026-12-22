@@ -1,8 +1,8 @@
-# Dependency and comment gates
+# Dependency, comment and size gates
 
-Two scripts hold the layer rules and the no-comment rule from
-[the implementation plan](../IMPLEMENTATION-PLAN.md) (sections 2 and 3).
-Both parse source with the TypeScript compiler, so strings, regular
+Three scripts hold the layer rules and the no-comment rule from
+[the implementation plan](../IMPLEMENTATION-PLAN.md) (sections 2 and 3), and
+keep big files and functions from growing. They parse source with the TypeScript compiler, so strings, regular
 expressions, template literals and URLs are never mistaken for imports or
 comments.
 
@@ -10,11 +10,12 @@ comments.
 | --- | --- | --- |
 | `npm run check:deps` (`tools/dep-report.mjs`) | Layer rules, platform imports and globals, HTML parsed into cells outside the rich text adapter, unresolvable modules, computed dynamic loads, runtime cycle edges and cycles through migrated folders | `tools/dep-baseline.json` |
 | `npm run check:comments` (`tools/comment-gate.mjs`) | Comments in authored JS/TS, CSS, HTML, shell, PowerShell and batch files, and in YAML (workflow `run:` scripts included) and JSON; short reason comments are allowed as described below | `tools/comment-baseline.json` |
+| `npm run check:size` (`tools/size-gate.mjs`) | Product files over 800 lines and functions over 300 may not grow, and there may be no new ones ([Size gate](#size-gate)) | `tools/size-baseline.json` |
 
-Both fail on anything new. An entry the baseline lists that has gone only
+All three fail on anything new. An entry the baseline lists that has gone only
 warns, naming the entry and the `--prune` command, and the check still passes.
 `--prune` removes gone entries and refuses to add new ones. `--init` writes a
-baseline only when none exists. Neither tool has a flag that records a new
+baseline only when none exists. No tool has a flag that records a new
 entry ([Baseline workflow](#baseline-workflow)).
 `node tools/dep-report.mjs --metrics` prints the informational numbers, which
 are not a pass/fail condition.
@@ -221,7 +222,8 @@ The numbered modules the shim started are gone: each moved into a feature folder
 - **Paying debt.** Make the change. `npm run check:deps` passes and warns
   about each resolved entry; `node tools/dep-report.mjs --prune` removes them.
   Commit the smaller baseline with the change. The comment gate works the same
-  way with `node tools/comment-gate.mjs --prune`. Baselines never grow.
+  way with `node tools/comment-gate.mjs --prune`, and the size gate with
+  `node tools/size-gate.mjs --prune`. Baselines never grow.
 - **New violations.** `--prune` refuses while any new violation exists (exit 1,
   "baselines only shrink; fix the violation", nothing written). There is no
   flag that records one: fix the violation.
@@ -259,6 +261,36 @@ The baseline is a list of `{ rule, source, target }`. An entry may carry a
   `tools/test-run-suites.mjs`, `tools/test-update.mjs`) import the module under
   test by a computed file URL so the same file can be loaded from a temporary
   copy.
+
+## Size gate
+
+A file may have 800 lines and a function 300. What was already bigger is listed
+in `tools/size-baseline.json` with its size, and may stay or shrink.
+
+- **What is measured.** Scripts under `src/`, `desktop/`, `shared/`,
+  `collab-server/` and `server/`, except tests, the generated desktop scripts,
+  `node_modules/` and build folders.
+- **How lines are counted.** Every line from the first to the last, blank lines
+  and comments included, as an editor numbers them; the empty line after a final
+  newline does not count. A function (or method, accessor, constructor or arrow
+  function) runs from the line it starts on to its closing brace, and includes
+  the functions inside it.
+- **How a function is named.** By its name and what it is nested in, such as
+  `mountNativeSharedInput > intercept`, so an edit elsewhere in the file changes
+  nothing. An unnamed one is named by the call it is passed to. Functions that
+  share a name are compared largest with largest.
+- **When it fails.** Move a whole responsibility into a module of its own, and
+  put new code there. Review asks which responsibility moved, so do not cut code
+  up or squeeze lines to pass the number.
+- **Raising a number.** No flag does it. Edit the entry by hand, to the exact
+  size, and give the reason in the PR body; review has to accept it. The check
+  compares the baseline with the one at the branch point from `origin/main` (in
+  CI, the commit before) and fails on an entry raised past the real size.
+- **Moving or renaming.** The check prints the entry to write. Replace the old
+  one by hand, then `--prune` puts it in its place in the file.
+- **A merge conflict in the baseline.** Keep either side, then run `--prune`.
+  A blank line keeps each file's entries apart, so pull requests that shrink
+  different files seldom conflict.
 
 ## Comment gate
 
