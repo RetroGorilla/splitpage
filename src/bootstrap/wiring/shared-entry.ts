@@ -6,13 +6,15 @@ import { currentCapabilities, sharedSession } from "./session-owner.ts";
 import { SHARED_ALREADY, SHARED_NOT_RUNNING, SHARED_SWITCHING, activeBackend, enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "./shared-session.ts";
 import type { SharedSwitchOutcome, SharedSwitchPorts } from "./shared-session.ts";
 import type { Home } from "../../application/location/document-location.ts";
+import { previousNotSaved } from "../../application/save/file-conflict.ts";
+import type { FileConflict } from "../../application/save/file-conflict.ts";
 import { sharedCommandRefusalNotice } from "./ports/shared-command-notices.ts";
 import { notices } from "./ports/effects.ts";
 import { openingStatus } from "./ports/transitions.ts";
 import { getEditorName } from "./preferences-owner.ts";
 import { draftResume, flushDraftNow, noteDraftChange } from "./recovery-owners.ts";
 import { draftSource } from "./drafts.ts";
-import { confirmSavedNow, noteSaveChange, unsavedChanges } from "./save-owners.ts";
+import { confirmSavedNow, fileConflicts, noteSaveChange, unsavedChanges } from "./save-owners.ts";
 import { currentHome, documentLocation, setHome } from "./location-owner.ts";
 import { enterRetainedSharedScript, leaveRetainedSharedScript, retainedSharedScriptActive } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
@@ -47,6 +49,8 @@ interface Detached {
   readonly home: Home;
   readonly writtenOut: boolean;
   readonly unsaved: boolean;
+  readonly conflict: FileConflict | null;
+  readonly notSavedTo: string | null;
 }
 
 function runEvery(steps: readonly (() => void)[]): void {
@@ -60,6 +64,10 @@ function reattachDraft(kept: Detached): void {
     () => { if (kept.unsaved && !unsavedChanges()) noteSaveChange(); }, () => { draftSource.resumeWriting(); }]);
 }
 
+function tellNotSaved(gone: Detached): void {
+  if (gone.notSavedTo) notices.show(previousNotSaved(gone.notSavedTo), "warn");
+}
+
 function startSharedEntry(onLeft: () => void) {
   let detached: Detached | null = null;
   let switching = false, composing = false, live = true, detachRefused: string | null = null;
@@ -71,7 +79,7 @@ function startSharedEntry(onLeft: () => void) {
     const kept = detached;
     detached = null;
     // why: the landed copy has a new docId and was never saved, so it is unsaved (rules 75 and 76)
-    const marks = landed && kept ? [() => { noteSaveChange(); }, () => { noteDraftChange(); }] : [];
+    const marks = landed && kept ? [() => { noteSaveChange(); }, () => { noteDraftChange(); }, () => { tellNotSaved(kept); }] : [];
     runEvery([onLeft, ...(kept ? [() => { draftSource.resumeWriting(); }] : []), ...marks]);
   };
   const enter = async (retained: RetainedSharedScript | undefined, signal?: AbortSignal,
@@ -87,6 +95,7 @@ function startSharedEntry(onLeft: () => void) {
       await Promise.resolve();
       const standalone = currentCapabilities();
       const common = { edit: standalone.edit, comment: standalone.edit };
+      const back: { draft: Detached | null } = { draft: null };
       const refusal = (): string | null => (!live ? APP_STOPPED : null)
         ?? (signal?.aborted ? "opening-pending" : null) ?? sharedEntryRefusal(ready, composing || !!activeBackend()?.isComposing?.());
       const entering: SharedSwitchPorts = {
@@ -97,12 +106,16 @@ function startSharedEntry(onLeft: () => void) {
         detach: () => {
           const draft = draftSource.detachSource();
           if (!draft.ok) { detachRefused = draft.reason; throw new Error(`The draft writer did not detach: ${draft.reason}`); }
-          detached = { home: currentHome(), writtenOut: documentLocation().writtenOut(), unsaved: unsavedChanges() };
+          const unsaved = unsavedChanges(), conflict = fileConflicts().current();
+          // why: a script you share yourself stays on screen; only another script leaves its refused save behind
+          const notSavedTo = !handoff && unsaved && conflict ? conflict.fileName : null;
+          detached = { home: currentHome(), writtenOut: documentLocation().writtenOut(), unsaved, conflict, notSavedTo };
           setHome("none"); documentLocation().markWrittenOut(false); confirmSavedNow();
         },
         reattach: () => {
           const kept = detached;
           detached = null;
+          back.draft = kept;
           if (kept) reattachDraft(kept);
         },
         left,
@@ -115,7 +128,15 @@ function startSharedEntry(onLeft: () => void) {
       handoff?.release();
       const result = retained ? await enterRetainedSharedScript(entering, retained, signal)
         : open ? await enterSharedSession(entering, open(entering)) : { ok: false as const, reason: APP_STOPPED };
-      if (result.ok && sharedSession()) return result;
+      if (result.ok && sharedSession()) {
+        if (detached) {
+          tellNotSaved(detached);
+          detached = { ...detached, notSavedTo: null };
+        }
+        return result;
+      }
+      // why: the dialog offers its merge only once the failed entry has let go of the commands
+      if (live && back.draft?.conflict && currentHome() === back.draft.home && !fileConflicts().current()) fileConflicts().show(back.draft.conflict);
       if (result.ok) return { ok: false, reason: APP_STOPPED };
       if (detachRefused) {
         const reason = detachRefused;
