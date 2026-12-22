@@ -1,11 +1,12 @@
-import "./_legacy-solo.mjs";
+import "./_dom.mjs";
+import { openSoloDocument, replaceNarration as edit, testOnBothEditors } from "./_m4-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import test, { after } from "node:test";
+import { after } from "node:test";
 import assert from "node:assert/strict";
 import { fileConflicts, saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { createHeldFileHandle, mockClock } from "./_m4-matrix.mjs";
 import * as homeModule from "../bootstrap/wiring/location-owner.ts";
-import { currentDocument, noteSessionEdit } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
@@ -13,10 +14,9 @@ await bootApp();
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
-const { loadTestDocument } = await import("./_document.mjs");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 const { confirmSavedNow } = await import("../bootstrap/wiring/save-owners.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+const { settleBeforeCapture: flushEdits } = await import("../bootstrap/wiring/settle-document-input.ts");
 
 after(closeApp);
 
@@ -35,17 +35,16 @@ function closeWouldWarn() {
 
 const toasts = (kind) => [...document.querySelectorAll("#toast-host .toast" + (kind ? "." + kind : ""))].map((node) => node.textContent);
 
-test("a handle whose permission was withdrawn fails the save with an error and no conflict dialog, and saves once it is granted again", async (t) => {
+testOnBothEditors("a handle whose permission was withdrawn fails the save with an error and no conflict dialog, and saves once it is granted again", async (t) => {
   mockClock(t);
   setAutoSaveEnabled(false);
   const target = createHeldFileHandle({ name: "locked.splitpage", text: buildSplitpageFile(exportDocumentOf(script("Locked"))), lastModified: 1000 });
   try {
-    loadTestDocument(script("Placeholder"));
-    undoOwner().flush();
+    openSoloDocument(script("Placeholder"));
+    flushEdits();
     confirmSavedNow();
     await openDocument({ kind: "file", file: await target.handle.getFile(), handle: target.handle, options: { skipSnapshot: true, silent: true } });
-    currentDocument().rows[0].audioText = "Typed before the save.";
-    noteSessionEdit();
+    edit("Typed before the save.");
     const home = homeModule.currentHome();
 
     target.setPermission("prompt");

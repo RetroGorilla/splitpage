@@ -1,10 +1,20 @@
+import test from "node:test";
 import assert from "node:assert/strict";
 import { setSoloFormat4Enabled, soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
-import { currentDocument, noteSessionEdit, projectedSession } from "../bootstrap/wiring/session-owner.ts";
+import { adoptReplacement, currentDocument, noteSessionEdit, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { activeBackend } from "../bootstrap/wiring/shared-session.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { splitCell } from "./_solo-format4.mjs";
 import { rightToday } from "./_m4-matrix.mjs";
+
+export function testOnBothEditors(title, run) {
+  test(title, runOnBothEditors(run));
+}
+
+export function openSoloDocument(doc) {
+  adoptReplacement(doc);
+  assert.equal(projectedSession(), soloFormat4Enabled());
+}
 
 export function bothEditors(id, title, run) {
   rightToday(id, title, runOnBothEditors(run));

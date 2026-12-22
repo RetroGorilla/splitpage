@@ -1,4 +1,7 @@
 import "./_legacy-solo.mjs";
+import { openSoloDocument, renameScript, testOnBothEditors } from "./_m4-solo.mjs";
+import { soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
+import { typeAt } from "./_solo-format4.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -9,16 +12,14 @@ window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 after(closeApp);
 
-const { noteAbsorbedDirty, noteSessionEdit, runCommand } = await import("../bootstrap/wiring/session-owner.ts");
+const { currentDocument, noteAbsorbedDirty, noteSessionEdit, runCommand } = await import("../bootstrap/wiring/session-owner.ts");
 const { amendHome, currentHome, setHome } = await import("../bootstrap/wiring/location-owner.ts");
 const { preferences } = await import("../bootstrap/wiring/preferences-owner.ts");
 const { autoSavePolicy, confirmSavedNow, saveDoc, unsavedChanges } = await import("../bootstrap/wiring/save-owners.ts");
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
-const flushEdits = () => undoOwner().flush();
+const { settleBeforeCapture: flushEdits } = await import("../bootstrap/wiring/settle-document-input.ts");
 const { titleCommand } = await import("../application/commands/title.ts");
 const { toggleFileMenu } = await import("../bootstrap/wiring/file-menu-controls.ts");
-const { loadTestDocument } = await import("./_document.mjs");
 
 const el = (id) => document.getElementById(id);
 const button = () => el("btn-save");
@@ -39,7 +40,7 @@ function open(home) {
   toggleFileMenu(false);
   setHome("none");
   autoSavePolicy().setEnabled(false);
-  loadTestDocument(script("Listening"));
+  openSoloDocument(script("Listening"));
   flushEdits();
   if (home) home();
   confirmSavedNow();
@@ -54,13 +55,14 @@ function onImport() {
   setHome("import", { name: "listening.txt", format: "txt", dirty: false });
 }
 
-test("an edit made through the session marks the save buttons and the status line dirty without a call into them", () => {
+testOnBothEditors("an edit made through the session marks the save buttons and the status line dirty without a call into them", () => {
   const target = createHeldFileHandle({ name: "listening.splitpage" });
   open(onFile(target.handle));
   assert.equal(button().textContent, "Autosave off");
   assert.equal(button().dataset.actionable, "true");
   assert.equal(status().textContent, "Saved");
-  assert.equal(runCommand(titleCommand("Edited")).kind, "applied");
+  if (soloFormat4Enabled()) renameScript("Edited");
+  else assert.equal(runCommand(titleCommand("Edited")).kind, "applied");
   assert.equal(button().textContent, "Autosave off");
   assert.equal(button().dataset.actionable, "true");
   assert.equal(el("wr-save"), null);
@@ -78,16 +80,21 @@ test("a legacy edit and an absorbed change refresh the buttons through the save 
   assert.equal(button().textContent, "Not saved yet");
 });
 
-test("confirming a save drops autosave's halt and timers, and the status line shows it saved", () => {
+function edit(title) {
+  if (soloFormat4Enabled()) renameScript(title);
+  else noteSessionEdit();
+}
+
+testOnBothEditors("confirming a save drops autosave's halt and timers, and the status line shows it saved", () => {
   const target = createHeldFileHandle({ name: "listening.splitpage" });
   open(onFile(target.handle));
   autoSavePolicy().setEnabled(true);
-  noteSessionEdit();
+  edit("Change 1");
   assert.equal(autoSavePolicy().pending(), true, "the edit armed autosave");
   autoSavePolicy().halt("Paused for the test.");
   assert.equal(status().textContent, "Not saving");
   assert.equal(status().title, "Paused for the test.");
-  noteSessionEdit();
+  edit("Change 2");
   confirmSavedNow();
   assert.equal(autoSavePolicy().halted(), "");
   assert.equal(autoSavePolicy().pending(), false);
@@ -96,10 +103,10 @@ test("confirming a save drops autosave's halt and timers, and the status line sh
   autoSavePolicy().setEnabled(false);
 });
 
-test("a running save shows Saving… from its start and the saved state when it ends", async () => {
+testOnBothEditors("a running save shows Saving… from its start and the saved state when it ends", async () => {
   const target = createHeldFileHandle({ name: "listening.splitpage" });
   open(onFile(target.handle));
-  noteSessionEdit();
+  edit("Change 3");
   target.gates.hold("file.createWritable");
   const saving = saveDoc();
   assert.equal(button().textContent, "Saving…");
@@ -122,17 +129,17 @@ test("a running save shows Saving… from its start and the saved state when it 
   }
 });
 
-test("the open file menu refreshes from the changes it shows, and a closed one is left alone", () => {
+testOnBothEditors("the open file menu refreshes from the changes it shows, and a closed one is left alone", () => {
   open(onImport);
   el("fm-card-meta").innerHTML = "stale";
-  noteSessionEdit();
+  edit("Change 4");
   assert.equal(currentHome().dirty, true);
   assert.equal(el("fm-card-meta").innerHTML, "stale", "a closed menu is not repainted");
   confirmSavedNow();
   amendHome(currentHome(), { dirty: false });
   toggleFileMenu(true);
   assert.match(el("fm-card-meta").textContent, /Up to date/);
-  noteSessionEdit();
+  edit("Change 5");
   assert.match(el("fm-card-meta").textContent, /Not written back yet/);
   toggleFileMenu(false);
 });
@@ -145,6 +152,7 @@ function lastText(cell) {
 }
 
 function typeChar(cell, ch) {
+  if (soloFormat4Enabled()) return typeAt(cell, cell.textContent.length, ch);
   cell.focus();
   const node = lastText(cell);
   node.data += ch;
@@ -168,7 +176,7 @@ function countWrites(el, name, noted) {
   return () => { delete el[name]; };
 }
 
-test("typing paints the save buttons once per key and the status line once per paint, and rewrites their text only when it changes", () => {
+testOnBothEditors("typing paints the save buttons and status line once per committed edit and rewrites text only when it changes", () => {
   const target = createHeldFileHandle({ name: "listening.splitpage" });
   open(onFile(target.handle));
   const cell = document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');
@@ -188,15 +196,18 @@ test("typing paints the save buttons once per key and the status line once per p
   } finally {
     stops.forEach((stop) => { stop(); });
   }
-  assert.equal(labels, 5);
-  assert.equal(lines, 5);
+  assert.equal(currentDocument().rows[0].audioText, "One two.abcde");
+  assert.equal(status().textContent, "Unsaved changes");
+  const paints = soloFormat4Enabled() ? 1 : 5;
+  assert.equal(labels, paints);
+  assert.equal(lines, paints);
   assert.equal(labelTexts, 0);
   assert.equal(lineTexts, 1);
 });
 
-test("location changes repaint the status line", () => {
+testOnBothEditors("location changes repaint the status line", () => {
   open(null);
-  noteSessionEdit();
+  edit("Change 6");
   assert.equal(status().title, "Press Save to choose where this script is kept.");
   const target = createHeldFileHandle({ name: "moved.splitpage" });
   setHome("file", { format: "splitpage", name: "moved.splitpage", handle: target.handle });
