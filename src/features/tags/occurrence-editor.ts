@@ -34,6 +34,7 @@ export function createTagOccurrenceEditor(ports: {
   let editing: Editing | null = null;
   let draftLife: ReturnType<typeof createViewLifetime> | null = null;
   let composing = false;
+  let committing = false;
 
   function caretInside(tag: HTMLElement): void {
     const range = document.createRange();
@@ -195,6 +196,8 @@ export function createTagOccurrenceEditor(ports: {
     const after = current.tag.isConnected && !cancel
       ? domToPos(current.cell, current.tag, current.tag.childNodes.length)
       : cellSelection(current.cell)?.from;
+    const beforeLength = current.cell.isConnected ? domToPos(current.cell, current.cell, current.cell.childNodes.length) : null;
+    const tail = after != null && beforeLength != null ? beforeLength - after : null;
     const index = current.removed ? -1 : [...current.cell.querySelectorAll(".tag-anchor")].indexOf(current.tag);
     const count = current.cell.querySelectorAll(".tag-anchor").length;
     if (current.draft) {
@@ -219,7 +222,10 @@ export function createTagOccurrenceEditor(ports: {
       cell.focus({ preventScroll: true });
       // why: a rename changes the item's other mentions too, so the tag is found by its place among the tags
       const tags = cell.querySelectorAll<HTMLElement>(".tag-anchor"), tag = tags.length === count ? tags[index] : undefined;
-      const at = tag ? domToPos(cell, tag, tag.childNodes.length) : after;
+      const afterLength = domToPos(cell, cell, cell.childNodes.length);
+      // why: settling a pending B-roll line before removing a tag shortens the cell ahead of the caret
+      const at = tag ? domToPos(cell, tag, tag.childNodes.length)
+        : afterLength != null && tail != null && afterLength >= tail ? afterLength - tail : after;
       if (at != null) setCellSelection(cell, at);
     }
     return true;
@@ -338,8 +344,11 @@ export function createTagOccurrenceEditor(ports: {
       else if (current.draft.live) {
         const commit = current.draft.prepare(current.tag, current.cell.innerHTML);
         current.draft = null;
-        commit();
-        current.draft = ports.draft?.(current.cell, current.tag) ?? null;
+        // why: keep the cell marked as drafting while its live letter repaints, or a shifted B-roll line closes Edit tag
+        committing = true;
+        try { commit(); }
+        finally { committing = false; }
+        if (editing === current) current.draft = ports.draft?.(current.cell, current.tag) ?? null;
       }
       noteCaret();
     }, true);
@@ -367,7 +376,7 @@ export function createTagOccurrenceEditor(ports: {
     finish,
     finishDraft: () => { if (editing?.draft) finish(); },
     refresh,
-    drafting: (cell: Element) => editing?.cell === cell && !!editing.draft,
+    drafting: (cell: Element) => editing?.cell === cell && (!!editing.draft || committing),
     composing: () => composing,
     beforeWrite(cell: Element): (() => void) | null {
       const saved = editing;

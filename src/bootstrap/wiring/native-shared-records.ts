@@ -9,6 +9,7 @@ import { ASSIGNEE_MAX } from "../../application/commands/comments.ts";
 import type { CommentRecordWriter, ConflictValue } from "../../application/commands/comments.ts";
 import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.ts";
 import type { DocumentSetting } from "../../application/commands/document-settings.ts";
+import type { TagRenameOccurrence } from "../../application/commands/tag-rewrites.ts";
 import type { RegistryEditor, SharedTagRenameRun, TagCaretMove, TagPlaceRef } from "../../application/commands/registry-editor.ts";
 import type { TagChange } from "../../application/commands/production-records.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
@@ -97,9 +98,10 @@ export function createNativeEditorRecords(
   }
 
   function writeRegistry(write: () => NativeRecordOutcome | { readonly kind: "refused"; readonly reason: string },
-    saveNow = true, shotIds: readonly string[] = []): RecordCommandRun {
+    saveNow = true, shotIds: readonly string[] = [], beforeBrollSettle?: () => void): RecordCommandRun {
     return run("edit", () => {
       if (broll) {
+        beforeBrollSettle?.();
         for (const id of shotIds) {
           const line = broll.pending(id);
           if (line && !broll.key(line)) return { kind: "refused", reason: REWRITE_CELL_CHANGED };
@@ -108,6 +110,30 @@ export function createNativeEditorRecords(
       }
       return write();
     }, undefined, false, settle, saveNow);
+  }
+
+  function occurrenceSettler(occurrence?: TagRenameOccurrence) {
+    if (!occurrence || occurrence.field !== "visualText" || occurrence.original === undefined) {
+      return { before: undefined, current: () => occurrence };
+    }
+    const { rowId, field, offset, original } = occurrence;
+    let anchor: ReturnType<typeof native.anchorProjectedCaret> = null;
+    let unchanged = false;
+    const html = () => native.document().rows.find(row => row.id === rowId)?.[field];
+    return {
+      before: () => {
+        unchanged = html() === original;
+        if (unchanged && offset !== undefined) anchor = native.anchorProjectedCaret(rowId, true, offset);
+      },
+      current: (): TagRenameOccurrence | undefined => {
+        const nextOriginal = html();
+        if (!unchanged || typeof nextOriginal !== "string" || nextOriginal === original) return occurrence;
+        const point = anchor && native.resolveTextSelection(anchor)?.head;
+        const live = point && native.visualPoint(point.target.beat, point.offset);
+        if (offset !== undefined && !live) return occurrence;
+        return { ...occurrence, original: nextOriginal, ...(live ? { offset: live.offset } : {}) };
+      }
+    };
   }
 
   function sendRegistry(change: NativeRegistryChange): NativeRecordOutcome {
@@ -229,29 +255,33 @@ export function createNativeEditorRecords(
     renameTag: (id, name, occurrence) => {
       if (!name) return NOTHING_RAN;
       let detail: Omit<SharedTagRenameRun, keyof RecordCommandRun> = {};
+      const settler = occurrenceSettler(occurrence);
       const run = writeRegistry(() => {
         if (!id) return { kind: "refused", reason: "missing" };
-        const outcome = commands.changeRegistry({ kind: "set", collection: "tags", ids: [id], fields: { name }, attribution: editAttribution(), ...(occurrence ? { occurrence } : {}) });
+        const current = settler.current();
+        const outcome = commands.changeRegistry({ kind: "set", collection: "tags", ids: [id], fields: { name }, attribution: editAttribution(), ...(current ? { occurrence: current } : {}) });
         if ("blocked" in outcome) {
           detail = { blocked: outcome.blocked };
           return { kind: "unchanged" };
         }
         if ("renamed" in outcome) detail = { updated: outcome.renamed.updated, cascade: outcome.renamed.steps };
         return outcome;
-      });
+      }, true, [], settler.before);
       if (occurrence) publishTagged?.();
       return { ...run, ...detail };
     },
     keepTagOccurrence: ({ cat, name }, occurrence) => {
+      const settler = occurrenceSettler(occurrence);
       const kept = writeRegistry(() => {
-        const change = { kind: "occurrence", cat, name, occurrence } as const, { rowId, field, offset } = occurrence;
+        const current = settler.current() ?? occurrence;
+        const change = { kind: "occurrence", cat, name, occurrence: current } as const, { rowId, field, offset } = current;
         const caretAt = (at: number) => native.anchorProjectedCaret(rowId, field === "visualText", at);
-        const before = offset === undefined || occurrence.edited.length ? null : caretAt(offset + cellLength(occurrence.before));
+        const before = offset === undefined || current.edited.length ? null : caretAt(offset + cellLength(current.before));
         if (offset === undefined || !before) return commands.changeRegistry(change);
         const step = commands.changeRegistry.withSelection(before, change);
         if (step.result.kind === "written") step.recordAfter(caretAt(offset));
         return step.result;
-      });
+      }, true, [], settler.before);
       publishTagged?.();
       return kept;
     },
