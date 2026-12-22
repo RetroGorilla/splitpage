@@ -205,8 +205,9 @@ function cutawaysAsVisual(table: readonly (readonly string[])[], head: readonly 
   return other ? -1 : cutaways;
 }
 
-function inferCsvColumn(head: readonly string[], named: number, numbered: boolean): number {
-  return head.findIndex((name, i) => i !== named && !(i === 0 && numbered) && name !== "beat" && !CSV_INDEX_OR_TIME.test(name));
+function inferCsvColumn(table: readonly (readonly string[])[], head: readonly string[], named: number, numbered: boolean): number {
+  const column = head.findIndex((name, i) => i !== named && !(i === 0 && numbered) && name !== "beat" && !CSV_INDEX_OR_TIME.test(name));
+  return column === -1 && table.some(row => row.length > head.length) ? head.length : column;
 }
 
 export function csvToRows(text: unknown): ImportedRow[] {
@@ -231,14 +232,14 @@ export function csvToRows(text: unknown): ImportedRow[] {
   if (hv !== -1 && ha !== -1) {
     vi = hv; ai = ha; start = 1;
   } else {
-    const numbered = looksLikeIndexColumn(table, looksLikeHeader ? 1 : 0);
+    const numbered = first.length >= 2 && looksLikeIndexColumn(table, looksLikeHeader ? 1 : 0);
     // why: an audio prefix by itself can label a different column, such as "Voice actor".
     const audio = looksLikeHeader ? head.findIndex(name => CSV_AUDIO_HEADING.test(name)) : -1;
-    if (hv !== -1) {
-      vi = hv; ai = inferCsvColumn(head, hv, numbered);
-    } else if (audio !== -1) {
-      vi = inferCsvColumn(head, audio, numbered); ai = audio;
-    } else if (first.length >= 2 && numbered) {
+    if (hv !== -1 && !(hv === 0 && numbered)) {
+      vi = hv; ai = inferCsvColumn(table, head, hv, numbered);
+    } else if (audio !== -1 && !(audio === 0 && numbered)) {
+      vi = inferCsvColumn(table, head, audio, numbered); ai = audio;
+    } else if (numbered) {
       vi = 1; ai = first.length >= 3 ? 2 : -1;
     } else {
       vi = 0; ai = 1;

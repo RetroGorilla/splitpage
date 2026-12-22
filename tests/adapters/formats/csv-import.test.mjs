@@ -110,6 +110,20 @@ test("a single named CSV column stays in place while the other skips time and in
   assert.deepEqual(rows("Visual,Number\nHost,1"), [["Host", ""]]);
 });
 
+test("a numbered first CSV column is still an index under a lone Shot or Line heading", () => {
+  const data = ",Description,Words\n1,Host,Welcome\n2,Room,Hi";
+  assert.deepEqual([rows("Shot" + data), rows("Line" + data)], [
+    [["Host", "Welcome"], ["Room", "Hi"]],
+    [["Host", "Welcome"], ["Room", "Hi"]]
+  ]);
+});
+
+test("CSV infers the other script column when data is wider than its header", () => {
+  assert.deepEqual(rows("Visual\nHost,Welcome\nRoom,Hi"), [["Host", "Welcome"], ["Room", "Hi"]]);
+  assert.deepEqual(rows("Audio\nWelcome,Host\nHi,Room"), [["Host", "Welcome"], ["Room", "Hi"]]);
+  assert.deepEqual(rows("Time,Audio\n0:00,Welcome,Host"), [["Host", "Welcome"]]);
+});
+
 test("B-roll and Screen head the visuals when no other column does", () => {
   for (const head of ["B-roll", "Broll", "Screen"]) {
     assert.deepEqual(rows(`Audio,${head}\nWelcome back.,Host`), [["Host", "Welcome back."]], head);

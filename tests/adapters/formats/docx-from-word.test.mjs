@@ -141,6 +141,24 @@ test("a table inside a Word cell reads across each nested row between the surrou
   ]);
 });
 
+test("nested Word cells do not displace the outer columns that already hold the script", async () => {
+  const index = (n) => cell(table(row(n)) + para(""));
+  const script = table(row(index("1"), "Host", "Welcome"), row(index("2"), "Room", "Hi"));
+  assert.deepEqual(words(await rowsOf(script)), [["Host", "Welcome"], ["Room", "Hi"]]);
+});
+
+test("words in a nested Word table do not make the outer row a heading", async () => {
+  const nested = cell(table(row("Camera"), row("Host")) + para(""));
+  const script = table(row(nested, "Script"), row("Host", "Welcome"));
+  assert.deepEqual(words(await rowsOf(script)), [["Camera<br>Host", "Script"], ["Host", "Welcome"]]);
+});
+
+test("an outer Word heading row with a nested caption keeps that row and still maps the columns", async () => {
+  const visual = cell(para("Visual") + table(row("Opening frame")) + para(""));
+  const script = table(row("Audio", visual), row("Welcome", "Host"));
+  assert.deepEqual(words(await rowsOf(script)), [["Visual<br>Opening frame", "Audio"], ["Host", "Welcome"]]);
+});
+
 test("Word keeps the first row's captions and pictures even when the captions name the columns", async () => {
   const caption = (text, id) => cell(para(text) + "<w:p>" + picture(id) + "</w:p>");
   const rows = await rowsOf(table(row(caption("Script", "p1"), caption("Camera", "p2")), row("Welcome.", "Shelf")));
