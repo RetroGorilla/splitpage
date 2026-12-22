@@ -1,4 +1,5 @@
 import type { Packaging } from "../../core/document/packaging.ts";
+import { sameSpot } from "../common/open-boxes.ts";
 import type { PackagingPorts } from "./ports.ts";
 
 export type PackagingDrag = { readonly kind: "thumb" | "title"; readonly id: string };
@@ -106,9 +107,9 @@ export function keepFieldFocus(root: HTMLElement, rebuild: () => void): void {
   if (!held) return;
   const found = Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-input]")).find(function (field) { return fieldKey(field) === held?.key; });
   if (!found) return;
-  found.value = held.value;
   found.focus({ preventScroll: true });
-  if (held.start !== null && held.end !== null) found.setSelectionRange(held.start, held.end);
+  if (held.start === null || held.end === null) return;
+  found.setSelectionRange(sameSpot(held.value, found.value, held.start), sameSpot(held.value, found.value, held.end));
 }
 
 export function dataTransferFiles(data: DataTransfer | null | undefined): File[] {

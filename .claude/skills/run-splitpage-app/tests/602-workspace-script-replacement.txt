@@ -16,11 +16,11 @@ sleep 2000
 eval window.noteBox = document.activeElement; document.querySelector('#workspace .broll-sheet-filmed').click(); true
 expect F.state().brollShots[0].status === 'shot'
 expect !noteBox.isConnected
-expect outgoing.brollShots[0].notes === 'Outgoing original'
+expect outgoing.brollShots[0].notes === 'Outgoing edited'
 expect document.activeElement.matches('#workspace .broll-sheet-notes-input')
 expect document.activeElement.value === 'Outgoing edited'
 expect document.activeElement.selectionStart === 15
-expect document.activeElement.getAttribute('data-unsaved') === 'true'
+expect !document.activeElement.hasAttribute('data-unsaved')
 eval openScript('Incoming', 'Incoming original')
 wait F.state().title === 'Incoming'
 expect F.state().brollShots[0].notes === 'Incoming original'
@@ -35,6 +35,7 @@ eval window.noteBox = document.activeElement; document.querySelector('#workspace
 expect !noteBox.isConnected
 expect document.activeElement.closest('tr.srow')?.getAttribute('data-group') === 'l:market'
 expect document.activeElement.value === 'Long lens'
+expect document.activeElement.getAttribute('data-unsaved') === 'true'
 expect outgoing.brollShots[0].notes === 'Incoming original'
 eval openScript('Grouped', 'Grouped original')
 wait F.state().title === 'Grouped'

@@ -10,7 +10,7 @@ import { warnImagesLeftOut } from "./effects-owner.ts";
 import { captureExportDocument } from "./export-capture.ts";
 import { amendHome, currentHome, documentLocation, fileHome, setHome } from "./location-owner.ts";
 import { getEditorName, preferences } from "./preferences-owner.ts";
-import { autoSavePolicy, confirmSavedNow, flushAutoSave, haltAutoSave, resumeAutoSave, saveChanges, unsavedChanges } from "./save-owners.ts";
+import { autoSavePolicy, confirmSavedNow, flushAutoSave, haltAutoSave, resumeAutoSave, saveChanges, unsavedEdits } from "./save-owners.ts";
 import { activeBackend } from "./shared-session.ts";
 import { runDocumentEdit } from "./session-owner.ts";
 import { keepNotSavedCopy, keptTextSaved } from "./not-saved-copies.ts";
@@ -80,7 +80,7 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
       halt: (reason) => { haltAutoSave(reason); },
       resume: () => { resumeAutoSave(); },
       changes: saveChanges,
-      unsaved: unsavedChanges
+      unsaved: unsavedEdits
     },
     notices: { show: notices.show, imagesLeftOut: (count, name) => { warnImagesLeftOut(count, name); } },
     preferences: { editorName: () => getEditorName(), autosave: () => preferences().autosave() },

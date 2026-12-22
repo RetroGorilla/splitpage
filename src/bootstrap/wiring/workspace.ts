@@ -30,6 +30,7 @@ import {
 } from "./ports/workspace.ts";
 import { viewFlags } from "./preferences-owner.ts";
 import { packagingViews } from "./packaging.ts";
+import { openBoxes } from "./save-owners.ts";
 import { currentTagPanels } from "./production.ts";
 import { POST_VIEW_ORDER, PRODUCTION_VIEW_ORDER, createWorkspaceScreen, orderedViews, workspaceExport, workspacePrint } from "./workspace-screen.ts";
 import type { WorkspaceScreen } from "./workspace-screen.ts";
@@ -48,7 +49,7 @@ const sheetWriters: TagSheetWriters = {
   setNotes: (key, value, resubmit) => { writers()?.setNotes(key, value, resubmit); },
   setPath: (key, value, resubmit) => { writers()?.setPath(key, value, resubmit); },
   draft: (field, key) => writers()?.draft(field, key) ?? null,
-  rename: (key, name) => writers()?.rename(key, name) ?? null,
+  rename: (key, name, merge) => writers()?.rename(key, name, merge) ?? null,
   removeLabel: (key) => { writers()?.removeLabel(key); },
   deleteFromList: (key) => { writers()?.deleteFromList(key); },
   tagAll: (key) => { writers()?.tagAll(key); },
@@ -130,9 +131,11 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
       },
       shell: createWorkspaceShell
     });
+    const stopBoxes = [...productionSheets.boxes, ...postSheets.boxes, broll.boxes].map(openBoxes.add);
     return {
       ...made,
       dispose: () => {
+        for (const stop of stopBoxes) stop();
         made.dispose();
         broll.dispose();
         postSheets.dispose();

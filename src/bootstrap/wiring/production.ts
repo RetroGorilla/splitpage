@@ -61,7 +61,7 @@ import {
   setTagOwner,
   setTagNotes
 } from "../../features/tags/panels.ts";
-import { queueAutoSave } from "./save-owners.ts";
+import { openBoxes, queueAutoSave } from "./save-owners.ts";
 import { bulkTagRows } from "./production-index.ts";
 import { localFileMenuControls } from "./local-files.ts";
 import { saves as portSaves } from "./ports/saving.ts";
@@ -88,6 +88,7 @@ export function mountTagPanelsFeature(): TagPanelMount {
     return mountPanelState(ports);
   }, (owner) => [
     () => installTagPanelCommands(owner),
+    () => openBoxes.add(owner.boxes),
     () => installTagEntityContainerFactory((id, rootClick) => mountTagEntityContainer({
       window: window,
       id: id,

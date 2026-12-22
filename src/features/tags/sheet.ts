@@ -1,9 +1,11 @@
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import type { TableColumnDef } from "../../application/preferences/table-column-layout.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
 import { TAG_CATEGORIES } from "../../core/production/looks.ts";
 import { formatDuration, rowSeconds } from "../../core/production/timing.ts";
+import { addFormBoxes } from "../common/open-boxes.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { mentionsInScope, scopeEmptyText } from "../common/workspace-scope.ts";
 import type { WorkspaceScope } from "../common/workspace-scope.ts";
@@ -38,6 +40,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     scope: () => lastCtx?.scope ?? null
   };
   const inspector: TagSheetInspector = createTagSheetInspector(ports, nav);
+  const boxes: OpenBoxGroup[] = [inspector.boxes];
   const stopReplaced = ports.document.onReplaced(() => {
     while (lifetimes.length) lifetimes.pop()?.dispose();
     for (const clear of clearDrafts) clear();
@@ -104,7 +107,10 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     const sheet = table(label);
     let shown: ReadonlySet<string> | null = null;
     let draft: { docId: string | null; form: HTMLFormElement | null } | null = null;
-    if (opts.add) clearDrafts.push(() => { draft = null; });
+    if (opts.add) {
+      clearDrafts.push(() => { draft = null; });
+      boxes.push(addFormBoxes(() => draft?.form, opts.add));
+    }
     return {
       id, label,
       count: opts.count,
@@ -368,11 +374,13 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
   const overview = createOverviewView(ports, {
     freshRoot,
     scoped,
-    onReplaced: clear => { clearDrafts.push(clear); }
+    onReplaced: clear => { clearDrafts.push(clear); },
+    boxes: group => { boxes.push(group); }
   });
 
   return Object.freeze({
     views: Object.freeze([overview, items, prep, shoot, people, packing]),
+    boxes,
     dispose: () => {
       stopReplaced();
       for (const made of tables) made.dispose();
