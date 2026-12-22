@@ -21,7 +21,7 @@ import { inlineExportImages } from "./export-assets.ts";
 import { audioDirectionsHtml } from "./docx.ts";
 import { markdownTitleLine, mdBeatCellSource, toMarkdownTableDoc } from "./export-text.ts";
 import { MD_IMAGE_PREFIX_RE } from "./markdown-image.ts";
-import { parseMarkdownTable } from "./markdown-table.ts";
+import { MD_DATA_NOTE, parseMarkdownTable } from "./markdown-table.ts";
 import type { MarkdownTableRow } from "./markdown-table.ts";
 import { parseSplitpageFile } from "./splitpage-file.ts";
 
@@ -66,8 +66,6 @@ interface TagAttributes {
 }
 
 const MD_DATA_INFO = "splitpage";
-const MD_DATA_NOTE = "<!-- splitpage: everything below is Splitpage's own record of this " +
-  "script. Edit the text above freely; leave this block alone. -->";
 const RAW_TEXT_ELEMENTS: Readonly<Record<string, number>> = Object.freeze({ script: 1, style: 1, textarea: 1, title: 1, xmp: 1, iframe: 1, noembed: 1, noframes: 1 });
 
 function fileStateFor(doc: ExportDocument, services: ProjectFileServices, assets?: ExportAssets): ValidatedDocument {

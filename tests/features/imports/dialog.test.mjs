@@ -33,6 +33,7 @@ function harness(storageDisabled = false) {
     text: { sanitizeHtml: (html) => html },
     notices: { show: (message) => calls.push(message) },
     formats: {
+      text: (file) => file.text(),
       parse: parseImportRows, detect: detectTwoColumnFormat,
       normalize: (rows) => rows.map((row, i) => ({ ...row, id: "new" + i })),
       csv: () => [{ id: "csv", audioText: "CSV" }],
