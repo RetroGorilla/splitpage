@@ -1,3 +1,4 @@
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import type { TableColumnDef } from "../../application/preferences/table-column-layout.ts";
 import { isTableColumnLayoutCustom } from "../../application/preferences/table-column-layout.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
@@ -47,6 +48,7 @@ export interface TagSheetView {
 
 export interface TagSheetViewSet {
   readonly views: readonly TagSheetView[];
+  readonly boxes: readonly OpenBoxGroup[];
   readonly dispose: () => void;
 }
 

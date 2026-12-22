@@ -133,6 +133,105 @@ test("Writer reports completed explicit placements and leaves repaint selections
   } finally { h.writer.dispose(); }
 });
 
+for (const [change, first, second, from, to] of [
+  ["typing before the selection", "We open at dawn. The red mug falls.", "Bravo", [21, 28], [21, 28]],
+  ["typing inside the selection", "We open. The red tin mug falls.", "Bravo", [13, 24], [13, 24]],
+  ["typing at both edges of the selection", "We open. The Xred mugY falls.", "Bravo", [14, 21], [14, 21]],
+  ["a deletion before the selection", "Open. The red mug falls.", "Bravo", [10, 17], [10, 17]]
+] as const) for (const backward of [false, true]) {
+  test(`a held ${backward ? "backward " : ""}Writer selection keeps its words through outside ${change}`, () => {
+    const h = harness();
+    try {
+      const [a, b] = h.doc().rows;
+      assert.ok(a && b);
+      a.audioText = "We open. The red mug falls.";
+      h.writer.repaint();
+      const [start, end] = [beatPos("a", 13), beatPos("a", 20)];
+      h.writer.place(backward ? { anchor: end, head: start } : { anchor: start, head: end });
+      assert.equal(window.getSelection()?.toString(), "red mug");
+      a.audioText = first;
+      b.audioText = second;
+      h.writer.repaint();
+      const [left, right] = [beatPos("a", from[0]), beatPos("a", to[1])];
+      assert.deepEqual(h.writer.selection(), backward ? { anchor: right, head: left } : { anchor: left, head: right });
+    } finally { h.writer.dispose(); }
+  });
+}
+
+test("a held Writer selection across beats keeps its words through outside typing in both beats", () => {
+  const h = harness();
+  try {
+    const [a, b] = h.doc().rows;
+    assert.ok(a && b);
+    h.writer.repaint();
+    h.writer.place({ anchor: beatPos("b", 3), head: beatPos("a", 2) });
+    a.audioText = "The Alpha";
+    b.audioText = "A Bravo";
+    h.writer.repaint();
+    assert.deepEqual(h.writer.selection(), { anchor: beatPos("b", 5), head: beatPos("a", 6) });
+    b.audioText = "A avo";
+    a.audioText = "Alpha";
+    h.writer.repaint();
+    assert.deepEqual(h.writer.selection(), { anchor: beatPos("b", 3), head: beatPos("a", 2) });
+  } finally { h.writer.dispose(); }
+});
+
+for (const [change, text, start, end, now, landed] of [
+  ["rewrites its letters in place", "Alpha", 2, 5, "ALPHA", [2, 5]],
+  ["types before a selected emoji", "Go 😀 now", 3, 5, "Go on 😀 now", [6, 8]],
+  ["deletes its first word", "We open. The red mug falls.", 13, 20, "We open. mug falls.", { forward: 12, backward: 9 }],
+  ["deletes its last word", "We open. The red mug falls.", 13, 20, "We open. The red falls.", { forward: 17, backward: 13 }],
+  ["cuts the beat inside it", "Alpha", 2, 5, "A", { forward: 1, backward: 1 }]
+] as const) for (const backward of [false, true]) {
+  test(`a ${backward ? "backward" : "forward"} Writer selection holds only its own words when an outside edit ${change}`, () => {
+    const h = harness();
+    try {
+      const a = h.doc().rows[0];
+      assert.ok(a);
+      a.audioText = text;
+      h.writer.repaint();
+      const range = (from: number, to: number) => backward ? { anchor: beatPos("a", to), head: beatPos("a", from) }
+        : { anchor: beatPos("a", from), head: beatPos("a", to) };
+      h.writer.place(range(start, end));
+      a.audioText = now;
+      h.writer.repaint();
+      const caret = "forward" in landed ? landed[backward ? "backward" : "forward"] : null;
+      assert.deepEqual(h.writer.selection(), "forward" in landed ? range(caret ?? 0, caret ?? 0) : range(landed[0], landed[1]));
+    } finally { h.writer.dispose(); }
+  });
+}
+
+test("a held Writer selection that stops at a beat's start leaves out what is typed there", () => {
+  const h = harness();
+  try {
+    const [a, b] = h.doc().rows;
+    assert.ok(a && b);
+    h.writer.repaint();
+    h.writer.place({ anchor: beatPos("a", 5), head: beatPos("b", 0) });
+    a.audioText = "The Alpha";
+    b.audioText = "XBravo";
+    h.writer.repaint();
+    assert.deepEqual(h.writer.selection(), { anchor: beatPos("a", 9), head: beatPos("b", 0) });
+  } finally { h.writer.dispose(); }
+});
+
+for (const [offset, landed] of [[5, 5], [2, 2]] as const) {
+  test(`a caret at ${offset} in a paragraph's last beat stays in the beat when the beat above it goes`, () => {
+    const h = harness();
+    try {
+      h.writer.repaint();
+      h.writer.caret("b", offset);
+      const placed = h.placements();
+      h.doc().rows.shift();
+      h.writer.repaint();
+      const selection = window.getSelection();
+      assert.equal(selection?.focusNode?.parentElement?.closest(".wr-beat")?.getAttribute("data-id"), "b");
+      assert.deepEqual(h.writer.selection(), { anchor: beatPos("b", landed), head: beatPos("b", landed) });
+      assert.equal(h.placements(), placed);
+    } finally { h.writer.dispose(); }
+  });
+}
+
 test("Alt+Enter does not edit the writer", () => {
   const h = harness();
   try {

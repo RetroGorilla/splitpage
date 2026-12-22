@@ -1,5 +1,5 @@
 import { readFlowBaseReference } from "../../../src/core/collab/base-reference.ts";
-import type { SharedContentRef, SharedIdentityGap, SharedOperation, SharedTextAddress } from "../../../src/core/collab/operations.ts";
+import type { SharedContentRef, SharedIdentityGap, SharedOperation, SharedTextAddress } from "../../../src/core/flow/operation-types.ts";
 import { explode, implode } from "../../../src/core/text/edits.ts";
 import type { Char } from "../../../src/core/text/edits.ts";
 import { commentIds, projection, withTagStack, tagStack, OBJ } from "../../../src/core/text/runs.ts";
@@ -141,11 +141,6 @@ export function applyFlowOperations(base: FlowDoc, ops: readonly SharedOperation
         if (!row) throw new Error("Missing visual beat");
         row.visualText = op.fields.html;
       } else if (op.target.collection !== "gallery") throw new Error("Unexpected record collection");
-    } else if (op.kind === "record-set") {
-      if (op.target.collection !== "visuals" || op.field !== "html") throw new Error("Unexpected record field");
-      const row = rows.find(row => String(row.id) + ":visual" === op.target.record);
-      if (!row) throw new Error("Missing visual record");
-      row.visualText = op.clear ? "" : op.value;
     } else if (op.kind === "segment-move") {
       const moved = op.segments.map(id => rows.find(row => row.id === id));
       if (moved.some(row => !row)) throw new Error("Missing moved segment");
@@ -202,7 +197,7 @@ export function applyFlowOperations(base: FlowDoc, ops: readonly SharedOperation
       if (ranks.indexOf(String(from.status)) > ranks.indexOf(String(into.status))) merged.status = from.status;
       rows.splice(rows.findIndex(row => row.id === into.id), 1, merged);
       rows.splice(rows.findIndex(row => row.id === from.id), 1);
-    } else throw new Error("Unexpected operation " + op.kind);
+    } else throw new Error("Unexpected operation " + JSON.stringify(op));
   }
   const ordered = sections.filter(scene => rows.some(row => row.id === scene.firstSceneId))
     .sort((a, b) => rows.findIndex(row => row.id === a.firstSceneId) - rows.findIndex(row => row.id === b.firstSceneId));

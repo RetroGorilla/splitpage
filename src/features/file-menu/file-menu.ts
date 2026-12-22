@@ -85,7 +85,7 @@ function fileCardView(): { name: string | null | undefined; bits: { text: string
   if (!current) return { name: "Loading…", bits: [] };
   const collab = (ports as FileMenuDropdownPorts).collaboration.snapshot();
   if (collab.active) {
-    const shared = sharedSaveStatus(collab);
+    const shared = sharedSaveStatus(collab, (ports as FileMenuDropdownPorts).openBoxes.open());
     const bits: ReturnType<typeof fileCardView>["bits"] = [
       { text: shared.label, unsaved: shared.state === "warn", title: shared.title },
       { text: "Shared script" }

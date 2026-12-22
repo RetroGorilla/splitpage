@@ -92,59 +92,6 @@
       ]
     },
     {
-      "label": "prefix loses its new row",
-      "file": "src/core/collab/projection/blocks.ts",
-      "find": "if (source) source.id = next.id;",
-      "replace": "if (false && source) source.id = next.id;",
-      "tests": [
-        "tests/core/collab/projection-blocks.test.ts"
-      ]
-    },
-    {
-      "label": "foreign segment steals a beat",
-      "file": "src/core/collab/projection/blocks.ts",
-      "find": "else if (record.segment !== stream.segment)",
-      "replace": "else if (false && record.segment !== stream.segment)",
-      "tests": [
-        "tests/core/collab/projection-blocks.test.ts",
-        "tests/core/collab/projection-joins.test.ts",
-        "tests/core/collab/projection.test.ts"
-      ]
-    },
-    {
-      "label": "adjacent identical boundaries recover text",
-      "file": "src/core/collab/projection/blocks.ts",
-      "find": "if (adjacent && last?.kind === next.kind && last.id === next.id)",
-      "replace": "if (false && adjacent && last?.kind === next.kind && last.id === next.id)",
-      "tests": [
-        "tests/core/collab/projection-blocks.test.ts",
-        "tests/core/collab/projection-joins.test.ts",
-        "tests/core/collab/projection.test.ts"
-      ]
-    },
-    {
-      "label": "anonymous leading text lost",
-      "file": "src/core/collab/projection/blocks.ts",
-      "find": "if (block.id === null && !block.units.length && block.from === block.to) continue;",
-      "replace": "if (block.id === null) continue;",
-      "tests": [
-        "tests/core/collab/projection-blocks.test.ts",
-        "tests/core/collab/projection-joins.test.ts",
-        "tests/core/collab/projection.test.ts"
-      ]
-    },
-    {
-      "label": "invalid prefix shown as a row",
-      "file": "src/core/collab/projection/blocks.ts",
-      "find": "if (!source) current.reason = \"invalid-prefix\";",
-      "replace": "if (false) current.reason = \"invalid-prefix\";",
-      "tests": [
-        "tests/core/collab/projection-blocks.test.ts",
-        "tests/core/collab/projection-joins.test.ts",
-        "tests/core/collab/projection.test.ts"
-      ]
-    },
-    {
       "label": "duplicate pictures not folded",
       "file": "src/core/document/gallery.ts",
       "find": "let entry = key ? identities.get(key) : undefined",
@@ -181,24 +128,6 @@
       ]
     },
     {
-      "label": "duplicate b-roll id kept",
-      "file": "src/core/collab/projection/broll.ts",
-      "find": "if (id && !seen.has(id))",
-      "replace": "if (id)",
-      "tests": [
-        "tests/core/collab/projection-records.test.ts"
-      ]
-    },
-    {
-      "label": "derived b-roll id collides with a later real key",
-      "file": "src/core/collab/projection/broll.ts",
-      "find": "reserved.add(cleanId(unit.value.id));",
-      "replace": "reserved.add(\"\");",
-      "tests": [
-        "tests/core/collab/projection-records.test.ts"
-      ]
-    },
-    {
       "label": "gallery item id outranks rank",
       "file": "src/core/collab/projection/gallery.ts",
       "find": "sort(compareGallery)",
@@ -226,46 +155,10 @@
       ]
     },
     {
-      "label": "shot reservation ignores cleaned identity",
-      "file": "src/core/collab/projection/broll.ts",
-      "find": "new Set(shotIds.map(cleanId))",
-      "replace": "new Set(shotIds)",
-      "tests": [
-        "tests/core/collab/projection-records.test.ts"
-      ]
-    },
-    {
-      "label": "marker reservation ignores cleaned identity",
-      "file": "src/core/collab/projection/broll.ts",
-      "find": "reserved.add(cleanId(unit.value.id));",
-      "replace": "reserved.add(unit.value.id);",
-      "tests": [
-        "tests/core/collab/projection-records.test.ts"
-      ]
-    },
-    {
-      "label": "duplicate detection ignores cleaned identity",
-      "file": "src/core/collab/projection/broll.ts",
-      "find": "if (id && !seen.has(id)) {\n      seen.add(id);",
-      "replace": "if (id && !seen.has(value.id)) {\n      seen.add(value.id);",
-      "tests": [
-        "tests/core/collab/projection-records.test.ts"
-      ]
-    },
-    {
       "label": "gallery links are revisited while folding",
       "file": "src/core/document/gallery.ts",
       "find": "    for (const link of item.links ?? []) {",
       "replace": "    for (const link of [...entry.links.values(), ...(item.links ?? [])]) {",
-      "tests": [
-        "tests/core/collab/projection-records.test.ts"
-      ]
-    },
-    {
-      "label": "identity-free b-roll atom is accepted",
-      "file": "src/core/collab/projection/broll.ts",
-      "find": "if (!unit.identity) throw new Error(\"B-roll atom requires a stable identity\");",
-      "replace": "if (false && !unit.identity) throw new Error(\"B-roll atom requires a stable identity\");",
       "tests": [
         "tests/core/collab/projection-records.test.ts"
       ]
@@ -279,42 +172,6 @@
         "tests/core/collab/projection-records.test.ts",
         "tests/core/collab/projection.test.ts",
         "tests/core/collab/projection-text.test.ts"
-      ]
-    },
-    {
-      "label": "report omits a status change",
-      "file": "src/core/collab/projection/changes.ts",
-      "find": "if (key === skip) continue;",
-      "replace": "if (key === skip || key === \"status\") continue;",
-      "tests": [
-        "tests/core/collab/projection-changes.test.ts"
-      ]
-    },
-    {
-      "label": "report ignores moved rows",
-      "file": "src/core/collab/projection/changes.ts",
-      "find": "const stays = ordered ? null : inPlace(places);",
-      "replace": "const stays = null as boolean[] | null;",
-      "tests": [
-        "tests/core/collab/projection-changes.test.ts"
-      ]
-    },
-    {
-      "label": "report trusts a rebuilt row with the same id",
-      "file": "src/core/collab/projection/changes.ts",
-      "find": "if (old === row) continue;",
-      "replace": "if (old.id === row.id) continue;",
-      "tests": [
-        "tests/core/collab/projection-changes.test.ts"
-      ]
-    },
-    {
-      "label": "report walks every row by value while typing",
-      "file": "src/core/collab/projection/changes.ts",
-      "find": "if (old === row) continue;",
-      "replace": "if (old === row && false) continue;",
-      "tests": [
-        "tests/core/collab/projection-changes.test.ts"
       ]
     }
   ]

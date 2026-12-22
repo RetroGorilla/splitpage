@@ -36,6 +36,15 @@ Loading a module under `src/application/` may only define functions, types, plai
 
 A feature never imports another feature. To reach one, it runs that feature's action, reads or subscribes to an owner, gets an output callback from the wiring, or shares a stateless helper in `features/common`: [feature-ports.md, Rule 5](docs/architecture/feature-ports.md#rule-5-features-reach-each-other-four-ways).
 
+## Which editor engine runs
+
+The app has two:
+
+- **Native editor:** solo scripts open on it, over a Format 4 Yjs document held in memory, and every shared script uses it. Input goes through `src/bootstrap/wiring/native-shared-input.ts`, and undo is the Yjs document's own.
+- **Old engine:** `DocumentSession` and the undo owner in `src/application/editing/undo/`. It runs before the first script opens, while Format 4 is switched off (`?solo-format4=0`), and when Format 4 cannot open a script.
+
+A change to typing, splits, pasting or undo made only in the old engine does not reach most scripts. Tests that import `src/test/_legacy-solo.mjs` open solo scripts on the old engine, so passing them does not show that the native editor works. Every case is in [session.md, What runs today](docs/architecture/session.md#what-runs-today).
+
 ## Finding your way for a feature change
 
 Start with the feature map: run `node tools/code-map.mjs` to see, for every feature folder, its files, its wiring, the shared ports that wiring uses, its actions and its tests. Then, for feature `X`, read in this order and stop when you have enough:

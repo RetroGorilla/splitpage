@@ -30,7 +30,7 @@ How a feature folder connects to the rest of the app: the rules for its ports, i
 A move PR changes how a file is connected, not how it works, so it keeps the diff readable and the behaviour unchanged. A moved file may keep its module variables, but:
 
 - its ports arrive only through its mount (`start<Name>(ports)` in a moved file, where `<Name>` says what it starts, such as `startFind` or `startTagPanels`; never `__init`, which the numbered files used), and `dispose` removes its listeners and timers and clears the ports;
-- every export other than the mount is either a pure helper (no state and no ports; better placed in `src/core/`, `shared/` or `src/features/common/`) or used only by files in the same feature folder and by tests.
+- every export other than the mount is either a pure helper (no state and no ports; better placed in `src/core/`, `shared/` or `src/features/common/`) or used only by files in the same feature folder, by `src/bootstrap/` and by tests. Bootstrap may import any function of a feature, and its wiring does ([dependencies.md, Layers](dependencies.md#layers)); another feature may not (Rule 5).
 
 Code written new in a feature uses a factory instead: `create<Name>(ports)` returns an object with the feature's methods and `dispose`, and keeps its state inside, as `createSidePanels` does in L3f. Turning a moved 1,000-line file into a factory is its own later PR, not part of the move.
 
@@ -104,7 +104,7 @@ A feature imports from `src/application/` only types and pure functions, such as
 
 ### Rule 5. Features reach each other four ways
 
-A feature never imports another feature, and nothing outside its own folder, the wiring and the tests imports it. When one feature needs another, it is one of four things:
+A feature never imports another feature, and nothing outside its own folder, `src/bootstrap/` and the tests imports it. When one feature needs another, it is one of four things:
 
 | It needs to | Way | Examples |
 | --- | --- | --- |
@@ -183,13 +183,14 @@ The table below is the historical migration schedule. “New”, “Lands with�
 
 `features/common/tag-completion-keys.ts` owns only the stateless shared decisions: an already-open plain tag consumes Tab by closing, Escape by cancelling after prevention and propagation stop, and Backspace only when the caret is empty and cancellation succeeds. Ghost Tab acceptance requires the same cell and prevents default only after successful acceptance. Escape, arrows, Home and End dismiss ghosts. Wiring supplies the real owners explicitly; this helper imports no feature and owns no listeners, state, editing transactions or IME gate.
 
-The three surfaces intentionally keep different orchestration:
+The three surfaces intentionally keep different orchestration. On the native editor, which solo and shared scripts normally use ([session.md, What runs today](session.md#what-runs-today)), the last row comes first on every surface:
 
 | Surface | Input order | Keyboard and focus policy |
 | --- | --- | --- |
 | Split cells | note plain-tag input; auto-tag, direction, cue, B-roll shortcuts; open plain tag; sync cell; open Who list; settle composition; caret/refresh/stats/prompt/ghost work | Row menu, toolbar, video, draft undo and document undo precede Who list. Outside composition, the inner ghost precedes the open outer tag, then occurrence editing and untagged mention. Who-list consumption and open-tag Escape hide the ghost. Escape mutes an untagged prompt. Navigation dismisses ghosts. |
 | Writer Visual box | Save first; auto-tag, B-roll, open plain tag, refresh plain tag, open Who list, update ghost | Composition suppresses input policy and keys. Undo closes the box before replay; Who list precedes the inner ghost, open outer tag and occurrence editing. Escape dismisses the ghost, cancels the open tag, then finishes occurrence editing before an unconsumed Escape closes the box. There is no untagged-mention acceptance or generic navigation dismissal here. Leaving cancels Who, closes an open plain tag, sanitizes unconditionally, syncs, anchors B-roll, then hides ghost. |
 | Writer narration | Auto-tag, direction, cue shortcuts before beat sync (model typing paths retain their own dispatch) | Surface composition gate and undo/find/beat-move precedence remain before beat completion. No Who list or open plain-tag keyboard policy. Escape on its own ghost consumes the event and remembers the dismissed phrase/offset/row across selection refresh; Tab accepts; navigation dismisses. Selection leaving narration clears dismissal memory. |
+| Native editor (`src/bootstrap/wiring/native-shared-input.ts`), on all three | It writes typed text itself from `beforeinput`, so the input steps above do not run for that text. Direction shortcuts come first. In narration, auto-tag and the ghost work on the previewed text, then cues, then the write. In a Visual the write comes first, then the Who list, opening a `:` tag, auto-tag and the ghost. | Its listener on `window` sees each key before the surface does: composition gate, the typed tag list (`typedTagListKeydown`), undo, a shared script's open `:` tag, Who list. For that `:` tag (`features/tags/shared-tag-draft.ts`), Tab accepts, Escape drops the suggestion and then the tag, and Enter, arrows, Home and End end it. The editor keeps the keys it edits with, such as Enter and the formatting shortcuts. Other keys go on to the surface's policy above, and that is where a solo script's open plain tag gets Tab, Escape and Backspace. While a finished tag is open for editing, the listener leaves that cell to the surface. |
 
 Split blur sanitizes only when clean HTML differs from stored DOM HTML, then syncs and anchors B-roll unless undo is applying. Narration leave additionally refuses writes during paint, undo or stale-screen state, conditionally sanitizes, syncs and anchors. Split focus cleanup cancels both lists and clears prompts; narration selection and Visual box close retain their own lifecycle. Split composition remains owned by its composition routes, rather than receiving a new blanket key gate from this extraction.
 

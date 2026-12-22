@@ -90,12 +90,12 @@ for (const row of TAG_ROWS) test(`a redraw keeps the text typed in ${row.name}`,
 
 const ROWS = [
   { name: "a b-roll prop box left without Enter, then a redraw", arrange: () => { brollOpen(); typeIn($('#broll-panel .broll-prop-input[data-id="b1"]'), "Lamp"); document.activeElement.blur(); },
-    redraw: runBrollRefresh, drafts: [], focus: "body" },
+    redraw: runBrollRefresh, drafts: [["broll-prop-input", "b1", "", "Lamp"]], focus: "body" },
   { name: "the focused b-roll notes box, then a redraw", arrange: () => { brollOpen(); typeIn($('#broll-panel .broll-notes-input[data-id="b1"]'), "Wide"); },
     redraw: runBrollRefresh, drafts: [["broll-notes-input", "b1", "", "Wide"]], focus: ["broll-notes-input", "b1", ""], notes: "Wide" }
 ];
 
-for (const row of ROWS) test(`standalone panel drafts as on main: ${row.name}`, () => {
+for (const row of ROWS) test(`a redraw keeps the text typed in ${row.name}`, () => {
   open();
   try {
     row.arrange();
