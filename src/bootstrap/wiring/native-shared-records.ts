@@ -200,20 +200,20 @@ export function createNativeEditorRecords(
       const name = cappedName(String(raw ?? ""), 80);
       return isBlankTagName(name) ? NOTHING_RAN : changeRegistry({ kind: "create", collection: "tags", fields: { cat, name } });
     },
-    updatePlaces: (places, tags, change) => {
+    updatePlaces: (places, tags, change, saveNow) => {
       const write = tagFieldWrite(change);
       return write ? writeRegistry(() => {
         const latest = places.flatMap(place => latestPlace(place) ?? []);
         return latest.length === places.length
           ? sendRegistry({ kind: "updatePlaces", places: latest, tags: tags.map(({ cat, name }) => ({ cat, name })), ...write })
           : { kind: "refused", reason: "missing" };
-      }, change.notes === undefined) : NOTHING_RAN;
+      }, saveNow ?? (change.notes === undefined && change.path === undefined)) : NOTHING_RAN;
     },
     untagPlace: shown => writeRegistry(() => {
       const place = latestPlace(shown);
       return place ? commands.changeRegistry({ kind: "untagPlace", place, attribution: editAttribution() }) : { kind: "refused", reason: "missing" };
     }),
-    updateTags: (tags, change) => {
+    updateTags: (tags, change, saveNow) => {
       const write = tagFieldWrite(change);
       if (!write) return NOTHING_RAN;
       return changeRegistry({ kind: "updateTags", tags: tags.map(({ cat, name }) => ({ cat, name })), ...write }, () => {
@@ -224,7 +224,7 @@ export function createNativeEditorRecords(
           const tag = current.get(registry.canonicalTagId(id));
           return !!tag && registryKey(tag.cat, tag.name) === registryKey(cat, name);
         });
-      }, change.notes === undefined);
+      }, saveNow ?? (change.notes === undefined && change.path === undefined));
     },
     renameTag: (id, name, occurrence) => {
       if (!name) return NOTHING_RAN;
