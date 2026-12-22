@@ -3,7 +3,7 @@
 ## Current file and bundle workflows
 
 For user steps, see [Saving your script](../help.md#saving-your-script) and
-[Desktop app](../help.md#desktop-app). This section records the media workflows
+[Desktop vs browser](../help.md#desktop-vs-browser). This section records the media workflows
 merged since 0.4.1; the milestone account below records their earlier foundation.
 
 - `src/features/gallery/video-bundles.ts` owns the desktop Attach Copy / Move /

@@ -111,12 +111,15 @@ committing it; timings vary with runner load.
 | A script-cell command (`cell-text.ts`, `split-join.ts`, `clipboard.ts`), or the code that runs them (the cell-editing owner `src/application/editing/cell-editing.ts`, `splitRowFieldCore`, the flow writer, `pasteIntoCell`, `copyFromCell`) | The command's application test (`tests/application/`, every command test through `runConfined`; the owner's is `tests/application/editing/cell-editing.test.ts`) and its booted-app test (`src/test/cell-text-app`, `split-join-app`, `cut-paste-app`, `text-editing-app`), then the text-command suite set of [milestone-3.md](https://github.com/RetroGorilla/splitpage/blob/d84f28bd/docs/architecture/milestone-3.md#the-text-command-suite-set), run plain and with `SPLITPAGE_FREEZE_CACHES=1`. A change to 12a's grouping also runs `src/test/undo.test.mjs`. Add 186 when the change reaches picture-or-video paste or its dirty marking |
 | The rich-text sanitiser (`src/adapters/richtext/sanitize.ts`) | `tests/adapters/richtext/*.test.ts`, then browser suites 01, 69, 77, 80, 81, 86, 92, 155 and both 280 suites (the set #413 ran) |
 | A cache or a caller of one (`contentMemo`, the production readers, `cellOf`, 07's index) | Its unit tests, `production-frozen.test.mjs`, and the suites that read through it with `SPLITPAGE_FREEZE_CACHES=1` set ([Frozen caches](#frozen-caches)) |
-| Bootstrap, tooling, bundling or distribution | `npm run verify`, the broader integration suites, and the package or platform checks the change reaches (`node tools/package.mjs`, `desktop/verify-dist.mjs`) |
+| Bootstrap, tooling, bundling or distribution | `node build.mjs`, `npm run test:tools`, `tests/bootstrap/`, the broader integration suites, and the package or platform checks the change reaches (`node tools/package.mjs`, `desktop/verify-dist.mjs`) |
 | Closing a milestone, cutting a release | The recorded full gates of plan section 4: every suite through `run-tests.ps1` on Windows, and through `tools/run-suites.mjs` on Linux for the 4.0 release, the Electron smoke, the Windows x64 packaged check, and the native ARM64 packaged check for the 4.0 release; `summary.txt` and the logs attached to the closing pull request |
 
-Run `npm run verify` once before pushing, not after every edit: its tests take
-about 10 minutes. It runs CI's fast gate apart from the browser suites. A
-change to Markdown prose alone does not need it. Its `sw.js`
+CI does the full run on every pull request, so push once the focused checks
+pass. `npm run verify` runs CI's fast gate locally, apart from the browser
+suites. It is optional and its tests take about 10 minutes. CI's pull request
+checks run on Linux: a change to `desktop/`, file paths, or PowerShell or
+process handling needs its tests run on Windows before pushing. A change to
+Markdown prose alone needs neither. The `verify` script's `sw.js`
 check compares the stamped file with the one git has, so an edit to `sw.js`
 you have not staged or committed fails it; `git add sw.js` settles that.
 

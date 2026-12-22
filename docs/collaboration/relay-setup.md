@@ -9,6 +9,12 @@ unless you encrypt them.
 
 ## Build and run
 
+These are the current instructions for a new relay. Any host that runs a
+container with one persistent volume and serves HTTPS works. The names
+`splitpage-relay` and `splitpage-relay-data` are only examples. If this host
+still has the retired single-token relay of November 2026, which used the same
+two names, pick different ones and leave the old container and volume alone.
+
 From the Splitpage checkout, build the image with Docker.
 
 ```sh

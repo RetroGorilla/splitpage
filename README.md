@@ -84,7 +84,8 @@ node build.mjs
 ```
 
 Open `index.html` directly or serve it with `node start.mjs` (`start.bat` /
-`./start.sh`). Run `npm run verify` for the full local test and lint gate.
+`./start.sh`). Tests and type checks also need the desktop and relay packages:
+see [Contributing](CONTRIBUTING.md#sending-a-change).
 
 ## Project
 

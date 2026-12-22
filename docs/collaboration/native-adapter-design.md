@@ -5,8 +5,24 @@ Round 8, 2026-11-19.
 When several people open one script together, each copy holds a shared document that the library Yjs keeps in
 step. This note designs that layer. It replaces `src/adapters/collab/` under rule 12 of `AGENTS.md`: a library's
 standard behaviour is the default. Every figure names its result file ([appendix A](#a-sources)). "Generated" marks
-counts from generated test histories, built to hit bad cases, so not rates in real use. Accounts, invitations,
-pictures and screen design are out of scope.
+counts from generated test histories, built to hit bad cases, so not rates in real use. The round 8 design left
+accounts, invitations, pictures and screen design out of scope; later sections record what was built.
+
+**How to read this file.** It mixes the current design with the record of how it was reached.
+
+- **Current:** [Format 4](#format-4-and-the-f1-hybrid-schema), the
+  [desktop file copy](#the-desktop-file-copy-stage-4-part-8) and the
+  [known differences](#known-differences-from-standalone-editing). For saving and **Saved to server**, read
+  [saving.md](../architecture/saving.md#shared-scripts). To run a relay, read [relay-setup.md](relay-setup.md).
+- **Formats 1 to 3:** sections [1](#1-stored-shape) to [12](#12-what-changed-in-round-8) describe the segment, rank
+  and join design. New shares use Format 4. Scripts shared before it keep their older format until an operator
+  upgrades them, so that code still runs, in `src/adapters/collab/native/`. Format 4 is in
+  `src/adapters/collab/format4/`. Where these sections and the Format 4 section disagree, Format 4 wins for a
+  Format 4 script.
+- **Records of their date:** [build status](#build-status), the [server-stop results](#server-stop-results-and-backup-runbook),
+  [where the older plan disagreed](#where-the-older-plan-and-this-note-disagree) and the appendix.
+- **Replaced since:** there is no longer a 15 MB size limit (relay storage v9), and decision 19's "no update journal,
+  no receipts, no saved to server claim" was reversed on 2026-11-29. Read any later mention of either as history.
 
 ## Format 4 and the F1-Hybrid schema
 
@@ -240,12 +256,15 @@ The Stage 4 and 5 plan of 2026-11-23 is on `main` through `452ce26d8`. Part 16 t
 
 ### Stage 3 deployment evidence
 
+This records the November 2026 cutover, not where the relay runs today. The owner's relay has since moved to a
+hosted container service and is deployed by hand: merging to `main` does not update it.
+
 On 2026-11-23, the owner's relay switched to the image built from `f5918ba78` on a fresh direct-pool volume.
 The legacy relay stopped cleanly and its data directory was kept aside. The new relay passed startup checks,
 served the release shell over HTTPS and refused unauthenticated management requests.
 
 - A disposable script was created through the owner API. The laptop loaded a desktop edit, and an
-  already-connected desktop browser received the laptop edit. A fresh laptop session decoded the 47 ? 29
+  already-connected desktop browser received the laptop edit. A fresh laptop session decoded the 47 × 29
   picture uploaded from the desktop editor.
 - Revoking a test invitation disconnected both live browser sessions and refused a fresh join. The temporary
   laptop invitations were revoked after their checks.
@@ -269,11 +288,11 @@ the legacy app fixture (`tests/collab/legacy-app/`) and generated `_legacy-share
 `src/test/shared-*` suites, the old editor wiring and Recovery panel, 16 legacy-only mutation manifests (including
 `undo-slow-mutants.json`), and the "Old adapter tests" CI job are removed. Across `5fceae0c2..0b7102f6a` that totals
 494 tracked deletions (187 `src/`, 303 `tests/`, 4 `tools/`), reducing discovered root tests from 1,132 to 887 (258
-removed, 13 added, net -245 files; zero browser suites removed in range). `src/adapters/collab/` holds only `native/`
+removed, 13 added, net -245 files; zero browser suites removed in range). `src/adapters/collab/` then held only `native/`
 (34 source files). The [slice 8 app test mapping](slice-8-test-mapping.md) is closed with zero retained legacy rows,
 and [stage 3 removal evidence](stage-3-removal-evidence.md) records the deleted-test dependency table and baseline
 mutation IDs. Issues [#1748](https://github.com/RetroGorilla/splitpage/issues/1748) and
-[#1749](https://github.com/RetroGorilla/splitpage/issues/1749) remain separate open defects. Post-merge standalone
+[#1749](https://github.com/RetroGorilla/splitpage/issues/1749) were separate defects and are closed. Post-merge standalone
 performance (`5fceae0c2` vs `0b7102f6a`, 3 rounds on Windows/Edge 158) is recorded in
 [performance-record.md](../architecture/performance-record.md#collaboration-legacy-adapter-removal-slice-8-5fceae0c2-to-0b7102f6a)
 (no p50 budget crossed, zero long tasks, unchanged layout read counts), and before/after `main` push CI runs
@@ -370,8 +389,7 @@ waits for a new caret. App stop and entry rollback release any active wait.
 | Buffered typing in a removed beat | Pending narration appears in a nearby row under the reading rules. The remover's undo can return it at the end of the restored beat because deleting the text collapses its original offsets. If the following boundary is also gone, the editor can discard the pending typing with one warning. | [Native app test](../../src/test/shared-native-removed-beat-typing-app.test.mjs), [reading rules](#3-reading-rules) |
 | Peer insertion during Delete | A peer insertion at offset zero during a forward Delete run can break the run. | [#1685](https://github.com/RetroGorilla/splitpage/pull/1685) |
 | Composition after a buffered deletion | When a peer edits earlier narration, composition starts at the updated caret or selection after the pending deletion settles. If the original editor has been replaced, the user must start composition again. | [Writer composition checks](../../.claude/skills/run-splitpage-app/tests/1503-shared-writer-composition-after-deletion.txt) |
-| Registry and text rewrites | Renaming a tag used in the script is refused. | [#1670](https://github.com/RetroGorilla/splitpage/pull/1670), [#1681](https://github.com/RetroGorilla/splitpage/pull/1681) |
-| Tag rename collision | Renaming a tag to an existing name in its category is refused. Standalone can merge the records and repoint shot props. | [#1670](https://github.com/RetroGorilla/splitpage/pull/1670), [#1681](https://github.com/RetroGorilla/splitpage/pull/1681) |
+| Music/SFX and VFX tag renames | Renaming one that the script uses, or merging two, is refused. Cast, Prop, Gear and Location tags rename and merge as in a standalone script. | [Shared tag rename tests](../../tests/adapters/collab/native/tag-rename-shared.test.ts) |
 | Waiting tag person editor | Expanding a second tag card leaves the first card open with its unsaved person name in the box. In the old shared editor the draft moved to the unsaved strip until the first card was reopened. | [Draft mapping](slice-8-test-mapping.md) |
 | Waiting tag rename editor | Expanding a second tag card leaves the first card open with its unsaved new name in the rename box. In the old shared editor the draft moved to the unsaved strip until the first card was reopened. | [Draft mapping](slice-8-test-mapping.md) |
 | Tag notes during a peer rename | If a peer renames a tag while its note is unsaved, the note box stays open on the renamed card. A new tag that reuses the old name has a blank note. In the old shared editor the moved draft first appeared in the unsaved strip. | [Draft mapping](slice-8-test-mapping.md) |
@@ -424,6 +442,10 @@ module (stability 1.2, release candidate). The Node module supplies the online b
 installation. See the [Node SQLite API](https://nodejs.org/download/release/v24.22.1/docs/api/sqlite.html).
 
 ### Backup runbook
+
+Setting up or upgrading a relay now follows [relay-setup.md](relay-setup.md). This runbook has the detail behind it,
+written for the November 2026 Docker host. There, `splitpage-relay` is the retired single-token container and
+`splitpage-relay-stage3` its replacement; relay-setup.md uses `splitpage-relay` as an example name for a new relay.
 
 **Back up the Stage 3 relay.** Run `node backup-command.ts` from `collab-server/` with
 `SPLITPAGE_DATA_DIR` set to the relay data volume. The relay can keep running. The command reports a
@@ -1010,15 +1032,18 @@ from its current implementation and verification status.
 | 10 | Writer boundary Backspace and replay | Plain Backspace at the start of a beat joins it with the preceding beat. Alt+Backspace and the beat menu's Join Back and Join Next join as in standalone (see Known differences, Joining beats in Writer). Undo after switching from Writer to Split focuses the edited narration. | [Writer boundary and cross-view cases](../../src/test/shared-native-undo-caret-mapped-app.test.mjs) cover both shortcuts, including after an Enter split, and assert exact narration focus and caret. |
 | 11 | Imported B-roll labels | Selected and collapsed Backspace delete a whole B-roll label in Split and Writer, as in a solo script. This supersedes the earlier refusal. Adjacent ordinary text remains editable. | [B-roll atom cases](../../src/test/shared-native-undo-caret-mapped-app.test.mjs) assert that only the targeted label goes, that both copies agree, that Undo and Redo restore the text and caret, and that ordinary typing still works. |
 
-The owner approved decisions 9 through 11 on 2026-11-22. Issues [#1748](https://github.com/RetroGorilla/splitpage/issues/1748) and [#1749](https://github.com/RetroGorilla/splitpage/issues/1749) remain separate open defects. All eleven approved Slice 8 editor decisions are implemented and verified. Slice 8 cleanup is complete on `main` at `0b7102f6a` ([#1745](https://github.com/RetroGorilla/splitpage/pull/1745), [#1746](https://github.com/RetroGorilla/splitpage/pull/1746), [#1747](https://github.com/RetroGorilla/splitpage/pull/1747), [#1750](https://github.com/RetroGorilla/splitpage/pull/1750)): `src/adapters/collab/native/` is preserved and the legacy adapter code, legacy fixture in `tests/collab/legacy-app/`, generated `_legacy-shared-tests.html` page, old editor wiring, legacy-only mutation guards/manifests and old CI job are removed. See [Slice 8 closure](slice-8-test-mapping.md#slice-8-closure).
+The owner approved decisions 9 through 11 on 2026-11-22. Issues [#1748](https://github.com/RetroGorilla/splitpage/issues/1748) and [#1749](https://github.com/RetroGorilla/splitpage/issues/1749) were separate defects and are closed. All eleven approved Slice 8 editor decisions are implemented and verified. Slice 8 cleanup is complete on `main` at `0b7102f6a` ([#1745](https://github.com/RetroGorilla/splitpage/pull/1745), [#1746](https://github.com/RetroGorilla/splitpage/pull/1746), [#1747](https://github.com/RetroGorilla/splitpage/pull/1747), [#1750](https://github.com/RetroGorilla/splitpage/pull/1750)): `src/adapters/collab/native/` is preserved and the legacy adapter code, legacy fixture in `tests/collab/legacy-app/`, generated `_legacy-shared-tests.html` page, old editor wiring, legacy-only mutation guards/manifests and old CI job are removed. See [Slice 8 closure](slice-8-test-mapping.md#slice-8-closure).
 
 ## Open for the owner
 
 The round 8 decisions are recorded above. The smaller points in
 [appendix I](#i-smaller-open-points) proceed on their defaults unless the owner objects.
-The owner approved the build. See [the open choices before slice 7](#where-the-older-plan-and-this-note-disagree).
+The owner approved the build. The [choices that were open before slice 7](#where-the-older-plan-and-this-note-disagree)
+are all decided. Nothing in this section is waiting.
 
 ## 1. Stored shape
+
+> Sections 1 to 12 describe Formats 1 to 3. New shares use [Format 4](#format-4-and-the-f1-hybrid-schema).
 
 One `Y.Doc` per script. Segment text (`Y.Text`) holds narration and one-unit boundary embeds, `{b}` for beats and
 `{h}` for headings; a segment's first block is named by its `head` key. Visual cells and heading names are separate
@@ -1065,7 +1090,7 @@ is reapplied, 301 on one letter after 300 rounds (E6); that growth is accepted.
 
 ### Gallery items in format 2
 
-New shares and unconverted scripts use format 1, with the single `gallery` value above.
+Unconverted older scripts use format 1, with the single `gallery` value above.
 The editor selects the [item codec](../../src/adapters/collab/native/gallery-items.ts) for a converted
 script. Opening a script never converts it. Standalone files keep their existing fields.
 
@@ -1625,7 +1650,8 @@ overwrites another person's write.
 
 ## 11. Build order
 
-The native adapter lives in `src/adapters/collab/native/`, the only place the dependency gate admits Yjs.
+The native adapter lives in `src/adapters/collab/native/`. The dependency gate also admits Yjs in
+`src/adapters/collab/format4/` and `collab-server/` ([dependencies.md](../architecture/dependencies.md)).
 Where each experiment's histories enter as tests is this note's reading of the slices; the cases in appendix O are
 requirements from the outside review.
 
