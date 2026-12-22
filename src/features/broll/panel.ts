@@ -8,7 +8,7 @@ import { normalizeTagName } from "../../core/document/tags.ts";
 import { formatTimecode, rowSeconds } from "../../core/production/timing.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
-import { holdBox, keepTypedFrom, onScreen, returnBox, returnCursor, sameName, sameSpot, sameWords, touched, typedFrom, whenStored } from "../common/open-boxes.ts";
+import { followHidden, holdBox, keepTypedFrom, onScreen, returnBox, returnCursor, sameName, sameSpot, sameWords, touched, typedFrom, whenStored } from "../common/open-boxes.ts";
 import { BROLL_PANEL_GROUPS as GROUPS, brollGroups as brollGroupsFrom, filterCounts, FILTERS, matchesFilter, pageSummaryText, beatLabel, startOf } from "../../core/production/broll-view.ts";
 import { cappedLongText, cappedText, escapeHtml, plainText } from "../../core/document/text-policy.ts";
 import { mountBroll } from "./mount.ts";
@@ -1411,6 +1411,13 @@ function panelBoxes(): PanelInput[] {
 
 const BROLL_PANELS = ["broll-panel", "broll-page"];
 
+function hiddenBoxesFollow(box: string, record: string, text: string | null): void {
+  for (const id of BROLL_PANELS) {
+    const root = document.getElementById(id);
+    if (root) followHidden(draftBoxes(root, { box, record, text: text ?? "" }, true), text);
+  }
+}
+
 // why: a list on screen names its undrawn words in a strip at its top, so those are not out of sight
 function wordsWait(kind: string, record: string): boolean {
   return RECORD_INPUTS.some(input => input.cls === kind) || sharedRegistryLife() !== null &&
@@ -1726,7 +1733,7 @@ function resetPanelDocumentState(): void {
 
 export function startBrollPanel(nextPorts: BrollPanelPorts): BrollPanelState {
   ports = nextPorts;
-  drafts = createTypedDrafts(BROLL_BOXES, goneDraft);
+  drafts = createTypedDrafts(BROLL_BOXES, goneDraft, hiddenBoxesFollow);
   typedLife = null;
   (ports as PanelPortUse).view.load();
   const savedGroup = (ports as PanelPortUse).preferences.panelGrouping("broll");

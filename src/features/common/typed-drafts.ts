@@ -35,13 +35,15 @@ const keyOf = (box: string, record: string): string => JSON.stringify([box, reco
 
 const plain = (draft: TypedDraft): TypedDraft => ({ box: draft.box, record: draft.record, text: draft.text });
 
-export function createTypedDrafts(boxes: readonly string[], gone: (draft: TypedDraft) => void): TypedDrafts {
+export function createTypedDrafts(boxes: readonly string[], gone: (draft: TypedDraft) => void,
+  changed: (box: string, record: string, text: string | null) => void = () => {}): TypedDrafts {
   const held = new Map<string, TypedDraft>(), orphaned = new Map<string, TypedDraft>();
   const submitting = new Set<string>(), refused = new Set<string>();
   function forget(key: string): void {
     held.delete(key);
     refused.delete(key);
   }
+  const textOf = (box: string, record: string): string | null => held.get(keyOf(box, record))?.text ?? null;
   function settle(draft: TypedDraft, outcome: TypedWrite): TypedWrite {
     const key = keyOf(draft.box, draft.record);
     if (isHeld(outcome)) { held.set(key, draft); refused.add(key); return outcome; }
@@ -53,6 +55,11 @@ export function createTypedDrafts(boxes: readonly string[], gone: (draft: TypedD
     if (!told) gone(text);
     return outcome;
   }
+  function end(box: string, record: string): void {
+    forget(keyOf(box, record));
+    orphaned.delete(keyOf(box, record));
+    changed(box, record, null);
+  }
   return {
     submit: (box, record, text, save, quiet = false) => {
       if (!boxes.includes(box)) throw new Error("typed drafts: undeclared box " + box);
@@ -60,15 +67,16 @@ export function createTypedDrafts(boxes: readonly string[], gone: (draft: TypedD
       forget(key);
       submitting.add(key);
       try { return settle({ box, record, text }, save(text, quiet)); }
-      finally { submitting.delete(key); }
+      finally { submitting.delete(key); changed(box, record, textOf(box, record)); }
     },
-    draft: (box, record) => held.get(keyOf(box, record))?.text ?? null,
-    drop: (box, record) => { forget(keyOf(box, record)); orphaned.delete(keyOf(box, record)); },
+    draft: textOf,
+    drop: end,
     revise: (box, record, text, drawn) => {
-      const key = keyOf(box, record);
+      const key = keyOf(box, record), before = textOf(box, record);
       if (submitting.has(key)) return;
       if (text === drawn) forget(key);
       else held.set(key, { box, record, text });
+      if (textOf(box, record) !== before) changed(box, record, textOf(box, record));
     },
     hidden: (rendered, exists) => {
       for (const draft of [...held.values()]) if (!exists(draft)) settle(draft, "gone");
@@ -77,7 +85,7 @@ export function createTypedDrafts(boxes: readonly string[], gone: (draft: TypedD
     held: () => [...held.values()].map(plain),
     refused: (box, record) => refused.has(keyOf(box, record)),
     orphans: () => [...orphaned.values()],
-    dismiss: (box, record) => { forget(keyOf(box, record)); orphaned.delete(keyOf(box, record)); },
+    dismiss: end,
     clear: () => { held.clear(); refused.clear(); orphaned.clear(); }
   };
 }

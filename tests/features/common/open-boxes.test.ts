@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addFormBoxes, createPausedNotes, holdBox, onScreen, openBoxGroup, returnBox, sameName, sameSpot, sameWords, showStored, showStoredAgain, startTyping,
+  addFormBoxes, createPausedNotes, followHidden, holdBox, onScreen, openBoxGroup, returnBox, sameName, sameSpot, sameWords, showStored, showStoredAgain, startTyping,
   touched, whenStored
 } from "../../../src/features/common/open-boxes.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
@@ -120,6 +120,21 @@ test("open boxes: a box is on screen while it is in the page and nothing around 
   assert.equal(onScreen(null), false);
 });
 
+test("open boxes: a hidden copy of a box shows the words that are held, or the stored text, and a box in sight is left alone", () => {
+  const seen = box("Blue", "Blue one"), panel = doc.createElement("div"), copy = doc.createElement("textarea");
+  panel.hidden = true;
+  copy.defaultValue = "Blue";
+  copy.value = "Blue o";
+  panel.append(copy);
+  doc.body.append(panel);
+  followHidden([seen, copy], "Blue two");
+  assert.deepEqual([seen.value, copy.value], ["Blue one", "Blue two"]);
+  assert.deepEqual([seen, copy].map(made => made.hasAttribute("data-unsaved")), [false, true]);
+  followHidden([seen, copy], "");
+  assert.equal(copy.value, "", "emptied words are held too");
+  followHidden([seen, copy], null);
+  assert.deepEqual([seen.value, copy.value, copy.hasAttribute("data-unsaved")], ["Blue one", "Blue", false]);
+});
 test("open boxes: a step waits for the script to show the write, and hears when it does not", async () => {
   const heard: boolean[] = [];
   whenStored(() => true, stored => { heard.push(stored); });

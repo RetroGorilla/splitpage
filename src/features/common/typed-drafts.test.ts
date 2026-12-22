@@ -41,6 +41,26 @@ test("a draft is refused from the write that was kept until it is written, taken
   }
 });
 
+test("every end or change of a draft is told once, with the words that are now held", () => {
+  const told: [string, string, string | null][] = [];
+  const drafts = createTypedDrafts(["name"], () => {}, (box, record, text) => { told.push([box, record, text]); });
+  const tells = (run: () => void, ...texts: (string | null)[]) => {
+    told.length = 0;
+    run();
+    assert.deepEqual(told, texts.map(text => ["name", "T1", text]));
+  };
+  tells(() => { drafts.revise("name", "T1", "Mu", ""); }, "Mu");
+  tells(() => { drafts.revise("name", "T1", "Mu", ""); });
+  tells(() => { drafts.revise("name", "T1", "", ""); }, null);
+  tells(() => { drafts.revise("name", "T1", "", ""); });
+  tells(() => { drafts.submit("name", "T1", "Mug", () => "kept"); }, "Mug");
+  tells(() => { drafts.submit("name", "T1", "Mug", () => "saved"); }, null);
+  tells(() => { drafts.submit("name", "T1", "Mug", () => { drafts.revise("name", "T1", "Mu", ""); return "saved"; }); }, null);
+  tells(() => { assert.throws(() => drafts.submit("name", "T1", "Mug", () => { throw new Error("no"); })); }, null);
+  tells(() => { drafts.drop("name", "T1"); }, null);
+  tells(() => { drafts.dismiss("name", "T1"); }, null);
+});
+
 test("a removed draft announces once, escapes strip text, and clears with its lifetime", () => {
   const notices: string[] = [];
   const drafts = createTypedDrafts(["notes"], draft => { notices.push(draft.record); });

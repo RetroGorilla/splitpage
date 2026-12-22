@@ -28,6 +28,15 @@ export function onScreen(el: Element | null | undefined): boolean {
   return !!el?.isConnected && !el.closest("[hidden]");
 }
 
+// why: a hidden panel is not drawn again after a write, and its old letters would come back over newer words
+export function followHidden(boxes: Iterable<TextBox>, text: string | null): void {
+  for (const box of boxes) {
+    if (onScreen(box)) continue;
+    box.value = text ?? box.defaultValue;
+    box.toggleAttribute("data-unsaved", text !== null);
+  }
+}
+
 export function sameSpot(before: string, after: string, at: number): number {
   const most = Math.min(before.length, after.length);
   let head = 0;

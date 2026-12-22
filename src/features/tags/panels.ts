@@ -42,7 +42,7 @@ import { addPersonCommand, deletePersonCommand, deleteTagsCommand, gearQuickAddC
 import { NOTHING_RAN, RECORD_REFUSED, recordCommandRun } from "../../application/commands/shared-records.ts";
 import type { RecordCommandRun, SharedRecordBuild } from "../../application/commands/shared-records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
-import { holdBox, onScreen, returnBox, sameName, sameSpot, touched, whenStored } from "../common/open-boxes.ts";
+import { followHidden, holdBox, onScreen, returnBox, sameName, sameSpot, touched, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { PERSON_NAME_MAX, mergedTagNotes, personById as personIn, personNamed, registryEntryOf } from "../../core/production/records.ts";
@@ -764,8 +764,12 @@ function goneTagDraft(draft: TypedDraft): void {
   (ports as TagPanelPorts).notices.show(tagUnsavedLabel(draft) + ". The text is kept at the top of the list.", "warn");
 }
 
+function draftSelector(box: string, record: string): string {
+  return record ? "." + box + '[data-registry-id="' + cssAttr(record) + '"]' : "#" + box;
+}
+
 function draftBoxes(roots: readonly string[], draft: TypedDraft, includeHidden = false): TypedBox[] {
-  const box = draft.record ? "." + draft.box + '[data-registry-id="' + cssAttr(draft.record) + '"]' : "#" + draft.box;
+  const box = draftSelector(draft.box, draft.record);
   return Array.from(document.querySelectorAll<TypedBox>(roots.map(root => root + " " + box).join(", "))).filter(box => includeHidden || !box.closest("[hidden]"));
 }
 
@@ -871,12 +875,12 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
     }
     draw(true); showTagOrphans(rootIds); return;
   }
+  if (shared) for (const el of boxes) reviseTagBox(el);
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);
     return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value,
       start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection }] : [];
   });
-  if (shared) for (const el of boxes) reviseTagBox(el);
   const restoreMenu = shared ? rememberTagMenu(active) : null;
   draw();
   restoreMenu?.();
@@ -895,6 +899,12 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
 }
 
 const TAG_PANELS = ["production-panel", "gear-panel"];
+
+function hiddenTagBoxesFollow(box: string, record: string, text: string | null): void {
+  for (const id of TAG_PANELS) {
+    followHidden(document.getElementById(id)?.querySelectorAll<TypedBox>(draftSelector(box, record)) ?? [], text);
+  }
+}
 
 function heldTagBoxes(): TypedBox[] {
   return typedBoxesIn(TAG_PANELS).filter(el => !el.classList.contains("tag-notes-input"));
@@ -960,8 +970,7 @@ function saveOpenTagBoxes(): void {
   }
   for (const draft of undrawnDrafts()) {
     if (draft.box === "tag-rename-input" && nameTaken(tagByRecord(draft.record), draft.text)) continue;
-    if (isHeld(typed().submit(draft.box, draft.record, draft.text, heldTagSave(draft)))) continue;
-    for (const el of draftBoxes(TAG_PANELS.map(id => "#" + id), draft, true)) if (!onScreen(el)) el.value = el.defaultValue;
+    typed().submit(draft.box, draft.record, draft.text, heldTagSave(draft));
   }
 }
 
@@ -2042,7 +2051,7 @@ function syncGrouping(p: TagPanelPorts): void {
 
 export function startTagPanels(nextPorts: TagPanelPorts) {
   ports = nextPorts;
-  drafts = createTypedDrafts(TAG_DRAFT_BOXES, goneTagDraft);
+  drafts = createTypedDrafts(TAG_DRAFT_BOXES, goneTagDraft, hiddenTagBoxesFollow);
   typedLife = null;
   syncGrouping(nextPorts);
   const stopPreferenceChanges = nextPorts.changes.onChange(change => {
