@@ -11,7 +11,7 @@ import { createActionRegistry, registerAll } from "../../../src/application/acti
 import type { DocumentView } from "../../../src/application/session/document-session.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
-import { fakeCapabilities, fakeCollaboration, fakeNotices, fakeScreen } from "../fakes.ts";
+import { fakeCapabilities, fakeCollaboration, fakeNotices, fakeOpenBoxes, fakeScreen } from "../fakes.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 const realm = globalThis as unknown as Record<string, unknown>;
@@ -64,6 +64,7 @@ function harness() {
     transitions: { startNew: (arrival) => { calls.push(["startNew", arrival]); assert.ok("document" in arrival.from); return { document: arrival.from.document, forkedFrom: null, kept: state.kept }; } },
     notices: notices.notices,
     saves: { busy: () => state.busy, unsaved: () => state.unsaved },
+    openBoxes: fakeOpenBoxes().boxes,
     saving: { confirmSavedNow: () => { calls.push(["confirmSavedNow"]); } },
     preferences: { defaultWpm: () => 180, clock: () => "24" },
     panels: { close: (id) => { calls.push(["sidePanels.close", id]); } },
@@ -348,6 +349,7 @@ test("the file menu's actions refuse while it is unmounted and reach the mounted
     screen: screen.screen,
     desktop: () => false,
     saves: { busy: () => false },
+    openBoxes: fakeOpenBoxes().boxes,
     save: async (options) => { ran.push(options?.saveAs ? "save-as" : "save"); },
     openFile: async () => { ran.push("open"); },
     openImport: () => { ran.push("paste"); }

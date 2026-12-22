@@ -1,0 +1,73 @@
+# A box nobody has typed in shows a co-writer's words at once with the cursor
+# between the same letters, writes nothing when it is left, and counts as
+# untouched again once its own words are stored: the side panel's Notes and File
+# path in Post, a packaging title, and a B-roll note. Letters are real keys.
+# at() is: the box has focus | its text | the cursor.
+open
+viewport 1440 900
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:2,title:'Two writers',paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:'<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="Logo" contenteditable="false">Logo</span>',status:'todo'}],people:[],comments:[],productionTags:[{id:'t_logo',cat:'vfx',name:'Logo',status:'needed',notes:'Blue',path:'gfx/logo.png'}],brollShots:[{id:'b1',name:'Harbour',origin:'list',status:'unshot',notes:'Wide'}],packaging:{thumbnails:[],titles:[{id:'T1',text:'Nets'}],pairs:[]}})],'two.splitpage'));window.app=()=>S.read().app;window.other=()=>S.read().peer;window.set=(collection,id,fields)=>S.nativePeer.registry({kind:'set',collection:collection,ids:[id],fields:fields}).kind;window.at=s=>{var b=Q(s);return b?[document.activeElement===b,b.value,b.selectionStart].join('|'):'no box';};window.logo=d=>d.productionTags.find(t=>t.id==='t_logo');true
+wait F.state().title==='Two writers'
+eval S.enter()
+wait S.read().peer!==null
+eval window.NOTES='#workspace .tag-insp [data-field="notes"]';window.PATH='#workspace .tag-insp [data-field="path"]';window.TITLE='#workspace .pk-title[data-id="T1"] .pk-title-text';window.SHOT='#workspace .broll-sheet-notes-input[data-id="b1"]';window.step=()=>JSON.stringify(S.nativePeer.latestLocalUndo());true
+
+# ===== the side panel in Post: untouched, then typed and stored ====================
+click #btn-post
+click #workspace .sheet-tab[data-view-id="vfx"]
+click #workspace tr.srow [data-col="element"]
+wait !!Q(NOTES)
+click #workspace .tag-insp [data-field="notes"]
+key Home
+key ArrowRight
+key ArrowRight
+eval window.mark=step();set('tags','t_logo',{notes:'Dark Blue'})
+wait at(NOTES)==='true|Dark Blue|7'
+click #workspace .tag-insp [data-field="path"]
+expect at(PATH).startsWith('true|')&&logo(app()).notes==='Dark Blue'&&logo(other()).notes==='Dark Blue'&&step()===mark
+key End
+key ArrowLeft
+key ArrowLeft
+key ArrowLeft
+key ArrowLeft
+eval set('tags','t_logo',{path:'gfx/v2/logo.png'})
+wait at(PATH)==='true|gfx/v2/logo.png|11'
+press 3
+wait logo(other()).path==='gfx/v2/logo3.png'
+eval set('tags','t_logo',{path:'art/logo3.png'})
+wait at(PATH)==='true|art/logo3.png|9'
+click #workspace .tag-insp [data-field="notes"]
+expect logo(app()).path==='art/logo3.png'&&logo(other()).path==='art/logo3.png'
+
+# ===== a packaging title: words not stored yet stay, stored ones follow =============
+click #btn-packaging
+wait !!Q(TITLE)
+click #workspace .pk-title[data-id="T1"] .pk-title-text
+key End
+eval S.nativePeer.packaging({kind:'editTitle',id:'T1',text:'Old Nets'}).kind
+wait at(TITLE)==='true|Old Nets|8'
+press !
+eval S.nativePeer.packaging({kind:'editTitle',id:'T1',text:'Theirs'}).kind
+wait app().packaging.titles[0].text==='Theirs'
+expect at(TITLE)==='true|Old Nets!|9'
+key ctrl KeyS
+wait other().packaging.titles[0].text==='Old Nets!'
+expect at(TITLE)==='true|Old Nets!|9'
+eval S.nativePeer.packaging({kind:'editTitle',id:'T1',text:'Very Old Nets!'}).kind
+wait at(TITLE)==='true|Very Old Nets!|14'
+
+# ===== a B-roll note: a pause stores it, with the cursor in place ===================
+click #btn-production
+click #workspace .sheet-tab[data-view-id="broll"]
+expect app().packaging.titles[0].text==='Very Old Nets!'&&other().packaging.titles[0].text==='Very Old Nets!'
+wait !!Q(SHOT)
+click #workspace .broll-sheet-notes-input[data-id="b1"]
+key End
+press r lens
+expect app().brollShots[0].notes==='Wide'&&Q('#btn-save').getAttribute('data-status')==='Unsaved changes'
+wait other().brollShots[0].notes==='Wider lens'
+expect at(SHOT)==='true|Wider lens|10'
+eval set('shots','b1',{notes:'A wider lens'})
+wait at(SHOT)==='true|A wider lens|12'
+eval S.leave()
+quit

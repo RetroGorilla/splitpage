@@ -41,6 +41,8 @@ import { planQuickAdd, rebasedQuickAdd } from "../../core/production/tags.ts";
 import { addPersonCommand, deletePersonCommand, deleteTagsCommand, gearQuickAddCommand, tagCellsCommand, updateTagsCommand } from "../../application/commands/production-records.ts";
 import { NOTHING_RAN, RECORD_REFUSED, recordCommandRun } from "../../application/commands/shared-records.ts";
 import type { RecordCommandRun, SharedRecordBuild } from "../../application/commands/shared-records.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
+import { holdBox, returnBox, sameName, sameSpot, touched, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { PERSON_NAME_MAX, mergedTagNotes, personById as personIn, personNamed, registryEntryOf } from "../../core/production/records.ts";
@@ -887,9 +889,76 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
     const lost = !document.activeElement || document.activeElement === document.body;
     if (!box.focused || again.disabled || !lost) continue;
     again.focus({ preventScroll: true });
-    if (box.start !== null && box.end !== null) again.setSelectionRange(box.start, box.end, box.direction ?? undefined);
+    if (box.start === null || box.end === null) continue;
+    again.setSelectionRange(sameSpot(box.value, again.value, box.start), sameSpot(box.value, again.value, box.end), box.direction ?? undefined);
   }
 }
+
+const TAG_PANELS = ["production-panel", "gear-panel"];
+
+function heldTagBoxes(): TypedBox[] {
+  return typedBoxesIn(TAG_PANELS).filter(el => !el.classList.contains("tag-notes-input"));
+}
+
+function openTagBoxes(): TypedBox[] {
+  return heldTagBoxes().filter(touched);
+}
+
+function undrawnDrafts(): readonly TypedDraft[] {
+  const drawn = heldTagBoxes();
+  return typed().held().filter(draft => !drawn.some(el => el.value === draft.text));
+}
+
+function saveTagBox(el: TypedBox): void {
+  if (el.id === "gear-quickadd-input") { applyGearQuickAdd(); return; }
+  const view = (ports as TagPanelPorts).view, held = holdBox(el), key = el.getAttribute("data-key");
+  const panel = el.closest("#production-panel, #gear-panel"), scene = el.closest("[data-scene-group]")?.getAttribute("data-scene-group") ?? null;
+  const renaming = el.classList.contains("tag-rename-input"), bulk = el.id === "bulk-person-input";
+  const putBack = (selector: string, text: string): void => {
+    renderProduction();
+    const inScene = scene === null ? null : panel?.querySelector<TypedBox>('[data-scene-group="' + cssAttr(scene) + '"] ' + selector);
+    returnBox(inScene ?? panel?.querySelector<TypedBox>(selector), { ...held, text }, true);
+  };
+  if (renaming) {
+    if (!held.text.trim()) { el.value = el.defaultValue; return; }
+    const next = saveTagRename(key, held.text) ?? key;
+    whenStored(() => { const item = findTagByKey(next); return !!item && (next !== key || sameName(shownName(item), held.text)); }, stored => {
+      if (!stored || !drafts) return;
+      view.setTagRenaming(next);
+      putBack('.tag-rename-input[data-key="' + cssAttr(next) + '"]', held.text);
+    });
+    return;
+  }
+  if (bulk ? typed().submit("bulk-person-input", "", held.text, bulkPersonSave) !== "saved" : addPersonForTag(key, held.text).held) return;
+  el.value = el.defaultValue;
+  view.setTagAddingPerson(bulk ? "__bulk__" : key);
+  putBack(bulk ? "#bulk-person-input" : '.tag-person-input[data-key="' + cssAttr(key) + '"]', "");
+}
+
+function heldTagSave(draft: TypedDraft): TypedSave {
+  const key = tagByRecord(draft.record)?.key ?? null;
+  if (draft.box === "tag-notes-input") return notesSave(key ?? "", draft.record);
+  if (draft.box === "tag-path-input") return pathSave(key ?? "", draft.record);
+  if (draft.box === "tag-person-input") return personSave(key);
+  if (draft.box === "tag-rename-input") return (text, quiet) => renameOnce(key, text, quiet).wrote;
+  return draft.box === "bulk-person-input" ? bulkPersonSave : gearSave;
+}
+
+function saveOpenTagBoxes(): void {
+  const tried = new Set<string>();
+  const next = (): TypedBox | undefined => openTagBoxes().find(el => !tried.has(typedBoxKey(el)));
+  for (let el = next(); el; el = next()) {
+    tried.add(typedBoxKey(el));
+    saveTagBox(el);
+  }
+  if (!sharedRegistryLife()) return;
+  for (const draft of undrawnDrafts()) typed().submit(draft.box, draft.record, draft.text, heldTagSave(draft));
+}
+
+const tagBoxes: OpenBoxGroup = Object.freeze({
+  open: () => drafts !== null && (openTagBoxes().length > 0 || !!sharedRegistryLife() && undrawnDrafts().length > 0),
+  commit: () => { if (drafts) saveOpenTagBoxes(); }
+});
 
 function renderProductionPanel() {
   const panel = document.getElementById("production-panel");
@@ -945,7 +1014,7 @@ function renderProductionList(entries?: readonly PresentedProductionEntry[]) {
     const identity = focused ? {
       prep: focused.getAttribute("data-prep"), id: focused.getAttribute("data-id"),
       key: focused.getAttribute("data-key"), row: focused.getAttribute("data-row"),
-      className: focused.className, value: focusedText && (!native || unsavedTyping(focusedText)) ? focusedText.value : null,
+      className: focused.className, text: focusedText?.value ?? null, value: focusedText && (!native || unsavedTyping(focusedText)) ? focusedText.value : null,
       record: matchRecord ? focused.getAttribute("data-registry-id") : null,
       context: focused.closest(".prep-resource")?.getAttribute("data-prep-context") ?? null,
       start: focusedText?.selectionStart ?? null, end: focusedText?.selectionEnd ?? null,
@@ -969,7 +1038,10 @@ function renderProductionList(entries?: readonly PresentedProductionEntry[]) {
       if (next) {
         if (isPrepTextField(next)) {
           if (identity.value !== null) next.value = identity.value;
-          if (identity.start !== null && identity.end !== null) next.setSelectionRange(identity.start, identity.end, identity.direction ?? undefined);
+          const before = identity.text ?? next.value;
+          if (identity.start !== null && identity.end !== null) {
+            next.setSelectionRange(sameSpot(before, next.value, identity.start), sameSpot(before, next.value, identity.end), identity.direction ?? undefined);
+          }
         }
         if (next.matches(":disabled")) next.closest(".prep-resource")?.querySelector<HTMLSelectElement>(".prep-status-select")?.focus({ preventScroll: true });
         else next.focus({ preventScroll: true });
@@ -1971,6 +2043,7 @@ export function startTagPanels(nextPorts: TagPanelPorts) {
     };
   }
   return {
+    boxes: tagBoxes,
     openProductionPanel: command(openProductionPanel),
     openGearPanel: command(openGearPanel),
     renderProduction: command(renderProduction),

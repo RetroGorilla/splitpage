@@ -30,6 +30,7 @@ import {
 } from "./ports/workspace.ts";
 import { viewFlags } from "./preferences-owner.ts";
 import { packagingViews } from "./packaging.ts";
+import { openBoxes } from "./save-owners.ts";
 import { currentTagPanels } from "./production.ts";
 import { POST_VIEW_ORDER, PRODUCTION_VIEW_ORDER, createWorkspaceScreen, orderedViews, workspaceExport, workspacePrint } from "./workspace-screen.ts";
 import type { WorkspaceScreen } from "./workspace-screen.ts";
@@ -130,9 +131,11 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
       },
       shell: createWorkspaceShell
     });
+    const stopBoxes = [...productionSheets.boxes, ...postSheets.boxes, broll.boxes].map(openBoxes.add);
     return {
       ...made,
       dispose: () => {
+        for (const stop of stopBoxes) stop();
         made.dispose();
         broll.dispose();
         postSheets.dispose();

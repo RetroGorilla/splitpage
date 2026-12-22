@@ -1,9 +1,12 @@
+import { BROLL_NAME_MAX } from "../../core/document/broll.ts";
 import { cappedText, escapeHtml, plainText } from "../../core/document/text-policy.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import { peopleOf, personById } from "../../core/production/records.ts";
 import type { Person } from "../../core/production/records.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
+import { holdBox, returnBox, sameName, showStored, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
@@ -20,6 +23,7 @@ export interface BrollShotInspector {
   readonly inspectItem: (host: HTMLElement, id: string) => void;
   readonly refresh: (host: HTMLElement, id: string) => void;
   readonly liveNote: (id: string) => string | null;
+  readonly boxes: OpenBoxGroup;
   readonly reset: () => void;
 }
 
@@ -59,6 +63,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   const renameDrafts = new Map<string, BrollEntry>();
   let confirmingId: string | null = null;
   let life: ReturnType<typeof createViewLifetime> | null = null;
+  let drawn: HTMLElement | null = null;
   const drafts = createTypedDrafts(INSPECTOR_BOXES, goneDraft);
 
   function goneDraft(draft: TypedDraft): void {
@@ -200,6 +205,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     root.setAttribute("data-id", e.id);
     for (const part of PARTS) root.append(buildPart(part, e));
     bind(root);
+    drawn = root;
     return root;
   }
 
@@ -231,14 +237,14 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     };
   }
 
-  function commitNotes(box: HTMLTextAreaElement): TypedWrite | null {
+  function commitNotes(box: HTMLTextAreaElement, quiet = false): TypedWrite | null {
     const id = box.getAttribute("data-id");
     if (id === null) return null;
     if (box.value === box.defaultValue) {
       dropLiveNote(id, box.defaultValue);
       return null;
     }
-    const wrote = drafts.submit("broll-insp-notes", id, box.value, notesSave(id));
+    const wrote = drafts.submit("broll-insp-notes", id, box.value, notesSave(id), quiet);
     if (isHeld(wrote)) { box.setAttribute("data-unsaved", "true"); return wrote; }
     liveNotes.delete(id);
     box.defaultValue = box.value;
@@ -327,8 +333,23 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     hooks.changed();
   }
 
-  function submitProp(root: HTMLElement, input: HTMLInputElement): void {
-    const id = rootId(root);
+  function saveOpenName(root: HTMLElement, input: HTMLInputElement): void {
+    const id = rootId(root), held = holdBox(input), name = cappedText(held.text, BROLL_NAME_MAX);
+    if (!name) { input.value = input.defaultValue; drafts.drop(RENAME_BOX, id); return; }
+    if (isHeld(drafts.submit("broll-insp-rename-input", id, held.text, renameSave(id)))) { input.setAttribute("data-unsaved", "true"); return; }
+    whenStored(() => sameName(writers.entry(id)?.name ?? "", name), stored => {
+      const e = writers.entry(id);
+      if (!stored || !e || drawn !== root) return;
+      renameTarget = e;
+      renameDrafts.set(id, e);
+      redraw(root, e, "name");
+      returnBox(root.querySelector<HTMLInputElement>(".broll-insp-rename-input"), held, true);
+      hooks.changed();
+    });
+  }
+
+  function submitProp(root: HTMLElement, input: HTMLInputElement, stay = false): void {
+    const id = rootId(root), focused = input.ownerDocument.activeElement === input;
     const text = input.value;
     if (!plainText(text).trim()) return;
     const wrote = drafts.submit("broll-insp-prop-input", id, text, propSave(id));
@@ -338,8 +359,41 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     hooks.changed();
     const e = writers.entry(id);
     if (e && root.isConnected) redraw(root, e);
-    input.focus();
+    if (!stay || focused) input.focus();
   }
+
+  function writeNotes(quiet: boolean): void {
+    for (const { box, record, text } of drafts.held()) {
+      if (box !== NOTES_BOX) continue;
+      const area = drawnFor(record)?.querySelector<HTMLTextAreaElement>("." + NOTES_BOX);
+      const wrote = area ? commitNotes(area, quiet) : drafts.submit("broll-insp-notes", record, text, notesSave(record), quiet);
+      if (!area && !isHeld(wrote)) liveNotes.delete(record);
+    }
+  }
+
+  function drawnFor(id: string): HTMLElement | null {
+    return drawn && rootId(drawn) === id ? drawn : null;
+  }
+
+  function writeNames(): void {
+    for (const { box, record, text } of drafts.held()) {
+      if (box === NOTES_BOX) continue;
+      const root = drawnFor(record), input = root?.querySelector<HTMLInputElement>("." + box);
+      if (root && input) { if (box === RENAME_BOX) saveOpenName(root, input); else submitProp(root, input, true); continue; }
+      if (box === PROP_BOX) { if (text.trim()) drafts.submit("broll-insp-prop-input", record, text, propSave(record)); continue; }
+      const target = renameTarget;
+      renameTarget = renameDrafts.get(record) ?? null;
+      const wrote = drafts.submit("broll-insp-rename-input", record, text, renameSave(record));
+      renameTarget = target;
+      if (!isHeld(wrote)) renameDrafts.delete(record);
+    }
+  }
+
+  const boxes: OpenBoxGroup = {
+    open: () => drafts.held().some(draft => draft.box !== PROP_BOX || draft.text.trim() !== ""),
+    commit: () => { writeNotes(false); writeNames(); },
+    pause: () => { writeNotes(true); }
+  };
 
   function bind(root: HTMLElement): void {
     const win = root.ownerDocument.defaultView;
@@ -376,6 +430,12 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       } else if (isTag(target, "textarea") && target.classList.contains("broll-insp-notes")) {
         if (commitNotes(target) === "saved") hooks.changed();
       }
+    });
+    life.listen(root, "focusout", event => {
+      const target = event.target as HTMLElement;
+      // why: typed back to the text the box had on focus, a note already saved at a pause ends without a change event
+      if (!isTag(target, "textarea") || !target.isConnected || target.value === target.defaultValue || target.hasAttribute("data-unsaved")) return;
+      if (commitNotes(target) === "saved") hooks.changed();
     });
     life.listen(root, "input", event => {
       const target = event.target as HTMLElement;
@@ -429,8 +489,13 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     root.classList.toggle("is-reshoot", e.reshoot);
     for (const part of PARTS) {
       const old = root.querySelector<HTMLElement>(':scope > [data-part="' + part + '"]');
-      if (old && part !== rebuilt && keepsTyping(old)) continue;
       const next = buildPart(part, e);
+      if (old && part !== rebuilt && keepsTyping(old)) {
+        const box = old.querySelector<HTMLInputElement | HTMLTextAreaElement>("input[type=text], textarea");
+        const fresh = next.querySelector<HTMLInputElement | HTMLTextAreaElement>("input[type=text], textarea");
+        if (box && fresh) showStored(box, fresh.defaultValue);
+        continue;
+      }
       const active = document.activeElement;
       const refocus = old && active && old.contains(active) && active.hasAttribute("data-act") ? focusKey(active) : null;
       if (old) old.replaceWith(next); else root.append(next);
@@ -460,6 +525,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   function release(): void {
     life?.dispose();
     life = null;
+    drawn = null;
   }
 
   return {
@@ -471,6 +537,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       redraw(root, e);
     },
     liveNote: id => liveNotes.get(id) ?? null,
+    boxes,
     reset() {
       release();
       renameTarget = null;

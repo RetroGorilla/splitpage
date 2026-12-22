@@ -6,7 +6,7 @@ import type { FileMenuDropdownPorts } from "../../../src/features/file-menu/port
 import type { RecentFileData } from "../../../src/application/files/recent-files.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
-import { fakeFileCopy, fakeNotices } from "../fakes.ts";
+import { fakeFileCopy, fakeNotices, fakeOpenBoxes } from "../fakes.ts";
 import { viewHarness } from "../view-harness.ts";
 
 function setup() {
@@ -42,6 +42,7 @@ function setup() {
     transitions: { startNew: (arrival) => ({ document: "document" in arrival.from ? arrival.from.document : doc, forkedFrom: null, kept: false }) },
     notices: fakeNotices().notices,
     saves: { busy: () => false, unsaved: () => false },
+    openBoxes: fakeOpenBoxes().boxes,
     saving: { confirmSavedNow: () => {} },
     preferences: { defaultWpm: () => 180, clock: () => "24" },
     panels: { close: () => {} },

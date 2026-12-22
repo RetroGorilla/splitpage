@@ -11,6 +11,7 @@ import type { ShotHiding } from "../../application/shot-hiding.ts";
 import type { SidePanels } from "../../application/side-panels.ts";
 import type { ProductionIndexOwner } from "../../core/production/index.ts";
 import type { CellEditing } from "../../application/editing/cell-editing.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import type { PaintGuard } from "../../application/editing/paint-guard.ts";
 import type { DocumentEdits } from "../../application/session/document-edits.ts";
 import type { EditorRegistryCommands } from "../../application/commands/registry-editor.ts";
@@ -85,6 +86,7 @@ export interface BrollPanelPorts {
 }
 
 export interface BrollPanelState {
+  readonly boxes: OpenBoxGroup;
   readonly openShot: (id: string) => void;
   readonly openBrollPanel: () => void;
   readonly dispose: () => void;

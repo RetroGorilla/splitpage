@@ -233,11 +233,30 @@ An `obsolete` outcome calls the report port's `obsolete(request, here)`. A run t
 - A destination is dirty while `changes()` is past its confirmed generation: `dirty(identity)`. The first time a destination is asked about, it has confirmed nothing (`NEVER_CONFIRMED`, 0).
 - `confirmClean()` marks the current destination confirmed at the current count and confirms the document clean. `confirmSavedNow` in `src/bootstrap/wiring/save-owners.ts` calls it (from the save completion owner, the file menu's new document and the New Tab page).
 - `markUnsaved()` makes `unsaved()` true without raising the change count. A failed entry into a shared script uses it to put the script's unsaved state back (`reattachDraft` in `src/bootstrap/wiring/shared-entry.ts`), because nothing was typed.
-- `unsaved()` is true while a change was noted since the last `confirmClean()`, or after `markUnsaved()`, wherever the document saves to. It is the app's "unsaved changes" flag (`unsavedChanges()` in `src/bootstrap/wiring/save-owners.ts`, `saves.unsaved()` in `bootstrap/wiring/ports/saving.ts`). It is not `dirty()` of the current destination: the two differ when the home changes without `confirmSavedNow`.
+- `unsaved()` is true while a change was noted since the last `confirmClean()`, or after `markUnsaved()`, wherever the document saves to. `unsavedEdits()` in `src/bootstrap/wiring/save-owners.ts` reads it. `unsavedChanges()` there, and `saves.unsaved()` in `bootstrap/wiring/ports/saving.ts`, is the app's "unsaved changes" flag: `unsavedEdits()`, or words in an open box (below). It is not `dirty()` of the current destination: the two differ when the home changes without `confirmSavedNow`.
 - `confirmBaseline(b)` stores the current destination's baseline. `setBaseState` in `application/session/session-merge.ts` calls it. `confirmed(identity)` reads a destination's generation and baseline.
 - `running()` is true while any queue has a call in flight, and `waiting()` counts waiting requests. The report port's `running(boolean)` fires when that flips, and the app refreshes the Save controls from it. Everything that asks whether a save is in progress reads `saveBusy()` in `save-owners.ts`, which is `running()` of the live coordinator (false when none is started).
 
 The shared save control is a projection. The coordinator is the owner; the projection is written by `confirmSavedNow`, `setBaseState` and the dirty effect. The unsaved flag, the change count and the busy state have no copy (L3b PR 1).
+
+### Open boxes (#2379)
+
+Some boxes hold what is typed in them until the writer leaves them, or presses Enter. `openBoxes` (`createOpenBoxes` in `application/editing/open-boxes.ts`, built in `save-owners.ts`) is the one place that knows them. A feature hands it a group with `open()` (some box holds words the script does not), `commit()` and, for notes, `pause()`; the wiring adds it. The helpers the features share are in `src/features/common/open-boxes.ts`.
+
+| Kind of box | At a pause in the typing | At a Save, or when the script is left |
+| --- | --- | --- |
+| Notes: a B-roll shot's note and the line it cuts against, a thumbnail's note | Written, as one undo step | Written |
+| The name or value of something that exists: a scene, shot, item, packaging title or thumbnail, a shot's location, a beat's length | Held | Written. A name that was emptied goes back to the stored one; an emptied location or thumbnail name is stored empty |
+| The box that adds something: a person, item, shot, prop or packaging title, the Gear list | Held | Added, as Enter does, and the box stays open and empty |
+
+- **The box stays.** It keeps the focus and the cursor stays between the same two letters. A box counts as untouched while its text is what it was drawn with (`defaultValue`), and storing its words sets that text. So a box nobody has typed in follows a co-writer's change and writes nothing when it is left (#2378).
+- **What counts as unsaved.** `unsavedChanges()` is true while a box is open, so the header, the question before the page closes and the desktop's close and quit see it. Autosave, the draft writer and the file writer read `unsavedEdits()`, because a box's words are not in the document they would write. `document-chrome.ts` listens to the page for typing and leaving; `check()` announces only a change of the answer.
+- **A pause** is the autosave timing (2 seconds, at most 15 while typing goes on). `pause()` writes the notes and then `flushAutoSave()` runs, so the file is written once.
+- **Who commits.** `requestSave` for every request that is not automatic, the document entry check and `entered` before another script opens, the switch into and out of a shared script, Save a copy in a shared script, `pagehide`, and the desktop's draft flush before a close. In a shared script Save writes the open boxes and nothing else.
+- **A refused write** leaves the words in the box, still counted as unsaved. They belong to the script they were typed in: a panel answers for its boxes only while it is drawn for the script now open.
+- **Not in it:** a comment or reply that is not posted has its own draft and is never posted by a Save. A dialog or popover with its own Set or Save button still gives up its text when it is closed. Item notes in Production and Gear are written on each letter.
+
+Tests: `src/test/open-boxes-app.test.mjs` (every box, on both solo engines and in a shared script), `tests/application/editing/open-boxes.test.ts`, `tests/features/common/open-boxes.test.ts`; browser `2379-save-writes-open-boxes.txt`, `2379b-save-writes-open-boxes-fallback.txt` and `2378-co-writer-text-reaches-open-boxes.txt`.
 
 ### The save ports (`savePorts` in `application/save/file-saving.ts`)
 

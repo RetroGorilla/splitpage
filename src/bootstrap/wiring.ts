@@ -45,7 +45,7 @@ import { startMerge } from "./wiring/document-merge.ts";
 import type { LegacyMergePorts } from "./wiring/document-merge.ts";
 import { startRecovery } from "./wiring/recovery-owners.ts";
 import type { LegacyDraftPorts, LegacyRecoveryPorts } from "./wiring/recovery-owners.ts";
-import { saveDestinations, startSaves } from "./wiring/save-owners.ts";
+import { openBoxes, saveDestinations, startSaves } from "./wiring/save-owners.ts";
 import type { LegacyAutoSavePorts, LegacySaveDestination, LegacySavePorts } from "./wiring/save-owners.ts";
 import { keepLeavingScript } from "./wiring/not-saved-copies.ts";
 import { settleBeforeCapture } from "./wiring/settle-document-input.ts";
@@ -56,7 +56,6 @@ import type { RecordsReconciler } from "../application/production/broll-records.
 import { captureOperation, documentSources, startTransitions, stillOwns } from "./wiring/transition-owners.ts";
 import type { LegacyDocumentSource, LegacyTransitionPorts } from "./wiring/transition-owners.ts";
 import { routeUndoReplays, sharedUndoRoute, startUndo, undoOwner, undoPorts, undoSessionPort } from "./wiring/undo.ts";
-import { blurFocusedBrollNote } from "../features/broll/sheet.ts";
 import { exposeTestHook } from "../features/common/test-hooks.ts";
 import { capabilities, entryCapabilities } from "./wiring/ports/capabilities.ts";
 import { finishRuledTagEdit } from "./wiring/plain-tags.ts";
@@ -446,9 +445,7 @@ export function wireApp(deps: WiringDeps): Wiring {
   }, (stop) => stop);
   build("saves", () => startSaves(checkedSaves(deps.saves({ capture: captureOperation, stillOwns, documentLifetime: saveDocumentLifetime })), deps.timers ?? SYSTEM_TIMERS), (stop) => stop);
   build("save destinations", () => registerDestinations(checkedDestinations(deps.destinations())), (drop) => drop);
-  build("transitions", () => startTransitions({ ...deps.transitions, live: liveDocumentPort }, () => {
-    if (typeof document !== "undefined") blurFocusedBrollNote(document);
-  }, settleBeforeCapture, keepLeavingScript), (stop) => stop);
+  build("transitions", () => startTransitions({ ...deps.transitions, live: liveDocumentPort }, openBoxes.commit, settleBeforeCapture, keepLeavingScript), (stop) => stop);
   build("document sources", () => registerSources(checkedSources(deps.sources())), (drop) => drop);
   build("merge", () => startMerge(checkedMerge(deps.merge())), (stop) => stop);
   build("recovery", () => startRecovery(checkedRecovery(deps.recovery())), (stop) => stop);

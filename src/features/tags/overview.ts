@@ -1,5 +1,7 @@
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
+import { addFormBoxes } from "../common/open-boxes.ts";
 import { tagStatusLampHtml } from "../common/tag-status.ts";
 import type { createViewLifetime } from "../common/view-lifetime.ts";
 import { overviewHeading, overviewSummary, productionOverview } from "./overview-model.ts";
@@ -14,6 +16,7 @@ export interface OverviewViewHooks {
   readonly freshRoot: (host: HTMLElement, className: string) => HTMLElement;
   readonly scoped: (root: HTMLElement) => ReturnType<typeof createViewLifetime> | null;
   readonly onReplaced: (clear: () => void) => void;
+  readonly boxes: (group: OpenBoxGroup) => void;
 }
 
 const HOW_TO: Readonly<Record<string, { readonly open: string; readonly close: string; readonly prefix: string; readonly sample: string }>> = {
@@ -99,6 +102,12 @@ export function createOverviewView(ports: OverviewPorts, hooks: OverviewViewHook
   let adding = false;
   let kept: { docId: string | null; form: HTMLFormElement } | null = null;
   hooks.onReplaced(() => { adding = false; kept = null; });
+  hooks.boxes(addFormBoxes(() => kept?.form, form => {
+    const name = form.querySelector<HTMLInputElement>("input[name='name']")?.value.trim() ?? "";
+    if (name && ports.writers.addPerson(name).held) return false;
+    adding = true;
+    return true;
+  }));
 
   function onSetItems(): PresentedProductionEntry[] {
     return sheetEntries(ports).filter(item => ON_SET_CATEGORIES.includes(item.cat.id));
