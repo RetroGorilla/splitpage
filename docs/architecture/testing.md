@@ -42,7 +42,7 @@ Run the three suites with `node --test tests/bootstrap/configuration-spies.test.
 The printed-PDF check is documented in
 [print-layout.md](print-layout.md#fixtures-and-validation). The discovered
 `tests/adapters/formats/printed-layout.test.mjs` runs all 18 fixtures, seven
-rule groups per fixture and eleven fail-first/restoration probes (267 checks).
+rule groups per fixture and eleven fail-first/restoration probes (271 checks).
 It runs automatically in the existing Linux `tests` matrix job and locally
 through `npm test`, `test:all` and `verify`; a focused run is
 `npm test -- --only tests/adapters/formats/printed-layout.test.mjs`.

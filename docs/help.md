@@ -231,8 +231,8 @@ under **Older history** for 90 days).
 
 Replacing a script you never saved to a file does not lose your changes. After
 **File ▸ New script** they stay in the new script's **Version history**. After
-that, or when you open a file, a notice offers **Open as a new script**, again
-at each start until you open or discard it.
+that, or when you open a file or join a shared script, a notice offers **Open as
+a new script**, again at each start until you open or discard it.
 
 ### Import a revised draft
 

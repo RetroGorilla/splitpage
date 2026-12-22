@@ -1,0 +1,54 @@
+# 2364-tag-notes-keep-cursor on the old engine: notes typed with real keys in
+# Gear and in every Production grouping keep the cursor.
+# read() is: the stored note | the box's text | the box has focus | the cursor.
+open /index.html?solo-format4=0
+wait document.querySelector('#rows .row')
+eval window.setup=function(){window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);var tag=(cat,name)=>'<span class="tag-anchor" data-tag-cat="'+cat+'" data-tag-name="'+name+'" contenteditable="false">'+name+'</span>';F.openFile(new File([JSON.stringify({schema:2,title:'Note keys',paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:['prop Mug','prop Rope','prop Lamp','prop Flag','gear Lens','gear Tripod'].map(t=>tag(...t.split(' '))).join(' and '),status:'todo'},{id:'r2',audioText:'Two',visualText:'Wide',status:'todo'}],productionTags:[{id:'t_mug',cat:'prop',name:'Mug',status:'needed',notes:''},{id:'t_rope',cat:'prop',name:'Rope',status:'needed',notes:''},{id:'t_lens',cat:'gear',name:'Lens',status:'needed',notes:''}],comments:[]})],'note-keys.splitpage'));window.show=function(panel,group,key){window.K=key;window.LIST='#'+panel+'-list';if(document.getElementById(panel+'-panel').hidden){if(panel==='gear')document.getElementById('btn-gear').click();else window.__desktopTest.runMenuCommand('panel-production');}Q('#'+panel+'-modes [data-group="'+group+'"]').click();if(group==='prep'){var item=()=>Q(LIST+' .prep-resource[data-key="'+key+'"]');['scene','beat'].forEach(k=>document.querySelectorAll(LIST+' [data-prep="'+k+'"][aria-expanded="false"]').forEach(el=>{if(!item())el.click();}));if(!item().querySelector('.tag-notes-input'))item().querySelector('[data-prep="notes"]').click();}else if(!box())Q(LIST+' [data-action="tag-expand"][data-key="'+key+'"]').click();box().focus();return document.activeElement===box();};window.box=()=>Q(LIST+' .tag-notes-input[data-key="'+K+'"]');window.read=function(){var t=F.state().productionTags.find(x=>x&&x.cat+' '+x.name.toLowerCase()===K),b=box();return [t?t.notes:'none',b?b.value:'no box',document.activeElement===b,b&&b.selectionStart].join('|');};window.cell=()=>Q('#rows .cell-editable[data-id="r2"][data-field="audioText"]');};setup();true
+wait F.state().title==='Note keys'
+eval show('gear','flat','gear lens')
+press ab cd
+key ArrowLeft
+key ArrowLeft
+press XY
+expect read()==='ab XYcd|ab XYcd|true|5'
+eval show('gear','by-scene','gear tripod')
+press ab cd
+key ArrowLeft
+key ArrowLeft
+press XY
+expect read()==='ab XYcd|ab XYcd|true|5'
+eval show('production','cat','prop mug')
+press ab cd
+key ArrowLeft
+key ArrowLeft
+press XY
+expect read()==='ab XYcd|ab XYcd|true|5'
+eval show('production','person','prop lamp')
+press ab cd
+key ArrowLeft
+key ArrowLeft
+press XY
+expect read()==='ab XYcd|ab XYcd|true|5'
+eval show('production','by-scene','prop rope')
+press ab cd
+key ArrowLeft
+key ArrowLeft
+press XY
+expect read()==='ab XYcd|ab XYcd|true|5'
+eval show('production','prep','prop flag')
+press ab cd
+key ArrowLeft
+key ArrowLeft
+press XY
+expect read()==='ab XYcd|ab XYcd|true|5'
+
+# --- the writer goes back to the script: the panel leaves the cursor there ----------
+eval show('production','cat','prop mug')
+caret #rows .cell-editable[data-id="r2"][data-field="audioText"]
+eval window.oldBox=box();true
+press zz
+wait !oldBox.isConnected
+expect document.activeElement===cell()&&cell().textContent==='Twozz'
+press y
+expect document.activeElement===cell()&&cell().textContent==='Twozzy'
+quit

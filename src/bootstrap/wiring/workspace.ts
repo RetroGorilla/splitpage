@@ -20,6 +20,7 @@ import { panelControl } from "./ports/panels.ts";
 import { personColors } from "./ports/person-colors.ts";
 import { production } from "./ports/production.ts";
 import { rows } from "./ports/rows.ts";
+import { saves } from "./ports/saving.ts";
 import { sharedRecordCommands } from "./ports/shared-commands.ts";
 import { shotHiding } from "./ports/shot-hiding.ts";
 import { tableColumnLayouts } from "./ports/table-columns.ts";
@@ -77,6 +78,7 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
       text,
       columns,
       writers: sheetWriters,
+      saves,
       beats: {
         reveal: (rowId) => {
           leaveForScript();

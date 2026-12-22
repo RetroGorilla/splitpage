@@ -1,6 +1,7 @@
 open
 wait document.querySelectorAll('#rows .row').length > 0
-eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Native deletion runs',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello'}]})],'native-deletion-runs.splitpage'))
+# The clock stands still, so two slow keys never fall outside the one-second undo group.
+eval window.clock=Date.now();Date.now=()=>clock;window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Native deletion runs',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello'}]})],'native-deletion-runs.splitpage'))
 wait F.state().title === 'Native deletion runs'
 eval S.enter()
 eval window.cell=()=>document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');window.both=text=>S.read().app.rows[0].audioText===text&&S.read().peer.rows[0].audioText===text;cell().focus();getSelection().collapse(cell().firstChild,4);true

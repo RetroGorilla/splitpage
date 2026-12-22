@@ -10,11 +10,12 @@ import { previousNotSaved } from "../../application/save/file-conflict.ts";
 import type { FileConflict } from "../../application/save/file-conflict.ts";
 import { sharedCommandRefusalNotice } from "./ports/shared-command-notices.ts";
 import { notices } from "./ports/effects.ts";
+import { keepBeforeJoining } from "./not-saved-copies.ts";
 import { openingStatus } from "./ports/transitions.ts";
 import { getEditorName } from "./preferences-owner.ts";
 import { draftResume, flushDraftNow, noteDraftChange } from "./recovery-owners.ts";
 import { draftSource } from "./drafts.ts";
-import { confirmSavedNow, fileConflicts, noteSaveChange, unsavedChanges } from "./save-owners.ts";
+import { confirmSavedNow, fileConflicts, markUnsaved, noteSaveChange, unsavedChanges } from "./save-owners.ts";
 import { currentHome, documentLocation, setHome } from "./location-owner.ts";
 import { enterRetainedSharedScript, leaveRetainedSharedScript, retainedSharedScriptActive } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
@@ -50,7 +51,6 @@ interface Detached {
   readonly writtenOut: boolean;
   readonly unsaved: boolean;
   readonly conflict: FileConflict | null;
-  readonly notSavedTo: string | null;
 }
 
 function runEvery(steps: readonly (() => void)[]): void {
@@ -61,25 +61,25 @@ function runEvery(steps: readonly (() => void)[]): void {
 
 function reattachDraft(kept: Detached): void {
   runEvery([() => { documentLocation().restoreHome(kept.home); }, () => { documentLocation().markWrittenOut(kept.writtenOut); },
-    () => { if (kept.unsaved && !unsavedChanges()) noteSaveChange(); }, () => { draftSource.resumeWriting(); }]);
+    () => { if (kept.unsaved) markUnsaved(); }, () => { draftSource.resumeWriting(); }]);
 }
 
-function tellNotSaved(gone: Detached): void {
-  if (gone.notSavedTo) notices.show(previousNotSaved(gone.notSavedTo), "warn");
-}
+function leaveHome(): void { setHome("none"); documentLocation().markWrittenOut(false); }
 
 function startSharedEntry(onLeft: () => void) {
-  let detached: Detached | null = null;
+  let detached: Detached | null = null, tellReplaced: (() => void) | null = null;
   let switching = false, composing = false, live = true, detachRefused: string | null = null;
   const report = (error: unknown): void => { console.error(error); };
   const composition = (event: Event): void => { composing = event.type === "compositionstart"; };
   document.addEventListener("compositionstart", composition, true);
   document.addEventListener("compositionend", composition, true);
   const left = (landed: boolean): void => {
-    const kept = detached;
-    detached = null;
+    const kept = detached, tell = tellReplaced;
+    detached = tellReplaced = null;
     // why: the landed copy has a new docId and was never saved, so it is unsaved (rules 75 and 76)
-    const marks = landed && kept ? [() => { noteSaveChange(); }, () => { noteDraftChange(); }, () => { tellNotSaved(kept); }] : [];
+    const marks = landed ? [() => { noteSaveChange(); }, () => { noteDraftChange(); }, () => { tell?.(); }] : [];
+    // why: a session that closed before the detach leaves its copy where the replaced script was saved
+    if (landed && !kept) marks.unshift(leaveHome);
     runEvery([onLeft, ...(kept ? [() => { draftSource.resumeWriting(); }] : []), ...marks]);
   };
   const enter = async (retained: RetainedSharedScript | undefined, signal?: AbortSignal,
@@ -103,14 +103,20 @@ function startSharedEntry(onLeft: () => void) {
         ...(handoff && { ownsEntry: handoff.owns }),
         settle: settleBeforeHandoff,
         prepare: () => keepDraftBeforeEntry(refusal),
+        keepOutgoing: outgoing => {
+          const offerKept = keepBeforeJoining(outgoing, !!handoff);
+          // why: a script you share yourself stays on screen; only another script leaves its refused save behind
+          const notSavedTo = !handoff && unsavedChanges() ? fileConflicts().current()?.fileName : undefined;
+          tellReplaced = () => {
+            if (notSavedTo) notices.show(previousNotSaved(notSavedTo), "warn");
+            offerKept();
+          };
+        },
         detach: () => {
           const draft = draftSource.detachSource();
           if (!draft.ok) { detachRefused = draft.reason; throw new Error(`The draft writer did not detach: ${draft.reason}`); }
-          const unsaved = unsavedChanges(), conflict = fileConflicts().current();
-          // why: a script you share yourself stays on screen; only another script leaves its refused save behind
-          const notSavedTo = !handoff && unsaved && conflict ? conflict.fileName : null;
-          detached = { home: currentHome(), writtenOut: documentLocation().writtenOut(), unsaved, conflict, notSavedTo };
-          setHome("none"); documentLocation().markWrittenOut(false); confirmSavedNow();
+          detached = { home: currentHome(), writtenOut: documentLocation().writtenOut(), unsaved: unsavedChanges(), conflict: fileConflicts().current() };
+          leaveHome(); confirmSavedNow();
         },
         reattach: () => {
           const kept = detached;
@@ -129,10 +135,9 @@ function startSharedEntry(onLeft: () => void) {
       const result = retained ? await enterRetainedSharedScript(entering, retained, signal)
         : open ? await enterSharedSession(entering, open(entering)) : { ok: false as const, reason: APP_STOPPED };
       if (result.ok && sharedSession()) {
-        if (detached) {
-          tellNotSaved(detached);
-          detached = { ...detached, notSavedTo: null };
-        }
+        const tell = tellReplaced;
+        tellReplaced = null;
+        try { tell?.(); } catch (error) { report(error); }
         return result;
       }
       // why: the dialog offers its merge only once the failed entry has let go of the commands
@@ -145,7 +150,7 @@ function startSharedEntry(onLeft: () => void) {
         return { ok: false, reason: `draft-${reason}` };
       }
       return result;
-    } finally { switching = false; }
+    } finally { switching = false; tellReplaced = null; }
   };
   const leave = (): SharedSwitchOutcome | Promise<SharedSwitchOutcome> => {
     if (!live) return { ok: false, reason: APP_STOPPED };

@@ -48,6 +48,7 @@ import {
   bulkDeleteSelected,
   bulkSetOwner,
   bulkSetStatus,
+  drawingTagPanels,
   handleSelectionClick,
   jumpToTag,
   openProductionPanel,
@@ -101,7 +102,8 @@ export function mountTagPanelsFeature(): TagPanelMount {
         setTagOwner: (key, value) => tagPanelCommands.setTagOwner(key as string, value),
         setTagNotes: (key, value, resubmit) => tagPanelCommands.setTagNotes(key as string, value, resubmit),
         queueAutoSave: portSaves.dueNow,
-        sessionShared: sharedSession
+        sessionShared: sharedSession,
+        drawing: drawingTagPanels
       }
     }))
   ]);
@@ -164,6 +166,7 @@ export function mountTagsFeature(): ReturnType<typeof mountTags> {
       setTagOwner: setTagOwner,
       setTagNotes: setTagNotes,
       sessionShared: sharedSession,
+      drawing: drawingTagPanels,
       bulkDeleteArmed: bulkDeleteArmed,
       isTouch: function () { return IS_TOUCH as boolean; },
       addingPerson: function () { return portView.tagAddingPersonKey(); },

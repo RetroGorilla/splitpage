@@ -1,6 +1,7 @@
 import { NOT_SAVED_COPY_PREFIX, createNotSavedCopies } from "../../application/recovery/not-saved-copies.ts";
 import type { NotSavedCopies, NotSavedCopiesPorts } from "../../application/recovery/not-saved-copies.ts";
 import { startupReady } from "../../application/startup-signal.ts";
+import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { migrateRows } from "../document-ports.ts";
 import { openUnsavedCopy } from "./drafts.ts";
@@ -9,7 +10,7 @@ import { currentHome, documentLocation } from "./location-owner.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { history } from "./ports/transitions.ts";
-import { saveChanges } from "./save-owners.ts";
+import { saveChanges, unsavedChanges } from "./save-owners.ts";
 import { mergeBase } from "./session-owner.ts";
 
 const notSavedCopies = owned<NotSavedCopies>();
@@ -47,6 +48,7 @@ function notSavedCopiesPorts(): NotSavedCopiesPorts {
     script: {
       openId: () => documentReader.current()?.docId ?? null,
       neverSaved: () => currentHome().kind !== "file" && !documentLocation().writtenOut(),
+      unsaved: unsavedChanges,
       base: mergeBase,
       changes: saveChanges
     },
@@ -78,5 +80,10 @@ export const keepNotSavedCopy: NotSavedCopies["keep"] = async (doc, fileName, wh
 };
 
 export const keepLeavingScript: NotSavedCopies["leaving"] = (outgoing, kept) => { notSavedCopies.owner()?.leaving(outgoing, kept); };
+
+export function keepBeforeJoining(outgoing: ValidatedDocument, stays: boolean): () => void {
+  const joined = notSavedCopies.owner()?.joining(outgoing, stays);
+  return () => { joined?.(documentReader.current()); };
+}
 
 export const keptTextSaved: NotSavedCopies["saved"] = (docId, changes) => { notSavedCopies.owner()?.saved(docId, changes); };

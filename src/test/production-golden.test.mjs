@@ -537,6 +537,7 @@ function quickAdd(label, lines, eol) {
   const { box, host } = gearElements();
   host.innerHTML = "";
   const text = lines.join(eol || "\n");
+  box.defaultValue = currentDocument().productionTags.filter((t) => t.cat === "gear").map((t) => t.name).join("\n");
   box.value = text;
   confirmSavedNow();
   const others = jsonCopy(currentDocument().productionTags.filter((t) => t.cat !== "gear"));

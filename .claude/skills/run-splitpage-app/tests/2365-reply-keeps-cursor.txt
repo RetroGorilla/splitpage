@@ -1,0 +1,133 @@
+# A reply typed with real keys keeps its cursor while the comments list is drawn
+# again: by a co-writer's typing in a shared script, then by another comment's
+# Resolve in a script of one's own (2365b is that on the old engine). The list
+# does not move, Undo still works, and a writer who went back to the script is
+# left there.
+# read() is: the box's text | the box has focus | the cursor.
+open
+wait document.querySelector('#rows .row')
+eval window.setup=function(){window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);var rows=[],comments=[];for(var i=1;i<9;i++){rows.push({id:'r'+i,audioText:'Say <span class="cmt-anchor" data-cmt="c'+i+'">word</span> now',status:'todo'});comments.push({id:'c'+i,rowId:'r'+i,field:'audioText',anchorId:'c'+i,body:'Check this one',quotedText:'word',author:'Ann',createdAt:'2026-11-13T10:00:00.000Z',resolved:false,replies:[]});}F.openFile(new File([JSON.stringify({schema:2,title:'Reply keys',paragraphsDecided:true,rows:rows,comments:comments})],'reply-keys.splitpage'));window.L=document.getElementById('comments-list');window.box=()=>Q('.reply-composer[data-for="c6"] .cell-editable');window.at=function(){var s=getSelection(),b=box();if(!b||!b.contains(s.anchorNode))return -1;var r=document.createRange();r.selectNodeContents(b);r.setEnd(s.anchorNode,s.anchorOffset);return r.toString().length;};window.read=()=>[box()?box().textContent.replace(/\u00a0/g,' '):'no box',document.activeElement===box(),at()].join('|');window.old=null;window.redrawn=()=>!!old&&!old.isConnected;window.mark=function(){window.old=Q('#comments-list .comment-card');return true;};window.peer=function(){mark();return S.nativePeer.type('r1',0,'P').kind;};window.other=function(){mark();Q('#comments-list [data-action="toggle-resolve"][data-id="c2"]').click();return true;};};true
+eval sessionStorage.setItem('setup',setup.toString());setup();true
+wait F.state().title==='Reply keys'
+
+# ===== a shared script ==========================================================
+eval S.enter()
+wait S.read().peer!==null
+jsclick #btn-comments
+wait Q('#comments-list [data-action="toggle-reply"][data-id="c6"]')
+jsclick #comments-list [data-action="toggle-reply"][data-id="c6"]
+expect document.activeElement===box()
+press a
+eval window.top0=L.scrollTop;true
+expect top0>0
+eval peer()
+wait redrawn()
+press b
+eval peer()
+wait redrawn()
+press  cd
+eval peer()
+wait redrawn()
+expect read()==='ab cd|true|5'
+key ArrowLeft
+key ArrowLeft
+press X
+eval peer()
+wait redrawn()
+press Y
+eval peer()
+wait redrawn()
+expect read()==='ab XYcd|true|5'
+expect L.scrollTop===top0
+key ctrl KeyZ
+expect read()==='ab cd|true|3'
+eval peer()
+wait redrawn()
+key ctrl+shift KeyZ
+expect read()==='ab XYcd|true|5'
+
+# --- a writer who scrolled away from the box is not taken back to it ----------------
+eval L.scrollTop=0;true
+eval peer()
+wait redrawn()
+expect document.activeElement===box()&&L.scrollTop===0
+
+# --- a composition the redraw cuts short leaves the box usable --------------------
+key End
+ime set n
+eval peer()
+wait redrawn()
+ime commit
+expect read()==='ab XYcdn|true|8'
+press Q
+key ctrl KeyZ
+expect read()==='ab XYcdn|true|8'
+
+# --- a pause in the typing is an Undo step, also while a co-writer types on ---------
+press  one
+eval window.busy=setInterval(()=>S.nativePeer.type('r1',0,'P'),150);true
+sleep 1300
+press  two
+eval clearInterval(busy);true
+expect read()==='ab XYcdn one two|true|16'
+key ctrl KeyZ
+expect read()==='ab XYcdn one|true|12'
+key ctrl KeyZ
+expect read()==='ab XYcdn|true|8'
+
+# --- the box for a link in the reply ------------------------------------------------
+eval (function(){var t=box().firstChild;getSelection().setBaseAndExtent(t,0,t,2);return getSelection().toString()})()
+jsclick .reply-composer[data-for="c6"] [data-cmd="link"]
+wait document.activeElement.matches('.reply-composer .link-popover input')
+press exa
+eval peer()
+wait redrawn()
+press mple.test
+expect document.activeElement.matches('.reply-composer .link-popover input')&&document.activeElement.value==='example.test'
+key ArrowLeft
+key ArrowLeft
+key ArrowLeft
+key ArrowLeft
+key ArrowLeft
+eval peer()
+wait redrawn()
+press s
+expect document.activeElement.value==='examples.test'&&document.activeElement.selectionStart===8
+key Backspace
+key Enter
+wait Q('.reply-composer[data-for="c6"] .cell-editable a')
+expect box().querySelector('a').textContent==='ab'&&box().querySelector('a').getAttribute('href')==='https://example.test'
+
+# --- the writer goes back to the script -----------------------------------------------
+caret #rows .cell-editable[data-id="r2"][data-field="audioText"]
+press !
+eval peer()
+wait redrawn()
+press !
+expect document.activeElement===Q('#rows .cell-editable[data-id="r2"][data-field="audioText"]')
+expect document.activeElement.textContent==='Say word now!!'
+expect box().textContent.replace(/\u00a0/g,' ')==='ab XYcdn'
+jsclick [data-action="reply-post"][data-id="c6"]
+wait S.read().peer.comments.find(c=>c.id==='c6').replies.length===1
+expect box()===null
+
+# ===== a script of one's own ====================================================
+open
+wait document.querySelector('#rows .row')
+eval (0,eval)('('+sessionStorage.getItem('setup')+')()');true
+wait F.state().title==='Reply keys'
+jsclick #btn-comments
+wait Q('#comments-list [data-action="toggle-reply"][data-id="c6"]')
+jsclick #comments-filter-seg [data-filter="all"]
+jsclick #comments-list [data-action="toggle-reply"][data-id="c6"]
+press ab cd
+eval other()
+wait redrawn()
+key ArrowLeft
+key ArrowLeft
+press X
+eval other()
+wait redrawn()
+press Y
+expect read()==='ab XYcd|true|5'
+quit
