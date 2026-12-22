@@ -10,6 +10,7 @@ import { isOtherFileLink, rowSlots, videoLinkKey } from "../../core/document/gal
 import { linkInputHref, showLinkPopover } from "../common/link-popover.ts";
 import { closeOnDemand } from "../common/on-demand.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
+import { showStored } from "../common/open-boxes.ts";
 import { armDeleteButton, disarmDeleteButton } from "./delete-button.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
 import type { LengthHolder } from "../../core/document/timing.ts";
@@ -80,6 +81,7 @@ interface RowPatch {
 interface RowsStep {
   readonly node: Element;
   readonly patch?: RowPatch;
+  readonly scene?: { readonly fresh: SignedRow; readonly name: string };
   readonly added?: true;
 }
 
@@ -648,14 +650,38 @@ function planRows(rowsEl: Element, doc: DocumentView): RowsPlan {
     const old = existing.get(key);
     existing.delete(key);
     if (old?.__splitpageSceneSig === html) { steps.push({ node: old }); return; }
-    if (old) drop.push(old);
     const node = nodeFromHtml(html) as SignedRow;
     node.__splitpageSceneSig = html;
+    if (old?.querySelector(".section-rename:not([inert])")) {
+      steps.push({ node: old, scene: { fresh: node, name: item.scene.name } });
+      return;
+    }
+    if (old) drop.push(old);
     steps.push({ node });
   });
   existing.forEach(function (el) { drop.push(el); });
   naming.forEach(function (el) { drop.push(el); });
   return { steps: steps, drop: drop };
+}
+
+function patchSceneHeader(node: SignedRow, fresh: SignedRow, name: string): void {
+  const form = node.querySelector<HTMLFormElement>(".section-rename");
+  const heading = form?.parentElement;
+  const nextHeading = fresh.querySelector('[role="heading"]');
+  if (!form || !heading || !nextHeading) return;
+  for (const child of [...heading.childNodes]) if (child !== form) child.remove();
+  form.before(...nextHeading.childNodes);
+  for (const child of [...node.children]) if (child !== heading) child.remove();
+  const after: Element[] = [];
+  for (const child of [...fresh.children]) {
+    if (child === nextHeading) break;
+    heading.before(child);
+  }
+  for (let child = nextHeading.nextElementSibling; child; child = child.nextElementSibling) after.push(child);
+  heading.after(...after);
+  const input = form.querySelector("input");
+  if (input) showStored(input, name);
+  node.__splitpageSceneSig = fresh.__splitpageSceneSig as string;
 }
 
 function commitRows(rowsEl: Element, plan: RowsPlan, pinned: Element | null | undefined): void {
@@ -666,6 +692,7 @@ function commitRows(rowsEl: Element, plan: RowsPlan, pinned: Element | null | un
   plan.drop.forEach(function (el) { if (el.parentNode === rowsEl) rowsEl.removeChild(el); });
   const nodes = plan.steps.map(function (step) {
     if (step.patch) commitRowPatch(step.node as SignedRow, step.patch);
+    if (step.scene) patchSceneHeader(step.node, step.scene.fresh, step.scene.name);
     if (step.added) {
       state.rowsPainted++;
       state.cellsPainted += 2;
@@ -853,14 +880,23 @@ function paintAll(peer: ChangeSet | null): void {
   const focus = captureRenderFocus(rowsEl);
   if (peer && state.pendingMarks && focus?.cell === state.pendingMarks.cell) forgetStalePendingMarks();
   if (focus && focus.cell) rememberCellSelection(ports.editing.selection(), focus.cell);
-  const naming = document.activeElement?.closest("#rows > .section-rename");
-  withRowMotion(rowsEl, function () {
-    commitRows(rowsEl, plan, focus ? focus.rowEl : naming);
+  const naming = document.activeElement?.closest(".section-rename");
+  const pinnedName = naming?.closest(".section-header") ?? naming;
+  const paint = (): void => {
+    commitRows(rowsEl, plan, focus?.rowEl ?? pinnedName);
     announcePainted("rows");
-  });
+  };
+  const anchor = peer && (focus?.cell ?? pinnedName);
+  const top = anchor ? anchor.getBoundingClientRect().top : -1;
+  // why: a peer's row animation can disable the browser's scroll anchoring during the next repaint
+  if (peer) paint(); else withRowMotion(rowsEl, paint);
   if (peer) disarmGoneConfirmations(rowsEl, doc, peer);
   ports.editing.selection().notePainted(rowsEl);
   if (!ports.view().writerOpen()) restoreRenderFocus(rowsEl, focus, peer);
+  if (anchor?.isConnected && top >= 0 && top < window.innerHeight) {
+    const delta = anchor.getBoundingClientRect().top - top;
+    if (Math.abs(delta) >= 1) window.scrollBy({ top: delta, behavior: "instant" });
+  }
 
   const titleInput = document.getElementById("doc-title") as HTMLInputElement;
   titleInput.readOnly = !state.screen.edit;

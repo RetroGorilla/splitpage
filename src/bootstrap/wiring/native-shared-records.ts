@@ -420,6 +420,7 @@ export function createNativeEditorRecords(
 
   return {
     registry,
+    mergedTagId: native.mergedTagId,
     packaging,
     beatField: (rowId: string, field: "status" | "lengthSeconds", value: RowStatusId | number | null) => run("edit", () => {
       const target = { kind: "editor-beat" as const, id: rowId, field };
@@ -441,15 +442,23 @@ export function createNativeEditorRecords(
     }).changed,
     comments: {
       standalone: !!publishStandalone,
-      add: (comment: DocumentComment) => run("comment", () => {
-        const { id, rowId, field, body, quotedText, createdAt } = comment;
-        const range = selections.get(id);
-        if ((field !== "audioText" && field !== "visualText") || !rowId || (!range && !publishStandalone)) return { kind: "refused", reason: "anchor" };
-        const result = commands.createComment({ field, rowId, anchorId: id, quotedText: plainText(quotedText),
-          author: publishStandalone ? String(comment.author) : actor, body: String(body), createdAt: String(createdAt), ...(range && { range }) });
-        if (result.kind === "written") selections.delete(id);
-        return result;
-      }),
+      add: (comment: DocumentComment) => {
+        let anchorGone = false;
+        const wrote = run("comment", () => {
+          const { id, rowId, field, body, quotedText, createdAt } = comment;
+          const range = selections.get(id);
+          if ((field !== "audioText" && field !== "visualText") || !rowId || (!range && !publishStandalone)) return { kind: "refused", reason: "anchor" };
+          const result = commands.createComment({ field, rowId, anchorId: id, quotedText: plainText(quotedText),
+            author: publishStandalone ? String(comment.author) : actor, body: String(body), createdAt: String(createdAt), ...(range && { range }) });
+          if (result.kind === "written") selections.delete(id);
+          if (result.kind === "refused" && result.reason === "anchor-gone") {
+            anchorGone = true;
+            return { kind: "unchanged" };
+          }
+          return result;
+        });
+        return anchorGone ? { ...wrote, held: true, anchorGone: true as const } : wrote;
+      },
       cancel: (id: string) => { selections.delete(id); },
       reply: (id: string, reply: DocumentReply) => run("comment", () =>
         commands.createReply(id, { author: publishStandalone ? String(reply.author) : actor, body: String(reply.body), createdAt: String(reply.createdAt) })),

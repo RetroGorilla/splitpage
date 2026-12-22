@@ -28,6 +28,7 @@ import { renameNativeHeading } from "../native/heading-commands.ts";
 import { galleryContentAdded } from "../native/record-commands.ts";
 import { nativeBusy, nativeCallbackGuard } from "../native/script.ts";
 import type { StrandEditingScript } from "../native/script.ts";
+import { followCommentCopies } from "./comment-copies.ts";
 import { openEditingSession } from "../native/editing-session.ts";
 import type { SessionEdits, NativeSessionOptions, NativeSessionSource } from "../native/editing-session.ts";
 import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot, encodeNativeEditStamp, writeNativeEditStamp } from "../native/text-commands.ts";
@@ -537,6 +538,7 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
         engine, standalone: !!standalone, actor: options.actor, doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
         guardSharedCallback: nativeCallbackGuard(doc), close: () => { closed = true; },
         keepCueItems: cueItems(engine, () => script.reader.rows()),
+        followCommentCopies: range => followCommentCopies(engine, range),
         ...liveReader(engine, isClosed, standalone && source.kind === "document" ? source.document : undefined),
         removedBeat: id => get(engine, beatKey(id), "removed") === true && !get(engine, beatKey(id), "archived"),
         isStoredScript: () => roots.meta.get("title") instanceof Y.Text && !!script.reader.document().docId

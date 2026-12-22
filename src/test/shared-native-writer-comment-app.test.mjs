@@ -62,6 +62,63 @@ async function enter(t, legacy = false) {
   return show;
 }
 
+for (const [edit, from, to, peer, expected] of [
+  ["splits before the selection", ["r1", 6], ["r1", 12], p => p.split("r1", 6), doc => doc.rows[1].id],
+  ["joins the selected beat into the previous beat", ["r2", 0], ["r2", 6], p => p.join("r2", "r1"), () => "r1"],
+  ["splits inside the selection", ["r1", 6], ["r1", 12], p => p.split("r1", 9), () => "r1"],
+  ["types in another beat", ["r1", 6], ["r1", 12], p => p.type("r2", 0, "Peer "), () => "r1"]
+]) {
+  test(`a pending shared comment can be posted after a co-writer ${edit}`, async t => {
+    const show = await enter(t);
+    openWriter(t)(from, to).comment();
+    assert.equal(find("#comment-modal").hidden, false);
+    assert.equal(peer(hook.nativePeer).kind, "written");
+    await until(agreed);
+    const rowId = expected(currentDocument());
+    post("Keep this note");
+    await until(() => currentDocument().comments.length === 1 && agreed());
+    assert.equal(currentDocument().comments[0].rowId, rowId);
+    assert.equal(currentDocument().comments[0].body, "Keep this note");
+    assert.equal(find("#comment-modal").hidden, true);
+    assert.equal(show.mock.calls.filter(call => call.arguments[1] === "warn").length, 0);
+  });
+}
+
+for (const [edit, peer] of [
+  ["deletes the selection", p => p.delete("r2", 0, 6)],
+  ["removes the beat", p => p.removeBeat("r2")]
+]) {
+  test(`a pending comment is available to copy after a co-writer ${edit}`, async t => {
+    const show = await enter(t);
+    openWriter(t)(["r2", 0], ["r2", 6]).comment();
+    assert.equal(peer(hook.nativePeer).kind, "written");
+    await until(agreed);
+    post("Keep this note");
+    assert.equal(currentDocument().comments.length, 0);
+    assert.equal(find("#comment-modal").hidden, true);
+    assert.match(find("#comments-list .typed-unsaved-text").value, /Keep this note/);
+    assert.match(show.mock.calls.at(-1).arguments[0], /selected words could no longer be found/);
+  });
+}
+
+test("a pending Split Visual comment follows its words when a co-writer joins the beat", async t => {
+  await enter(t);
+  assert.equal(hook.nativePeer.type("r2", 0, "Closer", "visualText").kind, "written");
+  const cell = '#rows .cell-editable[data-id="r2"][data-field="visualText"]';
+  await until(() => find(cell)?.textContent === "Closer");
+  find(cell).focus();
+  window.getSelection().selectAllChildren(find(cell));
+  find(cell).parentElement.querySelector('button[data-cmd="comment"]').click();
+  assert.equal(find("#comment-modal").hidden, false);
+  assert.equal(hook.nativePeer.join("r2", "r1").kind, "written");
+  await until(agreed);
+  post("Check this shot");
+  await until(() => currentDocument().comments.length === 1 && agreed());
+  assert.match(currentDocument().rows[0].visualText, /class="cmt-anchor"[^>]*>Closer<\/span>/);
+  assert.deepEqual(threads(currentDocument()).map(({ rowId, field, quotedText }) => [rowId, field, quotedText]),
+    [["r1", "visualText", "Closer"]]);
+});
+
 test("a Writer selection comment in a shared script anchors the words standalone anchors, for everyone, and Undo removes it whole", async t => {
   adoptReplacement(script());
   const soloSelect = openWriter(t);

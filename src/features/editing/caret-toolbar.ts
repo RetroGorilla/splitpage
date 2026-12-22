@@ -1,4 +1,5 @@
 import { fillCellToolbar } from "../common/editable-cell.ts";
+import type { CapabilityPort } from "../../application/session/ports.ts";
 
 export interface CaretAnchor {
   readonly left: number;
@@ -29,6 +30,7 @@ export interface CaretToolbarPorts {
   readonly chromeBottom: () => number;
   readonly narrow: () => boolean;
   readonly typedListOpen: () => boolean;
+  readonly comment: CapabilityPort["comment"];
 }
 
 export interface CaretToolbarMount {
@@ -116,6 +118,15 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     return cell.parentElement?.querySelector<HTMLElement>(":scope > .mini-toolbar") ?? null;
   }
 
+  function fillToolbar(cell: HTMLElement): void {
+    fillCellToolbar(cell);
+    const comment = toolbarOf(cell)?.querySelector<HTMLButtonElement>('button[data-cmd="comment"]');
+    if (!comment) return;
+    const access = ports.comment();
+    comment.disabled = !access.allowed;
+    comment.title = access.allowed ? "Comment on selected text" : access.reason;
+  }
+
   function hide(bar: Element | null): void {
     if (bar === hidden) return;
     hidden?.removeAttribute("data-typing");
@@ -162,7 +173,7 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
       watched = wrap;
     }
     // why: a page in the background moves activeElement without a focusin, and the width is read below
-    fillCellToolbar(cell);
+    fillToolbar(cell);
     if (ports.narrow()) { bar.removeAttribute("data-caret-below"); return false; }
     const selection = win.getSelection();
     const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
@@ -186,7 +197,7 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
 
   function onFocusIn(e: Event): void {
     const cell = scriptCell(e.target);
-    if (cell) fillCellToolbar(cell);
+    if (cell) fillToolbar(cell);
   }
 
   function onBeforeInput(e: Event): void {

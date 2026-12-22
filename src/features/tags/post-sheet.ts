@@ -54,8 +54,7 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
   };
   const inspector = createTagSheetInspector(ports, nav, postItems, isPlaceEntry);
   const boxes: OpenBoxGroup[] = [inspector.boxes];
-  let inspectedAsset: string | null = null;
-  const stopAssetReplacement = ports.document.onReplaced(() => { inspectedAsset = null; places.forget(); });
+  const stopAssetReplacement = ports.document.onReplaced(places.forget);
 
   function cell(colId: string, item: PresentedProductionEntry): string {
     switch (colId) {
@@ -166,12 +165,12 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
         });
       },
       hasItem: (key, scope) => pool().some(item => item.key === key && mentionsInScope(scope, item)),
+      inspectorRecord: inspector.record,
+      inspectorKey: inspector.keyFor,
+      inspectorRemoved: inspector.removed,
       canKeepInspector: (key, scope) => postItems().some(item =>
-        item.key === key && (isAssets ? inspectedAsset === key : spec.keep(item) && mentionsInScope(scope, item))),
-      inspectItem: (host, key) => {
-        if (isAssets) inspectedAsset = key;
-        inspector.inspectItem(host, key);
-      },
+        item.key === key && (isAssets || spec.keep(item) && mentionsInScope(scope, item))),
+      inspectItem: inspector.inspectItem,
       refreshInspector: (host, key) => { inspector.refresh(host, key); },
       isColsCustom: () => sheet.isCustom(),
       resetCols: () => { sheet.reset(); },

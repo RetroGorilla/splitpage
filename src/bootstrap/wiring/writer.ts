@@ -6,6 +6,7 @@ import type { WriterFeaturePorts } from "../../features/writer/ports.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { documentLifetime, documentReader, refresh } from "./ports/document.ts";
 import { edits, wholeFieldText, writerEditing, writerUndo } from "./ports/editing.ts";
+import { capabilities } from "./ports/capabilities.ts";
 import { text } from "./ports/text.ts";
 import { writerPanels } from "./ports/panels.ts";
 import { writerPreferences, writerView } from "./ports/preferences.ts";
@@ -288,7 +289,7 @@ export function mountWriterRuntimeFeature() {
           }, dispose };
         }
       },
-      document: documentReader, edits, text, editing: writerEditing, undo: writerUndo,
+      document: documentReader, edits, capabilities, text, editing: writerEditing, undo: writerUndo,
       panels: writerPanels, preferences: writerPreferences, view: writerView, notices, actions,
       formatting: {
         selection: render.handleToolbarCmd,

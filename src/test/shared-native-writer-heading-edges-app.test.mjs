@@ -4,6 +4,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
+import { VIEWER_READ_ONLY } from "../application/collaboration/state.ts";
 import { beatPos } from "../core/flow/flow.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
@@ -98,14 +99,15 @@ function standalone(source, run) {
   }
 }
 
-async function enter(t, source = SOURCE, { edit = true } = {}) {
+async function enter(t, source = SOURCE, { edit = true, comment = true } = {}) {
   const writer = writerControls();
   writer.closeWriter();
   const fixture = entrySwitchFixture();
   adoptReplacement(migrateRows(structuredClone(source)));
   const show = t.mock.method(notices, "show", () => {});
   const ports = { ...fixture.ports, common: { ...fixture.ports.common,
-    edit: () => edit ? fixture.ports.common.edit() : { allowed: false, reason: "Editing is paused." }
+    edit: () => edit ? fixture.ports.common.edit() : { allowed: false, reason: comment ? "Editing is paused." : VIEWER_READ_ONLY },
+    comment: () => comment ? fixture.ports.common.comment() : { allowed: false, reason: VIEWER_READ_ONLY }
   }, commandRefused: sharedCommandRefusalNotice(notices) };
   let native;
   const baseline = listenerInventory();
@@ -131,6 +133,29 @@ async function enter(t, source = SOURCE, { edit = true } = {}) {
   t.after(peer.close);
   writer.openWriter();
   return { native, peer, writer, baseline, source, notices: () => show.mock.calls.map(call => call.arguments) };
+}
+
+for (const comment of [false, true]) {
+  test(`a shared ${comment ? "Commenter" : "Viewer"} sees the right comment controls in Write and Split`, async t => {
+    const f = await enter(t, SOURCE, { edit: false, comment });
+    const writer = document.querySelector("#writer-doc");
+    writer.focus();
+    f.writer.writerFlowControl().place({ anchor: beatPos("r1", 0), head: beatPos("r1", 5) });
+    document.dispatchEvent(new window.Event("selectionchange"));
+    const button = document.querySelector('#writer .wr-fmt[data-cmd="comment"]');
+    assert.equal(button.disabled, !comment);
+    if (!comment) {
+      assert.equal(button.title, VIEWER_READ_ONLY);
+      writer.dispatchEvent(new window.KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true }));
+      assert.match(document.querySelector("#toast-host").textContent, /You have read-only access to this shared script/);
+    }
+    f.writer.closeWriter();
+    const audio = document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');
+    audio.focus();
+    const cellButton = audio.parentElement.querySelector('button[data-cmd="comment"]');
+    assert.equal(cellButton.disabled, !comment);
+    if (!comment) assert.equal(cellButton.title, VIEWER_READ_ONLY);
+  });
 }
 
 function land(f) {

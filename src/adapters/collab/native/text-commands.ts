@@ -11,13 +11,10 @@ import { nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./joi
 import type { NativeJoinValue } from "./join-separators.ts";
 import type { nativeSegmentSpans } from "./reader.ts";
 import { throwNativeFailures, transactPreparedNativeCommand } from "./script.ts";
-import type { NativeEditingScript } from "./script.ts";
+import type { NativeEditingScript, NativeRangeData } from "./script.ts";
 import { decodeNativeValue, encodeNativeValue, nativeWellFormed, plainRecordArgument, recordBag, sameNativeValue } from "./values.ts";
 
-export interface NativeTextTarget {
-  readonly beat: string;
-  readonly cell: "narration" | "visual" | "name" | "title";
-}
+export type NativeTextTarget = NativeRangeData["target"];
 
 export interface NativeEditStamp {
   readonly by: string;
@@ -47,9 +44,8 @@ export type NativeUndoSelectionInput = NativeTextRange | {
   readonly head: NativeTextRange;
 };
 
-interface PlainId { readonly client: number; readonly clock: number }
-
-interface PlainPosition { readonly type: PlainId; readonly tname: null; readonly item: PlainId | null; readonly assoc: number }
+type PlainPosition = NativeRangeData["from"];
+type PlainId = PlainPosition["type"];
 
 interface UndoEndpoint {
   readonly target: NativeTextTarget;
@@ -65,13 +61,6 @@ interface UndoEndpoint {
 export interface NativeUndoAnchor {
   readonly anchor: UndoEndpoint;
   readonly head: UndoEndpoint;
-}
-
-export interface NativeRangeData {
-  readonly target: NativeTextTarget;
-  readonly from: PlainPosition;
-  readonly to: PlainPosition | null;
-  readonly seen: ReadonlyMap<number, number>;
 }
 
 export type NativeRefusal = "missing" | "range" | "text" | "busy" | "closed" | "full" | typeof FLOW_REFUSALS.sceneName;
@@ -183,6 +172,7 @@ function readTarget(target: NativeTextTarget): NativeTextTarget | null {
 }
 
 const authoredRanges = new WeakMap<Y.Doc, WeakMap<NativeTextRange, NativeUndoAnchor>>();
+const capturedComments = new WeakMap<readonly NativeTextRange[], { readonly doc: Y.Doc; readonly row: string }>();
 const pendingBeatEnds = new WeakMap<NativeTextRange, PlainPosition | null>();
 
 function shownPosition(cells: readonly LiveCell[], offset: number, name: boolean, views?: Map<readonly NativeDeltaItem[], NativeCellView>) {
@@ -311,7 +301,14 @@ export function captureNativeCommentRanges(script: NativeEditingScript, row: str
     if (result.kind === "refused") return null;
     ranges.push(result.range);
   }
-  return ranges.some(range => range.from !== range.to) ? ranges : null;
+  if (!ranges.some(range => range.from !== range.to)) return null;
+  capturedComments.set(ranges, { doc: script.doc, row });
+  return Object.freeze(ranges);
+}
+
+export function isCapturedNativeComment(script: NativeEditingScript, ranges: readonly NativeTextRange[], row: string | null): boolean {
+  const captured = capturedComments.get(ranges);
+  return captured?.doc === script.doc && captured.row === row;
 }
 
 export function anchorNativeCell(script: NativeEditingScript, target: NativeTextTarget): NativeAnchoring {
@@ -466,6 +463,36 @@ export function nativeLiveRange(script: NativeEditingScript, range: NativeRangeD
   }
   const primary = pieces[0];
   return primary ? { ...primary, pieces } : "range";
+}
+
+export function nativeMovedCommentRange(script: NativeEditingScript, range: NativeRangeData): {
+  readonly beat: string; readonly pieces: readonly NativeLivePiece[];
+} | null {
+  const { cell } = range.target;
+  if (!range.to || (cell !== "narration" && cell !== "visual")) return null;
+  const from = resolve(range.from, script.doc), to = resolve(range.to, script.doc);
+  if (!from || !to) return null;
+  const owner = cell === "narration" ? script.reader.narrationOwner(from.type, from.index, 0)
+    : script.reader.visualOwner(from.type, from.index, 0);
+  if (!owner) return null;
+  const cells = liveCells(script, { beat: owner.beat, cell });
+  const start = cells.findIndex(part => part.text === from.type && part.start <= from.index && from.index < part.end);
+  if (start < 0) return null;
+  const end = cells.findIndex((part, i) => i >= start && part.text === to.type && part.start <= to.index && to.index <= part.end);
+  if (end < 0) {
+    const tail = cell === "narration" ? script.reader.narrationOwner(to.type, to.index, -1)
+      : script.reader.visualOwner(to.type, to.index, -1);
+    if (!tail) return null;
+    const headRow = script.reader.rowMembers(owner.beat)[0]?.id, tailRow = script.reader.rowMembers(tail.beat)[0]?.id;
+    const rows = script.reader.rows();
+    const headAt = rows.findIndex(row => row.id === headRow), tailAt = rows.findIndex(row => row.id === tailRow);
+    if (headAt < 0 || tailAt <= headAt) return null;
+  }
+  const last = end < 0 ? cells.length - 1 : end;
+  const until = end < 0 ? (cells[last] as LiveCell).end : to.index;
+  if (last === start && until <= from.index) return null;
+  const pieces = livePieces(cells, start, last, from.index, until);
+  return pieces.some(piece => heldAlive(piece.text, piece.from, piece.until, range.seen)) ? { beat: owner.beat, pieces } : null;
 }
 
 function* rangeUnitIds(range: NativeLiveRange) {

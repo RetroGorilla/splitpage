@@ -49,6 +49,7 @@ function fixture(folded = "") {
     scenes: createSceneView(), focus: { focusedRow: () => {} },
     drag: { dragging: () => null, end: () => {} },
     ids: { id: () => "unused" }, notices: fakeNotices().notices,
+    clipboard: { copyText: async () => true },
     scroll: () => {}, stopScroll: () => { stops++; }
   });
   const fire = (type: string, selector: string, y = 0): MouseEvent => {

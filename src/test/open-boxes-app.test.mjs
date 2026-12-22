@@ -878,6 +878,120 @@ for (const [from, show, key, id, old, to] of [
 }
 
 const gearCard = () => { openGearPanel(); tagPanelState.setTagExpanded("gear lens"); renderProduction(); };
+
+test("a scene name keeps its box and caret through a co-writer's split and Undo", async t => {
+  await open(t, SHARED);
+  const scene = '#rows [data-section-id="H1"]';
+  const name = scene + " .section-rename input";
+  click(scene + " .section-name");
+  const box = need(name);
+  put(box);
+  type(" at the pier");
+  assert.equal(hook.nativePeer.split("r2", 4).kind, "written");
+  await until(() => currentDocument().rows.length === 3, "the split reaches the app");
+  await redrawn();
+  assert.equal(document.activeElement, box);
+  assert.equal(box.value, "Open at the pier");
+  assert.equal(hook.nativePeer.undoPeer().kind, "written");
+  await until(() => currentDocument().rows.length === 2, "Undo reaches the app");
+  await redrawn();
+  assert.equal(document.activeElement, box);
+  assert.equal(box.selectionStart, box.value.length);
+  pressEnter(name);
+  await until(() => hook.read().peer.sections[0].name === "Open at the pier", "Enter writes the name to both copies");
+});
+
+for (const [kind, view, key] of [["production", "items", "prop mug"], ["post", "assets", "vfx logo"]]) {
+  test(`the ${kind} Inspector keeps its Owner control through co-writer typing`, async t => {
+    await open(t, SHARED);
+    openWorkspace(kind, view);
+    openWorkspaceInspector(key);
+    const owner = need('#workspace .tag-insp select[data-field="owner"]');
+    owner.focus();
+    for (const id of ["r1", "r2"]) {
+      assert.equal(hook.nativePeer.type(id, 0, "Peer ").kind, "written");
+      await until(() => currentDocument().rows.find(row => row.id === id).audioText.startsWith("Peer "), "the typing reaches the app");
+      await redrawn();
+      assert.equal(document.activeElement, owner);
+    }
+  });
+}
+
+test("the Inspector follows a co-writer's rename, merge and Undo while its name box is open", async t => {
+  const doc = script("Inspector names");
+  doc.productionTags.push({ id: "t_cup", cat: "prop", name: "Cup", owner: "", notes: "", status: "needed" });
+  await open(t, SHARED, doc);
+  const root = "#workspace .tag-insp";
+  const name = root + ' [data-field="rename"]';
+  openWorkspace("production", "items");
+  openWorkspaceInspector("prop mug");
+  click(root + ' [data-act="rename"]');
+  put(need(name));
+  type(" draft");
+  for (const [action, key] of [
+    [() => peerSet("tags", "t_mug", { name: "Glass" }), "prop glass"],
+    [() => peerSet("tags", "t_mug", { name: "Cup" }), "prop cup"],
+    [() => assert.equal(hook.nativePeer.undoPeer().kind, "written"), "prop cup"]
+  ]) {
+    action();
+    await nextTurn();
+    await redrawn();
+    assert.equal(need(root).dataset.key, key);
+    assert.equal(document.activeElement, need(name));
+    assert.equal(need(name).value, "Mug draft");
+    assert.equal(need(name).selectionStart, "Mug draft".length);
+  }
+});
+
+test("a shared Inspector follows its own rename and opens a newly added B-roll shot", async t => {
+  await open(t, SHARED);
+  const root = "#workspace .tag-insp";
+  const name = root + ' [data-field="rename"]';
+  openWorkspace("production", "items");
+  openWorkspaceInspector("prop mug");
+  click(root + ' [data-act="rename"]');
+  put(need(name));
+  type(" wide");
+  pressEnter(name);
+  await until(() => find(root)?.dataset.key === "prop mug wide", "the renamed item is inspected");
+  openWorkspace("production", "broll");
+  click("#workspace .broll-sheet-add");
+  const add = "#workspace .broll-sheet-add-input";
+  put(need(add));
+  type("A new shot");
+  pressEnter(add);
+  await until(() => find("#workspace .sheet-insp")?.textContent.includes("A new shot"), "the newly added shot is inspected");
+  assert.ok(hook.read().peer.brollShots.some(shot => shot.name === "A new shot"));
+});
+
+test("a shared Inspector offers the half-typed words when a co-writer deletes the item", async t => {
+  await open(t, SHARED);
+  const c = box("the tag side panel name");
+  const offer = t.mock.method(notices, "showAction", () => {});
+  c.show();
+  put(need(c.box));
+  type(" draft");
+  assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "tags", ids: ["t_lens"] }).kind, "written");
+  await until(() => !find(c.box), "the removed item closes the inspector");
+  assert.deepEqual(offer.mock.calls.at(-1).arguments.slice(0, 3), ["The item is gone. Its changes were not saved.", "warn", "Copy changes"]);
+  assert.equal(hook.nativePeer.undoPeer().kind, "written");
+  await until(() => tagOf(currentDocument(), "t_lens")?.name === "Lens", "Undo restores the item");
+  assert.equal(find(c.box), null);
+});
+
+test("the Post Assets Inspector follows the rename of an item that has no beat of its own", async t => {
+  const doc = script("Post assets");
+  doc.productionTags.push({ id: "t_grade", cat: "vfx", name: "Grade", owner: "", notes: "", status: "needed", path: "edit.cube" });
+  await open(t, SHARED, doc);
+  const root = "#workspace .tag-insp";
+  openWorkspace("post", "assets");
+  openWorkspaceInspector("vfx grade");
+  const owner = need(root + ' [data-field="owner"]');
+  owner.focus();
+  peerSet("tags", "t_grade", { name: "Cool grade" });
+  await until(() => find(root + " .insp-title")?.textContent === "Cool grade", "the Assets Inspector follows the rename");
+  assert.equal(document.activeElement, owner);
+});
 const LENS_CARDS = [
   { from: "Gear", first: gearCard, then: () => { production("gear lens"); }, one: "#gear-panel", two: "#production-panel" },
   { from: "Production", first: () => { production("gear lens"); }, then: gearCard, one: "#production-panel", two: "#gear-panel" }
@@ -1542,7 +1656,7 @@ for (const [how, leave, name] of [["written by a later Save while its box is ope
   });
 }
 
-test("a side panel that closes because a co-writer renamed its item takes the half-typed name and the unsaved mark with it", async t => {
+test("the Inspector keeps a half-typed name and the unsaved mark after a co-writer renames the item", async t => {
   const opened = await open(t, SHARED);
   const c = box("the tag side panel name");
   c.show();
@@ -1551,13 +1665,13 @@ test("a side panel that closes because a co-writer renamed its item takes the ha
   assert.equal(headerSays(), "Unsaved changes");
   assert.equal(hook.nativePeer.registry({ kind: "set", collection: "tags", ids: ["t_lens"], fields: { name: "Glass" } }).kind, "written");
   await nextTurn();
-  assert.equal(find(c.box), null);
-  assert.equal(unsavedChanges(), false);
-  assert.notEqual(headerSays(), "Unsaved changes");
-  opened.show.mock.resetCalls();
+  assert.equal(document.activeElement, need(c.box));
+  assert.equal(need(c.box).value, "Lenses");
+  assert.equal(unsavedChanges(), true);
+  assert.equal(headerSays(), "Unsaved changes");
   await saveNow(opened);
-  assert.equal(opened.show.mock.callCount(), 0, "Save has nothing to say");
-  assert.equal(c.read(currentDocument()), "Glass");
+  assert.equal(c.read(currentDocument()), "Lenses");
+  assert.equal(c.read(hook.read().peer), "Lenses");
 });
 
 const twins = () => {
