@@ -52,14 +52,29 @@ test("an action toast runs its action once, dismisses itself", () => {
   assert.ok(el.classList.contains("is-leaving"));
 });
 
-test("a list longer than the window shows its newest toast, also when a repeated one moves to the end", () => {
+test("a list longer than the window follows its newest toast, and stays put for someone who scrolled up to an older one", () => {
   const { host, toasts } = setup();
-  Object.defineProperty(host, "scrollHeight", { configurable: true, get: () => 100 * host.children.length });
+  let each = 100, top = 0;
+  const end = () => Math.max(0, each * host.children.length - 150);
+  Object.defineProperties(host, {
+    scrollHeight: { get: () => each * host.children.length }, clientHeight: { get: () => 150 },
+    scrollTop: { get: () => Math.min(top, end()), set: (to: number) => { top = Math.min(to, end()); } }
+  });
+  const newest = () => [host.lastElementChild?.textContent, host.scrollTop];
   for (const message of ["First", "Second", "Third"]) toasts.show(message, "warn", true);
-  assert.equal(host.scrollTop, 300);
-  host.scrollTop = 0;
+  assert.deepEqual(newest(), ["Third", 150]);
   toasts.show("First", "warn", true);
-  assert.deepEqual([host.lastElementChild?.textContent, host.children.length, host.scrollTop], ["First", 3, 300]);
+  assert.deepEqual(newest(), ["First", 150], "a repeated one moves to the end");
+  each = 200;
+  toasts.show("Fourth", "warn", true);
+  assert.deepEqual(newest(), ["Fourth", 650], "a list that grew by itself is still followed");
+  host.scrollTop = 0;
+  toasts.show("Second", "warn", true);
+  toasts.show("Saved", "ok");
+  assert.deepEqual(newest(), ["Saved", 0]);
+  host.scrollTop = 850;
+  toasts.show("Sixth", "warn", true);
+  assert.deepEqual(newest(), ["Sixth", 1050], "back at the end, it is followed again");
 });
 
 test("a toast with two choices runs only the pressed one, and dismisses without running either", () => {

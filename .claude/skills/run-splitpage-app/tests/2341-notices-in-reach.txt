@@ -17,8 +17,17 @@ expect document.getElementById('toast-host').getBoundingClientRect().top>=0
 expect offers().every(whole)
 eval offers()[0].querySelector('.toast-action').focus();true
 expect inView(offers()[0])
+expect (h=>h.scrollHeight>h.clientHeight&&h.offsetWidth===h.clientWidth)(document.getElementById('toast-host'))
 eval F.openFile(new File(['x'],'broken.splitpage'));true
 wait toasts().some(e=>e.textContent.includes('broken.splitpage'))
+expect inView(offers()[0])
+eval document.getElementById('toast-host').scrollTop=1e6;true
+eval F.openFile(new File(['x'],'broken-too.splitpage'));true
+wait toasts().some(e=>e.textContent.includes('broken-too.splitpage'))
+expect inView(toasts().at(-1))
+viewport 1280 600
+eval F.openFile(new File(['x'],'broken-again.splitpage'));true
+wait toasts().some(e=>e.textContent.includes('broken-again.splitpage'))
 expect inView(toasts().at(-1))
 
 viewport 360 760

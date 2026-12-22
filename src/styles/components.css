@@ -934,7 +934,10 @@ body:has(.annotate-overlay:not([hidden])) #toast-host:has(> *) {
   padding: 20px var(--space-16);
   overflow: hidden auto;
   scroll-padding: 20px 0;
+  /* why: presses beside the notices go through to the script, so a scroll bar here could not be dragged */
+  scrollbar-width: none;
 }
+#toast-host::-webkit-scrollbar { display: none; }
 /* why: an empty host is checked first, so typing does not rescan the whole page for open menus */
 body:has([role="menu"]:not([hidden]), .anchor-popover, .link-popover:not([hidden]), .video-popover:not([hidden])) #toast-host:has(> *) {
   z-index: 20;
