@@ -4,12 +4,12 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const {
-  filesToOpenFrom, pathKey, createFileRegistry, readFileEntry, toBuffer, atomicWrite, writeFileEntry
+  filesToOpenFrom, pathKey, createFileKeys, createFileRegistry, readFileEntry, toBuffer, atomicWrite, writeFileEntry
 } = require(path.join(here, "..", "file-service.ts"));
 
 const cases = [];
@@ -32,11 +32,64 @@ test("launch arguments open existing files with a document extension, skip flags
   ]);
 });
 
+test("a launch argument given as a file: address opens or is refused as the file it names", () => {
+  const spaced = path.join(root, "My script #1 100%.md");
+  fs.writeFileSync(spaced, "x");
+  const address = pathToFileURL(spaced).href;
+  const gone = pathToFileURL(path.join(root, "Gone script.md")).href;
+  const { files, refused } = filesToOpenFrom([address, address.replace("file:", "FILE:"), gone, "file:///bad%2Fname.md"], root);
+  assert.deepEqual(files, [spaced, spaced]);
+  assert.deepEqual(refused, [
+    { name: "Gone script.md", reason: "missing" },
+    { name: "bad%2Fname.md", reason: "missing" }
+  ]);
+});
+
 test("path keys resolve the path, and fold case only on Windows", () => {
   assert.equal(pathKey(path.join(root, "x", "..", "Doc.md"), "linux"), path.join(root, "Doc.md"));
   assert.equal(pathKey(path.join(root, "Doc.md"), "win32"), path.join(root, "Doc.md").toLowerCase());
   assert.equal(pathKey(path.join(root, "Doc.md"), "darwin"), path.join(root, "Doc.md"));
   assert.equal(pathKey(path.join(root, "Doc.md")), pathKey(path.join(root, "Doc.md"), process.platform));
+});
+
+test("a file reached through a folder link is known by its real path once that was read, and by the path as written before", async () => {
+  const real = path.join(root, "keys-real"), linked = path.join(root, "keys-linked");
+  fs.mkdirSync(real);
+  fs.symlinkSync(real, linked, "junction");
+  const direct = path.join(real, "Doc.md"), through = path.join(linked, "Doc.md");
+  fs.writeFileSync(direct, "x");
+  const realKey = pathKey(fs.realpathSync.native(direct));
+  for (const learn of [(keys) => keys.reached(through), (keys) => keys.read(through)]) {
+    const keys = createFileKeys();
+    assert.deepEqual(keys.known(through), [pathKey(through)]);
+    await learn(keys);
+    assert.deepEqual(keys.known(through), [pathKey(through), realKey]);
+    assert.equal(await keys.same(through, direct), true);
+    assert.equal(await keys.same(direct, path.join(linked, "Else.md")), false);
+  }
+  const keys = createFileKeys();
+  keys.reached(path.join(linked, "Missing.md"));
+  assert.deepEqual(keys.known(path.join(linked, "Missing.md")), [pathKey(path.join(linked, "Missing.md"))]);
+});
+
+test("a path whose real path cannot be read, or not in time, falls back to the path as written", async () => {
+  const realpath = fsp.realpath, timeout = globalThis.setTimeout;
+  const file = path.join(root, "offline", "Doc.md");
+  const limits = [];
+  try {
+    fs.promises.realpath = async () => { throw Object.assign(new Error("EIO: i/o error"), { code: "EIO" }); };
+    const keys = createFileKeys();
+    assert.deepEqual(await keys.read(file), [pathKey(file)]);
+    fs.promises.realpath = () => new Promise(() => {});
+    globalThis.setTimeout = (fn, ms) => { limits.push(ms); return timeout(fn, 0); };
+    assert.deepEqual(await keys.read(file), [pathKey(file)]);
+    assert.equal(await keys.same(file, path.join(root, "offline", "Else.md")), false);
+    assert.equal(await keys.same(file, path.join(root, "offline", ".", "Doc.md")), true, "one path needs no disk");
+  } finally {
+    fs.promises.realpath = realpath;
+    globalThis.setTimeout = timeout;
+  }
+  assert.deepEqual(limits, [1000, 1000, 1000]);
 });
 
 test("each registration mints a fresh opaque id for its path", () => {

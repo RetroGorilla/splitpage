@@ -9,14 +9,14 @@ import type { DesktopFileService } from "./file-service.ts";
 
 const path: DesktopNativePath = require("node:path");
 const fsp: DesktopNativeFsPromises = require("node:fs/promises");
-const { pathKey, readFileEntry, toBuffer, writeFileEntry }: DesktopFileService = require("./file-service.ts");
+const { readFileEntry, toBuffer, writeFileEntry }: DesktopFileService = require("./file-service.ts");
 
 const OPEN_FOLDER_PROBE_TIMEOUT_MS = 1000;
 const BUNDLE_JOB_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const ZIP_NAME = /\.zip$/i;
 
 function createFileIpc({
-  dialog, documentsPath, fileIds, pathToTabId, tabs, recents, tabOf, dialogParentFor,
+  dialog, documentsPath, fileIds, fileKeys, tabOnFile, recents, tabOf, dialogParentFor,
   consumeTestDialogAnswer, testDialogsSeen, bundleJobs, savePicks, reservedCopyPath, testMode: TEST_MODE
 }: DesktopFileIpcDependencies) {
   const pendingScriptSaves = new Set<string>();
@@ -108,9 +108,7 @@ function createFileIpc({
       const id = await savePicks.claim(asker, String(chosen), opts.script === true, () => fileIds.register(chosen));
       // why: a save still current opens its file before it lets the pick go, so checking open files last leaves no gap;
       // a displaced save opens nothing, and claim refuses its file
-      const holderId = pathToTabId.get(pathKey(path.resolve(chosen)));
-      const holder = holderId ? tabs.get(holderId) : null;
-      if ((typeof chosen === "string" && reservedCopyPath?.(chosen)) || (holder && (!me || holder.id !== me.id))) {
+      if ((typeof chosen === "string" && reservedCopyPath?.(chosen)) || tabOnFile(chosen, me?.id)) {
         if (asker && id !== null) savePicks.release(asker.tabId, id);
         warnPickRefused(event, `${path.basename(chosen)} is already open in another tab.`,
           "Saving over it from here would leave two tabs editing one file, " +
@@ -130,6 +128,12 @@ function createFileIpc({
       if (exportPlan && ZIP_NAME.test(path.basename(chosen))) bundleJobs.noteExportTarget(id, exportPlan, await regularFileAt(chosen));
       if (/\.splitpage$/i.test(path.basename(chosen))) pendingScriptSaves.add(id);
       return { id, name: path.basename(chosen) };
+    });
+
+    ipcOn("splitpage:hold-save-file", (event, id) => {
+      const tab = tabOf(event);
+      const absPath = fileIds.pathOf(id);
+      if (tab && typeof absPath === "string") savePicks.hold(tab.id, id, absPath);
     });
 
     ipcOn("splitpage:release-save-pick", (event, id) => {
@@ -162,6 +166,8 @@ function createFileIpc({
           throw e;
         }
         prepared.landed(true);
+        // why: the write replaces a link at this path with a file of its own, so what the link led to is another file now
+        if (typeof absPath === "string") await fileKeys.read(absPath);
         if (reservedCopyPath) fileIds.rememberBytes(id, buffer);
         if (pendingScriptSaves.delete(id)) await recents.noteSaved(absPath);
         return written;
@@ -204,9 +210,7 @@ function createFileIpc({
       const first = fileIds.pathOf(a);
       const second = fileIds.pathOf(b);
       if (typeof first !== "string" || typeof second !== "string") return false;
-      if (pathKey(first) === pathKey(second)) return true;
-      const [realFirst, realSecond] = await Promise.all([first, second].map(p => fsp.realpath(p).catch(() => p)));
-      return pathKey(realFirst) === pathKey(realSecond);
+      return fileKeys.same(first, second);
     });
 
     ipcHandle("splitpage:recents-list", async () => {

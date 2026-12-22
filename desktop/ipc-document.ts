@@ -17,7 +17,7 @@ const { restoreDoneAction }: { restoreDoneAction: typeof RestoreDoneAction } = r
 const { LAST_KNOWN_TITLE_MAX }: { LAST_KNOWN_TITLE_MAX: typeof DesktopTitleLimit } = require("./desktop-state.ts");
 
 function createDocumentIpc({
-  tabOf, tabs, pathToTabId, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
+  tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
   routeOpenPath, draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader, draftsPreviousSession,
   pendingDraftFlushes, nativeReplicaForDevice, sharedMediaForDevice, routeSharedRecent, canAttachFile, documentStateChanged
@@ -160,10 +160,11 @@ function createDocumentIpc({
               await read.settled;
               if (!current()) return null;
             }
-            const owner = pathToTabId.get(key);
-            if (!fs.statSync(filePath).isFile()) {
+            const isFile = fs.statSync(filePath).isFile();
+            if (isFile) fileKeys.reached(filePath);
+            if (!isFile) {
               taken.fileProblem = "unreadable";
-            } else if (owner && owner !== tab.id && tabs.has(owner)) {
+            } else if (tabOnFile(filePath, tab.id)) {
               taken.fileProblem = "open-elsewhere";
             } else {
               pathToTabId.set(key, tab.id);

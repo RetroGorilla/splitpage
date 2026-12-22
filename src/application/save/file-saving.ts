@@ -215,6 +215,8 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
 
   let written: WriterResult;
   try {
+    // why: this tab may open another script while the save runs, and its file must stay closed to other tabs until then
+    if (reusing) mountedPorts().files.hold(reusing.handle as FileSaveHandle);
     const target = reusing ? existingTarget(reusing.handle as FileSaveHandle) : await pickTarget(saveDialogs(slug));
     if (target.kind === "cancelled") return CANCELLED;
     if (target.kind === "handle" && target.picked) {
@@ -317,6 +319,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     }
   } finally {
     if (picked) ports?.files.release(picked.handle);
+    else if (reusing) ports?.files.release(reusing.handle as FileSaveHandle);
     if (refusedThere && !wrote && picked) {
       void mountedPorts().copies.keep(Object.assign(cloneState(beforeNaming), { docId: docIdAtSave }), picked.handle.name, refusedThere);
     }

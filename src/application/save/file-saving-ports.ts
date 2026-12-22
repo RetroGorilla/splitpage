@@ -46,6 +46,7 @@ export interface FileSaveTargets {
   readonly holds: (handle: FileSaveHandle, body: string, lastModified: number | null) => Promise<boolean>;
   readonly same: (a: FileSaveHandle, b: FileSaveHandle) => Promise<boolean>;
   readonly fingerprint: (handle: FileSaveHandle) => Promise<string>;
+  readonly hold: (handle: FileSaveHandle) => void;
   readonly release: (handle: FileSaveHandle) => void;
   readonly isAbort: (error: unknown) => boolean;
 }
