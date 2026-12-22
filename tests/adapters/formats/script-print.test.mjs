@@ -9,6 +9,7 @@ import { buildExportDocument } from "../../../src/core/document/export-document.
 import { exportFacts, exportSummaryParts } from "../../../src/adapters/formats/export-kit.ts";
 import { beatFacts } from "../../../src/adapters/formats/export-projections.ts";
 import { scriptFixture, PNG } from "./fixtures/script-print-fixture.mjs";
+import { damagedFiles, irregularFiles } from "../print/damaged-picture-files.js";
 
 function page(input) { return new JSDOM(buildScriptPrintPage(input)).window.document; }
 
@@ -85,6 +86,22 @@ test("pictures come only from held raster bytes, including galleries and legacy 
   assert.ok(page({ ...input, doc }).querySelector("td img"));
   assert.match(printPicture({ bytes: new TextEncoder().encode('<svg onload="alert(1)"></svg>'), mime: "image/png" }, "bad"), /unavailable/);
   assert.match(printPicture(null, "missing"), /unavailable/);
+});
+
+test("a damaged picture prints with no source wherever it appears, so the print page's own check swaps and counts it", () => {
+  const { source, input } = scriptFixture();
+  const render = (bytes) => {
+    source.rows[0].imageRef = null;
+    source.rows[0].visualImage = "data:image/png;base64," + Buffer.from(bytes).toString("base64");
+    const doc = buildExportDocument(source, input.doc.capturedAt, { production: [], commentNumbers: {}, broll: [] });
+    const held = input.assets;
+    const assets = { ...held, picture: (sha) => held.picture(sha) && { bytes, mime: "image/png" } };
+    return [...page({ ...input, doc, assets }).querySelectorAll("img")].map((img) => [img.alt, img.hasAttribute("src")]);
+  };
+  const places = ["Beat A.1 picture", "Beat A.1 gallery picture", "Comment picture"];
+  assert.deepEqual(render(damagedFiles()["a PNG cut off halfway"]), places.map((alt) => [alt, false]));
+  assert.deepEqual(render(irregularFiles()["a PNG with no end chunk"]), places.map((alt) => [alt, true]));
+  assert.match(printPicture({ bytes: damagedFiles()["a JPEG cut off halfway"], mime: "image/jpeg" }, 'a "b"'), /^<img alt="a &quot;b&quot;">$/);
 });
 
 test("generated print HTML escapes content, rejects active URLs and forbids remote resources", () => {

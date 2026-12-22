@@ -65,6 +65,46 @@ The page's head also carries a `<template id="picture-unavailable">` holding a
 "Picture unavailable" box sized like a full-width picture slot (60% inside a
 comment). Both print routes put a copy in place of any picture that does not
 load, so the PDF still finishes; a page without the template fails instead.
+A picture that is [damaged](#damaged-pictures) is written as an `<img>` with no
+source, which never loads, so it gets the same box and is counted with them.
+
+### Damaged pictures
+
+Browsers draw a cut-off or garbled picture as far as they can, at its full size
+and without an error, so the load state says nothing (#2330). `printPicture`
+therefore calls `pictureDamaged` (`src/adapters/formats/damaged-picture.ts`) on
+each picture's bytes. It must never refuse a picture that displays fine: when
+it is unsure, the picture prints as it is.
+
+- **PNG** is damaged when its image data inflates to fewer bytes than its
+  size, depth and interlacing need. Data after the first image chunk with a
+  wrong checksum does not count, because browsers stop there. Other chunks,
+  the final data checksum, a missing end chunk and trailing bytes are ignored.
+- **JPEG** is damaged when its first scan has no marker after it and stops
+  more than one row of blocks short of the full height, or when it has no scan
+  at all. A missing end marker alone is fine. A progressive JPEG whose first
+  scan is whole is left alone, because the whole picture shows, only softer.
+- **GIF, WebP** and anything else are left to the browser. A cut-off WebP does
+  not load, so it already gets the box. A cut-off GIF still prints in part.
+
+Also left alone: a JPEG with garbled data, or one cut off and then closed with
+an end marker or padded, since nothing in the file proves it incomplete.
+
+No standard API can decide this. Answers from Edge 159 and Electron 45 (the
+print view, where `img.decode()` never settles):
+
+| Picture | `img.decode()` in Edge | `createImageBitmap`, `ImageDecoder` |
+| --- | --- | --- |
+| PNG or JPEG cut off, PNG with garbled data | resolves | reject |
+| Whole PNG with no end chunk, whole JPEG with no end marker | resolves | reject |
+| Whole PNG whose only data chunk has a wrong checksum | resolves | reject |
+| WebP cut off | rejects | reject |
+| GIF cut off in its first frame | resolves | reject |
+| Whole GIF missing its last two bytes | resolves | reject |
+
+`DecompressionStream` is not used for the PNG count: when the data ends in an
+error it drops output it has not handed over, so a whole picture with a wrong
+final checksum came out short (131,072 of 300,000 bytes in Edge).
 
 `src/adapters/formats/list-print.ts` accepts `ListPrintInput`: the captured
 `ExportDocument` and existing `ExportServices`. No list needs assets. The
@@ -246,8 +286,9 @@ Suite 384 covers all four actions, Export again, blocked popups, font delay,
 document switch, image failure printed as a placeholder, cancellation and
 cleanup. Its real-popup probes verify image decoding, then a PNG with a valid
 header and a truncated body printing as "Picture unavailable" with its
-warning, and intercept print invocation before checking `afterprint` cleanup. Adapter, workflow
-and booted-app tests cover lifecycle, captured options and unchanged save
+warning, then every damaged and irregular file of
+`tests/adapters/print/damaged-picture-files.js`, and intercept print invocation
+before checking `afterprint` cleanup. Adapter, workflow and booted-app tests cover lifecycle, captured options and unchanged save
 state/baseline/identity.
 
 Roadmap C6 explicitly authorizes the browser workflow and Chromium pagination
@@ -323,8 +364,8 @@ differences above, which now apply to desktop too:
   falls back through system fonts instead.
 - The footer is not an `/Artifact`, so text extraction includes it (INV-61
   desktop scope, accepted by Adam on 2026-10-31).
-- A picture whose bytes do not decode prints as a "Picture unavailable" box and
-  the export warns how many there were (#2117, decided 2026-12-21); the old
+- A picture whose bytes do not decode, or that is [damaged](#damaged-pictures),
+  prints as a "Picture unavailable" box and the export warns how many there were (#2117, decided 2026-12-21); the old
   writer left it out. Missing pictures still print the placeholder and raise
   no images-left-out warning, as before.
 
