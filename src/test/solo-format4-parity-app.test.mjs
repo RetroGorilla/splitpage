@@ -82,6 +82,22 @@ function unmergedLeft(fields) {
   assert.deepEqual((currentDocument().productionTags.find(tag => tag.name === "Mug").unmergedEdits ?? []).map(edit => edit.field), fields);
 }
 
+const UNMERGED_GLASS = {
+  productionTags: [{ ...SOURCE.productionTags[0], notes: "Blue one", unmergedEdits: [{ field: "notes", value: "Red one" }] },
+    { id: "t_glass", cat: "prop", name: "Glass", unmergedEdits: [{ field: "notes", value: "Green one" }] }]
+};
+
+const PATHS_TO_MERGE = {
+  rows: SOURCE.rows.map(row => row.id === "r3" ? { ...row, visualText: tagged("sound", "Rain", "soft taps") } : row),
+  productionTags: [{ ...SOURCE.productionTags[0], path: "D:/props/mug.pdf" }, { id: "t_glass", cat: "prop", name: "Glass" },
+    { id: "t_rain", cat: "sound", name: "Rain", path: "D:/sounds/rain.wav" }, { id: "t_storm", cat: "sound", name: "Storm" }]
+};
+
+function mergedPath(name) {
+  const kept = currentDocument().productionTags.find(tag => tag.name === name);
+  assert.equal(kept.path, name === "Glass" ? "D:/props/mug.pdf" : "D:/sounds/rain.wav");
+}
+
 function titleOriginStays(solo, legacy) {
   assert.equal(legacy.titleOrigin, "user");
   assert.notEqual(solo.titleOrigin, "user");
@@ -305,6 +321,11 @@ const PATHS = {
   "choosing a production item's unmerged owner": { source: UNMERGED_MUG, run: () => { openProductionPanel(); setTagOwner("prop mug", "p2"); unmergedLeft(["notes"]); } },
   "deleting a person an unmerged edit names": { source: UNMERGED_MUG, run: () => { twice(armPersonDelete, "p2"); unmergedLeft(["notes"]); } },
   "renaming an in-use tag": () => { openProductionPanel(); saveTagRename("prop mug", "Cup"); },
+  "merging a prop that has unmerged notes": { source: UNMERGED_GLASS,
+    setup: () => { openProductionPanel(); setTagNotes("prop mug", "Red one"); unmergedLeft([]); },
+    run: () => { saveTagRename("prop glass", "Mug"); unmergedLeft(["notes"]); } },
+  "merging a prop that has a file path": { source: PATHS_TO_MERGE, run: () => { openProductionPanel(); saveTagRename("prop mug", "Glass"); mergedPath("Glass"); } },
+  "merging a sound that has a file path": { source: PATHS_TO_MERGE, run: () => { openProductionPanel(); saveTagRename("sound rain", "Storm"); mergedPath("Storm"); } },
   "renaming an unused tag": () => { openGearPanel(); saveTagRename("gear drone", "Kite"); },
   "removing a tag from the script": () => twice(armRemoveTag, "prop mug"),
   "deleting a tag": () => twice(armDeleteTag, "gear drone"),
