@@ -1,8 +1,10 @@
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import type { TableColumnDef } from "../../application/preferences/table-column-layout.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
 import { TAG_CATEGORIES } from "../../core/production/looks.ts";
+import { addFormBoxes } from "../common/open-boxes.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { mentionsInScope, scopeEmptyText } from "../common/workspace-scope.ts";
 import type { TagSheetPorts } from "./ports.ts";
@@ -51,6 +53,7 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
     scope: () => lastCtx?.scope ?? null
   };
   const inspector = createTagSheetInspector(ports, nav, postItems, isPlaceEntry);
+  const boxes: OpenBoxGroup[] = [inspector.boxes];
   let inspectedAsset: string | null = null;
   const stopAssetReplacement = ports.document.onReplaced(() => { inspectedAsset = null; places.forget(); });
 
@@ -102,6 +105,11 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
   function view(spec: PostViewSpec): TagSheetView {
     let draft: { docId: string | null; form: HTMLFormElement | null } | null = null;
     clearDrafts.push(() => { draft = null; });
+    const add = (form: HTMLFormElement): boolean => {
+      const name = value(form, "name").trim();
+      return !name || !ports.writers.addItem(value(form, "cat") === "sound" ? "sound" : "vfx", name, value(form, "path")).held;
+    };
+    boxes.push(addFormBoxes(() => draft?.form, add));
     const pool = (): PresentedProductionEntry[] => postItems().filter(spec.keep);
     const isAssets = spec.id === "assets";
     let shown: ReadonlySet<string> | null = null;
@@ -152,9 +160,7 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
           const form = event.target as unknown as HTMLFormElement;
           if (!form.matches("[data-add-form]")) return;
           event.preventDefault();
-          const name = value(form, "name").trim();
-          const cat = value(form, "cat") === "sound" ? "sound" : "vfx";
-          if (name && ports.writers.addItem(cat, name, value(form, "path")).held) return;
+          if (!add(form)) return;
           draft = null;
           ctx.render();
         });
@@ -181,6 +187,7 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
   });
   return Object.freeze({
     views,
+    boxes,
     dispose: () => {
       stopReplaced();
       sheet.dispose();

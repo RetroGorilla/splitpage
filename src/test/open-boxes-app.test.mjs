@@ -1,0 +1,1721 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { bootApp, closeApp, rewireRunningApp } from "./_app-boot.mjs";
+import { createHeldFileHandle } from "./_m4-matrix.mjs";
+import { menuItem } from "./_row-menu.mjs";
+import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
+import { makeFakeDesktopBackend } from "../adapters/desktop/fake-desktop.ts";
+import { REFRESH_TIMING } from "../application/session/effects.ts";
+import { migrateRows } from "../bootstrap/document-ports.ts";
+import { productionFootage } from "../bootstrap/wiring/broll.ts";
+import { showFlowStep } from "../bootstrap/wiring/flow.ts";
+import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
+import { setHome } from "../bootstrap/wiring/location-owner.ts";
+import { clearProductionSelection } from "../bootstrap/wiring/production-editing-owners.ts";
+import { notifiedUndo } from "../bootstrap/wiring/ports/editing.ts";
+import { notices } from "../bootstrap/wiring/ports/effects.ts";
+import { panelControl } from "../bootstrap/wiring/ports/panels.ts";
+import { tagPanelState } from "../bootstrap/wiring/ports/production.ts";
+import { transitions } from "../bootstrap/wiring/ports/transitions.ts";
+import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
+import { autoSavePolicy, confirmSavedNow, openBoxes, saveBusy, saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { adoptReplacement, currentDocument, onDocumentReplaced, onSessionChange, projectedSession, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
+import { closeBrollPage, openBrollPage, openBrollPanel } from "../features/broll/panel.ts";
+import { openGearPanel, openProductionPanel, renderProduction } from "../features/tags/panels.ts";
+
+window.Element.prototype.scrollBy = () => {};
+window.Element.prototype.scrollIntoView = () => {};
+window.HTMLCanvasElement.prototype.getContext = () => null;
+localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
+await bootApp();
+after(closeApp);
+after(() => { setSoloFormat4Enabled(null); });
+
+const hook = window.__sharedTest;
+const elsewhere = document.body.appendChild(document.createElement("button"));
+const redrawn = () => new Promise(resolve => setTimeout(resolve, REFRESH_TIMING.idleMs + 20));
+const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)); };
+const find = selector => document.querySelector(selector);
+const need = selector => { const el = find(selector); assert.ok(el, selector); return el; };
+const click = selector => need(selector).click();
+async function until(done, what) {
+  for (let i = 0; i < 400 && !done(); i++) await new Promise(resolve => setTimeout(resolve, 2));
+  assert.ok(done(), what);
+}
+
+const label = (cat, name) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}" contenteditable="false">${name}</span>`;
+const script = title => ({ schema: 2, title, paragraphsDecided: true,
+  rows: [
+    { id: "r1", audioText: "One two three", visualText: `A ${label("prop", "Mug")} ${label("vfx", "Logo")}`, status: "todo", lengthSeconds: 5 },
+    { id: "r2", audioText: "Four five six", visualText: '<span class="broll-key" data-broll-id="b2" contenteditable="false">B-roll:</span> Dock', status: "todo" }
+  ],
+  sections: [{ id: "H1", name: "Open", firstSceneId: "r1" }],
+  people: [{ id: "p1", name: "Ann" }],
+  productionTags: [{ id: "t_mug", cat: "prop", name: "Mug", owner: "", notes: "Blue", status: "needed" },
+    { id: "t_lens", cat: "gear", name: "Lens", owner: "", notes: "", status: "needed" },
+    { id: "t_logo", cat: "vfx", name: "Logo", owner: "", notes: "Blue", path: "old/logo.png", status: "needed" }],
+  brollShots: [{ id: "b1", name: "City", origin: "list", status: "unshot", notes: "Blue", location: "Pier" }],
+  packaging: { thumbnails: [{ id: "K1", imageRef: { sha256: "a".repeat(64), width: 4, height: 3, mime: "image/png" }, name: "Cover", note: "Blue" }],
+    titles: [{ id: "T1", text: "Best mugs" }], pairs: [] }
+});
+
+const ENGINES = [
+  { name: "a solo script", start: () => { setSoloFormat4Enabled(true); }, check: () => { assert.ok(projectedSession() && !sharedSession()); } },
+  { name: "a solo script on the old engine", start: () => { setSoloFormat4Enabled(false); }, check: () => { assert.ok(!projectedSession()); } },
+  { name: "a shared script", shared: true, start: () => { setSoloFormat4Enabled(true); }, check: () => { assert.ok(sharedSession()); } }
+];
+const SHARED = ENGINES[2];
+const SOLO = ENGINES.filter(engine => !engine.shared);
+
+async function open(t, engine, doc = script("Open boxes")) {
+  engine.start();
+  clearProductionSelection();
+  adoptReplacement(migrateRows(doc));
+  const show = t.mock.method(notices, "show", () => {});
+  if (engine.shared) assert.deepEqual(await hook.enter(), { ok: true });
+  engine.check();
+  let file = null;
+  if (!engine.shared) {
+    file = createHeldFileHandle({ name: "Boxes.splitpage", text: "" });
+    setHome("file", { handle: file.handle, format: "splitpage", name: "Boxes.splitpage" });
+    confirmSavedNow();
+    setAutoSaveEnabled(true);
+  }
+  const timing = autoSavePolicy().timing, { idle, max } = timing;
+  t.after(async () => {
+    Object.assign(timing, { idle, max });
+    autoSavePolicy().clear();
+    if (!engine.shared) setAutoSaveEnabled(false);
+    tagPanelState.setTagRenaming(null);
+    tagPanelState.setTagAddingPerson(null);
+    tagPanelState.setTagExpanded(null);
+    document.activeElement?.blur?.();
+    closeBrollPage();
+    closeWorkspace();
+    showFlowStep("split");
+    if (sharedSession()) { hook.leave(); await settle(); }
+    setHome("none");
+    adoptReplacement(migrateRows({ title: "Between", rows: [{ id: "z" }] }));
+    confirmSavedNow();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  return { file, show, timing };
+}
+
+function press(key, init = {}) {
+  const target = document.activeElement ?? document.body;
+  const event = new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+  target.dispatchEvent(event);
+  return event;
+}
+const ctrlS = () => press("s", { ctrlKey: true, code: "KeyS" });
+function pressEnter(selector) {
+  const { form } = need(selector);
+  if (!press("Enter").defaultPrevented) form?.requestSubmit();
+}
+
+function put(box, from = box.value.length, to = from) {
+  box.focus();
+  box.setSelectionRange(from, to);
+}
+
+function type(text) {
+  for (const letter of text) {
+    const box = document.activeElement;
+    assert.ok(box?.matches("input, textarea"), "typing goes into a box, not " + box?.outerHTML?.slice(0, 80));
+    box.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: letter }));
+    box.setRangeText(letter, box.selectionStart, box.selectionEnd, "end");
+    box.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: letter }));
+  }
+}
+
+function eraseTo(text) {
+  const box = document.activeElement, inputType = "deleteContentBackward";
+  while (box.value.length > text.length) {
+    const before = box.value;
+    box.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType }));
+    box.setRangeText("", box.value.length - 1, box.value.length, "end");
+    box.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType }));
+    if (box.value.length >= before.length) return;
+  }
+}
+
+const tagOf = (doc, id) => doc.productionTags.find(tag => tag?.id === id);
+const shotOf = (doc, id = "b1") => doc.brollShots.find(shot => shot.id === id);
+const scriptShot = doc => doc.rows[1].visualText.replace(/<[^>]*>/g, "").replace("B-roll:", "").trim();
+const names = list => list.map(item => item.name);
+const production = key => { openProductionPanel(); click('#production-modes [data-group="cat"]'); tagPanelState.setTagExpanded(key); renderProduction(); };
+const brollInspector = () => { openWorkspace("production", "broll"); openWorkspaceInspector("b1"); };
+const packaging = async () => { showFlowStep("packaging"); await settle(); need("#workspace .pk-board"); };
+
+const NOTES = [
+  { name: "the B-roll sheet Notes", box: '#workspace .broll-sheet-notes-input[data-id="b1"]', show: () => { openWorkspace("production", "broll"); },
+    read: doc => shotOf(doc).notes, peer: text => hook.nativePeer.registry({ kind: "set", collection: "shots", ids: ["b1"], fields: { notes: text } }), escape: true },
+  { name: "the B-roll side panel Notes", box: "#workspace .broll-insp-notes", show: brollInspector,
+    read: doc => shotOf(doc).notes, peer: text => hook.nativePeer.registry({ kind: "set", collection: "shots", ids: ["b1"], fields: { notes: text } }) },
+  { name: "the B-roll list Note", box: '#broll-panel .broll-notes-input[data-id="b1"]', show: () => { openBrollPanel(); productionFootage.open("b1"); },
+    read: doc => shotOf(doc).notes, peer: text => hook.nativePeer.registry({ kind: "set", collection: "shots", ids: ["b1"], fields: { notes: text } }) },
+  { name: "the thumbnail note", box: '#workspace .pk-tile[data-id="K1"] .pk-tile-note', show: packaging,
+    read: doc => doc.packaging.thumbnails[0].note, peer: text => hook.nativePeer.packaging({ kind: "thumbnailNote", id: "K1", note: text }) }
+];
+
+const NAMES = [
+  { name: "the B-roll side panel shot name", box: "#workspace .broll-insp-rename-input", enter: true, start: "City", empty: "City",
+    show: () => { brollInspector(); click('#workspace [data-act="rename"]'); }, read: doc => shotOf(doc).name },
+  { name: "the B-roll list location", box: '#broll-panel .broll-loc-input[data-id="b1"]', enter: true, start: "Pier", empty: "",
+    show: () => { openBrollPanel(); productionFootage.open("b1"); click('#broll-panel [data-action="broll-loc-edit"][data-id="b1"]'); }, read: doc => shotOf(doc).location ?? "" },
+  { name: "the B-roll side panel name of a shot in the script", box: "#workspace .broll-insp-rename-input", enter: true, start: "Dock", empty: "Dock",
+    show: () => { openWorkspace("production", "broll"); openWorkspaceInspector("b2"); click('#workspace [data-act="rename"]'); }, read: scriptShot },
+  { name: "the B-roll list name of a shot in the script", box: '#broll-panel .broll-rename-input[data-id="b2"]', enter: true, start: "Dock", empty: "Dock",
+    show: () => { openBrollPanel(); productionFootage.open("b2"); click('#broll-panel [data-action="broll-menu"][data-id="b2"]'); click('#broll-panel [data-action="broll-rename"][data-id="b2"]'); }, read: scriptShot },
+  { name: "the tag side panel name", box: '#workspace .tag-insp [data-field="rename"]', enter: true, start: "Lens", empty: "Lens",
+    show: () => { openWorkspace("production", "items"); openWorkspaceInspector("gear lens"); click('#workspace .tag-insp [data-act="rename"]'); }, read: doc => tagOf(doc, "t_lens").name },
+  { name: "the Production item name", box: "#production-list .tag-rename-input", enter: true, start: "Lens", empty: "Lens",
+    show: () => { production("gear lens"); tagPanelState.setTagRenaming("gear lens"); renderProduction(); }, read: doc => tagOf(doc, "t_lens").name },
+  { name: "the scene name", box: '#rows [data-section-id="H1"] .section-rename input', start: "Open", empty: "Open",
+    show: () => { click('#rows [data-section-id="H1"] .section-name'); }, read: doc => doc.sections[0].name },
+  { name: "the packaging title", box: '#workspace .pk-title[data-id="T1"] .pk-title-text', start: "Best mugs", empty: "Best mugs",
+    show: packaging, read: doc => doc.packaging.titles[0].text },
+  { name: "the thumbnail name", box: '#workspace .pk-tile[data-id="K1"] .pk-tile-name', start: "Cover", empty: "",
+    show: packaging, read: doc => doc.packaging.thumbnails[0].name }
+];
+
+const ADDS = [
+  { name: "the B-roll sheet new shot", box: "#workspace .broll-sheet-add-input",
+    show: () => { openWorkspace("production", "broll"); click("#workspace .broll-sheet-add"); }, read: doc => names(doc.brollShots), had: ["City", "Dock"] },
+  { name: "the B-roll side panel new prop", box: "#workspace .broll-insp-prop-input", show: brollInspector, read: doc => names(shotOf(doc).props ?? []), had: [] },
+  { name: "the B-roll list new shot", box: "#broll-add-input", show: () => { openBrollPanel(); }, read: doc => names(doc.brollShots), had: ["City", "Dock"] },
+  { name: "the B-roll list new prop", box: '#broll-panel .broll-prop-input[data-id="b1"]', show: () => { openBrollPanel(); productionFootage.open("b1"); }, read: doc => names(shotOf(doc).props ?? []), had: [] },
+  { name: "the Production new person", box: '#production-list .tag-person-input[data-key="prop mug"]',
+    show: () => { production("prop mug"); click('#production-list [data-action="tag-person-new"][data-key="prop mug"]'); }, read: doc => names(doc.people), had: ["Ann"] },
+  { name: "the Crew new person", box: "#workspace .sheet-person-name",
+    show: () => { openWorkspace("production", "people"); click('#workspace [data-add="start"]'); }, read: doc => names(doc.people), had: ["Ann"] },
+  { name: "the Overview new crew member", box: "#workspace [data-ov-crew-form] .sheet-person-name",
+    show: () => { openWorkspace("production", "overview"); click('#workspace [data-ov-crew="start"]'); }, read: doc => names(doc.people), had: ["Ann"] },
+  { name: "the Packing new item", box: "#workspace .sheet-add-name",
+    show: () => { openWorkspace("production", "packing"); click('#workspace [data-add="start"]'); }, read: doc => names(doc.productionTags.filter(tag => tag.cat === "gear")), had: ["Lens"] },
+  { name: "the Post new item", box: "#workspace .sheet-add-name",
+    show: () => { openWorkspace("post", "assets"); click('#workspace [data-add="start"]'); }, read: doc => names(doc.productionTags.filter(tag => tag.cat === "vfx")), had: ["Logo"] },
+  { name: "the packaging new title", box: "#workspace .pk-title-input", show: packaging, read: doc => doc.packaging.titles.map(title => title.text), had: ["Best mugs"] }
+];
+
+const saved = file => JSON.parse(new TextDecoder().decode(file.commits.at(-1).bytes));
+const headerSays = () => need("#btn-save").getAttribute("data-status");
+
+async function saveWith(opened, engine, act) {
+  const before = opened.file?.commits.length;
+  assert.equal(act().defaultPrevented, true, "the app took the Save key");
+  if (engine.shared) { await settle(); return; }
+  await until(() => opened.file.commits.length > before && !saveBusy(), "the file was written");
+  await settle();
+}
+
+for (const engine of ENGINES) for (const c of [...NOTES, ...NAMES]) {
+  test(`Ctrl+S writes the words still in ${c.name} and leaves the cursor in them, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    await c.show();
+    const start = need(c.box).value;
+    assert.equal(start, c.start ?? "Blue");
+    put(need(c.box), 1);
+    type("xy");
+    const typed = start[0] + "xy" + start.slice(1);
+    assert.equal(c.read(currentDocument()), start, "held in the box until Save or a pause");
+    assert.equal(unsavedChanges(), true);
+    assert.equal(headerSays(), "Unsaved changes");
+
+    await saveWith(opened, engine, ctrlS);
+    assert.equal(c.read(currentDocument()), typed);
+    if (opened.file) assert.equal(c.read(saved(opened.file)), typed, "the file has the words");
+    if (engine.shared) assert.equal(c.read(hook.read().peer), typed, "the co-writer has the words");
+    assert.equal(unsavedChanges(), false);
+    assert.notEqual(headerSays(), "Unsaved changes");
+    assert.equal(document.activeElement, need(c.box));
+    assert.equal(need(c.box).value, typed);
+    assert.deepEqual([need(c.box).selectionStart, need(c.box).selectionEnd], [3, 3]);
+
+    type("z");
+    if (c.enter) pressEnter(c.box); else elsewhere.focus();
+    await settle();
+    assert.equal(c.read(currentDocument()), start[0] + "xyz" + start.slice(1), "typing went on where it was");
+  });
+}
+
+for (const engine of ENGINES) for (const c of ADDS) {
+  test(`Ctrl+S adds what stands in ${c.name} once and leaves the empty box open, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    await c.show();
+    put(need(c.box));
+    type("Zed");
+    assert.deepEqual(c.read(currentDocument()), c.had);
+    assert.equal(unsavedChanges(), true);
+    assert.equal(headerSays(), "Unsaved changes");
+
+    await saveWith(opened, engine, ctrlS);
+    const added = c.read(currentDocument());
+    assert.deepEqual([...added].sort(), [...c.had, "Zed"].sort());
+    if (opened.file) assert.deepEqual(c.read(saved(opened.file)), added, "the file has it");
+    assert.equal(unsavedChanges(), false);
+    assert.equal(document.activeElement, need(c.box));
+    assert.equal(need(c.box).value, "");
+    ctrlS();
+    await settle();
+    assert.deepEqual(c.read(currentDocument()), added, "a second Save adds nothing");
+  });
+}
+
+for (const engine of ENGINES) {
+  test(`Ctrl+S names a new scene, and the box goes on as its name, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    const scenes = doc => names(doc.sections);
+    menuItem("r2", "add-section").click();
+    type("Clse");
+    put(need("#rows .section-rename input"), 2);
+    assert.deepEqual(scenes(currentDocument()), ["Open"]);
+    assert.equal(unsavedChanges(), true);
+    await saveWith(opened, engine, ctrlS);
+    assert.deepEqual(scenes(currentDocument()), ["Open", "Clse"]);
+    const box = need("#rows .section-header .section-rename input");
+    assert.equal(document.activeElement, box);
+    assert.deepEqual([box.value, box.selectionStart], ["Clse", 2]);
+    type("o");
+    press("Enter");
+    box.form.requestSubmit();
+    await settle();
+    assert.deepEqual(scenes(currentDocument()), ["Open", "Close"]);
+  });
+
+  test(`Ctrl+S sets the length in an open length box, and one that is no length stays unsaved, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    const lengths = () => currentDocument().rows[0].lengthSeconds;
+    click('#rows .row-read[data-id="r1"]');
+    const box = need("#rows .row-read-input");
+    box.select();
+    type("1:30");
+    assert.equal(lengths(), 5);
+    assert.equal(unsavedChanges(), true);
+    await saveWith(opened, engine, ctrlS);
+    assert.equal(lengths(), 90);
+    assert.equal(unsavedChanges(), false);
+    assert.equal(document.activeElement, need("#rows .row-read-input"));
+    assert.equal(need("#rows .row-read-input").value, "1:30");
+    type("x");
+    opened.show.mock.resetCalls();
+    ctrlS();
+    await settle();
+    assert.equal(lengths(), 90);
+    assert.equal(unsavedChanges(), true, "the words are still only in the box");
+    assert.match(opened.show.mock.calls[0].arguments[0], /isn.t a length/);
+    assert.equal(need("#rows .row-read-input").value, "1:30x");
+    press("Escape");
+    assert.equal(lengths(), 90);
+    assert.equal(unsavedChanges(), false);
+  });
+
+  test(`a pause writes typed notes as one step and keeps the cursor, and never a half-typed name or a new entry, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    Object.assign(opened.timing, { idle: 30, max: 5000 });
+    // why: a repaint still due from opening the script writes the list's half-typed location, as it always did
+    await redrawn();
+    for (const c of [...NAMES, ...ADDS]) {
+      await c.show();
+      const before = JSON.stringify(c.read(currentDocument()));
+      put(need(c.box));
+      type("Ze");
+      const typed = need(c.box).value;
+      await new Promise(resolve => setTimeout(resolve, 60));
+      await settle();
+      assert.equal(JSON.stringify(c.read(currentDocument())), before, c.name);
+      assert.equal(need(c.box).value, typed, c.name);
+      assert.equal(document.activeElement, need(c.box), c.name + " is still open");
+      assert.equal(unsavedChanges(), true, c.name);
+      need(c.box).value = need(c.box).defaultValue;
+      need(c.box).dispatchEvent(new window.InputEvent("input", { bubbles: true }));
+      press("Escape");
+      document.activeElement?.blur();
+      await settle();
+    }
+    for (const c of NOTES) {
+      await c.show();
+      const start = c.read(currentDocument()), commits = opened.file?.commits.length;
+      put(need(c.box), 1);
+      type("xy");
+      const typed = start[0] + "xy" + start.slice(1);
+      await until(() => c.read(currentDocument()) === typed, c.name + " was written after the pause");
+      if (opened.file) await until(() => opened.file.commits.length > commits && !saveBusy(), c.name + " reached the file");
+      await settle();
+      assert.equal(unsavedChanges(), false, c.name);
+      assert.equal(document.activeElement, need(c.box), c.name);
+      assert.equal(need(c.box).value, typed, c.name);
+      assert.deepEqual([need(c.box).selectionStart, need(c.box).selectionEnd], [3, 3], c.name);
+      notifiedUndo.undo();
+      await settle();
+      assert.equal(c.read(currentDocument()), start, c.name + ": one Undo takes the typed words back");
+      await until(() => need(c.box).value === start, c.name + " shows it");
+      if (!c.escape) { need(c.box).blur(); continue; }
+      put(need(c.box), 1);
+      type("q");
+      await until(() => c.read(currentDocument()) !== start, c.name + " was written again");
+      type("r");
+      press("Escape");
+      await settle();
+      assert.equal(c.read(currentDocument()), start, c.name + ": Escape takes back what the pause wrote too");
+    }
+  });
+
+  test(`Save leaves nothing unsaved when the script tidies the spaces in a name, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    const save = async () => {
+      ctrlS();
+      if (opened.file) await until(() => !saveBusy(), "saved");
+      await settle();
+    };
+    for (const c of [...NOTES, ...NAMES]) {
+      await c.show();
+      await redrawn();
+      put(need(c.box));
+      type(" ");
+      await save();
+      assert.equal(unsavedChanges(), false, c.name + ": a space at the end is no change");
+      if (NOTES.includes(c)) { document.activeElement.blur(); continue; }
+      type("to  go ");
+      await save();
+      assert.match(c.read(currentDocument()), /^[A-Z][a-z ]+ to {1,2}go$/, c.name);
+      assert.equal(unsavedChanges(), false, c.name);
+      assert.equal(document.activeElement, need(c.box), c.name);
+      press("Escape");
+      document.activeElement?.blur();
+      notifiedUndo.undo();
+      await settle();
+      assert.equal(c.read(currentDocument()), c.start, c.name + ": one Undo takes the name back");
+    }
+    await packaging();
+    put(need(box("the packaging title").box), 4);
+    type(" ");
+    ctrlS();
+    await settle();
+    assert.equal(unsavedChanges(), false, "one space more in a title is no change");
+  });
+
+  test(`Save leaves an emptied name as leaving the box does, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    for (const c of NAMES) {
+      await c.show();
+      const box = need(c.box);
+      box.select();
+      box.setRangeText("");
+      box.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+      ctrlS();
+      if (opened.file) await until(() => !saveBusy(), "saved");
+      await settle();
+      assert.equal(c.read(currentDocument()), c.empty, c.name);
+      assert.equal(unsavedChanges(), false, c.name);
+      if (find(c.box)) assert.equal(need(c.box).value, c.empty, c.name);
+      press("Escape");
+      document.activeElement?.blur();
+      await settle();
+    }
+  });
+}
+
+const box = name => [...NOTES, ...NAMES, ...ADDS].find(c => c.name === name);
+const LEAVING = ["the B-roll sheet Notes", "the scene name", "the Crew new person", "the packaging new title", "the thumbnail note"].map(box);
+const holds = (c, value) => Array.isArray(value) ? value.includes("Zed") : value.endsWith("Zed");
+
+for (const engine of ENGINES) for (const c of LEAVING) {
+  test(`New script keeps the words still in ${c.name} in the script it leaves, in ${engine.name}`, async t => {
+    await open(t, engine);
+    await c.show();
+    put(need(c.box));
+    type("Zed");
+    let last = null;
+    t.after(onSessionChange(() => { if (currentDocument()?.title === "Open boxes") last = c.read(currentDocument()); }));
+    let replaced = false;
+    t.after(onDocumentReplaced(() => { replaced = true; }));
+    for (let i = 0; i < 20 && !replaced; i++) { startNewScript(); await settle(); }
+    assert.equal(replaced, true, "the new script opened");
+    assert.ok(last && holds(c, last), "written before the script was replaced: " + JSON.stringify(last));
+    assert.equal(JSON.stringify(currentDocument()).includes("Zed"), false, "nothing reached the new script");
+    assert.equal(document.querySelector(c.box)?.value.includes("Zed") ?? false, false);
+  });
+
+  test(`closing the tab asks first and hands the words in ${c.name} to the draft, in ${engine.name}`, async t => {
+    await open(t, engine);
+    await c.show();
+    const asked = () => !window.dispatchEvent(new window.Event("beforeunload", { cancelable: true }));
+    if (!engine.shared) assert.equal(asked(), false);
+    put(need(c.box));
+    type("Zed");
+    if (!engine.shared) assert.equal(asked(), true);
+    window.dispatchEvent(new window.Event("pagehide"));
+    await null;
+    assert.ok(holds(c, c.read(currentDocument())));
+  });
+}
+
+for (const c of LEAVING) {
+  test(`sharing a script keeps the words still in ${c.name}`, async t => {
+    await open(t, ENGINES[0]);
+    await c.show();
+    put(need(c.box));
+    type("Zed");
+    assert.deepEqual(await hook.enter(), { ok: true });
+    assert.ok(holds(c, c.read(hook.read().peer)), "the co-writer got them");
+  });
+
+  test(`leaving a shared script keeps the words still in ${c.name}`, async t => {
+    await open(t, SHARED);
+    await c.show();
+    put(need(c.box));
+    type("Zed");
+    hook.leave();
+    await settle();
+    assert.equal(sharedSession(), false);
+    assert.ok(holds(c, c.read(currentDocument())));
+  });
+}
+
+for (const engine of SOLO) {
+  test(`a recovered draft leaves the words still in a box in the script it replaces, in ${engine.name}`, async t => {
+    await open(t, engine);
+    const c = box("the scene name");
+    c.show();
+    put(need(c.box));
+    type("Zed");
+    let last = null;
+    t.after(onSessionChange(() => { if (currentDocument()?.title === "Open boxes") last = c.read(currentDocument()); }));
+    transitions.recover({ from: { document: migrateRows(script("Recovered")) }, reason: "test", destination: { kind: "none", detail: null }, baseline: null, detached: false, writtenOut: false });
+    assert.equal(currentDocument().title, "Recovered");
+    assert.equal(last, "OpenZed");
+    assert.equal(c.read(currentDocument()), "Open");
+  });
+}
+
+for (const engine of ENGINES) for (const name of ["the B-roll sheet Notes", "the B-roll side panel Notes", "the packaging title", "the thumbnail name", "the thumbnail note"]) {
+  test(`going to another view stores the words in ${name} and leaves nothing unsaved, in ${engine.name}`, async t => {
+    await open(t, engine);
+    const c = box(name);
+    await c.show();
+    put(need(c.box));
+    type("Zed");
+    need(c.box).blur();
+    showFlowStep("split");
+    await settle();
+    assert.ok(holds(c, c.read(currentDocument())));
+    assert.equal(openBoxes.open(), false);
+  });
+}
+
+for (const engine of ENGINES) {
+  test(`giving up a half-typed name takes the unsaved mark away, in ${engine.name}`, async t => {
+    await open(t, engine);
+    box("the scene name").show();
+    type("Zed");
+    assert.equal(headerSays(), "Unsaved changes");
+    press("Escape");
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(unsavedChanges(), false);
+    assert.notEqual(headerSays(), "Unsaved changes");
+  });
+}
+
+test("a box that goes because a co-writer removed its title takes the unsaved mark with it", async t => {
+  await open(t, SHARED);
+  const c = box("the packaging title");
+  await c.show();
+  put(need(c.box));
+  type("Zed");
+  assert.equal(headerSays(), "Unsaved changes");
+  assert.equal(hook.nativePeer.packaging({ kind: "removeTitle", id: "T1" }).kind, "written");
+  await settle();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(find(c.box), null);
+  assert.equal(unsavedChanges(), false);
+  assert.notEqual(headerSays(), "Unsaved changes");
+});
+
+test("a save that is not automatic writes open boxes and an automatic one does not", async t => {
+  const opened = await open(t, ENGINES[0]);
+  const c = box("the scene name");
+  c.show();
+  put(need(c.box));
+  type("Zed");
+  autoSavePolicy().schedule();
+  autoSavePolicy().dueNow();
+  await settle();
+  assert.equal(c.read(currentDocument()), "Open");
+  await saveDoc();
+  assert.equal(c.read(currentDocument()), "OpenZed");
+  assert.equal(c.read(saved(opened.file)), "OpenZed");
+});
+
+for (const c of [...NOTES, ...NAMES.filter(name => name.name !== "the scene name"), ...ADDS]) {
+  test(`words from ${c.name} that a shared script refused never reach the next script`, async t => {
+    await open(t, SHARED);
+    await c.show();
+    put(need(c.box));
+    type("Zed");
+    const release = sharedRecoverySession().hold("test-hold");
+    t.after(release);
+    ctrlS();
+    await settle();
+    assert.equal(JSON.stringify(currentDocument()).includes("Zed"), false, "refused");
+    assert.equal(unsavedChanges(), true);
+    assert.equal(find(c.box)?.value.includes("Zed"), true, "the words stay in the box");
+    panelControl.closeAll();
+    hook.leave();
+    adoptReplacement(migrateRows(script("The next one")));
+    for (const next of ["a solo script", "a shared script"]) {
+      if (next === "a shared script") assert.deepEqual(await hook.enter(), { ok: true });
+      assert.equal(openBoxes.open(), false, next);
+      openBoxes.commit();
+      await settle();
+      assert.equal(JSON.stringify(currentDocument()).includes("Zed"), false, next);
+    }
+  });
+}
+
+for (const engine of ENGINES) {
+  test(`one Save writes every open box of the B-roll list, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    const [note, prop, shot] = ["the B-roll list Note", "the B-roll list new prop", "the B-roll list new shot"].map(box);
+    note.show();
+    const typed = [[prop, "Lamp"], [shot, "Bridge"], [note, "!"]];
+    for (const [c, text] of typed) { put(need(c.box)); type(text); }
+    await saveWith(opened, engine, ctrlS);
+    assert.deepEqual([note, prop, shot].map(c => c.read(currentDocument())), ["Blue!", ["Lamp"], ["City", "Dock", "Bridge"]]);
+    assert.equal(unsavedChanges(), false);
+    assert.equal(document.activeElement, need(note.box));
+  });
+
+  test(`a B-roll note that stops matching the search at a pause keeps its row while it is typed, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    const c = box("the B-roll sheet Notes");
+    c.show();
+    const search = need("#workspace .sheet-search input");
+    search.value = "Blue";
+    search.dispatchEvent(new window.InputEvent("input", { bubbles: true }));
+    Object.assign(opened.timing, { idle: 20, max: 5000 });
+    put(need(c.box), 1);
+    type("x");
+    await until(() => c.read(currentDocument()) === "Bxlue", "written at the pause");
+    await settle();
+    openWorkspace("production", "broll");
+    assert.equal(document.activeElement, need(c.box));
+    type("y");
+    assert.equal(need(c.box).value, "Bxylue");
+  });
+}
+
+const FIELDS = [...NOTES, box("the packaging title"), box("the thumbnail name"),
+  { name: "the tag side panel Notes", box: '#workspace .tag-insp [data-field="notes"]', live: true, read: doc => tagOf(doc, "t_logo").notes,
+    show: () => { openWorkspace("post", "assets"); openWorkspaceInspector("vfx logo"); }, peer: text => hook.nativePeer.registry({ kind: "set", collection: "tags", ids: ["t_logo"], fields: { notes: text } }) },
+  { name: "the tag side panel File path", box: '#workspace .tag-insp [data-field="path"]', live: true, read: doc => tagOf(doc, "t_logo").path,
+    show: () => { openWorkspace("post", "assets"); openWorkspaceInspector("vfx logo"); }, peer: text => hook.nativePeer.registry({ kind: "set", collection: "tags", ids: ["t_logo"], fields: { path: text } }) },
+  { name: "the Production item Notes", box: '#production-list .tag-notes-input[data-key="prop mug"]', live: true, read: doc => tagOf(doc, "t_mug").notes,
+    show: () => { production("prop mug"); }, peer: text => hook.nativePeer.registry({ kind: "set", collection: "tags", ids: ["t_mug"], fields: { notes: text } }) }
+].map(c => ({
+  peer: c.box.includes("pk-title-text") ? text => hook.nativePeer.packaging({ kind: "editTitle", id: "T1", text })
+    : text => hook.nativePeer.packaging({ kind: "renameThumbnail", id: "K1", name: text }),
+  ...c
+}));
+
+for (const [name, row] of [["the Production item Notes"], ["the Production new person"],
+  ...["the B-roll list Note", "the B-roll list location", "the B-roll list new prop"].map(name => [name, '#broll-panel .broll-row-main[data-id="b1"]'])]) {
+  test(`words from ${name} that a shared script refused are stored by a later Save${row ? ", also with the shot closed" : ""}`, async t => {
+    await open(t, SHARED);
+    const c = [...FIELDS, ...NAMES, ...ADDS].find(field => field.name === name);
+    await c.show();
+    put(need(c.box));
+    const release = sharedRecoverySession().hold("test-hold");
+    t.after(release);
+    type("Zed");
+    ctrlS();
+    await settle();
+    if (row) { click(row); await settle(); assert.equal(find(c.box), null); }
+    assert.equal(holds(c, c.read(currentDocument())), false);
+    assert.equal(unsavedChanges(), true);
+    release();
+    ctrlS();
+    await settle();
+    assert.ok(holds(c, c.read(currentDocument())));
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+for (const engine of SOLO) for (const c of FIELDS.filter(field => field.live)) {
+  test(`Undo takes typed words out of ${c.name}, and leaving the box does not put them back, in ${engine.name}`, async t => {
+    await open(t, engine);
+    await c.show();
+    const start = need(c.box).value;
+    put(need(c.box));
+    type("!");
+    assert.equal(c.read(currentDocument()), start + "!");
+    notifiedUndo.undo();
+    await until(() => need(c.box).value === start, "the box shows the undone words");
+    elsewhere.focus();
+    await settle();
+    assert.equal(c.read(currentDocument()), start);
+  });
+}
+
+for (const c of FIELDS) {
+  const peer = async text => { assert.equal(c.peer(text).kind, "written"); await settle(); };
+  const local = () => hook.nativePeer.latestLocalUndo();
+
+  test(`${c.name} nobody has typed in shows a co-writer's words at once and never writes over them`, async t => {
+    await open(t, SHARED);
+    await c.show();
+    const start = need(c.box).value;
+    put(need(c.box), 2);
+    const step = JSON.stringify(local());
+    await peer("New " + start);
+    assert.equal(need(c.box).value, "New " + start);
+    assert.equal(document.activeElement, need(c.box));
+    assert.deepEqual([need(c.box).selectionStart, need(c.box).selectionEnd], [6, 6], "between the same two letters");
+    need(c.box).blur();
+    await settle();
+    assert.equal(c.read(currentDocument()), "New " + start);
+    assert.equal(c.read(hook.read().peer), "New " + start);
+    assert.equal(JSON.stringify(local()), step, "leaving the box wrote nothing");
+  });
+
+  test(`${c.name} counts as untouched again once the typed words are stored`, async t => {
+    await open(t, SHARED);
+    await c.show();
+    const start = need(c.box).value;
+    put(need(c.box));
+    type("!");
+    if (!c.live) ctrlS();
+    await settle();
+    assert.equal(c.read(hook.read().peer), start + "!");
+    await peer("Later " + start + "!");
+    assert.equal(need(c.box).value, "Later " + start + "!");
+    assert.equal(document.activeElement, need(c.box));
+    need(c.box).blur();
+    await settle();
+    assert.equal(c.read(currentDocument()), "Later " + start + "!");
+    assert.equal(c.read(hook.read().peer), "Later " + start + "!");
+  });
+
+  if (!c.live) for (const [how, settles] of [
+    ["Escape", async () => { press("Escape"); await nextTurn(); }],
+    ["a Save that the co-writer wrote over", async start => { ctrlS(); await settle(); await peer(start + " now"); }],
+    ["a Save and an Undo", async () => { ctrlS(); await settle(); notifiedUndo.undo(); await nextTurn(); }]
+  ]) if (how !== "Escape" || c.escape || !NOTES.some(({ name }) => name === c.name)) test(`a co-writer's words in ${c.name} can be deleted after ${how}`, async t => {
+    await open(t, SHARED);
+    await c.show();
+    const start = need(c.box).value;
+    put(need(c.box));
+    type("x");
+    await peer(start + " now");
+    assert.equal(need(c.box).value, start + "x");
+    await settles(start);
+    put(need(c.box));
+    assert.equal(need(c.box).value, start + " now");
+    eraseTo(start);
+    assert.equal(need(c.box).value, start);
+    elsewhere.focus();
+    await settle();
+    assert.equal(c.read(currentDocument()), start);
+  });
+
+  if (!c.live) test(`${c.name} keeps the writer's own words when a co-writer changes it before they are stored`, async t => {
+    await open(t, SHARED);
+    await c.show();
+    const start = need(c.box).value;
+    put(need(c.box));
+    type("!");
+    await peer("Theirs");
+    assert.equal(need(c.box).value, start + "!");
+    assert.equal(document.activeElement, need(c.box));
+    assert.equal(need(c.box).selectionStart, start.length + 1);
+    need(c.box).blur();
+    await settle();
+    assert.equal(c.read(currentDocument()), start + "!");
+  });
+}
+
+const nextTurn = async () => { await settle(); await new Promise(resolve => setTimeout(resolve, 5)); };
+const content = () => JSON.stringify({ ...currentDocument(), rev: 0, lastEditedBy: "", lastEditedAt: "" });
+async function saveNow(opened) {
+  ctrlS();
+  if (opened.file) await until(() => !saveBusy(), "saved");
+  await nextTurn();
+}
+
+const byX = () => { click('#workspace [aria-label="Close inspector"]'); };
+const toSplit = () => { click("#btn-split"); };
+const panelX = id => () => { click("#" + id + "-close"); };
+const OUT_OF_SIGHT = [
+  ["the B-roll side panel shot name", byX], ["the B-roll side panel name of a shot in the script", byX], ["the B-roll side panel new prop", byX],
+  ["the tag side panel name", byX], ["the B-roll list name of a shot in the script", panelX("broll")], ["the B-roll list new shot", panelX("broll")],
+  ["the B-roll list new prop", panelX("broll")], ["the Production item name", panelX("production")], ["the Production new person", panelX("production")],
+  ["the B-roll sheet new shot", toSplit, "#btn-production"], ["the Crew new person", toSplit, "#btn-production"],
+  ["the Overview new crew member", toSplit, "#btn-production"], ["the Packing new item", toSplit, "#btn-production"],
+  ["the Post new item", toSplit, "#btn-post"], ["the packaging new title", toSplit, "#btn-packaging"]
+].map(([name, hide, back]) => ({ ...box(name), hide, back }))
+  .concat({ name: "the Gear list", box: "#gear-quickadd-input", show: openGearPanel, hide: panelX("gear") });
+
+for (const engine of ENGINES) for (const c of OUT_OF_SIGHT) {
+  test(`words half typed in ${c.name} neither count nor are written while the box is out of sight, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    await c.show();
+    put(need(c.box));
+    type("Zed");
+    assert.equal(headerSays(), "Unsaved changes");
+    const before = content();
+    c.hide();
+    await nextTurn();
+    assert.ok(!find(c.box) || find(c.box).closest("[hidden]"), "out of sight");
+    assert.equal(unsavedChanges(), false);
+    assert.notEqual(headerSays(), "Unsaved changes");
+    const panel = find("#workspace .sheet-insp");
+    await saveNow(opened);
+    assert.equal(content(), before, "Save wrote nothing");
+    assert.equal(find("#workspace .sheet-insp"), panel, "Save opened no side panel");
+    if (!c.back) return;
+    click(c.back);
+    await nextTurn();
+    assert.ok(need(c.box).value.endsWith("Zed"), "the words wait for the writer to come back");
+    assert.equal(unsavedChanges(), true);
+    assert.equal(headerSays(), "Unsaved changes");
+  });
+}
+
+const FORMS = ["the Packing new item", "the Post new item", "the packaging new title"];
+for (const c of OUT_OF_SIGHT.filter(({ name }) => name !== "the tag side panel name")) {
+  const form = FORMS.includes(c.name);
+  const stored = () => [(c.read ?? (doc => names(doc.productionTags)))(currentDocument())].flat().filter(text => text.includes("Zed")).length;
+  test(`words a shared script refused from ${c.name} ${form ? "wait in the form" : "are stored by a later Save"} once the box is out of sight`, async t => {
+    const opened = await open(t, SHARED);
+    await c.show();
+    put(need(c.box));
+    const release = sharedRecoverySession().hold("test-hold");
+    t.after(release);
+    type("Zed");
+    await saveNow(opened);
+    c.hide();
+    await nextTurn();
+    assert.equal(content().includes("Zed"), false);
+    assert.equal(unsavedChanges(), !form);
+    assert.equal(headerSays() === "Unsaved changes", !form);
+    release();
+    await saveNow(opened);
+    assert.equal(stored(), form ? 0 : 1);
+    if (c.back) { click(c.back); await nextTurn(); await saveNow(opened); }
+    assert.equal(stored(), 1, "stored once, also after coming back");
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+for (const engine of ENGINES) {
+  test(`words that come back on screen by the keyboard are unsaved again, in ${engine.name}`, async t => {
+    await open(t, engine);
+    const c = box("the Crew new person");
+    c.show();
+    type("Zed");
+    toSplit();
+    await nextTurn();
+    assert.notEqual(headerSays(), "Unsaved changes");
+    openWorkspace("production", "people");
+    elsewhere.focus();
+    press("Enter");
+    await nextTurn();
+    assert.equal(headerSays(), "Unsaved changes");
+  });
+}
+
+for (const [name, close, strip] of [
+  ["the B-roll list new prop", () => { click('#broll-panel .broll-row-main[data-id="b1"]'); }, "#broll-list .typed-unsaved-text"],
+  ["the Production new person", () => { click('#production-modes [data-group="shoot"]'); }, "#production-list .typed-unsaved-text"]
+]) {
+  test(`half-typed words from ${name} that a shared script's panel still shows at its top count, and Save writes them`, async t => {
+    const opened = await open(t, SHARED), c = box(name);
+    c.show();
+    put(need(c.box));
+    type("Zed");
+    close();
+    await nextTurn();
+    assert.equal(find(c.box), null);
+    assert.equal(need(strip).value, "Zed");
+    assert.equal(unsavedChanges(), true);
+    await saveNow(opened);
+    assert.ok(c.read(currentDocument()).includes("Zed"));
+    assert.equal(find(strip), null);
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+for (const [from, show, key, id, old, to] of [
+  ["Gear", openGearPanel, "gear lens", "t_lens", "Lens", openProductionPanel],
+  ["Production", () => { production("prop mug"); }, "prop mug", "t_mug", "Mug", openGearPanel]
+]) {
+  test(`a shared script stores a name half typed in the ${from} panel once, also when another panel has taken its place`, async t => {
+    const opened = await open(t, SHARED), name = () => tagOf(currentDocument(), id).name;
+    const input = "#" + from.toLowerCase() + "-panel .tag-rename-input";
+    show();
+    tagPanelState.setTagExpanded(key);
+    tagPanelState.setTagRenaming(key);
+    renderProduction();
+    put(need(input));
+    type("es");
+    to();
+    await nextTurn();
+    assert.ok(need(input).closest("[hidden]"));
+    assert.equal(unsavedChanges(), true);
+    await saveNow(opened);
+    assert.equal(name(), old + "es");
+    assert.equal(unsavedChanges(), false);
+    assert.notEqual(headerSays(), "Unsaved changes");
+    notifiedUndo.undo();
+    await nextTurn();
+    assert.equal(name(), old);
+    await saveNow(opened);
+    assert.equal(name(), old, "Save leaves the undone name alone");
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+const gearCard = () => { openGearPanel(); tagPanelState.setTagExpanded("gear lens"); renderProduction(); };
+const LENS_CARDS = [
+  { from: "Gear", first: gearCard, then: () => { production("gear lens"); }, one: "#gear-panel", two: "#production-panel" },
+  { from: "Production", first: () => { production("gear lens"); }, then: gearCard, one: "#production-panel", two: "#gear-panel" }
+];
+const lensName = () => tagOf(currentDocument(), "t_lens").name;
+function startLensName(c, typed) {
+  c.first();
+  tagPanelState.setTagRenaming("gear lens");
+  renderProduction();
+  put(need(c.one + " .tag-rename-input"));
+  type(typed);
+}
+
+for (const c of LENS_CARDS) for (const [how, finish] of [
+  ["Save", saveNow],
+  ["Enter", async () => { pressEnter(c.two + " .tag-rename-input"); await nextTurn(); }]
+]) {
+  test(`a shared script keeps the whole of a name begun in the ${c.from} panel and finished in the other one with ${how}`, async t => {
+    const opened = await open(t, SHARED), box = c.two + " .tag-rename-input";
+    startLensName(c, "es");
+    c.then();
+    await nextTurn();
+    assert.equal(need(box).value, "Lenses");
+    put(need(box));
+    type(" kit");
+    await finish(opened);
+    assert.equal(lensName(), "Lenses kit");
+    renderProduction();
+    await nextTurn();
+    assert.equal(find(box)?.value ?? "Lenses kit", "Lenses kit");
+    assert.equal(unsavedChanges(), false);
+    c.first();
+    await nextTurn();
+    assert.equal(unsavedChanges(), false);
+    await saveNow(opened);
+    assert.equal(lensName(), "Lenses kit");
+    assert.equal(tagOf(hook.read().peer, "t_lens").name, "Lenses kit");
+  });
+}
+
+for (const c of LENS_CARDS) for (const [how, giveUp] of [
+  ["Escape", () => { press("Escape"); }],
+  ["Cancel", () => { click(c.two + ' [data-action="tag-rename-cancel"]'); }],
+  ["Save and Undo", async opened => { await saveNow(opened); assert.equal(lensName(), "Lenses"); notifiedUndo.undo(); }]
+]) {
+  test(`a shared script lets go of a name begun in the ${c.from} panel after ${how} in the other one`, async t => {
+    const opened = await open(t, SHARED), box = c.two + " .tag-rename-input";
+    startLensName(c, "es");
+    c.then();
+    await nextTurn();
+    put(need(box));
+    await giveUp(opened);
+    await nextTurn();
+    renderProduction();
+    await nextTurn();
+    assert.equal(find(box)?.value ?? "Lens", "Lens");
+    assert.equal(unsavedChanges(), false);
+    c.first();
+    await nextTurn();
+    assert.equal(find(c.one + " .tag-rename-input")?.value ?? "Lens", "Lens");
+    await saveNow(opened);
+    assert.equal(lensName(), "Lens");
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+for (const c of LENS_CARDS) {
+  test(`a shared script still has a name typed in the second panel when the writer goes back to ${c.from}`, async t => {
+    const opened = await open(t, SHARED);
+    startLensName(c, "");
+    c.then();
+    await nextTurn();
+    put(need(c.two + " .tag-rename-input"));
+    type("es");
+    c.first();
+    await nextTurn();
+    assert.equal(need(c.one + " .tag-rename-input").value, "Lenses");
+    assert.equal(unsavedChanges(), true);
+    await saveNow(opened);
+    assert.equal(lensName(), "Lenses");
+    assert.equal(unsavedChanges(), false);
+  });
+
+  test(`a shared script adds a person begun in the ${c.from} panel once when Save is pressed in the other one`, async t => {
+    const opened = await open(t, SHARED), person = " .tag-person-input", crew = () => names(currentDocument().people);
+    c.first();
+    click(c.one + ' [data-action="tag-person-new"][data-key="gear lens"]');
+    put(need(c.one + person));
+    type("Ze");
+    c.then();
+    await nextTurn();
+    put(need(c.two + person));
+    type("d");
+    await saveNow(opened);
+    assert.deepEqual(crew(), ["Ann", "Zed"]);
+    assert.equal(find(c.two + person)?.value ?? "", "");
+    assert.equal(unsavedChanges(), false);
+    c.first();
+    await nextTurn();
+    assert.equal(find(c.one + person)?.value ?? "", "");
+    await saveNow(opened);
+    assert.deepEqual(crew(), ["Ann", "Zed"]);
+    assert.equal(unsavedChanges(), false);
+  });
+
+  for (const [engine, refused] of [...ENGINES.map(engine => [engine, false]), [SHARED, true]]) {
+    test(`a note begun in the ${c.from} panel${refused ? ", refused there," : ""} and finished in the other one is kept whole, in ${engine.name}`, async t => {
+      const opened = await open(t, engine), note = " .tag-notes-input", read = () => tagOf(currentDocument(), "t_lens").notes;
+      const release = refused ? sharedRecoverySession().hold("test-hold") : null;
+      if (release) t.after(release);
+      c.first();
+      put(need(c.one + note));
+      type("Wide");
+      c.then();
+      await nextTurn();
+      release?.();
+      assert.equal(need(c.two + note).value, "Wide");
+      put(need(c.two + note));
+      type(" one");
+      document.activeElement.blur();
+      await nextTurn();
+      assert.equal(read(), "Wide one");
+      c.first();
+      await nextTurn();
+      assert.equal(need(c.one + note).value, "Wide one");
+      if (engine.shared) assert.equal(unsavedChanges(), false);
+      await saveNow(opened);
+      assert.equal(read(), "Wide one");
+    });
+  }
+}
+
+for (const [engine, refused] of [...ENGINES.map(engine => [engine, false]), [SHARED, true]]) {
+  test(`a shot note begun in the B-roll list${refused ? ", refused there," : ""} and finished on the B-roll page is kept whole, in ${engine.name}`, async t => {
+    const opened = await open(t, engine), read = () => shotOf(currentDocument()).notes;
+    const list = '#broll-panel .broll-notes-input[data-id="b1"]', page = '#broll-page .broll-notes-input[data-id="b1"]';
+    const release = refused ? sharedRecoverySession().hold("test-hold") : null;
+    if (release) t.after(release);
+    openBrollPanel();
+    productionFootage.open("b1");
+    put(need(list));
+    type(" wide");
+    if (refused) document.activeElement.blur();
+    openBrollPage();
+    await nextTurn();
+    release?.();
+    assert.equal(need(page).value, "Blue wide");
+    put(need(page));
+    type(" one");
+    document.activeElement.blur();
+    await nextTurn();
+    assert.equal(read(), "Blue wide one");
+    closeBrollPage();
+    await nextTurn();
+    assert.equal(need(list).value, "Blue wide one");
+    if (engine.shared) assert.equal(unsavedChanges(), false);
+    await saveNow(opened);
+    assert.equal(read(), "Blue wide one");
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+const twice = (cat = "prop", name = "Mug") => {
+  const made = script("Open boxes");
+  for (const row of made.rows) row.visualText = label(cat, name);
+  made.sections.push({ id: "H2", name: "Close", firstSceneId: "r2" });
+  return made;
+};
+const byScene = (key = "prop mug") => { openProductionPanel(); click('#production-modes [data-group="by-scene"]'); tagPanelState.setTagExpanded(key); renderProduction(); };
+const mugBoxes = (selector, key = "prop mug") => [...document.querySelectorAll("#production-panel " + selector + '[data-key="' + key + '"]')];
+const cards = (selector, key) => mugBoxes(selector, key).map(input => input.value + (input.hasAttribute("data-unsaved") ? "*" : ""));
+const away = async (how, back) => {
+  if (how === "opening Gear") openGearPanel();
+  else { click("#production-close"); renderProduction(); }
+  await nextTurn();
+  back();
+  await nextTurn();
+};
+
+for (const how of ["opening Gear", "closing the panel"]) for (const at of [0, 1]) {
+  test(`a shared script keeps words typed in card ${at + 1} of an item that By scene shows twice after ${how}`, async t => {
+    const opened = await open(t, SHARED, twice());
+    byScene();
+    await nextTurn();
+    tagPanelState.setTagAddingPerson("prop mug");
+    renderProduction();
+    assert.equal(mugBoxes(".tag-person-input").length, 2);
+    put(mugBoxes(".tag-person-input")[at]);
+    type("Zed");
+    await away(how, byScene);
+    assert.deepEqual(cards(".tag-person-input"), at ? ["", "Zed*"] : ["Zed*", ""]);
+    assert.equal(unsavedChanges(), true);
+    await saveNow(opened);
+    assert.deepEqual(names(currentDocument().people), ["Ann", "Zed"]);
+    assert.deepEqual(mugBoxes(".tag-person-input").map(input => input.value), ["", ""]);
+    assert.equal(unsavedChanges(), false);
+  });
+
+  test(`a shared script keeps a name typed in card ${at + 1} of an item that By scene shows twice after ${how}`, async t => {
+    const opened = await open(t, SHARED, twice());
+    byScene();
+    tagPanelState.setTagRenaming("prop mug");
+    renderProduction();
+    await nextTurn();
+    put(mugBoxes(".tag-rename-input")[at]);
+    type("s");
+    await away(how, byScene);
+    assert.deepEqual(cards(".tag-rename-input"), at ? ["Mug", "Mugs*"] : ["Mugs*", "Mug"]);
+    assert.equal(unsavedChanges(), true);
+    await saveNow(opened);
+    assert.equal(tagOf(currentDocument(), "t_mug").name, "Mugs");
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+test("a shared script keeps the different words in both cards of an item that By scene shows twice", async t => {
+  await open(t, SHARED, twice());
+  byScene();
+  tagPanelState.setTagRenaming("prop mug");
+  renderProduction();
+  await nextTurn();
+  put(mugBoxes(".tag-rename-input")[0]);
+  type("es");
+  put(mugBoxes(".tag-rename-input")[1]);
+  type("ZZ");
+  await away("opening Gear", byScene);
+  assert.deepEqual(cards(".tag-rename-input"), ["Muges*", "MugZZ*"]);
+});
+
+for (const at of [0, 1]) {
+  test(`a shared script finishes in Gear a name begun in card ${at + 1} of an item that By scene shows twice`, async t => {
+    const opened = await open(t, SHARED, twice("gear", "Lens")), rename = ".tag-rename-input", key = "gear lens";
+    byScene(key);
+    tagPanelState.setTagRenaming(key);
+    renderProduction();
+    await nextTurn();
+    assert.equal(mugBoxes(rename, key).length, 2);
+    put(mugBoxes(rename, key)[at]);
+    type("es");
+    gearCard();
+    await nextTurn();
+    put(need("#gear-panel " + rename));
+    type(" kit");
+    byScene(key);
+    await nextTurn();
+    assert.deepEqual(cards(rename, key), at ? ["Lens", "Lenses kit*"] : ["Lenses kit*", "Lens"]);
+    await saveNow(opened);
+    assert.equal(lensName(), "Lenses kit");
+    assert.equal(unsavedChanges(), false);
+  });
+
+  test(`Save writes a note that a shared script first refused in card ${at + 1} of an item that By scene shows twice`, async t => {
+    const opened = await open(t, SHARED, twice()), release = sharedRecoverySession().hold("test-hold");
+    t.after(release);
+    byScene();
+    await nextTurn();
+    put(mugBoxes(".tag-notes-input")[at]);
+    type(" cup");
+    document.activeElement.blur();
+    renderProduction();
+    await nextTurn();
+    release();
+    assert.equal(mugBoxes(".tag-notes-input")[at].value, "Blue cup");
+    assert.equal(unsavedChanges(), true);
+    await saveNow(opened);
+    assert.equal(tagOf(currentDocument(), "t_mug").notes, "Blue cup");
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+test("a shared script keeps a name typed back to the one the other panel still shows", async t => {
+  const opened = await open(t, SHARED), box = "#production-panel .tag-rename-input";
+  startLensName(LENS_CARDS[0], "");
+  production("gear lens");
+  await nextTurn();
+  put(need(box));
+  type(" wide");
+  pressEnter(box);
+  await nextTurn();
+  assert.equal(lensName(), "Lens wide");
+  tagPanelState.setTagRenaming("gear lens wide");
+  renderProduction();
+  put(need(box));
+  eraseTo("Lens");
+  renderProduction();
+  await nextTurn();
+  openGearPanel();
+  await nextTurn();
+  production("gear lens wide");
+  await nextTurn();
+  assert.equal(need(box).value, "Lens");
+  assert.equal(unsavedChanges(), true);
+  await saveNow(opened);
+  assert.equal(lensName(), "Lens");
+  assert.equal(unsavedChanges(), false);
+});
+
+test("a shared script keeps a refused shot note typed back to the one the B-roll list still shows", async t => {
+  const opened = await open(t, SHARED), read = () => shotOf(currentDocument()).notes;
+  const list = '#broll-panel .broll-notes-input[data-id="b1"]', page = '#broll-page .broll-notes-input[data-id="b1"]';
+  openBrollPanel();
+  productionFootage.open("b1");
+  await nextTurn();
+  openBrollPage();
+  put(need(page));
+  type(" wide");
+  document.activeElement.blur();
+  await nextTurn();
+  assert.equal(read(), "Blue wide");
+  const release = sharedRecoverySession().hold("test-hold");
+  t.after(release);
+  put(need(page));
+  eraseTo("Blue");
+  document.activeElement.blur();
+  await nextTurn();
+  closeBrollPage();
+  await nextTurn();
+  release();
+  assert.equal(need(list).value, "Blue");
+  assert.equal(unsavedChanges(), true);
+  await saveNow(opened);
+  assert.equal(read(), "Blue");
+  assert.equal(unsavedChanges(), false);
+});
+
+const peerSet = (collection, id, fields) => { assert.equal(hook.nativePeer.registry({ kind: "set", collection, ids: [id], fields }).kind, "written"); };
+const shotCard = action => () => { openBrollPanel(); productionFootage.open("b1"); if (action) click(`#broll-panel [data-action="${action}"][data-id="b1"]`); };
+const scriptShotName = text => {
+  const now = scriptShot(currentDocument());
+  assert.equal(hook.nativePeer.delete("r2", 2, 2 + now.length, "visualText").kind, "written");
+  assert.equal(hook.nativePeer.type("r2", 2, text, "visualText").kind, "written");
+};
+const PEER_NAMES = [
+  ["the B-roll side panel shot name", text => { peerSet("shots", "b1", { name: text }); }],
+  ["the B-roll list location", text => { peerSet("shots", "b1", { location: text }); }],
+  ["the B-roll side panel name of a shot in the script", scriptShotName], ["the B-roll list name of a shot in the script", scriptShotName],
+  ["the tag side panel name", text => { peerSet("tags", "t_lens", { name: text }); }],
+  ["the Production item name", text => { peerSet("tags", "t_lens", { name: text }); }]
+].map(([name, peer]) => ({ ...box(name), peer, named: true }));
+
+const leaveBox = () => { elsewhere.focus(); };
+const ALSO_STORED = [
+  { ...box("the B-roll list Note"), store: text => { peerSet("shots", "b1", { notes: text }); }, leave: leaveBox, close: panelX("broll") },
+  { ...box("the B-roll list location"), store: text => { peerSet("shots", "b1", { location: text }); }, leave: () => { pressEnter(box("the B-roll list location").box); }, close: panelX("broll") },
+  { name: "the B-roll list line", box: '#broll-panel .broll-ref-input[data-id="b1"]', show: shotCard("broll-ref-edit"), read: doc => shotOf(doc).audioRef ?? "",
+    store: text => { peerSet("shots", "b1", { audioRef: text }); }, leave: leaveBox, close: panelX("broll") },
+  { ...box("the B-roll list name of a shot in the script"), store: scriptShotName, leave: leaveBox, close: panelX("broll") },
+  { ...box("the B-roll side panel shot name"), store: text => { peerSet("shots", "b1", { name: text }); }, leave: leaveBox, close: byX },
+  { ...box("the B-roll side panel Notes"), store: text => { peerSet("shots", "b1", { notes: text }); }, leave: leaveBox, close: byX },
+  { ...box("the Production item name"), store: text => { peerSet("tags", "t_lens", { name: text }); }, leave: leaveBox, close: panelX("production") },
+  { name: "the Production item note", box: '#production-panel .tag-notes-input[data-registry-id="t_mug"]', show: () => { production("prop mug"); },
+    read: doc => tagOf(doc, "t_mug").notes, store: text => { peerSet("tags", "t_mug", { notes: text }); }, leave: leaveBox, close: panelX("production") },
+  ...FIELDS.filter(field => field.name.includes("File path")).map(field => ({ ...field, store: field.peer, leave: leaveBox, close: byX }))
+];
+
+for (const c of ALSO_STORED) for (const refused of [false, true]) for (const [where, go] of [["still in the box", () => {}], ["out of the box", c.leave],
+  ["in a closed panel", () => { elsewhere.focus(); c.close(); }]]) if (refused || where !== "in a closed panel") {
+  test(`words ${refused ? "a shared script refused from" : "typed in"} ${c.name} that a co-writer stored too are not written over a later change, with the writer ${where}`, async t => {
+    const opened = await open(t, SHARED);
+    c.show();
+    put(need(c.box));
+    const release = refused ? sharedRecoverySession().hold("test-hold") : () => {};
+    t.after(release);
+    type("Zed");
+    const words = need(c.box).value;
+    if (refused) {
+      ctrlS();
+      go();
+      await nextTurn();
+      assert.equal(unsavedChanges(), true);
+      release();
+    }
+    c.store(words);
+    await nextTurn();
+    await redrawn();
+    if (!refused) { go(); await nextTurn(); }
+    assert.equal(unsavedChanges(), false, "the script has the words");
+    assert.notEqual(headerSays(), "Unsaved changes");
+    assert.equal(find(".typed-unsaved"), null);
+    c.store("Red");
+    await nextTurn();
+    await redrawn();
+    assert.equal(unsavedChanges(), false);
+    await saveNow(opened);
+    assert.equal(c.read(currentDocument()), "Red");
+    assert.equal(c.read(hook.read().peer), "Red");
+  });
+}
+
+for (const c of [...PEER_NAMES, ...FIELDS.filter(field => !field.live)]) for (const typed of c.named ? ["", "Zed"] : ["Zed"]) {
+  test(`${c.name} ${typed ? "holding words a co-writer stored too" : "that nobody typed in"} never writes over a co-writer's next words`, async t => {
+    const opened = await open(t, SHARED);
+    const store = async text => { c.peer(text); await nextTurn(); await redrawn(); };
+    await c.show();
+    put(need(c.box));
+    type(typed);
+    if (typed) await store(need(c.box).value);
+    await store("Red");
+    assert.equal(unsavedChanges(), false);
+    await saveNow(opened);
+    assert.equal(c.read(currentDocument()), "Red");
+    assert.equal(c.read(hook.read().peer), "Red");
+    if (!c.name.endsWith("Notes")) return;
+    for (const shown of document.querySelectorAll('#workspace .broll-sheet-notes-input[data-id="b1"], #workspace .broll-insp-notes')) assert.equal(shown.value, "Red");
+  });
+}
+
+for (const name of ["the B-roll side panel shot name", "the B-roll side panel new prop"]) {
+  test(`words half typed in ${name} are there again when the panel is opened again`, async t => {
+    await open(t, SHARED);
+    const c = box(name);
+    c.show();
+    put(need(c.box));
+    type("Zed");
+    const words = need(c.box).value;
+    byX();
+    await nextTurn();
+    c.show();
+    assert.equal(need(c.box).value, words);
+  });
+}
+
+for (const c of [...PEER_NAMES, box("the B-roll side panel new prop")]) {
+  test(`${c.name} keeps words typed on and taken back after a co-writer's edit elsewhere`, async t => {
+    const opened = await open(t, SHARED);
+    c.show();
+    put(need(c.box));
+    type("Zed");
+    const words = need(c.box).value;
+    peerSet("shots", "b1", { owner: "p1" });
+    peerSet("tags", "t_lens", { owner: "p1" });
+    await nextTurn();
+    await redrawn();
+    type("!");
+    eraseTo(words);
+    assert.equal(unsavedChanges(), true);
+    await saveNow(opened);
+    assert.deepEqual([c.read(currentDocument())].flat(), [words]);
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+test("a shared script's Gear list that a co-writer made the same is not written over a later change", async t => {
+  const opened = await open(t, SHARED), gear = () => names(currentDocument().productionTags.filter(tag => tag.cat === "gear"));
+  openGearPanel();
+  put(need("#gear-quickadd-input"));
+  type("\nZed");
+  assert.equal(hook.nativePeer.registry({ kind: "create", collection: "tags", fields: { cat: "gear", name: "Zed" } }).kind, "written");
+  await nextTurn();
+  assert.equal(unsavedChanges(), false);
+  assert.equal(need("#gear-quickadd-input").hasAttribute("data-unsaved"), false);
+  const zed = currentDocument().productionTags.find(tag => tag.name === "Zed").id;
+  assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "tags", ids: [zed] }).kind, "written");
+  await nextTurn();
+  elsewhere.focus();
+  renderProduction();
+  assert.equal(need("#gear-quickadd-input").value, "Lens");
+  assert.equal(need("#gear-quickadd-input").hasAttribute("data-unsaved"), false);
+  await saveNow(opened);
+  assert.deepEqual(gear(), ["Lens"]);
+});
+
+const gearNamesNow = () => names(currentDocument().productionTags.filter(tag => tag.cat === "gear")).sort();
+const peerGear = (name, notes = "") => {
+  assert.equal(hook.nativePeer.registry({ kind: "create", collection: "tags", fields: { cat: "gear", name, notes } }).kind, "written");
+};
+for (const [how, finish] of [["Update list", async () => { click("#gear-quickadd-save"); await nextTurn(); }], ["Save", saveNow]]) for (const [when, script] of [
+  ["when the lists were equal", async () => { type("\nTripod"); peerGear("Tripod", "Rented"); await nextTurn(); await redrawn(); }],
+  ["before the name was finished", async () => {
+    type("\nTri");
+    peerGear("Tripod", "Rented");
+    await nextTurn();
+    type("pod");
+    peerSet("tags", "t_lens", { notes: "Wide" });
+    await nextTurn();
+    await redrawn();
+  }],
+  ["and one more since", async () => {
+    type("\nTripod");
+    peerGear("Tripod", "Rented");
+    await nextTurn();
+    await redrawn();
+    peerGear("Battery");
+    await nextTurn();
+    await redrawn();
+  }]
+]) {
+  test(`going on with a line of a shared script's Gear list keeps the item a co-writer added under its first words ${when}, with ${how}`, async t => {
+    const opened = await open(t, SHARED);
+    openGearPanel();
+    put(need("#gear-quickadd-input"));
+    await script();
+    type(" small");
+    await finish(opened);
+    const more = when === "and one more since" ? ["Battery"] : [];
+    assert.deepEqual(gearNamesNow(), [...more, "Lens", "Tripod", "Tripod small"]);
+    assert.equal(currentDocument().productionTags.find(tag => tag.name === "Tripod").notes, "Rented");
+    assert.equal(hook.read().peer.productionTags.find(tag => tag.name === "Tripod").notes, "Rented");
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+test("a line taken out of a shared script's Gear list on a later visit still removes the co-writer's item", async t => {
+  const opened = await open(t, SHARED);
+  openGearPanel();
+  put(need("#gear-quickadd-input"));
+  type("\nTripod");
+  peerGear("Tripod");
+  await nextTurn();
+  await redrawn();
+  elsewhere.focus();
+  renderProduction();
+  put(need("#gear-quickadd-input"));
+  eraseTo("Lens");
+  await saveNow(opened);
+  assert.deepEqual(gearNamesNow(), ["Lens"]);
+});
+
+const RENAMES = [
+  { ...box("the Production item name"), peer: text => { peerSet("tags", "t_lens", { name: text }); } },
+  { name: "the Gear item name", box: "#gear-list .tag-rename-input", read: doc => tagOf(doc, "t_lens").name, start: "Lens", peer: text => { peerSet("tags", "t_lens", { name: text }); },
+    show: () => { openGearPanel(); tagPanelState.setTagExpanded("gear lens"); tagPanelState.setTagRenaming("gear lens"); renderProduction(); } },
+  { ...box("the B-roll list name of a shot in the script"), peer: scriptShotName },
+  { ...box("the B-roll side panel name of a shot in the script"), peer: scriptShotName },
+  { ...box("the B-roll side panel shot name"), peer: text => { peerSet("shots", "b1", { name: text }); } }
+];
+for (const c of RENAMES) {
+  const openRename = async t => {
+    const opened = await open(t, SHARED);
+    c.show();
+    put(need(c.box));
+    return { ...opened, store: async text => { c.peer(text); await nextTurn(); await redrawn(); } };
+  };
+  const stays = value => {
+    assert.equal(document.activeElement, need(c.box), "the box keeps the cursor");
+    assert.equal(need(c.box).value, value);
+    assert.equal(need(c.box).selectionStart, value.length);
+  };
+  test(`${c.name} that nobody typed in stays open on a co-writer's new name and closes with Enter`, async t => {
+    const { store, show } = await openRename(t);
+    await store("Pierhead");
+    stays("Pierhead");
+    pressEnter(c.box);
+    await nextTurn();
+    assert.equal(find(c.box), null);
+    assert.equal(show.mock.callCount(), 0, "no warning");
+    assert.equal(c.read(currentDocument()), "Pierhead");
+  });
+  test(`${c.name} is typed on from a co-writer's new name`, async t => {
+    const { store } = await openRename(t);
+    await store("Pierhead");
+    type(" two");
+    pressEnter(c.box);
+    await nextTurn();
+    assert.equal(find(c.box), null);
+    assert.equal(c.read(currentDocument()), "Pierhead two");
+    assert.equal(c.read(hook.read().peer), "Pierhead two");
+    assert.equal(unsavedChanges(), false);
+  });
+  for (const [how, more] of [["closes with Enter", ""], ["is typed on", "!"]]) {
+    test(`${c.name} holding the name a co-writer stored too stays open and ${how}`, async t => {
+      const { store, show } = await openRename(t);
+      type("Zed");
+      await store(c.start + "Zed");
+      stays(c.start + "Zed");
+      type(more);
+      pressEnter(c.box);
+      await nextTurn();
+      assert.equal(find(c.box), null);
+      assert.equal(show.mock.calls.filter(call => call.arguments[1] === "warn").length, 0, "no warning");
+      assert.equal(c.read(currentDocument()), c.start + "Zed" + more);
+      assert.equal(c.read(hook.read().peer), c.start + "Zed" + more);
+    });
+  }
+}
+
+for (const c of RENAMES.slice(2, 4)) test(`${c.name} half typed when a co-writer renames the shot is not written over their name`, async t => {
+  const { show } = await open(t, SHARED);
+  c.show();
+  put(need(c.box));
+  type("Zed");
+  c.peer("Pierhead");
+  await nextTurn();
+  await redrawn();
+  pressEnter(c.box);
+  await nextTurn();
+  assert.equal(show.mock.calls.filter(call => call.arguments[1] === "warn").length, 1);
+  assert.equal(need(c.box).value, c.start + "Zed");
+  assert.equal(c.read(currentDocument()), "Pierhead");
+  assert.equal(c.read(hook.read().peer), "Pierhead");
+  assert.equal(unsavedChanges(), true);
+});
+
+for (const engine of SOLO) for (const [how, finish] of [["Enter", c => { pressEnter(c.box); }], ["Save", ctrlS]]) test(`the B-roll list name typed on in ${engine.name} after an Undo is stored by ${how}`, async t => {
+  const c = box("the B-roll list name of a shot in the script");
+  await open(t, engine);
+  c.show();
+  put(need(c.box));
+  type(" two");
+  pressEnter(c.box);
+  await nextTurn();
+  assert.equal(c.read(currentDocument()), "Dock two");
+  c.show();
+  put(need(c.box));
+  type("Zed");
+  notifiedUndo.undo();
+  await nextTurn();
+  await redrawn();
+  assert.equal(c.read(currentDocument()), "Dock");
+  assert.equal(need(c.box).value, "Dock twoZed");
+  need(c.box).focus();
+  finish(c);
+  await nextTurn();
+  assert.equal(c.read(currentDocument()), "Dock twoZed");
+});
+
+test("lines taken out of a shared script's Gear list after a Save are removed, a co-writer's item too", async t => {
+  const opened = await open(t, SHARED);
+  openGearPanel();
+  put(need("#gear-quickadd-input"));
+  type("\nTripod");
+  peerGear("Tripod");
+  await nextTurn();
+  await redrawn();
+  type(" small");
+  await saveNow(opened);
+  await redrawn();
+  assert.equal(need("#gear-quickadd-input").value, "Lens\nTripod\nTripod small");
+  assert.equal(document.activeElement, need("#gear-quickadd-input"));
+  eraseTo("Lens");
+  await saveNow(opened);
+  assert.deepEqual(gearNamesNow(), ["Lens"]);
+});
+
+for (const c of RENAMES.slice(0, 2)) test(`${c.name} stays open when its writer types the name a co-writer has just given the item`, async t => {
+  await open(t, SHARED);
+  c.show();
+  put(need(c.box));
+  type(" wi");
+  c.peer("Lens wide");
+  await nextTurn();
+  await redrawn();
+  type("de");
+  peerSet("tags", "t_lens", { owner: "p1" });
+  await nextTurn();
+  await redrawn();
+  assert.equal(document.activeElement, need(c.box));
+  assert.equal(need(c.box).value, "Lens wide");
+});
+
+for (const [name, selector, show, words, finish] of [
+  ["the Gear list", "#gear-quickadd-input", openGearPanel, "\nZed", () => { click("#gear-quickadd-save"); }],
+  ["the B-roll list new shot", "#broll-add-input", openBrollPanel, "Zed", () => { press("Enter"); }]
+]) {
+  test(`${name} in a shared script loses its unsaved outline once its words are stored`, async t => {
+    await open(t, SHARED);
+    show();
+    put(need(selector));
+    type(words);
+    assert.equal(need(selector).hasAttribute("data-unsaved"), true);
+    finish();
+    await nextTurn();
+    assert.equal(unsavedChanges(), false);
+    assert.equal(need(selector).hasAttribute("data-unsaved"), false);
+  });
+}
+
+test("a taken name that a shared script's panel only shows at its top is not merged by Save either", async t => {
+  const opened = await open(t, SHARED, twins()), c = TWINS[1];
+  c.show();
+  put(need(c.box));
+  need(c.box).select();
+  type(c.typed);
+  click('#production-modes [data-group="shoot"]');
+  await nextTurn();
+  assert.equal(need("#production-list .typed-unsaved-text").value, c.typed);
+  const before = content();
+  await saveNow(opened);
+  assert.equal(content(), before);
+  assert.equal(unsavedChanges(), true);
+  assert.match(opened.show.mock.calls.at(-1).arguments[0], /already an item called Mug\./);
+});
+
+test("a refused note in a closed B-roll list is stored by a later Save without the shot half typed below it", async t => {
+  const opened = await open(t, SHARED), note = box("the B-roll list Note"), shot = box("the B-roll list new shot");
+  note.show();
+  put(need(note.box));
+  const release = sharedRecoverySession().hold("test-hold");
+  t.after(release);
+  type("Zed");
+  put(need(shot.box));
+  type("Yak");
+  panelX("broll")();
+  release();
+  await saveNow(opened);
+  assert.equal(note.read(currentDocument()), "BlueZed");
+  assert.deepEqual(shot.read(currentDocument()), shot.had);
+  assert.equal(unsavedChanges(), false);
+});
+
+for (const [how, leave, name] of [["written by a later Save while its box is open", () => {}, "Lenses"],
+  ["given up with Escape", () => { press("Escape"); }, "Lens"], ["given up with X", byX, "Lens"]]) {
+  test(`a new name in the tag side panel that a shared script refused is ${how}`, async t => {
+    const opened = await open(t, SHARED);
+    const c = box("the tag side panel name");
+    c.show();
+    put(need(c.box));
+    const release = sharedRecoverySession().hold("test-hold");
+    t.after(release);
+    type("es");
+    await saveNow(opened);
+    assert.equal(unsavedChanges(), true);
+    leave();
+    await nextTurn();
+    assert.equal(unsavedChanges(), name === "Lenses");
+    release();
+    await saveNow(opened);
+    assert.equal(c.read(currentDocument()), name);
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+test("a side panel that closes because a co-writer renamed its item takes the half-typed name and the unsaved mark with it", async t => {
+  const opened = await open(t, SHARED);
+  const c = box("the tag side panel name");
+  c.show();
+  put(need(c.box));
+  type("es");
+  assert.equal(headerSays(), "Unsaved changes");
+  assert.equal(hook.nativePeer.registry({ kind: "set", collection: "tags", ids: ["t_lens"], fields: { name: "Glass" } }).kind, "written");
+  await nextTurn();
+  assert.equal(find(c.box), null);
+  assert.equal(unsavedChanges(), false);
+  assert.notEqual(headerSays(), "Unsaved changes");
+  opened.show.mock.resetCalls();
+  await saveNow(opened);
+  assert.equal(opened.show.mock.callCount(), 0, "Save has nothing to say");
+  assert.equal(c.read(currentDocument()), "Glass");
+});
+
+const twins = () => {
+  const made = script("Open boxes");
+  made.rows[0].visualText += " " + label("prop", "Mugshot");
+  made.productionTags.push({ id: "t_shot", cat: "prop", name: "Mugshot", owner: "", notes: "Photo", status: "have" },
+    { id: "t_cap", cat: "gear", name: "Lens cap", owner: "", notes: "Black", status: "have" });
+  return made;
+};
+const TWINS = [
+  { name: "the side panel", box: '#workspace .tag-insp [data-field="rename"]', id: "t_shot", cat: "prop", typed: "Mug", rest: " rack",
+    show: () => { openWorkspace("production", "items"); openWorkspaceInspector("prop mugshot"); click('#workspace .tag-insp [data-act="rename"]'); } },
+  { name: "the Production panel", box: "#production-list .tag-rename-input", id: "t_shot", cat: "prop", typed: "Mug", rest: " rack",
+    show: () => { production("prop mugshot"); tagPanelState.setTagRenaming("prop mugshot"); renderProduction(); } },
+  { name: "Gear", box: "#gear-list .tag-rename-input", id: "t_cap", cat: "gear", typed: "Lens", rest: " hood",
+    show: () => { openGearPanel(); tagPanelState.setTagExpanded("gear lens cap"); tagPanelState.setTagRenaming("gear lens cap"); renderProduction(); } }
+];
+
+for (const engine of ENGINES) for (const c of TWINS) for (const merges of [false, true]) {
+  test(`Save leaves a name another item already has in its box in ${c.name}, and Enter ${merges ? "merges the two" : "after more letters renames"}, in ${engine.name}`, async t => {
+    const opened = await open(t, engine, twins());
+    const items = () => names(currentDocument().productionTags.filter(tag => tag.cat === c.cat)).sort();
+    c.show();
+    put(need(c.box));
+    need(c.box).select();
+    type(c.typed);
+    const before = content();
+    for (let i = 0; i < 2; i++) {
+      opened.show.mock.resetCalls();
+      await saveNow(opened);
+      assert.equal(content(), before, "both items stay as they are");
+      assert.equal(headerSays(), "Unsaved changes");
+      assert.match(opened.show.mock.calls[0].arguments[0], new RegExp("already an item called " + c.typed + "\\."));
+      assert.equal(document.activeElement, need(c.box));
+      assert.equal(need(c.box).value, c.typed);
+    }
+    if (!merges) type(c.rest);
+    pressEnter(c.box);
+    await settle();
+    assert.deepEqual(items(), merges ? [c.typed] : [c.typed, c.typed + c.rest]);
+    assert.equal(openBoxes.open(), false);
+  });
+}
+
+for (const c of FIELDS.filter(field => !field.live)) {
+  test(`${c.name} shows a co-writer's words once the letters typed over the old ones are taken back`, async t => {
+    const opened = await open(t, SHARED);
+    Object.assign(opened.timing, { idle: 30, max: 5000 });
+    await c.show();
+    const start = need(c.box).value;
+    put(need(c.box), 2);
+    type("x");
+    assert.equal(c.peer("New " + start).kind, "written");
+    await settle();
+    assert.equal(need(c.box).value, start.slice(0, 2) + "x" + start.slice(2));
+    const typed = need(c.box);
+    typed.setRangeText("", 2, 3, "end");
+    typed.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertCompositionText", isComposing: true }));
+    assert.equal(need(c.box).value, start, "a word still being composed is left alone");
+    typed.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+    assert.equal(need(c.box).value, "New " + start);
+    assert.equal(need(c.box).selectionStart, 6, "between the same two letters");
+    await new Promise(resolve => setTimeout(resolve, 60));
+    elsewhere.focus();
+    await nextTurn();
+    assert.equal(c.read(currentDocument()), "New " + start);
+    assert.equal(c.read(hook.read().peer), "New " + start);
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+for (const engine of ENGINES) {
+  test(`Ctrl+S puts the cursor back in a scene name without scrolling to it, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    box("the scene name").show();
+    type("Zed");
+    const focus = t.mock.method(window.HTMLElement.prototype, "focus"), select = t.mock.method(window.HTMLInputElement.prototype, "select");
+    await saveNow(opened);
+    assert.equal(document.activeElement, need(box("the scene name").box));
+    assert.ok(focus.mock.callCount() > 0);
+    assert.ok(focus.mock.calls.every(call => call.arguments[0]?.preventScroll), "every focus leaves the page where it is");
+    assert.equal(select.mock.callCount(), 0);
+  });
+}
+
+test("the desktop shell sees an open box as unsaved, and gets its words when it closes or quits", async t => {
+  await open(t, ENGINES[0]);
+  const states = [];
+  let flush = null;
+  useDesktopForTest({ ...makeFakeDesktopBackend(), setDocumentState: state => { states.push(state); }, onDraftFlush: run => { flush = run; } });
+  t.after(async () => { restoreDesktop(); await rewireRunningApp({}); });
+  await rewireRunningApp({});
+  adoptReplacement(migrateRows(script("On the desktop")));
+  confirmSavedNow();
+  assert.equal(states.at(-1).dirty, false);
+  const c = box("the Crew new person");
+  c.show();
+  put(need(c.box));
+  type("Zed");
+  assert.equal(states.at(-1).dirty, true);
+  await flush({});
+  assert.ok(holds(c, c.read(currentDocument())), "written before the draft was handed over");
+});

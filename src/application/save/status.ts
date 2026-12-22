@@ -6,6 +6,7 @@ export type AutoSaveTarget = "file" | null;
 export interface SaveStatusInput {
   readonly busy: boolean;
   readonly dirty: boolean;
+  readonly boxOpen?: boolean;
   readonly halted: string;
   readonly autoSaveOn: boolean;
   readonly target: AutoSaveTarget;
@@ -40,6 +41,9 @@ export function saveButtonView(input: Pick<SaveStatusInput, "busy" | "dirty">): 
   return Object.freeze({ label: input.dirty ? SAVE_DIRTY_LABEL : SAVE_LABEL, dirty: input.dirty, disabled: false });
 }
 
+export const UNSAVED_LABEL = "Unsaved changes";
+const OPEN_BOX_TITLE = "The words in an open box are not in the script yet. Leave the box or press Save to add them.";
+
 function line(input: SaveStatusInput): SaveStatusLine | null {
   const where = input.where;
   if (input.busy) {
@@ -50,11 +54,12 @@ function line(input: SaveStatusInput): SaveStatusLine | null {
     if (!input.target && input.homeKind !== "file" && !where) return null;
     return { text: "Saved", cls: "ok", title: "", where: where };
   }
+  if (input.boxOpen) return { text: UNSAVED_LABEL, cls: "pending", title: OPEN_BOX_TITLE };
   if (input.target && input.autoSaveOn) {
-    return { text: "Unsaved changes", cls: "pending", title: "Autosave will write these to " + where + " a moment after you stop typing." };
+    return { text: UNSAVED_LABEL, cls: "pending", title: "Autosave will write these to " + where + " a moment after you stop typing." };
   }
   return {
-    text: "Unsaved changes",
+    text: UNSAVED_LABEL,
     cls: "pending",
     title: input.target
       ? "Autosave is off — press Save to write these to " + where + "."
@@ -72,7 +77,7 @@ export function flowSaveStatus(input: SaveStatusInput): { readonly text: string;
   if (input.halted) return { text: "Not saving", actionable: true, problem: true };
   if (!input.target) return { text: "Not saved yet", actionable: true, problem: false };
   if (!input.autoSaveOn) return { text: "Autosave off", actionable: true, problem: false };
-  return { text: input.dirty ? "Unsaved changes" : "Saved", actionable: false, problem: false };
+  return { text: input.dirty ? UNSAVED_LABEL : "Saved", actionable: false, problem: false };
 }
 
 export type SharedSaveBannerKind = "save-error" | "merge-too-large" | "access-removed" | "password-recovery" | "connection" | null;
@@ -86,7 +91,7 @@ export interface SharedSaveStatusView {
   readonly bannerMessage: string;
 }
 
-export function sharedSaveStatus(snapshot: CollaborationSnapshot): SharedSaveStatusView {
+export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = false): SharedSaveStatusView {
   if (snapshot.localWriteError) {
     return Object.freeze({
       label: "Could not save on this device",
@@ -126,6 +131,16 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot): SharedSaveSta
       title: snapshot.connectionProblem,
       banner: "connection",
       bannerMessage: snapshot.connectionProblem
+    });
+  }
+  if (boxOpen) {
+    return Object.freeze({
+      label: UNSAVED_LABEL,
+      state: "pending",
+      actionable: false,
+      title: OPEN_BOX_TITLE,
+      banner: null,
+      bannerMessage: ""
     });
   }
   if (snapshot.localPending || snapshot.pictures.checking > 0) {

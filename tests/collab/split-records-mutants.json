@@ -507,8 +507,8 @@
     {
       "label": "a b-roll redraw takes the typed value as the comparison base even when its write was refused",
       "file": "src/features/broll/panel.ts",
-      "find": "if (kept.ownValue && kept.saved && recordField(again)) again.defaultValue = kept.value;",
-      "replace": "if (kept.ownValue && recordField(again)) again.defaultValue = kept.value;",
+      "find": "if (stored || kept.ownValue && kept.saved && recordField(again)) again.defaultValue = kept.value;",
+      "replace": "if (stored || kept.ownValue && recordField(again)) again.defaultValue = kept.value;",
       "tests": [
         "src/test/shared-native-record-drafts-mapped-app.test.mjs"
       ]
@@ -609,8 +609,8 @@
         "src/test/panel-drafts-standalone-app.test.mjs"
       ],
       "file": "src/features/broll/panel.ts",
-      "find": "  const shared = sharedRegistryLife(), epoch = shared ? (ports as PanelPortUse).lifetime.epoch() : 0;",
-      "replace": "  const shared = sharedRegistryLife() ?? (ports as PanelPortUse), epoch = shared ? (ports as PanelPortUse).lifetime.epoch() : 0;"
+      "find": "  const shared = sharedRegistryLife(), same = shared !== null && drawnThisLife();",
+      "replace": "  const shared = sharedRegistryLife(), same = drawnThisLife();"
     },
     {
       "label": "a tag draft's key leaves out its scene, so two occurrences of one tag share a box",
@@ -645,8 +645,8 @@
         "src/test/shared-native-record-drafts-app.test.mjs"
       ],
       "file": "src/features/broll/panel.ts",
-      "find": "const same = shared !== null && typedLife !== null && typedLife.ports === ports && typedLife.shared === shared && typedLife.epoch === epoch;",
-      "replace": "const same = shared !== null;"
+      "find": "  return typedLife !== null && typedLife.ports === ports && typedLife.shared === sharedRegistryLife() &&\n    typedLife.epoch === (ports as PanelPortUse).lifetime.epoch();",
+      "replace": "  return typedLife !== null;"
     },
     {
       "label": "a refused b-roll write is remembered past its session",
@@ -687,7 +687,7 @@
     {
       "label": "typing back to the drawn value keeps the draft",
       "file": "src/features/common/typed-drafts.ts",
-      "find": "      if (text === drawn) held.delete(key);",
+      "find": "      if (text === drawn) forget(key);",
       "replace": "      if (text === drawn) return;",
       "tests": [
         "src/features/common/typed-drafts.test.ts"

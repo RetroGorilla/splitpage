@@ -304,7 +304,7 @@ test("a refused note is cleared on leave and a new native session only saves on 
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
 
-test("a refused note is not kept or saved in the same script after leave", async t => {
+test("a refused note is written as its writer leaves the script, once it no longer is refused", async t => {
   await enter(t);
   openShot();
   const release = hold(t);
@@ -312,13 +312,14 @@ test("a refused note is not kept or saved in the same script after leave", async
   copies(doc => shot(doc).notes, "");
   release();
   assert.deepEqual(hook.leave(), { ok: true });
+  assert.equal(shot(currentDocument()).notes, "Wide take");
   openShot();
-  assert.equal(need(notes).value, "");
+  assert.equal(need(notes).value, "Wide take");
   assert.equal(need(notes).hasAttribute("data-unsaved"), false);
   assert.deepEqual(window.__brollTest.drafts(), []);
   blur(need(notes));
   await update();
-  assert.equal(shot(currentDocument()).notes, "");
+  assert.equal(shot(currentDocument()).notes, "Wide take");
 });
 
 test("a native prop draft stays in its script when a later script reuses the shot ID", async t => {
@@ -335,7 +336,7 @@ test("a native prop draft stays in its script when a later script reuses the sho
   assert.deepEqual(shot(currentDocument()).props, []);
 });
 
-test("drafts typed before entry are cleared on the native record panels", async t => {
+test("words typed before entry go into the script from the panel on screen, and the native record panels start empty", async t => {
   adopt();
   openTagPerson();
   type(tagBox("person"), "Camera");
@@ -351,10 +352,10 @@ test("drafts typed before entry are cleared on the native record panels", async 
   expandTag();
   if (!find(tagBox("person"))) click(tagAction("person-new"));
   assert.equal(need(tagBox("person")).value, "");
-  copies(doc => [shot(doc).props, doc.people], [[], []]);
+  copies(doc => [shot(doc).props, doc.people].map(list => list.map(item => item.name)), [["Old standalone prop"], []]);
 });
 
-test("a standalone prop draft stays visible if B-roll is hidden before its first native redraw", async t => {
+test("a prop typed before entry is added once if B-roll is hidden before its first native redraw", async t => {
   adopt();
   openShot();
   blur(type(shotBox("prop"), "Old standalone prop"));
@@ -363,11 +364,25 @@ test("a standalone prop draft stays visible if B-roll is hidden before its first
   openTags();
   runBrollRefresh();
   openShot();
-  assert.equal(need(shotBox("prop")).value, "Old standalone prop");
-  copies(doc => shot(doc).props, []);
+  assert.equal(need(shotBox("prop")).value, "");
+  copies(doc => shot(doc).props.map(prop => prop.name), ["Old standalone prop"]);
   key(need(shotBox("prop")), "Escape");
   openShot();
   assert.equal(need(shotBox("prop")).value, "");
+  copies(doc => shot(doc).props.map(prop => prop.name), ["Old standalone prop"]);
+});
+
+test("a prop left half typed in a B-roll panel closed before entry stays out of the shared script", async t => {
+  adopt();
+  openShot();
+  blur(type(shotBox("prop"), "Old standalone prop"));
+  openTags();
+  await start();
+  t.after(() => { if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true }); });
+  openShot();
+  assert.equal(need(shotBox("prop")).value, "");
+  assert.deepEqual(strip("#broll-panel"), []);
+  assert.deepEqual(window.__brollTest.drafts(), []);
   copies(doc => shot(doc).props, []);
 });
 

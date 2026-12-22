@@ -15,7 +15,7 @@ import { openingStatus } from "./ports/transitions.ts";
 import { getEditorName } from "./preferences-owner.ts";
 import { draftResume, flushDraftNow, noteDraftChange } from "./recovery-owners.ts";
 import { draftSource } from "./drafts.ts";
-import { confirmSavedNow, fileConflicts, markUnsaved, noteSaveChange, unsavedChanges } from "./save-owners.ts";
+import { confirmSavedNow, fileConflicts, markUnsaved, noteSaveChange, openBoxes, unsavedEdits } from "./save-owners.ts";
 import { currentHome, documentLocation, setHome } from "./location-owner.ts";
 import { enterRetainedSharedScript, leaveRetainedSharedScript, retainedSharedScriptActive } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
@@ -101,12 +101,12 @@ function startSharedEntry(onLeft: () => void) {
       const entering: SharedSwitchPorts = {
         refusal, commandRefused: sharedCommandRefusalNotice(notices),
         ...(handoff && { ownsEntry: handoff.owns }),
-        settle: settleBeforeHandoff,
+        settle: () => { openBoxes.commit(); settleBeforeHandoff(); },
         prepare: () => keepDraftBeforeEntry(refusal),
         keepOutgoing: outgoing => {
           const offerKept = keepBeforeJoining(outgoing, !!handoff);
           // why: a script you share yourself stays on screen; only another script leaves its refused save behind
-          const notSavedTo = !handoff && unsavedChanges() ? fileConflicts().current()?.fileName : undefined;
+          const notSavedTo = !handoff && unsavedEdits() ? fileConflicts().current()?.fileName : undefined;
           tellReplaced = () => {
             if (notSavedTo) notices.show(previousNotSaved(notSavedTo), "warn");
             offerKept();
@@ -115,7 +115,7 @@ function startSharedEntry(onLeft: () => void) {
         detach: () => {
           const draft = draftSource.detachSource();
           if (!draft.ok) { detachRefused = draft.reason; throw new Error(`The draft writer did not detach: ${draft.reason}`); }
-          detached = { home: currentHome(), writtenOut: documentLocation().writtenOut(), unsaved: unsavedChanges(), conflict: fileConflicts().current() };
+          detached = { home: currentHome(), writtenOut: documentLocation().writtenOut(), unsaved: unsavedEdits(), conflict: fileConflicts().current() };
           leaveHome(); confirmSavedNow();
         },
         reattach: () => {
@@ -156,6 +156,7 @@ function startSharedEntry(onLeft: () => void) {
     if (!live) return { ok: false, reason: APP_STOPPED };
     if (switching) return { ok: false, reason: SHARED_SWITCHING };
     if (!sharedSession()) return { ok: false, reason: SHARED_NOT_RUNNING };
+    openBoxes.commit();
     switching = true;
     if (retainedSharedScriptActive()) return leaveRetainedSharedScript().finally(() => { switching = false; });
     try { return leaveRunningSharedSession(); } finally { switching = false; }
