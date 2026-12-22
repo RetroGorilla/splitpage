@@ -241,8 +241,8 @@
     {
       "label": "leaving keeps the landed copy clean, so the next flush discards the stored draft",
       "file": "src/bootstrap/wiring/shared-entry.ts",
-      "find": "[() => { noteSaveChange(); }, () => { noteDraftChange(); }]",
-      "replace": "[() => { noteDraftChange(); }]",
+      "find": "[() => { noteSaveChange(); }, () => { noteDraftChange(); }, () => { tellNotSaved(kept); }]",
+      "replace": "[() => { noteDraftChange(); }, () => { tellNotSaved(kept); }]",
       "tests": [
         "src/test/shared-native-handoff-app.test.mjs"
       ]

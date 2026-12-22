@@ -33,7 +33,7 @@ type SharedStorage = ReturnType<typeof sharedStorage>;
 
 function sharedHistory() {
   const versions = new Map<string, { label: string; json: string }>();
-  const state = { result: { stored: true } as HistoryWriteResult, persistent: true, listed: true, readable: true, damaged: 0, hold: null as Promise<void> | null, fail: null as Error | null };
+  const state = { made: 0, result: { stored: true } as HistoryWriteResult, persistent: true, listed: true, readable: true, damaged: 0, hold: null as Promise<void> | null, fail: null as Error | null };
   return { versions, state };
 }
 
@@ -44,14 +44,14 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
   const opened: { doc: ValidatedDocument; keep: string; notice: string }[] = [];
   const reported: unknown[] = [];
   const me = Symbol("window");
-  const state: { open: () => boolean; openId: string | null; neverSaved: boolean; base: ValidatedDocument | null; changes: number } = {
-    open: () => true, openId: null, neverSaved: true, base: null, changes: 1
+  const state: { open: () => boolean; openId: string | null; neverSaved: boolean; unsaved: boolean; base: ValidatedDocument | null; changes: number } = {
+    open: () => true, openId: null, neverSaved: true, unsaved: true, base: null, changes: 1
   };
   const ports: NotSavedCopiesPorts = {
     history: {
       keep: (label, src) => {
         if (history.state.fail) throw history.state.fail;
-        const id = "snap" + (history.versions.size + 1);
+        const id = "snap" + ++history.state.made;
         const json = JSON.stringify(src);
         const docId = String((src as { readonly docId?: unknown }).docId);
         const done = Promise.resolve(history.state.hold).then(() => {
@@ -73,7 +73,7 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
     },
     storage: () => shared.storage,
     notices,
-    script: { openId: () => state.openId, neverSaved: () => state.neverSaved, base: () => state.base, changes: () => state.changes },
+    script: { openId: () => state.openId, neverSaved: () => state.neverSaved, unsaved: () => state.unsaved, base: () => state.base, changes: () => state.changes },
     claims: {
       take: (key) => {
         if (!claimed) return Promise.resolve(true);
@@ -175,7 +175,7 @@ test("a dismissed offer stays quiet until the next start, which offers it again"
   const next = openWindow(w.shared, w.history);
   await next.copies.offerKept();
   assert.deepEqual(next.live().map((item) => [item.message, item.label, item.also?.label]), [[
-    "A script that was not saved to pilot.md is still kept as a script of its own.", OPEN, "Discard"
+    "“Refused text.” was not saved to pilot.md and is still kept as a script of its own.", OPEN, "Discard"
   ]]);
   await next.press(OPEN);
   assert.equal(textOf(next.opened[0]?.doc), "Refused text.");
@@ -209,6 +209,15 @@ test("several kept texts are each offered, oldest first, and opening one leaves 
   assert.deepEqual(next.live().map((item) => /to (\w+\.md)/.exec(item.message)?.[1]), ["one.md", "two.md"]);
   await next.press(OPEN);
   assert.deepEqual([textOf(next.opened[0]?.doc), next.live().length, recordsIn(w.shared).length], ["First text.", 1, 1]);
+});
+
+test("texts not saved to the same file are told apart at the next start", async () => {
+  const w = openWindow();
+  await w.copies.keep(script("First text."), "pilot.md", "open");
+  await w.copies.keep({ ...script("Second text.", "d" + "8".repeat(32)), title: "Pilot" }, "pilot.md", "changed");
+  const next = openWindow(w.shared, w.history);
+  await next.copies.offerKept();
+  assert.deepEqual(messages(next), ["First text.", "Pilot"].map((name) => "“" + name + "” was not saved to pilot.md and is still kept as a script of its own."));
 });
 
 test("a text opened in one window closes the offer in another, which cannot open a second copy", async () => {
@@ -534,12 +543,53 @@ test("a refused Save of a script already kept as it was replaced names the file,
     assert.equal(recordsIn(w.shared).length, 1);
     const next = openWindow(w.shared, w.history);
     await next.copies.offerKept();
-    assert.deepEqual(messages(next), ["A script that was not saved to pilot.md is still kept as a script of its own."]);
+    assert.deepEqual(messages(next), ["“Captured, and more.” was not saved to pilot.md and is still kept as a script of its own."]);
     await w.press(OPEN);
     assert.equal(textOf(w.opened[0]?.doc), "Captured, and more.");
     assert.equal(recordsIn(w.shared).length, 0);
   }
 });
+
+test("a refused Save after an Open that failed still leaves one notice for that text", async () => {
+  const w = openWindow();
+  w.copies.leaving(script("Captured, and more."), alone);
+  await settle();
+  w.state.open = () => false;
+  await w.press(OPEN);
+  assert.deepEqual(messages(w), [never("Captured, and more.") + KEPT], "setup: the failed open offers it again");
+  await w.copies.keep(script("Captured."), "pilot.md", "open");
+  await settle();
+  assert.deepEqual(messages(w), ["The previous script was not saved to pilot.md because that file is open now." + KEPT]);
+  assert.equal(recordsIn(w.shared).length, 1);
+});
+
+for (const [what, fileName, why, message] of [
+  ["a Save whose write failed", "pilot.md", { failed: "disk full" }, "The previous script could not be saved to pilot.md — disk full."],
+  ["a Save that failed before a file was chosen", undefined, { failed: "disk full" }, "“Captured, and more.” could not be saved — disk full."],
+  ["a download that was cancelled", undefined, "not-downloaded", "“Captured, and more.” was replaced before it could be downloaded."]
+] as const) {
+  test(what + " offers the text once, also when the next script carries it, and a start still names it", async () => {
+    for (const settled of [true, false]) {
+      const w = openWindow();
+      const doc = script("Captured, and more.");
+      w.copies.leaving(doc, carriedTo(w, doc, idOf("8")));
+      if (settled) await settle();
+      await w.copies.keep(script("Captured."), fileName, why);
+      await settle();
+      assert.deepEqual(messages(w), [message + KEPT]);
+      assert.equal(recordsIn(w.shared).length, 1);
+      const next = openWindow(w.shared, w.history);
+      await next.copies.offerKept();
+      assert.deepEqual(messages(next), ["“Captured, and more.” was " + (fileName ? "not saved to pilot.md" : "never saved to a file") + " and is still kept as a script of its own."]);
+      await w.press(OPEN);
+      assert.equal(textOf(w.opened[0]?.doc), "Captured, and more.");
+      assert.equal(recordsIn(w.shared).length, 0);
+    }
+    const alone = openWindow();
+    await alone.copies.keep(script("Captured, and more."), fileName, why);
+    assert.deepEqual(messages(alone), [message + KEPT], "and when nothing was kept as it was replaced");
+  });
+}
 
 test("a refused Save of a script that came back and left again as it was does not take over its earlier offer", async () => {
   const w = openWindow();
@@ -660,6 +710,75 @@ test("a start forgets the text of the script that is open", async () => {
   next.state.openId = DOC;
   await next.copies.offerKept();
   assert.deepEqual([next.shown.length, recordsIn(w.shared).length], [0, 0]);
+});
+
+const SHARED = script("Shared words.", idOf("a"));
+
+test("joining a shared script stores the text before, and records and offers it only once it has joined", async () => {
+  for (const held of [false, true]) {
+    const history = sharedHistory();
+    const write = heldWrite();
+    if (held) history.state.hold = write.held;
+    const w = openWindow(sharedStorage(), history);
+    const joined = w.copies.joining(script("Alpha words."), false);
+    if (!held) {
+      await settle();
+      assert.deepEqual([...history.versions.entries()].map(([key, version]) => [key, version.label]), [[DOC + "/snap1", "Before opening another script"]]);
+    }
+    assert.deepEqual([w.shown.length, recordsIn(w.shared).length], [0, 0], "an entry that has not succeeded says and records nothing");
+    joined(SHARED);
+    write.release();
+    await settle();
+    assert.deepEqual([messages(w), recordsIn(w.shared).length], [[never("Alpha words.") + KEPT], 1]);
+    await w.press(OPEN);
+    assert.deepEqual(w.opened.map((item) => textOf(item.doc)), ["Alpha words."]);
+  }
+});
+
+test("a text one step behind is shown once a shared script is joined, also when the open script is the one being shared", async () => {
+  for (const stays of [false, true]) {
+    const w = openWindow();
+    const doc = script("Alpha words.");
+    w.copies.leaving(doc, carriedTo(w, doc, idOf("8")));
+    await settle();
+    const before = w.history.versions.size;
+    w.copies.joining(script("Beta words.", idOf("8")), stays);
+    await settle();
+    assert.deepEqual(messages(w), [], "a failed entry changes nothing");
+    w.copies.joining(script("Beta words.", idOf("8")), stays)(SHARED);
+    await settle();
+    assert.deepEqual(messages(w), [never("Alpha words.") + KEPT, ...(stays ? [] : [never("Beta words.") + KEPT])]);
+    assert.equal(w.history.versions.size, before + (stays ? 0 : 2), "a script that stays on screen needs no version");
+  }
+});
+
+test("a shared script that holds the same writing is not told apart from the text it replaced", async () => {
+  const w = openWindow();
+  w.copies.joining(script("Alpha words."), false)(script("Alpha words.", idOf("a")));
+  await settle();
+  assert.deepEqual([messages(w), recordsIn(w.shared).length], [[], 0]);
+});
+
+test("joining over a script with a file stores its unsaved changes as a version and offers nothing", async () => {
+  for (const unsaved of [true, false]) {
+    const w = openWindow();
+    w.state.neverSaved = false;
+    w.state.unsaved = unsaved;
+    w.copies.joining(script("Edited in the file."), false)(SHARED);
+    await settle();
+    assert.deepEqual([[...w.history.versions.values()].map((version) => version.label), messages(w), recordsIn(w.shared).length], [unsaved ? ["Before opening another script"] : [], [], 0]);
+  }
+});
+
+test("a Save that lands while a shared script is being joined leaves nothing to offer, unless there was newer typing", async () => {
+  for (const [offers, changes] of [[0, 1], [1, 0]] as const) {
+    const w = openWindow();
+    const joined = w.copies.joining(script("Alpha words."), false);
+    w.copies.saved(DOC, changes);
+    joined(SHARED);
+    await settle();
+    assert.deepEqual([w.live().length, recordsIn(w.shared).length], [offers, offers]);
+  }
 });
 
 test("a never-saved text that is gone, unreachable, taken elsewhere or cannot open is named without a file", async () => {
