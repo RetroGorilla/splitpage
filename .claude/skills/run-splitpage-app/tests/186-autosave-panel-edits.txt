@@ -49,6 +49,16 @@ expect __tag('Kettle').notes === 'Borrow the red one'
 sleep 300
 expect __same()
 
+# --- more of the note, typed with real keys while each save draws the list again -------
+eval __arm()
+eval (function(){ var t = document.querySelector('#production-list .tag-notes-input'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); return document.activeElement === t; })()
+press , not the blue one
+wait __cycled()
+expect __tag('Kettle').notes === 'Borrow the red one, not the blue one'
+expect document.activeElement === document.querySelector('#production-list .tag-notes-input')
+sleep 300
+expect __same()
+
 # --- a new person, from the item ------------------------------------------------------
 eval __arm()
 eval (function(){ document.querySelector('#production-list [data-action="tag-person-new"]').click(); var i = document.querySelector('#production-list .tag-person-input'); i.value = 'Ada Brenner'; document.querySelector('#production-list [data-action="tag-person-save"]').click(); return true; })()
@@ -87,6 +97,14 @@ eval __arm()
 eval (function(){ var k = keyOf('#gear-list', 'Tripod'); document.querySelector('#gear-list [data-action="tag-expand"][data-key="' + k + '"]').click(); document.querySelector('#gear-list .tag-menu-item[data-action="tag-status-set"][data-status="have"]').click(); return true; })()
 wait __cycled()
 expect __tag('Tripod').status === 'have'
+sleep 300
+expect __same()
+eval __arm()
+eval (function(){ if (!document.querySelector('#gear-list .tag-notes-input')) document.querySelector('#gear-list [data-action="tag-expand"][data-key="' + keyOf('#gear-list', 'Tripod') + '"]').click(); var t = document.querySelector('#gear-list .tag-notes-input'); t.focus(); return document.activeElement === t; })()
+press The short one
+wait __cycled()
+expect __tag('Tripod').notes === 'The short one'
+expect document.activeElement === document.querySelector('#gear-list .tag-notes-input')
 sleep 300
 expect __same()
 

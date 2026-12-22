@@ -128,7 +128,12 @@ export function mountComments(mount: { window: Window; ports: CommentsPorts }): 
         listen(root, "click", (event) => ports.rootClick(event as unknown as MouseEvent));
         listen(root, "mousedown", (event) => ports.rootMouseDown(event as unknown as MouseEvent));
         listen(root, "input", (event) => ports.rootInput(event as unknown as InputEvent));
-        listen(root, "focusout", (event) => ports.rootFocusOut(event as unknown as FocusEvent));
+        listen(root, "focusout", (event) => {
+          ports.rootFocusOut(event as unknown as FocusEvent);
+          // why: a redraw that takes the box out mid-composition sends no compositionend, and Undo would wait for one
+          const box = draftBox(event);
+          if (box) ports.composeDraft(box, false);
+        });
         listen(root, "paste", (event) => ports.rootPaste(event as unknown as ClipboardEvent));
         listen(root, "keydown", (event) => ports.rootKeydown(event as unknown as KeyboardEvent));
         listen(root, "focusin", (event) => { const box = draftBox(event); if (box) ports.focusDraft(box); });

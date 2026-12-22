@@ -204,14 +204,13 @@ export function renderGearList() {
 function fillGearQuickAdd() {
   const box = (document.getElementById("gear-quickadd-input") as HTMLTextAreaElement | null);
   if (!box) return;
-  const native = (ports as TagPanelPorts).shared.native?.();
-  if (document.activeElement === box && (!native || box.value !== box.defaultValue)) return;
+  if (document.activeElement === box && box.value !== box.defaultValue) return;
   const draft = sharedRegistryLife() ? typed().draft("gear-quickadd-input", "") : null;
   if (draft !== null) { box.value = draft; box.setAttribute("data-unsaved", "true"); return; }
   const names = gearEntries().map(function (e) { return e.name; })
     .sort(function (a, b) { return a.localeCompare(b); });
   box.value = names.join("\n");
-  if (sharedRegistryLife()) box.defaultValue = box.value;
+  box.defaultValue = box.value;
 }
 
 export function applyGearQuickAdd() {
@@ -230,10 +229,8 @@ function gearSave(raw: string): TypedWrite {
   if (run.held) return heldWrite(run);
   if (native && box?.value === raw) box.defaultValue = raw;
   if (!run.changed) { fillGearQuickAdd(); return "saved"; }
-  if (!native) {
-    renderProduction();
-    fillGearQuickAdd();
-  }
+  if (!native) renderProduction();
+  if (!sharedRegistryLife()) fillGearQuickAdd();
   const parts = [];
   if (added) parts.push("added " + added);
   if (removed) parts.push("removed " + removed);
@@ -699,16 +696,14 @@ function renderProductionByShoot(entries?: readonly PresentedProductionEntry[]) 
 }
 
 export function renderProduction() {
-  const draw = (): void => {
+  const draw = (fresh: boolean): void => {
     renderProductionPanel();
     renderGearList();
-    if ((ports as TagPanelPorts).shared.native?.() && !document.getElementById("gear-panel")?.hidden) fillGearQuickAdd();
+    if ((fresh || (ports as TagPanelPorts).shared.native?.()) && !document.getElementById("gear-panel")?.hidden) fillGearQuickAdd();
     followArmedTag();
   };
-  const shared = sharedRegistryLife();
-  if (!shared) { typedLife = null; typed().clear(); draw(); return; }
   drawingTags++;
-  try { keepingTyped(shared, ["production-list", "production-bulk", "gear-list", "gear-panel"], draw); }
+  try { keepingTyped(sharedRegistryLife(), ["production-list", "production-bulk", "gear-list", "gear-panel"], draw); }
   finally { drawingTags--; }
 }
 
@@ -801,8 +796,10 @@ function typedSpot(root: HTMLElement, el: TypedBox): TypedSpot {
   const scene = el.closest("[data-scene-group]")?.getAttribute("data-scene-group") ?? null;
   const prefix = scene === null ? "" : '[data-scene-group="' + cssAttr(scene) + '"] ';
   const record = el.getAttribute("data-registry-id"), cls = el.classList[0];
-  return { root, selector: prefix + typedBoxKey(el), ...(record && cls && (ports as TagPanelPorts).shared.native?.() ? {
-    fallback: prefix + "." + cssAttr(cls) + '[data-registry-id="' + cssAttr(record) + '"]'
+  // why: the first note on an item that is only tagged in the script gives it the record it had none of
+  const name = record ? "data-registry-id" : "data-key", value = record || el.getAttribute("data-key");
+  return { root, selector: prefix + typedBoxKey(el), ...(cls && value && (!record || (ports as TagPanelPorts).shared.native?.()) ? {
+    fallback: prefix + "." + cssAttr(cls) + "[" + name + '="' + cssAttr(value) + '"]'
   } : {}) };
 }
 
@@ -833,13 +830,14 @@ function typedBoxesIn(rootIds: readonly string[]): TypedBox[] {
   return [...found].sort((a, b) => a === b ? 0 : a.compareDocumentPosition(b) & a.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
 }
 
-let typedLife: { readonly ports: TagPanelPorts | null; readonly shared: object; readonly epoch: number } | null = null;
+let typedLife: { readonly ports: TagPanelPorts | null; readonly shared: object | null; readonly epoch: number } | null = null;
 
-function keepingTyped(shared: object, rootIds: readonly string[], draw: () => void): void {
+function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (fresh: boolean) => void): void {
   const epoch = (ports as TagPanelPorts).lifetime.epoch();
   const sameLife = typedLife !== null && typedLife.ports === ports && typedLife.shared === shared && typedLife.epoch === epoch;
   typedLife = { ports, shared, epoch };
-  if (!sameLife) typed().clear();
+  // why: in a script of one's own only the writer closes a box or removes its item, so that text is given up, not lost
+  if (!sameLife || !shared) typed().clear();
   const active = document.activeElement;
   const roots = rootIds.map(id => "#" + id), boxes = typedBoxesIn(rootIds);
   if (!sameLife) {
@@ -849,16 +847,16 @@ function keepingTyped(shared: object, rootIds: readonly string[], draw: () => vo
           el.getAttribute("data-document-epoch") === String(epoch)) continue;
       el.value = el.defaultValue;
     }
-    draw(); showTagOrphans(rootIds); return;
+    draw(true); showTagOrphans(rootIds); return;
   }
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);
     return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value,
       start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection }] : [];
   });
-  for (const el of boxes) reviseTagBox(el);
-  const restoreMenu = rememberTagMenu(active);
-  draw();
+  if (shared) for (const el of boxes) reviseTagBox(el);
+  const restoreMenu = shared ? rememberTagMenu(active) : null;
+  draw(false);
   restoreMenu?.();
   showTagOrphans(rootIds);
   for (const draft of typed().held()) for (const box of draftBoxes(roots, draft)) { box.value = draft.text; box.setAttribute("data-unsaved", "true"); }

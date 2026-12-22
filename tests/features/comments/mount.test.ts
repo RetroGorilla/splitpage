@@ -247,6 +247,21 @@ test("comments: both roots preserve draft history, marks, composition and drag s
   owner.dispose(); h.win.close();
 });
 
+test("comments: a box that loses focus in the middle of a composition ends it, and another field does not", () => {
+  const h = harness();
+  const owner = h.mount();
+  for (const id of ["comment-body-editable", "reply"]) {
+    h.calls.length = 0;
+    h.fire(h.el(id), "compositionstart");
+    h.fire(h.el(id), "focusout");
+    assert.deepEqual(h.calls, ["composition:true", "focusout", "composition:false"]);
+  }
+  h.calls.length = 0;
+  h.fire(h.el("comment-name"), "focusout");
+  assert.deepEqual(h.calls, ["focusout"]);
+  owner.dispose(); h.win.close();
+});
+
 for (const scenario of ["dispose and reopen", "same-ID document replacement", "stale completion after remount", "composer reopened", "body replaced", "normal completion"]) {
   test("comments: image completion, " + scenario, async () => {
     const h = harness();
