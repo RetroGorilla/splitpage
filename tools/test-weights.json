@@ -1090,6 +1090,7 @@
   "tools/test-run-suites.mjs": 11836,
   "tools/test-run-tests.mjs": 3494,
   "tools/test-server.mjs": 265,
+  "tools/test-size-gate.mjs": 3000,
   "tools/test-strict-bundle.mjs": 4752,
   "tools/test-update.mjs": 51,
   "tools/test-validated-document.mjs": 2713
