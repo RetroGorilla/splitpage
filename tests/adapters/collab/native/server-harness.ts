@@ -22,7 +22,7 @@ import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/re
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import type { NativeSessionSource } from "../../../../src/adapters/collab/native/editing-session.ts";
 import type { PresencePeer } from "../../../../src/application/collaboration/presence.ts";
-import { seedRelaySession } from "./relay-harness.ts";
+import { clientSocketFrom, seedRelaySession } from "./relay-harness.ts";
 import { PASSWORD_SHARE_TYPE } from "../../../../shared/link-password.ts";
 
 export const NAME = "test-script";
@@ -96,9 +96,7 @@ export function serverHarness(t: TestContext, timeout = 25_000) {
   const copies: ReturnType<typeof openNativeRelay>[] = [];
   const WebSocketBefore = globalThis.WebSocket;
   Object.defineProperty(globalThis, "WebSocket", {
-    configurable: true, writable: true, value: class extends WebSocket {
-      constructor(url: string) { super(url, { origin: ORIGIN }); }
-    }
+    configurable: true, writable: true, value: clientSocketFrom(ORIGIN)
   });
   t.after(async () => {
     try {
