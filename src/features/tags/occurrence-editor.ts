@@ -1,7 +1,7 @@
 import { domToPos } from "../common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
-import { ensureTrailingCaretSpot } from "../common/dom.ts";
+import { ensureCaretSpots } from "../common/dom.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
 import type { openOccurrenceDraft } from "./occurrence-draft.ts";
 import { ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
@@ -58,7 +58,7 @@ export function createTagOccurrenceEditor(ports: {
       domToPos(holder, candidate, 0) === at && !(candidate.textContent ?? "").trim());
     if (!tag) return false;
     current.cell.replaceChildren(...holder.childNodes);
-    ensureTrailingCaretSpot(current.cell);
+    ensureCaretSpots(current.cell);
     current.tag = tag;
     tag.setAttribute("data-tag-editing", "");
     tag.setAttribute("contenteditable", "true");
@@ -126,7 +126,7 @@ export function createTagOccurrenceEditor(ports: {
     close(current);
     if (current.cell.isConnected && current.cell.contains(current.tag)) {
       current.cell.innerHTML = latest ?? "";
-      ensureTrailingCaretSpot(current.cell);
+      ensureCaretSpots(current.cell);
     }
     current.draft.noticeChanged();
     return true;
