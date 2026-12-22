@@ -227,7 +227,43 @@ for (const format4 of [false, true]) {
       assert.deepEqual([fileConflicts().current()?.fileName, dialog.hidden], ["pilot.splitpage", false], "a new stamp on the same open file leaves it open");
       await replace(pilot);
       await turns();
-      assert.deepEqual([fileConflicts().current(), dialog.hidden], [null, true]);
+      assert.deepEqual([fileConflicts().current(), dialog.hidden, said(NOT_SAVED)], [null, true, true]);
+    });
+
+    beat("a refused save whose dialog is not on screen yet is named when " + what + " (#2338)", async (t) => {
+      const { pilot, dialog } = await changedOutside(t, format4);
+      const gates = createGates(), read = pilot.handle.getFile;
+      gates.hold("merge");
+      t.after(() => { gates.releaseAll("merge"); });
+      pilot.handle.getFile = async () => {
+        const file = await read(), text = file.text.bind(file);
+        file.text = async () => { await gates.pass("merge"); return text(); };
+        return file;
+      };
+      assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+      await turns();
+      assert.deepEqual([fileConflicts().current()?.fileName, dialog.hidden], ["pilot.splitpage", true], "setup: the dialog waits for a look at the file");
+      pilot.handle.getFile = read;
+      await replace(pilot);
+      gates.releaseAll("merge");
+      await turns();
+      assert.deepEqual([fileConflicts().current(), dialog.hidden, said(NOT_SAVED)], [null, true, true]);
+    });
+
+    beat("a dialog left over from a Save that then went through is not called unsaved when " + what + " (#2338)", async (t) => {
+      openSolo(t, source("Standby", "Standby."), { format4 });
+      const pilot = fileOf("pilot.splitpage", "Pilot", "One.");
+      await open(pilot.handle);
+      typeAt(splitCell("r1"), 0, "Typed. ");
+      const read = pilot.handle.getFile;
+      pilot.handle.getFile = async () => { throw new Error("the drive did not answer"); };
+      assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+      pilot.handle.getFile = read;
+      assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+      document.getElementById("toast-host").textContent = "";
+      await replace(pilot);
+      await turns();
+      assert.deepEqual([fileConflicts().current(), said(NOT_SAVED)], [null, false]);
     });
 
     beat("the merge window closes with its dialog when " + what + " (#2338)", async (t) => {

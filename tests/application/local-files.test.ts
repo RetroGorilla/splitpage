@@ -38,7 +38,7 @@ function harness() {
     writes: { inFlight: () => [] },
     timers: { start: () => 0, stop: () => {} },
     settleInput: () => { log.push("settleInput"); },
-    conflicts: { close: () => { log.push("closeConflict"); }, current: () => null },
+    conflicts: { close: () => { log.push("closeConflict"); } },
     location,
     lastFile: { permitted: () => true, load: async () => { log.push("loadLast"); return file; }, remember: async () => { log.push("remember"); },
       forget: async (handle) => { log.push("forget:" + String(handle.name)); } },
