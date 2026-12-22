@@ -100,8 +100,10 @@ expect __same()
 eval (function(){ document.activeElement.blur(); U.flush(); window.__u0 = U.sizes().undo; window.__stamp0 = __live('r2').updatedAt; return true; })()
 click #rows .row[data-id="r2"] .row-read
 wait document.activeElement && document.activeElement.classList.contains('row-read-input')
+eval __arm()
 type 1:30
-eval (function(){ window.__rowEl = document.querySelector('#rows .row[data-id="r2"]'); window.__meta0 = __meta('r2'); R.reset(); __arm(); return true; })()
+expect __st() === 'Unsaved changes'
+eval (function(){ window.__rowEl = document.querySelector('#rows .row[data-id="r2"]'); window.__meta0 = __meta('r2'); R.reset(); return true; })()
 key Enter
 expect __live('r2').lengthSeconds === 90
 expect __live('r2').updatedAt !== window.__stamp0
@@ -126,8 +128,10 @@ expect __same()
 eval (function(){ document.activeElement.blur(); U.flush(); return __clockShift(60000); })()
 click #rows .row[data-id="r2"] .row-read
 wait document.activeElement && document.activeElement.classList.contains('row-read-input')
+eval __arm()
 type 1:45
-eval (function(){ window.__rowEl = document.querySelector('#rows .row[data-id="r2"]'); window.__meta0 = __meta('r2'); window.__cells = document.querySelectorAll('#rows .row[data-id="r2"] .field-wrap, #rows .row[data-id="r2"] .visual-media'); R.reset(); __arm(); return true; })()
+expect __st() === 'Unsaved changes'
+eval (function(){ window.__rowEl = document.querySelector('#rows .row[data-id="r2"]'); window.__meta0 = __meta('r2'); window.__cells = document.querySelectorAll('#rows .row[data-id="r2"] .field-wrap, #rows .row[data-id="r2"] .visual-media'); R.reset(); return true; })()
 key Enter
 expect __live('r2').lengthSeconds === 105
 expect R.counts().render === 0
