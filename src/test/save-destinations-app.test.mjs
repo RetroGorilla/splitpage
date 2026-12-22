@@ -1,3 +1,4 @@
+import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -5,12 +6,10 @@ import assert from "node:assert/strict";
 await bootApp();
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
-const flushEdits = () => undoOwner().flush();
+const { settleBeforeCapture: flushEdits } = await import("../bootstrap/wiring/settle-document-input.ts");
 const saves = await import("../bootstrap/wiring/save-owners.ts");
 const { currentHome, setHome } = await import("../bootstrap/wiring/location-owner.ts");
 const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts");
-const { loadTestDocument } = await import("./_document.mjs");
 
 after(closeApp);
 
@@ -42,8 +41,8 @@ function throwawayDestination() {
   };
 }
 
-test("a destination registered in a test takes Save As, then Save and autosave to the place it chose, with no other change", async () => {
-  loadTestDocument(migrateRows({ title: "Throwaway", docId: "d" + "7".repeat(32), rows: [{ id: "r1", visualText: "", audioText: "One.", status: "todo" }] }));
+testOnBothEditors("a destination registered in a test takes Save As, then Save and autosave to the place it chose, with no other change", async () => {
+  openSoloDocument(migrateRows({ title: "Throwaway", docId: "d" + "7".repeat(32), rows: [{ id: "r1", visualText: "", audioText: "One.", status: "todo" }] }));
   flushEdits();
   saves.confirmSavedNow();
   const probe = throwawayDestination();

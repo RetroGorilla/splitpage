@@ -1,8 +1,8 @@
-import "./_legacy-solo.mjs";
+import "./_dom.mjs";
+import { replaceNarration as edit, testOnBothEditors } from "./_m4-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import test, { after } from "node:test";
+import { after } from "node:test";
 import assert from "node:assert/strict";
-import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
 
@@ -10,7 +10,6 @@ await bootApp();
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
-const { noteSessionEdit } = await import("../bootstrap/wiring/session-owner.ts");
 const { confirmSavedNow } = await import("../bootstrap/wiring/save-owners.ts");
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { flushDraftNow } = await import("../bootstrap/wiring/recovery-owners.ts");
@@ -53,7 +52,7 @@ async function openCleanFile(id, title) {
 
 const writes = () => calls.filter((c) => c.op === "write");
 
-test("a plain flush of a clean desktop file tab writes no draft, as before (#258)", async () => {
+testOnBothEditors("a plain flush of a clean desktop file tab writes no draft, as before (#258)", async () => {
   await withDesktop(async () => {
     await openCleanFile("fplain", "Plain");
     assert.equal(unsavedChanges(), false);
@@ -62,7 +61,7 @@ test("a plain flush of a clean desktop file tab writes no draft, as before (#258
   });
 });
 
-test("a keep flush of a clean desktop file tab writes its whole document as a file draft (#258)", async () => {
+testOnBothEditors("a keep flush of a clean desktop file tab writes its whole document as a file draft (#258)", async () => {
   await withDesktop(async () => {
     await openCleanFile("fkeep", "Moved away");
     const r = await flushDraftNow({ keep: true });
@@ -76,7 +75,7 @@ test("a keep flush of a clean desktop file tab writes its whole document as a fi
   });
 });
 
-test("a second keep flush with nothing changed writes nothing more, and a plain flush afterwards tries to discard it as before (#258)", async () => {
+testOnBothEditors("a second keep flush with nothing changed writes nothing more, and a plain flush afterwards tries to discard it as before (#258)", async () => {
   await withDesktop(async () => {
     await openCleanFile("fagain", "Again");
     await flushDraftNow({ keep: true });
@@ -87,7 +86,7 @@ test("a second keep flush with nothing changed writes nothing more, and a plain 
   });
 });
 
-test("a keep flush of a clean script with no file writes nothing (#258)", async () => {
+testOnBothEditors("a keep flush of a clean script with no file writes nothing (#258)", async () => {
   await withDesktop(async () => {
     await openCleanFile("fnone", "No file");
     setHome("none");
@@ -96,11 +95,10 @@ test("a keep flush of a clean script with no file writes nothing (#258)", async 
   });
 });
 
-test("a keep flush of a dirty file tab writes the draft once, as a plain flush would (#258)", async () => {
+testOnBothEditors("a keep flush of a dirty file tab writes the draft once, as a plain flush would (#258)", async () => {
   await withDesktop(async () => {
     await openCleanFile("fdirty", "Dirty");
-    currentDocument().rows[0].audioText = "Typed and not saved.";
-    noteSessionEdit();
+    edit("Typed and not saved.");
     await flushDraftNow({ keep: true });
     assert.equal(writes().length, 1, JSON.stringify(calls.map((c) => c.op)));
     assert.equal(JSON.parse(writes()[0].payload.stateJson).rows[0].audioText, "Typed and not saved.");

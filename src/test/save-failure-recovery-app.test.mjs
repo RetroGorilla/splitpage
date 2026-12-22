@@ -1,11 +1,12 @@
-import "./_legacy-solo.mjs";
+import "./_dom.mjs";
+import { openSoloDocument, replaceNarration as edit, testOnBothEditors } from "./_m4-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import test, { after } from "node:test";
+import { after } from "node:test";
 import assert from "node:assert/strict";
 import { autoSavePolicy, confirmSavedNow, fileConflicts, saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { createHeldDesktop, createHeldFileHandle, mockClock } from "./_m4-matrix.mjs";
 import * as homeModule from "../bootstrap/wiring/location-owner.ts";
-import { currentDocument, mergeBase, noteSessionEdit } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument, mergeBase } from "../bootstrap/wiring/session-owner.ts";
 
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
@@ -14,9 +15,8 @@ const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { makeDesktopHandle } = await import("../adapters/desktop/desktop-handle.ts");
-const { loadTestDocument } = await import("./_document.mjs");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+const { settleBeforeCapture: flushEdits } = await import("../bootstrap/wiring/settle-document-input.ts");
 
 after(closeApp);
 
@@ -33,8 +33,8 @@ function script(title, extra) {
 }
 
 function useDocument(doc) {
-  loadTestDocument(doc);
-  undoOwner().flush();
+  openSoloDocument(doc);
+  flushEdits();
   confirmSavedNow();
   return doc;
 }
@@ -44,11 +44,6 @@ async function openFrom(handle) {
   await openDocument({ kind: "file", file: await handle.getFile(), handle: handle, options: { skipSnapshot: true, silent: true } });
   assert.equal(homeModule.currentHome().kind, "file", "the document is open from the file");
   assert.equal(homeModule.currentHome().handle, handle, "and its home holds the file's handle");
-}
-
-function edit(text) {
-  currentDocument().rows[0].audioText = text;
-  noteSessionEdit();
 }
 
 function beat(run) {
@@ -129,7 +124,7 @@ const FAULTS = [
 ];
 
 for (const fault of FAULTS) {
-  test("a file handle that fails at " + fault.op + " (" + fault.why + ") keeps the work, warns on close, and the next save completes", beat(async () => {
+  testOnBothEditors("a file handle that fails at " + fault.op + " (" + fault.why + ") keeps the work, warns on close, and the next save completes", beat(async () => {
     const target = createHeldFileHandle({
       name: "fails.splitpage", text: buildSplitpageFile(exportDocumentOf(script("Failing", { docId: ID("1") }))), lastModified: 1000
     });
@@ -164,7 +159,7 @@ for (const fault of FAULTS) {
   }));
 }
 
-test("a handle whose permission is withdrawn fails the save with an error, not a conflict, keeps the work, and saving again once it is granted completes", beat(async () => {
+testOnBothEditors("a handle whose permission is withdrawn fails the save with an error, not a conflict, keeps the work, and saving again once it is granted completes", beat(async () => {
   const target = createHeldFileHandle({
     name: "revoked.splitpage", text: buildSplitpageFile(exportDocumentOf(script("Revoked", { docId: ID("2") }))), lastModified: 1000
   });
@@ -192,7 +187,7 @@ test("a handle whose permission is withdrawn fails the save with an error, not a
   assert.equal(homeModule.currentHome().lastModified, target.lastModified(), "the home holds the stamp of that write");
   assertSavedCleanly("after the retry");
 }));
-test("a failed automatic save pauses autosave and keeps the work, and a manual save writes, clears the pause and the dirty state", beat(async (t, clock) => {
+testOnBothEditors("a failed automatic save pauses autosave and keeps the work, and a manual save writes, clears the pause and the dirty state", beat(async (t, clock) => {
   const target = createHeldFileHandle({
     name: "auto.splitpage", text: buildSplitpageFile(exportDocumentOf(script("Automatic", { docId: ID("3") }))), lastModified: 1000
   });
@@ -253,7 +248,7 @@ async function openFromDesktop(fake, doc) {
 }
 
 for (const code of ["EACCES", "ENOSPC"]) {
-  test("a desktop write that fails with " + code + " keeps the work, tells the desktop the document is dirty, and the next save completes", beat(async () => {
+  testOnBothEditors("a desktop write that fails with " + code + " keeps the work, tells the desktop the document is dirty, and the next save completes", beat(async () => {
     const { fake, fault, written, state } = failingDesktop();
     const picked = await openFromDesktop(fake, script("Desktop", { docId: ID("4") }));
     const onDisk = fake._text(picked.id);
