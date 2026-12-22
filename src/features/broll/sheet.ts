@@ -5,7 +5,9 @@ import { escapeHtml, plainText } from "../../core/document/text-policy.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import { brollGroups } from "../../core/production/broll-view.ts";
 import { personById } from "../../core/production/records.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
+import { createPausedNotes, holdBox, onScreen, returnBox } from "../common/open-boxes.ts";
 import { bindTableColumns } from "../common/table-columns.ts";
 import type { TableColumnController } from "../common/table-columns.ts";
 import type { BrollSheetPorts } from "./ports.ts";
@@ -42,6 +44,7 @@ export interface BrollSheetView {
   readonly supportsSelect: true;
   readonly onExitSelect: () => void;
   readonly renderBulkBar: (host: HTMLElement, ctx: { readonly exitSelect: () => void }) => void;
+  readonly boxes: OpenBoxGroup;
   readonly dispose: () => void;
 }
 
@@ -62,12 +65,6 @@ export const BROLL_SHEET_GROUPS = Object.freeze([
   { id: "location", label: "By location" },
   { id: "prop", label: "By prop" }
 ] as const);
-
-export function blurFocusedBrollNote(page: Document): void {
-  page.querySelector<HTMLTextAreaElement>(
-    ".broll-sheet-notes-input:focus, .broll-insp-notes:focus, .broll-notes-input:focus"
-  )?.blur();
-}
 
 const NOTES_BOX = "broll-sheet-notes-input";
 const SHEET_BOXES = ["broll-sheet-add-input", "broll-sheet-notes-input"];
@@ -101,6 +98,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   const drafts = createTypedDrafts(SHEET_BOXES, draft => {
     if (draft.box === NOTES_BOX) ports.notices.show("The shot was removed, so its note was not saved.", "warn");
   });
+  const pausedNotes = createPausedNotes();
   let noteFocus: NoteFocus | null = null;
   let taken: NoteFocus | null = null;
   let adding = false;
@@ -117,6 +115,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     disposeRender();
     inspector.reset();
     drafts.clear();
+    pausedNotes.clear();
     noteFocus = null;
     adding = false;
     addDraft = "";
@@ -134,7 +133,9 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   function matches(e: BrollEntry, query: string): boolean {
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return [e.shotNumber, e.name ?? "", e.desc, e.beatNumber, e.location, ...e.props.map(p => p.name), ownerName(e), e.audioRef, noteOf(e)]
+    return [e.shotNumber, e.name ?? "", e.desc, e.beatNumber, e.location, ...e.props.map(p => p.name), ownerName(e), e.audioRef, noteOf(e),
+      // why: a note stored at a pause may stop matching the search while its writer is still typing in that row
+      taken?.id === e.id ? pausedNotes.before(e.id, e.notes) ?? "" : ""]
       .some(text => text.toLowerCase().includes(q));
   }
 
@@ -204,14 +205,16 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     };
   }
 
-  function commitNote(input: HTMLTextAreaElement): void {
+  function commitNote(input: HTMLTextAreaElement, stay = false, paused = false): void {
     const id = input.getAttribute("data-id") ?? "";
+    if (!paused) pausedNotes.clear();
     if (input.value === input.defaultValue) {
       drafts.drop(NOTES_BOX, id);
       input.removeAttribute("data-unsaved");
       return;
     }
-    const wrote = drafts.submit("broll-sheet-notes-input", id, input.value, noteSave(id));
+    if (paused) pausedNotes.wrote(id, input.defaultValue, input.value);
+    const wrote = drafts.submit("broll-sheet-notes-input", id, input.value, noteSave(id), paused);
     if (isHeld(wrote)) {
       input.setAttribute("data-unsaved", "true");
       syncNote(input, id, input.value, false);
@@ -220,13 +223,14 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     input.removeAttribute("data-unsaved");
     input.defaultValue = input.value;
     syncNote(input, id, input.value, true);
-    ctx?.render();
+    if (!stay) ctx?.render();
   }
 
   function revertNote(input: HTMLTextAreaElement): void {
-    const id = input.getAttribute("data-id") ?? "";
+    const id = input.getAttribute("data-id") ?? "", before = pausedNotes.before(id, input.defaultValue);
     drafts.drop(NOTES_BOX, id);
-    input.value = input.defaultValue;
+    input.value = before ?? input.defaultValue;
+    if (before !== null) { commitNote(input); return; }
     input.removeAttribute("data-unsaved");
     syncNote(input, id, input.value, false);
   }
@@ -250,7 +254,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     box.focus();
     if (box.ownerDocument.activeElement !== box) return;
     taken = null;
-    box.setSelectionRange(Math.min(focus.start, box.value.length), Math.min(focus.end, box.value.length));
+    returnBox(box, { ...holdBox(focus.el), start: focus.start, end: focus.end });
   }
 
   function settleNote(): void {
@@ -361,22 +365,45 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     ctx?.render();
   }
 
-  function submitAdd(input: HTMLInputElement): void {
+  function submitAdd(name: string, stay = false): void {
     const added: { id: string | null } = { id: null };
-    const wrote = drafts.submit("broll-sheet-add-input", "", input.value, (text, quiet) => {
+    const wrote = drafts.submit("broll-sheet-add-input", "", name, (text, quiet) => {
       const made = writers.add(text, quiet);
       added.id = made.id;
       return heldWrite(made.run);
     });
-    if (isHeld(wrote)) { input.setAttribute("data-unsaved", "true"); return; }
+    if (isHeld(wrote)) { addBox?.setAttribute("data-unsaved", "true"); return; }
     if (added.id === null) return;
-    adding = false;
+    adding = stay;
     addDraft = "";
-    addFocused = false;
+    addFocused = stay && addFocused;
     ports.notices.show("Added to the b-roll list.", "ok");
-    ctx?.openInspector(added.id);
+    if (!stay) ctx?.openInspector(added.id);
     ctx?.render();
   }
+
+  function writeNotes(paused: boolean): void {
+    for (const { box, record, text } of drafts.held()) {
+      if (box !== NOTES_BOX) continue;
+      const input = noteFocus?.id === record && noteFocus.el.isConnected ? noteFocus.el : noteInputs(document, record)[0];
+      if (input) commitNote(input, true, paused);
+      else drafts.submit("broll-sheet-notes-input", record, text, noteSave(record), paused);
+    }
+  }
+
+  function newShotWaits(): boolean {
+    return addDraft.trim() !== "" && (onScreen(addBox) || drafts.refused("broll-sheet-add-input", ""));
+  }
+
+  const boxes: OpenBoxGroup = {
+    open: () => newShotWaits() || drafts.held().some(draft => draft.box === NOTES_BOX) || inspector.boxes.open(),
+    commit: () => {
+      writeNotes(false);
+      if (newShotWaits()) submitAdd(addDraft, true);
+      inspector.boxes.commit();
+    },
+    pause: () => { writeNotes(true); inspector.boxes.pause?.(); }
+  };
 
   function bindList(root: HTMLElement, c: BrollSheetRenderContext): void {
     listen(root, "click", event => {
@@ -422,7 +449,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     listen(root, "submit", event => {
       event.preventDefault();
       const input = root.querySelector<HTMLInputElement>(".broll-sheet-add-input");
-      if (input) submitAdd(input);
+      if (input) submitAdd(input.value);
     });
     listen(root, "input", event => {
       const target = event.target as HTMLElement;
@@ -493,6 +520,8 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
 
   function draw(host: HTMLElement, c: BrollSheetRenderContext): void {
     ctx = c;
+    drafts.letGo(draft => draft.box === NOTES_BOX && writers.has(draft.record, "notes", draft.text));
+    inspector.letGoOfStored();
     const all = writers.entries();
     const live = new Set(all.map(e => e.id));
     for (const id of [...selection]) if (!live.has(id)) selection.delete(id);
@@ -568,6 +597,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       bar.querySelector(".broll-sheet-bulk-done")?.addEventListener("click", () => bulk.exitSelect());
       host.append(bar);
     },
+    boxes,
     dispose: () => {
       settleNote();
       stopReplaced();

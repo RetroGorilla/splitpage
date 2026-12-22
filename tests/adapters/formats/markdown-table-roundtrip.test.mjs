@@ -1,6 +1,7 @@
 import "../../../src/test/_dom.mjs";
 import "../../../src/test/_preferences-started.mjs";
 import "../../../src/test/_export-services-started.mjs";
+import "../../../src/test/_project-file-services-started.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument } from "../../../src/bootstrap/wiring/session-owner.ts";
@@ -10,6 +11,7 @@ import { parseImportRows } from "../../../src/adapters/formats/import-text.ts";
 import { normalizeImportedRows } from "../../../src/adapters/formats/import-rows.ts";
 import { sanitizeHtml, cellOf } from "../../../src/bootstrap/richtext.ts";
 import { toMarkdownTableDoc } from "../../../src/adapters/formats/export-text.ts";
+import { buildMarkdownProject } from "../../../src/adapters/formats/project-file.ts";
 import { exportDocumentOf } from "../../../src/bootstrap/wiring/export-capture.ts";
 import { escapeHtml } from "../../../src/core/document/text-policy.ts";
 import { loadTestDocument } from "../../../src/test/_document.mjs";
@@ -67,6 +69,20 @@ test("real formatting still comes back formatted beside escaped text", { timeout
   const { md } = exportTable([{ audio: "<u>under</u>" }]);
   const back = normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml);
   assert.ok(cellOf(back[0].audioText).some((r) => r.marks.u), "a real underline is still an underline");
+});
+
+test("a saved .md read as text gives its beats and nothing from the data block, in every way of splitting", { timeout: 20000 }, () => {
+  loadTestDocument(migrateRows({ schema: 2, title: "Lens basics | part 2", rows: [
+    { id: "r0", visualText: "Shelf", audioText: "Pick A|B or C." }, { id: "r1", visualText: "Desk", audioText: "Bye." }
+  ] }));
+  const md = buildMarkdownProject(exportDocumentOf(currentDocument()));
+  const block = md.indexOf("<!-- splitpage:");
+  assert.ok(md.slice(block).includes("Pick A|B"), "setup: the data block repeats the words");
+  assert.deepEqual(parseImportRows(md, "twocolumn").map((r) => [r.visualText, r.audioText]), [["Shelf", "Pick A|B or C."], ["Desk", "Bye."]]);
+  for (const mode of ["twocolumn", "paragraph", "line", "sentence"]) {
+    for (const text of [md, md.replace(/\n/g, "\r\n")]) assert.deepEqual(parseImportRows(text, mode), parseImportRows(md.slice(0, block), mode), mode);
+  }
+  assert.deepEqual(parseImportRows("First <!-- splitpage: note\n\nSecond", "paragraph").map((r) => r.audioText), ["First <!-- splitpage: note", "Second"]);
 });
 
 function generator(seed) {

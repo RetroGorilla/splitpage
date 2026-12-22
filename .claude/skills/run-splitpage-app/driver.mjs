@@ -406,6 +406,24 @@ async function waitFor(expr, timeoutMs = 15000) {
   throw new Error(`timed out after ${timeoutMs}ms waiting for: ${expr}`);
 }
 
+async function waitStill(watched, timeoutMs = 20000) {
+  const value = watched || "null";
+  return js(`(async () => {
+  const frame = () => new Promise(r => requestAnimationFrame(r));
+  const moving = () => document.getAnimations().some(a => (a.pending || a.playState === 'running') && (!a.effect || Number.isFinite(a.effect.getComputedTiming().endTime)));
+  const read = () => JSON.stringify((${value}));
+  const until = performance.now() + ${timeoutMs};
+  let last = read(), same = 0;
+  while (same < 6) {
+    if (performance.now() > until) return false;
+    await frame();
+    const now = read();
+    same = now === last && !moving() ? same + 1 : 0;
+    last = now;
+  }
+  return true; })()`, timeoutMs + 10000);
+}
+
 async function go(target) {
   const absolute = /^https?:\/\//.test(target);
   const local = absolute ? target
@@ -666,6 +684,11 @@ async function invokeLine(line) {
       checks++;
       try { await waitFor(rest, 20000); out1(`PASS (waited) ${rest}`); }
       catch { failures++; out1(`FAIL (timeout) ${rest}`); }
+      break;
+    case "still":
+      checks++;
+      if (await waitStill(rest)) out1(`PASS (still) ${rest}`.trimEnd());
+      else { failures++; out1(`FAIL (still moving) ${rest}`.trimEnd()); }
       break;
     case "waitsel":
       await waitFor(`document.querySelector('${rest}')`, 20000);

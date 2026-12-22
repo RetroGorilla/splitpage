@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mountSaveStatus } from "../../../src/features/title/save-status.ts";
 import type { Home } from "../../../src/application/location/document-location.ts";
-import { fakeCollaboration, fakeNotices, fakeSaveState } from "../fakes.ts";
+import { fakeCollaboration, fakeNotices, fakeOpenBoxes, fakeSaveState } from "../fakes.ts";
 
   test("a failed retry keeps the actionable save problem", () => {
     document.body.innerHTML = '<button id="btn-save"></button><span id="save-status"></span>';
@@ -11,6 +11,7 @@ import { fakeCollaboration, fakeNotices, fakeSaveState } from "../fakes.ts";
     let halted = "Permission denied. Press Save to try again.";
     const mount = mountSaveStatus({
       saves: save.saves,
+      openBoxes: fakeOpenBoxes().boxes,
       autoSave: { policy: () => ({ halted: () => halted, enabled: () => true }), target: () => "file" },
       place: { home: () => ({ kind: "file", handle: { name: "retry.splitpage" } }) as Home },
       preferences: { clock: () => "24", nameOf: () => "clock" },

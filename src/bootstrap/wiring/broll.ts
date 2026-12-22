@@ -29,6 +29,7 @@ import { owned } from "../../features/routing/owned.ts";
 import { ensureTrailingCaretSpot } from "../../features/common/dom.ts";
 import { cellEditing, paintGuard } from "./editor-owners.ts";
 import { scriptCellOf } from "../richtext.ts";
+import { openBoxes } from "./save-owners.ts";
 import { currentDocument, heldDocument, requestRefresh } from "./session-owner.ts";
 
 const broll = owned<BrollRecordsMount>();
@@ -121,7 +122,7 @@ export function mountBrollPanelStateFeature(): BrollPanelState {
       }
     };
     return mountPanelState(ports);
-  });
+  }, state => [() => openBoxes.add(state.boxes)]);
 }
 
 export function mountBrollPanelFeature(ports: BrollPanelEventsPorts): { dispose: () => void } {

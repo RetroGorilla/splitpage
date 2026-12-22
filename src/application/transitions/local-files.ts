@@ -276,7 +276,8 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
       const mode = detectTwoColumnFormat(text) ? "twocolumn" : "paragraph";
       newRows = normalizeImportedRows(parseImportRows(text, mode), sanitizeHtml);
       const firstHeading = /^#\s+(.+)$/m.exec(text);
-      if (firstHeading) newTitle = (firstHeading[1] as string).trim();
+      // why: an anchor or a line break in someone else's Markdown heading is markup, not part of the title.
+      if (firstHeading) newTitle = (firstHeading[1] as string).replace(/<\/?(?:a|b|br|code|em|i|img|kbd|s|span|strong|sub|sup|u)(?:\s[^>]*)?\/?>/gi, "").trim();
     }
   } catch (err) {
     if (!active) return false;
@@ -316,8 +317,10 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
     setHome("import", importFields);
   } else {
     resetProductionPanelState();
+    // why: a file's title is plain text. Without an origin, loading cuts words in angle brackets out of it.
+    const origin = /<[^>]*>/.test(openedTitle) ? { titleOrigin: "user" } : {};
     documentTransitions().open({
-      from: { raw: { schema: SCHEMA_VERSION, title: openedTitle, rows: newRows, wordsPerMinute: ports.preferences.defaultWpm() } },
+      from: { raw: { schema: SCHEMA_VERSION, title: openedTitle, ...origin, rows: newRows, wordsPerMinute: ports.preferences.defaultWpm() } },
       reason: "loadFileIntoEditor: the imported document as it was just read",
       keep: "Before opening " + (file as LocalFileData).name,
       destination: NO_DESTINATION,
