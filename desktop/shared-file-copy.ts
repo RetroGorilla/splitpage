@@ -98,7 +98,9 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
       if (newFile && reserved(absPath)) return unavailable;
       writingKey = key;
       busyPaths.add(key);
-      if (newFile && await occupied(absPath)) return unavailable;
+      // why: asking also reads the path's real name, which a tab needs when it keeps this file after sharing ends
+      const taken = await occupied(absPath);
+      if (newFile && taken) return unavailable;
       const observed = await fingerprint(absPath);
       const allowed = newFile || observed === record.fingerprint ||
         (mode === "overwrite" && conflicts.has(name) && observed === conflicts.get(name));

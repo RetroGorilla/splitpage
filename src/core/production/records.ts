@@ -218,7 +218,7 @@ export function mergedTagDetails(into: TagDetails, from: TagDetails): MergedTagD
   const kept = { ...into, ...fields };
   const displaced: UnmergedTagEdit[] = from.path ? [{ field: "path", value: from.path }] : [];
   return { fields, unmergedEdits: unmergedTagEdits([...(into.unmergedEdits ?? []), ...(from.unmergedEdits ?? []), ...displaced])
-    .filter(edit => edit.value !== kept[edit.field]) };
+    .filter(edit => edit.field === "notes" ? !asLines(notes).includes(asLines(edit.value)) : edit.value !== kept[edit.field]) };
 }
 
 export function renameRegistryTag(doc: LiveRecords, cat: string, oldName: string, newName: string): boolean {
