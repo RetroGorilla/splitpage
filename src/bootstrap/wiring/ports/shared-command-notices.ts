@@ -22,6 +22,13 @@ export function sharedCommandRefusalNotice(
   isShared: () => boolean = () => true
 ): NonNullable<SharedSessionPorts["refused"]> {
   return reason => {
+    if (reason === "native-selection-stale" || reason === "native-input-pending") {
+      console.warn("Editor input refused", reason);
+      notices.show(reason === "native-selection-stale"
+        ? "The editor lost your place. Click where you want to edit and try again."
+        : "An edit is still in progress. Finish it before trying again.", "warn");
+      return;
+    }
     notices.show(reason === NATIVE_REMOVED_TYPING ? "Typing was discarded because a peer removed this beat."
       : reason === NATIVE_SPLIT_TYPING ? "Typing was discarded because a peer split this beat."
       : PLAIN_REFUSALS.has(reason) ? reason : reason === REWRITE_CELL_CHANGED ? "This line changed. Try replacing again."
