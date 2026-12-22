@@ -358,7 +358,7 @@ async function enter(ports: SharedSwitchPorts, faults: Faults, prepared: { reado
       const snapshot = backend.failedEntry?.();
       if (!snapshot) return;
       const landed = ports.migrate({ ...copyOf(snapshot), docId: ports.docId() });
-      collectReplacementErrors(faults.errors, () => adoptReplacement(landed, ports.standalone));
+      collectReplacementErrors(faults.errors, () => adoptReplacement(landed, ports.standalone, false, "recover-shared-entry"));
       recovered = true;
       ports.left?.(true);
     });

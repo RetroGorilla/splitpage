@@ -28,7 +28,7 @@ function switchSolo(enter: boolean, force = false): SoloFormat4Outcome {
   if (holding && !force) return { ok: false, reason: holding };
   const current = documentReader.read(doc => doc ? migrateRows(JSON.parse(JSON.stringify(doc))) : null);
   if (!current) return { ok: false, reason: "no-document" };
-  if (enter) return openSoloFormat4Document(current, currentCapabilities(), false, "session") ? { ok: true } : { ok: false, reason: "enter-failed" };
+  if (enter) return openSoloFormat4Document(current, currentCapabilities(), false, "session") === "opened" ? { ok: true } : { ok: false, reason: "enter-failed" };
   adoptLegacyReplacement(current, currentCapabilities());
   return { ok: true };
 }

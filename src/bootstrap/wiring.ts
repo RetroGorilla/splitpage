@@ -50,6 +50,8 @@ import type { LegacyAutoSavePorts, LegacySaveDestination, LegacySavePorts } from
 import { keepLeavingScript } from "./wiring/not-saved-copies.ts";
 import { settleBeforeCapture } from "./wiring/settle-document-input.ts";
 import { trySoloFormat4 } from "./wiring/solo-format4.ts";
+import { createEditorFallbacks } from "../application/session/editor-fallbacks.ts";
+import { showAdvisory } from "./wiring/effects-owner.ts";
 import { liveDocumentPort, liveSession, saveDocumentLifetime, startSessionBridge } from "./wiring/session-owner.ts";
 import type { SessionBridgePorts, SessionUndoPorts } from "./wiring/session-owner.ts";
 import type { RecordsReconciler } from "../application/production/broll-records.ts";
@@ -434,7 +436,13 @@ export function wireApp(deps: WiringDeps): Wiring {
     const stopIndex = wireProductionIndex(deps.bulkTags);
     const stopGuard = startDocumentGuard(documentGuardAsked(window.location.search), console.error);
     try {
-      const stopSession = startSessionBridge({ ...legacySessionPorts(deps), openSolo: trySoloFormat4 });
+      const editorFallback = createEditorFallbacks({
+        storage: () => window.localStorage,
+        now: () => new Date(),
+        version: () => window.document.querySelector('meta[name="splitpage-version"]')?.getAttribute("content") ?? "unknown",
+        notice: showAdvisory
+      });
+      const stopSession = startSessionBridge({ ...legacySessionPorts(deps), openSolo: trySoloFormat4, editorFallback });
       return () => {
         try { stopSession(); } finally { stopGuard(); stopIndex(); }
       };

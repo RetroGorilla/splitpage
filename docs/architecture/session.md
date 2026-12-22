@@ -6,7 +6,7 @@ The code lives in `src/application/session/` (`document-session.ts`, `change-set
 
 ## 1. Purpose
 
-`createDocumentSession(ports)` returns the one object that owns the live document while the page runs. The app has exactly one, created by `startSessionBridge(ports)` in `bootstrap/wiring/session-owner.ts`, which the wiring step (`wireApp` in `src/bootstrap/wiring.ts`) calls from the composition root (`src/bootstrap/main.ts`) before the first mount. It owns:
+`startSessionBridge(ports)` in `bootstrap/wiring/session-owner.ts` starts before the first mount. It holds one active session at a time. Standalone scripts normally use the Format 4 native editor through a projected session. Shared scripts use a shared projected session. Startup, an empty editor and the `?solo-format4=0` option use the older `DocumentSession`, which `createDocumentSession(ports)` builds. The older session owns the following state.
 
 | Owns | As built |
 | --- | --- |
@@ -28,6 +28,14 @@ It does not own these yet:
 App listeners use `onSessionChange` in `session-owner.ts`, which retains them and re-attaches them when the session is replaced. Direct `subscribe` listeners remain bound to one session and are dropped on disposal. `liveSession()` is used in production by `writer.ts`, `ports/document.ts`, `transition-owners.ts`, `editor-owners.ts` and `undo.ts` under `src/bootstrap/wiring/`. `onDocumentReplaced(listener)` publishes replacement notifications.
 
 ## 2. Lifecycle
+
+When Format 4 fails, the bridge reports a fallback after the older editor has the script. `adoptReplacement` covers opening a script and recovering a copy from a failed shared entry. `absorbSolo` covers disk and merge changes, reloads and recovery changes. `upgradeStandalone` covers the copy that lands when leaving a shared script. The session's document lifetime limits the advisory to one per opening. Reopening is suggested for ordinary opens and disk changes or reloads that fail for reasons other than known conversion errors. The advisory uses the existing toast stack, where save errors and other notices keep their place.
+
+`createEditorFallbacks` keeps the newest 20 failures in device-local browser storage under `splitpage-editor-fallbacks`. Each entry contains the date, app version, route, a built-in error name and a message. Known conversion messages are kept verbatim. Other messages describe the failed setup stage so that private script and file details stay out of the record. The record stays on the device. Run this in the browser console to read the list.
+
+```js
+console.table(JSON.parse(localStorage.getItem("splitpage-editor-fallbacks") ?? "[]"))
+```
 
 A document enters through one of four methods. Each calls the `DocumentEntry` port first. In the app that port is `migrateRows` from `bootstrap/document-ports.ts`, which migrates the object it is given in place and returns it as a `ValidatedDocument`, so the session holds the very object it was handed. `null` and `undefined` skip the port and mean no document. Any other value that is not a plain object (an array, a number, a string or a boolean) is refused before the port, as `isDocumentObject` in `core/migrate.ts` decides: `adopt`, `absorbDisk` and `absorbRecovery` then call no port, open no epoch, publish nothing and return the document the session already holds (Adam's decision of 2026-10-07 on #407). The app's entries refuse such a value before they reach the session, each through its own existing "no document" path. If the port throws, nothing in the session has changed.
 

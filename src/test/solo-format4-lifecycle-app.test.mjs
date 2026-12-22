@@ -14,7 +14,7 @@ import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { flushDraftNow } from "../bootstrap/wiring/recovery-owners.ts";
 import { saveChanges, saveDoc, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import {
-  adoptReplacement, currentDocument, onDocumentReplaced, projectedSession, sharedSession, stampDocument
+  adoptReplacement, currentDocument, noteDiskUpdate, noteMerged, noteRecovery, noteReload, onDocumentReplaced, projectedSession, sharedSession, standaloneSession, stampDocument
 } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { sharedEntry } from "../bootstrap/wiring/shared-entry.ts";
@@ -207,14 +207,179 @@ async function worksInLegacy() {
   assert.equal(unsavedChanges(), false);
 }
 
+const fallbackKey = "splitpage-editor-fallbacks";
+const fallbackText = "This script is open in the older editor. Your text is safe.";
+const reopenText = " Reopening it may bring back the newer editor.";
+const fallbackRecords = () => JSON.parse(localStorage.getItem(fallbackKey) ?? "[]");
+const fallbackToasts = () => [...document.querySelectorAll("#toast-host .toast:not(.is-leaving)")]
+  .filter(toast => toast.textContent.startsWith(fallbackText));
+
+function clearFallbacks(t) {
+  const clear = () => {
+    localStorage.removeItem(fallbackKey);
+    for (const toast of fallbackToasts()) toast.dismiss();
+  };
+  clear();
+  t.after(clear);
+  t.mock.method(console, "error", () => {});
+}
+
+function refuseNativeBinding(t, error = new TypeError("Private script text in draft.splitpage at C:\\Notes\\draft.splitpage and https://example.test")) {
+  const rows = document.getElementById("rows"), setAttribute = rows.setAttribute;
+  return t.mock.method(rows, "setAttribute", function (name, value) {
+    if (name === "data-native-shared-input" && projectedSession() && !sharedSession() && !currentDocument()) throw error;
+    return setAttribute.call(this, name, value);
+  });
+}
+
+function assertFallback(route, canReopen) {
+  assert.deepEqual(fallbackToasts().map(toast => toast.textContent), [fallbackText + (canReopen ? reopenText : "")]);
+  const version = document.querySelector('meta[name="splitpage-version"]')?.getAttribute("content") ?? "unknown";
+  const [record] = fallbackRecords();
+  assert.ok(record);
+  assert.equal(new Date(record.date).toISOString(), record.date);
+  assert.deepEqual(record, { date: record.date, version, route, name: "TypeError", message: "Could not bind the newer editor." });
+  assert.equal(textOf(), "Hello");
+}
+
+for (const [route, action, canReopen, takeOver] of [
+  ["open", "opening a script", true, async () => {
+    const opened = createHeldFileHandle({ name: "Opened.splitpage", text: JSON.stringify(migrateRows(source())) });
+    await openDocument({ kind: "file", file: await opened.handle.getFile(), handle: opened.handle, options: { skipSnapshot: true, silent: true } });
+  }],
+  ["disk", "absorbing a disk change", true, () => noteDiskUpdate(source())],
+  ["disk", "absorbing a merge", true, () => noteMerged("disk", migrateRows(source()))],
+  ["reload", "reloading a script", true, () => noteReload(source())],
+  ["recovery", "absorbing a recovery", false, () => noteRecovery(source())]
+]) test(`a fallback while ${action} keeps the text, explains the takeover, and can still save`, async t => {
+  openSolo(t, source());
+  clearFallbacks(t);
+  refuseNativeBinding(t);
+  await takeOver();
+  assertFallback(route, canReopen);
+  await worksInLegacy();
+});
+
+test("leaving a shared script and failing to open the new editor still leaves an editable, saveable copy", async t => {
+  openSolo(t, source());
+  keepDrafts(t);
+  clearFallbacks(t);
+  assert.deepEqual(await window.__sharedTest.enter(), { ok: true });
+  refuseNativeBinding(t);
+  assert.deepEqual(window.__sharedTest.leave(), { ok: true });
+  assertFallback("leave-shared", false);
+  await worksInLegacy();
+});
+
+test("recovering a failed shared entry can land the text in the older editor and save it", async t => {
+  openSolo(t, source());
+  keepDrafts(t);
+  clearFallbacks(t);
+  refuseNativeBinding(t);
+  const result = await sharedEntry().enter(undefined, undefined, undefined, ports => (doc, failed) => {
+    const { backend } = openNativeEditor(ports, doc, failed);
+    return { ...backend, start() { backend.start(); failed(); }, failedEntry: () => doc };
+  });
+  assert.equal(result.ok, false);
+  assertFallback("recover-shared-entry", false);
+  await worksInLegacy();
+});
+
+test("one opening shows the fallback once and an existing save error keeps its place in the stack", t => {
+  openSolo(t, source());
+  clearFallbacks(t);
+  refuseNativeBinding(t);
+  const failure = notices.show("Could not save the script.", "error", true);
+  t.after(failure.dismiss);
+  const doc = migrateRows(source());
+  adoptReplacement(doc);
+  assertFallback("open", true);
+  const advisory = fallbackToasts()[0];
+  assert.ok(advisory.compareDocumentPosition(failure) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+  advisory.dismiss();
+  adoptReplacement(doc, undefined, true);
+  assert.equal(fallbackToasts().length, 0);
+  assert.equal(fallbackRecords().length, 2);
+  adoptReplacement(doc);
+  assert.equal(fallbackToasts().length, 1);
+  assert.equal(fallbackRecords().length, 3);
+});
+
+test("intentional legacy sessions leave no fallback notice or record", async t => {
+  openSolo(t, source(), { format4: false });
+  keepDrafts(t);
+  clearFallbacks(t);
+  refuseNativeBinding(t);
+  const url = window.location.href;
+  window.history.replaceState(null, "", "?solo-format4=0");
+  t.after(() => { window.history.replaceState(null, "", url); });
+  setSoloFormat4Enabled(null);
+  adoptReplacement(migrateRows(source()));
+  assertLegacyEditing();
+  assert.deepEqual(await window.__sharedTest.enter(), { ok: true });
+  assert.deepEqual(window.__sharedTest.leave(), { ok: true });
+  standaloneSession().adopt(null);
+  assert.equal(currentDocument(), null);
+  assert.deepEqual([fallbackToasts(), fallbackRecords()], [[], []]);
+});
+
+test("dropping the open script leaves the editor empty without a fallback", t => {
+  openSolo(t, source());
+  clearFallbacks(t);
+  assert.equal(noteDiskUpdate(null), null);
+  assert.equal(projectedSession(), false);
+  assert.deepEqual([fallbackToasts(), fallbackRecords()], [[], []]);
+});
+
+test("the stored reasons keep the newest twenty and a full store still allows opening", t => {
+  openSolo(t, source());
+  clearFallbacks(t);
+  const early = refuseNativeBinding(t);
+  adoptReplacement(migrateRows(source()));
+  assertFallback("open", true);
+  early.mock.restore();
+  refuseNativeBinding(t, new TypeError("Invalid production tag"));
+  for (let index = 0; index < 20; index++) adoptReplacement(migrateRows(source()), undefined, true);
+  assert.deepEqual(fallbackRecords().map(record => record.message), Array(20).fill("Invalid production tag"));
+  const storage = Object.getPrototypeOf(localStorage);
+  const setItem = storage.setItem;
+  t.mock.method(storage, "setItem", function (key, value) {
+    if (key === fallbackKey) throw new window.DOMException("Full", "QuotaExceededError");
+    return setItem.call(this, key, value);
+  });
+  adoptReplacement(migrateRows(source({ title: "Storage full" })));
+  assert.equal(currentDocument().title, "Storage full");
+  assert.deepEqual(fallbackToasts().map(toast => toast.textContent), [fallbackText]);
+  assertLegacyEditing();
+});
+
+test("opening in the older editor still works when access to its record is blocked", t => {
+  openSolo(t, source());
+  clearFallbacks(t);
+  refuseNativeBinding(t);
+  const storage = Object.getPrototypeOf(localStorage), getItem = storage.getItem;
+  const blocked = t.mock.method(storage, "getItem", function (key) {
+    if (key === fallbackKey) throw new window.DOMException("Blocked", "SecurityError");
+    return getItem.call(this, key);
+  });
+  adoptReplacement(migrateRows(source()));
+  blocked.mock.restore();
+  assert.deepEqual(fallbackRecords(), []);
+  assert.deepEqual(fallbackToasts().map(toast => toast.textContent), [fallbackText + reopenText]);
+  assertLegacyEditing();
+});
+
 test("a script Format 4 cannot convert logs the reason and opens in legacy with working typing, Undo and Save", async t => {
   openSolo(t, source());
+  clearFallbacks(t);
   const errors = t.mock.method(console, "error", () => {});
   const bad = migrateRows(source({ title: "Bad" }));
   bad.productionTags.push(null);
   adoptReplacement(bad);
   assert.equal(errors.mock.calls[0].arguments[0], "Solo Format 4 open failed; falling back to legacy engine:");
   assert.equal(errors.mock.calls[0].arguments[1].message, "Invalid production tag");
+  assert.equal(fallbackRecords()[0]?.message, "Invalid production tag");
+  assert.deepEqual(fallbackToasts().map(toast => toast.textContent), [fallbackText]);
   assert.deepEqual([currentDocument().title, textOf()], ["Bad", "Hello"]);
   await worksInLegacy();
 });
