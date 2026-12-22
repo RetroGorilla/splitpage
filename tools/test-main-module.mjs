@@ -57,6 +57,7 @@ const CASES = [
   ["perf-record.mjs", ["--built"], (r) => r.code === 2 && r.err.includes("index.html is not built") && r.err.includes("node build.mjs --test")],
   ["run-suites.mjs", ["--bogus"], (r) => r.code !== 0 && r.err.includes("run-suites: unknown option --bogus")],
   ["run-tests.mjs", ["--bogus"], (r) => r.code === 2 && r.err.includes("run-tests: unknown flag --bogus")],
+  ["size-gate.mjs", ["--bogus"], (r) => r.code === 2 && r.err.includes("size-gate: unknown argument --bogus")],
   ["typecheck.mjs", [], (r) => r.code === 1 && r.err.includes("typecheck: tsconfig.core.json is missing")]
 ];
 

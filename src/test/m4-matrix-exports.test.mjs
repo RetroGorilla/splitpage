@@ -1,9 +1,11 @@
-import "./_legacy-solo.mjs";
+import "./_dom.mjs";
+import { cloneState } from "../core/document/clone.ts";
+import { bothEditors, openSoloDocument, renameScript, replaceNarration } from "./_m4-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { after } from "node:test";
 import assert from "node:assert/strict";
-import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { createGates, mockClock, rightToday } from "./_m4-matrix.mjs";
+import { currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
+import { createGates, mockClock } from "./_m4-matrix.mjs";
 
 await bootApp();
 after(closeApp);
@@ -12,8 +14,7 @@ const { LONG_DEMO } = await import("../starters/index.ts");
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { blobStore, createMemoryBackend, intern, setBackend } = await import("../adapters/storage/02c-blobs.ts");
 const { confirmSavedNow } = await import("../bootstrap/wiring/save-owners.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
-const flushEdits = () => undoOwner().flush();
+const { settleBeforeCapture: flushEdits } = await import("../bootstrap/wiring/settle-document-input.ts");
 const { captureExportDocument } = await import("../bootstrap/wiring/export-capture.ts");
 const { exportAssetsNow } = await import("../adapters/formats/export-assets.ts");
 const { buildDocx, buildNarrationDocx, buildNarrationText } = await import("../adapters/formats/docx.ts");
@@ -21,7 +22,6 @@ const { narrationIncludesDirections, setNarrationIncludesDirections } = await im
 const { buildBreakdownCsv, buildBrollCsv, buildCsv } = await import("../adapters/formats/csv.ts");
 const { buildBreakdownXlsx, buildBrollXlsx, buildScriptXlsx } = await import("../adapters/formats/xlsx.ts");
 const { localFileMenuControls } = await import("../bootstrap/wiring/local-files.ts");
-const { loadTestDocument } = await import("./_document.mjs");
 
 const KINDS = [
   "docx", "csv", "breakdown", "b-roll csv", "xlsx", "breakdown xlsx", "b-roll xlsx", "txt",
@@ -35,14 +35,18 @@ function demo() {
 }
 
 function useDocument(doc) {
-  loadTestDocument(doc);
+  openSoloDocument(doc);
   flushEdits();
   confirmSavedNow();
   return doc;
 }
 
-function mutateLive() {
-  const s = currentDocument();
+function mutateLive(replacement) {
+  if (projectedSession()) {
+    replaceNarration("Edited after capture.");
+    renameScript("Edited after capture");
+  }
+  const s = projectedSession() ? cloneState(currentDocument()) : currentDocument();
   s.title = "A different title";
   s.wordsPerMinute = 90;
   s.targetSeconds = 61;
@@ -56,6 +60,12 @@ function mutateLive() {
   s.productionTags.forEach((tag) => { if (tag) tag.status = tag.status === "have" ? "needed" : "have"; });
   s.brollShots.forEach((shot) => { shot.note = "changed after capture"; shot.name = shot.name + " (edited)"; });
   s.people.forEach((p) => { p.name = p.name + " Jr"; });
+  if (replacement) {
+    s.rows[0].imageRef = replacement.ref;
+    s.rows[0].moreImages = [];
+    s.comments[0].body = "No picture now";
+  }
+  if (projectedSession()) openSoloDocument(migrateRows(s));
   setNarrationIncludesDirections(!narrationIncludesDirections());
 }
 
@@ -84,7 +94,7 @@ const WRITERS = [
 ];
 
 WRITERS.forEach(([id, name, serialize]) => {
-  rightToday(id, name + " gives the captured bytes after the live document changed", async (t) => {
+  bothEditors(id, name + " gives the captured bytes after the live document changed", async (t) => {
     mockClock(t);
     useDocument(demo());
     const before = serialize(captureExportDocument());
@@ -97,7 +107,7 @@ WRITERS.forEach(([id, name, serialize]) => {
   });
 });
 
-rightToday("X18", "every export route builds from the one capture taken before its first await, and leaves the live document as it was", async (t) => {
+bothEditors("X18", "every export route builds from the one capture taken before its first await, and leaves the live document as it was", async (t) => {
   mockClock(t);
   const changed = [];
   for (const kind of KINDS) {
@@ -175,13 +185,7 @@ async function withHeldStore(run) {
   }
 }
 
-function swapPictures(replacement) {
-  currentDocument().rows[0].imageRef = replacement.ref;
-  currentDocument().rows[0].moreImages = [];
-  currentDocument().comments[0].body = "No picture now";
-}
-
-rightToday("X19", "an export whose local picture reads are held keeps the captured pictures and their places when the document and pictures change", async (t) => {
+bothEditors("X19", "an export whose local picture reads are held keeps the captured pictures and their places when the document and pictures change", async (t) => {
   mockClock(t);
   for (const kind of ["docx", "md", "md-table", "html"]) {
     await withHeldStore(async ({ gates, held }) => {
@@ -200,8 +204,7 @@ rightToday("X19", "an export whose local picture reads are held keeps the captur
       gates.hold("blob.get", { times: 99 });
       const building = localFileMenuControls().buildFileData(kind, "pictures", { allowImageBundle: true });
       await gates.arrived("blob.get");
-      mutateLive();
-      swapPictures(replacement);
+      mutateLive(replacement);
       const replaced = liveJson();
       gates.releaseAll("blob.get");
       const built = await building;
@@ -217,7 +220,7 @@ function localTime(y, m, d, h, min, s) {
   return new Date(y, m, d, h, min, s || 0).getTime();
 }
 
-rightToday("X22", "INV-60: every export captured at two times on one day is the same bytes, and one serialized after midnight keeps its captured day", async (t) => {
+bothEditors("X22", "INV-60: every export captured at two times on one day is the same bytes, and one serialized after midnight keeps its captured day", async (t) => {
   const clock = mockClock(t, localTime(2026, 9, 14, 8, 5, 1));
   const undated = [];
   for (const kind of KINDS) {
