@@ -501,6 +501,11 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
 
   function redraw(root: HTMLElement, e: BrollEntry, rebuilt: InspectorPart | null = null): void {
     root.classList.toggle("is-reshoot", e.reshoot);
+    // why: a name box with nothing of its writer's own shows a co-writer's new name, so Enter has to start from that one
+    if (renameTarget?.id === e.id && drafts.draft(RENAME_BOX, e.id) === null) {
+      renameTarget = e;
+      renameDrafts.set(e.id, e);
+    }
     for (const part of PARTS) {
       const old = root.querySelector<HTMLElement>(':scope > [data-part="' + part + '"]');
       const next = buildPart(part, e);

@@ -726,6 +726,17 @@ function alreadyStored({ box, record, text }: TypedDraft): boolean {
   return box === "broll-rename-input" && entryById(record)?.name === cappedText(text, BROLL_NAME_MAX);
 }
 
+// why: a name box with nothing of its writer's own shows a co-writer's new name, so Enter has to start from that one
+function renameFollows(): void {
+  const id = renameTarget?.id, now = id ? entryById(id) : null;
+  if (!id || !now || typed().draft("broll-rename-input", id) !== null) return;
+  for (const box of document.querySelectorAll<PanelInput>('.broll-rename-input[data-id="' + cssAttr(id) + '"]')) {
+    if (typedSinceDrawn(box) && cappedText(box.value, BROLL_NAME_MAX) !== now.name) return;
+  }
+  renameTarget = now;
+  renameDrafts.set(id, now);
+}
+
 function keepingFocus(container: HTMLElement, draw: () => void) {
   const drawnFor = drawnThisLife(), sameLife = sameSharedLife(), shared = sharedRegistryLife() !== null;
   const active = document.activeElement as PanelInput | null;
@@ -734,6 +745,7 @@ function keepingFocus(container: HTMLElement, draw: () => void) {
   // why: a box nobody typed in says nothing about the words held for its shot, so a redraw never lets go of them
   if (sameLife) for (const { cls } of RECORD_INPUTS) for (const box of container.querySelectorAll<PanelInput>("." + cls)) if (typedSinceDrawn(box)) reviseBox(box);
   if (shared) typed().letGo(alreadyStored);
+  renameFollows();
   let kept = null;
   if (active && container.contains(active)) {
     const typedBox = active.tagName === "TEXTAREA" || (active.tagName === "INPUT" && active.type === "text");

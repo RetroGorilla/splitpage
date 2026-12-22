@@ -214,11 +214,23 @@ function gearLineShift(box: HTMLTextAreaElement, list: string): number | null {
   return at < 0 ? null : at - from;
 }
 
+let gearTyped: readonly string[] = [];
+
+// why: a co-writer can add the very line being typed, and typing on must not take their item off the list
+function gearStart(box: HTMLTextAreaElement | null): string[] {
+  return (box?.defaultValue ?? "").split("\n").filter(line => !gearTyped.includes(line));
+}
+
 function fillGearQuickAdd(startOver = false) {
   const box = (document.getElementById("gear-quickadd-input") as HTMLTextAreaElement | null);
   if (!box) return;
   const focused = document.activeElement === box, list = gearNames().join("\n");
-  if (box.value === list) box.defaultValue = list;
+  if (box.value === list && box.defaultValue !== list) {
+    const start = gearStart(box);
+    box.defaultValue = list;
+    gearTyped = list.split("\n").filter(line => !start.includes(line));
+  }
+  if (startOver || !focused && box.value === box.defaultValue) gearTyped = [];
   // why: the box keeps the list its writer started from, so Update list can tell their changes from everybody else's
   if (box.value !== box.defaultValue && (!startOver || focused)) return;
   const draft = sharedRegistryLife() ? typed().draft("gear-quickadd-input", "") : null;
@@ -240,13 +252,14 @@ function gearSave(raw: string): TypedWrite {
   const native = (ports as TagPanelPorts).shared.native?.();
   const box = document.getElementById("gear-quickadd-input") as HTMLTextAreaElement | null;
   if (native && box?.defaultValue === raw) { fillGearQuickAdd(); return "saved"; }
-  const list = rebasedQuickAdd(raw, box?.defaultValue ?? "", gearNames());
+  const list = rebasedQuickAdd(raw, gearStart(box).join("\n"), gearNames());
   function planned(doc: DocumentView | null) { return (planQuickAdd as PanelQuickAddRead)(doc, (ports as TagPanelPorts).text.productionReaders, list, currentProductionIndex()); }
   const plan = (ports as TagPanelPorts).document.read(planned);
   const added = plan.added, removed = plan.removed;
 
   const run = native?.gear(list) ?? editRecords(shared => gearQuickAddCommand(planned, shared));
   if (run.held) return heldWrite(run);
+  gearTyped = [];
   if (box?.value === raw) box.defaultValue = raw;
   if (!run.changed) { fillGearQuickAdd(); return "saved"; }
   if (!native) renderProduction();
@@ -869,6 +882,14 @@ function alreadyStored({ box, record, text }: TypedDraft): boolean {
   return box === "tag-rename-input" && shownName(item) === cappedText(text, 80);
 }
 
+// why: a co-writer's rename gives the item a new key, and the name box its writer has open belongs to the item
+function renamingFollows(boxes: readonly TypedBox[]): void {
+  const view = (ports as TagPanelPorts).view, key = view.tagRenamingKey();
+  const box = boxes.find(el => el.classList.contains("tag-rename-input") && el.getAttribute("data-key") === key);
+  const item = targetByRecord(box?.getAttribute("data-registry-id") ?? "")?.item;
+  if (item && item.key !== key) view.setTagRenaming(item.key);
+}
+
 function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (startOver?: boolean) => void): void {
   const epoch = (ports as TagPanelPorts).lifetime.epoch();
   const sameLife = typedLife !== null && typedLife.ports === ports && typedLife.shared === shared && typedLife.epoch === epoch;
@@ -888,7 +909,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   }
   // why: a box nobody typed in says nothing about the words held for its item, so a redraw never lets go of them
   if (shared) for (const el of boxes) if (el.classList.contains("tag-notes-input") && unsavedTyping(el)) reviseTagBox(el);
-  if (shared) typed().letGo(alreadyStored);
+  if (shared) { typed().letGo(alreadyStored); renamingFollows(boxes); }
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);
     return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value,
