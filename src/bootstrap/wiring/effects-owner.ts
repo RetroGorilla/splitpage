@@ -1,7 +1,9 @@
 import type { EffectPorts, Notice, NoticeChoice, NoticeKind } from "../../application/effects/ports.ts";
 import { imagesLeftOutText } from "../../application/export/diagnostics.ts";
 
-let started: EffectPorts<Element> | null = null;
+type PageEffectPorts = EffectPorts<Element> & { readonly showAdvisory?: (message: string) => void };
+
+let started: PageEffectPorts | null = null;
 let stopped = false;
 
 function running(): EffectPorts<Element> {
@@ -9,7 +11,7 @@ function running(): EffectPorts<Element> {
   return started;
 }
 
-export function startEffects(ports: EffectPorts<Element>): () => void {
+export function startEffects(ports: PageEffectPorts): () => void {
   if (started) throw new Error("The notice, menu-item and clipboard ports are already started; stop them first");
   started = ports;
   stopped = false;
@@ -26,6 +28,10 @@ export function effectsStarted(): boolean {
 
 export function showToast(message: string, kind?: NoticeKind, sticky?: boolean): Notice {
   return running().notices.show(message, kind, sticky);
+}
+
+export function showAdvisory(message: string): void {
+  started?.showAdvisory?.(message);
 }
 
 export function warnImagesLeftOut(count: number, name: string): void {

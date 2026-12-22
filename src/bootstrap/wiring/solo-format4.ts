@@ -1,4 +1,5 @@
 import type { AbsorbedKind } from "../../application/session/document-session.ts";
+import type { EditorFallbackFailure } from "../../application/session/editor-fallbacks.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { CapabilityPort } from "../../application/session/ports.ts";
 import { openNativeStandaloneEditor } from "./native-shared-session.ts";
@@ -32,8 +33,8 @@ export function soloFormat4Enabled(): boolean {
   catch { return true; }
 }
 
-export function trySoloFormat4(doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, kind: ReplacementKind, initialKind?: AbsorbedKind): boolean {
-  return (!!initialKind || soloFormat4Enabled()) && openSoloFormat4Document(doc, capability, reload, kind, initialKind);
+export function trySoloFormat4(doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, kind: ReplacementKind, initialKind?: AbsorbedKind): "opened" | "skipped" | EditorFallbackFailure {
+  return initialKind || soloFormat4Enabled() ? openSoloFormat4Document(doc, capability, reload, kind, initialKind) : "skipped";
 }
 
 function soloFormat4Ports(docId: string, standalone: CapabilityPort): SharedSwitchPorts {
@@ -49,12 +50,13 @@ function soloFormat4Ports(docId: string, standalone: CapabilityPort): SharedSwit
   };
 }
 
-export function openSoloFormat4Document(doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, replacementKind: ReplacementKind, initialKind: AbsorbedKind = "adopt"): boolean {
+export function openSoloFormat4Document(doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, replacementKind: ReplacementKind, initialKind: AbsorbedKind = "adopt"): "opened" | EditorFallbackFailure {
   const errors: unknown[] = [];
   const attempt = (step: () => void) => {
     try { step(); return true; } catch (error) { errors.push(error); return false; }
   };
   let rollback: (() => void) | undefined, close: (() => void) | undefined, committed = false;
+  let stage: EditorFallbackFailure["stage"] = "preparing";
   try {
     const ports = soloFormat4Ports(doc.docId, capability);
     const { backend } = openNativeStandaloneEditor(ports, doc, () => false);
@@ -116,14 +118,16 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
     rollback = swap.restore;
     if (errors.length) throw errors.shift();
     if (!made.session) throw new Error("The solo Format 4 session was not built");
+    stage = "binding";
     bound = true;
     backend.bind(made.session);
+    stage = "starting";
     undoOwner().adopt(null);
     collectReplacementErrors(errors, backend.start);
     if (errors.length) throw errors.shift();
     committed = true;
     swap.commit();
-    return true;
+    return "opened";
   } catch (error) {
     const restore = committed ? undefined : rollback;
     if (restore) attempt(() => collectReplacementErrors(errors, restore));
@@ -131,6 +135,6 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
     if (close) attempt(close);
     console.error("Solo Format 4 open failed; falling back to legacy engine:", error);
     for (const failure of errors) console.error(failure);
-    return false;
+    return { error, stage };
   }
 }
