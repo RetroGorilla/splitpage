@@ -50,11 +50,12 @@ export function createBrollShotWriters(ports: BrollSheetPorts): BrollShotWriters
     setShots,
     has: (id, field, text) => field === "name" ? entry(id)?.name === cappedText(text, BROLL_NAME_MAX) : (stored(id)?.notes ?? "") === noteText(text),
     setNotes(id, text) {
-      const rec = stored(id);
+      const native = ports.shared.native?.();
+      const rec = stored(id) ?? (native ? entry(id)?.rec : null);
       if (!rec) return "gone";
       const next = noteText(text);
       if ((rec.notes ?? "") === next) return NOTHING_RAN;
-      return ports.shared.native?.()?.setShots([id], { notes: next })
+      return native?.setShots([id], { notes: next })
         ?? recordCommandRun(ports.edits, setShotsCommand([id], { notes: next }, undefined, ports.ids));
     },
     rename(id, text, quiet, target) {
@@ -66,7 +67,7 @@ export function createBrollShotWriters(ports: BrollSheetPorts): BrollShotWriters
       return e.rowId ? ports.records.renameBrollInScript(e, next, quiet) : setShots([id], { name: next });
     },
     addProp(id, name) {
-      if (!plainText(name).trim() || !stored(id)) return NOTHING_RAN;
+      if (!plainText(name).trim() || !(stored(id) ?? (ports.shared.native?.() ? entry(id) : null))) return NOTHING_RAN;
       return ports.records.addBrollProp(id, name);
     },
     removeProp(id, ref) {

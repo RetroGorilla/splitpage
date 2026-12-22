@@ -119,6 +119,50 @@ test("typing a new word starts a fresh Format 4 undo group", t => {
   assert.equal(session.narrationHtml("A"), "alpha");
 });
 
+const NOTED = [{ cat: "prop", name: "Lamp" }, { cat: "prop", name: "Rope" }] as const;
+
+function noting(t: TestContext) {
+  const session = live(t, upgradeNativeToFormat4(seed({ productionTags: NOTED.map(({ cat, name }, i) => ({ id: "t_" + i, cat, name, notes: "old" })) })));
+  const write = (field: "notes" | "path", at: number, tag: 0 | 1, ...texts: string[]) => {
+    for (const text of texts) written(session.commands.typeTagField({ kind: "updateTags", tags: [NOTED[tag]], fields: { [field]: text } }, at));
+  };
+  const steps = () => {
+    const seen: string[] = [];
+    while (session.commands.undo().kind === "written") {
+      seen.push(session.document().productionTags.map(tag => tag?.notes + "/" + (tag?.path ?? "")).join(" "));
+    }
+    return seen;
+  };
+  return { session, write, steps };
+}
+
+test("a typed tag note is one Undo step a word, and deleting is a step of its own", t => {
+  const { write, steps } = noting(t);
+  write("notes", 0, 0, "old ", "old r", "old re", "old red");
+  write("notes", 500, 0, "old re", "old r", "old ");
+  write("notes", 900, 0, "old b", "old bl");
+  assert.deepEqual(steps(), ["old / old/", "old red/ old/", "old / old/", "old/ old/"]);
+});
+
+test("a tag note typed after a pause, on another item or in another field starts a new Undo step", t => {
+  const { write, steps } = noting(t);
+  write("notes", 0, 0, "olde", "older");
+  write("notes", 1000, 0, "olders");
+  write("notes", 1001, 1, "olde");
+  write("path", 1002, 1, "a", "ab");
+  assert.deepEqual(steps(), ["olders/ olde/", "olders/ old/", "older/ old/", "old/ old/"]);
+});
+
+test("any other edit between two letters of a tag note is a step of its own", t => {
+  const { session, write, steps } = noting(t);
+  write("notes", 0, 0, "olde");
+  written(session.commands.typeText(anchor(session, 5), "!", {}));
+  write("notes", 1, 0, "older");
+  written(session.commands.changeRegistry({ kind: "updateTags", tags: [NOTED[1]], fields: { notes: "new" } }));
+  write("notes", 2, 0, "olders");
+  assert.deepEqual(steps(), ["older/ new/", "older/ old/", "olde/ old/", "olde/ old/", "old/ old/"]);
+});
+
 for (const operation of ["split", "prefix"]) test("beat-end caret stays with the final letter across peer " + operation, t => {
   const s = live(t), peer = live(t, s.encodeState());
   const caret = anchor(s, 5);

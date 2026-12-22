@@ -631,6 +631,118 @@ test("Beat mode keeps the extra reading line from Find when a peer inserts anoth
   } finally { runtime.dispose(); }
 });
 
+for (const playing of [false, true]) test("The Present timeline jumps to the selected beat and keeps play " + (playing ? "on" : "off"), t => {
+  const beats = [
+    { id: "first", audioText: "One two." },
+    { id: "untimed", audioText: "Three four.", lengthSeconds: 0 },
+    { id: "silent", audioText: "", lengthSeconds: 12 },
+    { id: "last", audioText: "Five six seven." }
+  ];
+  const { runtime, scroller } = liveBeatHarness(t, beats, true);
+  const mounted = mountPrompter({ window: win as unknown as Window, ports: runtime });
+  try {
+    runtime.openPrompter();
+    const blocks = document.querySelectorAll<HTMLElement>("#pp-rd-track .pp-rd-block");
+    assert.equal(blocks.length, 3);
+    runtime.setPrompterPlaying(playing);
+    blocks[2]?.click();
+    assert.equal(scroller.scrollTop, 400);
+    assert.equal(document.getElementById("pp-scene-readout")?.textContent, "Beat A.4 of 4");
+    assert.equal(runtime.playing(), playing);
+    blocks[0]?.click();
+    assert.equal(scroller.scrollTop, 0);
+    blocks[1]?.click();
+    assert.equal(scroller.scrollTop, 400);
+    assert.equal(runtime.playing(), playing);
+  } finally { mounted.dispose(); runtime.dispose(); }
+});
+
+for (const beatMode of [false, true]) test("The timeline remembers a beat on a shared line until scrolling away, beat mode " + beatMode, () => {
+  const h = harness();
+  h.flags.prompterSceneMode = beatMode;
+  h.reader.replace(migrateRows({ rows: [
+    { id: "a", audioText: "We went", lengthSeconds: 12 },
+    { id: "b", audioText: "to the park.", lengthSeconds: 8 },
+    { id: "c", audioText: "Final scene.", lengthSeconds: 8 }
+  ] }, fakeMigration().ports));
+  const runtime = startPrompter(h.ports);
+  const mounted = mountPrompter({ window: win as unknown as Window, ports: runtime });
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  try {
+    runtime.openPrompter();
+    Object.defineProperty(scroller, "clientHeight", { value: 400 });
+    document.querySelectorAll("#prompter-content .w").forEach((word, i) => Object.defineProperty(word, "offsetTop", { value: i < 5 ? 200 : 300 }));
+    const blocks = document.querySelectorAll<HTMLElement>(".pp-rd-block");
+    blocks[2]?.click();
+    blocks[1]?.click();
+    runtime.updatePrompterStatus();
+    assert.equal(document.getElementById("pp-elapsed")?.textContent, "00:12");
+    assert.equal(document.getElementById("pp-rundown")?.getAttribute("aria-valuenow"), "12");
+    assert.ok(blocks[1]?.classList.contains("is-current"));
+    scroller.scrollTop = 100;
+    runtime.updatePrompterStatus();
+    assert.ok(blocks[2]?.classList.contains("is-current"));
+    scroller.scrollTop = 0;
+    runtime.updatePrompterStatus();
+    assert.ok(blocks[0]?.classList.contains("is-current"));
+  } finally { mounted.dispose(); runtime.dispose(); }
+});
+
+test("Follow My Voice starts matching where the reader scrolled before clicking Listen on desktop", async () => {
+  const { h, ports } = desktopMicrophoneHarness("");
+  const prefix = Array.from({ length: 100 }, (_, i) => "word" + i).join(" ");
+  h.reader.replace(migrateRows({ rows: [{ id: "a", audioText: prefix + " the first line the reader says out loud." }] }, fakeMigration().ports));
+  const runtime = startPrompter(ports);
+  try {
+    runtime.openPrompter();
+    const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+    Object.defineProperty(scroller, "clientHeight", { value: 400 });
+    scroller.scrollTo = () => {};
+    document.querySelectorAll("#prompter-content .w").forEach((word, i) => Object.defineProperty(word, "offsetTop", { value: 200 + Math.floor(i / 5) * 100 }));
+    scroller.scrollTop = 2000;
+    await runtime.startVoiceFollow();
+    const listener = lastDesktopListener();
+    listener.onstart?.();
+    assert.match(document.getElementById("pp-voice-status")?.textContent ?? "", /Listening/);
+    listener.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "the first line the reader says" } }] });
+    assert.equal(document.querySelector("#prompter-content .current-word")?.textContent, "says");
+  } finally { runtime.dispose(); }
+});
+
+test("The timeline keys seek while following voice and the next phrase matches at the new beat", async t => {
+  const recognition = {
+    onstart: null as (() => void) | null,
+    onresult: null as ((event: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null,
+    start() { this.onstart?.(); }, stop() {}
+  };
+  const { runtime, scroller } = liveBeatHarness(t, [
+    { id: "first", audioText: Array.from({ length: 100 }, (_, i) => "word" + i).join(" ") + "." },
+    { id: "last", audioText: "Start reading here again." }
+  ], false, { available: () => true, hasRelay: () => true, createRelay: () => recognition });
+  const mounted = mountPrompter({ window: win as unknown as Window, ports: runtime });
+  scroller.scrollTo = () => {};
+  const timeline = document.getElementById("pp-rundown") as HTMLElement;
+  const key = (key: string) => timeline.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }) as KeyboardEvent);
+  const highlighted = () => document.querySelector("#prompter-content .current-word")?.textContent;
+  try {
+    runtime.openPrompter();
+    await runtime.startVoiceFollow();
+    runtime.setPrompterControlsHidden(false);
+    assert.equal(key("End"), false);
+    assert.equal(highlighted(), "Start");
+    assert.equal(scroller.scrollTop, 10000);
+    recognition.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "Start reading here" } }] });
+    assert.equal(highlighted(), "here");
+    key("ArrowLeft");
+    assert.equal(highlighted(), "word0");
+    key("ArrowRight");
+    assert.equal(highlighted(), "Start");
+    key("Home");
+    assert.equal(scroller.scrollTop, 0);
+    assert.equal(runtime.voiceActive(), true);
+  } finally { mounted.dispose(); runtime.dispose(); }
+});
+
 test("Find pauses voice and playback, cues the matched scene, and resumes voice near a distant match", async () => {
   harness();
   const words = Array.from({ length: 220 }, (_, i) => "word" + i);
@@ -1849,6 +1961,7 @@ const DESKTOP_MIC_TWO = "{0.0.1.00000000}.{22222222-2222-4222-8222-222222222222}
 
 class DesktopListener {
   static made: { microphone: string; listener: DesktopListener }[] = [];
+  onresult: ((event: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null = null;
   onstart: (() => void) | null = null;
   onend: (() => void) | null = null;
   onerror: ((event: { error: string }) => void) | null = null;

@@ -3,6 +3,7 @@ import type { NativeWriterEdit } from "./writer-edit.ts";
 import * as Y from "yjs";
 import { ALLOC } from "../format4/undo-guard.ts";
 import { continuesSharedTypingWord } from "../../../application/editing/undo/shared-undo.ts";
+import { sameTagPlaceStem } from "../../../core/document/tags.ts";
 import type { ValidatedDocument } from "../../../core/document/validated.ts";
 import type { MigratePorts } from "../../../core/migrate.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
@@ -26,7 +27,8 @@ import { moveNativeBlocks, moveNativeHeading } from "./move-commands.ts";
 import { changeNativePackaging } from "./packaging.ts";
 import { clearNativeField, setNativeField } from "./record-commands.ts";
 import { setNativeMeta } from "./meta-commands.ts";
-import { changeNativeRegistry, closeNativeBroll } from "./registry-commands.ts";
+import { changeNativeRegistry, closeNativeBroll, typeNativeTagField } from "./registry-commands.ts";
+import type { NativeRegistryChange, NativeTagFieldTyping, NativeTypedTagField } from "./registry-commands.ts";
 import { beforeNativeWrite, openNativeScript, withNativeCommand } from "./script.ts";
 import type { NativeScript, NativeEditingScript } from "./script.ts";
 import { createNativeSizeTracker, resolveNativeSizeOptions } from "./size.ts";
@@ -65,7 +67,8 @@ type ChangeListener = (change: NativeSessionChange) => void;
 
 type CaptureGroup =
   | { readonly kind: "typing"; readonly target: NativeTextTarget; readonly endsInSpace: boolean }
-  | { readonly kind: "deletion"; readonly target: NativeTextTarget; readonly direction: -1 | 1; readonly at: number; readonly caret: Y.RelativePosition };
+  | { readonly kind: "deletion"; readonly target: NativeTextTarget; readonly direction: -1 | 1; readonly at: number; readonly caret: Y.RelativePosition }
+  | { readonly kind: "tag-field"; readonly typed: NativeTypedTagField; readonly at: number };
 
 type PresenceSide = NonNullable<PresenceLocation["side"]>;
 
@@ -84,7 +87,7 @@ function presencePointOf(position: Y.RelativePosition | null): PresencePoint | n
   });
 }
 
-const DELETE_PAUSE_MS = 1000;
+const GROUP_PAUSE_MS = 1000;
 const COMPOUND_RANGE_REFUSAL = Object.freeze({ kind: "refused", reason: "range" } as const);
 
 function openSessionScript(doc: Y.Doc, source: NativeSessionSource, sizeRefusal: NonNullable<NativeScript["sizeRefusal"]>) {
@@ -422,11 +425,21 @@ export function openEditingSession<S extends NativeEditingScript>(
 
   function beforeDeletion(target: NativeTextTarget, live: NativeLiveRange, direction: -1 | 1, at: number): void {
     const previous = group?.kind === "deletion" && group.target.beat === target.beat && group.target.cell === target.cell
-      && group.direction === direction && at - group.at < DELETE_PAUSE_MS ? group : null;
+      && group.direction === direction && at - group.at < GROUP_PAUSE_MS ? group : null;
     const caret = previous && Y.createAbsolutePositionFromRelativePosition(previous.caret, doc);
     const edge = direction === -1 ? live.pieces.at(-1) ?? live : live;
     if (!caret || caret.type !== edge.text || caret.index !== (direction === -1 ? edge.until : edge.from)) undo.stopCapturing();
     group = { kind: "deletion", target, direction, at, caret: Y.createRelativePositionFromTypeIndex(live.text, live.from, -1) };
+  }
+
+  function beforeTagField(typed: NativeTypedTagField, at: number): void {
+    const last = group?.kind === "tag-field" && at - group.at < GROUP_PAUSE_MS ? group.typed : null;
+    const grows = ({ before, after }: NativeTypedTagField) => after.length > before.length;
+    const words = (text: string) => text.split(/\S+/).length;
+    // why: the first note on one beat's effect gives that effect an item of its own, under the same words
+    const same = last?.cat === typed.cat && last.field === typed.field && sameTagPlaceStem(last.name, typed.name);
+    if (!same || grows(last) !== grows(typed) || words(typed.after) > words(typed.before)) undo.stopCapturing();
+    group = { kind: "tag-field", typed, at };
   }
 
   function narrationPlace(point: NativeTextRange["from"], liveUnit = false): NarrationPlace | null {
@@ -515,7 +528,9 @@ export function openEditingSession<S extends NativeEditingScript>(
     setField: bind(edits.setNativeField, writing),
     setMeta: bind(setNativeMeta, writing),
     clearField: bind(edits.clearNativeField, writing),
-    changeRegistry: bind(changeNativeRegistry, writing),
+    changeRegistry: bind((script: S, change: NativeRegistryChange) => changeNativeRegistry(script, change), writing),
+    typeTagField: bind((script: S, change: NativeTagFieldTyping, at: number) =>
+      typeNativeTagField(script, change, typed => beforeTagField(typed, at)), writing, false),
     changePackaging: bind(changeNativePackaging, writing),
     closeBroll: bind(closeNativeBroll, adding),
     createComment: bind((script, comment: NativeNewComment) => createNativeComment(script, comment, body), adding),
@@ -535,7 +550,7 @@ export function openEditingSession<S extends NativeEditingScript>(
     endTypingGroup,
     stopCapturing: endTypingGroup,
     latestUndoEntry: (): number | null => undo.latest(),
-    undoMarks: Object.freeze({ nextRedo: undo.nextRedo, mark: undo.mark, lifetime: undo.lifetime }),
+    undoMarks: Object.freeze({ nextRedo: undo.nextRedo, redoEntries: () => undo.redoStack, mark: undo.mark, lifetime: undo.lifetime }),
     clearUndoHistory,
     clearUndoAfterRestore(complete: () => void): void {
       if (closing) return;

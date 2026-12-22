@@ -132,6 +132,7 @@ const RESOURCE_ROWS = {
     "#doc-title blur/B", "#writer-title blur/B"
   ],
   tagOccurrence: ["document mousedown/C", "document click/B", "document selectionchange/B"],
+  prompterTimeline: ["#pp-rundown click/B", "#pp-rundown keydown/B"],
   prompterFocus: ["document focusin/B"],
   prompterMicrophone: ["#pp-mic change/B"],
   prompterColour: ["#pp-color change/B"],

@@ -383,6 +383,7 @@ export function mountPrompterFeature(): ReturnType<typeof mountPrompter> {
       setPrompterFlip: (value) => { prompterControls()?.setPrompterFlip(value); },
       setPrompterBeatMode: (value) => { prompterControls()?.setPrompterBeatMode(value); },
       setPrompterControlsHidden: (value) => { prompterControls()?.setPrompterControlsHidden(value); },
+      seekBeat: (target) => { prompterControls()?.seekBeat(target); },
       stepBeat: (value) => { prompterControls()?.stepBeat(value); },
       voiceActive: prompterState.voiceFollowing, playing: prompterState.isPlaying, isOpen: prompterState.isOpen,
       skipShot: prompterState.skipsShot, setSkipShot: prompterState.setSkipShot,

@@ -58,7 +58,7 @@ import { expandHiddenShotStrip } from "./hide-shot.ts";
 import { shotHiding } from "./shot-hiding.ts";
 import { restoreMergeSnapshot } from "./session-merge.ts";
 import { installMergeBanner } from "./document-merge.ts";
-import { ensureTrailingCaretSpot } from "../../features/common/dom.ts";
+import { ensureCaretSpots } from "../../features/common/dom.ts";
 import { safeId } from "../../adapters/identity/safe-id.ts";
 import { sanitizeHtml, storedHtmlFromDom } from "../richtext.ts";
 import { cssAttr } from "../../features/common/dom.ts";
@@ -377,7 +377,7 @@ const MEDIA_CELL = Object.freeze({ media: true });
 export function mountCellEditingFeature(): { readonly dispose: () => void } {
   return cellEditingMount.replace(function () {
     const editing = createCellEditing<Element, unknown>({
-      page: createCellPage({ storedHtml: function (html) { return storedHtmlFromDom(html); }, caretSpot: ensureTrailingCaretSpot,
+      page: createCellPage({ storedHtml: function (html) { return storedHtmlFromDom(html); }, caretSpot: ensureCaretSpots,
         beforeWrite: cell => currentPlainTags()?.beforeWrite(cell) ?? null }),
       document: liveDocument.current,
       run: runCommand,
