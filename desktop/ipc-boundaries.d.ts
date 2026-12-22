@@ -188,7 +188,7 @@ export interface DesktopCloseQuitDependencies extends Pick<DesktopMainCommon, "t
   prompterShare: DesktopTestModeIpcDependencies["prompterShare"];
   voiceHelper: () => Pick<ReturnType<DesktopTestModeIpcDependencies["voiceHelperInstance"]>, "stopAll"> | null;
   bundleCopies: () => Pick<ReturnType<typeof createBundleJobs>, "abortAll" | "busy" | "idle"> | null;
-  filesLanding?: typeof filesLanding;
+  filesLanding: typeof filesLanding;
 }
 
 export interface DesktopSessionRestoreDependencies extends Pick<DesktopMainCommon, "tabs" | "windowsById" | "draftStore" | "createTab" | "activateTab">, Pick<ReturnType<typeof createTabRegistry>, "pathToTabId" | "claimRoutingKey" | "firstWindowRecord"> {

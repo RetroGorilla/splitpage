@@ -196,7 +196,7 @@ function createCloseQuit({
   }
 
   function holdForFiles(event: { preventDefault: () => void }): boolean {
-    const landing = fileWait === "none" ? filesLanding?.() : null;
+    const landing = fileWait === "none" ? filesLanding() : null;
     if (fileWait !== "waiting" && !landing) return false;
     event.preventDefault();
     if (!landing) return true;

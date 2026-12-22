@@ -124,7 +124,7 @@ for (const problem of ["changed", "unavailable", "missing"]) {
 
 function quittingApp() {
   const app = new EventEmitter();
-  const state = { quits: 0, exited: false, stopped: 0 };
+  const state = { quits: 0, exited: false, stopped: 0, installs: 0 };
   app.quit = () => {
     state.quits++;
     let prevented = false;
@@ -133,11 +133,20 @@ function quittingApp() {
     if (!prevented) app.emit("will-quit", event);
     state.exited = !prevented;
   };
-  createCloseQuit({
+  const closes = createCloseQuit({
     app, tabs: new Map(), windowsById: new Map(), liveWindows: () => [], bundleCopies: () => undefined, filesLanding,
+    startInstallerNow() { state.installs++; return { ok: true }; },
     draftStore: () => null, prompterShare: () => null, voiceHelper: () => ({ stopAll() { state.stopped++; } })
-  }).registerQuitHandlers();
-  return { app, state };
+  });
+  closes.registerQuitHandlers();
+  return { app, state, quitToInstall: closes.quitToInstall };
+}
+
+function heldTimers(run) {
+  const real = globalThis.setTimeout;
+  const waits = [];
+  globalThis.setTimeout = (fire, ms) => { waits.push({ fire, ms }); return 0; };
+  try { return { waits, result: run() }; } finally { globalThis.setTimeout = real; }
 }
 
 function heldWrite(name) {
@@ -184,17 +193,31 @@ test("a write that never settles holds the quit for five seconds at most", async
   const { app, state } = quittingApp();
   const write = heldWrite("Stuck.splitpage");
   await write.atRename;
-  const real = globalThis.setTimeout;
-  const waits = [];
-  globalThis.setTimeout = (run, ms) => { waits.push({ run, ms }); return 0; };
-  try { app.quit(); } finally { globalThis.setTimeout = real; }
+  const { waits } = heldTimers(() => app.quit());
   assert.deepEqual(waits.map(wait => wait.ms), [5000]);
   assert.equal(state.exited, false);
-  waits[0].run();
+  waits[0].fire();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual([state.quits, state.exited, state.stopped], [2, true, 1]);
   write.release.resolve();
   await write.saved;
+});
+
+test("an update install waits for the file too, and is not called off after three seconds", async () => {
+  const { state, quitToInstall } = quittingApp();
+  const write = heldWrite("Update.splitpage");
+  await write.atRename;
+  let cancelled = 0;
+  const { waits, result } = heldTimers(() => quitToInstall(() => { cancelled++; }));
+  assert.deepEqual(waits.map(wait => wait.ms), [5000, 3000]);
+  waits[1].fire();
+  assert.deepEqual(waits.map(wait => wait.ms), [5000, 3000, 3000], "the check runs again later");
+  assert.deepEqual([state.installs, state.exited, cancelled], [0, false, 0]);
+  write.release.resolve();
+  await write.saved;
+  assert.deepEqual(await result, { ok: true, quitting: true });
+  assert.deepEqual([state.installs, state.exited, cancelled], [1, true, 0]);
+  assert.equal(fs.readFileSync(write.target, "utf8"), "new");
 });
 
 test("a file still in place is not gone", async () => {
