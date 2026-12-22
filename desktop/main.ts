@@ -250,7 +250,7 @@ const STATIC_ALLOWLIST: NonNullable<Parameters<typeof createVoiceComposition>[0]
 const rawArgv = app.isPackaged ? process.argv.slice(1) : process.argv.slice(2);
 
 const handoffScheme = desktopHandoffScheme(app.isPackaged, app.getName());
-const argvFilesToOpen = launchFilesFrom(rawArgv, process.cwd()).files;
+const { files: argvFilesToOpen, refused: queuedRefusedFiles } = launchFilesFrom(rawArgv, process.cwd());
 
 function launchFilesFrom(argv: string[], cwd: string) {
   return filesToOpenFrom(argv.filter(arg => !isDesktopHandoffArgument(arg)), cwd);
@@ -266,7 +266,6 @@ const startupHandoff = COLLAB_UI && readDesktopHandoff(rawArgv, handoffScheme);
 if (startupHandoff) queuedHandoffs.push(startupHandoff);
 let launchRestored = false;
 const queuedOpenPaths: string[] = [];
-const queuedRefusedFiles: FileService.RefusedLaunchFile[] = [];
 const pendingJoins = new WeakMap<DesktopMainTab, SharedScriptIdentity>();
 const pendingBeats = new WeakMap<DesktopMainTab, SharedBeatTarget>();
 

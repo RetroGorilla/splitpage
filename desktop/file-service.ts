@@ -4,11 +4,13 @@ import type { DesktopNativePath, DesktopNativeFsPromises } from "./native-inputs
 
 import type * as NodeFs from "node:fs";
 import type * as NodeCrypto from "node:crypto";
+import type * as NodeUrl from "node:url";
 
 const path: DesktopNativePath = require("node:path");
 const fs: typeof NodeFs = require("node:fs");
 const fsp: DesktopNativeFsPromises = require("node:fs/promises");
 const crypto: typeof NodeCrypto = require("node:crypto");
+const { fileURLToPath }: Pick<typeof NodeUrl, "fileURLToPath"> = require("node:url");
 
 const OPENABLE_EXTENSIONS = [".splitpage", ".md", ".html", ".htm", ".docx", ".txt", ".csv"];
 
@@ -18,11 +20,18 @@ const RENAME_RETRY_MS = 20;
 
 type RefusedLaunchFile = { name: string; reason: "missing" | "unsupported" };
 
+// why: the Linux app entry takes %U, so a file manager may hand a file over as its file: address
+function launchPathOf(argument: string): string {
+  if (!/^file:\/\//i.test(argument)) return argument;
+  try { return fileURLToPath(argument); } catch { return argument; }
+}
+
 function filesToOpenFrom(list: string[], baseDir: string) {
   const files: string[] = [];
   const refused: RefusedLaunchFile[] = [];
-  for (const item of list) {
-    if (item.startsWith("-")) continue;
+  for (const argument of list) {
+    if (argument.startsWith("-")) continue;
+    const item = launchPathOf(argument);
     const name = path.basename(item);
     const ext = path.extname(item).toLowerCase();
     if (!OPENABLE_EXTENSIONS.includes(ext)) { refused.push({ name, reason: "unsupported" }); continue; }

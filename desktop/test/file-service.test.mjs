@@ -4,7 +4,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -29,6 +29,19 @@ test("launch arguments open existing files with a document extension, skip flags
     { name: "h.pdf", reason: "unsupported" },
     { name: "folder.md", reason: "unsupported" },
     { name: "missing.md", reason: "missing" }
+  ]);
+});
+
+test("a launch argument given as a file: address opens or is refused as the file it names", () => {
+  const spaced = path.join(root, "My script #1 100%.md");
+  fs.writeFileSync(spaced, "x");
+  const address = pathToFileURL(spaced).href;
+  const gone = pathToFileURL(path.join(root, "Gone script.md")).href;
+  const { files, refused } = filesToOpenFrom([address, address.replace("file:", "FILE:"), gone, "file:///bad%2Fname.md"], root);
+  assert.deepEqual(files, [spaced, spaced]);
+  assert.deepEqual(refused, [
+    { name: "Gone script.md", reason: "missing" },
+    { name: "bad%2Fname.md", reason: "missing" }
   ]);
 });
 

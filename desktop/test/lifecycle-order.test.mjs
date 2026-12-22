@@ -207,7 +207,10 @@ function loadMain(world) {
   process.env.SPLITPAGE_TEST = "0";
   process.env.SPLITPAGE_NO_UPDATE_CHECK = "1";
   process.env.SPLITPAGE_USER_DATA = userData;
-  world.main = load({}, fakeRequire, { exports: {} }, mainPath, desktop);
+  const argv = process.argv;
+  process.argv = ["electron", "app", ...world.launchArgs(world)];
+  try { world.main = load({}, fakeRequire, { exports: {} }, mainPath, desktop); }
+  finally { process.argv = argv; }
   const handlers = new Map();
   world.main.registerDocumentIpc({ ipcHandle: (name, handler) => handlers.set(name, handler), ipcOn: (name, handler) => handlers.set(name, handler) });
   world.send = (tab, name, ...args) => handlers.get(`splitpage:${name}`)({ sender: tab.view.webContents }, ...args);
@@ -216,11 +219,12 @@ function loadMain(world) {
   world.main.initDraftStore();
 }
 
-function makeWorld(collabUi = false) {
+function makeWorld(collabUi = false, launchArgs = () => []) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "lifecycle-order-"));
   const world = {
     userData,
     collabUi,
+    launchArgs,
     entries: [],
     sent: [],
     unreadable: new Set(),
@@ -270,7 +274,7 @@ function makeWorld(collabUi = false) {
 }
 
 const cases = [];
-const test = (name, fn, collabUi = false) => cases.push({ name, fn, collabUi });
+const test = (name, fn, collabUi = false, launchArgs) => cases.push({ name, fn, collabUi, launchArgs });
 
 async function sharedFileTab(world) {
   const window = world.window();
@@ -513,6 +517,20 @@ test("a missing file handed over while startup restore is pending is named once 
   w.main.finishLaunchRestore();
   assert.equal(w.notices.length, 1);
 });
+
+test("missing and non-script files Splitpage is started with are named in one notice after restore, and the rest open", async (w) => {
+  assert.equal(w.notices.length, 0);
+  w.main.restoreSessionAtLaunch();
+  w.main.finishLaunchRestore();
+  assert.equal(fileTabsFor(w, w.existing).length, 1);
+  const [rec] = w.main.windowsById.values();
+  assert.deepEqual(w.notices.map(({ parent, options }) => [parent, options.message, options.detail]), [[
+    rec.win, "Could not open 2 files.",
+    "gone.md isn't there any more — it may have been moved or deleted.\nreport.pdf isn't a file type Splitpage opens."
+  ]]);
+  w.main.finishLaunchRestore();
+  assert.equal(w.notices.length, 1);
+}, false, (w) => [w.gone, path.join(w.userData, "report.pdf"), w.existing]);
 
 test("a refusal named while its window is still hidden waits until that window is shown", async (w) => {
   w.app.emit("second-instance", {}, ["electron", "app", w.gone], w.userData);
@@ -1307,7 +1325,7 @@ const saved = { test: process.env.SPLITPAGE_TEST, noUpdate: process.env.SPLITPAG
 const restoreEnv = (name, value) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
 const failures = [];
 for (const c of cases) {
-  const world = makeWorld(c.collabUi);
+  const world = makeWorld(c.collabUi, c.launchArgs);
   try {
     await c.fn(world);
     console.log(`ok   - ${c.name}`);
