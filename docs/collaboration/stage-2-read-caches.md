@@ -1,5 +1,7 @@
 # Shared reader caches
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 This is the first cut of package 6c. It caches existing readers and preparation;
 it does not replace the full-document projector or the shared session's comparison.
 Those follow as separate PRs so reader invalidation can be reviewed independently

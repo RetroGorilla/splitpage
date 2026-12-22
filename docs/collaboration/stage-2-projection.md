@@ -1,5 +1,7 @@
 # Full-document projection
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 `projectSharedDocument` in `src/adapters/collab/project.ts` returns a detached
 `DocumentShape`, not a `ValidatedDocument`. Exporters retain their normalization
 boundary. No application, feature or bootstrap module calls this projection yet.

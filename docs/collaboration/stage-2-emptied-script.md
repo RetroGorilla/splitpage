@@ -1,5 +1,7 @@
 # Typing after the shared script is emptied
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 Rule 91 on #1414 requires somewhere to type after all beats disappear. This cut supplies a shared-only typing target and its wiring factory. It changes no operation family, stored format, projection, removal, recovery or standalone edit path.
 
 ## Before this cut

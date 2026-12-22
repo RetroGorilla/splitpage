@@ -2,7 +2,8 @@
 
 Run this from the harness checkout in PowerShell with Node 24.22.1. The
 comparison uses one Electron binary from that checkout and a separate,
-disposable profile and fixture set for every build and round.
+disposable profile and fixture set for every build and round. In the commands,
+`<work>` is a folder outside the repository.
 
 ```powershell
 npm ci
@@ -22,10 +23,10 @@ at that commit and point `--build` at its `desktop` directory. Run the setup
 commands above in that worktree to build the page and preload.
 
 ```powershell
-$lock = 'D:/vibecoding/Splitpage/tools/with-lock.ps1'
+$lock = '<work>/tools/with-lock.ps1'
 & $lock -Lock smoke,perf -Owner tabs-baseline -WaitMinutes 5 -Command '
   Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-  node tools/perf-desktop-tabs.mjs --build baseline=desktop --rounds 1 --raw D:/vibecoding/Splitpage/scratch/idle-38d59/tabs-baseline.json
+  node tools/perf-desktop-tabs.mjs --build baseline=desktop --rounds 1 --raw <work>/scratch/idle-38d59/tabs-baseline.json
 '
 ```
 
@@ -44,19 +45,19 @@ for all three.
 ```powershell
 & $lock -Lock smoke,perf -Owner tabs-comparison -WaitMinutes 5 -Command '
   Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-  node tools/perf-desktop-tabs.mjs --build baseline=D:/vibecoding/Splitpage/scratch/tabs-base/desktop --build loaded=D:/vibecoding/Splitpage/scratch/tabs-loaded/desktop --build combined=D:/vibecoding/Splitpage/scratch/tabs-combined/desktop --suspends combined --rounds 3 --budget-minutes 24 --raw D:/vibecoding/Splitpage/scratch/idle-38d59/tabs-comparison.json
+  node tools/perf-desktop-tabs.mjs --build baseline=<work>/scratch/tabs-base/desktop --build loaded=<work>/scratch/tabs-loaded/desktop --build combined=<work>/scratch/tabs-combined/desktop --suspends combined --rounds 3 --budget-minutes 24 --raw <work>/scratch/idle-38d59/tabs-comparison.json
 '
 ```
 
 If only a standalone suspension build is available, check it out at
-`D:/vibecoding/Splitpage/scratch/tabs-suspended`. Assuming it branches from
+`<work>/scratch/tabs-suspended`. Assuming it branches from
 the same baseline, run the two-build comparison below.
 
 ```powershell
-git worktree add --detach D:/vibecoding/Splitpage/scratch/tabs-base 38d595bf2bc04c5eec441583909c7d90b3204df4
-git worktree add --detach D:/vibecoding/Splitpage/scratch/tabs-suspended a9c27b2551ec0b74e2a54efaa19bee54cdf2ef27
+git worktree add --detach <work>/scratch/tabs-base 38d595bf2bc04c5eec441583909c7d90b3204df4
+git worktree add --detach <work>/scratch/tabs-suspended a9c27b2551ec0b74e2a54efaa19bee54cdf2ef27
 foreach ($name in 'tabs-base', 'tabs-suspended') {
-  Push-Location "D:/vibecoding/Splitpage/scratch/$name"
+  Push-Location "<work>/scratch/$name"
   try {
     npm ci
     if ($LASTEXITCODE) { throw 'Root npm ci failed' }
@@ -75,7 +76,7 @@ foreach ($name in 'tabs-base', 'tabs-suspended') {
 ```powershell
 & $lock -Lock smoke,perf -Owner tabs-suspension -WaitMinutes 5 -Command '
   Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-  node tools/perf-desktop-tabs.mjs --build baseline=D:/vibecoding/Splitpage/scratch/tabs-base/desktop --build suspended=D:/vibecoding/Splitpage/scratch/tabs-suspended/desktop --suspends suspended --rounds 3 --budget-minutes 18 --raw D:/vibecoding/Splitpage/scratch/idle-38d59/tabs-suspension.json
+  node tools/perf-desktop-tabs.mjs --build baseline=<work>/scratch/tabs-base/desktop --build suspended=<work>/scratch/tabs-suspended/desktop --suspends suspended --rounds 3 --budget-minutes 18 --raw <work>/scratch/idle-38d59/tabs-suspension.json
 '
 ```
 
@@ -159,10 +160,10 @@ For a standalone suspension build containing the targeted smoke group,
 run its own scenario for external file replacement and removal.
 
 ```powershell
-npm --prefix D:/vibecoding/Splitpage/scratch/tabs-suspended/desktop run fetch-electron
+npm --prefix <work>/scratch/tabs-suspended/desktop run fetch-electron
 & $lock -Lock smoke,perf -Owner tabs-suspension-smoke -WaitMinutes 5 -Command '
   Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-  node D:/vibecoding/Splitpage/scratch/tabs-suspended/desktop/test/smoke.mjs --only-target dev --only-group "inactive local tab suspension"
+  node <work>/scratch/tabs-suspended/desktop/test/smoke.mjs --only-target dev --only-group "inactive local tab suspension"
 '
 ```
 

@@ -12,7 +12,7 @@ runs the fast gates in the order CI does.
 | `node build.mjs` | Builds the release `index.html` and stamps `sw.js`; fails if the bundle exposes a test hook not listed in `tools/release-hooks.mjs` |
 | `node build.mjs --test` | The test build: the same, but keeps the `window.__*Test` hooks, `window.__splitpageFormats` and the fake desktop backend behind `__desktopTest` (registered through `exposeTestHook` in `src/features/common/test-hooks.ts`, which the release build compiles away). The browser suites, the desktop smoke, performance tools and CI's browser jobs use it; `sw.js` is stamped the same either way |
 | `npm test` | Unit tests: `src/test/`, TypeScript tests beside source, `tests/`; includes the printed-PDF fixture check, which requires an installed browser |
-| `npm run test:desktop` | `desktop/test/*.test.mjs` |
+| `npm run test:desktop` | `desktop/*.test.mjs` and `desktop/test/*.test.mjs` |
 | `npm run test:tools` | `tools/test-*.mjs` (server, updater, suite runner, gates, discovery, CI change classes, each tool's entry check) |
 | `npm run test:all` | All three sets |
 | `npm run verify` | lint, typecheck, check:deps, check:comments, app and preload builds, the `sw.js` stamp (`git diff --exit-code -- sw.js` after the build, as CI does), `check-preload`, test:all |
@@ -29,13 +29,13 @@ and `node tools/run-presence-browser.mjs` for two-client presence.
 
 ## Bootstrap load-only coverage
 
-`tests/bootstrap/legacy-shim.test.ts` checks the allowed shim imports and the rule that migrated code cannot import the shim. `configuration-spies.test.ts` checks the spy list and its positive canary. `module-load.test.ts` imports the declared targets one at a time in fresh processes and reports the result by area; it retains one queue with at most eight child processes.
+`tests/bootstrap/configuration-spies.test.ts` checks the spy list and its positive canary. `module-load.test.ts` imports the declared targets one at a time in fresh processes and reports the result by area; it retains one queue with at most eight child processes.
 
-Each feature or responsibility owns a JSON manifest under `tests/bootstrap/load-order/`. `legacyImports` records its remaining numbered shim imports. `loadOnly` names its additional extracted modules. `expectedLoads` pins their combined count. When code moves, update that area's manifest, not the common test files. Every remaining numbered module must appear exactly once, every declared target must exist, and duplicate targets fail.
+Each feature or responsibility owns a JSON manifest under `tests/bootstrap/load-order/`. `loadOnly` names its modules and `expectedLoads` pins their count. When code moves, update that area's manifest, not the common test files. Every declared target must exist, and duplicate targets fail.
 
-`load-order-areas.json` registers the areas once. Deleting or renaming a whole manifest fails, including an area with only extracted modules. A genuinely new area is registered there; ordinary migrations within an existing area do not edit it. The manifest tests exercise missing files, missing numbered coverage, deleted or renamed manifests, duplicates and a removed extracted target.
+`load-order-areas.json` registers the areas once. Deleting or renaming a whole manifest fails. A genuinely new area is registered there; moves within an existing area do not edit it. The manifest tests exercise missing files, deleted or renamed manifests, duplicates and a removed target.
 
-Run the four suites with `node --test tests/bootstrap/legacy-shim.test.ts tests/bootstrap/configuration-spies.test.ts tests/bootstrap/load-manifests.test.ts tests/bootstrap/module-load.test.ts`. `test:all` discovers them normally. Keep the existing probe and its side-effect, callback and owner-state assertions; moving coverage into a manifest is not permission to drop it.
+Run the three suites with `node --test tests/bootstrap/configuration-spies.test.ts tests/bootstrap/load-manifests.test.ts tests/bootstrap/module-load.test.ts`. `test:all` discovers them normally. Keep the existing probe and its side-effect, callback and owner-state assertions; moving coverage into a manifest is not permission to drop it.
 
 ## What to run for which change
 
@@ -377,9 +377,9 @@ names, and a golden test writes its fixture only when that variable names it
 left in a shell cannot rewrite every fixture and pass; the helper starts
 `node --test` itself and is not affected.
 
-Goldens are regenerated only on `main`, in a commit of their own
-that changes nothing else, and never inside a lane that moves code: such a
-lane keeps every golden passing unchanged.
+Goldens are regenerated in a commit of their own that changes nothing else,
+in the pull request that means to change the behaviour. A pull request that
+only moves code keeps every golden passing unchanged.
 
 Fixtures are compared as JSON text, so key order counts. Values that differ
 from run to run are masked in one of two ways.
@@ -819,12 +819,13 @@ checks in 8.0 s, from the runner's start line to its `ALL PASS`; the step
 running `01-core.txt` and `52-csp.txt` on two lanes took 7 s.
 
 CI runs on GitHub's runners (repository variable `CI_RUNNER` is
-`ubuntu-latest`, since the repository went public on 1 November 2026). The
+`ubuntu-24.04`; the repository went public on 1 November 2026). The
 repository has no self-hosted runners. A rerun keeps the workflow files of its
 original commit, so a workflow fix reaches an open pull request only after a
 new push, such as merging the base into it.
 
-`gate` is the one check to mark required in branch protection: a
+`gate` is the one check that decides a merge. `main` has no branch protection,
+so GitHub does not enforce it: whoever merges checks that it is green. A
 prose-only pull request completes it without waiting on the others. Prose
 means Markdown other than `docs/help.md` (the build renders it into the app),
 `.claude/handoff/`, `CODEOWNERS` and `LICENSE`. The issue templates' YAML is

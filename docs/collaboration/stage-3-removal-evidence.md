@@ -1,5 +1,7 @@
 # Stage 3 removal evidence
 
+> **Historical record (Stage 3, November 2026).** This describes the removal of the first shared-document layer. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 The baseline is `8db5591a8`. This inventory covers the stage 3 source cut and the guards that outlived it. The native behavior decisions remain in [the design](native-adapter-design.md#slice-8-editor-decisions).
 
 ## Surviving checks

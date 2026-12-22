@@ -1,5 +1,7 @@
 # Join glue registers
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 [Assumed rule 28](https://github.com/RetroGorilla/splitpage/issues/1414#issuecomment-6815511270)
 keeps issued join ids, targets and original glue immutable. A separator change never
 changes which join is selected. A person sees the same winning separator on every

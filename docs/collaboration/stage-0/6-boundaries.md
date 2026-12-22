@@ -1,5 +1,7 @@
 # Stage 0 audit 6: browser and desktop boundaries
 
+> **Historical record (Stage 0, November 2026).** This describes the app at the commit it names, before shared editing was built. Code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](../native-adapter-design.md).
+
 What a shared session will cross today: stores, credentials, boot order, outside-the-editor update sources, app-data export, restart assumptions and the hosting environment. It describes today's code only; it proposes no design.
 
 Baseline: `0ca1929177ffc84bced412ad2be3aa99690761d0` (main). Plan references are to `docs/COLLABORATION-PLAN.md` (section 12 items 6 and 8, sections 2, 3, 8, 9).

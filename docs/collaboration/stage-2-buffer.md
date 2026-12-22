@@ -1,5 +1,7 @@
 # Buffered native text
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 M1 retains inbound updates while a native edit is open. `SharedTextBuffer` keeps
 the painted revision, text and per-unit origin offsets. Each native target range
 replaces those origins, including replacements with identical text. Its plan

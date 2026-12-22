@@ -126,9 +126,9 @@ the preceding beat mirrors this, with Delete named in the hint. Any other
 key, input, click, caret move or timeout cancels the pending state and hides
 the hint. Undo restores the header and name in one step.
 
-`createSectionBoundaryRemoval` owns this transient confirmation state and its
+`createSceneBoundaryRemoval` in `src/application/editing/scene-boundary.ts` owns this transient confirmation state and its
 timer. Views cancel it on interruptions and disposal. The join command refuses
-a cross-boundary join as a backstop. The editor integration is in stack layer 2.
+a cross-boundary join as a backstop. `src/bootstrap/wiring/scene-headers.ts` wires it to the editor.
 
 Alt+Up/Down uses the same confirmation window when moving a scene's only
 beat would empty it. The first press shows “Press again to remove the scene

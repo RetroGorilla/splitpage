@@ -1,5 +1,7 @@
 # Stage 2 standalone baseline
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 This is the recorded standalone baseline for the Stage 2 exit line in [COLLABORATION-PLAN.md](../COLLABORATION-PLAN.md) section 11: standalone behaviour and exports stay unchanged. Package 15 of issue #1414 repeats the three parts below on its own head and compares the results with these.
 
 Recorded 2026-11-13 on the Windows PC, between 05:15 and 05:37 local time.

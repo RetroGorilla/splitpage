@@ -1,5 +1,7 @@
 # Stage 2 composition plan (package 14)
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 Package 14 of #1414 is "Shared composition behind the flag and the real-editor
 tests on Writer and Split": the point where the running app can put a shared
 session in place of the standalone one, from the parts Stage 2 has built. This

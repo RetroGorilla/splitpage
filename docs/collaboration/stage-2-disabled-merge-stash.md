@@ -1,5 +1,7 @@
 # Shared sessions and local merge, stash and reload
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 Package 13 detaches the local three-way merge, the conflict stash and reload from
 disk through `CapabilityPort`. `SHARED_SESSION_DISABLED` declares the reasons for
 `merge` and `stash`, and gains `reload`: "Reloading a local file is not available

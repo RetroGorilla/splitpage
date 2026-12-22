@@ -333,7 +333,7 @@ paragraphs are script cells too (`isScriptCell` accepts `#writer-doc`), which
 is how the writer inherits tagging/Tab/Ctrl+B/sanitising for free (§3.9).
 
 A comment or reply box (`isDraftBox`, `src/features/editing/cell-page.ts`) is edited through
-the document model like a script cell — `throughModel` in `src/features/rows/render.js` sends
+the document model like a script cell — `throughModel` in `src/features/rows/render.ts` sends
 a format, a link or Enter to `editCell` or `editDraft` — but it is not the
 document: its pictures and video cards ride through the model as
 placeholder characters, and Ctrl+Z there is the box's own history, never the
@@ -813,10 +813,10 @@ applied) cost every row, and the focused cell came back with its caret at
 the end. Now:
 
 - **A row is five parts** — its class, gutter, visual media and two fields —
-  built by `rowParts()` in `src/features/rows/render.js`. The part strings are the change
+  built by `rowParts()` in `src/features/rows/render.ts`. The part strings are the change
   detection: each row element carries the parts it was last painted from
   (an expando, never an attribute), and a part whose freshly built string is
-  identical is not touched. `rowHtmlFromParts()` in `src/features/rows/render.js` is those parts joined, byte for byte
+  identical is not touched. `rowHtmlFromParts()` in `src/features/rows/render.ts` is those parts joined, byte for byte
   what it always produced.
 - **`render()`** keys `#rows` by row id (a shot strip by the ids it covers —
   `hiddenShotStripHtml()` in `src/features/rows/hide-shot.ts`, the key `rowMotionKey()` in `src/features/rows/row-motion.ts`
@@ -1054,7 +1054,7 @@ its `.md` table shows the `((beat))` literally. `wordCount` (so
 words out of the `.w` spans voice follow listens for. Typing: `((words))`
 converts on the second `)` in the Audio column only (`directionShortcut`,
 `src/core/text/directions.ts`, where the typing convention Adam signed off is recorded;
-`maybeDirectionShortcut`, `src/features/rows/render.js`), one undo entry of its own; a
+`maybeDirectionShortcut`, `src/features/rows/render.ts`), one undo entry of its own; a
 character typed at either edge of one is narration (`typingMarks`,
 `typeAtDirectionEdge`). The narration export's "Include stage directions"
 is `localStorage["splitpage-export-directions"]` (`"0"` off, absent on).

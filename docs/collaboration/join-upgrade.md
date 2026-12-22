@@ -1,6 +1,8 @@
 # Offline upgrade for joined narration
 
-This is an implementation and test path for native saved format 3. The shipping creation path still writes the existing format. Opening an older script does not upgrade it. The relay and app require WebSocket schema 3 for all shared scripts, including older saved formats and invitation snapshots. Deployment and live conversion are outside this change.
+> **Historical record.** This describes the upgrade tool as it was built for saved format 3. New shares now use [Format 4](native-adapter-design.md#format-4-and-the-f1-hybrid-schema).
+
+This is an implementation and test path for native saved format 3. Opening an older script does not upgrade it. Deployment and live conversion are outside this change.
 
 ## Rehearsal on disposable files
 

@@ -309,9 +309,10 @@ assertion still fails on the behaviour it exists to catch.
 
 ## 2. Packaged builds
 
-Windows run 1 built and checked all of this for x64. It stays listed because
-every change to `stage.mjs`, `electron-builder.yml` or `tools/package.mjs` needs it
-again, and arm64 has not been built at all.
+Windows run 1 built and checked all of this for x64, and run 2 built arm64 too.
+It stays listed because every change to `stage.mjs`, `electron-builder.yml` or
+`tools/package.mjs` needs it again. The notes keep the file names of their time:
+`server.js` is now `server.ts`, and its `--library` and `--host` options are gone.
 
 - `npm run dist:win` and `desktop/verify-dist.mjs`, for x64 and arm64.
 - **`desktop/stage.mjs` changed three times.** It stages `server/package.json`
@@ -325,8 +326,7 @@ again, and arm64 has not been built at all.
   on `extraResources` via `stage.mjs`, because `files` is rooted at
   `desktop/` and would land it at a different require path than dev uses.
 - `node tools/package.mjs` (portable zip) runs clean here and produces 14 entries
-  including `docs/help.md` — but has never been unzipped and started on
-  Windows. `start.bat` was rewritten as a thin wrapper when `start.ps1` was
+  including `docs/help.md`. Windows run 1 unzipped and started it. `start.bat` was rewritten as a thin wrapper when `start.ps1` was
   deleted (#75): bundled runtime, then per-arch runtime, then Node on PATH,
   then an error.
 - `desktop/build/installer.nsh` still calls `uninstall.ps1`. That is

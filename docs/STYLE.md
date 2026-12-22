@@ -16,4 +16,4 @@ mechanical rules; the rest is judgement.
 - **Failures say what to check,** not what the browser threw, after the
   dash.
 - **No internal names or issue numbers** in text a person reads. Comments
-  in code may have them; the build strips the shell's HTML comments.
+  in code follow the [comment rule](architecture/dependencies.md#comment-gate).

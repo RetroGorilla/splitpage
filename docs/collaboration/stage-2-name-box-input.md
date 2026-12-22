@@ -1,5 +1,7 @@
 # Native name-box input evidence
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 Recorded on 2026-11-13 in Edge 157 on Windows, using the repository browser
 driver with an isolated headless profile and a plain `input[type=text]` in a
 form. Keyboard actions used CDP `Input.dispatchKeyEvent`; clipboard setup used

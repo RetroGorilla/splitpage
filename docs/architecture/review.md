@@ -1,6 +1,6 @@
 # Splitpage review policy
 
-This applies to every PR into `main`, the only long-lived branch. Bug fixes go to `main` under §2. Splitpage 0.4.1 has shipped; [ROADMAP.md](../ROADMAP.md) links to current work.
+This applies to every PR into `main`, the only long-lived branch. Bug fixes go to `main` under §2. [ROADMAP.md](../ROADMAP.md) links to current work.
 
 **Tiers.** The area a PR touches sets how much review it gets, not its size. Anything not listed is Normal. A PR that fits more than one tier takes the highest, and when in doubt go up a tier.
 
@@ -37,24 +37,23 @@ A PR that moves code keeps the bugs it moves. Each one is filed as an issue and 
 - **CI on PRs into main** (the `gate` job): lint, type check, dependency gate, comment gate, the build with its `sw.js` stamp check, `test:all`, the core and content-security-policy browser suites.
 - **Locally before review:** the browser suites for the affected areas, chosen with the change table in [testing.md](testing.md#what-to-run-for-which-change).
 - **Full browser run before merge** for:
-  - changes to `02-state.js` or its shim, `build.mjs`, or the test harness or driver
+  - changes to document loading and migration (`src/core/migrate.ts`), `build.mjs`, or the test harness or driver
   - any change where the affected suites can't be chosen with confidence
 - **Desktop smoke locally** when `desktop/` or main-process code changes.
-- **Desktop smoke groups locally** when renderer code that the desktop app relies on changes. Run each matching group with `node desktop/test/smoke.mjs --only-target dev --only-group "<group>"`, after `node build.mjs --test`. The group is a case-insensitive substring of the group names. This rule exists because #351 changed only `src/legacy/share-actions.ts`, yet broke opening a second server's document in a desktop tab (#361), and nothing ran the smoke until a later desktop PR.
+- **Desktop smoke groups locally** when renderer code that the desktop app relies on changes. Run each matching group with `node desktop/test/smoke.mjs --only-target dev --only-group "<group>"`, after `node build.mjs --test`. The group is a case-insensitive substring of the group names. This rule exists because #351 changed only a renderer file, yet broke opening a document in a desktop tab (#361), and nothing ran the smoke until a later desktop PR.
 
   | Change touches | Groups |
   |---|---|
   | The action registry, menu items, or the screen and overlay rules (`src/bootstrap/actions.ts`, `src/features/*/actions.ts`, `src/application/screen.ts`, `screen-state.ts`) | `open/`, `unsaved-changes close`, `teleprompter` |
-  | Saving, document ids, drafts, history or recovery (`02b-doc-id.js`, `14-export.js`, `18-local-files.js`, `20g-drafts.js`, `src/adapters/storage/draft-store-*.ts`, `src/application/recovery/`, `shared/history-store.ts`, `03c-history-idb.ts`) | `open/save`, `save-in-place`, `duplicate document id`, `draft:`, `history:` |
+  | Saving, document ids, drafts, history or recovery (`src/application/identity/`, `src/application/save/`, `src/application/transitions/`, `src/application/recovery/`, `src/adapters/files/`, `src/adapters/storage/`, `shared/history-store.ts`) | `open/save`, `save-in-place`, `duplicate document id`, `draft:`, `history:` |
 
   When code moves to a new owner, the rule follows the code, not the old file name. The PR records the groups run and their counts. A failure that also fails on the base becomes an issue, as in §6.
-- Milestone gates follow §8.
 
 ## 4. Review
 
 Normal and Full PRs get one independent reviewer: a session or agent that did not write the change. They read the diff, the surrounding code, its callers and its tests.
 
-Adam confirmed on 2026-10-23 that an independent agent review is sufficient. GPT-6.1 Sol is preferred; Opus is not required. This supersedes the stricter review-model rule in the October 24 handoff. In those tiers the author still does not merge their own PR.
+An independent agent review is sufficient (Adam, 2026-10-23). In those tiers the author still does not merge their own PR.
 
 | Area | Questions |
 |---|---|
@@ -69,7 +68,7 @@ Adam confirmed on 2026-10-23 that an independent agent review is sufficient. GPT
 | Core purity | Nothing the dependency gate bans: no clock reads, no ambient randomness, no platform globals. Time and randomness come in through the ports. Pure date operations are fine. |
 | Comments | No new comments except [reason comments](dependencies.md#comment-gate), including in workflow and config files. Does each reason explain why, not what? |
 | Behavior preservation | Does the refactor change behavior? Is every intended change called out and routed per §2? |
-| Goldens | Are golden files changed only in a dedicated commit on `main` via `src/test/golden-helpers.mjs`, with the diff explained? |
+| Goldens | Are golden files changed only in a commit of their own via `src/test/golden-helpers.mjs`, with the diff explained, and never in a structural PR? |
 | User-facing text | Do toasts and refusal messages, and the PR's suggested CHANGELOG line, match what the code actually does? The PR does not edit CHANGELOG or help.md (§7). |
 
 ## 5. Extra verification by risk
@@ -119,7 +118,7 @@ The lane that wrote the code fixes the findings. The reviewer then re-checks the
 - GitHub reports a conflict, or
 - the base has changed files the PR touches.
 
-Otherwise merge with CI green on the PR's own head, even though the base has moved. The safety net is CI on `main` after every merge, plus the milestone gate's full run on the merged tree (§8). When the base is merged in, push, so CI runs on the new combined tree. A re-run alone isn't enough, because it reuses the old merge commit. Local run evidence counts only for the tree it ran on.
+Otherwise merge with CI green on the PR's own head, even though the base has moved. The safety net is CI on `main` after every merge, plus the nightly run. When the base is merged in, push, so CI runs on the new combined tree. A re-run alone isn't enough, because it reuses the old merge commit. Local run evidence counts only for the tree it ran on.
 
 **CHANGELOG and help are not edited in fix PRs.** Adam approved this rule on 2026-10-02. `CHANGELOG.md` and `docs/help.md` stay as the base has them. A user-visible fix puts a "Suggested CHANGELOG line" section in its PR body, in the existing entry style, or says "No CHANGELOG entry" and why. The coordinator writes every entry in one docs PR, and Adam signs off the wording there once, under "Wording for Adam's sign-off".
 
@@ -132,6 +131,8 @@ Merge with `gh pr merge N --merge --match-head-commit <sha>`.
 **Stopping rule:** once these conditions are met, merge. Another round or another test needs a named unresolved risk.
 
 ## 8. Milestone gates
+
+The 4.0 milestones are finished, and these gates went with them. They are kept as a record and apply again only if a new milestone is planned. For a release, follow [RELEASING.md](../RELEASING.md).
 
 - The runs required by [section 4 of the implementation plan](../IMPLEMENTATION-PLAN.md#4-verification-baseline-and-ci-policy), on the exact merged tree:
   - full browser regression on Windows, at every gate; on Linux too at the 4.0 release gate only

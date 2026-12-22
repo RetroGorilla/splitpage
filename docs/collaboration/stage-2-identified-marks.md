@@ -1,5 +1,7 @@
 # Identified mark convention
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 This Stage 2 convention supersedes the comment representation in Stage 0
 [candidate B's comments and character-attributes rows](stage-0/8-schema-hypotheses.md)
 (original lines 57 and 62), and the [comment mark inventory row](stage-0/2-fields.md)

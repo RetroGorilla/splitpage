@@ -1,5 +1,7 @@
 # Split binding composition, C7 first part
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 `sharedSplitBindings(effects)` supplies the existing switch's `SharedBindings`
 port. It mounts `mountSharedSplitBuffer` on entry, before hydration as the switch
 requires, and disposes it on leave. A refused finish returns its named reason.

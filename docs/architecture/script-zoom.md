@@ -1,5 +1,7 @@
 # Script zoom ports
 
+This records the move of script zoom into `src/features/`. Its "bridges", numbered files and "legacy" folder are gone; the port rules now live in [feature-ports.md](feature-ports.md).
+
 ## Structure
 
 `src/features/script-zoom/script-zoom.ts` keeps the zoom math, key handling, wheel handling, anchoring and readout in TypeScript. Its mount receives four ports and returns its controls and a disposer. Disposal removes the listeners, preference subscription, animation frames and readout timer, and clears the ports.

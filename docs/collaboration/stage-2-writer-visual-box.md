@@ -1,5 +1,7 @@
 # Writer visual box in a shared session
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 Owner rule 86 on #1414 allows the Writer visual box to edit shared visual text. This cut supplies its feature port and wiring factory; C6 installs that port when starting a shared Writer.
 
 ## Existing standalone path

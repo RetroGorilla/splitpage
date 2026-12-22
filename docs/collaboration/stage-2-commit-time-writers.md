@@ -1,5 +1,7 @@
 # Commit-time writers
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 In a standalone session a commit also writes things the person did not state: who
 changed a beat and when, records made from typed text, repaired comment anchors,
 save stamps. In a shared session each of them is either a derivation (the

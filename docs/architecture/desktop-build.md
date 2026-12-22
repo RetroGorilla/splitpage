@@ -10,7 +10,8 @@ covers the release workflow that runs `npm run dist:win`.
 The nine `ipc-*.ts` modules run directly through Electron's main-process
 type stripping. They use erasable syntax and keep CommonJS `require` and
 `module.exports`; `main.ts` names their `.ts` extensions explicitly. Electron
-44.10.0 loads these files from the checkout and from the packaged asar.
+44.10.0, the version when this was checked, loads these files from the checkout
+and from the packaged asar.
 `tsconfig.desktop.json` checks them with strict TypeScript, including the
 channel-specific arguments and results in `shared/desktop-contract.d.ts`.
 The channel table constrains contract coverage and supplies the names and
@@ -162,7 +163,7 @@ Two things `main.ts` needs at startup are deliberately left out of `files`:
   feature.
 
   Shared modules are synchronous ES modules. `main.ts` keeps its `require`
-  calls: Electron 44.10.0 returns their namespace objects before and after
+  calls: Electron 44.10.0, the version when this was checked, returns their namespace objects before and after
   `app.whenReady`, including when the requiring code runs from an asar.
   `stage.mjs` copies their ESM `package.json` with the five modules the main
   process reaches. They have no top-level await or observable initialization

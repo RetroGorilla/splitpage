@@ -1,8 +1,10 @@
 # Stage 1a feasibility decision
 
+> **Historical record (Stage 1, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](../native-adapter-design.md).
+
 ## Amended in Stage 2
 
-Stage 1 stored a mark as one text attribute per formatting kind or per mark id. Stage 2's four-command marked-d history, three-command plain-aXd history and interior-deletion history in [the literal tests](../../../tests/adapters/collab/marks/literals.test.ts) show that the library's formatting cleanup can lose or add a mark under that form. Marks are stored as immutable anchored records instead; shared text carries no formatting attributes, with hydration migrated in the follow-up package.
+Stage 1 stored a mark as one text attribute per formatting kind or per mark id. Stage 2's four-command marked-d history, three-command plain-aXd history and interior-deletion history in [the literal tests](https://github.com/RetroGorilla/splitpage/blob/ff3fcf046/tests/adapters/collab/marks/literals.test.ts) show that the library's formatting cleanup can lose or add a mark under that form. Marks are stored as immutable anchored records instead; shared text carries no formatting attributes, with hydration migrated in the follow-up package.
 
 ## Result
 

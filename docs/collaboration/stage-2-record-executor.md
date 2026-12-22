@@ -1,5 +1,7 @@
 # Record and scalar executor contract
 
+> **Historical record (Stage 2, November 2026).** This describes the design while it was being built, and code it names may since have been replaced or deleted. Its rules do not bind new work. For the current design, read [native-adapter-design.md](native-adapter-design.md).
+
 `src/adapters/collab/execute.ts` exports `executeSharedOperations(handle, operations)`.
 The list is ordered and prepared against a read-only live view with a small
 path overlay for earlier prepared effects. Preparation performs no document
