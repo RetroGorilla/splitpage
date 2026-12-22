@@ -433,7 +433,7 @@ export function openEditingSession<S extends NativeEditingScript>(
     try {
       const assoc = point.assoc === -1 ? -1 : 0, position = resolveNativeTextPoint(script, point, assoc, liveUnit);
       const owner = position && script.reader.narrationOwner(position.type, position.index, assoc);
-      const row = owner && script.reader.rowMembers(owner.beat)[0]?.id;
+      const row = owner && (!liveUnit || owner.inside) && script.reader.rowMembers(owner.beat)[0]?.id;
       const offset = position && row ? script.reader.narrationOffset(row, position) : null;
       return row && offset !== null ? { row, offset } : null;
     } catch { return null; }
@@ -618,8 +618,8 @@ export function openEditingSession<S extends NativeEditingScript>(
         } catch { return null; }
       });
     },
-    narrationPlace: (point: NativeTextRange["from"]): NarrationPlace | null =>
-      refusal() ? null : perform(() => narrationPlace(point)),
+    narrationPlace: (point: NativeTextRange["from"], liveUnit = false): NarrationPlace | null =>
+      refusal() ? null : perform(() => narrationPlace(point, liveUnit)),
     trackNarrationPeerSelection: (read: () => { readonly anchor: NarrationPlace; readonly head: NarrationPlace; readonly backward: boolean } | null) => {
       let paintedPeerRevision = peerRevision;
       let retained: { readonly anchor: PlaceUnits; readonly head: PlaceUnits } | null = null;

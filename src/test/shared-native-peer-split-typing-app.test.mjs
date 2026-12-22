@@ -73,6 +73,22 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     assert.deepEqual(f.show.mock.calls, []);
   });
 
+  test(`${name}: a letter typed and deleted before the split arrives leaves the caret with its words`, async t => {
+    const f = await enter(t, view, legacy);
+    f.place("r1", 10);
+    f.type("x");
+    f.press("deleteContentBackward", null, [10, 11]);
+    f.peerSplits(6);
+    const start = f.peer.commands.anchorText({ beat: f.peer.document().rows[1].id, cell: "narration" }, 0);
+    written(f.peer.commands.typeText(start.range, "Then ", {}));
+    f.send(f.peer, f.local);
+    flush();
+    assert.deepEqual(f.caret(), { row: 1, anchor: 9, head: 9 });
+    f.type("!");
+    await f.agree(["alpha ", "Then beta! gamma", "Last"]);
+    assert.deepEqual(f.show.mock.calls, []);
+  });
+
   test(`${name}: typing over a selection the co-writer splits refuses that edit alone`, async t => {
     const f = await enter(t, view, legacy);
     f.place("r1", 3, 13);
@@ -80,7 +96,7 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     f.peerSplits(6);
     f.send(f.peer, f.local);
     flush();
-    assert.equal(f.show.mock.calls.length, 1);
+    assert.deepEqual(f.show.mock.calls.map(call => call.arguments), [["Typing was discarded because a peer split this beat.", "warn"]]);
     await f.agree(["alpha ", "beta gamma", "Last"]);
     f.place(f.rowAt(1), 10);
     f.type("!");

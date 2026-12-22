@@ -70,7 +70,7 @@ import { productionOwner } from "./ports/production.ts";
 import { currentPlainTags } from "./plain-tags.ts";
 import { text as textServices } from "./ports/text.ts";
 import { notices } from "./ports/effects.ts";
-import { NATIVE_REMOVED_TYPING } from "./ports/shared-command-notices.ts";
+import { NATIVE_REMOVED_TYPING, NATIVE_SPLIT_TYPING } from "./ports/shared-command-notices.ts";
 import { keepCaretInView, readScriptMedia } from "./editor.ts";
 import { thumbnailsAfterPaste } from "./gallery.ts";
 import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
@@ -132,7 +132,7 @@ interface WriterHeadingTarget extends CellRange {
 interface Draft {
   queuedPaste?: string;
   readonly beat: string;
-  readonly movedFrom?: string;
+  readonly moved?: { readonly focused: boolean };
   readonly cell: Element;
   readonly surface: NativeTextSurface;
   readonly field: "audioText" | "visualText" | "title";
@@ -492,8 +492,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (currentWhoList()?.isOpen()) currentWhoList()?.refresh();
       return;
     }
-    const { beat, movedFrom, cell, surface, field } = placed.buffered, fresh = surface.cell(beat);
-    if (!fresh || !surface.mayRestore(cell, fresh) && (!movedFrom || document.activeElement !== surface.cell(movedFrom))) return;
+    const { beat, moved, cell, surface, field } = placed.buffered, fresh = surface.cell(beat);
+    if (!fresh || !moved?.focused && !surface.mayRestore(cell, fresh)) return;
     const offset = typeof placed.caret === "number" ? placed.caret
       : field === "title" ? native.titleOffset({ from: placed.caret }, -1)
       : native.narrationOffset(beat, { from: placed.caret }, -1);
@@ -997,18 +997,20 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (step.result.kind === "written") step.recordAfter(caret);
   }
 
-  // why: a co-writer's split or undone join can hand the words beside waiting typing to another beat
+  // why: a co-writer's split, join or undone join can hand the words beside waiting typing to another beat
   function followMovedText(waiting: Draft): Draft {
     const { beat, range, deletion } = waiting;
-    if (paintIsCurrent() || range?.target.cell !== "narration" || !native.readRow(beat) || !native.hasBeatMarker(range.target.beat)) return waiting;
-    const start = native.narrationPlace(range.from), end = range.to === range.from ? start : native.narrationPlace(range.to);
+    if (paintIsCurrent() || range?.target.cell !== "narration") return waiting;
+    // why: once the beat itself is gone, only words that are still alive show where its text went
+    const gone = !native.readRow(beat) || !native.hasBeatMarker(range.target.beat);
+    const start = native.narrationPlace(range.from, gone), end = range.to === range.from ? start : native.narrationPlace(range.to, gone);
     if (!start || !end || start.row === beat || end.row !== start.row || end.offset < start.offset) return waiting;
-    const { row } = start, moved = narrationRange(row, start.offset, end.offset);
-    if (!moved) return waiting;
+    const { row } = start, there = narrationRange(row, start.offset, end.offset);
+    if (!there) return waiting;
     const after = waiting.after && narrationRange(row, end.offset, end.offset), head = narrationRange(row, start.offset, start.offset);
     const before = deletion ? deletion.direction === -1 ? after : head
-      : waiting.before && "anchor" in waiting.before && after && head ? { anchor: after, head } : moved;
-    return { ...waiting, beat: row, movedFrom: beat, range: moved, before, after };
+      : waiting.before && "anchor" in waiting.before && after && head ? { anchor: after, head } : there;
+    return { ...waiting, beat: row, moved: { focused: document.activeElement === waiting.cell }, range: there, before, after };
   }
 
   function finish(selection?: SelectionCapture, moveCaret = true, quiet = false, composed = false): string | null {
@@ -1030,7 +1032,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const refusal = revision === undefined ? admissionRefusal() : null;
     if (refusal) return stop(refusal, quiet);
     const buffered = draft = followMovedText(waiting);
-    if (selection && buffered.movedFrom) selection.moved = buffered.beat;
+    if (selection && buffered.moved) selection.moved = buffered.beat;
     let result;
     buffered.paint?.dispose();
     clearMovePaint();
@@ -1056,14 +1058,14 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (selection) selection.removed = "refused";
         restore(buffered);
         publish();
-        session.refuse(STALE);
+        session.refuse(NATIVE_SPLIT_TYPING);
         return null;
       }
       if (result.kind === "refused") return stop(result.reason, quiet);
       if (result.kind === "recovery") {
-        const { range, selection: { from, to }, text, composition } = buffered;
+        const { range, composition } = buffered;
         if (result.reason !== "missing" || range?.target.cell !== "narration" ||
-          composition || composed || !text || from !== to || native.hasBeatMarker(range.target.beat)) {
+          composition || composed || native.hasBeatMarker(range.target.beat)) {
           return stop(result.reason, quiet);
         }
       }
@@ -1080,7 +1082,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       }
       draft = null;
       if (buffered.endsGroup) native.endTypingGroup();
-      if (result.kind === "unchanged") restore(buffered);
+      if (result.kind === "unchanged") {
+        restore(buffered);
+        const place = moveCaret && buffered.moved && buffered.range ? native.narrationPlace(buffered.range.from) : null;
+        if (place) placement = { buffered, caret: place.offset };
+      }
       if (result.kind === "written") {
         lastWrite = at;
         if (buffered.field === "visualText" && focusMemory().promptMutedFor() === buffered.cell) {
@@ -1114,16 +1120,16 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     return null;
   }
 
-  function restore(buffered: Pick<Draft, "cell" | "selection" | "html">): void {
-    if (buffered.cell instanceof HTMLInputElement) {
-      buffered.cell.value = buffered.html;
-      if (document.activeElement === buffered.cell) buffered.cell.setSelectionRange(buffered.selection.from, buffered.selection.to);
+  function restore({ cell, selection, html, deletion }: Pick<Draft, "cell" | "selection" | "html"> & Partial<Pick<Draft, "deletion">>): void {
+    // why: a press of Backspace or Delete had a caret, and selecting the letters it named would let the next key hit them
+    const from = deletion?.direction === -1 ? selection.to : selection.from, to = deletion ? from : selection.to;
+    if (cell instanceof HTMLInputElement) {
+      cell.value = html;
+      if (document.activeElement === cell) cell.setSelectionRange(from, to);
       return;
     }
-    buffered.cell.innerHTML = buffered.html;
-    if (document.activeElement === buffered.cell || buffered.cell.closest("#writer-doc") === document.activeElement) {
-      setCellSelection(buffered.cell, buffered.selection.from, buffered.selection.to);
-    }
+    cell.innerHTML = html;
+    if (document.activeElement === cell || cell.closest("#writer-doc") === document.activeElement) setCellSelection(cell, from, to);
   }
 
   function settleLeave(): string | null {
@@ -1566,7 +1572,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const visual = visualTextSurface.cellAt(cell) === cell;
     const surface = visual ? visualTextSurface : narrationSurfaceOf(current.cell);
     const html = visual ? native.document().rows.find(item => item.id === beat)?.visualText : native.narrationHtml(beat);
-    if (current.stale || !row || !surface.painted(current.cell, row) || row[visual ? "visualText" : "audioText"] !== html) {
+    // why: typing follows its words into a joined beat, but a press meant for the beat that is gone is refused once
+    const joinedAway = current.cell !== cell && !native.readRow(cell.getAttribute("data-id") ?? "");
+    if (current.stale || joinedAway || !row || !surface.painted(current.cell, row) || row[visual ? "visualText" : "audioText"] !== html) {
       session.refuse(STALE);
       return null;
     }
@@ -3668,7 +3676,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     if (!draft.composing) {
       const selection: SelectionCapture = { indices: [null, null] };
-      return finish(selection, true, true) ?? (selection.removed === "discarded" ? NATIVE_REMOVED_TYPING : selection.removed === "refused" ? STALE : null);
+      return finish(selection, true, true) ?? (selection.removed === "discarded" ? NATIVE_REMOVED_TYPING : selection.removed === "refused" ? NATIVE_SPLIT_TYPING : null);
     }
     refuseCommand(PENDING);
     return PENDING;
@@ -3752,7 +3760,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const selection: SelectionCapture = { indices: [start.preview?.index ?? null, end.preview?.index ?? null] };
     const reason = finish(selection, false);
     if (reason) return { kind: "refused", reason } as const;
-    if (selection.removed) return { kind: "refused", reason: selection.removed === "discarded" ? NATIVE_REMOVED_TYPING : selection.removed === "refused" ? STALE : "missing" } as const;
+    if (selection.removed) return { kind: "refused", reason: selection.removed === "discarded" ? NATIVE_REMOVED_TYPING : selection.removed === "refused" ? NATIVE_SPLIT_TYPING : "missing" } as const;
     if (!buffered) publish();
     function resolve(point: NonNullable<typeof start>, index: 0 | 1, assoc: 0 | -1) {
       const { beat, preview } = point, html = native.narrationHtml(beat);
