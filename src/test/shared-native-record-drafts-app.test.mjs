@@ -304,6 +304,21 @@ test("a refused note is cleared on leave and a new native session only saves on 
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
 
+test("a B-roll note still refused on leave stays out of the standalone copy", async t => {
+  await enter(t);
+  openShot();
+  const release = hold(t);
+  blur(type(notes, "Wide take"));
+  copies(doc => shot(doc).notes, "");
+  assert.deepEqual(window.__brollTest.drafts().map(draft => draft.text), ["Wide take"]);
+  assert.deepEqual(hook.leave(), { ok: true });
+  release();
+  openShot();
+  assert.equal(shot(currentDocument()).notes, "");
+  assert.equal(need(notes).value, "");
+  assert.deepEqual(window.__brollTest.drafts(), []);
+});
+
 test("a refused note is written as its writer leaves the script, once it no longer is refused", async t => {
   await enter(t);
   openShot();
