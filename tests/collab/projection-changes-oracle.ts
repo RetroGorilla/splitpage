@@ -43,10 +43,6 @@ function runsFrom(places: readonly number[]): number[] {
   return longest;
 }
 
-export function longestKeptRun(places: readonly number[]): number {
-  return Math.max(0, ...runsFrom(places));
-}
-
 function movedIds(kept: readonly string[], places: readonly number[]): string[] {
   const longest = runsFrom(places);
   let remaining = Math.max(0, ...longest), floor = -1;

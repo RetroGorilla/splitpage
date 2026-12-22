@@ -46,7 +46,6 @@ export function nativePublication() {
     project: () => document,
     changes: () => WHOLE_PROJECTION,
     recovery: () => [],
-    execute: () => ({ ok: false, reason: UNSUPPORTED }),
     observe: listener => { observe = listener; return () => { observe = null; }; }
   };
   return {

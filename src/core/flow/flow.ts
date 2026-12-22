@@ -14,7 +14,7 @@ import { cellLength, commentIds, normalizeCell, OBJ, projection } from "../text/
 import type { MarkName, Marks, Run } from "../text/runs.ts";
 import { describeFlow, flowIdentity } from "./operations.ts";
 import type { FlowOperationRequest, FlowOperationTrace } from "./operations.ts";
-import type { SharedOperation } from "../collab/operations.ts";
+import type { SharedOperation } from "./operation-types.ts";
 
 export const SCENE_NAME_MAX = 200;
 

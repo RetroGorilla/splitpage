@@ -164,10 +164,6 @@
       "kind": "entry",
       "count": 1
     },
-    "application/session/shared-session.ts#decide:ports.capability.edit": {
-      "kind": "bookkeeping",
-      "count": 1
-    },
     "application/transitions/local-files.ts#reloadPermitted:ports.capability.reload": {
       "kind": "entry",
       "count": 1

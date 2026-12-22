@@ -1,5 +1,5 @@
 import { addShotPropCommand } from "../../application/commands/broll-records.ts";
-import { NOTHING_RAN, RECORD_REFUSED, recordCommandRun } from "../../application/commands/shared-records.ts";
+import { NOTHING_RAN, RECORD_CHANGED, RECORD_REFUSED, recordCommandRun } from "../../application/commands/shared-records.ts";
 import { cellRuns, cellTextCommand } from "../../application/commands/cell-text.ts";
 import { rewriteCellsCommand } from "../../application/commands/document-edit.ts";
 import type { CellRewrite } from "../../application/commands/document-edit.ts";
@@ -100,7 +100,7 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
     scheduleBrollRefresh,
     addBrollProp: function (shotId, rawName) {
       return ports.shared.native?.()?.addShotProp(shotId, rawName)
-        ?? recordCommandRun(ports.edits, ports.shared, shared => addShotPropCommand(shotId, rawName, shared));
+        ?? recordCommandRun(ports.edits, addShotPropCommand(shotId, rawName));
     },
     brollShotsByProp: function () {
       const out: Record<string, string[]> = Object.create(null);
@@ -179,9 +179,8 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
       if (native) return native.renameScriptShot(entry, newName);
       const planned = ports.document.read(function (doc) { return doc ? brollRenamed(doc, entry, newName) : []; });
       if (!planned.length) return NOTHING_RAN;
-      const records = quiet ? { ports: ports.shared.ports, refused: () => {} } : ports.shared;
-      const run = recordCommandRun(ports.edits, records, () => rewriteCellsCommand("rename-broll-shot", function (doc) { return brollRenamed(doc, entry, newName); }, ports.edits.stamps, { needs: "edit", stamped: false }));
-      return run.held ? run : { changed: true, held: false };
+      ports.edits.edit(rewriteCellsCommand("rename-broll-shot", function (doc) { return brollRenamed(doc, entry, newName); }, ports.edits.stamps, { needs: "edit", stamped: false }));
+      return RECORD_CHANGED;
     },
     updateBrollBadge: function () {
       const badge = document.getElementById("broll-badge");

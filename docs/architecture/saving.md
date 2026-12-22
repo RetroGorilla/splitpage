@@ -132,7 +132,7 @@ After those snapshots, and before the new document is assigned, `open`, `startNe
 
 A paste on the start page confirms no baseline (`baseline: null`): nobody else holds a pasted text, so it counts as written.
 
-The input is `{ document }` (already a `ValidatedDocument`) or `{ raw }` (migrated through the entry port, `migrateRows`). Every method that makes a document live does the same three things in order: hand it to `liveDocumentPort.assign`, which is `adoptReplacement` in `session-owner.ts` (it disposes the old session and starts one at the same epoch and generation), and then settle the destination. A transition returns `Arrived` (`document`, `forkedFrom`).
+The input is `{ document }` (already a `ValidatedDocument`) or `{ raw }` (migrated through the entry port, `migrateRows`). Every method that makes a document live does the same three things in order: hand it to `liveDocumentPort.assign`, which is `adoptReplacement` in `session-owner.ts` (it disposes the old session and starts one at the same epoch and generation, on Format 4 when it can: [session.md, What runs today](session.md#what-runs-today)), and then settle the destination. A transition returns `Arrived` (`document`, `forkedFrom`).
 
 The ports, all supplied by the legacy modules:
 
@@ -178,7 +178,7 @@ The source runs inside the `openDocument` call, so an opening that adopts at onc
 
 Every caller now hands the transition a document it owns (`draftMigrate` output, or `{ raw: cloneState(...) }`), so `restore` and `recover` setting `docId` on the incoming document touches nothing a caller keeps (the note on PR #555, closed in 4.18).
 
-What does not go through the transitions, on purpose: the reload branch of `loadFileIntoEditor` (an in-place absorb through `noteReload`, same epoch and document), the merge paths (`applyMerge` hands a merged `ValidatedDocument` to `session.absorbMerged`; section 8).
+What does not go through the transitions, on purpose: the reload branch of `loadFileIntoEditor` (an absorb through `noteReload` at the same epoch: in place on the old engine, into a new Format 4 document with the same id on the native editor), the merge paths (`applyMerge` hands a merged `ValidatedDocument` to `session.absorbMerged`; section 8).
 
 ## 4. The save coordinator
 
