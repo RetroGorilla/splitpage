@@ -146,7 +146,7 @@ function world(): World {
       hold: undo.hold,
       reset: undo.reset
     },
-    copies: { keep: () => { throw new Error("unexpected copy"); } },
+    copies: { keep: () => { throw new Error("unexpected copy"); }, saved: () => {} },
     deferred: {
       copyHistory: (fromId, toId) => {
         w.history.push(fromId + ">" + toId);

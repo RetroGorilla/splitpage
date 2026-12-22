@@ -22,14 +22,18 @@ function tagAnchorStart(info: TagName): string {
     '" contenteditable="false">';
 }
 
-const ATTRIBUTE_ENTITIES: Readonly<Record<string, string>> = Object.freeze({
+const ENTITIES: Readonly<Record<string, string>> = Object.freeze({
   "&amp;": "&", "&quot;": '"', "&lt;": "<", "&gt;": ">", "&nbsp;": "\u00a0"
 });
+
+export function decodeEntities(html: string): string {
+  return html.replace(/&(?:amp|quot|lt|gt|nbsp);/g, entity => ENTITIES[entity] as string);
+}
 
 export function replaceTagAnchorLabels(html: string, label: (cat: string, name: string) => TagName | null): string {
   return html.replace(/<span class="tag-anchor" data-tag-cat="([a-z]+)" data-tag-name="([^"]*)" contenteditable="false">/g,
     (opening, cat: string, encodedName: string) => {
-      const name = encodedName.replace(/&(?:amp|quot|lt|gt|nbsp);/g, entity => ATTRIBUTE_ENTITIES[entity] as string);
+      const name = decodeEntities(encodedName);
       const next = label(cat, name);
       return next && (next.cat !== cat || next.name !== name) ? tagAnchorStart(next) : opening;
     });

@@ -45,6 +45,7 @@ async function harness(directory: string, failure: "changed" | "unavailable" | "
   const { collaborationState } = await import("../../../../src/bootstrap/wiring/collaboration-owner.ts");
   const { documentReader } = await import("../../../../src/bootstrap/wiring/ports/document.ts");
   const { currentHome } = await import("../../../../src/bootstrap/wiring/location-owner.ts");
+  const { mergeBase } = await import("../../../../src/bootstrap/wiring/session-owner.ts");
   const { unsavedChanges } = await import("../../../../src/bootstrap/wiring/save-owners.ts");
   const { intern } = await import("../../../../src/adapters/storage/02c-blobs.ts");
   const { imageRecordOf } = await import("../../../../src/core/document/media.ts");
@@ -131,7 +132,7 @@ async function harness(directory: string, failure: "changed" | "unavailable" | "
     return controls.manage("stop");
   };
   return {
-    enter, depart, original, replacement, outside, originalBytes, documentReader, currentHome, unsavedChanges, copies, name, modes,
+    enter, depart, original, replacement, outside, originalBytes, documentReader, currentHome, mergeBase, unsavedChanges, copies, name, modes,
     facts: () => ({ choices, deletes, erased }),
     async reopen() {
       await rewireRunningApp({});
@@ -168,6 +169,8 @@ for (const departure of ["leave", "stop"] as const) {
             if (choice === "continue") {
               assert.equal(h.currentHome().kind, "none");
               assert.equal(h.unsavedChanges(), true);
+              assert.equal(h.mergeBase()?.rows[0]?.audioText, departure === "stop" ? undefined : h.documentReader.current()?.rows[0]?.audioText,
+                "the only copy left after Stop sharing counts as unsaved writing, and one still shared does not");
             } else {
               const path = choice === "new" ? h.replacement : h.original;
               const current = h.documentReader.current();

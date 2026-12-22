@@ -45,6 +45,7 @@ function harness(setup: Setup = {}) {
   const drains: ((ok: boolean) => void)[] = [];
   const state = { home: setup.home ?? ({ kind: "none" } as Home), writtenOut: setup.writtenOut ?? false, changes: 4, menuOn: true, holding: 0 };
   const heldAt: string[] = [];
+  const savedCopies: [string, number][] = [];
   const resets: string[] = [];
   const doc = migrateRows({ title: "Pilot Script", docId: OLD_ID, rev: 2, rows: setup.rows ?? [] }, fakeMigration().ports);
   const menu = {
@@ -74,7 +75,10 @@ function harness(setup: Setup = {}) {
       hold: () => { state.holding++; return () => { state.holding--; }; },
       reset: () => { resets.push(state.holding ? "held" : "free"); }
     },
-    copies: { keep: (_doc, name) => { log.push("keep:" + name); return Promise.resolve(); } },
+    copies: {
+      keep: (_doc, name) => { log.push("keep:" + name); return Promise.resolve(); },
+      saved: (docId, changes) => { savedCopies.push([docId, changes]); }
+    },
     deferred: {
       copyHistory: (fromId, toId) => { log.push("copyHistory:" + fromId + ">" + toId); },
       syncIdentity: () => { log.push("syncIdentity"); },
@@ -153,7 +157,7 @@ function harness(setup: Setup = {}) {
     }
   };
   const mounted = mountFileSaving(ports) as FileSavingMount;
-  return { log, toasts, state, menu, mounted, ports, doc, built, drains, heldAt, resets };
+  return { log, toasts, state, menu, mounted, ports, doc, built, drains, heldAt, resets, savedCopies };
 }
 
 function job(kind: string, owns = true) {
@@ -297,6 +301,8 @@ test("the owner of refused texts gets one only after its file was let go, and st
     },
     storage: () => null,
     notices,
+    script: { openId: () => null, neverSaved: () => true, base: () => null, changes: () => 0 },
+    windows: { own: () => undefined, others: () => Promise.resolve(new Set()) },
     migrate: (raw) => migrateRows(raw, fakeMigration().ports),
     open: () => true,
     now: () => 1,
@@ -419,6 +425,7 @@ test("a write that lands after the job lost the document only copies the history
   const h = harness({ home: FILE_HOME, writtenOut: true, pick: { kind: "handle", handle: picked, picked: true } });
   assert.deepEqual(await write(h, "saveAs", false), { kind: "saved" });
   assert.ok(h.log.includes("copyHistory:" + OLD_ID + ">" + NEW_ID));
+  assert.deepEqual(h.savedCopies, [[OLD_ID, 4]], "a displaced write tells which text of which script the file now holds");
   assert.ok(!h.log.some((line) => line.startsWith("stamp:") || line.startsWith("setBaseline:") || line.startsWith("setHome:") || line === "confirmSavedNow"));
 });
 
@@ -427,8 +434,10 @@ test("with no file picker the save downloads the file", async () => {
   assert.deepEqual(await write(h, "save"), { kind: "saved" });
   assert.ok(h.log.includes("deliver:pilot-script.md:Downloaded pilot-script.md"));
   assert.ok(h.log.includes("confirmSavedNow"));
+  assert.deepEqual(h.savedCopies, [[OLD_ID, 4]]);
   const refused = harness({ delivered: false });
   assert.deepEqual(await write(refused, "save"), { kind: "cancelled" });
+  assert.deepEqual(refused.savedCopies, [], "a save that reached no file settles nothing");
   assert.ok(!refused.log.some((line) => line.startsWith("stamp:")));
 });
 

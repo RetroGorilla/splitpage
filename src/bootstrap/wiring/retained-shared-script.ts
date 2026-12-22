@@ -32,7 +32,7 @@ import { browserSharedCatalogue } from "./ports/shared-scripts.ts";
 import { bindNativeEditor } from "./native-shared-session.ts";
 import { bindSharedPictures } from "./shared-picture-session.ts";
 import { STORAGE_UNAVAILABLE } from "../../../shared/collaboration-durability.ts";
-import { holdSessionCommands, sessionEntryRefusal, sharedSession } from "./session-owner.ts";
+import { holdMergeBase, holdSessionCommands, sessionEntryRefusal, sharedSession } from "./session-owner.ts";
 import { enterSharedSession, leaveRunningSharedSession, SHARED_ALREADY, SHARED_ENTER_FAILED, SHARED_NOT_RUNNING } from "./shared-session.ts";
 import type { SharedEditorBackend, SharedSwitchOutcome, SharedSwitchPorts } from "./shared-session.ts";
 import type { NativeMembershipRecord } from "../../../shared/native-replica.d.ts";
@@ -925,7 +925,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
               if (!finishStop) ingress?.();
             }
             if (stopSharing && sessionCurrent()) {
-              const left = await finishRetainedLeave(replica, written || null).catch(() => null).finally(() => ingress?.());
+              const left = await finishRetainedLeave(replica, written || null, true).catch(() => null).finally(() => ingress?.());
               if (!left?.ok) notices.show("Sharing ended. This computer could not finish cleaning up the local shared copy.", "warn", true);
             }
           }
@@ -1094,9 +1094,11 @@ export async function leaveRetainedSharedScript(): Promise<SharedSwitchOutcome> 
   return leaveWithFile?.() ?? finishRetainedLeave(copy);
 }
 
-async function finishRetainedLeave(copy: RetainedReplica, written?: FileCopyWritten | null): Promise<SharedSwitchOutcome> {
+async function finishRetainedLeave(copy: RetainedReplica, written?: FileCopyWritten | null, stopped = false): Promise<SharedSwitchOutcome> {
   const outcome = leaveRunningSharedSession(true, written?.file.docId);
   if (!outcome.ok) return outcome;
+  // why: once sharing has stopped, this copy is the only one the writer has
+  if (stopped && !written) holdMergeBase(null);
   if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && written) keepLandedFile(written);
   // why: only the closing writer may erase this copy, before its lease is released
   return await copy.discardOnClose?.() ? { ok: true } : { ok: false, reason: "shared-copy-erase-failed" };

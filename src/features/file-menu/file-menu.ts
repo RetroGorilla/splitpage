@@ -1,5 +1,4 @@
 import type { FileMenuDropdownPorts, FileMenuDropdownMount } from "./ports.ts";
-import type { DocumentView } from "../../application/session/document-session.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { IS_MAC, keyChipWords, keyChipsHtml } from "../common/key-chips.ts";
 import { savedStatusText, savedWhenText } from "../../../shared/clock.ts";
@@ -358,10 +357,8 @@ function replaceWithNewDocument(next: ValidatedDocument, reason: string, keepLab
   if ((ports as FileMenuDropdownPorts).entry.before()) return null;
   const active = document.activeElement as HTMLElement | null;
   if (active && active !== document.body && typeof active.blur === "function") active.blur();
-  const kept = ((ports as FileMenuDropdownPorts).document.current() as DocumentView).rows.length ? (ports as FileMenuDropdownPorts).history.keep(keepLabel) : null;
-  if (kept) (ports as FileMenuDropdownPorts).history.keep(keepLabel, Object.assign({}, (ports as FileMenuDropdownPorts).document.current(), { docId: next.docId }));
   (ports as FileMenuDropdownPorts).resetProductionPanel();
-  (ports as FileMenuDropdownPorts).transitions.startNew({ from: { document: next }, reason: reason, destination: NO_DESTINATION });
+  const { kept } = (ports as FileMenuDropdownPorts).transitions.startNew({ from: { document: next }, reason: reason, destination: NO_DESTINATION, keep: keepLabel, carry: true });
   (ports as FileMenuDropdownPorts).saving.confirmSavedNow();
   if (typeof (ports as FileMenuDropdownPorts).syncIdentity === "function") (ports as FileMenuDropdownPorts).syncIdentity();
   (ports as FileMenuDropdownPorts).panels.close("newtab-page");

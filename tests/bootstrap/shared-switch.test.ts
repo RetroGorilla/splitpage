@@ -650,6 +650,9 @@ for (const [name, leave] of Object.entries(WAYS_OUT)) {
       assert.deepEqual(s.log.filter(line => line.startsWith("left:")), ["left:true"]);
       assert.equal(s.log.at(-1), "left:true");
       assert.deepEqual(landedAtLeft, [false, null, 7]);
+      assert.equal(mergeBase()?.docId, name === "the no-argument leave of a leave-first entry" ? currentDocument()?.docId : undefined,
+        "only a copy the writer chose to land is its own base; one a failure landed counts as unsaved writing");
+      assert.notEqual(mergeBase(), currentDocument());
       assert.equal(s.log.includes("bindings.abandon"), name.includes("composition"));
       sharedGone(parts);
       await roundTrip(s, "Pilot");

@@ -33,6 +33,13 @@ export interface HistoryPort {
   readonly keep: (label: string, doc?: DocumentView | null) => unknown;
 }
 
+export interface KeptOnLeaving {
+  readonly ticket: unknown;
+  readonly carried: { readonly docId: string; readonly ticket: unknown } | null;
+}
+
+export type LeavingPort = (outgoing: DocumentView, kept: KeptOnLeaving) => void;
+
 export interface DocumentEntryAdmission {
   readonly before: () => { readonly refused: string } | null;
 }
@@ -48,4 +55,5 @@ export interface TransitionPorts<D> {
   readonly destination: DestinationPort<D>;
   readonly identity: IdentityPort;
   readonly history: HistoryPort;
+  readonly leaving?: LeavingPort | undefined;
 }

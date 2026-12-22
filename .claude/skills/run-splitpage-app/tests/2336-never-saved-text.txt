@@ -1,0 +1,45 @@
+open
+wait document.querySelector('#rows .row')
+eval window.setup=function(){window.F=window.__splitpageFormats;if(F.autosave.enabled())F.autosave.toggle();window.offers=()=>[...document.querySelectorAll('#toast-host .toast.has-choices:not(.is-leaving)')];window.offer=t=>offers().find(e=>e.textContent.includes(t));window.records=()=>Object.keys(localStorage).filter(k=>k.startsWith('splitpage-not-saved-copy:'));window.first=()=>F.state().rows[0].audioText;window.type=t=>{document.querySelector('#rows .cell-editable[data-field="audioText"]').focus();return document.execCommand('insertText',false,t)};window.disk=t=>F.openFile(new File([JSON.stringify({schema:2,title:'On disk',rows:[{id:'r1',audioText:t,visualText:''}]})],'disk.splitpage'));return true};setup()
+eval document.querySelector('[data-newtab-action="new"]').click();type('Alpha words.')
+jsclick [data-file-action="new"]
+wait first()===''
+wait records().length===1
+sleep 300
+expect offers().length===0
+eval navigator.locks.query().then(q=>{window.__held=q.held.map(l=>l.name);return true})
+expect __held.includes('splitpage-window:'+JSON.parse(localStorage.getItem(records()[0])).window)
+jsclick [data-file-action="new"]
+wait offers().length===1
+expect offer('“Alpha words.” was never saved to a file. Its text is kept as a script of its own.')
+shot never-saved-notice
+
+eval type('Beta words.')
+eval disk('On disk.')
+wait offers().length===2
+expect first()==='On disk.'
+expect offer('The previous script was never saved to a file. Its text is kept as a script of its own.')
+expect records().length===2
+eval (async function(){await window.__historyTest.idle();return true})()
+jsclick [data-file-action="history"]
+wait !document.getElementById('history-panel').hidden
+sleep 300
+expect !document.getElementById('history-list').textContent.includes('Before opening another script')
+
+open
+wait document.querySelector('#rows .row')
+eval window.setup=function(){window.F=window.__splitpageFormats;if(F.autosave.enabled())F.autosave.toggle();window.offers=()=>[...document.querySelectorAll('#toast-host .toast.has-choices:not(.is-leaving)')];window.offer=t=>offers().find(e=>e.textContent.includes(t));window.records=()=>Object.keys(localStorage).filter(k=>k.startsWith('splitpage-not-saved-copy:'));window.first=()=>F.state().rows[0].audioText;window.type=t=>{document.querySelector('#rows .cell-editable[data-field="audioText"]').focus();return document.execCommand('insertText',false,t)};return true};setup()
+wait offers().length===2
+expect offer('“Alpha words.” was never saved to a file and is still kept as a script of its own.')
+expect offer('“Beta words.” was never saved to a file and is still kept as a script of its own.')
+eval document.querySelector('[data-newtab-action="new"]').click();type('Gamma words.')
+eval offer('“Alpha words.”').querySelector('.toast-action').click();true
+wait first()==='Alpha words.'
+eval offer('“Beta words.”').querySelector('.toast-action').click();true
+wait first()==='Beta words.'
+wait offer('“Gamma words.” was never saved to a file.')
+eval offer('“Gamma words.”').querySelector('.toast-action').click();true
+wait first()==='Gamma words.'
+wait offer('“Alpha words.” was never saved to a file.')
+eval [...offer('“Alpha words.”').querySelectorAll('.toast-action')].find(b=>b.textContent==='Discard').click();true
+wait !offer('“Alpha words.”')
