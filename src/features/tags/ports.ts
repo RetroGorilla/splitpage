@@ -1,10 +1,11 @@
 import type { CommonDocumentSession, StandaloneDocumentSession } from "../../application/session/document-session.ts";
-import type { EditorRegistryCommands } from "../../application/commands/registry-editor.ts";
+import type { EditorRegistryCommands, TagCaretMove } from "../../application/commands/registry-editor.ts";
 import type { FocusMemory } from "../../application/editing/focus-memory.ts";
 import type { ViewFlags } from "../../application/preferences/view-flags.ts";
 import type { PersonColorLookup } from "../../core/document/person-colors.ts";
 import type { CellEditing } from "../../application/editing/cell-editing.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
+import type { TextSpan } from "../../core/text/edits.ts";
 import type { DeleteConfirm } from "../../application/editing/delete-confirm.ts";
 import type { ProductionSelection } from "../../application/editing/production-selection.ts";
 import type { UndoControl } from "../../application/editing/undo-control.ts";
@@ -106,7 +107,7 @@ export interface TagOccurrenceChange {
 
 export interface TagSelectionLabels {
   readonly count: (words: string) => number;
-  readonly everywhere: (words: string, cat: TagCategoryId, name: string) => number;
+  readonly everywhere: (words: string, cat: TagCategoryId, name: string, caret: TagCaretMove) => number;
   readonly occurrence: (target: TagOccurrenceTarget, cat: TagCategoryId, name: string) => boolean;
   readonly change: (change: TagOccurrenceChange) => boolean;
 }
@@ -143,6 +144,7 @@ export interface PlainTagPorts {
   readonly occurrence: {
     readonly rename: (key: string, name: string, occurrence: TagRenameOccurrence) => boolean;
     readonly keepShared: (tag: TagRef, occurrence: TagRenameOccurrence) => RecordCommandRun | null;
+    readonly follow: (rowId: string, field: "visualText" | "audioText", from: number, to: number) => (() => TextSpan | null) | null;
     readonly commit: WholeFieldTextCommit["commit"];
     readonly session: Pick<CommonDocumentSession, "epoch" | "subscribe">;
     readonly repaint: () => void;

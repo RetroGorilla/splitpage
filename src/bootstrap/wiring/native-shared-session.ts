@@ -18,6 +18,7 @@ import { createNativeEditorRecords } from "./native-shared-records.ts";
 import { createNativeEditorFind } from "./native-shared-find.ts";
 import { mountNativeRecordEvents } from "./native-shared-record-events.ts";
 import { createNativeEditorStructure } from "./native-shared-structure.ts";
+import { followNativeWords } from "./native-tag-follow.ts";
 import { nativeUndoRoute } from "./native-shared-undo.ts";
 import { createNativePresenceCarets } from "./native-presence-carets.ts";
 import { paintGuard } from "./editor-owners.ts";
@@ -110,7 +111,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       const result = writes.restoreImage(...args);
       if (result.kind === "written") publish(undefined, true);
       return result;
-    } : undefined, writes ? saveNow => { publish(undefined, saveNow); } : undefined, currentEditor);
+    } : undefined, writes ? saveNow => { publish(undefined, saveNow); } : undefined, currentEditor, () => { publish(); });
   let initial: ValidatedDocument | null = null;
   let lastPublished: DocumentShape | null = null;
   let published = native.revision();
@@ -307,6 +308,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     tagVisual: cell => input?.tagVisual(cell) ?? false,
     changeTag: (cell, change) => input?.changeTag(cell, change) ?? "refused",
     completeBeatTag: (cell, pick) => input?.completeBeatTag(cell, pick) ?? false,
+    followWords: (row, field, from, to) => paintIsCurrent() ? followNativeWords(native, row, field, from, to) : null,
     bindWriterPaint: root => input?.bindWriterPaint(root),
     structure: createNativeEditorStructure({ native, session: () => commandSession, input: () => input,
       paintedMembers: id => paintedJoins.get(id)?.members ?? [id], publish: saveNow => { publish(undefined, saveNow); }, report: ports.report }),

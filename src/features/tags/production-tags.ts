@@ -5,6 +5,7 @@ import type { FieldHtml, ProductionRow, FieldTag } from "../../core/production/p
 import type { Run, TextRun } from "../../core/text/runs.ts";
 import type { TextSpan } from "../../core/text/edits.ts";
 import type { DeepReadonly, DocumentView, Stamp } from "../../application/session/document-session.ts";
+import type { TagCaretMove } from "../../application/commands/registry-editor.ts";
 import type { CellRewrite } from "../../application/commands/document-edit.ts";
 
 type TagCompletion = Pick<PresentedProductionEntry, "name" | "mentions" | "cat">;
@@ -442,7 +443,7 @@ export function updateTagGhost(cellEl: Element, previous = tagGhost) {
   if (!rule || !isDismissedWrap(cellEl, node, openAt)) dismissedWrap = null;
   if (!rule || dismissedWrap) return;
   const phrase = node.data.slice(openAt + 1, offset);
-  if (!phrase || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase) || !WORD_CHAR.test(Array.from(phrase)[0] as string)) return;
+  if (!phrase || phrase.length > AUTO_TAG_MAX_LEN || hasShortcutChar(phrase) || phrase.includes(rule.close) || !WORD_CHAR.test(Array.from(phrase)[0] as string)) return;
 
   const list = typedTagList(typedListItems(rule.cat), phrase, TYPED_LIST_LIMIT);
   const rect = range.getClientRects()[0];
@@ -745,11 +746,11 @@ function occurrenceFieldHtml(doc: DocumentView | null, target: Pick<TagOccurrenc
   return row ? String(row[target.field] ?? "") : undefined;
 }
 
-export function tagEveryMention(phrase: string, cat: string, name: string): number {
+export function tagEveryMention(phrase: string, cat: string, name: string, caret?: TagCaretMove): number {
   const native = recordEdits?.shared.native?.();
   if (native) {
     const spelling = (readSession as NonNullable<typeof readSession>)(function (doc) { return itemSpelling(doc, cat, name); });
-    return native.tagPhraseMentions(String(phrase || "").trim(), { cat: cat, name: spelling }).hits;
+    return native.tagPhraseMentions(String(phrase || "").trim(), { cat: cat, name: spelling }, caret).hits;
   }
   if ((sharedCommands as NonNullable<typeof sharedCommands>).refuseUnsupported()) return 0;
   (breakUndoCoalescing as NonNullable<typeof breakUndoCoalescing>)();

@@ -12,6 +12,13 @@ export interface TagPlaceRef extends TagRef {
   readonly ordinal: number;
 }
 
+export interface TagCaretMove {
+  readonly rowId: string;
+  readonly field: string;
+  readonly before: number;
+  readonly after: number;
+}
+
 export interface RegistryEditor {
   readonly addPerson: (name: string) => RegistryCreation;
   readonly removePerson: (id: string) => RecordCommandRun;
@@ -25,7 +32,7 @@ export interface RegistryEditor {
   readonly removeTags: (ids: readonly string[]) => RecordCommandRun;
   readonly tagMentions: (tag: TagRef) => RegistryTagging;
   readonly untaggedMentionCount: (name: string) => number;
-  readonly tagPhraseMentions: (phrase: string, tag: TagRef) => RegistryTagging;
+  readonly tagPhraseMentions: (phrase: string, tag: TagRef, caret?: TagCaretMove) => RegistryTagging;
   readonly tagOccurrence: (occurrence: {
     readonly rowId: string; readonly field: string; readonly words: string; readonly cellText: string; readonly from: number; readonly to: number;
   }, tag: TagRef) => RegistryTagging;

@@ -9,7 +9,7 @@ import { holdsMedia, namedTagId, projection, tagNameOf } from "../../core/text/r
 import { registryEntryOf } from "../../core/production/records.ts";
 import { isBlankTagName, tagOccurrences } from "../../core/production/tags.ts";
 import { tagChangeOutcome, tagPickOutcome } from "../../core/production/tag-field.ts";
-import { changeTaggedSpan, nameRunAround, tagChangeBlock, taggedSpanAt, taggedSpanCovering, tagWordAtCaret } from "../../core/production/tag-word.ts";
+import { changeTaggedSpan, endAfterTaggingAll, nameRunAround, tagChangeBlock, taggedSpanAt, taggedSpanCovering, tagWordAtCaret } from "../../core/production/tag-word.ts";
 import type { TagChangeBlock, TaggedSpan } from "../../core/production/tag-word.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
@@ -138,7 +138,9 @@ function editableHost(cellEl: HTMLElement): HTMLElement {
 }
 
 function currentFieldCell(cell: HTMLElement): HTMLElement {
-  if (cell.isConnected || !cell.closest(".field-wrap") || !cell.dataset.id || !cell.dataset.field) return cell;
+  if (cell.isConnected || !cell.dataset.id || !cell.dataset.field) return cell;
+  if (cell.matches(".wr-beat")) return document.querySelector<HTMLElement>('#writer-doc .wr-beat[data-id="' + cssAttr(cell.dataset.id) + '"]') ?? cell;
+  if (!cell.closest(".field-wrap")) return cell;
   return document.querySelector<HTMLElement>('#rows .cell-editable[data-id="' + cssAttr(cell.dataset.id) +
     '"][data-field="' + cssAttr(cell.dataset.field) + '"]') ?? cell;
 }
@@ -236,6 +238,13 @@ function insertedLength(before: readonly Run[], after: readonly Run[], from: num
   return projection(after).length - (projection(before).length - (to - from));
 }
 
+function returnToTag(cell: HTMLElement, end: number | null): void {
+  const fresh = currentFieldCell(cell);
+  if (!fresh.isConnected) return;
+  editableHost(fresh).focus({ preventScroll: true });
+  if (end !== null) setCellSelection(fresh, end, end);
+}
+
 function applyTagField(pick: { cat: TagCategoryId; name: string }, all: boolean): boolean {
   const open = tagField;
   if (!open) return false;
@@ -255,16 +264,22 @@ function applyTagField(pick: { cat: TagCategoryId; name: string }, all: boolean)
   }
   if (all) {
     closeTagField(false);
-    given.labels.everywhere(open.words, pick.cat, name);
+    const end = endAfterTaggingAll(open.cell, open.words, open.to, pick.cat, shown);
+    const hits = given.labels.everywhere(open.words, pick.cat, name, {
+      rowId: open.cellEl.getAttribute("data-id") ?? "", field: open.cellEl.getAttribute("data-field") ?? "", before: open.to, after: end
+    });
+    returnToTag(open.cellEl, hits ? end : open.to);
     return true;
   }
   if (open.stored) {
     closeTagField(false);
-    given.labels.occurrence({
+    const start = run ? from : open.stored.from;
+    const tagged = given.labels.occurrence({
       rowId: open.cellEl.getAttribute("data-id") ?? "", field: open.cellEl.getAttribute("data-field") ?? "",
-      words, cellText: open.stored.text, from: run ? from : open.stored.from, to: run ? to : open.stored.to
+      words, cellText: open.stored.text, from: start, to: run ? to : open.stored.to
     }, pick.cat, name);
-    if (open.cellEl.isConnected) editableHost(open.cellEl).focus({ preventScroll: true });
+    const end = open.stored.text.indexOf(words, start) + (outcome === "rewrite" ? shown : words).length;
+    returnToTag(open.cellEl, tagged ? end : null);
     return true;
   }
   if (!open.cellEl.isConnected || projection(given.text.fromHtml(given.text.storedHtmlFromDom(open.cellEl.innerHTML), { media: true })) !== open.text) {

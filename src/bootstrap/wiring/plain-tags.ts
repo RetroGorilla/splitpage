@@ -31,6 +31,7 @@ export function mountPlainTagsFeature(): PlainTagMount {
           const keep = () => sharedRecordCommands.native?.()?.keepTagOccurrence(tag, occurrence) ?? null;
           return !sharedSession() && (tag.cat === "sound" || tag.cat === "vfx") ? paintGuard().whileShown(keep) : keep();
         },
+        follow: (rowId, field, from, to) => sharedSession() ? activeBackend()?.followWords?.(rowId, field, from, to) ?? null : null,
         commit: wholeFieldText.commit,
         session: { epoch: () => liveSession().epoch(), subscribe: listener => liveSession().subscribe(listener) },
         repaint: () => { currentRowsRender()?.render(); },

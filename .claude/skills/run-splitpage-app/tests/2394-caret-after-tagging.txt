@@ -1,0 +1,68 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);window.tag=(c,n)=>'<span class="tag-anchor" data-tag-cat="'+c+'" data-tag-name="'+n+'">'+n+'</span>';window.openDoc=(v,a)=>F.openFile(new File([JSON.stringify({schema:2,title:'Caret '+v.length+' '+a.length,paragraphsDecided:true,sections:[{id:'H1',name:'Kitchen',firstSceneId:'r0'}],rows:[{id:'r0',audioText:'First words',visualText:'Wide'},{id:'r1',audioText:a,visualText:v}],productionTags:[]})],'d.splitpage'));window.doc=()=>S.read().peer?S.read().app:F.state();window.same=()=>!S.read().peer||JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.words=f=>String(doc().rows[1][f]).replace(/<span class="tag-anchor" data-tag-cat="([^"]*)" data-tag-name="([^"]*)"[^>]*>(.*?)<\/span>/g,'{$1:$3}');window.cell=f=>Q('#rows .cell-editable[data-id="r1"][data-field="'+f+'"]');window.shown=e=>e.textContent.replace(/\u200b/g,'');window.put=(c,a,b)=>{c.focus();const n=document.createTreeWalker(c,4).nextNode();getSelection().setBaseAndExtent(n,a,n,b);document.dispatchEvent(new Event('selectionchange'));return true};window.fr=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(()=>r(true),60))));true
+eval openDoc('One glow two','One glow two')
+wait words('audioText')==='One glow two'
+eval put(cell('audioText'),4,8)
+click #rows .row[data-id=r1] .audio-cell [data-cmd=tag]
+wait Q('.tag-field')!==null
+click .tag-field .tag-field-new[data-tag-cat="vfx"]
+wait Q('.tag-field')===null
+press xy
+wait words('audioText')==='One {vfx:glow}xy two'
+key ctrl KeyZ
+wait words('audioText')==='One {vfx:glow} two'
+key ctrl KeyZ
+wait words('audioText')==='One glow two'
+press q
+wait words('audioText')==='One glowq two'
+expect document.activeElement===cell('audioText')&&shown(cell('audioText'))==='One glowq two'
+eval openDoc('One '+tag('vfx','glow')+' two','One glow two ')
+wait words('visualText')==='One {vfx:glow} two'&&words('audioText').startsWith('One glow two')
+click #rows .row[data-id=r1] .visual-cell .tag-anchor
+eval fr()
+click #tag-edit-action
+press cup
+key Enter
+wait Q('[data-tag-editing]')===null
+press xy
+wait words('visualText')==='One {vfx:cup}xy two'
+expect document.activeElement===cell('visualText')&&shown(cell('visualText'))==='One cupxy two'
+eval openDoc('Wide shot','One glow two')
+wait words('visualText')==='Wide shot'
+click #btn-write
+wait W.on()
+eval (Q('#writer-doc').focus(),W.place({anchor:{kind:'beat',rowId:'r1',offset:4},head:{kind:'beat',rowId:'r1',offset:8}}),document.dispatchEvent(new Event('selectionchange')),true)
+click .writer-bar .wr-fmt[data-cmd="tag"]
+wait Q('.tag-field')!==null
+click .tag-field .tag-field-new[data-tag-cat="vfx"]
+wait Q('.tag-field')===null
+press xy
+wait words('audioText')==='One {vfx:glow}xy two'
+expect doc().sections[0].name==='Kitchen'&&document.activeElement===Q('#writer-doc')
+jsclick #wr-close
+wait !W.on()
+eval openDoc('One '+tag('prop','glow')+' two','One glow two')
+wait words('visualText')==='One {prop:glow} two'
+eval S.enter()
+wait S.read().peer!==null&&same()
+eval put(cell('audioText'),4,8)
+click #rows .row[data-id=r1] .audio-cell [data-cmd=tag]
+wait Q('.tag-field')!==null
+click .tag-field .tag-field-new[data-tag-cat="vfx"]
+wait Q('.tag-field')===null
+press xy
+wait words('audioText')==='One {vfx:glow}xy two'&&same()
+click #rows .row[data-id=r1] .visual-cell .tag-anchor
+eval fr()
+click #tag-edit-action
+press cu
+eval S.nativePeer.type('r1',0,'Now ','visualText');fr()
+wait words('visualText')==='Now One {prop:glow} two'&&shown(cell('visualText'))==='Now One cu two'
+press p
+key Enter
+wait Q('[data-tag-editing]')===null
+press xy
+wait words('visualText')==='Now One {prop:cup}xy two'&&same()
+expect document.activeElement===cell('visualText')&&shown(cell('visualText'))==='Now One cupxy two'
+quit

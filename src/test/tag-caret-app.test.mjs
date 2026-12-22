@@ -1,0 +1,287 @@
+import { bootApp, closeApp } from "./_app-boot.mjs";
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { currentDocument, projectedSession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
+import { forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { documentTransitions } from "../bootstrap/wiring/transition-owners.ts";
+import { writerControls } from "../bootstrap/wiring/writer.ts";
+import { beatPos } from "../core/flow/flow.ts";
+import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
+import { render } from "../features/rows/render.ts";
+import { soloUndo } from "./_solo-undo.mjs";
+
+window.Element.prototype.scrollBy = () => {};
+window.Element.prototype.scrollIntoView = () => {};
+window.Range.prototype.getClientRects = () => [{ left: 0, right: 4, top: 0, bottom: 10, width: 4, height: 10 }];
+localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
+await bootApp();
+after(() => { setSoloFormat4Enabled(null); closeApp(); });
+
+const MODES = ["solo", "shared", "older engine"];
+const SURFACES = ["Split Visual", "Split Audio", "Writer", "Writer Visual box"];
+const isVisual = surface => surface === "Split Visual" || surface === "Writer Visual box";
+const isWriter = surface => surface.startsWith("Writer");
+
+const span = (cat, name, words = name) =>
+  `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}">${words}</span>`;
+const short = html => html.replace(/<span class="tag-anchor" data-tag-cat="([^"]*)" data-tag-name="([^"]*)"[^>]*>(.*?)<\/span>/g, "{$1:$2|$3}");
+
+async function open(t, mode, surface, words, productionTags = []) {
+  setSoloFormat4Enabled(mode !== "older engine");
+  documentTransitions().open({ reason: "tag-caret", from: { raw: {
+    schema: 5, title: "Tag caret", productionTags,
+    sections: [{ id: "H1", name: "Kitchen", firstSceneId: "r0" }],
+    rows: [{ id: "r0", audioText: "First words", visualText: "Wide" },
+      { id: "r1", audioText: isVisual(surface) ? "Narration" : words, visualText: isVisual(surface) ? words : "Wide" }]
+  } } });
+  render();
+  if (mode === "shared") assert.deepEqual(await window.__sharedTest.enter(), { ok: true });
+  assert.equal(sharedSession(), mode === "shared");
+  assert.equal(projectedSession(), mode !== "older engine");
+  t.after(() => {
+    writerControls().closeWriter();
+    if (sharedSession()) { window.__sharedTest.leave(); forceLeaveSharedSession(); }
+    setSoloFormat4Enabled(null);
+  });
+  if (isWriter(surface)) writerControls().openWriter();
+  if (surface === "Writer Visual box") window.__writerFlowTest.openVisual("r1");
+}
+
+function cellOf(surface) {
+  const cell = document.querySelector({
+    "Split Visual": '#rows .cell-editable[data-id="r1"][data-field="visualText"]',
+    "Split Audio": '#rows .cell-editable[data-id="r1"][data-field="audioText"]',
+    Writer: '#writer-doc .wr-beat[data-id="r1"]',
+    "Writer Visual box": '.wr-flow-visual-text[data-id="r1"]'
+  }[surface]);
+  assert.ok(cell, surface + " shows the beat");
+  return cell;
+}
+const hostOf = surface => surface === "Writer" ? document.getElementById("writer-doc") : cellOf(surface);
+const stored = surface => short(currentDocument().rows[1][isVisual(surface) ? "visualText" : "audioText"]);
+
+function place(surface, from, to = from) {
+  if (surface === "Writer") writerControls().writerFlowControl().place({ anchor: beatPos("r1", from), head: beatPos("r1", to) });
+  else { cellOf(surface).focus(); setCellSelection(cellOf(surface), from, to); }
+  document.dispatchEvent(new window.Event("selectionchange"));
+}
+
+function caretAt(surface, offset, what) {
+  assert.equal(document.activeElement, hostOf(surface), what + ": the focus is in the " + surface);
+  assert.deepEqual(cellSelection(cellOf(surface)), { from: offset, to: offset }, what + ": the caret");
+}
+
+function press(key, init = {}) {
+  document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+}
+
+async function type(text) {
+  for (const data of text) {
+    const range = document.getSelection().getRangeAt(0).cloneRange();
+    const node = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data });
+    Object.defineProperty(event, "getTargetRanges", { value: () => [range] });
+    assert.equal(node.dispatchEvent(event), false, "the editor takes the letter");
+  }
+  await settled();
+}
+
+async function settled() {
+  soloUndo.flush();
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+}
+
+async function undoTo(surface, html, offset, key = "z") {
+  press(key, { ctrlKey: true });
+  await settled();
+  assert.equal(stored(surface), html);
+  caretAt(surface, offset, key === "z" ? "after undo" : "after redo");
+}
+
+const rowOf = cat => document.querySelector(`.tag-field .tag-field-new[data-tag-cat="${cat}"]`);
+function openField(from, to, surface) {
+  place(surface, from, to);
+  press("L", { code: "KeyL", ctrlKey: true, shiftKey: true });
+  assert.ok(document.querySelector(".tag-field"), "the tag field is open");
+}
+
+function fillName(name) {
+  const input = document.querySelector(".tag-field-input");
+  input.value = name;
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
+}
+
+for (const mode of MODES) for (const surface of SURFACES) {
+  test(`${mode}, ${surface}: after tagging with the tag field the caret is right after the tag`, async t => {
+    await open(t, mode, surface, "One glow two");
+    openField(4, 8, surface);
+    rowOf("vfx").click();
+    assert.equal(stored(surface), "One {vfx:glow|glow} two");
+    caretAt(surface, 8, "after tagging");
+    if (mode === "older engine") return;
+    await type("xy");
+    assert.equal(stored(surface), "One {vfx:glow|glow}xy two");
+    await undoTo(surface, "One {vfx:glow|glow} two", 8);
+    await undoTo(surface, "One glow two", 8);
+    await type("q");
+    assert.equal(stored(surface), "One glowq two");
+  });
+
+  for (const all of [false, true]) {
+    test(`${mode}, ${surface}: tagging ${all ? "every mention" : "words"} as another item leaves the caret after the item's name`, async t => {
+      await open(t, mode, surface, "A cup, a cup and a cup", [{ id: "t_mug", cat: "prop", name: "Blue mug" }]);
+      openField(9, 12, surface);
+      fillName("Blue mug");
+      document.querySelector(".tag-field-all input").checked = all;
+      rowOf("prop").click();
+      const mug = "{prop:Blue mug|Blue mug}";
+      const tagged = all ? `A ${mug}, a ${mug} and a ${mug}` : `A cup, a ${mug} and a cup`;
+      assert.equal(stored(surface), tagged);
+      const end = all ? 22 : 17;
+      caretAt(surface, end, "after tagging");
+      if (mode === "older engine") return;
+      await type("x");
+      assert.equal(stored(surface), tagged.slice(0, tagged.lastIndexOf("} and")) + "}x and" + tagged.slice(tagged.lastIndexOf("} and") + 5));
+      await undoTo(surface, tagged, end);
+      await undoTo(surface, "A cup, a cup and a cup", 12);
+      await undoTo(surface, tagged, end, "y");
+      await undoTo(surface, "A cup, a cup and a cup", 12);
+      await type("q");
+      assert.equal(stored(surface), "A cup, a cupq and a cup");
+    });
+  }
+}
+
+function editTag(surface, index, words) {
+  const tag = cellOf(surface).querySelectorAll(".tag-anchor")[index];
+  tag.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  document.getElementById("tag-edit-action").click();
+  assert.equal(tag.getAttribute("contenteditable"), "true", "Edit tag is open");
+  for (let end = 1; end <= words.length; end++) {
+    const open = cellOf(surface).querySelector("[data-tag-editing]") ?? tag;
+    open.textContent = words.slice(0, end);
+    setCellSelection(open, end);
+    open.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: words[end - 1] }));
+  }
+}
+const finishEdit = {
+  Enter: surface => {
+    const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertParagraph" });
+    cellOf(surface).querySelector("[data-tag-editing]").dispatchEvent(event);
+  },
+  Done: () => document.getElementById("tag-edit-action").click()
+};
+const shownText = surface => cellOf(surface).textContent.replaceAll("\u200b", "");
+
+for (const mode of MODES) for (const surface of SURFACES.filter(name => name !== "Writer")) for (const cat of ["prop", "vfx", "sound"]) {
+  const key = cat === "vfx" || cat === "sound" && mode === "older engine" ? "Done" : "Enter";
+  test(`${mode}, ${surface}: after Edit tag on a ${cat} tag and ${key} the caret is right after the new words`, async t => {
+    await open(t, mode, surface, `One ${span(cat, "glow")} two`);
+    editTag(surface, 0, "cup");
+    finishEdit[key](surface);
+    await settled();
+    const edited = `One {${cat}:${cat === "prop" ? "cup" : "glow"}|cup} two`;
+    assert.equal(shownText(surface), "One cup two");
+    caretAt(surface, 7, "after editing");
+    if (mode === "older engine") return;
+    assert.equal(stored(surface), edited);
+    await type("xy");
+    assert.equal(stored(surface), edited.replace("}", "}xy"));
+    assert.equal(shownText(surface), "One cupxy two");
+    await undoTo(surface, edited, 7);
+    // why: a solo script stores a VFX or Music/SFX edit letter by letter, and each letter is an undo step
+    if (mode === "solo" && cat !== "prop") for (const words of ["cu", "c"]) await undoTo(surface, edited.replace("|cup", "|" + words), 4 + words.length);
+    await undoTo(surface, `One {${cat}:glow|glow} two`, 8);
+    await type("q");
+    assert.equal(stored(surface), `One {${cat}:glow|glow}q two`);
+  });
+}
+
+for (const mode of MODES) for (const surface of SURFACES.filter(name => name !== "Writer")) {
+  test(`${mode}, ${surface}: Edit tag that renames an earlier mention in the same cell too leaves the caret after the edited one`, async t => {
+    await open(t, mode, surface, `${span("prop", "glow")} and ${span("prop", "glow")} two`);
+    editTag(surface, 1, "cup");
+    finishEdit.Enter(surface);
+    await settled();
+    assert.equal(shownText(surface), "cup and cup two");
+    caretAt(surface, 11, "after editing");
+    if (mode === "older engine") return;
+    await type("x");
+    assert.equal(stored(surface), "{prop:cup|cup} and {prop:cup|cup}x two");
+    await undoTo(surface, "{prop:cup|cup} and {prop:cup|cup} two", 11);
+    await undoTo(surface, "{prop:glow|glow} and {prop:glow|glow} two", 13);
+  });
+}
+
+function pressEnter(surface) {
+  const cell = hostOf(surface);
+  const key = new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  if (!cell.dispatchEvent(key)) return;
+  const range = document.getSelection().getRangeAt(0).cloneRange();
+  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertParagraph" });
+  Object.defineProperty(event, "getTargetRanges", { value: () => [range] });
+  cellOf(surface).dispatchEvent(event);
+}
+
+const PROJECTED = MODES.filter(mode => mode !== "older engine");
+const SIGNS = [["cast", "^", "^", "Maya"], ["sound", "|", "|", "rain"], ["prop", "[", "]", "mug"], ["vfx", "~", "~", "glow"], ["gear", "<", ">", "boom"], ["location", "{", "}", "attic"]];
+
+for (const mode of PROJECTED) for (const surface of SURFACES) for (const more of ["", " says hello"]) {
+  test(`${mode}, ${surface}: a tag made with typed signs, undone${more && " and followed by more words"}, makes no item on Enter`, async t => {
+    for (const [cat, opens, closes, name] of SIGNS) {
+      await open(t, mode, surface, "Aa ");
+      place(surface, 3);
+      await type(opens + name + closes);
+      assert.equal(stored(surface), `Aa {${cat}:${name}|${name}}`);
+      caretAt(surface, 3 + name.length, "after the closing sign");
+      const typed = "Aa " + opens + name + closes;
+      press("z", { ctrlKey: true });
+      await settled();
+      assert.equal(stored(surface).replaceAll("&lt;", "<").replaceAll("&gt;", ">"), typed);
+      caretAt(surface, typed.length, "after undo");
+      const items = currentDocument().productionTags.length;
+      if (more) await type(more);
+      pressEnter(surface);
+      await settled();
+      assert.doesNotMatch(stored(surface), /\{\w+:/, "no tag is made");
+      assert.equal(currentDocument().productionTags.length, items, "no item is made");
+      window.__sharedTest.leave();
+      writerControls().closeWriter();
+    }
+  });
+}
+
+for (const mode of PROJECTED) for (const surface of SURFACES) for (const cat of ["prop", "vfx"]) {
+  test(`${mode}, ${surface}: plain text pasted over a whole ${cat} tag is not tagged`, async t => {
+    await open(t, mode, surface, `Hold ${span(cat, "mug")} up`);
+    place(surface, 5, 8);
+    const paste = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { getData: kind => kind === "text/plain" ? "clip" : "", types: ["text/plain"], files: [], items: [] } });
+    cellOf(surface).dispatchEvent(paste);
+    await settled();
+    assert.equal(stored(surface), "Hold clip up");
+    caretAt(surface, 9, "after the paste");
+    await type("x");
+    assert.equal(stored(surface), "Hold clipx up");
+  });
+}
+
+for (const mode of MODES) for (const surface of SURFACES) {
+  test(`${mode}, ${surface}: changing a tag with the tag field leaves the caret after it, and so does undo`, async t => {
+    await open(t, mode, surface, `One ${span("vfx", "glow")} two`);
+    openField(4, 8, surface);
+    fillName("beam");
+    rowOf("prop").click();
+    await settled();
+    assert.equal(stored(surface), "One {prop:beam|beam} two");
+    caretAt(surface, 8, "after the change");
+    if (mode === "older engine") return;
+    await type("x");
+    assert.equal(stored(surface), "One {prop:beam|beam}x two");
+    await undoTo(surface, "One {prop:beam|beam} two", 8);
+    await undoTo(surface, "One {vfx:glow|glow} two", 8);
+    await type("q");
+    assert.equal(stored(surface), "One {vfx:glow|glow}q two");
+  });
+}

@@ -195,15 +195,18 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
         const kept = doc.activeElement === cell ? readSelection(cell, window.getSelection()) : null;
         const keys = kept ? domKeys(cell) : [];
         const restore = ports.beforeWrite?.(cell);
-        cell.innerHTML = shownHtml;
-        let placed: CellRange | null = null;
-        if (kept) {
-          ensureTrailingCaretSpot(cell);
-          const { anchor, head, affinity } = mapThroughCell(kept, keys, domKeys(cell));
-          placeSelection(cell, window.getSelection(), { anchor, head, affinity });
-          placed = { from: Math.min(anchor, head), to: Math.max(anchor, head) };
+        // why: an open tag edit has already put the new text around its unsaved letters, and a repaint would drop them
+        if (!ports.drafting?.(cell)) {
+          cell.innerHTML = shownHtml;
+          let placed: CellRange | null = null;
+          if (kept) {
+            ensureTrailingCaretSpot(cell);
+            const { anchor, head, affinity } = mapThroughCell(kept, keys, domKeys(cell));
+            placeSelection(cell, window.getSelection(), { anchor, head, affinity });
+            placed = { from: Math.min(anchor, head), to: Math.max(anchor, head) };
+          }
+          restore?.(placed);
         }
-        restore?.(placed);
         pictures.innerHTML = ports.thumbnails(row);
       }
     }
