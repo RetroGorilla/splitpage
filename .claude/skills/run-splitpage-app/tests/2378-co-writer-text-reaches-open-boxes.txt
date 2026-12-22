@@ -1,7 +1,8 @@
 # A box nobody has typed in shows a co-writer's words at once with the cursor
 # between the same letters, writes nothing when it is left, and counts as
 # untouched again once its own words are stored: the side panel's Notes and File
-# path in Post, a packaging title, and a B-roll note. Letters are real keys.
+# path in Post, a packaging title, and a B-roll note. A letter typed and taken
+# back uncovers what the co-writer wrote meanwhile. Letters are real keys.
 # at() is: the box has focus | its text | the cursor.
 open
 viewport 1440 900
@@ -55,11 +56,17 @@ wait other().packaging.titles[0].text==='Old Nets!'
 expect at(TITLE)==='true|Old Nets!|9'
 eval S.nativePeer.packaging({kind:'editTitle',id:'T1',text:'Very Old Nets!'}).kind
 wait at(TITLE)==='true|Very Old Nets!|14'
+press s
+eval S.nativePeer.packaging({kind:'editTitle',id:'T1',text:'Our Very Old Nets!'}).kind
+wait app().packaging.titles[0].text==='Our Very Old Nets!'
+expect at(TITLE)==='true|Very Old Nets!s|15'
+key Backspace
+expect at(TITLE)==='true|Our Very Old Nets!|18'
 
 # ===== a B-roll note: a pause stores it, with the cursor in place ===================
 click #btn-production
 click #workspace .sheet-tab[data-view-id="broll"]
-expect app().packaging.titles[0].text==='Very Old Nets!'&&other().packaging.titles[0].text==='Very Old Nets!'
+expect app().packaging.titles[0].text==='Our Very Old Nets!'&&other().packaging.titles[0].text==='Our Very Old Nets!'
 wait !!Q(SHOT)
 click #workspace .broll-sheet-notes-input[data-id="b1"]
 key End

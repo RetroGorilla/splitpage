@@ -22,7 +22,7 @@ import { autoSavePolicy, confirmSavedNow, openBoxes, saveBusy, saveDoc, setAutoS
 import { adoptReplacement, currentDocument, onDocumentReplaced, onSessionChange, projectedSession, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { closeBrollPage, openBrollPanel } from "../features/broll/panel.ts";
-import { openProductionPanel, renderProduction } from "../features/tags/panels.ts";
+import { openGearPanel, openProductionPanel, renderProduction } from "../features/tags/panels.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -67,10 +67,10 @@ const ENGINES = [
 const SHARED = ENGINES[2];
 const SOLO = ENGINES.filter(engine => !engine.shared);
 
-async function open(t, engine) {
+async function open(t, engine, doc = script("Open boxes")) {
   engine.start();
   clearProductionSelection();
-  adoptReplacement(migrateRows(script("Open boxes")));
+  adoptReplacement(migrateRows(doc));
   const show = t.mock.method(notices, "show", () => {});
   if (engine.shared) assert.deepEqual(await hook.enter(), { ok: true });
   engine.check();
@@ -697,6 +697,273 @@ for (const c of FIELDS) {
     need(c.box).blur();
     await settle();
     assert.equal(c.read(currentDocument()), start + "!");
+  });
+}
+
+const nextTurn = async () => { await settle(); await new Promise(resolve => setTimeout(resolve, 5)); };
+const content = () => JSON.stringify({ ...currentDocument(), rev: 0, lastEditedBy: "", lastEditedAt: "" });
+async function saveNow(opened) {
+  ctrlS();
+  if (opened.file) await until(() => !saveBusy(), "saved");
+  await nextTurn();
+}
+
+const byX = () => { click('#workspace [aria-label="Close inspector"]'); };
+const toSplit = () => { click("#btn-split"); };
+const panelX = id => () => { click("#" + id + "-close"); };
+const OUT_OF_SIGHT = [
+  ["the B-roll side panel shot name", byX], ["the B-roll side panel name of a shot in the script", byX], ["the B-roll side panel new prop", byX],
+  ["the tag side panel name", byX], ["the B-roll list name of a shot in the script", panelX("broll")], ["the B-roll list new shot", panelX("broll")],
+  ["the B-roll list new prop", panelX("broll")], ["the Production item name", panelX("production")], ["the Production new person", panelX("production")],
+  ["the B-roll sheet new shot", toSplit, "#btn-production"], ["the Crew new person", toSplit, "#btn-production"],
+  ["the Overview new crew member", toSplit, "#btn-production"], ["the Packing new item", toSplit, "#btn-production"],
+  ["the Post new item", toSplit, "#btn-post"], ["the packaging new title", toSplit, "#btn-packaging"]
+].map(([name, hide, back]) => ({ ...box(name), hide, back }))
+  .concat({ name: "the Gear list", box: "#gear-quickadd-input", show: openGearPanel, hide: panelX("gear") });
+
+for (const engine of ENGINES) for (const c of OUT_OF_SIGHT) {
+  test(`words half typed in ${c.name} neither count nor are written while the box is out of sight, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    await c.show();
+    put(need(c.box));
+    type("Zed");
+    assert.equal(headerSays(), "Unsaved changes");
+    const before = content();
+    c.hide();
+    await nextTurn();
+    assert.ok(!find(c.box) || find(c.box).closest("[hidden]"), "out of sight");
+    assert.equal(unsavedChanges(), false);
+    assert.notEqual(headerSays(), "Unsaved changes");
+    const panel = find("#workspace .sheet-insp");
+    await saveNow(opened);
+    assert.equal(content(), before, "Save wrote nothing");
+    assert.equal(find("#workspace .sheet-insp"), panel, "Save opened no side panel");
+    if (!c.back) return;
+    click(c.back);
+    await nextTurn();
+    assert.ok(need(c.box).value.endsWith("Zed"), "the words wait for the writer to come back");
+    assert.equal(unsavedChanges(), true);
+    assert.equal(headerSays(), "Unsaved changes");
+  });
+}
+
+const FORMS = ["the Packing new item", "the Post new item", "the packaging new title"];
+for (const c of OUT_OF_SIGHT.filter(({ name }) => name !== "the tag side panel name")) {
+  const form = FORMS.includes(c.name);
+  const stored = () => [(c.read ?? (doc => names(doc.productionTags)))(currentDocument())].flat().filter(text => text.includes("Zed")).length;
+  test(`words a shared script refused from ${c.name} ${form ? "wait in the form" : "are stored by a later Save"} once the box is out of sight`, async t => {
+    const opened = await open(t, SHARED);
+    await c.show();
+    put(need(c.box));
+    const release = sharedRecoverySession().hold("test-hold");
+    t.after(release);
+    type("Zed");
+    await saveNow(opened);
+    c.hide();
+    await nextTurn();
+    assert.equal(content().includes("Zed"), false);
+    assert.equal(unsavedChanges(), !form);
+    assert.equal(headerSays() === "Unsaved changes", !form);
+    release();
+    await saveNow(opened);
+    assert.equal(stored(), form ? 0 : 1);
+    if (c.back) { click(c.back); await nextTurn(); await saveNow(opened); }
+    assert.equal(stored(), 1, "stored once, also after coming back");
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+for (const engine of ENGINES) {
+  test(`words that come back on screen by the keyboard are unsaved again, in ${engine.name}`, async t => {
+    await open(t, engine);
+    const c = box("the Crew new person");
+    c.show();
+    type("Zed");
+    toSplit();
+    await nextTurn();
+    assert.notEqual(headerSays(), "Unsaved changes");
+    openWorkspace("production", "people");
+    elsewhere.focus();
+    press("Enter");
+    await nextTurn();
+    assert.equal(headerSays(), "Unsaved changes");
+  });
+}
+
+for (const [name, close, strip] of [
+  ["the B-roll list new prop", () => { click('#broll-panel .broll-row-main[data-id="b1"]'); }, "#broll-list .typed-unsaved-text"],
+  ["the Production new person", () => { click('#production-modes [data-group="shoot"]'); }, "#production-list .typed-unsaved-text"]
+]) {
+  test(`half-typed words from ${name} that a shared script's panel still shows at its top count, and Save writes them`, async t => {
+    const opened = await open(t, SHARED), c = box(name);
+    c.show();
+    put(need(c.box));
+    type("Zed");
+    close();
+    await nextTurn();
+    assert.equal(find(c.box), null);
+    assert.equal(need(strip).value, "Zed");
+    assert.equal(unsavedChanges(), true);
+    await saveNow(opened);
+    assert.ok(c.read(currentDocument()).includes("Zed"));
+    assert.equal(find(strip), null);
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+test("a taken name that a shared script's panel only shows at its top is not merged by Save either", async t => {
+  const opened = await open(t, SHARED, twins()), c = TWINS[1];
+  c.show();
+  put(need(c.box));
+  need(c.box).select();
+  type(c.typed);
+  click('#production-modes [data-group="shoot"]');
+  await nextTurn();
+  assert.equal(need("#production-list .typed-unsaved-text").value, c.typed);
+  const before = content();
+  await saveNow(opened);
+  assert.equal(content(), before);
+  assert.equal(unsavedChanges(), true);
+  assert.match(opened.show.mock.calls.at(-1).arguments[0], /already an item called Mug\./);
+});
+
+test("a refused note in a closed B-roll list is stored by a later Save without the shot half typed below it", async t => {
+  const opened = await open(t, SHARED), note = box("the B-roll list Note"), shot = box("the B-roll list new shot");
+  note.show();
+  put(need(note.box));
+  const release = sharedRecoverySession().hold("test-hold");
+  t.after(release);
+  type("Zed");
+  put(need(shot.box));
+  type("Yak");
+  panelX("broll")();
+  release();
+  await saveNow(opened);
+  assert.equal(note.read(currentDocument()), "BlueZed");
+  assert.deepEqual(shot.read(currentDocument()), shot.had);
+  assert.equal(unsavedChanges(), false);
+});
+
+for (const [how, leave, name] of [["written by a later Save while its box is open", () => {}, "Lenses"],
+  ["given up with Escape", () => { press("Escape"); }, "Lens"], ["given up with X", byX, "Lens"]]) {
+  test(`a new name in the tag side panel that a shared script refused is ${how}`, async t => {
+    const opened = await open(t, SHARED);
+    const c = box("the tag side panel name");
+    c.show();
+    put(need(c.box));
+    const release = sharedRecoverySession().hold("test-hold");
+    t.after(release);
+    type("es");
+    await saveNow(opened);
+    assert.equal(unsavedChanges(), true);
+    leave();
+    await nextTurn();
+    assert.equal(unsavedChanges(), name === "Lenses");
+    release();
+    await saveNow(opened);
+    assert.equal(c.read(currentDocument()), name);
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+test("a side panel that closes because a co-writer renamed its item takes the half-typed name and the unsaved mark with it", async t => {
+  const opened = await open(t, SHARED);
+  const c = box("the tag side panel name");
+  c.show();
+  put(need(c.box));
+  type("es");
+  assert.equal(headerSays(), "Unsaved changes");
+  assert.equal(hook.nativePeer.registry({ kind: "set", collection: "tags", ids: ["t_lens"], fields: { name: "Glass" } }).kind, "written");
+  await nextTurn();
+  assert.equal(find(c.box), null);
+  assert.equal(unsavedChanges(), false);
+  assert.notEqual(headerSays(), "Unsaved changes");
+  opened.show.mock.resetCalls();
+  await saveNow(opened);
+  assert.equal(opened.show.mock.callCount(), 0, "Save has nothing to say");
+  assert.equal(c.read(currentDocument()), "Glass");
+});
+
+const twins = () => {
+  const made = script("Open boxes");
+  made.rows[0].visualText += " " + label("prop", "Mugshot");
+  made.productionTags.push({ id: "t_shot", cat: "prop", name: "Mugshot", owner: "", notes: "Photo", status: "have" },
+    { id: "t_cap", cat: "gear", name: "Lens cap", owner: "", notes: "Black", status: "have" });
+  return made;
+};
+const TWINS = [
+  { name: "the side panel", box: '#workspace .tag-insp [data-field="rename"]', id: "t_shot", cat: "prop", typed: "Mug", rest: " rack",
+    show: () => { openWorkspace("production", "items"); openWorkspaceInspector("prop mugshot"); click('#workspace .tag-insp [data-act="rename"]'); } },
+  { name: "the Production panel", box: "#production-list .tag-rename-input", id: "t_shot", cat: "prop", typed: "Mug", rest: " rack",
+    show: () => { production("prop mugshot"); tagPanelState.setTagRenaming("prop mugshot"); renderProduction(); } },
+  { name: "Gear", box: "#gear-list .tag-rename-input", id: "t_cap", cat: "gear", typed: "Lens", rest: " hood",
+    show: () => { openGearPanel(); tagPanelState.setTagExpanded("gear lens cap"); tagPanelState.setTagRenaming("gear lens cap"); renderProduction(); } }
+];
+
+for (const engine of ENGINES) for (const c of TWINS) for (const merges of [false, true]) {
+  test(`Save leaves a name another item already has in its box in ${c.name}, and Enter ${merges ? "merges the two" : "after more letters renames"}, in ${engine.name}`, async t => {
+    const opened = await open(t, engine, twins());
+    const items = () => names(currentDocument().productionTags.filter(tag => tag.cat === c.cat)).sort();
+    c.show();
+    put(need(c.box));
+    need(c.box).select();
+    type(c.typed);
+    const before = content();
+    for (let i = 0; i < 2; i++) {
+      opened.show.mock.resetCalls();
+      await saveNow(opened);
+      assert.equal(content(), before, "both items stay as they are");
+      assert.equal(headerSays(), "Unsaved changes");
+      assert.match(opened.show.mock.calls[0].arguments[0], new RegExp("already an item called " + c.typed + "\\."));
+      assert.equal(document.activeElement, need(c.box));
+      assert.equal(need(c.box).value, c.typed);
+    }
+    if (!merges) type(c.rest);
+    pressEnter(c.box);
+    await settle();
+    assert.deepEqual(items(), merges ? [c.typed] : [c.typed, c.typed + c.rest]);
+    assert.equal(openBoxes.open(), false);
+  });
+}
+
+for (const c of FIELDS.filter(field => !field.live)) {
+  test(`${c.name} shows a co-writer's words once the letters typed over the old ones are taken back`, async t => {
+    const opened = await open(t, SHARED);
+    Object.assign(opened.timing, { idle: 30, max: 5000 });
+    await c.show();
+    const start = need(c.box).value;
+    put(need(c.box), 2);
+    type("x");
+    assert.equal(c.peer("New " + start).kind, "written");
+    await settle();
+    assert.equal(need(c.box).value, start.slice(0, 2) + "x" + start.slice(2));
+    const typed = need(c.box);
+    typed.setRangeText("", 2, 3, "end");
+    typed.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertCompositionText", isComposing: true }));
+    assert.equal(need(c.box).value, start, "a word still being composed is left alone");
+    typed.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+    assert.equal(need(c.box).value, "New " + start);
+    assert.equal(need(c.box).selectionStart, 6, "between the same two letters");
+    await new Promise(resolve => setTimeout(resolve, 60));
+    elsewhere.focus();
+    await nextTurn();
+    assert.equal(c.read(currentDocument()), "New " + start);
+    assert.equal(c.read(hook.read().peer), "New " + start);
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+for (const engine of ENGINES) {
+  test(`Ctrl+S puts the cursor back in a scene name without scrolling to it, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    box("the scene name").show();
+    type("Zed");
+    const focus = t.mock.method(window.HTMLElement.prototype, "focus"), select = t.mock.method(window.HTMLInputElement.prototype, "select");
+    await saveNow(opened);
+    assert.equal(document.activeElement, need(box("the scene name").box));
+    assert.ok(focus.mock.callCount() > 0);
+    assert.ok(focus.mock.calls.every(call => call.arguments[0]?.preventScroll), "every focus leaves the page where it is");
+    assert.equal(select.mock.callCount(), 0);
   });
 }
 

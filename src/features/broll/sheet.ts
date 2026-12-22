@@ -7,7 +7,7 @@ import { brollGroups } from "../../core/production/broll-view.ts";
 import { personById } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
-import { createPausedNotes, holdBox, returnBox } from "../common/open-boxes.ts";
+import { createPausedNotes, holdBox, onScreen, returnBox } from "../common/open-boxes.ts";
 import { bindTableColumns } from "../common/table-columns.ts";
 import type { TableColumnController } from "../common/table-columns.ts";
 import type { BrollSheetPorts } from "./ports.ts";
@@ -391,11 +391,15 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     }
   }
 
+  function newShotWaits(): boolean {
+    return addDraft.trim() !== "" && (onScreen(addBox) || drafts.refused("broll-sheet-add-input", ""));
+  }
+
   const boxes: OpenBoxGroup = {
-    open: () => addDraft.trim() !== "" || drafts.held().some(draft => draft.box === NOTES_BOX) || inspector.boxes.open(),
+    open: () => newShotWaits() || drafts.held().some(draft => draft.box === NOTES_BOX) || inspector.boxes.open(),
     commit: () => {
       writeNotes(false);
-      if (addDraft.trim()) submitAdd(addDraft, true);
+      if (newShotWaits()) submitAdd(addDraft, true);
       inspector.boxes.commit();
     },
     pause: () => { writeNotes(true); inspector.boxes.pause?.(); }

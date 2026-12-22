@@ -336,7 +336,7 @@ test("a native prop draft stays in its script when a later script reuses the sho
   assert.deepEqual(shot(currentDocument()).props, []);
 });
 
-test("words typed before entry go into the script and the native record panels start empty", async t => {
+test("words typed before entry go into the script from the panel on screen, and the native record panels start empty", async t => {
   adopt();
   openTagPerson();
   type(tagBox("person"), "Camera");
@@ -352,7 +352,7 @@ test("words typed before entry go into the script and the native record panels s
   expandTag();
   if (!find(tagBox("person"))) click(tagAction("person-new"));
   assert.equal(need(tagBox("person")).value, "");
-  copies(doc => [shot(doc).props, doc.people].map(list => list.map(item => item.name)), [["Old standalone prop"], ["Camera"]]);
+  copies(doc => [shot(doc).props, doc.people].map(list => list.map(item => item.name)), [["Old standalone prop"], []]);
 });
 
 test("a prop typed before entry is added once if B-roll is hidden before its first native redraw", async t => {

@@ -1,15 +1,16 @@
 # Save writes the words still in an open box, typed and saved with real keys and
 # the cursor left where it is: a B-roll note, a scene's name, a packaging title
 # and a new crew member. The header says Unsaved changes until then, closing the
-# page asks first, and the file opened again has all of it. On the old
+# page asks first, and the file opened again has all of it. Save never merges two
+# items: that takes Enter, and closing the side panel gives a half-typed name up. On the old
 # engine (see 2379-save-writes-open-boxes for the one a script opens on).
 # at() is: the box has focus | its text | the cursor.
 open /index.html?solo-format4=0
 viewport 1440 900
 wait document.querySelector('#rows .row')
-eval window.setup=function(text){window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);window.written=0;window.body='';window.handle={name:'open-boxes.splitpage',_mtime:Date.now()-100000,createWritable:async function(){return {write:async function(b){body=typeof b==='string'?b:await new Response(b).text();},close:async function(){written++;handle._mtime=Date.now();}};},getFile:async function(){return new File([text],'open-boxes.splitpage',{lastModified:handle._mtime});}};window.saved=()=>JSON.parse(body);window.says=()=>Q('#btn-save').getAttribute('data-status');window.asks=()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true}));window.at=s=>{var b=Q(s);return b?[document.activeElement===b,b.value,b.selectionStart].join('|'):'no box';};return F.openFile(new File([text],'open-boxes.splitpage',{lastModified:handle._mtime}),handle);};window.doc={schema:2,title:'Open boxes',paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:'A',status:'todo'},{id:'r2',audioText:'Two',visualText:'B',status:'todo'}],sections:[{id:'H1',name:'Opening',firstSceneId:'r1'}],people:[],productionTags:[],comments:[],brollShots:[{id:'b1',name:'Harbour',origin:'list',status:'unshot',notes:'Wide lens'}],packaging:{thumbnails:[],titles:[{id:'T1',text:'Nets'}],pairs:[]}};setup(JSON.stringify(doc));true
+eval window.setup=function(text){window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);window.written=0;window.body='';window.handle={name:'open-boxes.splitpage',_mtime:Date.now()-100000,createWritable:async function(){return {write:async function(b){body=typeof b==='string'?b:await new Response(b).text();},close:async function(){written++;handle._mtime=Date.now();}};},getFile:async function(){return new File([text],'open-boxes.splitpage',{lastModified:handle._mtime});}};window.saved=()=>JSON.parse(body);window.says=()=>Q('#btn-save').getAttribute('data-status');window.asks=()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true}));window.at=s=>{var b=Q(s);return b?[document.activeElement===b,b.value,b.selectionStart].join('|'):'no box';};return F.openFile(new File([text],'open-boxes.splitpage',{lastModified:handle._mtime}),handle);};window.doc={schema:2,title:'Open boxes',paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:'A',status:'todo'},{id:'r2',audioText:'Two',visualText:'B',status:'todo'},...Array.from({length:30},(v,i)=>({id:'x'+i,audioText:'Line '+i,visualText:'C',status:'todo'}))],sections:[{id:'H1',name:'Opening',firstSceneId:'r1'}],people:[],productionTags:[{id:'t_mug',cat:'prop',name:'Mug'},{id:'t_shot',cat:'prop',name:'Mugshot'}],comments:[],brollShots:[{id:'b1',name:'Harbour',origin:'list',status:'unshot',notes:'Wide lens'}],packaging:{thumbnails:[],titles:[{id:'T1',text:'Nets'}],pairs:[]}};setup(JSON.stringify(doc));true
 wait F.state().title==='Open boxes'&&F.docFile().kind==='splitpage'
-eval window.NOTE='#workspace .broll-sheet-notes-input[data-id="b1"]';window.SCENE='#rows .section-rename input';window.TITLE='#workspace .pk-title[data-id="T1"] .pk-title-text';window.CREW='#workspace .sheet-person-name';true
+eval window.NOTE='#workspace .broll-sheet-notes-input[data-id="b1"]';window.SCENE='#rows .section-rename input';window.TITLE='#workspace .pk-title[data-id="T1"] .pk-title-text';window.CREW='#workspace .sheet-person-name';window.ITEM='#workspace .tag-insp [data-field="rename"]';window.items=()=>F.state().productionTags.map(t=>t.name).join();true
 expect !asks()
 
 # ===== a note in the B-roll sheet: written, and typed on in the same place =========
@@ -34,7 +35,7 @@ wait written===2
 expect saved().brollShots[0].notes==='Wide lens, at daw-n'
 expect at(NOTE)==='true|Wide lens, at daw-n|18'
 
-# ===== a scene's name: a pause leaves it alone, Save writes it ====================
+# ===== a scene's name: a pause leaves it alone, Save writes it and does not scroll =
 click #btn-split
 click #rows .section-name
 wait at(SCENE)==='true|Opening|0'
@@ -43,10 +44,13 @@ press  shot
 sleep 2600
 expect written===2&&F.state().sections[0].name==='Opening'&&at(SCENE)==='true|Opening shot|12'
 expect says()==='Unsaved changes'
+eval window.scrollTo(0,1200);window.down=window.scrollY;down
+expect down>300
 key ctrl KeyS
 wait written===3
 expect saved().sections[0].name==='Opening shot'
 wait at(SCENE)==='true|Opening shot|12'
+expect window.scrollY===down
 press s
 key Enter
 wait F.state().sections[0].name==='Opening shots'
@@ -76,6 +80,34 @@ press Jon
 key ctrl KeyS
 wait written===before+2
 expect saved().people.map(p=>p.name).join()==='Mara,Jon'
+
+# ===== an item's name: Save merges nothing, X gives it up, Enter merges ============
+click #workspace .sheet-tab[data-view-id="items"]
+click #workspace tr.srow[data-key="prop mugshot"]
+click #workspace .tag-insp [data-act="rename"]
+wait at(ITEM).startsWith('true|Mugshot|')
+key ctrl KeyA
+press Mug
+eval window.before=written;true
+key ctrl KeyS
+wait written===before+1
+expect items()==='Mug,Mugshot'&&at(ITEM)==='true|Mug|3'
+expect says()==='Unsaved changes'&&asks()
+click #workspace [aria-label="Close inspector"]
+wait says()!=='Unsaved changes'
+expect !asks()
+key ctrl KeyS
+wait written===before+2
+expect items()==='Mug,Mugshot'&&!Q('#workspace .tag-insp')
+click #workspace tr.srow[data-key="prop mugshot"]
+click #workspace .tag-insp [data-act="rename"]
+wait at(ITEM).startsWith('true|Mugshot|')
+key ctrl KeyA
+press Mug
+key Enter
+wait items()==='Mug'
+key ctrl KeyS
+wait saved().productionTags.length===1
 
 # ===== the file, opened again after the page was closed ===========================
 eval sessionStorage.setItem('setup',setup.toString());sessionStorage.setItem('body',body);true

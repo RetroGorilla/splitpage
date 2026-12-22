@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addFormBoxes, createPausedNotes, holdBox, openBoxGroup, returnBox, sameName, sameSpot, sameWords, showStored, touched, whenStored
+  addFormBoxes, createPausedNotes, holdBox, onScreen, openBoxGroup, returnBox, sameName, sameSpot, sameWords, showStored, showStoredAgain, touched,
+  whenStored
 } from "../../../src/features/common/open-boxes.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 
@@ -66,6 +67,41 @@ test("open boxes: a box drawn again gets typed words back and stored ones only f
   returnBox(null, other);
 });
 
+test("open boxes: letters taken back uncover the newer stored text, once, and only while it is not the writer's own", () => {
+  const retype = (made: HTMLTextAreaElement, text: string): HTMLTextAreaElement => {
+    made.value = text;
+    made.setSelectionRange(2, 2);
+    showStoredAgain(made);
+    return made;
+  };
+  const typed = box("Blue", "Blue!", 5);
+  showStored(typed, "New Blue");
+  showStored(typed, "Our New Blue");
+  assert.deepEqual(state(retype(typed, "Blu")), ["Blu", "Our New Blue", 2], "still the writer's own words");
+  assert.deepEqual(state(retype(typed, "Blue")), ["Our New Blue", "Our New Blue", 10]);
+  assert.equal(retype(typed, "Blue").value, "Blue", "the old words typed again are meant");
+
+  const redrawn = box("New Blue");
+  returnBox(redrawn, { ...holdBox(box("Blue", "Blue!", 5)), focused: false });
+  assert.deepEqual(state(retype(redrawn, "Blue")).slice(0, 2), ["New Blue", "New Blue"]);
+
+  const stored = box("Blue", "Blue!", 5);
+  showStored(stored, "New Blue");
+  stored.defaultValue = stored.value;
+  assert.equal(retype(stored, "Blue").value, "Blue", "once the box is stored, going back is a change of its own");
+  assert.equal(retype(box("Blue", "Blue!"), "Blue").value, "Blue");
+});
+
+test("open boxes: a box is on screen while it is in the page and nothing around it is hidden", () => {
+  const form = doc.createElement("form"), made = form.appendChild(doc.createElement("input"));
+  assert.equal(onScreen(made), false);
+  doc.body.replaceChildren(form);
+  assert.equal(onScreen(made), true);
+  form.hidden = true;
+  assert.equal(onScreen(made), false);
+  assert.equal(onScreen(null), false);
+});
+
 test("open boxes: a step waits for the script to show the write, and hears when it does not", async () => {
   const heard: boolean[] = [];
   whenStored(() => true, stored => { heard.push(stored); });
@@ -111,6 +147,7 @@ test("open boxes: a group writes notes before a pause ends, names only when aske
 test("open boxes: an add form counts by its name, and is emptied once its item is added", () => {
   const form = doc.createElement("form");
   form.innerHTML = '<input name="name"><input name="path">';
+  doc.body.replaceChildren(form);
   const [name, path] = form.querySelectorAll("input") as unknown as [HTMLInputElement, HTMLInputElement];
   let allowed = false;
   const added: string[] = [];
@@ -122,6 +159,10 @@ test("open boxes: an add form counts by its name, and is emptied once its item i
   group.commit();
   assert.deepEqual([name.value, path.value], ["Lamp", "a/b"]);
   allowed = true;
+  form.remove();
+  group.commit();
+  assert.deepEqual([group.open(), added, name.value], [false, [], "Lamp"], "a form in a view that was left waits for its writer");
+  doc.body.replaceChildren(form);
   group.commit();
   assert.deepEqual([added, name.value, path.value, group.open()], [["Lamp"], "", "", false]);
   assert.equal(addFormBoxes(() => null, () => true).open(), false);

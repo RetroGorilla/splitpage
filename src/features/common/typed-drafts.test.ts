@@ -23,6 +23,24 @@ test("typing back to the drawn value drops the draft before any redraw", () => {
   assert.deepEqual(drafts.held(), []);
 });
 
+test("a draft is refused from the write that was kept until it is written, taken back or dropped", () => {
+  const drafts = createTypedDrafts(["name"], () => {});
+  const refused = () => drafts.refused("name", "T1");
+  drafts.revise("name", "T1", "Mu", "");
+  assert.equal(refused(), false, "typed words nobody tried to write are not refused");
+  drafts.submit("name", "T1", "Mu", () => "kept");
+  drafts.revise("name", "T1", "Mug", "");
+  assert.equal(refused(), true);
+  for (const end of [
+    () => { drafts.submit("name", "T1", "Mug", () => "saved"); }, () => { drafts.revise("name", "T1", "", ""); },
+    () => { drafts.drop("name", "T1"); }, () => { drafts.dismiss("name", "T1"); }, () => { drafts.clear(); }
+  ]) {
+    drafts.submit("name", "T1", "Mug", () => "kept");
+    end();
+    assert.equal(refused(), false);
+  }
+});
+
 test("a removed draft announces once, escapes strip text, and clears with its lifetime", () => {
   const notices: string[] = [];
   const drafts = createTypedDrafts(["notes"], draft => { notices.push(draft.record); });

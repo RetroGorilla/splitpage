@@ -4,7 +4,7 @@ import { TAG_STATUSES, tagStatus } from "../../core/production/looks.ts";
 import { personById } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
-import { holdBox, returnBox, sameName, touched, whenStored } from "../common/open-boxes.ts";
+import { holdBox, onScreen, returnBox, sameName, touched, whenStored } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
 import { tagStatusLampHtml } from "../common/tag-status.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
@@ -356,12 +356,17 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     changed();
   }
 
-  function saveRename(): void {
+  function openRename(): TextBox | null {
     const box = fieldBox("rename");
+    return box && onScreen(box) && touched(box) ? box : null;
+  }
+
+  function saveRename(): void {
+    const box = openRename();
     if (!box) return;
     const key = currentKey(), held = holdBox(box), panel = root;
     if (!held.text.trim()) { box.value = box.defaultValue; return; }
-    const next = ports.writers.rename(key, held.text) ?? key;
+    const next = ports.writers.rename(key, held.text, false) ?? key;
     whenStored(() => next === key ? sameName(find(key)?.name ?? "", held.text) : !!find(next), stored => {
       if (!stored || !panel || root !== panel) return;
       renaming = next;
@@ -372,10 +377,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   }
 
   const boxes: OpenBoxGroup = {
-    open: () => {
-      const box = fieldBox("rename");
-      return !!box && touched(box);
-    },
+    open: () => openRename() !== null,
     commit: saveRename
   };
 

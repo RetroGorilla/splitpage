@@ -112,7 +112,7 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     }
     if (restoreFocus && returnTo?.isConnected && !motion) returnTo.focus();
   }
-  function nameAt(parent: Element, sceneId: string | null, beatId: string, value: string, save: (name: string, focus: boolean) => void): void {
+  function nameAt(parent: Element, sceneId: string | null, beatId: string, value: string, save: (name: string, focus: boolean) => void, stay = false): void {
     if (!parent.isConnected) return;
     cancelName();
     if (naming) return;
@@ -150,16 +150,17 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     if (heading) heading.append(made); else parent.before(made);
     naming = { sceneId, beatId, line: made, input, save, returnTo, settle };
     animateName(made, false);
-    input.focus(); input.select();
+    input.focus({ preventScroll: stay });
+    if (!stay) input.select();
   }
-  function rename(id: string, parent: Element): void {
+  function rename(id: string, parent: Element, stay = false): void {
     const state = ports.document.current();
     const scene = state && sceneGroups(state).find(group => group.scene.id === id)?.scene;
     if (!scene) return;
     nameAt(parent, id, sceneFirstBeatId(scene), scene.name, (name, focus) => {
       ports.edits.run(renameSceneCommand(id, name));
       if (focus) header(id)?.querySelector<HTMLButtonElement>(".section-name")?.focus();
-    });
+    }, stay);
   }
   function saveOpenName(input: HTMLInputElement): void {
     const open = naming, name = input.value.trim();
@@ -174,8 +175,8 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     const parent = scene && sameName(scene.name, name) ? header(scene.id) : null;
     if (!scene || !parent) { naming = open; return; }
     animations.get(open.line)?.cancel(); animations.delete(open.line); open.line.remove();
-    parent.querySelector<HTMLElement>(".section-name")?.focus();
-    rename(scene.id, parent);
+    parent.querySelector<HTMLElement>(".section-name")?.focus({ preventScroll: true });
+    rename(scene.id, parent, true);
     for (const [line, animation] of animations) if (parent.contains(line)) { animation.cancel(); animations.delete(line); }
     returnBox(parent.querySelector<HTMLInputElement>(".section-rename input"), held, true);
   }

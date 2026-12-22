@@ -23,6 +23,11 @@ export function touched(box: TextBox): boolean {
   return !sameWords(box.value, box.defaultValue);
 }
 
+// why: words waiting for Enter or Add in a box the writer can no longer see must not be written behind their back
+export function onScreen(el: Element | null | undefined): boolean {
+  return !!el?.isConnected && !el.closest("[hidden]");
+}
+
 export function sameSpot(before: string, after: string, at: number): number {
   const most = Math.min(before.length, after.length);
   let head = 0;
@@ -34,19 +39,48 @@ export function sameSpot(before: string, after: string, at: number): number {
   return Math.min(at, after.length - tail);
 }
 
-export function showStored(box: TextBox, text: string): void {
-  const typed = touched(box), before = box.value;
-  const { selectionStart, selectionEnd } = box;
-  box.defaultValue = text;
-  if (typed || sameWords(before, text) && box.ownerDocument.activeElement === box) return;
+type SeenText = Pick<TextBox, "value" | "selectionStart" | "selectionEnd">;
+
+function seenText({ value, selectionStart, selectionEnd }: TextBox): SeenText {
+  return { value, selectionStart, selectionEnd };
+}
+
+function replaceText(box: TextBox, text: string, { value, selectionStart, selectionEnd }: SeenText): void {
   box.value = text;
   if (selectionStart === null || selectionEnd === null) return;
-  box.setSelectionRange(sameSpot(before, box.value, selectionStart), sameSpot(before, box.value, selectionEnd));
+  box.setSelectionRange(sameSpot(value, box.value, selectionStart), sameSpot(value, box.value, selectionEnd));
+}
+
+const typedOver = new WeakMap<TextBox, { readonly from: string; readonly stored: string }>();
+
+export function typedFrom(box: TextBox): string {
+  const over = typedOver.get(box);
+  return over && over.stored === box.defaultValue ? over.from : box.defaultValue;
+}
+
+export function keepTypedFrom(box: TextBox, from: string): void {
+  if (touched(box)) typedOver.set(box, { from, stored: box.defaultValue });
+}
+
+// why: letters typed and taken back leave nothing of the writer's own, so a co-writer's newer text shows again
+export function showStoredAgain(box: TextBox): void {
+  if (box.value === box.defaultValue || box.value !== typedFrom(box)) return;
+  typedOver.delete(box);
+  replaceText(box, box.defaultValue, seenText(box));
+}
+
+export function showStored(box: TextBox, text: string): void {
+  const typed = touched(box), seen = seenText(box), from = typedFrom(box);
+  box.defaultValue = text;
+  if (typed) { keepTypedFrom(box, from); return; }
+  if (sameWords(seen.value, text) && box.ownerDocument.activeElement === box) return;
+  replaceText(box, text, seen);
 }
 
 export interface HeldBox {
   readonly text: string;
   readonly drawn: string;
+  readonly from: string;
   readonly start: number | null;
   readonly end: number | null;
   readonly direction: "forward" | "backward" | "none" | null;
@@ -55,7 +89,7 @@ export interface HeldBox {
 
 export function holdBox(box: TextBox): HeldBox {
   return {
-    text: box.value, drawn: box.defaultValue, start: box.selectionStart, end: box.selectionEnd,
+    text: box.value, drawn: box.defaultValue, from: typedFrom(box), start: box.selectionStart, end: box.selectionEnd,
     direction: box.selectionDirection, focused: box.ownerDocument.activeElement === box
   };
 }
@@ -66,6 +100,7 @@ export function returnBox(box: TextBox | null | undefined, held: HeldBox, writte
   const typed = written ? sameName(held.text, stored) : !sameWords(held.text, held.drawn) || sameWords(held.text, stored);
   if (typed && stored !== held.text) box.value = held.text;
   if (written) box.defaultValue = box.value;
+  else keepTypedFrom(box, held.from);
   returnCursor(box, held);
 }
 
@@ -99,10 +134,14 @@ export function createPausedNotes(): PausedNotes {
 }
 
 export function addFormBoxes(form: () => HTMLFormElement | null | undefined, add: (form: HTMLFormElement) => boolean): OpenBoxGroup {
+  const named = (): HTMLFormElement | null => {
+    const typed = form();
+    return typed && onScreen(typed) && typed.querySelector<HTMLInputElement>('input[name="name"]')?.value.trim() ? typed : null;
+  };
   return {
-    open: () => !!form()?.querySelector<HTMLInputElement>('input[name="name"]')?.value.trim(),
+    open: () => named() !== null,
     commit: () => {
-      const typed = form();
+      const typed = named();
       if (!typed || !add(typed)) return;
       for (const box of typed.querySelectorAll("input")) box.value = "";
     }
@@ -110,7 +149,7 @@ export function addFormBoxes(form: () => HTMLFormElement | null | undefined, add
 }
 
 export function openBoxGroup<B extends TextBox>(...kinds: readonly BoxKind<B>[]): OpenBoxGroup {
-  const waiting = (kind: BoxKind<B>): B[] => [...kind.boxes()].filter(box => kind.adds ? box.value.trim() !== "" : touched(box));
+  const waiting = (kind: BoxKind<B>): B[] => [...kind.boxes()].filter(box => kind.adds ? onScreen(box) && box.value.trim() !== "" : touched(box));
   function write(kind: BoxKind<B>, paused: boolean): void {
     let refused = 0;
     // why: writing one box can redraw the others, so the list is read again after each

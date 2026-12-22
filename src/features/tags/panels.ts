@@ -42,7 +42,7 @@ import { addPersonCommand, deletePersonCommand, deleteTagsCommand, gearQuickAddC
 import { NOTHING_RAN, RECORD_REFUSED, recordCommandRun } from "../../application/commands/shared-records.ts";
 import type { RecordCommandRun, SharedRecordBuild } from "../../application/commands/shared-records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
-import { holdBox, returnBox, sameName, sameSpot, touched, whenStored } from "../common/open-boxes.ts";
+import { holdBox, onScreen, returnBox, sameName, sameSpot, touched, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { PERSON_NAME_MAX, mergedTagNotes, personById as personIn, personNamed, registryEntryOf } from "../../core/production/records.ts";
@@ -900,13 +900,20 @@ function heldTagBoxes(): TypedBox[] {
   return typedBoxesIn(TAG_PANELS).filter(el => !el.classList.contains("tag-notes-input"));
 }
 
+// why: a panel on screen names its undrawn words in a strip at its top, so those are not out of sight
+function tagWordsWait(box: string, record: string): boolean {
+  return !!sharedRegistryLife() && (box === "tag-notes-input" || box === "tag-path-input" || typed().refused(box, record) ||
+    TAG_PANELS.some(id => onScreen(document.getElementById(id))));
+}
+
 function openTagBoxes(): TypedBox[] {
-  return heldTagBoxes().filter(touched);
+  return heldTagBoxes().filter(el => touched(el) && (onScreen(el) ||
+    tagWordsWait(TAG_DRAFT_BOXES.find(box => el.id === box || el.classList.contains(box)) ?? "", el.getAttribute("data-registry-id") ?? "")));
 }
 
 function undrawnDrafts(): readonly TypedDraft[] {
   const drawn = heldTagBoxes();
-  return typed().held().filter(draft => !drawn.some(el => el.value === draft.text));
+  return typed().held().filter(draft => tagWordsWait(draft.box, draft.record) && !drawn.some(el => el.value === draft.text));
 }
 
 function saveTagBox(el: TypedBox): void {
@@ -921,7 +928,7 @@ function saveTagBox(el: TypedBox): void {
   };
   if (renaming) {
     if (!held.text.trim()) { el.value = el.defaultValue; return; }
-    const next = saveTagRename(key, held.text) ?? key;
+    const next = saveTagRename(key, held.text, false) ?? key;
     whenStored(() => { const item = findTagByKey(next); return !!item && (next !== key || sameName(shownName(item), held.text)); }, stored => {
       if (!stored || !drafts) return;
       view.setTagRenaming(next);
@@ -951,12 +958,14 @@ function saveOpenTagBoxes(): void {
     tried.add(typedBoxKey(el));
     saveTagBox(el);
   }
-  if (!sharedRegistryLife()) return;
-  for (const draft of undrawnDrafts()) typed().submit(draft.box, draft.record, draft.text, heldTagSave(draft));
+  for (const draft of undrawnDrafts()) {
+    if (draft.box === "tag-rename-input" && nameTaken(tagByRecord(draft.record), draft.text)) continue;
+    typed().submit(draft.box, draft.record, draft.text, heldTagSave(draft));
+  }
 }
 
 const tagBoxes: OpenBoxGroup = Object.freeze({
-  open: () => drafts !== null && (openTagBoxes().length > 0 || !!sharedRegistryLife() && undrawnDrafts().length > 0),
+  open: () => drafts !== null && (openTagBoxes().length > 0 || undrawnDrafts().length > 0),
   commit: () => { if (drafts) saveOpenTagBoxes(); }
 });
 
@@ -1716,14 +1725,31 @@ function renamedNotes(context: string, key: string | null, nextKey: string | nul
   return nextKey !== null && open === key ? prepContext(container, nextKey) : null;
 }
 
-export function saveTagRename(key: string | null, renamed: string): string | null {
+function nameTaken(item: PresentedProductionEntry | null | undefined, renamed: string): boolean {
+  const other = item ? findTagByKey(tagKey(item.cat.id, cappedText(renamed, 80))) : null;
+  if (!other || other.key === item?.key) return false;
+  (ports as TagPanelPorts).notices.show("There is already an item called " + shownName(other) + ". Press Enter to merge the two.", "warn");
+  return true;
+}
+
+export function saveTagRename(key: string | null, renamed: string, merge = true): string | null {
   let result: string | null = key;
-  typed().submit("tag-rename-input", findTagByKey(key)?.id ?? "", renamed, (text, quiet) => {
+  const named = findTagByKey(key);
+  // why: only Enter or the Save button says the name is finished, and a merge of two items is hard to undo later
+  if (!merge && nameTaken(named, renamed)) return key;
+  typed().submit("tag-rename-input", named?.id ?? "", renamed, (text, quiet) => {
     const done = renameOnce(key, text, quiet);
     result = done.key;
     return done.wrote;
   });
   return result;
+}
+
+function renameFromSheet(key: string | null, renamed: string, merge = true): string | null {
+  const record = findTagByKey(key)?.id ?? "", next = saveTagRename(key, renamed, merge);
+  // why: the side panel's box still holds these words after Save, and closing that box gives them up
+  if (!merge) typed().drop("tag-rename-input", record);
+  return next;
 }
 
 export function renameEditedOccurrence(key: string, name: string, occurrence: TagRenameOccurrence): boolean {
@@ -2058,7 +2084,7 @@ export function startTagPanels(nextPorts: TagPanelPorts) {
       setNotes: command(setTagNotes),
       setPath: command(setTagPath),
       draft: (...args: Parameters<typeof tagFieldDraft>) => command(tagFieldDraft)(...args) ?? null,
-      rename: (...args: Parameters<typeof saveTagRename>) => command(saveTagRename)(...args) ?? null,
+      rename: (...args: Parameters<typeof renameFromSheet>) => command(renameFromSheet)(...args) ?? null,
       removeLabel: command(removeTagLabel),
       deleteFromList: command(deleteTagFromList),
       tagAll: command(tagAllMentions),

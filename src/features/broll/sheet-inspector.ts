@@ -6,7 +6,7 @@ import { peopleOf, personById } from "../../core/production/records.ts";
 import type { Person } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
-import { holdBox, returnBox, sameName, showStored, whenStored } from "../common/open-boxes.ts";
+import { holdBox, onScreen, returnBox, sameName, showStored, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
@@ -375,12 +375,21 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     return drawn && rootId(drawn) === id ? drawn : null;
   }
 
+  function drawnBox({ box, record }: TypedDraft): HTMLInputElement | null {
+    return drawnFor(record)?.querySelector<HTMLInputElement>("." + box) ?? null;
+  }
+
+  function nameWaits(draft: TypedDraft): boolean {
+    if (draft.box === NOTES_BOX || draft.box === PROP_BOX && !draft.text.trim()) return false;
+    return onScreen(drawnBox(draft)) || drafts.refused(draft.box, draft.record);
+  }
+
   function writeNames(): void {
-    for (const { box, record, text } of drafts.held()) {
-      if (box === NOTES_BOX) continue;
-      const root = drawnFor(record), input = root?.querySelector<HTMLInputElement>("." + box);
+    for (const draft of drafts.held()) {
+      if (!nameWaits(draft)) continue;
+      const { box, record, text } = draft, root = drawnFor(record), input = drawnBox(draft);
       if (root && input) { if (box === RENAME_BOX) saveOpenName(root, input); else submitProp(root, input, true); continue; }
-      if (box === PROP_BOX) { if (text.trim()) drafts.submit("broll-insp-prop-input", record, text, propSave(record)); continue; }
+      if (box === PROP_BOX) { drafts.submit("broll-insp-prop-input", record, text, propSave(record)); continue; }
       const target = renameTarget;
       renameTarget = renameDrafts.get(record) ?? null;
       const wrote = drafts.submit("broll-insp-rename-input", record, text, renameSave(record));
@@ -390,7 +399,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   }
 
   const boxes: OpenBoxGroup = {
-    open: () => drafts.held().some(draft => draft.box !== PROP_BOX || draft.text.trim() !== ""),
+    open: () => drafts.held().some(draft => draft.box === NOTES_BOX || nameWaits(draft)),
     commit: () => { writeNotes(false); writeNames(); },
     pause: () => { writeNotes(true); }
   };

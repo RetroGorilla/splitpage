@@ -8,7 +8,7 @@ import { normalizeTagName } from "../../core/document/tags.ts";
 import { formatTimecode, rowSeconds } from "../../core/production/timing.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
-import { holdBox, returnBox, returnCursor, sameName, sameSpot, sameWords, touched, whenStored } from "../common/open-boxes.ts";
+import { holdBox, keepTypedFrom, onScreen, returnBox, returnCursor, sameName, sameSpot, sameWords, touched, typedFrom, whenStored } from "../common/open-boxes.ts";
 import { BROLL_PANEL_GROUPS as GROUPS, brollGroups as brollGroupsFrom, filterCounts, FILTERS, matchesFilter, pageSummaryText, beatLabel, startOf } from "../../core/production/broll-view.ts";
 import { cappedLongText, cappedText, escapeHtml, plainText } from "../../core/document/text-policy.ts";
 import { mountBroll } from "./mount.ts";
@@ -742,7 +742,7 @@ function keepingFocus(container: HTMLElement, draw: () => void) {
     const field = recordField(active), ownValue = field ? typedSinceDrawn(active) : typedBox;
     const held = field && ownValue ? typed().draft(FIELD_BOX[field], active.getAttribute("data-id") as string) : null;
     const saved = !field || !ownValue || !shared && held !== active.value && submitField(active) === "saved";
-    kept = { key: focusKey(active), typed: typedBox, ownValue: ownValue, saved: saved, value: active.value,
+    kept = { key: focusKey(active), typed: typedBox, ownValue: ownValue, saved: saved, value: active.value, from: typedFrom(active),
              start: typedBox ? active.selectionStart : 0, end: typedBox ? active.selectionEnd : 0 };
   }
   const unsaved = !drawnFor ? [] : Array.from(container.querySelectorAll<PanelInput>('input[type="text"], textarea'))
@@ -770,6 +770,7 @@ function keepingFocus(container: HTMLElement, draw: () => void) {
   const stored = kept.typed && !kept.ownValue && sameWords(kept.value, again.value);
   if (kept.ownValue || stored) again.value = kept.value;
   if (stored || kept.ownValue && kept.saved && recordField(again)) again.defaultValue = kept.value;
+  else if (kept.ownValue) keepTypedFrom(again, kept.from);
   if (kept.typed) {
     const spot = (at: number | null): number | null => at === null ? null : sameSpot(kept.value, again.value, at);
     try { again.setSelectionRange(spot(kept.start), spot(kept.end)); } catch (e) { }
@@ -1400,12 +1401,27 @@ function onBrollInput(e: PanelEvent & Partial<Pick<InputEvent, "inputType">>) {
 
 function panelBoxes(): PanelInput[] {
   const found: PanelInput[] = [];
-  for (const id of ["broll-panel", "broll-page"]) {
+  for (const id of BROLL_PANELS) {
     for (const box of document.getElementById(id)?.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])') ?? []) {
       if (draftKeyOf(box) !== null) found.push(box);
     }
   }
   return found;
+}
+
+const BROLL_PANELS = ["broll-panel", "broll-page"];
+
+// why: a list on screen names its undrawn words in a strip at its top, so those are not out of sight
+function wordsWait(kind: string, record: string): boolean {
+  return RECORD_INPUTS.some(input => input.cls === kind) || sharedRegistryLife() !== null &&
+    (typed().refused(kind, record) || BROLL_PANELS.some(id => onScreen(document.getElementById(id))));
+}
+
+function openPanelBoxes(): PanelInput[] {
+  return panelBoxes().filter(box => {
+    const [kind, record] = (draftKeyOf(box) as string).split("\0") as [string, string];
+    return touched(box) && (onScreen(box) || wordsWait(kind, record));
+  });
 }
 
 function draftSave(kind: string, record: string): TypedSave {
@@ -1454,9 +1470,9 @@ function saveOpenName(box: PanelInput, kind: string, record: string): void {
 function saveOpenBoxes(paused: boolean): void {
   const done = new Set<string>();
   const cursor = panelBoxes().find(box => box === document.activeElement), held = cursor && holdBox(cursor);
-  const next = (): PanelInput | undefined => panelBoxes().find(box => {
+  const next = (): PanelInput | undefined => openPanelBoxes().find(box => {
     const field = recordField(box);
-    return touched(box) && !done.has(draftKeyOf(box) as string) && (!paused || field === "notes" || field === "audioRef");
+    return !done.has(draftKeyOf(box) as string) && (!paused || field === "notes" || field === "audioRef");
   });
   for (let box = next(); box; box = next()) {
     const key = draftKeyOf(box) as string, at = key.indexOf("\0");
@@ -1465,7 +1481,7 @@ function saveOpenBoxes(paused: boolean): void {
     else saveOpenName(box, key.slice(0, at), key.slice(at + 1));
   }
   for (const draft of typed().held()) {
-    if (done.has(draft.box + "\0" + draft.record) || paused && draft.box !== "broll-notes-input" && draft.box !== "broll-ref-input") continue;
+    if (done.has(draft.box + "\0" + draft.record) || !wordsWait(draft.box, draft.record) || paused && draft.box !== "broll-notes-input" && draft.box !== "broll-ref-input") continue;
     typed().submit(draft.box, draft.record, draft.text, draftSave(draft.box, draft.record), paused);
   }
   if (!cursor || !held || cursor.isConnected || document.activeElement !== document.body) return;
@@ -1479,7 +1495,8 @@ const boxes: OpenBoxGroup = Object.freeze({
     // why: until the panel is drawn for the script now open, its boxes still hold what was typed for the one before
     if (!drafts || !drawnThisLife()) return false;
     const drawn = panelBoxes();
-    return drawn.some(touched) || drafts.held().some(draft => !drawn.some(box => draftKeyOf(box) === draft.box + "\0" + draft.record));
+    return openPanelBoxes().length > 0 || drafts.held().some(draft => wordsWait(draft.box, draft.record) &&
+      !drawn.some(box => draftKeyOf(box) === draft.box + "\0" + draft.record));
   },
   commit: () => { if (drafts) saveOpenBoxes(false); },
   pause: () => { if (drafts) saveOpenBoxes(true); }
