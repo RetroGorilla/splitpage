@@ -84,6 +84,18 @@ test("one audio line before VISUAL and AUDIO pairs stays a beat of its own", () 
   assert.deepEqual(labeled("VISUAL: Host", "AUDIO: Welcome.", "AUDIO: Again.", "VISUAL: Lens"), [["Host", "Welcome. Again."], ["Lens", ""]]);
 });
 
+test("a cold open before blocks that start with VISUAL stays a beat of its own when the last picture has no words", () => {
+  assert.deepEqual(labeled("NARRATION: Cold open.", "", "VISUAL: Host", "at the desk", "AUDIO: Welcome.", "", "VISUAL: End card"), [
+    ["", "Cold open."], ["Host at the desk", "Welcome."], ["End card", ""]
+  ]);
+  assert.deepEqual(labeled("NARRATION: Cold open.", "VISUAL: Host", "AUDIO: Welcome.", "", "VISUAL: Lens", "AUDIO: The lens.", "", "VISUAL: End card"), [
+    ["", "Cold open."], ["Host", "Welcome."], ["Lens", "The lens."], ["End card", ""]
+  ]);
+  const audioFirst = [["Host", "Welcome."], ["Lens", "The lens."]];
+  assert.deepEqual(labeled("AUDIO: Welcome.", "VISUAL: Host", "AUDIO: The lens.", "VISUAL: Lens"), audioFirst, "no blank lines");
+  assert.deepEqual(labeled("AUDIO: Welcome.", "", "VISUAL: Host", "", "AUDIO: The lens.", "", "VISUAL: Lens"), audioFirst, "a blank line between all of them");
+});
+
 const pasted = (text: string) => {
   assert.equal(detectTwoColumnFormat(text), "tab");
   return parseImportRows(text, "twocolumn")?.map(row => [row.visualText, row.audioText]);

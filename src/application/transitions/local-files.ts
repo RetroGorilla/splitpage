@@ -276,7 +276,8 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
       const mode = detectTwoColumnFormat(text) ? "twocolumn" : "paragraph";
       newRows = normalizeImportedRows(parseImportRows(text, mode), sanitizeHtml);
       const firstHeading = /^#\s+(.+)$/m.exec(text);
-      if (firstHeading) newTitle = (firstHeading[1] as string).trim();
+      // why: an anchor or a line break in someone else's Markdown heading is markup, not part of the title.
+      if (firstHeading) newTitle = (firstHeading[1] as string).replace(/<\/?(?:a|b|br|code|em|i|img|kbd|s|span|strong|sub|sup|u)(?:\s[^>]*)?\/?>/gi, "").trim();
     }
   } catch (err) {
     if (!active) return false;

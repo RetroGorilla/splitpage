@@ -4,7 +4,9 @@ import { checkFileConflict } from "./file-target.ts";
 
 export async function importedFileText(file: Pick<LocalFileData, "text" | "arrayBuffer">): Promise<string> {
   const text = await file.text();
-  if (!text.includes("\uFFFD")) return text;
+  const damaged = text.split("\uFFFD").length - 1;
+  // why: a UTF-8 file with one damaged byte keeps its other quotes and accents; the code page would garble them all.
+  if (!damaged || damaged <= (text.match(/[\u0080-\uFFFC]/g) || []).length) return text;
   const bytes = await file.arrayBuffer();
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);

@@ -238,6 +238,8 @@ test("a Markdown heading with words in angle brackets is the whole title, and an
   assert.deepEqual(await open("What is A/B <really>?"), ["What is A/B <really>?", "user"]);
   assert.deepEqual(await open("Why 3 < 5"), ["Why 3 < 5", undefined]);
   assert.deepEqual(await open("Plain title"), ["Plain title", undefined]);
+  assert.deepEqual(await open('Lens basics <a name="top"></a>'), ["Lens basics", undefined], "HTML in a heading is markup, not words");
+  assert.deepEqual(await open("<img src='logo.png'/>What is <em>this</em><br/> <really>?"), ["What is this <really>?", "user"]);
 });
 
 test("a pasted script imported as a new document is adopted through the new-document transition and left unsaved", () => {

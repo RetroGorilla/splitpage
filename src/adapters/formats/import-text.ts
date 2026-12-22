@@ -99,7 +99,7 @@ function parseStackedMarkdownExport(text: string, commonMark: boolean) {
   });
 }
 
-// why: a spreadsheet quotes only a copied cell that holds a line break, so any other quote mark is the writer's own.
+// why: a spreadsheet quotes a copied cell that holds a line break; quote marks round one line may be the writer's own.
 function quotedCellEnd(text: string, from: number): number {
   let end = text.indexOf('"', from + 1);
   while (end !== -1 && text[end + 1] === '"') end = text.indexOf('"', end + 2);
@@ -151,9 +151,11 @@ function parseLabeledLines(text: string) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const rows: ParsedImportTextRow[] = [];
   let current: ParsedImportTextRow | null = null, currentField: "visualText" | "audioText" | null = null;
-  const order = lines.map(line => VISUAL_LABEL_RE.test(line) ? "v" : AUDIO_LABEL_RE.test(line) ? "a" : "").join("");
-  // why: one audio line before the pairs is a cold open, so only a script that alternates throughout is audio first.
-  const first = /^(?:av){2,}$/.test(order) ? "audioText" : "visualText";
+  const order = lines.map(line => VISUAL_LABEL_RE.test(line) ? "v" : AUDIO_LABEL_RE.test(line) ? "a" : line.trim() ? "." : " ").join("").trim();
+  const count = (mark: RegExp) => order.split(mark).length - 1;
+  // why: an audio line before VISUAL-first pairs is a cold open; blank lines mostly above VISUAL show such pairs.
+  const visualBlocks = count(/ v/) * (count(/a/) - 1) > count(/ a/) * count(/v/);
+  const first = /^(?:av){2,}$/.test(order.replace(/[ .]/g, "")) && !visualBlocks ? "audioText" : "visualText";
   lines.forEach(function (line) {
     const vMatch = line.match(VISUAL_LABEL_RE);
     const match = vMatch || line.match(AUDIO_LABEL_RE);
