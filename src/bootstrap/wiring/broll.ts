@@ -39,7 +39,7 @@ export function mountBrollFeature(): BrollRecordsMount {
     const text = portText;
     const records = createBrollRecords({
       notices: portNotices,
-      document: { current: portDocument.current, read: portDocument.read, numbering: portDocument.numbering },
+      document: portDocument,
       edits: portEdits,
       shared: sharedRecordCommands,
       cells: { edit: (cell, change) => cellEditing().edit(cell, change) },

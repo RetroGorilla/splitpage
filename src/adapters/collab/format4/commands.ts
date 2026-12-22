@@ -91,6 +91,11 @@ function materialize(s: Format4Session, id: string): StrandSpan[] {
   s.doc.transact(() => s.roots.narration.set(key, text), ALLOC);
   return [{ text, key, id, start: 1, end: 1, marker: 0, delta: [] }];
 }
+// why: a join that meets a co-writer's edit in the lower Visual keeps that beat without any narration text to anchor in
+export function mendNarration(s: Format4Session, id: string) {
+  if (!visible(s, beatKey(id)) || s.spans.get(id).length) return;
+  s.doc.transact(() => lastSpan(materialize(s, id)).text.insertEmbed(0, { b: id }, {}), ALLOC);
+}
 function edit(
   s: Format4Session,
   id: string,

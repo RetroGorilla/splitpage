@@ -143,7 +143,7 @@ export function fakeSharedCommands(): SharedCommandGuard {
 }
 const standaloneRefusal = (): never => { throw new Error("a standalone caller reported a shared refusal"); };
 export function fakeStandaloneRecords(): EditorRegistryCommands {
-  return { native: () => null, ports: () => null, refused: standaloneRefusal };
+  return { native: () => null, refused: standaloneRefusal };
 }
 export function fakeStandaloneGallery(): SharedGalleryCommands {
   return { editNative: () => null };

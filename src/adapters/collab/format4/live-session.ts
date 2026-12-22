@@ -26,6 +26,7 @@ import { cellLength, projection } from "../../../core/text/runs.ts";
 import { useNativeWriterClientId } from "../native/client-id.ts";
 import { renameNativeHeading } from "../native/heading-commands.ts";
 import { galleryContentAdded } from "../native/record-commands.ts";
+import { followNativeShotNames } from "../native/registry-commands.ts";
 import { nativeBusy, nativeCallbackGuard } from "../native/script.ts";
 import type { StrandEditingScript } from "../native/script.ts";
 import { followCommentCopies } from "./comment-copies.ts";
@@ -36,7 +37,7 @@ import type { NativeTextRange, NativeEditStamp } from "../native/text-commands.t
 import { openEditingUndo } from "../native/undo-commands.ts";
 import { encodeNativeValue, mintNativeId, nativeFieldKey, nativeGalleryOf, sameNativeValue } from "../native/values.ts";
 import type { NativeWriterEdit } from "../native/writer-edit.ts";
-import { allocate, beforeBlock, createHeading, joinBeats, moveBlocks, removeHeading, splitBeat } from "./commands.ts";
+import { allocate, beforeBlock, createHeading, joinBeats, mendNarration, moveBlocks, removeHeading, splitBeat } from "./commands.ts";
 import { startFormat4Document } from "./convert.ts";
 import { cueItems } from "./cue-items.ts";
 import { replaceGallery, changeField } from "./live-fields.ts";
@@ -312,8 +313,15 @@ function standaloneWrites(script: LiveScript) {
   undoManager.on("stack-item-added", ({ type, origin }) => {
     if (origin !== undoManager && type === "undo" && !undoManager.redoStack.length) pendingFills = [];
   });
+  const namedAt = new Map<string, (typeof undoManager.undoStack)[number]>();
+  undoManager.on("stack-cleared", ({ undoStackCleared }) => { if (undoStackCleared) namedAt.clear(); });
+  function shotsNamed(ids: readonly string[]): void {
+    const step = undoManager.undoStack.at(-1);
+    if (step) for (const id of ids) namedAt.set(id, step);
+  }
   function afterHistory(direction: "undo" | "redo") {
     if (script.closed()) return;
+    followNativeShotNames(script, namedAt, undoManager.undoStack);
     if (direction === "undo") {
       const stale = autoThumbs.filter(({ rowId, slotKey, posterKey, ref }) =>
         roots.fields.get(slotKey + "/owner") === rowId && sameNativeValue(roots.fields.get(slotKey + "/ref"), ref) && !hasPoster(slotKey, posterKey));
@@ -509,7 +517,7 @@ function standaloneWrites(script: LiveScript) {
       undoManager.clear();
     }
   };
-  return { writes, afterHistory };
+  return { writes, afterHistory, shotsNamed };
 }
 
 export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { kind: "empty" }> | { kind: "loaded"; doc: Y.Doc }, options: NativeSessionOptions,
@@ -535,11 +543,13 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
             if (entry) entry.keepForUndo = true;
           }
         }),
+        shotsNamed: ids => { standaloneState?.shotsNamed(ids); },
         engine, standalone: !!standalone, actor: options.actor, doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
         guardSharedCallback: nativeCallbackGuard(doc), close: () => { closed = true; },
         keepCueItems: cueItems(engine, () => script.reader.rows()),
         followCommentCopies: range => followCommentCopies(engine, range),
         ...liveReader(engine, isClosed, standalone && source.kind === "document" ? source.document : undefined),
+        mendNarration: id => { if (!sizeRefusal(true)) mendNarration(engine, id); },
         removedBeat: id => get(engine, beatKey(id), "removed") === true && !get(engine, beatKey(id), "archived"),
         isStoredScript: () => roots.meta.get("title") instanceof Y.Text && !!script.reader.document().docId
       };

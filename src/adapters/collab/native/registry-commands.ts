@@ -53,6 +53,8 @@ export interface NativeTagRenameRefusal {
 type RegistryPlan = Result | { readonly writes: readonly Write[]; readonly result: Result };
 
 const TAG_ENTRY_ORIGIN = Symbol();
+// why: the stored name only repeats the script's line, so an undo step of its own would change nothing a person sees
+const SHOT_NAME_ORIGIN = Symbol();
 const atomicTagRanks = new WeakSet<RecordMap>();
 const atomicTagEntries = new WeakMap<Y.Doc, Map<number, Set<number>>>();
 
@@ -75,6 +77,16 @@ export type NativeRegistryChange =
   | { readonly kind: "moveProp"; readonly id: string; readonly prop: string; readonly before: string | null }
   | { readonly kind: "renameScriptShot"; readonly id: string; readonly rowId: string; readonly previous: string; readonly name: string; readonly unkeyed?: number }
   | { readonly kind: "gear"; readonly names: readonly string[] };
+
+export type NativeTagFieldTyping = Extract<NativeRegistryChange, { kind: "updateTags" | "updatePlaces" }>;
+
+export interface NativeTypedTagField {
+  readonly cat: string;
+  readonly name: string;
+  readonly field: "notes" | "path";
+  readonly before: string;
+  readonly after: string;
+}
 
 interface Slot { readonly id: string; readonly map: RecordMap; readonly rank: string | null }
 
@@ -234,7 +246,8 @@ function deleteNativeBrollBreak(text: Y.Text, items: readonly NativeDeltaItem[],
   return base + start;
 }
 
-export function closeNativeBroll(script: NativeEditingScript, beat: string, stamp?: NativeEditStamp): NativeRecordOutcome {
+export function closeNativeBroll(script: NativeEditingScript, beat: string, stamp?: NativeEditStamp, keepsRedo = false,
+  requested?: { readonly id: string; readonly ordinal: number; readonly name: string }): NativeRecordOutcome {
   const unavailable = nativeWriteAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
@@ -260,15 +273,18 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
     const solo = "strandCells" in script && script.standalone;
     if (!solo && !joins.size && !lines.some(({ marker }) => !marker.key || claims.get(marker.id)?.state === "unnamed")) return RECORD_UNCHANGED;
     const found = brollInCell(inlineBrollNames(view.runs, joins)), rows = script.reader.rows();
+    if (requested && (!nativeRecordId(requested.id) || !lines[requested.ordinal] || lines[requested.ordinal]?.marker.key
+      || found[requested.ordinal]?.name !== requested.name)) return refuseRecord("anchor");
     const { readers, plainTextOf } = nativeRegistryProduction(rows);
     const row = rows.find(row => row.id === beat), order = slots(root, true);
     if (!order) return refuseRecord("stored");
     let rank = order.at(-1)?.rank ?? null;
-    const writes: Write[] = [], splices: Write[] = [];
+    const writes: Write[] = [], splices: Write[] = [], names: Write[] = [], named: string[] = [];
     const anchors = solo
       ? planBrollAnchorsInState(script.reader.document(), readers, { id: () => "", docId: () => "" }) : null;
     const writer = mintNativeId(script.doc, "");
     for (const [ordinal, { line, marker }] of lines.entries()) {
+      if (requested && ordinal !== requested.ordinal) continue;
       const shot = found[ordinal], source = view.text.slice(line.start, line.end);
       const join = joins.get(line.start);
       const breakRange = join && visualRange(script, beat, nativeStoredOffset(view, join.from),
@@ -292,7 +308,8 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
         if ((claims.get(marker.id)?.state === "unnamed" || solo && root.has(marker.id)) && shot?.name) {
           const record = target(root, marker.id);
           if (!(record instanceof Y.Map)) return record;
-          if (!planFields(writes, record, { name: shot.name, desc: shot.desc })) return refuseRecord("stored");
+          if (solo && !stored(record, "name")) named.push(marker.id);
+          if (!planFields(solo ? names : writes, record, { name: shot.name, desc: shot.desc })) return refuseRecord("stored");
         }
         if (join && breakRange) splices.push(() => {
           const from = deleteNativeBrollBreak(breakRange.text, items, view, join, breakRange.base);
@@ -314,7 +331,8 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
         if (!point) continue;
         markerSource = `${point.client.toString(36)}-${point.clock.toString(36)}`;
       }
-      const id = existing || (solo ? "bs" + mintNativeTagId(script.doc, ordinal).slice(2).replace("-", "")
+      if (requested && existing && existing !== requested.id) return refuseRecord("anchor");
+      const id = existing || requested?.id || (solo ? "bs" + mintNativeTagId(script.doc, ordinal).slice(2).replace("-", "")
         : `bs-visual-${markerSource}-${writer}-${ordinal.toString(36)}`);
       if (!existing && root.has(id)) return refuseRecord("taken");
       if (!existing) {
@@ -339,8 +357,12 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
         }
       });
     }
-    if (!splices.length && !writes.length) return RECORD_UNCHANGED;
+    const steps = !keepsRedo && splices.length + writes.length > 0;
+    if (!steps && !names.length) return RECORD_UNCHANGED;
     script.prepareWrite?.();
+    if (names.length) script.doc.transact(() => { runWrites(names); }, SHOT_NAME_ORIGIN);
+    if (named.length && "strandCells" in script) script.shotsNamed?.(named);
+    if (!steps) return RECORD_WRITTEN;
     return script.doc.transact(() => {
       if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
       runWrites(splices.reverse());
@@ -349,6 +371,21 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
       return RECORD_WRITTEN;
     }, script.origin);
   });
+}
+
+export function followNativeShotNames<Step extends object>(script: NativeEditingScript, namedAt: Map<string, Step>, steps: readonly Step[]): void {
+  const writes: Write[] = [], seen = new Set<string>(), latest = steps.at(-1);
+  for (const { visual } of script.reader.rows()) for (const { id, name, desc } of brollInCell(visual)) {
+    const record = script.roots.shots.get(id);
+    if (seen.has(id) || !(record instanceof Y.Map) || record.get("removed") === true) continue;
+    const kept = !!stored(record, "name"), step = namedAt.get(id), undone = !!step && !steps.includes(step);
+    // why: a name deleted by hand keeps its shot's details, so only Undo of the typing that gave the name empties it
+    if (name ? !kept && !step : !kept || !undone) continue;
+    if (name && undone && latest) namedAt.set(id, latest);
+    seen.add(id);
+    planFields(writes, record, { name, desc });
+  }
+  if (writes.length) script.doc.transact(() => { runWrites(writes); }, SHOT_NAME_ORIGIN);
 }
 
 function planNew(script: NativeEditingScript, writes: Write[], collection: Collection, fields: Fields): string | Refused {
@@ -1141,7 +1178,17 @@ function applyChange(script: NativeEditingScript, change: Fields, entries: Write
   return refuseRecord("value");
 }
 
-export function changeNativeRegistry(script: NativeEditingScript, change: NativeRegistryChange): Result {
+export function typeNativeTagField(script: NativeEditingScript, change: NativeTagFieldTyping, beforeWrite: (typed: NativeTypedTagField) => void): Result {
+  return changeNativeRegistry(script, change, () => {
+    const item = (change.kind === "updatePlaces" ? change.places[0] : undefined) ?? change.tags[0];
+    const field = "path" in change.fields ? "path" : "notes";
+    if (!item) return;
+    const before = namedTag(script.reader.document(), item.cat, item.name)?.[field] ?? "";
+    beforeWrite({ cat: item.cat, name: item.name, field, before, after: String(change.fields[field] ?? "") });
+  });
+}
+
+export function changeNativeRegistry(script: NativeEditingScript, change: NativeRegistryChange, beforeWrite?: () => void): Result {
   const unavailable = nativeWriteAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
@@ -1153,6 +1200,7 @@ export function changeNativeRegistry(script: NativeEditingScript, change: Native
     if (!recordBag(input)) return refuseRecord("value");
     const entries: Write[] = [], plan = applyChange(script, input, entries);
     if (!("writes" in plan)) return plan;
+    if (entries.length || plan.writes.length) beforeWrite?.();
     script.prepareWrite?.();
     if (entries.length && !writeNativeTagEntries(script, () => {
       if (script.closed() || script.reader.isClosed()) return false;

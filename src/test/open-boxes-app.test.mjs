@@ -1519,6 +1519,55 @@ for (const [how, finish] of [["Update list", async () => { click("#gear-quickadd
   });
 }
 
+for (const before of [true, false]) for (const how of ["Update list", "Save"]) {
+  test(`Gear keeps a co-writer's matching item across a panel switch ${before ? "before" : "after"} typing on, with ${how}`, async t => {
+    const opened = await open(t, SHARED);
+    openGearPanel();
+    put(need("#gear-quickadd-input"));
+    type("\nTripod");
+    peerGear("Tripod", "Rented");
+    await redrawn();
+    if (!before) type(" small");
+    elsewhere.focus();
+    openProductionPanel();
+    openGearPanel();
+    put(need("#gear-quickadd-input"));
+    if (before) type(" small");
+    if (how === "Save") await saveNow(opened);
+    else { click("#gear-quickadd-save"); await nextTurn(); }
+    for (const doc of [currentDocument(), hook.read().peer]) {
+      const gear = doc.productionTags.filter(tag => tag.cat === "gear");
+      assert.deepEqual(names(gear).sort(), ["Lens", "Tripod", "Tripod small"]);
+      assert.equal(gear.find(tag => tag.name === "Tripod").notes, "Rented");
+    }
+    assert.equal(unsavedChanges(), false);
+  });
+}
+
+for (const [at, text, expected] of [[0, "Small ", "Small Tripod"], [3, "-", "Tri-pod"], [6, " small", "Tripod small"]]) {
+  test(`editing a matching Gear line to ${expected} keeps the co-writer's item added while Gear was closed`, async t => {
+    const opened = await open(t, SHARED);
+    openGearPanel();
+    put(need("#gear-quickadd-input"));
+    type("\nTripod");
+    elsewhere.focus();
+    click("#gear-close");
+    peerGear("Tripod", "Rented");
+    await redrawn();
+    openGearPanel();
+    const box = need("#gear-quickadd-input");
+    assert.equal(box.value, "Lens\nTripod");
+    put(box, "Lens\n".length + at);
+    type(text);
+    await saveNow(opened);
+    for (const doc of [currentDocument(), hook.read().peer]) {
+      const gear = doc.productionTags.filter(tag => tag.cat === "gear");
+      assert.deepEqual(names(gear).sort(), ["Lens", "Tripod", expected].sort());
+      assert.equal(gear.find(tag => tag.name === "Tripod").notes, "Rented");
+    }
+  });
+}
+
 test("a line taken out of a shared script's Gear list on a later visit still removes the co-writer's item", async t => {
   const opened = await open(t, SHARED);
   openGearPanel();
@@ -1592,6 +1641,132 @@ for (const c of RENAMES) {
     });
   }
 }
+
+test("a hidden Production box cannot take a rename meant for a new Gear item with the old name", async t => {
+  await open(t, SHARED);
+  RENAMES[0].show();
+  openGearPanel();
+  peerSet("tags", "t_lens", { name: "Optic" });
+  await redrawn();
+  const selector = RENAMES[1].box;
+  put(need(selector));
+  press("Escape");
+  peerGear("Lens", "Rented");
+  await redrawn();
+  const card = '#gear-list .tag-entity[data-key="gear lens"]';
+  if (!find(card + ' [data-action="tag-rename"]')) click(card + ' [data-action="tag-expand"]');
+  click(card + ' [data-action="tag-rename"]');
+  put(need(selector));
+  assert.equal(need(selector).value, "Lens");
+  openProductionPanel();
+  openGearPanel();
+  put(need(selector));
+  assert.equal(need(selector).value, "Lens");
+  type(" new");
+  pressEnter(selector);
+  await nextTurn();
+  for (const doc of [currentDocument(), hook.read().peer]) {
+    assert.equal(tagOf(doc, "t_lens").name, "Optic");
+    assert.equal(doc.productionTags.find(tag => tag.notes === "Rented").name, "Lens new");
+  }
+});
+
+for (const c of RENAMES.slice(2, 4)) for (const more of ["", " two"]) {
+  test(`${c.name} accepts Enter after taking back a letter beside a co-writer's rename${more ? " and typing on" : ""}`, async t => {
+    const { show } = await open(t, SHARED);
+    c.show();
+    put(need(c.box));
+    type("x");
+    c.peer("Pierhead");
+    await redrawn();
+    eraseTo(c.start);
+    assert.equal(need(c.box).value, "Pierhead");
+    type(more);
+    pressEnter(c.box);
+    await nextTurn();
+    assert.equal(show.mock.callCount(), 0);
+    assert.equal(find(c.box), null);
+    assert.equal(c.read(currentDocument()), "Pierhead" + more);
+    assert.equal(c.read(hook.read().peer), "Pierhead" + more);
+  });
+}
+
+test("the reopened B-roll inspector starts from the name a co-writer gave the shot while it was closed", async t => {
+  const c = RENAMES[3];
+  const { show } = await open(t, SHARED);
+  c.show();
+  click('#workspace [aria-label="Close inspector"]');
+  c.peer("Pierhead");
+  await redrawn();
+  openWorkspaceInspector("b2");
+  put(need(c.box));
+  assert.equal(need(c.box).value, "Pierhead");
+  type(" two");
+  pressEnter(c.box);
+  await nextTurn();
+  assert.equal(show.mock.callCount(), 0);
+  assert.equal(find(c.box), null);
+  assert.equal(c.read(currentDocument()), "Pierhead two");
+  assert.equal(c.read(hook.read().peer), "Pierhead two");
+});
+
+for (const c of RENAMES.slice(2, 4)) test(`${c.name} half typed when a co-writer renames the shot is not written over their name`, async t => {
+  const { show } = await open(t, SHARED);
+  c.show();
+  put(need(c.box));
+  type("Zed");
+  c.peer("Pierhead");
+  await nextTurn();
+  await redrawn();
+  pressEnter(c.box);
+  await nextTurn();
+  assert.equal(show.mock.calls.filter(call => call.arguments[1] === "warn").length, 1);
+  assert.equal(need(c.box).value, c.start + "Zed");
+  assert.equal(c.read(currentDocument()), "Pierhead");
+  assert.equal(c.read(hook.read().peer), "Pierhead");
+  assert.equal(unsavedChanges(), true);
+});
+
+for (const engine of SOLO) for (const [how, finish] of [["Enter", c => { pressEnter(c.box); }], ["Save", ctrlS]]) test(`the B-roll list name typed on in ${engine.name} after an Undo is stored by ${how}`, async t => {
+  const c = box("the B-roll list name of a shot in the script");
+  await open(t, engine);
+  c.show();
+  put(need(c.box));
+  type(" two");
+  pressEnter(c.box);
+  await nextTurn();
+  assert.equal(c.read(currentDocument()), "Dock two");
+  c.show();
+  put(need(c.box));
+  type("Zed");
+  notifiedUndo.undo();
+  await nextTurn();
+  await redrawn();
+  assert.equal(c.read(currentDocument()), "Dock");
+  assert.equal(need(c.box).value, "Dock twoZed");
+  need(c.box).focus();
+  finish(c);
+  await nextTurn();
+  assert.equal(c.read(currentDocument()), "Dock twoZed");
+});
+
+test("lines taken out of a shared script's Gear list after a Save are removed, a co-writer's item too", async t => {
+  const opened = await open(t, SHARED);
+  openGearPanel();
+  put(need("#gear-quickadd-input"));
+  type("\nTripod");
+  peerGear("Tripod");
+  await nextTurn();
+  await redrawn();
+  type(" small");
+  await saveNow(opened);
+  await redrawn();
+  assert.equal(need("#gear-quickadd-input").value, "Lens\nTripod\nTripod small");
+  assert.equal(document.activeElement, need("#gear-quickadd-input"));
+  eraseTo("Lens");
+  await saveNow(opened);
+  assert.deepEqual(gearNamesNow(), ["Lens"]);
+});
 
 for (const c of RENAMES.slice(0, 2)) test(`${c.name} stays open when its writer types the name a co-writer has just given the item`, async t => {
   await open(t, SHARED);

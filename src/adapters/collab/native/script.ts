@@ -45,6 +45,7 @@ export interface StrandEditingScript extends Omit<NativeScript, "roots" | "reade
   readonly standalone?: boolean;
   readonly preserveTagSource?: (row: string, visual: boolean) => void;
   readonly syncVisualOwners?: (beats: readonly string[], removed?: readonly string[]) => void;
+  readonly shotsNamed?: (ids: readonly string[]) => void;
   readonly keepCueItems: (beats: readonly string[], removed?: readonly string[]) => (() => void) | undefined;
   readonly origin: string;
   readonly roots: Pick<NativeRoots, "meta" | "visuals" | "comments" | "replies" | "people" | "tags" | "tagKeys" |
@@ -58,6 +59,7 @@ export interface StrandEditingScript extends Omit<NativeScript, "roots" | "reade
     readonly visualCells: (id: string) => readonly NativeEditingCell[];
   };
   readonly isStoredScript: () => boolean;
+  readonly mendNarration: (beat: string) => void;
   readonly removedBeat: (id: string) => boolean;
   readonly strandCells: (beat: string, cell: "narration" | "visual" | "name") => NativeEditingCell[];
 }

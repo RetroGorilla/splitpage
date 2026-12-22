@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import "../../../../src/test/_dom.mjs";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { createSharedSession } from "../../../../src/application/session/shared-session.ts";
-import { createSessionCapabilities } from "../../../../src/application/session/capabilities.ts";
 import { nativePublication } from "../../../../src/bootstrap/wiring/native-shared-session.ts";
 import { sanitizeHtml } from "../../../../src/bootstrap/richtext.ts";
 import { enterSharedDocument } from "../../../../src/core/migrate.ts";
@@ -13,7 +12,7 @@ import { fakeClock } from "../../../application/session-fakes.ts";
 import { largeState, LARGE_BEATS } from "./structural.ts";
 
 const beat = "B451", warmup = 50, count = 1000;
-const allowed = () => ({ allowed: true as const }), noop = () => {};
+const noop = () => {};
 
 async function measure(before: boolean, batch: number, recorded = false): Promise<void> {
   const native = openNativeSession({ kind: "state", state: largeState() }, { actor: "Writer", sanitize: sanitizeHtml });
@@ -21,7 +20,7 @@ async function measure(before: boolean, batch: number, recorded = false): Promis
   const app = createSharedSession({
     replica: publication.replica, entry: enterSharedDocument, undo: { record: noop },
     effects: { dirty: noop, draft: noop, save: noop, refresh: noop },
-    timers: fakeClock(), capability: createSessionCapabilities("shared", { edit: allowed, comment: allowed }),
+    timers: fakeClock(), unsupportedCommands: "unsupported",
     report: error => { throw error; }
   });
   publication.publish(native.document(), "hydration");
