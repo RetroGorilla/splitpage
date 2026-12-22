@@ -108,7 +108,7 @@ committing it; timings vary with runner load.
 | A public application contract (session, commands, actions, ports) | Its contract tests and the tests of every caller |
 | Saving, recovery, permissions or session transitions | The race tests, and the persistence and permission suites for that path (for example `28-autosave.txt`, `19-save-conflict.txt`) |
 | Serialization, merge, undo or text operations | The fixtures and contract tests (`formats`, `merge-states`, `draft-edit` and their kin), and the editing and export suite families |
-| A script-cell command (`cell-text.ts`, `split-join.ts`, `clipboard.ts`), or the code that runs them (the cell-editing owner `src/application/editing/cell-editing.ts`, `splitRowFieldCore`, the flow writer, `pasteIntoCell`, `copyFromCell`) | The command's application test (`tests/application/`, every command test through `runConfined`; the owner's is `tests/application/editing/cell-editing.test.ts`) and its booted-app test (`src/test/cell-text-app`, `split-join-app`, `cut-paste-app`, `text-editing-app`), then the text-command suite set of [milestone-3.md](https://github.com/RetroGorilla/splitpage/blob/d84f28bd/docs/architecture/milestone-3.md#the-text-command-suite-set), run plain and with `SPLITPAGE_FREEZE_CACHES=1`. A change to 12a's grouping also runs `src/test/undo.test.mjs`. Add 186 when the change reaches picture-or-video paste or its dirty marking |
+| A script-cell command (`cell-text.ts`, `split-join.ts`, `clipboard.ts`), or the code that runs them (the cell-editing owner `src/application/editing/cell-editing.ts`, `splitRowFieldCore`, the flow writer, `pasteIntoCell`, `copyFromCell`) | The command's application test (`tests/application/`, every command test through `runConfined`; the owner's is `tests/application/editing/cell-editing.test.ts`) and its booted-app test (`src/test/cell-text-app`, `split-join-app`, `cut-paste-app`, `text-editing-app`), then the text-command suite set of [milestone-3.md](https://github.com/RetroGorilla/splitpage/blob/d84f28bd/docs/architecture/milestone-3.md#the-text-command-suite-set), run plain and with `SPLITPAGE_FREEZE_CACHES=1`. A change to 12a's grouping also runs `src/test/undo.test.mjs`. Add 186 when the change reaches picture-or-video paste or its dirty marking. Those four booted-app tests switch Format 4 off, so they cover the old engine only ([session.md, What runs today](session.md#what-runs-today)). For the native editor, add the `src/test/solo-format4-*` and `src/test/shared-native-*` tests that cover the same gesture |
 | The rich-text sanitiser (`src/adapters/richtext/sanitize.ts`) | `tests/adapters/richtext/*.test.ts`, then browser suites 01, 69, 77, 80, 81, 86, 92, 155 and both 280 suites (the set #413 ran) |
 | A cache or a caller of one (`contentMemo`, the production readers, `cellOf`, 07's index) | Its unit tests, `production-frozen.test.mjs`, and the suites that read through it with `SPLITPAGE_FREEZE_CACHES=1` set ([Frozen caches](#frozen-caches)) |
 | Bootstrap, tooling, bundling or distribution | `node build.mjs`, `npm run test:tools`, `tests/bootstrap/`, the broader integration suites, and the package or platform checks the change reaches (`node tools/package.mjs`, `desktop/verify-dist.mjs`) |
@@ -306,13 +306,18 @@ runtime (milestone 3, decisions D2 and D3).
 
 ## Document guard
 
-The document session (`src/application/session/document-session.ts`) is the
-document's only holder (legacy reduction L3d PR 3). The session bridge hands
+The running document session is the document's only holder (legacy reduction
+L3d PR 3). It is a `DocumentSession` on the old engine and a session over the
+Yjs document on the native editor
+([session.md, What runs today](session.md#what-runs-today)). The session bridge hands
 it out through `currentDocument()` and `liveDocumentPort`; the old `S` handle
-on it is deleted (L3j). A write into the document must be a session command
-(`runDocumentEdit`, `stampDocument`, an undo replay), so that undo, dirty,
-drafts, saves and displays see it. A write through a read
-(`currentDocument().comments.push(...)`) needs the guard.
+on it is deleted (L3j). On the old engine, a write into the document must be a
+session command (`runDocumentEdit`, `stampDocument`, an undo replay), so that
+undo, dirty, drafts, saves and displays see it. On the native editor, a write
+goes to the Yjs document through the native commands, and undo is that
+document's own; the session refuses most commands and every replay. On either
+engine, a write through a read (`currentDocument().comments.push(...)`) needs
+the guard.
 
 - **The switch.** The document guard (`src/application/identity/document-guard.ts`,
   with the query read by `src/adapters/page/document-guard-query.ts`) reads the page's query once,
@@ -331,9 +336,11 @@ drafts, saves and displays see it. A write through a read
   (a replacement through `liveDocumentPort`, a disk, recovery, merged or
   reloaded document, a merge base) and, after each command, stamp, replay or
   noted edit, replaces any view left in the document with its raw object.
-  Commands change the session's own object. `heldDocument()` gives the raw
-  document, for undo, the records reconciler's identity check, the startup
-  identity check, the merge port and the suites' fixture hook.
+  On the old engine, commands change the session's own object, and
+  `heldDocument()` gives that raw document, for undo, the records reconciler's
+  identity check, the startup identity check, the merge port and the suites'
+  fixture hook. On the native editor `heldDocument()` throws. In a solo script
+  the last three get a copy instead, so a write to it changes nothing.
   `src/test/document-guard.test.mjs` covers the switch, the view, every kind
   of write and the unwrapping.
 - **The runs.** `SPLITPAGE_DOCUMENT_GUARD=1` makes `run-tests.ps1`,
@@ -350,9 +357,9 @@ drafts, saves and displays see it. A write through a read
   out the raw document for the session's own ports; the suites' `__splitpageFormats.state()` hook, which
   hands scripts the raw document so they can seed fixtures; pages opened
   without the flag, as for frozen caches.
-- **Identity.** A raw document and its view are different objects, so code
-  that compares a document handed in by the session with the live one must
-  compare it with `heldDocument()` (B-roll and tag records,
+- **Identity.** A raw document and its view are different objects. On the
+  old engine, code that compares a document handed in by the session with the
+  live one must compare it with `heldDocument()` (B-roll and tag records,
   `derivedRecordsPlan`).
 
 ## Golden fixtures

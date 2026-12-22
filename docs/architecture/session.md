@@ -4,9 +4,50 @@ The as-built description of the `DocumentSession`, its effect scheduler and the 
 
 The code lives in `src/application/session/` (`document-session.ts`, `change-set.ts`, `effects.ts`, `ports.ts`), `src/application/commands/` (`beat-length.ts`, `beat-status.ts`, `cell-text.ts`, `split-join.ts`, `clipboard.ts`), `src/bootstrap/wiring/session-owner.ts` and `src/bootstrap/wiring/undo.ts` (the undo owner and its session port). How documents reach the session and how saving is ordered is in [saving.md](saving.md).
 
+## What runs today
+
+The app has two editor engines. `src/bootstrap/wiring/session-owner.ts` holds one session at a time, on one of them.
+
+- **Native editor** (`engine: "projected"` in the code). The open script is a Yjs document, and `src/bootstrap/wiring/native-shared-input.ts` takes the input. Solo and shared scripts both use it. A solo script's Yjs document lives only in memory, and its files hold no Yjs data.
+- **Old engine** (`engine: "legacy"`). The open script is a plain object held by a `DocumentSession`. Sections 1 to 7 are written for it.
+
+| Case | Engine | Undo |
+| --- | --- | --- |
+| A solo script is opened, started, restored or recovered | Native editor, on a new Format 4 document | The document's own history (`Y.UndoManager`), empty at the start |
+| A disk change, merge, reload or recovery reaches the open solo script | The engine it is on. The native editor opens a new Format 4 document from the changed script, and falls back to the old engine if that fails | Native editor: starts empty. Old engine: loses only the entries the change touched |
+| A shared script stored as Format 4, as every new share is | Native editor | The document's own history, which holds your edits and never a co-writer's |
+| A shared script stored as Format 1, 2 or 3 | Native editor, over the older storage code in `src/adapters/collab/native/` | The same |
+| Startup, before the first script arrives | Old engine, holding no script | Old undo owner, empty |
+| Format 4 cannot open the script | Old engine. The error goes to the console and no notice is shown | Old undo owner |
+| The opt-out is on: `?solo-format4=0` in the address, or `splitpage-solo-format4` set to `0` in local storage | Old engine, for each script opened while it is on | Old undo owner |
+| A shared script is left | Old engine first, then the native editor in the same step. It stays on the old engine if Format 4 cannot open the script or the opt-out is on | Starts empty on either |
+| Sharing a script fails partway | The session from before, on the engine it had. If the shared copy closed with changes in it, that copy opens as a solo script instead | Kept, unless the changed copy opened |
+
+A script on the old engine stays there until it is shared or until the next opening, which tries Format 4 again.
+
+Where this is decided, all under `src/bootstrap/wiring/` unless a path is given:
+
+- `trySoloFormat4` in `solo-format4.ts` opens a solo script on the native editor and returns `false` when it cannot. It reads the opt-out at each opening, and the address wins over local storage. A change from outside to a script already on the native editor does not read it.
+- `adoptReplacement` (openings) and `absorbSolo` (changes from outside) in `session-owner.ts` go to the old engine when it returns `false`.
+- `shared-session.ts` enters a shared script through `adoptShared`, and leaves it through `landStandalone` and `upgradeStandalone`.
+- `openNativeSession` in `src/adapters/collab/native/session.ts` reads which format a shared script is stored in.
+- `sharedUndoRoute()` in `undo.ts` is the native editor's undo, solo or shared. Undo and Redo use it when there is one, and the old engine's `undoOwner()` when there is not. Moving to the native editor empties the old undo owner. A comment or reply box keeps its own undo on both engines ([INV-55](invariants.md#inv-55--a-comment-or-reply-draft-owns-its-undo)).
+- `projectedSession()` is true on the native editor. `sharedSession()` is true only in a shared script.
+
+The effects in section 4 serve both engines, with one exception: a shared script runs only the refresh. [saving.md, Shared scripts](saving.md#shared-scripts) says how its words are kept.
+
+**An edit written only as a section 3 command does not work on the native editor.** There the session refuses an ordinary command, in solo and shared scripts, with `native-command-unavailable`. The refusal comes before `plan` runs, so nothing is written. Only these get through:
+
+- **A command that carries a `structure` intent** (`DocumentStructureIntent` in `src/application/session/document-session.ts`): whole beats added, removed, moved, joined, archived or pasted, and scene headings. `native-shared-structure.ts` reads the intent, not the command's `plan`, and makes its own writes to the Yjs document.
+- **In a solo script only:** `set-title`, `import-append-rows`, `import-replace-rows` and `rename-tag`. The `cellTextCommand` that tags words in a cell and the title a save takes from its file name skip the session and go straight to the backend (`tagCell`, `setFileTitle`). Each command runs on a copy, and `native-shared-session.ts` writes the result to the Yjs document. A stamp (`stampDocument`) works the same way.
+
+Other edits have native routes of their own: typing, splits, cuts, pastes and formatting in `native-shared-input.ts`; comments, production items, the gallery, packaging and beat fields in `native-shared-records.ts`; Find's replace and bulk tag in `native-shared-find.ts`. A new edit needs one too.
+
+`src/test/solo-format4-lifecycle-app.test.mjs` and `src/test/solo-format4-absorb-app.test.mjs` hold the solo cases.
+
 ## 1. Purpose
 
-`createDocumentSession(ports)` returns the one object that owns the live document while the page runs. The app has exactly one, created by `startSessionBridge(ports)` in `bootstrap/wiring/session-owner.ts`, which the wiring step (`wireApp` in `src/bootstrap/wiring.ts`) calls from the composition root (`src/bootstrap/main.ts`) before the first mount. It owns:
+`createDocumentSession(ports)` returns the old engine's owner of the live document. `startSessionBridge(ports)` in `bootstrap/wiring/session-owner.ts` creates the first one, with no document in it. The wiring step (`wireApp` in `src/bootstrap/wiring.ts`) calls that from the composition root (`src/bootstrap/main.ts`) before the first mount. On the native editor the owner comes from `createProjectedStandaloneSession` or `createSharedSession` in `src/application/session/shared-session.ts` instead. A `DocumentSession` owns:
 
 | Owns | As built |
 | --- | --- |
@@ -22,12 +63,14 @@ It does not own these yet:
 
 - **Legacy writers that bypass it.** Eight edits are commands: beat length, beat status, typing, split, join, cut, paste and the import modal's append or replace (M5 5.3). Since then the other writers became commands too: cell edits through the cell-editing owner (`application/editing/cell-editing.ts`, #452), the beat paste and drop as a document edit (`features/clipboard/beat-clip.ts`, which still records pasted b-roll through `recordPastedBroll`), scenes, the panels, and find and replace. One writer still edits outside a command: importing into a new document (`features/imports/imports.ts`) calls `noteSessionEdit()` (`bootstrap/wiring/session-owner.ts`), an edit of unknown extent, published as a whole-document change set with record reconciliation, but no anchor reconciliation or rollback of the original edit.
 - **Adoption at `trackDocument`.** `render()` in `features/rows/render.ts` still calls the undo owner's `track()` (`application/editing/undo/undo.ts`) directly, through `ports.undo.track`.
-- **Undo and redo replay.** Ctrl+Z and Ctrl+Y call the undo owner's `undo()` and `redo()` from `src/bootstrap/wiring/editor.ts`. The replay runs through the session (`replay`, routed by `routeUndoReplays` in `src/bootstrap/wiring/undo.ts`), as one transaction. Afterwards `afterUndoApplied` in `editor.ts` redraws the production panels, calls the undo owner's `settleAfterApply` and puts the caret back.
+- **Undo and redo replay.** On the old engine, Ctrl+Z and Ctrl+Y call the undo owner's `undo()` and `redo()` from `src/bootstrap/wiring/editor.ts`. The replay runs through the session (`replay`, routed by `routeUndoReplays` in `src/bootstrap/wiring/undo.ts`), as one transaction. Afterwards `afterUndoApplied` in `editor.ts` redraws the production panels, calls the undo owner's `settleAfterApply` and puts the caret back.
 - **The save coordinator's change count.** It increments in the dirty effect on every effect pass, including passes with no generation, and `saveChanges()` reads it. The generation and the change count therefore diverge after a merge, reload or recovery.
 
 App listeners use `onSessionChange` in `session-owner.ts`, which retains them and re-attaches them when the session is replaced. Direct `subscribe` listeners remain bound to one session and are dropped on disposal. `liveSession()` is used in production by `writer.ts`, `ports/document.ts`, `transition-owners.ts`, `editor-owners.ts` and `undo.ts` under `src/bootstrap/wiring/`. `onDocumentReplaced(listener)` publishes replacement notifications.
 
 ## 2. Lifecycle
+
+This section describes the old engine. On the native editor, the same calls in `session-owner.ts` open a new Format 4 document instead ([What runs today](#what-runs-today)).
 
 A document enters through one of four methods. Each calls the `DocumentEntry` port first. In the app that port is `migrateRows` from `bootstrap/document-ports.ts`, which migrates the object it is given in place and returns it as a `ValidatedDocument`, so the session holds the very object it was handed. `null` and `undefined` skip the port and mean no document. Any other value that is not a plain object (an array, a number, a string or a boolean) is refused before the port, as `isDocumentObject` in `core/migrate.ts` decides: `adopt`, `absorbDisk` and `absorbRecovery` then call no port, open no epoch, publish nothing and return the document the session already holds (Adam's decision of 2026-10-07 on #407). The app's entries refuse such a value before they reach the session, each through its own existing "no document" path. If the port throws, nothing in the session has changed.
 
@@ -36,13 +79,13 @@ A document enters through one of four methods. Each calls the `DocumentEntry` po
 | `adopt(raw)` | `adoptReplacement` in `bootstrap/wiring/session-owner.ts`, which a document transition reaches through `liveDocumentPort.assign` | opens | `adopt` | `adopt` |
 | `absorbDisk(raw)` | `applyMerge` in `bootstrap/wiring/document-merge.ts`, through `noteDiskUpdate`, for a merge without `opts.recovery` (a stash merge, for one) | kept | `absorbDisk` | `disk` |
 | `absorbRecovery(raw)` | `applyMerge` through `noteRecovery`, when `opts.recovery` is set | opens | `absorbDisk` | `recovery` |
+| `absorbReload(content)` | `loadFileIntoEditor` with `reload`, through `noteReload({ title, rows })` | kept | `absorbReload` | `reload` |
 
 `disk` is the name of a merge that is not recovery. Until 2026-10-30 it was called `server`, from when a merge with a server document was the main caller; the kind lives only inside a running session and was never stored.
-| `absorbReload(content)` | `loadFileIntoEditor` with `reload`, through `noteReload({ title, rows })` | kept | `absorbReload` | `reload` |
 
 All four publish `WHOLE_DOCUMENT`. None advances the generation, records undo or runs the effect pass. Adoption, `absorbDisk` and recovery each store their document, and adoption and recovery bump the epoch, only after the undo port returns. `absorbReload(content)` stores no document. It migrates the file's title and scenes over a JSON copy of the held document through the session's entry port, then writes the result back into the held document in place, so the held document keeps its identity. Only after that write does it tell the undo port, and it returns `null` without doing anything when the session holds no document.
 
-How a document reaches `adopt`: a transition (`application/transitions/transitions.ts`) hands the new document to `liveDocumentPort.assign`, which is `adoptReplacement`: it starts a new session with the old epoch and generation, disposes the old one and adopts the document there. The session's `adopt` calls the undo port, which re-bases the undo owner (`adopt(doc)`). `render()`'s `trackDocument()` re-bases the undo owner on the held document without going through the session.
+How a document reaches `adopt`: a transition (`application/transitions/transitions.ts`) hands the new document to `liveDocumentPort.assign`, which is `adoptReplacement`. It tries Format 4 first. When that does not open the script, it starts a new `DocumentSession` with the old epoch and generation, disposes the old one and adopts the document there. The session's `adopt` calls the undo port, which re-bases the undo owner (`adopt(doc)`). `render()`'s `trackDocument()` re-bases the undo owner on the held document without going through the session.
 
 Undo learns of a new document from the session's adopt and replace announcements, and diffs the session's document (legacy reduction L3d PR 3), so no read or command has to look for a document swapped in behind the session's back: the session is the document's only holder.
 
@@ -52,9 +95,11 @@ Recovery that enters as a whole replacement is published as `adopt`, not `recove
 
 "No document" is the session holding `null`: before the first adoption, or after an adoption of `null`. `run` then returns `{ kind: "rejected", reason: NO_DOCUMENT }` (`"no document"`) for any command, and selectors receive `null`. Commands are not asked for capability in that state.
 
-Boot recovery of unsaved work (`openInitialDocument` in `src/bootstrap/startup/initial-document.ts` passes `recovery: true` to `applyStashedWork` in `bootstrap/wiring/recovery-owners.ts`, which forwards it to `applyMerge` only when there is a stash) goes through the same `noteRecovery`, and is one `recovery` change at epoch 1, generation 0, with no undo entry.
+Boot recovery of unsaved work (`openInitialDocument` in `src/bootstrap/startup/initial-document.ts` passes `recovery: true` to `applyStashedWork` in `bootstrap/wiring/recovery-owners.ts`, which forwards it to `applyMerge` only when there is a stash) goes through the same `noteRecovery`, and is one `recovery` change at epoch 1, generation 0, with no undo entry. It runs in the startup session, so the script would stay on the old engine. Only a test build can write such a stash now.
 
 ## 3. The command shape
+
+This section describes the old engine. On the native editor the session refuses a command that carries no `structure` intent, apart from a few in solo scripts ([What runs today](#what-runs-today)).
 
 A `Command` has a `name`, `needs` (`"edit"` or `"nothing"`) and `plan(doc, capability)`, which gets a `DocumentView` and the session's `CapabilityPort` and returns a `Plan`, a `Refusal`, or `null`. A `"nothing"` command can ask the port itself to refuse part of what it does (the typing command does, below). A `Plan` is a `ChangeSet` and an `apply(doc)` function that gets the live `ValidatedDocument`. It may also carry `shared` (a `SharedPlan`: the same edit as a list of shared operations, with an optional base revision), which this session does not read. `session.run(command)` returns a `CommandOutcome`.
 
@@ -205,9 +250,11 @@ All port types are in `ports.ts`. `SessionPorts` in `document-session.ts` bundle
 
 **`dispose()`.** It stops the scheduler (the armed refresh timer is stopped, pending jobs are dropped and later requests arm nothing), drops every listener and the document. Afterwards `run` is `rejected` with `DISPOSED` (`"disposed"`), `adopt`, `absorbDisk`, `absorbRecovery` and `absorbReload` return `null` without calling a port, `noteEdit`, `settle` and `refresh` do nothing, `subscribe` registers nothing, and `read` gives `null`. A second call does nothing. The app calls it from `adoptReplacement` (4.8): a transition disposes the replaced document's session, which stops its armed refresh (matrix case L1a) and drops its listeners (L1d). `session-owner.ts`'s own `session.dispose()` ends it for good (`adoptReplacement` then does nothing); only tests call it, and `m4-lifecycle.test.mjs` does so last.
 
-`session-owner.ts`'s other exports: `runCommand`, `readSession`, `sessionStamps`, `sessionTextPorts`, `noteSessionEdit`, `noteDiskUpdate`, `noteRecovery`, `noteReload`, `noteAbsorbedDirty`, `requestRefresh`, `liveSession`, and for collaboration `adoptShared` and `sharedSession` ([stage-2-shared-session.md, The session bridge](../collaboration/stage-2-shared-session.md#the-session-bridge)), which `bootstrap/wiring/shared-session.ts` uses.
+`session-owner.ts`'s other exports: `runCommand`, `readSession`, `sessionStamps`, `sessionTextPorts`, `noteSessionEdit`, `noteDiskUpdate`, `noteRecovery`, `noteReload`, `noteAbsorbedDirty`, `requestRefresh`, `liveSession`, and for the native editor `adoptProjectedStandalone` and `projectedSession`, which `bootstrap/wiring/solo-format4.ts` uses, and `adoptShared` and `sharedSession`, which `bootstrap/wiring/shared-session.ts` uses. The Stage 2 record of the shared half is [stage-2-shared-session.md, The session bridge](../collaboration/stage-2-shared-session.md#the-session-bridge).
 
 ## 6. The undo adapter
+
+This section describes the old engine's undo. The native editor uses the Yjs document's own history, solo and shared ([What runs today](#what-runs-today)). One rule of the old owner reaches it: while a Save As holds undo, Undo and Redo do nothing in a solo script on either engine.
 
 `undoSessionPort()` (`src/bootstrap/wiring/undo.ts`) is a four-method `UndoPort` over the undo owner (`application/editing/undo/undo.ts`, with the stack in `history.ts`), which `startUndo` builds and `undoOwner()` reads:
 
