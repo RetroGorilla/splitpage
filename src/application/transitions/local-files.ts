@@ -26,6 +26,7 @@ function startLocalFiles(ports: LocalFilesOwnerPorts) {
   let active = true;
   const busyReads = new Set<unknown>();
   const endWaits = new Set<() => void>();
+  const waitedFor = new WeakMap<object, FileWriteInFlight["settled"]>();
   function finishRead(token: unknown) { if (busyReads.delete(token)) endBusy(token); }
   const currentDocument = ports.document.current;
   const { noteAbsorbedDirty, noteReload } = ports.session;
@@ -50,7 +51,12 @@ function startLocalFiles(ports: LocalFilesOwnerPorts) {
   const desktopPort = function () { return ports.desktop; };
   const makeDesktopHandle = ports.files.desktopHandle;
   const unconditional = function () { return true; };
-  function scriptUntouched(name: string): () => boolean {
+  function openedBesides(handle: object): boolean {
+    // why: another opening that waited for the same save already put this file on screen, so nothing was missed
+    const open = (fileHome() ?? importHome())?.handle;
+    return !!open && waitedFor.get(open) === waitedFor.get(handle);
+  }
+  function scriptUntouched(name: string, handle: object): () => boolean {
     ports.settleInput();
     const epoch = ports.session.epoch(), changes = ports.saves.changes();
     let told = false;
@@ -58,7 +64,7 @@ function startLocalFiles(ports: LocalFilesOwnerPorts) {
       if (ports.session.epoch() === epoch) {
         ports.settleInput();
         if (ports.saves.changes() === changes) return true;
-      }
+      } else if (openedBesides(handle)) return false;
       if (!told) showToast(name + " was not opened again — the script on screen changed while it was being saved.", "warn");
       told = true;
       return false;
@@ -71,7 +77,7 @@ function startLocalFiles(ports: LocalFilesOwnerPorts) {
   async function afterWritesTo(handle: LocalFileReference | null | undefined, permitted: () => boolean = unconditional): Promise<OpeningTurn | null> {
     if (!handle || !ports.writes.inFlight().length) return { waited: false, permitted };
     const name = handle.name || "That file";
-    const untouched = scriptUntouched(name);
+    const untouched = scriptUntouched(name, handle);
     let write = await writeTo(handle);
     if (!active) return null;
     if (!write) return { waited: false, permitted };
@@ -83,6 +89,7 @@ function startLocalFiles(ports: LocalFilesOwnerPorts) {
     endWaits.add(giveUp);
     try {
       while (write) {
+        waitedFor.set(handle, write.settled);
         const outcome: SaveOutcome | null = await Promise.race([write.settled, late]);
         if (!active) return null;
         if (!outcome) {

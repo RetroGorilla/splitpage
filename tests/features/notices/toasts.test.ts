@@ -52,6 +52,16 @@ test("an action toast runs its action once, dismisses itself", () => {
   assert.ok(el.classList.contains("is-leaving"));
 });
 
+test("a list longer than the window shows its newest toast, also when a repeated one moves to the end", () => {
+  const { host, toasts } = setup();
+  Object.defineProperty(host, "scrollHeight", { configurable: true, get: () => 100 * host.children.length });
+  for (const message of ["First", "Second", "Third"]) toasts.show(message, "warn", true);
+  assert.equal(host.scrollTop, 300);
+  host.scrollTop = 0;
+  toasts.show("First", "warn", true);
+  assert.deepEqual([host.lastElementChild?.textContent, host.children.length, host.scrollTop], ["First", 3, 300]);
+});
+
 test("a toast with two choices runs only the pressed one, and dismisses without running either", () => {
   const { host, toasts } = setup();
   const ran: string[] = [];

@@ -1,0 +1,58 @@
+open
+viewport 1280 800
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;if(F.autosave.enabled())F.autosave.toggle();window.toasts=()=>[...document.querySelectorAll('#toast-host .toast:not(.is-leaving)')];window.offers=()=>toasts().filter(e=>e.classList.contains('has-choices'));window.pause=ms=>new Promise(r=>setTimeout(r,ms));window.type=t=>{document.querySelector('#rows .cell-editable[data-field="audioText"]').focus();return document.execCommand('insertText',false,t)};true
+eval window.inView=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))};window.whole=e=>{const t=e.getBoundingClientRect(),g=document.createRange();g.selectNodeContents(e);return t.left>=0&&t.right<=innerWidth&&[...g.getClientRects()].every(r=>r.left>=t.left&&r.right<=t.right+0.5&&r.bottom<=t.bottom+0.5)};true
+eval window.reach=async function(){document.activeElement.blur();const out=[];for(const offer of offers())for(const b of offer.querySelectorAll('button')){b.focus();await pause(20);out.push(inView(b))}return out.length+':'+out.every(Boolean)};true
+eval (async function(){document.querySelector('[data-newtab-action="new"]').click();for(let i=1;i<=8;i++){type('Text number '+i+'.');document.querySelector('[data-file-action="new"]').click();await pause(60)}document.querySelector('[data-file-action="new"]').click();return true})()
+wait offers().length===8
+sleep 300
+expect inView(offers()[7].querySelector('.toast-action'))
+expect offers()[7].textContent.includes('“Text number 8.”')
+shot eight-notices
+eval reach().then(r=>{window.__reach=r;return r})
+expect __reach==='24:true'
+shot eight-notices-first
+expect document.getElementById('toast-host').getBoundingClientRect().top>=0
+expect offers().every(whole)
+eval offers()[0].querySelector('.toast-action').focus();true
+expect inView(offers()[0])
+eval F.openFile(new File(['x'],'broken.splitpage'));true
+wait toasts().some(e=>e.textContent.includes('broken.splitpage'))
+expect inView(toasts().at(-1))
+
+viewport 360 760
+sleep 200
+eval reach().then(r=>{window.__reach=r;return r})
+expect __reach==='24:true'
+expect offers().every(whole)
+shot eight-notices-phone
+viewport 1280 800
+eval (async function(){for(const e of toasts())e.querySelector('.toast-dismiss').click();await pause(400);return true})()
+expect toasts().length===0
+
+eval window.LONG='n'.repeat(150)+'.splitpage';window.refuse=async function(text){document.querySelector('[data-file-action="new"]').click();const body=JSON.stringify({schema:2,title:'On disk',rows:[{id:'r1',audioText:'On disk.',visualText:''}]});let go,reached;const held=new Promise(r=>{go=r}),there=new Promise(r=>{reached=r});const make=()=>({kind:'file',name:LONG,twin:LONG,isSameEntry:async o=>o.twin===LONG,getFile:async()=>new File([body],LONG,{lastModified:1000}),createWritable:async()=>{reached();await held;return{write:async()=>{},close:async()=>({lastModified:2000}),abort:async()=>{}}}});type(text);window.showSaveFilePicker=async()=>make();const saving=F.save();await there;const other=make();await F.openFile(await other.getFile(),other);go();await saving;delete window.showSaveFilePicker;return true};true
+eval refuse('Kept.')
+wait offers().length===1
+expect offers()[0].textContent.includes(LONG)
+eval window.__set=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(String(k).startsWith('splitpage-not-saved-copy:'))throw new Error('full');return __set.call(this,k,v)};true
+eval refuse('Not kept.')
+wait toasts().some(e=>e.classList.contains('has-action')&&!e.classList.contains('has-choices')&&e.textContent.includes('could not be kept'))
+eval Storage.prototype.setItem=__set;true
+eval window.one=()=>toasts().find(e=>e.classList.contains('has-action')&&!e.classList.contains('has-choices'));window.plain=()=>toasts().find(e=>!e.classList.contains('has-action')&&e.textContent.includes(LONG));window.lines=e=>{const g=document.createRange();g.selectNodeContents([...e.childNodes].find(n=>n.nodeType===3));return g.getBoundingClientRect()};true
+expect whole(offers()[0])
+expect whole(one())
+viewport 360 760
+sleep 200
+expect whole(offers()[0])
+expect whole(one())
+expect lines(one()).width>=120
+eval F.openFile(new File(['x'],LONG));true
+wait plain()
+expect whole(plain())
+shot long-names-phone
+viewport 1280 800
+eval F.openFile(new File(['y'],LONG));true
+wait plain()
+expect whole(plain())
+shot long-names

@@ -1,5 +1,5 @@
   body:has(.scene-gallery-zoom:not([hidden])) #toast-host:has(> *) {
-    bottom: calc(60px + env(safe-area-inset-bottom));
+    --toast-bottom: calc(60px + env(safe-area-inset-bottom));
   }.bundle-progress {
   position: fixed;
   left: 50%;

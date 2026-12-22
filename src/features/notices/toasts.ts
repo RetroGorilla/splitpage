@@ -80,6 +80,7 @@ export function createToasts(window: Window): NoticePort {
         host.appendChild(el);
         focused?.focus({ preventScroll: true });
       }
+      host.scrollTop = host.scrollHeight;
       window.clearTimeout(timer);
       if (!sticky) timer = window.setTimeout(dismiss, actions.length ? ACTION_MS : QUICK_MS);
     };
