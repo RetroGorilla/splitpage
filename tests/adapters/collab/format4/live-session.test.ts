@@ -83,6 +83,32 @@ test("collapsed end carets and presence keep the left association in both cells"
   }
 });
 
+test("anchoring in a beat that lost its narration gives it one, outside Undo and once", t => {
+  const s = live(t), peer = live(t, s.encodeState());
+  written(peer.commands.typeText(anchor(peer, 0, 0, "B", "visual"), "Desk", {}));
+  written(s.commands.joinRow("B", "A", " "));
+  Y.applyUpdate(s.ydoc, peer.encodeState());
+  assert.equal(s.narrationHtml("B"), "");
+  const broken = s.encodeState(), entry = s.latestUndoEntry(), updates: Uint8Array[] = [];
+  s.subscribeLocalUpdates(bytes => updates.push(bytes));
+  const full = openFormat4LiveSession({ kind: "state", state: broken }, { ...options, sizeLimit: broken.length });
+  t.after(full.close);
+  assert.deepEqual(full.commands.anchorText({ beat: "B", cell: "narration" }, 0), { kind: "refused", reason: "missing" });
+  assert.deepEqual(full.encodeState(), broken);
+  anchor(s, 0, 0, "B");
+  anchor(s, 0, 0, "B");
+  assert.equal(updates.length, 1);
+  assert.equal(s.latestUndoEntry(), entry);
+  assert.deepEqual(s.document(), live(t, broken).document());
+  written(s.commands.typeText(anchor(s, 0, 0, "B"), "again", {}));
+  written(s.commands.undo());
+  assert.equal(s.narrationHtml("B"), "");
+  written(s.commands.removeRows(["B"]));
+  const removed = s.encodeState();
+  assert.deepEqual(s.commands.anchorText({ beat: "B", cell: "narration" }, 0), { kind: "refused", reason: "missing" });
+  assert.deepEqual(s.encodeState(), removed);
+});
+
 test("typing a new word starts a fresh Format 4 undo group", t => {
   const session = live(t);
   written(session.commands.typeText(anchor(session, 5), " one ", {}));

@@ -443,7 +443,6 @@ export function createSurface(ports: SurfacePorts): Surface {
   // why: the app paints from outside on undo, reloads and merges; a beat whose text changed gets a new DOM, so the
   // selection is carried across by model position. Composing text must never be repainted, so that waits.
   function remapForRepaint(range: FlowRange): FlowRange | null {
-    if (!isCollapsed(range)) return rangeExists(range) && rangeFits(range) ? range : null;
     const key = (pos: FlowPos) => pos.kind === "beat" ? "beat:" + pos.rowId : "heading:" + pos.sceneId;
     const shown = new Map(Array.from(root.querySelectorAll<HTMLElement>(".wr-beat, .wr-heading"), el =>
       [el.classList.contains("wr-beat") ? "beat:" + el.dataset.id : "heading:" + el.dataset.scene, el]));
@@ -452,15 +451,33 @@ export function createSurface(ports: SurfacePorts): Surface {
       ? [["heading:" + block.scene.id, block.scene.name.split("")]] as [string, readonly string[]][]
       : block.beats.map(row => ["beat:" + row.id, editorKeys(cellOf(row))] as [string, readonly string[]])));
     const world = { epoch, order: [...current.keys()], keys: (id: string) => current.get(id) ?? null };
-    const resolve = (anchor: FlowPos, head: FlowPos) => {
-      const el = shown.get(key(anchor));
-      if (!el) return null;
-      return resolveSelection(takeSnapshot({ epoch, rowId: key(anchor), field: "audioText", anchor: anchor.offset,
-        head: head.offset, affinity: anchor.offset > 0 ? "backward" : "forward" }, anchor.kind === "beat" ? domKeys(el) : (el.textContent ?? "").split(""), [...shown.keys()]), world);
+    const order = [...shown.keys()];
+    const shownKeys = (pos: FlowPos): readonly string[] | null => {
+      const el = shown.get(key(pos));
+      return el ? pos.kind === "beat" ? domKeys(el) : (el.textContent ?? "").split("") : null;
     };
-    const point = (id: string, offset: number): FlowPos => id.startsWith("beat:") ? beatPos(id.slice(5), offset) : headingPos(id.slice(8), offset);
-    const mapped = resolve(range.anchor, range.head);
-    return mapped ? { anchor: point(mapped.rowId, mapped.anchor), head: point(mapped.rowId, mapped.head) } : null;
+    const resolve = (pos: FlowPos, inside: -1 | 0 | 1): FlowPos | null => {
+      const id = key(pos), keys = shownKeys(pos);
+      if (!keys) return null;
+      if (inside === -1 && !pos.offset) return current.has(id) ? pos : null;
+      const snapshot = takeSnapshot({ epoch, rowId: id, field: "audioText", anchor: pos.offset, head: pos.offset + inside,
+        affinity: pos.offset > 0 ? "backward" : "forward" }, keys, order);
+      const mapped = resolveSelection(snapshot, world);
+      if (!mapped || snapshot.selection.anchor !== snapshot.selection.head && mapped.anchor === mapped.head) return null;
+      return mapped.rowId.startsWith("beat:") ? beatPos(mapped.rowId.slice(5), mapped.anchor) : headingPos(mapped.rowId.slice(8), mapped.anchor);
+    };
+    if (!isCollapsed(range)) {
+      const backward = (order.indexOf(key(range.anchor)) - order.indexOf(key(range.head)) || range.anchor.offset - range.head.offset) > 0;
+      const anchor = resolve(range.anchor, backward ? -1 : 1), head = resolve(range.head, backward ? 1 : -1);
+      if (anchor && head) return { anchor, head };
+      if (rangeFits(range) && [range.anchor, range.head].every(pos => {
+        const keys = shownKeys(pos);
+        return !keys || keys.length === current.get(key(pos))?.length;
+      })) return range;
+    }
+    // why: an end whose own letter is gone marks no words any more, and guessing would let the next key hit others
+    const caret = resolve(range.head, 0);
+    return caret && caretAt(caret);
   }
 
   function repaint(restore = false): void {
@@ -477,10 +494,12 @@ export function createSurface(ports: SurfacePorts): Surface {
     if (before && !focused) window.getSelection()?.removeAllRanges();
     paint();
     if (!before || !focused) return;
-    const now = selection();
+    const now = selection(), live = window.getSelection();
     const doc = ports.doc();
+    // why: moving a kept beat can leave the browser's selection beside it, where no key can type
+    const strayed = [live?.anchorNode, live?.focusNode].some(node => !node || !elementOf(node)?.closest(".wr-beat, .wr-heading"));
     // why: painting can preserve a browser-generated selection while Writer is still waiting for explicit placement
-    if (!now || comparePos(doc, now.anchor, before.anchor) !== 0 || comparePos(doc, now.head, before.head) !== 0) applySelection(before);
+    if (!now || strayed || comparePos(doc, now.anchor, before.anchor) !== 0 || comparePos(doc, now.head, before.head) !== 0) applySelection(before);
     noteSelection();
   }
 
