@@ -847,7 +847,7 @@ the end. Now:
   each deriving the breakdown for itself.
 
 What a rebuild used to give for free and a reconcile has to do on purpose:
-`render()` still re-applies `ensureTrailingCaretSpot()` to every field,
+`render()` still re-applies `ensureCaretSpots()` to every field,
 disarms an armed row delete, and drops a saved link-popover Range only
 if its cell is gone. `.claude/skills/run-splitpage-app/tests/67-render-perf.txt` holds the numbers: typing in a
 300-beat document renders nothing and derives the breakdown once per idle

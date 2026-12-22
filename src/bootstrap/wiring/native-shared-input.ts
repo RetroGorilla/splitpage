@@ -20,7 +20,7 @@ import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
 import { directionRangeAt, directionShortcut, directionShortcutAt, directionToggleRange } from "../../core/text/directions.ts";
 import { autoLinkBefore, autoLinkCell } from "../../core/text/links.ts";
-import { breakLine, clampRange, deleteRange, firstReplacementMarks, linkThroughout, markThroughout, replaceText, sliceCell, typingMarks } from "../../core/text/edits.ts";
+import { breakLine, clampRange, deleteRange, firstReplacementMarks, linkThroughout, markThroughout, replaceText, sliceCell, typingMarks, wholeTags } from "../../core/text/edits.ts";
 import { cellLength, cleanText, holdsMedia, projection, sameCell } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory, isTagPlaceName } from "../../core/document/tags.ts";
@@ -38,11 +38,11 @@ import { nameRunAround, tagWordAtCaret } from "../../core/production/tag-word.ts
 import type { NativePlainMark, NativeVisualLabel } from "../../adapters/collab/native/format-commands.ts";
 import { pasteBeatsAt } from "../../features/clipboard/beat-select.ts";
 import { copyFlowClipboard, hasFlowClipboardData } from "../../features/clipboard/flow-clip.ts";
-import { domToPos, posToDom, readSelection } from "../../features/common/cell-dom.ts";
+import { domKeys, domToPos, posToDom, readSelection } from "../../features/common/cell-dom.ts";
 import { openLinkPopover } from "../../features/common/link-popover.ts";
 import { caretOutOfLinkEnd } from "../../features/common/caret.ts";
 import { cellSelection, setCellSelection } from "../../features/common/cell-selection.ts";
-import { ensureTrailingCaretSpot } from "../../features/common/dom.ts";
+import { ensureCaretSpots, passCaretSpot } from "../../features/common/dom.ts";
 import { placeDropCaret } from "../../features/rows/editor.ts";
 import { cueShortcutHint, DIRECTION_HINT, invalidateRowPaint, linkShortcutHint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
 import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
@@ -262,14 +262,25 @@ function reviseDraft(draft: Draft, selection: CellRange, text: string): void {
   draft.previewCaret = selection.from + text.length;
 }
 
-function isAdjacentWriterBoundary(cell: Element, container: Node): boolean {
-  const root = cell.closest("#writer-doc");
-  if (!root || !root.contains(container)) return false;
-  const source = (container instanceof Element ? container : container.parentElement)?.closest(".wr-beat, .wr-heading");
-  if (!source || source === cell) return false;
-  const blocks = Array.from(root.querySelectorAll(".wr-beat, .wr-heading"));
-  const at = blocks.indexOf(cell);
-  return at > 0 && blocks[at - 1] === source;
+function protectedRanges(cell: Element): CellRange[] {
+  return Array.from(cell.querySelectorAll('[contenteditable="false"]')).flatMap(atom => {
+    const parent = atom.parentNode as Node, index = Array.prototype.indexOf.call(parent.childNodes, atom) as number;
+    const from = domToPos(cell, parent, index), to = domToPos(cell, parent, index + 1);
+    return from !== null && to !== null ? [{ from, to }] : [];
+  });
+}
+
+// why: beside a break, a tag or a caret spot the browser's own delete range can hold nothing or two things at once
+function caretDeletion(cell: Element, at: number, dir: -1 | 1, from: number | null, to: number | null): CellRange | null {
+  if (!cell.querySelector('br, [contenteditable="false"]') && !cell.textContent.includes("\u200b")) return null;
+  const first = dir === -1 ? at - 1 : at, atoms = protectedRanges(cell);
+  const atom = atoms.find(range => range.from <= first && first < range.to);
+  if (atom) return atom;
+  const keys = domKeys(cell);
+  if (first < 0 || first >= keys.length) return null;
+  const plain = from !== null && to !== null && from < to && at === (dir === -1 ? to : from)
+    && keys.slice(from, to).every(key => key.length === 1 && key !== "\n") && atoms.every(range => to <= range.from || from >= range.to);
+  return plain ? { from, to } : graphemeRange(keys.map(key => key.length === 1 ? key : "\ufffc").join(""), at, dir);
 }
 
 function inputRange(input: InputEvent, cell: Element): CellRange | null {
@@ -278,14 +289,15 @@ function inputRange(input: InputEvent, cell: Element): CellRange | null {
   const range = input.getTargetRanges?.()[0];
   if (!range) return input.inputType.startsWith("delete") && selection.from === selection.to ? null : selection;
   const from = domToPos(cell, range.startContainer, range.startOffset), to = domToPos(cell, range.endContainer, range.endOffset);
-  // why: at the start of a beat the browser names the end of the beat before it, though the caret is in this one
-  if (from === null && to === null && input.inputType === "insertText" && range.collapsed && selection.from === 0 && selection.to === 0 && isAdjacentWriterBoundary(cell, range.startContainer)) return selection;
-  if (from === null || to === null) return null;
-  if (input.inputType === "insertText" && (from !== selection.from || to !== selection.to)) {
-    const trailingBreak = cell.lastChild;
-    if (sharedSession() || from !== to || selection.from !== selection.to || selection.from !== from + 1 ||
-        trailingBreak?.nodeName !== "BR" || domToPos(cell, cell, cell.childNodes.length - 1) !== from) return null;
+  if (selection.from === selection.to) {
+    // why: the browser may name the far side of a break or beat edge, though the letter belongs at the caret shown
+    if (input.inputType === "insertText" && range.collapsed) return selection;
+    const direction = input.inputType === "deleteContentBackward" ? -1 : input.inputType === "deleteContentForward" ? 1 : null;
+    const deletion = direction && caretDeletion(cell, selection.from, direction, from, to);
+    if (deletion) return deletion;
   }
+  if (from === null || to === null) return null;
+  if (input.inputType === "insertText" && (from !== selection.from || to !== selection.to)) return null;
   return { from, to };
 }
 
@@ -296,17 +308,7 @@ function compositionSelection(cell: Element, { from, to }: CellRange): Run[] {
 }
 
 function touchesProtectedText(cell: Element, { from, to }: CellRange, replacing = false): boolean {
-  for (const atom of cell.querySelectorAll('[contenteditable="false"]')) {
-    const parent = atom.parentNode;
-    if (!parent) continue;
-    const index = Array.prototype.indexOf.call(parent.childNodes, atom) as number;
-    const start = domToPos(cell, parent, index), end = domToPos(cell, parent, index + 1);
-    if (start !== null && end !== null && from < end && to > start) {
-      if (replacing && from <= start && to >= end) continue;
-      return true;
-    }
-  }
-  return false;
+  return protectedRanges(cell).some(({ from: start, to: end }) => from < end && to > start && !(replacing && from <= start && to >= end));
 }
 
 function preview(cell: Element, { from, to }: CellRange, text: string): void {
@@ -1936,7 +1938,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const column = surface === visualTextSurface ? "visualText" : "audioText";
     const restore = currentPlainTags()?.beforeWrite(cell);
     cell.innerHTML = row[column] ?? "";
-    ensureTrailingCaretSpot(cell);
+    ensureCaretSpots(cell);
     noteFieldPainted(cell, column, row);
     paintGuard().whileShown(() => publish());
     surface.place(cell, beat, landing, landing, false);
@@ -2252,7 +2254,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         const span = graphemeRange(text, edge, direction);
         const end = word ? stepWord(text, edge, direction) : direction === -1 ? span.from : span.to;
         if (end !== edge && (word || Math.abs(edge - end) > 1)) {
-          const range = { anchor: beatPos(adjacent.id, edge), head: beatPos(adjacent.id, end) };
+          const whole = wholeTags(direction === -1 ? a : b, Math.min(edge, end), Math.max(edge, end));
+          const range = { anchor: beatPos(adjacent.id, edge), head: beatPos(adjacent.id, direction === -1 ? whole.from : whole.to) };
           applyWriterFlow({ anchor: at, head: at }, (current, ports) => replaceRange(current, range, [], ports));
           return;
         }
@@ -3235,6 +3238,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (key.key.startsWith("Arrow") || key.key === "Home" || key.key === "End" || key.key === "Tab") {
           finish();
           native.endDeletionGroup();
+          // why: the browser counts a caret spot as a character, so the press would seem to do nothing
+          if (key.key === "ArrowLeft" || key.key === "ArrowRight") passCaretSpot(document.getSelection(), key.key === "ArrowRight", key.shiftKey);
         }
         return;
       }
