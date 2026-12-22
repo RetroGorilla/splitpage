@@ -242,6 +242,11 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       const check = await checkFileConflict(reusing.handle as FileSaveHandle, homeAtSave.lastModified as number | null | undefined);
       if (!check.ok) {
         if ("denied" in check) throw new Error("permission to change " + (reusing.handle as FileSaveHandle).name + " was withdrawn, so use Save a copy or open the file again");
+        // why: the conflict belongs to the script this save started on, and the dialog acts on the one open now
+        if (!auto && currentHome() !== homeAtSave && currentSavePermitted(false)) {
+          showToast("The previous script was not saved to " + (reusing.handle as FileSaveHandle).name + ", because that file changed on disk.", "warn");
+          return CONFLICTED;
+        }
         if (!auto) return { kind: "refused", reason: FILE_CHANGED, conflict: { fileName: (reusing.handle as FileSaveHandle).name, current: check.current, kind: "project" } };
         haltAutoSave("Autosave is paused — " + (reusing.handle as FileSaveHandle).name +
                      " changed on disk since it was opened. Press Save to sort it out.");

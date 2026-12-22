@@ -25,6 +25,7 @@ after(closeApp);
 const SAVED = "Saved. One.";
 const CHANGED = /pilot\.splitpage was not opened again — the script on screen changed while it was being saved\./;
 const FAILED = /pilot\.splitpage was not opened again — saving it failed, so the script on screen stays as it is\./;
+const NOT_SAVED = /The previous script was not saved to pilot\.splitpage, because that file changed on disk\./;
 const LATE = /pilot\.splitpage is still being saved, so it was not opened again\. Try again in a moment\./;
 
 let ids = 0;
@@ -56,6 +57,19 @@ async function saving(t, format4) {
   await pilot.arrivedAt("close");
   t.after(() => { pilot.gates.releaseAll("file.close"); delete window.showOpenFilePicker; });
   return { pilot, save, docId: currentDocument().docId, epoch: liveSession().epoch() };
+}
+
+async function changedOutside(t, format4) {
+  openSolo(t, source("Standby", "Standby."), { format4 });
+  document.getElementById("toast-host").textContent = "";
+  const pilot = fileOf("pilot.splitpage", "Pilot", "One.");
+  await open(pilot.handle);
+  typeAt(splitCell("r1"), 0, "Typed. ");
+  const outside = await pilot.twin().createWritable();
+  await outside.write(pilot.text().replace("One.", "Changed outside."));
+  await outside.close();
+  t.after(() => { fileConflicts().close(); });
+  return { pilot, dialog: document.getElementById("file-conflict-modal") };
 }
 
 async function landed(pilot, save, reopening) {
@@ -194,29 +208,71 @@ for (const format4 of [false, true]) {
     assert.equal(said(FAILED), false);
   });
 
-  for (const [what, replace] of [
-    ["the same file is opened again", ({ pilot }) => open(pilot.twin())],
-    ["another file is opened", () => open(fileOf("other.splitpage", "Other", "Elsewhere.").handle)],
-    ["a new script is started", async () => { assert.equal(startNewScript(), true); }]
+  for (const [what, arriving] of [
+    ["the same file is opened again", (pilot) => pilot.twin()],
+    ["another file is opened", () => fileOf("other.splitpage", "Other", "Elsewhere.").handle],
+    ["a new script is started", () => null]
   ]) {
+    const replace = async (pilot) => {
+      const handle = arriving(pilot);
+      if (handle) await open(handle);
+      else assert.equal(startNewScript(), true);
+    };
     beat("the changed-on-disk dialog closes when " + what + " (#2338)", async (t) => {
-      openSolo(t, source("Standby", "Standby."), { format4 });
-      const pilot = fileOf("pilot.splitpage", "Pilot", "One.");
-      await open(pilot.handle);
-      typeAt(splitCell("r1"), 0, "Typed. ");
-      const outside = await pilot.twin().createWritable();
-      await outside.write(pilot.text().replace("One.", "Changed outside."));
-      await outside.close();
-      t.after(() => { fileConflicts().close(); });
-      const dialog = document.getElementById("file-conflict-modal");
+      const { pilot, dialog } = await changedOutside(t, format4);
       assert.equal((await requestSave({ kind: "save" })).kind, "refused");
       await turns();
       assert.deepEqual([fileConflicts().current()?.fileName, dialog.hidden], ["pilot.splitpage", false], "setup: the dialog is open");
       amendHome(currentHome(), { lastModified: currentHome().lastModified });
       assert.deepEqual([fileConflicts().current()?.fileName, dialog.hidden], ["pilot.splitpage", false], "a new stamp on the same open file leaves it open");
-      await replace({ pilot });
+      await replace(pilot);
       await turns();
       assert.deepEqual([fileConflicts().current(), dialog.hidden], [null, true]);
+    });
+
+    beat("the merge window closes with its dialog when " + what + " (#2338)", async (t) => {
+      const { pilot, dialog } = await changedOutside(t, format4);
+      await requestSave({ kind: "save" });
+      await turns();
+      const review = document.getElementById("merge-review-modal");
+      document.getElementById("file-conflict-merge").click();
+      await turns();
+      assert.equal(review.hidden, false, "setup: the merge window is open");
+      await replace(pilot);
+      await turns();
+      assert.deepEqual([review.hidden, document.getElementById("merge-review-list").innerHTML, dialog.hidden], [true, "", true]);
+    });
+
+    beat("a save that finds the change on disk only after " + what + " opens no dialog and says what was not saved (#2338)", async (t) => {
+      const { pilot, dialog } = await changedOutside(t, format4);
+      const gates = createGates();
+      const handle = arriving(pilot);
+      const file = handle && await handle.getFile();
+      const read = pilot.handle.getFile;
+      gates.hold("check");
+      gates.hold("parse");
+      t.after(() => { gates.releaseAll("check"); gates.releaseAll("parse"); });
+      pilot.handle.getFile = async () => { await gates.pass("check"); return read(); };
+      if (file) {
+        const text = file.text.bind(file);
+        file.text = async () => { await gates.pass("parse"); return text(); };
+      }
+      const opening = file ? openDocument({ kind: "file", file, handle, options: { silent: true } }) : null;
+      await turns();
+      const save = requestSave({ kind: "save" });
+      await turns();
+      gates.releaseAll("parse");
+      if (opening) await opening;
+      else await replace(pilot);
+      await turns();
+      const epoch = liveSession().epoch(), text = textOf(currentDocument().rows[0].id);
+      assert.notEqual(currentHome().handle, pilot.handle, "setup: the other script is open");
+      gates.releaseAll("check");
+      assert.equal((await save).kind, "refused");
+      await turns();
+      assert.deepEqual([fileConflicts().current(), dialog.hidden], [null, true]);
+      assert.ok(said(NOT_SAVED));
+      assert.deepEqual([liveSession().epoch(), textOf(currentDocument().rows[0].id)], [epoch, text]);
     });
   }
 

@@ -243,7 +243,9 @@ function closeConflictWithItsFile(): () => void {
   return place.onChange(function () {
     if (place.home() === home) return;
     home = place.home();
-    if (fileConflicts().current()) fileConflicts().close();
+    if (!fileConflicts().current()) return;
+    fileConflicts().close();
+    currentMergeReview()?.cancel();
   });
 }
 
