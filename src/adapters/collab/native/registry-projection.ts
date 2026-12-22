@@ -212,9 +212,10 @@ function propNormalizer(tags: DocumentShape["productionTags"]) {
   };
 }
 
-function hydrateTagAlternatives(tag: DocumentTag, tags: NativeRoots["tags"]): void {
+function hydrateTagAlternatives(tag: DocumentTag, tags: NativeRoots["tags"], people: ReadonlySet<string>): void {
   const record = tag.id ? tags.get(tag.id) : undefined;
-  const edits = record instanceof Y.Map ? readNativeTagAlternatives(record, tag.unmergedEdits) : unmergedTagEdits(tag.unmergedEdits);
+  const edits = (record instanceof Y.Map ? readNativeTagAlternatives(record, tag.unmergedEdits) : unmergedTagEdits(tag.unmergedEdits))
+    .filter(edit => edit.field !== "owner" || people.has(edit.value));
   if (edits.length) tag.unmergedEdits = edits;
   else delete tag.unmergedEdits;
 }
@@ -229,7 +230,7 @@ export function projectNativeTags(stored: DocumentShape["productionTags"], roots
     if (!tag) continue;
     if (tag.owner && !people.has(tag.owner)) tag.owner = "";
     if (tag.path === "") delete tag.path;
-    hydrateTagAlternatives(tag, roots.tags);
+    hydrateTagAlternatives(tag, roots.tags, people);
   }
   const { tags, groups } = foldTags(stored, roots);
   let lookup: ReturnType<typeof propNormalizer> | undefined;
@@ -265,7 +266,7 @@ export function projectNativeRegistries(document: DocumentShape, roots: Pick<Nat
     ?? missingRegistryTags(document.rows, published, nativeRegistryProduction(readRows()).readers);
   if (derived.length) {
     ensureTagIds([...stored, ...derived]);
-    for (const tag of derived) hydrateTagAlternatives(tag, roots.tags);
+    for (const tag of derived) hydrateTagAlternatives(tag, roots.tags, people);
   }
   // why: a surviving keyed line seeds its default shot on core reload; unkeyed lines have their own command path
   if (shotsRemoved) {

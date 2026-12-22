@@ -90,6 +90,14 @@ export function unmergedTagEdits(value: unknown): UnmergedTagEdit[] {
   return edits;
 }
 
+export function dropUnmergedEdits(tag: { unmergedEdits?: readonly UnmergedTagEdit[] | undefined }, settled: (edit: UnmergedTagEdit) => boolean): boolean {
+  if (!tag.unmergedEdits?.some(settled)) return false;
+  const kept = tag.unmergedEdits.filter(edit => !settled(edit));
+  if (kept.length) tag.unmergedEdits = kept;
+  else delete tag.unmergedEdits;
+  return true;
+}
+
 const TAG_ID_RE = /^t_[a-z0-9]{1,16}(-[0-9]{1,6})?$/;
 
 export function isTagId(id: unknown): id is string {
