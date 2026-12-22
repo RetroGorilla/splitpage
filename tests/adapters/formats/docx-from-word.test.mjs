@@ -121,6 +121,55 @@ const handMade = (body, more) => read(zipWrite([
 const rowsOf = async (body) => (await handMade(body)).rows;
 const words = (rows) => rows.map((r) => [r.v, r.a]);
 
+test("Word headings keep their pictures, including the document title and a picture-only heading", async () => {
+  const heading = (text, ...ids) => para(text, '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>')
+    .replace(/<\/w:p>$/, ids.map(picture).join("") + "</w:p>");
+  const { title, rows } = await handMade(heading("Workshop", "p1") + para("Welcome.") +
+    heading("The bench", "p2", "p3", "p2") + heading("", "p1") + para("Start here."));
+  assert.equal(title, "Workshop");
+  assert.deepEqual(words(rows), [["", ""], ["", "Welcome."], ["<strong>The bench</strong>", ""], ["", ""], ["", "Start here."]]);
+  assert.deepEqual(rows.map((r) => r.pics.length), [1, 0, 2, 1, 0]);
+  assert.deepEqual(rows[0].pics, rows[3].pics);
+});
+
+test("a table inside a Word cell reads across each nested row between the surrounding paragraphs", async () => {
+  const inner = table(row("First", "Second"), row(cell(para("Third") + table(row("Fourth")) + para("Fifth")), "Sixth"));
+  const visual = cell(para("Before") + control(inner) + para("After"));
+  const audio = cell(table(row("Spoken", "in order")) + para("Then this."));
+  assert.deepEqual(words(await rowsOf(table(row("Visual", "Audio"), row(visual, audio)))), [
+    ["Before<br>First<br>Second<br>Third<br>Fourth<br>Fifth<br>Sixth<br>After", "Spoken<br>in order<br>Then this."]
+  ]);
+});
+
+test("nested Word cells do not displace the outer columns that already hold the script", async () => {
+  const index = (n) => cell(table(row(n)) + para(""));
+  const script = table(row(index("1"), "Host", "Welcome"), row(index("2"), "Room", "Hi"));
+  assert.deepEqual(words(await rowsOf(script)), [["Host", "Welcome"], ["Room", "Hi"]]);
+});
+
+test("words in a nested Word table do not make the outer row a heading", async () => {
+  const nested = cell(table(row("Camera"), row("Host")) + para(""));
+  const script = table(row(nested, "Script"), row("Host", "Welcome"));
+  assert.deepEqual(words(await rowsOf(script)), [["Camera<br>Host", "Script"], ["Host", "Welcome"]]);
+});
+
+test("an outer Word heading row with a nested caption keeps that row and still maps the columns", async () => {
+  const visual = cell(para("Visual") + table(row("Opening frame")) + para(""));
+  const script = table(row("Audio", visual), row("Welcome", "Host"));
+  assert.deepEqual(words(await rowsOf(script)), [["Visual<br>Opening frame", "Audio"], ["Host", "Welcome"]]);
+});
+
+test("Word keeps the first row's captions and pictures even when the captions name the columns", async () => {
+  const caption = (text, id) => cell(para(text) + "<w:p>" + picture(id) + "</w:p>");
+  const rows = await rowsOf(table(row(caption("Script", "p1"), caption("Camera", "p2")), row("Welcome.", "Shelf")));
+  assert.deepEqual(words(rows), [["Camera", "Script"], ["Shelf", "Welcome."]]);
+  assert.deepEqual(rows.map((r) => r.pics.length), [2, 0]);
+  const withNote = await rowsOf(table(row("Audio", "Visual", caption("Opening frame", "p3")), row("Welcome.", "Shelf", "Notes")));
+  assert.deepEqual(words(withNote), [["Visual<br>Opening frame", "Audio"], ["Shelf", "Welcome."]]);
+  assert.deepEqual(withNote.map((r) => r.pics.length), [1, 0]);
+  assert.deepEqual(words(await rowsOf(table(row("Visual", "Audio"), row("Shelf", "Welcome.")))), [["Shelf", "Welcome."]]);
+});
+
 test("someone else's Word file keeps its words when its own styles share a name with ours", async () => {
   const style = (type, id, name) => '<w:style w:type="' + type + '" w:styleId="' + id + '"><w:name w:val="' + name + '"/></w:style>';
   const styles = "<w:styles " + W + ">" + style("paragraph", "Documentdetails", "Document details") + style("character", "Beatnumber", "Beat number") + "</w:styles>";

@@ -109,6 +109,41 @@ test("a spreadsheet cell with line breaks stays one cell, its doubled quotes sin
   assert.deepEqual(pasted('Shelf\t"""Hi""\nthere"'), [["Shelf", '"Hi"\nthere']]);
 });
 
+test("one spreadsheet column keeps one audio beat per copied cell, including tabs and blank lines inside cells", () => {
+  const text = 'Intro\r\n"Line one\nline two\n\nShe said ""hi"""\r\n"A\tB"\r\n"Two\nlines"\r\nLast.';
+  assert.equal(detectTwoColumnFormat(text), null);
+  assert.deepEqual(parseImportRows(text, "paragraph"), [
+    { visualText: "", audioText: "Intro" },
+    { visualText: "", audioText: 'Line one\nline two\n\nShe said "hi"' },
+    { visualText: "", audioText: "A\tB" },
+    { visualText: "", audioText: "Two\nlines" },
+    { visualText: "", audioText: "Last." }
+  ]);
+  assert.deepEqual(parseImportRows('"A\tB"\n"C\tD"', "paragraph"), [
+    { visualText: "", audioText: "A\tB" }, { visualText: "", audioText: "C\tD" }
+  ]);
+  assert.equal(detectTwoColumnFormat('"A\tB"\n"C\tD"'), null);
+  assert.deepEqual(parseImportRows('"One\n\nShe said ""hi"""\nLast.', "paragraph")?.map(row => row.audioText), [
+    'One\n\nShe said "hi"', "Last."
+  ]);
+  assert.deepEqual(parseImportRows('"\nA\tB\n"', "paragraph")?.map(row => row.audioText), ["\nA\tB\n"]);
+});
+
+test("paragraph paste preserves dialogue quotes, quotes around prose, mid-paragraph quotes and unbalanced quotes", () => {
+  for (const [text, expected] of [
+    ['"Hello."\n"Goodbye."', ['"Hello."\n"Goodbye."']],
+    ['"I am still speaking\non the next line."', ['"I am still speaking\non the next line."']],
+    ['"One paragraph.\n\nStill speaking."', ['"One paragraph.', 'Still speaking."']],
+    ['She said "hello" and waved.', ['She said "hello" and waved.']],
+    ['"Unclosed\n\nAnother paragraph.', ['"Unclosed', 'Another paragraph.']],
+    ['"Hello," she said.\n\n"Goodbye," he said.', ['"Hello," she said.', '"Goodbye," he said.']],
+    ['"A single ""quoted"" line."', ['"A single ""quoted"" line."']]
+  ] as const) {
+    assert.equal(detectTwoColumnFormat(text), null);
+    assert.deepEqual(parseImportRows(text, "paragraph")?.map(row => row.audioText), expected);
+  }
+});
+
 test("a writer's own quote marks in tab-separated text stay, in one cell or over two beats", () => {
   assert.deepEqual(pasted('"Hello," she said\tShelf\n"Goodbye."\tDoor'), [['"Hello," she said', "Shelf"], ['"Goodbye."', "Door"]]);
   assert.deepEqual(pasted('Shelf\t"Hello there.\nDoor\tBye now."'), [["Shelf", '"Hello there.'], ["Door", 'Bye now."']]);
