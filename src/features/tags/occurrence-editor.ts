@@ -4,13 +4,12 @@ import type { CellRange } from "../../application/editing/cell-editing.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { ensureCaretSpots } from "../common/dom.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
+import { caretInsideTag, freshOccurrenceCell, occurrenceCellOf, placeOccurrenceButton, tidyTagDraft } from "./occurrence-dom.ts";
 import type { openOccurrenceDraft } from "./occurrence-draft.ts";
-import { ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
+import { ZWSP } from "./plain-tag-text.ts";
 
 type OccurrenceDraft = NonNullable<ReturnType<typeof openOccurrenceDraft>>;
 type DraftClipboard = (cell: HTMLElement, data: DataTransfer, cut: boolean) => void;
-
-const OCCURRENCE_CELLS = "#rows .cell-editable, .wr-flow-visual-text";
 
 export function createTagOccurrenceEditor(ports: {
   readonly choose: (cell: HTMLElement) => void;
@@ -36,19 +35,9 @@ export function createTagOccurrenceEditor(ports: {
   let composing = false;
   let committing = false;
 
-  function caretInside(tag: HTMLElement): void {
-    const range = document.createRange();
-    const text = tag.lastChild;
-    if (text?.nodeType === 3) range.setStart(text, (text as Text).length);
-    else range.setStart(tag, tag.childNodes.length);
-    range.collapse(true);
-    window.getSelection()?.removeAllRanges();
-    window.getSelection()?.addRange(range);
-  }
-
   function holdEmpty(current: Editing): void {
     current.tag.replaceChildren(document.createTextNode(ZWSP));
-    caretInside(current.tag);
+    caretInsideTag(current.tag);
   }
 
   function reopenEmpty(current: Editing, at: number): boolean {
@@ -70,49 +59,17 @@ export function createTagOccurrenceEditor(ports: {
     return true;
   }
 
-  function tidyDraft(tag: HTMLElement): void {
-    const texts: Text[] = [];
-    const walker = tag.ownerDocument.createTreeWalker(tag, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) texts.push(node as Text);
-    for (const text of texts) if (text.data.includes(ZWSP)) text.data = text.data.replace(ZWSP_RE, "");
-    if (!isRuledTagCategory(tag.dataset.tagCat)) return;
-    if (!texts.some(text => text.data.trim())) return;
-    for (const text of texts) { text.data = text.data.trimStart(); if (text.data) break; }
-    for (const text of texts.slice().reverse()) { text.data = text.data.trimEnd(); if (text.data) break; }
-  }
-
-  function cellOf(tag: Element): HTMLElement | null {
-    const cell = tag.closest<HTMLElement>(OCCURRENCE_CELLS);
-    return cell?.getAttribute("contenteditable") === "true" ? cell : null;
-  }
-
-  function freshCell(previous: HTMLElement): HTMLElement | null {
-    if (previous.isConnected) return previous;
-    return [...document.querySelectorAll<HTMLElement>(OCCURRENCE_CELLS)]
-      .find(cell => cell.dataset.id === previous.dataset.id && cell.dataset.field === previous.dataset.field &&
-        cell.classList.contains("wr-flow-visual-text") === previous.classList.contains("wr-flow-visual-text")) ?? null;
-  }
-
   function refresh(): void {
     if (editing && (!editing.cell.isConnected || !editing.tag.isConnected)) {
       discardChanged();
       if (editing && (!editing.cell.isConnected || !editing.tag.isConnected)) finish();
     }
     const tag = editing?.tag ?? selected;
-    if (!tag?.isConnected || !cellOf(tag) || !tag.getClientRects().length) {
+    if (!tag?.isConnected || !occurrenceCellOf(tag) || !tag.getClientRects().length) {
       if (!button.hidden) button.hidden = true;
       return;
     }
-    const rect = tag.getBoundingClientRect();
-    const width = button.offsetWidth, height = button.offsetHeight;
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
-    const top = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - height - 8)) + "px";
-    const label = editing ? "Done" : "Edit tag";
-    if (button.textContent !== label) button.textContent = label;
-    if (button.hidden) button.hidden = false;
-    if (!button.classList.contains("is-visible")) button.classList.add("is-visible");
-    if (button.style.left !== left) button.style.left = left;
-    if (button.style.top !== top) button.style.top = top;
+    placeOccurrenceButton(button, tag, !!editing);
   }
 
   function close(current: NonNullable<typeof editing>): void {
@@ -139,7 +96,7 @@ export function createTagOccurrenceEditor(ports: {
   }
 
   function followChange(current: Editing, latest: string): boolean {
-    const at = current.draft?.wordsNow(), cell = freshCell(current.cell);
+    const at = current.draft?.wordsNow(), cell = freshOccurrenceCell(current.cell);
     if (!at || !cell) return false;
     const holder = cell.ownerDocument.createElement("div");
     holder.innerHTML = latest;
@@ -163,7 +120,7 @@ export function createTagOccurrenceEditor(ports: {
       cell.focus({ preventScroll: true });
       // why: the browser takes no letters before the invisible character that holds an emptied tag open
       if (current.caret && tag.textContent !== ZWSP) setCellSelection(tag, current.caret.from, current.caret.to);
-      else caretInside(tag);
+      else caretInsideTag(tag);
     }
     return true;
   }
@@ -192,7 +149,7 @@ export function createTagOccurrenceEditor(ports: {
     if (!cancel && (current.cell.isConnected || !current.draft)) ports.settle(current.draft ? current.cell : undefined);
     if (editing !== current || discardChanged()) return true;
     close(current);
-    if (current.draft && current.tag.isConnected) tidyDraft(current.tag);
+    if (current.draft && current.tag.isConnected) tidyTagDraft(current.tag);
     const after = current.tag.isConnected && !cancel
       ? domToPos(current.cell, current.tag, current.tag.childNodes.length)
       : cellSelection(current.cell)?.from;
@@ -216,7 +173,7 @@ export function createTagOccurrenceEditor(ports: {
       }
     }
     const active = document.activeElement;
-    const cell = freshCell(current.cell);
+    const cell = freshOccurrenceCell(current.cell);
     const mayFocus = current.draft ? active === document.body || active === button || !!cell?.contains(active) : current.tag.isConnected;
     if (returnFocus && mayFocus && cell) {
       cell.focus({ preventScroll: true });
@@ -234,7 +191,7 @@ export function createTagOccurrenceEditor(ports: {
   function activate(): void {
     if (editing) { finish(); return; }
     const tag = selected;
-    const cell = tag && cellOf(tag);
+    const cell = tag && occurrenceCellOf(tag);
     if (!tag?.isConnected || !cell) return;
     const needsDraft = isRuledTagCategory(tag.dataset.tagCat) || ports.shared?.();
     const draft = needsDraft ? ports.draft?.(cell, tag) ?? null : null;
@@ -259,16 +216,16 @@ export function createTagOccurrenceEditor(ports: {
   life.listen(document, "mousedown", event => {
     if (event.target.closest("#tag-edit-action, .wr-flow-visual-tag")) { event.preventDefault(); return; }
     const tag = event.target.closest<HTMLElement>(".tag-anchor");
-    const targetCell = tag && cellOf(tag);
+    const targetCell = tag && occurrenceCellOf(tag);
     if (tag && targetCell) {
       if (editing?.tag.contains(tag)) { event.stopPropagation(); return; }
       const index = editing?.draft ? [...targetCell.querySelectorAll(".tag-anchor")].indexOf(tag) : -1;
       finish();
-      const picked = tag.isConnected ? tag : freshCell(targetCell)?.querySelectorAll<HTMLElement>(".tag-anchor")[index];
+      const picked = tag.isConnected ? tag : freshOccurrenceCell(targetCell)?.querySelectorAll<HTMLElement>(".tag-anchor")[index];
       if (!picked) return;
       selected = picked;
       event.preventDefault();
-      cellOf(picked)?.focus({ preventScroll: true });
+      occurrenceCellOf(picked)?.focus({ preventScroll: true });
       const range = document.createRange();
       range.selectNode(picked);
       window.getSelection()?.removeAllRanges();
@@ -304,7 +261,7 @@ export function createTagOccurrenceEditor(ports: {
       const element = node.nodeType === 1 ? node as Element : node.parentElement;
       const child = node.childNodes[range.startOffset];
       const tag = child?.nodeType === 1 && (child as HTMLElement).matches(".tag-anchor") ? child as HTMLElement : element?.closest<HTMLElement>(".tag-anchor");
-      selected = tag && cellOf(tag) ? tag : null;
+      selected = tag && occurrenceCellOf(tag) ? tag : null;
     } else selected = null;
     refresh();
   });

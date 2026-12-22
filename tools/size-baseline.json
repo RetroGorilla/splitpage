@@ -68,7 +68,7 @@
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":3592},
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput > intercept","lines":478},
 
-    {"file":"src/bootstrap/wiring/native-shared-records.ts","function":"createNativeEditorRecords","lines":491},
+    {"file":"src/bootstrap/wiring/native-shared-records.ts","function":"createNativeEditorRecords","lines":323},
 
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1113},
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":808},
@@ -116,7 +116,7 @@
 
     {"file":"src/features/tags/mount.ts","function":"mountTags","lines":307},
 
-    {"file":"src/features/tags/occurrence-editor.ts","function":"createTagOccurrenceEditor","lines":398},
+    {"file":"src/features/tags/occurrence-editor.ts","function":"createTagOccurrenceEditor","lines":365},
 
     {"file":"src/features/tags/outline.ts","function":"renderProductionOutline","lines":338},
 
