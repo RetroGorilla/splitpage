@@ -1160,7 +1160,7 @@ function exportTailStart(blocks: readonly Element[]): number {
   return blocks.length;
 }
 
-function mapTableColumns(rowsText: readonly (readonly string[])[], pictureInFirstRow: boolean): { vi: number; ai: number; skipHeader: boolean } | null {
+function mapTableColumns(rowsText: readonly (readonly string[])[], pictureInFirstRow: boolean): { vi: number; ai: number; hasHeader: boolean } | null {
   const head = (rowsText[0] || []).map(function (t) { return t.toLowerCase().trim(); });
   if (isBreakdownHeader(head)) return null;
   const knownVi = head.findIndex(cell => VISUAL_HEAD.test(cell));
@@ -1171,7 +1171,7 @@ function mapTableColumns(rowsText: readonly (readonly string[])[], pictureInFirs
   const ai = audio?.index ?? knownAi;
   if (vi !== -1 && ai !== -1 && vi !== ai) {
     const possibleProse = visual?.qualified && audio?.qualified && (visual.endsWithPeriod || audio.endsWithPeriod);
-    if (!possibleProse || head.includes("#")) return { vi, ai, skipHeader: true };
+    if (!possibleProse || head.includes("#")) return { vi, ai, hasHeader: true };
   }
 
   let width = 0;
@@ -1185,9 +1185,9 @@ function mapTableColumns(rowsText: readonly (readonly string[])[], pictureInFirs
     const only = used[0] ?? -1;
     // why: beside a picture, a column word such as "Camera" is that picture's caption.
     const heading = rowsText.length > 1 && !pictureInFirstRow ? oneColumnHeading(head[only] ?? "") : null;
-    return { vi: heading === "visual" ? only : -1, ai: heading === "visual" ? -1 : only, skipHeader: !!heading };
+    return { vi: heading === "visual" ? only : -1, ai: heading === "visual" ? -1 : only, hasHeader: !!heading };
   }
-  return { vi: required(used[0]), ai: required(used[1]), skipHeader: false };
+  return { vi: required(used[0]), ai: required(used[1]), hasHeader: false };
 }
 
 export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer> }): Promise<{ title: string | null; rows: ImportedRow[]; looseText: string }> {
@@ -1251,6 +1251,24 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
     };
   }
 
+  function readCell(cell: Element, rowLinks: VideoLink[], parts: string[]): void {
+    for (const block of contentChildren(cell, ["p", "tbl"])) {
+      if (block.localName === "tbl") {
+        for (const tr of contentChildren(block, ["tr"])) {
+          for (const tc of contentChildren(tr, ["tc"])) readCell(tc, rowLinks, parts);
+        }
+        continue;
+      }
+      const links = docxVideoLinksOf(block, linkMap);
+      if (links) {
+        for (const link of links) rowLinks.push(link);
+        continue;
+      }
+      const html = docxParaToHtml(block, linkMap, paraOpts);
+      if (html) parts.push(html);
+    }
+  }
+
   blocks.forEach(function (node) {
     if (node.localName === "tbl") {
       flush();
@@ -1263,23 +1281,23 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
         cellLinks.push(rowLinks);
         cellHtml.push(tcs.map(function (tc) {
           const parts: string[] = [];
-          contentChildren(tc, ["p"]).forEach(function (pEl) {
-            const vl = docxVideoLinksOf(pEl, linkMap);
-            if (vl) { vl.forEach(function (l) { rowLinks.push(l); }); return; }
-            const h = docxParaToHtml(pEl, linkMap, paraOpts);
-            if (h) parts.push(h);
-          });
+          readCell(tc, rowLinks, parts);
           return parts.join("<br>");
         }));
       }
+      const firstRow = trs[0];
+      const pictureInFirstRow = !!firstRow && allEmbedIds(firstRow).length > 0;
       const mapping = mapTableColumns(cellHtml.map(function (r) {
         return r.map(function (h) { return exportServices().htmlToPlainText(h); });
-      }), trs.slice(0, 1).some(tr => allEmbedIds(tr).length));
+      }), pictureInFirstRow);
       if (!mapping) return;
 
-      for (let i = mapping.skipHeader ? 1 : 0; i < cellHtml.length; i++) {
-        const v = required(cellHtml[i])[mapping.vi] || "";
-        const a = required(cellHtml[i])[mapping.ai] || "";
+      for (let i = mapping.hasHeader && !pictureInFirstRow ? 1 : 0; i < cellHtml.length; i++) {
+        const cells = required(cellHtml[i]);
+        const v = i === 0 && mapping.hasHeader && pictureInFirstRow
+          ? cells.filter((html, column) => column !== mapping.ai && html).join("<br>")
+          : cells[mapping.vi] || "";
+        const a = cells[mapping.ai] || "";
         const targets: string[] = [];
         for (let c = 0; c < required(cellEls[i]).length; c++) {
           allEmbedIds(required(required(cellEls[i])[c])).forEach(function (id) {
@@ -1304,9 +1322,15 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
     if (!plain && !target) return;
 
     if (isHeadingPara(node)) {
-      if (title === null && !rows.length && !pending) { title = plain; return; }
+      const isTitle = title === null && !rows.length && !pending && !!plain;
+      if (isTitle) title = plain;
+      if (isTitle && !target) return;
       flush();
-      rows.push(newRow({ visualText: "<strong>" + html + "</strong>" }));
+      rows.push(newRow({
+        visualText: plain && !isTitle ? "<strong>" + html + "</strong>" : "",
+        _pendingImage: target ?? null,
+        _pendingMore: more.length ? more : null
+      }));
       return;
     }
 

@@ -3,7 +3,12 @@ import { MD_DATA_NOTE, MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isStackedSect
 import { MD_BEAT_MEDIA_RE, signedAsStackedCommonMark, signedAsTableCommonMark } from "./stacked-markdown.ts";
 
 function splitImportText(text: string, mode: string) {
-  const norm = String(text || "").replace(/\r\n/g, "\n").trim();
+  const normalized = String(text || "").replace(/\r\n/g, "\n");
+  if (mode === "paragraph") {
+    const cells = spreadsheetColumn(normalized);
+    if (cells) return cells;
+  }
+  const norm = normalized.trim();
   if (!norm) return [];
   let chunks;
   if (mode === "line") {
@@ -23,6 +28,7 @@ const AUDIO_LABEL_RE = /^\s*(audio|vo|voiceover|voice-over|narration|dialogue|sc
 export function detectTwoColumnFormat(text: string) {
   if (parseStackedMarkdownExport(text, false)) return "stacked";
   const norm = markdownExportScript(String(text || "")).replace(/\r\n/g, "\n");
+  if (spreadsheetColumn(norm)) return null;
   const lines = norm.split("\n");
   const nonBlank = lines.filter(function (l) { return l.trim() !== ""; });
   if (nonBlank.length < 2) return null;
@@ -99,12 +105,44 @@ function parseStackedMarkdownExport(text: string, commonMark: boolean) {
   });
 }
 
-// why: a spreadsheet quotes a copied cell that holds a line break; quote marks round one line may be the writer's own.
-function quotedCellEnd(text: string, from: number): number {
+function closingQuote(text: string, from: number): number {
   let end = text.indexOf('"', from + 1);
   while (end !== -1 && text[end + 1] === '"') end = text.indexOf('"', end + 2);
+  return end;
+}
+
+// why: a spreadsheet quotes a copied cell that holds a line break; quote marks round one line may be the writer's own.
+function quotedCellEnd(text: string, from: number): number {
+  const end = closingQuote(text, from);
   const cell = end === -1 ? "" : text.slice(from, end);
   return cell.includes("\n") && !cell.includes("\t") && /^[\t\n]?$/.test(text.charAt(end + 1)) ? end : -1;
+}
+
+function spreadsheetColumn(text: string): string[] | null {
+  if (!/^"/m.test(text)) return null;
+  const cells: string[] = [];
+  let quotedBreak = false, escapedQuote = false, quotedTab = false;
+  for (let at = 0; at < text.length;) {
+    const quote = text[at] === '"' ? closingQuote(text, at) : -1;
+    if (quote !== -1 && (quote === text.length - 1 || text[quote + 1] === "\n")) {
+      const value = text.slice(at + 1, quote);
+      const breaks = value.includes("\n"), escaped = value.includes('""'), tab = value.includes("\t");
+      quotedBreak ||= breaks;
+      escapedQuote ||= escaped;
+      quotedTab ||= tab;
+      cells.push(breaks || escaped || tab ? value.replace(/""/g, '"') : text.slice(at, quote + 1));
+      at = quote + 2;
+    } else {
+      const next = text.indexOf("\n", at);
+      const end = next === -1 ? text.length : next;
+      const value = text.slice(at, end);
+      if (value.includes("\t")) return null;
+      cells.push(value.trim());
+      at = end + 1;
+    }
+  }
+  // why: quoted multiline prose is ambiguous unless the paste also has escaped quotes or a quoted tab.
+  return quotedTab || quotedBreak && escapedQuote ? cells.filter(cell => cell.trim()) : null;
 }
 
 function tabRows(text: string): string[][] {

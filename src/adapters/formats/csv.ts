@@ -193,14 +193,20 @@ function looksLikeIndexColumn(table: readonly (readonly string[])[], from: numbe
   return checked > 0;
 }
 
-const CSV_NEVER_VISUAL = /^(no\.?|#|number|index|time|timecode|start|end|duration|length|status|notes?|comments?)$/;
+const CSV_INDEX_OR_TIME = /^(no\.?|#|number|index|time|timecode|start|end|duration|length)$/;
+const CSV_AUXILIARY = /^(status|notes?|comments?)$/;
+const CSV_AUDIO_HEADING = /^(?:audio|voice(?:[ -]?over)?|vo|narration|dialogue|script|line)s?(?:\s*\([^()]*\))?$/;
 
 // why: beside a column that may hold the visuals under another name, such as "Shot description", B-roll is extra.
 function cutawaysAsVisual(table: readonly (readonly string[])[], head: readonly string[], cutaways: number, audio: number): number {
   const numbered = looksLikeIndexColumn(table, 1);
   const other = head.slice(0, Math.max(cutaways, audio)).some((name, i) =>
-    i !== cutaways && i !== audio && !(i === 0 && numbered) && !CSV_NEVER_VISUAL.test(name));
+    i !== cutaways && i !== audio && !(i === 0 && numbered) && !CSV_INDEX_OR_TIME.test(name) && !CSV_AUXILIARY.test(name));
   return other ? -1 : cutaways;
+}
+
+function inferCsvColumn(head: readonly string[], named: number, numbered: boolean): number {
+  return head.findIndex((name, i) => i !== named && !(i === 0 && numbered) && name !== "beat" && !CSV_INDEX_OR_TIME.test(name));
 }
 
 export function csvToRows(text: unknown): ImportedRow[] {
@@ -224,12 +230,19 @@ export function csvToRows(text: unknown): ImportedRow[] {
 
   if (hv !== -1 && ha !== -1) {
     vi = hv; ai = ha; start = 1;
-  } else if (first.length >= 3 && looksLikeIndexColumn(table, looksLikeHeader ? 1 : 0)) {
-    vi = 1; ai = 2;
-  } else if (first.length === 2 && looksLikeIndexColumn(table, looksLikeHeader ? 1 : 0)) {
-    vi = 1; ai = -1;
   } else {
-    vi = 0; ai = 1;
+    const numbered = looksLikeIndexColumn(table, looksLikeHeader ? 1 : 0);
+    // why: an audio prefix by itself can label a different column, such as "Voice actor".
+    const audio = looksLikeHeader ? head.findIndex(name => CSV_AUDIO_HEADING.test(name)) : -1;
+    if (hv !== -1) {
+      vi = hv; ai = inferCsvColumn(head, hv, numbered);
+    } else if (audio !== -1) {
+      vi = inferCsvColumn(head, audio, numbered); ai = audio;
+    } else if (first.length >= 2 && numbered) {
+      vi = 1; ai = first.length >= 3 ? 2 : -1;
+    } else {
+      vi = 0; ai = 1;
+    }
   }
   if (looksLikeHeader && start === 0) start = 1;
 
