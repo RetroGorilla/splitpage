@@ -33,7 +33,7 @@ export function hasWriting(doc: DocumentView): boolean {
 
 export function writingName(doc: DocumentView): string {
   const title = textOf(doc.title).trim();
-  if (title && title !== UNTITLED) return title;
+  if (title && title !== UNTITLED) return truncateForPreview(title, FIRST_WORDS);
   for (const row of rowsOf(doc)) {
     const words = wordsOf(row["audioText"]) || wordsOf(row["visualText"]);
     if (words) return truncateForPreview(words, FIRST_WORDS);

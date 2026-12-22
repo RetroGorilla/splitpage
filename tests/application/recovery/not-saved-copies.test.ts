@@ -39,12 +39,13 @@ function sharedHistory() {
 
 type SharedHistory = ReturnType<typeof sharedHistory>;
 
-function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHistory = sharedHistory()) {
+function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHistory = sharedHistory(), claimed?: Map<string, symbol>) {
   const { notices, shown } = fakeNotices();
   const opened: { doc: ValidatedDocument; keep: string; notice: string }[] = [];
   const reported: unknown[] = [];
-  const state: { open: () => boolean; openId: string | null; neverSaved: boolean; base: ValidatedDocument | null; changes: number; own: string | undefined; others: Set<string> } = {
-    open: () => true, openId: null, neverSaved: true, base: null, changes: 1, own: undefined, others: new Set()
+  const me = Symbol("window");
+  const state: { open: () => boolean; openId: string | null; neverSaved: boolean; base: ValidatedDocument | null; changes: number } = {
+    open: () => true, openId: null, neverSaved: true, base: null, changes: 1
   };
   const ports: NotSavedCopiesPorts = {
     history: {
@@ -73,7 +74,14 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
     storage: () => shared.storage,
     notices,
     script: { openId: () => state.openId, neverSaved: () => state.neverSaved, base: () => state.base, changes: () => state.changes },
-    windows: { own: () => state.own, others: () => Promise.resolve(state.others) },
+    claims: {
+      take: (key) => {
+        if (!claimed) return Promise.resolve(true);
+        if (!claimed.has(key)) claimed.set(key, me);
+        return Promise.resolve(claimed.get(key) === me);
+      },
+      drop: (key) => { if (claimed?.get(key) === me) claimed.delete(key); }
+    },
     migrate: (raw) => migrateRows(raw, fakeMigration().ports),
     open: (doc, keep, notice) => {
       const ok = state.open();
@@ -93,7 +101,11 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
     else item.also?.run();
     await settle();
   };
-  return { copies, keep: ports.history.keep, shown, live, press, opened, reported, state, shared, history };
+  const close = () => {
+    copies.dispose();
+    for (const [key, owner] of [...(claimed ?? [])]) if (owner === me) claimed?.delete(key);
+  };
+  return { copies, keep: ports.history.keep, shown, live, press, close, opened, reported, state, shared, history };
 }
 
 async function settle(): Promise<void> {
@@ -364,7 +376,7 @@ test("a stopped owner shows nothing, and a text refused just before still gets i
   assert.equal(recordsIn(w.shared).length, 1, "the next start can still offer it");
 });
 
-const NEVER = "The previous script was never saved to a file.";
+const never = (words: string) => "“" + words + "” was never saved to a file.";
 const KEPT = " Its text is kept as a script of its own.";
 const LOST = " Its text could not be kept, so open it as a new script before closing this notice.";
 const idOf = (digit: string) => "d" + digit.repeat(32);
@@ -382,7 +394,7 @@ test("a never-saved text that was replaced is stored under its own id, recorded 
   await settle();
   assert.deepEqual([...w.history.versions.entries()].map(([key, version]) => [key, version.label]), [[DOC + "/snap1", "Before opening another script"]]);
   assert.equal(recordsIn(w.shared).length, 1);
-  assert.deepEqual(w.live().map((item) => [item.message, item.kind, item.label, item.also?.label, item.sticky]), [[NEVER + KEPT, "warn", OPEN, "Discard", true]]);
+  assert.deepEqual(w.live().map((item) => [item.message, item.kind, item.label, item.also?.label, item.sticky]), [[never("Alpha words.") + KEPT, "warn", OPEN, "Discard", true]]);
   await w.press(OPEN);
   assert.deepEqual(w.opened.map((item) => [textOf(item.doc), item.keep, item.notice]), [["Alpha words.", "Before opening the script that was never saved",
     "The script that was never saved to a file is open here as an unsaved copy — save it somewhere to keep it."]]);
@@ -417,7 +429,7 @@ test("a text the next script carries stays quiet until that script is replaced t
     w.copies.leaving(script("", idOf("8")), alone);
     write.release();
     await settle();
-    assert.deepEqual([messages(w), recordsIn(w.shared).length], [["“Alpha words.” was never saved to a file." + KEPT], 1]);
+    assert.deepEqual([messages(w), recordsIn(w.shared).length], [[never("Alpha words.") + KEPT], 1]);
     w.copies.leaving(script("", idOf("9")), alone);
     await settle();
     assert.equal(w.shown.length, 1, "it is said once");
@@ -430,11 +442,21 @@ test("scripts replaced one right after the other are each kept, and named by tit
   w.copies.leaving({ ...script("Beta.", idOf("8")), title: "Pilot" }, alone);
   w.copies.leaving(script("", idOf("9")), alone);
   await settle();
-  assert.deepEqual(messages(w), [
-    "“Tom and Jerry went out for a very long w…” was never saved to a file." + KEPT,
-    "“Pilot” was never saved to a file." + KEPT
-  ]);
+  assert.deepEqual(messages(w), [never("Tom and Jerry went out for a very long w…") + KEPT, never("Pilot") + KEPT]);
   assert.equal(recordsIn(w.shared).length, 2);
+});
+
+test("a text offered at once and one offered later never read the same, and both stay true after more replacements", async () => {
+  const w = openWindow();
+  w.copies.leaving(script("The good draft."), alone);
+  await settle();
+  assert.deepEqual(messages(w), [never("The good draft.") + KEPT]);
+  w.state.neverSaved = false;
+  w.copies.leaving(script("On disk.", idOf("8")), alone);
+  w.state.neverSaved = true;
+  w.copies.leaving(script("Junk.", idOf("9")), alone);
+  await settle();
+  assert.deepEqual(messages(w), [never("The good draft.") + KEPT, never("Junk.") + KEPT]);
 });
 
 for (const [why, arrange] of [
@@ -448,9 +470,28 @@ for (const [why, arrange] of [
     const doc = script("Alpha words.");
     w.copies.leaving(doc, carriedTo(w, doc, idOf("8")));
     await settle();
-    assert.deepEqual([messages(w), recordsIn(w.shared).length], [[NEVER + LOST], 0]);
+    assert.deepEqual([messages(w), recordsIn(w.shared).length], [[never("Alpha words.") + LOST], 0]);
     await w.press(OPEN);
     assert.equal(textOf(w.opened[0]?.doc), "Alpha words.");
+  });
+}
+
+for (const [why, records, arrange] of [
+  ["neither copy could be stored", 0, (w: ReturnType<typeof openWindow>) => { w.history.state.result = { stored: false, code: "quota" }; return carriedTo(w, script("Alpha words."), idOf("8")); }],
+  ["Version history only lasts as long as this window", 0, (w: ReturnType<typeof openWindow>) => { w.history.state.persistent = false; return carriedTo(w, script("Alpha words."), idOf("8")); }],
+  ["only the carried copy was refused", 1, (w: ReturnType<typeof openWindow>) => ({ ...carriedTo(w, script("Alpha words."), idOf("8")), carried: { docId: idOf("8"), ticket: null } })]
+] as const) {
+  test("saving the next script does not settle a text its file does not hold, when " + why, async () => {
+    for (const early of [false, true]) {
+      const w = openWindow();
+      w.copies.leaving(script("Alpha words."), arrange(w));
+      if (!early) await settle();
+      w.copies.saved(idOf("8"), 5);
+      await settle();
+      assert.deepEqual([messages(w), recordsIn(w.shared).length], [[never("Alpha words.") + (records ? KEPT : LOST)], records]);
+      await w.press(OPEN);
+      assert.equal(textOf(w.opened[0]?.doc), "Alpha words.");
+    }
   });
 }
 
@@ -459,7 +500,7 @@ test("a text whose copy in the next script's history failed is offered at once",
   const doc = script("Alpha words.");
   w.copies.leaving(doc, { ...carriedTo(w, doc, idOf("8")), carried: { docId: idOf("8"), ticket: null } });
   await settle();
-  assert.deepEqual(messages(w), [NEVER + KEPT]);
+  assert.deepEqual(messages(w), [never("Alpha words.") + KEPT]);
 });
 
 test("a history that throws is reported, and the text is still offered from memory", async () => {
@@ -468,7 +509,7 @@ test("a history that throws is reported, and the text is still offered from memo
   w.history.state.fail = failure;
   w.copies.leaving(script("Alpha words."), alone);
   await settle();
-  assert.deepEqual([w.reported, messages(w)], [[failure], [NEVER + LOST]]);
+  assert.deepEqual([w.reported, messages(w)], [[failure], [never("Alpha words.") + LOST]]);
 });
 
 test("the later text of one script takes the place of its earlier one", async () => {
@@ -508,7 +549,7 @@ test("a refused Save of a script that came back and left again as it was does no
   w.copies.leaving(script("Refused."), alone);
   await w.copies.keep(script("Refused."), "pilot.md", "open");
   await settle();
-  assert.deepEqual(messages(w), [NEVER + KEPT, "The previous script was not saved to pilot.md because that file is open now." + KEPT]);
+  assert.deepEqual(messages(w), [never("Earlier.") + KEPT, "The previous script was not saved to pilot.md because that file is open now." + KEPT]);
   await w.press(OPEN);
   assert.deepEqual(w.opened.map((item) => textOf(item.doc)), ["Earlier."]);
   await w.press(OPEN);
@@ -548,23 +589,67 @@ test("a save closes a notice that is already open", async () => {
   assert.deepEqual([w.live().length, recordsIn(w.shared).length], [0, 0]);
 });
 
-test("a start leaves a text to the window that kept it while that window lives, and offers it by name afterwards", async () => {
+const STILL = "“Alpha words.” was never saved to a file and is still kept as a script of its own.";
+
+test("a start leaves a text to the window that can offer it while that window lives, also after a restart", async () => {
+  const claimed = new Map<string, symbol>();
+  const w = openWindow(sharedStorage(), sharedHistory(), claimed);
+  const doc = script("Alpha words.");
+  w.copies.leaving(doc, carriedTo(w, doc, idOf("8")));
+  await settle();
+  const start = () => openWindow(w.shared, w.history, claimed);
+  const beside = start();
+  await beside.copies.offerKept();
+  assert.deepEqual([messages(beside), recordsIn(w.shared).length], [[], 1]);
+
+  w.close();
+  const [first, second] = [start(), start()];
+  await Promise.all([first.copies.offerKept(), second.copies.offerKept()]);
+  assert.deepEqual([messages(first), messages(second)], [[STILL], []], "two windows that start together do not both offer it");
+  const third = start();
+  await third.copies.offerKept();
+  assert.deepEqual(messages(third), [], "nor does one that starts while the offer is on screen elsewhere");
+
+  first.close();
+  const last = start();
+  await last.copies.offerKept();
+  assert.deepEqual(messages(last), [STILL]);
+});
+
+test("a text a start could not read is left for the next start, also while this window lives", async () => {
+  const claimed = new Map<string, symbol>();
+  const w = openWindow(sharedStorage(), sharedHistory(), claimed);
+  w.copies.leaving(script("Alpha words."), alone);
+  await settle();
+  w.close();
+  w.history.state.readable = false;
+  const blocked = openWindow(w.shared, w.history, claimed);
+  await blocked.copies.offerKept();
+  assert.deepEqual(messages(blocked), []);
+  w.history.state.readable = true;
+  const next = openWindow(w.shared, w.history, claimed);
+  await next.copies.offerKept();
+  assert.deepEqual(messages(next), [STILL]);
+  w.history.state.readable = false;
+  await next.press(OPEN);
+  assert.match(next.shown.at(-1)?.message ?? "", /will be offered again at the next start/);
+  w.history.state.readable = true;
+  const last = openWindow(w.shared, w.history, claimed);
+  await last.copies.offerKept();
+  assert.deepEqual(messages(last), [STILL]);
+});
+
+test("a quiet text another window discarded does not come back when it is due", async () => {
   const w = openWindow();
-  w.state.own = "w1";
   const doc = script("Alpha words.");
   w.copies.leaving(doc, carriedTo(w, doc, idOf("8")));
   await settle();
   const second = openWindow(w.shared, w.history);
-  second.state.others.add("w1");
   await second.copies.offerKept();
-  assert.deepEqual([messages(second), recordsIn(w.shared).length], [[], 1]);
-  second.state.others.clear();
-  await second.copies.offerKept();
-  assert.deepEqual(messages(second), ["“Alpha words.” was never saved to a file and is still kept as a script of its own."]);
   await second.press("Discard");
   w.copies.leaving(script("", idOf("8")), alone);
   await settle();
-  assert.equal(w.shown.length, 0, "a text another window discarded does not come back");
+  assert.equal(w.shown.length, 0);
 });
 
 test("a start forgets the text of the script that is open", async () => {

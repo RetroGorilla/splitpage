@@ -31,9 +31,8 @@ after(() => { setSoloFormat4Enabled(null); });
 
 const RECORD = "splitpage-not-saved-copy:";
 const OPEN = "Open as a new script";
-const PREVIOUS = "The previous script was never saved to a file. Its text is kept as a script of its own.";
-const LOST = " Its text could not be kept, so open it as a new script before closing this notice.";
 const named = (words) => "“" + words + "” was never saved to a file. Its text is kept as a script of its own.";
+const lost = (words) => "“" + words + "” was never saved to a file. Its text could not be kept, so open it as a new script before closing this notice.";
 const later = (words) => "“" + words + "” was never saved to a file and is still kept as a script of its own.";
 
 let made = 0;
@@ -168,7 +167,7 @@ for (const format4 of [false, true]) {
       const id = typed("ALPHA");
       await replace();
       const open = currentDocument().docId;
-      assert.deepEqual(offered(), [PREVIOUS]);
+      assert.deepEqual(offered(), [named("ALPHA")]);
       assert.equal(records().length, 1);
       assert.deepEqual(await historyWith(open, "ALPHA"), [], "the open script's history never gets the other script's text");
       assert.equal((await historyWith(id, "ALPHA")).length > 0, true);
@@ -189,8 +188,20 @@ for (const format4 of [false, true]) {
     assert.deepEqual(offered(), [named("ALPHA words")]);
     typed("GAMMA words");
     await openFile();
-    assert.deepEqual(offered().sort(), [named("ALPHA words"), named("BETA words"), PREVIOUS].sort());
+    assert.deepEqual(offered(), [named("ALPHA words"), named("BETA words"), named("GAMMA words")]);
     assert.equal(records().length, 3);
+  });
+
+  beat("texts offered at once by several opened files are told apart, and Discard drops the one it names", async () => {
+    typed("KEEP ME");
+    await openFile();
+    await startNew();
+    typed("JUNK");
+    await openFile("other.splitpage");
+    assert.deepEqual(offered(), [named("KEEP ME"), named("JUNK")]);
+    await press("Discard", 1);
+    await startAgain();
+    assert.deepEqual(offered(), [later("KEEP ME")]);
   });
 
   beat("a blank script in between is not offered, and still makes the text before it due", async () => {
@@ -230,7 +241,7 @@ for (const format4 of [false, true]) {
       assert.match(wordsHere(), new RegExp(text));
     }
     await openFile();
-    assert.deepEqual(offered().sort(), [named("ALPHA"), named("BETA"), PREVIOUS].sort());
+    assert.deepEqual(offered().sort(), [named("ALPHA"), named("BETA"), named("GAMMA")].sort());
     assert.equal(records().length, 3);
   });
 
@@ -274,7 +285,7 @@ for (const format4 of [false, true]) {
   beat("pasted text that was never edited is offered, and so is an import changed only in its packaging", async () => {
     await pasteAsNew("Pasted words");
     await openFile();
-    assert.deepEqual(offered(), [PREVIOUS]);
+    assert.deepEqual(offered(), [named("Pasted words")]);
     clear();
     await startNew();
     await importText();
@@ -283,7 +294,7 @@ for (const format4 of [false, true]) {
     else runDocumentEdit(addTitleCommand("A better title", ids));
     assert.equal(currentDocument().packaging.titles.length, 1, "setup: the title was added");
     await openFile();
-    assert.deepEqual(offered(), [PREVIOUS]);
+    assert.deepEqual(offered(), [named("import")]);
   });
 
   beat("saving the script that carries the text ends the wait for it", async () => {
@@ -304,7 +315,7 @@ for (const format4 of [false, true]) {
     settleLiveInput();
     const save = await saveInFlight();
     await openFile();
-    assert.deepEqual(offered(), [PREVIOUS]);
+    assert.deepEqual(offered(), [named("ALPHA")]);
     save.release();
     assert.equal((await save.saving).kind, "obsolete", "setup: the write lands for the replaced script");
     await turns();
@@ -322,7 +333,7 @@ for (const format4 of [false, true]) {
     save.release();
     assert.equal((await save.saving).kind, "obsolete", "setup: the write lands for the replaced script");
     await turns();
-    assert.deepEqual([offered(), records().length], [[PREVIOUS], 1]);
+    assert.deepEqual([offered(), records().length], [[named("LATE ALPHA")], 1]);
     await press(OPEN);
     assert.match(wordsHere(), /LATE ALPHA/);
   });
@@ -332,7 +343,7 @@ for (const format4 of [false, true]) {
     await openFile();
     await press(OPEN);
     await openFile("second.splitpage");
-    assert.deepEqual([offered(), records().length], [[PREVIOUS], 1]);
+    assert.deepEqual([offered(), records().length], [[named("ALPHA")], 1]);
     await press(OPEN);
     assert.equal((await saveTo(fileOf("alpha.splitpage", ""))).kind, "saved");
     await startNew();
@@ -356,7 +367,11 @@ for (const format4 of [false, true]) {
     t.after(() => window.__historyTest.forceBackend(null));
     typed("ALPHA");
     await startNew();
-    assert.deepEqual([offered(), records().length], [["The previous script was never saved to a file." + LOST], 0]);
+    assert.deepEqual([offered(), records().length], [[lost("ALPHA")], 0]);
+    typed("BETA");
+    assert.equal((await saveTo(fileOf("beta.splitpage", ""))).kind, "saved");
+    await turns();
+    assert.deepEqual(offered(), [lost("ALPHA")], "the file saved after it does not hold the text either");
     await press(OPEN);
     assert.match(wordsHere(), /ALPHA/);
   });
@@ -367,7 +382,30 @@ for (const format4 of [false, true]) {
     await startNew();
     write.mock.restore();
     assert.ok(!/ALPHA/.test(wordsHere()));
-    assert.deepEqual([offered(), records().length], [["The previous script was never saved to a file." + LOST], 0]);
+    assert.deepEqual([offered(), records().length], [[lost("ALPHA")], 0]);
+  });
+
+  beat("a text another window can still offer is left to it, and offered here once that window is gone", async () => {
+    typed("ALPHA");
+    await openFile();
+    const [key] = records();
+    const record = localStorage.getItem(key);
+    const others = async () => (await navigator.locks.query()).held.filter((lock) => lock.name === key).length;
+    assert.equal(await others(), 1, "this window claims what it offers");
+    await press("Discard");
+    assert.equal(await others(), 0, "and lets go of what it no longer keeps");
+
+    localStorage.setItem(key, record);
+    let close;
+    const closed = navigator.locks.request(key, () => new Promise((resolve) => { close = resolve; }));
+    await turns();
+    await startAgain();
+    assert.deepEqual([offered(), records().length], [[], 1]);
+    close();
+    await closed;
+    await startAgain();
+    assert.deepEqual(offered(), [later("ALPHA")]);
+    assert.equal(await others(), 1, "the window that offers it now claims it");
   });
 
   beat("a copy left from a shared script is offered only once it was edited", async () => {
@@ -393,6 +431,6 @@ for (const format4 of [false, true]) {
     clear();
     typed("LATER ");
     await openFile();
-    assert.deepEqual([offered(), records().length], [[PREVIOUS], 1]);
+    assert.deepEqual([offered(), records().length], [[named("LATER GAMMA")], 1]);
   });
 }

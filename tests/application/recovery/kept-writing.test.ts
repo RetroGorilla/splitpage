@@ -29,6 +29,7 @@ test("a script is named by its title, or by its first words when it has none", (
   assert.equal(writingName(stored("Tom &amp; <em>Jerry</em>")), "Tom & Jerry");
   assert.equal(writingName(script({ visualText: "Wide shot" })), "Wide shot");
   assert.equal(writingName(script({ audioText: "One word after another until the notice would be too long to read" })), "One word after another until the notice …");
+  assert.equal(writingName(script({ audioText: "Hello" }, { title: "The long story of how one recorder was rebuilt from parts" })), "The long story of how one recorder was r…");
   assert.equal(writingName(script()), "Untitled Script");
 });
 

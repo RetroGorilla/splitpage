@@ -1258,7 +1258,12 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
 
   win.on("closed", () => {
     clearTimeout(rec.boundsSaveTimer as ReturnType<typeof setTimeout> | undefined);
-    for (const tabId of rec.tabIds.slice()) forgetTab(tabId);
+    for (const tabId of rec.tabIds.slice()) {
+      const view = tabs.get(tabId)?.view;
+      forgetTab(tabId);
+      // why: a page outlives the window it was shown in, and would keep its locks and its sync running unseen
+      if (view) closeTabPage(view);
+    }
     windowsById.delete(windowId);
     if (lastFocusedWindowId === windowId) {
       const next = windowsById.keys().next();
@@ -1503,6 +1508,13 @@ function wireTabView(tab: DesktopMainTab, view: Electron.WebContentsView) {
   });
 }
 
+function closeTabPage(view: Electron.WebContentsView) {
+  closeConfirmedTabViews.add(view);
+  try {
+    if (!view.webContents.isDestroyed()) view.webContents.close();
+  } catch { }
+}
+
 function destroyTabView(tabId: string | undefined) {
   const tab = tabs.get(tabId);
   if (!tab) return;
@@ -1510,13 +1522,10 @@ function destroyTabView(tabId: string | undefined) {
   const view = tab.view;
   forgetTab(tabId);
   if (view) {
-    closeConfirmedTabViews.add(view);
     try {
       if (w && !w.win.isDestroyed()) w.win.contentView.removeChildView(view);
     } catch { }
-    try {
-      if (!view.webContents.isDestroyed()) view.webContents.close();
-    } catch { }
+    closeTabPage(view);
   }
   if (w && !w.win.isDestroyed()) {
     if (!w.tabIds.length) {

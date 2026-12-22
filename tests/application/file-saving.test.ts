@@ -302,7 +302,7 @@ test("the owner of refused texts gets one only after its file was let go, and st
     storage: () => null,
     notices,
     script: { openId: () => null, neverSaved: () => true, base: () => null, changes: () => 0 },
-    windows: { own: () => undefined, others: () => Promise.resolve(new Set()) },
+    claims: { take: () => Promise.resolve(true), drop() {} },
     migrate: (raw) => migrateRows(raw, fakeMigration().ports),
     open: () => true,
     now: () => 1,

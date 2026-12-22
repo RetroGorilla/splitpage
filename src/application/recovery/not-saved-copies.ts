@@ -31,9 +31,9 @@ export interface NotSavedCopiesPorts {
     readonly base: () => DocumentView | null;
     readonly changes: () => number;
   };
-  readonly windows: {
-    readonly own: () => string | undefined;
-    readonly others: () => Promise<ReadonlySet<string>>;
+  readonly claims: {
+    readonly take: (key: string) => Promise<boolean>;
+    readonly drop: (key: string) => void;
   };
   readonly migrate: (raw: unknown) => ValidatedDocument;
   readonly open: (doc: ValidatedDocument, keep: string, notice: string) => boolean;
@@ -55,7 +55,6 @@ interface NotSavedRecord {
   readonly versionId: string;
   readonly fileName?: string | undefined;
   readonly at: number;
-  readonly window?: string | undefined;
 }
 
 type NotSavedText = ValidatedDocument | "gone" | "unavailable";
@@ -71,8 +70,9 @@ interface LeftText {
   readonly doc: ValidatedDocument;
   readonly changes: number;
   readonly carrier: string | null;
+  carried: boolean;
+  carrierSaved: boolean;
   quiet: boolean;
-  previous: boolean;
   settled: boolean;
   record: NotSavedRecord | null;
   refusal: { readonly fileName: string; readonly why: NotSavedReason } | null;
@@ -90,8 +90,7 @@ function parseRecord(raw: string | null): NotSavedRecord | null {
   if (!value || typeof value.docId !== "string" || typeof value.versionId !== "string") return null;
   return {
     docId: value.docId, versionId: value.versionId, at: Number(value.at) || 0,
-    fileName: typeof value.fileName === "string" ? value.fileName : undefined,
-    window: typeof value.window === "string" ? value.window : undefined
+    fileName: typeof value.fileName === "string" ? value.fileName : undefined
   };
 }
 
@@ -136,6 +135,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     offered.delete(key);
     for (const [docId, text] of left) if (text.record && recordKey(text.record) === key) left.delete(docId);
     try { storage().removeItem(key); } catch (e) {}
+    ports.claims.drop(key);
   }
 
   function settledElsewhere(key: string | null): boolean {
@@ -174,7 +174,10 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
   }
 
   function recordOf(version: UndoPointTicket, fileName: string | undefined): NotSavedRecord | null {
-    return writeRecord({ docId: version.docId, versionId: version.id, fileName, at: ports.now(), window: ports.windows.own() });
+    const record = { docId: version.docId, versionId: version.id, fileName, at: ports.now() };
+    // why: claimed before it can be read, so a window starting right now leaves the offer to this one
+    void ports.claims.take(recordKey(record));
+    return writeRecord(record);
   }
 
   async function readStored(record: NotSavedRecord): Promise<NotSavedText> {
@@ -217,6 +220,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     if (!active || elsewhere()) return;
     if (doc === "gone") { dropGone(key, fileName); return; }
     if (doc === "unavailable") {
+      if (key !== null) ports.claims.drop(key);
       ports.notices.show("Version history is not available right now. The " + script + " will be offered again at the next start.", "warn", true);
       return;
     }
@@ -236,24 +240,24 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     const { record, refusal, doc } = text;
     const key = record && recordKey(record);
     if (settledElsewhere(key)) { left.delete(docId); return; }
-    const sentence = refusal ? refused(refusal) : (text.previous ? "The previous script was never saved to a file" : neverSaved(doc)) + ".";
     text.notice = offer({
-      key, fileName: refusal?.fileName, message: offerText(sentence, record !== null),
+      key, fileName: refusal?.fileName, message: offerText(refusal ? refused(refusal) : neverSaved(doc) + ".", record !== null),
       read: function () { return Promise.resolve(cloneState(doc)); }
     });
   }
 
   async function settleLeft(docId: string, text: LeftText, kept: KeptOnLeaving): Promise<void> {
     const version = await storedVersion(kept.ticket);
-    const onward = !kept.carried || await storedVersion(kept.carried.ticket) !== null;
+    text.carried = !!kept.carried && await storedVersion(kept.carried.ticket) !== null;
     // why: a save that landed, or a later text of the same script, has already settled what becomes of this one
     if (left.get(docId) !== text) return;
+    if (text.carried && text.carrierSaved) { drop(docId, text); return; }
     text.record = version && recordOf(version, text.refusal?.fileName);
     text.settled = true;
     if (text.record) for (const older of records()) {
       if (older.docId === docId && older.versionId !== text.record.versionId) dismiss(recordKey(older));
     }
-    if (!text.record || !onward) text.quiet = false;
+    if (!text.record || !text.carried) text.quiet = false;
     if (active && !text.quiet) offerLeft(docId, text);
   }
 
@@ -295,36 +299,37 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     },
     leaving: function (outgoing: DocumentView, kept: KeptOnLeaving): void {
       for (const [docId, text] of left) {
-        const waited = text.quiet;
+        if (!text.quiet) continue;
         text.quiet = false;
-        text.previous = false;
-        if (waited && text.settled) offerLeft(docId, text);
+        if (text.settled) offerLeft(docId, text);
       }
       // why: a refused Save of this departure must not take over the offer of an earlier one
       if (left.get(outgoing.docId)?.settled) left.delete(outgoing.docId);
       if (!ports.script.neverSaved() || !hasWriting(outgoing) || sameWriting(outgoing, ports.script.base(), ports.migrate)) return;
       const doc = cloneState(outgoing) as ValidatedDocument;
       const text: LeftText = {
-        doc, changes: ports.script.changes(), carrier: kept.carried?.docId ?? null, quiet: kept.carried !== null,
-        previous: true, settled: false, record: null, refusal: null, notice: null
+        doc, changes: ports.script.changes(), carrier: kept.carried?.docId ?? null, carried: false, carrierSaved: false,
+        quiet: kept.carried !== null, settled: false, record: null, refusal: null, notice: null
       };
       left.set(doc.docId, text);
       const ticket = kept.ticket ?? keepVersion("Before opening another script", doc);
       settleLeft(doc.docId, text, { ticket, carried: kept.carried }).catch(ports.report);
     },
     saved: function (docId: string, changes: number): void {
-      for (const [id, text] of left) if (text.carrier === docId || (id === docId && text.changes === changes)) drop(id, text);
+      for (const [id, text] of left) {
+        if (text.carrier === docId) text.carrierSaved = true;
+        // why: the saved file only stands in for this text once its own history is known to have stored the copy
+        if ((text.carried && text.carrierSaved) || (id === docId && text.changes === changes)) drop(id, text);
+      }
     },
     offerKept: async function (): Promise<void> {
-      const kept = records();
-      if (!kept.length) return;
-      const elsewhere = await ports.windows.others();
-      for (const record of kept) {
+      for (const record of records()) {
         const key = recordKey(record);
         if (record.docId === ports.script.openId()) { dismiss(key); continue; }
-        if (left.has(record.docId) || (record.window !== undefined && elsewhere.has(record.window))) continue;
+        if (left.has(record.docId) || !await ports.claims.take(key)) continue;
         const found = await readStored(record);
         if (!active) return;
+        if (found === "unavailable") ports.claims.drop(key);
         if (found === "unavailable" || offered.has(key) || settledElsewhere(key)) continue;
         if (found === "gone") { dropGone(key, record.fileName); continue; }
         offer({

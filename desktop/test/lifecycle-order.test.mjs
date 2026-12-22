@@ -725,6 +725,8 @@ test("window close without files: question, settle, freeze, close", async (w) =>
     "draft discard [T1] close-without-saving",
     "draft discardClean T2",
     "probe W1 closing",
+    "view closed T1",
+    "view closed T2",
     "closed W1",
     ...QUITS_AFTER_LAST_WINDOW
   ]);
@@ -741,7 +743,7 @@ test("window close cancelled: nothing settled, session writes continue", async (
   assert.deepEqual(w.entries, ["close W1", ASK_ONE_LEAVE, "close prevented W1", "state-write"]);
 });
 
-test("closing one of two windows leaves session writes on", async (w) => {
+test("closing one of two windows ends its page and leaves session writes on", async (w) => {
   const first = w.window();
   w.tab(first, "T1", { dirty: true });
   const second = w.window();
@@ -756,6 +758,7 @@ test("closing one of two windows leaves session writes on", async (w) => {
     "draft discard [T1] close-without-saving",
     "probe W1 closing",
     "state-write",
+    "view closed T1",
     "state-write",
     "closed W1"
   ]);
@@ -778,6 +781,8 @@ test("window close with a gone file whose kept copy is late: question, wait, rec
     "draft discard [T1] close-without-saving",
     "close W1",
     "probe W1 closing",
+    "view closed T1",
+    "view closed T2",
     "closed W1",
     ...QUITS_AFTER_LAST_WINDOW
   ]);
@@ -799,6 +804,7 @@ test("window close with a gone file whose copy is kept in time asks once", async
     "flush answered T1",
     "close W1",
     "probe W1 closing",
+    "view closed T1",
     "closed W1",
     ...QUITS_AFTER_LAST_WINDOW
   ]);
@@ -863,6 +869,8 @@ test("a new edit while the close waits is asked about before closing", async (w)
     "draft discard [T1,T2] close-without-saving",
     "close W1",
     "probe W1 closing",
+    "view closed T1",
+    "view closed T2",
     "closed W1",
     ...QUITS_AFTER_LAST_WINDOW
   ]);
@@ -963,6 +971,7 @@ test("closing the last tab closes its window", async (w) => {
     "close W1",
     "draft discardClean T1",
     "probe W1 closing",
+    "view closed T1",
     "closed W1",
     ...QUITS_AFTER_LAST_WINDOW
   ]);
@@ -987,9 +996,11 @@ test("quit with file tabs: question, settle, freeze, quit", async (w) => {
     "probe quitting",
     "close W1",
     "probe W1 closing",
+    "view closed T1",
     "closed W1",
     "close W2",
     "probe W2 closing",
+    "view closed T2",
     "closed W2",
     "draft markCleanExit",
     "quit done"
@@ -1057,6 +1068,7 @@ test("quit without file tabs rechecks before settling", async (w) => {
     "probe quitting",
     "close W1",
     "probe W1 closing",
+    "view closed T1",
     "closed W1",
     "draft markCleanExit",
     "quit done"
@@ -1119,6 +1131,9 @@ test("session end: freeze, mark, flush every unsaved tab, closes go through", as
     "probe after session end",
     "close W1",
     "probe W1 closing",
+    "view closed T1",
+    "view closed T2",
+    "view closed T3",
     "closed W1",
     ...QUITS_AFTER_LAST_WINDOW
   ]);

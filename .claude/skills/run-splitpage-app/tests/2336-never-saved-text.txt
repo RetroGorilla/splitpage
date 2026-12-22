@@ -8,7 +8,7 @@ wait records().length===1
 sleep 300
 expect offers().length===0
 eval navigator.locks.query().then(q=>{window.__held=q.held.map(l=>l.name);return true})
-expect __held.includes('splitpage-window:'+JSON.parse(localStorage.getItem(records()[0])).window)
+expect __held.includes(records()[0])
 jsclick [data-file-action="new"]
 wait offers().length===1
 expect offer('“Alpha words.” was never saved to a file. Its text is kept as a script of its own.')
@@ -18,7 +18,7 @@ eval type('Beta words.')
 eval disk('On disk.')
 wait offers().length===2
 expect first()==='On disk.'
-expect offer('The previous script was never saved to a file. Its text is kept as a script of its own.')
+expect offer('“Beta words.” was never saved to a file. Its text is kept as a script of its own.')
 expect records().length===2
 eval (async function(){await window.__historyTest.idle();return true})()
 jsclick [data-file-action="history"]
