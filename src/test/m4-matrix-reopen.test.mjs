@@ -10,7 +10,7 @@ import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
 import { amendHome, currentHome } from "../bootstrap/wiring/location-owner.ts";
-import { fileConflicts, requestSave, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { autoSavePolicy, fileConflicts, requestSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument, liveSession, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { documentOpenings, openDocument } from "../bootstrap/wiring/transition-owners.ts";
@@ -243,8 +243,13 @@ for (const format4 of [false, true]) {
       assert.deepEqual([review.hidden, document.getElementById("merge-review-list").innerHTML, dialog.hidden], [true, "", true]);
     });
 
-    beat("a save that finds the change on disk only after " + what + " opens no dialog and says what was not saved (#2338)", async (t) => {
+    for (const kind of ["save", "autosave"]) beat((kind === "save" ? "a save" : "an autosave") + " that finds the change on disk only after " + what + " opens no dialog and says what was not saved (#2338)", async (t) => {
       const { pilot, dialog } = await changedOutside(t, format4);
+      if (kind === "autosave") {
+        const enabled = autoSavePolicy().enabled();
+        setAutoSaveEnabled(true);
+        t.after(() => { setAutoSaveEnabled(enabled); });
+      }
       const gates = createGates();
       const handle = arriving(pilot);
       const file = handle && await handle.getFile();
@@ -259,7 +264,7 @@ for (const format4 of [false, true]) {
       }
       const opening = file ? openDocument({ kind: "file", file, handle, options: { silent: true } }) : null;
       await turns();
-      const save = requestSave({ kind: "save" });
+      const save = requestSave({ kind });
       await turns();
       gates.releaseAll("parse");
       if (opening) await opening;
@@ -272,9 +277,30 @@ for (const format4 of [false, true]) {
       await turns();
       assert.deepEqual([fileConflicts().current(), dialog.hidden], [null, true]);
       assert.ok(said(NOT_SAVED));
+      assert.equal(autoSavePolicy().halted(), "", "autosave of the script on screen goes on");
       assert.deepEqual([liveSession().epoch(), textOf(currentDocument().rows[0].id)], [epoch, text]);
     });
   }
+
+  beat("reopening a file while its save is still finding the change on disk says what was not saved (#2338)", async (t) => {
+    const { pilot, dialog } = await changedOutside(t, format4);
+    const gates = createGates(), read = pilot.handle.getFile, docId = currentDocument().docId;
+    gates.hold("check");
+    t.after(() => { gates.releaseAll("check"); });
+    pilot.handle.getFile = async () => { await gates.pass("check"); return read(); };
+    const save = requestSave({ kind: "save" });
+    await turns();
+    const reopening = open(pilot.twin());
+    await turns();
+    assert.equal(textOf(), "Typed. One.", "setup: the reopen waits for the save");
+    gates.releaseAll("check");
+    assert.equal((await save).kind, "refused");
+    await reopening;
+    await turns();
+    assert.deepEqual([textOf(), fileConflicts().current(), dialog.hidden, said(NOT_SAVED)], ["Changed outside.", null, true, true]);
+    const labels = (await historyOwner().listDocHistory(docId)).entries.map((entry) => entry.label);
+    assert.ok(labels.includes("Before opening pilot.splitpage"), "the typed text is in History");
+  });
 
   beat("a save that finishes while File > Open is reading the file is not missed", async (t) => {
     const { pilot, save } = await saving(t, format4);

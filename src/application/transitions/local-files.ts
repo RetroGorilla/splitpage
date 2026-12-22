@@ -4,6 +4,7 @@ import type { GalleryOverflow } from "../../core/document/gallery.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { galleryOverflowNotice } from "../effects/gallery-overflow.ts";
 import type { OpenedProjectState } from "../formats/project-file-services.ts";
+import { previousNotSaved } from "../save/file-conflict.ts";
 import { createAdoptionCompletion } from "../save/save-completion.ts";
 import { NO_DESTINATION } from "./ports.ts";
 import type { LocalFileOpening, LocalFilesOwner, LocalFilesOwnerPorts } from "./local-files-ports.ts";
@@ -104,6 +105,11 @@ function startLocalFiles(ports: LocalFilesOwnerPorts) {
     }
     return { waited: true, permitted: function () { return permitted() && untouched(); } };
   }
+  function tellConflictLeft(): () => void {
+    const left = fileConflicts().current();
+    // why: opening a file closes the changed-on-disk dialog, which may only just have come up after a wait for its save
+    return function () { if (left) showToast(previousNotSaved(left.fileName), "warn"); };
+  }
   function reloadPermitted(): boolean {
     const can = ports.capability.reload();
     if (can.allowed) return true;
@@ -163,6 +169,7 @@ function adoptProjectState(project: OpenedProjectState, file: LocalFileData | nu
 
   const { state: newState, kind } = project;
   resetProductionPanelState();
+  const tellNotSaved = tellConflictLeft();
   documentTransitions().open({
     from: { document: newState },
     reason: "adoptProjectState: the project file as it was just read",
@@ -176,6 +183,7 @@ function adoptProjectState(project: OpenedProjectState, file: LocalFileData | nu
   if (!active) return false;
   completion.projectOpened();
   if (!active) return false;
+  tellNotSaved();
   const commentNote = (currentDocument() as CurrentFileDocument).comments.length
     ? ", " + (currentDocument() as CurrentFileDocument).comments.length + " comment" + ((currentDocument() as CurrentFileDocument).comments.length === 1 ? "" : "s") : "";
   const overflow = galleryOverflowNotice(currentDocument(), project.galleryOverflow ?? []);
@@ -309,6 +317,7 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
     setHome("import", importFields);
   } else {
     resetProductionPanelState();
+    const tellNotSaved = tellConflictLeft();
     documentTransitions().open({
       from: { raw: { schema: SCHEMA_VERSION, title: openedTitle, rows: newRows, wordsPerMinute: ports.preferences.defaultWpm() } },
       reason: "loadFileIntoEditor: the imported document as it was just read",
@@ -317,6 +326,7 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
       writtenOut: false,
       onGalleryOverflow: reportOverflow
     });
+    if (active) tellNotSaved();
   }
   if (!active) return true;
   const imported = importHome();
