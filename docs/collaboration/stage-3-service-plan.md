@@ -1,6 +1,8 @@
 # Stage 3 plan: access, pictures and local copies
 
-This plan splits Stage 3 of the [collaboration plan](../COLLABORATION-PLAN.md#11-implementation-stages) into parts that each merge on their own. The owner approved it on 2026-11-22. Where it and the collaboration plan disagree about Stage 3, this plan wins; the [native layer note](native-adapter-design.md) still wins about the shared document itself.
+**Status: completed. This is a record, not a rule.** Stage 3 shipped with 0.5.0, and later work replaced parts of it: release builds have shared mode, the relay has an update journal and durability receipts, and the 15 MB size limit is gone. For how it works today, read [saving.md, Shared scripts](../architecture/saving.md#shared-scripts), [relay-setup.md](relay-setup.md) and the [native layer note](native-adapter-design.md), which win over this file. The rest is written as it was at the time.
+
+This plan split Stage 3 of the [collaboration plan](../COLLABORATION-PLAN.md#11-implementation-stages) into parts that each merged on their own. The owner approved it on 2026-11-22.
 
 Stage 3 builds the service and storage under the shared session. It adds no screens: the Collaborate command, the join screen and save-status wording are Stage 4.
 

@@ -1,6 +1,8 @@
 # Splitpage collaboration implementation plan
 
-This is the plan of record for collaboration, dated 2026-11-09 and revised the same day after two independent reviews of Stages 0 to 3 converged, and again after a third review reconciled it with `main`. Repository baseline: `439df59535d56e68e010938d328d4b2af38e59af`. Provider facts below were checked against the `@hocuspocus/server` and `@hocuspocus/provider` 4.8.0 packages, the published version on that date. See the [native layer build status](collaboration/native-adapter-design.md#build-status). Collaboration remains separate from the current release until added to its scope. Implementation starts with an audit and a feasibility prototype; the shared document schema becomes a production decision only after the prototype passes.
+This is the plan of record for collaboration, dated 2026-11-09 and revised the same day after two independent reviews of Stages 0 to 3 converged, and again after a third review reconciled it with `main`. Repository baseline: `439df59535d56e68e010938d328d4b2af38e59af`. Provider facts below were checked against the `@hocuspocus/server` and `@hocuspocus/provider` 4.8.0 packages, the published version on that date. See the [native layer build status](collaboration/native-adapter-design.md#build-status).
+
+**Status:** Collaboration has shipped since 0.5.0. The stages below are built, and their build steps are a record. Text that says something is planned or deferred describes the day it was written, unless an update below says otherwise.
 
 It supersedes two earlier drafts. The 2026-11-06 plan chose peer-to-peer Yjs over `y-webrtc` with only a signalling server. That was dropped because `y-webrtc` has had no release since 2023, Chromium drops data-channel messages over 256 KiB so large scripts cannot sync through it unmodified, and a guest sees nothing when every other participant is offline. The trade is simpler hosting for availability, and the server now stores readable script content. An earlier 2026-11-09 draft of this server-based plan fixed one narration schema in advance; this version makes the schema a feasibility outcome instead.
 
@@ -24,6 +26,8 @@ Where this plan and the note disagree about the shared document, its storage sha
 
 Each superseded place below also carries a one-line pointer under its heading.
 
+> Superseded again on 2026-11-29: every decision 19 entry in this table. The relay now has an update journal and durability receipts, and the app shows **Saved to server**. See [saving.md, Shared scripts](architecture/saving.md#shared-scripts). The 15 MB limit is gone too: relay storage v9 accepts any document size.
+
 | Plan location | Note decision | What the first version does instead |
 | --- | --- | --- |
 | Section 1, *Server storage* | 19 | Stock snapshot storage, rewritten 2 to 10 s after an edit. No update journal yet |
@@ -44,7 +48,7 @@ Each superseded place below also carries a one-line pointer under its heading.
 | Section 13, *Acceptance evidence* | 11, 19; note appendix O | Slice gates replace the feasibility traces. The 2 MiB fixture gives way to the 15 MB limit. Receipt traces wait for decision 19 |
 | Section 14, receipt invariants | 19 | Written with receipts, not now |
 
-Decision 19 in short: on 2026-11-20 the owner reviewed the server-stop results and kept stock snapshot storage for the first version. The update journal and durability receipts are deferred. The first version makes no "saved to server" claim.
+Decision 19 in short: on 2026-11-20 the owner reviewed the server-stop results and kept stock snapshot storage for the first version, with no update journal, no durability receipts and no "saved to server" claim. On 2026-11-29 the owner replaced it, and all three shipped in 0.6.0.
 
 ## Update 2026-11-25: Stage 4 and 5 are built
 
@@ -490,7 +494,7 @@ Use an always-running instance for the limited release. Home power and internet 
 
 ### Backups and restore
 
-> Superseded on 2026-11-19 in timing: backups are not designed yet and are proposed with slice 7 (decision 2).
+> Built: the relay makes verified backups. See [relay-setup.md](collaboration/relay-setup.md#back-up-and-rehearse-a-restore).
 
 Back up the database consistently with its blob manifest, instance metadata and access records. Use a documented database backup mechanism, not a casual copy of a live SQLite file. Verify that every referenced blob exists in the backup. Keep at least one backup outside the primary machine's failure domain. A second share on the same machine is not sufficient for that requirement.
 
@@ -628,7 +632,7 @@ The table below maps the Stage 3 evidence rows from [Stage 3 Part 8](collaborati
 1. **Client picture transfer (Part 3b, [#1761](https://github.com/RetroGorilla/splitpage/pull/1761)) — merged and in CI:** two-copy late upload/download, uploader-never-returns placeholder, damaged-byte discard and refetch, recovery-asset retention, incomplete-export disclosure and placeholder replacement are on `main` (`6b10bf213`; PR CI [`45113976544`](https://github.com/RetroGorilla/splitpage/actions/runs/45113976544) and `main` push [`45114718488`](https://github.com/RetroGorilla/splitpage/actions/runs/45114718488) green; browser suite `1010` and `relay-invitation.mjs` passed locally on `#1761`, scheduled nightly pending).
 2. **Management-secret rotation (Access, [#1763](https://github.com/RetroGorilla/splitpage/pull/1763)) — merged and in CI:** `server-owner.test.ts` exercises clean relay restart with a replacement `SPLITPAGE_MANAGEMENT_SECRET`, verifying retired secret `401`, replacement secret `200`, surviving script/invitations/pictures and redacted failure diagnostics (`5a066c535`; PR CI [`45115423148`](https://github.com/RetroGorilla/splitpage/actions/runs/45115423148) and `main` push [`45116283823`](https://github.com/RetroGorilla/splitpage/actions/runs/45116283823) green; closing local gate hit Windows cleanup `EPERM`, then focused rerun passed).
 3. **Invalid-frame / hook-throw boundary handling (Validation) — synthetic hook-throw regression added, actual invalid-frame outcome unverified:** `server-admission.test.ts` drives valid provider traffic with synthetic `RangeError` throws at `beforeHandleMessage` (multiplexed socket) and `beforeSync` (`messageYjsUpdate` and returning `messageYjsSyncStep2`), directly observing `Reset Connection` close, zero peer updates and absent refused keys, unchanged SQLite bytes and zero `store-started:<script>` events, multiplexed sibling continuity, invitation readmission, subsequent healthy writes and sanitized logs (queue clearing and hook/lock order are source-inferred; no `SyncStatus` ack or queue entry is observed). Wire-level framing and binary decoding rely on pinned upstream libraries (`ws@8.22.2`, `lib0@0.2.120`, `y-protocols@1.0.7`, `yjs@13.6.33`, `@hocuspocus/server@4.8.0`); actual invalid-frame runtime outcome/state is unverified, and the `y-protocols@1.0.7` catch + conditional `SyncStatus(true)` note above is strictly pinned source analysis.
-4. **Part 8 deployment and drills ? verified:** see the [deployment record](collaboration/native-adapter-design.md#stage-3-deployment-evidence) for the cutover, smoke test, backup and restore.
+4. **Part 8 deployment and drills — verified:** see the [deployment record](collaboration/native-adapter-design.md#stage-3-deployment-evidence) for the cutover, smoke test, backup and restore.
 
 **Optional depth, CLI automation and CI job choices (non-blocking or deferred by decision):**
 
@@ -637,7 +641,7 @@ The table below maps the Stage 3 evidence rows from [Stage 3 Part 8](collaborati
 3. **Real-Chromium IndexedDB/quota/Web Lock crash behavior:** CI `tests` runs `browser-local-store.test.ts` and `retained-copy-app.test.ts` against `fake-indexeddb` and simulated Web Locks (noted in [native-adapter-design.md](collaboration/native-adapter-design.md#client-side-storage)).
 4. **Linux CI desktop OS key store smoke:** `desktop/test/smoke.mjs` `caseNativeReplicaKeyStore` is `windowsOnly` and skipped in Linux CI `desktop-smoke`; Linux CI covers desktop IPC and encrypted membership with a test cipher, while Windows local runs exercise OS `safeStorage`.
 5. **Mounted-app multi-deployment switching and in-document `meta.schema` mismatch:** `retained-copy-app.test.ts` uses one deployment identity at a time (multi-scope isolation is covered at the store layer in `local-store-contract.ts` and `desktop-retained-copy.test.ts`), and WebSocket handshake tests cover `?wire=`/`?schema=` version negotiation.
-6. **Update journal, durability receipts and receipt-history checker:** deferred beyond v1 by decision 19.
+6. **Update journal and durability receipts:** deferred by decision 19 at the time of this record, then built after the 2026-11-29 decision.
 
 Keep seeded randomized multi-replica traces, failing seeds and deterministic replay. Measure input latency, projection work, propagation, initial load, reconnect, memory and storage growth with exact runtime, browser, package and fixture versions. Long-running edit/delete/undo workloads must remain within the documented resource policy.
 
@@ -645,11 +649,11 @@ Most correctness tests run in-process or against the local container. Browser te
 
 Add collaboration unit and service contract tests to required CI, and a bounded real-editor integration suite for app-affecting changes. Keep longer randomized and endurance runs in scheduled or stage gates without skipping required product assertions. Record any CI changes explicitly.
 
-While working, run focused tests and the relevant type, dependency and comment gates. Before pushing, run `npm run verify` once. Select browser and desktop suites under [testing.md](architecture/testing.md) and the [browser harness skill](../.claude/skills/run-splitpage-app/SKILL.md). Typing, editing and undo changes require the comparison in [performance-record.md](architecture/performance-record.md). Follow the review tier for every changed responsibility; persistence and recovery require the full review process. Add the shared replica, synchronization and server storage to the Full tier in [review.md](architecture/review.md) before Stage 2 code is reviewed.
+While working, run focused tests and the relevant type, dependency and comment gates, then push: CI does the full run ([AGENTS.md](../AGENTS.md#checking-your-work)). Select browser and desktop suites under [testing.md](architecture/testing.md) and the [browser harness skill](../.claude/skills/run-splitpage-app/SKILL.md). Do not run a performance comparison per pull request; say in the PR body when a change touches typing, editing, undo or repainting. Follow the review tier for every changed responsibility; persistence and recovery require the full review process. Add the shared replica, synchronization and server storage to the Full tier in [review.md](architecture/review.md) before Stage 2 code is reviewed.
 
 ## 14 Documentation and decisions before release
 
-> Superseded on 2026-11-19 in part: the receipt invariants wait for decision 19.
+> Built: receipts are [INV-63](architecture/invariants.md#inv-63--server-save-status-requires-durable-evidence), and INV-28, INV-29 and INV-62 now describe the current relay and server.
 
 Update the document model, session, saving, dependencies, glossary, invariants and roadmap to reflect the chosen implementation. Record the schema and provider decision with evidence. Follow repository policy for user-help and release-note changes.
 

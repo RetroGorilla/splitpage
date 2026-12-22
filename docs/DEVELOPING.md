@@ -45,28 +45,25 @@ stamps its cache name from `VERSION`. Commit it like any other source file,
 and rebuild after a version bump so the stamp is current — CI fails if it
 isn't.
 
-Before pushing, run the full local gate:
-
-```
-npm run verify        # lint, types, both gates, builds, generated-file checks, unit/desktop/tool tests
-```
-
 While you work, run the focused checks for what you changed, browser suites
 included for anything you can see in the app: the table in
 [docs/architecture/testing.md](architecture/testing.md#what-to-run-for-which-change)
 says which, and the same page lists what each script runs.
 [`.claude/skills/run-splitpage-app/SKILL.md`](../.claude/skills/run-splitpage-app/SKILL.md)
-drives the browser suites.
+drives the browser suites. Then push: CI does the full run. `npm run verify`
+is the same fast gate on your own machine (lint, types, both gates, builds,
+generated-file checks, unit, desktop and tool tests), and it is optional.
 
-The desktop dependency install is separate: `npm ci --prefix desktop` supplies
-Electron's types for lint and typecheck. If changing a preload or the tab-strip
+`npm ci` is enough to build the app. Type checks and tests need two more
+installs: `npm ci --prefix desktop` supplies Electron's types, and
+`npm ci --prefix collab-server` supplies the relay's packages. If changing a preload or the tab-strip
 page script, edit its `.ts` source and run `node tools/build-preload.mjs`.
 Commit the generated JavaScript too; `check-preload` requires those outputs to be
 committed and current. See [desktop-build.md](architecture/desktop-build.md).
 
 CI (`.github/workflows/ci.yml`) classifies the changed paths first. Markdown-only
 prose skips code checks, except `docs/help.md`: it changes the built app and
-therefore runs app checks. Code checks include lint, types, the gates and four
+therefore runs app checks. Code checks include lint, types, the gates and eight
 test shards; app changes also run browser flow suites, and desktop-affecting
 changes run the desktop smoke. A passed exact tree can be reused on a push to
 main. See [Local verification](architecture/testing.md) for commands and
@@ -96,13 +93,14 @@ video files. This is a local fixture, not a shipped starter or benchmark result.
 node tools/package.mjs        # dist/splitpage-<version>.zip — portable archive
 ```
 
-**Nothing needs installing to build this.** The zip is written by
+**It needs no zip tool, only the root `npm ci`** (the script runs `build.mjs`
+first). The zip is written by
 `tools/package.mjs` itself rather than shelled out to `zip` or
 `Compress-Archive`, so the same commit produces the same bytes on Windows and
 on a Linux CI box.
 
 For the desktop installers — x64 and native ARM64 — it's `cd desktop && npm
-run dist:win`; see [Desktop app](help.md#desktop-app) and docs/RELEASING.md.
+run dist:win`; see [Desktop vs browser](help.md#desktop-vs-browser) and docs/RELEASING.md.
 Pushing a `v<version>` tag runs `.github/workflows/release.yml`, which builds
 all of it and opens a draft release on the releases page
 ([RELEASING.md §3](RELEASING.md#3-publishing-a-release)). On a portable copy
@@ -190,9 +188,6 @@ Chrome, Edge, and other Chromium-based browsers get true in-place saving.
 
 - `tools/package.mjs` — runs `build.mjs` and then builds the portable zip, and
   nothing else; `VERSION` is the single source of the version number.
-- `tools/make-icon.mjs` — rasterises `icon.svg` into the Windows `icon.ico`
-  that the shortcuts, the NSIS installer and the packaged app use. Run it
-  after editing `icon.svg`.
 - `desktop/` — the Electron desktop app: source, `npm run dist:win` to build
   the per-architecture installers, and its own test suite.
 
@@ -206,5 +201,5 @@ Chrome, Edge, and other Chromium-based browsers get true in-place saving.
 - `docs/HANDOFF.md` — developer notes: architecture, the invariants that keep the
   document from corrupting, how to test, and what is still unverified. Read it
   before changing anything in `src/`.
-- `.github/workflows/ci.yml` — path classification, code checks, four test
+- `.github/workflows/ci.yml` — path classification, code checks, eight test
   shards, app browser suites and desktop smoke as described above.

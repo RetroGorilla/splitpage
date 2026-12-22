@@ -8,22 +8,30 @@ description: Run, drive and test the Splitpage app in a real headless browser. U
 Splitpage ships as one self-contained `index.html`, but **that file is
 generated, and it is not in the repository** (#80) — do not edit it, and
 expect a fresh clone not to have one until you build it. The source is
-`src/` (`page.html`, `styles/`, `seed-state.json`, and the ES modules in
-`src/js/`) plus `docs/help.md` (rendered into the in-app Help page) and
+`src/` (`page.html`, `styles/`, `seed-state.json`, and the TypeScript modules in
+`core/`, `application/`, `adapters/`, `features/` and `bootstrap/`) plus `docs/help.md` (rendered into the in-app Help page) and
 `VERSION`, and `node build.mjs` bundles them with esbuild and inlines the
 result back into `index.html`. The suites need the test build,
 `node build.mjs --test`: it keeps the `window.__*Test` hooks and `window.__splitpageFormats` the suites drive,
 which the plain (release) build leaves out (see `tools/release-hooks.mjs`).
-Run `npm install` once first — esbuild builds
-the bundle, jsdom lends the unit tests a DOM. Edit the source, rebuild, then
+Run `npm ci` once first — esbuild builds
+the bundle, jsdom lends the unit tests a DOM. Type checks and the wider tests
+also need `npm ci --prefix desktop` and `npm ci --prefix collab-server`. Edit the source, rebuild, then
 test. A change made directly to `index.html` will look like it worked and be
 destroyed by the next build — and, since it is ignored by git, will never
 show up in a diff to warn you.
 
-There are two layers. **Unit tests** over the pure cores in `src/js` run
-under `node --test` with no browser at all — `npm test`, files in
-`src/test/`, a couple of seconds, and they work on Windows, in the cloud
-container and in CI alike. **Everything else** is this skill: a driver that
+**Old file names.** `src/js/` and its numbered modules are gone. Where this file
+names one, such as `07-production-tags.js` or `20i-topbar.js`, it means the code
+that module held, which now lives in the folders above. Search for the function
+or selector, or run `node tools/code-map.mjs`. Some notes also say "scene" for
+what the app now calls a beat.
+
+There are two layers. **Unit tests** run under `node --test`: `npm test`, files
+in `src/test/`, `tests/` and beside the source. Name the ones you need with
+`npm test -- --only <path>`, which takes seconds; CI runs the whole set. They
+work on Windows, in the cloud container and in CI alike. Only the printed-PDF
+layout tests need an installed browser. **Everything else** is this skill: a driver that
 serves the app, launches a headless browser over the Chrome DevTools
 Protocol, and runs plain-text command scripts against it.
 
@@ -37,7 +45,7 @@ booted browser, which is why several suites still open a page to assert
 something that is really just arithmetic over an object.
 
 ```bash
-npm test                      # src/test, TypeScript tests beside source, tests/; no browser
+npm test -- --only src/features/find   # one folder or file; leave out --only for all of them
 node build.mjs --test && node .claude/skills/run-splitpage-app/driver.mjs --script .claude/skills/run-splitpage-app/tests/01-core.txt
 ```
 
@@ -63,9 +71,9 @@ source change be driven from the Linux cloud container, which has no
 PowerShell and no Edge, and it is what CI runs.
 
 Building needs Node 22 (22.22.2 or later), 24 (24.15.0 or later) or 26+, per
-`package.json`'s `engines`; `.nvmrc` pins Node 24.22.0, the one CI uses. The Linux
+`package.json`'s `engines`; `.nvmrc` pins Node 24.22.1, the one CI uses. The Linux
 cloud container's default Node is 22.22.0, outside that range (its `TextDecoder("latin1")`
-breaks the PDF unit tests), and `npm test` refuses to run on it: put Node 24.22.0 from
+breaks the PDF unit tests), and `npm test` refuses to run on it: put Node 24.22.1 from
 nodejs.org on `PATH` first. If `node build.mjs`
 cannot run, you cannot test a source change at all, and saying so is better
 than testing a stale `index.html`.
@@ -222,13 +230,12 @@ tests: [print-layout.md](../../../docs/architecture/print-layout.md).
 | `src/test/merge-states.test.mjs` | `mergeStates` (03-sync.js) — all of the retired `tests/51-merge-fields.txt` (base-aware list merges, #61, and the field registry meeting the merge, #60) plus the row, comment and title reconciliation the browser suite never reached: an edit outranking a delete both ways, a re-inserted row landing beside its surviving neighbour, status as forward progress, both-sides conflicts preserved as comment cards, resolve/assignee/reply merging, and the document id surviving a merge. Pictures (#82): compared by the sha their `imageRef` names, one side's change winning silently, both sides' becoming a card holding mine as `imageValue` (and "cleared" when I removed it), `stashLocalWork` writing refs plus `blobs` for what is not durable, `acceptStash` re-hashing what it carries, and one release of the old `"__IMAGE__"` stash taking theirs' picture. A b-roll shot's hand-added props (#149) merged as a base-aware set: both sides' additions kept, a removal on either side kept, a removal and an addition both landing, no base copy of the shot unioning, a copy from before props never removing one, a name-only copy and its id'd twin one prop, and the shot's other fields merging as before |
 | `src/test/state-fields.test.mjs` | the `STATE_FIELDS` registry (02-state.js, #60): every field has a strategy `mergeStates` knows, a merge keeps every field a migrated document has, nothing `migrateRows` produces is outside the table, and the shipped `src/seed-state.json` survives migration, a merge and a `.splitpage` round trip with nothing missing; and one level down (#149), every field migrateRows gives a b-roll shot — `props` among them — surviving a merge and a `.splitpage` round trip |
 | `src/test/formats.test.mjs` | the serializer half of the two project formats (20d-formats.js): `.splitpage` having no envelope and round-tripping exactly, `parseSplitpage` refusing anything that is not ours and deliberately not migrating, the `.md` data fence outgrowing tildes in the script, the id travelling only inside the block, the last opening fence winning over a quoted decoy, a hand-edited cell winning for that cell only with its tags re-attached by name, and `noAsk` keeping the record when the scenes do not line up. Pictures (#82): a `.splitpage` carries them inline (`visualImage: data:…`, no `imageRef`) while the document holds refs, three ~200 KB pictures leave `JSON.stringify(state)` under 10 KB, a picture with no bytes anywhere stays a ref with no picture (`fileImagesMissing`), an image conflict card goes out with its picture in the body, and a `.md` cell an older client wrote with the picture spelled differently still reads as unchanged. A b-roll shot's `props` (#149) through `.splitpage` and the `.md` data block unchanged, and writing a `.md` (whose breakdown lists the shots each prop is for) adding no shot to the list; the saved .md project byte for byte what it was before the exports changed (the pre-change writer kept verbatim, over the long demo and four edge documents) |
-| `src/test/markdown-table.test.mjs` | `parseMarkdownTable` (11-import.js): header-named columns wherever they sit, a header naming only one column never pointing both fields at it, escaped pipes staying in their cell, separator rows never read as data, what `keepEmpty` does and does not resurrect, and a "Two columns" export (`toMarkdownTableDoc`) reopened as its scenes only, detected as a table even with comments, its breakdown and comments not read as scenes while someone else's table keeps what follows its own "## Comments"; and the plain stacked export (`toMarkdownDoc`) of the long demo reopened as its 30 scenes, each cell exactly as the export wrote it (a blank scene kept, video links and the tail left out), Markdown that only looks like it read as before; the exports' new shapes — the meta line, timed scene headings and their status/read line, `<sup>N</sup>` markers, hard breaks, the grouped tail, the b-roll task list, a tail opening on b-roll, an empty script — each written and read back to the same scenes, and files exported before them still read exactly as they did; the CommonMark stacked export (its `<!-- CommonMark sha256:… -->` meta marker, read by `stackedMarkdownCell` in `tests/adapters/formats/stacked-markdown.test.ts` only when the checksum matches): typed Markdown characters, a link label ending in a backslash, bold inside link-shaped text and multiline or long directions reopening as typed, a seeded round trip losing no cell, CRLF still matching, any one-character edit and every near-miss paste reading as main's reader reads it, and a corpus written by main reading as main's reader read it |
+| `tests/adapters/formats/markdown-table.test.mjs` | `parseMarkdownTable` (11-import.js): header-named columns wherever they sit, a header naming only one column never pointing both fields at it, escaped pipes staying in their cell, separator rows never read as data, what `keepEmpty` does and does not resurrect, and a "Two columns" export (`toMarkdownTableDoc`) reopened as its scenes only, detected as a table even with comments, its breakdown and comments not read as scenes while someone else's table keeps what follows its own "## Comments"; and the plain stacked export (`toMarkdownDoc`) of the long demo reopened as its 30 scenes, each cell exactly as the export wrote it (a blank scene kept, video links and the tail left out), Markdown that only looks like it read as before; the exports' new shapes — the meta line, timed scene headings and their status/read line, `<sup>N</sup>` markers, hard breaks, the grouped tail, the b-roll task list, a tail opening on b-roll, an empty script — each written and read back to the same scenes, and files exported before them still read exactly as they did; the CommonMark stacked export (its `<!-- CommonMark sha256:… -->` meta marker, read by `stackedMarkdownCell` in `tests/adapters/formats/stacked-markdown.test.ts` only when the checksum matches): typed Markdown characters, a link label ending in a backslash, bold inside link-shaped text and multiline or long directions reopening as typed, a seeded round trip losing no cell, CRLF still matching, any one-character edit and every near-miss paste reading as main's reader reads it, and a corpus written by main reading as main's reader read it |
 | `src/test/doc-id.test.mjs` | the pure half of document identity (02b-doc-id.js): the FROZEN SHA-256 vectors and `deriveDocId` golden (HANDOFF invariant #37), `sha256Bytes` (#82) against the NIST byte vectors (empty, `abc`, 448/896-bit, a million `a`) and node:crypto at every padding boundary, `sha256Hex` still being exactly `sha256Bytes` over UTF-8, domain separation, `normalizeDocId` refusing to repair anything, `migrateDocument`'s file/server/fresh origins (a legacy file with a picture keeping the id its bytes derive, the seed read before the picture is interned), the `mergedDocId` truth table, and `decideDuplicateLoser`'s symmetry |
 | `src/test/history-eviction.test.mjs` | `planHistoryEviction` (`shared/history-policy.ts` since #76) — the fixtures (a)-(g) `tests/24-history.txt` used to run through `window.__historyTest.planEviction`, plus ordering, a custom `olderKey`, and garbage input |
 | `src/test/history-store.test.mjs` | `shared/history-store.ts` (#83), the ONE history store the browser (03a) and desktop main both run, over its memory backend in STRICT mode (every tx op on a later macrotask, the transaction inactive once one passes with nothing pending — IndexedDB's auto-commit rule, so a store that awaited anything but a `tx.*` call inside `exclusive()` fails here): put-if-absent by id, the stamp after the bucket's newest, the trim to 50 (counted in `evicted`), cap eviction, the quota retry and its stuck flag, holds, index-only copy, bodies shared by sha and dropped only when nothing names them, Older's creation, its expiry (≤ 0 = not stamped) and an expired Older reading as empty/null, `importOlder`, read-only, a missing body healing itself, and strict mode catching a stray await |
 | `src/test/history-idb.test.mjs` | `src/adapters/storage/03c-history-idb.ts` (#83), the browser's IndexedDB backend for that store, over `fake-indexeddb`: the store's contract run over both backends, one transaction per job with dropped bodies deleted in it, quota → `quota`, a newer database served read-only, and the v3 upgrade (#100) from each state a profile can be in: fresh; v2 with empty v1 stores (dropped); v2 with leftover v1 rows, and v1-only (v1 stores kept byte for byte, v2 usable); v1 with no snapshot (dropped). Old v1 and v2 connections close on versionchange. Fixtures are test-only (`seedOld`) |
 | `src/test/apply-merge.test.mjs` | `applyMerge`'s orchestration (03-sync.js, #72) in its `mergeOnly` mode — the mode `applyStashedWork` runs in: the undo point's label chosen by `source`, "Undo merge" armed at it (with that `source`) and cleared rather than left stale when the store refuses the write, an undo point armed at mine, the pre-merge document, rather than the merged one (#97, which removed `armUndo:false`), `keepLabel`'s second snapshot, `unchanged` skipping the merge and the rev bump, `base`/`mine` normalised, and nothing on screen touched. Past `mergeOnly`, `awaitUndoPoint` (#96) adopting nothing — state, undo point, `baseState` — until the undo point's write has settled (held at the store's `delay-put` gate), a `newBase` function read only then, and `setBaseState` storing exactly what it is given with its reason. A stash's legacy inline picture and theirs' ref for the same bytes merging as one picture (#82). The rest of adoption reads the page and lives in the browser suites |
-| `src/test/autosave-timing.test.mjs` | `autoSaveIdleFor` (14-export.js, #70): hosted strictly slower than local rather than three pinned numbers, the local path still 2s, a target that is not `"server"` never inheriting the hosted wait by default, both idles under the max timer, and the timing object staying live — which is what lets `tests/28-autosave.txt` drive real saves at 30ms |
 | `src/test/blob-policy.test.mjs` | `shared/blob-policy.ts` (#82): `sniffImageMime` reading PNG/JPEG/GIF/WebP magic numbers and never SVG, `imageDims` over hand-built headers for all four (JPEG SOFn after DHT and fill bytes, EXIF orientation 5-8 swapping width/height, a 0x0 GIF screen falling back to the first frame, WebP VP8/VP8L/VP8X), `normalizeImageRef`'s accept/reject table, `refsIn` over rows, HTML fields, comments, replies and a conflict's `imageValue` (deduped, in order, only real `<img>` attributes, only lower-case shas), and the file loading identically through `require()` with no DOM |
 | `src/test/blob-store.test.mjs` | the image registry (02c-blobs.ts, #82 P1) against the memory backend and scripted fakes: `intern` determinism and copying, `internDataUrl` giving one sha however the base64 is wrapped and refusing what a browser would not decode, `dataUrlForSync` canonical, `urlForSync` reuse/revoke, `persist` resolving only after the backend's write lands (one write per sha, failures reported and retried, memory never counting as durable, `setBackend` forgetting durability) and `ensureBytes` reading the backend, re-hashing and reporting what is missing, neither ever rejecting. And a row's picture (P2a): `rowImage` reading a legacy data: URI or an `imageRef` (legacy wins, a bad ref is no picture), `rowImageUrl`/`Key`/`DataUrl`/`Bytes` for both forms (sniffed type over the claimed one), `rowImageShas`, and `blobImgHtml`'s src only when the bytes are here. The IndexedDB backend is `tests/65-blobs.txt`'s |
 | `src/test/clipboard.test.mjs` | features/clipboard/cell-clipboard.ts's pure half (#85 D6, D7): a copy's clipboard HTML/text without comment marks, a cut's with them and a nonce marker (`cutNonceIn` reading it however the clipboard wrapped it), a paste keeping comments only for this tab's live nonce and comments that exist, sanitised with formatting and tags kept and pictures/video cards kept out of the cell and listed to attach (#124: video links by host or file extension, a bare link attached rather than typed, a link inside words kept in them, a web-only picture counted as lost) and put in the scene's gallery by `attachToGallery` (#135: every picture and every video an item of its own after the ones there, a video's link its poster, never the same one twice, a video file's first frame as its thumbnail), plain text inserted as typing, a copied paragraph not bringing a line break, and b-roll keys (`brollIdsTaken`: every key in both columns, the pasted-into cell without its selection, the list's records unless a cut is moving it; `freshBrollIds`: a new id for a taken or repeated one, nothing else changed) |
@@ -436,54 +443,21 @@ tests: [print-layout.md](../../../docs/architecture/print-layout.md).
 
 ## The server's own tests
 
-The harness serves static files from its own `HttpListener` and cannot start
-`server/server.ts` with an environment, so everything that depends on
-`JOIN_PIN`, `PERSIST_LINKS`, `TRUST_PROXY`, `ALLOW_ORIGINS` or `LAUNCH_TOKEN` is
-tested by a plain Node script instead. No dependencies, about a minute, real
-servers on free ports (some started twice on one `DATA_DIR`, which is what a
-redeploy is — `startServer(env, { dataDir })` and `await server.halt()`):
+`server/server.ts` serves the built app as static files and has no API. Its own
+script starts real servers on free ports, with no browser:
 
 ```bash
 node tools/test-server.mjs
 ```
 
-Ends with `ALL PASS - N/N server checks` and exit 0. A check the platform
-cannot make is never silent: it prints `SKIP <name> — <why>` where it runs and
-is listed again above the summary (on Windows: the POSIX modes of
-`DATA_DIR/links/`, 0700, and its files, 0600). Invite links (the link store)
-are covered end to end: the owner-only links API (create, get-or-create,
-`replace`, revoke, `no-pin` 409, `read-only` for an edit link), joining by key
-for both roles with `scope` in the answer, a dead key's 410 `link-off` that is
-never counted as a guess while a live key's join no longer wipes the count,
-every scoped refusal (the list filtered, `wrong-document` on other ids and on
-presence, `owner-only` on create/delete/share/links), an edit link's own PUT
-through the ordinary 409 path, revocation and document deletion turning a
-token `link-off` on its next request, blob visibility and
-`LINK_EDIT_BLOB_BUDGET_BYTES` for edit links, `/api/me`'s `scope`, health's
-`links`/`linksPersist`; under `PERSIST_LINKS=1` the owner token
-(`HMAC(secret, "owner\0" + JOIN_PIN)`, recomputed from the secret file) and
-the links surviving a restart, a new `JOIN_PIN` signing the owner out, the
-short-key warning, an unreadable `links.json` refusing to start; without it a
-restart cancelling everything. Also `TRUST_PROXY=cloudflare` (counting
-`Cf-Connecting-Ip`, a forged X-Forwarded-For buying nothing), and what an
-internet-facing server must not do: serve `DATA_DIR` or a dotfile from the
-static handler, crash on `GET //` (sent with `rawRequest`, which fetch() will
-not), or 500 on a non-ASCII token header. It covers the join PIN
-(open health, gated routes, wrong PIN, the rate limit, the right PIN), the CORS
-allowlist (including the literal `null` origin and static files never getting
-the headers), the 409 compare-and-set, the launcher routes answering 404
-without the launch token and under `--host` **with** it, the review credential
-(#30: both roles, the link key, `/api/share`, and one PUT per kind of change a
-review session may and may not make; the comments endpoints (#71), where a
-reviewer's resolve/unresolve PATCH is a 403 `reviewers-cannot-resolve` refused
-before its body is read and leaves the rev alone, while an editor's still
-resolves and unresolves), and presence (#28: the gate, the
-listing, the leaving beacon's body-carried token, expiry under a dialled-down
-`PRESENCE_TTL_MS`, and nothing of it ever reaching a stored document) — plus
-the rev the beat now carries for the pull channel (#69), which is read off the
-head line and never by parsing the script, proved by a document with a good
-head line and a body no parser can read. Run it
-after any change to `server/server.ts`.
+It checks which files are served and refused (dotfiles, folders, odd paths),
+that only GET and HEAD are answered, and that every old `/api/` path is a plain
+404. Run it after any change to `server/server.ts`.
+
+The collaboration relay is a different server, in `collab-server/`. Its tests
+are `tests/adapters/collab/native/server-*.test.ts` and `tests/relay-*.test.ts`;
+the browser runs against a local relay are listed in
+[testing.md](../../../docs/architecture/testing.md).
 
 ## Driving it from the cloud
 
@@ -658,7 +632,7 @@ the app.
   stale `index.html` is the cheapest mistake to make here and looks exactly
   like a change that had no effect. `node build.mjs --test --check` answers it.
   A suite that finds `window.__historyTest` undefined ran against the release
-  build (`node build.mjs`, which `npm run verify` also writes).
+  build (`node build.mjs`, which the optional `npm run verify` also writes).
 
 - **A blank page with no error is a blocked stylesheet, not broken JS.** A
   stylesheet that is still pending stops the browser running every classic
@@ -705,7 +679,7 @@ the app.
   button, and `jsclick` on the same button "works" for the wrong reason**
   (issue #31 — suites 02, 04, 07, 12). Root cause, confirmed with
   `elementFromPoint` at the computed coordinates a moment apart: `.topbar` is
-  `position: sticky` and condenses on scroll (`src/js/20i-topbar.js`) through
+  `position: sticky` and condenses on scroll through
   a scroll listener that is deliberately `requestAnimationFrame`-coalesced,
   i.e. asynchronous. Both drivers' old `click` called
   `el.scrollIntoView({block:'center'})` unconditionally before measuring —
@@ -847,7 +821,7 @@ the app.
 
 ## Desktop app (Electron)
 
-The Splitpage desktop shell (Electron 44 + electron-builder 26) has its own
+The Splitpage desktop shell (Electron 45 + electron-builder 26) has its own
 integration suite separate from the browser harness, because it drives a real
 native window rather than headless Chromium.
 
@@ -871,15 +845,14 @@ Every launch gets its own fresh temp `SPLITPAGE_USER_DATA`, its own free
 `--remote-debugging-port`, and `SPLITPAGE_NO_UPDATE_CHECK=1`. Nothing touches
 the developer's real Splitpage profile or documents.
 
-The suite passes on both the dev and the packaged-arm64 target. The suite groups run in order: boot/security,
+The suite groups include: boot/security,
 open/save/conflict/save-as/export, second instance (plain and relative-path),
-session restore, `--library`, `--host --pin` (given, auto-generated, and the
-no-`--pin` warning), update status, unsaved-changes close, close/quit
+session restore, update status, unsaved-changes close, close/quit
 authority (with and without a user gesture), page-initiated `window.close()`,
 clean close — then the tab shell added by step L2 (tabstrip origin, Ctrl+T
 new tab, tab routing rules, close-tab clean/dirty, last-tab-closes-window /
 last-window-quits, a window with 2 dirty tabs plus another window, quit
-across two windows with dirty tabs, `--host` quit's stop-sharing prompt,
+across two windows with dirty tabs,
 tear-off preserving live tab state, restore at launch, v1→v2 migration and a
 corrupt-JSON fresh boot) — then document id and desktop history added by
 step M (save-in-place birthtime vs. the duplicate rule, duplicate document id
@@ -899,17 +872,15 @@ one tab without saving discarding only that draft, a power-cut mid-write, both
 generations corrupt going to quarantine, ENOSPC pausing writes, a forged
 fileId, and no secret ever reaching disk).
 
-**Dev Electron is native ARM64**, switched on 2026-09-15. From `desktop/`:
+**Fetch dev Electron once.** From `desktop/`:
 
 ```powershell
 npm ci
 npm run fetch-electron
 ```
 
-The version pin (`^44.3.0`) is unchanged. Measured dev smoke: 7m43s
-(x64 emulated) vs. 7m25s (ARM64) for the same suite — the suite is
-wait-bound, not CPU-bound, so don't expect a dramatic speedup from the
-switch.
+The script picks the build for the machine's own architecture, ARM64 included.
+The suite is wait-bound, not CPU-bound, so a faster machine barely helps.
 
 ### SPLITPAGE_TEST rule
 
@@ -941,5 +912,5 @@ during a run, stop and fix that before anything else.
   `window.splitpageDesktop.__testRequestClose()` (main calls `win.close()`, like the
   title-bar ×) or `__testRequestQuit()` (`app.quit()`, like File ▸ Exit). They don't
   exist without `SPLITPAGE_TEST=1`.
-- **Page targets are found via `/json` (type "page").** This will need a target filter
-  once tabs add more pages (currently there is only one page per window).
+- **Page targets are found via `/json` (type "page").** A window has several: the tab
+  strip and one page per tab. Pick the target by its URL, never by position.

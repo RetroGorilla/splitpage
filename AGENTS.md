@@ -5,7 +5,7 @@ Read this first. It is the short version of the rules; the linked documents hold
 ## Setup
 
 - Node 24.22.1 (`.nvmrc`). The test runner warns on other versions and refuses versions outside `package.json`'s `engines`: 22.22.0, for one, decodes some text differently. Install the pinned version before anything else.
-- `npm ci`, then the commands below.
+- `npm ci && npm ci --prefix desktop && npm ci --prefix collab-server` (in Windows PowerShell 5.1, separate them with `;`). The type check and parts of the test suite need all three.
 - Branch from `main`, and open pull requests against `main`. It is the only long-lived branch; a release is a tag on it.
 
 ## Where code lives
@@ -76,7 +76,11 @@ npm run lint                              # about 45 s
 node tools/code-map.mjs                   # prints the feature map; fails on duplicate type names
 ```
 
-Before you push, run the full gate once: `npm run verify` (lint, types, both gates, app and preload builds, generated-file checks, every unit, desktop and tool test). The tests take about 10 minutes, so do not run the full suite after every edit. A PR that changes only Markdown prose skips this gate, as CI does; `docs/help.md` is part of the app and does not count as prose.
+When those pass, push. CI is the full run: it runs the same gates and every unit, desktop and tool test, and a PR merges only when CI is green on its head commit. Do not run `npm run verify` or the whole test suite on your own machine as a routine step; it takes about 10 minutes and CI repeats it.
+
+CI's pull request checks run on Linux. When a change touches `desktop/`, file paths, or PowerShell or process handling, run its tests on Windows before you push. If you have no Windows machine, say so in the PR body.
+
+A PR that changes only Markdown prose needs none of this, and CI skips its code jobs. `docs/help.md` is part of the app and does not count as prose.
 
 Anything a person can see also needs its browser suites. PR CI runs a small set of them and the nightly run covers the rest. Rebuild with `node build.mjs --test` first, or you test the previous version. Then:
 

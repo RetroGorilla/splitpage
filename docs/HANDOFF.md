@@ -2,17 +2,17 @@
 
 Written 2026-08-28, condensed 2026-09-15. For whoever (or whatever) picks this up next.
 
-**Current status:** Splitpage [0.8.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.8.0) is dated 2026-12-10. Start with [ROADMAP.md](ROADMAP.md) and the issue's latest owner decisions. Historical checks below apply to their named commits.
+**Current status:** [ROADMAP.md](ROADMAP.md) names the current release. Start there and with the issue's latest owner decisions. Historical checks below apply to their named commits.
 
 `docs/help.md` is the **user-facing** doc — what the features are and how to
 use them, and the file `build.mjs` renders into the in-app Help page. Read it
 first; this file deliberately does not repeat it.
 
-**What's new (Adam, 2026-09-27).** Every user-facing change adds a line to
-the top list in `docs/help.md`, "What's new since <last release>", above the
-last release's own list. When a release is cut, that heading becomes
-"What's new in <version>" (a release's notes are built from it) and a fresh
-"since" list starts with the next change. [DEVELOPING.md](DEVELOPING.md)
+**What's new.** A user-facing change puts a "Suggested CHANGELOG line" in its
+pull request description. It does not edit `docs/help.md` or `CHANGELOG.md`:
+the maintainer writes those entries together
+([review.md §7](architecture/review.md#7-fixes-evidence-and-merge)).
+[DEVELOPING.md](DEVELOPING.md)
 holds building, releasing and the map of the tree. `README.md` introduces
 the app with screenshots and download instructions.
 
@@ -34,7 +34,7 @@ breakdown for props/locations/cast/VFX/sound.
   test build, which keeps the `window.__*Test` hooks and `window.__splitpageFormats` the suites and the
   desktop smoke drive; the plain build leaves them out. `index.html` is **not in the
   repository** since #80 — it is generated, it is ignored, and a fresh clone
-  has none until you build one. Run `npm install` once first — esbuild is the
+  has none until you build one. Run `npm ci` once first — esbuild is the
   one devDependency the build needs.
 - **The build writes two files, not one.** `index.html` and, since #79,
   `sw.js` — whose cache name is stamped from `VERSION`, which is what makes a
@@ -78,16 +78,21 @@ but disables PWA install, IndexedDB, and the microphone — test over http.
 none until you build one:
 
 ```bash
-npm install              # once: esbuild, eslint, jsdom
-node build.mjs           # writes index.html, stamps sw.js from VERSION
+npm ci                         # once: esbuild, eslint, jsdom
+npm ci --prefix desktop        # once: needed for type checks and tests
+npm ci --prefix collab-server  # once: needed for type checks and tests
+node build.mjs                 # writes index.html, stamps sw.js from VERSION
 ```
 
-Nothing is committed that has to be kept in step with the source any more, so
-there is no hook to install and nothing to stage after a build. `sw.js` is the
-exception and is still tracked — it cannot be inlined into the page, so it is
-the file you edit as well as the file that ships, and the build only stamps
-its cache name. Rebuild after a version bump and commit `sw.js`; CI fails if
-the committed copy's stamp has drifted from `VERSION`.
+Two kinds of generated file are committed, and CI fails when either is out of
+step:
+
+- `sw.js`. It cannot be inlined into the page, so it is the file you edit as
+  well as the file that ships, and the build only stamps its cache name.
+  Rebuild after a version bump and commit it.
+- `desktop/preload.js`, `desktop/tabstrip-preload.js` and
+  `desktop/tabstrip/tabstrip.js`. After editing one of their `.ts` sources, run
+  `node tools/build-preload.mjs` and commit the result.
 
 Rebuild (`node build.mjs --test`) before testing any `src/` change; a stale
 `index.html` looks exactly like a change that had no effect. Which tests a
@@ -125,8 +130,7 @@ only exits non-zero for a command that throws, so read its `RESULT:` line.
 **CI** (`.github/workflows/ci.yml`) classifies paths before running code checks.
 Markdown prose skips them except `docs/help.md`, an app build input. Code changes
 run lint, types, the dependency and comment gates, generated-file checks and
-eight root test shards. Old shared-document adapter changes and their dependencies
-also run three dedicated shards. Both matrices run on pushes to `main`. App changes also
+eight root test shards, on pull requests and pushes to `main`. App changes also
 run core/CSP and the selected save, typing, undo, export and Writer suites.
 [docs/architecture/testing.md](architecture/testing.md#ci) lists the
 jobs. A separate job, `desktop-smoke`, runs `desktop/test/smoke.mjs
@@ -275,8 +279,11 @@ whole job — **documents live in files, not copies of the app**. Save writes
 alone). The format codecs in `src/adapters/formats/` build and parse both; `openProjectFile()` (`src/application/transitions/local-files.ts`) dispatches
 into `adoptProjectState()`, the one place a parsed project becomes *the*
 document. `PAGE_SHELL`/`buildPublishHtml()` (`src/adapters/page/page-shell.ts`) exist only for Standalone HTML
-export. A server was a second home from 2026-08-28 until the server
-features were removed; the app now saves to files only.
+export. A standalone script saves to files only. A shared script (since 0.5.0)
+keeps a copy on the device and syncs through the relay in `collab-server/`:
+[saving.md, Shared scripts](architecture/saving.md#shared-scripts). The older
+server and collaboration features (2026-08-28 to 2026-10-28) were removed and
+are unrelated to it.
 
 ### 3.2 `migrateRows()` is the only door
 
@@ -603,9 +610,7 @@ tabs**.
   navigation needs no handler of its own — `will-navigate` is the main
   frame's, and the page's `frame-src` already bounds the frame.
   `SPLITPAGE_TEST_VIDEO_BASE` (test mode only) points every host at a fake;
-  `caseGalleryVideoThumbnail` in smoke.mjs uses it. Not run on this
-  machine (no Electron binary for x64 here) — first run is CI's
-  desktop-smoke job.
+  `caseGalleryVideoThumbnail` in smoke.mjs uses it.
 - **A dropped video file's stored path** (#259,
   [rows-video-files.md](architecture/rows-video-files.md#stored-paths-259)).
   `splitpage:video-path-open(path)` takes the path a script stores on a
@@ -1064,8 +1069,9 @@ marks every cue, so there an unmarked line is never one. In any other file
 
 **Images are references, not bytes** (#82). The document state never holds
 image bytes; the bytes live once, content-addressed by SHA-256, in a blob
-store (browser IndexedDB `splitpage-blobs`, desktop `<userData>/blobs`,
-server `DATA_DIR/blobs`), and `02c-blobs.ts` is the page's registry of them.
+store (browser IndexedDB `splitpage-blobs`, desktop `<userData>/blobs`), and
+`src/adapters/storage/02c-blobs.ts` is the page's registry of them. The relay
+keeps a shared script's pictures separately (`collab-server/pictures.ts`).
 - A row's picture is `imageRef`, a record gated by `normalizeImageRef()`
   (`shared/blob-policy.ts`): exactly those four fields, the type sniffed
   from the bytes, never SVG. The old key `visualImage` (a `data:` URI) is
@@ -1091,7 +1097,7 @@ server `DATA_DIR/blobs`), and `02c-blobs.ts` is the page's registry of them.
   user's picture as `imageValue`; its `body` shows the same picture in the
   stored form. `imageValue` is the source of truth: "Use my version" puts
   it back, and the card draws it.
-- `refsIn(state)` (`shared/blob-policy.ts`; the server keeps its own copy)
+- `refsIn(state)` (`shared/blob-policy.ts`)
   lists every sha a state names: `imageRef`, `imageValue`, and `data-blob`
   on an `<img>` in any row, comment or reply HTML. Every writer that must
   not name an unstored blob persists `refsIn` first (#52).
@@ -1156,12 +1162,8 @@ See [testing.md](architecture/testing.md) for the release-name scan and test set
 
 **Crash-safe drafts** (§3.13): a `stateJson` full `state`
 object plus a separate `DraftHeader` (never document fields) — not document
-schema. On the desktop per tab, for every kind of document; in the browser
-only for an unsaved copy restored from a draft a former server document
-left (§3.13), in IndexedDB `splitpage-drafts`:
-`meta` `{key, base, docId, rev, title, writtenAt, writerId, editSeq, schema,
-docIdWrittenOut, bytes}` and `bodies` `{key, stateJson, baseJson}`, `key` =
-`JSON.stringify([base, serverDocId])`. **`desktop-state.json` v2**: no document content and no docId, just
+schema. Desktop only, one per tab, for every kind of document; the browser
+keeps none. **`desktop-state.json` v2**: no document content and no docId, just
 windows/bounds/tabs/each tab's *source*/`lastKnownTitle` — a launch recipe,
 not a backup (§3.13).
 
@@ -1254,14 +1256,14 @@ first. The choice is stored under the same key, in that window's origin.
 
 ## 5. Invariants — break these and data goes quietly wrong
 
-The rules live in [docs/architecture/invariants.md](architecture/invariants.md): 62 entries, `INV-01` to `INV-62`, each with the behaviour it protects, its tests and its owner. Older notes that cite "invariant #N" mean `INV-N` there. Read it before touching saving, merging, history, undo or the document format.
+The rules live in [docs/architecture/invariants.md](architecture/invariants.md), numbered from `INV-01`, each with the behaviour it protects, its tests and its owner. Older notes that cite "invariant #N" mean `INV-N` there. Read it before touching saving, merging, history, undo or the document format.
 
 ---
 
 ## 6. Map of the source
 
 `src/js/` is gone: every numbered module moved into the owned folders below
-or was removed with the server and collaboration features. The old module
+or was removed with the old server and collaboration features. The old module
 map is in git history (`git show 84282e24:HANDOFF.md`). For a feature,
 `node tools/code-map.mjs` prints its files, wiring,
 shared ports, actions and tests; [AGENTS.md](../AGENTS.md) has the layer rules.
@@ -1301,14 +1303,14 @@ shared ports, actions and tests; [AGENTS.md](../AGENTS.md) has the layer rules.
 | `desktop/drafts.ts` | crash-safe draft store, plain CommonJS, no Electron dependency (§3.13, #40–#41) |
 | `shared/history-store.ts` | THE version-history store (#83), synchronous ESM run by the browser (03a, over 03c's IndexedDB or the memory backend) and desktop main (over `desktop/history-fs-backend.ts`): put-if-absent, the stamp, the trim to 50, the cap, the quota retry, Older, holds, which bodies may go; also `createMemoryHistoryBackend` |
 | `shared/history-policy.ts` | the history rules both stores share: `sanitizeHistoryMeta`, `planHistoryEviction`, `historyStampAfter`, the Older key/TTL and its one expiry predicate, `historyUtf8Length` |
-| `shared/blob-policy.ts` | synchronous ESM shared by the page, `desktop/main.ts` and the unit tests (#82): `normalizeImageRef` (the record gate), `refsIn(state)` (every sha a state names), `sniffImageMime`/`imageDims` (PNG/JPEG/GIF/WebP by magic, never SVG). `server/server.js` keeps its own copy of the walker and sniffer — change both |
+| `shared/blob-policy.ts` | synchronous ESM shared by the page, `desktop/main.ts` and the unit tests (#82): `normalizeImageRef` (the record gate), `refsIn(state)` (every sha a state names), `sniffImageMime`/`imageDims` (PNG/JPEG/GIF/WebP by magic, never SVG) |
 | `shared/video-embed.ts` | synchronous ESM shared by the page, `desktop/main.ts` and the unit tests (#141, #168): which links are a YouTube or Vimeo video (`parseVideoLink`), the player's address (`playerUrl`; `PLAYER_ORIGINS` is build.mjs's `frame-src`), the desktop IPC's `videoRef`/`parseVideoRef`, and `fetchVideoThumbnail` over a fetch it is handed — fixed hosts, no redirects/cookies/referrer, JPEG/PNG/WebP ≤ 1 MiB. Staged into the desktop build by `stage.mjs` |
 | `desktop/blob-store.ts` | content-addressed blob folder (`<userData>/blobs`, images since #82), plain CommonJS, no Electron dependency; also the IPC door's image rule (§3.13) |
 | `desktop/history-fs-backend.ts` | version history on disk (#83, §3.13): `<userData>/history` index in two durable generations + content-addressed bodies, the backend `shared/history-store.ts` runs over in main; plain CommonJS, no Electron dependency; a raw v1 `docs/`/`older/` is left dormant (#100) |
 | `desktop/electron-arch.mjs` | pure architecture selection and the `fetch-electron` entry point; passes the selected architecture to Electron's installer (§2) |
 | `desktop/electron-arch.test.mjs` | pure architecture and override tests, including Windows ARM64 under x64 Node emulation |
 | `desktop/electron-builder.yml` | packaging config, x64 + ARM64 Windows |
-| `desktop/build/installer.nsh` | NSIS include: "Splitpage (shared session)" Start Menu shortcut (`--host --pin`); 1.0.x removal (`customInit`); the running-app check (`customCheckAppRunning`), which never force-kills while the app has a visible window, so a save prompt is waited for, not killed (#198) |
+| `desktop/build/installer.nsh` | NSIS include: deletes the old "Splitpage (shared session)" Start Menu shortcut; 1.0.x removal (`customInit`); the running-app check (`customCheckAppRunning`), which never force-kills while the app has a visible window, so a save prompt is waited for, not killed (#198) |
 | `desktop/stage.mjs` | build step: runs `build.mjs`, verifies version, stages files for packaging |
 | `desktop/verify-dist.mjs` | post-`dist:win` check: PE machine field per binary, NSIS stub arch, installer freshness, installer payload actually extracts (#6) |
 | `desktop/verify-dist-payload.mjs` | verify-dist.mjs's payload-extraction half: pulls the app package back out of a built setup.exe with 7z.exe + 7za and diffs its top-level PE files against the unpacked dir (#6) |
@@ -1472,9 +1474,11 @@ app-data bundle (§5 #48) and must not be put in a draft header or anything
 a shared session can read — it is a record of what someone has been working
 on. The recents list itself is in `src/features/newtab/newtab.ts`.
 
-**Server and collaboration features are removed from the app** (Adam's
-decision): live collaboration, server connections, documents on a server,
-share and review links, review mode, Google Drive and the launcher API. The
+**The old server and collaboration features are removed** (Adam's decision,
+2026-10-28): the first live collaboration, server connections, documents on a
+server, share and review links, review mode, Google Drive and the launcher API.
+Today's shared scripts are a rebuild on Yjs and `collab-server/`, shipped since
+0.5.0: see [native-adapter-design.md](collaboration/native-adapter-design.md). The
 standalone HTML export stays a dead copy by design — `standaloneHtmlFor`
 still strips `docId`, and nothing in the export connects anywhere. A draft
 or session whose home was a server document restores as an unsaved local

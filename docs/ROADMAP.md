@@ -2,15 +2,13 @@
 
 GitHub issues hold the current backlog. Recheck them before starting work. This page describes only merged behaviour as done.
 
-## Preparing 0.9.0
-
-Post tracks tasks by beat (#2277). Production and Post show the selected beat (#2274), Packaging adds approval status (#2268), and the editor links web addresses automatically (#2272). CSV and Markdown exports retain more information on reimport (#2295).
-
-Update the relay before rolling out Editor invite links (#2294). Storage version 18 requires a verified backup. An older relay cannot open the upgraded data. See the [operator notes](../CHANGELOG.md#for-relay-operators).
-
 ## Current release
 
-Splitpage **0.8.0**, dated **2026-12-10** ([v0.8.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.8.0)), adds the Packaging step for thumbnails and titles, tags whose script words equal the item's name, the Tag field, the typed tag list and the caret toolbar, and cleaner pasting from Google Docs, Word, spreadsheets and web pages, plus a large batch of saving, desktop, shared-script, export, Writer and teleprompter fixes. The relay's own code is unchanged. The previous release was [0.7.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.7.0) on 2026-12-02, which added the Write, Split, Production and Post views and rich editing in shared scripts; [0.6.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.6.0) on 2026-11-30 added relay accounts, roles and **Saved to server**; collaboration first shipped in [0.5.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.5.0) on 2026-11-27.
+Splitpage **0.9.0**, dated **2026-12-20** ([v0.9.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.9.0)): Post tracks tasks by beat (#2277). Production and Post show the selected beat (#2274), Packaging adds approval status (#2268), and the editor links web addresses automatically (#2272). CSV and Markdown exports retain more information on reimport (#2295).
+
+A relay must be updated before Editor invite links (#2294) are used with it. Storage version 18 requires a verified backup. An older relay cannot open the upgraded data. See the [operator notes](../CHANGELOG.md#for-relay-operators).
+
+The previous release, [0.8.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.8.0) on 2026-12-10, added the Packaging step for thumbnails and titles, tags whose script words equal the item's name, the Tag field, the typed tag list and the caret toolbar, and cleaner pasting from Google Docs, Word, spreadsheets and web pages, plus a large batch of saving, desktop, shared-script, export, Writer and teleprompter fixes. [0.7.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.7.0) on 2026-12-02 added the Write, Split, Production and Post views and rich editing in shared scripts; [0.6.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.6.0) on 2026-11-30 added relay accounts, roles and **Saved to server**; collaboration first shipped in [0.5.0](https://github.com/RetroGorilla/splitpage/releases/tag/v0.5.0) on 2026-11-27.
 
 The old plans used “3.x”, “4.0” and “4.1” as milestone names. See the remote tags and [releases](https://github.com/RetroGorilla/splitpage/releases) for shipped versions.
 
@@ -18,7 +16,7 @@ The old plans used “3.x”, “4.0” and “4.1” as milestone names. See th
 
 | Work | Evidence |
 | --- | --- |
-| Architecture milestones 0–7 and the later legacy reduction. The build starts at `src/bootstrap/main.ts`; `src/js/` and `src/legacy/` are gone. Server and collaboration features were removed. | #906, #905; [implementation record](IMPLEMENTATION-PLAN.md) |
+| Architecture milestones 0–7 and the later legacy reduction. The build starts at `src/bootstrap/main.ts`; `src/js/` and `src/legacy/` are gone. The old server and collaboration features were removed. | #906, #905; [implementation record](IMPLEMENTATION-PLAN.md) |
 | Queue AQ-1–AQ-46 completed or closed. AQ-29 was replaced by AQ-32. Desktop voice extraction AQ-37 is merged, not waiting. | #1037 (closed summary); #982, #1016 |
 | Shipped source converted to strict TypeScript. Generated JavaScript and `sw.js` remain. | #1042–#1079, #1082–#1118; [performance record](architecture/performance-record.md#typescript-conversion-e44e1d03-to-fd29b083) |
 | Print-based PDF output and automatic layout checks replaced the old PDF generator. | #994, #998, #1015, #1000, #1004, #1024 |

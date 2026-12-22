@@ -434,8 +434,9 @@ reads the definition.
 
 ## Adding an action
 
-1. Define it where its handler lives, and register it from the entry or the
-   feature that owns it. Keep the returned disposer if the owner can unmount.
+1. Define it in the `actions.ts` of the feature that owns it, and add it to the
+   one ordered list in `src/bootstrap/actions.ts`, which registers every action.
+   See [feature-ports.md, Rule 6](feature-ports.md#rule-6-features-own-their-action-definitions-bootstrap-owns-their-order).
 2. Make every surface invoke it by id. Do not add a second listener for its
    shortcut.
 3. Extend `268-actions-every-surface.txt`, or a suite of the feature, to run

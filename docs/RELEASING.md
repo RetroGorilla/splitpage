@@ -3,6 +3,8 @@
 This file covers running the app locally, building the desktop installers and
 publishing releases. Splitpage's server serves the built app as static files and
 nothing else. It has no API, no data folder and no settings you need to set.
+The collaboration relay is a separate service: see
+[relay-setup.md](collaboration/relay-setup.md).
 
 ---
 
@@ -14,8 +16,14 @@ From the project folder:
 node start.mjs
 ```
 
-`start.mjs` starts the static server and opens the app in the browser. The
-server reads three settings, all optional:
+`start.mjs` builds the app, starts the static server on `127.0.0.1` and opens
+the app in the browser. It uses port 8791, or the next free one. Choose
+another with `node start.mjs --port 9000`; `--no-open` leaves the browser
+alone.
+
+`start.mjs` sets the server's own environment variables itself, so setting them
+before you run it has no effect. They apply only when you run
+`node server/server.ts` directly:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -33,10 +41,11 @@ part of the release recipe (§3) alongside the portable zip.
 
 ### Building the installers
 
-From the `desktop/` folder:
+Run `npm ci` in the repository root first, because staging builds the app. Then,
+from the `desktop/` folder:
 
 ```bash
-npm install
+npm ci
 npm run dist:win
 ```
 
@@ -54,8 +63,8 @@ Nothing under `dist/`, `.stage/` or `node_modules/` is committed
 (`desktop/.gitignore`).
 
 **Check the architectures before publishing anything.** electron-builder
-builds for the host's architecture unless told otherwise, and this build
-machine is ARM64. `electron-builder.yml` and `dist:win` both pin x64 + arm64,
+builds for the host's architecture unless told otherwise.
+`electron-builder.yml` and `dist:win` both pin x64 + arm64,
 and `dist:win` finishes by running `node verify-dist.mjs` (also
 `npm run verify-dist` on its own). The script reads the PE machine field of
 each binary (014C x86, 8664 x64, AA64 ARM64) and fails unless:
