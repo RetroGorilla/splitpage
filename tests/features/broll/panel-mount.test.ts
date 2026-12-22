@@ -7,6 +7,7 @@ import { jsdomWindow } from "../editing/jsdom.mjs";
 import { startBrollPanel, mountBrollPanel } from "../../../src/features/broll/panel.ts";
 import type { BrollPanelPorts } from "../../../src/features/broll/ports.ts";
 import type { BrollEntry } from "../../../src/core/production/broll.ts";
+import type { RegistryEditor } from "../../../src/application/commands/registry-editor.ts";
 import { fakeCapabilities, fakeDocument, fakeEdits, fakeNotices, fakeScreen, fakeStandaloneRecords } from "../fakes.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
@@ -254,8 +255,8 @@ test("clearing a rename draft in the second prop group is not resurrected by the
   const doc = migrateRows({ rows: [{ id: "r1" }] }, fakeMigration().ports);
   doc.brollShots = [{ id: "s1", name: "Old name", props: [] }];
   const shot = makePropShot("s1", "Old name", 0, ["Anchor", "Kettle"]);
-  const sharedLife = {} as NonNullable<ReturnType<BrollPanelPorts["shared"]["ports"]>>;
-  const shared: BrollPanelPorts["shared"] = { ...fakeStandaloneRecords(), ports: () => sharedLife };
+  const sharedLife = { shotUnmergedEdits: () => [] } as unknown as RegistryEditor;
+  const shared: BrollPanelPorts["shared"] = { ...fakeStandaloneRecords(), native: () => sharedLife };
   const state = startBrollPanel({
     ...h.ports,
     document: fakeDocument(doc).document,

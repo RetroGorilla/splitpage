@@ -14,7 +14,7 @@ import { createFlowLoadRuntime } from "./load.ts";
 import { fixture, offsets, reference, generator } from "./operations.test.ts";
 import { applyFlowOperations } from "./operation-applier.ts";
 import { flowOperationCoverage } from "../collab/coverage-fixture.ts";
-import { readOperation } from "../../../src/core/collab/read-operation.ts";
+import { readOperation } from "./read-operation.ts";
 
 const rt = createFlowLoadRuntime(), cells = rt.ports.cells;
 const names = ["replaceRange", "typeWithMarks", "pasteText", "pasteFlowRange", "replaceFlowMatches", "replaceAll", "setMarkAcross", "setVisualForRange", "selectionToOwnBeat", "insertBeats", "moveBeats", "sentenceParagraphs"] as const;

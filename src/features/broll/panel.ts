@@ -15,7 +15,7 @@ import { mountBroll } from "./mount.ts";
 import { addShotPropCommand, deleteShotCommand, setShotsCommand } from "../../application/commands/broll-records.ts";
 import { newBrollRecord, removeBrollProp } from "../../application/commands/production-actions.ts";
 import { recordCommandRun } from "../../application/commands/shared-records.ts";
-import type { RecordCommandRun, SharedRecordBuild } from "../../application/commands/shared-records.ts";
+import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { brollRecord as shotIn, PERSON_NAME_MAX, personById as personIn, personNamed } from "../../core/production/records.ts";
@@ -49,25 +49,19 @@ type PanelEvent = Parameters<Parameters<typeof mountBroll>[0]["ports"]["click"]>
 let ports: BrollPanelPorts | null = null;
 
 const shotEditPorts: NewBrollPorts = {
-  run: (...args) => (ports as PanelPortUse).edits.edit(...args),
-  edit: build => !editShots(build).held,
+  run: command => { (ports as PanelPortUse).edits.edit(command); return true; },
   get ids() { return (ports as PanelPortUse).ids; }
 };
 
-function editShots(build: SharedRecordBuild, quiet = false) {
-  const shared = (ports as PanelPortUse).shared;
-  return recordCommandRun((ports as PanelPortUse).edits, quiet ? { ports: shared.ports, refused: () => {} } : shared, build);
-}
-
 function sharedRegistryLife() {
   const shared = (ports as PanelPortUse).shared;
-  return shared.standalone?.() ? null : shared.native?.() ?? shared.ports();
+  return shared.standalone?.() ? null : shared.native?.() ?? null;
 }
 
-function setShots(ids: readonly string[], fields: ShotFields, owner?: OwnerChoice, quiet = false): RecordCommandRun {
+function setShots(ids: readonly string[], fields: ShotFields, owner?: OwnerChoice): RecordCommandRun {
   const p = ports as PanelPortUse;
   return p.shared.native?.()?.setShots(ids, fields, owner)
-    ?? editShots(shared => setShotsCommand(ids, fields, owner, p.ids, shared), quiet);
+    ?? recordCommandRun(p.edits, setShotsCommand(ids, fields, owner, p.ids));
 }
 
 const BROLL_BOXES = ["broll-notes-input", "broll-ref-input", "broll-loc-input", "broll-rename-input", "broll-prop-input",
@@ -661,13 +655,13 @@ function fieldText(field: "notes" | "audioRef" | "location", text: string): stri
 }
 
 function fieldSave(id: string, field: "notes" | "audioRef" | "location"): TypedSave {
-  return (text, quiet) => {
+  return text => {
     const rec = brollRecord(id);
     if (!rec) return plainText(text).trim() ? "gone" : "saved";
     const next = fieldText(field, text);
     if (rec[field] === next) return "saved";
     const change: ShotFields = { [field]: next };
-    return heldWrite(setShots([id], change, undefined, quiet));
+    return heldWrite(setShots([id], change));
   };
 }
 
@@ -890,7 +884,7 @@ function bulkUpdate(fields: ShotFields, describe: (n: number) => string, owner?:
     const rec = brollRecord(id);
     return rec && Object.keys(fields).some(function (k) { return (rec as NonNullable<ReturnType<typeof brollRecord>>)[k] !== fields[k]; });
   }).length;
-  const run = n ? setShots(ids, fields, owner, quiet) : { changed: false, held: false };
+  const run = n ? setShots(ids, fields, owner) : { changed: false, held: false };
   if (run.held) return run;
   closing();
   if (!quiet) renderBrollViews();
@@ -936,7 +930,7 @@ function bulkAssignNewPerson(name: string, closing: () => void, quiet = false): 
     const rec = brollRecord(sid);
     return rec && (!known || rec.owner !== known.id);
   }).length;
-  const run = setShots(ids, {}, { name }, quiet);
+  const run = setShots(ids, {}, { name });
   if (run.held) return run;
   closing();
   if (!quiet) renderBrollViews();
@@ -1019,7 +1013,7 @@ function addSave(text: string, quiet: boolean): TypedWrite {
   let wrote: TypedWrite = "saved";
   const native = (ports as PanelPortUse).shared.native?.()?.addShot(name);
   if (native) wrote = heldWrite(native.run);
-  const rec = native ?? newBrollRecord({ name: name, origin: "list" }, { ...shotEditPorts, edit: build => { wrote = heldWrite(editShots(build, quiet)); return !isHeld(wrote); } });
+  const rec = native ?? newBrollRecord({ name: name, origin: "list" }, shotEditPorts);
   if (isHeld(wrote)) return wrote;
   if (!rec?.id) return "saved";
   const input = document.getElementById("broll-add-input") as HTMLInputElement | null;
@@ -1045,11 +1039,11 @@ function jumpToBrollShot(id: string | null) {
 }
 
 function propSave(id: string): TypedSave {
-  return (text, quiet) => {
+  return text => {
     if (!plainText(text).trim()) return "saved";
     if (!brollRecord(id)) return "gone";
     return heldWrite((ports as PanelPortUse).shared.native?.()?.addShotProp(id, text)
-      ?? editShots(shared => addShotPropCommand(id, text, shared), quiet));
+      ?? recordCommandRun((ports as PanelPortUse).edits, addShotPropCommand(id, text)));
   };
 }
 
@@ -1100,9 +1094,9 @@ function renameShot(id: string | null, box: PanelInput | null, groupKey: string 
 }
 
 function personSave(id: string): TypedSave {
-  return (text, quiet) => {
+  return text => {
     if (!brollRecord(id)) return plainText(text).trim() ? "gone" : "saved";
-    const run = setShots([id], {}, { name: text }, quiet);
+    const run = setShots([id], {}, { name: text });
     if (run.held) return heldWrite(run);
     if (addingPersonFor === id) addingPersonFor = null;
     return "saved";
@@ -1125,7 +1119,7 @@ function deletable(e: PanelShot): boolean {
 function deleteShot(id: string | null) {
   const e = entryById(id);
   if (!e || !deletable(e)) return;
-  const removed = (ports as PanelPortUse).shared.native?.()?.removeShot(e.id) ?? editShots(shared => deleteShotCommand(e.id, shared));
+  const removed = (ports as PanelPortUse).shared.native?.()?.removeShot(e.id) ?? recordCommandRun((ports as PanelPortUse).edits, deleteShotCommand(e.id));
   if (removed.held) return;
   if (openId === id) openId = null;
   menuFor = null;

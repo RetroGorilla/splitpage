@@ -22,7 +22,6 @@ export const nativeDocumentSetting: SharedDocumentSetting = setting => nativeEdi
 export const sharedRecordCommands: EditorRegistryCommands = {
   standalone: () => !sharedSession(),
   native: () => nativeEditorRecords()?.registry ?? null,
-  ports: () => null,
   refused
 };
 

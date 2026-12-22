@@ -76,9 +76,9 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
     const swap: OwnerSwap = collectReplacementErrors(errors, () => adoptProjectedStandalone(owner => {
       const shared = createProjectedStandaloneSession({
         replica: backend.replica, entry: owner.entry, undo: { record: () => {} },
-        effects: owner.effects, capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after,
+        effects: owner.effects, report: ports.report, timers: ports.timers, after: owner.after,
         refused: sharedCommandRefusalNotice(notices, () => false), prepareCommand: owner.prepareCommand,
-        ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {})
+        unsupportedCommands: backend.unsupportedCommands
       }, initialKind);
       const route = backend.structure;
       const session: ProjectedEditorSession = {

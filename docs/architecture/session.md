@@ -101,7 +101,7 @@ Boot recovery of unsaved work (`openInitialDocument` in `src/bootstrap/startup/i
 
 This section describes the old engine. On the native editor the session refuses a command that carries no `structure` intent, apart from a few in solo scripts ([What runs today](#what-runs-today)).
 
-A `Command` has a `name`, `needs` (`"edit"` or `"nothing"`) and `plan(doc, capability)`, which gets a `DocumentView` and the session's `CapabilityPort` and returns a `Plan`, a `Refusal`, or `null`. A `"nothing"` command can ask the port itself to refuse part of what it does (the typing command does, below). A `Plan` is a `ChangeSet` and an `apply(doc)` function that gets the live `ValidatedDocument`. It may also carry `shared` (a `SharedPlan`: the same edit as a list of shared operations, with an optional base revision), which this session does not read. `session.run(command)` returns a `CommandOutcome`.
+A `Command` has a `name`, `needs` (`"edit"` or `"nothing"`) and `plan(doc, capability)`, which gets a `DocumentView` and the session's `CapabilityPort` and returns a `Plan`, a `Refusal`, or `null`. A `"nothing"` command can ask the port itself to refuse part of what it does (the typing command does, below). A `Plan` is a `ChangeSet` and an `apply(doc)` function that gets the live `ValidatedDocument`. `session.run(command)` returns a `CommandOutcome`.
 
 The five steps of an accepted command, in order:
 

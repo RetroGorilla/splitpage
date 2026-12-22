@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { projectSharedTagExtents } from "../../../src/core/collab/projection/tag-extents.ts";
-import type { SharedProjectionUnit } from "../../../src/core/collab/projection/units.ts";
+import type { SharedProjectionUnit } from "../../../src/core/collab/projection/tag-extents.ts";
 
 test("tag extents preserve inputs, reject crossings, and ignore atom tag marks", () => {
   const units: readonly SharedProjectionUnit[] = Object.freeze([

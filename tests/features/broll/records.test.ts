@@ -98,14 +98,14 @@ test("b-roll records: with no document there are no entries and nothing by prop"
   assert.deepEqual(Object.keys(owner.brollShotsByProp()), []);
 });
 
-test("adding a shot prop plans the shared registration through isolated feature ports", () => {
+test("adding a shot prop plans the shot and the tag registration through isolated feature ports", () => {
   const script = doc([{ id: "bs1", name: "Gulls" }]);
-  const shared = { author: () => ({ id: "editor_1", by: "Fixture Editor" }), ranks: () => [], heads: () => [] };
-  const { edits, owner } = setup(script, { ports: () => shared, refused: () => assert.fail("prop write was refused") });
+  const { edits, owner } = setup(script);
   assert.deepEqual(owner.addBrollProp("bs1", "Kite"), { changed: true, held: false });
   const [command] = edits.ran;
-  const capabilities = createSessionCapabilities("shared", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) });
+  const capabilities = createSessionCapabilities("standalone", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) });
   const plan = command?.plan(script, capabilities);
-  assert.ok(plan && !("refused" in plan) && plan.shared);
-  assert.deepEqual(plan.shared.operations.map(operation => operation.kind), ["record-create", "record-set"]);
+  assert.ok(plan && !("refused" in plan));
+  plan.apply(script);
+  assert.deepEqual([script.brollShots[0]?.props?.map(prop => prop?.name), script.productionTags.map(tag => tag?.name)], [["Kite"], ["Kite"]]);
 });
