@@ -9,8 +9,8 @@ import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
-import { currentHome } from "../bootstrap/wiring/location-owner.ts";
-import { requestSave, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { amendHome, currentHome } from "../bootstrap/wiring/location-owner.ts";
+import { fileConflicts, requestSave, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument, liveSession, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { documentOpenings, openDocument } from "../bootstrap/wiring/transition-owners.ts";
@@ -193,6 +193,32 @@ for (const format4 of [false, true]) {
     assert.deepEqual([currentDocument().title, textOf()], ["Pilot", "One."]);
     assert.equal(said(FAILED), false);
   });
+
+  for (const [what, replace] of [
+    ["the same file is opened again", ({ pilot }) => open(pilot.twin())],
+    ["another file is opened", () => open(fileOf("other.splitpage", "Other", "Elsewhere.").handle)],
+    ["a new script is started", async () => { assert.equal(startNewScript(), true); }]
+  ]) {
+    beat("the changed-on-disk dialog closes when " + what + " (#2338)", async (t) => {
+      openSolo(t, source("Standby", "Standby."), { format4 });
+      const pilot = fileOf("pilot.splitpage", "Pilot", "One.");
+      await open(pilot.handle);
+      typeAt(splitCell("r1"), 0, "Typed. ");
+      const outside = await pilot.twin().createWritable();
+      await outside.write(pilot.text().replace("One.", "Changed outside."));
+      await outside.close();
+      t.after(() => { fileConflicts().close(); });
+      const dialog = document.getElementById("file-conflict-modal");
+      assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+      await turns();
+      assert.deepEqual([fileConflicts().current()?.fileName, dialog.hidden], ["pilot.splitpage", false], "setup: the dialog is open");
+      amendHome(currentHome(), { lastModified: currentHome().lastModified });
+      assert.deepEqual([fileConflicts().current()?.fileName, dialog.hidden], ["pilot.splitpage", false], "a new stamp on the same open file leaves it open");
+      await replace({ pilot });
+      await turns();
+      assert.deepEqual([fileConflicts().current(), dialog.hidden], [null, true]);
+    });
+  }
 
   beat("a save that finishes while File > Open is reading the file is not missed", async (t) => {
     const { pilot, save } = await saving(t, format4);

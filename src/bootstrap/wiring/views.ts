@@ -38,6 +38,7 @@ import { mountPhoneBar } from "../../features/notices/phone-bar.ts";
 import { importMode, prompterState } from "./ports/preferences.ts";
 import { captureOperation, documentOpenings, openDocument, stillOwns } from "./transition-owners.ts";
 import { importHome } from "./location-owner.ts";
+import { place } from "./ports/location.ts";
 import { promptForName, promptForWpm } from "./title-chrome.ts";
 import { historyPanelControls, restoreSnapshotFromCard } from "./history-panel.ts";
 import { openGalleryOverlay } from "../../features/gallery/overlay.ts";
@@ -237,6 +238,15 @@ export function mountSaveRecoveryFeature(): ReturnType<typeof mountSaveRecovery>
   });
 }
 
+function closeConflictWithItsFile(): () => void {
+  let home = place.home();
+  return place.onChange(function () {
+    if (place.home() === home) return;
+    home = place.home();
+    if (fileConflicts().current()) fileConflicts().close();
+  });
+}
+
 export function mountConflictsFeature(): ReturnType<typeof mountConflicts> {
   return replaceViewMount("mountConflicts", function () {
     const ports: ConflictsPorts = {
@@ -257,7 +267,7 @@ export function mountConflictsFeature(): ReturnType<typeof mountConflicts> {
     };
     return mountConflicts({ window: window, ports: ports });
   }, function () {
-    return [function () { return fileConflicts().onChange(function () { localFileMenuControls().showFileConflictView(fileConflicts().current()); }); }];
+    return [function () { return fileConflicts().onChange(function () { localFileMenuControls().showFileConflictView(fileConflicts().current()); }); }, closeConflictWithItsFile];
   });
 }
 
