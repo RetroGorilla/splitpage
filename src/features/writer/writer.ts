@@ -22,7 +22,7 @@ interface WriterRedoBoundary {
 }
 let currentDocument: WriterFeaturePorts["document"]["current"] | null;
 let editAllowed: WriterFeaturePorts["edits"]["allowed"] | null;
-let capabilities: WriterFeaturePorts["capabilities"] | null;
+let capability: WriterFeaturePorts["capability"] | null;
 let productionReaders: WriterFeaturePorts["text"]["productionReaders"] | null;
 let htmlToPlainText: WriterFeaturePorts["text"]["htmlToPlainText"] | null;
 let editorSelection: WriterFeaturePorts["editing"]["selection"] | null;
@@ -141,7 +141,7 @@ export function updateWriterFormatState() {
   const crossBeat = !!range && !withinOneBeat(range);
   const comment = document.querySelector<HTMLButtonElement>('.writer-bar .wr-fmt[data-cmd="comment"]');
   if (comment) {
-    const access = capabilities?.comment();
+    const access = capability && capability.comment();
     comment.disabled = crossBeat || access?.allowed === false;
     comment.title = access?.allowed === false ? access.reason
       : crossBeat ? "Comments must stay within one beat." : "Comment on the selected words";
@@ -330,7 +330,7 @@ let lastRefusalAt = 0;
 
 function refuseWriterEdit() {
   const now = Date.now();
-  const access = capabilities?.edit();
+  const access = capability && capability.edit();
   if (now - lastRefusalAt > REFUSAL_BURST_MS && access?.allowed === false) (showToast as WriterFeaturePorts["notices"]["show"])(access.reason, "warn");
   lastRefusalAt = now;
 }
@@ -349,7 +349,7 @@ function attemptsEdit(e: Event) {
   if (!target || !target.closest) return false;
   if (e.type === "click") {
     const button = target.closest(".wr-fmt");
-    return !!button && (button.getAttribute("data-cmd") !== "comment" || capabilities?.comment().allowed !== true);
+    return !!button && (button.getAttribute("data-cmd") !== "comment" || !capability || !capability.comment().allowed);
   }
   if (!target.closest("#writer-doc.is-flow, .wr-flow-visual-text") && target.id !== "writer-title") return false;
   return e.type !== "keydown" || isEditKey(e as KeyboardEvent);
@@ -406,7 +406,7 @@ export function startWriter(given: WriterFeaturePorts) {
   flowMaker = given.flow;
   currentDocument = given.document.current;
   editAllowed = given.edits.allowed;
-  capabilities = given.capabilities;
+  capability = given.capability;
   productionReaders = given.text.productionReaders;
   htmlToPlainText = given.text.htmlToPlainText;
   editorSelection = given.editing.selection;
@@ -457,7 +457,7 @@ export function startWriter(given: WriterFeaturePorts) {
       lastRefusalAt = 0;
       currentDocument = null;
       editAllowed = null;
-      capabilities = null;
+      capability = null;
       productionReaders = null;
       htmlToPlainText = null;
       editorSelection = null;

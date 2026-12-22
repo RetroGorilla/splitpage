@@ -478,6 +478,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     removed: () => {
       const words = [...root?.querySelectorAll("[data-field]") ?? []].filter(isTextField).filter(touched)
         .map(box => box.value).filter(value => value.trim()).join("\n");
+      // why: detaching the inspector can blur its fields after another item has taken this key
+      reset();
       ports.removedInspector?.(words);
     },
     boxes,

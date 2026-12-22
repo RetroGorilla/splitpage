@@ -304,6 +304,10 @@
       "kind": "entry",
       "count": 1
     },
+    "features/editing/caret-toolbar.ts#fillToolbar:ports.comment": {
+      "kind": "bookkeeping",
+      "count": 1
+    },
     "features/file-menu/actions.ts#availability:ports.capability.autosave": {
       "kind": "bookkeeping",
       "count": 1
@@ -387,6 +391,18 @@
     "features/settings/settings.ts#bodyHtml:(ports as SettingsPorts).capability.autosave": {
       "kind": "bookkeeping",
       "count": 1
+    },
+    "features/writer/writer.ts#attemptsEdit:capability.comment": {
+      "kind": "bookkeeping",
+      "count": 1
+    },
+    "features/writer/writer.ts#refuseWriterEdit:capability.edit": {
+      "kind": "bookkeeping",
+      "count": 1
+    },
+    "features/writer/writer.ts#updateWriterFormatState:capability.comment": {
+      "kind": "bookkeeping",
+      "count": 1
     }
   },
   "bindings": {
@@ -412,6 +428,10 @@
     },
     "bootstrap/wiring/drafts.ts#draftsPorts:[entryCapability]entryCapabilities": {
       "kind": "entry",
+      "count": 1
+    },
+    "bootstrap/wiring/editor.ts#module:capabilities": {
+      "kind": "bookkeeping",
       "count": 1
     },
     "bootstrap/wiring/editor.ts#mountMergeBannerFeature:[capability]capabilities": {
@@ -495,6 +515,10 @@
       "count": 1
     },
     "bootstrap/wiring/views.ts#mountConflictsFeature:[capability]capabilities": {
+      "kind": "bookkeeping",
+      "count": 1
+    },
+    "bootstrap/wiring/writer.ts#mountWriterRuntimeFeature:[capability]capabilities": {
       "kind": "bookkeeping",
       "count": 1
     }

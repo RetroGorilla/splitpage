@@ -127,7 +127,7 @@ export interface WriterFeaturePorts {
   readonly flow: FlowWriterMaker;
   readonly document: Pick<DocumentReader, "current" | "read" | "numbering">;
   readonly edits: Pick<DocumentEdits, "allowed" | "run" | "text">;
-  readonly capabilities: Pick<CapabilityPort, "edit" | "comment">;
+  readonly capability: Pick<CapabilityPort, "edit" | "comment">;
   readonly text: Pick<TextServices, "sanitizeHtml" | "storedHtmlFromDom" | "productionReaders" | "htmlToPlainText">;
   readonly editing: {
     readonly selection: () => Pick<EditorSelection<Element, Range, Element>, "remember" | "forget" | "paintedEpoch" | "resolve" | "notePainted">;

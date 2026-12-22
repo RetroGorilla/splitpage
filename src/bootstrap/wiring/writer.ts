@@ -289,7 +289,7 @@ export function mountWriterRuntimeFeature() {
           }, dispose };
         }
       },
-      document: documentReader, edits, capabilities, text, editing: writerEditing, undo: writerUndo,
+      document: documentReader, edits, capability: capabilities, text, editing: writerEditing, undo: writerUndo,
       panels: writerPanels, preferences: writerPreferences, view: writerView, notices, actions,
       formatting: {
         selection: render.handleToolbarCmd,

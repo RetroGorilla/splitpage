@@ -228,11 +228,12 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     } else if (inspection !== null) {
       const hasItem = continues ? nextView.canKeepInspector ?? nextView.hasItem : nextView.hasItem;
       const id = nextView.inspectorRecord?.(inspection) ?? null;
-      if (hasItem?.(inspection, scope) === false || (continues && inspectedRecord !== null && id !== inspectedRecord)) {
+      const replacedRecord = inspectedRecord !== null && id !== inspectedRecord;
+      if (hasItem?.(inspection, scope) === false || (continues && replacedRecord)) {
         const nextKey = continues && inspectedRecord ? nextView.inspectorKey?.(inspectedRecord) : null;
         if (nextKey && (nextView.canKeepInspector ?? nextView.hasItem)?.(nextKey, scope) !== false) inspection = nextKey;
         else {
-          if (continues && !nextKey && id === null) nextView.inspectorRemoved?.();
+          if (continues && !nextKey && (id === null || replacedRecord)) nextView.inspectorRemoved?.();
           inspection = inspectedRecord = null;
           continues = false;
         }

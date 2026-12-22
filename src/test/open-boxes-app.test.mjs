@@ -13,7 +13,7 @@ import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { setHome } from "../bootstrap/wiring/location-owner.ts";
 import { clearProductionSelection } from "../bootstrap/wiring/production-editing-owners.ts";
 import { notifiedUndo } from "../bootstrap/wiring/ports/editing.ts";
-import { notices } from "../bootstrap/wiring/ports/effects.ts";
+import { clipboard, notices } from "../bootstrap/wiring/ports/effects.ts";
 import { panelControl } from "../bootstrap/wiring/ports/panels.ts";
 import { tagPanelState } from "../bootstrap/wiring/ports/production.ts";
 import { transitions } from "../bootstrap/wiring/ports/transitions.ts";
@@ -977,6 +977,31 @@ test("a shared Inspector offers the half-typed words when a co-writer deletes th
   assert.equal(hook.nativePeer.undoPeer().kind, "written");
   await until(() => tagOf(currentDocument(), "t_lens")?.name === "Lens", "Undo restores the item");
   assert.equal(find(c.box), null);
+});
+
+test("a shared Inspector offers the old draft when a different item takes the deleted item's name", async t => {
+  const doc = script("Reused Inspector name");
+  doc.productionTags.push({ id: "t_other", cat: "gear", name: "Other", owner: "", notes: "", status: "needed" });
+  await open(t, SHARED, doc);
+  const c = box("the tag side panel name");
+  const offer = t.mock.method(notices, "showAction", () => {});
+  const copy = t.mock.method(clipboard, "copyText", async () => true);
+  c.show();
+  put(need(c.box));
+  type(" draft");
+  assert.equal(unsavedChanges(), true);
+  hook.nativePeer.hold("updates");
+  assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "tags", ids: ["t_lens"] }).kind, "written");
+  peerSet("tags", "t_other", { name: "Lens" });
+  hook.nativePeer.release("forward");
+  await until(() => !find(c.box) && tagOf(currentDocument(), "t_other")?.name === "Lens", "the replacement reaches the app");
+  assert.equal(offer.mock.callCount(), 1);
+  const [message, kind, label, copyDraft] = offer.mock.calls[0].arguments;
+  assert.deepEqual([message, kind, label], ["The item is gone. Its changes were not saved.", "warn", "Copy changes"]);
+  copyDraft();
+  assert.deepEqual(copy.mock.calls.map(call => call.arguments), [["Lens draft"]]);
+  assert.equal(tagOf(currentDocument(), "t_lens"), undefined);
+  assert.equal(tagOf(currentDocument(), "t_other").name, "Lens");
 });
 
 test("the Post Assets Inspector follows the rename of an item that has no beat of its own", async t => {

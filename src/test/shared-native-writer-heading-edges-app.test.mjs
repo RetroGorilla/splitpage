@@ -144,17 +144,34 @@ for (const comment of [false, true]) {
     document.dispatchEvent(new window.Event("selectionchange"));
     const button = document.querySelector('#writer .wr-fmt[data-cmd="comment"]');
     assert.equal(button.disabled, !comment);
+    button.click();
+    const modal = document.querySelector("#comment-modal");
+    assert.equal(modal.hidden, !comment);
     if (!comment) {
       assert.equal(button.title, VIEWER_READ_ONLY);
       writer.dispatchEvent(new window.KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true }));
       assert.match(document.querySelector("#toast-host").textContent, /You have read-only access to this shared script/);
+    } else {
+      document.querySelector("#comment-body-editable").textContent = "A Writer comment";
+      document.querySelector("#comment-post").click();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(app().comments.map(c => [c.rowId, c.body]), [["r1", "A Writer comment"]]);
     }
     f.writer.closeWriter();
     const audio = document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');
     audio.focus();
+    window.getSelection().selectAllChildren(audio);
     const cellButton = audio.parentElement.querySelector('button[data-cmd="comment"]');
     assert.equal(cellButton.disabled, !comment);
     if (!comment) assert.equal(cellButton.title, VIEWER_READ_ONLY);
+    cellButton.click();
+    assert.equal(modal.hidden, !comment);
+    if (comment) {
+      document.querySelector("#comment-body-editable").textContent = "A Split comment";
+      document.querySelector("#comment-post").click();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(app().comments.map(c => [c.rowId, c.body]), [["r1", "A Writer comment"], ["r1", "A Split comment"]]);
+    }
   });
 }
 

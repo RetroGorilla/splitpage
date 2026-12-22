@@ -70,7 +70,11 @@ let pointer: number | null = null;
 let paintHeld = false;
 let heldPaintTimer = 0;
 
-function endListPress(event: Event): void {
+export function startCommentListPress(event: PointerEvent): void {
+  if (event.isPrimary && event.button === 0) pointer = event.pointerId;
+}
+
+export function endCommentListPress(event: Event): void {
   if (pointer === null || ("pointerId" in event && event.pointerId !== pointer)) return;
   pointer = null;
   if (!paintHeld || heldPaintTimer) return;
@@ -252,6 +256,10 @@ export function captureCommentComposer() {
 }
 
 export function resetCommentBindings() {
+  window.clearTimeout(heldPaintTimer);
+  heldPaintTimer = 0;
+  pointer = null;
+  paintHeld = false;
   drafts?.clear();
   draftLife = null;
   bodyEdit = null;
@@ -1384,26 +1392,12 @@ export function startComments(nextPorts: CommentStatePorts) {
   listen(document, "mousedown", onCommentMenuMouseDown, true);
   listen(document, "keydown", onCommentMenuKeydown, true);
   listen(document, "input", onTypedComment);
-  const list = document.getElementById("comments-list");
-  const press = (event: PointerEvent): void => {
-    if (event.isPrimary && event.button === 0) pointer = event.pointerId;
-  };
-  list?.addEventListener("pointerdown", press, true);
-  listen(window, "pointerup", endListPress, true);
-  listen(window, "pointercancel", endListPress, true);
-  listen(window, "blur", endListPress);
-
   initTaggingHelp();
   let active = true;
   return { dispose: function () {
     if (!active) return;
     active = false;
     stopPreferenceChanges();
-    list?.removeEventListener("pointerdown", press, true);
-    window.clearTimeout(heldPaintTimer);
-    heldPaintTimer = 0;
-    pointer = null;
-    paintHeld = false;
     commentDisposers.splice(0).reverse().forEach(function (off) { off(); });
     if (taggingHelpCoverFrame) cancelAnimationFrame(taggingHelpCoverFrame);
     taggingHelpCoverFrame = 0;
