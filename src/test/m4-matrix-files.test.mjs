@@ -1050,7 +1050,7 @@ test("an untitled script's Save writes a file that was saved before its picker a
   assert.equal(JSON.parse(picked.text()).rows[0].audioText, "Text from the replaced script.");
 }));
 
-test("a displaced first Save whose write fails reports the failure and keeps nothing in the open file's history", { timeout: 6000 }, beat(async () => {
+test("a displaced first Save whose write fails says which script it was, offers its text, and keeps nothing in the open file's history", { timeout: 6000 }, beat(async () => {
   setHome("none");
   useDocument(script("Untitled", { docId: ID("7") }));
   edit("Text from the replaced script.");
@@ -1071,9 +1071,10 @@ test("a displaced first Save whose write fails reports the failure and keeps not
   await turns(40);
   assert.equal(outcome.kind, "failed", "the write failed");
   assert.equal(picked.commits.length, 0);
-  assert.match(document.getElementById("toast-host").textContent, /Could not save — disk full\./);
-  assert.doesNotMatch(document.getElementById("toast-host").textContent, /was not saved to/);
+  assert.match(document.getElementById("toast-host").textContent, /The previous script could not be saved to picked\.splitpage — disk full\. Its text is kept as a script of its own\./);
+  assert.doesNotMatch(document.getElementById("toast-host").textContent, /was not saved to|Could not save/);
   await window.__historyTest.idle();
+  assert.equal((await historyOwner().listDocHistory(ID("7"))).entries.some((entry) => entry.label === NOT_SAVED_LABEL), true, "the replaced script's own history has it");
   const history = await historyOwner().listDocHistory(currentDocument().docId);
   assert.equal(history.entries.some((entry) => entry.label === NOT_SAVED_LABEL), false, "the other file's history gets nothing");
 }));

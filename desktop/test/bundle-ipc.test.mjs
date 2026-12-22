@@ -706,7 +706,7 @@ function quitWorld(bundleJobs, picks, { unsaved = false } = {}) {
     requestDraftFlush: async () => ({}), draftFlushBudgetMs: 10, draftStore: () => null, draftsList: () => [],
     draftsDiscardForUserDecision: () => {}, draftsDiscardClean: () => {}, consumeTestDialogAnswer: () => answers.shift(),
     activateTab: () => {}, focusWindow: () => {}, destroyTabView: () => {}, startInstallerNow: () => ({ ok: true }),
-    prompterShare: () => null, voiceHelper: () => null, bundleCopies: () => bundleJobs,
+    prompterShare: () => null, voiceHelper: () => null, bundleCopies: () => bundleJobs, filesLanding: () => null,
     dialog: { showMessageBoxSync: (_parent, options) => { asked.push(options); return clicks.length ? clicks.shift() : 0; } }
   });
   registerQuitHandlers();

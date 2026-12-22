@@ -48,6 +48,7 @@ import {
   bulkDeleteSelected,
   bulkSetOwner,
   bulkSetStatus,
+  drawingTagPanels,
   handleSelectionClick,
   jumpToTag,
   openProductionPanel,
@@ -60,7 +61,7 @@ import {
   setTagOwner,
   setTagNotes
 } from "../../features/tags/panels.ts";
-import { queueAutoSave } from "./save-owners.ts";
+import { openBoxes, queueAutoSave } from "./save-owners.ts";
 import { bulkTagRows } from "./production-index.ts";
 import { localFileMenuControls } from "./local-files.ts";
 import { saves as portSaves } from "./ports/saving.ts";
@@ -87,6 +88,7 @@ export function mountTagPanelsFeature(): TagPanelMount {
     return mountPanelState(ports);
   }, (owner) => [
     () => installTagPanelCommands(owner),
+    () => openBoxes.add(owner.boxes),
     () => installTagEntityContainerFactory((id, rootClick) => mountTagEntityContainer({
       window: window,
       id: id,
@@ -101,7 +103,8 @@ export function mountTagPanelsFeature(): TagPanelMount {
         setTagOwner: (key, value) => tagPanelCommands.setTagOwner(key as string, value),
         setTagNotes: (key, value, resubmit) => tagPanelCommands.setTagNotes(key as string, value, resubmit),
         queueAutoSave: portSaves.dueNow,
-        sessionShared: sharedSession
+        sessionShared: sharedSession,
+        drawing: drawingTagPanels
       }
     }))
   ]);
@@ -164,6 +167,7 @@ export function mountTagsFeature(): ReturnType<typeof mountTags> {
       setTagOwner: setTagOwner,
       setTagNotes: setTagNotes,
       sessionShared: sharedSession,
+      drawing: drawingTagPanels,
       bulkDeleteArmed: bulkDeleteArmed,
       isTouch: function () { return IS_TOUCH as boolean; },
       addingPerson: function () { return portView.tagAddingPersonKey(); },

@@ -2,6 +2,7 @@ import type { ExportServices } from "../../application/export/services.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
 import type { ImportedRow } from "../../application/formats/import-formats.ts";
 import type { TableCell } from "./export-projections.ts";
+import { audioDirectionsHtml } from "./docx.ts";
 import { beatFacts, breakdownRows, breakdownTable, brollTable, commentBodyText } from "./export-projections.ts";
 import { exportBrollBeats, exportComments, exportFacts } from "./export-kit.ts";
 import { makeId } from "../identity/ids.ts";
@@ -192,17 +193,33 @@ function looksLikeIndexColumn(table: readonly (readonly string[])[], from: numbe
   return checked > 0;
 }
 
+const CSV_NEVER_VISUAL = /^(no\.?|#|number|index|time|timecode|start|end|duration|length|status|notes?|comments?)$/;
+
+// why: beside a column that may hold the visuals under another name, such as "Shot description", B-roll is extra.
+function cutawaysAsVisual(table: readonly (readonly string[])[], head: readonly string[], cutaways: number, audio: number): number {
+  const numbered = looksLikeIndexColumn(table, 1);
+  const other = head.slice(0, Math.max(cutaways, audio)).some((name, i) =>
+    i !== cutaways && i !== audio && !(i === 0 && numbered) && !CSV_NEVER_VISUAL.test(name));
+  return other ? -1 : cutaways;
+}
+
 export function csvToRows(text: unknown): ImportedRow[] {
   const source = String(text || "").replace(/^\uFEFF/, "");
-  const guarded = source.split(/\r?\n/, 1)[0] === CSV_GUARDED_HEAD;
-  const table = parseCsv(source);
+  const table = parseCsv(source), headLine = source.split(/\r?\n/, 1)[0];
+  // why: Excel drops the header's quotes when it saves; a cell with a bare prefix shows an older, unescaped export.
+  const guarded = headLine === CSV_GUARDED_HEAD ||
+    headLine === CSV_HEAD.join(",") && !table.some(row => row.some(cell => /^[=+@-]/.test(cell)));
   const first = table[0];
   if (!first) return [];
   let vi: number, ai: number, start = 0;
   const head = first.map(function (c) { return c.trim().toLowerCase(); });
-  const hv = head.findIndex(function (c) { return /^(visual|video|picture|image|shot|action)s?$/.test(c); });
-  const ha = head.findIndex(function (c) { return /^(audio|voice|vo|narration|dialogue|script|line)s?\b/.test(c); });
-  const looksLikeHeader = hv !== -1 || ha !== -1 ||
+  const namedVisual = head.findIndex(function (c) { return /^(visual|video|picture|image|shot|action)s?$/.test(c); });
+  const namedAudio = head.findIndex(function (c) { return /^(audio|voice|vo|narration|dialogue|script|line)s?\b/.test(c); });
+  const cutaways = head.findIndex(function (c) { return /^(b-?roll|screen)s?$/.test(c); });
+  const ha = head.findIndex(function (c, i) { return i === namedAudio || /^voiceovers?$/.test(c); });
+  const hv = namedVisual === -1 && cutaways !== -1 && ha !== -1 ? cutawaysAsVisual(table, head, cutaways, ha) : namedVisual;
+  // why: "B-roll" or "Voiceover" alone may be a first beat's own words, so only the two together make a header.
+  const looksLikeHeader = namedVisual !== -1 || namedAudio !== -1 || cutaways !== -1 && ha !== -1 ||
     head.some(function (c) { return /^(scene|beat|shot|no\.?|#|number|index)$/.test(c); });
 
   if (hv !== -1 && ha !== -1) {
@@ -216,7 +233,7 @@ export function csvToRows(text: unknown): ImportedRow[] {
   }
   if (looksLikeHeader && start === 0) start = 1;
 
-  const ours = (head[0] === "scene" || head[0] === "beat") && head.indexOf("status") !== -1 && hv !== -1 && ha !== -1;
+  const ours = (head[0] === "scene" || head[0] === "beat") && head.indexOf("status") !== -1 && namedVisual !== -1 && namedAudio !== -1;
 
   const out: ImportedRow[] = [];
   for (let i = start; i < table.length; i++) {
@@ -229,7 +246,7 @@ export function csvToRows(text: unknown): ImportedRow[] {
       id: makeId(),
       visualText: escapeHtml(v).replace(/\n/g, "<br>"),
       imageRef: null,
-      audioText: escapeHtml(a).replace(/\n/g, "<br>")
+      audioText: audioDirectionsHtml(escapeHtml(a).replace(/\n/g, "<br>"))
     });
   }
   return out;

@@ -8,7 +8,7 @@ import type { Home } from "../../../src/application/location/document-location.t
 import type { PreferenceName } from "../../../src/application/preferences/preferences.ts";
 import type { AutoSaveTarget } from "../../../src/application/save/status.ts";
 import { SAVING_LABEL } from "../../../src/application/save/status.ts";
-import { fakeCollaboration, fakeNotices, fakeSaveState } from "../fakes.ts";
+import { fakeCollaboration, fakeNotices, fakeOpenBoxes, fakeSaveState } from "../fakes.ts";
 
 const PAGE = '<button id="btn-save"></button><span id="save-status" hidden></span>';
 
@@ -23,6 +23,7 @@ function mounted(given: Given = {}) {
   document.body.innerHTML = PAGE;
   const log: string[] = [];
   const save = fakeSaveState({ unsaved: !!given.unsaved, busy: !!given.busy });
+  const openBoxes = fakeOpenBoxes();
   const { notices, shown } = fakeNotices();
   const state = {
     home: given.home ?? ({ kind: "file", handle: { name: "pilot.splitpage" } } as Home),
@@ -32,6 +33,7 @@ function mounted(given: Given = {}) {
   };
   const ports: SaveStatusPorts = {
     saves: save.saves,
+    openBoxes: openBoxes.boxes,
     autoSave: {
       policy: () => ({ halted: () => state.halted, enabled: () => state.autoSaveOn }),
       target: () => { log.push("target"); return state.target; }
@@ -49,7 +51,7 @@ function mounted(given: Given = {}) {
     collaboration: fakeCollaboration()
   };
   const mount: SaveStatusMount = mountSaveStatus(ports);
-  return { mount, log, save, state, shown };
+  return { mount, log, save, state, shown, openBoxes };
 }
 
 const byId = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
@@ -72,6 +74,26 @@ test("painting shows the buttons and the status line from the save state", () =>
     assert.equal(byId("btn-save").getAttribute("data-status"), "Unsaved changes");
     assert.equal(byId("btn-save").getAttribute("data-state"), "ok");
     assert.equal(byId("btn-save").getAttribute("aria-label"), "Unsaved changes");
+  } finally {
+    mount.dispose();
+  }
+});
+
+test("words still in an open box say how they get into the script, with autosave on or off", () => {
+  const { mount, save, state, openBoxes } = mounted({ unsaved: true });
+  try {
+    openBoxes.state.open = true;
+    const listeners = mount.listeners();
+    for (const autoSaveOn of [true, false]) {
+      state.autoSaveOn = autoSaveOn;
+      listeners.paint();
+      assert.equal(byId("save-status").textContent, "Unsaved changes");
+      assert.equal(byId("save-status").title, "The words in an open box are not in the script yet. Leave the box or press Save to add them.");
+    }
+    openBoxes.state.open = false;
+    save.state.unsaved = false;
+    listeners.save("change");
+    assert.equal(byId("save-status").textContent, "Saved");
   } finally {
     mount.dispose();
   }

@@ -22,7 +22,7 @@ open
 wait document.querySelector('#rows .row')
 eval window.setup=function(){window.F=window.__splitpageFormats;if(F.autosave.enabled())F.autosave.toggle();window.offers=()=>[...document.querySelectorAll('#toast-host .toast.has-choices:not(.is-leaving)')];window.said=t=>[...document.querySelectorAll('#toast-host .toast:not(.is-leaving)')].some(e=>e.textContent.includes(t));window.records=()=>Object.keys(localStorage).filter(k=>k.startsWith('splitpage-not-saved-copy:'));window.first=()=>F.state().rows[0].audioText;return true};setup()
 wait offers().length===1
-expect said('A script that was not saved to picked.splitpage is still kept as a script of its own.')
+expect said('“Typed before the save.” was not saved to picked.splitpage and is still kept as a script of its own.')
 eval document.querySelector('[data-newtab-action="new"]').click();document.querySelector('#rows .cell-editable[data-field="audioText"]').focus();document.execCommand('insertText',false,'Typed in the open script.');true
 eval offers()[0].querySelector('.toast-action').click();true
 wait first()==='Typed before the save.'

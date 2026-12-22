@@ -9,7 +9,9 @@ import type { Transitions } from "../../application/transitions/transitions.ts";
 import type { DestinationPort, DocumentDestination, DocumentOpeningActivity, HistoryPort, IdentityPort, LeavingPort, LiveDocumentPort } from "../../application/transitions/ports.ts";
 import { migrateRows } from "../document-ports.ts";
 import { currentHome } from "./location-owner.ts";
-import { confirmedGeneration } from "./save-owners.ts";
+import { previousNotSaved } from "../../application/save/file-conflict.ts";
+import { notices } from "./ports/effects.ts";
+import { confirmedGeneration, fileConflicts, openBoxes, unsavedChanges } from "./save-owners.ts";
 import { holdSessionCommands, liveSession, onDocumentReplaced, sharedSession } from "./session-owner.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
@@ -89,7 +91,10 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     const permission = leaveFirst ? null : entryCapabilities.documentEntry();
     const refusal = leaveFirst ? documentEntry.before() : permission && !permission.allowed ? { refused: permission.reason } : null;
     if (refusal) throw new Error(refusal.refused);
-    if (!leaveFirst) finishRuledTagEdit();
+    if (!leaveFirst) {
+      finishRuledTagEdit();
+      openBoxes.commit();
+    }
     if (!shared) {
       if (replacing && ports.live.current()) unblocking(settle);
       return run();
@@ -97,13 +102,20 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     const release = holdSessionCommands("document-entry");
     try { return run(); } finally { release(); }
   }
+  function tellingNotSaved<T>(replace: () => T): T {
+    const left = unsavedChanges() ? fileConflicts().current() : null;
+    const arrived = replace();
+    // why: the replacement closes the changed-on-disk dialog, which may not have been on screen yet
+    if (left && !fileConflicts().current()) notices.show(previousNotSaved(left.fileName), "warn");
+    return arrived;
+  }
   const transitions: Transitions<DocumentDestination> = {
     open: arrival => {
       beforeFileReplacement?.();
-      return entered(() => original.open(arrival), true);
+      return tellingNotSaved(() => entered(() => original.open(arrival), true));
     },
-    startNew: arrival => entered(() => original.startNew(arrival), true),
-    recover: recovery => entered(() => original.recover(recovery), false),
+    startNew: arrival => tellingNotSaved(() => entered(() => original.startNew(arrival), true)),
+    recover: recovery => tellingNotSaved(() => entered(() => original.recover(recovery), false)),
     restore: restoration => entered(() => original.restore(restoration), false, false),
     copyId: original.copyId
   };

@@ -1,5 +1,6 @@
 import type { Operations } from "../../application/session/operation.ts";
-import { createAutoSavePolicy } from "../../application/save/autosave.ts";
+import { createOpenBoxes } from "../../application/editing/open-boxes.ts";
+import { DEFAULT_AUTOSAVE_TIMING, createAutoSavePolicy } from "../../application/save/autosave.ts";
 import type { AutoSaveChange, AutoSavePolicy } from "../../application/save/autosave.ts";
 import { createSaveCoordinator } from "../../application/save/coordinator.ts";
 import type {
@@ -80,6 +81,17 @@ function announce(change: SaveChange): void {
     }
   });
 }
+
+export const openBoxes = createOpenBoxes({
+  timers: {
+    start: (run, ms) => setTimeout(run, ms),
+    stop: timer => { clearTimeout(timer as ReturnType<typeof setTimeout>); }
+  },
+  timing: () => started?.autosave.timing ?? DEFAULT_AUTOSAVE_TIMING,
+  changed: () => { announce("change"); },
+  paused: () => { if (started) flushAutoSave(); },
+  report: error => { console.error(error); }
+});
 
 function live(): Started {
   if (!started) throw new Error("The save coordinator is not started yet");
@@ -165,6 +177,7 @@ export function startSaves(ports: LegacySavePorts, timers: Pick<TimerPort, "star
   return function () {
     stopChanges();
     if (started === mine) started = null;
+    openBoxes.rest();
     mine.autosave.stop();
     mine.coordinator.stop();
     mine.conflicts.stop();
@@ -182,7 +195,7 @@ export function requestSave(request: LegacySaveRequest): Promise<SaveOutcome> {
   if (AUTOMATIC.indexOf(request.kind) !== -1) {
     const can = now.capability.autosave();
     if (!can.allowed) return Promise.resolve({ kind: "refused", reason: can.reason });
-  }
+  } else openBoxes.commit();
   return now.coordinator.request(Object.freeze(request.target === undefined ? { kind: request.kind } : { kind: request.kind, target: request.target }))
     .then(function (outcome) {
       if (outcome.kind === "refused" && outcome.conflict && started === now) {
@@ -190,6 +203,8 @@ export function requestSave(request: LegacySaveRequest): Promise<SaveOutcome> {
         if (current.allowed) now.conflicts.show(outcome.conflict);
         else showToast(outcome.reason, "warn");
       }
+      // why: a save that lands settles the conflict an earlier one found, for example on a drive that has come back
+      if (outcome.kind === "saved" && started === now && now.conflicts.current()) now.conflicts.close();
       return outcome;
     });
 }
@@ -221,6 +236,10 @@ export function confirmSavedNow(): void {
   now.coordinator.confirmClean();
 }
 
+export function markUnsaved(): void {
+  running().markUnsaved();
+}
+
 export function confirmBaseline<B>(baseline: B | null): B | null {
   running().confirmBaseline(baseline);
   return baseline;
@@ -242,8 +261,12 @@ export function saveBusy(): boolean {
   return started !== null && started.coordinator.running();
 }
 
-export function unsavedChanges(): boolean {
+export function unsavedEdits(): boolean {
   return started !== null && started.coordinator.unsaved();
+}
+
+export function unsavedChanges(): boolean {
+  return unsavedEdits() || openBoxes.open();
 }
 
 export function autoSavePolicy(): AutoSavePolicy {
@@ -283,7 +306,7 @@ export function queueAutoSave(): void {
 }
 
 function autoSaveDue(): void {
-  if (!unsavedChanges()) return;
+  if (!unsavedEdits()) return;
   queueAutoSave();
 }
 
@@ -291,7 +314,7 @@ export function flushAutoSave(): void {
   const policy = live().autosave;
   if (!policy.pending()) return;
   policy.clear();
-  if (unsavedChanges()) queueAutoSave();
+  if (unsavedEdits()) queueAutoSave();
 }
 
 export function setAutoSaveEnabled(on: boolean): void {
@@ -299,7 +322,7 @@ export function setAutoSaveEnabled(on: boolean): void {
   if (!can.allowed) { showToast(can.reason, "warn"); return; }
   preferences().setAutosave(!!on);
   live().autosave.setEnabled(on);
-  if (on && unsavedChanges()) scheduleAutoSave();
+  if (on && unsavedEdits()) scheduleAutoSave();
 }
 
 export function toggleAutoSave(): void {

@@ -92,12 +92,12 @@ export function createNativeEditorRecords(
     return !!field && shown.rows.find(row => row.id === comment.rowId)?.[field] !== latest.rows.find(row => row.id === comment.rowId)?.[field];
   }
 
-  function writeRegistry(write: () => NativeRecordOutcome): RecordCommandRun {
-    return run("edit", write, undefined, false, settle);
+  function writeRegistry(write: () => NativeRecordOutcome, saveNow = true): RecordCommandRun {
+    return run("edit", write, undefined, false, settle, saveNow);
   }
 
-  function changeRegistry(change: NativeRegistryChange, checked?: () => boolean): RecordCommandRun {
-    return writeRegistry(() => checked && !checked() ? { kind: "refused", reason: "missing" } : commands.changeRegistry(change));
+  function changeRegistry(change: NativeRegistryChange, checked?: () => boolean, saveNow = true): RecordCommandRun {
+    return writeRegistry(() => checked && !checked() ? { kind: "refused", reason: "missing" } : commands.changeRegistry(change), saveNow);
   }
 
   function createRegistry(change: Extract<NativeRegistryChange, { kind: "create" }>, existing?: () => string) {
@@ -173,7 +173,7 @@ export function createNativeEditorRecords(
         return latest.length === places.length
           ? commands.changeRegistry({ kind: "updatePlaces", places: latest, tags: tags.map(({ cat, name }) => ({ cat, name })), ...write })
           : { kind: "refused", reason: "missing" };
-      }) : NOTHING_RAN;
+      }, change.notes === undefined) : NOTHING_RAN;
     },
     untagPlace: shown => writeRegistry(() => {
       const place = latestPlace(shown);
@@ -190,7 +190,7 @@ export function createNativeEditorRecords(
           const tag = current.get(registry.canonicalTagId(id));
           return !!tag && registryKey(tag.cat, tag.name) === registryKey(cat, name);
         });
-      });
+      }, change.notes === undefined);
     },
     renameTag: (id, name, occurrence) => {
       if (!name) return NOTHING_RAN;

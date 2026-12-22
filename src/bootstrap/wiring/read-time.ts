@@ -7,6 +7,7 @@ import { notices as portNotices } from "./ports/effects.ts";
 import type { ReadTimePorts } from "../../features/rows/ports.ts";
 import { startReadTime as mountReadTime } from "../../features/rows/read-time.ts";
 import { paintGuard } from "./editor-owners.ts";
+import { openBoxes } from "./save-owners.ts";
 
 const readTime = owned<ReturnType<typeof mountReadTime>>();
 
@@ -22,7 +23,7 @@ export function mountReadTimeFeature(): ReturnType<typeof mountReadTime> {
       notices: portNotices
     };
     return mountReadTime(ports);
-  });
+  }, owner => [() => openBoxes.add(owner.boxes)]);
 }
 
 export const stopReadTimeFeature = readTime.stop;

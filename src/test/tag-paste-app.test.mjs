@@ -122,6 +122,20 @@ test("a pasted mention whose item this script lacks creates the item under that 
   assert.equal(items(), registry);
 });
 
+test("a pasted Location holding a Cast tag, both reading differently, pastes with both items' names", { timeout: 20000 }, async () => {
+  for (const known of [true, false]) {
+    await open(known ? [MUG, { ...MUG, id: "t_k", cat: "location", name: "Maya's kitchen" }, { ...MUG, id: "t_m", cat: "cast", name: "Maya" }] : [MUG]);
+    const registry = items();
+    const html = " at " + TAG("location", "Maya's kitchen", TAG("cast", "Maya", "she") + "'s place");
+    assert.equal(pasteAtEnd("r1", html, " at she's place"), 1);
+    assert.equal(row("r1").audioText, "Hello there at " + TAG("location", "Maya's kitchen", TAG("cast", "Maya") + "'s kitchen"));
+    assert.deepEqual(currentDocument().productionTags.map((item) => item.name).sort(), ["Maya", "Maya's kitchen", "blue mug"]);
+    assert.equal(undo().ok, true);
+    assert.equal(row("r1").audioText, "Hello there");
+    assert.equal(items(), registry);
+  }
+});
+
 test("a case-only difference and Music/SFX and VFX mentions paste exactly as they came", { timeout: 20000 }, async () => {
   await open([MUG]);
   const html = " " + TAG("prop", "blue mug", "Blue Mug") + " " + TAG("sound", "rain", "drizzle") + " " + TAG("vfx", "lens flare", "a glow");
@@ -170,6 +184,14 @@ test("pasted beats from another script read their items' names, and one undo rem
   assert.equal(undo().ok, true);
   assert.deepEqual(currentDocument().rows.map((r) => r.id), ["r1", "r2", "r3"]);
   assert.equal(items(), registry);
+});
+
+test("pasted beats arrive when one cell holds 130,000 characters", { timeout: 20000 }, async () => {
+  await open([MUG]);
+  const words = "word ".repeat(26000) + "end";
+  const beat = (id, audioText) => ({ id, visualText: "", audioText, status: "todo" });
+  assert.equal(pasteBeats("split", [beat("x1", words), beat("x2", "Grab the " + TAG("prop", "mug", "cup"))]), 1);
+  assert.deepEqual(currentDocument().rows.slice(3).map((r) => r.audioText), [words, "Grab the " + TAG("prop", "mug")]);
 });
 
 const LONG = "the battered old enamel mug that sat on the windowsill of the farmhouse kitchen all winter";

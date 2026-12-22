@@ -1,4 +1,5 @@
 import type { ImportFormats } from "../../../application/formats/import-formats.ts";
+import { importedFileText } from "../../../adapters/files/local-files.ts";
 import { parseImportRows, detectTwoColumnFormat } from "../../../adapters/formats/import-text.ts";
 import { normalizeImportedRows } from "../../../adapters/formats/import-rows.ts";
 import { csvToRows } from "../../../adapters/formats/csv.ts";
@@ -9,6 +10,7 @@ import { brollAnchoring } from "./preferences.ts";
 import { text } from "./text.ts";
 
 export const importFormats: ImportFormats = {
+  text: importedFileText,
   parse: parseImportRows,
   detect: detectTwoColumnFormat,
   normalize: normalizeImportedRows,

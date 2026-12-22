@@ -1,0 +1,39 @@
+# 2365-reply-keeps-cursor on the old engine: a reply typed with real keys keeps
+# its cursor while another comment's Resolve draws the list again.
+# read() is: the box's text | the box has focus | the cursor.
+open /index.html?solo-format4=0
+wait document.querySelector('#rows .row')
+eval window.setup=function(){window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);var rows=[],comments=[];for(var i=1;i<9;i++){rows.push({id:'r'+i,audioText:'Say <span class="cmt-anchor" data-cmt="c'+i+'">word</span> now',status:'todo'});comments.push({id:'c'+i,rowId:'r'+i,field:'audioText',anchorId:'c'+i,body:'Check this one',quotedText:'word',author:'Ann',createdAt:'2026-11-13T10:00:00.000Z',resolved:false,replies:[]});}F.openFile(new File([JSON.stringify({schema:2,title:'Reply keys',paragraphsDecided:true,rows:rows,comments:comments})],'reply-keys.splitpage'));window.box=()=>Q('.reply-composer[data-for="c6"] .cell-editable');window.at=function(){var s=getSelection(),b=box();if(!b||!b.contains(s.anchorNode))return -1;var r=document.createRange();r.selectNodeContents(b);r.setEnd(s.anchorNode,s.anchorOffset);return r.toString().length;};window.read=()=>[box()?box().textContent.replace(/\u00a0/g,' '):'no box',document.activeElement===box(),at()].join('|');window.old=null;window.redrawn=()=>!!old&&!old.isConnected;window.other=function(){window.old=Q('#comments-list .comment-card');Q('#comments-list [data-action="toggle-resolve"][data-id="c2"]').click();return true;};};setup();true
+wait F.state().title==='Reply keys'
+jsclick #btn-comments
+wait Q('#comments-list [data-action="toggle-reply"][data-id="c6"]')
+jsclick #comments-filter-seg [data-filter="all"]
+jsclick #comments-list [data-action="toggle-reply"][data-id="c6"]
+press ab cd
+eval other()
+wait redrawn()
+key ArrowLeft
+key ArrowLeft
+press X
+eval other()
+wait redrawn()
+press Y
+expect read()==='ab XYcd|true|5'
+
+# --- the name beside the reply ----------------------------------------------------------
+focus .reply-composer[data-for="c6"] .reply-name-input
+key Home
+press A
+eval other()
+wait redrawn()
+press b
+expect document.activeElement===Q('.reply-composer[data-for="c6"] .reply-name-input')&&document.activeElement.value.startsWith('Ab')&&document.activeElement.selectionStart===2
+
+# --- the writer goes back to the script -----------------------------------------------
+caret #rows .cell-editable[data-id="r3"][data-field="audioText"]
+eval other()
+wait redrawn()
+press !
+expect document.activeElement===Q('#rows .cell-editable[data-id="r3"][data-field="audioText"]')&&document.activeElement.textContent==='Say word now!'
+expect box().textContent.replace(/\u00a0/g,' ')==='ab XYcd'
+quit

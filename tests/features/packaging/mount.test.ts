@@ -201,6 +201,19 @@ test("names and notes are written when the field is left, not on each keystroke"
   assert.equal(s.f.packaging()?.thumbnails[1]?.note, "Reshoot with the cabin behind");
 });
 
+test("leaving a field nobody typed in writes nothing, also when the script already has newer words", (t) => {
+  const s = setup(t);
+  const { thumbnails, titles } = sample();
+  Object.assign(s.f.ports.document.current() ?? {}, { packaging: sample({
+    thumbnails: thumbnails.map((thumb) => ({ ...thumb, name: "Newer name", note: "Newer note" })),
+    titles: titles.map((title) => ({ ...title, text: "Newer title" }))
+  }) });
+  s.fire(s.tile("K1").querySelector(".pk-tile-name") as Element, "change");
+  s.fire(s.tile("K1").querySelector(".pk-tile-note") as Element, "focusout");
+  s.fire(s.titleRow("T1").querySelector(".pk-title-text") as Element, "focusout");
+  assert.deepEqual(s.f.written, []);
+});
+
 test("leaving a note by pressing a button on the tile writes the note and still runs that button", (t) => {
   const s = setup(t);
   const tile = s.tile("K2");

@@ -13,6 +13,7 @@ import type { BrollSheetPorts } from "./ports.ts";
 export interface BrollShotWriters {
   readonly entries: () => readonly BrollEntry[];
   readonly entry: (id: string) => BrollEntry | null;
+  readonly has: (id: string, field: "name" | "notes", text: string) => boolean;
   readonly setShots: (ids: readonly string[], fields: ShotFields, owner?: OwnerChoice, quiet?: boolean) => RecordCommandRun;
   readonly setNotes: (id: string, text: string, quiet?: boolean) => RecordCommandRun | "gone";
   readonly rename: (id: string, text: string, quiet: boolean, target: BrollEntry | null) => RecordCommandRun | "gone";
@@ -21,6 +22,10 @@ export interface BrollShotWriters {
   readonly remove: (id: string) => RecordCommandRun;
   readonly add: (name: string, quiet?: boolean) => { readonly run: RecordCommandRun; readonly id: string | null };
   readonly deletable: (entry: BrollEntry) => boolean;
+}
+
+function noteText(text: string): string {
+  return cappedLongText(plainText(text), BROLL_TEXT_MAX);
 }
 
 export function createBrollShotWriters(ports: BrollSheetPorts): BrollShotWriters {
@@ -48,10 +53,11 @@ export function createBrollShotWriters(ports: BrollSheetPorts): BrollShotWriters
     entries: () => ports.records.brollEntries(),
     entry,
     setShots,
+    has: (id, field, text) => field === "name" ? entry(id)?.name === cappedText(text, BROLL_NAME_MAX) : (stored(id)?.notes ?? "") === noteText(text),
     setNotes(id, text, quiet = false) {
       const rec = stored(id);
       if (!rec) return "gone";
-      const next = cappedLongText(plainText(text), BROLL_TEXT_MAX);
+      const next = noteText(text);
       if ((rec.notes ?? "") === next) return NOTHING_RAN;
       return ports.shared.native?.()?.setShots([id], { notes: next })
         ?? editShots(shared => setShotsCommand([id], { notes: next }, undefined, ports.ids, shared), quiet);

@@ -204,9 +204,21 @@ async function atomicWrite(absPath: unknown, buffer: Buffer, io: Pick<typeof fsp
   }
 }
 
+const landing = new Set<Promise<void>>();
+
+function filesLanding(): Promise<unknown> | null {
+  return landing.size ? Promise.allSettled(landing) : null;
+}
+
 async function writeFileEntry(absPath: unknown, buffer: Buffer, io: Pick<typeof fsp, "open" | "rename" | "unlink" | "stat"> = fsp,
   beforeRename?: () => void | Promise<void>) {
-  await atomicWrite(absPath, buffer, io, beforeRename);
+  const write = atomicWrite(absPath, buffer, io, beforeRename);
+  landing.add(write);
+  try {
+    await write;
+  } finally {
+    landing.delete(write);
+  }
   try {
     const stat = await io.stat(absPath);
     return { lastModified: Math.floor(stat.mtimeMs), size: stat.size };
@@ -216,7 +228,7 @@ async function writeFileEntry(absPath: unknown, buffer: Buffer, io: Pick<typeof 
   }
 }
 
-export type { RefusedLaunchFile, FileKeys, filesToOpenFrom, pathKey, createFileKeys, createFileRegistry, fileFingerprint, readFileEntry, toBuffer, atomicWrite, writeFileEntry };
+export type { RefusedLaunchFile, FileKeys, filesToOpenFrom, pathKey, createFileKeys, createFileRegistry, fileFingerprint, readFileEntry, toBuffer, atomicWrite, writeFileEntry, filesLanding };
 
 export type DesktopFileService = {
   filesToOpenFrom: typeof filesToOpenFrom;
@@ -228,6 +240,7 @@ export type DesktopFileService = {
   toBuffer: typeof toBuffer;
   atomicWrite: typeof atomicWrite;
   writeFileEntry: typeof writeFileEntry;
+  filesLanding: typeof filesLanding;
 };
 
 module.exports = {
@@ -239,5 +252,6 @@ module.exports = {
   readFileEntry,
   toBuffer,
   atomicWrite,
-  writeFileEntry
+  writeFileEntry,
+  filesLanding
 };

@@ -1,11 +1,16 @@
 import { TITLE_MAX } from "../../core/document/packaging.ts";
 import type { PackagingTitle } from "../../core/document/packaging.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
+import { openBoxGroup, showStored, touched } from "../common/open-boxes.ts";
+import type { TextBox } from "../common/open-boxes.ts";
 import { element, icon, iconButton, keepFieldFocus, reconcile, targetIndex } from "./parts.ts";
 import type { PackagingContext } from "./parts.ts";
 
 export interface PackagingTitles {
   readonly root: HTMLElement;
   readonly render: () => void;
+  readonly boxes: OpenBoxGroup;
+  readonly clear: () => void;
   readonly dispose: () => void;
 }
 
@@ -75,11 +80,11 @@ export function createPackagingTitles(ctx: PackagingContext): PackagingTitles {
     const number = row.querySelector(".pk-title-num");
     if (number) number.textContent = n;
     const text = row.querySelector<HTMLTextAreaElement>(".pk-title-text");
-    if (text) { text.value = title.text; text.setAttribute("aria-label", "Title " + n); }
+    if (text) { showStored(text, title.text); text.setAttribute("aria-label", "Title " + n); }
     const remove = row.querySelector('[data-act="remove"]');
     remove?.setAttribute("aria-label", "Remove title " + n);
     remove?.setAttribute("title", "Remove title " + n);
-    charsOf(row, title.text);
+    charsOf(row, text?.value ?? title.text);
   }
 
   function render(): void {
@@ -109,7 +114,8 @@ export function createPackagingTitles(ctx: PackagingContext): PackagingTitles {
     if (added) ctx.select({ title: added.id });
   }
 
-  function commitTitle(field: HTMLTextAreaElement): void {
+  function commitTitle(field: TextBox): void {
+    if (!touched(field)) return;
     const id = field.closest<HTMLElement>(".pk-title")?.dataset.id ?? null;
     const stored = titleOf(id);
     if (!stored || !id) return;
@@ -120,8 +126,13 @@ export function createPackagingTitles(ctx: PackagingContext): PackagingTitles {
       if (row) charsOf(row, stored.text);
       return;
     }
-    if (text !== stored.text) ctx.ports.writers.editTitle(id, text);
+    if (text === stored.text || ctx.ports.writers.editTitle(id, text)) field.defaultValue = field.value;
   }
+
+  const boxes = openBoxGroup<TextBox>(
+    { boxes: () => [titleInput], adds: true, commit: addTitle },
+    { boxes: () => titleList.querySelectorAll<TextBox>(".pk-title-text"), commit: commitTitle }
+  );
 
   function onClick(event: MouseEvent): void {
     const target = event.target instanceof window.Element ? event.target : null;
@@ -239,6 +250,8 @@ export function createPackagingTitles(ctx: PackagingContext): PackagingTitles {
   return {
     root,
     render,
+    boxes,
+    clear: function () { for (const box of root.querySelectorAll<TextBox>("input, textarea")) box.value = box.defaultValue; },
     dispose: function () {
       listeners.forEach(function ([target, type, listener]) { target.removeEventListener(type, listener); });
       root.remove();
