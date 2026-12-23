@@ -17,7 +17,7 @@ const MORE_PICTURE_RE = /^!\[visual \d+ for beat [^\]\\]*\]\((data:image\/[^)\s]
 const LINK_LINE_RE = /^▶ \[(?:\\.|(?!<br>)[^\]\\])*\]\((https?:\/\/(?:(?!<br>|\]\()\S)+?)\)(?:<br>|$)/i;
 const FILE_LINE_RE = /^▶ ((?:\\.|[^\\<])+) _\((video )?file\)_(?:<br>|$)/;
 export const MEDIA_END_MARK = "<!-- -->";
-// why: earlier versions wrote the same table, where such a line was typed words, so only a file saying so has media lines.
+// why: in the same table from an earlier version such a line is typed words, so a file has to say it lists media.
 export const MEDIA_LINES_MARK = "<!-- media lines -->";
 export const MEDIA_LINES_META_RE = /^_.*<!-- media lines -->/;
 
