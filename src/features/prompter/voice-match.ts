@@ -2,6 +2,7 @@ export const VOICE_MAX_AHEAD = 60;
 export const VOICE_MAX_BEHIND = 30;
 export const VOICE_NEAR_AHEAD = 15;
 export const VOICE_NEAR_BEHIND = 6;
+export const VOICE_GUESS_MATCH = 3;
 export const VOICE_FAR_MATCH = 4;
 export const VOICE_FAR_MATCH_IN_FLOW = 6;
 export const VOICE_FLOW_MS = 5000;
@@ -12,6 +13,7 @@ export interface VoiceMatchInput {
   readonly script: readonly string[];
   readonly cursor: number;
   readonly inFlow: boolean;
+  readonly guess: boolean;
 }
 
 function wordsNeeded(distance: number, inFlow: boolean): number {
@@ -31,6 +33,20 @@ function matchedWords(recent: readonly string[], script: readonly string[], end:
   return score;
 }
 
+function jumpBeforeGuess(input: VoiceMatchInput): number {
+  const { script, cursor } = input;
+  const recent = input.recent.slice(0, -1);
+  const to = Math.min(script.length - 1, cursor + VOICE_NEAR_AHEAD);
+  let best = -1, bestRank = -Infinity;
+  for (let end = cursor + 1; end <= to; end++) {
+    const score = matchedWords(recent, script, end);
+    if (score < VOICE_GUESS_MATCH) continue;
+    const rank = score - (end - cursor) / WORDS_PER_POINT;
+    if (rank > bestRank) { bestRank = rank; best = end; }
+  }
+  return best;
+}
+
 export function voiceJump(input: VoiceMatchInput): number {
   const { recent, script, cursor, inFlow } = input;
   if (!recent.length || !script.length) return -1;
@@ -44,5 +60,6 @@ export function voiceJump(input: VoiceMatchInput): number {
     const rank = score - Math.abs(distance) / WORDS_PER_POINT;
     if (rank > bestRank) { bestRank = rank; best = end; }
   }
-  return best;
+  // why: the newest word of a guess is often misheard, and waiting for its correction holds the words before it back
+  return best === -1 && input.guess ? jumpBeforeGuess(input) : best;
 }

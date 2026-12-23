@@ -150,6 +150,23 @@ test("guesses that never settle and match nothing are reported until one matches
   } finally { run.dispose(); }
 });
 
+test("a guess ending in a misheard word still moves to the words before it, a settled phrase does not", async () => {
+  const run = desktopRun();
+  const place = () => document.querySelector("#prompter .w.current-word")?.textContent;
+  try {
+    await run.follow();
+    run.helper({ type: "start" });
+    run.helper({ type: "interim", text: "one two" });
+    assert.equal(place(), "two");
+    run.helper({ type: "interim", text: "one two three four fife" });
+    assert.equal(place(), "four");
+    run.say("one two three four five six sever");
+    assert.equal(place(), "four");
+    run.helper({ type: "interim", text: "eight" });
+    assert.equal(place(), "four");
+  } finally { run.dispose(); }
+});
+
 test("repeating words already followed is not a miss, and clears the not-matching message", async () => {
   const run = desktopRun();
   try {
