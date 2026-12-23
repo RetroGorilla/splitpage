@@ -223,7 +223,7 @@ function world(): World {
       resume: () => {},
       changes: () => live().changes(),
       unsaved: () => live().unsaved(),
-      writingInPlace: () => []
+      writing: () => []
     },
     notices: {
       show: (message, kind, sticky) => { w.toasts.push(message); w.onToast?.(message); return shown.show(message, kind, sticky); },

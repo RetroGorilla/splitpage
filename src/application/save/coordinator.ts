@@ -34,7 +34,7 @@ export interface SaveJob<R> {
   readonly alive: () => boolean;
   readonly moved: () => void;
   readonly writesTo: (identity: unknown) => void;
-  readonly writesInPlace: (identity: unknown, leaving?: (waiting: readonly R[], automatic: boolean) => void) => void;
+  readonly writesInPlace: (identity: unknown, last?: LastWords<R>) => void;
   readonly landed: (steps: SaveLanding) => void;
 }
 
@@ -64,11 +64,20 @@ export interface Confirmed<B> {
   readonly baseline: B | null;
 }
 
-export interface InPlaceWrite {
-  readonly generation: number;
-  readonly leaving: (automatic: boolean) => void;
+export interface ActiveWrite {
   readonly identity: unknown;
   readonly settled: Promise<SaveOutcome>;
+}
+
+export interface InPlaceWrite extends ActiveWrite {
+  readonly generation: number;
+  readonly leaving: (automatic: boolean) => void;
+  readonly stayed: () => void;
+}
+
+export interface LastWords<R> {
+  readonly take: (waiting: readonly R[], automatic: boolean) => void;
+  readonly drop: () => void;
 }
 
 export type SaveStatusChange = "change" | "clean" | "running";
@@ -77,6 +86,7 @@ export interface SaveCoordinator<R, B> {
   readonly onChange: (listener: (change: SaveStatusChange) => void) => () => void;
   readonly request: (request: R) => Promise<SaveOutcome>;
   readonly running: () => boolean;
+  readonly writing: () => readonly ActiveWrite[];
   readonly writingInPlace: () => readonly InPlaceWrite[];
   readonly startsNow: () => boolean;
   readonly waiting: () => number;
@@ -103,6 +113,7 @@ interface Queue<R> {
   readonly also: DestinationKey[];
   readonly entries: Entry<R>[];
   active: boolean;
+  writing: ActiveWrite | null;
   inPlace: InPlaceWrite | null;
   running: (() => boolean) | null;
 }
@@ -182,7 +193,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
       if (!yields(q, key)) return q;
       q.key = q.also.shift() as DestinationKey;
     }
-    const made: Queue<R> = { key: key, also: [], entries: [], active: false, inPlace: null, running: null };
+    const made: Queue<R> = { key: key, also: [], entries: [], active: false, writing: null, inPlace: null, running: null };
     queues.push(made);
     return made;
   }
@@ -276,18 +287,20 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
       writesTo: function (identity: unknown) {
         if (stopped) return;
         writing = identity;
+        if (!ended) queue.writing = Object.freeze({ identity, settled: current.done });
         const key = ports.destination.keyOf(identity);
         if (!answers(queue, key) && !claimed(queue, key)) queue.also.push(key);
       },
-      writesInPlace: function (identity: unknown, leaving?: (waiting: readonly R[], automatic: boolean) => void) {
-        if (!stopped && !ended) queue.inPlace = Object.freeze({
+      writesInPlace: function (identity: unknown, last?: LastWords<R>) {
+        if (!stopped && !ended) queue.writing = queue.inPlace = Object.freeze({
           identity, generation, settled: current.done,
           leaving: (automatic: boolean) => {
             const now = ports.ownership.capture();
             // why: a history restore starts a new epoch, but this is still the script and the file this save is for
             if (ended || stopped || now.docId !== operation.docId || now.destination !== operation.destination) return;
-            leaving?.(queue.entries.filter(entry => entry.epoch === now.epoch).map(entry => entry.request), automatic);
-          }
+            last?.take(queue.entries.filter(entry => entry.epoch === now.epoch).map(entry => entry.request), automatic);
+          },
+          stayed: () => { if (!ended) last?.drop(); }
         });
       },
       landed: function (steps: SaveLanding) { decide(steps); }
@@ -304,7 +317,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
       .then(function (outcome) {
         ended = true;
         queue.active = false;
-        queue.inPlace = null;
+        queue.writing = queue.inPlace = null;
         queue.running = null;
         if (queue.also.splice(0).length && !stopped) follow(queue);
         if (stopped) {
@@ -378,6 +391,9 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     },
     request: request,
     running: function () { return activeCount > 0; },
+    writing: function () {
+      return queues.flatMap(function (q) { return q.active && q.writing ? [q.writing] : []; });
+    },
     writingInPlace: function () {
       return queues.flatMap(function (q) { return q.active && q.inPlace ? [q.inPlace] : []; });
     },

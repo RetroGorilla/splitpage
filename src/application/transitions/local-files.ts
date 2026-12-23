@@ -171,7 +171,7 @@ function adoptProjectState(project: OpenedProjectState, file: LocalFileData | nu
     from: { document: newState },
     reason: "adoptProjectState: the project file as it was just read",
     keep: opts.skipSnapshot || (opts.resumed && !unsavedChanges()) ? undefined : "Before opening " + (file as LocalFileData).name,
-    ...(opts.reload && handle && fileHome()?.handle === handle ? { reload: true } : {}),
+    ...(opts.reload && handle && fileHome()?.handle === handle ? { reload: true } : {}), anotherFile: !!project.copyBeside && project.copyBeside === fileHome(),
     destination: { kind: "file", fields: { handle: handle || null, format: kind, lastModified: (file as LocalFileData).lastModified || null,
                                            name: (file as LocalFileData).name, diskBase: cloneState(newState) } },
     writtenOut: true

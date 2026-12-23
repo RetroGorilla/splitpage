@@ -69,7 +69,10 @@ function saveStatusListeners(): SaveStatusListeners {
         flowProblem = "";
         setSaveButtons();
       } else if (change === "running") {
-        setSaveButtons();
+        // why: a save that starts changes nothing a draft holds, and a join must find the stored draft current
+        if (!(ports as SaveStatusPorts).saves.busy()) (ports as SaveStatusPorts).drafts.noteChange();
+        (ports as SaveStatusPorts).identity.sync();
+        updateSaveStatus();
       } else {
         updateSaveStatus();
       }

@@ -136,7 +136,7 @@ function harness(setup: Setup = {}) {
       resume: () => { log.push("resume"); },
       changes: () => state.changes,
       unsaved: () => false,
-      writingInPlace: () => []
+      writing: () => []
     },
     notices: {
       show: (message) => { toasts.push(message); return { isConnected: true, dismiss: () => {}, removeEventListener: () => {} }; },

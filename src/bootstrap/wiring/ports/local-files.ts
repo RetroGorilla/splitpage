@@ -18,7 +18,7 @@ import { recents } from "./desktop.ts";
 import { capabilities, entryCapabilities } from "./capabilities.ts";
 import { noteAbsorbedDirty, noteReload, sharedSession } from "../session-owner.ts";
 import { amendHome, fileHome, importHome, setHome } from "../location-owner.ts";
-import { saveBeforeLeaving, saveChanges, unsavedFor, requestSave } from "../save-owners.ts";
+import { saveChanges, unsavedFor, requestSave } from "../save-owners.ts";
 import { settleLiveInput } from "../transition-owners.ts";
 import { documentIdentity } from "./document-identity-controls.ts";
 import { stampRow } from "../session-merge.ts";
@@ -50,12 +50,10 @@ function fileExportAssets(doc: ExportDocument): ExportAssetRequest {
   return sharedSession() ? Object.freeze({ ...request, shared: true }) : request;
 }
 
-async function leaveForCopy(arriving: LocalFileReference, docId: string): Promise<void> {
+// why: a replacement by the same id writes nothing to the file being left, but a copy never gets its last words
+async function homeBeside(arriving: LocalFileReference, docId: string): Promise<unknown> {
   const home = fileHome(), open = home?.handle;
-  if (!open || documentReader.current()?.docId !== docId || await sameFile(open, arriving) || fileHome() !== home) return;
-  settleLiveInput();
-  // why: the replacement skips this for one id, but a copy is another file and never gets these words
-  saveBeforeLeaving();
+  return open && documentReader.current()?.docId === docId && !await sameFile(open, arriving) ? home : null;
 }
 
 export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFilesOwnerPorts {
@@ -85,8 +83,8 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     imports: {
       parseProjectFileState: async (file, arriving) => {
         const parsed = await parseProjectFileState(file as Parameters<typeof parseProjectFileState>[0]);
-        if (arriving && parsed && !("error" in parsed)) await leaveForCopy(arriving, parsed.state.docId);
-        return parsed;
+        if (!arriving || !parsed || "error" in parsed) return parsed;
+        return { ...parsed, copyBeside: await homeBeside(arriving, parsed.state.docId) };
       },
       detectTwoColumnFormat,
       parseImportRows,

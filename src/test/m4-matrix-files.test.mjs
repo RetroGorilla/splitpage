@@ -959,7 +959,13 @@ async function reopenPickedDuring(stage, after = "stay") {
     await openDocument({ kind: "file", file: await reopened.getFile(), handle: reopened, options: { silent: true } });
     assert.equal(homeModule.currentHome().handle, reopened, "setup: the picked file is open again");
     edit("Typed in the reopened file.");
-    newer = await requestSave({ kind: "save" });
+    const again = requestSave({ kind: "save" });
+    if (stage === "close") {
+      await turns(40);
+      assert.equal(picked.commits.length, 0, "the reopened file's Save waits for the close under way");
+      picked.gates.releaseAll("file.close");
+    }
+    newer = await again;
     if (after === "new") assert.equal(startNewScript(), true, "setup: a new script replaced the reopened file");
   } finally {
     gates.releaseAll("picker");
@@ -986,14 +992,16 @@ for (const stage of ["picker", "assets", "createWritable", "write"]) {
   }));
 }
 
-test("an untitled script's Save whose close already started lands, and the reopened file's next Save reports the change", { timeout: 6000 }, beat(async () => {
+test("an untitled script's Save whose close already started lands first, and the reopened file's own Save then reports the change", { timeout: 6000 }, beat(async () => {
   const { outcome, newer, picked } = await reopenPickedDuring("close");
-  assert.deepEqual(newer, { kind: "saved", acknowledged: true }, "setup: the reopened file saved");
+  assert.equal(newer.kind, "refused", "it never shows as saved while the file holds the other script");
+  assert.equal(newer.conflict.fileName, "picked.splitpage");
+  assert.equal(unsavedChanges(), true);
   assert.equal(outcome.kind, "obsolete", "the close was already under way");
   assert.equal(JSON.parse(picked.text()).rows[0].audioText, "Text from the replaced script.");
   assert.equal(currentDocument().rows[0].audioText, "Typed in the reopened file.");
   const next = await requestSave({ kind: "save" });
-  assert.equal(next.kind, "refused", "the next Save sees the file changed under it");
+  assert.equal(next.kind, "refused", "the next Save sees it too");
   assert.equal(next.conflict.fileName, "picked.splitpage");
 }));
 
