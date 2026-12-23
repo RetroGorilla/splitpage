@@ -14,7 +14,7 @@ export function holdFocus(document: Document, selection: HeldFocusSelection): He
   let range = null;
   const sel = document.getSelection();
   if (ae && ae.isContentEditable && sel && sel.rangeCount && ae.contains(sel.anchorNode)) range = sel.getRangeAt(0).cloneRange();
-  const surface = ae && ae.closest ? ae.closest("#rows, #writer-doc") : null;
+  const surface = ae && ae.closest ? ae.closest("#rows") : null;
   const editor = surface && rememberCellSelection(selection, ae) ? surface.id : null;
   return ae && ae !== document.body ? { el: ae, range: range, editor: editor } : null;
 }
