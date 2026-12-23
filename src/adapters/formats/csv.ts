@@ -9,6 +9,8 @@ import { makeId } from "../identity/ids.ts";
 import { exportServices } from "../../application/export/services.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { toPlainText } from "../../core/text/projections.ts";
+import { rowVideoLinks } from "../../core/document/gallery.ts";
+import { videoLinkText } from "../storage/02d-gallery.ts";
 
 export interface ScriptTable {
   head: string[];
@@ -78,7 +80,8 @@ function beatBrollLists(doc: ExportDocument, services: ExportServices): Record<s
 
 const COMMENT_HEAD = ["No.", "Location", "Status", "Assigned to", "Author", "Date", "Quoted text", "Comment"];
 
-export function scriptTable(doc: ExportDocument, services: ExportServices = exportServices()): ScriptTable {
+export function scriptTable(doc: ExportDocument, services: ExportServices = exportServices(),
+  audio?: { readonly directions: "doubled" }): ScriptTable {
   const facts = exportFacts(doc, services);
   const beats = beatFacts(doc, services);
   const tags = beatTagLists(doc);
@@ -107,8 +110,9 @@ export function scriptTable(doc: ExportDocument, services: ExportServices = expo
       f.status.label,
       f.read,
       f.readSet ? "yes" : "",
-      toPlainText(services.cellOf(row.visualText)),
-      toPlainText(services.cellOf(row.audioText)),
+      [toPlainText(services.cellOf(row.visualText)), ...rowVideoLinks(row).map(l => "▶ " + videoLinkText(l))]
+        .filter(Boolean).join("\n"),
+      toPlainText(services.cellOf(row.audioText), audio),
       (tags[f.number] || []).join("; "),
       (broll[f.number] || []).join("; "),
       (open[i] || []).sort(function (a, b) { return a - b; }).join(", ")
@@ -138,7 +142,8 @@ export function scriptTable(doc: ExportDocument, services: ExportServices = expo
 }
 
 export function buildCsv(doc: ExportDocument, services: ExportServices = exportServices()): string {
-  const t = scriptTable(doc, services);
+  // why: the CSV reader takes doubled brackets for a direction and single ones for words.
+  const t = scriptTable(doc, services, { directions: "doubled" });
   const line = function (cells: readonly TableCell[]) { return cells.map(csvEscape).join(","); };
   const guarded = t.beats.some(beat => beat.cells.some(cell => CSV_FORMULA_PREFIX.test(String(cell))));
   const lines = [guarded ? CSV_GUARDED_HEAD : t.head.join(",")];

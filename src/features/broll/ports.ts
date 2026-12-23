@@ -49,6 +49,7 @@ export interface BrollRecordsPorts {
 
 interface BrollRecords {
   readonly brollEntries: () => BrollEntry[];
+  readonly settledId: (id: string) => string;
   readonly addBrollProp: (shotId: string, rawName: string) => RecordCommandRun;
   readonly brollShotsByProp: () => Record<string, string[]>;
   readonly maybeCaptureBroll: (e: InputEvent, cellEl: Element) => void;
@@ -81,7 +82,7 @@ export interface BrollPanelPorts {
   readonly undo: Pick<UndoControl, "breakCoalescing">;
   readonly actions: Pick<ActionRegistry, "invoke">;
   readonly notices: Pick<NoticePort, "show">;
-  readonly records: Pick<BrollRecords, "brollEntries" | "renameBrollInScript" | "updateBrollBadge">;
+  readonly records: Pick<BrollRecords, "brollEntries" | "settledId" | "renameBrollInScript" | "updateBrollBadge">;
   readonly rows: { readonly focusField: (rowId: string, field: string) => void };
 }
 
@@ -102,7 +103,7 @@ export interface BrollSheetPorts {
   readonly shared: EditorRegistryCommands;
   readonly ids: IdSource;
   readonly production: Pick<ProductionIndexOwner, "entries">;
-  readonly records: Pick<BrollRecords, "brollEntries" | "addBrollProp" | "renameBrollInScript">;
+  readonly records: Pick<BrollRecords, "brollEntries" | "settledId" | "addBrollProp" | "renameBrollInScript">;
   readonly columns: Pick<TableColumnLayouts, "read" | "write" | "reset">;
   readonly undo: Pick<UndoControl, "breakCoalescing">;
   readonly notices: Pick<NoticePort, "show">;

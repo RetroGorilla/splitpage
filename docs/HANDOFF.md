@@ -1158,7 +1158,8 @@ store, one DocRecord `{bucket, title, lastOpenedAt, migratedAt?,
 expiresAt?, snapshots:[meta + sha]}` per bucket, and a `bodies` store,
 `{sha, stateJson}`, one row per distinct content, shared by every entry
 naming it), or over the shared memory backend when IndexedDB will not open
-(for the rest of that page); on the desktop in main, over its folder
+(for the rest of that page; the panel then says that earlier versions could not
+be read); on the desktop in main, over its folder
 backend (§3.13), with `src/adapters/storage/history-backends.ts`'s `desktopHistoryBackend` a
 thin IPC client. Totals are computed from the index (no stored counters);
 a body goes only in the commit that stops naming it, and is written before

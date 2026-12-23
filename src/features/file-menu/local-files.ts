@@ -123,7 +123,7 @@ async function buildFileData(kind: string, baseName: string, opts?: Readonly<Rec
   const omitted = sharedMissingPicturesText(request.assets, assets, request.doc, exporter?.pictureRefs, filename);
   const warnings: string[] = [];
   if (omitted) warnings.push(omitted);
-  else if (made.diagnostics?.imagesLeftOut) warnings.push(imagesLeftOutText(made.diagnostics.imagesLeftOut, filename));
+  else if (made.diagnostics?.imagesLeftOut && !(opts?.leftOutSaid && exporter?.leftOutInDialog)) warnings.push(imagesLeftOutText(made.diagnostics.imagesLeftOut, filename));
   if (made.diagnostics?.cellsCut) warnings.push(cellsCutText(made.diagnostics.cellsCut, filename));
   if (made.diagnostics?.unshownCharacters) warnings.push(unshownCharactersText(made.diagnostics.unshownCharacters));
   return { data: made.data, filename: filename, warnings: warnings, withFiles: made.withFiles ? { scriptName: made.withFiles.scriptName, script } : null };
@@ -212,7 +212,7 @@ async function exportAs(kind: string, more?: Readonly<Record<string, unknown>>) 
   if (saved) built.warnings.forEach(function (warning) { notices.show(warning, "warn"); });
 }
 
-async function runExport(action: string | null) {
+async function runExport(action: string | null, leftOutSaid?: boolean) {
   const exporter = running().formats.byAction(action);
   if (!exporter) return false;
   const why = exporter.reason ? exporter.reason(captureExportDocument()) : "";
@@ -221,7 +221,7 @@ async function runExport(action: string | null) {
     showToast(exporter.refusal || why + ".", "warn");
     return false;
   }
-  await exportAs(exporter.id, exporter.defaults);
+  await exportAs(exporter.id, leftOutSaid ? { ...exporter.defaults, leftOutSaid } : exporter.defaults);
   return active;
 }
 
@@ -239,13 +239,14 @@ function noteFileMenuChoice(action: string | null) {
   fileMenuChoiceListeners.forEach(function (listener) { listener(action); });
 }
 
-function runExportAction(action: string | null) {
+function runExportAction(action: string | null, leftOutSaid?: boolean) {
   if (!running().formats.isAction(action)) return false;
-  handleFileMenuAction(action, "command-menu");
+  handleFileMenuAction(action, "command-menu", leftOutSaid);
   return true;
 }
 
-function handleFileMenuAction(action: string | null, source?: Parameters<LocalFileMenuPorts["actions"]["invoke"]>[1]) {
+function handleFileMenuAction(action: string | null, source?: Parameters<LocalFileMenuPorts["actions"]["invoke"]>[1],
+  leftOutSaid?: boolean) {
   noteFileMenuChoice(action);
   if (action !== "autosave") running().actions.invoke("close-file-menu", "button");
   if (isExportAction(action)) rememberExport(action);
@@ -256,7 +257,7 @@ function handleFileMenuAction(action: string | null, source?: Parameters<LocalFi
   if (!currentDocument()) {
     showToast("Still loading…", "warn"); return;
   }
-  if (running().formats.isAction(action)) runExport(action);
+  if (running().formats.isAction(action)) runExport(action, leftOutSaid);
 }
 
 

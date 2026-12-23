@@ -106,6 +106,7 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
       production,
       records: {
         brollEntries: () => currentBrollRecords()?.brollEntries() ?? [],
+        settledId: id => currentBrollRecords()?.settledId(id) ?? id,
         addBrollProp: (shotId, name) => currentBrollRecords()?.addBrollProp(shotId, name) ?? NOTHING_RAN,
         renameBrollInScript: (entry, name, quiet) => currentBrollRecords()?.renameBrollInScript(entry, name, quiet) ?? NOTHING_RAN
       },

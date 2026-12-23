@@ -64,7 +64,7 @@ export interface FileMenuExportPorts {
   readonly preview: ExportPreviewPort;
   readonly fileName: (format: string, options: FileNameOptions) => string;
   readonly printWorkflow: (action: string) => boolean;
-  readonly exportAction: (action: string) => boolean;
+  readonly exportAction: (action: string, leftOutSaid?: boolean) => boolean;
   readonly onMenuRefresh: (listener: () => void) => () => void;
 }
 

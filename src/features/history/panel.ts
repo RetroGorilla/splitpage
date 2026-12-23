@@ -7,6 +7,7 @@ import { driveFormatSize } from "../../../shared/text.ts";
 import { formatClock } from "../../../shared/clock.ts";
 import { formatTimestamp } from "../common/comment-time.ts";
 import { createSharedHistoryPanel } from "./shared-panel.ts";
+import { VERSION_UNREADABLE, historyDamageHtml, unreadableListHtml } from "./unreadable.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
@@ -78,6 +79,8 @@ function restoreSnapshotFromCard(btn: Element | null): ReturnType<HistoryPanelCo
     } else if (r === "missing") {
       showToast("That version is no longer in the history.", "warn");
       renderHistory();
+    } else if (r === "unreadable") {
+      showToast(VERSION_UNREADABLE, "warn");
     } else if (r === "corrupt") {
       showToast("That version could not be read, so nothing was restored.", "warn");
     } else if (r === "changed") {
@@ -167,12 +170,6 @@ function historySavedText(when: Date) {
 
 function historyBeatsHtml(n: number) {
   return historyFig(String(n)) + " beat" + (n === 1 ? "" : "s");
-}
-
-function historyDamageHtml(count: number | undefined) {
-  if (!count) return "";
-  return '<p class="history-empty history-notice">' + count + ' damaged snapshot' + (count === 1 ? '' : 's') +
-    ' could not be listed. Stored history has been kept.</p>';
 }
 
 function historySizeText(bytes: unknown) {
@@ -348,7 +345,7 @@ async function renderHistory(beforeSequence?: number): Promise<void> {
 
   const entries = Array.isArray(data.entries) ? data.entries : [];
   const notice = typeof data.notice === "string" ? data.notice : "";
-  const damage = historyDamageHtml(data.damaged);
+  const damage = data.unreadable ? unreadableListHtml(data.backend) : historyDamageHtml(data.damaged);
   if (damage) {
     listEl.innerHTML = damage + historyDaysHtml(entries);
   } else if (!entries.length && notice) {

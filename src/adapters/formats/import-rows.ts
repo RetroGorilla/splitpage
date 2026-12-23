@@ -1,3 +1,5 @@
+import type { RowMedia } from "./markdown-media.ts";
+import type { GalleryItem } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
 import { COMMONMARK_IMAGE_PREFIX_RE, MD_IMAGE_PREFIX_RE } from "./markdown-image.ts";
 import { audioDirectionsHtml } from "./docx.ts";
@@ -12,6 +14,7 @@ interface ImportRow {
   audioText?: unknown;
   commonMark?: boolean;
   brTags?: boolean;
+  media?: readonly RowMedia[];
 }
 
 interface ImportedRow {
@@ -36,7 +39,16 @@ export function normalizeImportedRows(rows: readonly ImportRow[] | null, sanitiz
       image = safeImageSrc(m[1]);
       if (image) visual = visual.slice(m[0].length);
     }
+    const more: GalleryItem[] = [];
+    for (const item of r.media ?? []) {
+      if ("link" in item) more.push({ links: [item.link] });
+      else {
+        const ref = importedImageRef(safeImageSrc(item.picture));
+        if (ref) more.push({ imageRef: ref });
+      }
+    }
     return {
+      ...(more.length ? { moreImages: more } : {}),
       id: makeId(),
       visualText: sanitizeHtml(r.commonMark ? toHtml(stackedMarkdownCell(visual, false, !!r.brTags)) : legacyMdToHtml(visual)),
       imageRef: importedImageRef(image),

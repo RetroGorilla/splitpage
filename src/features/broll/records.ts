@@ -9,13 +9,15 @@ import { BROLL_CLOSERS, BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_STATUS_IDS, broll
 import type { BrollStatusId } from "../../core/document/broll.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
-import { brollEntries as readBrollEntries, brollFullName, brollLineKey, brollMarkerLines, brollNameJoins, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
+import { brollEntries as readBrollEntries, brollFullName, brollMarkerLines, brollNameJoins, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import { renameBrollCell } from "../../core/production/broll-rename.ts";
 import { replaceWithBrollKey } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { projection } from "../../core/text/runs.ts";
 import { isInsideTagOrLink } from "../common/dom.ts";
+import { createShotLines } from "./shot-lines.ts";
+import type { ShotLineWords } from "./shot-lines.ts";
 import type { BrollRecordsMount, BrollRecordsPorts } from "./ports.ts";
 
 interface BrollStatusLook {
@@ -43,11 +45,12 @@ export function brollStatus(id: unknown): BrollStatusLook | null {
 
 export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount {
   ports.anchoring.reset();
-  type PendingShot = NonNullable<ReturnType<BrollRecordsMount["pendingShot"]>> & { readonly source: string | undefined };
-  type RowLine = { readonly source: string | undefined; readonly name: string };
-  let pending = new Map<string, PendingShot>(), byId = new Map<string, PendingShot>();
-  const clearPending = () => { pending.clear(); byId.clear(); };
-  const stopPending = ports.document.onReplaced(clearPending);
+  const lines = createShotLines({
+    newId: () => ports.ids.id("bs"),
+    linesIn: rowLines,
+    storedSource: id => ports.shared.native?.()?.brollShotSource(id)
+  });
+  const stopLines = ports.document.onReplaced(lines.clear);
 
   function brollRow(rowId: string | null) {
     const i = rowId ? ports.document.read(function (doc) { return rowIndexOf(doc, rowId); }) : -1;
@@ -55,48 +58,20 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
     return i === -1 || !doc ? null : doc.rows[i] ?? null;
   }
 
-  function rowLines(rowId: string): RowLine[] {
-    const html = brollRow(rowId)?.visualText, sources = ports.shared.native?.()?.brollLineSources(rowId, html) ?? [];
-    return ports.text.productionReaders.brollInField(html).map(({ name }, ordinal) => ({ name, source: sources[ordinal] }));
-  }
-
-  function keptShot(rowId: string, ordinal: number, name: string, lines: readonly RowLine[]): PendingShot | undefined {
-    const source = lines[ordinal]?.source, shots = [...pending.values()];
-    const nameNow = (of: string | undefined) => lines.find(line => line.source === of)?.name;
-    const followed = source && shots.find(shot => shot.source === source);
-    if (followed) {
-      if (followed.name === name) return followed;
-      // why: when a name went to or came from another line, the label alone cannot say which shot was meant
-      const left = lines.some(line => line.source && line.source !== source && line.name === followed.name
-        && shots.find(shot => shot.source === line.source)?.name !== line.name);
-      const came = shots.some(shot => shot !== followed && shot.rowId === followed.rowId && shot.name === name && nameNow(shot.source) !== name);
-      return left || came ? undefined : followed;
-    }
-    const here = pending.get(brollLineKey(rowId, ordinal));
-    if (here?.name !== name) return undefined;
-    if (!source || !here.source) return here;
-    const twin = shots.some(shot => shot !== here && shot.rowId === rowId && shot.name === name);
-    return twin || nameNow(here.source) !== undefined ? undefined : here;
+  function rowLines(rowId: string): ShotLineWords[] {
+    const html = brollRow(rowId)?.visualText, native = ports.shared.native?.(), sources = native?.brollLineSources(rowId, html) ?? [];
+    return ports.text.productionReaders.brollInField(html)
+      .map(({ id, name }, ordinal) => ({ id, name, source: id ? native?.brollShotSource(id) : sources[ordinal] }));
   }
 
   function brollEntries(): BrollEntry[] {
     const doc = ports.document.current();
     if (!doc) return [];
     const native = ports.shared.native?.();
-    const current = new Map<string, PendingShot>(), currentIds = new Map<string, PendingShot>(), rows = new Map<string, RowLine[]>();
+    lines.begin();
     const entries = readBrollEntries(doc, ports.text.productionReaders, ports.ids, ports.text.htmlToPlainText, ports.document.numbering(),
-      native?.showBrollLine, native ? (rowId, ordinal, name) => {
-        const lines = rows.get(rowId) ?? rowLines(rowId);
-        rows.set(rowId, lines);
-        const have = keptShot(rowId, ordinal, name, lines);
-        const id = have && !currentIds.has(have.id) ? have.id : ports.ids.id("bs");
-        const line = { id, rowId, ordinal, name, source: lines[ordinal]?.source ?? have?.source };
-        current.set(brollLineKey(rowId, ordinal), line);
-        currentIds.set(line.id, line);
-        return line.id;
-      } : undefined);
-    pending = current;
-    byId = currentIds;
+      native?.showBrollLine, native ? lines.waitingId : undefined);
+    if (native) lines.finish(entries);
     return entries;
   }
 
@@ -121,7 +96,8 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
 
   return {
     brollEntries,
-    pendingShot: id => byId.get(id),
+    pendingShot: lines.waiting,
+    settledId: lines.settledId,
     scheduleBrollRefresh,
     addBrollProp: function (shotId, rawName) {
       return ports.shared.native?.()?.addShotProp(shotId, rawName)
@@ -214,6 +190,6 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
       if (n > 0) { badge.hidden = false; badge.textContent = n > 99 ? "99+" : String(n); }
       else badge.hidden = true;
     },
-    dispose: stopPending
+    dispose: stopLines
   };
 }

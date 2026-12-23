@@ -212,6 +212,7 @@ test("Save As waiting for bundle copies asks the current session before holding 
     resume: () => { calls.push("resume"); },
     policy: () => assert.fail("unexpected policy"),
     confirmSavedNow: () => assert.fail("unexpected confirm"),
+    autoSaveNewer: () => assert.fail("unexpected autosave"),
     halt: () => assert.fail("unexpected halt"),
     changes: () => assert.fail("unexpected changes"),
     unsaved: () => assert.fail("unexpected unsaved check"),
