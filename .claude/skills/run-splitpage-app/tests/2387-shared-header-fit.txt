@@ -1,0 +1,46 @@
+# In a shared script the header also carries the share button and the other people,
+# and the Hide filmed switch must stay clear of the step tabs at laptop widths.
+open
+viewport 1440 900
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:2,title:'A fairly long working title for the video',paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:'Door',status:'shot'},{id:'r2',audioText:'Two',visualText:'Mug',status:'todo'}],people:[],productionTags:[],comments:[]})],'fit.splitpage'));true
+wait F.state().title.startsWith('A fairly')
+eval S.enter()
+wait Q('.shared-trigger')
+wait !Q('#hide-shot-toggle').hidden
+eval const list=Q('.shared-avatars');list.hidden=false;list.innerHTML='<button class="shared-avatar-jump"><span class="person-avatar">BE</span></button>'.repeat(3)+'+1';true
+eval window.clear=()=>{const tabs=Q('.flow-seg').getBoundingClientRect().right;const tools=[...document.querySelectorAll('.topbar-row > .toolbar *')].map(e=>e.getBoundingClientRect()).filter(r=>r.width>1&&r.height>1);return Math.round(Math.min(...tools.map(r=>r.left))-tabs);};window.hits=()=>{const r=Q('#hide-shot-toggle').getBoundingClientRect();return [0.15,0.5,0.85].every(f=>!!document.elementFromPoint(r.left+r.width*f,r.top+r.height/2)?.closest('#hide-shot-toggle'));};true
+viewport 1150 900
+wait window.innerWidth===1150
+eval clear()
+expect clear()>=0
+expect hits()
+shot 2387-header-1150
+viewport 1200 900
+wait window.innerWidth===1200
+eval clear()
+expect clear()>=0
+expect hits()
+shot 2387-header-1200
+viewport 1366 900
+wait window.innerWidth===1366
+eval clear()
+expect clear()>=0
+expect hits()
+shot 2387-header-1366
+viewport 1500 900
+wait window.innerWidth===1500
+eval clear()
+expect clear()>=0
+expect hits()
+shot 2387-header-1500
+viewport 1600 900
+wait window.innerWidth===1600
+eval clear()
+expect clear()>=0
+expect hits()
+viewport 1000 900
+wait window.innerWidth===1000
+eval clear()
+expect clear()>=0
+expect hits()

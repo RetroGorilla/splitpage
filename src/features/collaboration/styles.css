@@ -4,6 +4,18 @@
   .offline-review-restore { margin-top: var(--space-8); }
   .shared-trigger > .tally-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; }
   .shared-avatars:not([hidden]) { display: inline-flex; align-items: center; gap: 2px; }
+  @media (min-width: 1000px) {
+    /* why: the share button and people can need more than half the bar, and the tabs must move aside, not be covered */
+    .topbar-row:has(.shared-trigger) { grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); }
+  }
+  @media (min-width: 761px) and (max-width: 1499px) {
+    .topbar-row:has(.shared-trigger) :is(.flow-seg .btn.flow-step, .btn.sidekick-toggle) { padding: 0 var(--space-8); }
+    .topbar-row:has(.shared-trigger) :is(.flow-seg, .sidekick-toggle) .btn-label {
+      position: absolute; width: 1px; height: 1px; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap;
+    }
+    .topbar-row:has(.shared-trigger) .flow-seg .flow-step-text .btn-icon { display: block; }
+  }
   .shared-avatar-jump {
     display: grid; place-items: center; width: 24px; height: 28px; padding: 0;
     border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer;
