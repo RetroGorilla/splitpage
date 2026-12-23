@@ -103,13 +103,14 @@ export function followTypedCaret(win: Window): () => void {
   }
 
   // why: only a view that shrinks can newly cover the caret; one that grows leaves a scrolled-away page alone
-  let seen = win.innerHeight;
+  // why: height times scale stays put while a person pinches, and only a keyboard or a toolbar changes it
+  const full = (): number => win.visualViewport ? win.visualViewport.height * win.visualViewport.scale : win.innerHeight;
+  let seen = full();
   function resized(): void {
-    const view = visibleView(win);
-    const height = view.bottom - view.top;
+    const height = full();
     const shrunk = height < seen - 1;
     seen = height;
-    if (!shrunk || height >= win.innerHeight || frame) return;
+    if (!shrunk || height >= win.innerHeight - 1 || frame) return;
     if (win.document.activeElement?.closest(SCRIPT_TEXT)) frame = win.requestAnimationFrame(follow);
   }
 

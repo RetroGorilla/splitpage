@@ -1,4 +1,4 @@
-import { topBeside } from "../common/visible-view.ts";
+import { topFitting, visibleView } from "../common/visible-view.ts";
 import { TAG_CATEGORIES, tagCategory } from "../../core/production/looks.ts";
 import { codePointPrefix, escapeHtml } from "../../core/document/text-policy.ts";
 import { normalizeTagName, registryKey } from "../../core/document/tags.ts";
@@ -216,6 +216,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
     const start = rows.findIndex(row => row.kind === "new" && row.cat === startCat);
     state.hi = !q ? -1 : exact !== -1 ? exact : start;
     render();
+    if (win && visibleView(win).bottom < win.innerHeight) place();
   }
 
   function rowHtml(row: FieldRow, index: number): string {
@@ -282,9 +283,9 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   function place(): void {
     const rect = request.anchor();
     if (!rect || !win) return;
-    const width = root.offsetWidth, height = root.offsetHeight;
+    const width = root.offsetWidth;
     const left = Math.max(16, Math.min(rect.left - 10, win.innerWidth - width - 16));
-    const top = topBeside(win, rect, height, 8, "if-it-fits");
+    const top = topFitting(win, root, rect, 8);
     root.style.left = Math.max(0, left) + "px";
     root.style.top = top + "px";
     root.toggleAttribute("data-above", top < rect.top);
@@ -401,8 +402,8 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   };
   life.listen(doc, "pointerdown", outside, true);
   life.listen(doc, "mousedown", outside, true);
-  life.listen(win, "resize", place);
-  life.listen(doc, "scroll", place, { capture: true, passive: true });
+  life.listen(win.visualViewport ?? win, "resize", place);
+  life.listen(doc, "scroll", event => { if (event.target !== list) place(); }, { capture: true, passive: true });
 
   function rowKey(row: FieldRow | undefined): string | null {
     if (!row) return null;

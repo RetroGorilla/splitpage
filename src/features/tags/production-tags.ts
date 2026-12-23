@@ -1,4 +1,4 @@
-import { topBeside } from "../common/visible-view.ts";
+import { topBeside, topFitting } from "../common/visible-view.ts";
 import type { ProductionTagPorts, TagOccurrenceChange, TagOccurrenceTarget } from "./ports.ts";
 import type { TagCategoryLook } from "../../core/production/looks.ts";
 import type { PresentedProductionEntry, TagRecordsPlan } from "../../core/production/index.ts";
@@ -411,9 +411,9 @@ function typedListHtml(g: TagGhostState) {
 }
 
 function placeTypedList(el: HTMLElement, caret: DOMRect) {
-  const width = el.offsetWidth, height = el.offsetHeight;
+  const width = el.offsetWidth;
   el.style.left = Math.max(8, Math.min(caret.left - 10, window.innerWidth - width - 8)) + "px";
-  const top = topBeside(window, caret, height, 4, "if-it-fits");
+  const top = topFitting(window, el, caret, 4);
   el.style.top = top + "px";
   el.toggleAttribute("data-above", top < caret.top);
 }

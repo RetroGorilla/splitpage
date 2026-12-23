@@ -89,6 +89,29 @@ test("a viewport that grows again, or equals the window, moves nothing", (t) => 
   assert.deepEqual(p.scrolled, [448]);
 });
 
+const pinch = (p: ReturnType<typeof page>, height: number, scale: number) => {
+  p.view.scale = scale;
+  p.resize(height / scale);
+};
+
+test("pinching in and out with no keyboard moves nothing", (t) => {
+  const p = page(t);
+  p.at.top = 900;
+  p.at.bottom = 924;
+  for (const scale of [1.005, 1.5, 2, 1.005, 1]) pinch(p, WINDOW, scale);
+  assert.deepEqual(p.scrolled, []);
+});
+
+test("pinching in and out with the keyboard open does not bring a scrolled-away page back to the caret", (t) => {
+  const p = page(t);
+  p.resize(508);
+  p.scrolled.length = 0;
+  p.at.top = 900;
+  p.at.bottom = 924;
+  for (const scale of [1.005, 1.5, 2, 1.01, 1]) pinch(p, 508, scale);
+  assert.deepEqual(p.scrolled, []);
+});
+
 test("the keyboard opening for another field leaves the script where it is", (t) => {
   const p = page(t);
   p.win.document.getElementById("other")?.focus();

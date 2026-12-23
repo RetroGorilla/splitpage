@@ -21,3 +21,21 @@ export function topBeside(
   if (flip === "always") return overflows ? Math.max(least, above) : below;
   return Math.max(least, overflows && above > least ? above : below);
 }
+export function topFitting(
+  win: Window, root: HTMLElement, anchor: { readonly top: number; readonly bottom: number }, gap: number): number {
+  const list = root.querySelector<HTMLElement>(".tag-field-list");
+  const view = visibleView(win);
+  const scrolled = list?.scrollTop ?? 0;
+  if (list) list.style.maxHeight = "";
+  const height = root.offsetHeight;
+  const roomBelow = view.bottom - 8 - (anchor.bottom + gap), roomAbove = anchor.top - gap - (view.top + 8);
+  if (!list || view.bottom - view.top >= win.innerHeight || height <= Math.max(roomBelow, roomAbove)) {
+    if (list) list.scrollTop = scrolled;
+    return topBeside(win, anchor, height, gap, "if-it-fits");
+  }
+  const above = roomAbove > roomBelow;
+  list.style.maxHeight = Math.max(44, (above ? roomAbove : roomBelow) - (height - list.offsetHeight)) + "px";
+  if (scrolled) list.scrollTop = scrolled;
+  else list.querySelector(".is-on")?.scrollIntoView?.({ block: "nearest" });
+  return above ? anchor.top - gap - root.offsetHeight : anchor.bottom + gap;
+}

@@ -4,14 +4,20 @@
 open
 wait document.querySelector('#rows .row')
 viewport 390 844
-eval window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:5,title:'Keyboard',paragraphsDecided:true,productionTags:[{id:'t1',cat:'prop',name:'Camera',owner:'',notes:'',status:'needed'}],rows:Array.from({length:30},(_,i)=>({id:'r'+i,audioText:'Line '+i,visualText:''}))})],'keyboard.splitpage'));true
+eval window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:5,title:'Keyboard',paragraphsDecided:true,productionTags:['Camera','Camera bag','Camera cage','Camera card','Camera case','Camera crane','Camera cart'].map((name,i)=>({id:'t'+i,cat:'prop',name,owner:'',notes:'',status:'needed'})),rows:Array.from({length:30},(_,i)=>({id:'r'+i,audioText:'Line '+i,visualText:''}))})],'keyboard.splitpage'));true
 wait F.state().title==='Keyboard'
 eval window.painted=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))));window.box=()=>getSelection().getRangeAt(0).getBoundingClientRect();window.keyboard=h=>{Object.defineProperty(visualViewport,'height',{configurable:true,get:()=>h});visualViewport.dispatchEvent(new Event('resize'));return painted()};window.at=y=>{scrollBy({top:box().bottom-y,behavior:'instant'});return painted()};true
 caret #rows .row[data-id="r15"] .audio-cell .cell-editable
+# the harness leaves the selection on the cell, which has no rectangle of its own to measure
+eval (t=>{getSelection().collapse(t,t.length);return box().height>0})(document.createTreeWalker(document.activeElement,4).nextNode())
+expect box().height>0
+eval window.numbers=()=>{const b=box(),a=document.activeElement;return JSON.stringify({top:b.top,bottom:b.bottom,bar:Q('.topbar').getBoundingClientRect().bottom,scrollY,view:visualViewport.height,scale:visualViewport.scale,inner:innerHeight,offset:visualViewport.offsetTop,max:document.scrollingElement.scrollHeight,focus:a&&a.className})},true
 eval at(664)
+eval numbers()
 
 # the keyboard opens over the caret
 eval keyboard(508)
+eval numbers()
 expect box().bottom<=508 && box().top>=Q('.topbar').getBoundingClientRect().bottom
 
 # typing keeps it there
@@ -27,6 +33,23 @@ wait Q('#tag-ghost.is-visible')
 eval painted()
 expect Q('#tag-ghost').getBoundingClientRect().bottom<=508
 shot 2523-list-above-keyboard
+key Escape
+eval painted()
+
+# six matches and the caret mid-screen: neither side has room, so the list scrolls inside the larger one
+eval window.words=()=>{const c=getSelection().getRangeAt(0).getBoundingClientRect(),l=Q('#tag-ghost').getBoundingClientRect(),u=Q('#tag-ghost .tag-field-list');return JSON.stringify({caretTop:c.top,caretBottom:c.bottom,listTop:l.top,listBottom:l.bottom,rows:u.children.length,shown:u.clientHeight,all:u.scrollHeight})};true
+caret #rows .row[data-id="r20"] .audio-cell .cell-editable
+eval (t=>{getSelection().collapse(t,t.length);return box().height>0})(document.createTreeWalker(document.activeElement,4).nextNode())
+eval at(300)
+press  [Ca
+wait Q('#tag-ghost.is-visible')
+eval painted()
+eval words()
+expect Q('#tag-ghost .tag-field-list').children.length>=6
+expect Q('#tag-ghost .tag-field-list').scrollHeight>Q('#tag-ghost .tag-field-list').clientHeight
+expect Q('#tag-ghost').getBoundingClientRect().top>=0 && Q('#tag-ghost').getBoundingClientRect().bottom<=508
+expect Q('#tag-ghost').getBoundingClientRect().bottom<=box().top || Q('#tag-ghost').getBoundingClientRect().top>=box().bottom
+shot 2523-long-list-beside-the-words
 key Escape
 
 # the keyboard closing leaves a page that was scrolled away where it is
