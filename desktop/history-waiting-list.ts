@@ -17,7 +17,7 @@ function createHistoryWaitingList({ bodies, beforeUnlink, onUnlinked }: {
   }
 
   function next(trash: readonly string[], dropped: readonly string[], put: readonly string[], named: ReadonlySet<string>) {
-    const all = [...(Array.isArray(dropped) ? dropped : []), ...put, ...trash, ...orphans];
+    const all = [...(Array.isArray(dropped) ? dropped as readonly string[] : []), ...put, ...trash, ...orphans];
     return [...new Set(all)].filter((s) => isSha256(s) && !named.has(s) && !gone.has(s));
   }
 
