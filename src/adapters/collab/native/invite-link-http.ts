@@ -1,4 +1,4 @@
-const TOKEN = /^[A-Za-z0-9_-]{43}(?![\s\S])/;
+import { isScriptToken } from "../../../../shared/link-password.ts";
 
 export async function readInviteLinkToken(origin: string, script: string, token: string, signal: AbortSignal,
   request: typeof fetch = (...args) => fetch(...args)): Promise<string | null> {
@@ -24,6 +24,6 @@ export async function readInviteLinkToken(origin: string, script: string, token:
   }
   if (!response.ok) throw new Error("The relay refused to share the link.");
   const data = await response.json() as { token?: unknown } | null;
-  if (typeof data?.token !== "string" || !TOKEN.test(data.token)) throw new Error("Invalid relay invitation.");
+  if (!isScriptToken(data?.token)) throw new Error("Invalid relay invitation.");
   return data.token;
 }
