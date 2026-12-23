@@ -5,10 +5,7 @@ import { screen as portScreen } from "./ports/screen.ts";
 import { hideShotActions as definitions } from "../../features/rows/actions.ts";
 import { createHideShot, followBeatInUse, mountHideShotSwitch } from "../../features/rows/hide-shot.ts";
 import type { HideShotControls } from "../../features/rows/hide-shot.ts";
-import { onBeforePaint } from "../../features/rows/render.ts";
-import { rememberCellSelection } from "../../features/common/cell-selection.ts";
 import { owned } from "../../features/routing/owned.ts";
-import { renderEditing } from "./ports/editing.ts";
 import { viewFlags } from "./preferences-owner.ts";
 import { shotHiding } from "./shot-hiding.ts";
 import { updateScriptStats } from "./beat-status.ts";
@@ -16,12 +13,6 @@ import { updateScriptStats } from "./beat-status.ts";
 type HideShotMount = HideShotControls & { readonly dispose: () => void };
 
 const hideShot = owned<HideShotMount>();
-
-function caretBeatAfterRemoval(): string | null {
-  const selection = renderEditing.selection(), cell = document.activeElement?.closest("#rows .cell-editable");
-  if (cell) rememberCellSelection(selection, cell);
-  return selection.snapshot()?.selection.rowId === shotHiding().inUse() ? selection.resolve()?.rowId ?? null : null;
-}
 
 export function mountHideShotFeature(): HideShotMount {
   return hideShot.replace(() => {
@@ -37,9 +28,7 @@ export function mountHideShotFeature(): HideShotMount {
     });
     const unmount = mountHideShotSwitch(document.getElementById("hide-shot-toggle"), () => { runFromButton("toggle-hide-shot"); }, updateScriptStats);
     const unfollow = followBeatInUse(document, rowId => { shotHiding().use(rowId); }, () => shotHiding().inUse());
-    // why: a join, undo or a co-writer can remove the beat with the caret, and the beat that gets it must be drawn
-    const uncarry = onBeforePaint(() => { shotHiding().useAfterRemoval(caretBeatAfterRemoval); });
-    return { ...controls, dispose: () => { uncarry(); unfollow(); unmount(); } };
+    return { ...controls, dispose: () => { unfollow(); unmount(); } };
   });
 }
 

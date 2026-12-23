@@ -7,8 +7,6 @@ import type { SharedDocumentSession } from "../../application/session/shared-ses
 import { timingMarks } from "../../../shared/timing-marks.ts";
 import { stopNativeCaretWait, waitForNativeCaret } from "./native-switch-caret.ts";
 import { documentReader } from "./ports/document.ts";
-import { viewFlags } from "./preferences-owner.ts";
-import { shotHiding } from "./shot-hiding.ts";
 import { undoOwner } from "./undo.ts";
 import type { SharedUndoRoute } from "./undo.ts";
 
@@ -99,7 +97,6 @@ export function nativeUndoRoute({ native, standalone, admission, input, publish,
         const { outcome, selection, narrationPlacementLost } = press(direction);
         notice = sharedUndoNotice(outcome, direction);
         if (selection) {
-          if (!viewFlags().writerOpen()) shotHiding().openForCaret(selection.head.target.beat);
           input()?.show(selection);
         } else if (writerFocused && narrationPlacementLost) {
           if (documentReader.current()?.rows.length) waitForNativeCaret("writer");

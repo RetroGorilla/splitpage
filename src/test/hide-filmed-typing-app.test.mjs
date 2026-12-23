@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
 import { undoControl } from "../bootstrap/wiring/ports/editing.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
-import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument, noteDiskUpdate, noteReload, projectedSession } from "../bootstrap/wiring/session-owner.ts";
+import { menuItem } from "./_row-menu.mjs";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { SHOT_HIDE_GRACE_MS } from "../application/shot-hiding.ts";
@@ -176,3 +177,38 @@ testOnBothEditors("Hide filmed: undoing a split gives the caret back to the film
   assert.equal(shown(), "r1 r2 r3");
   assert.deepEqual(audio(), ["one", "two four", "three"]);
 });
+
+for (const [kind, absorb] of [["a changed file on disk", doc => noteDiskUpdate(doc)], ["reloading a changed file", doc => noteReload({ title: doc.title, rows: doc.rows })]]) {
+  testOnBothEditors("Hide filmed: " + kind + " that removes your beat leaves the caret in a beat that is shown", async t => {
+    openRows(t, [["r0", "zero", "todo"], ["r1", "one", "shot"], ["r2", "two", "todo"], ["r3", "three", "todo"]]);
+    caretIn("r2", 1);
+    document.dispatchEvent(new window.Event("selectionchange"));
+    assert.equal(shown(), "r0 [r1] r2 r3");
+    const doc = structuredClone(currentDocument());
+    absorb(migrateRows({ ...doc, rows: doc.rows.filter(row => row.id !== "r2") }));
+    assert.equal(shown(), "r0 r1 r3");
+    assert.equal(document.activeElement, cell("r1"));
+    await settled();
+    assert.equal(shown(), "r0 r1 r3");
+    if (projectedSession()) {
+      typeNative("X");
+      assert.deepEqual(audio(), ["zero", "oneX", "three"]);
+    }
+  });
+}
+
+for (const [name, action, presses] of [["Delete", "delete-row", 2], ["Archive", "archive-row", 1]]) {
+  testOnBothEditors("Hide filmed: " + name + " from a beat's menu leaves the hidden filmed beat above it closed", async t => {
+    openRows(t, [["r0", "zero", "todo"], ["r1", "one", "shot"], ["r2", "two", "todo"], ["r3", "three", "todo"]]);
+    caretIn("r2", 1);
+    setHideShotBeats(false);
+    setHideShotBeats(true);
+    for (let i = 0; i < presses; i++) {
+      const item = menuItem("r2", action);
+      item.focus();
+      item.click();
+    }
+    assert.equal(cell("r2"), null);
+    assert.equal(shown(), "r0 [r1] r3");
+  });
+}
