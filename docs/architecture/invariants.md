@@ -510,7 +510,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 
 ### INV-52 — Persist local pictures before writing their references
 
-- **Standalone:** history, drafts and app-data import await `persist()` before writing a record that depends on local picture bytes. `refsIn()` lists the pictures an ordinary document capture names.
+- **Standalone:** history, drafts and app-data import await `persist()` before writing a record that depends on local picture bytes. When the picture storage could not be opened, `persist()` reports every picture as not stored, so the record carries them itself (`src/test/history-memory-pictures.test.mjs`). `refsIn()` lists the pictures an ordinary document capture names.
 - **Shared:** an insertion persists its picture locally before publishing the reference. The relay and remote replicas may store the reference while the bytes are pending. A copy missing the bytes keeps the reference and shows a placeholder. A join completes after its current required pictures are verified and stored locally. A standalone export reports any missing pictures from its capture.
 - **Relay:** a successful picture PUT means verified bytes are durable and associated with the script. A GET requires a valid invitation and that script's association.
 - **Tests:** `src/test/blob-store.test.mjs`, `src/test/blob-policy.test.mjs`, `tests/relay-pictures.test.ts`, `tests/adapters/collab/native/shared-pictures.test.ts`, `src/test/shared-native-record-guards-app.test.mjs` (packaging thumbnails), and browser suites `65-blobs.txt`, `26-desktop-drafts.txt`, `27-app-data.txt` (case 16) and `1010-shared-picture-availability.txt`.
