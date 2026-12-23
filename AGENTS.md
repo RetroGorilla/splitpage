@@ -83,6 +83,7 @@ npm run check:deps                        # about 7 s
 npm run check:comments
 npm run check:size                        # big files and functions may only shrink
 npm run lint                              # about 45 s
+npm run check:mutants                     # each mutation entry still applies
 node tools/code-map.mjs                   # prints the feature map; fails on duplicate type names
 ```
 
