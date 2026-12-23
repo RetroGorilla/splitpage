@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const { createSessionRestore } = require("../session-restore.ts");
 const { createTabRegistry } = require("../tab-registry.ts");
 const { createFileKeys, pathKey } = require("../file-service.ts");
-const { createUnreachableTabs } = require("../unreachable-tabs.ts");
+const { createUnreachableTabs, driveAnswers } = require("../unreachable-tabs.ts");
 
 async function restoreWith(t, windowTabs, drafts, { activeTabId = null, store = { hasDraft: () => false }, settle = true } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "restore-claim-"));
@@ -54,7 +54,8 @@ async function restoreWith(t, windowTabs, drafts, { activeTabId = null, store = 
   const waiting = createUnreachableTabs({
     WebContentsView, tabs: reg.tabs, windowsById: reg.windowsById, fileKeys,
     restoreNotice: { set: (tabId, skipped) => notices.push({ tabId, skipped }), deliver: () => {} },
-    tabOnFile: reg.tabOnFile, noteRecent: () => {}, activateTab: id => { window.activeTabId = id; layout(); },
+    tabOnFile: reg.tabOnFile, unindexTabSource: reg.unindexTabSource, persistShellState: () => {},
+    hasDraft: id => !!store && store.hasDraft(id), noteRecent: () => {}, activateTab: id => { window.activeTabId = id; layout(); },
     openView: open, layoutWindow: layout, createTab,
     destroyTabView: id => { reg.unindexTabSource(reg.tabs.get(id)); reg.tabs.delete(id); window.tabIds.splice(window.tabIds.indexOf(id), 1); if (window.activeTabId === id) window.activeTabId = window.tabIds[0]; }
   });
@@ -190,8 +191,9 @@ for (const [why, store, drafts] of [
   });
 }
 
-test("a second inactive tab on one path is uncertain and opens at once", async t => {
+test("two tabs saved on one path come back as the first of them", async t => {
   const r = await restoreWith(t, file => [fileTab(T1, file), fileTab(T3, file), fileTab(T2, beside(file))], () => [], { activeTabId: T2 });
+  assert.deepEqual([...r.reg.tabs.keys()], [T1, T2]);
   assert.deepEqual(deferredIds(r), [T1]);
 });
 
@@ -237,6 +239,44 @@ test("a tab restores its standalone draft before trying the persisted shared ref
     [tabId, "restore-draft", shared],
     [other, "blank", shared]
   ]);
+});
+
+const throughLink = file => {
+  const linked = path.join(path.dirname(file), "linked");
+  if (!fs.existsSync(linked)) fs.symlinkSync(path.dirname(file), linked, "junction");
+  return path.join(linked, path.basename(file));
+};
+
+test("a tab waiting on a file gives way to a kept draft that holds it under another spelling", async t => {
+  const r = await restoreWith(t, file => [fileTab(T1, throughLink(file))],
+    (file, windowKey) => [{ tabId: T2, status: "ok", filePath: file, placement: { windowKey, index: 1 } }], { activeTabId: T1 });
+  assert.deepEqual([...r.reg.tabs.keys()], [T2]);
+  assert.equal(r.window.activeTabId, T2);
+  assert.deepEqual(r.reg.tabs.get(T2).source, { kind: "file", absPath: r.file });
+});
+
+test("a waiting tab with a draft of its own never gives way: it comes back untitled with the draft", async t => {
+  const r = await restoreWith(t, file => [fileTab(T1, throughLink(file))],
+    (file, windowKey) => [{ tabId: T2, status: "ok", filePath: file, placement: { windowKey, index: 1 } }],
+    { activeTabId: T1, store: { hasDraft: () => true } });
+  assert.deepEqual([...r.reg.tabs.keys()], [T1, T2]);
+  assert.deepEqual([r.reg.tabs.get(T1).source, r.reg.tabs.get(T1).pendingPayload, r.reg.tabs.get(T1).deferred], [{ kind: "blank" }, null, false]);
+  assert.equal(r.window.activeTabId, T1);
+});
+
+test("everyone asking whether one drive answers shares one question, and a later one asks again", async t => {
+  const root = path.parse(os.tmpdir()).root;
+  const drive = Promise.withResolvers();
+  const stat = t.mock.method(fs.promises, "stat", () => drive.promise);
+  const r = await restoreWith(t, file => [fileTab(T1, file), fileTab(T2, beside(file))], () => [], { activeTabId: T1, settle: false });
+  const asked = [driveAnswers(r.file), driveAnswers(path.join(root, "elsewhere", "x.md"))];
+  const roots = () => stat.mock.calls.filter(call => String(call.arguments[0]) === path.parse(r.file).root).length;
+  assert.equal(roots(), 1);
+  drive.reject(Object.assign(new Error("ENOENT"), { code: "ENOENT" }));
+  assert.deepEqual(await Promise.all(asked), [false, false]);
+  await r.checked();
+  await driveAnswers(r.file);
+  assert.equal(roots(), 2);
 });
 
 test("a file whose drive does not answer keeps its tab, says so, and opens when the answer comes", async t => {

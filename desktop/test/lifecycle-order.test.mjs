@@ -44,7 +44,7 @@ function loadMain(world) {
     wc.isDestroyed = () => wc.destroyed;
     wc.setWindowOpenHandler = noop;
     wc.loadURL = noop;
-    wc.focus = noop;
+    wc.focus = () => { world.focused.push(wc); };
     wc.reload = noop;
     wc.close = () => { log(`view closed ${tagOfContents(wc)}`); wc.destroyed = true; };
     wc.send = (channel, reqId, keep) => {
@@ -105,7 +105,9 @@ function loadMain(world) {
   BrowserWindow.getAllWindows = () => windows.filter((w) => !w.destroyed);
 
   function WebContentsView() {
-    return { webContents: makeContents(), setBackgroundColor: noop, setBounds: noop, setVisible: noop };
+    const view = { webContents: makeContents(), setBackgroundColor: noop, setBounds: noop, setVisible: noop };
+    world.views.push(view);
+    return view;
   }
 
   const app = emitterOf({
@@ -229,6 +231,8 @@ function makeWorld(collabUi = false, launchArgs = () => []) {
     launchArgs,
     entries: [],
     sent: [],
+    views: [],
+    focused: [],
     unreadable: new Set(),
     reads: new Map(),
     answers: [],
@@ -803,6 +807,121 @@ test("a tab whose drive comes back after its file was opened under another spell
     assert.deepEqual([...w.main.tabs.keys()], [restoreId(2), opened.tabId]);
     assert.equal(r.rec(0).activeTabId, opened.tabId);
   });
+});
+
+const linkedSession = (w, tabs, active) => savedSession(w, [{ tabs, active }], 2, path.dirname(linkTo(w)));
+const tryAgain = (w) => {
+  for (const { webContents } of w.views) webContents.emit("will-navigate", makeEvent(), "splitpage-retry:");
+};
+
+test("Try again on a tab whose file was opened under another spelling gives way to that tab", async (w) => {
+  const r = linkedSession(w, [1, 2], 1);
+  let opened;
+  await withStat((target, stat) => target === r.paths[0] ? offline() : stat(), async () => {
+    w.main.restoreSessionAtLaunch();
+    w.main.finishLaunchRestore();
+    await wait(100);
+    opened = w.main.routeOpenPath(path.join(w.userData, "restore-1.md"), { fromWindowId: r.rec(0).id });
+    w.main.activateTab(restoreId(1));
+  });
+  tryAgain(w);
+  await wait(100);
+  assert.deepEqual([...w.main.tabs.keys()], [restoreId(2), opened.tabId]);
+  assert.equal(r.rec(0).activeTabId, opened.tabId);
+  await w.main.persistShellState();
+  assert.equal(readState(w).windows[0].tabs.length, 2);
+});
+
+test("a tab whose file is opened under another spelling while its drive is being asked gives way to that tab", async (w) => {
+  const r = linkedSession(w, [1, 2], 1);
+  await withStat(async (_target, stat) => { await wait(50); return stat(); }, async () => {
+    w.main.restoreSessionAtLaunch();
+    w.main.finishLaunchRestore();
+    const opened = w.main.routeOpenPath(path.join(w.userData, "restore-1.md"), { fromWindowId: r.rec(0).id });
+    assert.equal(opened.where, "new-tab");
+    await wait(300);
+    assert.deepEqual([...w.main.tabs.keys()], [restoreId(2), opened.tabId]);
+  });
+});
+
+for (const active of [1, 2]) {
+  test(`two tabs saved on one file under two spellings come back as one, shown when tab ${active} was`, async (w) => {
+    const r = linkedSession(w, [1, 2], active);
+    const file = path.join(w.userData, "desktop-state.json");
+    const state = readState(w);
+    state.windows[0].tabs[1].source.absPath = path.join(w.userData, "restore-1.md");
+    fs.writeFileSync(file, JSON.stringify(state));
+    w.main.restoreSessionAtLaunch();
+    w.main.finishLaunchRestore();
+    await wait(100);
+    const [only, ...more] = w.main.tabs.values();
+    assert.deepEqual(more, []);
+    assert.equal(r.rec(0).activeTabId, only.id);
+    assert.ok(only.view);
+  });
+}
+
+test("a file queued during the restore leaves a blank tab someone has typed in alone", async (w) => {
+  const r = savedSession(w, [{ tabs: [1], active: 1 }], 1);
+  await withStat(async (_target, stat) => { await wait(50); return stat(); }, async () => {
+    w.main.restoreSessionAtLaunch();
+    w.main.finishLaunchRestore();
+    const typed = w.tab(r.rec(0), "T1");
+    typed.ready = true;
+    typed.pristine = false;
+    w.app.emit("second-instance", {}, ["electron", "app", w.existing], w.userData);
+    await wait(300);
+    assert.deepEqual(typed.source, { kind: "blank" });
+    assert.equal(fileTabsFor(w, w.existing).length, 1);
+  });
+});
+
+test("a file queued during the restore leaves a shown tab that still reads its own file alone", async (w) => {
+  const r = savedSession(w, [{ tabs: [1, 2], active: 1 }], 2);
+  const read = Promise.withResolvers();
+  w.reads.set(r.paths[0], read);
+  await withStat((target, stat) => target === r.paths[1] ? wait(100).then(stat) : stat(), async () => {
+    w.main.restoreSessionAtLaunch();
+    w.main.finishLaunchRestore();
+    w.app.emit("second-instance", {}, ["electron", "app", w.existing], w.userData);
+    await wait(50);
+    w.send(r.tab(1), "renderer-ready");
+    await wait(200);
+  });
+  assert.deepEqual(r.tab(1).source, { kind: "file", absPath: r.paths[0] });
+  assert.equal(fileTabsFor(w, w.existing).length, 1);
+  read.resolve();
+  assert.equal((await sentTo(w, r.tab(1), "splitpage:open-file")).name, "restore-1.md");
+});
+
+test("a second start during the restore opens its file in the window in use", async (w) => {
+  const r = savedSession(w, [{ tabs: [1], active: 1 }, { tabs: [2], active: 2 }], 2);
+  await withStat(async (_target, stat) => { await wait(50); return stat(); }, async () => {
+    w.main.restoreSessionAtLaunch();
+    w.main.finishLaunchRestore();
+    r.rec(1).win.emit("focus");
+    w.app.emit("second-instance", {}, ["electron", "app", w.existing], w.userData);
+    await wait(300);
+  });
+  assert.equal(fileTabsFor(w, w.existing)[0].windowId, r.rec(1).id);
+});
+
+test("a tab opening at launch takes the keyboard, and one opening late takes it only in a window in use", async (w) => {
+  for (const [late, inUse, takes] of [[false, false, true], [true, false, false], [true, true, true]]) {
+    for (const id of [...w.main.tabs.keys()]) w.main.tabs.delete(id);
+    w.main.windowsById.clear();
+    const r = savedSession(w, [{ tabs: [1], active: 1 }], 1);
+    let back = () => {};
+    await withStat((target, stat) => late && target === r.paths[0] ? new Promise((resolve) => { back = () => resolve(stat()); }) : stat(), async () => {
+      w.main.restoreSessionAtLaunch();
+      r.rec(0).win.isFocused = () => inUse;
+      await wait(late ? 2200 : 100);
+      back();
+      await wait(50);
+    });
+    assert.ok(r.tab(1).view);
+    assert.equal(w.focused.includes(r.tab(1).view.webContents), takes, JSON.stringify({ late, inUse }));
+  }
 });
 
 test("the notice of a deleted file waits past an unreachable tab for the first page that is shown", async (w) => {

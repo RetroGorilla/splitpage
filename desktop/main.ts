@@ -536,7 +536,7 @@ const sharedRecoveryAttempts = new WeakMap<DesktopMainTab, object>();
 
 const unreachableTabs = createUnreachableTabs({
   WebContentsView, tabs, windowsById, fileKeys, tabOnFile, noteRecent: noteRecentDocumentAndPersist, restoreNotice, layoutWindow,
-  activateTab, createTab, destroyTabView,
+  activateTab, createTab, destroyTabView, unindexTabSource, persistShellState, hasDraft: (id) => !!draftStore?.hasDraft(id),
   openView: (tab, w) => attachTabView(tab, w, createTabView())
 });
 
@@ -1745,9 +1745,8 @@ function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult
   } catch { return null; }
   fileKeys.reached(resolved);
 
-  const existing = tabOnFile(resolved);
+  const existing = unreachableTabs.open(tabOnFile(resolved));
   if (existing) {
-    unreachableTabs.open(existing.id);
     activateTab(existing.id);
     focusWindow(existing.windowId);
     return { where: existing.id === o.fromTabId ? "this-tab" : "other-tab", tabId: existing.id };
@@ -1891,7 +1890,7 @@ function flushPendingPayload(tab: DesktopMainTab, opts?: { force: boolean }) {
   }
 }
 
-function routeLaunchFile(absPath: string) {
+function routeLaunchFile(absPath: string, w = firstWindowRecord()) {
   const copy = fileCopies?.forPath(absPath);
   if (copy) { void routeFileCopy(copy); return; }
   if (fileCopies?.reserved(absPath)) return;
@@ -1902,16 +1901,14 @@ function routeLaunchFile(absPath: string) {
   } catch { return; }
   fileKeys.reached(resolved);
 
-  const existing = tabOnFile(resolved);
+  const existing = unreachableTabs.open(tabOnFile(resolved));
   if (existing) {
-    unreachableTabs.open(existing.id);
     activateTab(existing.id);
     return;
   }
 
-  const w = firstWindowRecord();
   const target = w ? tabs.get(w.activeTabId) : null;
-  if (target && target.source.kind === "blank" && !target.pendingPayload && !draftsHasDraft(target.id)) {
+  if (target && target.source.kind === "blank" && target.pristine && !target.pendingPayload && !draftsHasDraft(target.id)) {
     target.source = { kind: "file", absPath: resolved };
     target.launchIntent = { type: "open-file" };
     target.pendingPayload = { kind: "open-file", absPath: resolved };
@@ -2299,7 +2296,7 @@ function retainedSharedScript(identity: SharedScriptIdentity) {
 function finishLaunchRestore(): void {
   unreachableTabs.afterCheck(() => {
     launchRestored = true;
-    for (const absPath of queuedOpenPaths.splice(0)) routeLaunchFile(absPath);
+    for (const absPath of queuedOpenPaths.splice(0)) routeLaunchFile(absPath, windowRecordFor(lastFocusedWindowId));
     noticeRefusedFiles(queuedRefusedFiles.splice(0));
     for (const handoff of queuedHandoffs.splice(0)) routeDesktopHandoff(handoff);
   });

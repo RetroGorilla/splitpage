@@ -48,7 +48,7 @@ export interface DesktopMainCommon {
   createTab: (windowId: string, options: {
     source: DesktopMainTab["source"]; launchIntent: DesktopWireLaunch;
     tabId?: string | undefined; pendingPayload?: DesktopMainTab["pendingPayload"]; index?: unknown; shared?: NonNullable<DesktopMainTab["shared"]>;
-    title?: string; deferred?: boolean; eager?: boolean;
+    title?: string; deferred?: boolean;
   }) => DesktopMainTab | null;
   activateTab: (id: string | undefined) => void;
   requestCloseTab: ReturnType<typeof createCloseQuit>["requestCloseTab"];

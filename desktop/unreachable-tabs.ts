@@ -4,9 +4,11 @@ import type { BrowserWindow, Rectangle, WebContentsView } from "electron";
 import type { DesktopNativeFsPromises, DesktopNativePath } from "./native-inputs.d.ts";
 import type { DesktopMainTab, DesktopMainWindow, DesktopLookupMap } from "./main-types.d.ts";
 import type { createRestoreNotice } from "./restore-notice.ts";
+import type { FileKeys, pathKey as FilePathKey } from "./file-service.ts";
 
 const path: DesktopNativePath = require("node:path");
 const fsp: DesktopNativeFsPromises = require("node:fs/promises");
+const { pathKey }: { pathKey: typeof FilePathKey } = require("./file-service.ts");
 
 const LOOK_LIMIT_MS = 2000;
 const RETRY_URL = "splitpage-retry:";
@@ -17,8 +19,11 @@ interface UnreachableDependencies {
   WebContentsView: typeof WebContentsView;
   tabs: DesktopLookupMap<string, DesktopMainTab>;
   windowsById: DesktopLookupMap<string, DesktopMainWindow>;
-  fileKeys: { reached: (absPath: string) => void };
-  tabOnFile: (absPath: string, exceptTabId: string) => DesktopMainTab | undefined;
+  fileKeys: Pick<FileKeys, "reached" | "known">;
+  tabOnFile: (absPath: string, exceptTabId?: string) => DesktopMainTab | undefined;
+  unindexTabSource: (tab: DesktopMainTab) => void;
+  hasDraft: (tabId: string) => boolean;
+  persistShellState: () => void;
   noteRecent: (absPath: string, title: string) => void;
   restoreNotice: Pick<ReturnType<typeof createRestoreNotice>, "set" | "deliver">;
   openView: (tab: DesktopMainTab, w: DesktopMainWindow) => void;
@@ -44,17 +49,22 @@ function rootOf(absPath: string): string {
   return volume ? volume[0] : path.parse(absPath).root;
 }
 
-function answers(root: string): Promise<boolean> {
-  return fsp.stat(root).then(() => true, (error) => ["EACCES", "EPERM"].includes(codeOf(error)));
-}
+const asking = new Map<string, Promise<boolean>>();
 
+// why: a stat of a lost share holds one of the few file threads until it ends, so all who ask about a drive share one
 function driveAnswers(absPath: string): Promise<boolean> {
-  return answers(rootOf(absPath));
+  const root = rootOf(absPath);
+  const key = pathKey(root);
+  const asked = asking.get(key) ?? fsp.stat(root)
+    .then(() => true, (error) => ["EACCES", "EPERM"].includes(codeOf(error)))
+    .finally(() => { asking.delete(key); });
+  asking.set(key, asked);
+  return asked;
 }
 
 // why: only a file whose drive answers and says it has no such file is gone; every other silence keeps the tab
-async function look(absPath: string, root: Promise<boolean>): Promise<Look> {
-  if (!await root) return "unreachable";
+async function look(absPath: string): Promise<Look> {
+  if (!await driveAnswers(absPath)) return "unreachable";
   try { return (await fsp.stat(absPath)).isFile() ? "ok" : "unreadable"; }
   catch (error) {
     if (["ENOENT", "ENOTDIR"].includes(codeOf(error))) return "missing";
@@ -75,8 +85,8 @@ function pageFor(name: string, unreachable: boolean): string {
 }
 
 function createUnreachableTabs({
-  WebContentsView, tabs, windowsById, fileKeys, tabOnFile, noteRecent, restoreNotice, openView, layoutWindow, activateTab,
-  createTab, destroyTabView
+  WebContentsView, tabs, windowsById, fileKeys, tabOnFile, unindexTabSource, hasDraft, persistShellState, noteRecent,
+  restoreNotice, openView, layoutWindow, activateTab, createTab, destroyTabView
 }: UnreachableDependencies) {
   const held = new Map<string, Held>();
   let checking: Promise<void> | null = null;
@@ -116,28 +126,46 @@ function createUnreachableTabs({
     else layoutWindow(w.id);
   }
 
+  function keepsDraft(tabId: string): boolean {
+    try { return hasDraft(tabId); } catch { return true; }
+  }
+
+  function openElsewhere(file: string, tabId: string): DesktopMainTab | undefined {
+    const keys = fileKeys.known(file);
+    const claimed = tabOnFile(file, tabId);
+    return [...tabs.values()].find((tab) => tab.id !== tabId && !held.has(tab.id) && (tab === claimed ||
+      tab.source.kind === "file" && fileKeys.known(tab.source.absPath).some((key) => keys.includes(key))));
+  }
+
   function reached(entry: Held, file: string): void {
     fileKeys.reached(file);
     const tab = tabs.get(entry.tabId);
-    // why: opened meanwhile under a spelling nobody could match, this file would sit in two tabs that save over each other
-    const twin = entry.unreachable ? tabOnFile(file, entry.tabId) : undefined;
-    if (tab && twin && !held.has(twin.id)) {
+    if (!tab) return;
+    // why: until now nobody could match this spelling, and one file in two tabs would let them save over each other
+    const twin = openElsewhere(file, tab.id);
+    if (twin && !keepsDraft(tab.id)) {
       const shown = windowsById.get(tab.windowId)?.activeTabId === tab.id;
       discard(tab.id);
       if (shown && twin.windowId === tab.windowId) activateTab(twin.id);
       return;
     }
-    if (tab && !entry.eager) noteRecent(file, tab.title);
+    if (twin) {
+      unindexTabSource(tab);
+      tab.source = { kind: "blank" };
+      tab.pendingPayload = null;
+      persistShellState();
+    } else if (!entry.eager) noteRecent(file, tab.title);
     release(entry);
   }
 
   // why: this is for a file a stat has just reached, so its tab need not ask the drive again
-  function open(tabId: string): void {
-    const entry = held.get(tabId);
+  function open(tab: DesktopMainTab | undefined): DesktopMainTab | undefined {
+    const entry = tab && held.get(tab.id);
     const file = entry && fileOf(entry);
-    if (!entry || !file) return;
+    if (!entry || !file) return tab;
     entry.unreachable = false;
     reached(entry, file);
+    return tabOnFile(file);
   }
 
   function drop(tabId: string | undefined): void {
@@ -171,11 +199,12 @@ function createUnreachableTabs({
     return { name: path.basename(file), reason: result };
   }
 
-  async function ask(entry: Held, root: (of: string) => Promise<boolean>) {
+  async function ask(entry: Held) {
     const file = fileOf(entry);
     if (!file) return null;
-    // why: a stat of a lost share holds one of the few file threads until it ends, so a retry waits on the same one
-    const looking = entry.looking ?? look(file, root(rootOf(file)));
+    // why: two tabs saved on one path share one answer, so the earlier of them is always the one that stays
+    const same = [...held.values()].find((other) => other.looking && pathKey(fileOf(other)) === pathKey(file));
+    const looking = entry.looking ?? same?.looking ?? look(file);
     entry.looking = looking;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), LOOK_LIMIT_MS); });
@@ -206,9 +235,7 @@ function createUnreachableTabs({
 
   function check(): Promise<void> {
     if (!held.size) return Promise.resolve();
-    const roots = new Map<string, Promise<boolean>>();
-    const root = (of: string) => roots.get(of) ?? roots.set(of, answers(of)).get(of) as Promise<boolean>;
-    checking = Promise.all([...held.values()].map((entry) => ask(entry, root))).then(report)
+    checking = Promise.all([...held.values()].map(ask)).then(report)
       .finally(() => { checking = null; });
     return checking;
   }
@@ -221,7 +248,7 @@ function createUnreachableTabs({
   function retry(entry: Held): void {
     entry.unreachable = false;
     show(entry);
-    void ask(entry, answers).then((gone) => report([gone]));
+    void ask(entry).then((gone) => report([gone]));
   }
 
   function makePage(entry: Held): WebContentsView {

@@ -18,7 +18,7 @@
 
     {"file":"desktop/history-fs-backend.ts","function":"createHistoryFsBackend","lines":349},
 
-    {"file":"desktop/main.ts","lines":2685},
+    {"file":"desktop/main.ts","lines":2682},
 
     {"file":"desktop/prompter-share.ts","function":"createPrompterShare","lines":350},
 
