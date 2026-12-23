@@ -77,6 +77,32 @@ test("a list longer than the window follows its newest toast, and stays put for 
   assert.deepEqual(newest(), ["Sixth", 1050], "back at the end, it is followed again");
 });
 
+test("a list that got shorter when a toast left is still followed in a smaller window, unless someone scrolled up", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { host, toasts } = setup();
+  let room = 250, top = 0;
+  const end = () => Math.max(0, 100 * host.children.length - room);
+  Object.defineProperties(host, {
+    scrollHeight: { get: () => 100 * host.children.length }, clientHeight: { get: () => room },
+    scrollTop: { get: () => top = Math.min(top, end()), set: (to: number) => { top = Math.min(to, end()); } }
+  });
+  for (const message of ["First", "Second", "Third", "Fourth"]) toasts.show(message, "warn", true);
+  const leaving = toasts.show("Saved", "ok");
+  assert.equal(host.scrollTop, 250);
+  leaving.dismiss();
+  t.mock.timers.tick(220);
+  assert.equal(host.scrollTop, 150);
+  room = 150;
+  toasts.show("Fifth", "warn", true);
+  assert.equal(host.scrollTop, 350);
+  host.scrollTop = 50;
+  const last = toasts.show("Sixth", "warn", true);
+  last.dismiss();
+  t.mock.timers.tick(220);
+  toasts.show("Seventh", "warn", true);
+  assert.equal(host.scrollTop, 50);
+});
+
 test("a toast with two choices runs only the pressed one, and dismisses without running either", () => {
   const { host, toasts } = setup();
   const ran: string[] = [];
