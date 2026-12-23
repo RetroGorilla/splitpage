@@ -72,12 +72,10 @@ function holdCommentsPlace(): () => void {
   // why: the list is redrawn only after the press on it ends, so its place is read then and put back afterwards
   const released = () => {
     waitingForRelease = false;
-    window.removeEventListener("pointerup", released);
-    window.removeEventListener("pointercancel", released);
+    for (const ending of ["pointerup", "pointercancel", "blur"]) window.removeEventListener(ending, released);
     window.setTimeout(hold(), 0);
   };
-  window.addEventListener("pointerup", released);
-  window.addEventListener("pointercancel", released);
+  for (const ending of ["pointerup", "pointercancel", "blur"]) window.addEventListener(ending, released);
   return () => {};
 }
 
