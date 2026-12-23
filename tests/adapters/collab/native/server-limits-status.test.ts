@@ -240,7 +240,8 @@ test("disconnecting one multiplexed document preserves sibling continuity and sh
     const peerB = kit.copy(port, undefined, "second-script", peerBInvite.token);
     await kit.until(() => (peerB.relay.status().firstSyncDone && peerB.text() === "word") || undefined);
 
-    await new Promise(resolve => setTimeout(resolve, 1100));
+    run.send("hold-clock");
+    await kit.until(() => run.messages.includes("clock-held") || undefined);
 
     for (let i = 0; i < 9; i++) docA.getArray("mux-a").push([i]);
     providerA.detach();
