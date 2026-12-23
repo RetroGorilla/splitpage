@@ -9,7 +9,7 @@ import { rowImage, rowImageKey } from "../../core/document/media.ts";
 import { idMap } from "../../core/document/id-map.ts";
 import { safeImageSrc } from "../../core/document/text-policy.ts";
 import { deriveDocumentNumbering } from "../../core/document/numbering.ts";
-import { WORDS_LEFT_IN_BOX } from "../../application/editing/open-boxes.ts";
+import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import { mergeGalleryThumbnailRemovals } from "../../core/document/gallery.ts";
 import { hasSetLength, normalizeWordsPerMinute, targetLengthOf } from "../../core/document/timing.ts";
@@ -61,7 +61,7 @@ function mergePermitted(): boolean {
 function boxesWritten(): boolean {
   const current = ports as MergeReviewPorts;
   if (current.writeOpenBoxes()) return true;
-  current.notices.show(WORDS_LEFT_IN_BOX, "warn");
+  current.notices.show(wordsLeftNotice(current.openBoxNames()), "warn");
   return false;
 }
 

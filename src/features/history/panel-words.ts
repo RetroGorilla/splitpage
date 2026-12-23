@@ -1,4 +1,3 @@
-import { WORDS_LEFT_IN_BOX } from "../../application/editing/open-boxes.ts";
 import type { NoticeKind } from "../../application/effects/ports.ts";
 import type { SnapshotRestoreResult } from "../../application/session/session-merge-ports.ts";
 import type { SharedHistorySource, UnconfirmedSharedRestore } from "./ports.ts";
@@ -8,8 +7,7 @@ type SharedRestoreAnswer = Exclude<Awaited<ReturnType<SharedHistorySource["resto
 export const RESTORE_STOPPED: Readonly<Partial<Record<SnapshotRestoreResult, string>>> = Object.freeze({
   "missing": "That version is no longer in the history.",
   "corrupt": "That version could not be read, so nothing was restored.",
-  "changed": "A different document was opened while restoring, so nothing was restored.",
-  "open-box": WORDS_LEFT_IN_BOX
+  "changed": "A different document was opened while restoring, so nothing was restored."
 });
 
 export const SHARED_RESTORE_SAYS: Readonly<Record<SharedRestoreAnswer, readonly [string, NoticeKind]>> = Object.freeze({

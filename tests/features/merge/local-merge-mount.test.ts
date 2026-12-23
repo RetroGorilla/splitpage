@@ -15,7 +15,7 @@ import { mergeStates } from "../../../src/core/merge-states.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeCapabilities, fakeNotices } from "../fakes.ts";
-import { WORDS_LEFT_IN_BOX } from "../../../src/application/editing/open-boxes.ts";
+import { wordsLeftNotice } from "../../../src/application/editing/open-boxes.ts";
 import { STATE_FIELDS } from "../../../src/core/document/fields.ts";
 import { newBrollShot } from "../../../src/core/document/broll.ts";
 import { newRegistryTag } from "../../../src/core/production/tags.ts";
@@ -89,6 +89,7 @@ function setup(opts: Setup) {
     notices: notices.notices,
     document: { current: () => opts.mine },
     writeOpenBoxes: () => opts.writeOpenBoxes?.() ?? true,
+    openBoxNames: () => ["the length of beat 1"],
     session: { mergeBase: () => (opts.mergeBase === undefined ? null : opts.mergeBase) },
     place: { fileHome: () => (opts.fileHome === undefined ? null : opts.fileHome) },
     homes: { amendHome: (record, fields) => { calls.amended.push({ record, fields }); return record; } },
@@ -159,7 +160,7 @@ test("merging a file writes the open boxes first, and words that cannot be writt
     await merge.offer(file(), { kind: "file", diskBase: base } as Home);
     await merge.open();
     assert.equal(el("merge-review-modal").hidden, true);
-    assert.equal(notices.shown.at(-1)?.message, WORDS_LEFT_IN_BOX);
+    assert.equal(notices.shown.at(-1)?.message, wordsLeftNotice(["the length of beat 1"]));
     answer = true;
     await merge.open();
     assert.equal(el("merge-review-modal").hidden, false);

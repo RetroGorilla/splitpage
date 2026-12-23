@@ -6,7 +6,7 @@ import type { BrollPanelState } from "../../../src/features/broll/ports.ts";
 import { fakeScreen } from "../fakes.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 
-const boxes = { open: () => false, commit: () => {} };
+const boxes = { open: () => false, names: () => [], commit: () => {} };
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 (globalThis as unknown as Record<string, unknown>).document = win.document;
 

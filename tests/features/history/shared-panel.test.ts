@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { createSharedHistoryPanel } from "../../../src/features/history/shared-panel.ts";
 import type { SharedHistoryPreview, SharedHistorySource, SharedHistoryVersion } from "../../../src/features/history/ports.ts";
-import { WORDS_LEFT_IN_BOX } from "../../../src/application/editing/open-boxes.ts";
+import { wordsLeftNotice } from "../../../src/application/editing/open-boxes.ts";
 import { fakeNotices } from "../fakes.ts";
 
 const version: SharedHistoryVersion = { id: "old", at: 1, names: ["Ada"], kind: "legacy", name: null };
@@ -46,6 +46,7 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
   }
   const panel = createSharedHistoryPanel({
     sendOpenBoxes: () => boxesSent(),
+    openBoxNames: () => ["the length of beat 1"],
     active: () => true, current: () => current, onChange: listener => { changed = listener; return () => { changed = undefined; }; },
     restoredSequence: () => before, dismissRestore: () => noteRestore(null)
   }, time => time.toISOString(), noticeFake.notices.show, async () => {}, () => "Ada", sequence => { void panel.render(sequence); });
@@ -936,7 +937,7 @@ test("a restore for everyone waits until the words in open boxes are sent, and s
   await settle();
   assert.equal(restores, 0);
   assert.equal(document.querySelector("[data-restore-confirm]"), null);
-  assert.equal(notices.at(-1)?.message, WORDS_LEFT_IN_BOX);
+  assert.equal(notices.at(-1)?.message, wordsLeftNotice(["the length of beat 1"]));
   let sent: (answer: boolean) => void = () => {};
   sendBoxesWith(() => new Promise<boolean>(resolve => { sent = resolve; }));
   confirm();

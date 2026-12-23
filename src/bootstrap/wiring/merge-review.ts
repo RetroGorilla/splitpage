@@ -16,7 +16,7 @@ import { fileConflicts as portFileConflicts } from "./ports/saving.ts";
 import { text as portText } from "./ports/text.ts";
 import { capabilities as portCapabilities, entryCapabilities } from "./ports/capabilities.ts";
 import { notices as portNotices } from "./ports/effects.ts";
-import { writeOpenBoxes } from "./ports/open-boxes.ts";
+import { openBoxNames, writeOpenBoxes } from "./ports/open-boxes.ts";
 
 const mergeReview = owned<MergeReviewMount>();
 
@@ -27,6 +27,7 @@ function mergeReviewPorts(): MergeReviewPorts {
     notices: portNotices,
     document: portDocument,
     writeOpenBoxes,
+    openBoxNames,
     session: { mergeBase: () => mergeBase() },
     place: portPlace,
     homes: portHomes,

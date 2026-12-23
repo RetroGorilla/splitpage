@@ -7,6 +7,7 @@ import { documentReader as numberedDocument } from "./ports/document.ts";
 import type { UndoRoutePorts } from "../../features/undo/routes.ts";
 import { syncAnchorResolvedClasses } from "../../features/common/comment-anchors.ts";
 import { closeWorkspace } from "./ports/workspace.ts";
+import { openBoxNames } from "./ports/open-boxes.ts";
 import type { ActionDefinition } from "../../application/actions.ts";
 import { rowActions } from "../../features/rows/actions.ts";
 import { owned } from "../../features/routing/owned.ts";
@@ -402,6 +403,7 @@ export function mountMergeBannerFeature(): ReturnType<typeof mountMergeBanner> {
         },
         restore: restoreMergeSnapshot,
         warn: function (message) { showToast(message, "warn"); },
+        openBoxNames,
         openComments: openCommentsPanel,
         rowElement: function (rowId) { return document.querySelector('#rows .row[data-id="' + safeId(rowId, "r") + '"]'); },
         logError: function (e) { if (window.console) console.error(e); },

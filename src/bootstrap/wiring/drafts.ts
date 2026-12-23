@@ -4,8 +4,8 @@ import { startDrafts as mountDrafts } from "../../application/recovery/drafts.ts
 import type { DraftsMount, DraftsPorts } from "../../application/recovery/drafts-ports.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { documentEntry } from "./ports/document-entry.ts";
-import { writeOpenBoxes } from "./ports/open-boxes.ts";
-import { WORDS_LEFT_IN_BOX } from "../../application/editing/open-boxes.ts";
+import { openBoxNames, writeOpenBoxes } from "./ports/open-boxes.ts";
+import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { makeDesktopHandle } from "../../adapters/desktop/desktop-handle.ts";
 import { parseProjectFileState } from "../../adapters/formats/project-file.ts";
@@ -55,6 +55,7 @@ function draftsPorts(): DraftsPorts {
     transitions: portTransitions,
     documents: { open: (opening) => openDocument(opening as Parameters<typeof openDocument>[0]) },
     writeOpenBoxes,
+    openBoxNames,
     resetProductionPanel: () => { resetProductionPanelState(); },
     pictures: { persist: (refs) => persist(refs), inline: (json, failed) => inlineStateJson(json, failed) as string },
     files: {
@@ -150,7 +151,7 @@ export function openUnsavedCopy(doc: ValidatedDocument, keep: string, notice: st
   const mounted = drafts.owner();
   if (!mounted) return false;
   if (!writeOpenBoxes()) {
-    lateNotices.show(WORDS_LEFT_IN_BOX, "warn");
+    lateNotices.show(wordsLeftNotice(openBoxNames()), "warn");
     return false;
   }
   if (documentEntry.before()) return false;

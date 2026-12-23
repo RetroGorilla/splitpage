@@ -1,6 +1,7 @@
 import type { MergeUndoRecord } from "../../application/session/apply-merge.ts";
 import type { CapabilityPort } from "../../application/session/ports.ts";
-import { WORDS_LEFT_IN_BOX } from "../../application/editing/open-boxes.ts";
+import type { OpenBoxNames } from "../../application/editing/open-boxes.ts";
+import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
 
 export interface MergeReportStats {
   readonly rowsFromMe?: number;
@@ -29,6 +30,7 @@ export interface MergeBannerPorts {
   readonly sameDocument: (docId: string | null | undefined) => boolean;
   readonly restore: (id: string, request: RestoreRequest) => PromiseLike<RestoreAnswer>;
   readonly warn: (message: string) => void;
+  readonly openBoxNames: OpenBoxNames;
   readonly openComments: () => void;
   readonly rowElement: (rowId: string) => Element | null;
   readonly logError: (e: unknown) => void;
@@ -56,8 +58,7 @@ const UNDO_LABEL = "Undo merge";
 const RESTORE_SAYS: Readonly<Record<string, string>> = {
   "missing": "The snapshot from before the merge is no longer in the history.",
   "corrupt": "The snapshot from before the merge could not be read, so nothing was undone.",
-  "changed": "A different document was opened while undoing, so nothing was undone.",
-  "open-box": WORDS_LEFT_IN_BOX
+  "changed": "A different document was opened while undoing, so nothing was undone."
 };
 
 function plural(n: number, one: string): string {
@@ -149,6 +150,8 @@ export function mountMergeBanner(mount: MergeBannerMount): MergeBanner {
         } else if (r === "refused") {
           const can = ports.entryCapability.history();
           if (!can.allowed) ports.warn(can.reason);
+        } else if (r === "open-box") {
+          ports.warn(wordsLeftNotice(ports.openBoxNames()));
         } else if (RESTORE_SAYS[r]) {
           ports.warn(RESTORE_SAYS[r]);
         }

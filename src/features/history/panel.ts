@@ -5,7 +5,7 @@ import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { escapeHtml, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import { driveFormatSize } from "../../../shared/text.ts";
 import { formatClock } from "../../../shared/clock.ts";
-import { WORDS_LEFT_IN_BOX } from "../../application/editing/open-boxes.ts";
+import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
 import { formatTimestamp } from "../common/comment-time.ts";
 import { HISTORY_SUBTITLES, HISTORY_SUBTITLE_DEFAULT, RESTORE_STOPPED } from "./panel-words.ts";
 import { createSharedHistoryPanel } from "./shared-panel.ts";
@@ -80,6 +80,8 @@ function restoreSnapshotFromCard(btn: Element | null): ReturnType<HistoryPanelCo
     } else if (r === "refused") {
       const can = ports.capability.history();
       if (!can.allowed) showToast(can.reason, "warn");
+    } else if (r === "open-box") {
+      showToast(wordsLeftNotice(ports.openBoxNames()), "warn");
     } else if (RESTORE_STOPPED[r]) {
       showToast(RESTORE_STOPPED[r], "warn");
       if (r === "missing") void renderHistory();
@@ -93,11 +95,8 @@ function restoreSnapshotFromCard(btn: Element | null): ReturnType<HistoryPanelCo
 
 function openHistoryPanel(beforeSequence?: number) {
   const trigger = document.activeElement;
-  // why: this panel takes the place of the panels and views those boxes are in, and a restore would drop hidden words
-  if (!ports.writeOpenBoxes() && !ports.shared?.active()) {
-    showToast(WORDS_LEFT_IN_BOX, "warn");
-    return;
-  }
+  // why: this panel takes the place of the panels those boxes are in. Looking replaces nothing, so it opens in any case
+  ports.writeOpenBoxes();
   sidePanels().open("history-panel");
   if (ports.shared?.active()) shared?.focusOnOpen(trigger, closeHistoryPanel);
   void renderHistory(beforeSequence);

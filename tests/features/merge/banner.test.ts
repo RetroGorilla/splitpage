@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ARM_MS, mergeSummary, mountMergeBanner } from "../../../src/features/merge/banner.ts";
-import { WORDS_LEFT_IN_BOX } from "../../../src/application/editing/open-boxes.ts";
+import { wordsLeftNotice } from "../../../src/application/editing/open-boxes.ts";
 import type { MergeBanner, MergeReport, RestoreAnswer, RestoreRequest } from "../../../src/features/merge/banner.ts";
 import type { MergeUndoRecord } from "../../../src/application/session/apply-merge.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
@@ -41,6 +41,7 @@ function mount(win: Realm, opts: { undo?: MergeUndoRecord | null; docId?: string
       sameDocument: (docId) => state.docId !== null && docId === state.docId,
       restore: (id, request) => new Promise<RestoreAnswer>((resolve, reject) => { held.push({ id, request, answer: resolve, fail: reject }); }),
       warn: (m) => { said.push(m); },
+      openBoxNames: () => ["the length of beat 1"],
       openComments: () => { comments++; },
       rowElement: (rowId) => win.document.querySelector('#rows .row[data-id="' + rowId + '"]'),
       logError: (e) => { errors.push(e); },
@@ -195,7 +196,7 @@ test("each refused restore says why; no backup forces the next attempt at the sa
     "The snapshot from before the merge is no longer in the history.",
     "The snapshot from before the merge could not be read, so nothing was undone.",
     "A different document was opened while undoing, so nothing was undone.",
-    WORDS_LEFT_IN_BOX
+    wordsLeftNotice(["the length of beat 1"])
   ]);
 
   m.state.undo = { id: "s5", docId: "d1", source: "stash" };

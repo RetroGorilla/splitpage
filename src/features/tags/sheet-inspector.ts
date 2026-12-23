@@ -4,7 +4,8 @@ import { TAG_STATUSES, tagStatus } from "../../core/production/looks.ts";
 import { personById } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
-import { holdBox, onScreen, returnBox, sameName, touched, whenStored } from "../common/open-boxes.ts";
+import { createRefusedName } from "./refused-name.ts";
+import { boxName, holdBox, onScreen, returnBox, sameName, touched, whenStored } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
 import { tagStatusLampHtml } from "../common/tag-status.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
@@ -26,6 +27,7 @@ export interface TagSheetInspector {
   readonly record: (key: string) => string | null;
   readonly keyFor: (id: string) => string | null;
   readonly removed: () => void;
+  readonly closed: () => void;
   readonly boxes: OpenBoxGroup;
   readonly dispose: () => void;
 }
@@ -66,6 +68,24 @@ function unmergedHtml(doc: Parameters<typeof personById>[0], item: PresentedProd
   }).join("");
 }
 
+function syncNoteCells(root: HTMLElement | null, key: string, notes: string): void {
+  if (!root) return;
+  for (const cell of root.ownerDocument.querySelectorAll<HTMLElement>('[data-note-cell="' + cssAttr(key) + '"]')) cell.textContent = notes;
+  const list = root.querySelector(".url-list");
+  if (list) list.innerHTML = urlListHtml(notes);
+}
+
+function syncPath(root: HTMLElement | null, key: string, path: string): void {
+  if (!root) return;
+  for (const cell of root.ownerDocument.querySelectorAll<HTMLElement>('[data-path-cell="' + cssAttr(key) + '"]')) cell.innerHTML = pathCellHtml(path);
+  const open = root.querySelector<HTMLButtonElement>('[data-act="open-path"]');
+  if (!open) return;
+  const url = isUrlPath(path);
+  open.disabled = !path.trim();
+  open.title = url ? "Open link in browser" : "Open in File Explorer / Finder";
+  open.innerHTML = sheetIconHtml(url ? "i-link" : "i-folder") + "Open";
+}
+
 export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavigation, entries = () => sheetEntries(ports),
   namedInScript: (item: PresentedProductionEntry) => boolean = () => false): TagSheetInspector {
   const uid = "tag-insp-" + ++nextInspectorId;
@@ -76,6 +96,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   let shownBeat: string | null = null;
   let drawing = false;
   let submitting = false;
+  const refused = createRefusedName(entries, id => ports.mergedTagId?.(id) ?? id);
   let drawn = "";
 
   function find(key: string): PresentedProductionEntry | null {
@@ -246,24 +267,6 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     return root?.querySelector<TextBox>('input[data-field="' + cssAttr(field) + '"], textarea[data-field="' + cssAttr(field) + '"]') ?? null;
   }
 
-  function syncNoteCells(key: string, notes: string): void {
-    if (!root) return;
-    for (const cell of root.ownerDocument.querySelectorAll<HTMLElement>('[data-note-cell="' + cssAttr(key) + '"]')) cell.textContent = notes;
-    const list = root.querySelector(".url-list");
-    if (list) list.innerHTML = urlListHtml(notes);
-  }
-
-  function syncPath(key: string, path: string): void {
-    if (!root) return;
-    for (const cell of root.ownerDocument.querySelectorAll<HTMLElement>('[data-path-cell="' + cssAttr(key) + '"]')) cell.innerHTML = pathCellHtml(path);
-    const open = root.querySelector<HTMLButtonElement>('[data-act="open-path"]');
-    if (!open) return;
-    const url = isUrlPath(path);
-    open.disabled = !path.trim();
-    open.title = url ? "Open link in browser" : "Open in File Explorer / Finder";
-    open.innerHTML = sheetIconHtml(url ? "i-link" : "i-folder") + "Open";
-  }
-
   function changed(): void {
     draw();
     nav.rerender();
@@ -302,7 +305,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
         root.querySelector<HTMLInputElement>('[data-field="rename"]')?.select();
         root.querySelector<HTMLInputElement>('[data-field="rename"]')?.focus();
         return;
-      case "rename-cancel": renaming = null; draw(); return;
+      case "rename-cancel": refused.drop(); renaming = null; draw(); return;
       case "remove": remove(key); return;
       default: return;
     }
@@ -331,7 +334,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
       ports.writers.setPath(key, path, true);
       const box = root?.querySelector<HTMLInputElement>('[data-field="path"]');
       if (box) box.value = path;
-      syncPath(key, path);
+      syncPath(root, key, path);
       changed();
     }, () => {});
   }
@@ -341,8 +344,9 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (!isTextField(box)) return;
     const key = currentKey();
     const field = box.getAttribute("data-field");
-    if (field === "notes") { ports.writers.setNotes(key, box.value); syncNoteCells(key, box.value); }
-    else if (field === "path") { ports.writers.setPath(key, box.value); syncPath(key, box.value); }
+    if (field === "notes") { ports.writers.setNotes(key, box.value); syncNoteCells(root, key, box.value); }
+    else if (field === "path") { ports.writers.setPath(key, box.value); syncPath(root, key, box.value); }
+    else if (field === "rename") refused.revise(find(key), box.value, box.defaultValue);
   }
 
   function onFocusOut(event: Event): void {
@@ -373,6 +377,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const key = currentKey();
     const value = form.querySelector<HTMLInputElement>('[data-field="rename"]')?.value ?? "";
     // why: a merge takes this item away while it is being renamed, which is what was asked and loses nothing
+    refused.drop();
     submitting = true;
     let next: string | null;
     try { next = ports.writers.rename(key, value); } finally { submitting = false; }
@@ -389,14 +394,28 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     return box && onScreen(box) && touched(box) ? box : null;
   }
 
+  // why: opening another view closes the workspace with the refused name still in it, and only X gives it up
+  function leftName(): PresentedProductionEntry | null {
+    return openRename() ? null : refused.item();
+  }
+
+  function saveLeftName(item: PresentedProductionEntry): void {
+    const text = refused.text(item) ?? "", next = ports.writers.rename(item.key, text, false) ?? item.key;
+    whenStored(() => next === item.key ? sameName(find(item.key)?.name ?? "", text) : !!find(next), stored => { if (stored) refused.drop(); });
+  }
+
   function saveRename(): void {
-    const box = openRename();
+    const box = openRename(), left = leftName();
+    if (left) saveLeftName(left);
     if (!box) return;
     const key = currentKey(), held = holdBox(box), panel = root;
     if (!held.text.trim()) { box.value = box.defaultValue; return; }
     const next = ports.writers.rename(key, held.text, false) ?? key;
     whenStored(() => next === key ? sameName(find(key)?.name ?? "", held.text) : !!find(next), stored => {
+      const item = find(key);
+      if (!stored && item && root === panel) refused.keep(item, held.text);
       if (!stored || !panel || root !== panel) return;
+      refused.drop();
       renaming = next;
       panel.dataset["key"] = next;
       if (next === key) changed(); else nav.reopen(next);
@@ -405,7 +424,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   }
 
   const boxes: OpenBoxGroup = {
-    open: () => openRename() !== null,
+    open: () => openRename() !== null || leftName() !== null,
+    names: () => [openRename() && find(currentKey()), leftName()].flatMap(item => item ? [boxName("the new name for", item.name, "the item side panel")] : []),
     commit: saveRename
   };
 
@@ -413,6 +433,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (event.key !== "Escape" || (event.target as Element).getAttribute("data-field") !== "rename") return;
     event.preventDefault();
     event.stopPropagation();
+    refused.drop();
     renaming = null;
     draw();
     root?.querySelector<HTMLElement>('[data-act="rename"]')?.focus();
@@ -427,6 +448,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
 
   function reset(): void {
     release();
+    refused.drop();
     shownBeat = null;
     renaming = null;
     armed = null;
@@ -438,7 +460,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     release();
     const win = host.ownerDocument.defaultView;
     if (!win) return;
-    if (renaming !== key) renaming = null;
+    const left = refused.text(find(key));
+    if (renaming !== key || left !== null) renaming = left === null ? null : key;
     if (armed !== key) armed = null;
     shownBeat = null;
     const next = host.ownerDocument.createElement("div");
@@ -454,6 +477,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     lifetime.listen(next, "submit", onSubmit);
     lifetime.listen(next, "keydown", onKeydown);
     draw();
+    const box = left === null ? null : fieldBox("rename");
+    if (box && left !== null) box.value = left;
   }
 
   function refresh(host: HTMLElement, key: string): void {
@@ -485,6 +510,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
       reset();
       if (!submitting) ports.removedInspector?.(words);
     },
+    closed: () => { if (refused.text(find(currentKey())) !== null) refused.drop(); },
     boxes,
     dispose: () => { stopReplaced(); reset(); }
   });

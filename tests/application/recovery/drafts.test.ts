@@ -15,7 +15,6 @@ import type {
 } from "../../../desktop/close-keep.ts";
 import type { DesktopMainTab } from "../../../desktop/main-types.d.ts";
 import { startDrafts } from "../../../src/application/recovery/drafts.ts";
-import { EDITED_WHILE_RESTORING_NOTICE } from "../../../src/application/recovery/draft-restore.ts";
 import type { DraftsMount, DraftsPorts } from "../../../src/application/recovery/drafts-ports.ts";
 import { createDraftResume } from "../../../src/application/recovery/draft-resume.ts";
 type IncompleteDraftWriteFixture = { ok: boolean; code?: string };
@@ -94,6 +93,7 @@ function harness(start: { running?: boolean; unsaved?: boolean; hasDraft?: boole
     },
     documents: { open: () => Promise.resolve(true) },
     writeOpenBoxes: () => true,
+    openBoxNames: () => ["the length of beat 1"],
     resetProductionPanel: () => { log.push("resetPanel"); },
     pictures: { persist: () => Promise.resolve([]), inline: (json) => json },
     files: { handle: () => ({ getFile: () => Promise.reject(new Error("no file")) }), parse: () => Promise.resolve(null) },
@@ -1618,7 +1618,7 @@ for (const kind of ["untitled", "import", "file"]) {
       assert.equal(await drafts.applyTaken(taken), "kept");
       assert.deepEqual(h.restoreDone, ["kept-after-edit"]);
       assert.equal(h.state.current, before);
-      assert.equal(h.toasts.at(-1)?.message, EDITED_WHILE_RESTORING_NOTICE);
+      assert.match(h.toasts.at(-1)?.message ?? "", /the length of beat 1\. .*They have been kept\.$/);
       assert.deepEqual(["resetPanel", "recover", "open"].filter((step) => h.log.includes(step)), []);
       written = true;
       h.log.length = 0;

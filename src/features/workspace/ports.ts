@@ -25,6 +25,7 @@ export interface WorkspaceView {
   inspectorRecord?: (key: string) => string | null;
   inspectorKey?: (record: string) => string | null;
   inspectorRemoved?: () => void;
+  inspectorClosed?: () => void;
   hasItem?: (id: string, scope?: WorkspaceScope | null) => boolean;
   canKeepInspector?: (id: string, scope?: WorkspaceScope | null) => boolean;
   inspectItem?: (host: HTMLElement, id: string) => void;

@@ -2,7 +2,7 @@ import type {
   SharedHistoryComparison, SharedHistoryPanelPort, SharedHistoryPreview, SharedHistorySource, SharedHistoryVersion, UnconfirmedSharedRestore
 } from "./ports.ts";
 import type { SharedHistoryCellDiff, SharedHistoryRichPart, SharedHistoryTextPart } from "../../application/collaboration/history-changes.ts";
-import { WORDS_LEFT_IN_BOX } from "../../application/editing/open-boxes.ts";
+import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { TagName } from "../../core/document/tags.ts";
 import { escapeHtml, storedImageMarkup } from "../../core/document/text-policy.ts";
@@ -582,7 +582,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       try {
         // why: the relay takes the Before restore copy, so words still in a box have to reach it first
         if (!await ports.sendOpenBoxes(active)) {
-          if (current(active)) notice(WORDS_LEFT_IN_BOX, "warn");
+          if (current(active)) notice(wordsLeftNotice(ports.openBoxNames()), "warn");
           return;
         }
         const result = await from.restore(sequence, editorName(), active);

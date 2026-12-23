@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createOpenBoxes } from "../../../src/application/editing/open-boxes.ts";
+import { createOpenBoxes, wordsLeftNotice } from "../../../src/application/editing/open-boxes.ts";
 
 function harness() {
   const log: string[] = [];
@@ -23,7 +23,7 @@ function harness() {
       if (options.throws) throw new Error(name);
       if (!options.refuses) state.words = false;
     };
-    const stop = boxes.add({ open: () => state.words, commit: write("commit"), ...(options.notes ? { pause: write("pause") } : {}) });
+    const stop = boxes.add({ open: () => state.words, names: () => [name], commit: write("commit"), ...(options.notes ? { pause: write("pause") } : {}) });
     return { type: () => { state.words = true; boxes.typed(); }, state, stop };
   }
   const due = (ms: number) => { for (const [id, timer] of [...timers]) if (timer.ms === ms) { timers.delete(id); timer.run(); } };
@@ -107,4 +107,19 @@ test("open boxes: a part of the screen that is gone is not asked again", () => {
   assert.equal(h.boxes.open(), false);
   h.boxes.commit();
   assert.deepEqual(h.log, ["changed", "changed"]);
+});
+
+test("open boxes: the boxes that still hold words are named once each, and the notice says which they are", () => {
+  const h = harness();
+  assert.deepEqual(h.boxes.names(), []);
+  const first = h.group("the note", { refuses: true });
+  h.group("the note", { refuses: true }).type();
+  h.group("the title");
+  first.type();
+  h.boxes.commit();
+  assert.deepEqual(h.boxes.names(), ["the note"]);
+  assert.equal(wordsLeftNotice(["the note"]), "Some words you typed could not be written into the script: the note. Finish or clear that box, then try again.");
+  assert.equal(wordsLeftNotice(["a", "b", "c", "d", "e"]),
+    "Some words you typed could not be written into the script: a; b; c; and 2 more. Finish or clear those boxes, then try again.");
+  assert.equal(wordsLeftNotice([]), "Some words you typed are still in a box and could not be written into the script. Finish or clear that box, then try again.");
 });

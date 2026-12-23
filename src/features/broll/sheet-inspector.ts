@@ -6,7 +6,7 @@ import { peopleOf, personById } from "../../core/production/records.ts";
 import type { Person } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
-import { holdBox, onScreen, returnBox, sameName, showStored, whenStored } from "../common/open-boxes.ts";
+import { boxName, holdBox, onScreen, returnBox, sameName, showStored, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
@@ -32,6 +32,7 @@ const NOTES_BOX = "broll-insp-notes";
 const RENAME_BOX = "broll-insp-rename-input";
 const PROP_BOX = "broll-insp-prop-input";
 const INSPECTOR_BOXES = ["broll-insp-notes", "broll-insp-rename-input", "broll-insp-prop-input"];
+const UNSAVED_WHAT: Readonly<Record<string, string>> = { [NOTES_BOX]: "note", [RENAME_BOX]: "new name", [PROP_BOX]: "prop" };
 const LOCATION_MAX = 80;
 const URL_RE = /\bhttps?:\/\/[^\s<>"'`]+/gi;
 const PARTS = ["head", "name", "status", "location", "owner", "props", "prop-add", "cuts", "notes", "foot"] as const;
@@ -58,6 +59,17 @@ function isTag<K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el i
   return el.tagName.toLowerCase() === tag;
 }
 
+function syncNoteCells(id: string, text: string): void {
+  for (const cell of document.querySelectorAll<HTMLElement>('[data-note-cell="' + cssAttr("shot:" + id) + '"]')) {
+    if (isTag(cell, "input") || isTag(cell, "textarea")) {
+      if (cell !== document.activeElement && cell.value !== text) cell.value = text;
+    } else {
+      if (cell.textContent !== text) cell.textContent = text;
+      cell.title = text;
+    }
+  }
+}
+
 export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollShotWriters, hooks: BrollShotInspectorHooks): BrollShotInspector {
   const liveNotes = new Map<string, string>();
   let renameTarget: BrollEntry | null = null;
@@ -68,8 +80,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   const drafts = createTypedDrafts(INSPECTOR_BOXES, goneDraft);
 
   function goneDraft(draft: TypedDraft): void {
-    const what = draft.box === NOTES_BOX ? "note" : draft.box === RENAME_BOX ? "new name" : "prop";
-    ports.notices.show("The shot was removed, so its " + what + " was not saved.", "warn");
+    ports.notices.show("The shot was removed, so its " + UNSAVED_WHAT[draft.box] + " was not saved.", "warn");
   }
 
   function people(): readonly Person[] {
@@ -214,21 +225,6 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     return root;
   }
 
-  function noteCells(id: string): HTMLElement[] {
-    return Array.from(document.querySelectorAll<HTMLElement>('[data-note-cell="' + cssAttr("shot:" + id) + '"]'));
-  }
-
-  function syncNoteCells(id: string, text: string): void {
-    for (const cell of noteCells(id)) {
-      if (isTag(cell, "input") || isTag(cell, "textarea")) {
-        if (cell !== document.activeElement && cell.value !== text) cell.value = text;
-      } else {
-        if (cell.textContent !== text) cell.textContent = text;
-        cell.title = text;
-      }
-    }
-  }
-
   function dropLiveNote(id: string, stored: string): void {
     liveNotes.delete(id);
     syncNoteCells(id, stored);
@@ -291,7 +287,9 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       const ref = target.getAttribute("data-ref") ?? "";
       if (!writers.removeProp(id, ref).held) hooks.changed();
     } else if (action === "rename") {
-      renameTarget = drafts.draft(RENAME_BOX, id) === null ? e : renameDrafts.get(id) ?? e;
+      const waits = drafts.draft(RENAME_BOX, id) !== null;
+      if (!waits && !writers.nameFits(e)) return;
+      renameTarget = waits ? renameDrafts.get(id) ?? e : e;
       renameDrafts.set(id, renameTarget);
       confirmingId = null;
       redraw(root, e, "name");
@@ -403,8 +401,12 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     }
   }
 
+  const waits = (draft: TypedDraft): boolean => draft.box === NOTES_BOX || nameWaits(draft);
+
   const boxes: OpenBoxGroup = {
-    open: () => drafts.held().some(draft => draft.box === NOTES_BOX || nameWaits(draft)),
+    open: () => drafts.held().some(waits),
+    names: () => drafts.held().filter(waits).map(({ box, record }) => boxName("the " + UNSAVED_WHAT[box] + " for",
+      writers.entry(record)?.name || "Untitled shot", "the B-roll side panel")),
     commit: () => { writeNotes(false); writeNames(); },
     pause: () => { writeNotes(true); }
   };
@@ -551,7 +553,8 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   function inspect(host: HTMLElement, id: string): void {
     release();
     const e = writers.entry(id);
-    if (renameTarget?.id !== id) renameTarget = null;
+    // why: Version history and undo of a merge wait for a refused name, so its form is there again with its shot
+    if (renameTarget?.id !== id) renameTarget = drafts.refused(RENAME_BOX, id) && renameDrafts.get(id) || null;
     if (confirmingId !== id) confirmingId = null;
     if (!e) {
       host.replaceChildren();
