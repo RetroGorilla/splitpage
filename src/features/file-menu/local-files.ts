@@ -70,7 +70,15 @@ function updateHeaderFileChip() {
 
 function exportFileName(kind: string, baseName: string, opts?: Parameters<LocalFileMenuControls["exportFileName"]>[2]) {
   const exporter = running().formats.byId(kind);
-  return exporter ? exporter.fileName(baseName, opts || {}) : baseName + "." + kind;
+  return unlikeOpenFile(exporter ? exporter.fileName(baseName, opts || {}) : baseName + "." + kind);
+}
+
+// why: the open script is saved under the same name an export of it gets, and an export keeps less than the script
+function unlikeOpenFile(filename: string): string {
+  const home = fileHome() ?? importHome();
+  const open = home?.handle?.name ?? home?.name;
+  if (typeof open !== "string" || open.toLowerCase() !== filename.toLowerCase()) return filename;
+  return filename.replace(/(\.[^.]*)?$/, " (export)$&");
 }
 
 function exportBaseName() {
@@ -108,9 +116,10 @@ async function buildFileData(kind: string, baseName: string, opts?: Readonly<Rec
     ports: { standaloneHtml: standaloneHtmlFor }
   }, baseName);
   if (!active) throw new Error("The local file menu is not started yet");
-  const filename = registered
+  const named = registered
     ? (exporter as NonNullable<typeof exporter>).fileName(baseName, { imageBundle: !!made.imageBundle })
     : baseName + "." + kind;
+  const filename = opts?.asExport ? unlikeOpenFile(named) : named;
   const omitted = sharedMissingPicturesText(request.assets, assets, request.doc, exporter?.pictureRefs, filename);
   const warnings: string[] = [];
   if (omitted) warnings.push(omitted);
@@ -186,7 +195,7 @@ async function exportAs(kind: string, more?: Readonly<Record<string, unknown>>) 
   let built;
   try {
     built = await withBusyBar("Building the " + kind.toUpperCase() + " file…", function () {
-      return buildFileData(kind, base, Object.assign({ allowImageBundle: true }, more));
+      return buildFileData(kind, base, Object.assign({ allowImageBundle: true, asExport: true }, more));
     });
   } catch (e) {
     if (!active) return;
