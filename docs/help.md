@@ -110,7 +110,7 @@ original (**Edit annotations** / **Remove annotations**).
 
 Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
 
-1. *Wrap symbols* — either column, local scripts only (no inner spaces for `^`
+1. *Wrap symbols* — either column, including shared scripts (no inner spaces for `^`
    or `|`). After the symbol and a letter (`[blu`), a list of that category's
    items opens: <kbd>↑</kbd>/<kbd>↓</kbd> choose, <kbd>Enter</kbd> tags with
    that name (<kbd>Tab</kbd> too, on an existing item), and <kbd>Enter</kbd> on
@@ -137,8 +137,9 @@ Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
 - *Editing a tag:* click it → **Edit tag** to change its words. For Cast, Prop,
   Gear and Location that renames the item. A tag can't go inside or around
   another tag.
-- *Owners:* type `@` in **Visual** to assign production tags in that sentence
-  (or a `B-roll:` line) to a person.
+- *Owners:* type `@` in **Visual** to assign the production tags in that
+  sentence (including tags on a `B-roll:` line) to a person. It does not assign
+  the B-roll shot itself.
 
 ### Production and Inspector
 
@@ -285,8 +286,8 @@ Collaboration uses a self-hosted relay — see the
   the desktop app** to switch to desktop.
 - *Co-writing:* click **Shared** (or co-writer icons) to jump to who is **Here
   now**. Wait for **Saved to server** before leaving (**Leave** warns if
-  unconfirmed). Wrap-symbol tags are disabled — use prefix + <kbd>Tab</kbd> or
-  **Tag**, which opens the same tag field in **Visual**. **Edit tag** changes a
+  unconfirmed). Wrap-symbol tags work in both columns. You can also use prefix +
+  <kbd>Tab</kbd> or **Tag**, which opens the same tag field in **Visual**. **Edit tag** changes a
   Cast, Prop, Gear or Location mention for everyone, as in your own scripts. Pictures sync; local videos and
   files stay per device.
 - *Access & ownership* (**Shared** or **File ▸ Sharing & people…**): set **Join

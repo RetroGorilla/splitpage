@@ -82,6 +82,59 @@ async function fixture(t: TestContext, prepare?: (directory: string) => void) {
   return { kit, run, port, token, signals, bridge, copy, url };
 }
 
+test("a held key with presence stays within the default message limit and confirms only after the last edit",
+  { timeout: 20_000 }, async t => {
+    const { signals, bridge, port, token, url } = await fixture(t);
+    let barriers = 0;
+    let holding = false;
+    const held: (() => void)[] = [];
+    bridge.configure = link => {
+      link.upload = (frame, forward) => {
+        if (requestId(frame, DURABILITY_BARRIER)) barriers++;
+        forward();
+      };
+      link.download = (frame, forward) => {
+        if (holding && requestId(frame, DURABLE_ACK)) held.push(forward);
+        else forward();
+      };
+    };
+    const sessionOptions = { actor: "writer", sanitize: (text: unknown) => typeof text === "string" ? text : "" };
+    const session = openNativeSession({ kind: "empty" }, sessionOptions);
+    session.subscribe(() => signals.notify());
+    const events: NativeRelayEvent[] = [];
+    const relay = openNativeRelay(session, {
+      url, name: NAME, token, sessionOptions, onPresence() {},
+      onEvent(event) { events.push(event); signals.notify(); }
+    });
+    t.after(relay.close);
+    await signals.until(() => relay.status().serverSaved || undefined);
+
+    const text = session.ydoc.getText("held-key");
+    const before = barriers;
+    const started = performance.now();
+    for (let index = 0; index < 96; index++) {
+      if (index === 95) holding = true;
+      text.insert(index, "x");
+      relay.publishPresence({ name: "writer", color: "#e06c75", view: index % 2 ? "split" : "writer",
+        beat: "R", side: "audioText", caret: null });
+      while (performance.now() < started + (index + 1) * 32) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(relay.status().connected, true);
+    }
+    const seconds = (performance.now() - started) / 1000;
+    assert.ok(barriers - before <= Math.ceil(seconds * 5) + 1, `${barriers - before} barriers in ${seconds}s`);
+    assert.equal(relay.status().serverSaved, false);
+    await signals.until(() => held[0]);
+    assert.equal(relay.status().serverSaved, false);
+    holding = false;
+    for (const forward of held) forward();
+    await signals.until(() => relay.status().serverSaved || undefined);
+    assert.equal(events.some(event => event.kind === "temporary-refusal"), false);
+    assert.equal(bridge.links.length, 1);
+    const peer = await journalProbe(t, port, token);
+    await peer.load();
+    assert.equal(peer.doc.getText("held-key").toString(), "x".repeat(96));
+  });
+
 test("a document-level reset clears the adapter and collaboration owner receipt on the open socket", { timeout: 4000 }, async t => {
   const { signals, bridge, copy } = await fixture(t);
   const owner = createCollaborationState();

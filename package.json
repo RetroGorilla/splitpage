@@ -19,7 +19,7 @@
     "check:mutants": "node tools/check-mutants.mjs",
     "typecheck": "node tools/typecheck.mjs",
     "mutants": "node tools/mutants.mjs",
-    "verify": "npm run lint && npm run typecheck && npm run check:deps && npm run check:comments && npm run check:size && node build.mjs && node tools/build-preload.mjs && git diff --exit-code -- sw.js && node tools/check-preload.mjs && npm run test:all"
+    "verify": "npm run lint && npm run typecheck && npm run check:deps && npm run check:comments && npm run check:size && npm run check:mutants && node build.mjs && node tools/build-preload.mjs && git diff --exit-code -- sw.js && node tools/check-preload.mjs && npm run test:all"
   },
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"

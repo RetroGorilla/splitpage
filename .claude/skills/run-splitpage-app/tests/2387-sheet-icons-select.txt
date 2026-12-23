@@ -1,0 +1,34 @@
+open
+viewport 1280 860
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; var tag = function (cat, name, text) { return '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + text + '</span>'; }; var doc = { schema: 2, title: 'Sheet icons', rows: [{ id: 'r1', visualText: 'Host holds ' + tag('prop', 'Lantern', 'lantern') + ' near ' + tag('gear', 'Tripod', 'tripod') + ' with ' + tag('vfx', 'Lens flare', 'lens flare') + '.', audioText: 'Check sheet icons.', status: 'todo' }], sections: [{ id: 'sc1', name: 'Opening', firstSceneId: 'r1' }], productionTags: [{ cat: 'prop', name: 'Lantern', status: 'needed', notes: 'https://example.com/lantern' }, { cat: 'gear', name: 'Tripod', status: 'needed' }, { cat: 'vfx', name: 'Lens flare', path: 'edit/gfx/flare.mogrt' }], brollShots: [], comments: [] }; F.openFile(new File([JSON.stringify(doc)], 'sheet-icons.splitpage')); return true; })()
+wait F.state().title === 'Sheet icons' && document.querySelector('#rows .row[data-id="r1"]')
+eval document.documentElement.setAttribute('data-theme', 'dark'); true
+click #btn-production
+wait !document.getElementById('workspace').hidden
+click #workspace .sheet-tab[data-view-id="prep"]
+wait document.querySelector('#workspace .prep-beat-toggle .sheet-ic')
+expect (function(){ var s = getComputedStyle(document.querySelector('#workspace .prep-beat-toggle .sheet-ic')); return s.fill === 'none' && s.stroke !== 'none'; })()
+click #workspace .sheet-tab[data-view-id="packing"]
+wait document.querySelector('#workspace .inline-add-trigger .sheet-ic')
+expect (function(){ var s = getComputedStyle(document.querySelector('#workspace .inline-add-trigger .sheet-ic')); return s.fill === 'none' && s.stroke !== 'none'; })()
+click #workspace .sheet-tab[data-view-id="items"]
+wait document.querySelector('#workspace tr.srow[data-key="prop lantern"]')
+click #workspace tr.srow[data-key="prop lantern"]
+wait document.querySelector('#workspace .tag-insp .url-link .sheet-ic')
+expect (function(){ var s = getComputedStyle(document.querySelector('#workspace .tag-insp .url-link .sheet-ic')); return s.fill === 'none' && s.stroke !== 'none'; })()
+click #workspace [aria-label="Close inspector"]
+wait !document.querySelector('#workspace .sheet-insp')
+eval Array.from(document.querySelectorAll('#workspace .sheet-bar button')).find(b => b.textContent === 'Select').click()
+click #workspace [data-select-key="prop lantern"]
+wait document.querySelector('#workspace .sel-cb[aria-checked="true"] .sheet-ic')
+expect (function(){ var s = getComputedStyle(document.querySelector('#workspace .sel-cb[aria-checked="true"] .sheet-ic')); return s.fill === 'none' && s.stroke !== 'none'; })()
+expect (function(){ var cb = document.querySelector('#workspace tr.srow[data-key="prop lantern"] .sel-cb').getBoundingClientRect(); var item = document.querySelector('#workspace tr.srow[data-key="prop lantern"] .sheet-item').getBoundingClientRect(); return Math.abs((cb.top + cb.height / 2) - (item.top + item.height / 2)) <= 3; })()
+click #workspace .sheet-bulk [data-bulk="done"]
+click #btn-post
+wait document.querySelector('#workspace .path-link .sheet-ic')
+expect (function(){ return Array.from(document.querySelectorAll('#workspace .sheet-ic')).every(function (el) { var s = getComputedStyle(el); return s.fill === 'none' && s.stroke !== 'none'; }); })()
+click #workspace tr.srow[data-key="vfx lens flare"]
+wait document.querySelector('#workspace .tag-insp [data-act="open-path"] .sheet-ic')
+expect (function(){ var s = getComputedStyle(document.querySelector('#workspace .tag-insp [data-act="open-path"] .sheet-ic')); return s.fill === 'none' && s.stroke !== 'none'; })()
+quit
