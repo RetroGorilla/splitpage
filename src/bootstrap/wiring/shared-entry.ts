@@ -15,7 +15,7 @@ import { openingStatus } from "./ports/transitions.ts";
 import { getEditorName } from "./preferences-owner.ts";
 import { draftResume, flushDraftNow, noteDraftChange } from "./recovery-owners.ts";
 import { draftSource } from "./drafts.ts";
-import { confirmSavedNow, fileConflicts, markUnsaved, noteSaveChange, openBoxes, saveBeforeSwitching, unsavedEdits } from "./save-owners.ts";
+import { confirmSavedNow, fileConflicts, markUnsaved, noteSaveChange, openBoxes, saveBeforeLeaving, unsavedEdits } from "./save-owners.ts";
 import { currentHome, documentLocation, setHome } from "./location-owner.ts";
 import { enterRetainedSharedScript, leaveRetainedSharedScript, retainedSharedScriptActive } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
@@ -38,7 +38,9 @@ function draftDetachRefusal(): string | null {
 }
 
 async function keepDraftBeforeEntry(refusal: () => string | null): Promise<string | null> {
-  const flushed = await flushDraftNow();
+  let flushed, tries = 0;
+  // why: a save that starts or lands during the flush marks the draft changed again, though no words did
+  do flushed = await flushDraftNow(); while (++tries < 3 && flushed.ok && draftSource.detachRefusal() === "pending");
   const refused = refusal();
   if (refused) return refused;
   if (flushed.ok) return draftDetachRefusal();
@@ -102,9 +104,10 @@ function startSharedEntry(onLeft: () => void) {
         refusal, commandRefused: sharedCommandRefusalNotice(notices),
         ...(handoff && { ownsEntry: handoff.owns }),
         settle: () => { openBoxes.commit(); settleBeforeHandoff(); },
-        prepare: async () => {
-          // why: detaching drops an armed autosave; a script you share yourself has its own writer for the file
-          if (!handoff) await saveBeforeSwitching();
+        prepare: () => {
+          // why: joining drops an armed autosave and must not wait for a slow file;
+          // a script you share yourself has its own writer for the file
+          if (!handoff) try { saveBeforeLeaving(); } catch (error) { report(error); }
           return keepDraftBeforeEntry(refusal);
         },
         keepOutgoing: outgoing => {

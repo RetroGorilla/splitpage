@@ -225,4 +225,24 @@ for (const format4 of [false, true]) {
     await turns();
     assert.equal(pilot.commits.length, fails ? 0 : 1);
   });
+
+  beat("joining a shared script during a slow save does not wait, and that file still gets the last words", async (t) => {
+    openSolo(t, source("Standby", "Standby."), { format4 });
+    typeAt(splitCell("r1"), 0, "Shared. ");
+    assert.deepEqual(await window.__sharedTest.enter(), { ok: true });
+    const state = window.__sharedTest.snapshot();
+    assert.deepEqual(await window.__sharedTest.leave(), { ok: true });
+    const { pilot, save } = await savingInPlace(t, format4);
+    setAutoSaveEnabled(true);
+    typeAt(splitCell("r1"), 0, "Typed later. ");
+    const entry = { deployment: "saving-leftovers", script: "shared-slow-" + (format4 ? "new" : "old"), invitation: { token: randomBytes(32).toString("base64url"), state } };
+    assert.deepEqual(await window.__sharedTest.enterRetained({ ...entry, connect: () => () => {} }), { ok: true });
+    assert.ok(sharedSession(), "the join went on");
+    assert.equal(pilot.commits.length, 0, "setup: the earlier save is still being written");
+    pilot.releaseOp("close");
+    await save;
+    await turns();
+    assert.equal(written(pilot), "Typed later. Saved. One.");
+    assert.deepEqual(await window.__sharedTest.leave(), { ok: true });
+  });
 }
