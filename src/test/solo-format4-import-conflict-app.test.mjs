@@ -172,6 +172,7 @@ const conflict = fields => ({ schema: 5, title: "Theirs", docId: "doc-" + crypto
   comments: [{ id: "c1", kind: "conflict", rowId: "r1", author: "Ada", body: "", createdAt: "2026-01-01T00:00:00Z", ...fields }] });
 
 const cover = doc => rowSlots(doc.rows[0])[0]?.ref.sha256 ?? null;
+const items = doc => rowSlots(doc.rows[0]).map(slot => slot.ref.sha256[0] + slot.name).join(" ");
 const CONFLICTS = {
   title: { fields: { field: "title", conflictField: "Title", titleValue: "Mine" }, label: "Before using your version of the title", read: doc => doc.title, value: "Mine", was: "Theirs" },
   text: { fields: { field: "audioText", conflictField: "Audio", body: "Mine <strong>now</strong>" }, label: "Before using your version of Audio",
@@ -180,6 +181,10 @@ const CONFLICTS = {
     read: doc => doc.rows[0].visualText, value: "", was: "Wide" },
   picture: { fields: { field: "visualImage", conflictField: "Picture", imageValue: ref("c") }, label: "Before using your version of Picture",
     read: cover, value: ref("c").sha256, was: ref("a").sha256, image: true },
+  "picture that is also in the strip": { fields: { field: "visualImage", conflictField: "Picture", imageValue: ref("b") }, label: "Before using your version of Picture",
+    read: items, value: "bSecond aTheirs", was: "aTheirs bSecond", image: true },
+  "picture name": { fields: { field: "visualImage", conflictField: "Picture name “Mine”", imageValue: ref("b"), titleValue: "Mine" },
+    label: "Before using your version of Picture name “Mine”", read: items, value: "aTheirs bMine", was: "aTheirs bSecond", image: true },
   "cleared picture": { fields: { field: "visualImage", conflictField: "Picture", emptyValue: true }, label: "Before using your version of Picture",
     read: cover, value: ref("b").sha256, was: ref("a").sha256, image: true }
 };

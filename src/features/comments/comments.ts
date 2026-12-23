@@ -1265,7 +1265,7 @@ export function restoreConflictValue(commentId: string | null) {
   if (ri === -1) { (ports as CommentsRuntimePorts).notices.show("That beat no longer exists.", "warn"); return; }
 
   const value: ConflictValue = c.field === "visualImage"
-    ? { kind: "image", imageRef: c.emptyValue ? null : (normalizeImageRef(c.imageValue) || null) }
+    ? { kind: "image", imageRef: c.emptyValue ? null : (normalizeImageRef(c.imageValue) || null), name: c.titleValue }
     : { kind: "text", html: c.emptyValue ? "" : (ports as CommentsRuntimePorts).text.sanitizeHtml(c.body) };
   const done = "Restored your version of " + (c.conflictField || "the field");
   if (native) {

@@ -388,6 +388,10 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
 
   const baseRows = byId(b && (b as MergeReviewDocument).rows), mineRows = byId((mine as MergeReviewDocument).rows), theirRows = byId(theirs.rows);
   const mergedRows = byId(merged.rows);
+  const oldCards = new Set([...theirs.comments, ...(mine as MergeReviewDocument).comments].map(function (c) { return c.id; }));
+  const coverCards = new Set(merged.comments.filter(function (c) {
+    return c.kind === "conflict" && c.field === "visualImage" && c["titleValue"] === undefined && !oldCards.has(c.id);
+  }).map(function (c) { return c.rowId; }));
   const textCtx = textMergeContext(b, mine, theirs);
   const unchanged: RowUnchanged = (bb, row, side) => rowUnchanged(bb, row, side, textCtx, { original: b ?? {}, kept: side === "mine" ? mine ?? {} : theirs });
   const order: string[] = [], seen = idMap<boolean>();
@@ -404,7 +408,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
     ROW_FIELDS.forEach(function (f) {
       if (GALLERY_FIELDS[f]) {
         if (rowFieldKey(m, f) === rowFieldKey(t, f)) return;
-        const moves = m && t ? mergeGalleryMoves(f, bb, m, t) : null;
+        const moves = m && t ? mergeGalleryMoves(f, bb, m, t, mergedRows[id]) : null;
         const gm = mergeGallerySummary(m, f, moves?.keys), gt = mergeGallerySummary(t, f, moves?.keys);
         const gPair = mergeDiffPairHtml(gm, gt);
         const moved = moves && moves.only && moves.kept ? moves : null;
@@ -423,7 +427,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
         if (mi === ti) return;
         entries.push({
           label: "Visual image",
-          outcome: rowOutcome ?? mergeFieldOutcome(bb ? rowImageKey(bb) : null, mi, ti),
+          outcome: rowOutcome ?? (coverCards.has(id) ? "conflict" : mergedSide(rowImageKey(mergedRows[id] || null), mi, ti)),
           mineHtml: mergeDiffImageHtml(m),
           theirsHtml: mergeDiffImageHtml(t)
         });

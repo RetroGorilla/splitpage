@@ -1,5 +1,8 @@
+import { setRowSlots } from "../../core/document/gallery.ts";
+import type { GalleryRow } from "../../core/document/gallery.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { DocumentComment, DocumentReply, ValidatedDocument } from "../../core/document/validated.ts";
+import { MERGED_GALLERY_FIELDS, restoredGallerySlots } from "../../core/merge/gallery.ts";
 import { changeSet } from "../session/change-set.ts";
 import type { ChangeSet } from "../session/change-set.ts";
 import type { Command, CommandRefusal, DocumentView, Plan } from "../session/document-session.ts";
@@ -25,7 +28,7 @@ export interface CommentRecordWriter {
 
 export type ConflictValue =
   | { readonly kind: "title"; readonly title: string }
-  | { readonly kind: "image"; readonly imageRef: unknown }
+  | { readonly kind: "image"; readonly imageRef: unknown; readonly name?: string | undefined }
   | { readonly kind: "text"; readonly html: string };
 
 export const ASSIGNEE_MAX = 80;
@@ -187,7 +190,8 @@ export function restoreConflictCommand(commentId: string, value: ConflictValue, 
       const rowId = String(c["rowId"]);
       const field = String(c["field"]);
       if (!doc.rows.some(function (r) { return r.id === rowId; })) return null;
-      const fields = value.kind === "image" ? ["visualImage", "imageRef"] : [field];
+      const slots = value.kind === "image" ? restoredGallerySlots(doc.rows.find(function (r) { return r.id === rowId; }) as GalleryRow, value.imageRef, value.name) : null;
+      const fields: string[] = value.kind !== "image" ? [field] : slots ? ["visualImage", ...MERGED_GALLERY_FIELDS] : ["visualImage", "imageRef"];
       return {
         changes: changeSet({
           cells: fields.concat(["updatedAt", "updatedBy"]).map(function (f) { return { rowId: rowId, field: f }; }),
@@ -197,7 +201,9 @@ export function restoreConflictCommand(commentId: string, value: ConflictValue, 
         apply: function (live) {
           const row = live.rows.find(function (r) { return r.id === rowId; });
           if (!row) throw new Error("scene " + rowId + " left the document before its value was restored");
-          if (value.kind === "image") {
+          if (slots) {
+            setRowSlots(row as GalleryRow, slots);
+          } else if (value.kind === "image") {
             Reflect.deleteProperty(row, "visualImage");
             row["imageRef"] = copied(value.imageRef);
           } else {
