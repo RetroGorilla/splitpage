@@ -84,6 +84,7 @@ interface DocumentState {
   destroyed: boolean;
   readonly handles: Set<() => void>;
   readonly beforeWrite: Set<() => void>;
+  readonly beforeChange: Set<() => void>;
   readonly failures: unknown[];
 }
 
@@ -102,12 +103,22 @@ function guardSharedCallback(state: DocumentState, call: () => void): void {
 function documentState(doc: Y.Doc): DocumentState {
   const known = DOCUMENTS.get(doc);
   if (known) return known;
-  const state: DocumentState = { press: null, open: false, commanding: false, destroyed: false, handles: new Set(), beforeWrite: new Set(), failures: [] };
+  const state: DocumentState = { press: null, open: false, commanding: false, destroyed: false, handles: new Set(), beforeWrite: new Set(), beforeChange: new Set(), failures: [] };
   DOCUMENTS.set(doc, state);
   doc.on("beforeAllTransactions", () => guardSharedCallback(state, () => {
     state.open = true;
     for (const capture of state.beforeWrite) guardSharedCallback(state, capture);
   }));
+  doc.on("beforeTransaction", transaction => {
+    if (transaction.local) return;
+    const open = state.open;
+    // why: an outside change has not been applied yet, so listeners may read what was there before it
+    state.open = false;
+    for (const listener of state.beforeChange) {
+      try { listener(); } catch (error) { state.failures.push(error); }
+    }
+    state.open = open;
+  });
   doc.on("afterAllTransactions", (_, transactions) => guardSharedCallback(state, () => {
     const press = state.press;
     // why: the completed transaction carries the same clock and deletion changes Yjs uses to emit an update
@@ -127,6 +138,12 @@ export function withNativeCommand<T>(script: NativeEditingScript, run: () => T):
   const state = documentState(script.doc);
   state.commanding = true;
   try { return run(); } finally { state.commanding = false; }
+}
+
+export function beforeOutsideChange(doc: Y.Doc, listener: () => void): () => void {
+  const { beforeChange } = documentState(doc);
+  beforeChange.add(listener);
+  return () => { beforeChange.delete(listener); };
 }
 
 export function beforeNativeWrite(script: NativeEditingScript, capture: () => void): () => void {

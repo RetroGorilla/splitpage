@@ -654,13 +654,6 @@ function submitField(el: PanelInput, quiet = false): TypedWrite | null {
 }
 
 let drawingPanel = 0;
-let typedLife: { readonly ports: BrollPanelPorts | null; readonly shared: object | null; readonly epoch: number } | null = null;
-
-function drawnThisLife(): boolean {
-  return typedLife !== null && typedLife.ports === ports && typedLife.shared === sharedRegistryLife() &&
-    typedLife.epoch === (ports as PanelPortUse).lifetime.epoch();
-}
-
 function followShots(): void {
   if (drawingPanel || !drafts) return;
   const { brollEntries, settledId } = (ports as PanelPortUse).records, entries = brollEntries();
@@ -679,14 +672,13 @@ function followShots(): void {
   if (selectionAnchor) selectionAnchor = { ...selectionAnchor, id: settledId(selectionAnchor.id) };
 }
 
-function sameSharedLife(): boolean {
-  const shared = sharedRegistryLife(), same = shared !== null && drawnThisLife();
-  typedLife = { ports, shared, epoch: (ports as PanelPortUse).lifetime.epoch() };
-  if (!same) {
+function keepsDrafts(): boolean {
+  const shared = sharedRegistryLife() !== null;
+  if (!shared) {
     typed().clear();
     renameDrafts.clear();
   }
-  return same;
+  return shared;
 }
 
 function draftBoxes(container: HTMLElement, draft: TypedDraft, includeHidden = false): PanelInput[] {
@@ -725,12 +717,11 @@ function renameFollows(shown?: string): void {
 }
 
 function keepingFocus(container: HTMLElement, draw: () => void) {
-  const drawnFor = drawnThisLife(), sameLife = sameSharedLife(), shared = sharedRegistryLife() !== null;
+  const shared = keepsDrafts();
   const active = document.activeElement as PanelInput | null;
   const activeKey = active && container.contains(active) ? draftKeyOf(active) : null;
-  if (shared && !sameLife) for (const box of container.querySelectorAll<PanelInput>('input[type="text"], textarea:not([readonly])')) box.value = box.defaultValue;
   // why: a box nobody typed in says nothing about the words held for its shot, so a redraw never lets go of them
-  if (sameLife) for (const { cls } of RECORD_INPUTS) for (const box of container.querySelectorAll<PanelInput>("." + cls)) if (typedSinceDrawn(box)) reviseBox(box);
+  if (shared) for (const { cls } of RECORD_INPUTS) for (const box of container.querySelectorAll<PanelInput>("." + cls)) if (typedSinceDrawn(box)) reviseBox(box);
   if (shared) typed().letGo(alreadyStored);
   renameFollows();
   let kept = null;
@@ -742,7 +733,7 @@ function keepingFocus(container: HTMLElement, draw: () => void) {
     kept = { key: focusKey(active), typed: typedBox, ownValue: ownValue, saved: saved, value: active.value, from: typedFrom(active),
              start: typedBox ? active.selectionStart : 0, end: typedBox ? active.selectionEnd : 0, direction: typedBox ? active.selectionDirection : null };
   }
-  const unsaved = !drawnFor ? [] : Array.from(container.querySelectorAll<PanelInput>('input[type="text"], textarea'))
+  const unsaved = Array.from(container.querySelectorAll<PanelInput>('input[type="text"], textarea'))
     .filter(el => el !== active && !(activeKey && draftKeyOf(el) === activeKey) && typedSinceDrawn(el) && !recordField(el))
     .map(el => ({ key: focusKey(el), value: el.value }));
   drawingPanel++;
@@ -838,7 +829,7 @@ function renderBrollViews() {
 export function runBrollRefresh() {
   const panel = document.getElementById("broll-panel"), page = brollPageEl();
   followShots();
-  if ((!panel || panel.hidden) && (!page || page.hidden) && sameSharedLife()) typed().letGo(alreadyStored);
+  if ((!panel || panel.hidden) && (!page || page.hidden) && keepsDrafts()) typed().letGo(alreadyStored);
   (ports as PanelPortUse).records.updateBrollBadge();
   renderBrollViews();
 }
@@ -1392,7 +1383,7 @@ function syncSiblingBoxes(box: PanelInput): void {
 function onBrollInput(e: PanelEvent & Partial<Pick<InputEvent, "inputType">>) {
   const box = e.target as HTMLTextAreaElement;
   syncSiblingBoxes(box);
-  if (sharedRegistryLife() && sameSharedLife()) reviseBox(box);
+  if (sharedRegistryLife()) reviseBox(box);
   if (box.tagName === "TEXTAREA" && box.classList.contains("ev-field")) fitTextarea(box);
   if (box.classList && box.classList.contains("broll-prop-input") &&
       (e.inputType === "insertReplacementText" || e.inputType === undefined)) {
@@ -1501,8 +1492,7 @@ function saveOpenBoxes(paused: boolean): void {
 
 const boxes: OpenBoxGroup = Object.freeze({
   open: () => {
-    // why: until the panel is drawn for the script now open, its boxes still hold what was typed for the one before
-    if (!drafts || !drawnThisLife()) return false;
+    if (!drafts) return false;
     const drawn = panelBoxes();
     return openPanelBoxes().length > 0 || drafts.held().some(draft => wordsWait(draft.box, draft.record) &&
       !drawn.some(box => draftKeyOf(box) === draft.box + "\0" + draft.record));
@@ -1722,12 +1712,8 @@ function resetPanelDocumentState(): void {
   clearSelection();
   typed().clear();
   renameDrafts.clear();
-  typedLife = null;
-  const add = document.querySelector<HTMLInputElement>("#broll-add-input");
-  if (add) {
-    add.value = add.defaultValue;
-    add.removeAttribute("data-unsaved");
-  }
+  // why: a closed panel is not redrawn, and the words left in its boxes belong to the script that was open
+  for (const box of panelBoxes()) { box.value = box.defaultValue; box.removeAttribute("data-unsaved"); }
   const active = document.activeElement?.closest<HTMLElement>("#broll-panel :focus, #broll-page :focus");
   drawingPanel++;
   try { active?.blur(); } finally { drawingPanel--; }
@@ -1737,7 +1723,6 @@ function resetPanelDocumentState(): void {
 export function startBrollPanel(nextPorts: BrollPanelPorts): BrollPanelState {
   ports = nextPorts;
   drafts = createTypedDrafts(BROLL_BOXES, goneDraft, hiddenBoxesFollow);
-  typedLife = null;
   (ports as PanelPortUse).view.load();
   const savedGroup = (ports as PanelPortUse).preferences.panelGrouping("broll");
   if (savedGroup) (ports as PanelPortUse).view.setGroup(savedGroup);

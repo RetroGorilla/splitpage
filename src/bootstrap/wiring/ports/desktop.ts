@@ -5,7 +5,8 @@ import { createRelayRecognition, hasVoiceRelay, setVoiceRelay } from "../../../a
 import { SpeechRecognitionCtor } from "../../../adapters/page/speech-recognition.ts";
 import { createMicrophoneDevices } from "../../../adapters/page/microphones.ts";
 import type { MicrophoneDevices } from "../../../application/microphones.ts";
-import { canOpenPrompterInBrowser, desktopPort } from "../../../adapters/desktop/desktop-port.ts";
+import { onDocumentReplaced, sharedSession } from "../session-owner.ts";
+import { canOpenPrompterInBrowser, onDesktopChange, desktopPort } from "../../../adapters/desktop/desktop-port.ts";
 import { presence } from "./desktop-presence.ts";
 import type { ExternalLinks, LaunchFacts } from "../../../application/desktop-presence.ts";
 import type { RecentFiles } from "../../../application/files/recent-files.ts";
@@ -42,9 +43,14 @@ export const importDesktop = {
 
 export const prompterDesktop: PrompterDesktop = {
   running: presence.running,
-  canOpen: () => canOpenPrompterInBrowser(),
+  canOpen: () => canOpenPrompterInBrowser() && !sharedSession(),
   open: () => openPrompterInBrowser()
 };
+
+export function onPrompterOfferChange(listener: () => void): () => void {
+  const stops = [onDesktopChange(listener), onDocumentReplaced(listener, "session")];
+  return () => { for (const stop of stops) stop(); };
+}
 
 export const prompterVoice: PrompterVoice = {
   available: desktopVoiceAvailable,

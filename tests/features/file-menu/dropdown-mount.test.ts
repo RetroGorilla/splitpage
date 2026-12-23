@@ -43,14 +43,14 @@ function harness() {
     document: documentOf({ title: "Before", docId: "d-old", rows: [{ id: "a" }] }) as DocumentView | null,
     home: { kind: "none" } as ReturnType<FileMenuDropdownPorts["place"]["home"]>,
     desktop: false,
-    busy: false, unsaved: false, kept: true, recent: [] as unknown[]
+    busy: false, unsaved: false, writtenOut: false, kept: true, recent: [] as unknown[]
   };
   const notices = fakeNotices();
   const ports: FileMenuDropdownPorts = {
     entry: { before: () => null },
     openingActivity: { track: work => work() },
     document: { current: () => state.document },
-    place: { home: () => state.home },
+    place: { home: () => state.home, writtenOut: () => state.writtenOut },
     desktop: () => state.desktop,
     recents: {
       available: () => true,
@@ -61,7 +61,7 @@ function harness() {
     },
     recentHandle: (entry) => { calls.push(["makeDesktopHandle", entry]); return { getFile: async () => new win.File(["file"], (entry as NonNullable<typeof entry>).name) }; },
     opening: { open: async (opening) => { calls.push(["openDocument", opening]); return true; } },
-    transitions: { startNew: (arrival) => { calls.push(["startNew", arrival]); assert.ok("document" in arrival.from); return { document: arrival.from.document, forkedFrom: null, kept: state.kept }; } },
+    transitions: { startNew: (arrival) => { calls.push(["startNew", arrival]); assert.ok("document" in arrival.from); return { document: arrival.from.document, forkedFrom: null, kept: Promise.resolve(state.kept) }; } },
     notices: notices.notices,
     saves: { busy: () => state.busy, unsaved: () => state.unsaved },
     openBoxes: fakeOpenBoxes().boxes,
@@ -112,7 +112,26 @@ test("closing the File menu gives its button the keyboard without scrolling the 
   } finally { mounted.dispose(); }
 });
 
-test("a new script keeps the owners, arguments and order of the document-creating calls", () => {
+test("a new script only says the one before is in Version history once it was stored there", async () => {
+  page();
+  for (const kept of [true, false]) {
+    const h = harness();
+    h.state.kept = kept;
+    const mounted = startFileMenu(h.ports);
+    try {
+      mounted.startNewScript();
+      mounted.openLongDemo();
+      assert.deepEqual(shown(h.notices), [], "nothing is claimed before the answer");
+      await Promise.resolve();
+      assert.deepEqual(shown(h.notices), [
+        { message: kept ? "New script — the one before is in Version history." : "New script.", kind: "ok" },
+        { message: "The long demo — 2 beats, not saved anywhere yet." + (kept ? " The script before is in Version history." : ""), kind: "ok" }
+      ]);
+    } finally { mounted.dispose(); }
+  }
+});
+
+test("a new script keeps the owners, arguments and order of the document-creating calls", async () => {
   page();
   const h = harness();
   const mounted = startFileMenu(h.ports);
@@ -129,6 +148,7 @@ test("a new script keeps the owners, arguments and order of the document-creatin
     assert.equal(arrival.reason, "startNewScript: a new blank document");
     assert.equal(arrival.destination, NO_DESTINATION);
     assert.deepEqual(h.calls[6], ["sidePanels.close", "newtab-page"]);
+    await Promise.resolve();
     assert.deepEqual(shown(h.notices), [{ message: "New script — the one before is in Version history.", kind: "ok" }]);
   } finally { mounted.dispose(); }
 });
@@ -143,7 +163,7 @@ test("C8 New and demo admission refuses before history, reset, identity and clos
   } finally { mounted.dispose(); }
 });
 
-test("a new script over a document that was not kept does not say it is in Version history", () => {
+test("a new script over a document that was not kept does not say it is in Version history", async () => {
   page();
   const h = harness();
   h.state.document = documentOf({ title: "Empty", rows: [] });
@@ -152,11 +172,12 @@ test("a new script over a document that was not kept does not say it is in Versi
   try {
     assert.equal(mounted.startNewScript(), true);
     assert.deepEqual(names(h.calls), ["makeId", "migrateRows", "resetProductionPanelState", "startNew", "confirmSavedNow", "syncDocIdentity", "sidePanels.close"]);
+    await Promise.resolve();
     assert.deepEqual(shown(h.notices), [{ message: "New script.", kind: "ok" }]);
   } finally { mounted.dispose(); }
 });
 
-test("the long demo copies its starter state and creates the document through the same calls", () => {
+test("the long demo copies its starter state and creates the document through the same calls", async () => {
   page();
   const h = harness();
   const mounted = startFileMenu(h.ports);
@@ -169,6 +190,7 @@ test("the long demo copies its starter state and creates the document through th
     assert.equal(arrival.reason, "openLongDemo: a new copy of the long demo");
     assert.equal(arrival.destination, NO_DESTINATION);
     assert.deepEqual(LONG_DEMO.state.rows, [{ id: "d1", audioText: "One" }, { id: "d2", audioText: "Two" }]);
+    await Promise.resolve();
     assert.deepEqual(shown(h.notices), [{ message: "The long demo — 2 beats, not saved anywhere yet. The script before is in Version history.", kind: "ok" }]);
   } finally { mounted.dispose(); }
 });
@@ -183,6 +205,20 @@ test("while loading, neither a new script nor the demo touches the document owne
     assert.equal(mounted.openLongDemo(), false);
     assert.deepEqual(h.calls, []);
     assert.deepEqual(shown(h.notices), [{ message: "Still loading…", kind: "warn" }, { message: "Still loading…", kind: "warn" }]);
+  } finally { mounted.dispose(); }
+});
+
+test("the file card says a downloaded script is saved until it changes", () => {
+  page();
+  const h = harness();
+  const mounted = startFileMenu(h.ports);
+  const card = () => { mounted.refreshFileMenu(); return win.document.getElementById("fm-card-name")?.textContent; };
+  try {
+    assert.equal(card(), "Not saved yet");
+    h.state.writtenOut = true;
+    assert.equal(card(), "Saved as a download");
+    h.state.unsaved = true;
+    assert.equal(card(), "Not saved yet");
   } finally { mounted.dispose(); }
 });
 

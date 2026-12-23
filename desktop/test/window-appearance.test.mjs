@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { createThemeChoice, backgroundColorFor, titleBarOverlayFor, boundsIfVisible } = require(path.join(here, "..", "window-appearance.ts"));
+const { createThemeChoice, backgroundColorFor, titleBarOverlayFor, boundsIfVisible, tornOffBounds } = require(path.join(here, "..", "window-appearance.ts"));
 
 const cases = [];
 const test = (name, fn) => cases.push({ name, fn });
@@ -82,6 +82,15 @@ test("saved bounds are kept only when they overlap a display's work area", () =>
   assert.equal(boundsIfVisible(null, displays), null);
   assert.equal(boundsIfVisible({ x: "1" }, displays), null);
   assert.equal(boundsIfVisible(onFirst, []), null);
+});
+
+test("a torn-off window keeps its size where it was dropped, inside that display", () => {
+  const area = { x: 1920, y: 0, width: 1280, height: 680 };
+  const size = { x: -8, y: -8, width: 900, height: 600 };
+  assert.deepEqual(tornOffBounds(size, { x: 2000, y: 40 }, area), { x: 2000, y: 40, width: 900, height: 600 });
+  assert.deepEqual(tornOffBounds(size, { x: 3100, y: 600 }, area), { x: 2300, y: 80, width: 900, height: 600 });
+  assert.deepEqual(tornOffBounds(size, { x: 1800, y: -50 }, area), { x: 1920, y: 0, width: 900, height: 600 });
+  assert.deepEqual(tornOffBounds({ width: 1936, height: 1048 }, { x: 2500, y: 300 }, area), area);
 });
 
 let failed = 0;

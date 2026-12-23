@@ -1,0 +1,44 @@
+# In a shared script: a co-writer marks the beat you type in Filmed while Hide
+# filmed is on (#2476), and changes the beat you opened Find from (#2475).
+
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);window.audio=i=>F.state().rows[i].audioText.replace(/\u200b/g,'');window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.row=id=>Q('#rows > .row[data-id="'+id+'"]');window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);F.openFile(new File([JSON.stringify({schema:2,title:'Together',paragraphsDecided:true,rows:[{id:'a',audioText:'one',visualText:''},{id:'b',audioText:'two words here',visualText:''},{id:'c',audioText:'three',visualText:''}]})],'together.splitpage'));true
+wait F.state().title==='Together'
+eval S.enter()
+wait S.read().peer&&agree()
+key ctrl+alt KeyH
+caret #rows .row[data-id="b"] .audio-cell .cell-editable
+eval S.nativePeer.field({kind:'beat',id:'b',field:'status'},'shot')
+eval S.nativePeer.type('c',0,'x','audioText')
+wait S.read().app.rows[1].status==='shot'&&S.read().app.rows[2].audioText==='xthree'
+press  mine
+sleep 2000
+press  too
+wait S.read().app.rows[1].audioText==='two words here mine too'&&agree()
+expect !!row('b')
+caret #rows .row[data-id="c"] .audio-cell .cell-editable
+wait !row('b')
+expect Q('.hidden-shot-label').textContent==='1 filmed beat hidden'
+key ctrl+alt KeyH
+
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'b',offset:9},head:{kind:'beat',rowId:'b',offset:9}});true
+key ctrl KeyF
+eval S.nativePeer.type('b',0,'The ','audioText')
+eval S.nativePeer.split('b',7)
+wait S.read().app.rows.length===4&&agree()
+key Escape
+press !
+wait S.read().app.rows[2].audioText.includes('words!')&&agree()
+wait S.read().app.rows[0].audioText==='one'
+eval S.nativePeer.type('a',3,' end','audioText')
+key ctrl KeyF
+eval S.nativePeer.removeBeat(S.read().app.rows[2].id)
+wait S.read().app.rows.length===3&&agree()
+key Escape
+press ?
+wait S.read().app.rows[1].audioText==='The two?'&&agree()
+wait S.read().app.rows[0].audioText==='one end'
+quit

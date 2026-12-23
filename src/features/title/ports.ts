@@ -61,6 +61,7 @@ export interface SharedBannersMount {
 
 export interface SaveStatusMount {
   readonly refresh: () => void;
+  readonly downloaded: () => void;
   readonly listeners: () => SaveStatusListeners;
   readonly dispose: () => void;
 }

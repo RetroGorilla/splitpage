@@ -72,7 +72,7 @@ export interface FileSavingPorts {
   readonly deferred: FileSavingDeferredPorts;
   readonly ids: Pick<IdSource, "docId">;
   readonly clock: Clock;
-  readonly document: Pick<DocumentReader, "current"> & { readonly stamp: (...args: Parameters<StandaloneDocumentSession["stamp"]>) => unknown };
+  readonly document: Pick<DocumentReader, "current"> & { readonly epoch: () => number; readonly stamp: (...args: Parameters<StandaloneDocumentSession["stamp"]>) => unknown };
   readonly location: Pick<DocumentLocation, "home" | "fileHome" | "setHome" | "amendHome" | "writtenOut" | "markWrittenOut">;
   readonly lastFile: { readonly remember: (handle: FileSaveHandle) => Promise<void> };
   readonly pictures: Pick<PictureStore, "ensureBytes">;
@@ -93,7 +93,7 @@ export interface FileSavingPorts {
     readonly unsaved: () => boolean;
     readonly writing: () => readonly ActiveWrite[];
   };
-  readonly notices: Pick<NoticePort, "show"> & { readonly imagesLeftOut: (count: number, name: string) => void };
+  readonly notices: Pick<NoticePort, "show"> & { readonly imagesLeftOut: (count: number, name: string) => void; readonly downloaded: () => void };
   readonly preferences: { readonly editorName: () => string; readonly autosave: () => boolean };
   readonly page: { readonly getElementById: (id: string) => AutoSaveMenuItem | null };
   readonly bundles: { readonly beginSave: () => BundleSaveWindow };

@@ -77,7 +77,8 @@ function runCloseCheck(io: CloseCheckIo, tabIdsNow: () => (string | undefined)[]
         // why: A successful keep reply can also overtake another window's queued edit.
         if (verb === "Quit") await new Promise((resolve) => setTimeout(resolve, 0));
         if (!stillWanted()) return "cancel";
-        const missing = unkept.filter((tab) => io.tabs.get(tab.id) === tab);
+        const now = tabIdsNow();
+        const missing = unkept.filter((tab) => now.includes(tab.id) && io.tabs.get(tab.id) === tab);
         return ask(missing, gone);
       });
     }).then(next);

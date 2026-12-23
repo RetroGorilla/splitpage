@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import vm from "node:vm";
 import crypto from "node:crypto";
+import { spawn } from "node:child_process";
 import { createRequire, stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -13,10 +14,12 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const {
   DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset,
-  findChecksumsAsset, checksumFor
+  findChecksumsAsset, checksumFor,
+  startDetached
 } = require(path.join(here, "..", "update-release.ts"));
 
 const cases = [];
+const notThere = path.join(os.tmpdir(), "splitpage-no-such-installer-" + process.pid + ".exe");
 const test = (name, fn) => cases.push({ name, fn });
 
 const API = DEFAULT_UPDATE_API;
@@ -132,7 +135,7 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
       webRequest: { onBeforeRequest: (fn) => { guard = fn; } },
       fetch: (url, init) => follow(url, guard, init)
     }) },
-    spawn: (...args) => { launches.push(args); return { unref() {} }; },
+    spawn: options.spawn ?? ((...args) => { launches.push(args); return { pid: 1, on() {}, unref() {} }; }),
     shell: { openPath: (...args) => { launches.push(args); } },
     quitToInstall: () => new Promise((resolve) => { finishQuit = () => resolve(context.startInstallerNow()); })
   };
@@ -431,6 +434,24 @@ test("a cleared installer slot during quit never invokes a native installer", as
       assert.deepEqual(flow.launches, []);
     } finally { flow.cleanup(); }
   }
+});
+
+test("an installer that cannot start answers could-not-run and raises nothing later", async () => {
+  const flow = updateFlow(releaseBody(), "win32", {}, { spawn: (_file, args, options) => spawn(notThere, args, options) });
+  try {
+    await flow.context.checkForUpdate();
+    assert.equal((await flow.context.downloadUpdate()).ok, true);
+    const install = flow.context.runUpdateInstaller();
+    flow.finishQuit();
+    const result = await install;
+    assert.equal(result.ok, false);
+    assert.equal(result.error, "could-not-run");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  } finally { flow.cleanup(); }
+});
+
+test("a program that does start is left running and reported as started", () => {
+  startDetached((_file, args, options) => spawn(process.execPath, ["-e", ""], options), "ignored");
 });
 
 test("a valid repository release downloads and launches its verified installer after quit", async () => {

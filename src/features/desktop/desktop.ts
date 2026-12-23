@@ -21,7 +21,8 @@ const PROMPTER_BROWSER_MESSAGES = {
   TOO_LARGE: "This script is too large to hand to the browser.",
   SERVE_FAILED: "Could not open the script in your browser.",
   OPEN_FAILED: "Could not open your browser.",
-  NO_TAB: "Could not open the script in your browser."
+  NO_TAB: "Could not open the script in your browser.",
+  SHARED_SCRIPT: "A shared script can't be presented in the browser."
 };
 
 function prompterBrowserResult(ok: boolean, message: string, kind?: Parameters<DesktopPorts["notices"]["show"]>[1]) {
@@ -35,6 +36,7 @@ async function openPrompterInBrowser() {
   prompterBrowserBusy = true;
   try {
     if (!(ports as DesktopPorts).document.current()) return prompterBrowserResult(false, "Still loading…");
+    if ((ports as DesktopPorts).sharedScript()) return prompterBrowserResult(false, PROMPTER_BROWSER_MESSAGES.SHARED_SCRIPT);
     const fh = (ports as DesktopPorts).place.fileHome();
     const onDisk = !!(fh && fh.handle && (fh.handle as Pick<NonNullable<ReturnType<DesktopPorts["place"]["fileHome"]>>, "_desktopId">)._desktopId);
     if (!onDisk) return prompterBrowserResult(false, PROMPTER_BROWSER_MESSAGES.NOT_SAVED);

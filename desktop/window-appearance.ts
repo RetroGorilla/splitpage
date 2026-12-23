@@ -46,6 +46,17 @@ function boundsIfVisible(b: Rectangle | null | undefined, displays: Pick<Display
   return onScreen ? b : null;
 }
 
-export type { createThemeChoice, backgroundColorFor, titleBarOverlayFor, boundsIfVisible };
+function tornOffBounds(size: Pick<Rectangle, "width" | "height">, point: Pick<Rectangle, "x" | "y">, area: Rectangle) {
+  const width = Math.min(size.width, area.width);
+  const height = Math.min(size.height, area.height);
+  return {
+    x: Math.round(Math.max(area.x, Math.min(point.x, area.x + area.width - width))),
+    y: Math.round(Math.max(area.y, Math.min(point.y, area.y + area.height - height))),
+    width,
+    height
+  };
+}
 
-module.exports = { createThemeChoice, backgroundColorFor, titleBarOverlayFor, boundsIfVisible };
+export type { createThemeChoice, backgroundColorFor, titleBarOverlayFor, boundsIfVisible, tornOffBounds };
+
+module.exports = { createThemeChoice, backgroundColorFor, titleBarOverlayFor, boundsIfVisible, tornOffBounds };

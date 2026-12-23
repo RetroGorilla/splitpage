@@ -196,7 +196,11 @@ function hideReadoutSoon(): void {
 }
 
 export function scriptViewActive(): boolean {
-  return !inFront(["loading", "newtab", "prompter", "writer"], (ports as ScriptZoomPorts).screen());
+  return scriptShown() && !inFront(["loading", "newtab", "prompter", "writer"], (ports as ScriptZoomPorts).screen());
+}
+
+function scriptShown(): boolean {
+  return (ports as ScriptZoomPorts).workspace.stored() === "split";
 }
 
 function onWheel(e: WheelEvent): void {
@@ -240,7 +244,7 @@ export function startScriptZoom(given: ScriptZoomPorts): ScriptZoomMount {
     setScriptScale(v, { now: true, quiet: true, noStore: true });
   });
   let disposed = false;
-  return { mounted: function () { return !disposed; }, scriptViewActive, stepScriptScale, resetScriptScale, dispose: function () {
+  return { mounted: function () { return !disposed; }, scriptViewActive, scriptShown, stepScriptScale, resetScriptScale, dispose: function () {
     if (disposed) return;
     disposed = true;
     if (rowsEl) rowsEl.removeEventListener("wheel", onWheel);

@@ -30,7 +30,7 @@ function harness() {
     transitions: { open: (opening) => {
       log.push("open:" + String(opening.keep) + ":" + String(opening.writtenOut));
       if (opening.destination) location.setHome(opening.destination.kind, opening.destination.fields);
-      return { document: doc, forkedFrom: null, kept: false };
+      return { document: doc, forkedFrom: null, kept: Promise.resolve(false) };
     } },
     history: { keep: (label) => { log.push(label); } },
     saving: { confirmSavedNow: () => { log.push("confirm"); } },
@@ -495,7 +495,7 @@ function savingHarness() {
   const timers = new Map<number, { run: () => void; ms: number }>();
   let next = 0, started = 0;
   const begin = (at: number) => {
-    const write: FileWriteInFlight = { writes: async (handle) => handle === PICKED, ofLiveScript: () => true, settled: (saves[at] as (typeof saves)[number]).promise };
+    const write: FileWriteInFlight = { writes: async (handle) => handle === PICKED, committed: () => true, ofLiveScript: () => true, settled: (saves[at] as (typeof saves)[number]).promise };
     running = write;
   };
   let running: FileWriteInFlight | null = null;

@@ -36,11 +36,12 @@ export interface HistoryPort {
 export interface KeptOnLeaving {
   readonly reloaded?: true;
   readonly sameId?: true;
+  readonly anotherFile?: true;
   readonly ticket: unknown;
   readonly carried: { readonly docId: string; readonly ticket: unknown } | null;
 }
 
-export type LeavingPort = (outgoing: DocumentView, kept: KeptOnLeaving) => void;
+export type LeavingPort = (outgoing: DocumentView, kept: KeptOnLeaving) => Promise<boolean>;
 
 export interface DocumentEntryAdmission {
   readonly before: () => { readonly refused: string } | null;

@@ -156,11 +156,13 @@ function createSession(ports: SessionBridgePorts, after: SessionCounters, number
 
 export type ReplacementKind = "document" | "session";
 
-const replacedListeners: Array<(kind: ReplacementKind) => void> = [];
+type Announcement = ReplacementKind | "other-script";
+
+const replacedListeners: Array<(kind: Announcement) => void> = [];
 
 let replacementErrors: unknown[] | null = null;
 
-function announceReplaced(kind: ReplacementKind): void {
+function announceReplaced(kind: Announcement): void {
   const sink = replacementErrors;
   if (!sink) {
     for (const listener of replacedListeners.slice()) listener(kind);
@@ -217,12 +219,19 @@ export function holdSessionCommands(reason: string, scope: "all" | "entries" = "
 }
 
 export function onDocumentReplaced(listener: () => void, only?: ReplacementKind): () => void {
-  const notify = (kind: ReplacementKind): void => { if (only === undefined || only === kind) listener(); };
+  const notify = (kind: Announcement): void => {
+    if (kind === "other-script" ? only === "document" : only === undefined || only === kind) listener();
+  };
   replacedListeners.push(notify);
   return function () {
     const at = replacedListeners.indexOf(notify);
     if (at !== -1) replacedListeners.splice(at, 1);
   };
+}
+
+// why: a joined script replaces the session first; whoever keeps words for one file has to hear of the other script too
+export function announceOtherScript(): void {
+  announceReplaced("other-script");
 }
 
 export function onBeatsRemoving(listener: (ids: readonly string[]) => void): () => void {

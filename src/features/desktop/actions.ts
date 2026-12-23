@@ -17,7 +17,7 @@ export function desktopActions(current: () => DesktopMount | null, ports: Deskto
       keys: () => (ports.running() ? ["mod+shift+p"] : []),
       bindKeys: () => false,
       words: "teleprompter browser follow my voice present speech recognition chrome edge",
-      availability: () => current() ? loaded(shownWhen(ports.canOpenPrompterInBrowser())) : { enabled: false },
+      availability: () => current() ? loaded(shownWhen(ports.canOpenPrompterInBrowser() && !ports.sharedScript())) : { enabled: false },
       run: async () => { await current()?.openPrompterInBrowser(); }
     }
   ];

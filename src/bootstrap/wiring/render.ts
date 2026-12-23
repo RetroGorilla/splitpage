@@ -1,6 +1,8 @@
 import { owned } from "../../features/routing/owned.ts";
 import { startRowsRender } from "../../features/rows/render.ts";
 import type { RowsRenderPorts } from "../../features/rows/render-ports.ts";
+import { rememberCellSelection } from "../../features/common/cell-selection.ts";
+import type { ShotHiding } from "../../application/shot-hiding.ts";
 import { documentReader, peerProjection } from "./ports/document.ts";
 import { edits, renderEditing, renderDraft, renderUndo } from "./ports/editing.ts";
 import { text, video } from "./ports/text.ts";
@@ -17,11 +19,26 @@ import { sharedMediaCaption } from "./ports/shared-media.ts";
 
 const render = owned<ReturnType<typeof startRowsRender>>();
 
+function caretBeat(): string | null {
+  const active = document.activeElement, selection = renderEditing.selection(), cell = active?.closest("#rows .cell-editable");
+  if (cell) rememberCellSelection(selection, cell);
+  // why: only a script cell, Find and the command menu give the caret back in the beat that is left
+  else if (!active?.closest("#findbar, #cmdk")) return null;
+  return selection.snapshot()?.selection.rowId === shotHiding().inUse() ? selection.resolve()?.rowId ?? null : null;
+}
+
+const shotGroups: Pick<ShotHiding, "groups"> = {
+  groups: rows => {
+    shotHiding().useAfterRemoval(caretBeat);
+    return shotHiding().groups(rows);
+  }
+};
+
 export function mountRowsRenderFeature() {
   return render.replace(() => {
     const ports: RowsRenderPorts = {
       document: documentReader, edits, text, video, sharedMedia: sharedMediaCaption, editing: renderEditing, draft: renderDraft,
-      undo: renderUndo, hiding: shotHiding, scenes: sceneView, pictures, personColors,
+      undo: renderUndo, hiding: () => shotGroups, scenes: sceneView, pictures, personColors,
       preferences: renderPreferences, view: tagView, notices, actions,
       deletes: renderDeletes, peer: peerProjection, tagPanel: tagPanelState, ids, production: renderProduction
     };

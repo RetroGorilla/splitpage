@@ -9,8 +9,9 @@ const DESTINATIONS = {
   "application/save/destinations.ts#SaveDestination.write": {
     "application/save/destinations.ts": 3,
     "application/save/import-saving.ts": 1,
-    "bootstrap/wiring/save-owners.ts": 2
+    "bootstrap/wiring/save-owners.ts": 1
   },
+  "bootstrap/wiring/save-owners.ts#writeReported": { "bootstrap/wiring/save-owners.ts": 2 },
   "application/save/coordinator.ts#SaveCoordinator.request": { "bootstrap/wiring/save-owners.ts": 1 },
   "application/save/file-saving-ports.ts#FileSaveTargets.pick": { "application/save/file-saving.ts": 1 },
   "application/save/file-saving-ports.ts#FileSaveTargets.write": { "application/save/file-saving.ts": 1 },
@@ -57,7 +58,7 @@ const AUTOSAVE = {
     "application/save/autosave.ts": 2,
     "application/session/effects.ts": 2,
     "application/shot-hiding.ts": 1,
-    "application/transitions/local-files.ts": 1
+    "application/transitions/opening-waits.ts": 1
   },
   "application/save/autosave.ts#createAutoSavePolicy": { "bootstrap/wiring/save-owners.ts": 1 },
   "application/save/autosave.ts#AutoSavePolicy.schedule": { "bootstrap/wiring/save-owners.ts": 1 },

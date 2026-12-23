@@ -70,7 +70,7 @@ function harness(t: TestContext, mode: "assets" | "picker" | "bundle" | "failure
     copies: { keep: () => { touch("keep copy"); return Promise.resolve(); }, saved: () => {} },
     deferred: { copyHistory: () => {}, syncIdentity: () => { touch("identity"); }, setBaseline: () => { touch("baseline"); } },
     ids: { docId: () => "d33333333333333333333333333333333" }, clock: { nowIso: () => "2026-11-12T00:00:00.000Z" },
-    document: { current: () => { touch("current document"); return currentDocument(); }, stamp: (...args) => { touch("stamp"); return stampDocument(...args); } },
+    document: { current: () => { touch("current document"); return currentDocument(); }, epoch: () => 0, stamp: (...args) => { touch("stamp"); return stampDocument(...args); } },
     location: {
       home: location.home, fileHome: location.fileHome, writtenOut: location.writtenOut,
       setHome: (kind, fields) => { touch("set home"); return location.setHome(kind, fields); },
@@ -107,7 +107,7 @@ function harness(t: TestContext, mode: "assets" | "picker" | "bundle" | "failure
     delivery: { deliver: async () => { throw new Error("unexpected download"); } },
     saves: { policy: autoSavePolicy, confirmSavedNow: () => { touch("confirm clean"); confirmSavedNow(); }, changes: saveChanges, unsaved: () => true, writing: () => [],
       halt: () => { touch("halt"); }, resume: () => { touch("resume"); } },
-    notices: { ...notices.notices, imagesLeftOut: () => {} },
+    notices: { ...notices.notices, imagesLeftOut: () => {}, downloaded: () => {} },
     preferences: { editorName: () => "Editor", autosave: () => true }, page: { getElementById: () => null },
     bundles: { beginSave: () => ({ drained: mode === "bundle" ? (entered.resolve(undefined), gate.promise.then(() => true)) : null, ask: async () => [], end: () => {} }) }
   };
