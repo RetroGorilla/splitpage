@@ -256,7 +256,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
     const membership = ports.membership();
     connection.textContent = membership?.role === "viewer" ? `Viewer (read-only) · ${summary}`
       : membership?.accountEditor ? `Editor · ${summary}` : summary;
-    localEdits.hidden = membership?.role !== "viewer" || !membership.localOnlyEdits;
+    localEdits.hidden = membership?.role !== "viewer" || !(membership.localOnlyEdits || snapshot.relay.unsent);
     if (localEdits.hidden) button("save").removeAttribute("aria-describedby");
     else button("save").setAttribute("aria-describedby", localEdits.id);
     syncPeople(online && !snapshot.refusal && !snapshot.mergeTooLarge);
