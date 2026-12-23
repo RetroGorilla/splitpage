@@ -368,6 +368,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (select.tagName !== "SELECT" || select.getAttribute("data-field") !== "owner") return;
     ports.writers.setOwner(currentKey(), (select as HTMLSelectElement).value);
     changed();
+    // why: a refused owner leaves the drawing as it was, so the menu is put back to what it was drawn with
+    for (const option of (select as HTMLSelectElement).options) option.selected = option.defaultSelected;
   }
 
   function onSubmit(event: Event): void {

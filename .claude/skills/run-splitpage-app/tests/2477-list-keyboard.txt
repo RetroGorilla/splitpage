@@ -1,6 +1,7 @@
 # #2477: the Production and Post lists keep the keyboard across a redraw, solo
 # and shared, the zoom keys are the browser's outside Split, and a co-writer's
-# split above an open beat menu leaves focus on that beat's menu button.
+# split above an open beat menu leaves it open with the keyboard in it. Removing
+# its beat closes it and moves focus to the menu button beside it.
 
 open
 viewport 1440 900
@@ -64,16 +65,20 @@ eval S.nativePeer.type('r2', 0, 'Now ', 'audioText'); true
 wait S.read().app.rows[1].audioText.indexOf('Now ') === 0 && statusOf('lamp') !== before
 expect document.activeElement === statusOf('lamp')
 
-# ---- shared Split: the beat menu a co-writer's split closes ------------------
+# ---- shared Split: the beat menu through a co-writer's changes ---------------
 jsclick #btn-split
 wait !document.body.classList.contains('ws-sheet')
 click #rows .row[data-id="r2"] .row-more
 wait !document.querySelector('#rows .row[data-id="r2"] .row-menu').hidden
-eval document.querySelector('#rows .row[data-id="r2"] .row-menu-item').focus(); true
+eval window.item = document.querySelector('#rows .row[data-id="r2"] .row-menu-item'); item.focus(); true
 eval S.nativePeer.split('r1', 4); true
 wait document.querySelectorAll('#rows .row').length === 3
-wait document.querySelector('#rows .row[data-id="r2"] .row-menu').hidden
-expect document.activeElement === document.querySelector('#rows .row[data-id="r2"] .row-more')
+expect !document.querySelector('#rows .row[data-id="r2"] .row-menu').hidden
+expect document.activeElement === item && item.isConnected
+eval window.beside = document.querySelector('#rows .row[data-id="r2"]').previousElementSibling.getAttribute('data-id'); S.nativePeer.removeBeat('r2'); true
+wait !document.querySelector('#rows .row[data-id="r2"]')
+expect !document.querySelector('#rows .row-menu:not([hidden])')
+expect document.activeElement === document.querySelector('#rows .row[data-id="' + beside + '"] .row-more')
 eval S.leave()
 wait S.read().peer === null
 quit
