@@ -17,8 +17,8 @@
     {"label":"row-length-no-base","file":"src/core/merge/rows.ts","find":"const useMine = b ? (tl === bl) : (tl === null);","replace":"const useMine = b ? (tl === bl) : (tl !== null);"},
     {"label":"stats-from-them-no-base","file":"src/core/merge/rows.ts","find":"} else if (b ? tookTheirs : !rowEditedContentEqual({}, t)) {","replace":"} else if (b ? tookTheirs : true) {"},
     {"label":"conflict-label-visual","file":"src/core/merge/rows.ts","find":"c.field === \"visualText\" ? \"Visual\"","replace":"c.field === \"visualText\" ? \"Audio\""},
-    {"label":"image-theirs-changed","file":"src/core/merge/rows.ts","find":"if (b && mv === bv) { tookTheirs = true; return; }","replace":"if (b && mv === bv) { return; }"},
-    {"label":"image-annotation-cleared","file":"src/core/merge/rows.ts","find":"else delete out.imageAnnotation;","replace":""},
+    {"label":"image-theirs-changed","file":"src/core/merge/rows.ts","find":"if (mergedKey !== mineGallery || gallery.conflicts.length) tookTheirs = true;","replace":""},
+    {"label":"image-annotation-cleared","file":"src/core/merge/rows.ts","find":"if (gallery[f] === undefined) Reflect.deleteProperty(out, f); else out[f] = gallery[f];","replace":"if (gallery[f] !== undefined) out[f] = gallery[f];"},
     {"label":"side-people-order","file":"src/core/merge/states.ts","find":"[theirs.people, mine.people].flatMap","replace":"[mine.people, theirs.people].flatMap"},
     {"label":"tags-merge-survives","file":"src/core/merge/states.ts","find":"(base && base.productionTags, mine.productionTags, theirs.productionTags, survives)","replace":"(base && base.productionTags, mine.productionTags, theirs.productionTags)"},
     {"label":"shots-merge-survives","file":"src/core/merge/states.ts","find":"listMerger(f)(run.base && run.base[f.key], run.mine[f.key], run.theirs[f.key], run.survives)","replace":"listMerger(f)(run.base && run.base[f.key], run.mine[f.key], run.theirs[f.key])"},
@@ -44,7 +44,10 @@
     {"label":"row-length-use-mine","file":"src/core/merge/rows.ts","find":"const useMine = b ? (tl === bl) : (tl === null);","replace":"const useMine = b ? (tl !== bl) : (tl === null);"},
     {"label":"mine-row-after-anchor","file":"src/core/merge/rows.ts","find":"merged.splice(anchorIdx + 1, 0, copy);","replace":"merged.splice(anchorIdx, 0, copy);"},
     {"label":"comment-resolved-either","file":"src/core/merge/rows.ts","find":"pick.resolved = !!(m.resolved || t.resolved);","replace":"pick.resolved = !!(m.resolved && t.resolved);"},
-    {"label":"image-conflict-recorded","file":"src/core/merge/rows.ts","find":"      tookTheirs = true;\n      conflicts.push({ rowId: t.id, field: f, mine: m[f] || null, theirs: t[f] || null });\n    });","replace":"      tookTheirs = true;\n    });"},
+    {"label":"image-conflict-recorded","file":"src/core/merge/rows.ts","find":"gallery.conflicts.forEach(function (c) { conflicts.push({ rowId: t.id, field: \"imageRef\", ...c }); });","replace":""},
+    {"label":"gallery-drawing-is-new-item","file":"src/core/merge/gallery.ts","find":"!!drawnOn(base) && !isVideo(base)","replace":"false && !isVideo(base)"},
+    {"label":"gallery-chosen-cover-deleted","file":"src/core/merge/gallery.ts","find":"group.base && group !== myCover && group !== theirCover ? keptAfterDeletion","replace":"group.base ? keptAfterDeletion"},
+    {"label":"gallery-filled-cover-unmatched","file":"src/core/merge/gallery.ts","find":"  if (best) pairs.set(cover, best);\n","replace":""},
     {"label":"repoint-shots","file":"src/core/merge/states.ts","find":"[run.out.productionTags, run.out.brollShots]","replace":"[run.out.productionTags]"},
     {"label":"text-with-mine","file":"src/core/merge/text-field.ts","find":"withMine: res.outcome !== \"theirs\"","replace":"withMine: res.outcome === \"theirs\""}
   ]

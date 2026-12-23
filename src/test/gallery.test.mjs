@@ -81,6 +81,22 @@ test("merging timestamp twins sharing a thumbnail keeps deletion and separate li
   }
 });
 
+test("a merge across a cover change and its name card survive saving and reopening the project (#2500)", () => {
+  const poster = { href: "https://example.test/watch", poster: true }, extra = { href: "https://example.test/extra" };
+  const base = doc([{ imageRef: P1, imageName: "One", moreImages: [{ imageRef: P2, links: [poster] }] }]);
+  const left = structuredClone(base), right = structuredClone(base);
+  assert.equal(moveGallerySlot(left.rows[0], 1, 0), true);
+  left.rows[0].moreImages[0].name = "Left & wide";
+  right.rows[0].moreImages[0].links.push(extra);
+  right.rows[0].imageName = "Right";
+  for (const [mine, theirs, kept, lost] of [[left, right, "Right", "Left & wide"], [right, left, "Left & wide", "Right"]]) {
+    const { merged } = mergeStates(base, mine, theirs);
+    const reopened = migrateDocument(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(merged))), { kind: "file" });
+    assert.deepEqual(rowSlots(reopened.rows[0]).map(slot => [slot.ref, slot.name, slot.links]), [[P2, "", [poster, extra]], [P1, kept, []]]);
+    assert.deepEqual(reopened.comments.map(card => [card.field, card.imageValue, card.titleValue]), [["visualImage", P1, lost]]);
+  }
+});
+
 test("mergeStates keeps a video link removed after the other editor sets its thumbnail (#1278)", () => {
   for (const ref of [null, P2]) {
     const base = doc([{ imageRef: P1, moreImages: [{ ...(ref ? { imageRef: ref } : {}), links: [{ name: "take.mp4", size: 3, poster: true }] }] }]);

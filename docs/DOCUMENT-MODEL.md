@@ -379,8 +379,9 @@ is special. **It is the only atom.**
   (`ATTACHABLE_FILE` in `shared/video-path.ts`). #124 made a comment of each instead; comments it made
   stay as they are. The gallery's shape is `imageRef` (the first picture,
   unchanged), `imageLinks` (its caption) and `moreImages`
-  (`[{imageRef, links}]`), `src/core/document/gallery.ts`; the merge takes both sides'
-  additions (a set merge, never a conflict).
+  (`[{imageRef, links}]`), `src/core/document/gallery.ts`; the merge
+  (`src/core/merge/gallery.ts`) matches items by identity across all three and
+  takes both sides' additions.
 - **Existing documents.** A picture or video card already inside a cell is
   **moved into a comment on the same beat** when the document is read:
   - The comment holds the picture (by its blob ref, #82) or the link.
