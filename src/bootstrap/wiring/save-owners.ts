@@ -119,20 +119,14 @@ const AUTOSAVE_REQUEST: LegacySaveRequest = Object.freeze({ kind: "autosave" });
 const NO_DESTINATION: WriterResult = Object.freeze({ kind: "refused", reason: "No save destination takes this save" });
 const NOT_AUTOSAVING: WriterResult = Object.freeze({ kind: "refused", reason: "Autosave is off, paused, has nowhere to write or nothing to write" });
 
-let autoSaveWriting = false;
+const autoSavesWriting = new Map<unknown, number>();
 
-function writeAutoSave(mine: Started, write: () => Promise<WriterResult>, target: AutoSaveTarget): Promise<WriterResult> {
+function writeAutoSave(mine: Started, write: () => Promise<WriterResult>, target: AutoSaveTarget, place: unknown): Promise<WriterResult> {
   const can = mine.capability.autosave();
   if (!can.allowed) return Promise.resolve({ kind: "refused", reason: can.reason });
   if (!mine.autosave.may(target) || !mine.coordinator.unsaved()) return Promise.resolve(NOT_AUTOSAVING);
-  autoSaveWriting = true;
-  return write().then(function (result) {
-    autoSaveWriting = false;
-    return result;
-  }, function (error: unknown) {
-    autoSaveWriting = false;
-    throw error;
-  });
+  autoSavesWriting.set(place, mine.coordinator.changes());
+  return write().finally(function () { autoSavesWriting.delete(place); });
 }
 
 function failedWrite(job: LegacySaveJob, error: unknown): WriterResult {
@@ -161,7 +155,7 @@ function writeThrough(mine: Started, job: LegacySaveJob): Promise<WriterResult> 
   const destination = mine.destinations.taking(job.request, place);
   if (!destination) return Promise.resolve(NO_DESTINATION);
   if (job.request.kind !== "autosave") return writeReported(destination, job);
-  return writeAutoSave(mine, function () { return writeReported(destination, job); }, destination.autoSaveTarget(place));
+  return writeAutoSave(mine, function () { return writeReported(destination, job); }, destination.autoSaveTarget(place), place);
 }
 
 export function startSaves(ports: LegacySavePorts, timers: Pick<TimerPort, "start" | "stop">): () => void {
@@ -337,6 +331,13 @@ export function canQueueSave(): boolean {
   return started !== null && started.coordinator.startsNow();
 }
 
+export function autoSaveArmed(): boolean {
+  const now = live(), place = now.place();
+  // why: an autosave that writes these words, or waits to, has used up the timer, and may still fail or be dropped
+  return now.autosave.pending() || (place !== null && now.due.place === place) || autoSavesWriting.get(place) === saveChanges()
+    || now.coordinator.waitingHere();
+}
+
 export function saveBeforeLeaving(): void {
   const now = started;
   if (!now || !unsavedEdits() || now.conflicts.current() || !now.capability.saveDestinations().allowed) return;
@@ -353,7 +354,7 @@ export function queueAutoSave(): void {
   const now = live();
   if (!now.autosave.may(autoSaveTarget())) return;
   now.autosave.clear();
-  if (now.coordinator.running() && !autoSaveWriting) { scheduleAutoSave(); return; }
+  if (now.coordinator.running() && !autoSavesWriting.size) { scheduleAutoSave(); return; }
   const place = now.place();
   now.due.place = place;
   void Promise.resolve().then(() => {

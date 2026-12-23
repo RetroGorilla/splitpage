@@ -18,7 +18,7 @@ import type { DocumentView } from "../session/document-session.ts";
 import type { Capability } from "../session/ports.ts";
 import type { Operations } from "../session/operation.ts";
 import type { AutoSaveChange } from "./autosave.ts";
-import type { DestinationKey, SaveJob, SaveLanding, WriterResult } from "./coordinator.ts";
+import type { DestinationKey, PickedWrite, SaveJob, SaveLanding, WriterResult } from "./coordinator.ts";
 import type { SaveDestination } from "./destinations.ts";
 import { FILE_CHANGED, previousNotSaved } from "./file-conflict.ts";
 import { saveFailureReason } from "./save-failure.ts";
@@ -49,7 +49,11 @@ let setAside: WeakMap<Home, SetAsideLanding> | null = null;
 
 function recordLateLanding(landed: LandedWrite<FileSavingBaseline>, published: ValidatedDocument): void {
   if (currentHome() !== landed.home) setAside?.set(landed.home, { landed, published });
-  else if (currentSavePermitted()) mountedCompletion().recordLanding(landed, published);
+  else if (currentSavePermitted()) {
+    // why: a stamp set aside earlier is older than this one, and the next Save would put it back
+    setAside?.delete(landed.home);
+    mountedCompletion().recordLanding(landed, published);
+  }
 }
 
 function applySetAside(home: Home): void {
@@ -100,7 +104,7 @@ async function readFingerprint(handle: FileSaveHandle): Promise<string> {
   const first = await fileFingerprint(handle);
   return first === "unknown" ? fileFingerprint(handle) : first;
 }
-interface PickedDestination {
+interface PickedDestination extends PickedWrite {
   readonly kind: "file";
   readonly handle: FileSaveHandle;
   closing: boolean;
@@ -119,6 +123,9 @@ async function savingInPlaceTo(handle: FileSaveHandle): Promise<boolean> {
     if (!("closing" in (identity as object)) && await sameFile(handle, (identity as Home).handle as FileSaveHandle)) return true;
   }
   return false;
+}
+async function writesOwnFile(handle: FileSaveHandle, home: Home): Promise<boolean> {
+  return !!home.handle && sameFile(handle, home.handle as FileSaveHandle);
 }
 function isAbort(error: unknown): boolean { return mountedPorts().files.isAbort(error); }
 function deliverFile(filename: string, data: unknown, opts?: DeliverOptions | null): Promise<boolean> { return mountedPorts().delivery.deliver(filename, data, opts); }
@@ -154,7 +161,7 @@ function publishHome(job: SaveJob<FileSaveRequest>, picked: PickedFile): Home {
 }
 
 function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, published: ValidatedDocument, forkDocId: string | null, docIdAtSave: string, seqAtSave: number, epochAtSave: number, landed: () => LandedWrite<FileSavingBaseline> | null, naming: FileTitleChange | null,
-  links: readonly BundledPathLink[] | null = null, retargeted = false, tied = false, publish: (() => void) | null = null): SaveLanding {
+  links: readonly BundledPathLink[] | null = null, retargeted = false, late: LandedWrite<FileSavingBaseline> | null = null, publish: (() => void) | null = null): SaveLanding {
   return {
     current: function () {
       publish?.();
@@ -163,9 +170,8 @@ function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, pub
       mountedPorts().copies.saved(docIdAtSave, seqAtSave, epochAtSave);
     },
     obsolete: function () {
-      const still = retargeted || !tied || !job.alive() ? null : landed();
       // why: a history restore keeps the home but not the save; its stamp must be this write's or the next Save is a conflict
-      if (still) recordLateLanding(still, published);
+      if (late && job.alive()) recordLateLanding(late, published);
       adoptSavedCopyDocId(forkDocId, docIdAtSave, false);
       mountedPorts().copies.saved(docIdAtSave, seqAtSave, epochAtSave);
     }
@@ -310,7 +316,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     if (target.kind === "handle" && target.picked) {
       kind = fileKindFromName(target.handle.name) === "splitpage" ? "splitpage" : "md";
       picked = { handle: target.handle, format: kind };
-      destination = { kind: "file", handle: target.handle, closing: false };
+      destination = { kind: "file", handle: target.handle, closing: false, ofLiveScript: job.sameDocument };
       job.writesTo(destination);
       // why: a write still under way for this file would land after this one and put the older script back
       await earlierWritesTo(target.handle, destination);
@@ -388,10 +394,10 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       let tied = false;
       // why: the next Save needs the old stamp to detect outside edits if a fresh read cannot tie the new stamp
       // to the text this save wrote
-      if (reusing && job.alive() && !job.owns()) tied = await holdsWrite(handle, body, landedOn.lastModified);
+      if (job.alive() && !job.owns() && (reusing || await writesOwnFile(handle, homeAtSave))) tied = await holdsWrite(handle, body, landedOn.lastModified);
       job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, epochAtSave, function () {
         return writtenTo && (writtenTo === reusing || currentHome() === writtenTo) && writtenTo.handle === handle ? { home: writtenTo, lastModified: landedOn.lastModified } : null;
-      }, naming, links?.length ? links : null, retargeted, tied, placed ? function () { writtenTo = publishHome(job, placed); } : null));
+      }, naming, links?.length ? links : null, retargeted, tied ? { home: homeAtSave, lastModified: landedOn.lastModified } : null, placed ? function () { writtenTo = publishHome(job, placed); } : null));
       if (placed && writtenTo && currentHome() === writtenTo && currentSavePermitted()) rememberLastFileHandle(handle);
       if (departure.last && !job.owns()) {
         if (!tied || !await finishLeavingWrite(job, homeAtSave, kind, body, landedOn.lastModified, departure.last)) {

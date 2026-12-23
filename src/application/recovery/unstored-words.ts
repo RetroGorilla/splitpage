@@ -40,6 +40,11 @@ export interface UnstoredWordsPorts {
 // why: these words are in no file and in no stored version, so closing the window would lose them
 export function createUnstoredWords(ports: UnstoredWordsPorts) {
   const unstored = new Set<UnstoredWords>();
+  const opened: UnstoredWords[] = [];
+
+  function same(words: UnstoredWords, doc: ValidatedDocument, epoch: number): boolean {
+    return words.doc.docId === doc.docId && words.epoch === epoch && ports.sameWords(words.doc, doc);
+  }
 
   function offerWords(words: UnstoredWords, record: NotSavedRecord | null): void {
     const { doc, file, lost } = words;
@@ -48,7 +53,10 @@ export function createUnstoredWords(ports: UnstoredWordsPorts) {
       message: offerText(lost?.sentence ?? changesNotSaved(doc, file?.name), record !== null),
       read: function () { return Promise.resolve(cloneState(doc)); },
       shown: function (notice) { words.notice = notice; },
-      done: function () { unstored.delete(words); }
+      done: function () {
+        unstored.delete(words);
+        opened.push(words);
+      }
     });
   }
 
@@ -83,13 +91,17 @@ export function createUnstoredWords(ports: UnstoredWordsPorts) {
 
   return Object.freeze({
     any: function (): boolean { return unstored.size > 0; },
+    // why: a Save of these words may fail only after they were opened, and must not offer them again
+    opened: function (doc: ValidatedDocument, epoch: number): boolean {
+      return opened.some(function (words) { return same(words, doc, epoch); });
+    },
     left: function (words: UnstoredWords, stored: Promise<UndoPointTicket | null>, carried: Promise<boolean>, lost: Promise<string | null> | null): void {
       unstored.add(words);
       settle(words, stored, carried, lost).catch(ports.report);
     },
     refused: async function (doc: ValidatedDocument, epoch: number, refusal: NotSavedRefusal, ticket: UndoPointTicket | null, stored: Promise<UndoPointTicket | null>): Promise<void> {
       // why: these words may already be here from leaving the script, and two entries would ask about them twice
-      for (const words of unstored) if (words.doc.docId === doc.docId && words.epoch === epoch && ports.sameWords(words.doc, doc)) drop(words);
+      for (const words of unstored) if (same(words, doc, epoch)) drop(words);
       const words: UnstoredWords = {
         doc, changes: NaN, epoch, file: null, ticket, lost: { fileName: refusal.fileName, sentence: refused(refusal, doc) }, settled: false, notice: null
       };

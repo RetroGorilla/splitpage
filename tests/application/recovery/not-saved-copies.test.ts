@@ -1003,6 +1003,19 @@ test("a never-saved text nobody changed is still offered, and does not count, as
   assert.deepEqual([w.copies.unstored(), messages(w)], [false, [never("Alpha words.") + LOST]]);
 });
 
+test("a never-saved script still as it came is not called unsaved when nothing can be stored, a changed one is", async () => {
+  for (const [offers, base] of [[0, "Alpha words."], [1, "Alpha"], [1, null]] as const) for (const way of ["replaced", "replaced under its own id", "joined over"]) {
+    const w = openWindow();
+    w.history.state.result = { stored: false, code: "quota" };
+    w.state.base = base === null ? null : script(base);
+    const doc = script("Alpha words.");
+    if (way === "joined over") w.copies.joining(doc, false)(SHARED);
+    else void w.copies.leaving(doc, { ticket: w.keep("Before", doc), carried: null, ...(way === "replaced" ? {} : { sameId: true }) });
+    await settle();
+    assert.deepEqual([w.live().length, w.copies.unstored()], [offers, offers === 1], way + " over " + String(base));
+  }
+});
+
 test("a refused text that could not be stored counts until it is opened", async () => {
   const w = openWindow();
   w.history.state.result = { stored: false, code: "quota" };
