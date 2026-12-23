@@ -1,6 +1,6 @@
 import { documentIdStamp } from "../commands/save-stamps.ts";
 import { sha256Hex } from "../../core/document/ids.ts";
-import { cappedLongText, plainText } from "../../core/document/text-policy.ts";
+import { cappedLongText, typedText } from "../../core/document/text-policy.ts";
 import { decideDuplicateLoser, docIdFromSha256Hex, duplicateReplacementInput, normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import type { DocumentIdentityPorts, DocumentIdentityOwner, IdentityChannel } from "./ports.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
@@ -94,7 +94,7 @@ function reassignDocId(toId: unknown, opts?: { fromId?: unknown; otherTitle?: un
   documentLocation().markWrittenOut(false);
   copyDocHistorySafe(fromId, toId);
   syncDocIdentity();
-  const other = cappedLongText(plainText(opts.otherTitle == null ? "" : opts.otherTitle).trim(), 300) || "Untitled Script";
+  const other = cappedLongText(typedText(opts.otherTitle == null ? "" : opts.otherTitle).trim(), 300) || "Untitled Script";
   showToast('This file is a copy of "' + other + '", which is open in another tab. ' +
     "It now has its own version history. Save it to keep them separate.", "warn", true);
   return true;
@@ -129,7 +129,7 @@ function currentDocIdClaim(type: string) {
   const home = docHomeKey();
   if (!docId || home.indexOf("file:") !== 0) return null;
   return { type: type, docId: docId, home: home, at: identityAdoptedAt, nonce: PAGE_NONCE,
-           title: cappedLongText(plainText((currentDocument() as IdentityDocument).title || ""), 300) };
+           title: cappedLongText(typedText((currentDocument() as IdentityDocument).title || ""), 300) };
 }
 
 function announceDocIdentity() {
@@ -152,7 +152,7 @@ function onDocIdentityMessage(msg: { type?: unknown; nonce?: unknown; docId?: un
     home: String(msg.home == null ? "" : msg.home),
     at: Number(msg.at) || 0,
     nonce: String(msg.nonce == null ? "" : msg.nonce),
-    title: cappedLongText(plainText(msg.title == null ? "" : String(msg.title)), 300)
+    title: cappedLongText(typedText(msg.title == null ? "" : String(msg.title)), 300)
   };
   const loser = decideDuplicateLoser(mine, theirs);
   if (!loser) return;

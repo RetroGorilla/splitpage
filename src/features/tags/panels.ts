@@ -36,7 +36,7 @@ import { formatDuration, rowSeconds } from "../../core/production/timing.ts";
 import { ROW_STATUSES, rowStatus, TAG_CATEGORIES, TAG_STATUSES, groupTagsByCategory, tagStatus } from "../../core/production/looks.ts";
 import { cssAttr } from "../common/dom.ts";
 import { idMap } from "../../core/document/id-map.ts";
-import { PATH_MAX, cappedLongText, cappedText, escapeHtml, plainText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
+import { PATH_MAX, cappedLongText, cappedText, escapeHtml, typedText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import { planQuickAdd, rebasedQuickAdd } from "../../core/production/tags.ts";
 import { addPersonCommand, deletePersonCommand, deleteTagsCommand, gearQuickAddCommand, retagCommand, tagCellsCommand, updateTagsCommand } from "../../application/commands/production-records.ts";
@@ -852,7 +852,7 @@ function panelCopy(el: TypedBox): string {
 function unsavedTyping(el: TypedBox): boolean {
   if (el.value === el.defaultValue) return false;
   if (!el.classList.contains("tag-notes-input")) return true;
-  return findTagByKey(el.getAttribute("data-key"))?.notes !== cappedLongText(plainText(el.value), 2000);
+  return findTagByKey(el.getAttribute("data-key"))?.notes !== cappedLongText(typedText(el.value), 2000);
 }
 
 // why: one '#root .box' selector list makes the browser match every element of the page, scripts of 300 beats included
@@ -876,7 +876,7 @@ function alreadyStored({ box, record, text }: TypedDraft): boolean {
   }
   const item = targetByRecord(record)?.item;
   if (!item) return false;
-  if (box === "tag-notes-input") return (item.notes ?? "") === cappedLongText(plainText(text), 2000);
+  if (box === "tag-notes-input") return (item.notes ?? "") === cappedLongText(typedText(text), 2000);
   if (box === "tag-path-input") return (item.path ?? "") === cappedText(text, PATH_MAX);
   return box === "tag-rename-input" && shownName(item) === cappedText(text, 80);
 }
@@ -1665,8 +1665,8 @@ export function setTagOwner(key: string | null, personId: string) {
 function notesSave(key: string, record: string): TypedSave {
   return text => {
     const target = sharedRegistryLife() && record ? targetByRecord(record) : findTagTarget(key);
-    if (!target) return plainText(text).trim() ? "gone" : "saved";
-    return heldWrite(updateTargets([target], { notes: cappedLongText(plainText(text), 2000) }));
+    if (!target) return typedText(text).trim() ? "gone" : "saved";
+    return heldWrite(updateTargets([target], { notes: cappedLongText(typedText(text), 2000) }));
   };
 }
 
@@ -1840,7 +1840,7 @@ function renameOnce(key: string | null, renamed: string, quiet: boolean): { read
   if (!item) {
     if ((ports as TagPanelPorts).view.tagRenamingKey() === key) (ports as TagPanelPorts).view.setTagRenaming(null);
     if (!quiet) renderProduction();
-    return { key: null, wrote: plainText(renamed).trim() ? "gone" : "saved" };
+    return { key: null, wrote: typedText(renamed).trim() ? "gone" : "saved" };
   }
   const p = ports as TagPanelPorts;
   const previousExpanded = p.view.tagExpandedKey();
@@ -1911,7 +1911,7 @@ function runTagRename(
       if (p.view.tagExpandedKey() === key) p.view.setTagExpanded(nextKey);
     }
     p.undo.breakCoalescing();
-    p.notices.show("Renamed to " + (native ? clean : plainText(renamed).trim()) +
+    p.notices.show("Renamed to " + (native ? clean : typedText(renamed).trim()) +
       (updated ? " and updated " + updated + " mention" + (updated === 1 ? "" : "s") : "") + cascadeNotice(cascade) +
       (shortened ? " — the merged notes were shortened." : ""), shortened ? "warn" : "ok");
   }

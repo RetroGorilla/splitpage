@@ -35,10 +35,17 @@ interface MarkdownOptions {
   export?: boolean | undefined;
 }
 
+// why: Markdown passes raw HTML through, so a typed "<img onerror=...>" would run in whatever shows the file
+function mdWords(value: unknown): string {
+  return String(value == null ? "" : value).replace(/<(?=[a-z/!?])/gi, "&lt;");
+}
+
 function mdCell(value: unknown): string {
-  return String(value == null ? "" : value)
-    .replace(/\|/g, "\\|")
-    .replace(/\r\n|\r|\n/g, " ");
+  return mdTableText(mdWords(value));
+}
+
+function mdTableText(value: string): string {
+  return value.replace(/\|/g, "\\|").replace(/\r\n|\r|\n/g, " ");
 }
 
 function appendMarkdownTail(lines: string[], doc: ExportDocument, opts: MarkdownOptions | null | undefined, services: ExportServices): void {
@@ -63,19 +70,19 @@ function appendMarkdownTail(lines: string[], doc: ExportDocument, opts: Markdown
     lines.push("");
     comments.forEach(function (c) {
       lines.push("**" + c.location + "**" +
-                 (c.resolved ? " _(resolved" + (c.resolvedBy ? " by " + c.resolvedBy : "") + ")_" : "") +
-                 (c.assignee ? " _(assigned to " + c.assignee + ")_" : "") +
-                 " — " + c.author + (c.when ? " · " + c.when : ""));
+                 (c.resolved ? " _(resolved" + (c.resolvedBy ? " by " + mdWords(c.resolvedBy) : "") + ")_" : "") +
+                 (c.assignee ? " _(assigned to " + mdWords(c.assignee) + ")_" : "") +
+                 " — " + mdWords(c.author) + (c.when ? " · " + c.when : ""));
       lines.push("");
       if (c.quoted) {
-        lines.push("> " + c.quoted.split(/\r\n|\r|\n/).join("  \n> "));
+        lines.push("> " + mdWords(c.quoted).split(/\r\n|\r|\n/).join("  \n> "));
         lines.push("");
       }
-      lines.push((commentBodyText(c) || "_(empty)_").split(/\r\n|\r|\n/).join("  \n"));
+      lines.push((mdWords(commentBodyText(c)) || "_(empty)_").split(/\r\n|\r|\n/).join("  \n"));
       c.replies.forEach(function (rp) {
         lines.push("");
-        lines.push("> ↳ **" + rp.author + "**" + (rp.when ? " · " + rp.when : "") + ":  " +
-                   (commentBodyText(rp) || "_(empty)_").split(/\r\n|\r|\n/).join("  \n> "));
+        lines.push("> ↳ **" + mdWords(rp.author) + "**" + (rp.when ? " · " + rp.when : "") + ":  " +
+                   (mdWords(commentBodyText(rp)) || "_(empty)_").split(/\r\n|\r|\n/).join("  \n> "));
       });
       lines.push("");
       lines.push("---");
@@ -151,14 +158,18 @@ function mdLine(value: unknown): string {
   return String(value == null ? "" : value).replace(/\s*(\r\n|\r|\n)\s*/g, " ").trim();
 }
 
+function mdTask(value: unknown): string {
+  return mdLine(mdWords(value));
+}
+
 function mdBrollTask(r: ShotRecord): string {
   const parts: string[] = [];
-  if (r.location) parts.push(mdLine(r.location));
-  if (r.owner) parts.push(mdLine(r.owner));
-  if (r.props.length) parts.push("Props: " + r.props.map(mdLine).join(", "));
+  if (r.location) parts.push(mdTask(r.location));
+  if (r.owner) parts.push(mdTask(r.owner));
+  if (r.props.length) parts.push("Props: " + r.props.map(mdTask).join(", "));
   if (r.flagged) parts.push("**Flagged**");
-  if (r.note) parts.push("Note: " + r.note.trim().replace(/\r\n|\r|\n/g, "  \n  "));
-  return "- [" + (r.shot ? "x" : " ") + "] " + mdLine(r.name) + (parts.length ? " — " + parts.join(" · ") : "");
+  if (r.note) parts.push("Note: " + mdWords(r.note).trim().replace(/\r\n|\r|\n/g, "  \n  "));
+  return "- [" + (r.shot ? "x" : " ") + "] " + mdTask(r.name) + (parts.length ? " — " + parts.join(" · ") : "");
 }
 
 function appendExportTail(lines: string[], doc: ExportDocument, services: ExportServices): void {
@@ -190,7 +201,7 @@ function appendExportTail(lines: string[], doc: ExportDocument, services: Export
     lines.push("_" + brollSummaryText(broll) + "_");
     lines.push("");
     broll.forEach(function (g) {
-      lines.push("**" + g.label + "**" + (g.start ? " · " + g.start : "") + " · " + g.done + "/" + g.total + " filmed");
+      lines.push("**" + mdWords(g.label) + "**" + (g.start ? " · " + g.start : "") + " · " + g.done + "/" + g.total + " filmed");
       lines.push("");
       g.items.forEach(function (r) { lines.push(mdBrollTask(r)); });
       lines.push("");
@@ -203,19 +214,19 @@ function appendExportTail(lines: string[], doc: ExportDocument, services: Export
     lines.push("");
     comments.forEach(function (c) {
       lines.push("**" + (c.number ? c.number + " · " : "") + c.where + "**" +
-                 (c.resolved ? " _(resolved" + (c.resolvedBy ? " by " + c.resolvedBy : "") + ")_" : "") +
-                 (c.assignee ? " _(assigned to " + c.assignee + ")_" : "") +
-                 " — " + c.author + (c.when ? " · " + c.when : ""));
+                 (c.resolved ? " _(resolved" + (c.resolvedBy ? " by " + mdWords(c.resolvedBy) : "") + ")_" : "") +
+                 (c.assignee ? " _(assigned to " + mdWords(c.assignee) + ")_" : "") +
+                 " — " + mdWords(c.author) + (c.when ? " · " + c.when : ""));
       lines.push("");
       if (c.quoted) {
-        lines.push("> " + c.quoted.split(/\r\n|\r|\n/).join("  \n> "));
+        lines.push("> " + mdWords(c.quoted).split(/\r\n|\r|\n/).join("  \n> "));
         lines.push("");
       }
-      lines.push((commentBodyText(c) || "_(empty)_").split(/\r\n|\r|\n/).join("  \n"));
+      lines.push((mdWords(commentBodyText(c)) || "_(empty)_").split(/\r\n|\r|\n/).join("  \n"));
       c.replies.forEach(function (rp) {
         lines.push("");
-        lines.push("> ↳ **" + rp.author + "**" + (rp.when ? " · " + rp.when : "") + ":  " +
-                   (commentBodyText(rp) || "_(empty)_").split(/\r\n|\r|\n/).join("  \n> "));
+        lines.push("> ↳ **" + mdWords(rp.author) + "**" + (rp.when ? " · " + rp.when : "") + ":  " +
+                   (mdWords(commentBodyText(rp)) || "_(empty)_").split(/\r\n|\r|\n/).join("  \n> "));
       });
       lines.push("");
       lines.push("---");
@@ -226,7 +237,7 @@ function appendExportTail(lines: string[], doc: ExportDocument, services: Export
 
 function markdownPathCell(path: string): string {
   const fence = "`".repeat(1 + Math.max(0, ...(path.match(/`+/g) ?? []).map(run => run.length)));
-  return fence + " " + mdCell(path) + " " + fence;
+  return fence + " " + mdTableText(path) + " " + fence;
 }
 
 function dataUrlImageExt(dataUrl: string | null | undefined): string {

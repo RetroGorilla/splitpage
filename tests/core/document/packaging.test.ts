@@ -66,7 +66,7 @@ test("thumbnail names and notes are plain, capped text; favourite is true or abs
   assert.ok(t);
   assert.equal(THUMBNAIL_NAME_MAX, 200);
   assert.equal(THUMBNAIL_NOTE_MAX, 2000);
-  assert.ok(t.name.startsWith("Red one n"));
+  assert.ok(t.name.startsWith("<b>Red</b> one n"));
   assert.equal(t.name.length, THUMBNAIL_NAME_MAX);
   assert.ok(t.note.startsWith("Line one\nline two "));
   assert.equal(t.note.length, THUMBNAIL_NOTE_MAX);
@@ -145,7 +145,7 @@ test("titles: plain text on one line, capped at 100 characters, no count limit; 
     { id: "t1", text: "duplicate" }, { text: "no id" }
   ] }) as Packaging;
   assert.equal(TITLE_MAX, 100);
-  assert.deepEqual(p.titles, [{ id: "t1", text: "Two lines here" }, { id: "t2", text: "x".repeat(100) }]);
+  assert.deepEqual(p.titles, [{ id: "t1", text: "Two lines <i>here</i>" }, { id: "t2", text: "x".repeat(100) }]);
 });
 
 test("pairs: no count limit, but dangling and repeated pairs are dropped", () => {
@@ -333,7 +333,7 @@ test("commands: thumbnails are added up to ten, then refused; remove takes its p
 test("commands: rename, note, favourite and reorder a thumbnail", () => {
   const h = opened({ thumbnails: [thumb("k1"), thumb("k2"), thumb("k3")] });
   applies(h, renameThumbnailCommand("k2", "  Bold <b>red</b> "));
-  noop(h, renameThumbnailCommand("k2", "Bold red"));
+  noop(h, renameThumbnailCommand("k2", "Bold <b>red</b>"));
   applies(h, setThumbnailNoteCommand("k2", "Bigger text"));
   applies(h, setFavouriteCommand("k2", true));
   noop(h, setFavouriteCommand("k2", true));
@@ -342,7 +342,7 @@ test("commands: rename, note, favourite and reorder a thumbnail", () => {
   noop(h, moveThumbnailCommand("k3", 7));
   const p = packagingOf(h) as Packaging;
   assert.deepEqual(p.thumbnails.map((t) => t.id), ["k3", "k1", "k2"]);
-  assert.deepEqual([p.thumbnails[2]?.name, p.thumbnails[2]?.note, p.thumbnails[2]?.favourite], ["Bold red", "Bigger text", true]);
+  assert.deepEqual([p.thumbnails[2]?.name, p.thumbnails[2]?.note, p.thumbnails[2]?.favourite], ["Bold <b>red</b>", "Bigger text", true]);
   applies(h, setFavouriteCommand("k2", false));
   assert.equal("favourite" in ((packagingOf(h) as Packaging).thumbnails[2] as object), false);
   noop(h, renameThumbnailCommand("k9", "Nobody"));

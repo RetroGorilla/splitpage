@@ -186,7 +186,7 @@ test("sections round-trip in both project formats while the legacy scene table s
 test(".splitpage has no envelope: the file IS the state object", () => {
   const s = fixture();
   const parsed = JSON.parse(buildSplitpageFile(exportDocumentOf(s)));
-  assert.equal(parsed.schema, 2);
+  assert.equal(parsed.schema, 3);
   assert.ok(Array.isArray(parsed.rows));
   assert.equal(parsed.rows.length, s.rows.length);
   assert.equal(parsed.title, "Round Trip");
@@ -285,7 +285,7 @@ test("a .splitpage file that carries serverDocId opens and saves as before, the 
 test("buildSplitpage never writes an unmigrated document", () => {
   const raw = JSON.parse(buildSplitpageFile(exportDocumentOf({ title: "<b>Raw</b>", rows: [{ id: "r1", audioText: "one" }] })));
   assert.equal(raw.title, "Raw");
-  assert.equal(raw.schema, 2);
+  assert.equal(raw.schema, 3);
   assert.match(raw.docId, /^d[0-9a-f]{32}$/);
 });
 

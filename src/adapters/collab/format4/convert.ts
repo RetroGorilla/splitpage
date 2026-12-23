@@ -1,6 +1,7 @@
 import { format4Extras } from "./runtime.ts";
 import { archivedBeats, expandArchived, projectArchive } from "../../../core/document/archive.ts";
 import { writeGallery } from "./gallery.ts";
+import { keepTitleBrackets } from "../../../core/document/fields.ts";
 import { rowSlots, setRowSlots, videoLinkKey } from "../../../core/document/gallery.ts";
 import type { DocumentShape, DocumentRow } from "../../../core/document/validated.ts";
 import { toHtml } from "../../../core/text/html.ts";
@@ -179,8 +180,8 @@ export function format4ToDocument(s: Format4Session): DocumentShape {
     if (anchor) Object.assign(comment, anchor);
   }
   const fields = format4Extras(meta.get("extra"));
-  const title = String(meta.get("title") ?? ""), opening = title.indexOf("<");
-  if (opening >= 0 && title.includes(">", opening + 1)) fields.titleOrigin = "user";
+  const title = String(meta.get("title") ?? "");
+  keepTitleBrackets(fields, title);
   for (const key of namedMeta) if (meta.has(key)) fields[key] = JSON.parse(String(meta.get(key))) as unknown;
   const document: DocumentShape = {
     ...fields, title, docId: String(fields.docId ?? ""),

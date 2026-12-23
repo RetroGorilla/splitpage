@@ -1,9 +1,9 @@
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
-import { normalizeMarks, normalizePictureName } from "./gallery.ts";
+import { normalizeMarks } from "./gallery.ts";
 import type { Mark } from "./gallery.ts";
 import { PERSON_NAME_MAX, personKey } from "./person-colors.ts";
 import type { ImageRef } from "./ports.ts";
-import { cappedLongText, cappedName, cappedText, cleanId, plainText } from "./text-policy.ts";
+import { cappedLongText, cappedName, cappedText, cleanId, settledNames, typedText } from "./text-policy.ts";
 
 export interface PackagingLayer {
   by: string;
@@ -69,7 +69,12 @@ export function layerKey(person: unknown): string {
 }
 
 export function thumbnailNote(v: unknown): string {
-  return cappedLongText(plainText(v), THUMBNAIL_NOTE_MAX);
+  return cappedLongText(typedText(v), THUMBNAIL_NOTE_MAX);
+}
+
+function thumbnailName(v: unknown): string {
+  if (typeof v !== "string") return "";
+  return settledNames([typedText(v).replace(/[\u0000-\u001F]+/g, " ")], THUMBNAIL_NAME_MAX, String)[0] as string;
 }
 
 export function titleText(v: unknown): string {
@@ -77,7 +82,7 @@ export function titleText(v: unknown): string {
 }
 
 function textOfTitle(v: unknown): string {
-  return plainText(v).replace(/[\r\n\t]+/g, " ");
+  return typedText(v).replace(/[\r\n\t]+/g, " ");
 }
 
 export function layerName(v: unknown): string {
@@ -114,7 +119,7 @@ function normalizeThumbnail(t: Bag): PackagingThumbnail | null {
   const id = cleanId(t.id);
   const ref = normalizeImageRef(t.imageRef);
   if (!id || !ref) return null;
-  const out: PackagingThumbnail = { id: id, imageRef: ref, name: normalizePictureName(t.name), note: thumbnailNote(t.note), layers: {} };
+  const out: PackagingThumbnail = { id: id, imageRef: ref, name: thumbnailName(t.name), note: thumbnailNote(t.note), layers: {} };
   if (t.favourite === true) out.favourite = true;
   out.layers = normalizeLayers(t.layers);
   const cleared = normalizeCleared(t.cleared);
@@ -226,7 +231,7 @@ export function addThumbnail(id: string, input: NewThumbnail): PackagingEdit {
   return function (p) {
     const ref = normalizeImageRef(input.imageRef);
     if (!ref || p.thumbnails.length >= MAX_THUMBNAILS || thumbnailIn(p, id)) return false;
-    p.thumbnails.push({ id: id, imageRef: ref, name: normalizePictureName(input.name), note: "", layers: {} });
+    p.thumbnails.push({ id: id, imageRef: ref, name: thumbnailName(input.name), note: "", layers: {} });
     return true;
   };
 }
@@ -247,7 +252,7 @@ export function renameThumbnail(id: string, name: unknown): PackagingEdit {
   return function (p) {
     const t = thumbnailIn(p, id);
     if (!t) return false;
-    t.name = normalizePictureName(name);
+    t.name = thumbnailName(name);
     return true;
   };
 }

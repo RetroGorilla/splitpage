@@ -5,7 +5,10 @@ import { cappedName } from "./text-policy.ts";
 import { DEFAULT_WPM, normalizeTargetLength, normalizeWordsPerMinute } from "./timing.ts";
 import { normalizeTitleOrigin, normalizeTitleVersion } from "./file-title.ts";
 
-export const SCHEMA_VERSION = 2;
+export const HTML_CELLS_SCHEMA = 2;
+// why: files saved from version 3 on hold typed words exactly, so loading one must not cut "<...>" out of them
+export const TYPED_TEXT_SCHEMA = 3;
+export const SCHEMA_VERSION = TYPED_TEXT_SCHEMA;
 
 export const STRATEGY_IDS = [
   "title",
@@ -83,4 +86,17 @@ export function missingStateFields(s: unknown, fields: readonly StateField[] = S
   return fields.filter(function (f) {
     return f.def && (!s || !(f.key in (s as object)));
   }).map(function (f) { return f.key; });
+}
+
+// why: a shared script begun in an older version keeps its old number, yet its words are stored exactly as typed;
+// without this a saved copy would be read as an old file and lose what stands in angle brackets
+export function sharedSchema(stored: number): number {
+  return stored ? Math.max(stored, SCHEMA_VERSION) : 0;
+}
+
+// why: shared titles are plain text. Protect literal brackets from file-title cleanup without putting
+// unrelated metadata in the title edit's Undo transaction.
+export function keepTitleBrackets(fields: Record<string, unknown>, title: string): void {
+  const opening = title.indexOf("<");
+  if (opening >= 0 && title.includes(">", opening + 1)) fields.titleOrigin = "user";
 }

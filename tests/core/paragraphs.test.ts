@@ -26,7 +26,7 @@ test("paragraph flags and the decision marker retain only literal true, and clon
     assert.ok(loaded.rows[0]);
     assert.equal(Object.hasOwn(loaded.rows[0], "paragraphStart"), value === true);
     assert.equal(Object.hasOwn(loaded, "paragraphsDecided"), value === true);
-    assert.equal(loaded.schema, 2);
+    assert.equal(loaded.schema, 3);
     const cloned = cloneState(loaded);
     assert.deepEqual(cloned, loaded);
     assert.notEqual(cloned.rows[0], loaded.rows[0]);

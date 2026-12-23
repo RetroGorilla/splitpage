@@ -45,7 +45,7 @@ expect /^d[0-9a-f]{32}$/.test(window.__id)
 # --- .splitpage round trip ---------------------------------------------------
 eval (function(){window.__sp=F.buildSplitpage();return window.__sp.length;})()
 # no envelope: the file IS the state object
-expect JSON.parse(window.__sp).schema === 2
+expect JSON.parse(window.__sp).schema === 3
 expect Array.isArray(JSON.parse(window.__sp).rows)
 expect JSON.parse(window.__sp).rows.length === window.__rows
 # the comment's picture travels inline, as an older client wrote it

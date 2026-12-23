@@ -1,6 +1,6 @@
 import type { Frozen } from "../document/freeze.ts";
 import { idMap } from "../document/id-map.ts";
-import { cappedName, cappedText, unitCutName } from "../document/text-policy.ts";
+import { cappedName, cappedText, plainText, unitCutName } from "../document/text-policy.ts";
 import {
   TAG_STATUS_IDS,
   isRuledTagCategory,
@@ -669,6 +669,21 @@ export function retagMarks(html: string, cat: string, renames: Readonly<Record<s
     changed = true;
   });
   return changed ? toHtml(cell) : html;
+}
+
+export function plainTagNames(html: string, decode: (html: string, options: { media: true }) => readonly Run[]): string {
+  if (!/data-tag-name="[^"]*(?:<|&lt;)/.test(html)) return html;
+  const cell = decode(html, { media: true });
+  const plain = function (id: string) {
+    const t = tagNameOf(id);
+    if (!t || t.name.indexOf("<") === -1) return id;
+    const name = cappedName(plainText(t.name), 80);
+    return name === t.name ? id : name ? namedTagId(t.cat, name) : "";
+  };
+  if (tagIds(cell).every(function (id) { return plain(id) === id; })) return html;
+  return toHtml(cell.map(function (run) {
+    return run.atom ? run : { ...run, marks: withTagStack(run.marks, tagStack(run.marks).map(plain).filter(Boolean)) };
+  }));
 }
 
 function itemTest(cat: string, key: string): (id: string) => boolean {

@@ -499,7 +499,7 @@ test("thread arguments refuse nonplain inputs and values normalized by the core"
   assert.ok(script);
   const input = commentInput("anchor");
   for (const invalid of [
-    { ...input, author: " Alice " }, { ...input, quotedText: "\ud800" }, { ...input, quotedText: "<b>quote</b>" },
+    { ...input, author: " Alice " }, { ...input, quotedText: "\ud800" }, { ...input, quotedText: "quote\u0007" },
     { ...input, field: "status" as typeof input.field }
   ]) unchangedRecord(script, () => createNativeComment(script, invalid), "value");
   unchangedRecord(script, () => createNativeReply(script, COMMENT.comment, Object.assign([], replyInput("unused"))), "value");
@@ -511,6 +511,9 @@ test("thread arguments refuse nonplain inputs and values normalized by the core"
     get sanitize() { read++; return BODY_PORTS.sanitize; }
   }), "value");
   assert.equal(read, 1);
+  const kept = createNativeComment(script, { ...input, quotedText: "if a<b and c>d" });
+  assert.equal(kept.kind, "written");
+  assert.equal(script.reader.document().comments.find(comment => kept.kind === "written" && comment.id === kept.created)?.quotedText, "if a<b and c>d");
   script.doc.destroy();
 });
 

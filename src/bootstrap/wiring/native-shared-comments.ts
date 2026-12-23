@@ -7,7 +7,7 @@ import type { CommentRecordWriter, ConflictValue } from "../../application/comma
 import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.ts";
 import { RECORD_REFUSED } from "../../application/commands/shared-records.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
-import { cappedText, plainText } from "../../core/document/text-policy.ts";
+import { cappedText, typedText } from "../../core/document/text-policy.ts";
 import type { DocumentComment, DocumentReply } from "../../core/document/validated.ts";
 import { scriptCellOf } from "../richtext.ts";
 import { documentReader } from "./ports/document.ts";
@@ -59,7 +59,7 @@ export function createNativeCommentWriter(ports: NativeCommentWriterPorts) {
         const { id, rowId, field, body, quotedText, createdAt } = comment;
         const range = selections.get(id);
         if ((field !== "audioText" && field !== "visualText") || !rowId || (!range && !standalone)) return { kind: "refused", reason: "anchor" };
-        const result = commands.createComment({ field, rowId, anchorId: id, quotedText: plainText(quotedText),
+        const result = commands.createComment({ field, rowId, anchorId: id, quotedText: typedText(quotedText),
           author: signed(standalone ? String(comment.author) : currentEditor()), body: String(body), createdAt: String(createdAt), ...(range && { range }) });
         if (result.kind === "written") selections.delete(id);
         if (result.kind === "refused" && result.reason === "anchor-gone") {

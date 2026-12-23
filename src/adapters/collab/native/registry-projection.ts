@@ -3,7 +3,7 @@ import { BROLL_EDIT_FIELDS, BROLL_NAME_MAX, BROLL_PROP_NAME_MAX, newBrollShot, n
 import type { BrollUnmergedEdit } from "../../../core/document/broll.ts";
 import { noFreeze } from "../../../core/document/freeze.ts";
 import { ensureTagIds, isTagId, normalizeTagName, registryKey, TAG_STATUS_IDS, unmergedTagEdits } from "../../../core/document/tags.ts";
-import { hasLoneSurrogate, plainText, settledNames } from "../../../core/document/text-policy.ts";
+import { hasLoneSurrogate, typedText, settledNames } from "../../../core/document/text-policy.ts";
 import type { DocumentShape, DocumentShot, DocumentTag, UnmergedTagEdit } from "../../../core/document/validated.ts";
 import { applyBrollRecords, brollInCell, planBrollRecordsInState } from "../../../core/production/broll.ts";
 import type { FieldHtml } from "../../../core/production/ports.ts";
@@ -183,7 +183,7 @@ function hasRemoved(root: Y.Map<Y.Map<unknown>>): boolean {
 
 function repairNames<T extends { name?: string | undefined }>(entries: T[], max: number, keyOf: (name: string, entry: T) => string): T[] {
   if (!entries.some(entry => entry.name && hasLoneSurrogate(entry.name))) return entries;
-  const names = settledNames(entries.map(entry => plainText(entry.name)), max, (name, at) => keyOf(name, entries[at] as T));
+  const names = settledNames(entries.map(entry => typedText(entry.name)), max, (name, at) => keyOf(name, entries[at] as T));
   return entries.filter((entry, at) => {
     entry.name = names[at];
     return !!entry.name;
@@ -204,7 +204,7 @@ function propNormalizer(tags: DocumentShape["productionTags"]) {
     const items = (Array.isArray(props) ? props as unknown[] : []).flatMap(prop => typeof prop === "string" ? [{ name: prop, id: undefined }]
       : prop && typeof prop === "object" ? [prop as { id?: unknown; name?: unknown }] : []);
     const names = items.some(prop => !isTagId(prop.id))
-      ? settledNames(items.map(prop => plainText(prop.name)), BROLL_PROP_NAME_MAX, normalizeTagName) : [];
+      ? settledNames(items.map(prop => typedText(prop.name)), BROLL_PROP_NAME_MAX, normalizeTagName) : [];
     // why: the core normalizer only needs tags reachable by a prop ID or by the first match for an idless name
     for (const [at, prop] of items.entries()) {
       const alias = isTagId(prop.id) ? undefined : byName.get(normalizeTagName(names[at]));

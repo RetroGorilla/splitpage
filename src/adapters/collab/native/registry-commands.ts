@@ -3,7 +3,7 @@ import { BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_PROPS_MAX, BROLL_PROP_NAME_MAX, 
 import type { BrollProp } from "../../../core/document/broll.ts";
 import { isRuledTagCategory, isTagId, isTagPlaceName, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagPlaceName, tagStatusId } from "../../../core/document/tags.ts";
 import { isPlaceCategory } from "../../../core/production/places.ts";
-import { PATH_MAX, cappedLongText, cappedName, cappedText, plainText } from "../../../core/document/text-policy.ts";
+import { PATH_MAX, cappedLongText, cappedName, cappedText, typedText } from "../../../core/document/text-policy.ts";
 import type { DocumentShape, DocumentShot, DocumentTag } from "../../../core/document/validated.ts";
 import { mergedTagDetails, PERSON_NAME_MAX } from "../../../core/production/records.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
@@ -461,7 +461,7 @@ function allowed(script: NativeEditingScript, collection: Collection, fields: Fi
     if (key === "name" && trimmed(value, collection === "people" ? PERSON_NAME_MAX : collection === "tags" ? 80 : BROLL_NAME_MAX)) continue;
     if (collection === "people") return false;
     if (key === "owner" && (value === "" || document.people.some(person => person.id === value))) continue;
-    if (key === "notes" && typeof value === "string" && cappedLongText(plainText(value), BROLL_TEXT_MAX) === value) continue;
+    if (key === "notes" && typeof value === "string" && cappedLongText(typedText(value), BROLL_TEXT_MAX) === value) continue;
     if (collection === "tags") {
       if (key === "path" && typeof value === "string" && cappedText(value, PATH_MAX) === value) continue;
       if (key === "cat" && creating && tagCategoryId(value) || key === "status" && tagStatusId(value)) continue;
@@ -470,7 +470,7 @@ function allowed(script: NativeEditingScript, collection: Collection, fields: Fi
     if (key === "status" && brollStatusId(value) || key === "reshoot" && typeof value === "boolean") continue;
     if (key === "origin" && creating && (value === "list" || value === "script")) continue;
     if (key === "location" && typeof value === "string" && cappedText(value, 80) === value) continue;
-    if ((key === "desc" || key === "audioRef") && typeof value === "string" && cappedLongText(plainText(value), BROLL_TEXT_MAX) === value) continue;
+    if ((key === "desc" || key === "audioRef") && typeof value === "string" && cappedLongText(typedText(value), BROLL_TEXT_MAX) === value) continue;
     if (key === "props" && Array.isArray(value)) {
       const normalized = normalizeBrollProps(value, document.productionTags), projected = projectedTagIds(script, document);
       if (sameNativeValue(value, normalized) && normalized.every(prop => !projected.has(prop.id))) continue;

@@ -1,7 +1,7 @@
 import { isTableColumnLayoutCustom } from "../../application/preferences/table-column-layout.ts";
 import type { TableColumnDef, TableColumnLayout } from "../../application/preferences/table-column-layout.ts";
 import { BROLL_TEXT_MAX } from "../../core/document/broll.ts";
-import { escapeHtml, plainText } from "../../core/document/text-policy.ts";
+import { escapeHtml, typedText } from "../../core/document/text-policy.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import { brollGroups } from "../../core/production/broll-view.ts";
 import { personById } from "../../core/production/records.ts";
@@ -200,7 +200,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   function noteSave(id: string): TypedSave {
     return text => {
       const run = writers.setNotes(id, text);
-      if (run === "gone") return plainText(text).trim() ? "gone" : "saved";
+      if (run === "gone") return typedText(text).trim() ? "gone" : "saved";
       return heldWrite(run);
     };
   }

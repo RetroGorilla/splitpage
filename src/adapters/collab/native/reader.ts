@@ -9,6 +9,7 @@ import { normalizeNativeGallery, readNativeGallery } from "./gallery.ts";
 import { projectSharedJoinedFields } from "../../../core/collab/projection/joins.ts";
 import { galleryJoinRefusal, rowSlots } from "../../../core/document/gallery.ts";
 import type { GalleryJoinRefusal } from "../../../core/document/gallery.ts";
+import { keepTitleBrackets, sharedSchema } from "../../../core/document/fields.ts";
 import type { DocumentShape } from "../../../core/document/validated.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import type { Run } from "../../../core/text/runs.ts";
@@ -1699,10 +1700,7 @@ export class NativeScriptReader {
     const meta = this.roots.meta, storedTitle = meta.get("title");
     const title = storedTitle instanceof Y.Text ? storedTitle.toString() : "";
     const fields = metaFields(meta, problems);
-    // why: shared titles are plain text. Protect literal brackets from file-title cleanup without putting
-    // unrelated metadata in the title edit's Undo transaction.
-    const opening = title.indexOf("<");
-    if (opening >= 0 && title.includes(">", opening + 1)) fields.titleOrigin = "user";
+    keepTitleBrackets(fields, title);
     // why: packaging lives only in its root; a meta.extra copy from a pre-root conversion is never surfaced
     const packaging = readNativePackaging(this.roots.packaging, problems);
     if (packaging) fields.packaging = packaging;
@@ -1724,7 +1722,7 @@ export class NativeScriptReader {
       title,
       docId: typeof fields.docId === "string" ? fields.docId : "",
       rev: typeof fields.rev === "number" ? fields.rev : 0,
-      schema: typeof fields.schema === "number" ? fields.schema : 0,
+      schema: typeof fields.schema === "number" ? sharedSchema(fields.schema) : 0,
       comments: visibleRecords(this.roots.comments, "comments", problems).map(comment => ({ ...comment, replies: replies.get(String(comment.id)) ?? [] })) as DocumentShape["comments"]
     };
   }
