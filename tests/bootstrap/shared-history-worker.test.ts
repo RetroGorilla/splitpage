@@ -363,7 +363,8 @@ test("the panel's own buttons put a beat back with its deleted shot, item and ow
   const list = document.querySelector<HTMLElement>("#history-list");
   assert.ok(list);
   const panel = createSharedHistoryPanel({
-    active: () => true, current: () => source, onChange: () => () => {}, restoredSequence: () => null, dismissRestore: () => {}
+    active: () => true, current: () => source, onChange: () => () => {}, restoredSequence: () => null, dismissRestore: () => {},
+    sendOpenBoxes: async () => true, openBoxNames: () => []
   }, time => time.toISOString(), fakeNotices().notices.show, async () => {}, () => "Ada", () => {});
   t.after(panel.dispose);
   list.addEventListener("click", event => { panel.click(event); });
