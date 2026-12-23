@@ -308,12 +308,51 @@ test("copy is index-only; a body shared by sha stays until its last entry goes",
   assert.equal(docs.find((d) => d.docId === DOC_B).title, "T");
 
   const s01 = sha(body("one"));
-  await store.evict(historyUtf8Length(body("one")) * 3);
-  assert.deepEqual(await ids(store, DOC_A), ["s02"]);
+  assert.equal((await store.evict((await store.usage()).totalBytes)).evicted, 0, "the copies use no room");
+  for (let i = 1; i <= 49; i++) await store.put(DOC_A, meta("n" + String(i).padStart(2, "0"), 100 + i), body("n" + i));
+  assert.equal((await ids(store, DOC_A)).at(-1), "s02", "A's own trim to 50 drops s01");
   assert.ok(backend.hasBody(s01), "B still names it");
   assert.equal((await store.get(DOC_B, "s01")).stateJson, body("one"));
   await store.evict(0);
   assert.ok(!backend.hasBody(s01));
+});
+
+test("copies of a script take no room: Save As never costs another script its versions", async () => {
+  const { store, clock } = fixture({ capBytes: 8000 });
+  for (let i = 1; i <= 5; i++) { clock.t += 10; await store.put(DOC_A, meta("a0" + i, i), body("a" + i, 500)); }
+  for (let i = 1; i <= 5; i++) { clock.t += 10; await store.put(DOC_B, meta("b0" + i, i), body("b" + i, 500)); }
+  const before = await store.usage();
+  let from = DOC_B;
+  for (const n of ["1", "2", "3", "4"]) {
+    const to = "d" + n.repeat(32);
+    clock.t += 10;
+    assert.deepEqual(await store.copy(from, to), { ok: true, copied: 5 });
+    from = to;
+  }
+  const after = await store.usage();
+  assert.equal(after.totalBytes, before.totalBytes, "the number shown counts each text once");
+  assert.equal(after.overCap, false);
+  clock.t += 10;
+  assert.deepEqual(await store.put(from, meta("n01", 9), body("n1", 500)), { stored: true, evicted: 0, overCap: false });
+  assert.deepEqual(await ids(store, DOC_A), ["a05", "a04", "a03", "a02", "a01"]);
+  assert.deepEqual(await ids(store, DOC_B), ["b05", "b04", "b03", "b02", "b01"]);
+});
+
+test("the cap function is handed the room really used, which is what the browser's limit is worked out from", async () => {
+  const seen = [];
+  const { store } = fixture({ capBytes: (total) => { seen.push(total); return Infinity; } });
+  await store.put(DOC_A, meta("a01", 1), body("a1", 50));
+  await store.copy(DOC_A, DOC_B);
+  await store.usage();
+  assert.equal(seen.at(-1), historyUtf8Length(body("a1", 50)));
+});
+
+test("no room, and the versions that may go are too small to make it: nothing is deleted", async () => {
+  const { store, backend, clock } = fixture();
+  await twoDocs(store, clock);
+  backend.failNext("put", "quota", 1);
+  assert.deepEqual(await store.put(DOC_B, meta("b02", 2), body("b2", 5000)), { stored: false, code: "quota", evicted: 0, overCap: true });
+  assert.deepEqual(await ids(store, DOC_A), ["a02", "a01"]);
 });
 
 test("identical captures are one body, and every capture still gets its own entry", async () => {
@@ -324,8 +363,8 @@ test("identical captures are one body, and every capture still gets its own entr
   assert.deepEqual(await ids(store, DOC_A), ["s02", "s01"]);
   assert.equal(backend.bodyCount(), 1);
   const u = await store.usage();
-  assert.equal(u.totalBytes, 3 * historyUtf8Length(body("same")),
-    "usage is the index's sum of sizeBytes — the same sum the planner caps");
+  assert.equal(u.totalBytes, historyUtf8Length(body("same")),
+    "usage counts each text once — the same number the planner caps");
 });
 
 test("copy: bad ids are 'invalid', same id is a no-op, an empty source conjures no record", async () => {

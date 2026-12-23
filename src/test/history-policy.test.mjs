@@ -156,3 +156,44 @@ test("the module needs no DOM, no Electron and no init", () => {
     planHistoryEviction([{ docId: "d1", lastOpenedAt: 1, snapshots: [{ id: "s1", atMs: 1, sizeBytes: 1 }] }],
       Infinity, 0, {}).deletes, []);
 });
+
+const T = (id, atMs, sha, sizeBytes) => ({ id, atMs, sha, sizeBytes });
+const D = (docId, lastOpenedAt, ...snapshots) => ({ docId, lastOpenedAt, snapshots });
+const gone = (plan) => plan.deletes.map((d) => d.docId + "/" + d.id);
+
+test("planHistoryEviction counts a text once however many scripts list it", () => {
+  const plan = planHistoryEviction([
+    D("a", 1, T("s01", 1, "X", 40), T("s02", 2, "Y", 40)),
+    D("b", 2, T("s01", 1, "X", 40), T("s02", 2, "Y", 40))
+  ], 80, 0);
+  assert.deepEqual([plan.totalBefore, plan.totalAfter, plan.overCap, gone(plan)], [80, 80, false, []]);
+});
+
+test("planHistoryEviction takes a shared text's listings together, and only once the last script holding it is reached", () => {
+  const docs = [
+    D("a", 1, T("s01", 1, "X", 40), T("s02", 2, "A", 40)),
+    D("b", 2, T("s03", 1, "B", 40), T("s04", 2, "C", 40)),
+    D("c", 3, T("s01", 1, "X", 40), T("s05", 2, "E", 40))
+  ];
+  const one = planHistoryEviction(docs, 160, 0);
+  assert.deepEqual([gone(one), one.totalAfter], [["b/s03"], 160], "a's listing of X alone would free nothing");
+  const two = planHistoryEviction(docs, 120, 0);
+  assert.deepEqual([gone(two), two.totalAfter], [["b/s03", "a/s01", "c/s01"], 120]);
+});
+
+test("planHistoryEviction keeps a version whose text a newest, held or damaged version still needs", () => {
+  const newest = planHistoryEviction([D("a", 1, T("s01", 1, "X", 40), T("s02", 2, "Y", 40)), D("b", 2, T("s03", 1, "X", 40))], 0, 0);
+  assert.deepEqual([gone(newest), newest.overCap], [[], true]);
+  const docs = [D("a", 1, T("s01", 1, "X", 40), T("s02", 2, "Y", 40)), D("b", 2, T("s01", 1, "X", 40), T("s03", 2, "Z", 40))];
+  assert.deepEqual(gone(planHistoryEviction(docs, 0, 0, { protect: [{ docId: "b", id: "s01" }] })), []);
+  assert.deepEqual(gone(planHistoryEviction(docs, 0, 0, { pinned: { X: true } })), []);
+  assert.deepEqual(gone(planHistoryEviction(docs, 0, 0)), ["a/s01", "b/s01"]);
+});
+
+test("planHistoryEviction: expired Older and the 50 per script go by their own rules, and free a text with its last listing", () => {
+  const plan = planHistoryEviction([
+    { docId: HISTORY_OLDER_KEY, lastOpenedAt: 0, expiresAt: 5, snapshots: [T("s01", 1, "X", 40)] },
+    D("a", 1, T("s01", 1, "X", 40), T("s02", 2, "Y", 40), T("s03", 3, "Z", 40))
+  ], Infinity, 10, { perDoc: 2 });
+  assert.deepEqual([gone(plan), plan.totalBefore, plan.totalAfter], [[HISTORY_OLDER_KEY + "/s01", "a/s01"], 120, 80]);
+});

@@ -42,6 +42,7 @@ files:
   - voice-helper.ts
   - chromium-browsers.ts
   - history-fs-backend.ts
+  - history-waiting-list.ts
   - desktop-state.ts
   - update-release.ts
   - file-service.ts
