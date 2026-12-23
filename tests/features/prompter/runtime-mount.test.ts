@@ -623,9 +623,11 @@ test("Beat mode keeps the extra reading line from Find when a peer inserts anoth
     assert.equal(runtime.playing(), true);
     assert.equal(readout(), "Beat A.3 of 4");
 
-    const advance = frame.mock.calls.at(-1)?.arguments[0];
-    assert.ok(advance);
-    advance(2500);
+    for (let time = 500; time <= 2500; time += 500) {
+      const advance = frame.mock.calls.at(-1)?.arguments[0];
+      assert.ok(advance);
+      if (runtime.playing()) advance(time);
+    }
     assert.equal(runtime.playing(), false);
     assert.equal(readout(), "Beat A.4 of 4");
   } finally { runtime.dispose(); }
@@ -951,6 +953,28 @@ for (const speed of [2, 5]) test("Play draws every fractional frame at " + speed
     assert.ok(Math.abs(tick(1016.66667) - 301 - step) < 0.001);
     p.runtime.setPrompterPlaying(false);
     assert.equal(content.style.translate, "");
+  } finally { p.runtime.dispose(); }
+});
+
+test("Play goes on from the same place after time away, and still catches up after a short stutter", t => {
+  const p = playingPrompter(t);
+  try {
+    p.runtime.setPrompterSpeed(10);
+    p.runtime.setPrompterPlaying(true);
+    const tick = (ms: number) => {
+      const next = p.frame.mock.calls.at(-1)?.arguments[0];
+      assert.ok(next);
+      next(ms);
+      return p.top();
+    };
+    const perSecond = (19 * 80 + 60 * 1.42) / (120 / DEFAULT_WPM * 60);
+    tick(0);
+    const before = tick(500);
+    assert.ok(Math.abs(tick(45500) - before) < 1, "moved " + (p.top() - before) + " over 45s away");
+    assert.equal(p.runtime.playing(), true);
+    assert.ok(Math.abs(tick(46000) - before - perSecond * 0.5) <= 1, "goes on at the same speed");
+    const stuttered = tick(46900);
+    assert.ok(Math.abs(stuttered - before - perSecond * 1.4) <= 1, "a stutter catches up, at " + stuttered);
   } finally { p.runtime.dispose(); }
 });
 

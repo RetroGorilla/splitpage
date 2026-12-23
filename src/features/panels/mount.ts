@@ -57,6 +57,7 @@ export function mountPanels(mount: { window: Window; ports: PanelsPorts }): { di
       drag.listen(document, "mouseup", up);
       drag.listen(document, "touchmove", move, { passive: false });
       drag.listen(document, "touchend", up);
+      drag.listen(document, "touchcancel", up);
       event.preventDefault();
     }
   }
