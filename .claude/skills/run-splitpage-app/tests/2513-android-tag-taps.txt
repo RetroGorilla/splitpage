@@ -1,0 +1,49 @@
+# An Android keyboard keeps the last word in a composition until something ends it. A tap on a tag list, the open
+# tag's hint, the people list or a formatting button must commit that word and then act. tap() sends the events of a
+# tap whose default is prevented, so the browser's own composition is still running when the app hears it.
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;F.openFile(new File([JSON.stringify({schema:2,title:'Taps',paragraphsDecided:true,rows:[{id:'r1',audioText:'',visualText:''},{id:'r2',audioText:'',visualText:''},{id:'r3',audioText:'',visualText:'<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Sword">sword</span>'}],sections:[],comments:[]})],'android-taps.splitpage'))
+wait F.state().title === 'Taps' && document.querySelector('#rows .row[data-id="r3"]')
+eval window.L=function(id,field){return F.state().rows.find(function(r){return r.id===id})[field||'audioText']};window.plain=function(h){var d=document.createElement('div');d.innerHTML=h;return d.textContent.replace(/[\u200b]/g,'').replace(/\u00a0/g,' ')};window.warned=function(){return !!document.querySelector('#toast-host .toast.warn:not(.is-leaving)')};window.tap=function(find){if(!find())throw new Error('nothing to tap');['pointerdown','mousedown','mouseup','click'].forEach(function(t){var e=find();if(e)e.dispatchEvent(new (t==='pointerdown'?PointerEvent:MouseEvent)(t,{bubbles:true,cancelable:true,button:0,detail:1}))});return true};window.row=function(){return document.querySelector('#tag-ghost.is-visible .tag-field-row')};true
+
+# Split narration: the list shows during the composition, a tap tags the word, and typing goes on after it.
+caret #rows .cell-editable[data-id="r1"][data-field="audioText"]
+press a [
+ime set swo
+expect !!row() && row().textContent.includes('Sword')
+eval tap(row)
+wait /^a <span class="tag-anchor"[^>]*data-tag-name="Sword"/.test(L('r1'))
+expect !warned()
+ime set yes
+ime commit yes
+sleep 150
+expect plain(L('r1')).split('yes').length === 2 && /<\/span>/.test(L('r1'))
+
+# Split visual: the list, the open tag's hint and the people list
+caret #rows .cell-editable[data-id="r1"][data-field="visualText"]
+press a [
+ime set swo
+expect !!row()
+eval tap(row)
+wait /^a <span class="tag-anchor"[^>]*data-tag-name="Sword"/.test(L('r1','visualText'))
+caret #rows .cell-editable[data-id="r2"][data-field="visualText"]
+press prop:
+key space
+ime set swo
+expect !!document.querySelector('#tag-open-hint.is-visible')
+eval tap(function(){return document.querySelector('#tag-open-hint.is-visible')})
+wait /^<span class="tag-anchor"[^>]*data-tag-cat="prop"/.test(L('r2','visualText'))
+expect !warned()
+
+# A formatting button keeps the composed word, and the next word is bold.
+caret #rows .cell-editable[data-id="r2"][data-field="audioText"]
+press hello
+key space
+ime set wor
+eval tap(function(){return document.querySelector('#rows .row[data-id="r2"] .cell-editable[data-field="audioText"]').closest('.field-wrap').querySelector('.mini-toolbar button[data-cmd="bold"]')})
+wait L('r2') === 'hello wor'
+expect !warned()
+press k
+wait plain(L('r2')) === 'hello work'
+expect /<(b|strong)>k<\/(b|strong)>$/.test(L('r2'))

@@ -102,6 +102,7 @@ interface NativeInputPorts {
 const EDITABLE = "#rows .cell-editable, #writer-doc, .wr-flow-visual-text, #doc-title, #writer-title";
 const UNDO_SURFACES = "#rows .cell-editable, #writer-doc, .wr-flow-visual-text";
 const ROW_MENU_BUTTON = '#rows [data-action="row-menu"]';
+const COMPOSITION_TAPS = "#tag-open-hint, #tag-ghost, #tag-suggest, #who-list, #rows .mini-toolbar button[data-cmd], #writer .wr-fmt[data-cmd]";
 const HISTORY = /^history(Undo|Redo)$/;
 const FORMAT_MARKS = new Map<string, NativePlainMark>([
   ["bold", "b"], ["italic", "i"], ["underline", "u"], ["strikeThrough", "s"], ["highlight", "hl"], ["direction", "dir"]
@@ -2773,12 +2774,28 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       : field === "title" ? { target: range.target } : { row, field });
   }
 
-  function endComposition(buffered: Draft, committed: string): void {
+  function noteComposedInput(change: InputEvent, cell: Element, visual: Element | null): void {
+    if (change.data !== null) composingText = change.data;
+    else if (change.inputType === "deleteCompositionText") composingText = "";
+    if (visual && currentWhoList()?.isOpen(visual)) currentWhoList()?.refresh();
+    if (!(cell instanceof HTMLInputElement)) updateTagGhost(cell);
+  }
+
+  // why: a phone keyboard keeps the last word in a composition, so a tap on a list or button has to commit it first
+  function settleTappedComposition(target: Element | null): void {
+    if (stopped || !draft?.composing || !target?.closest(COMPOSITION_TAPS)) return;
+    const { surface, beat } = draft, list = tagGhost;
+    if (!endComposition(draft, composingText) || !list || surface === visualTextSurface) return;
+    const cell = surface.cell(beat);
+    if (cell) updateTagGhost(cell, { ...list, cellEl: cell });
+  }
+
+  function endComposition(buffered: Draft, committed: string): boolean {
     const paste = buffered.queuedPaste;
     const original = composingInside ?? buffered;
     const change = composedChange(original.word, buffered.cell, committed);
     const completed = change ? completeWord(buffered, original, change) : completeComposition(buffered, committed);
-    if (!completed || !paste || stopped || document.activeElement?.id !== "writer-doc") return;
+    if (!completed || !paste || stopped || document.activeElement?.id !== "writer-doc") return completed;
     const current = writerNarration.cell(buffered.beat), flow = writerControls()?.writerFlowControl();
     // why: a paste waiting on a taken-back word belongs to that word, not to what was tapped or selected since
     const at = change && change.paste + (change.live ? change.live.from - change.at.from : 0);
@@ -2789,9 +2806,10 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (!current || !range || ![range.anchor, range.head].every(point => point.kind === "beat" && point.rowId === buffered.beat)
       || !followed && (Math.min(range.anchor.offset, range.head.offset) !== from || Math.max(range.anchor.offset, range.head.offset) !== to)) {
       session.refuse(STALE);
-      return;
+      return false;
     }
     inlineText(current, { kind: "paste", text: paste, html: "" });
+    return true;
   }
 
   function completeComposition(buffered: Draft, committed: string): boolean {
@@ -3034,6 +3052,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return;
     }
     if (event.type === "pointerdown") {
+      settleTappedComposition(target);
       if (typedTag.isOpen() && target?.closest("#tag-open-hint")) {
         typedTag.acceptHint();
         event.preventDefault();
@@ -3170,9 +3189,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
           refuseCommand(PENDING);
         }
         if (event.type === "input" && (change.isComposing || change.inputType.includes("Composition"))) {
-          if (change.data !== null) composingText = change.data;
-          else if (change.inputType === "deleteCompositionText") composingText = "";
-          if (visual && currentWhoList()?.isOpen(visual)) currentWhoList()?.refresh();
+          noteComposedInput(change, bufferedTarget, visual);
         }
         event.stopImmediatePropagation();
         return;
