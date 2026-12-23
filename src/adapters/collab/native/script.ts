@@ -104,13 +104,19 @@ function documentState(doc: Y.Doc): DocumentState {
   const state: DocumentState = { press: null, open: false, commanding: false, destroyed: false, handles: new Set(), beforeWrite: new Set(), beforeChange: new Set(), failures: [] };
   DOCUMENTS.set(doc, state);
   doc.on("beforeAllTransactions", () => guardSharedCallback(state, () => {
-    // why: the document still refuses nothing here, so an outside change can be read against what was there before it
-    if (!state.commanding) for (const listener of state.beforeChange) {
-      try { listener(); } catch (error) { state.failures.push(error); }
-    }
     state.open = true;
     for (const capture of state.beforeWrite) guardSharedCallback(state, capture);
   }));
+  doc.on("beforeTransaction", transaction => {
+    if (transaction.local) return;
+    const open = state.open;
+    // why: an outside change has not been applied yet, so listeners may read what was there before it
+    state.open = false;
+    for (const listener of state.beforeChange) {
+      try { listener(); } catch (error) { state.failures.push(error); }
+    }
+    state.open = open;
+  });
   doc.on("afterAllTransactions", (_, transactions) => guardSharedCallback(state, () => {
     const press = state.press;
     // why: the completed transaction carries the same clock and deletion changes Yjs uses to emit an update
