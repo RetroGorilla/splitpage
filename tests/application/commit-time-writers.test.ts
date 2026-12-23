@@ -193,6 +193,7 @@ const FIELDS: readonly Site[] = [
   ["adapters/collab/native/convert-joins.ts#returningJoinCopy", "docId 1", "no-document"],
   ["adapters/collab/native/insert-commands.ts#blankBeat", "paragraphStart 1", "stated-write"],
   ["adapters/collab/native/reader.ts#NativeScriptReader", "docId 1, field 1, rev 1, rowId 2", "capture-read", "stored-read", "anchor-repair"],
+  ["adapters/collab/native/registry-projection.ts#foldNativeBrollRecords", "desc 1, name 1, owner 1", "stored-read"],
   ["adapters/collab/native/registry-projection.ts#projectNativeRegistries", "owner 1", "stored-read"],
   ["adapters/collab/native/registry-projection.ts#projectNativeTags", "owner 1", "stored-read"],
   ["adapters/collab/native/text-commands.ts#writeNativeEditStamp", "updatedAt 1, updatedBy 1", "beat-stamp"],
