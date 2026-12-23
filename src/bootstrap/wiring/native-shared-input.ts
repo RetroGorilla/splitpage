@@ -2851,7 +2851,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return false;
     }
     const at = settled.selection, atCaret = !nested && at.from === at.to && at.from === buffered.selection.from;
-    const landing = composedLanding(change, live, text.length, buffered);
+    const landing = composedLanding(change, live, text.length, nested ? { ...buffered, paint: null } : buffered);
     const next = { ...begin(settled.cell, at, true, text), composing: false, ...(atCaret && { marks: buffered.marks }), landing,
       previewCaret: at.from + change.caret - change.at.from };
     if (nested) {
