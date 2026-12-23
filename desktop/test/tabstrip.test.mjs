@@ -132,7 +132,7 @@ function drag(window, target, type, data, fields = {}) {
     const tick = () => new Promise(resolve => dom.window.setTimeout(resolve, 0));
     const tab = document.querySelector(".tab");
     const data = { setData: () => {}, getData: () => "", dropEffect: "move" };
-    assert.match(css.replace(/\r\n/g, "\n"), /\.tabstrip--dropping \{\n  -webkit-app-region: no-drag;\n\}/);
+    assert.match(css.replace(/\r\n/g, "\n"), /\.tabstrip--dropping \{\n {2}-webkit-app-region: no-drag;\n\}/);
 
     drag(dom.window, tab, "dragstart", data);
     await tick();
