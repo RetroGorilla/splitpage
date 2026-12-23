@@ -75,7 +75,7 @@ test("beat in use: the caret, a box in the beat and a comment box or tag list op
   const used: (string | null)[] = [];
   const now = () => used[used.length - 1];
   const focus = (selector: string) => { (document.querySelector(selector) as HTMLElement).focus(); };
-  const stop = followBeatInUse(document, (rowId) => { used.push(rowId); });
+  const stop = followBeatInUse(document, (rowId) => { used.push(rowId); }, () => now() ?? null);
   for (const box of ["#comment-modal input", ".tag-field input"]) {
     focus(".row-read-input");
     assert.equal(now(), "r1");
@@ -99,4 +99,26 @@ test("beat in use: the caret, a box in the beat and a comment box or tag list op
   stop();
   focus(".row-more");
   assert.equal(used.length, before);
+});
+
+test("beat in use: Find opened after the beat was left takes it back only while its row is still shown, and keeps a beat it was handed", () => {
+  document.body.innerHTML = '<div id="rows"><div class="row" data-id="r1"><input></div></div><div id="findbar"><input><button></button></div>';
+  let used: string | null = null;
+  const now = () => used;
+  const focus = (selector: string) => { (document.querySelector(selector) as HTMLElement).focus(); };
+  const stop = followBeatInUse(document, (rowId) => { used = rowId; }, () => used);
+  const leave = () => { (document.activeElement as HTMLElement).blur(); };
+  focus(".row input");
+  leave();
+  assert.equal(now(), null);
+  focus("#findbar input");
+  assert.equal(now(), "r1");
+  used = "r0";
+  focus("#findbar button");
+  assert.equal(now(), "r0", "the beat was joined into r0 while Find was open");
+  leave();
+  document.querySelector(".row")?.remove();
+  focus("#findbar input");
+  assert.equal(now(), null);
+  stop();
 });

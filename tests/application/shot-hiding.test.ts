@@ -182,3 +182,20 @@ test("shot hiding: leaving a row opened by hand, or one that is not shot, starts
   w.hiding.use(null);
   assert.equal(w.timers.size, 1);
 });
+
+test("shot hiding: when the row in use is gone the row that takes the caret is held open, and a caret put in a hidden row opens it", () => {
+  const w = world(ROWS, true);
+  w.hiding.use("c");
+  w.hiding.useAfterRemoval(() => { throw new Error("c is still there"); });
+  w.rows = ROWS.filter((row) => row.id !== "c");
+  w.hiding.useAfterRemoval(() => "b");
+  assert.equal(w.hiding.inUse(), "b");
+  assert.deepEqual(shape(w.hiding, w.rows), ["a@0", "b@1", "d@2", "[e]"]);
+  assert.deepEqual(w.seen, []);
+  w.hiding.openForCaret("e");
+  assert.deepEqual(w.seen, ["hiding"]);
+  assert.equal(w.hiding.inUse(), "e");
+  assert.deepEqual(shape(w.hiding, w.rows), ["a@0", "b@1", "d@2", "e@3"]);
+  w.hiding.openForCaret("a");
+  assert.equal(w.hiding.inUse(), "e", "a row that is shown needs nothing");
+});

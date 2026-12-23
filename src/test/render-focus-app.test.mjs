@@ -17,6 +17,7 @@ const { paintingScreen, renderAbsorbed, renderRow } = await import("../features/
 const { paintGuard } = await import("../bootstrap/wiring/editor-owners.ts");
 const whilePainting = (paint) => paintGuard().whilePainting(paint);
 const afterThisPaint = (work) => paintGuard().afterThisPaint(work);
+const { sceneView } = await import("../bootstrap/wiring/editor-owners.ts");
 const { setHideShotBeats } = await import("../bootstrap/wiring/hide-shot.ts");
 const { runBrollRefresh, closeBrollPage, openBrollPage, openBrollPanel } = await import("../features/broll/panel.ts");
 const { sidePanels } = await import("../bootstrap/wiring/ports/panels.ts");
@@ -712,13 +713,42 @@ function hidingShotBeats(run) {
   }
 }
 
-const editsWhilePainting = () => published.map((k, i) => [k, publishedWhilePainting[i]]).filter((p) => p[0] === "edit").map((p) => p[1]);
+function withFoldedScene(title) {
+  const doc = fresh(title, t => ({ ...fixture(t), sections: [{ id: "folded", name: "Folded", firstSceneId: "r2" }] }));
+  if (!sceneView().folded("folded")) sceneView().toggle("folded");
+  assert.deepEqual([...document.querySelectorAll("#rows > .row")].map(row => row.dataset.id), ["r1"]);
+  return doc;
+}
 
-test("a length typed into the scene-length editor is set after a redraw that removes the editor, not from inside it, and the incoming change is kept too (#485)", () => hidingShotBeats(() => {
-  const doc = fresh("Length typed");
-  openLength("r1").value = "2:00";
+function joinsFoldedScene(doc) {
   const theirs = cloneState(doc);
   theirs.rows[0].status = "shot";
+  theirs.sections[0].firstSceneId = "r1";
+  return theirs;
+}
+
+test("a scene-length editor stays open, with its text and focus, when an incoming change marks its beat Filmed while filmed beats are hidden (#2476)", () => hidingShotBeats(() => {
+  const doc = fresh("Length held");
+  const input = openLength("r1");
+  input.value = "2:00";
+  const theirs = cloneState(doc);
+  theirs.rows[0].status = "shot";
+  const got = observe(() => merge(theirs));
+  assert.equal(lengthBox(), input);
+  assert.equal(document.activeElement, input);
+  assert.equal(input.value, "2:00");
+  assert.equal(currentDocument().rows[0].status, "shot");
+  assert.deepEqual(noEdit(got), NO_EDIT);
+  input.blur();
+  assert.equal(lengthOf("r1"), 120);
+}));
+
+const editsWhilePainting = () => published.map((k, i) => [k, publishedWhilePainting[i]]).filter((p) => p[0] === "edit").map((p) => p[1]);
+
+test("a length typed into the scene-length editor is set after a redraw that removes the editor, not from inside it, and the incoming change is kept too (#485)", () => {
+  const doc = withFoldedScene("Length typed");
+  openLength("r1").value = "2:00";
+  const theirs = joinsFoldedScene(doc);
   const got = observe(() => merge(theirs));
   assert.equal(lengthBox(), null, "the redraw took the editor away");
   assert.ok(removals.length > 0, "the editor lost focus during the redraw");
@@ -726,25 +756,23 @@ test("a length typed into the scene-length editor is set after a redraw that rem
   assert.equal(lengthOf("r1"), 120);
   assert.equal(got.edits, 1);
   assert.deepEqual(editsWhilePainting(), [false], "the length is set with no paint running");
-}));
+});
 
-test("an untouched scene-length editor that a redraw removes sets nothing and keeps the incoming length (#485)", () => hidingShotBeats(() => {
-  const doc = fresh("Length untouched");
+test("an untouched scene-length editor that a redraw removes sets nothing and keeps the incoming length (#485)", () => {
+  const doc = withFoldedScene("Length untouched");
   openLength("r1");
-  const theirs = cloneState(doc);
-  theirs.rows[0].status = "shot";
+  const theirs = joinsFoldedScene(doc);
   theirs.rows[0].lengthSeconds = 45;
   const got = observe(() => merge(theirs));
   assert.equal(lengthBox(), null);
   assert.deepEqual(noEdit(got), NO_EDIT);
   assert.equal(lengthOf("r1"), 45);
-}));
+});
 
-test("a length typed into an editor that a failing redraw removed is set in the document once that redraw has failed, so a save keeps it, and Redraw then sets nothing more (#485, #514)", () => hidingShotBeats(() => {
-  const doc = fresh("Length failed");
+test("a length typed into an editor that a failing redraw removed is set in the document once that redraw has failed, so a save keeps it, and Redraw then sets nothing more (#485, #514)", () => {
+  const doc = withFoldedScene("Length failed");
   openLength("r1").value = "2:00";
-  const theirs = cloneState(doc);
-  theirs.rows[0].status = "shot";
+  const theirs = joinsFoldedScene(doc);
   const box = document.getElementById("doc-title");
   const real = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value");
   Object.defineProperty(box, "value", { configurable: true, get() { return real.get.call(this); }, set() { throw new Error("render broke (#485)"); } });
@@ -772,4 +800,4 @@ test("a length typed into an editor that a failing redraw removed is set in the 
   assert.deepEqual(noEdit(redrawn), NO_EDIT);
   assert.equal(lengthOf("r1"), 120);
   assert.equal(currentDocument().rows[0].status, "shot");
-}));
+});

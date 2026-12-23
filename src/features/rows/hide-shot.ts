@@ -1,6 +1,7 @@
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { ShotHiding, ShotRow } from "../../application/shot-hiding.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
+import { cssAttr } from "../common/dom.ts";
 
 interface HideShotPorts {
   readonly shots: Pick<ShotHiding, "on" | "set" | "expand" | "groups">;
@@ -40,13 +41,20 @@ export function mountHideShotSwitch(button: Element | null, toggle: () => void, 
 
 const OPENED_FROM_A_BEAT = "#comment-modal, .tag-field, #findbar, #cmdk";
 
-export function followBeatInUse(doc: Document, use: (rowId: string | null) => void): () => void {
+export function followBeatInUse(doc: Document, use: (rowId: string | null) => void, inUse: () => string | null): () => void {
   let last: string | null = null;
+
+  function shown(rowId: string | null): string | null {
+    return rowId !== null && doc.querySelector('#rows > .row[data-id="' + cssAttr(rowId) + '"]') ? rowId : null;
+  }
 
   function read(event: FocusEvent): void {
     // why: a window that loses focus sends focusout too, and the page still has its caret then
     const at = event.type === "focusout" && doc.activeElement === doc.body ? event.relatedTarget as Element | null : doc.activeElement;
-    if (at?.closest(OPENED_FROM_A_BEAT)) { use(last); return; }
+    if (at?.closest(OPENED_FROM_A_BEAT)) {
+      if (inUse() === null) use(shown(last));
+      return;
+    }
     // why: a click on the status button marks the beat Filmed, and that beat collapses without the button losing focus
     const row = at?.closest(".status-btn") ? null : at?.closest("#rows > .row")?.getAttribute("data-id") ?? null;
     if (row || at && at !== doc.body) last = row;

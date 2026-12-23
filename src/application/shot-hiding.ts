@@ -31,7 +31,10 @@ export interface ShotHiding {
   readonly set: (on: boolean) => boolean;
   readonly hidden: (row: ShotRow) => boolean;
   readonly groups: <R extends ShotRow>(rows: readonly R[]) => ShotGroup<R>[];
+  readonly inUse: () => string | null;
   readonly use: (rowId: string | null) => void;
+  readonly useAfterRemoval: (next: () => string | null) => void;
+  readonly openForCaret: (rowId: string) => void;
   readonly armGrace: (rowId: string) => void;
   readonly clearGrace: (rowId: string) => void;
   readonly reveal: (rowId: string) => void;
@@ -77,6 +80,15 @@ export function createShotHiding(ports: ShotHidingPorts): ShotHiding {
     }, SHOT_HIDE_GRACE_MS));
   }
 
+  function use(rowId: string | null): void {
+    const left = used;
+    if (rowId === left) return;
+    used = rowId;
+    if (left === null || !on()) return;
+    const row = ports.rows()?.find(function (held) { return held.id === left; });
+    if (row && (kept.has(left) || hidden(row))) armGrace(left);
+  }
+
   return Object.freeze({
     on: on,
     set: function (next: boolean): boolean {
@@ -113,13 +125,18 @@ export function createShotHiding(ports: ShotHidingPorts): ShotHiding {
       }
       return items;
     },
-    use: function (rowId: string | null): void {
-      const left = used;
-      if (rowId === left) return;
-      used = rowId;
-      if (left === null || !on()) return;
-      const row = ports.rows()?.find(function (held) { return held.id === left; });
-      if (row && (kept.has(left) || hidden(row))) armGrace(left);
+    inUse: function () { return used; },
+    use: use,
+    useAfterRemoval: function (next: () => string | null): void {
+      const rows = ports.rows();
+      if (used === null || !on() || !rows || rows.some(function (row) { return row.id === used; })) return;
+      use(next());
+    },
+    openForCaret: function (rowId: string): void {
+      const row = ports.rows()?.find(function (held) { return held.id === rowId; });
+      if (!row || !hidden(row)) return;
+      use(rowId);
+      announce();
     },
     armGrace: armGrace,
     clearGrace: stopTimer,

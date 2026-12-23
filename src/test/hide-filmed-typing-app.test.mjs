@@ -1,7 +1,11 @@
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { after } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
+import { undoControl } from "../bootstrap/wiring/ports/editing.ts";
+import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
+import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { SHOT_HIDE_GRACE_MS } from "../application/shot-hiding.ts";
 import { cycleRowStatus, setBeatFilmed } from "../bootstrap/wiring/beat-status.ts";
@@ -27,6 +31,12 @@ function open(t, hide = true) {
     { id: "r3", audioText: "three", status: "shot" }, { id: "r4", audioText: "four", status: "todo" }
   ] }));
   setHideShotBeats(hide);
+  t.after(() => { document.activeElement?.blur(); setHideShotBeats(false); });
+}
+
+function openRows(t, rows) {
+  openSoloDocument(migrateRows({ title: "Joined", paragraphsDecided: true, rows: rows.map(([id, audioText, status]) => ({ id, audioText, status })) }));
+  setHideShotBeats(true);
   t.after(() => { document.activeElement?.blur(); setHideShotBeats(false); });
 }
 
@@ -71,4 +81,98 @@ testOnBothEditors("Hide filmed: a beat you are not in collapses as before", asyn
   assert.equal(shown(), "[r1] r2 [r3] r4");
   await settled();
   assert.equal(shown(), "[r1,r2,r3] r4");
+});
+
+const audio = () => currentDocument().rows.map(row => row.audioText);
+
+function input(inputType, data = null) {
+  const range = document.getSelection().getRangeAt(0).cloneRange();
+  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType, data });
+  Object.defineProperty(event, "getTargetRanges", { value: () => [range] });
+  document.activeElement.dispatchEvent(event);
+}
+
+function undo() {
+  const native = sharedUndoRoute();
+  if (native) native.replay("undo");
+  else undoControl.undo();
+}
+
+function typeNative(words) {
+  for (const letter of words) input("insertText", letter);
+  settleBeforeCapture();
+}
+
+for (const [name, from, offset, key, undone] of [["Backspace at the start of", "r2", 0, "deleteContentBackward", "r1 r2 r3"],
+  ["Delete at the end of the beat above", "r1", 3, "deleteContentForward", "r1 [r2] r3"]]) {
+  test("Hide filmed: " + name + " a filmed beat joins it and keeps the joined beat open", async t => {
+    openRows(t, [["r1", "one", "todo"], ["r2", "two", "ready"], ["r3", "three", "todo"]]);
+    cycleRowStatus("r2");
+    caretIn("r2", 0);
+    await settled();
+    caretIn(from, offset);
+    document.dispatchEvent(new window.Event("selectionchange"));
+    input(key);
+    assert.equal(shown(), "r1 r3");
+    assert.equal(currentDocument().rows[0].status, "shot");
+    assert.equal(document.activeElement, cell("r1"));
+    await settled();
+    typeNative("X");
+    assert.deepEqual(audio(), ["one Xtwo", "three"]);
+    undo();
+    undo();
+    assert.equal(shown(), undone);
+    assert.equal(document.activeElement, cell(from));
+    caretIn("r3", 0);
+    await settled();
+    assert.equal(shown(), "r1 [r2] r3");
+  });
+}
+
+test("Hide filmed: Backspace at the start of a beat joins it into the hidden filmed beat above and opens that one", async t => {
+  openRows(t, [["r1", "one", "shot"], ["r2", "two", "todo"], ["r3", "three", "todo"]]);
+  caretIn("r2", 0);
+  document.dispatchEvent(new window.Event("selectionchange"));
+  assert.equal(shown(), "[r1] r2 r3");
+  input("deleteContentBackward");
+  assert.equal(shown(), "r1 r3");
+  assert.equal(document.activeElement, cell("r1"));
+  await settled();
+  typeNative("X");
+  assert.deepEqual(audio(), ["one Xtwo", "three"]);
+});
+
+test("Hide filmed: undoing a join puts the caret back in a filmed beat that would be hidden", async t => {
+  openRows(t, [["r1", "one", "todo"], ["r2", "two", "shot"], ["r3", "three", "todo"]]);
+  setHideShotBeats(false);
+  caretIn("r2", 0);
+  document.dispatchEvent(new window.Event("selectionchange"));
+  input("deleteContentBackward");
+  caretIn("r1", 1);
+  setHideShotBeats(true);
+  assert.equal(shown(), "r1 r3");
+  undo();
+  assert.equal(shown(), "r1 r2 r3");
+  assert.equal(document.activeElement, cell("r2"));
+  await settled();
+  typeNative("X");
+  assert.deepEqual(audio(), ["one", "Xtwo", "three"]);
+});
+
+testOnBothEditors("Hide filmed: undoing a split gives the caret back to the filmed beat and opens it", async t => {
+  openRows(t, [["r1", "one", "todo"], ["r2", "two four", "ready"], ["r3", "three", "todo"]]);
+  cycleRowStatus("r2");
+  caretIn("r2", 3);
+  document.dispatchEvent(new window.Event("selectionchange"));
+  cell("r2").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", altKey: true, bubbles: true, cancelable: true }));
+  const lower = currentDocument().rows[2].id;
+  caretIn(lower, 0);
+  await settled();
+  assert.equal(shown(), "r1 [r2] " + lower + " r3");
+  undo();
+  assert.equal(shown(), "r1 r2 r3");
+  assert.equal(document.activeElement, cell("r2"));
+  await settled();
+  assert.equal(shown(), "r1 r2 r3");
+  assert.deepEqual(audio(), ["one", "two four", "three"]);
 });
