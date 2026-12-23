@@ -4,7 +4,7 @@ import type { DocumentTag } from "../../../core/document/validated.ts";
 import { tagIds, tagNameOf } from "../../../core/text/runs.ts";
 import { newRegistryTag } from "../../../core/production/tags.ts";
 import { normalizeDocumentTitle } from "../../../core/document/file-title.ts";
-import { addGalleryPicture, addGalleryVideo, rowSlots } from "../../../core/document/gallery.ts";
+import { addGalleryPicture, addGalleryVideo, normalizeVideoLink, rowSlots } from "../../../core/document/gallery.ts";
 import { planNativePastedComments } from "../native/comment-commands.ts";
 import type { NativeCommentBodyPorts } from "../native/comment-commands.ts";
 import { copyNativeCompoundInput } from "../native/compound-input.ts";
@@ -67,7 +67,8 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
     if (!row || edit.stamped.length !== 1) return null;
     const gallery = nativeGalleryOf(row.fields);
     for (const { ref, name } of edit.pastedPictures ?? []) if (addGalleryPicture(gallery, ref, name) < 0) return "gallery-full";
-    for (const href of edit.pastedVideos ?? []) if (addGalleryVideo(gallery, { href }) < 0) return "gallery-full";
+    for (const href of edit.pastedVideos ?? [])
+      if (normalizeVideoLink({ href }) && addGalleryVideo(gallery, { href }) < 0) return "gallery-full";
     if (edit.pastedVideoFiles && attachToGallery(gallery, edit.pastedVideoFiles).full) return "gallery-full";
     writes.push(() => replaceGallery(s, row.id, rowSlots(gallery)));
   }
