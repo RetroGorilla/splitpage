@@ -157,7 +157,7 @@
   .tag-field-catrow { min-height: 30px; padding-top: 3px; padding-bottom: 3px; }
   .tag-field-catrow .tag-field-plus { margin-right: 0; }
   .tag-field-catrow .tag-field-cat { font-size: 13px; color: var(--text); }
-  .tag-field-cats { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; }
+  .tag-field-cats { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; overflow-y: auto; }
   .tag-field-cats[hidden] { display: none; }
   .tag-field-kind {
     display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 8px;

@@ -132,18 +132,21 @@ function stringTable(): Strings {
         '<sst xmlns="' + NS + '" count="' + count + '" uniqueCount="' + list.length + '">' +
         list.map(function (s) {
           const keep = /^\s|\s$|\n/.test(s) ? ' xml:space="preserve"' : "";
-          return "<si><t" + keep + ">" + xmlEscape(s) + "</t></si>";
+          // why: Excel reads _xHHHH_ in a string as one character; _x005F_ is how it writes a real underscore.
+          return "<si><t" + keep + ">" + xmlEscape(s.replace(/_(?=x[0-9A-Fa-f]{4}_)/g, "_x005F_")) + "</t></si>";
         }).join("") + "</sst>";
     }
   };
 }
 
-function cellText(v: unknown): string {
+function cellText(v: unknown, onCut?: () => void): string {
   const s = String(v == null ? "" : v).replace(/\r\n?/g, "\n");
-  return s.length > MAX_CELL ? graphemeSafePrefix(s, MAX_CELL - 1) + "…" : s;
+  if (s.length <= MAX_CELL) return s;
+  onCut?.();
+  return graphemeSafePrefix(s, MAX_CELL - 1) + "…";
 }
 
-function sheetXml(sheet: WorkbookSheet, index: number, strings: Strings): string {
+function sheetXml(sheet: WorkbookSheet, index: number, strings: Strings, onCut?: () => void): string {
   const ncol = sheet.cols.length;
   const last = colName(ncol - 1);
   const nrows = sheet.rows.length + 1;
@@ -153,7 +156,7 @@ function sheetXml(sheet: WorkbookSheet, index: number, strings: Strings): string
       const ref = colName(c) + r;
       const s = xfs[c] ? ' s="' + xfs[c] + '"' : "";
       if (typeof v === "number" && isFinite(v)) return '<c r="' + ref + '"' + s + "><v>" + v + "</v></c>";
-      const text = cellText(v);
+      const text = cellText(v, onCut);
       if (text === "") return '<c r="' + ref + '"' + s + "/>";
       return '<c r="' + ref + '"' + s + ' t="s"><v>' + strings.id(text) + "</v></c>";
     });
@@ -183,9 +186,9 @@ function sheetXml(sheet: WorkbookSheet, index: number, strings: Strings): string
 
 function sheetRef(name: string): string { return "'" + name.replace(/'/g, "''") + "'"; }
 
-function buildWorkbook(doc: ExportDocument, sheets: readonly WorkbookSheet[], title: string, styles: Styles): Uint8Array {
+function buildWorkbook(doc: ExportDocument, sheets: readonly WorkbookSheet[], title: string, styles: Styles, onCut?: () => void): Uint8Array {
   const strings = stringTable();
-  const parts = sheets.map(function (sh, i) { return sheetXml(sh, i, strings); });
+  const parts = sheets.map(function (sh, i) { return sheetXml(sh, i, strings, onCut); });
   const names: string[] = [];
   sheets.forEach(function (sh, i) {
     const last = colName(sh.cols.length - 1);
@@ -381,20 +384,20 @@ function brollSheet(doc: ExportDocument, L: Looks, standalone: boolean, services
 
 function titleOf(doc: ExportDocument): string { return doc.title || "Untitled Script"; }
 
-export function buildScriptXlsx(doc: ExportDocument, services: ExportServices = exportServices()): Uint8Array {
+export function buildScriptXlsx(doc: ExportDocument, services: ExportServices = exportServices(), onCut?: () => void): Uint8Array {
   const styles = styleSheet();
   const L = looks(styles);
   const t = scriptTable(doc, services);
   const sheets = [scriptSheet(L, t), commentsSheet(L, t), breakdownSheet(doc, L, false, services), brollSheet(doc, L, false, services)].filter((sheet) => sheet !== null);
-  return buildWorkbook(doc, sheets, titleOf(doc), styles);
+  return buildWorkbook(doc, sheets, titleOf(doc), styles, onCut);
 }
 
-export function buildBreakdownXlsx(doc: ExportDocument, services: ExportServices = exportServices()): Uint8Array {
+export function buildBreakdownXlsx(doc: ExportDocument, services: ExportServices = exportServices(), onCut?: () => void): Uint8Array {
   const styles = styleSheet();
-  return buildWorkbook(doc, [requiredSheet(breakdownSheet(doc, looks(styles), true, services))], titleOf(doc) + " - breakdown", styles);
+  return buildWorkbook(doc, [requiredSheet(breakdownSheet(doc, looks(styles), true, services))], titleOf(doc) + " - breakdown", styles, onCut);
 }
 
-export function buildBrollXlsx(doc: ExportDocument, services: ExportServices = exportServices()): Uint8Array {
+export function buildBrollXlsx(doc: ExportDocument, services: ExportServices = exportServices(), onCut?: () => void): Uint8Array {
   const styles = styleSheet();
-  return buildWorkbook(doc, [requiredSheet(brollSheet(doc, looks(styles), true, services))], titleOf(doc) + " - b-roll shot list", styles);
+  return buildWorkbook(doc, [requiredSheet(brollSheet(doc, looks(styles), true, services))], titleOf(doc) + " - b-roll shot list", styles, onCut);
 }

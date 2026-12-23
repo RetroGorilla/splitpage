@@ -12,6 +12,7 @@ import { toMarkdownDoc, toMarkdownTableDoc } from "../adapters/formats/export-te
 import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
 import "./_merge-started.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
+import { escapeHtml } from "../core/document/text-policy.ts";
 import { mountProductionTagsFeature } from "../bootstrap/wiring/production-tags.ts";
 
 mountProductionTagsFeature();
@@ -88,5 +89,22 @@ test("markup typed in a plain box is words in every export", async () => {
     const xml = new TextDecoder().decode(await word.get(name));
     assert.equal(xml.includes("<img"), false, name);
     assert.ok(xml.includes("&lt;img src=x"), name);
+  }
+});
+
+test("a comment's quote, body, reply and reply author reach a Markdown export readable, escaped once and never as HTML", () => {
+  const words = "<b>x</b> and *y*", state = script("Plain", 3), [comment] = state.comments;
+  Object.assign(comment, { quotedText: words, body: escapeHtml(words) });
+  Object.assign(comment.replies[0], { author: words, body: escapeHtml(words) });
+  loadTestDocument(migrateRows(state));
+  const [doc, assets] = liveWithAssets();
+  const reader = new MarkdownIt({ html: true });
+  for (const [kind, text] of [["script", toMarkdownDoc(doc, { export: true, assets })], ["table", toMarkdownTableDoc(doc, { export: true, assets })]]) {
+    const tail = text.slice(text.indexOf("## Comments"));
+    const page = new window.DOMParser().parseFromString(reader.render(tail), "text/html"), shown = page.body.textContent;
+    assert.equal(page.querySelectorAll("b").length, 0, kind);
+    assert.equal(shown.split(words).length, 4, kind + ": the quote, the body and the reply, as typed");
+    assert.equal(shown.split("<b>x</b>").length, 5, kind + ": and the reply's author");
+    assert.equal(/&lt;|&amp;|\\/.test(shown), false, kind + ": nothing is escaped twice");
   }
 });

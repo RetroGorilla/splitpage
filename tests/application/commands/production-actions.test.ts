@@ -96,12 +96,18 @@ test("the new name is trimmed before it is used", () => {
   assert.deepEqual(registryNames(h), ["Cup"]);
 });
 
-test("a blank, markup-only or non-text new name is refused without running a command", () => {
+test("a new name in angle brackets is a name like any other", () => {
+  const h = opened();
+  assert.equal(renameTag("prop", "Mug", "<b-cam>", rig(h).ports), true);
+  assert.deepEqual(registryNames(h), ["<b-cam>"]);
+});
+
+test("a blank or non-text new name is refused without running a command", () => {
   const h = opened();
   const r = rig(h);
   assert.equal(renameTag("prop", "Mug", "", r.ports), false);
   assert.equal(renameTag("prop", "Mug", "   ", r.ports), false);
-  assert.equal(renameTag("prop", "Mug", "<b></b>", r.ports), false);
+  assert.equal(renameTag("prop", "Mug", "\u0007", r.ports), false);
   assert.equal(renameTag("prop", "Mug", null, r.ports), false);
   assert.equal(renameTag("prop", "Mug", undefined, r.ports), false);
   assert.deepEqual(r.runs, []);
