@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { applyMarkdownProject, buildMarkdownProject, buildSplitpageFile, parseMarkdownProject } from "../adapters/formats/project-file.ts";
+import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
+import { projectFileServices } from "../application/formats/project-file-services.ts";
+import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { openSolo, splitCell } from "./_solo-format4.mjs";
 import { beatPos } from "../core/flow/flow.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -339,4 +343,15 @@ for (const change of ["types", "removes a later beat"]) test(`shared Writer: the
   assert.equal(menu().querySelector('[data-action="next"]').disabled, change !== "types");
   press("a");
   assert.equal(menu().hidden, true);
+});
+
+test("a cell ending in one break keeps exactly that through .splitpage and .md projects", async () => {
+  const doc = migrateRows({ title: "Breaks", rows: [{ id: "r1", audioText: "One<br>", visualText: "Shot<br>" }] });
+  const split = migrateRows(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(doc))));
+  const project = parseMarkdownProject(buildMarkdownProject(exportDocumentOf(doc)));
+  const md = await applyMarkdownProject(project, null, projectFileServices());
+  for (const back of [split, md]) {
+    assert.equal(back.rows[0].audioText, "One<br>");
+    assert.equal(back.rows[0].visualText, "Shot<br>");
+  }
 });

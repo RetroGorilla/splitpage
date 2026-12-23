@@ -22,7 +22,7 @@ export function showLinkPopover(popover: HTMLElement): HTMLInputElement {
 export function replaceKeepingLinkBox(old: Element, fresh: Element): void {
   const box = old.querySelector(".link-popover:not([hidden])"), slot = fresh.querySelector(".link-popover");
   const focused = old.ownerDocument.activeElement;
-  old.replaceWith(fresh);
+  old.parentNode?.replaceChild(fresh, old);
   if (!box || !slot) return;
   slot.replaceWith(box);
   if (focused instanceof HTMLElement && box.contains(focused)) focused.focus({ preventScroll: true });

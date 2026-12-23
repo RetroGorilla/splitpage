@@ -1,0 +1,136 @@
+# Split editing in a real browser (#2396 items 6 to 10, #2397 items 2 and 4).
+# A break at the end of a cell is stored once and has a line the caret can sit on;
+# dragged words move; the comment box gives the caret back; a co-writer's typing
+# leaves the link box open. Run solo first, then shared.
+#
+# Every `eval` is one physical line (the driver splits on newlines).
+
+open
+viewport 1280 800
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.cell=(id,f)=>document.querySelector('#rows .cell-editable[data-id="'+id+'"][data-field="'+f+'"]');window.row=id=>F.state().rows.find(r=>r.id===id);window.lineOf=()=>{const r=getSelection().getRangeAt(0).getClientRects()[0];return r?Math.round(r.top):null};window.textRect=(el,word)=>{const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){const at=n.nodeValue.indexOf(word);if(at<0)continue;const r=document.createRange();r.setStart(n,at);r.setEnd(n,at+word.length);return r.getBoundingClientRect()}};true
+eval F.openFile(new File([JSON.stringify({schema:2,title:'Split caret',rows:[{id:'r1',audioText:'One',visualText:'Shot'},{id:'r2',audioText:'Two words here',visualText:'Old<br><br>'}],comments:[]})],'split-caret.splitpage'))
+wait F.state().title==='Split caret' && cell('r2','visualText')
+
+# --- solo: one Enter, one stored break, a new line with the caret on it
+caret #rows .cell-editable[data-id="r1"][data-field="audioText"]
+eval window.top0=lineOf();true
+key - Enter
+wait row('r1').audioText==='One<br>'
+expect lineOf() > top0 + 8
+press x
+wait row('r1').audioText==='One<br>x'
+key - Backspace
+key - Backspace
+wait row('r1').audioText==='One'
+# click right of the first line, then type on it
+key - Enter
+wait row('r1').audioText==='One<br>'
+mouse click (()=>{const r=textRect(cell('r1','audioText'),'One');return {x:r.right+40,y:r.top+r.height/2}})()
+press y
+wait row('r1').audioText==='Oney<br>'
+# Ctrl+End then Backspace takes the break, never the letter before it
+key ctrl End
+expect lineOf() > top0 + 8
+key - Backspace
+wait row('r1').audioText==='Oney'
+shot 2396-after-backspace
+
+# the Visual cell
+caret #rows .cell-editable[data-id="r1"][data-field="visualText"]
+eval window.top0=lineOf();true
+key - Enter
+wait row('r1').visualText==='Shot<br>'
+expect lineOf() > top0 + 8
+press z
+wait row('r1').visualText==='Shot<br>z'
+key - Backspace
+key - Backspace
+wait row('r1').visualText==='Shot'
+
+# an older cell that ends in two breaks keeps both and takes typing at its end
+expect row('r2').visualText==='Old<br><br>'
+caret #rows .cell-editable[data-id="r2"][data-field="visualText"]
+press q
+wait row('r2').visualText==='Old<br><br>q'
+key - Backspace
+wait row('r2').visualText==='Old<br><br>'
+expect !row('r2').visualText.includes('​') && !row('r1').audioText.includes('​')
+
+# --- the Writer Visual box
+click #btn-write
+wait W.on()
+eval W.openVisual('r1');true
+wait !!document.querySelector('.wr-flow-visual-text[data-id="r1"]')
+caret .wr-flow-visual-text
+eval window.top0=lineOf();true
+key - Enter
+wait row('r1').visualText==='Shot<br>'
+expect lineOf() > top0 + 8
+press w
+wait row('r1').visualText==='Shot<br>w'
+key - Backspace
+key - Backspace
+wait row('r1').visualText==='Shot'
+click #btn-split
+wait !W.on() && !!cell('r2','audioText')
+
+# --- dragging words moves them
+eval (()=>{const el=cell('r2','audioText');el.focus();const w=el.firstChild;getSelection().setBaseAndExtent(w,4,w,10);return true})()
+mouse down (()=>{const r=textRect(cell('r2','audioText'),'words');return {x:r.left+r.width/2,y:r.top+r.height/2}})()
+mouse move (()=>{const r=textRect(cell('r2','audioText'),'words');return {x:r.left+r.width/2+12,y:r.top+r.height/2}})()
+mouse move (()=>{const r=textRect(cell('r1','audioText'),'Oney');return {x:r.right+30,y:r.top+r.height/2}})()
+mouse up (()=>{const r=textRect(cell('r1','audioText'),'Oney');return {x:r.right+30,y:r.top+r.height/2}})()
+sleep 500
+eval JSON.stringify([row('r1').audioText,row('r2').audioText])
+expect row('r1').audioText==='Oneywords ' && row('r2').audioText==='Two here'
+
+# --- the comment box gives the caret back
+eval (()=>{const el=cell('r1','visualText');el.focus();getSelection().setBaseAndExtent(el.firstChild,0,el.firstChild,4);document.dispatchEvent(new Event('selectionchange'));return true})()
+click #rows .row[data-id="r1"] .visual-cell .mini-toolbar button[data-cmd="comment"]
+wait !document.getElementById('comment-modal').hidden
+key - Escape
+wait document.getElementById('comment-modal').hidden
+expect document.activeElement===cell('r1','visualText') && String(getSelection())==='Shot'
+
+# --- one closing break through Present
+caret #rows .cell-editable[data-id="r1"][data-field="audioText"]
+key - Enter
+wait row('r1').audioText.endsWith('<br>')
+eval window.kept=row('r1').audioText;true
+expect !kept.endsWith('<br><br>')
+eval document.activeElement.blur();true
+jsclick #btn-present
+wait document.querySelectorAll('#prompter-content .w').length > 0
+expect document.querySelector('#prompter-content').textContent.includes('Oneywords') && !document.querySelector('#prompter-content').textContent.includes('\u200b')
+key - Escape
+caret #rows .cell-editable[data-id="r1"][data-field="audioText"]
+key - Backspace
+wait !row('r1').audioText.endsWith('<br>')
+
+# --- shared: the same, and a co-writer typing
+eval S.enter()
+wait S.read().peer!==null
+caret #rows .cell-editable[data-id="r1"][data-field="visualText"]
+eval window.top0=lineOf();true
+key - Enter
+wait S.read().peer.rows[0].visualText==='Shot<br>'
+expect lineOf() > top0 + 8
+eval S.nativePeer.type('r1',0,'Co ','visualText');true
+wait S.read().app.rows[0].visualText==='Co Shot<br>'
+press v
+wait S.read().peer.rows[0].visualText==='Co Shot<br>v'
+key - Backspace
+key - Backspace
+wait S.read().peer.rows[0].visualText==='Co Shot'
+eval (()=>{const el=cell('r1','visualText');el.focus();getSelection().selectAllChildren(el);return true})()
+click #rows .row[data-id="r1"] .visual-cell .mini-toolbar button[data-cmd="link"]
+wait !!document.querySelector('#rows .link-popover:not([hidden]) input')
+click #rows .link-popover:not([hidden]) input
+type https://exa
+eval S.nativePeer.type('r1',0,'Hi ','visualText');true
+wait S.read().app.rows[0].visualText.startsWith('Hi ')
+sleep 300
+expect !!document.querySelector('#rows .link-popover:not([hidden]) input') && document.activeElement.value==='https://exa'
+shot 2396-link-box
+quit

@@ -10,7 +10,8 @@ let back = (): void => {};
 export function giveSplitCaretBack(): void {
   const give = back;
   back = () => {};
-  give();
+  const at = document.activeElement;
+  if (!at || at === document.body || at.closest("#comment-modal")) give();
 }
 
 export function keepSplitCaret(): void {

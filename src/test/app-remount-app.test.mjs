@@ -107,7 +107,8 @@ const RESOURCE_ROWS = {
     "document visibilitychange/B", "window beforeunload/B", "window pagehide/B",
     "window beforeinput/C", "window input/C", "window compositionstart/C", "window compositionupdate/C",
     "window compositionend/C", "window copy/C", "window paste/C", "window cut/C", "window drop/C",
-    "window keydown/C", "window click/C", "window pointerdown/C", "window focusin/C", "window focusout/C"
+    "window keydown/C", "window click/C", "window pointerdown/C", "window focusin/C", "window focusout/C",
+    "window dragstart/C", "window dragend/C"
   ],
   appearance: ["window storage/B"],
   preferenceWatch: ["document splitpage:pref/B", "window storage/B"],
