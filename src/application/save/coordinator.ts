@@ -270,8 +270,10 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
         if (!stopped && !ended) queue.inPlace = Object.freeze({
           identity, generation, settled: current.done,
           leaving: (automatic: boolean) => {
-            if (ended || stopped || !ports.ownership.stillOwns(operation)) return;
-            leaving?.(queue.entries.filter(entry => entry.epoch === epoch).map(entry => entry.request), automatic);
+            const now = ports.ownership.capture();
+            // why: a history restore starts a new epoch, but this is still the script and the file this save is for
+            if (ended || stopped || now.docId !== operation.docId || now.destination !== operation.destination) return;
+            leaving?.(queue.entries.filter(entry => entry.epoch === now.epoch).map(entry => entry.request), automatic);
           }
         });
       },

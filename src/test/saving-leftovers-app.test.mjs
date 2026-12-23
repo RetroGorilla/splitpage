@@ -10,8 +10,9 @@ import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { currentHome } from "../bootstrap/wiring/location-owner.ts";
 import { requestSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { restoreMergeSnapshot } from "../bootstrap/wiring/session-merge.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { openDocument } from "../bootstrap/wiring/transition-owners.ts";
+import { keepSnapshot, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -38,6 +39,7 @@ async function turns(count = 40) {
 }
 
 const open = async (handle) => openDocument({ kind: "file", file: await handle.getFile(), handle, options: { silent: true } });
+const ctrlS = () => document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true }));
 const firstRow = () => currentDocument().rows[0].id;
 
 async function historyHolds(docId, text) {
@@ -111,5 +113,44 @@ for (const format4 of [false, true]) {
     await open(pilot.twin());
     await turns();
     assert.deepEqual([pilot.commits.length, textOf()], [0, "One."]);
+  });
+
+  beat("restoring an older version while a save runs, then New script, writes the restored text", async (t) => {
+    const pilot = await opened(t, format4);
+    const docId = currentDocument().docId;
+    await keepSnapshot("Earlier").done;
+    typeAt(splitCell("r1"), 0, "Saved. ");
+    setAutoSaveEnabled(true);
+    pilot.holdOp("close");
+    const save = requestSave({ kind: "save" });
+    await pilot.arrivedAt("close");
+    const earlier = (await historyOwner().listDocHistory(docId)).entries.find((entry) => entry.label === "Earlier");
+    assert.equal(await restoreMergeSnapshot(earlier.id), "restored");
+    assert.equal(textOf(), "One.", "setup: the older version is on screen");
+    assert.equal(startNewScript(), true);
+    assert.ok(await historyHolds(docId, "\"audioText\":\"One.\""), "the restored words are in Version history");
+    pilot.releaseOp("close");
+    await save;
+    await turns();
+    assert.equal(written(pilot), "One.");
+  });
+
+  beat("restoring, pressing Ctrl+S during the earlier save and leaving writes the restored text with autosave off", async (t) => {
+    const pilot = await opened(t, format4);
+    const docId = currentDocument().docId;
+    await keepSnapshot("Earlier").done;
+    typeAt(splitCell("r1"), 0, "Saved. ");
+    pilot.holdOp("close");
+    const save = requestSave({ kind: "save" });
+    await pilot.arrivedAt("close");
+    const earlier = (await historyOwner().listDocHistory(docId)).entries.find((entry) => entry.label === "Earlier");
+    assert.equal(await restoreMergeSnapshot(earlier.id), "restored");
+    splitCell("r1").focus();
+    ctrlS();
+    assert.equal(startNewScript(), true);
+    pilot.releaseOp("close");
+    await save;
+    await turns();
+    assert.equal(written(pilot), "One.");
   });
 }
