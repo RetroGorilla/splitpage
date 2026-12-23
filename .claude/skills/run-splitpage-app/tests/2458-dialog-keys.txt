@@ -163,7 +163,7 @@ wait $('gallery-modal').hidden
 # --- everywhere else Undo still answers --------------------------------------------------------
 eval end()
 press  FIG
-wait T() === 'Hello APPLE PEAR FIG'
+wait T() === 'Hello APPLE PEAR KIWI FIG'
 eval window.__full = T()
 jsclick #btn-comments
 eval document.activeElement.blur()
