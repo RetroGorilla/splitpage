@@ -3,7 +3,7 @@
 # tap whose default is prevented, so the browser's own composition is still running when the app hears it.
 open
 wait document.querySelectorAll('#rows .row').length > 0
-eval window.F=window.__splitpageFormats;F.openFile(new File([JSON.stringify({schema:2,title:'Taps',paragraphsDecided:true,rows:[{id:'r1',audioText:'',visualText:''},{id:'r2',audioText:'',visualText:''},{id:'r3',audioText:'',visualText:'<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Sword">sword</span>'}],sections:[],comments:[]})],'android-taps.splitpage'))
+eval window.F=window.__splitpageFormats;F.openFile(new File([JSON.stringify({schema:2,title:'Taps',paragraphsDecided:true,rows:[{id:'r1',audioText:'',visualText:''},{id:'r2',audioText:'',visualText:''},{id:'r3',audioText:'',visualText:'<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Sword">sword</span>'},{id:'r4',audioText:'',visualText:''}],sections:[],comments:[]})],'android-taps.splitpage'))
 wait F.state().title === 'Taps' && document.querySelector('#rows .row[data-id="r3"]')
 eval window.L=function(id,field){return F.state().rows.find(function(r){return r.id===id})[field||'audioText']};window.plain=function(h){var d=document.createElement('div');d.innerHTML=h;return d.textContent.replace(/[\u200b]/g,'').replace(/\u00a0/g,' ')};window.warned=function(){return !!document.querySelector('#toast-host .toast.warn:not(.is-leaving)')};window.tap=function(find){if(!find())throw new Error('nothing to tap');['pointerdown','mousedown','mouseup','click'].forEach(function(t){var e=find();if(e)e.dispatchEvent(new (t==='pointerdown'?PointerEvent:MouseEvent)(t,{bubbles:true,cancelable:true,button:0,detail:1}))});return true};window.row=function(){return document.querySelector('#tag-ghost.is-visible .tag-field-row')};true
 
@@ -17,8 +17,8 @@ wait /^a <span class="tag-anchor"[^>]*data-tag-name="Sword"/.test(L('r1'))
 expect !warned()
 ime set yes
 ime commit yes
-sleep 150
-expect plain(L('r1')).split('yes').length === 2 && /<\/span>/.test(L('r1'))
+wait plain(L('r1')).split('yes').length === 2
+expect /<span class="tag-anchor"/.test(L('r1'))
 
 # Split visual: the list, the open tag's hint and the people list
 caret #rows .cell-editable[data-id="r1"][data-field="visualText"]
@@ -34,6 +34,13 @@ ime set swo
 expect !!document.querySelector('#tag-open-hint.is-visible')
 eval tap(function(){return document.querySelector('#tag-open-hint.is-visible')})
 wait /^<span class="tag-anchor"[^>]*data-tag-cat="prop"/.test(L('r2','visualText'))
+caret #rows .cell-editable[data-id="r4"][data-field="visualText"]
+press @
+ime set An
+eval window.person=function(){return Array.from(document.querySelectorAll('#who-list .who-option')).find(function(o){return !o.closest('[hidden]')})};true
+wait !!person()
+eval tap(person)
+wait /^<span class="who-anchor"/.test(L('r4','visualText'))
 expect !warned()
 
 # A formatting button keeps the composed word, and the next word is bold.
