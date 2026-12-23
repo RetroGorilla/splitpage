@@ -5,13 +5,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { TestContext } from "node:test";
-import { scriptAccess } from "../../../../collab-server/access.ts";
+import { scriptAccess, tokenHash } from "../../../../collab-server/access.ts";
 import { backupRelay, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { purgeDeletedScripts } from "../../../../collab-server/purge.ts";
 import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
 import { createBrowserOwnerSharing } from "../../../../src/adapters/collab/native/browser-owner-sharing.ts";
 import { readInviteLinkToken } from "../../../../src/adapters/collab/native/invite-link-http.ts";
-import { contentHash, ORIGIN, removeLinkTokenSchema, serverHarness } from "./server-harness.ts";
+import { NOT_SCRIPT_TOKENS, SHORT_TOKEN } from "./script-token-fixture.ts";
+import { contentHash, ORIGIN, removeLinkTokenSchema, serverHarness, socketAuth } from "./server-harness.ts";
 
 const DEPLOYMENT = "link-relay";
 type Issued = { id: string; token: string };
@@ -63,17 +64,26 @@ async function fixture(t: TestContext) {
     using db = new DatabaseSync(join(kit.directory, DB_NAME), { timeout: 5000 });
     db.prepare("UPDATE invitations SET link_token = NULL WHERE script = ?").run(scriptId);
   }
-  return { kit, run, state, scriptId, owner, guest, call, link, register, issue, reset, stored, forget };
+  function replaceToken(id: string, token: string): void {
+    using db = new DatabaseSync(join(kit.directory, DB_NAME), { timeout: 5000 });
+    assert.equal(db.prepare("UPDATE invitations SET token_hash = ? WHERE id = ?").run(tokenHash(token), id).changes, 1);
+  }
+  return { kit, run, state, scriptId, owner, guest, call, link, register, issue, reset, stored, forget, replaceToken };
 }
 
-async function accountEditor(f: Awaited<ReturnType<typeof fixture>>, level: "editor" | "viewer"): Promise<string> {
-  const created = await f.run.owner("accounts", { method: "POST", body: JSON.stringify({ displayName: level }) });
+async function enrolAccount(f: Awaited<ReturnType<typeof fixture>>, displayName: string) {
+  const created = await f.run.owner("accounts", { method: "POST", body: JSON.stringify({ displayName }) });
   const { accountId } = await created.json() as { accountId: string };
   const minted = await f.run.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
   const { code } = await minted.json() as { code: string };
   const enrolled = await f.run.owner("accounts/enrol", { method: "POST", headers: { Origin: ORIGIN }, body: JSON.stringify({ code }) }, null);
   const { token } = await enrolled.json() as { token: string };
   f.kit.redact(code, token);
+  return { accountId, token };
+}
+
+async function accountEditor(f: Awaited<ReturnType<typeof fixture>>, level: "editor" | "viewer"): Promise<string> {
+  const { accountId, token } = await enrolAccount(f, level);
   assert.equal((await f.call("/sharing-people", "PATCH", f.owner.token, ["member", accountId, level])).status, 200);
   const exchanged = await f.call("/account-credential", "POST", token, {});
   assert.equal(exchanged.status, 201);
@@ -163,6 +173,43 @@ test("an owner registers only the script's active link, whatever its password or
     assert.equal(await f.register(f.owner.token, { token: f.guest.token }), 204, name);
     assert.deepEqual(await f.link(editor.token), [200, f.guest.token], name);
   }
+});
+
+test("a 22-character link token works at every relay entry point, and the relay still creates 43-character tokens", async t => {
+  const f = await fixture(t);
+  const port = await f.run.port();
+  const editor = await f.issue("guest");
+  f.forget();
+  f.replaceToken(f.guest.id, SHORT_TOKEN);
+  assert.equal(await f.register(f.owner.token, { token: SHORT_TOKEN }), 204);
+  assert.deepEqual(f.stored(), [SHORT_TOKEN]);
+  for (const token of [f.owner.token, editor.token, SHORT_TOKEN]) assert.deepEqual(await f.link(token), [200, SHORT_TOKEN]);
+  for (const token of NOT_SCRIPT_TOKENS) assert.equal(await f.register(f.owner.token, { token }), 400, JSON.stringify(token));
+  assert.equal(await f.register(f.owner.token, { token: SHORT_TOKEN.slice(1) + "x" }), 409, "a valid length is still only a guess");
+
+  assert.equal((await f.call("/link", "HEAD", SHORT_TOKEN)).status, 204);
+  assert.equal((await socketAuth(t, port, SHORT_TOKEN, f.scriptId)).result, 2);
+  const open = await f.call("/password-exchange", "POST", SHORT_TOKEN, { password: null });
+  assert.deepEqual([open.status, await open.json()], [200, { token: SHORT_TOKEN }]);
+
+  const account = await enrolAccount(f, "guest account");
+  const exchange = (proof: string) => f.call("/account-credential", "POST", account.token, { proof });
+  const exchanged = await exchange(SHORT_TOKEN);
+  assert.equal(exchanged.status, 201);
+  const credential = await exchanged.json() as Issued;
+  f.kit.redact(credential.token);
+  assert.equal(credential.token.length, 43);
+  for (const token of NOT_SCRIPT_TOKENS) assert.equal((await exchange(token)).status, 400, JSON.stringify(token));
+
+  assert.equal((await f.call("/password", "PUT", f.owner.token, { password: "Link password" })).status, 204);
+  const guarded = await f.call("/password-exchange", "POST", SHORT_TOKEN, { password: "Link password" });
+  assert.equal(guarded.status, 200);
+  const device = await guarded.json() as { token: string };
+  f.kit.redact(device.token);
+  assert.equal(device.token.length, 43);
+
+  assert.deepEqual([f.guest.token.length, f.owner.token.length, editor.token.length, (await f.reset()).length], [43, 43, 43, 43]);
+  assert.deepEqual(await f.link(SHORT_TOKEN), [403, null]);
 });
 
 test("a browser owner's link check registers an existing link so an editor can read it", async t => {

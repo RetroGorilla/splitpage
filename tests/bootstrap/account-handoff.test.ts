@@ -2,7 +2,7 @@ import "../../src/test/_dom.mjs";
 import "../../src/test/_location-started.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { accountPreview, checkAccountHandoff, startInvitationEntry } from "../../src/bootstrap/wiring/collaboration-join.ts";
+import { accountPreview, checkAccountHandoff, openDesktopJoin, startInvitationEntry } from "../../src/bootstrap/wiring/collaboration-join.ts";
 import type { RetainedSharedScript } from "../../src/bootstrap/wiring/retained-shared-script.ts";
 import { rememberAccountScope } from "../../src/bootstrap/wiring/share-capability.ts";
 import { liveDocumentPort } from "../../src/bootstrap/wiring/session-owner.ts";
@@ -15,6 +15,7 @@ import type { RelayAccountOperation, RelayAccountReply } from "../../shared/rela
 import { startTestSession, unwiredSessionDeps } from "../../src/test/_session.mjs";
 import { chromePreferences } from "../../src/bootstrap/wiring/ports/preferences.ts";
 import { startPreferences } from "../../src/bootstrap/wiring/preferences-owner.ts";
+import { NOT_SCRIPT_TOKENS, SCRIPT_TOKENS } from "../adapters/collab/native/script-token-fixture.ts";
 
 startTestSession(unwiredSessionDeps().deps);
 
@@ -182,6 +183,32 @@ test("a handoff joins without a click when the writer already has a name", async
   assert.deepEqual(world.calls[1], [RELAY, ids.deployment, ["exchange", ids.script]]);
   await until(() => linkField()?.hidden === false);
   assert.equal(status(), "Could not verify your relay account. Paste an invitation link to join.");
+});
+
+test("a pasted link with a token of either length is checked with its relay, and any other link is refused before a request", async t => {
+  const fetches = countFetches(t);
+  handoffWorld(t, {});
+  const paste = async (token: string) => {
+    openDesktopJoin();
+    const field = document.querySelector<HTMLInputElement>("#join-script-link");
+    assert.ok(field);
+    field.value = `${RELAY}/?join=${ids.script}#${token}`;
+    submit()?.click();
+    await until(() => submit()?.disabled === false);
+  };
+  // why: pasting trims the link and URL parsing drops line breaks, which would turn those cases into another token.
+  for (const token of NOT_SCRIPT_TOKENS.filter(value => !value.includes("\n"))) {
+    await paste(token);
+    assert.equal(status(), "This invitation link is invalid. Check the whole link or ask for a new one.", JSON.stringify(token));
+  }
+  assert.equal(fetches(), 0);
+  for (const token of SCRIPT_TOKENS) {
+    const before = fetches();
+    await paste(token);
+    assert.equal(status(), "Could not reach the relay. Check your connection and try again.");
+    assert.ok(fetches() > before);
+    document.querySelector<HTMLButtonElement>("#join-script-modal [data-dialog-cancel]")?.click();
+  }
 });
 
 test("the exchanged credential and access level reach the shared entry, without the account token", async t => {

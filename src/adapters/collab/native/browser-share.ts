@@ -2,12 +2,11 @@ import type { ShareHost, ShareHostScope } from "../../../application/collaborati
 import type { ShareRelay, ShareRelayCreation } from "../../../application/collaboration/share.ts";
 import { RELAY_MAX_PAYLOAD_BYTES, transferWindowMs } from "../../../../shared/collaboration-transfer.ts";
 import { readJoinDeployment } from "../../../../shared/join-http.ts";
-import { PASSWORD_SHARE_TYPE, validLinkPassword } from "../../../../shared/link-password.ts";
+import { isScriptToken, PASSWORD_SHARE_TYPE, validLinkPassword } from "../../../../shared/link-password.ts";
 import type { StoredRelayAccount } from "../../../../shared/relay-account.ts";
 
 const ID = /^[A-Za-z0-9_-]{1,64}(?![\s\S])/;
 const HASH = /^[a-f0-9]{64}(?![\s\S])/;
-const TOKEN = /^[A-Za-z0-9_-]{43}(?![\s\S])/;
 const ABANDON_DONE = [204, 404, 409];
 
 interface ShareEntry {
@@ -59,8 +58,7 @@ function decodeCreation(data: unknown, address: string, deployment: string): Sha
   };
   if (typeof scriptId !== "string" || !ID.test(scriptId)) return { kind: "failed" };
   if (owner === undefined && guest === undefined) return { kind: "already-used" };
-  if (typeof owner?.token !== "string" || !TOKEN.test(owner.token) ||
-      typeof guest?.token !== "string" || !TOKEN.test(guest.token)) return { kind: "failed" };
+  if (!isScriptToken(owner?.token) || !isScriptToken(guest?.token)) return { kind: "failed" };
   return { kind: "created", address, deployment, scriptId, owner: owner.token, guest: guest.token,
     ...(passwordRequired === true && { passwordRequired }) };
 }

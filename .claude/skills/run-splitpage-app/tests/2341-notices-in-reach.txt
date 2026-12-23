@@ -47,7 +47,6 @@ expect offers()[0].textContent.includes(LONG)
 eval window.__set=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(String(k).startsWith('splitpage-not-saved-copy:'))throw new Error('full');return __set.call(this,k,v)};true
 eval refuse('Not kept.')
 wait toasts().some(e=>e.classList.contains('has-action')&&!e.classList.contains('has-choices')&&e.textContent.includes('could not be kept'))
-eval Storage.prototype.setItem=__set;true
 eval window.one=()=>toasts().find(e=>e.classList.contains('has-action')&&!e.classList.contains('has-choices'));window.plain=()=>toasts().find(e=>!e.classList.contains('has-action')&&e.textContent.includes(LONG));window.lines=e=>{const g=document.createRange();g.selectNodeContents([...e.childNodes].find(n=>n.nodeType===3));return g.getBoundingClientRect()};true
 expect whole(offers()[0])
 expect whole(one())
@@ -56,6 +55,7 @@ sleep 200
 expect whole(offers()[0])
 expect whole(one())
 expect lines(one()).width>=120
+eval Storage.prototype.setItem=__set;true
 eval F.openFile(new File(['x'],LONG));true
 wait plain()
 expect whole(plain())

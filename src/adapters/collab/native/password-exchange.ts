@@ -1,4 +1,5 @@
 import { joinHttp } from "../../../../shared/join-http.ts";
+import { isScriptToken } from "../../../../shared/link-password.ts";
 
 type PasswordExchange =
   | { readonly kind: "credential"; readonly token: string }
@@ -47,7 +48,7 @@ export async function exchangeLinkPassword(origin: string, script: string, linkT
     return { kind: "failed", reason };
   }
   const data = await result.response.json().catch(() => null) as { token?: unknown } | null;
-  if (typeof data?.token === "string" && /^[A-Za-z0-9_-]{43}$/.test(data.token)) {
+  if (isScriptToken(data?.token)) {
     return { kind: "credential", token: data.token };
   }
   return { kind: "failed", reason: "password-exchange-refused" };
