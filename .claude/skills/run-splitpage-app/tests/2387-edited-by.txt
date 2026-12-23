@@ -1,0 +1,30 @@
+# The "Edited by" line under a beat follows your own typing, in a script of one's own
+# and in a shared one. The caret stays in the cell, and Undo takes the line back.
+open
+viewport 1440 900
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.meta=id=>{const el=Q('#rows .row[data-id="'+id+'"] .row-meta');return el?el.title:''};window.rename=name=>{Q('#identity-chip').click();Q('#identity-input').value=name;Q('#identity-save').click();return true;};F.openFile(new File([JSON.stringify({schema:2,title:'Stamps',paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:'Door',status:'todo',updatedAt:'2026-01-01T10:00:00.000Z',updatedBy:'Ada'},{id:'r2',audioText:'Two',visualText:'Mug',status:'todo'}],people:[],productionTags:[],comments:[]})],'stamps.splitpage'));true
+wait F.state().title==='Stamps'
+eval rename('Tom Hill')
+expect meta('r1').startsWith('Edited by Ada') && meta('r2')===''
+click #rows .cell-editable[data-id="r1"][data-field="audioText"]
+key End
+type more
+wait meta('r1').startsWith('Edited by Tom Hill')
+expect document.activeElement===Q('#rows .cell-editable[data-id="r1"][data-field="audioText"]') && document.activeElement.textContent==='Onemore'
+click #rows .cell-editable[data-id="r2"][data-field="visualText"]
+key End
+type s
+wait meta('r2').startsWith('Edited by Tom Hill')
+expect document.querySelectorAll('#rows .row-meta').length===2
+key Control z
+wait meta('r2')===''
+eval S.enter()
+wait S.read().peer!==null && !!Q('#rows .cell-editable[data-id="r2"][data-field="audioText"]')
+eval rename('Ann Lee')
+click #rows .cell-editable[data-id="r2"][data-field="audioText"]
+key End
+type again
+wait meta('r2').startsWith('Edited by Ann Lee')
+expect S.read().peer.rows[1].updatedBy==='Ann Lee' && document.activeElement.textContent==='Twoagain'
+shot 2387-edited-by

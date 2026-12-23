@@ -14,7 +14,6 @@ import { showStored } from "../common/open-boxes.ts";
 import { armDeleteButton, disarmDeleteButton } from "./delete-button.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
 import type { LengthHolder } from "../../core/document/timing.ts";
-import { ROW_STATUSES, rowStatus } from "../../core/production/looks.ts";
 import { hiddenShotStripHtml } from "./hide-shot.ts";
 import { sceneHeaderHtml, sceneRowEntries } from "./scene-rows.ts";
 import { sceneGroups } from "../../core/document/scenes.ts";
@@ -27,8 +26,8 @@ import { safeHref } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
 import { localFileLabel, LOCAL_FILE_BROWSER_GUIDANCE, slotPoster } from "../common/gallery.ts";
 import { rowMotionKey, withRowMotion } from "./row-motion.ts";
-import { formatEditAge } from "../common/comment-time.ts";
-import { formatTimestampAbsolute } from "../../../shared/clock.ts";
+import { gutterParts as buildGutter, replaceRowMeta, rowGutterHtml } from "./row-gutter.ts";
+import type { GutterParts } from "./row-gutter.ts";
 import { idMap } from "../../core/document/id-map.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { estimatedSeconds, formatDuration, formatTimecode, rowSeconds } from "../../core/production/timing.ts";
@@ -61,7 +60,7 @@ type ModelEdit = (cell: Run[], sel: CellRange | null, media?: DraftMedia) => { c
 
 interface RowParts {
   readonly cls: string;
-  readonly gutter: ReturnType<typeof gutterParts>;
+  readonly gutter: GutterParts;
   readonly media: string;
   visualText: string;
   audioText: string;
@@ -186,52 +185,23 @@ function rowFieldHtml(row: Row, field: TextField): string {
   });
 }
 
-const STATUS_CHECK_SVG =
-  '<svg class="status-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-
-function gutterParts(row: Row) {
-  const st = (rowStatus(row.status) || ROW_STATUSES[0]) as NonNullable<ReturnType<typeof rowStatus>>;
-  const beat = ports.document.numbering().beats[row.id];
-  const num = beat?.full ?? "";
-  const meta = (row.updatedBy
-    ? '<div class="row-meta" title="' + escapeHtml(rowMetaTitle(row.updatedBy, row.updatedAt)) + '">' +
-        '<span class="row-meta-who"><span class="person-dot" style="--person:' + ports.personColors.personColor(row.updatedBy) +
-          '" aria-hidden="true"></span>' + escapeHtml(formatEditAge(row.updatedAt, ports.preferences().clock())) + '</span></div>'
-    : '');
-  return { st, num, short: beat ? beat.scene.letter + beat.number : "", meta };
+function gutterParts(row: Row): GutterParts {
+  return buildGutter(row, ports.document.numbering().beats[row.id], ports.personColors.personColor(String(row.updatedBy ?? "")), ports.preferences().clock());
 }
 
-function rowGutterHtml(row: Row, { st, num, short, meta }: RowParts["gutter"]): string {
-  const lamp ='<span class="status-dot ' + st.cls + '" aria-hidden="true">' +
-    (st.id === "shot" ? STATUS_CHECK_SVG : '') + '</span><span class="status-word">' + escapeHtml(st.label) + '</span>';
-  const head = '<div class="row-head" data-action="drag-grip" data-id="' + row.id + '" title="Drag to reorder">' +
-        '<span class="row-num">' + short + '</span><span class="row-start"></span>' +
-      '</div>';
-  const controls = '<button class="status-btn" type="button" data-action="cycle-status" data-id="' + row.id +
-        '" title="' + escapeHtml(st.label) + ' — click to change" aria-label="Beat ' + num + ' status: ' +
-        escapeHtml(st.label) + '. Change status">' + lamp + '</button>' +
-      '<div class="row-tools">' +
-        '<span class="row-grip" data-action="drag-grip" data-id="' + row.id + '" title="Drag to move this beat" aria-hidden="true">' +
-          '<svg aria-hidden="true"><use href="#i-grip"/></svg></span>' +
-        '<div class="row-menu-wrap">' +
-          '<button class="row-more" type="button" data-action="row-menu" data-id="' + row.id +
-            '" aria-haspopup="menu" aria-expanded="false" aria-label="Beat ' + num + ' actions" title="Move, insert or delete this beat">' +
-            '<svg aria-hidden="true"><use href="#i-more"/></svg></button>' +
-          '<div class="row-menu" role="menu" aria-label="Beat ' + num + '" hidden></div>' +
-        '</div>' +
-      '</div>';
-  return (
-    '<div class="gutter">' +
-      head +
-      '<div class="row-controls">' + controls + '</div>' +
-      meta +
-    '</div>'
-  );
-}
-
-function rowMetaTitle(who: unknown, at: unknown) {
-  const when = formatTimestampAbsolute(at, ports.preferences().clock());
-  return "Edited by " + String(who) + (when ? " on " + when : "");
+function paintRowStamps(ids: readonly (string | null)[]): void {
+  const doc = ports.document.current(), rowsEl = document.getElementById("rows");
+  if (!doc || !rowsEl) return;
+  ids.forEach(function (id) {
+    const row = doc.rows.find(held => held.id === id);
+    const rowEl: SignedRow | null = rowsEl.querySelector(':scope > .row[data-id="' + cssAttr(id) + '"]');
+    const sig = rowEl?.[ROW_SIG];
+    if (!row || !rowEl || !sig) return;
+    const meta = gutterParts(row).meta;
+    if (sig.gutter.meta === meta) return;
+    replaceRowMeta(childWithClass(rowEl, "gutter"), meta);
+    rowEl[ROW_SIG] = { ...sig, gutter: { ...sig.gutter, meta } };
+  });
 }
 
 export function paintRowTimes() {
@@ -1085,6 +1055,8 @@ function paintSessionChange(change: ScreenChange): void {
   if (c.docFields.includes("title") && (c.docFields.includes("titleVersion") || change.kind === "replay")) showTitle();
   if (ports.editing.paint().shown()) {
     const left = rowsTouched(c.cells, ON_SCREEN_ALREADY);
+    const stamped = rowsTouched(c.cells.filter(cell => cell.field === "updatedAt" || cell.field === "updatedBy"), null);
+    if (stamped.length) ports.editing.paint().afterShown(() => { paintRowStamps(stamped); });
     if (left.length) {
       const lifetime = activeRender;
       ports.editing.paint().afterShown(function () { if (activeRender === lifetime) paintRows(left, peer); });
