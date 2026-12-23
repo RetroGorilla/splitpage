@@ -30,7 +30,7 @@ interface Picture {
   readonly otherName?: string | undefined;
 }
 
-type SameItem = (base: GalleryItem, side: GalleryItem, baseAt: number, sideAt: number) => boolean;
+type SameItem = (base: GalleryItem, side: GalleryItem, baseAt: number, sideAt: number, bases: readonly GalleryItem[]) => boolean;
 
 function copy<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; }
 
@@ -87,7 +87,8 @@ const CHANGED_ITEM: readonly SameItem[] = [
 ];
 
 const REPLACED_ITEM: readonly SameItem[] = [
-  (base, side, baseAt, sideAt) => baseAt === sideAt && !isVideo(base) && !isVideo(side) && (carried(base, side) > 0 || (baseAt === 0 && !linksOf(side).length))
+  (base, side, baseAt, sideAt, bases) => baseAt === sideAt && !isVideo(base) && !isVideo(side)
+    && (carried(base, side) > 0 || (baseAt === 0 && !bases.some(other => other !== base && carried(other, side) > 0)))
 ];
 
 function repeatsVideo(items: readonly GalleryItem[]): boolean {
@@ -100,7 +101,7 @@ function pairItems(bases: readonly GalleryItem[], sides: readonly GalleryItem[],
   for (const same of tests) {
     bases.forEach((base, baseAt) => {
       if (pairs.has(base)) return;
-      const side = sides.find((item, sideAt) => !used.has(item) && same(base, item, baseAt, sideAt));
+      const side = sides.find((item, sideAt) => !used.has(item) && same(base, item, baseAt, sideAt, bases));
       if (!side) return;
       pairs.set(base, side);
       used.add(side);
@@ -195,13 +196,18 @@ function keptAfterDeletion(base: GalleryItem, edited: GalleryItem): GalleryItem 
   return edited;
 }
 
-function chosenCover(groups: readonly Group[], base: GalleryItem | undefined, side: "mine" | "theirs", first: GalleryItem | undefined): Group | undefined {
-  // why: an item that moved up because the old cover was deleted was not chosen
-  if (!first || !groups.some(group => group.base && group.base === base && group[side])) return undefined;
-  return groups.find(group => group[side] === first && group.base !== base);
+function chosenCover(groups: readonly Group[], base: GalleryItem | undefined, side: "mine" | "theirs", items: readonly GalleryItem[]): Group | undefined {
+  const [first, second] = items, groupOf = (item: GalleryItem | undefined) => groups.find(group => item && group[side] === item);
+  const found = groupOf(first);
+  if (!first || !found || onlyLinks(first)) return undefined;
+  if (found.base && found.base === base) return !isVideo(base) && !isVideo(first) && drawnOn(base) !== drawnOn(first) ? found : undefined;
+  if (!found.base || groups.some(group => group.base && group.base === base && group[side])) return found;
+  // why: the first item left moved up when the old cover was deleted, unless it was swapped with that cover's replacement
+  const swapped = base && second && !groupOf(second)?.base && (isVideo(base) || !linksOf(base).length || carried(base, second) > 0);
+  return swapped || found !== groups.find(group => group.base && group[side]) ? found : undefined;
 }
 
-function mergedOrder(groups: readonly Group[], sides: Record<keyof Group, readonly GalleryItem[]>, kept: ReadonlySet<Group>): Group[] {
+function mergedOrder(groups: readonly Group[], sides: Record<keyof Group, readonly GalleryItem[]>, kept: ReadonlySet<Group>, choices: readonly (Group | undefined)[]): Group[] {
   const inOrder = (side: keyof Group) => sides[side].map(item => groups.find(group => group[side] === item) as Group);
   const base = inOrder("base"), mine = inOrder("mine"), theirs = inOrder("theirs");
   const common = (list: readonly Group[]) => list.filter(group => group.base && group.mine && group.theirs).map(group => groups.indexOf(group)).join();
@@ -216,18 +222,13 @@ function mergedOrder(groups: readonly Group[], sides: Record<keyof Group, readon
     }
     after = order.indexOf(group) + 1;
   }
-  const chosen = [chosenCover(groups, sides.base[0], "theirs", sides.theirs[0]), chosenCover(groups, sides.base[0], "mine", sides.mine[0]), theirs[0], mine[0]].find(group => group && group !== base[0] && kept.has(group) && !onlyLinks(group.theirs ?? group.mine));
+  const chosen = choices.find(group => group && kept.has(group)) ??
+    [theirs[0], mine[0]].find(group => group && group !== base[0] && kept.has(group) && !onlyLinks(group.theirs ?? group.mine));
   if (chosen) order.unshift(...order.splice(order.indexOf(chosen), 1));
   const links = order[0];
   // why: links without a picture can only be the cover, so beside another copy's cover they join that cover
   if (links && onlyLinks(links.theirs ?? links.mine) && ((!links.mine && mine[0] && mine[0] !== base[0]) || (!links.theirs && theirs[0] && theirs[0] !== base[0]))) order.push(...order.splice(0, 1));
   return order;
-}
-
-function myOtherCover(groups: readonly Group[], base: GalleryItem | undefined, mine: GalleryItem | undefined, theirs: GalleryItem | undefined): Group | null {
-  const from = groups.find(group => group.base && group.base === base);
-  const m = groups.find(group => group.mine && group.mine === mine), t = groups.find(group => group.theirs && group.theirs === theirs);
-  return m && t && m !== t && m !== from && t !== from ? m : null;
 }
 
 function storedGallery(items: readonly GalleryItem[], files: readonly VideoLink[], theirs: GallerySide): GallerySide {
@@ -256,8 +257,9 @@ export function mergeGallery(base: GallerySide | null | undefined, mine: Gallery
   const groups = groupItems(b.items, m.items, t.items);
   const results = new Map<Group, GalleryItem[]>();
   const conflicts: GalleryConflict[] = [], repeated: GalleryItem[] = [];
-  const otherCover = myOtherCover(groups, b.items[0], m.items[0], t.items[0]);
-  let sameCover = false;
+  const myCover = chosenCover(groups, b.items[0], "mine", m.items), theirCover = chosenCover(groups, b.items[0], "theirs", t.items);
+  const otherCover = myCover && theirCover && myCover !== theirCover ? myCover : undefined;
+  let sameCover = !!theirCover && !m.items.length && b.items.length > 0;
   for (const group of groups) {
     if (group.mine && group.theirs) {
       const { shown, competing, other, otherName } = mergePicture(group.base, group.mine, group.theirs);
@@ -275,13 +277,12 @@ export function mergeGallery(base: GallerySide | null | undefined, mine: Gallery
     }
     const only = group.mine ?? group.theirs;
     if (!only) continue;
-    const chosen = group === chosenCover(groups, b.items[0], group.mine ? "mine" : "theirs", (group.mine ? m : t).items[0]);
-    const kept = group.base && !chosen ? keptAfterDeletion(group.base, only) : only;
+    const kept = group.base && group !== myCover && group !== theirCover ? keptAfterDeletion(group.base, only) : only;
     if (!kept || (!kept.imageRef && !kept.links)) continue;
     results.set(group, [kept]);
     if (group.base === b.items[0] && group.base && !m.items.length) sameCover = true;
   }
-  const order = mergedOrder(groups, { base: b.items, mine: m.items, theirs: t.items }, new Set(results.keys()));
+  const order = mergedOrder(groups, { base: b.items, mine: m.items, theirs: t.items }, new Set(results.keys()), [theirCover, myCover]);
   const listed = [...order.flatMap(group => results.get(group) ?? []), ...repeated];
   const items = foldGalleryItems(listed).map(one => one.item);
   for (const item of listed) {
@@ -289,7 +290,8 @@ export function mergeGallery(base: GallerySide | null | undefined, mine: Gallery
     if (same && same.name !== item.name) conflicts.push({ mine: item.imageRef ?? null, theirs: item.imageRef ?? null, name: item.name as string });
   }
   // why: my cover can hold the other copy's drawing by now, and the card has to name the picture that is in the gallery
-  const card = otherCover ? results.get(otherCover)?.[0]?.imageRef : mine.imageRef ?? null;
+  const held = otherCover && [...results.get(otherCover) ?? [], ...repeated], cover = m.items[0];
+  const card = held ? (held.find(item => drawnOn(item) === drawnOn(cover)) ?? held[0])?.imageRef : mine.imageRef ?? null;
   if ((otherCover ? !!card : sameCover) && pictureSha({ imageRef: card }) !== pictureSha(items[0])) conflicts.unshift({ mine: card ?? null, theirs: theirs.imageRef ?? null });
   return { ...storedGallery(items, mergeLinks(b.files, m.files, t.files), theirs), conflicts };
 }

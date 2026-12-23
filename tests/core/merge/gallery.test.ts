@@ -4,8 +4,8 @@ import {
   addGalleryFile, addGalleryPicture, addGalleryVideo, annotateGallerySlot, foldGallerySlots, galleryItemKey, moveGallerySlot, removeGalleryLink,
   removeGallerySlot, replaceGalleryPicture, rowSlots, setRowSlots, setVideoThumbnail, videoLinkKey
 } from "../../../src/core/document/gallery.ts";
-import type { GalleryRow, Slot, VideoLink } from "../../../src/core/document/gallery.ts";
-import { restoredGallerySlots } from "../../../src/core/merge/gallery.ts";
+import type { GalleryRow, GallerySide, Slot, VideoLink } from "../../../src/core/document/gallery.ts";
+import { mergeGallery, restoredGallerySlots } from "../../../src/core/merge/gallery.ts";
 import { mergeRows } from "../../../src/core/merge/rows.ts";
 import type { MergeConflict, MergeRow } from "../../../src/core/merge/rows.ts";
 import { textMergeContext } from "../../../src/core/merge/text-field.ts";
@@ -508,6 +508,118 @@ test("seeded galleries: a cover either copy chose is the cover, or is on a card 
     checked += checkChosenCovers("seed " + seed, base, copies, 1, merge(base, copies[1], copies[0]));
   }
   assert.ok(checked > 2000 && deleted > 200, checked + " chosen covers, " + deleted + " of them deleted in the other copy");
+});
+
+interface Thing { readonly id: string; readonly links: readonly VideoLink[] }
+interface Copy { readonly things: readonly Thing[]; readonly chosen: string | null; readonly steps: string; readonly row: Row }
+
+const PICTURE_IDS = ["A", "B", "C", "mine1", "mine2", "theirs1", "theirs2", "V"];
+const pictureOf = (id: string) => pic(1 + PICTURE_IDS.indexOf(id));
+const idOf = (sha: string | undefined) => PICTURE_IDS.find(id => pictureOf(id).sha256 === sha) ?? "L";
+const thing = (id: string, ...links: VideoLink[]): Thing => ({ id, links });
+
+function rowOf(things: readonly Thing[]): Row {
+  return gallery(...things.map(one => ({ ref: one.id === "L" ? null : pictureOf(one.id), links: [...one.links] })));
+}
+
+function stepsFrom({ things, chosen }: Copy, side: string): [string, readonly Thing[], string | null][] {
+  const out: [string, readonly Thing[], string | null][] = [], first = things[0], fixed = first?.id === "L";
+  const fresh = side + (things.some(one => one.id === side + 1) ? 2 : 1);
+  const chooses = (name: string, next: readonly Thing[]) => { out.push([name, next, next[0]?.id ?? null]); };
+  things.forEach((one, at) => {
+    out.push(["delete " + one.id, things.filter(other => other !== one), at ? chosen : null]);
+    if (at && !fixed) chooses("front " + one.id, [one, ...things.filter(other => other !== one)]);
+    for (let to = at + 1; to < things.length; to++) {
+      const next = things.map((other, i) => i === at ? things[to] as Thing : i === to ? one : other);
+      if (at) out.push(["swap", next, chosen]); else if (!fixed) chooses("swap", next);
+    }
+  });
+  if (!fixed) {
+    chooses("add first", [thing(fresh), ...things]);
+    if (first) out.push(["add last", [...things, thing(fresh)], chosen]);
+  } else out.push(["add last", [...things, thing(fresh)], chosen]);
+  if (first) {
+    const kept = first.id === "V" ? [] : first.links;
+    chooses("replace", [thing(fresh, ...kept), ...things.slice(1)]);
+    chooses("replace with link", [thing(fresh, ...kept, url("link " + fresh)), ...things.slice(1)]);
+  }
+  return out;
+}
+
+function copiesOf(base: readonly Thing[], side: "mine" | "theirs"): Copy[] {
+  const start: Copy = { things: base, chosen: null, steps: "nothing", row: rowOf(base) };
+  const found = new Map([[JSON.stringify(base), start]]);
+  let last = [start];
+  // why: a copy does not record its steps, so the shortest history is assumed, and a chosen cover when two tie
+  for (let step = 0; step < 2; step++) {
+    const next = new Map<string, Copy>();
+    for (const from of last) for (const [name, things, picked] of stepsFrom(from, side)) {
+      const key = JSON.stringify(things), chosen = picked === base[0]?.id ? null : picked;
+      if (!found.has(key) && (!next.has(key) || (!next.get(key)?.chosen && chosen))) next.set(key, { things, chosen, steps: from.steps + ", " + name, row: rowOf(things) });
+    }
+    next.forEach((one, key) => found.set(key, one));
+    last = [...next.values()];
+  }
+  return [...found.values()];
+}
+
+test("a cover put before another item, a replacement with a new link and a new first picture are all chosen covers", () => {
+  const result = (base: Row, mine: Row, theirs: Row) => { const { row, conflicts } = merge(base, mine, theirs); return [shown(row), conflicts.map(one => one.mine)]; };
+  const plain = gallery({ ref: A }, { ref: B }, { ref: C }), ahead = gallery({ ref: C }, { ref: B }), without = gallery({ ref: A }, { ref: B });
+  assert.deepEqual(result(plain, ahead, without), [[item(C), item(B)], []]);
+  assert.deepEqual(result(plain, without, ahead), [[item(C), item(B)], []]);
+
+  const linked = gallery({ ref: D, links: [url("new")] }), other = gallery({ ref: E });
+  assert.deepEqual(result(gallery({ ref: A }), linked, other), [[item(E, url("new"))], [D]]);
+  assert.deepEqual(result(gallery({ ref: A }), other, linked), [[item(D, url("new"))], [E]]);
+
+  const film = gallery({ ref: E, links: [video("take")] }, { ref: B }, { ref: C });
+  const fresh = gallery({ ref: D }, { ref: B }, { ref: C }), moved = gallery({ ref: C }, { ref: E, links: [video("take")] }, { ref: B });
+  assert.deepEqual(result(film, moved, fresh), [[item(D), item(C), item(B)], [C]]);
+  assert.deepEqual(result(film, fresh, moved), [[item(C), item(D), item(B)], [D]]);
+});
+
+test("every small gallery and every pair of one or two steps in each copy follows the written rule", () => {
+  const l1 = url("base link"), a = thing("A"), b = thing("B"), c = thing("C"), v = thing("V", video("take")), l = thing("L", l1);
+  const bases = [[], [a], [a, b], [a, b, c], [v], [v, b], [a, v], [v, b, c], [a, v, c], [a, b, v], [l], [l, b], [l, b, c],
+    [thing("A", l1), thing("B", url("other link"))]];
+  const broken = new Map<string, [number, string]>();
+  let cases = 0;
+  for (const base of bases) {
+    const from = rowOf(base), lefts = copiesOf(base, "mine"), rights = copiesOf(base, "theirs");
+    const run = (mine: Copy, theirs: Copy): string => {
+      const merged = mergeGallery(from as GallerySide, mine.row as GallerySide, theirs.row as GallerySide), slots = rowSlots(merged);
+      const ids = slots.map(slot => idOf(slot.ref?.sha256)), cards = merged.conflicts.map(one => one.mine ? idOf(one.mine.sha256) : "empty");
+      const fail = (rule: string) => {
+        const text = JSON.stringify({ base: base.map(one => one.id), mine: mine.steps, theirs: theirs.steps, ids, cards });
+        broken.set(rule, [(broken.get(rule)?.[0] ?? 0) + 1, broken.get(rule)?.[1] ?? text]);
+      };
+      cases++;
+      if (new Set(ids).size !== ids.length) fail("an item is there once");
+      for (const [side, other] of [[mine, theirs], [theirs, mine]] as const) {
+        const has = (one: Copy, id: string) => one.things.some(item => item.id === id);
+        for (const { id } of side.things) {
+          if ((id === side.chosen || !base.some(item => item.id === id)) && !ids.includes(id) && !cards.includes(id)) fail("a) an added or chosen picture is kept");
+          if (id !== side.chosen && base.some(item => item.id === id) && !has(other, id) && (ids.includes(id) || cards.includes(id))) fail("b) a deleted picture is gone");
+        }
+        if (other.steps === "nothing" && (JSON.stringify(shown(merged as unknown as Row)) !== JSON.stringify(shown(side.row)) || cards.length)) fail("f) one copy's changes are taken as they are");
+      }
+      const emptied = base.length > 0 && !mine.things.length;
+      const cover = theirs.chosen ?? mine.chosen;
+      const card = theirs.chosen && emptied ? ["empty"] : theirs.chosen && mine.chosen && theirs.chosen !== mine.chosen ? [mine.chosen] : [];
+      if (cover && ids[0] !== cover) fail(theirs.chosen && mine.chosen ? "c) their cover is the cover" : "d) the only new cover is the cover");
+      if (JSON.stringify(cards) !== JSON.stringify(card)) fail(card.length ? "c) my cover is on a card" : "d) no card without two new covers");
+      return [...new Set([...ids, ...cards].filter(id => id !== "empty"))].sort().join();
+    };
+    // why: each pair runs both ways round, so a second pass would only swap the names
+    lefts.forEach((left, at) => rights.slice(at).forEach(right => {
+      const one = run(left, right), two = run(right, left);
+      if (one !== two) broken.set("e) swapped copies hold the same pictures", [(broken.get("e) swapped copies hold the same pictures")?.[0] ?? 0) + 1,
+        JSON.stringify({ base: base.map(item => item.id), left: left.steps, right: right.steps, one, two })]);
+    }));
+  }
+  assert.deepEqual(Object.fromEntries(broken), {});
+  assert.ok(cases > 30000, "only " + cases + " merges");
 });
 
 test("a merge of equal or unchanged galleries changes nothing", () => {

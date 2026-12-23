@@ -961,7 +961,13 @@ links-only cover by the links its replacement carries, so an edit follows its
 item between the cover and the strip. Both sides' additions are kept (#135), and
 an item deleted on one side stays when the other edited it or chose it as the
 cover. Two different covers, or two names for one picture, keep theirs and put mine on a "Visual image" card;
-a losing cover with a name or drawing also stays in the gallery. A link
+a losing cover with a name or drawing also stays in the gallery. A copy chose its
+cover when it added, moved or put in a replacement picture there. An item that is
+first only because the old cover was deleted was not chosen: it stays deleted when
+the other copy deleted it, and it makes no card. If a new picture that can be the
+old cover's replacement comes right after it, the two can have been swapped, so it
+counts as chosen and nothing is lost. An emptied gallery against a new cover keeps
+the new cover and puts an empty "Visual image" card beside it. A link
 both sides keep takes the `location` the side that changed it gave, and a
 side without one never removes it, #259); `rows[].status` and
 `productionTags[].status` merge by rank (further-along wins);

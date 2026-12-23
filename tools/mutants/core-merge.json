@@ -46,7 +46,7 @@
     {"label":"comment-resolved-either","file":"src/core/merge/rows.ts","find":"pick.resolved = !!(m.resolved || t.resolved);","replace":"pick.resolved = !!(m.resolved && t.resolved);"},
     {"label":"image-conflict-recorded","file":"src/core/merge/rows.ts","find":"gallery.conflicts.forEach(function (c) { conflicts.push({ rowId: t.id, field: \"imageRef\", ...c }); });","replace":""},
     {"label":"gallery-drawing-is-new-item","file":"src/core/merge/gallery.ts","find":"!!drawnOn(base) && !isVideo(base)","replace":"false && !isVideo(base)"},
-    {"label":"gallery-chosen-cover-deleted","file":"src/core/merge/gallery.ts","find":"group.base && !chosen ? keptAfterDeletion","replace":"group.base ? keptAfterDeletion"},
+    {"label":"gallery-chosen-cover-deleted","file":"src/core/merge/gallery.ts","find":"group.base && group !== myCover && group !== theirCover ? keptAfterDeletion","replace":"group.base ? keptAfterDeletion"},
     {"label":"gallery-filled-cover-unmatched","file":"src/core/merge/gallery.ts","find":"  if (best) pairs.set(cover, best);\n","replace":""},
     {"label":"repoint-shots","file":"src/core/merge/states.ts","find":"[run.out.productionTags, run.out.brollShots]","replace":"[run.out.productionTags]"},
     {"label":"text-with-mine","file":"src/core/merge/text-field.ts","find":"withMine: res.outcome !== \"theirs\"","replace":"withMine: res.outcome === \"theirs\""}
