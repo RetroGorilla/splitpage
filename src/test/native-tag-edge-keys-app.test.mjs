@@ -90,6 +90,28 @@ for (const mode of MODES) for (const field of ["audioText", "visualText"]) for (
   });
 }
 
+const PAST_BREAK = [
+  { name: "a letter goes before it", type: "insertText", data: "x", target: cell => span(firstLine(cell)), left: "Say morex/", caret: 9 },
+  { name: "Backspace takes the last letter shown", type: "deleteContentBackward", target: cell => span([cell.firstChild, 7], [cell.firstChild, 8]), left: "Say mor/", caret: 7 },
+  { name: "a letter the browser puts after it stays there", type: "insertText", data: "x", target: cell => span([cell, cell.childNodes.length]), left: "Say more/x", caret: 10 }
+];
+
+for (const mode of MODES) for (const field of ["audioText", "visualText"]) for (const key of PAST_BREAK) {
+  test(`${mode} Split ${field}: with the caret past a closing break, ${key.name}`, async t => {
+    const told = await open(t, mode, field, ["Say more/"]);
+    const cell = splitCell("r1", field);
+    cell.focus();
+    cell.ownerDocument.getSelection().collapse(cell, cell.childNodes.length);
+    assert.deepEqual(cellSelection(cell), { from: 9, to: 9 });
+    input(cell, key.type, key.target(cell), key.data);
+    await settle();
+    assert.deepEqual(words(field), [key.left]);
+    assert.deepEqual(cellSelection(splitCell("r1", field)), { from: key.caret, to: key.caret });
+    assert.deepEqual(told, []);
+    if (mode === "shared") assert.deepEqual(shared.read().app, shared.read().peer);
+  });
+}
+
 const root = () => document.getElementById("writer-doc");
 const beat = id => root().querySelector(`.wr-beat[data-id="${id}"]`);
 const flow = () => writerControls().writerFlowControl();

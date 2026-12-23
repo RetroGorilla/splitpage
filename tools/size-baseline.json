@@ -64,7 +64,7 @@
 
     {"file":"src/bootstrap/wiring/editor.ts","lines":1009},
 
-    {"file":"src/bootstrap/wiring/native-shared-input.ts","lines":3986},
+    {"file":"src/bootstrap/wiring/native-shared-input.ts","lines":3862},
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":3582},
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput > intercept","lines":478},
 
