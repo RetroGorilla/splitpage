@@ -83,7 +83,8 @@ function notSavedCopiesPorts(): NotSavedCopiesPorts {
       file: leftFile,
       neverSaved: () => currentHome().kind !== "file" && !documentLocation().writtenOut(),
       unsaved: unsavedChanges,
-      base: () => leftCopyUnconfirmed() ? null : mergeBase(),
+      base: mergeBase,
+      onlyHere: leftCopyUnconfirmed,
       changes: saveChanges,
       epoch: documentLifetime.epoch
     },

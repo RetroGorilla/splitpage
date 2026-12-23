@@ -29,6 +29,7 @@ export interface NotSavedCopiesPorts {
     readonly neverSaved: () => boolean;
     readonly unsaved: () => boolean;
     readonly base: () => DocumentView | null;
+    readonly onlyHere?: () => boolean;
     readonly changes: () => number;
     readonly epoch: () => number;
   };
@@ -186,13 +187,16 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     });
   }
 
+  function asItCame(outgoing: DocumentView): boolean { return sameWriting(outgoing, ports.script.base(), ports.migrate); }
+
   function nothingToLose(outgoing: DocumentView): boolean {
-    // why: an import counts as unsaved from the start, but until it is changed its words are still in its own file
-    return ports.script.neverSaved() && (!hasWriting(outgoing) || sameWriting(outgoing, ports.script.base(), ports.migrate));
+    // why: an import counts as unsaved from the start, but until it is changed its words are still in its own file;
+    // a copy left from a shared script can hold edits the relay never confirmed, and those are nowhere else
+    return ports.script.neverSaved() && (!hasWriting(outgoing) || (!ports.script.onlyHere?.() && asItCame(outgoing)));
   }
 
   function departing(outgoing: DocumentView, carrier: string | null): LeftText | null {
-    if (!ports.script.neverSaved() || nothingToLose(outgoing)) return null;
+    if (!ports.script.neverSaved() || !hasWriting(outgoing) || asItCame(outgoing)) return null;
     return {
       doc: cloneState(outgoing) as ValidatedDocument, unsaved: ports.script.unsaved(), changes: ports.script.changes(), epoch: ports.script.epoch(), carrier, carried: false,
       carrierSaved: false, quiet: carrier !== null, settled: false, ticket: null, record: null, refusal: null, notice: null
@@ -286,7 +290,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
       const text = taken.sameId ? null : departing(outgoing, taken.carried?.docId ?? null);
       const unsaved = !text && ports.script.unsaved() && !nothingToLose(outgoing);
       const lost = unsaved && !taken.sameId ? ports.script.lostFile?.(outgoing.docId, !!taken.reloaded) ?? null : null;
-      const doc = text?.doc ?? (unsaved && (taken.ticket || lost) ? cloneState(outgoing) as ValidatedDocument : null);
+      const doc = text?.doc ?? (unsaved && (taken.ticket || lost || ports.script.onlyHere?.()) ? cloneState(outgoing) as ValidatedDocument : null);
       const ticket = taken.ticket ?? (doc && keepVersion(BEFORE_ANOTHER, doc));
       const version = storedVersion(ticket);
       const own = version.then(function (found) { return !!taken.ticket && found !== null; });
