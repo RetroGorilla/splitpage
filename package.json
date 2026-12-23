@@ -16,6 +16,7 @@
     "check:deps": "node tools/dep-report.mjs",
     "check:comments": "node tools/comment-gate.mjs",
     "check:size": "node tools/size-gate.mjs",
+    "check:mutants": "node tools/check-mutants.mjs",
     "typecheck": "node tools/typecheck.mjs",
     "mutants": "node tools/mutants.mjs",
     "verify": "npm run lint && npm run typecheck && npm run check:deps && npm run check:comments && npm run check:size && node build.mjs && node tools/build-preload.mjs && git diff --exit-code -- sw.js && node tools/check-preload.mjs && npm run test:all"
