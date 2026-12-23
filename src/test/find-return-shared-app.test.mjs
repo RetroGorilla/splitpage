@@ -5,6 +5,7 @@ import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { readSelection } from "../features/common/cell-dom.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
+import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 
 window.scrollTo = () => {};
 const ROWS = [["r1", "first"], ["r2", "opening words four five six", "Desk lamp"], ["r3", "last"]];
@@ -66,4 +67,42 @@ test("shared Writer Find: Esc returns to a Visual box whose words a co-writer ch
   assert.equal(document.querySelector(".wr-flow-visual-box").hidden, true);
   assert.equal(document.activeElement.id, "writer-doc");
   assert.equal(f.caret().row, 0);
+});
+
+function visualFind(words, value) {
+  find();
+  document.getElementById("find-visuals").click();
+  const input = document.getElementById("find-input");
+  input.value = words;
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  document.getElementById("replace-input").value = value;
+  document.getElementById("find-replace-all").click();
+}
+
+for (const closed of [true, false]) test(`shared Writer Find: undo and redo of Replace all put the caret in the Visual box ${closed ? "after Find closed" : "while Find is open, and closing Find leaves it there"}`, async t => {
+  const f = await enterPeerTyping(t, "Writer", ROWS);
+  t.after(() => {
+    if (document.getElementById("findbar").hidden) find();
+    if (document.getElementById("find-visuals").getAttribute("aria-pressed") === "true") document.getElementById("find-visuals").click();
+    document.getElementById("find-close").click();
+  });
+  const cell = document.querySelector(".wr-flow-visual-text");
+  const box = document.querySelector(".wr-flow-visual-box");
+  const at = () => { const { anchor, head } = readSelection(cell, document.getSelection()); return [anchor, head]; };
+  f.place("r1", 1);
+  visualFind("Desk", "Floor");
+  assert.equal(f.local.document().rows[1].visualText, "Floor lamp");
+  if (closed) document.getElementById("find-close").click();
+  document.activeElement.blur();
+  sharedUndoRoute().replay("undo");
+  assert.equal(f.local.document().rows[1].visualText, "Desk lamp");
+  if (!closed) document.getElementById("find-close").click();
+  assert.equal(box.hidden, false);
+  assert.equal(document.activeElement, cell);
+  assert.equal(cell.dataset.id, "r2");
+  assert.deepEqual(at(), [0, 4]);
+  sharedUndoRoute().replay("redo");
+  assert.equal(f.local.document().rows[1].visualText, "Floor lamp");
+  assert.equal(document.activeElement, cell);
+  assert.equal(at()[1], 5);
 });

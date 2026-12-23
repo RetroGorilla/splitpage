@@ -9,7 +9,7 @@ import { addComment, breakLine, deleteRange, insertCell, insertOnOwnLines } from
 import type { MarkName, Run } from "../../core/text/runs.ts";
 import { createSurface } from "./flow-surface.ts";
 import type { FlowWriter, FlowWriterPorts, SharedReplay } from "./ports.ts";
-import { firstMatchFrom, searchFlow, visualMatchHighlight } from "./flow-find.ts";
+import { firstMatchFrom, pickedFlowText, searchFlow, visualMatchHighlight } from "./flow-find.ts";
 import { replaceFlowMatches } from "../../core/flow/find-replace.ts";
 import { rowSlots } from "../../core/document/gallery.ts";
 import { escapeHtml, safeImageSrc } from "../../core/document/text-policy.ts";
@@ -344,11 +344,9 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
         }
         else surface.place(match.range, true);
       },
+      drop: home.drop,
       hold: from => isCurrent() ? home.hold(from) : null,
-      pickedText: () => {
-        const range = surface.selection();
-        return range && !isCollapsed(range) ? logicalText(ports.doc(), range, ports.flow) : "";
-      },
+      pickedText: () => pickedFlowText(ports.doc(), surface.selection(), ports.flow),
       firstFrom: (matches, range) => firstMatchFrom(ports.doc(), matches, range)
     },
     isCurrent,

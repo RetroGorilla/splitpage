@@ -16,6 +16,7 @@ export interface WriterFindAccess {
   readonly reveal: (match: WriterSearchMatch, scroll?: boolean) => Range | null;
   readonly replace: (matches: readonly WriterSearchMatch[], text: string) => boolean;
   readonly leave: (match?: WriterSearchMatch) => void;
+  readonly drop: () => void;
   readonly hold: (from: Element | null) => FlowRange | null;
   readonly pickedText: () => string;
   readonly firstFrom: (matches: readonly WriterSearchMatch[], range: FlowRange | null) => number;

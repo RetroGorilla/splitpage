@@ -17,7 +17,7 @@ test("flow selection and input callbacks count only the selection until the idle
   const noop = () => {};
   const flow: FlowWriter = {
     find: { visuals: () => false, setVisuals: noop, search: () => ({ matches: [], inTags: 0 }), reveal: () => null,
-      replace: () => false, leave: noop, hold: () => null, pickedText: () => "", firstFrom: () => 0 },
+      replace: () => false, leave: noop, drop: noop, hold: () => null, pickedText: () => "", firstFrom: () => 0 },
     openVisual: noop, isCurrent: () => true, finish: () => null, repaint: noop, placeVisualAside: noop, caret: noop, format: noop,
     inputTarget: () => null, formatAtCaret: noop, takeTypingMarks: () => null, holdEmptyHeading: noop, heldEmptyHeadings: () => new Map(),
     marks: () => ({}), beforeReplay: noop, afterReplay: noop, comment: noop, jumpComment: noop,

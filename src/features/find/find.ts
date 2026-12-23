@@ -768,7 +768,7 @@ function splitIndexInRows(rows: readonly DocumentRow[], rowIdx: number, field: s
 
 export function closeFindBar() {
   const writer = writerFind, back = shutFindBar();
-  if (writer && back) writer.leave();
+  if (writer) writer[back ? "leave" : "drop"]();
   else returnHeldFocus(document, (ports as FindRuntimePorts).selection, back);
 }
 

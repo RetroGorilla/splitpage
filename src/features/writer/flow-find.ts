@@ -1,4 +1,4 @@
-import { beatPos, comparePos, findInFlow, orderedRange } from "../../core/flow/flow.ts";
+import { beatPos, comparePos, findInFlow, isCollapsed, logicalText, orderedRange } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { countInTags, findInCell } from "../../core/text/search.ts";
 import { sliceCell } from "../../core/text/edits.ts";
@@ -13,6 +13,10 @@ export function firstMatchFrom(doc: FlowDoc, matches: readonly WriterSearchMatch
   const from = orderedRange(doc, range).from;
   const index = matches.findIndex(match => comparePos(doc, flowMatchStart(match), from) >= 0);
   return index < 0 ? 0 : index;
+}
+
+export function pickedFlowText(doc: FlowDoc, range: FlowRange | null, ports: FlowPorts): string {
+  return range && !isCollapsed(range) ? logicalText(doc, range, ports) : "";
 }
 
 export function visualMatchHighlight(doc: FlowDoc, match: WriterSearchMatch & { readonly kind: "visual" }, ports: FlowPorts) {

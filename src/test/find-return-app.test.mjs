@@ -5,6 +5,9 @@ import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
+import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
+import { undoControl } from "../bootstrap/wiring/ports/editing.ts";
+import { currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { readSelection } from "../features/common/cell-dom.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { beatPos, caretAt, headingPos } from "../core/flow/flow.ts";
@@ -141,3 +144,54 @@ testOnBothEditors("Writer Find: Esc on a match still selects the match", t => {
   escape();
   assert.deepEqual(flow().selection(), { anchor: beatPos("r4", 0), head: beatPos("r4", 4) });
 });
+
+function replay(direction) {
+  const native = sharedUndoRoute();
+  if (native) native.replay(direction);
+  else undoControl[direction]();
+}
+
+function replaceAll(words, value) {
+  search(words);
+  document.getElementById("replace-input").value = value;
+  document.getElementById("find-replace-all").click();
+}
+
+for (const closed of [true, false]) {
+  const when = closed ? "after Find closed" : "while Find is open";
+  testOnBothEditors(`Writer Find: an undo and redo ${when} keep the caret at the change, not where Find opened`, t => {
+    open(t);
+    place(caretAt(beatPos("r4", 3)));
+    find();
+    replaceAll("one one", "six");
+    const text = () => currentDocument().rows[0].audioText;
+    assert.equal(text(), "six");
+    if (closed) document.getElementById("find-close").click();
+    document.activeElement.blur();
+    for (const [direction, words] of [["undo", "one one"], ["redo", "six"]]) {
+      replay(direction);
+      assert.equal(text(), words);
+      if (!closed) document.getElementById("find-close").click();
+      assert.equal(document.activeElement.id, "writer-doc");
+      assert.equal(flow().selection().head.rowId, "r1", direction);
+    }
+  });
+
+  testOnBothEditors(`Writer Find: an undo ${when} of a replaced visual shows it in its box on Format 4`, t => {
+    t.after(() => { flow().find.setVisuals(false); });
+    open(t);
+    place(caretAt(beatPos("r4", 3)));
+    find();
+    document.getElementById("find-visuals").click();
+    replaceAll("wide", "near");
+    if (closed) document.getElementById("find-close").click();
+    document.activeElement.blur();
+    replay("undo");
+    assert.equal(currentDocument().rows[0].visualText, "Wide");
+    if (!closed) document.getElementById("find-close").click();
+    if (!projectedSession()) return;
+    assert.equal(document.querySelector(".wr-flow-visual-box").hidden, false);
+    assert.equal(document.activeElement, visualCell());
+    assert.equal(document.getSelection().toString(), "Wide");
+  });
+}

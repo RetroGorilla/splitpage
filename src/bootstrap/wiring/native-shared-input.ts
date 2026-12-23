@@ -3543,7 +3543,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         return;
       }
       let cell = cellForCaret(visualTextSurface, beat);
-      if (!cell) {
+      if (!cell || cell.closest("[hidden]")) {
         writerControls()?.writerFlowControl()?.openVisual(beat);
         cell = visualTextSurface.cell(beat);
       }
