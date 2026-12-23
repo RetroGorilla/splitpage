@@ -74,7 +74,7 @@
     {
       "label": "remove-person-tag-owner",
       "file": "src/core/production/records.ts",
-      "find": "if (t && t.owner === id) t.owner = \"\";",
+      "find": "if (t.owner === id) t.owner = \"\";",
       "replace": ""
     },
     {
@@ -92,14 +92,14 @@
     {
       "label": "rename-merge-notes",
       "file": "src/core/production/records.ts",
-      "find": "if (!collision.notes && oldEntry.notes)",
-      "replace": "if (collision.notes && oldEntry.notes)"
+      "find": "if (notes !== (into.notes ?? \"\")) fields.notes = notes;",
+      "replace": "if ((into.notes ?? \"\") && (from.notes ?? \"\")) fields.notes = notes;"
     },
     {
       "label": "rename-merge-status-rank",
       "file": "src/core/production/records.ts",
-      "find": "tagStatusRank(oldEntry.status) > tagStatusRank(collision.status)",
-      "replace": "tagStatusRank(oldEntry.status) < tagStatusRank(collision.status)"
+      "find": "tagStatusRank(from.status) > tagStatusRank(into.status)",
+      "replace": "tagStatusRank(from.status) < tagStatusRank(into.status)"
     },
     {
       "label": "rename-merge-prop-names",
@@ -110,8 +110,8 @@
     {
       "label": "rename-return-repointed",
       "file": "src/core/production/records.ts",
-      "find": "return merged || renamed || repointed;",
-      "replace": "return merged || renamed;"
+      "find": "return merged || renamed || repointed || relocated;",
+      "replace": "return merged || renamed || relocated;"
     },
     {
       "label": "rename-joined-note-unmerged",
@@ -206,8 +206,8 @@
     {
       "label": "bulk-matchcase",
       "file": "src/core/production/tags.ts",
-      "find": "return !matchCase || text.slice(m.from, m.to) === needle;",
-      "replace": "return matchCase || text.slice(m.from, m.to) === needle;"
+      "find": "const found = tagOccurrences(cell, needle, matchCase ? needle : undefined);",
+      "replace": "const found = tagOccurrences(cell, needle, matchCase ? undefined : needle);"
     },
     {
       "label": "readers-word-count-blanks",
@@ -218,8 +218,8 @@
     {
       "label": "readers-tag-merge-same-id",
       "file": "src/core/production/readers.ts",
-      "find": "if (id && last && last.id === id) {",
-      "replace": "if (id && last) {"
+      "find": "while (shared < ids.length && shared < active.length && active[shared]?.id === ids[shared]) shared++;",
+      "replace": "while (shared < ids.length && shared < active.length) shared++;"
     },
     {
       "label": "broll-match-claimed",
@@ -236,8 +236,8 @@
     {
       "label": "broll-plan-rename-and",
       "file": "src/core/production/broll.ts",
-      "find": "if (rec.name !== found.name || rec.desc !== found.desc)",
-      "replace": "if (rec.name !== found.name && rec.desc !== found.desc)"
+      "find": "if (found.name && (rec.name !== found.name || rec.desc !== found.desc))",
+      "replace": "if (found.name && (rec.name !== found.name && rec.desc !== found.desc))"
     },
     {
       "label": "broll-anchor-forward",

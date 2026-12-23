@@ -24,7 +24,7 @@
     {
       "label": "replacing the scene header does not expire its name field",
       "file": "src/features/rows/scene-controls.ts",
-      "find": "    const observer = new Observer(() => { if (naming && !liveName()) cancelName(false, false); });",
+      "find": "    const observer = new Observer(() => {\n      if (!naming || liveName()) return;\n      const input = naming.input;\n      const words = touched(input) && input.value.trim() ? input.value : \"\";\n      cancelName(false, false);\n      if (words) ports.notices.showAction(\"The scene is gone. Its name was not saved.\", \"warn\", \"Copy name\",\n        () => { void ports.clipboard.copyText(words); }, true);\n      else ports.notices.show(\"The scene is gone.\", \"warn\");\n    });",
       "replace": "    const observer = new Observer(() => {});"
     }
   ]

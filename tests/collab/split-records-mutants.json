@@ -114,8 +114,8 @@
         "tests/features/comments/shared-ports.test.ts"
       ],
       "file": "src/features/comments/comments.ts",
-      "find": "nativeComments()?.add(comment) ?? editComment(addCommentCommand(comment))",
-      "replace": "editComment(addCommentCommand(comment))"
+      "find": "    const native = nativeComments()?.add(comment);\n    if (native?.anchorGone) {\n      commentRows[pending.id] = null;\n      return \"gone\";\n    }\n    const run = native ?? editComment(addCommentCommand(comment));",
+      "replace": "    const run = editComment(addCommentCommand(comment));"
     },
     {
       "label": "resolving a comment still calls the standalone command in a shared session",
