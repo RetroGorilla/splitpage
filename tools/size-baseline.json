@@ -74,7 +74,7 @@
 
     {"file":"src/core/flow/flow.ts","lines":1311},
 
-    {"file":"src/features/broll/panel.ts","lines":1780},
+    {"file":"src/features/broll/panel.ts","lines":1765},
 
     {"file":"src/features/broll/sheet-inspector.ts","function":"createBrollShotInspector","lines":534},
 

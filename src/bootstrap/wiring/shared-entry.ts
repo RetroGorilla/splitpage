@@ -1,8 +1,10 @@
+import type { DocumentView } from "../../application/session/document-session.ts";
+import { documentReader } from "./ports/document.ts";
 import { settleBeforeHandoff } from "./settle-document-input.ts";
 import { mintDocId } from "../../adapters/identity/ids.ts";
 import { startupReady } from "../../application/startup-signal.ts";
 import { migrateRows } from "../document-ports.ts";
-import { currentCapabilities, sharedSession } from "./session-owner.ts";
+import { announceOtherScript, currentCapabilities, sharedSession } from "./session-owner.ts";
 import { SHARED_ALREADY, SHARED_NOT_RUNNING, SHARED_SWITCHING, activeBackend, enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "./shared-session.ts";
 import type { SharedSwitchOutcome, SharedSwitchPorts } from "./shared-session.ts";
 import type { Home } from "../../application/location/document-location.ts";
@@ -57,6 +59,11 @@ interface Detached {
   readonly conflict: FileConflict | null;
   readonly autoSaveHalted: string;
   readonly autoSaveArmed: boolean;
+}
+
+function scriptMark(doc: DocumentView | null): string {
+  return JSON.stringify([doc?.title, doc?.rows.map(row => [row.id, row.audioText ?? "", row.visualText ?? ""]),
+    (doc?.brollShots ?? []).map(shot => [shot.id, shot.name])]);
 }
 
 function runEvery(steps: readonly (() => void)[]): void {
@@ -123,7 +130,9 @@ function startSharedEntry(onLeft: () => void) {
           const offerKept = keepBeforeJoining(outgoing, !!handoff);
           // why: a script you share yourself stays on screen; only another script leaves its refused save behind
           const notSavedTo = !handoff && unsavedEdits() ? fileConflicts().current()?.fileName : undefined;
+          const outgoingMark = scriptMark(outgoing);
           tellReplaced = () => {
+            if (!handoff && scriptMark(documentReader.current()) !== outgoingMark) announceOtherScript();
             if (notSavedTo) notices.show(previousNotSaved(notSavedTo), "warn");
             offerKept();
           };
