@@ -47,12 +47,22 @@ export function htmlWithoutSpots(cell: Element): string {
 export function isCaretSpot(container: Node, text: Text): boolean {
   if (text.data !== CARET_SPOT) return false;
   const before = leafBeside(container, text, "previousSibling"), after = leafBeside(container, text, "nextSibling");
-  return isLocked(after) ? !before || before.nodeName === "BR" : !after && isLocked(before);
+  return isLocked(after) ? !before || before.nodeName === "BR" : !after && (isLocked(before) || before?.nodeName === "BR");
+}
+
+function endsInBreak(container: Node): boolean {
+  let at = container.lastChild;
+  while (at && (at.nodeType === 3 && !at.nodeValue || at.lastChild && !isLocked(at))) {
+    at = at.nodeType === 3 ? at.previousSibling : at.lastChild;
+  }
+  return at?.nodeName === "BR";
 }
 
 // why: with no text beside a locked tag or chip, the browser puts the caret on another line or outside the text
 export function ensureCaretSpots(container: Element | null | undefined, atStart = false): void {
   if (!container?.firstElementChild) return;
+  // why: a closing break has no line of its own until something follows it
+  if (endsInBreak(container)) container.appendChild(document.createTextNode(CARET_SPOT));
   for (const locked of container.querySelectorAll('[contenteditable="false"]')) {
     const outer = locked.parentElement?.closest('[contenteditable="false"]');
     if (outer && container.contains(outer)) continue;

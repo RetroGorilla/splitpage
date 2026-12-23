@@ -18,6 +18,15 @@ export function showLinkPopover(popover: HTMLElement): HTMLInputElement {
   return input;
 }
 
+// why: a co-writer's typing replaces the cell around an open link box, which must keep its address and the keyboard
+export function replaceKeepingLinkBox(old: Element, fresh: Element): void {
+  const box = old.querySelector(".link-popover:not([hidden])"), slot = fresh.querySelector(".link-popover");
+  const focused = old.ownerDocument.activeElement;
+  old.parentNode?.replaceChild(fresh, old);
+  if (!box || !slot) return;
+  slot.replaceWith(box);
+  if (focused instanceof HTMLElement && box.contains(focused)) focused.focus({ preventScroll: true });
+}
 export function openLinkPopover(popover: HTMLElement, finish: (href: string | null) => void): () => void {
   const input = showLinkPopover(popover);
   function close(): void {

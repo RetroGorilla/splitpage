@@ -44,5 +44,5 @@ export function voiceJump(input: VoiceMatchInput): number {
     const rank = score - Math.abs(distance) / WORDS_PER_POINT;
     if (rank > bestRank) { bestRank = rank; best = end; }
   }
-  return best === cursor ? -1 : best;
+  return best;
 }

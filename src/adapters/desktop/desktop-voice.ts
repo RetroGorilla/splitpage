@@ -12,6 +12,9 @@ type DesktopRecognition = PrompterRecognition & {
   onwarning: ((event: unknown) => void) | null;
   ondevice: ((event: unknown) => void) | null;
   _running: boolean;
+  _listened: boolean;
+  _failed: boolean;
+  _startTimer: ReturnType<typeof setTimeout> | null;
   _session: number | null;
   _early: Record<string, unknown>[];
   _fire: (name: string, arg?: unknown) => void;
@@ -31,6 +34,7 @@ let activeDesktopRecognition: DesktopRecognition | null = null;
 let voiceEventBridge: DesktopPort | null = null;
 let voiceOperations: Promise<void> = Promise.resolve();
 const VOICE_START_TIMEOUT_MS = 15000;
+const VOICE_LISTEN_TIMEOUT_MS = 30000;
 
 function queueVoiceOperation(operation: () => Promise<unknown>) {
   // why: Cancellation is tab-wide, so an obsolete start must finish cleanup before a newer listener can start.
@@ -116,6 +120,9 @@ export function createDesktopRecognition(microphone: string) {
     onwarning: null,
     ondevice: null,
     _running: false,
+    _listened: false,
+    _failed: false,
+    _startTimer: null,
     _session: null,
     _early: [],
     _fire: function (name: string, arg?: unknown) {
@@ -126,12 +133,17 @@ export function createDesktopRecognition(microphone: string) {
       if (!rec._running) return;
       rec._running = false;
       rec._session = null;
+      if (rec._startTimer !== null) clearTimeout(rec._startTimer);
+      rec._startTimer = null;
       if (activeDesktopRecognition === rec) activeDesktopRecognition = null;
       rec._fire("onend");
     },
     _handle: function (event: Record<string, unknown>) {
       if (!rec._running) return;
       if (event.type === "start") {
+        rec._listened = true;
+        if (rec._startTimer !== null) clearTimeout(rec._startTimer);
+        rec._startTimer = null;
         rec._fire("onstart");
       } else if (event.type === "device") {
         if (typeof event.name === "string") rec._fire("ondevice", { name: event.name });
@@ -144,9 +156,12 @@ export function createDesktopRecognition(microphone: string) {
       } else if (event.type === "warning") {
         rec._fire("onwarning", { warning: event.code });
       } else if (event.type === "error") {
+        rec._failed = true;
         rec._fire("onerror", { error: event.code });
       } else if (event.type === "end") {
         if (event.reason === "taken") rec._fire("onerror", { error: "taken" });
+        // why: a helper that dies before listening prints no error, and the page would wait on it for good
+        else if (event.reason === "exited" && !rec._listened && !rec._failed) rec._fire("onerror", { error: "helper-failed" });
         rec._finish();
       }
     },
@@ -154,6 +169,7 @@ export function createDesktopRecognition(microphone: string) {
       if (rec._running) throw new Error("recognition has already started");
       const version = ++startVersion;
       rec._running = true;
+      rec._failed = false;
       rec._session = null;
       rec._early = [];
       activeDesktopRecognition = rec;
@@ -195,7 +211,13 @@ export function createDesktopRecognition(microphone: string) {
             rec._session = answer.session;
             const early = rec._early;
             rec._early = [];
+            const listening = early.some((event) => event.session === answer.session && event.type === "start");
             early.forEach(function (event) { if (event.session === answer.session) rec._handle(event); });
+            if (listening || !rec._running || rec._session !== answer.session) return;
+            rec._startTimer = setTimeout(function () {
+              rec._fire("onerror", { error: "helper-failed" });
+              rec.stop();
+            }, VOICE_LISTEN_TIMEOUT_MS);
           });
       });
     },
