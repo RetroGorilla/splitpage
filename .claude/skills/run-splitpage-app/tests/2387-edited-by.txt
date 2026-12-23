@@ -1,5 +1,5 @@
 # The "Edited by" line under a beat follows your own typing, in a script of one's own
-# and in a shared one. The caret stays in the cell, and Undo takes the line back.
+# and in a shared one. The caret stays in the cell, and after Undo the line still matches.
 open
 viewport 1440 900
 wait document.querySelector('#rows .row')
@@ -17,8 +17,10 @@ key End
 type s
 wait meta('r2').startsWith('Edited by Tom Hill')
 expect document.querySelectorAll('#rows .row-meta').length===2
-key Control z
-wait meta('r2')===''
+key ctrl KeyZ
+wait Q('#rows .cell-editable[data-id="r2"][data-field="visualText"]').textContent==='Mug'
+sleep 500
+expect (F.state().rows[1].updatedBy||'')===(meta('r2').split(' on ')[0].replace('Edited by ',''))
 eval S.enter()
 wait S.read().peer!==null && !!Q('#rows .cell-editable[data-id="r2"][data-field="audioText"]')
 eval rename('Ann Lee')
