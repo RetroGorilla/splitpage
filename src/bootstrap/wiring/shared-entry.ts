@@ -1,8 +1,10 @@
+import type { DocumentView } from "../../application/session/document-session.ts";
+import { documentReader } from "./ports/document.ts";
 import { settleBeforeHandoff } from "./settle-document-input.ts";
 import { mintDocId } from "../../adapters/identity/ids.ts";
 import { startupReady } from "../../application/startup-signal.ts";
 import { migrateRows } from "../document-ports.ts";
-import { announceOtherScript, currentCapabilities, currentDocument, sharedSession } from "./session-owner.ts";
+import { announceOtherScript, currentCapabilities, sharedSession } from "./session-owner.ts";
 import { SHARED_ALREADY, SHARED_NOT_RUNNING, SHARED_SWITCHING, activeBackend, enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "./shared-session.ts";
 import type { SharedSwitchOutcome, SharedSwitchPorts } from "./shared-session.ts";
 import type { Home } from "../../application/location/document-location.ts";
@@ -57,7 +59,7 @@ interface Detached {
   readonly conflict: FileConflict | null;
 }
 
-function scriptMark(doc: ReturnType<typeof currentDocument>): string {
+function scriptMark(doc: DocumentView | null): string {
   return JSON.stringify([doc?.title, doc?.rows.map(row => [row.id, row.audioText ?? "", row.visualText ?? ""]),
     (doc?.brollShots ?? []).map(shot => [shot.id, shot.name])]);
 }
@@ -118,7 +120,7 @@ function startSharedEntry(onLeft: () => void) {
           const notSavedTo = !handoff && unsavedEdits() ? fileConflicts().current()?.fileName : undefined;
           const outgoingMark = scriptMark(outgoing);
           tellReplaced = () => {
-            if (!handoff && scriptMark(currentDocument()) !== outgoingMark) announceOtherScript();
+            if (!handoff && scriptMark(documentReader.current()) !== outgoingMark) announceOtherScript();
             if (notSavedTo) notices.show(previousNotSaved(notSavedTo), "warn");
             offerKept();
           };
