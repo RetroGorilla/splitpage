@@ -82,6 +82,8 @@ function loadMain(world) {
     win.isVisible = () => win.visible;
     win.isMinimized = () => false;
     win.isMaximized = () => false;
+    win.maximizedCalls = 0;
+    win.maximize = () => { win.maximizedCalls++; };
     win.getBounds = () => ({ x: 0, y: 0, width: 1400, height: 900 });
     win.getContentBounds = () => ({ x: 0, y: 0, width: 1400, height: 900 });
     win.close = () => {
@@ -402,7 +404,7 @@ for (const succeeds of [false, true]) {
   });
 }
 
-test("a superseded read cannot tell the page to settle the newer open or keep its own path", async w => {
+test("a file handed over while a tab still reads its own gets a new tab, and a failed read frees only its own path", async w => {
   const rec = w.window();
   w.tab(rec, "T1");
   const second = path.join(w.userData, "next.md");
@@ -417,19 +419,17 @@ test("a superseded read cannot tell the page to settle the newer open or keep it
 
   w.main.finishLaunchRestore();
   w.app.emit("second-instance", {}, ["electron", "app", second], w.userData);
-  assert.deepEqual(tab.source, { kind: "file", absPath: second });
+  assert.deepEqual(tab.source, { kind: "file", absPath: w.existing });
+  const [newer] = fileTabsFor(w, second);
+  w.send(newer, "renderer-ready");
   olderRead.reject(new Error("read failed"));
   newerRead.resolve();
-  const entry = await sentTo(w, tab, "splitpage:open-file");
-  assert.equal(entry.name, "next.md");
-  for (const { channel } of w.sent) {
-    if (channel === "splitpage:open-file-failed") w.send(tab, "set-document-state", { fileId: null });
-  }
+  assert.equal((await sentTo(w, newer, "splitpage:open-file")).name, "next.md");
+  await sentTo(w, tab, "splitpage:open-file-failed");
+  w.send(tab, "set-document-state", { fileId: null });
   assert.equal(w.main.routeOpenPath(second, { fromWindowId: rec.id }).where, "other-tab", "the newer path is still claimed");
-  assert.equal(w.sent.some(s => s.channel === "splitpage:open-file-failed"), false);
   w.reads.delete(w.existing);
-  assert.equal(w.main.routeOpenPath(w.existing, { fromWindowId: rec.id }).where, "this-tab");
-  assert.equal(tab.source.absPath, w.existing, "the superseded path can be opened again");
+  assert.notEqual(w.main.routeOpenPath(w.existing, { fromWindowId: rec.id }).where, "other-tab", "the failed path can be opened again");
 });
 
 test("the page settling a failure already sent cannot clear a file claimed since then", async w => {
@@ -1465,6 +1465,24 @@ test("a pick answered after its page navigated away is not kept for the tab", as
 const saved = { test: process.env.SPLITPAGE_TEST, noUpdate: process.env.SPLITPAGE_NO_UPDATE_CHECK, userData: process.env.SPLITPAGE_USER_DATA };
 const restoreEnv = (name, value) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
 const failures = [];
+test("several files handed over at once each open in a tab of their own", async (w) => {
+  const rec = w.window();
+  const empty = w.tab(rec, "T1");
+  empty.ready = true;
+  w.main.finishLaunchRestore();
+  const other = path.join(w.userData, "other.md");
+  fs.writeFileSync(other, "# other\n");
+  w.app.emit("second-instance", {}, ["electron", "app", w.existing, other], w.userData);
+  assert.deepEqual(empty.source, { kind: "file", absPath: w.existing });
+  assert.equal(fileTabsFor(w, other).length, 1);
+  assert.equal(w.main.tabs.size, 2);
+});
+
+test("a window remembered as maximised with no remembered bounds opens maximised", async (w) => {
+  assert.equal(w.main.createTabWindow({ maximized: true, bounds: null }).win.maximizedCalls, 1);
+  assert.equal(w.window().win.maximizedCalls, 0);
+});
+
 for (const c of cases) {
   const world = makeWorld(c.collabUi, c.launchArgs);
   try {

@@ -139,7 +139,7 @@ function quittingApp() {
     draftStore: () => null, prompterShare: () => null, voiceHelper: () => ({ stopAll() { state.stopped++; } })
   });
   closes.registerQuitHandlers();
-  return { app, state, quitToInstall: closes.quitToInstall };
+  return { app, state, quitToInstall: closes.quitToInstall, onSecondInstance: closes.onSecondInstance };
 }
 
 function heldTimers(run) {
@@ -218,6 +218,46 @@ test("an update install waits for the file too, and is not called off after thre
   assert.deepEqual(await result, { ok: true, quitting: true });
   assert.deepEqual([state.installs, state.exited, cancelled], [1, true, 0]);
   assert.equal(fs.readFileSync(write.target, "utf8"), "new");
+});
+
+for (const updating of [false, true]) {
+  test("a second start while the quit waits for a file " + (updating ? "starts nothing before an update" : "is opened by a new app"), async () => {
+    const { app, state, quitToInstall, onSecondInstance } = quittingApp();
+    const relaunches = [];
+    const opened = [];
+    app.isPackaged = true;
+    app.relaunch = (options) => relaunches.push(options.args);
+    onSecondInstance((_event, argv) => opened.push(argv));
+    app.emit("second-instance", {}, ["splitpage", "early.md"], dir);
+    assert.equal(opened.length, 1, "a running app opens it itself");
+    const write = heldWrite("Reopen.splitpage");
+    await write.atRename;
+    if (updating) void quitToInstall(() => {}); else app.quit();
+    app.emit("second-instance", {}, ["splitpage", "--flag", "later.md", "splitpage://join/x"], dir);
+    app.emit("second-instance", {}, ["splitpage"], dir);
+    assert.deepEqual([opened.length, relaunches.length], [1, 0], "nothing opens before the file has landed");
+    write.release.resolve();
+    await write.saved;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(state.exited, true);
+    assert.deepEqual(relaunches, updating ? [] : [[path.join(dir, "later.md"), "splitpage://join/x"]]);
+  });
+}
+
+test("a second start during the wait that names no file still starts the app again", async () => {
+  const { app, onSecondInstance } = quittingApp();
+  const relaunches = [];
+  app.isPackaged = true;
+  app.relaunch = (options) => relaunches.push(options.args);
+  onSecondInstance(() => {});
+  const write = heldWrite("Bare.splitpage");
+  await write.atRename;
+  app.quit();
+  app.emit("second-instance", {}, ["splitpage"], dir);
+  write.release.resolve();
+  await write.saved;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(relaunches, [[]]);
 });
 
 test("a file still in place is not gone", async () => {

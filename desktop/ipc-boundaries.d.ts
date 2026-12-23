@@ -168,7 +168,7 @@ export interface DesktopPrintIpcDependencies {
 export type DesktopRegisterIpcGroup = (wrappers: DesktopIpcWrappers) => void;
 
 export interface DesktopCloseQuitDependencies extends Pick<DesktopMainCommon, "testMode" | "tabs" | "windowsById" | "draftStore" | "activateTab">, Pick<DesktopTestModeIpcDependencies, "liveWindows"> {
-  app: Pick<App, "on" | "quit">;
+  app: Pick<App, "on" | "quit" | "relaunch" | "isPackaged">;
   dialog: Pick<DesktopFileIpcDependencies["dialog"], "showMessageBoxSync">;
   tabHasFile: (tab: DesktopMainTab | null | undefined) => boolean;
   tabIsUnsaved: (tab: DesktopMainTab | null | undefined) => boolean;
