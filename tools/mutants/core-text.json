@@ -30,14 +30,14 @@
     {
       "label": "edits-marks-at-prefers-before",
       "file": "src/core/text/edits.ts",
-      "find": "const c = chars[pos - 1] || chars[pos];",
-      "replace": "const c = chars[pos] || chars[pos - 1];"
+      "find": "left || right;",
+      "replace": "right || left;"
     },
     {
       "label": "edits-typing-keeps-tag",
       "file": "src/core/text/edits.ts",
-      "find": "  delete m.tag;\n  delete m.cmt;\n  delete m.href;",
-      "replace": "  delete m.cmt;\n  delete m.href;"
+      "find": "  delete m.tag;\n  delete m.innerTags;",
+      "replace": "  delete m.innerTags;"
     },
     {
       "label": "edits-inside-direction-or",
@@ -60,8 +60,8 @@
     {
       "label": "edits-replace-atom-marks",
       "file": "src/core/text/edits.ts",
-      "find": "const marks = first.atom ? typingMarks(cell, from) : first.marks;",
-      "replace": "const marks = first.marks;"
+      "find": "return first?.atom ? undefined : first?.marks;",
+      "replace": "return first?.marks;"
     },
     {
       "label": "edits-broll-key-end",
@@ -90,8 +90,8 @@
     {
       "label": "edits-breakline-cmt-intersect",
       "file": "src/core/text/edits.ts",
-      "find": "return (nm.cmt || []).indexOf(id) !== -1; });",
-      "replace": "return (nm.cmt || []).indexOf(id) === -1; });"
+      "find": "const shared = before?.filter(id => after?.includes(id));",
+      "replace": "const shared = before?.filter(id => !after?.includes(id));"
     },
     {
       "label": "edits-join-href-glue",
@@ -120,14 +120,14 @@
     {
       "label": "runs-same-marks-cmt-length",
       "file": "src/core/text/runs.ts",
-      "find": "if (!b.cmt || ac.length !== b.cmt.length) return false;",
-      "replace": "if (!b.cmt) return false;"
+      "find": "if (!bc || ac.length !== bc.length) return false;",
+      "replace": "if (!bc) return false;"
     },
     {
       "label": "runs-ordered-marks-order",
       "file": "src/core/text/runs.ts",
-      "find": "[\"b\", \"i\", \"u\", \"s\", \"hl\", \"dir\", \"cue\", \"href\", \"tag\", \"cmt\"]",
-      "replace": "[\"i\", \"b\", \"u\", \"s\", \"hl\", \"dir\", \"cue\", \"href\", \"tag\", \"cmt\"]"
+      "find": "[\"b\", \"i\", \"u\", \"s\", \"hl\", \"dir\", \"cue\", \"href\", \"tag\", \"innerTags\", \"cmt\"]",
+      "replace": "[\"i\", \"b\", \"u\", \"s\", \"hl\", \"dir\", \"cue\", \"href\", \"tag\", \"innerTags\", \"cmt\"]"
     },
     {
       "label": "runs-broll-id-sanitize",
@@ -174,8 +174,8 @@
     {
       "label": "html-esc-attr-quote",
       "file": "src/core/text/html.ts",
-      "find": "return String(t).replace(/&/g, \"&amp;\").replace(/\"/g, \"&quot;\")",
-      "replace": "return String(t).replace(/&/g, \"&amp;\")"
+      "find": "return escText(String(t)).replace(/\"/g, \"&quot;\");",
+      "replace": "return escText(String(t));"
     },
     {
       "label": "html-format-tags",
