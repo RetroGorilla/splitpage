@@ -149,7 +149,26 @@ for (const field of FIELDS) test(`shared Split ${field}: a co-writer types on th
   assert.deepEqual(texts(field), ["One!<br>ab"]);
 });
 
-const commentBox = () => document.getElementById("comment-body-editable");
+const WORD_KEYS = [["Backspace", "r2", 0, "deleteWordBackward"], ["Delete", "r1", 3, "deleteWordForward"]];
+
+for (const mode of MODES) for (const view of ["Split", "Writer"]) for (const [key, id, at, inputType] of WORD_KEYS) {
+  test(`${mode} ${view}: Ctrl+${key} at a beat's edge joins as ${key} does`, async t => {
+    const results = [];
+    for (const ctrlKey of [false, true]) await t.test(ctrlKey ? "Ctrl" : "plain", async sub => {
+      const told = await open(sub, mode, "audioText", ["One", "Two"]);
+      if (view === "Split") caretIn(id, "audioText", at);
+      else openWriter(sub, id, at);
+      if (!press(key, { ctrlKey }).defaultPrevented) input(ctrlKey ? inputType : inputType.replace("Word", "Content"));
+      await settle();
+      results.push([currentDocument().rows.map(row => [row.audioText, !!row.paragraphStart]), view === "Writer" ? flow().selection() : null]);
+      assert.deepEqual(told, []);
+    });
+    assert.notDeepEqual(results[0], [[["One", true], ["Two", true]], view === "Writer" ? { anchor: beatPos(id, at), head: beatPos(id, at) } : null]);
+    assert.deepEqual(results[1], results[0]);
+  });
+}
+
+const commentBox =() => document.getElementById("comment-body-editable");
 const posted = {
   Post: () => { commentBox().textContent = "Nice"; document.getElementById("comment-post").click(); },
   Cancel: () => document.getElementById("comment-cancel").click(),

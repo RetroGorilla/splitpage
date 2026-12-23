@@ -3017,7 +3017,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const bufferedTarget = editableText ?? titleInput;
     const heading = headingAt(cell ?? null);
     const removeHeading = heading && joinDirection(event, heading) === -1;
-    const joining = narration && joinDirection(event, narration, cell?.id === "writer-doc" && !sharedSession());
+    const joining = narration && joinDirection(event, narration, true);
     const key = event.type === "keydown" ? event as KeyboardEvent : null;
     const adding = key?.key === "Enter" && (key.ctrlKey || key.metaKey) && !!editableText?.closest("#rows");
     const mark = formattingMark(event, button, key);
