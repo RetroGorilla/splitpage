@@ -21,6 +21,7 @@ import type { AutoSaveChange } from "./autosave.ts";
 import type { DestinationKey, SaveJob, SaveLanding, WriterResult } from "./coordinator.ts";
 import type { SaveDestination } from "./destinations.ts";
 import { FILE_CHANGED, previousNotSaved } from "./file-conflict.ts";
+import { saveFailureReason } from "./save-failure.ts";
 import type { LandedWrite, SaveCompletion } from "./save-completion.ts";
 import type { NotSavedReason } from "../recovery/not-saved-copies.ts";
 import type { BundleSaveWindow, FileSaveDialogs, FileSaveHandle, FileSavePorts, FileSaveRequest, FileSaveTarget, FileSavingMount, FileSavingPorts } from "./file-saving-ports.ts";
@@ -415,7 +416,8 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     if ((picking && !wrote && !stillSaving()) || isAbort(err)) {
       written = CANCELLED;
     } else {
-      const why = err && (err as Error).message ? (err as Error).message : "please try again";
+      const name = picked?.handle.name ?? (reusing?.handle as FileSaveHandle | undefined)?.name ?? "the file";
+      const why = err && (err as Error).message ? saveFailureReason((err as Error).message, name) : "please try again";
       if (!wrote && displaced()) refusedThere = { failed: why };
       else {
         const previous = reusing && currentHome() !== homeAtSave;

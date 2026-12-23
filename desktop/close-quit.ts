@@ -4,6 +4,7 @@ import type { DesktopNativeFsPromises } from "./native-inputs.d.ts";
 
 import type * as CloseKeep from "./close-keep.ts";
 import type * as QuitWatchdog from "./quit-watchdog.ts";
+import type * as QuitFiles from "./quit-files.ts";
 import type * as UnsavedDialog from "./unsaved-dialog.ts";
 import type { BrowserWindow } from "electron";
 import type { DesktopCloseQuitDependencies } from "./ipc-boundaries.d.ts";
@@ -19,14 +20,13 @@ const { checkFileGone, copyKept, holdKeep, runCloseCheck, lastWindowClose, FILE_
   lastWindowClose: typeof CloseKeep.lastWindowClose;
   FILE_CHECK_TIMEOUT_MS: typeof CloseKeep.FILE_CHECK_TIMEOUT_MS;
 } = require("./close-keep.ts");
+const { createQuitFiles }: { createQuitFiles: typeof QuitFiles.createQuitFiles } = require("./quit-files.ts");
 const { createQuitWatchdog }: { createQuitWatchdog: typeof QuitWatchdog.createQuitWatchdog } = require("./quit-watchdog.ts");
 const { unsavedTitles, unsavedDialogFor, decisionFor }: {
   unsavedTitles: typeof UnsavedDialog.unsavedTitles;
   unsavedDialogFor: typeof UnsavedDialog.unsavedDialogFor;
   decisionFor: typeof UnsavedDialog.decisionFor;
 } = require("./unsaved-dialog.ts");
-
-const FILE_LANDING_BUDGET_MS = 5000;
 
 function createCloseQuit({
   app, dialog, testMode: TEST_MODE, tabs, windowsById, liveWindows, tabHasFile, tabIsUnsaved, draftsHasDraft,
@@ -37,7 +37,7 @@ function createCloseQuit({
   let quitConfirmed = false;
   let holdingForCopies = false;
   let copiesForced = false;
-  let fileWait: "none" | "waiting" | "over" = "none";
+  const quitFiles = createQuitFiles(app, filesLanding);
   let quitKeepingDrafts = false;
   const sessionEndKeep = { holder: "session-end" };
   let sessionWritesFrozen = false;
@@ -195,23 +195,6 @@ function createCloseQuit({
     return true;
   }
 
-  function holdForFiles(event: { preventDefault: () => void }): boolean {
-    const landing = fileWait === "none" ? filesLanding() : null;
-    if (fileWait !== "waiting" && !landing) return false;
-    event.preventDefault();
-    if (!landing) return true;
-    fileWait = "waiting";
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // why: a write to a drive that went away may never settle, and it must not keep the app from closing
-    const outOfTime = new Promise<void>((resolve) => { timer = setTimeout(resolve, FILE_LANDING_BUDGET_MS); });
-    void Promise.race([landing, outOfTime]).then(() => {
-      clearTimeout(timer);
-      fileWait = "over";
-      app.quit();
-    });
-    return true;
-  }
-
   function settleDraftsForClose(tabIds: (string | undefined)[], discardUnsaved: boolean, reason: string) {
     const unsaved: (string | undefined)[] = [];
     const clean: (string | undefined)[] = [];
@@ -327,7 +310,7 @@ function createCloseQuit({
       installQuitWatcher = done;
       app.quit();
       if (installQuitWatchdog) installQuitWatchdog.stop();
-      installQuitWatchdog = createQuitWatchdog(3000, () => quitKeepingDrafts || holdingForCopies || fileWait === "waiting", () => {
+      installQuitWatchdog = createQuitWatchdog(3000, () => quitKeepingDrafts || holdingForCopies || quitFiles.waiting(), () => {
         installQuitWatchdog = null;
         if (settled) return;
         installOnQuit = false;
@@ -384,7 +367,8 @@ function createCloseQuit({
     });
 
     app.on("will-quit", (event) => {
-      if (holdForFiles(event)) return;
+      if (quitFiles.hold(event)) return;
+      quitFiles.relaunch(installOnQuit);
       if (installOnQuit) {
         installOnQuit = false;
         const started = startInstallerNow();
@@ -416,7 +400,8 @@ function createCloseQuit({
     attachWindowClose,
     requestCloseTab,
     quitToInstall,
-    registerQuitHandlers
+    registerQuitHandlers,
+    onSecondInstance: quitFiles.onSecondInstance
   };
 }
 
