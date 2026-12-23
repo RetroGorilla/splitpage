@@ -13,7 +13,7 @@ import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
 import { currentHome } from "../bootstrap/wiring/location-owner.ts";
 import { flushDraftNow } from "../bootstrap/wiring/recovery-owners.ts";
-import { autoSavePolicy, fileConflicts, haltAutoSave, requestSave, resumeAutoSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { autoSavePolicy, fileConflicts, haltAutoSave, requestSave, resumeAutoSave, savesWaiting, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { restoreMergeSnapshot } from "../bootstrap/wiring/session-merge.ts";
 import { currentDocument, noteAbsorbedDirty, sharedSession } from "../bootstrap/wiring/session-owner.ts";
@@ -715,6 +715,63 @@ for (const format4 of [false, true]) {
     autoSavePolicy().dueNow();
     await turns();
     assert.deepEqual([written(pilot), unsavedChanges()], ["Typed. One.", false]);
+  });
+
+  for (const when of ["during", "after"]) for (const fails of [true, false]) beat("words whose autosave waits behind a running one that " + (fails ? "fails" : "lands") + " " + when + " a join that failed are not left without a timer or a pause", async (t) => {
+    t.after(() => { resumeAutoSave(); setAutoSaveEnabled(false); });
+    const pilot = await opened(t, format4);
+    setAutoSaveEnabled(true);
+    typeAt(splitCell("r1"), 0, "First. ");
+    pilot.holdOp("close");
+    t.after(() => { pilot.gates.releaseAll("file.close"); });
+    autoSavePolicy().dueNow();
+    await pilot.arrivedAt("close");
+    typeAt(splitCell("r1"), 0, "Later. ");
+    autoSavePolicy().dueNow();
+    await turns();
+    assert.deepEqual([savesWaiting(), autoSavePolicy().pending()], [1, false], "setup: the second autosave waits and used up the timer");
+    if (fails) pilot.failNext("close", new Error("disk full"));
+    assert.equal((await failingEntry(async () => { if (when === "during") { pilot.releaseOp("close"); await turns(); } })).ok, false);
+    if (when === "after") {
+      assert.equal(autoSavePolicy().pending(), true, "the words still have their autosave");
+      pilot.releaseOp("close");
+    }
+    await turns();
+    assert.equal(textOf(), "Later. First. One.");
+    if (when === "after" && fails) {
+      assert.match(autoSavePolicy().halted(), /the last save failed \(disk full\)/);
+      return;
+    }
+    assert.equal(autoSavePolicy().pending(), unsavedChanges(), "unsaved words have a timer");
+    autoSavePolicy().dueNow();
+    await turns();
+    assert.deepEqual([written(pilot), unsavedChanges()], ["Later. First. One.", false]);
+  });
+
+  for (const joins of [false, true]) for (const queued of [false, true]) beat("a draft restored while an older autosave of the same file is writing" + (queued ? " and another waits" : "") + " is not written by itself" + (joins ? " after a join that failed" : ""), async (t) => {
+    t.after(() => { setAutoSaveEnabled(false); });
+    const pilot = await opened(t, format4);
+    setAutoSaveEnabled(true);
+    typeAt(splitCell("r1"), 0, "Typed. ");
+    pilot.holdOp("close");
+    t.after(() => { pilot.gates.releaseAll("file.close"); });
+    autoSavePolicy().dueNow();
+    await pilot.arrivedAt("close");
+    if (queued) {
+      typeAt(splitCell("r1"), 0, "Later. ");
+      autoSavePolicy().dueNow();
+      await turns();
+      assert.equal(savesWaiting(), 1, "setup: another autosave waits");
+    }
+    const recovered = JSON.parse(JSON.stringify(currentDocument()));
+    recovered.rows[0].audioText = "Recovered.";
+    documentTransitions().restore({ from: { document: recovered } });
+    noteAbsorbedDirty("recovery");
+    if (joins) assert.equal((await failingEntry(async () => {})).ok, false);
+    assert.deepEqual([textOf(), autoSavePolicy().pending()], ["Recovered.", false]);
+    pilot.releaseOp("close");
+    await turns();
+    assert.deepEqual([written(pilot), unsavedChanges(), autoSavePolicy().pending()], ["Typed. One.", true, false]);
   });
 
   beat("a paused autosave is still paused after a join that failed", async (t) => {

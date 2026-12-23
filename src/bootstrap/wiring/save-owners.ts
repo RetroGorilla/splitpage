@@ -333,8 +333,9 @@ export function canQueueSave(): boolean {
 
 export function autoSaveArmed(): boolean {
   const now = live(), place = now.place();
-  // why: an autosave that is writing these words has used up the timer, and may still fail
-  return now.autosave.pending() || (place !== null && now.due.place === place) || autoSavesWriting.get(place) === saveChanges();
+  // why: an autosave that writes these words, or waits to, has used up the timer, and may still fail or be dropped
+  return now.autosave.pending() || (place !== null && now.due.place === place) || autoSavesWriting.get(place) === saveChanges()
+    || now.coordinator.waitingHere();
 }
 
 export function saveBeforeLeaving(): void {

@@ -96,6 +96,7 @@ export interface SaveCoordinator<R, B> {
   readonly writingInPlace: () => readonly InPlaceWrite[];
   readonly startsNow: () => boolean;
   readonly waiting: () => number;
+  readonly waitingHere: () => boolean;
   readonly noteChange: () => number;
   readonly changes: () => number;
   readonly confirmClean: () => void;
@@ -409,6 +410,10 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     },
     waiting: function () {
       return queues.reduce(function (n, q) { return n + q.entries.length; }, 0);
+    },
+    waitingHere: function () {
+      const key = keyNow(), epoch = ports.ownership.capture().epoch;
+      return queues.some(function (q) { return answers(q, key) && q.entries.some(function (entry) { return entry.epoch === epoch; }); });
     },
     noteChange: function () {
       changes += 1;
