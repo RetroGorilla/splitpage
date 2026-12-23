@@ -31,7 +31,8 @@ wait aud(0) === window.__a0
 # the caret is back in the cell it came from
 expect document.activeElement.getAttribute('data-field') == audioText
 key ctrl+shift KeyZ
-sleep 200
+wait aud(0) !== window.__a0
+expect aud(0).indexOf('alpha') === -1
 key ctrl+shift KeyZ
 wait aud(0).indexOf('alpha') !== -1
 key ctrl+shift KeyZ
