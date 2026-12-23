@@ -38,10 +38,10 @@ export interface TextDragPorts {
   readonly refuse: (reason: string) => void;
 }
 
-function heldTransfer(): DataTransfer {
-  const held = new Map<string, string>();
-  return { files: [], get types() { return [...held.keys()]; },
-    getData: (type: string) => held.get(type) ?? "", setData: (type: string, value: string) => { held.set(type, value); }
+function memoryTransfer(): DataTransfer {
+  const stored = new Map<string, string>();
+  return { files: [], get types() { return [...stored.keys()]; },
+    getData: (type: string) => stored.get(type) ?? "", setData: (type: string, value: string) => { stored.set(type, value); }
   } as unknown as DataTransfer;
 }
 
@@ -122,7 +122,7 @@ export function startTextDrag(ports: TextDragPorts) {
     const runs = sliceCell(scriptCellOf(source.html), range.from, range.to);
     if (!event.ctrlKey && !event.altKey) move(runs, range.from, range.to, source, target, at);
     else {
-      const data = heldTransfer();
+      const data = memoryTransfer();
       if (!writeSharedTextCopy(data, runs)) ports.refuse(UNSUPPORTED);
       else ports.paste(cell, data.getData("text/plain"), data.getData("text/html"));
     }
