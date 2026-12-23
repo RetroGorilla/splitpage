@@ -68,8 +68,8 @@
     {
       "label": "beat-copy-drops-enclosing-record",
       "file": "src/features/clipboard/beat-clip.ts",
-      "find": "tagIds(cell).forEach(function (id) {",
-      "replace": "[].forEach(function (id) {"
+      "find": "  cellIdsOf(rows, function (cell) {\n    tagIds(cell).forEach(function (id) {",
+      "replace": "  cellIdsOf(rows, function (cell) {\n    [].forEach(function (id) {"
     },
     {
       "label": "typing-carries-inner-path",
