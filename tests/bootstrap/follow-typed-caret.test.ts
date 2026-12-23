@@ -1,21 +1,20 @@
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { JSDOM } from "jsdom";
+import { jsdomWindow } from "../features/editing/jsdom.mjs";
 import { followTypedCaret, keepCaretInView } from "../../src/bootstrap/wiring/follow-typed-caret.ts";
 
 const WINDOW = 800;
 
 function page(t: TestContext) {
-  const dom = new JSDOM('<!doctype html><div class="topbar"></div><div id="rows"><div class="cell-editable" tabindex="0">words</div></div><input id="other">');
-  const win = dom.window as unknown as Window & typeof globalThis;
+  const win = jsdomWindow('<!doctype html><div class="topbar"></div><div id="rows"><div class="cell-editable" tabindex="0">words</div></div><input id="other">') as unknown as Window & typeof globalThis;
   const names = ["window", "document", "Element", "getComputedStyle"] as const;
   const before = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
   names.forEach((name) => Object.defineProperty(globalThis, name, {
     configurable: true, writable: true,
     value: name === "window" ? win : name === "getComputedStyle" ? win.getComputedStyle.bind(win) : win[name]
   }));
-  const view = Object.assign(new dom.window.EventTarget(), { height: WINDOW, offsetTop: 0, scale: 1 });
+  const view = Object.assign(new win.EventTarget(), { height: WINDOW, offsetTop: 0, scale: 1 });
   Object.defineProperty(win, "innerHeight", { configurable: true, value: WINDOW });
   Object.defineProperty(win, "visualViewport", { configurable: true, value: view });
   const frames: FrameRequestCallback[] = [];
@@ -38,11 +37,11 @@ function page(t: TestContext) {
       if (was) Object.defineProperty(globalThis, name, was);
       else Reflect.deleteProperty(globalThis, name);
     });
-    dom.window.close();
+    win.close();
   });
   const resize = (height: number) => {
     view.height = height;
-    view.dispatchEvent(new dom.window.Event("resize"));
+    view.dispatchEvent(new win.Event("resize"));
     for (const run of frames.splice(0)) run(0);
   };
   return { win, view, cell, at, scrolled, resize };

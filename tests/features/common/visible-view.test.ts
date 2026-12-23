@@ -1,17 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { JSDOM } from "jsdom";
+import { jsdomWindow } from "../editing/jsdom.mjs";
 import { revealInside, topFitting } from "../../../src/features/common/visible-view.ts";
 
 const CHROME = 40;
 const LIST = 260;
 
 function placed(viewHeight: number, caretTop: number, windowHeight = 844) {
-  const dom = new JSDOM('<!doctype html><div><ul class="tag-field-list"></ul></div>');
-  const win = dom.window as unknown as Window;
+  const page = jsdomWindow('<!doctype html><div><ul class="tag-field-list"></ul></div>');
+  const win = page as unknown as Window;
   Object.defineProperty(win, "innerHeight", { configurable: true, value: windowHeight });
   Object.defineProperty(win, "visualViewport", { configurable: true, value: { height: viewHeight, offsetTop: 0, scale: 1 } });
-  const root = dom.window.document.querySelector("div") as HTMLElement;
+  const root = page.document.querySelector("div") as HTMLElement;
   const list = root.querySelector("ul") as HTMLElement;
   const shown = () => Math.min(LIST, parseFloat(list.style.maxHeight || String(LIST)));
   Object.defineProperty(list, "offsetHeight", { get: shown });
@@ -40,12 +40,12 @@ test("with no keyboard the list is not limited", () => {
 });
 function shortened(shownPart: "tag-field-list" | "tag-field-cats" = "tag-field-list", natural = 296) {
   const other = shownPart === "tag-field-list" ? "tag-field-cats" : "tag-field-list";
-  const dom = new JSDOM('<!doctype html><div id="field"><div class="' + other + '" hidden></div><div class="' + shownPart + '"></div></div>');
-  const win = dom.window as unknown as Window;
+  const page = jsdomWindow('<!doctype html><div id="field"><div class="' + other + '" hidden></div><div class="' + shownPart + '"></div></div>');
+  const win = page as unknown as Window;
   Object.defineProperty(win, "innerHeight", { configurable: true, value: 844 });
   const view = { height: 844, offsetTop: 0, scale: 1 };
   Object.defineProperty(win, "visualViewport", { configurable: true, value: view });
-  const root = dom.window.document.getElementById("field") as HTMLElement;
+  const root = page.document.getElementById("field") as HTMLElement;
   const part = root.querySelector("." + shownPart) as HTMLElement;
   const shown = () => Math.min(natural, parseFloat(part.style.maxHeight || String(natural)));
   Object.defineProperty(part, "offsetHeight", { get: shown });
@@ -53,7 +53,7 @@ function shortened(shownPart: "tag-field-list" | "tag-field-cats" = "tag-field-l
   part.getBoundingClientRect = () => ({ top: 100, bottom: 100 + shown() }) as DOMRect;
   let chosen = { top: 290, bottom: 334 };
   const fill = () => {
-    const row = dom.window.document.createElement("div") as HTMLElement;
+    const row = page.document.createElement("div") as HTMLElement;
     row.className = "is-on";
     row.getBoundingClientRect = () => ({ top: 100 + chosen.top - part.scrollTop, bottom: 100 + chosen.bottom - part.scrollTop }) as DOMRect;
     row.scrollIntoView = () => assert.fail("scrollIntoView pans a phone's visual viewport");

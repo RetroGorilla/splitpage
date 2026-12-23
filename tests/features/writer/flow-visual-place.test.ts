@@ -1,15 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { JSDOM } from "jsdom";
+import { jsdomWindow } from "../editing/jsdom.mjs";
 import { placeFlowVisualBox } from "../../../src/features/writer/flow-visual-place.ts";
 
 function placed(viewHeight: number) {
-  const dom = new JSDOM("<!doctype html><div></div>");
-  const win = dom.window as unknown as Window;
+  const page = jsdomWindow("<!doctype html><div></div>");
+  const win = page as unknown as Window;
   Object.defineProperty(win, "innerHeight", { configurable: true, value: 844 });
   Object.defineProperty(win, "innerWidth", { configurable: true, value: 390 });
   Object.defineProperty(win, "visualViewport", { configurable: true, value: { height: viewHeight, offsetTop: 0, scale: 1 } });
-  const box = dom.window.document.querySelector("div") as HTMLElement;
+  const box = page.document.querySelector("div") as HTMLElement;
   box.getBoundingClientRect = () => ({ height: 300 }) as DOMRect;
   placeFlowVisualBox(win, box, { left: 20, bottom: 400 } as DOMRect);
   return { top: box.style.top, limit: box.style.maxHeight };
