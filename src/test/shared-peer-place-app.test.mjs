@@ -67,7 +67,7 @@ test("a co-writer's removal above keeps the tag suggestions open beside the care
   let y = 100;
   layout(t, () => y);
   const scrollBy = window.scrollBy;
-  window.scrollBy = options => { y += options.top; setTimeout(scrolled, 0); };
+  window.scrollBy = options => { y += options.top; setTimeout(scrolled, 100); };
   t.after(() => { window.scrollBy = scrollBy; });
   cell().focus();
   window.getSelection().collapse(cell().firstChild, cell().textContent.length);
@@ -77,7 +77,7 @@ test("a co-writer's removal above keeps the tag suggestions open beside the care
   const before = y, gap = parseFloat(ghost().style.top) - cell().getBoundingClientRect().top;
 
   assert.equal(hook.nativePeer.removeBeat("r0").kind, "written");
-  await delay(80);
+  await delay(200);
   assert.notEqual(y, before, "Split scrolled to hold the place");
   assert.ok(ghost().classList.contains("is-visible"), "the suggestions stay open");
   assert.equal(parseFloat(ghost().style.top) - cell().getBoundingClientRect().top, gap);
@@ -102,6 +102,26 @@ test("a co-writer's removal above keeps a beat's own menu open while its number 
   assert.ok(row().classList.contains("has-menu-open"));
 });
 
+test("a co-writer's status change keeps a beat's menu and the keyboard in it, and removing the beat moves focus beside it", async t => {
+  await enter(t);
+  const row = id => find('#rows .row[data-id="' + id + '"]');
+  row("r2").querySelector(".row-more").click();
+  row("r2").querySelector('[data-action="insert-below"]').focus();
+  const gutter = row("r2").querySelector(".gutter");
+
+  assert.equal(hook.nativePeer.field({ kind: "beat", id: "r2", field: "status" }, "shot").kind, "written");
+  await delay(80);
+  assert.notEqual(row("r2").querySelector(".gutter"), gutter, "the gutter was rebuilt");
+  assert.equal(row("r2").querySelector(".row-menu").hidden, false);
+  assert.ok(row("r2").classList.contains("has-menu-open"));
+  assert.equal(document.activeElement, row("r2").querySelector('[data-action="insert-below"]'));
+
+  assert.equal(hook.nativePeer.removeBeat("r2").kind, "written");
+  await delay(80);
+  assert.equal(row("r2"), null);
+  assert.equal(document.activeElement, row("r3").querySelector(".row-more"));
+});
+
 test("a page moved by a co-writer's repaint keeps the selected beats' menu open, and your own scroll closes it", async t => {
   await enter(t);
   let own = 0;
@@ -109,9 +129,9 @@ test("a page moved by a co-writer's repaint keeps the selected beats' menu open,
   window.__sceneSelectTest.select("r2", "r3");
   window.__sceneSelectTest.openMenu(20, 20);
   assert.equal(find("#scene-menu").hidden, false);
-  const stop = currentDocument;
   assert.equal(hook.nativePeer.removeBeat("r0").kind, "written");
-  for (let turn = 0; stop().rows.length === 4 && turn < 100; turn++) await delay(1);
+  for (let turn = 0; currentDocument().rows.length === 4 && turn < 100; turn++) await delay(1);
+  await delay(100);
   scrolled();
   assert.equal(find("#scene-menu").hidden, false);
 

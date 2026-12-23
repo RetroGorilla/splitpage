@@ -9,7 +9,7 @@ import type { Marks, Run } from "../../core/text/runs.ts";
 import { isOtherFileLink, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
 import { linkInputHref, replaceKeepingLinkBox, showLinkPopover } from "../common/link-popover.ts";
 import { closeOnDemand } from "../common/on-demand.ts";
-import { holdPartFocus } from "./part-focus.ts";
+import { holdPartFocus, keepMenuOpen } from "./part-focus.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
 import { showStored } from "../common/open-boxes.ts";
 import { armDeleteButton, disarmDeleteButton } from "./delete-button.ts";
@@ -74,6 +74,7 @@ interface SignedRow extends Element {
 }
 
 interface RowPatch {
+  readonly peer: boolean;
   readonly p: RowParts;
   readonly renumber: (() => void) | null;
   readonly parts: { readonly key: PatchedPart; readonly el: Element; readonly fresh: Element }[];
@@ -473,7 +474,7 @@ function planRowPatch(rowEl: SignedRow, row: Row, peer: boolean): RowPatch | nul
     if (k === "visualText" || k === "audioText") ensureCaretSpots(fresh.querySelector(".cell-editable"));
     parts.push({ key: k, el: old, fresh: fresh });
   }
-  return { p, parts, renumber };
+  return { p, parts, renumber, peer };
 }
 
 function commitRowPatch(rowEl: SignedRow, patch: RowPatch): boolean {
@@ -481,6 +482,7 @@ function commitRowPatch(rowEl: SignedRow, patch: RowPatch): boolean {
   patch.renumber?.();
   patch.parts.forEach(function (part) {
     const returnFocus = holdPartFocus(part.el);
+    if (patch.peer) keepMenuOpen(part.el, part.fresh);
     replaceKeepingLinkBox(part.el, part.fresh);
     if (part.key === "visualText" || part.key === "audioText") {
       state.cellsPainted++;

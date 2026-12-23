@@ -21,7 +21,7 @@ const render = owned<ReturnType<typeof startRowsRender>>();
 
 const readingPlace: RowsRenderPorts["readingPlace"] = {
   paintMovedPage(): void {
-    claimAppScroll(document.scrollingElement || document.documentElement);
+    claimAppScroll(document.scrollingElement || document.documentElement, true);
     if (tagGhost?.cellEl.contains(window.getSelection()?.focusNode ?? null)) updateTagGhost(tagGhost.cellEl);
   }
 };

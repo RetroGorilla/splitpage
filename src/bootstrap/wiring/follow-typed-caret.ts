@@ -65,10 +65,10 @@ function scrollForCaret(scroller: Element, delta: number): void {
   if (scroller.scrollTop !== before) claimAppScroll(scroller);
 }
 
-export function claimAppScroll(scroller: Element): void {
+export function claimAppScroll(scroller: Element, untilScrolled = false): void {
   forgetCaretScroll();
-  // why: scroll events are dispatched before animation frame callbacks, so an unclaimed record ends with its frame
-  const frame = window.requestAnimationFrame(() => { if (caretScroll?.frame === frame) caretScroll = null; });
+  // why: a typing scroll's event comes before the next frame's callbacks, but a repaint's can come frames later
+  const frame = untilScrolled ? 0 : window.requestAnimationFrame(() => { if (caretScroll?.frame === frame) caretScroll = null; });
   caretScroll = { scroller, top: scroller.scrollTop, left: scroller.scrollLeft, frame };
 }
 
