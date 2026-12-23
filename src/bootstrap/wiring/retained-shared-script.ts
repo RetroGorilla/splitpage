@@ -518,12 +518,23 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       let credentialForReopen: NativeMembershipRecord | undefined;
       let retryAccessCheck: (() => void) | undefined;
       let recoveryPasswordRequired: boolean | null = null;
-      async function installAccount(token: string, level: "owner" | "editor") {
+      function adoptCredential(next: NativeMembershipRecord, relay: NonNullable<typeof liveRelay>, wasViewer = false) {
+        const viewer = next.role === "viewer";
+        membership = next;
+        collaborationState().clearRefusal();
+        pictureBinding?.replaceToken(relay.session(), next.token);
+        relay.reconnectWithToken(next.token, viewer);
+        if (viewer) collaborationState().dismissOfflineClashes();
+        if (!viewer && !wasViewer) return;
+        currentRowsRender()?.render();
+        repaintWriterAfterPublish();
+      }
+      async function installAccount(token: string, level: "owner" | "editor" | "viewer") {
         await managementFinished;
         const previous = credentialForReopen ?? membership, relay = liveRelay, stage = replica?.membership?.stageInvitation;
         const signal = recoveryLifetime.signal;
         if (!previous || !relay || !stage || !sessionCurrent() || signal.aborted) return "unavailable" as const;
-        const role = level === "owner" ? "owner" : "guest";
+        const role = level === "editor" ? "guest" : level;
         if (previous.role === role && previous.token === token) return credentialForReopen ? "reopen" as const : "opened" as const;
         const next: NativeMembershipRecord = role === "owner" && previous.role === "owner"
           ? { ...previous, token }
@@ -535,19 +546,17 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         }
         staged.commit();
         retryAccessCheck = undefined;
-        if (readOnly()) {
+        // why: typing is settled while this copy can still be edited; the credential is kept even if that fails
+        if (readOnly() || (role === "viewer" && backend.settle())) {
           credentialForReopen = next;
           collaborationState().clearRefusal();
           return "reopen" as const;
         }
-        membership = next;
-        collaborationState().clearRefusal();
-        pictureBinding?.replaceToken(relay.session(), token);
-        relay.reconnectWithToken(token);
+        adoptCredential(next, relay);
         return "opened" as const;
       }
 
-      async function installAccountCredential(token: string, level: "owner" | "editor") {
+      async function installAccountCredential(token: string, level: "owner" | "editor" | "viewer") {
         const next = Promise.resolve(accountInstallation).catch(() => {}).then(() => installAccount(token, level));
         accountInstallation = next;
         try {
@@ -581,7 +590,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             owner.setPasswordRecoveryCheck("retryable");
             return;
           }
-          if (result?.kind === "credential" && result.level !== "viewer" && result.token !== previous.token &&
+          if (result?.kind === "credential" && result.token !== previous.token &&
             await installAccountCredential(result.token, result.level) !== "unavailable") return;
           if (current()) {
             retryAccessCheck = undefined;
@@ -850,14 +859,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
               }
               if (!await storeAccess(next, previous)) return "cancelled";
               recoveryPasswordRequired = null;
-              owner.clearRefusal();
-              pictureBinding?.replaceToken(relay.session(), next.token);
-              relay.reconnectWithToken(next.token, viewer);
-              if (viewer) owner.dismissOfflineClashes();
-              if (viewer || previous.role === "viewer") {
-                currentRowsRender()?.render();
-                repaintWriterAfterPublish();
-              }
+              adoptCredential(next, relay, previous.role === "viewer");
               return null;
             } catch (error) {
               return lifetime.aborted ? "cancelled" : error instanceof InvitationSnapshotError ? error.reason : "password-save-failed";
@@ -912,9 +914,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
               finishStop = stopSharing;
               if (operation === "promote") {
                 recoveryPasswordRequired = null;
-                collaborationState().clearRefusal();
-                pictureBinding?.replaceToken(liveRelay.session(), membership.token);
-                liveRelay.reconnectWithToken(membership.token);
+                adoptCredential(membership, liveRelay);
               }
             } finally {
               unhold?.();
