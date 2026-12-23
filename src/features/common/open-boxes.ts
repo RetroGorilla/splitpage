@@ -94,9 +94,13 @@ export function showStoredAgain(box: TextBox): void {
 
 export function showStored(box: TextBox, text: string): void {
   const typed = touched(box), seen = seenText(box), from = typedFrom(box);
-  box.defaultValue = text;
+  // why: in a text area nobody typed in yet, setting even the same default text drops the selection
+  if (box.defaultValue !== text) box.defaultValue = text;
   if (typed) { keepTypedFrom(box, from); return; }
-  if (sameWords(seen.value, text) && box.ownerDocument.activeElement === box) return;
+  if (sameWords(seen.value, text) && box.ownerDocument.activeElement === box) {
+    if (box.value !== seen.value) replaceText(box, box.value, seen);
+    return;
+  }
   replaceText(box, text, seen);
 }
 

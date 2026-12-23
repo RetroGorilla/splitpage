@@ -51,6 +51,32 @@ test("open boxes: a box nobody typed in takes the new text, and a typed one keep
   assert.equal(spaced.value, "Blue");
 });
 
+test("open boxes: a text area nobody typed in keeps its selection when it is shown the stored text", () => {
+  const fresh = (stored: string): HTMLTextAreaElement => {
+    const made = doc.createElement("textarea");
+    let own = stored;
+    // why: Chromium drops the selection at every write to defaultValue while nothing was typed, and jsdom does not
+    Object.defineProperty(made, "defaultValue", {
+      get: () => own, set: (text: string) => { own = text; made.textContent = text; made.setSelectionRange(0, 0); }
+    });
+    made.textContent = stored;
+    doc.body.replaceChildren(made);
+    made.focus();
+    made.setSelectionRange(0, stored.length);
+    return made;
+  };
+  const span = (made: HTMLTextAreaElement) => [made.value, made.selectionStart, made.selectionEnd];
+  for (const [stored, text, after] of [
+    ["Low tide", "Low tide", ["Low tide", 0, 8]],
+    ["Low tide", "Low tide\n", ["Low tide\n", 0, 8]],
+    ["Low tide", "At low tide", ["At low tide", 0, 11]]
+  ] as const) {
+    const made = fresh(stored);
+    showStored(made, text);
+    assert.deepEqual(span(made), after, JSON.stringify(text));
+  }
+});
+
 test("open boxes: a box drawn again gets typed words back and stored ones only from the script", () => {
   const typed = holdBox(box("Blue", "Blxue", 3)), next = box("Theirs");
   returnBox(next, typed);

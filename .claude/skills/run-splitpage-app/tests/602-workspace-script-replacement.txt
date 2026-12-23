@@ -61,6 +61,9 @@ wait !!document.querySelector('#workspace .broll-insp-notes')
 eval trackOutgoing(); true
 click #workspace .broll-insp-notes
 key ctrl KeyA
+eval document.querySelector('#workspace .broll-sheet-filmed').click(); true
+expect document.activeElement.matches('#workspace .broll-insp-notes')
+expect document.activeElement.selectionStart === 0 && document.activeElement.selectionEnd === document.activeElement.value.length
 type Inspector edit
 expect outgoing.brollShots[0].notes === 'Next original'
 eval openScript('After inspector', 'Inspector original')
