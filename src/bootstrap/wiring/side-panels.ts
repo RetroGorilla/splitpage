@@ -17,6 +17,10 @@ export function releaseScriptPlace(): void {
   scriptPlace.owner()?.releaseScriptPlace();
 }
 
+export function keepScriptPlace(): () => void {
+  return scriptPlace.owner()?.keepScriptPlace() ?? (() => {});
+}
+
 export function panelWidthNow(id: string): number {
   return sidekickCap(id, window.innerWidth, panelWidths().read(id));
 }

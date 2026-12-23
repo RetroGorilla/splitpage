@@ -12,38 +12,58 @@ export function mountScriptPlace(window: Window) {
     return Math.max(0, y) + 1;
   }
 
-  function holdScriptPlace() {
-    if (placeHold) { placeHold.until = performance.now() + 1000; return; }
-    if (window.scrollY <= 0) return;
+  function scriptRows(): Element[] {
+    return Array.from(document.querySelectorAll("#rows > .row"));
+  }
+
+  function readPlace(): { el: Element; y: number; frac: number } | null {
+    if (window.scrollY <= 0) return null;
     let y = scriptTopY();
-    const rows = document.querySelectorAll("#rows > .row");
-    let el = null;
-    for (let i = 0; i < rows.length; i++) {
-      if ((rows[i] as Element).getBoundingClientRect().bottom > y) { el = rows[i] as Element; break; }
-    }
-    if (!el) return;
+    let el = scriptRows().find((row) => row.getBoundingClientRect().bottom > y);
+    if (!el) return null;
     let rect = el.getBoundingClientRect();
     const next = el.nextElementSibling;
     if (rect.top < y && next && next.classList.contains("row")) {
       const nextTop = next.getBoundingClientRect().top;
       if (nextTop < y + (window.innerHeight - y) / 3) { el = next; y = nextTop; rect = next.getBoundingClientRect(); }
     }
-    placeHold = {
-      el: el, y: y,
-      frac: rect.height ? (y - rect.top) / rect.height : 0,
-      until: performance.now() + 1000,
-      frames: 0
-    };
+    return { el: el, y: y, frac: rect.height ? (y - rect.top) / rect.height : 0 };
+  }
+
+  function scrollTo(el: Element, y: number, frac: number) {
+    const rect = el.getBoundingClientRect();
+    const dy = rect.top + frac * rect.height - y;
+    if (Math.abs(dy) >= 0.5) window.scrollBy(0, dy);
+  }
+
+  function holdScriptPlace() {
+    if (placeHold) { placeHold.until = performance.now() + 1000; return; }
+    const place = readPlace();
+    if (!place) return;
+    placeHold = { ...place, until: performance.now() + 1000, frames: 0 };
     if (!placeFrame) placeFrame = requestAnimationFrame(stepScriptPlace);
+  }
+
+  function keepScriptPlace(): () => void {
+    const place = readPlace();
+    const id = place?.el.getAttribute("data-id");
+    const index = place ? scriptRows().indexOf(place.el) : -1;
+    // why: the top bar is still expanded on the way back and condenses a frame later, taking the rows up with it
+    const below = place ? place.y - scriptTopY() : 0;
+    return () => {
+      letGoOfScriptPlace();
+      if (!place) { window.scrollTo(0, 0); return; }
+      const rows = scriptRows();
+      const el = rows.find((row) => row.getAttribute("data-id") === id) ?? rows[Math.min(index, rows.length - 1)];
+      if (el) scrollTo(el, scriptTopY() + below, place.frac);
+    };
   }
 
   function stepScriptPlace() {
     placeFrame = 0;
     const h = placeHold;
     if (!h || !h.el.isConnected) { placeHold = null; return; }
-    const rect = h.el.getBoundingClientRect();
-    const dy = rect.top + h.frac * rect.height - h.y;
-    if (Math.abs(dy) >= 0.5) window.scrollBy(0, dy);
+    scrollTo(h.el, h.y, h.frac);
     h.frames++;
     const root = document.getElementById("root");
     const row = document.querySelector(".topbar-row");
@@ -65,7 +85,7 @@ export function mountScriptPlace(window: Window) {
   window.addEventListener("wheel", letGoOfScriptPlace, { passive: true });
   window.addEventListener("touchmove", letGoOfScriptPlace, { passive: true });
   window.addEventListener("keydown", letGoOfScriptPlace, true);
-  return { holdScriptPlace, sidePanelOpening, releaseScriptPlace: letGoOfScriptPlace, dispose() {
+  return { holdScriptPlace, keepScriptPlace, sidePanelOpening,releaseScriptPlace: letGoOfScriptPlace, dispose() {
     if (disposed) return;
     disposed = true;
     window.removeEventListener("wheel", letGoOfScriptPlace);

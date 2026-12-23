@@ -74,6 +74,7 @@ function fixture(t: TestContext) {
   let scopeChanges = 0;
   const screen = createWorkspaceScreen({
     closeFind() {},
+    keepScriptPlace: () => { log.push("keep"); return () => { log.push("back"); }; },
     host,
     workspace,
     document: {
@@ -139,7 +140,7 @@ test("Production lands on Overview, first in the tabs, until another view is cho
   const views = orderedViews([...set.views, view("broll", "B-roll")], PRODUCTION_VIEW_ORDER);
   const screen = createWorkspaceScreen({
     host, workspace, document: h.document.document, scopeChanged() {}, views: () => views,
-    closeFind() {}, panels: { closeAll() {} }, writer: { isOpen: () => false, close() {} },
+    closeFind() {}, keepScriptPlace: () => () => {}, panels: { closeAll() {} }, writer: { isOpen: () => false, close() {} },
     exportCsv() {}, print() {}, shell: createWorkspaceShell
   });
   t.after(() => { screen.dispose(); set.dispose(); workspace.dispose(); h.win.close(); });
@@ -183,7 +184,7 @@ test("opening a workspace closes the writer and every side panel, then fills the
   f.setWriter(true);
   assert.equal(f.workspace.current(), "write");
   f.screen.open("production", "broll");
-  assert.deepEqual(f.log, ["closeWriter", "closeAll"]);
+  assert.deepEqual(f.log, ["closeWriter", "keep", "closeAll"]);
   assert.equal(f.document.getElementById("beat-panel")?.hidden, true);
   assert.equal(f.document.body.classList.contains("panel-open"), false);
   assert.equal(f.shown(), true);
@@ -192,6 +193,19 @@ test("opening a workspace closes the writer and every side panel, then fills the
   assert.equal(f.selected(), "broll");
   assert.equal(f.host.hasAttribute("role"), false);
   assert.equal(f.host.hasAttribute("aria-modal"), false);
+});
+
+test("the place in the script is kept on the way out of Split and restored once, and dropped with the script", (t) => {
+  const f = fixture(t);
+  f.screen.open("post");
+  f.screen.open("production");
+  f.screen.close();
+  f.screen.close();
+  assert.deepEqual(f.log.filter((entry) => entry === "keep" || entry === "back"), ["keep", "back"]);
+  f.screen.open("post");
+  f.replaceDocument(scriptOf(["r9"], []));
+  f.screen.close();
+  assert.deepEqual(f.log.filter((entry) => entry === "back"), ["back"]);
 });
 
 test("closing goes back to Split, and closing again changes nothing", (t) => {
@@ -404,7 +418,7 @@ test("replacing an open script clears sheet selection and disarms a same-named i
   const set = createProductionSheetViews(h.ports);
   const screen = createWorkspaceScreen({
     host, workspace, document: h.document.document, scopeChanged() {}, views: () => set.views,
-    closeFind() {}, panels: { closeAll() {} }, writer: { isOpen: () => false, close() {} },
+    closeFind() {}, keepScriptPlace: () => () => {}, panels: { closeAll() {} }, writer: { isOpen: () => false, close() {} },
     exportCsv() {}, print() {}, shell: createWorkspaceShell
   });
   t.after(() => { screen.dispose(); set.dispose(); workspace.dispose(); h.win.close(); });
