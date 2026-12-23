@@ -271,6 +271,8 @@ For an unsaved file script, the existing history ticket can back an **Open as a 
 
 The browser stores a key in session storage for the last project chosen by this tab. Every choice gets a fresh key so a duplicated tab can move on independently. IndexedDB keeps the latest 64 choices and the browser-wide last handle for a fresh tab or an expired key. A vanished file can only remove the global handle if its revision still matches.
 
+By scene can show one item in two cards over one stored note. Typing in either card sets the text of the other, so a refused write holds one text with both additions, and a later Save cannot put a stale card over it.
+
 ### The save ports (`savePorts` in `application/save/file-saving.ts`)
 
 | Port | In the app |
