@@ -574,7 +574,7 @@ function showMergeReview() {
     : '<div class="comments-empty">The two versions say the same thing.</div>';
   (document.getElementById("file-conflict-modal") as HTMLElement).hidden = true;
   (document.getElementById("merge-review-modal") as HTMLElement).hidden = false;
-  (document.getElementById("merge-review-confirm") as HTMLElement).focus();
+  (document.getElementById("merge-review-cancel") as HTMLElement).focus();
 }
 
 function cancelMergeReview() {

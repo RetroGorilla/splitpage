@@ -52,7 +52,7 @@ function page(): void {
   win.document.body.innerHTML =
     '<div id="file-conflict-modal"><button id="file-conflict-merge" hidden></button></div>' +
     '<div id="merge-review-modal" hidden><p id="merge-review-detail"></p><div id="merge-review-list"></div>' +
-    '<button id="merge-review-confirm"></button></div>';
+    '<button id="merge-review-cancel"></button><button id="merge-review-confirm"></button></div>';
 }
 
 const el = (id: string) => win.document.getElementById(id) as HTMLElement;
@@ -480,7 +480,7 @@ test("merge review: offers a file that parses, lists each side's changes and con
     assert.ok(calls.plain.includes("one two") && calls.plain.includes("one three"), "the review reads plain text through the text port");
     assert.equal(el("file-conflict-modal").hidden, true);
     assert.equal(el("merge-review-modal").hidden, false);
-    assert.equal(win.document.activeElement, el("merge-review-confirm"));
+    assert.equal(win.document.activeElement, el("merge-review-cancel"));
 
     merge.confirm();
     assert.equal(calls.closed, 1, "the file conflict is closed");
