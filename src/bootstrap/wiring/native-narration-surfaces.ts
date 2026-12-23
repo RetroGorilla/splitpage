@@ -98,6 +98,10 @@ export const visualTextSurface: NativeTextSurface = Object.freeze({
   }
 });
 
+export function barVisualCell(button: Element | null): Element | null {
+  return button?.closest("#writer") ? document.querySelector(".wr-flow-visual-box:not([hidden]) " + WRITER_VISUAL) : null;
+}
+
 const WRITER_FLOW = "#writer-doc :is(.wr-beat[data-id], .wr-heading[data-scene])";
 type SwitchNative = Pick<ReturnType<typeof openNativeSession>, "readBeat" | "readRow" | "commands" | "narrationCaret" | "narrationOffset">;
 

@@ -119,6 +119,9 @@ jobs:
       - name: No growing files or functions
         run: npm run check:size -- --base HEAD~1
 
+      - name: Mutant entries match once
+        run: npm run check:mutants
+
       - name: Build index.html and stamp sw.js
         if: needs.changes.outputs.app == 'true'
         run: node build.mjs --test

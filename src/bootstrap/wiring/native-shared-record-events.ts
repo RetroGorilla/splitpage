@@ -1,4 +1,5 @@
 import { cellSelection } from "../../features/common/cell-selection.ts";
+import { barVisualCell, visualTextSurface } from "./native-narration-surfaces.ts";
 import { paintedFromRow } from "../../features/rows/render.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { actions } from "./ports/actions.ts";
@@ -16,17 +17,19 @@ function hasCaption(html: string): boolean {
 
 export function mountNativeRecordEvents(records: NativeEditorRecords): () => void {
   function comment(event: MouseEvent): void {
-    if (event.target instanceof Element && event.target.closest('#writer .wr-fmt[data-cmd="comment"]')) {
+    const bar = event.target instanceof Element ? event.target.closest('#writer .wr-fmt[data-cmd="comment"]') : null;
+    const visual = barVisualCell(bar);
+    if (bar && !visual) {
       event.preventDefault();
       event.stopImmediatePropagation();
       writerControls()?.writerFlowControl()?.comment();
       return;
     }
-    const button = event.target instanceof Element && event.target.closest('#rows .mini-toolbar button[data-cmd="comment"]');
+    const button = bar ?? (event.target instanceof Element && event.target.closest('#rows .mini-toolbar button[data-cmd="comment"]'));
     if (!button) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    const cell = button.closest(".field-wrap")?.querySelector(".cell-editable");
+    const cell = visual ?? button.closest(".field-wrap")?.querySelector(".cell-editable");
     const selection = cell && cellSelection(cell);
     if (!selection || selection.from === selection.to) {
       notices.show("Select some text inside one cell, then add a comment.", "warn");
@@ -34,7 +37,7 @@ export function mountNativeRecordEvents(records: NativeEditorRecords): () => voi
     }
     const rowId = cell.getAttribute("data-id") ?? "", field = cell.getAttribute("data-field");
     const row = documentReader.current()?.rows.find(candidate => candidate.id === rowId);
-    if (!row || field !== "audioText" && field !== "visualText" || !paintedFromRow(cell, field, row)) {
+    if (!row || field !== "audioText" && field !== "visualText" || !(field === "visualText" ? visualTextSurface.painted(cell, row) : paintedFromRow(cell, field, row))) {
       notices.show("Could not anchor a comment to that selection.", "error");
       return;
     }
