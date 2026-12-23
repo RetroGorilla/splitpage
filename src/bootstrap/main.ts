@@ -18,6 +18,7 @@ import { mountRundownFeature, mountTargetFeature } from "./wiring/rundown.ts";
 import { mountCopyPasteFeature } from "./wiring/clipboard.ts";
 import { mountReadTimeFeature } from "./wiring/read-time.ts";
 import { mountScriptZoomFeature } from "./wiring/script-zoom.ts";
+import { mountCompactBeatsFeature } from "./wiring/compact-beats.ts";
 import { mountVideoFilesFeature } from "./wiring/video-files.ts";
 import { mountBeatsFeature, mountBeatMediaFeature } from "./wiring/rows.ts";
 import { mountProductionTagsFeature } from "./wiring/production-tags.ts";
@@ -92,6 +93,7 @@ function mountAndStart(wiring: ReturnType<typeof wireLegacyApp>): void {
   mountCopyPasteFeature();
   mountReadTimeFeature();
   mountScriptZoomFeature();
+  mountCompactBeatsFeature();
   mountTargetFeature();
   mountGalleryVideoFeature();
   mountGalleryFeature();

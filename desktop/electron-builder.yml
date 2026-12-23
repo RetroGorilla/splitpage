@@ -32,6 +32,7 @@ files:
   - close-quit.ts
   - refused-files.ts
   - menu-commands.ts
+  - view-menu.ts
   - unreachable-tabs.ts
   - session-restore.ts
   - close-keep.ts

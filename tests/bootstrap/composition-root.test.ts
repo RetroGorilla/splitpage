@@ -12,7 +12,7 @@ const OUTSIDE_BOOTSTRAP = ["../adapters/storage/02d-gallery.ts"];
 const MOUNT_ORDER = [
   "mountScreenStateOwner", "mountPageEntry", "mountBeatStatusFeature", "mountHideShotFeature", "mountDocumentIdentityOwner", "mountBlobStore", "startGalleryStore",
   "mountSessionMergeOwner", "mountHistoryOwner", "mountScriptPlaceFeature", "mountRowsRenderFeature", "mountDraftEditFeature",
-  "mountGalleryOverlayFeature", "mountRundownFeature", "mountCopyPasteFeature", "mountReadTimeFeature", "mountScriptZoomFeature",
+  "mountGalleryOverlayFeature", "mountRundownFeature", "mountCopyPasteFeature", "mountReadTimeFeature", "mountScriptZoomFeature", "mountCompactBeatsFeature",
   "mountTargetFeature", "mountGalleryVideoFeature", "mountGalleryFeature", "mountVideoFilesFeature", "mountBeatsFeature",
   "mountBeatMediaFeature", "mountProductionTagsFeature", "mountPlainTagsFeature", "mountWhoListFeature", "mountTagPanelsFeature", "mountBrollFeature",
   "mountBrollPanelStateFeature", "mountPackagingFeature", "mountWorkspaceFeature", "mountFindFeature", "mountCommentsLogicFeature", "mountSidekickFeature", "mountImportDialogFeature", "mountSaveStatusFeature",
