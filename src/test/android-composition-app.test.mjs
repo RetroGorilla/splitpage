@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { legacyNativeState } from "./_legacy-native-state.mjs";
 import { openSolo, splitCell, textOf } from "./_solo-format4.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
@@ -239,6 +240,29 @@ for (const [what, at, letters, expected] of [
     assert.equal(textOf(), expected);
     assert.equal(undo().ok, true);
     assert.equal(textOf(), expected.replace("hellos", "hello"));
+  });
+}
+
+for (const [what, first, second, glue, next, expected] of [
+  ["in the joined part", "Say", "hello today", " ", "yellow", "Say yellow today"],
+  ["at the seam, with a letter added", "Say hel", "lo today", "", "hellos", "Say hellos today"],
+  ["across the seam, replaced", "Say hel", "lo today", "", "yacht", "Say yacht today"],
+  ["across the seam, deleted", "Say hel", "lo today", "", "", "Say  today"]
+]) {
+  test(`a word ${what} in a joined beat changes in place, and one Undo takes it back`, async t => {
+    openSolo(t, { title: "Standby", rows: [] }, { format4: false });
+    adoptReplacement(migrateRows({ title: "Script", rows: [{ id: "r1", audioText: first, visualText: "" }, { id: "r2", audioText: second, visualText: "" }] }));
+    assert.deepEqual(await hook.enterFrom(legacyNativeState()), { ok: true });
+    t.after(() => { if (sharedSession() && !hook.leave().ok) forceLeaveSharedSession(); });
+    assert.equal(hook.nativePeer.join("r2", "r1", glue).kind, "written");
+    await wait(5);
+    const cell = splitCell(), before = textOf();
+    assert.equal(plain(before), `${first}${glue}${second}`);
+    cell.focus();
+    await takeWord(cell, "hello").change(next).end();
+    assert.equal(plain(textOf()), expected);
+    assert.equal(undo().ok, true);
+    assert.equal(textOf(), before);
   });
 }
 
