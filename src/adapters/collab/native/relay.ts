@@ -13,6 +13,7 @@ import type { NativeSessionChange, NativeSessionOptions } from "./editing-sessio
 import { InvitationSnapshotError, readInvitationSnapshot } from "./invitation-snapshot.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
 import { bindNativePresence } from "./presence.ts";
+import { createDurabilityBarrier } from "./durability-barrier.ts";
 import type { PresencePeer, PresenceProfile } from "../../../application/collaboration/presence.ts";
 import { COLLABORATION_SCHEMA, joinGeneration } from "../../../../shared/collaboration-schema.ts";
 import { COLLABORATION_ROLES_QUERY } from "../../../../shared/collaboration-roles.ts";
@@ -61,7 +62,6 @@ export interface NativeRelayOptions<S = Session> {
 const MESSAGE_TOO_BIG = 1009;
 const FIRST_LOAD_RESTARTS = 1;
 const FIRST_LOAD_MARGIN_MS = 100;
-const BARRIER_RETRY_DELAY_MS = 100;
 const STORAGE_RETRY_MS = 500;
 const MAX_STORAGE_RETRY_MS = 30_000;
 const PERMANENT_REFUSALS = new Set<string>(PERMANENT_COLLABORATION_REFUSALS);
@@ -152,8 +152,6 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
     let refusedWrite = false;
     let sentGeneration = 0;
     let confirmedGeneration = -1;
-    let firstRequestId: number | undefined;
-    let barrierRetry: ReturnType<typeof setTimeout> | undefined;
     let storageRetry: ReturnType<typeof setTimeout> | undefined;
 
     function retryStorage(): void {
@@ -177,50 +175,32 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
         : target.pictureReferences().required.length === 0));
     };
 
-    function requestBarrier(retry = false): void {
-      if (!readyForBarrier() || !attached.socketOpen() || confirmedGeneration === sentGeneration ||
-          (!retry && firstRequestId !== undefined)) return;
-      const requestId = ++lastRequestId;
-      // why: IDs are contiguous within a generation, so overlapping retries need no per-request storage.
-      firstRequestId ??= requestId;
-      attached.sendStateless(JSON.stringify({ kind: DURABILITY_BARRIER, requestId: String(requestId) }));
-    }
-
-    function clearBarrier(): void {
-      if (barrierRetry !== undefined) {
-        clearTimeout(barrierRetry);
-        barrierRetry = undefined;
+    const barrier = createDurabilityBarrier({
+      ready: () => readyForBarrier() && attached.socketOpen(),
+      unconfirmed: () => confirmedGeneration !== sentGeneration,
+      send() {
+        const requestId = ++lastRequestId;
+        attached.sendStateless(JSON.stringify({ kind: DURABILITY_BARRIER, requestId: String(requestId) }));
+        return requestId;
       }
-      firstRequestId = undefined;
-    }
-
-    function retryAfterPeerSync(): void {
-      if (firstRequestId === undefined || barrierRetry !== undefined || !readyForBarrier()) return;
-      // why: peer frames can resolve missing predecessors or arrive while the original receipt is still in flight.
-      barrierRetry = setTimeout(() => {
-        barrierRetry = undefined;
-        requestBarrier(true);
-      }, BARRIER_RETRY_DELAY_MS);
-    }
-
+    });
     function sent(): void {
       sentGeneration++;
-      clearBarrier();
+      barrier.clear();
       setServerSaved(false);
     }
 
     function receiveReceipt(payload: string): void {
-      if (firstRequestId === undefined || !readyForBarrier()) return;
+      if (!barrier.pending() || !readyForBarrier()) return;
       let reply: unknown;
       try { reply = JSON.parse(payload); } catch { return; }
       if (!reply || typeof reply !== "object" || !("kind" in reply) || reply.kind !== DURABLE_ACK ||
           !("requestId" in reply) || typeof reply.requestId !== "string") return;
       const requestId = Number(reply.requestId);
-      if (!Number.isSafeInteger(requestId) || String(requestId) !== reply.requestId ||
-          requestId < firstRequestId || requestId > lastRequestId) return;
+      if (!Number.isSafeInteger(requestId) || String(requestId) !== reply.requestId || !barrier.covers(requestId)) return;
       confirmedGeneration = sentGeneration;
       storageRetryDelay = STORAGE_RETRY_MS;
-      clearBarrier();
+      barrier.clear();
       refreshPictures();
     }
 
@@ -286,7 +266,7 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
         unsent = false;
         sentGeneration = 0;
         confirmedGeneration = -1;
-        clearBarrier();
+        barrier.reset();
         // why: transport loss and permanent refusals must publish with their connection state in one transition.
         if (status.serverSaved) status = Object.freeze({ ...status, serverSaved: false });
       },
@@ -319,13 +299,13 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
         const entry = pendingSends.shift();
         if (!applied) {
           refusedWrite = true;
-          clearBarrier();
+          barrier.clear();
           setServerSaved(false);
           return;
         }
         // why: a later accepted update can still depend on the refused one. Only a fresh sync covers that gap.
         if (refusedWrite) return;
-        requestBarrier();
+        barrier.request();
         if (!journal || entry?.kind !== "update") return;
         if (offlineThrough > 0) {
           if (journal.hasPendingThrough(offlineThrough)) {
@@ -342,12 +322,12 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
         }
       },
       onSynced() {
-        if (syncedOnConnection) retryAfterPeerSync();
+        if (syncedOnConnection) barrier.retryAfterPeerSync();
         syncedOnConnection = true;
-        requestBarrier();
+        barrier.request();
         if (journal) emit({ kind: "synced" });
       },
-      onPeerUpdate: retryAfterPeerSync
+      onPeerUpdate: barrier.retryAfterPeerSync
     };
     const format = target.ydoc.getMap("meta").get("format");
     providerUrl.searchParams.delete("joins");
@@ -441,7 +421,7 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
         updateStatus(connected
           ? { connected, pendingChangeCount: readOnly ? 0 : Math.max(1, status.pendingChangeCount) }
           : { connected, serverSaved: false });
-        if (connected) requestBarrier();
+        if (connected) barrier.request();
         if (!connected) {
           const started = downloadStarted;
           downloadStarted = null;
@@ -507,12 +487,12 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
         if (publicationStopped) return;
         if (payload === DURABLE_ACKS) {
           durableAcks = !readOnly;
-          requestBarrier();
+          barrier.request();
           return;
         }
         if (payload === STORAGE_UNAVAILABLE) {
           refusedWrite = true;
-          clearBarrier();
+          barrier.clear();
           setServerSaved(false);
           retryStorage();
           emit({ kind: "temporary-refusal", reason: STORAGE_UNAVAILABLE });
