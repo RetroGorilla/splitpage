@@ -32,9 +32,12 @@ function heldShotIds({ reader }: NativeEditingScript, document: DocumentShape): 
   for (const { narration, visual } of rows) for (const run of [...narration, ...visual]) if (run.atom === "broll") held.add(run.id);
   const { readers } = nativeRegistryProduction(rows);
   for (const id of Object.values(planBrollAnchorsInState(document, readers, { id: () => "", docId: () => "" }))) held.add(id);
-  const elsewhere = [...archivedBeats(document).flatMap(row => [row.audioText, row.visualText]),
+  const elsewhere: readonly unknown[] = [...archivedBeats(document).flatMap(row => [row.audioText, row.visualText]),
     ...document.comments.flatMap(comment => [comment.body, ...(comment.replies ?? []).map(reply => reply.body)])];
-  for (const html of elsewhere) for (const [, id = ""] of (html ?? "").matchAll(/data-broll-id="([^"]*)"/g)) held.add(id);
+  for (const html of elsewhere) {
+    if (typeof html !== "string") continue;
+    for (const [, id = ""] of html.matchAll(/data-broll-id="([^"]*)"/g)) held.add(id);
+  }
   return held;
 }
 

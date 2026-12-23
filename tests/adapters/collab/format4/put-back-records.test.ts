@@ -363,7 +363,7 @@ eachWay("a line kept on a conflict card keeps its shot, and the beat put back ge
   const a = open(bytes, person.ydoc.clientID), b = open(bytes, other.ydoc.clientID);
   t.after(a.close);
   t.after(b.close);
-  assert.match(a.document().comments[0]?.body ?? "", /data-broll-id="bs1"/);
+  assert.match(String(a.document().comments[0]?.body), /data-broll-id="bs1"/);
   const beat = saved(a);
   written(b.commands.removeRows(["B"]));
   agree(a, b);
