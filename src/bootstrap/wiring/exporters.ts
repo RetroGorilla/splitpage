@@ -66,6 +66,12 @@ function product(data: string | Uint8Array): ExportProduct {
   return { data: data };
 }
 
+function workbook(build: (onCut: () => void) => Uint8Array): ExportProduct {
+  let cellsCut = 0;
+  const data = build(() => { cellsCut += 1; });
+  return cellsCut ? { data, diagnostics: { imagesLeftOut: 0, cellsCut } } : { data };
+}
+
 function packingLabel(catId: string): string {
   const cat = tagCategory(catId);
   return cat ? cat.label : catId;
@@ -164,7 +170,7 @@ const EXPORTERS: readonly BuiltInExporter[] = [
   { id: "xlsx", action: "export-xlsx", card: "csv", choice: { value: "xlsx", label: "Excel (.xlsx)" },
     name: "Excel", menuLabel: "Spreadsheet (.xlsx)",
     words: "excel xlsx spreadsheet workbook sheets numbers table", fileName: suffixed(".xlsx"),
-    build: (ctx) => product(buildScriptXlsx(ctx.doc, exportServices())) },
+    build: (ctx) => workbook(onCut => buildScriptXlsx(ctx.doc, exportServices(), onCut)) },
   { id: "csv", action: "export-csv", card: "csv", choice: { value: "csv", label: "CSV (.csv)" },
     name: "CSV", menuLabel: "Spreadsheet (.csv)", words: "spreadsheet csv excel sheets table",
     writeback: true, fileName: suffixed(".csv"),
@@ -206,7 +212,7 @@ const EXPORTERS: readonly BuiltInExporter[] = [
     menuLabel: "Breakdown (.xlsx)",
     words: "breakdown excel xlsx spreadsheet workbook tags props locations cast list",
     fileName: suffixed(" - breakdown.xlsx"),
-    build: (ctx) => product(buildBreakdownXlsx(ctx.doc, exportServices())) },
+    build: (ctx) => workbook(onCut => buildBreakdownXlsx(ctx.doc, exportServices(), onCut)) },
   { id: "breakdown", action: "export-breakdown", card: "breakdown",
     choice: { value: "csv", label: "CSV (.csv)" }, name: "Breakdown (.csv)", menuLabel: "Breakdown (.csv)",
     words: "breakdown csv tags props locations cast list", fileName: suffixed(" - breakdown.csv"),
@@ -235,7 +241,7 @@ const EXPORTERS: readonly BuiltInExporter[] = [
     words: "b-roll broll shot list shots excel xlsx spreadsheet workbook sheets",
     reason: brollReason, refusal: "There is no b-roll to export yet — start a Visual line with B-roll:",
     fileName: suffixed(" - b-roll shot list.xlsx"),
-    build: (ctx) => product(buildBrollXlsx(ctx.doc, exportServices())) },
+    build: (ctx) => workbook(onCut => buildBrollXlsx(ctx.doc, exportServices(), onCut)) },
   { id: "b-roll csv", action: "export-broll-csv", card: "broll", choice: { value: "csv", label: "CSV (.csv)" },
     name: "B-roll shot list (.csv)", menuLabel: "B-roll shot list (.csv)",
     words: "b-roll broll shot list shots spreadsheet csv excel sheets",

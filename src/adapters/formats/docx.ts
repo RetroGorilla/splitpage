@@ -20,6 +20,7 @@ import {
   exportBrollBeats,
   exportDay,
   exportComments,
+  footerTitle,
   exportFacts,
   exportRuns,
   exportSummaryParts
@@ -28,6 +29,7 @@ import { capturedPicture, capturedRowPicture } from "./export-assets.ts";
 import { beatFacts, scriptSceneFacts } from "./export-projections.ts";
 import { strBytes } from "./bytes.ts";
 import { xmlEscape } from "./xml.ts";
+import { beatPictureSize, jpegSize, safeAspect } from "./docx-picture-size.ts";
 import { zipRead, zipWrite } from "./zip.ts";
 import type { ZipEntry } from "./zip.ts";
 import { makeId } from "../identity/ids.ts";
@@ -101,26 +103,6 @@ let STYLES_XML: string | undefined;
 const EXPORT_TABLE_STYLE_ID = "SplitpageTable";
 
 const DOCX_IMAGE_EXT: Record<string, string> = { "image/jpeg": "jpeg", "image/png": "png", "image/gif": "gif", "image/webp": "webp" };
-
-export function jpegSize(bytes: Uint8Array): { w: number; h: number } {
-  let i = 2;
-  while (i < bytes.length - 9) {
-    if (bytes[i] !== 0xFF) { i++; continue; }
-    const marker = bytes[i + 1] ?? 0;
-    if (marker >= 0xC0 && marker <= 0xCF && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
-      return { h: ((bytes[i + 5] ?? 0) << 8) | (bytes[i + 6] ?? 0), w: ((bytes[i + 7] ?? 0) << 8) | (bytes[i + 8] ?? 0) };
-    }
-    const len = ((bytes[i + 2] ?? 0) << 8) | (bytes[i + 3] ?? 0);
-    i += 2 + len;
-  }
-  return { w: 800, h: 450 };
-}
-
-export function safeAspect(dim?: { w: number; h: number } | null) {
-  const w = dim && dim.w > 0 ? dim.w : 800;
-  const h = dim && dim.h > 0 ? dim.h : 450;
-  return { w: w, h: h, ratio: h / w };
-}
 
 function fitColumnWidths(totalWidth: number, minChars: readonly number[], headers: readonly string[], rowsCells: readonly (readonly string[])[], maxChars?: readonly number[]): number[] {
   const weights = headers.map(function (h, i) {
@@ -473,7 +455,6 @@ export function buildDocx(doc: ExportDocument, assets?: ExportAssets | null): Ui
   const beats = beatFacts(doc);
   const headings = new Map(scriptSceneFacts(doc, beats).map(group => [group.start, group]));
   const ann = { nums: doc.commentNumbers, open: commentOpenness(doc) };
-  const maxW = (COL_VISUAL - 200) * 635;
   doc.beats.forEach(function (row, idx) {
     const heading = headings.get(idx);
     if (heading) rowsXml += '<w:tr><w:trPr><w:cantSplit/></w:trPr>' + docxCellXml(
@@ -487,8 +468,7 @@ export function buildDocx(doc: ExportDocument, assets?: ExportAssets | null): Ui
         const bytes = pic.bytes;
         const dim = safeAspect(rowPic?.ref ? { w: pic.width, h: pic.height } : jpegSize(bytes));
         const img = rels.addImage(bytes, pic.mime);
-        const cx = Math.round(Math.min(maxW, dim.w * 9525));
-        const cy = Math.round(cx * dim.ratio);
+        const { cx, cy } = beatPictureSize(dim, COL_VISUAL);
         visual += cellParaXml(docxDrawingRun(img, media.length, cx, cy), { after: 80 });
         if (rowPic?.ref) pictureParts[rowPic.ref.sha256] = { rid: img.rid, name: img.name, w: dim.w, h: dim.h };
       } catch (e) { }
@@ -499,8 +479,8 @@ export function buildDocx(doc: ExportDocument, assets?: ExportAssets | null): Ui
       try {
         const mdim = safeAspect({ w: more.width, h: more.height });
         const mimg = rels.addImage(more.bytes, more.mime);
-        const mcx = Math.round(Math.min(maxW, mdim.w * 9525));
-        visual += cellParaXml(docxDrawingRun(mimg, media.length, mcx, Math.round(mcx * mdim.ratio)), { after: 80 });
+        const size = beatPictureSize(mdim, COL_VISUAL);
+        visual += cellParaXml(docxDrawingRun(mimg, media.length, size.cx, size.cy), { after: 80 });
         pictureParts[ref.sha256] = { rid: mimg.rid, name: mimg.name, w: mdim.w, h: mdim.h };
       } catch (e) { }
     });
@@ -722,8 +702,6 @@ const THEME_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
   '</a:themeElements>' +
   '</a:theme>';
 
-const FOOTER_TITLE_MAX = 90;
-
 function footerXml(title: string): string {
   const rPr = '<w:rPr><w:color w:val="' + PRINT_COLORS.faint + '"/><w:sz w:val="16"/></w:rPr>';
   const t = function (s: string) { return "<w:r>" + rPr + '<w:t xml:space="preserve">' + xmlEscape(s) + "</w:t></w:r>"; };
@@ -733,7 +711,7 @@ function footerXml(title: string): string {
       "<w:r>" + rPr + '<w:fldChar w:fldCharType="separate"/></w:r>' + t("1") +
       "<w:r>" + rPr + '<w:fldChar w:fldCharType="end"/></w:r>';
   };
-  if (title.length > FOOTER_TITLE_MAX) title = graphemeSafePrefix(title, FOOTER_TITLE_MAX - 1).replace(/\s+$/, "") + "…";
+  title = footerTitle(title);
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
     '<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="6" w:color="' + PRINT_COLORS.border + '"/></w:pBdr>' +

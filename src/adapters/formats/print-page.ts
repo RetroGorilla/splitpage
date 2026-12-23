@@ -2,7 +2,7 @@ import { escapeHtml, safeHref } from "../../core/document/text-policy.ts";
 import { base64Encode } from "../../core/document/media.ts";
 import { sniffImageMime } from "../../../shared/blob-policy.ts";
 import type { ExportPicture } from "../../application/export/assets.ts";
-import { PRINT_COLORS } from "./export-kit.ts";
+import { PRINT_COLORS, footerTitle } from "./export-kit.ts";
 import { pictureDamaged } from "./damaged-picture.ts";
 
 export interface PrintSection {
@@ -30,14 +30,15 @@ function cssText(text: string): string {
   return Array.from(text, (char) => "\\" + char.codePointAt(0)?.toString(16) + " ").join("");
 }
 
-export function buildPrintPage(title: string, sections: readonly PrintSection[]): string {
+export function buildPrintPage(name: string, sections: readonly PrintSection[], suffix = ""): string {
   const c = PRINT_COLORS;
+  const title = name + suffix;
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title>
 <style>
 @page { size: letter; margin: 0.6in;
-  @bottom-left { content: "${cssText(title)}"; font: 8pt sans-serif; color: #${c.faint}; max-width: 65%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @bottom-left { content: "${cssText(footerTitle(name, suffix))}"; font: 8pt sans-serif; color: #${c.faint}; max-width: 65%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8pt sans-serif; color: #${c.faint}; }
 }
 * { box-sizing: border-box; }
