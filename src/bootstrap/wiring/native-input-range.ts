@@ -11,6 +11,10 @@ export function titleLine(text: string): string {
   return text.replace(/^[\r\n]+|[\r\n]+$/g, "").replace(/[\r\n]+/g, " ");
 }
 
+export function readCellContent(cell: Element): string {
+  return cell instanceof HTMLInputElement ? cell.value : cell.innerHTML;
+}
+
 export function readCellSelection(cell: Element): CellRange | null {
   return cell instanceof HTMLInputElement ? titleSelection(cell) : cellSelection(cell);
 }
