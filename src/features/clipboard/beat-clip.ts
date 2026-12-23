@@ -56,7 +56,7 @@ import { SCHEMA_VERSION } from "../../core/document/fields.ts";
 import { cappedLongText } from "../../core/document/text-policy.ts";
 import { isBlankBeat } from "../../application/commands/rows.ts";
 import { scenesInOrder } from "../../core/document/scenes.ts";
-import type { GalleryOverflow } from "../../core/document/gallery.ts";
+import { withoutBundledLocations, type GalleryOverflow } from "../../core/document/gallery.ts";
 
 export const BEATS_MIME = "application/x-splitpage-scenes";
 export const BEATS_ATTR = "data-splitpage-scenes";
@@ -469,8 +469,10 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
     const tag = foreign ? clip.productionTags.find(function (t) { return t && registryKey(t.cat, t.name) === key; }) : null;
     return tag ? { owner: ownerFor(tag.owner), notes: tag.notes ?? "", path: tag.path ?? "" } : null;
   });
+  const leftFiles = new Set<string>();
   const rows = clip.rows.map(function (r) {
     const row = clone(r);
+    if (foreign) withoutBundledLocations([row]).forEach(name => leftFiles.add(name));
     row.id = rowMap[r.id] as string;
     ["visualText", "audioText"].forEach(function (f) {
       const read = (ports as BeatClipPorts).text.fromHtml(row[f] || "").map(function (run) {
@@ -573,8 +575,16 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
     galleryOverflow: clip.galleryOverflow.map(overflow => ({ ...overflow, rowId: rowMap[overflow.rowId] as string })),
     comments: added.length,
     broll: { kept: kept, minted: minted },
-    untagged: pastedTagRemovalNotice(untagged)
+    untagged: pastedTagRemovalNotice(untagged),
+    leftFiles: leftFilesNotice([...leftFiles])
   };
+}
+
+function leftFilesNotice(names: readonly string[]): string | null {
+  if (!names.length) return null;
+  return names.length === 1
+    ? "“" + names[0] + "” did not come with the beats, only its name — drop the file onto its beat to open it."
+    : names.length + " files did not come with the beats, only their names — drop each onto its beat to open it.";
 }
 
 export function startBeatClip(given: BeatClipPorts) {
