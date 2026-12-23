@@ -28,7 +28,7 @@ function setup() {
     entry: { before: () => null },
     openingActivity: { track: work => work() },
     document: { current: () => state.document },
-    place: { home: () => ({ kind: "none" }) },
+    place: { home: () => ({ kind: "none" }), writtenOut: () => false },
     desktop: () => state.desktop,
     recents: {
       available: () => false,
@@ -39,7 +39,7 @@ function setup() {
     },
     recentHandle: () => ({ getFile: async () => new h.window.File([""], "x.splitpage") }),
     opening: { open: async () => true },
-    transitions: { startNew: (arrival) => ({ document: "document" in arrival.from ? arrival.from.document : doc, forkedFrom: null, kept: false }) },
+    transitions: { startNew: (arrival) => ({ document: "document" in arrival.from ? arrival.from.document : doc, forkedFrom: null, kept: Promise.resolve(false) }) },
     notices: fakeNotices().notices,
     saves: { busy: () => false, unsaved: () => false },
     openBoxes: fakeOpenBoxes().boxes,

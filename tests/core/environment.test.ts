@@ -61,6 +61,7 @@ const modules: Record<string, Record<string, unknown>> = {
   "merge/text-field.ts": await import("../../src/core/merge/text-field.ts"),
   "migrate.ts": await import("../../src/core/migrate.ts"),
   "production/asset-path.ts": await import("../../src/core/production/asset-path.ts"),
+  "production/broll-rename.ts": await import("../../src/core/production/broll-rename.ts"),
   "production/broll-view.ts": await import("../../src/core/production/broll-view.ts"),
   "production/broll.ts": await import("../../src/core/production/broll.ts"),
   "production/index.ts": await import("../../src/core/production/index.ts"),

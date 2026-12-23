@@ -125,7 +125,7 @@ export interface FileMenuDropdownPorts {
   readonly entry: DocumentEntryAdmission;
   readonly openingActivity: Pick<DocumentOpeningActivity, "track">;
   readonly document: Pick<DocumentReader, "current">;
-  readonly place: Pick<DocumentPlace, "home">;
+  readonly place: Pick<DocumentPlace, "home" | "writtenOut">;
   readonly desktop: () => boolean;
   readonly recents: Pick<RecentFiles, "available" | "list" | "routeOpen" | "read" | "openFailed">;
   readonly recentHandle: (entry: RecentFileData | undefined) => { readonly getFile: () => Promise<File> };

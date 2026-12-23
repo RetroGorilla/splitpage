@@ -7,8 +7,10 @@ import { PATH_MAX, cappedLongText, cappedName, cappedText, plainText } from "../
 import type { DocumentShape, DocumentShot, DocumentTag } from "../../../core/document/validated.ts";
 import { mergedTagDetails, PERSON_NAME_MAX } from "../../../core/production/records.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
-import { brollFullName, brollInCell, brollLineKey, brollMarkerLines, brollNameJoins, brollPropsRenamed, brollRenameRanges, brollSeedLocation, brollSeedRef, inlineBrollNames, planBrollAnchorsInState } from "../../../core/production/broll.ts";
+import { brollFullName, brollInCell, brollLineKey, brollMarkerLines, brollNameJoins, brollPropsRenamed, brollSeedLocation, brollSeedRef, inlineBrollNames, planBrollAnchorsInState } from "../../../core/production/broll.ts";
 import type { BrollNameJoin } from "../../../core/production/broll.ts";
+import { brollRename } from "../../../core/production/broll-rename.ts";
+import { planNativeBrollRename } from "./broll-rename-text.ts";
 import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, nativeStoredOffset, nativeTextAllowed } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
 import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, writeNativeBrollMarker } from "./broll-claims.ts";
@@ -1063,7 +1065,7 @@ function gear(script: NativeEditingScript, names: readonly string[], entries: Wr
 
 function renameScriptShot(script: NativeEditingScript, id: string, rowId: string, previous: string, name: string, unkeyed?: number): RegistryPlan {
   if (!script.reader.beatBoundary(rowId) || !script.reader.visualCells(rowId).length) return refuseRecord("anchor");
-  const view = nativeCellView(script.reader.visualItems(rowId));
+  const items = script.reader.visualItems(rowId), view = nativeCellView(items);
   const lines = brollMarkerLines(view.runs);
   const matches = lines.filter(({ marker }) => marker.id === id);
   const line = unkeyed === undefined ? matches[0] : lines[unkeyed];
@@ -1086,26 +1088,10 @@ function renameScriptShot(script: NativeEditingScript, id: string, rowId: string
     if (!(map instanceof Y.Map)) return refuseRecord("anchor");
     if (!planFields(writes, map, { name })) return refuseRecord("stored");
   }
-  const labelEnd = key ? key.pos + 1 : line.line.start;
-  const space = !!key && view.text[labelEnd] === " ";
-  const start = labelEnd + (space ? 1 : 0);
   const section = visualRange(script, rowId, nativeStoredOffset(view, line.line.start), nativeStoredOffset(view, line.line.end));
-  if (!section) return refuseRecord("anchor");
-  const { text, base } = section;
-  let at = base + nativeStoredOffset(view, start);
-  for (const range of brollRenameRanges(line).reverse()) {
-    const from = Math.max(range.from, start), length = range.to - from;
-    if (!length) continue;
-    // why: a folded peer key or its separator can sit between the visible key and the first letter
-    const offset = nativeStoredOffset(view, from + 1) - 1;
-    if (nativeStoredOffset(view, range.to) - offset !== length) return refuseRecord("anchor");
-    if (from === start) at = base + offset;
-    writes.push(() => text.delete(base + offset, length));
-  }
-  writes.push(() => {
-    if (!key) text.insertEmbed(at, { k: id, label: "B-roll:" }, {});
-    text.insert(key ? at : at + 1, space ? name : " " + name, {});
-  });
+  const renamed = section && planNativeBrollRename(section.text, section.base, view, items, brollRename(line, name), id);
+  if (!renamed) return refuseRecord("anchor");
+  writes.push(...renamed);
   return planWrites(writes);
 }
 

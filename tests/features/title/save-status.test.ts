@@ -181,6 +181,28 @@ test("with nowhere to save and nothing unsaved the line is hidden and the button
   }
 });
 
+test("a download that landed reads as saved until the next change or the next script", () => {
+  const { mount, save } = mounted({ home: { kind: "file", handle: null, name: "pilot.md" } as Home, target: null });
+  try {
+    const listeners = mount.listeners();
+    const reads = () => ["data-status", "data-state", "data-icon"].map((name) => byId("btn-save").getAttribute(name));
+    mount.downloaded();
+    assert.deepEqual(reads(), ["Saved just now", "ok", "saved"]);
+    assert.equal((byId("btn-save") as HTMLButtonElement).disabled, false, "a fresh copy can still be downloaded");
+    save.state.unsaved = true;
+    listeners.save("change");
+    assert.deepEqual(reads(), ["Not saved yet", "pending", "unsaved"]);
+    save.state.unsaved = false;
+    listeners.save("change");
+    assert.deepEqual(reads(), ["Not saved yet", "pending", "save"]);
+    mount.downloaded();
+    listeners.save("clean");
+    assert.deepEqual(reads(), ["Not saved yet", "pending", "save"], "another script was not downloaded");
+  } finally {
+    mount.dispose();
+  }
+});
+
 test("refusals that are unavailable with a reason become a warning, with a full stop added when it has none, mounted or not", () => {
   const { notices, shown } = fakeNotices();
   showRefusal(notices, { id: "a", kind: "unavailable", reason: "Close the prompter first" });

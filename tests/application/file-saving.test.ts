@@ -45,7 +45,7 @@ function harness(setup: Setup = {}) {
   const drains: ((ok: boolean) => void)[] = [];
   const state = { home: setup.home ?? ({ kind: "none" } as Home), writtenOut: setup.writtenOut ?? false, changes: 4, menuOn: true, holding: 0 };
   const heldAt: string[] = [];
-  const savedCopies: [string, number][] = [];
+  const savedCopies: [string, number, number][] = [];
   const resets: string[] = [];
   const doc = migrateRows({ title: "Pilot Script", docId: OLD_ID, rev: 2, rows: setup.rows ?? [] }, fakeMigration().ports);
   const menu = {
@@ -77,7 +77,7 @@ function harness(setup: Setup = {}) {
     },
     copies: {
       keep: (_doc, name) => { log.push("keep:" + name); return Promise.resolve(); },
-      saved: (docId, changes) => { savedCopies.push([docId, changes]); }
+      saved: (docId, changes, epoch) => { savedCopies.push([docId, changes, epoch]); }
     },
     deferred: {
       copyHistory: (fromId, toId) => { log.push("copyHistory:" + fromId + ">" + toId); },
@@ -88,6 +88,7 @@ function harness(setup: Setup = {}) {
     clock: { nowIso: () => "2026-10-26T00:00:00.000Z" },
     document: {
       current: () => doc,
+      epoch: () => 7,
       stamp: (stamp) => { log.push("stamp:" + stamp.name); return null; }
     },
     location: {
@@ -140,7 +141,8 @@ function harness(setup: Setup = {}) {
     },
     notices: {
       show: (message) => { toasts.push(message); return { isConnected: true, dismiss: () => {}, removeEventListener: () => {} }; },
-      imagesLeftOut: (count, name) => { log.push("imagesLeftOut:" + count + ":" + name); }
+      imagesLeftOut: (count, name) => { log.push("imagesLeftOut:" + count + ":" + name); },
+      downloaded: () => { log.push("downloaded"); }
     },
     preferences: { editorName: () => "Adam", autosave: () => setup.autosave ?? true },
     page: { getElementById: (id) => (id === "menu-autosave" ? menu : null) },
@@ -333,7 +335,7 @@ test("the owner of refused texts gets one only after its file was let go, and st
     },
     storage: () => null,
     notices,
-    script: { openId: () => null, neverSaved: () => true, unsaved: () => true, base: () => null, changes: () => 0 },
+    script: { openId: () => null, neverSaved: () => true, unsaved: () => true, base: () => null, changes: () => 0, epoch: () => 7 },
     claims: { take: () => Promise.resolve(true), drop() {} },
     migrate: (raw) => migrateRows(raw, fakeMigration().ports),
     open: () => true,
@@ -485,7 +487,7 @@ test("a write that lands after the job lost the document only copies the history
   const h = harness({ home: FILE_HOME, writtenOut: true, pick: { kind: "handle", handle: picked, picked: true } });
   assert.deepEqual(await write(h, "saveAs", false), { kind: "saved" });
   assert.ok(h.log.includes("copyHistory:" + OLD_ID + ">" + NEW_ID));
-  assert.deepEqual(h.savedCopies, [[OLD_ID, 4]], "a displaced write tells which text of which script the file now holds");
+  assert.deepEqual(h.savedCopies, [[OLD_ID, 4, 7]], "a displaced write tells which text of which script the file now holds");
   assert.ok(!h.log.some((line) => line.startsWith("stamp:") || line.startsWith("setBaseline:") || line.startsWith("setHome:") || line === "confirmSavedNow"));
 });
 
@@ -494,7 +496,7 @@ test("with no file picker the save downloads the file", async () => {
   assert.deepEqual(await write(h, "save"), { kind: "saved" });
   assert.ok(h.log.includes("deliver:pilot-script.md:Downloaded pilot-script.md"));
   assert.ok(h.log.includes("confirmSavedNow"));
-  assert.deepEqual(h.savedCopies, [[OLD_ID, 4]]);
+  assert.deepEqual(h.savedCopies, [[OLD_ID, 4, 7]]);
   const refused = harness({ delivered: false });
   assert.deepEqual(await write(refused, "save"), { kind: "cancelled" });
   assert.deepEqual(refused.savedCopies, [], "a save that reached no file settles nothing");

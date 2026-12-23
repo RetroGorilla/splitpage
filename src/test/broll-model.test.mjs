@@ -8,9 +8,10 @@ import { escapeHtml } from "../core/document/text-policy.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { inertBody, sanitizeHtml } from "../bootstrap/richtext.ts";
 import { cellOf, scriptCellOf } from "../bootstrap/richtext.ts";
+import { explode } from "../core/text/edits.ts";
 import { normalizeCell } from "../core/text/runs.ts";
 import { BROLL_MARKER_RE, brollPropKey } from "../core/document/broll.ts";
-import { brollInCell, brollPropsInCell } from "../core/production/broll.ts";
+import { brollInCell, brollMarkerLines, brollPropsInCell } from "../core/production/broll.ts";
 import { recordPastedBroll } from "../application/production/broll-records.ts";
 import { htmlToPlainText as brollPlainText } from "../bootstrap/plain-text.ts";
 import { broll } from "./_broll-mounted.mjs";
@@ -284,6 +285,13 @@ function bareBreaks(cell) {
   return normalizeCell(runs);
 }
 
+function outsideLine(cell, ordinal) {
+  const runs = bareBreaks(cell), chars = explode(runs), { line } = brollMarkerLines(runs)[ordinal];
+  let start = line.start;
+  while (/^[ \t\xa0]$/.test(chars[start - 1]?.ch ?? "")) start--;
+  return [chars.slice(0, start), chars.slice(line.end)];
+}
+
 function withRow(html, fn) {
   loadTestDocument({ rows: [{ id: "r0", visualText: html, audioText: "" }], brollShots: [], productionTags: [] });
   return fn(currentDocument().rows[0], currentDocument());
@@ -401,7 +409,7 @@ test("anchoring: an unanchored line never takes the record a keyed line further 
   assert.equal(currentDocument().rows[1].visualText, KEY("bsA") + " the gulls");
 });
 
-test("renaming: the line becomes the key and the new name, as the HTML rename writes it", () => {
+test("renaming: the line reads as the key and the new name, and the rest of the cell is untouched", () => {
   let renamed = 0;
   for (const html of STORED.concat(BROLL_CELLS)) {
     const before = brollInCell(cellOf(html));
@@ -412,7 +420,7 @@ test("renaming: the line becomes the key and the new name, as the HTML rename wr
         assert.deepEqual(renameBrollInScript({ rowId: "r0", ordinal, id }, "a new <name> & more"), { changed: true, held: false });
         return currentDocument().rows[0].visualText;
       });
-      assert.deepEqual(bareBreaks(cellOf(after)), bareBreaks(cellOf(oldRename(html, ordinal, id, "a new <name> & more"))), html);
+      assert.deepEqual(outsideLine(cellOf(after), ordinal), outsideLine(cellOf(oldRename(html, ordinal, id, "a new <name> & more")), ordinal), html);
       const read = brollInCell(cellOf(after));
       assert.equal(read.length, before.length);
       assert.deepEqual(read[ordinal], { id, name: "a new <name> & more", desc: b.desc });

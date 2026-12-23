@@ -34,7 +34,7 @@
 
     {"file":"src/adapters/collab/native/reader.ts","lines":1846},
 
-    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1209},
+    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1195},
 
     {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":544},
     {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":404},
@@ -55,12 +55,10 @@
 
     {"file":"src/application/editing/undo/undo.ts","function":"createUndo","lines":320},
 
-    {"file":"src/application/recovery/drafts.ts","function":"startDrafts","lines":669},
+    {"file":"src/application/recovery/drafts.ts","function":"startDrafts","lines":627},
 
     {"file":"src/application/recovery/history.ts","lines":966},
     {"file":"src/application/recovery/history.ts","function":"startHistory","lines":911},
-
-    {"file":"src/application/transitions/local-files.ts","function":"startLocalFiles","lines":324},
 
     {"file":"src/bootstrap/wiring/editor.ts","lines":1009},
 
@@ -76,7 +74,7 @@
 
     {"file":"src/core/flow/flow.ts","lines":1311},
 
-    {"file":"src/features/broll/panel.ts","lines":1780},
+    {"file":"src/features/broll/panel.ts","lines":1765},
 
     {"file":"src/features/broll/sheet-inspector.ts","function":"createBrollShotInspector","lines":534},
 
@@ -130,8 +128,8 @@
 
     {"file":"src/features/workspace/shell.ts","function":"createWorkspaceShell","lines":395},
 
-    {"file":"src/features/writer/flow-surface.ts","lines":1476},
-    {"file":"src/features/writer/flow-surface.ts","function":"createSurface","lines":1351},
+    {"file":"src/features/writer/flow-surface.ts","lines":1448},
+    {"file":"src/features/writer/flow-surface.ts","function":"createSurface","lines":1323},
 
     {"file":"src/features/writer/flow-visual-box.ts","function":"createFlowVisualBox","lines":326},
 
