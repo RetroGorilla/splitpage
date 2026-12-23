@@ -57,6 +57,7 @@ test("restore uses a retained shared identity when enabled and opens a blank tab
       liveWindows: () => [window],
       argvFilesToOpen: [],
       persistShellState: () => {},
+      unreachableTabs: { hold: () => {}, check: () => Promise.resolve() },
       canRestoreShared: () => enabled
     });
     restore.restoreSessionAtLaunch();

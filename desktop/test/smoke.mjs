@@ -1096,6 +1096,10 @@ async function caseOpenDialogFolder(target, fixturesDir) {
 
     app = await launchApp(target, { label: "open-folder-restart", userDataDir, fixtures: [later], dialogs: [null, null] });
     await waitForRows(app.cdp, 20000);
+    const shown = (listing) => listing.windows[0].tabs.find((t) => t.tabId === listing.windows[0].activeTabId);
+    const listing = await pollShellState(app.cdp, (l) => shown(l)?.title === "Folder later", 20000);
+    // why: the restored tab behind gets its page later, so the first page found is not always the one on screen
+    app.cdp = await connectTab(app, shown(listing).tabId);
     await poll(app.cdp, "window.__splitpageFormats.state().title === 'Folder later'", 20000);
     await evalPage(app.cdp, "window.splitpageDesktop.clearRecents()");
     record(tag + ": shell and recents writes retain the saved folder on disk", readDesktopStateFile(userDataDir)?.lastSavedFolder === savedFolder);
