@@ -22,7 +22,7 @@ import { saveChanges, unsavedEdits } from "./save-owners.ts";
 import { mergeBase, noteAbsorbedDirty } from "./session-owner.ts";
 import { documentOpenings, openDocument } from "./transition-owners.ts";
 import { documentReader as portDocument } from "./ports/document.ts";
-import { notices as portNotices } from "./ports/effects.ts";
+import { lateNotices } from "./ports/effects.ts";
 import { place as portPlace } from "./ports/location.ts";
 import { history as portHistory, transitions as portTransitions } from "./ports/transitions.ts";
 import { capabilities as portCapabilities, entryCapabilities } from "./ports/capabilities.ts";
@@ -46,7 +46,7 @@ function draftsPorts(): DraftsPorts {
     place: portPlace,
     markWrittenOut: (on) => { documentLocation().markWrittenOut(on); },
     saves: { unsaved: () => unsavedEdits(), editSeq: () => saveChanges() },
-    notices: portNotices,
+    notices: lateNotices,
     entry: { migrate: (raw) => migrateRows(raw), cell: cellOf },
     identity: { copyHistory: (fromId, toId) => { documentIdentity.copyDocHistorySafe(fromId, toId); }, sync: () => { documentIdentity.syncDocIdentity(); } },
     history: portHistory,

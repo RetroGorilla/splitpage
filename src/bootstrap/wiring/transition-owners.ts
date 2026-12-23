@@ -82,12 +82,12 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     identity: ports.identity,
     history: ports.history,
     leaving: (outgoing, kept) => {
-      if (!kept.reloaded) unblocking(saveBeforeLeaving);
-      if (!kept.sameId) unblocking(() => { leaving?.(outgoing, kept); });
+      if (!kept.reloaded && (!kept.sameId || kept.anotherFile)) unblocking(saveBeforeLeaving);
+      return unblocking(() => leaving?.(outgoing, kept)) ?? Promise.resolve(false);
     }
   });
-  function unblocking(run: () => void): void {
-    try { run(); } catch (error) { console.error(error); }
+  function unblocking<T>(run: () => T): T | undefined {
+    try { return run(); } catch (error) { console.error(error); return undefined; }
   }
   function entered<T>(run: () => T, leaveFirst: boolean, replacing = true): T {
     const shared = leaveFirst && sharedSession();

@@ -30,7 +30,7 @@ function harness() {
     transitions: { open: (opening) => {
       log.push("open:" + String(opening.keep) + ":" + String(opening.writtenOut));
       if (opening.destination) location.setHome(opening.destination.kind, opening.destination.fields);
-      return { document: doc, forkedFrom: null, kept: false };
+      return { document: doc, forkedFrom: null, kept: Promise.resolve(false) };
     } },
     history: { keep: (label) => { log.push(label); } },
     saving: { confirmSavedNow: () => { log.push("confirm"); } },

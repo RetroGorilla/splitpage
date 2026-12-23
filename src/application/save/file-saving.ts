@@ -23,7 +23,7 @@ import type { SaveDestination } from "./destinations.ts";
 import { FILE_CHANGED, previousNotSaved } from "./file-conflict.ts";
 import { saveFailureReason } from "./save-failure.ts";
 import type { LandedWrite, SaveCompletion } from "./save-completion.ts";
-import type { NotSavedReason } from "../recovery/not-saved-copies.ts";
+import type { NotSavedReason } from "../recovery/not-saved-offer.ts";
 import type { BundleSaveWindow, FileSaveDialogs, FileSaveHandle, FileSavePorts, FileSaveRequest, FileSaveTarget, FileSavingMount, FileSavingPorts } from "./file-saving-ports.ts";
 import type { AutoSaveTarget } from "./status.ts";
 
@@ -72,9 +72,15 @@ function mountedCompletion(): FileSavingCompletion {
 function mintDocId(): string { return mountedPorts().ids.docId(); }
 function nowIso(): string { return mountedPorts().clock.nowIso(); }
 function currentDocument(): DocumentView | null { return mountedPorts().document.current(); }
+function documentEpoch(): number { return mountedPorts().document.epoch(); }
 function documentLocation(): FileSavingPorts["location"] { return mountedPorts().location; }
 function currentHome(): Home { return mountedPorts().location.home(); }
 function fileHome(): Home | null { return mountedPorts().location.fileHome(); }
+// why: a file opened through the file input or a drop has a name but no handle, so nothing can be written back to it
+function writableHome(): Home | null {
+  const home = fileHome();
+  return home?.handle ? home : null;
+}
 function setHome(kind: string, fields?: HomeFields | null): Home { return mountedPorts().location.setHome(kind, fields); }
 function rememberLastFileHandle(handle: FileSaveHandle): Promise<void> { return mountedPorts().lastFile.remember(handle); }
 function ensureBytes(shas: readonly string[]): Promise<unknown> { return mountedPorts().pictures.ensureBytes(shas); }
@@ -147,21 +153,21 @@ function publishHome(job: SaveJob<FileSaveRequest>, picked: PickedFile): Home {
   return home;
 }
 
-function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, published: ValidatedDocument, forkDocId: string | null, docIdAtSave: string, seqAtSave: number, landed: () => LandedWrite<FileSavingBaseline> | null, naming: FileTitleChange | null,
+function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, published: ValidatedDocument, forkDocId: string | null, docIdAtSave: string, seqAtSave: number, epochAtSave: number, landed: () => LandedWrite<FileSavingBaseline> | null, naming: FileTitleChange | null,
   links: readonly BundledPathLink[] | null = null, retargeted = false, tied = false, publish: (() => void) | null = null): SaveLanding {
   return {
     current: function () {
       publish?.();
       mountedCompletion().confirmWrite({ captured, published, forkDocId, docIdAtSave, seqAtSave, landed: landed(), naming, links, retargeted });
       if (forkDocId) job.moved();
-      mountedPorts().copies.saved(docIdAtSave, seqAtSave);
+      mountedPorts().copies.saved(docIdAtSave, seqAtSave, epochAtSave);
     },
     obsolete: function () {
       const still = retargeted || !tied || !job.alive() ? null : landed();
       // why: a history restore keeps the home but not the save; its stamp must be this write's or the next Save is a conflict
       if (still) recordLateLanding(still, published);
       adoptSavedCopyDocId(forkDocId, docIdAtSave, false);
-      mountedPorts().copies.saved(docIdAtSave, seqAtSave);
+      mountedPorts().copies.saved(docIdAtSave, seqAtSave, epochAtSave);
     }
   };
 }
@@ -175,7 +181,7 @@ async function writeDoc(opts: WriteOptions | null | undefined, job: SaveJob<File
   const auto = !!opts.auto;
   const converting = !opts.saveAs && currentHome().kind === "file" && currentHome().format === "html";
   const saveAs = !!opts.saveAs || converting;
-  const picking = saveAs || !fileHome();
+  const picking = saveAs || !writableHome();
   if (picking && !job.sameDocument()) return CANCELLED;
   if (!auto) resumeAutoSave();
 
@@ -205,6 +211,7 @@ async function writeDoc(opts: WriteOptions | null | undefined, job: SaveJob<File
 interface LastEdits {
   readonly capture: ExportDocument;
   readonly changes: number;
+  readonly epoch: number;
 }
 
 async function finishLeavingWrite(job: SaveJob<FileSaveRequest>, home: Home, kind: string,
@@ -220,7 +227,7 @@ async function finishLeavingWrite(job: SaveJob<FileSaveRequest>, home: Home, kin
   if (await holdsWrite(handle, body, written.lastModified)) {
     recordLateLanding({ home, lastModified: written.lastModified }, cloneState(captured.document));
   }
-  mountedPorts().copies.saved(captured.document.docId, last.changes);
+  mountedPorts().copies.saved(captured.document.docId, last.changes, last.epoch);
   warnImagesLeftOut(fileImagesMissing(captured).length, handle.name);
   return true;
 }
@@ -239,7 +246,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   let changedThere = false;
   let refusedThere: NotSavedReason | null = null;
   const openInPicked = () => {
-    const home = fileHome();
+    const home = writableHome();
     return !!picked && !!home && (!openThere || openThere.home !== home || openThere.same);
   };
   const displaced = () => preserveCapture && !job.sameDocument() && job.alive() && currentSavePermitted(false);
@@ -260,7 +267,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       changedThere = now === "unknown" || now !== fingerprintAtPick || await savingInPlaceTo(picked.handle);
     }
     for (;;) {
-      const home = fileHome();
+      const home = writableHome();
       if (!picked || !home || job.sameDocument() || openThere?.home === home) return;
       const same = await sameFile(picked.handle, home.handle as FileSaveHandle);
       if (!job.alive()) return;
@@ -272,15 +279,15 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     stamp: { rev: ((currentDocument() as { readonly rev: number }).rev || 0) + 1, lastEditedBy: getEditorName(), lastEditedAt: nowIso() }
   });
   // why: the capture settles the last typing, so only now does the count of unsaved changes include it
-  const preserveCapture = picking && !auto && !fileHome() && mountedPorts().saves.unsaved();
+  const preserveCapture = picking && !auto && !writableHome() && mountedPorts().saves.unsaved();
   const beforeNaming = captured.document;
   let published = cloneState(captured.document);
   const firstSave = !documentLocation().writtenOut();
   let naming: FileTitleChange | null = null;
-  const seqAtSave = saveChanges();
+  const seqAtSave = saveChanges(), epochAtSave = documentEpoch();
   const slug = slugify(published.title);
-  const reusing = !saveAs && fileHome() ? fileHome() : null;
-  let kind = saveAs ? "md" : ((reusing && reusing.format as string | null) || "md");
+  const reusing = saveAs ? null : writableHome();
+  let kind = saveAs ? "md" : ((fileHome()?.format as string | null | undefined) || "md");
   let wrote = false;
   const departure: { last: LastEdits | null } = { last: null };
   if (reusing) job.writesInPlace(reusing, { take: (waiting, automatic) => {
@@ -290,7 +297,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       capture: captureExportDocument({
         stamp: { rev: published.rev + 1, lastEditedBy: getEditorName(), lastEditedAt: nowIso() }
       }),
-      changes: saveChanges()
+      changes: saveChanges(), epoch: documentEpoch()
     };
   }, drop: () => { departure.last = null; } });
 
@@ -382,7 +389,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       // why: the next Save needs the old stamp to detect outside edits if a fresh read cannot tie the new stamp
       // to the text this save wrote
       if (reusing && job.alive() && !job.owns()) tied = await holdsWrite(handle, body, landedOn.lastModified);
-      job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, function () {
+      job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, epochAtSave, function () {
         return writtenTo && (writtenTo === reusing || currentHome() === writtenTo) && writtenTo.handle === handle ? { home: writtenTo, lastModified: landedOn.lastModified } : null;
       }, naming, links?.length ? links : null, retargeted, tied, placed ? function () { writtenTo = publishHome(job, placed); } : null));
       if (placed && writtenTo && currentHome() === writtenTo && currentSavePermitted()) rememberLastFileHandle(handle);
@@ -407,7 +414,8 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       const ok = await deliverFile(filename, body, { savedMsg: "Downloaded " + filename });
       if (!ok) return CANCELLED;
       wrote = true;
-      job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, function () { return null; }, null));
+      job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, epochAtSave, function () { return null; }, null));
+      if (job.owns() && !mountedPorts().saves.unsaved()) mountedPorts().notices.downloaded();
       warnImagesLeftOut(imagesLeftOut, filename);
       written = SAVED;
     }
@@ -431,7 +439,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     if (picked) ports?.files.release(picked.handle);
     else if (reusing) ports?.files.release(reusing.handle as FileSaveHandle);
     if (refusedThere && !wrote) {
-      void mountedPorts().copies.keep(Object.assign(cloneState(beforeNaming), { docId: docIdAtSave }), picked?.handle.name, refusedThere);
+      void mountedPorts().copies.keep(Object.assign(cloneState(beforeNaming), { docId: docIdAtSave }), picked?.handle.name, refusedThere, epochAtSave);
     }
   }
   return written;

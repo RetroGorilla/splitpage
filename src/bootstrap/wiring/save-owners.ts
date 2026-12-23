@@ -135,6 +135,21 @@ function writeAutoSave(mine: Started, write: () => Promise<WriterResult>, target
   });
 }
 
+function failedWrite(job: LegacySaveJob, error: unknown): WriterResult {
+  const why = error instanceof Error && error.message ? error.message : "please try again";
+  console.error(error);
+  showToast("Could not save — " + why + (/[.!?]$/.test(why) ? "" : "."), "error");
+  if (AUTOMATIC.indexOf(job.request.kind) !== -1) haltAutoSave("Autosave is paused — the last save failed (" + why + "). Press Save to try again.");
+  return { kind: "failed", error };
+}
+
+// why: the writers report their own failures, so one that throws instead would end the save without a word
+function writeReported(destination: LegacySaveDestination, job: LegacySaveJob): Promise<WriterResult> {
+  try {
+    return destination.write(job).catch((error: unknown) => failedWrite(job, error));
+  } catch (error) { return Promise.resolve(failedWrite(job, error)); }
+}
+
 function writeThrough(mine: Started, job: LegacySaveJob): Promise<WriterResult> {
   const can = mine.capability.saveDestinations();
   if (!can.allowed) return Promise.resolve({ kind: "refused", reason: can.reason });
@@ -145,8 +160,8 @@ function writeThrough(mine: Started, job: LegacySaveJob): Promise<WriterResult> 
   const place = mine.place();
   const destination = mine.destinations.taking(job.request, place);
   if (!destination) return Promise.resolve(NO_DESTINATION);
-  if (job.request.kind !== "autosave") return destination.write(job);
-  return writeAutoSave(mine, function () { return destination.write(job); }, destination.autoSaveTarget(place));
+  if (job.request.kind !== "autosave") return writeReported(destination, job);
+  return writeAutoSave(mine, function () { return writeReported(destination, job); }, destination.autoSaveTarget(place));
 }
 
 export function startSaves(ports: LegacySavePorts, timers: Pick<TimerPort, "start" | "stop">): () => void {
