@@ -1,3 +1,5 @@
+import { scrollBackBy } from "../common/keep-place.ts";
+
 export function mountScriptPlace(window: Window) {
   const document = window.document;
   const requestAnimationFrame = (run: FrameRequestCallback) => window.requestAnimationFrame(run);
@@ -31,8 +33,7 @@ export function mountScriptPlace(window: Window) {
 
   function scrollTo(el: Element, y: number, frac: number) {
     const rect = el.getBoundingClientRect();
-    const dy = rect.top + frac * rect.height - y;
-    if (Math.abs(dy) >= 0.5) window.scrollBy(0, dy);
+    scrollBackBy(window, rect.top + frac * rect.height - y);
   }
 
   function holdScriptPlace() {

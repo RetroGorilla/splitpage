@@ -118,6 +118,82 @@ test("a tag suggestion whose text moves between the screen paint and the session
   assert.equal(tops[0], "282px", "sampled as the publish ends, before any selection event can place it");
 });
 
+// why: jsdom lays nothing out; beats stand 100px apart, the caret 10px in, and a scroll fires its event
+function writerGeometry(t) {
+  const scroller = document.getElementById("writer-scroll");
+  const at = { top: 100 };
+  const beatTop = el => [...document.querySelectorAll("#writer-doc .wr-beat")].indexOf(el) * 100 - at.top;
+  const box = (top, left = 40) => ({ x: left, y: top, left, right: left + 100, top, bottom: top + 18, width: 100, height: 18 });
+  Object.defineProperty(scroller, "scrollTop", { configurable: true, get: () => at.top, set: value => { at.top = value; } });
+  const scrolled = () => scroller.dispatchEvent(new window.Event("scroll"));
+  scroller.scrollBy = (x, y) => { at.top += typeof x === "object" ? x.top : y; setTimeout(scrolled, 0); };
+  scroller.getBoundingClientRect = () => ({ top: 0, bottom: 600 });
+  const { getBoundingClientRect, getClientRects } = window.Element.prototype;
+  const range = { rect: window.Range.prototype.getBoundingClientRect, rects: window.Range.prototype.getClientRects };
+  const caret = function () {
+    const node = this.startContainer, beat = (node.nodeType === 3 ? node.parentElement : node).closest(".wr-beat");
+    return box(beat ? beatTop(beat) + 10 : 0, 80);
+  };
+  window.Element.prototype.getBoundingClientRect = function () {
+    return this.classList.contains("wr-beat") ? box(beatTop(this)) : getBoundingClientRect.call(this);
+  };
+  window.Element.prototype.getClientRects = function () {
+    return this.classList.contains("wr-beat") ? [box(beatTop(this))] : getClientRects.call(this);
+  };
+  window.Range.prototype.getBoundingClientRect = caret;
+  window.Range.prototype.getClientRects = function () { return [caret.call(this)]; };
+  t.after(() => {
+    Object.assign(window.Element.prototype, { getBoundingClientRect, getClientRects });
+    window.Range.prototype.getBoundingClientRect = range.rect;
+    window.Range.prototype.getClientRects = range.rects;
+    delete scroller.scrollTop; delete scroller.scrollBy; delete scroller.getBoundingClientRect;
+  });
+  return { at, beatTop, scroll: by => { at.top += by; scrolled(); } };
+}
+
+const ABOVE = [{ id: "r0", audioText: "Above", visualText: "" }, { id: "r1", audioText: "Hello [Cam", visualText: "" },
+  { id: "r2", audioText: "Tail", visualText: "" }];
+const CAMERA = [{ id: "t_camera", cat: "prop", name: "Camera", owner: "", notes: "", status: "needed" }];
+
+test("putting the Writer back leaves the tag list open at the caret, and the person's own scroll closes it", async t => {
+  const { flow } = await openSharedWriter(t, ABOVE, CAMERA);
+  const view = writerGeometry(t);
+  const root = document.getElementById("writer-doc");
+  root.focus();
+  flow.caret("r1", "end");
+  const beat = root.querySelector('.wr-beat[data-id="r1"]');
+  updateTagGhost(beat);
+  const ghost = document.getElementById("tag-ghost");
+  await delay(30);
+  assert.equal(ghost.classList.contains("is-visible"), true);
+  assert.equal(hook.nativePeer.removeBeat("r0").kind, "written");
+  await delay(55);
+  assert.equal(view.beatTop(beat), 0, "the caret's line was put back");
+  assert.equal(ghost.classList.contains("is-visible"), true);
+  assert.equal(ghost.style.top, "32px", "and the list is under the caret where it now is");
+  view.scroll(40);
+  assert.equal(ghost.classList.contains("is-visible"), false);
+});
+
+test("putting the Writer back leaves the beat menu open at its beat, and the person's own scroll closes it", async t => {
+  const { flow } = await openSharedWriter(t, ABOVE);
+  const view = writerGeometry(t);
+  const root = document.getElementById("writer-doc");
+  root.focus();
+  flow.caret("r1", "end");
+  const beat = root.querySelector('.wr-beat[data-id="r1"]');
+  beat.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true, clientX: 50, clientY: 5 }));
+  const menu = document.querySelector(".wr-flow-beat-menu");
+  assert.equal(menu.hidden, false);
+  assert.equal(hook.nativePeer.removeBeat("r0").kind, "written");
+  await delay(55);
+  assert.equal(view.beatTop(beat), 0, "the caret's line was put back");
+  assert.equal(menu.hidden, false);
+  assert.equal(menu.style.top, "18px", "under its beat");
+  view.scroll(40);
+  assert.equal(menu.hidden, true);
+});
+
 test("a title that loses focus between the screen paint and the session listener shows the shared title", async t => {
   const { control } = await openSharedWriter(t);
   const title = document.getElementById("writer-title");

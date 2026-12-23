@@ -1,0 +1,118 @@
+# A co-writer adds, deletes, moves or restores beats above this writer's place in
+# Write, and resolves, reopens or deletes comments above this writer's place in
+# the Comments list (#2485). The line or card being read stays where it is on
+# screen, and an open reply box keeps its words, focus and cursor.
+open
+viewport 1440 900
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);const words=i=>Array.from({length:30},(_,k)=>'w'+i+'x'+k).join(' ')+'.';const rows=Array.from({length:80},(_,i)=>({id:'r'+i,audioText:words(i),visualText:'',status:'todo',...(i%4===0?{paragraphStart:true}:{})}));const comments=Array.from({length:30},(_,i)=>({id:'c'+i,rowId:'r'+(i*2),field:'audioText',anchorId:'c'+i,quotedText:'q'+i,author:'Ann',body:'Note '+i,kind:'anchor',resolved:false,createdAt:'2026-12-10T10:00:00.000Z',replies:[]}));F.openFile(new File([JSON.stringify({schema:2,title:'Reading place',paragraphsDecided:true,rows:rows,comments:comments,productionTags:[{id:'t_camera',cat:'prop',name:'Camera',owner:'',notes:'',status:'needed'}]})],'reading-place.splitpage'));true
+wait F.state().title==='Reading place'
+eval S.enter()
+wait S.read().peer!==null
+eval window.count=()=>S.read().app.rows.length;window.beat=id=>Q('#writer-doc .wr-beat[data-id="'+id+'"]');window.top_=id=>beat(id).getBoundingClientRect().top;window.sc=()=>Q('#writer-scroll');window.caretTop=()=>{const s=getSelection(),r=document.createRange();r.setStart(s.focusNode,s.focusOffset);return r.getBoundingClientRect().top};window.first=()=>[...document.querySelectorAll('#writer-doc .wr-beat')].find(el=>el.getBoundingClientRect().top>=sc().getBoundingClientRect().top).dataset.id;window.to=(id,at)=>{sc().scrollBy(0,top_(id)-at);return true};true
+
+# ===== the Writer, with the caret on screen ======================================
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'r40',offset:7},head:{kind:'beat',rowId:'r40',offset:7}});to('r40',450)
+still sc().scrollTop
+eval window.y=caretTop();window.at=getSelection().focusOffset;true
+eval ['r5','r6','r7','r8'].map(id=>S.nativePeer.removeBeat(id).kind).join()
+wait count()===76 && !beat('r6')
+expect Math.abs(caretTop()-y)<3
+eval S.nativePeer.undoPeer().kind
+wait count()===77
+expect Math.abs(caretTop()-y)<3
+eval S.nativePeer.split('r2',20).kind+S.nativePeer.type('r2',0,'Added words above that take a line or two of the page all by themselves, and then some more of them so that the page really grows. ').kind
+wait beat('r2').textContent.includes('Added words above')
+expect Math.abs(caretTop()-y)<3
+eval S.nativePeer.moveBeat('r3',null).kind
+wait S.read().app.rows.at(-1).id==='r3'
+expect Math.abs(caretTop()-y)<3
+expect getSelection().focusOffset===at && getSelection().focusNode.parentElement.closest('.wr-beat').dataset.id==='r40'
+expect document.activeElement===Q('#writer-doc')
+
+# ===== the Writer, reading away from the caret ===================================
+eval sc().scrollBy(0,1800);true
+still sc().scrollTop
+eval window.seen=first();window.y=top_(seen);true
+expect seen!=='r40'
+eval ['r9','r10','r11','r12'].map(id=>S.nativePeer.removeBeat(id).kind).join()
+wait !beat('r12')
+expect Math.abs(top_(seen)-y)<3
+
+# ===== the watched beat itself is deleted ========================================
+eval window.seen=first();window.next=beat(seen).nextElementSibling?.dataset.id??S.read().app.rows[S.read().app.rows.findIndex(r=>r.id===seen)+1].id;window.y=top_(next);true
+eval S.nativePeer.removeBeat(seen).kind
+wait !beat(seen)
+expect Math.abs(top_(next)-y)<3
+# the tag list and the beat menu stay open while the Writer is put back
+eval sc().scrollBy(0,top_('r40')-450);W.place({anchor:{kind:'beat',rowId:'r40',offset:beat('r40').textContent.length},head:{kind:'beat',rowId:'r40',offset:beat('r40').textContent.length}});true
+still sc().scrollTop
+press  [Cam
+wait Q('#tag-ghost.is-visible')
+eval window.list_=()=>Q('#tag-ghost').getBoundingClientRect().top-caretTop();window.g=list_();window.y=caretTop();true
+eval ['r13','r14'].map(id=>S.nativePeer.removeBeat(id).kind).join()
+wait !beat('r14')
+expect Math.abs(caretTop()-y)<3
+expect Q('#tag-ghost.is-visible') && Math.abs(list_()-g)<3
+eval window.n=count();true
+key Enter
+wait !beat('r40').textContent.includes('[Cam')
+expect count()===n
+
+mouse click (()=>{const r=beat('r40').getClientRects()[0];return {x:r.left+3,y:r.top+r.height/2}})()
+wait Q('.wr-flow-beat-menu') && !Q('.wr-flow-beat-menu').hidden
+eval window.menu_=()=>Q('.wr-flow-beat-menu').getBoundingClientRect().top-top_('r40');window.g=menu_();window.y=top_('r40');true
+eval ['r15','r16'].map(id=>S.nativePeer.removeBeat(id).kind).join()
+wait !beat('r16')
+expect Math.abs(top_('r40')-y)<3
+expect !Q('.wr-flow-beat-menu').hidden && Math.abs(menu_()-g)<3
+
+# the person's own scroll still closes it
+eval sc().scrollBy(0,60);true
+wait Q('.wr-flow-beat-menu').hidden
+
+click #btn-split
+wait !W.on()
+
+# ===== the Comments list =========================================================
+jsclick #btn-comments
+wait Q('#comments-list .comment-card[data-id="c29"]')
+eval window.list=Q('#comments-list');window.card=id=>Q('#comments-list .comment-card[data-id="'+id+'"]');window.ctop=id=>card(id).getBoundingClientRect().top;window.cfirst=()=>[...list.querySelectorAll('.comment-card')].find(el=>el.getBoundingClientRect().top>=list.getBoundingClientRect().top).dataset.id;list.scrollBy(0,ctop('c18')-list.getBoundingClientRect().top-10);true
+still list.scrollTop
+eval window.seen=cfirst();window.y=ctop(seen);true
+eval S.nativePeer.resolveComment('c2').kind
+wait !card('c2')
+expect Math.abs(ctop(seen)-y)<3
+eval S.nativePeer.reopenComment('c2').kind
+wait card('c2')
+expect Math.abs(ctop(seen)-y)<3
+eval S.nativePeer.removeComment('c3').kind
+wait !card('c3')
+expect Math.abs(ctop(seen)-y)<3
+
+# the card under the pointer stays still when a card above it in view goes
+eval window.under=card(cfirst()).nextElementSibling.dataset.id;window.over=cfirst();true
+mouse hover (()=>{const r=card(under).querySelector('.comment-resolve').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()
+eval window.y=card(under).querySelector('.comment-resolve').getBoundingClientRect().top;true
+eval S.nativePeer.resolveComment(over).kind
+wait !card(over)
+expect Math.abs(card(under).querySelector('.comment-resolve').getBoundingClientRect().top-y)<3
+mouse hover ({x:5,y:5})
+
+# an open reply box keeps its words, its cursor and its place
+eval window.mine=cfirst();card(mine).querySelector('[data-action="toggle-reply"]').click();true
+wait document.activeElement?.closest('.reply-composer')
+press Half a thouht
+key ArrowLeft
+key ArrowLeft
+eval window.box=document.activeElement;window.y=box.getBoundingClientRect().top;true
+eval S.nativePeer.resolveComment('c4').kind+S.nativePeer.removeComment('c5').kind
+wait !card('c4') && !card('c5')
+expect Math.abs(box.getBoundingClientRect().top-y)<3
+expect document.activeElement===box
+press g
+expect box.textContent==='Half a thought'
+eval S.leave()
+quit
