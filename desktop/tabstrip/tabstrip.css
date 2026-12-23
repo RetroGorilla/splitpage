@@ -52,6 +52,10 @@ body {
   padding-right: var(--titlebar-inset);
 }
 
+.tabstrip--dropping {
+  -webkit-app-region: no-drag;
+}
+
 .tabstrip__tabs {
   -webkit-app-region: no-drag;
   display: flex;

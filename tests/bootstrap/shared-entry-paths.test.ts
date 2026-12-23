@@ -158,7 +158,7 @@ test("C8 desktop open-with keeps entry pending from file read through standalone
   } }, running: () => true,
     shell: () => ({ onOpenFile: callback => { incoming = callback; }, onRestoreNotice: () => {}, onReassignDocId: () => {}, onMenuCommand: () => {},
       openPrompterInBrowser: async () => ({ ok: false, code: "OPEN_FAILED" }), openPrompterInChromium: async () => ({ ok: false, code: "OPEN_FAILED" }) }),
-    canOpenPrompterInBrowser: () => false, makeHandle: () => ({ getFile: () => { ready.resolve(undefined); return read.promise; } }), wireBlobs: () => {},
+    canOpenPrompterInBrowser: () => false, sharedScript: () => false, makeHandle: () => ({ getFile: () => { ready.resolve(undefined); return read.promise; } }), wireBlobs: () => {},
     document: { current: currentDocument }, place: { fileHome: () => null }, notices: { show: () => { assert.fail("unexpected desktop notice"); } },
     documents: { open: openDocument }, saves: { unsaved: unsavedChanges, save: async () => {} }, startup: { ready: () => null },
     flushDraft: () => {}, reassignDocId: () => false, documentState: { notify: () => {}, settled: () => { settled++; }, awaitHanded: () => {} }, menuCommands: { run: () => false } };
