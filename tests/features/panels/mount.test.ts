@@ -34,8 +34,8 @@ test("panels: dispose during mouse and touch resizing removes supporting routes 
     const owner = h.mount();
     const handle = h.el("history-panel-resize-handle");
     h.fire(handle, touch ? "touchstart" : "mousedown", touch ? { touches: [{ clientX: 100 }] } : { clientX: 100 });
-    assert.deepEqual(h.order.slice(-4), ["document:mousemove/B", "document:mouseup/B", "document:touchmove/B/passive:false", "document:touchend/B"]);
-    assert.equal(h.entries.length, 20);
+    assert.deepEqual(h.order.slice(-5), ["document:mousemove/B", "document:mouseup/B", "document:touchmove/B/passive:false", "document:touchend/B", "document:touchcancel/B"]);
+    assert.equal(h.entries.length, 21);
     h.calls.length = 0;
     h.fire(h.document, touch ? "touchmove" : "mousemove", touch ? { touches: [{ clientX: 80 }] } : { clientX: 80 });
     assert.deepEqual(h.calls, [{ name: "apply", args: ["history-panel", 508] }]);
@@ -49,6 +49,25 @@ test("panels: dispose during mouse and touch resizing removes supporting routes 
     h.fire(h.document, "mouseup");
     assert.deepEqual(h.calls, []);
   }
+  h.window.close();
+});
+
+test("panels: a touch resize the system interrupts ends there, and the next swipe leaves the width alone", () => {
+  const h = setup();
+  const owner = h.mount();
+  const handle = h.el("comments-panel-resize-handle");
+  h.el("comments-panel").hidden = false;
+  h.calls.length = 0;
+  h.fire(handle, "touchstart", { touches: [{ clientX: 100 }] });
+  h.fire(h.document, "touchmove", { touches: [{ clientX: 80 }] });
+  h.fire(h.document, "touchcancel");
+  assert.equal(handle.classList.contains("is-dragging"), false);
+  assert.equal(h.document.body.classList.contains("is-panel-resizing"), false);
+  assert.equal(h.entries.length, 16);
+  h.fire(h.document, "touchmove", { touches: [{ clientX: 10 }] });
+  h.fire(h.document, "touchend");
+  assert.deepEqual(h.calls, [{ name: "apply", args: ["comments-panel", 508] }, { name: "save", args: ["comments-panel", 508] }]);
+  owner.dispose();
   h.window.close();
 });
 
