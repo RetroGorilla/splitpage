@@ -272,6 +272,8 @@ function findRecord(script: NativeEditingScript, { comment, reply }: NativeComme
   return record instanceof Y.Map && record.get("commentId") === comment && record.get("removed") !== true ? record : null;
 }
 
+export const currentActor = (actor: string | (() => string)): string => typeof actor === "function" ? actor() : actor;
+
 export function setNativeCommentBody(script: NativeEditingScript, target: NativeCommentTarget, actor: string, body: string, ports: NativeCommentBodyPorts): NativeRecordOutcome {
   return transactRecord(script, () => copyBodyArguments(() => readTarget(target), ports), ({ input, sanitize }) => {
     const found = findRecord(script, input);

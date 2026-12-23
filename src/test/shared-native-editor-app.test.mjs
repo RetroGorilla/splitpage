@@ -1440,3 +1440,31 @@ test("cancel discards a provisional selection and a non-author cannot edit a com
   await Promise.resolve();
   assert.equal(hook.read().peer.comments.length, 0);
 });
+
+function pasteText(target, text) {
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { getData: type => type === "text/plain" ? text : "", types: ["text/plain"], files: [] } });
+  target.dispatchEvent(event);
+}
+
+test("Enter in the script title does nothing and says nothing", async t => {
+  const show = await enter(t), title = document.getElementById("doc-title");
+  title.focus();
+  title.setSelectionRange(3, 3);
+  assert.equal(beforeInput(title, "insertLineBreak", null), true);
+  await flushed();
+  assert.equal(hook.read().app.title, "Native script");
+  assert.equal(show.mock.callCount(), 0);
+});
+
+for (const [pasted, expected] of [["Night\r\n", "Night"], ["Night\n\nShift\n", "Night Shift"], ["\n", "Native script"]]) {
+  test("a title paste of " + JSON.stringify(pasted) + " stays on one line", async t => {
+    const show = await enter(t), title = document.getElementById("doc-title");
+    title.focus();
+    title.setSelectionRange(0, expected === "Native script" ? 0 : title.value.length);
+    pasteText(title, pasted);
+    await flushed();
+    assert.equal(hook.read().app.title, expected);
+    assert.equal(show.mock.callCount(), 0);
+  });
+}

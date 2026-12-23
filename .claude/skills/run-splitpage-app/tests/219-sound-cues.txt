@@ -32,7 +32,7 @@ expect cellA(0).querySelector('.audio-cue').textContent == SFX:
 press  door slam
 sleep 300
 expect cellA(0).querySelector('.audio-cue').textContent.replace(/ /g, ' ') == SFX: door slam
-expect aud(0).replace(/&nbsp;/g, ' ') == Welcome back.<br><span class="audio-cue">SFX: door slam</span><br>
+expect aud(0).replace(/&nbsp;/g, ' ') == Welcome back.<br><span class="audio-cue">SFX: door slam</span>
 # shown small, in the Music/SFX colour, after a note
 eval (function(){ window.__cue = getComputedStyle(cellA(0).querySelector('.audio-cue')); window.__cell = getComputedStyle(cellA(0)); return true; })()
 expect parseFloat(window.__cue.fontSize) < parseFloat(window.__cell.fontSize)
@@ -71,7 +71,7 @@ expect cellA(0).querySelectorAll('.audio-cue').length === 2
 key ctrl KeyZ
 sleep 300
 expect cellA(0).querySelectorAll('.audio-cue').length === 1
-expect aud(0).replace(/&nbsp;/g, ' ').slice(-12) == <br>SFX:<br>
+expect aud(0).replace(/&nbsp;/g, ' ').slice(-8) == <br>SFX:
 
 # --- the Visual column: "SFX:" is a plain-language tag there, never a cue ------
 eval document.activeElement.blur()

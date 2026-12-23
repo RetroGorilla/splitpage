@@ -44,6 +44,8 @@ eval leaveSoftHeading(false)
 key ctrl Backspace
 eval deliver()
 expect softHeading() && softBody() === 'Body'
+expect W.selection().head.kind === 'heading' && W.selection().head.offset === 5 && W.selection().head.sceneId === state().sections.find(s=>s.name==='Intro').id
+eval at('c',0)
 press X
 key Space
 expect softBody() === 'X Body'
@@ -81,6 +83,8 @@ eval leaveSoftHeading(true)
 key ctrl Backspace
 eval deliver()
 expect softHeading() && softBody() === 'Body'
+expect W.selection().head.kind === 'heading' && W.selection().head.offset === 5 && W.selection().head.sceneId === state().sections.find(s=>s.name==='Intro').id
+eval at('c',0)
 press X
 key Space
 expect softBody() === 'X Body'

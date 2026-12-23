@@ -1096,6 +1096,10 @@ async function caseOpenDialogFolder(target, fixturesDir) {
 
     app = await launchApp(target, { label: "open-folder-restart", userDataDir, fixtures: [later], dialogs: [null, null] });
     await waitForRows(app.cdp, 20000);
+    const shown = (listing) => listing.windows[0].tabs.find((t) => t.tabId === listing.windows[0].activeTabId);
+    const listing = await pollShellState(app.cdp, (l) => shown(l)?.title === "Folder later", 20000);
+    // why: the restored tab behind has a page too, and the first page found may be that one
+    app.cdp = await connectTab(app, shown(listing).tabId);
     await poll(app.cdp, "window.__splitpageFormats.state().title === 'Folder later'", 20000);
     await evalPage(app.cdp, "window.splitpageDesktop.clearRecents()");
     record(tag + ": shell and recents writes retain the saved folder on disk", readDesktopStateFile(userDataDir)?.lastSavedFolder === savedFolder);
@@ -3647,6 +3651,8 @@ async function caseShareScript(target, fixturesDir) {
     await evalPage(cdp, "document.querySelector('#leave-script-modal [data-leave-script]').click()");
     await poll(cdp, "!document.getElementById('shared-pill')");
     await pollNode(() => !fs.existsSync(replica));
+    // why: forget deletes the replica file before catalogue.forgot clears desktop-state.json (#2371)
+    await pollNode(() => !JSON.parse(fs.readFileSync(path.join(app.userDataDir, "desktop-state.json"), "utf8")).sharedFileCopies?.length, 5000).catch(() => {});
     record(tag + ": owner Leave confirms the script stays shared and removes local credentials",
       leaveText.includes("stay shared") && leaveText.includes("give up its owner controls"));
     record(tag + ": Leave returns to the checked file with the ordinary document identity",

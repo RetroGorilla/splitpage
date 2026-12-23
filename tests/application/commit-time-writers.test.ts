@@ -240,7 +240,7 @@ const FIELDS: readonly Site[] = [
   ["application/session/document-session.ts#anchorPoint", "field 1, rowId 1", "rollback"],
   ["application/session/session-merge.ts#startSessionMerge", "updatedAt 1, updatedBy 1", "beat-stamp", "local-merge"],
   ["application/transitions/transitions.ts#createTransitions", "docId 2", "document-id"],
-  ["bootstrap/wiring/native-shared-records.ts#createNativeEditorRecords", "anchorId 1, createdAt 2", "record-stated", "comment-stamp"],
+  ["bootstrap/wiring/native-shared-comments.ts#createNativeCommentWriter", "anchorId 1, createdAt 2", "record-stated", "comment-stamp"],
   ["core/collab/projection/fields.ts#projectSharedBeatFields", "updatedAt 1, updatedBy 1", "beat-stamp-read"],
   ["core/collab/projection/text.ts#projectSharedCommentAnchors", "field 1, rowId 1", "anchor-repair"],
   ["core/document/broll.ts#newBrollShot", "desc 1, name 1, owner 1", "record-stated", "shot-from-line"],

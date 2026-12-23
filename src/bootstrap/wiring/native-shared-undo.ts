@@ -84,6 +84,11 @@ export function nativeUndoRoute({ native, standalone, admission, input, publish,
     actions: Object.freeze({ undo: () => press("undo").outcome, redo: () => press("redo").outcome }),
     breakGroup,
     latest,
+    ...(native.undoMarks && { hold: () => {
+      input()?.beforePress();
+      breakGroup();
+      return (native.undoMarks as NonNullable<typeof native.undoMarks>).hold();
+    } }),
     replay: (direction: UndoDirection) => {
       if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:start");
       let notice: string | null;

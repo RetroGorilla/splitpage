@@ -120,14 +120,14 @@ for (const legacy of [false, true]) {
       visual().dispatchEvent(new window.InputEvent("input", { inputType: "insertLineBreak", bubbles: true }));
     } else {
       for (let i = 0; i < breaks; i++) assert.equal(visual().dispatchEvent(event), false);
-      assert.equal(visual().querySelectorAll("br").length, breaks + 1);
+      assert.equal(visual().querySelectorAll("br").length, breaks);
     }
     type(visual(), 2 + breaks, "Desk");
     other.focus();
     await Promise.resolve();
     const stored = parseSplitpageFile(buildSplitpageFile(captureExportDocument()));
     const reopened = migrateRows(structuredClone(stored));
-    const expected = KEY("B-roll:", visual().querySelector(".broll-key").dataset.brollId) + " Desk" + "<br>".repeat(legacy ? breaks - 1 : breaks);
+    const expected = KEY("B-roll:", visual().querySelector(".broll-key").dataset.brollId) + " Desk" + "<br>".repeat(breaks - 1);
     assert.deepEqual({
       editor: currentDocument().rows[0].visualText,
       saved: stored.rows[0].visualText,

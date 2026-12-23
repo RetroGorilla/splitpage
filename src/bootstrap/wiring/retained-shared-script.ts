@@ -343,7 +343,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
     signal?.throwIfAborted();
     await closingCopies.get(name)?.catch(() => {});
     signal?.throwIfAborted();
-    const replica = await (opening = store.open(name, { actor: ports.editor(), sanitize: sanitizeHtml, noticeJournal: true }));
+    const replica = await (opening = store.open(name, { actor: () => ports.editor(), sanitize: sanitizeHtml, noticeJournal: true }));
     if (replica.kind === "opened") prepared.replica = replica;
     signal?.throwIfAborted();
     if (replica.kind === "failed") {
@@ -606,7 +606,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           const openRelay = replica.session.ydoc.getMap("meta").get("format") === 4 ? openFormat4Relay : openNativeRelay;
           const relay = openRelay(replica.session, {
             url: entry.relayUrl, name: entry.script, token, readOnly: readOnly(), reopen: replica.reopen,
-            sessionOptions: { actor: ports.editor(), sanitize: sanitizeHtml, noticeJournal: true },
+            sessionOptions: { actor: () => ports.editor(), sanitize: sanitizeHtml, noticeJournal: true },
             async saveJoinRecovery(file) {
               if (!sessionCurrent()) return false;
               const copy: unknown = JSON.parse(file);

@@ -232,7 +232,6 @@ export function createSurface(ports: SurfacePorts): Surface {
   function paint(): void {
     // why: a composed batch can publish edits that re-enter paint before its remaining targets have synced
     if (composing || syncingComposition) { repaintOwed = true; return; }
-    beatMenu.hide();
     syncComposition();
     repaintOwed = false;
     painting = true;
@@ -313,6 +312,7 @@ export function createSurface(ports: SurfacePorts): Surface {
     keptBeats.forEach(el => { if (el.isConnected) el.remove(); });
     keptHeads.forEach(el => { if (el.isConnected) el.remove(); });
     painting = false;
+    beatMenu.repainted();
     // why: the base is what this pass showed, so it is read here; a later read could describe text nobody saw
   }
 

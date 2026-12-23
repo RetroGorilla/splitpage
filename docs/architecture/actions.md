@@ -205,7 +205,7 @@ started over one of them.
 | `find` | still loading, every overlay but the command menu |
 | `history` | every overlay (it opens while loading, as in 3.1) |
 | `panel-production`, `panel-gear`, `panel-broll`, `panel-comments` | their loading rule (above), then every overlay |
-| `present` | still loading, every overlay but Present |
+| `present` | still loading, every overlay but Present and the writer (it closes the writer first) |
 | `write` | still loading, every overlay but the writer |
 | `split`, `workspace-production`, `workspace-post` | still loading, every overlay but the writer (they close the writer first) |
 | `panel-beat` | still loading, then every overlay but the writer |

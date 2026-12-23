@@ -4,6 +4,7 @@ import { DEFAULT_AUTOSAVE_TIMING, createAutoSavePolicy } from "../../application
 import type { AutoSaveChange, AutoSavePolicy } from "../../application/save/autosave.ts";
 import { createSaveCoordinator } from "../../application/save/coordinator.ts";
 import type {
+  ActiveWrite,
   Confirmed,
   DestinationKey,
   InPlaceWrite,
@@ -13,11 +14,12 @@ import type {
   WriterResult
 } from "../../application/save/coordinator.ts";
 import { createSaveDestinations } from "../../application/save/destinations.ts";
-import { createFileConflicts } from "../../application/save/file-conflict.ts";
+import { FILE_CHANGED, createFileConflicts, previousNotSaved } from "../../application/save/file-conflict.ts";
 import type { FileConflicts } from "../../application/save/file-conflict.ts";
 import type { SaveDestination, SaveDestinations } from "../../application/save/destinations.ts";
 import type { SaveChange } from "../../application/save/save-state.ts";
 import type { AutoSaveTarget } from "../../application/save/status.ts";
+import type { Home } from "../../application/location/document-location.ts";
 import type { CapabilityPort, TimerPort } from "../../application/session/ports.ts";
 import { showToast } from "./effects-owner.ts";
 import { preferences } from "./preferences-owner.ts";
@@ -198,12 +200,18 @@ export function requestSave(request: LegacySaveRequest): Promise<SaveOutcome> {
     const can = now.capability.autosave();
     if (!can.allowed) return Promise.resolve({ kind: "refused", reason: can.reason });
   } else openBoxes.commit();
+  const place = now.place();
   return now.coordinator.request(Object.freeze(request.target === undefined ? { kind: request.kind } : { kind: request.kind, target: request.target }))
     .then(function (outcome) {
-      if (outcome.kind === "refused" && outcome.conflict && started === now) {
+      if (outcome.kind === "refused" && started === now) {
         const current = now.capability.saveDestinations();
-        if (current.allowed) now.conflicts.show(outcome.conflict);
-        else showToast(outcome.reason, "warn");
+        if (outcome.conflict) {
+          if (current.allowed) now.conflicts.show(outcome.conflict);
+          else showToast(outcome.reason, "warn");
+        } else if (!current.allowed && outcome.reason === FILE_CHANGED && now.place() !== place) {
+          // why: once a shared script is open the writer only pauses autosave for a conflict, and nothing would show that
+          showToast(previousNotSaved((place as Home).name || "its file"), "warn");
+        }
       }
       // why: a save that lands settles the conflict an earlier one found, for example on a drive that has come back
       if (outcome.kind === "saved" && started === now && now.conflicts.current()) now.conflicts.close();
@@ -213,6 +221,10 @@ export function requestSave(request: LegacySaveRequest): Promise<SaveOutcome> {
 
 export function saveRunning(): boolean {
   return running().running();
+}
+
+export function savesWriting(): readonly ActiveWrite[] {
+  return started ? started.coordinator.writing() : [];
 }
 
 export function savesWritingInPlace(): readonly InPlaceWrite[] {
@@ -306,7 +318,8 @@ function currentWrite(): InPlaceWrite | undefined {
 
 export function canQueueSave(): boolean {
   const writing = currentWrite();
-  return !!writing && (writing.generation !== saveChanges() || openBoxes.open());
+  if (writing) return writing.generation !== saveChanges() || openBoxes.open();
+  return started !== null && started.coordinator.startsNow();
 }
 
 export function saveBeforeLeaving(): void {
@@ -318,6 +331,8 @@ export function saveBeforeLeaving(): void {
   if (writing) writing.leaving(automatic);
   else if (automatic && due) void requestSave(AUTOSAVE_REQUEST);
 }
+
+export function stayedAfterAll(): void { currentWrite()?.stayed(); }
 
 export function queueAutoSave(): void {
   const now = live();

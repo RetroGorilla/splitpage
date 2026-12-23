@@ -1,0 +1,28 @@
+# Opening the comment box must leave the Beat panel, and the current beat, where the
+# caret was, in a script of one's own and in a shared one.
+open
+viewport 1440 900
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.cellOf=id=>Q('#rows .cell-editable[data-id="'+id+'"][data-field="audioText"]');window.pick=()=>{const c=cellOf('r2');c.focus();const r=document.createRange();r.selectNodeContents(c);getSelection().removeAllRanges();getSelection().addRange(r);return true;};window.title=()=>Q('#beat-panel-body').textContent;F.openFile(new File([JSON.stringify({schema:2,title:'Beat panel',paragraphsDecided:true,rows:[{id:'r1',audioText:'First beat words',visualText:'Door',status:'todo'},{id:'r2',audioText:'Second beat words',visualText:'Mug',status:'todo'}],people:[],productionTags:[],comments:[]})],'beat.splitpage'));true
+wait F.state().title==='Beat panel'
+jsclick #btn-sidekick
+wait !Q('#beat-panel').hidden
+eval pick()
+wait title().includes('Second beat words') && !title().includes('First beat words')
+jsclick #rows .row[data-id="r2"] .audio-cell .mini-toolbar [data-cmd="comment"]
+wait !Q('#comment-modal').hidden
+wait document.activeElement===Q('#comment-body-editable')
+sleep 200
+expect title().includes('Second beat words') && !title().includes('First beat words')
+shot 2387-comment-box-beat
+key Escape
+wait Q('#comment-modal').hidden
+eval S.enter()
+wait S.read().peer!==null
+eval pick()
+wait title().includes('Second beat words') && !title().includes('First beat words')
+jsclick #rows .row[data-id="r2"] .audio-cell .mini-toolbar [data-cmd="comment"]
+wait !Q('#comment-modal').hidden
+wait document.activeElement===Q('#comment-body-editable')
+sleep 200
+expect title().includes('Second beat words') && !title().includes('First beat words')

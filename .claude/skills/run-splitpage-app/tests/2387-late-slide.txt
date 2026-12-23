@@ -1,0 +1,23 @@
+# A side panel that starts sliding late still keeps your place: the hold ends with
+# the slide, not after a fixed time.
+open
+viewport 1440 900
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.atTop=()=>{const y=Q('.topbar').getBoundingClientRect().bottom+1;return Array.from(document.querySelectorAll('#rows > .row')).find(r=>r.getBoundingClientRect().bottom>y+40).getAttribute('data-id');};const st=document.createElement('style');st.textContent='body #root, body .topbar-row { transition-delay: 1.4s !important }';document.head.append(st);const rows=[];for(let i=1;i<=40;i++)rows.push({id:'r'+i,audioText:('Beat '+i+' has a long line of narration that wraps differently when the page narrows. ').repeat(3),visualText:'Shot '+i,status:'todo'});F.openFile(new File([JSON.stringify({schema:2,title:'Late',paragraphsDecided:true,rows,people:[],productionTags:[],comments:[]})],'late.splitpage'));true
+wait F.state().title==='Late'
+eval Q('#rows > .row[data-id="r25"]').scrollIntoView();window.scrollBy(0,-Q('.topbar').getBoundingClientRect().bottom);true
+sleep 500
+eval window.was=atTop();was
+jsclick #btn-sidekick
+sleep 2600
+expect atTop()===was
+jsclick #btn-sidekick
+sleep 2600
+expect atTop()===was
+eval S.enter()
+wait S.read().peer!==null
+sleep 500
+eval window.was=atTop();was
+jsclick #btn-sidekick
+sleep 2600
+expect atTop()===was

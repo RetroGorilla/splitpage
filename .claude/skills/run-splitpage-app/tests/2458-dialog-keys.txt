@@ -1,0 +1,254 @@
+# A click on blank space in a dialog keeps Esc and Tab working (#2458), and Undo does nothing
+# to the script while Present or a dialog covers it (#2459). Solo and shared.
+open
+viewport 1366 800
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Dialog keys',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello',visualText:'Look'},{id:'r2',audioText:'World',visualText:'Wide'}],comments:[]})],'dialog-keys.splitpage'))
+wait F.state().title === 'Dialog keys'
+eval window.C=()=>document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');window.T=()=>C().textContent.replace(/\u200b/g,'').replace(/\u00a0/g,' ');window.$=id=>document.getElementById(id);window.act=name=>{document.querySelector('[data-file-action="'+name+'"]').click();return true};window.end=()=>{const c=C();c.focus();const r=document.createRange();r.selectNodeContents(c);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);return true};true
+eval window.native=(type)=>{const e=new InputEvent('beforeinput',{inputType:type,bubbles:true,cancelable:true});C().dispatchEvent(e);return e.defaultPrevented};window.inside=id=>$(id).querySelector('.modal-panel').contains(document.activeElement);window.ring=id=>getComputedStyle($(id).querySelector('.modal-panel')).outlineStyle;true
+eval end()
+press  APPLE
+wait T() === 'Hello APPLE'
+
+# --- Settings, Export, About: the heading click keeps the keyboard in the dialog -------------
+eval act('settings')
+wait $('settings-modal') && !$('settings-modal').hidden
+click #settings-title
+expect inside('settings-modal') && ring('settings-modal') === 'none'
+key ctrl KeyZ
+key ctrl KeyY
+sleep 300
+expect T() === 'Hello APPLE' && native('historyUndo') && native('historyRedo') && T() === 'Hello APPLE'
+key Tab
+expect inside('settings-modal') && document.activeElement !== $('settings-modal').querySelector('.modal-panel')
+click #settings-title
+key shift Tab
+expect inside('settings-modal') && document.activeElement !== $('settings-modal').querySelector('.modal-panel')
+# a text box in a dialog keeps its own undo
+eval $('settings-name').focus()
+press Ada
+key ctrl KeyZ
+wait $('settings-name').value !== 'Ada'
+expect T() === 'Hello APPLE'
+click #settings-title
+key Escape
+wait $('settings-modal').hidden
+
+eval act('export')
+wait !$('export-modal').hidden
+click #export-title
+expect inside('export-modal') && ring('export-modal') === 'none'
+key ctrl KeyZ
+sleep 300
+expect T() === 'Hello APPLE'
+key shift Tab
+expect inside('export-modal') && document.activeElement !== $('export-modal').querySelector('.modal-panel')
+click #export-title
+key Tab
+expect inside('export-modal') && document.activeElement !== $('export-modal').querySelector('.modal-panel')
+click #export-title
+key Escape
+wait $('export-modal').hidden
+
+eval act('about')
+wait !$('about-modal').hidden
+click #about-title
+expect inside('about-modal') && ring('about-modal') === 'none'
+key ctrl KeyZ
+sleep 300
+expect T() === 'Hello APPLE'
+key shift Tab
+expect inside('about-modal')
+key Tab
+expect inside('about-modal')
+click #about-title
+key Escape
+wait $('about-modal').hidden
+
+# --- Present covers the script ----------------------------------------------------------------
+jsclick #btn-present
+wait !$('prompter').hidden
+key ctrl KeyZ
+key ctrl KeyY
+sleep 300
+expect T() === 'Hello APPLE' && native('historyUndo') && T() === 'Hello APPLE'
+jsclick #pp-close
+wait $('prompter').hidden
+expect T() === 'Hello APPLE'
+
+# --- the gallery undoes what was changed in it, and nothing from before it opened -------------
+eval (async function(){const c=document.createElement('canvas');c.width=40;c.height=30;const x=c.getContext('2d');const dt=new DataTransfer();for(const col of ['#000','#f00','#0f0']){x.fillStyle=col;x.fillRect(0,0,40,30);const b=await new Promise(r=>c.toBlob(r,'image/png'));dt.items.add(new File([b],col+'.png',{type:'image/png'}));}const t=document.querySelector('#rows .row .visual-cell');for(const n of ['dragover','drop'])t.dispatchEvent(new DragEvent(n,{bubbles:true,cancelable:true,dataTransfer:dt}));return true})()
+wait document.querySelector('#rows .row .image-gallery-tile, #rows .row .scene-gallery-tile')
+eval window.G=()=>document.querySelectorAll('.scene-gallery-grid-tile[data-gact="pick"]').length;true
+eval end()
+press  PEAR
+wait T() === 'Hello APPLE PEAR'
+click #rows .row .scene-gallery-tile
+wait !$('gallery-modal').hidden
+click #gallery-title
+expect inside('gallery-modal') && ring('gallery-modal') === 'none'
+key ctrl KeyZ
+sleep 300
+expect T() === 'Hello APPLE PEAR' && G() === 3
+key Delete
+wait G() === 2
+click #gallery-title
+key ctrl KeyZ
+wait G() === 3
+key ctrl KeyZ
+sleep 300
+expect T() === 'Hello APPLE PEAR' && G() === 3
+key ctrl KeyY
+wait G() === 2
+key ctrl KeyY
+sleep 300
+expect T() === 'Hello APPLE PEAR' && G() === 2
+key shift Tab
+expect inside('gallery-modal')
+click #gallery-title
+key Tab
+expect inside('gallery-modal')
+# a layer above the dialog takes Esc alone
+click .scene-gallery-preview-pic.is-zoomable
+wait !$('gallery-zoom').hidden
+key Escape
+wait $('gallery-zoom').hidden
+expect !$('gallery-modal').hidden
+click #gallery-title
+key Escape
+wait $('gallery-modal').hidden
+
+# --- the gallery toast's Undo counts as a step taken in the gallery ----------------------------
+eval window.clearToasts=()=>{document.querySelectorAll('#toast-host .toast').forEach(t=>t.remove());return true};clearToasts()
+click #rows .row .scene-gallery-tile
+wait !$('gallery-modal').hidden
+eval window.__n=G()
+key Delete
+wait G() === window.__n - 1
+click #toast-host .toast:not(.is-leaving) .toast-action
+wait G() === window.__n
+key ctrl KeyY
+wait G() === window.__n - 1
+key ctrl KeyZ
+wait G() === window.__n
+# a playing video keeps Tab, so its own controls stay reachable
+eval (()=>{const v=document.createElement('video');v.controls=true;v.className='scene-gallery-player';$('gallery-body').appendChild(v);v.focus();const e=new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true});v.dispatchEvent(e);const kept=!e.defaultPrevented&&document.activeElement===v;v.remove();return window.__kept=kept})()
+expect window.__kept
+click #gallery-title
+key Escape
+wait $('gallery-modal').hidden
+# an older toast's Undo takes away the step the gallery opened on; earlier typing still stays
+eval end()
+press  KIWI
+wait T().endsWith(' KIWI')
+eval window.__typed=T();clearToasts()
+click #rows .row .scene-gallery-tile
+wait !$('gallery-modal').hidden
+eval window.__n=G()
+key Delete
+wait G() === window.__n - 1
+key Escape
+wait $('gallery-modal').hidden
+click #rows .row .scene-gallery-tile
+wait !$('gallery-modal').hidden
+click #toast-host .toast:not(.is-leaving) .toast-action
+wait G() === window.__n
+key ctrl KeyZ
+sleep 300
+expect T() === window.__typed && G() === window.__n
+key Escape
+wait $('gallery-modal').hidden
+
+# --- everywhere else Undo still answers --------------------------------------------------------
+eval end()
+press  FIG
+wait T() === 'Hello APPLE PEAR KIWI FIG'
+eval window.__full = T()
+jsclick #btn-comments
+eval document.activeElement.blur()
+key ctrl KeyZ
+wait T() !== window.__full
+key ctrl KeyY
+wait T() === window.__full
+jsclick #btn-production
+eval document.activeElement.blur()
+key ctrl KeyZ
+wait T() !== window.__full
+key ctrl KeyY
+wait T() === window.__full
+jsclick #btn-post
+eval document.activeElement.blur()
+key ctrl KeyZ
+wait T() !== window.__full
+key ctrl KeyY
+wait T() === window.__full
+jsclick #btn-packaging
+eval document.activeElement.blur()
+key ctrl KeyZ
+wait T() !== window.__full
+key ctrl KeyY
+wait T() === window.__full
+jsclick #btn-split
+jsclick #btn-write
+wait window.__writerFlowTest.on()
+eval window.W=()=>document.getElementById('writer-doc').textContent;true
+eval window.__w = W();document.activeElement.blur()
+key ctrl KeyZ
+wait W() !== window.__w
+key ctrl KeyY
+wait W() === window.__w
+jsclick #btn-split
+wait !window.__writerFlowTest.on()
+
+# --- a shared script -----------------------------------------------------------------------------
+eval S.enter()
+wait S.read().peer !== null
+eval window.__s = T();end()
+press  PLUM
+wait T() === window.__s + ' PLUM'
+eval act('settings')
+wait !$('settings-modal').hidden
+click #settings-title
+key ctrl KeyZ
+sleep 300
+expect T() === window.__s + ' PLUM' && native('historyUndo') && T() === window.__s + ' PLUM'
+key Escape
+wait $('settings-modal').hidden
+jsclick #btn-present
+wait !$('prompter').hidden
+key ctrl KeyZ
+sleep 300
+expect T() === window.__s + ' PLUM' && native('historyUndo') && T() === window.__s + ' PLUM'
+jsclick #pp-close
+wait $('prompter').hidden
+eval end()
+key ctrl KeyZ
+wait T() !== window.__s + ' PLUM'
+
+# --- the old engine holds the same limit ----------------------------------------------------------
+goto /index.html?solo-format4=0
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;const c=document.createElement('canvas');c.width=40;c.height=30;const pic=col=>{const x=c.getContext('2d');x.fillStyle=col;x.fillRect(0,0,40,30);return c.toDataURL('image/png')};F.openFile(new File([JSON.stringify({schema:2,title:'Old engine',rows:[{id:'r1',audioText:'Hello',visualText:'Look',visualImage:pic('#000'),moreImages:[{visualImage:pic('#f00'),name:'two.png'},{visualImage:pic('#0f0'),name:'three.png'}]}],comments:[]})],'old-engine.splitpage'));true
+wait F.state().title === 'Old engine' && document.querySelector('#rows .row .scene-gallery-tile')
+eval window.C=()=>document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');window.T=()=>C().textContent.replace(/\u200b/g,'').replace(/\u00a0/g,' ');window.$=id=>document.getElementById(id);window.G=()=>document.querySelectorAll('.scene-gallery-grid-tile[data-gact="pick"]').length;window.end=()=>{const c=C();c.focus();const r=document.createRange();r.selectNodeContents(c);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);return true};true
+eval end()
+press  KIWI
+wait T() === 'Hello KIWI'
+click #rows .row .scene-gallery-tile
+wait !$('gallery-modal').hidden
+key ctrl KeyZ
+sleep 300
+expect T() === 'Hello KIWI' && G() === 3
+key Delete
+wait G() === 2
+click #toast-host .toast:not(.is-leaving) .toast-action
+wait G() === 3
+key ctrl KeyY
+wait G() === 2
+key ctrl KeyZ
+wait G() === 3
+key ctrl KeyZ
+sleep 300
+expect T() === 'Hello KIWI' && G() === 3
+quit
