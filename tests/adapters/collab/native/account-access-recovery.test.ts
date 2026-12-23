@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { bootApp, closeApp, rewireRunningApp } from "../../../../src/test/_app-boot.mjs";
 import { createBrowserRelayAccount } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 import { collaborationSnapshot } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
+import { setCellSelection } from "../../../../src/features/common/cell-selection.ts";
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { eventResult, idbResult } from "./indexeddb-fixture.ts";
@@ -27,6 +28,8 @@ const ok = { ok: true };
 const reopenMessage = "Your access changed. Reopen this script to use it.";
 
 before(async () => {
+  window.requestAnimationFrame ??= callback => window.setTimeout(() => callback(0), 0);
+  window.cancelAnimationFrame ??= handle => window.clearTimeout(handle);
   Reflect.set(globalThis, "SPLITPAGE_COLLAB_UI", true);
   Reflect.set(globalThis, "SPLITPAGE_TEST_HOOKS", true);
   localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
@@ -168,6 +171,102 @@ for (const outcome of ["denied", "busy", "offline", "viewer", "viewer promoted t
         assert.match(document.getElementById("shared-pill")?.getAttribute("aria-label") ?? "", /Editor.*Connected/);
       }
     }
+    assert.deepEqual(await hook().leave(), ok);
+  });
+}
+
+for (const when of ["connected", "closed"] as const) {
+  test(`an account editor changed to viewer while ${when} keeps a read-only copy that reopens`, { timeout: 20_000 }, async t => {
+    const { retainedSharingControls } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");
+    t.after(async () => { await hook().leave(); });
+    async function waitFor(check: () => boolean | undefined, message: string) {
+      const signal = AbortSignal.any([t.signal, AbortSignal.timeout(6_000)]);
+      while (!check()) {
+        await delay(10, undefined, { signal })
+          .catch(() => assert.fail(`${message}: ${JSON.stringify(collaborationSnapshot())}`));
+      }
+    }
+    const kit = serverHarness(t, 15_000);
+    const deployment = `account-demotion-${when}`;
+    const run = kit.launch({ SPLITPAGE_DEPLOYMENT_ID: deployment });
+    const port = await run.port();
+    const origin = `http://127.0.0.1:${port}`;
+    const { scriptId } = await run.createScriptWithCredentials(randomUUID(), kit.seed());
+    const { accountId } = await (await run.owner("accounts",
+      { method: "POST", body: '{"displayName":"Test account"}' })).json() as { accountId: string };
+    const { code } = await (await run.owner(`accounts/${accountId}/enrolments`, { method: "POST" })).json() as { code: string };
+    kit.redact(code);
+    const request = globalThis.fetch;
+    const withOrigin = (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      headers.set("Origin", ORIGIN);
+      return request(input, { ...init, headers });
+    };
+    const signedIn = createBrowserRelayAccount({ request: withOrigin });
+    assert.equal((await signedIn(origin, deployment, ["enrol", code, "Browser"])).kind, "signed-in");
+    const role = async (level: "editor" | "viewer") => assert.equal((await run.owner(`scripts/${scriptId}/sharing-people`,
+      { method: "PATCH", body: JSON.stringify(["member", accountId, level]) })).status, 200);
+    await role("editor");
+    const previous = await signedIn(origin, deployment, ["exchange", scriptId]);
+    assert.equal(previous.kind, "credential");
+    kit.redact(previous.token);
+    const finishExchange = eventResult<undefined>();
+    let exchanges = 0;
+    t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== `${origin}/api/scripts/${scriptId}/account-credential`) return request(input, init);
+      exchanges++;
+      await finishExchange.promise;
+      return withOrigin(input, init);
+    });
+    const entry = { deployment, script: scriptId, relayUrl: `ws://127.0.0.1:${port}` };
+    const narration = () => document.querySelector<HTMLElement>('#rows .cell-editable[data-field="audioText"]');
+    function type(data: string) {
+      const cell = narration();
+      assert.ok(cell);
+      cell.focus();
+      setCellSelection(cell, 0);
+      cell.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data }));
+    }
+    assert.deepEqual(await hook().enterRetained({ ...entry, invitation: { token: previous.token, accountLevel: "editor" } }), ok);
+    await waitFor(() => collaborationSnapshot().relay.firstSyncDone, "The editor access did not sync");
+
+    if (when === "closed") await rewireRunningApp({});
+    await role("viewer");
+    if (when === "closed") {
+      await finishStartup();
+      assert.deepEqual(await hook().enterRetained(entry), ok);
+    }
+    await waitFor(() => exchanges > 0, "The access exchange did not start");
+    type("Unsent ");
+    assert.match(narration()?.textContent ?? "", /^Unsent /);
+    finishExchange.resolve(undefined);
+
+    async function assertReadOnly(message: string) {
+      await waitFor(() => retainedSharingControls()?.role === "viewer" && collaborationSnapshot().relay.connected
+        && collaborationSnapshot().relay.firstSyncDone, message);
+      assert.equal(collaborationSnapshot().refusal, null);
+      assert.equal(document.getElementById("collab-access-banner")?.hidden, true);
+      assert.match(narration()?.textContent ?? "", /^Unsent /);
+      assert.equal(retainedSharingControls()?.localOnlyEdits, true);
+      type("Refused ");
+      assert.doesNotMatch(narration()?.textContent ?? "", /Refused/);
+    }
+    await assertReadOnly("The viewer access did not open");
+
+    await rewireRunningApp({});
+    await finishStartup();
+    assert.deepEqual(await hook().enterRetained(entry), ok);
+    await assertReadOnly("The viewer copy did not reopen");
+    assert.equal(exchanges, 1);
+
+    await role("editor");
+    await waitFor(() => exchanges === 2 && document.querySelector("#toast-host .toast.is-sticky")?.textContent === reopenMessage,
+      "The reopen notice did not appear");
+    await rewireRunningApp({});
+    await finishStartup();
+    assert.deepEqual(await hook().enterRetained(entry), ok);
+    await waitFor(() => collaborationSnapshot().relay.serverSaved, "The kept edit was not sent after editor access returned");
+    assert.match(narration()?.textContent ?? "", /^Unsent /);
     assert.deepEqual(await hook().leave(), ok);
   });
 }

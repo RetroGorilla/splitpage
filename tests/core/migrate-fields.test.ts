@@ -59,6 +59,18 @@ test("scene text, comment bodies and replies each go through the sanitiser, afte
   assert.ok(seen.includes("<strong>v</strong>") && !seen.includes("**v**"), "Markdown is converted before the sanitiser sees it");
 });
 
+test("a comment or reply body that is not text is empty before it reaches the sanitiser", () => {
+  const ports = marked((html) => "S:" + String(html));
+  const out = migrateRows({ rows: [], comments: [{ id: "c1", body: { a: 1 }, replies: [{ id: "rp1", body: ["x"] }] }] }, ports);
+  const c = list(out, "comments")[0] as Item;
+  assert.equal(c.body, "S:");
+  assert.equal(((c.replies as Item[])[0] as Item).body, "S:");
+});
+
+test("a title from a file loses its markup", () => {
+  assert.equal(migrateRows({ title: "<b>Rain</b>\u0001", rows: [] }, fakeMigration().ports).title, "Rain");
+});
+
 test("a row's picture: an old inline one is stored and wins over a stored reference, a stored reference is cleaned, anything else is none", () => {
   const f = fakeMigration();
   const url = pngDataUrl(4, 4, 21);
