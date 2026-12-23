@@ -24,6 +24,7 @@ const link = url => ({ href: "https://example.com/" + url });
 const bold = { b: true };
 const KEY = { atom: "broll", id: "bs1", text: "B-roll:", marks: {} };
 const keyed = (...name) => [KEY, run(" "), ...name];
+const CHIP = { atom: "who", name: "Ann", text: "@Ann", marks: note("c5") };
 const UNTOUCHED = [run("one", { ...prop("Reel"), ...link("a") }), run("two", { ...prop("Tape"), ...link("b") })];
 const around = line => [...line, run("\n"), ...UNTOUCHED, run(" at dawn", bold)];
 const html = runs => toHtml(normalizeCell(runs));
@@ -137,6 +138,25 @@ onEveryEditor("a key or a typed marker in the middle of a line leaves the words 
       [...before, { ...KEY, marks: note("c4") }, run(" "), run("gulls ", prop("Gulls")), run("Over", link("o"))]);
   }
 });
+
+onEveryEditor("a person chip inside the name stays, with its comment", async (t, open) => {
+  const line = keyed(run("Interview with "), CHIP, run(" outside"));
+  const was = "Interview with  outside";
+  await renamed(open, line, was, "Interview outside", keyed(run("Interview "), CHIP, run("outside")));
+  await renamed(open, line, was, "Interview-only", keyed(run("Interview-only"), CHIP));
+  await renamed(open, line, was, "Interview-inside", keyed(run("Interview-in"), CHIP, run("side")));
+  await renamed(open, line, was, "Interview near  outside", keyed(run("Interview near "), CHIP, run(" outside")));
+  await renamed(open, line, was, "Interview with  indoors", keyed(run("Interview with "), CHIP, run(" indoors")));
+});
+
+onEveryEditor("a person chip inside a typed marker stays", async (t, open) => {
+  await renamed(open, [run("B-roll"), CHIP, run(": gulls")], "gulls", "Gulls", [KEY, CHIP, run(" Gulls")]);
+});
+
+onEveryEditor("two changes inside a second key's label are written as one", async (t, open) => {
+  const line = keyed(run("gulls "), { ...KEY, id: "bs2" }, run(" pier"));
+  await renamed(open, line, "gulls B-roll: pier", "gulls C-roll; pier", keyed(run("gulls C-roll; pier")));
+}, ["old engine"]);
 
 onEveryEditor("a co-writer's typing in the renamed line survives the rename", async (t, open) => {
   const line = marked("shutter", "toothpick");

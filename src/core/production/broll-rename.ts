@@ -10,7 +10,7 @@ export type BrollNameEdit = { readonly from: number; readonly to: number; readon
 export type BrollRename = {
   readonly edits: readonly BrollNameEdit[];
   readonly spaceAt: number | null;
-  readonly typedLabel: { readonly from: number; readonly to: number } | null;
+  readonly typedLabel: readonly { readonly from: number; readonly to: number }[];
 };
 
 type Unit = { readonly text: string; readonly at: number; readonly from: number; readonly to: number };
@@ -60,17 +60,46 @@ function changes(was: string, now: string): BrollNameEdit[] {
   return out;
 }
 
-// why: a change that reaches into a mention takes the whole of it, which is one unit in the cell
-function cellEdit(units: readonly Unit[], { from, to, put }: BrollNameEdit): BrollNameEdit {
+function widened(text: string, units: readonly Unit[], { from, to, put }: BrollNameEdit): BrollNameEdit {
   const covered = units.filter(unit => unit.at < to && unit.at + unit.text.length > from);
-  const first = covered[0], last = covered.at(-1);
-  if (!first || !last) {
-    const before = units.findLast(unit => unit.at < from);
-    const at = before ? before.to : units[0]?.from ?? 0;
-    return { from: at, to: at, put };
+  const start = Math.min(from, covered[0]?.at ?? from), end = covered.at(-1);
+  const until = Math.max(to, end ? end.at + end.text.length : to);
+  return { from: start, to: until, put: text.slice(start, from) + put + text.slice(to, until) };
+}
+
+// why: a second key is one unit in the cell, so two changes inside its label have to be written as one
+function wholeUnits(text: string, units: readonly Unit[], edits: readonly BrollNameEdit[]): BrollNameEdit[] {
+  const out: { raw: BrollNameEdit; wide: BrollNameEdit }[] = [];
+  for (const edit of edits) {
+    let raw = edit, wide = widened(text, units, raw), last = out.at(-1);
+    while (last && wide.from < last.wide.to) {
+      raw = { from: last.raw.from, to: raw.to, put: last.raw.put + text.slice(last.raw.to, raw.from) + raw.put };
+      wide = widened(text, units, raw);
+      out.pop();
+      last = out.at(-1);
+    }
+    out.push({ raw, wide });
   }
-  const head = first.text.slice(0, Math.max(0, from - first.at)), tail = last.text.slice(Math.max(0, to - last.at));
-  return { from: first.from, to: last.to, put: head + put + tail };
+  return out.map(item => item.wide);
+}
+
+// why: a mention chip is not part of the name, so a change across it has to leave it where it is
+function stretches(units: readonly Unit[]): { from: number; to: number }[] {
+  const out: { from: number; to: number }[] = [];
+  for (const unit of units) {
+    const last = out.at(-1);
+    if (last?.to === unit.from) last.to = unit.to;
+    else out.push({ from: unit.from, to: unit.to });
+  }
+  return out;
+}
+
+function cellEdits(units: readonly Unit[], { from, to, put }: BrollNameEdit): BrollNameEdit[] {
+  const covered = stretches(units.filter(unit => unit.at < to && unit.at + unit.text.length > from));
+  if (covered.length) return covered.map((span, i) => ({ ...span, put: i ? "" : put }));
+  const before = units.findLast(unit => unit.at < from);
+  const at = before ? before.to : units[0]?.from ?? 0;
+  return [{ from: at, to: at, put }];
 }
 
 export function renameBrollCell(cell: readonly Run[], target: BrollMarkerLine, id: string, name: string): Run[] {
@@ -84,10 +113,12 @@ export function renameBrollCell(cell: readonly Run[], target: BrollMarkerLine, i
   };
   for (const { from, to, put } of edits) next = from === to ? insertText(next, from, put, typed(from)) : replaceText(next, from, to, put);
   if (spaceAt !== null) next = insertText(next, spaceAt, " ", typed(spaceAt));
-  if (typedLabel) {
-    const first = explode(next)[typedLabel.from];
+  const [key, ...rest] = typedLabel;
+  if (key) {
+    const first = explode(next)[key.from];
     const { cmt, href } = (first?.atom ?? first)?.marks ?? {};
-    next = insertBrollKey(deleteRange(next, typedLabel.from, typedLabel.to), typedLabel.from, id, "B-roll:",
+    for (const { from, to } of [key, ...rest].reverse()) next = deleteRange(next, from, to);
+    next = insertBrollKey(next, key.from, id, "B-roll:",
       { ...(cmt && { cmt }), ...(href && { href }) });
   }
   return next;
@@ -107,11 +138,12 @@ export function brollRename(target: BrollMarkerLine, name: string): BrollRename 
   const after = units.find(unit => unit.from >= labelEnd);
   const gap = !!after && /^\s/.test(after.text);
   const edits = was
-    ? changes(was, name).map(edit => cellEdit(units, { from: start + edit.from, to: start + edit.to, put: edit.put }))
+    ? wholeUnits(text, units, changes(was, name).map(edit => ({ from: start + edit.from, to: start + edit.to, put: edit.put })))
+      .flatMap(edit => cellEdits(units, edit))
     : [{ from: gap ? after.to : labelEnd, to: gap ? after.to : labelEnd, put: name }];
   return {
     edits: edits.reverse(),
     spaceAt: gap ? null : labelEnd,
-    typedLabel: marker.key ? null : { from: label[0]?.from ?? line.start, to: labelEnd }
+    typedLabel: marker.key ? [] : stretches(units.filter(unit => unit.at >= (label[0]?.at ?? 0) && unit.from < labelEnd))
   };
 }

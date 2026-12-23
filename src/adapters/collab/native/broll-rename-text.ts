@@ -43,13 +43,13 @@ export function planNativeBrollRename(text: Y.Text, base: number, view: NativeCe
     const offset = nativeStoredOffset(view, spaceAt), attributes = typed(items, offset);
     writes.push(() => { text.insert(base + offset, " ", attributes); });
   }
-  if (typedLabel) {
-    const at = span(typedLabel.from, typedLabel.to);
+  for (const [index, stretch] of [...typedLabel.entries()].reverse()) {
+    const at = span(stretch.from, stretch.to);
     if (!at) return null;
     const kept = Object.entries(attributesAt(items, at.offset) ?? {}).filter(([key]) => key.startsWith("c:") || key.startsWith("l:"));
     writes.push(() => {
       text.delete(base + at.offset, at.length);
-      text.insertEmbed(base + at.offset, { k: id, label: "B-roll:" }, Object.fromEntries(kept));
+      if (!index) text.insertEmbed(base + at.offset, { k: id, label: "B-roll:" }, Object.fromEntries(kept));
     });
   }
   return writes;
