@@ -34,7 +34,7 @@ import { zipRead, zipWrite } from "./zip.ts";
 import type { ZipEntry } from "./zip.ts";
 import { makeId } from "../identity/ids.ts";
 import { exportServices } from "../../application/export/services.ts";
-import { escapeHtml, graphemeSafePrefix, plainText, safeHref } from "../../core/document/text-policy.ts";
+import { escapeHtml, plainText, safeHref } from "../../core/document/text-policy.ts";
 import { DEFAULT_WPM } from "../../core/document/timing.ts";
 import { formatDuration, pad2 } from "../../core/production/timing.ts";
 import { flattenCues, importCues, withoutCues } from "../../core/text/cues.ts";

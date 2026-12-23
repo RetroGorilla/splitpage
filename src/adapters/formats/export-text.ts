@@ -229,8 +229,8 @@ function appendExportTail(lines: string[], doc: ExportDocument, services: Export
 // why: a comment is plain text, so what CommonMark would take for markup, a heading or a definition is escaped.
 function mdCommentLines(text: string): string[] {
   const escaped = toCommonMark(escapeCommonMark([{ text: text, marks: {} }]));
-  return escaped.replace(/\[image\\\]/g, "[image]").replace(/\]:/g, "\\]:").split("\n")
-    .map(line => line.replace(/^[ \t]*(?=#|\x60\x60\x60|(?:=+|-+)[ \t]*$)/, "\\"));
+  return escaped.replace(/\x60/g, "\\\x60").replace(/\[image\\\](?!\()/g, "[image]").replace(/\]:/g, "\\]:").split("\n")
+    .map(line => line.replace(/^[ \t]*(?=#|(?:=+|-+)[ \t]*$|-(?:[ \t]*-)+[ \t]*$)/, "\\"));
 }
 
 function markdownPathCell(path: string): string {

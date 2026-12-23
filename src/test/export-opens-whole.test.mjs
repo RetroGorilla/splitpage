@@ -92,13 +92,14 @@ test("Word keeps every beat picture inside the page, in its own shape", async ()
 });
 
 test("Markdown comment text stays text to a CommonMark reader, in both shapes", () => {
-  const said = ["<old intro> and <b-cam>", "[ref]: https://example.com", "# not a heading", "```js hidden", "a *star* <!-- hides"];
+  const said = ["<old intro> and <b-cam>", "[ref]: https://example.com", "# not a heading", "```js hidden", "a *star* <!-- hides",
+    "`*.mp4` `<b>` `_draft_`", "- - -", "![image](shot.png)"];
   const comment = (id, body, quotedText, replies = []) =>
     ({ id, rowId: "r1", field: "audioText", author: "Ann", body, quotedText, createdAt: "2026-10-31T00:00:00Z", replies });
   load({
     rows: [{ id: "r1", visualText: "Wide", audioText: '<span class="cmt-anchor" data-cmt="c1">One.</span>', status: "todo" }],
-    comments: [comment("c1", said.map((s) => s.replace(/</g, "&lt;")).join("<br>"), "&lt;quoted> words",
-      [{ id: "p1", author: "Bo", body: "[why]: because &lt;reply&gt;", createdAt: "2026-10-31T01:00:00Z" }]),
+    comments: [comment("c1", said.map((s) => s.replace(/</g, "&lt;")).join("<br>"), "&lt;quoted> words `*.mov`",
+      [{ id: "p1", author: "Bo", body: "[why]: because &lt;reply&gt; `*.wav`", createdAt: "2026-10-31T01:00:00Z" }]),
       comment("c2", "SECOND COMMENT", "")]
   });
   const [doc, assets] = liveWithAssets();
@@ -107,7 +108,7 @@ test("Markdown comment text stays text to a CommonMark reader, in both shapes", 
     const page = new window.DOMParser().parseFromString(reader.render(md), "text/html");
     page.querySelectorAll("br").forEach((br) => br.replaceWith(" "));
     const seen = page.body.textContent.replace(/\s+/g, " ");
-    for (const words of [...said, "<quoted> words", "[why]: because <reply>", "SECOND COMMENT"]) assert.ok(seen.includes(words), words);
+    for (const words of [...said, "<quoted> words `*.mov`", "[why]: because <reply> `*.wav`", "SECOND COMMENT"]) assert.ok(seen.includes(words), words);
     const rows = parseImportRows(md, "twocolumn");
     assert.equal(rows.length, 1);
     assert.match(rows[0].audioText, /One\./);
