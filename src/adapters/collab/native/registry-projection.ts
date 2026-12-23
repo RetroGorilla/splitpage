@@ -122,6 +122,8 @@ export function foldNativeBrollRecords(shots: DocumentShot[], people: DocumentSh
     if (claim?.state === "named") addRegistryMember(bySource, claim.source, shot);
   }
   const alternatives = new Map<string, readonly BrollUnmergedEdit[]>(), hidden = new Set<string>();
+  const filled = new Map<string, Partial<DocumentShot>>(), blank = newBrollShot("", {});
+  const isBlank = (shot: DocumentShot, field: BrollUnmergedEdit["field"]) => sameNativeValue(shot[field], blank[field]);
   let names: ReadonlyMap<string, string> | undefined;
   for (const members of bySource.values()) {
     if (!Array.isArray(members)) continue;
@@ -130,8 +132,11 @@ export function foldNativeBrollRecords(shots: DocumentShot[], people: DocumentSh
     if (!first) continue;
     const edits: BrollUnmergedEdit[] = [];
     for (const field of Object.keys(BROLL_EDIT_FIELDS) as BrollUnmergedEdit["field"][]) {
-      const seen = [first[field]];
-      for (const member of rest) {
+      // why: Redo can restore a line's first record beside one a co-writer has edited; its blanks are not a choice
+      const source: DocumentShot = isBlank(first, field) && rest.find(member => !isBlank(member, field)) || first;
+      if (source !== first) filled.set(first.id, { ...filled.get(first.id), [field]: source[field] });
+      const seen = [source[field]];
+      for (const member of [first, ...rest]) {
         const value = member[field];
         if (seen.some(previous => sameNativeValue(previous, value))) continue;
         seen.push(value);
@@ -141,7 +146,7 @@ export function foldNativeBrollRecords(shots: DocumentShot[], people: DocumentSh
     if (edits.length) alternatives.set(first.id, Object.freeze(edits));
     for (const member of rest) hidden.add(member.id);
   }
-  return { hidden, alternatives: alternatives.size ? alternatives : NO_SHOT_ALTERNATIVES };
+  return { hidden, filled, alternatives: alternatives.size ? alternatives : NO_SHOT_ALTERNATIVES };
 }
 
 export function nativeRegistryProduction(rows: readonly RegistryCellRow[]) {
@@ -259,7 +264,8 @@ export function projectNativeRegistries(document: DocumentShape, roots: Pick<Nat
   const normalized = document.brollShots.flatMap(shot => shot.name ? [{ ...newBrollShot(shot.id, {}), ...shot }] : []);
   if (hasRemoved(roots.people)) document.people = repairNames(document.people, PERSON_NAME_MAX, normalizeTagName);
   const people = new Set(document.people.map(person => person.id));
-  const { hidden, alternatives } = projectShots(normalized, document.people, claims);
+  const { hidden, filled, alternatives } = projectShots(normalized, document.people, claims);
+  if (filled.size) for (const shot of normalized) Object.assign(shot, filled.get(shot.id));
   document.brollShots = shotsRemoved ? repairNames(normalized, BROLL_NAME_MAX, normalizeTagName) : normalized;
   const { stored, tags, groups, propLookup, published } = projectTags(document.productionTags, people);
   const derived: DocumentTag[] = projections.derivedTags?.(published)
