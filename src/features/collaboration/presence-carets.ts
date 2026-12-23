@@ -1,9 +1,11 @@
 import type { PresencePeer } from "../../application/collaboration/presence.ts";
 import type { CellEnds } from "../../core/text/selection.ts";
-import { posToDom } from "../common/cell-dom.ts";
+import { domKeys, posToDom } from "../common/cell-dom.ts";
 import { FLOW_STAGE_ID } from "../common/glide.ts";
 import type { PresenceCaretsPorts } from "./ports.ts";
-import { selectionEnds } from "./presence.ts";
+import { createPresenceFlags, typedAtCaret } from "./presence-flags.ts";
+import type { CaretReading } from "./presence-flags.ts";
+import { locate, selectionEnds } from "./presence.ts";
 
 type ShownView = "split" | "writer";
 
@@ -20,7 +22,22 @@ export interface PeerCaretMark {
   readonly color: string;
   readonly caret: Box;
   readonly selection: readonly Box[];
+  readonly away: boolean;
 }
+
+interface ShownMark extends PeerCaretMark {
+  readonly below: boolean;
+}
+
+interface MeasuredMark extends PeerCaretMark {
+  readonly cell: HTMLElement;
+  readonly head: number;
+  readonly local: number | null;
+}
+
+const FLAG_HEIGHT = 16;
+const LINE_TOUCH = 3;
+const HOVER_REACH = 8;
 
 const PAINTED = "#rows, #writer";
 
@@ -122,20 +139,31 @@ export function viewClip(document: Document, view: ShownView): Box {
 }
 
 export function peerMarks(document: Document, view: ShownView, peers: readonly PresencePeer[],
-  resolve: PresenceCaretsPorts["resolve"], clip: Box): PeerCaretMark[] {
-  const marks: PeerCaretMark[] = [];
+  resolve: PresenceCaretsPorts["resolve"], clip: Box): MeasuredMark[] {
+  const marks: MeasuredMark[] = [];
   for (const peer of peers) {
     if (!peer.caret) continue;
     const cell = peerCell(document, view, peer);
-    const ends = cell && resolve(peer, cell, selectionEnds(document, cell)?.head ?? null);
+    const local = cell && (selectionEnds(document, cell)?.head ?? null);
+    const ends = cell && resolve(peer, cell, local);
     if (!cell || !ends) continue;
     const caret = caretBox(document, cell, ends.head);
     if (!caret) continue;
     const selection = selectionBoxes(document, cell, ends).filter(part => visible(part, clip));
     if (!visible(caret, clip) && !selection.length) continue;
-    marks.push({ clientId: peer.clientId, name: peer.name, color: peer.color, caret, selection });
+    marks.push({ clientId: peer.clientId, name: peer.name, color: peer.color, caret, selection, away: !!peer.away, cell, head: ends.head, local });
   }
   return marks;
+}
+
+function typingLine(document: Document): Box | null {
+  const { cell } = locate(document);
+  const ends = cell && selectionEnds(document, cell);
+  return ends ? caretBox(document, cell, ends.head) : null;
+}
+
+export function flagGoesBelow(caret: Box, line: Box | null): boolean {
+  return !!line && caret.y - FLAG_HEIGHT < line.y + line.height && caret.y > line.y + LINE_TOUCH;
 }
 
 function place(element: HTMLElement, { x, y, width, height }: Box): void {
@@ -145,26 +173,26 @@ function place(element: HTMLElement, { x, y, width, height }: Box): void {
   if (width) element.style.width = width + "px";
 }
 
-function drawMark(document: Document, mark: PeerCaretMark): HTMLElement[] {
-  const parts = mark.selection.map(part => {
+function drawSelection(document: Document, mark: PeerCaretMark): HTMLElement[] {
+  return mark.selection.map(part => {
     const element = document.createElement("div");
     element.className = "presence-selection";
+    element.dataset.client = String(mark.clientId);
+    element.toggleAttribute("data-away", mark.away);
+    element.style.setProperty("--presence-caret-color", mark.color);
     place(element, part);
     return element;
   });
+}
+
+function makeCaret(document: Document, clientId: number): HTMLElement {
   const caret = document.createElement("div");
   caret.className = "presence-caret";
-  place(caret, mark.caret);
+  caret.dataset.client = String(clientId);
   const flag = document.createElement("span");
   flag.className = "presence-caret-flag";
-  flag.textContent = mark.name;
   caret.append(flag);
-  parts.push(caret);
-  for (const part of parts) {
-    part.dataset.client = String(mark.clientId);
-    part.style.setProperty("--presence-caret-color", mark.color);
-  }
-  return parts;
+  return caret;
 }
 
 export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
@@ -178,10 +206,70 @@ export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
   let checkMotion = true;
   let drawn = "";
   let showing = false;
+  let placed: readonly ShownMark[] = [];
+  let pointer: { readonly x: number; readonly y: number } | null = null;
+  const carets = new Map<number, HTMLElement>();
+  const readings = new Map<number, CaretReading>();
+  const flags = createPresenceFlags(syncFlag);
+
+  function syncFlag(clientId: number): void {
+    carets.get(clientId)?.toggleAttribute("data-quiet", !flags.shown(clientId));
+  }
+
+  function syncHover(): void {
+    for (const { clientId, caret } of placed) {
+      const near = !!pointer && Math.abs(pointer.x - caret.x) <= HOVER_REACH &&
+        pointer.y >= caret.y - HOVER_REACH && pointer.y <= caret.y + caret.height + HOVER_REACH;
+      carets.get(clientId)?.toggleAttribute("data-hover", near);
+    }
+  }
 
   function clear(): void {
     drawn = "";
+    placed = [];
+    carets.clear();
     layer?.replaceChildren();
+  }
+
+  function noticeTyping(marks: readonly MeasuredMark[]): void {
+    for (const { clientId, cell, head, local } of marks) {
+      const before = readings.get(clientId);
+      const at = cell.dataset.id + " " + cell.dataset.field, text = cell.textContent ?? "";
+      if (before?.cell === at && before.text === text && before.head === head) continue;
+      const keys = before?.cell === at && before.text === text ? before.keys : domKeys(cell);
+      const reading = { cell: at, text, keys, head: Math.min(head, keys.length) };
+      readings.set(clientId, reading);
+      if (before && typedAtCaret(before, reading, local)) flags.typed(clientId);
+    }
+  }
+
+  function render(target: HTMLElement, marks: readonly ShownMark[]): void {
+    const here = new Set(marks.map(mark => mark.clientId));
+    for (const [id, caret] of carets) {
+      if (here.has(id)) continue;
+      caret.remove();
+      carets.delete(id);
+    }
+    for (const old of target.querySelectorAll(".presence-selection")) old.remove();
+    target.prepend(...marks.flatMap(mark => drawSelection(document, mark)));
+    for (const mark of marks) {
+      let caret = carets.get(mark.clientId);
+      if (!caret) {
+        caret = makeCaret(document, mark.clientId);
+        carets.set(mark.clientId, caret);
+        syncFlag(mark.clientId);
+      }
+      place(caret, mark.caret);
+      caret.style.setProperty("--presence-caret-color", mark.color);
+      caret.toggleAttribute("data-away", mark.away);
+      caret.toggleAttribute("data-below", mark.below);
+      const flag = caret.firstElementChild;
+      if (flag && flag.textContent !== mark.name) flag.textContent = mark.name;
+      // why: re-attaching a caret already in the page would cut its running fade short
+      if (!caret.isConnected) target.append(caret);
+    }
+    placed = marks;
+    syncHover();
   }
 
   function watchSizes(): void {
@@ -206,7 +294,11 @@ export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
       if (checkMotion) schedule();
     }
     const clip = viewClip(document, view);
-    const marks = peerMarks(document, view, peers, ports.resolve, clip);
+    const measured = peerMarks(document, view, peers, ports.resolve, clip);
+    noticeTyping(measured);
+    const line = measured.length ? typingLine(document) : null;
+    const marks = measured.map(({ clientId, name, color, caret, selection, away }) =>
+      ({ clientId, name, color, caret, selection, away, below: flagGoesBelow(caret, line) }));
     const signature = JSON.stringify([clip, marks]);
     if (signature === drawn) return;
     drawn = signature;
@@ -219,7 +311,7 @@ export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
     const right = Math.max(0, (document.defaultView?.innerWidth ?? 0) - clip.x - clip.width);
     const bottom = Math.max(0, (document.defaultView?.innerHeight ?? 0) - clip.y - clip.height);
     layer.style.clipPath = "inset(" + Math.max(0, clip.y) + "px " + right + "px " + bottom + "px " + Math.max(0, clip.x) + "px)";
-    layer.replaceChildren(...marks.flatMap(mark => drawMark(document, mark)));
+    render(layer, marks);
   }
 
   function schedule(): void {
@@ -249,6 +341,13 @@ export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
     window.addEventListener("scroll", schedule, { signal, capture: true, passive: true });
     window.addEventListener("resize", schedule, { signal, passive: true });
     document.addEventListener("focusin", schedule, { signal });
+    for (const kind of ["pointermove", "pointerdown"] as const) {
+      document.addEventListener(kind, event => {
+        pointer = { x: event.clientX, y: event.clientY };
+        if (placed.length) syncHover();
+      }, { signal, capture: true, passive: true });
+    }
+    document.documentElement.addEventListener("pointerleave", () => { pointer = null; syncHover(); }, { signal });
     checkMotion = true;
     views = new window.MutationObserver(() => { checkMotion = true; schedule(); });
     for (const id of VIEWS) {
@@ -265,13 +364,19 @@ export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
     if (frame !== undefined) window.cancelAnimationFrame(frame);
     frame = undefined;
     watchPaint();
+    flags.clear();
+    readings.clear();
+    clear();
+    pointer = null;
     layer?.remove();
     layer = undefined;
-    drawn = "";
   }
 
   function peersChanged(): void {
     if (!showing) return;
+    const peers = ports.presence.peers();
+    flags.moved(peers);
+    for (const id of readings.keys()) if (!peers.some(peer => peer.clientId === id && peer.caret)) readings.delete(id);
     watchPaint();
     schedule();
   }

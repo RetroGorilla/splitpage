@@ -45,6 +45,7 @@ test("mark rules group peers by beat and side, including the Writer sign for a v
     { selector: "#writer-doc.is-flow .wr-beat" + beat, kind: "visual", color: "#EF958E" }
   ]);
   assert.deepEqual(markRules([present], cssAttr), []);
+  assert.deepEqual(markRules([{ ...audio, away: true }, visual], cssAttr), markRules([audio, visual], cssAttr), "an away person's dot keeps its strength");
 });
 
 test("the presence view samples while synced and keeps a marker on a replaced field", async t => {

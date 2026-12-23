@@ -18,7 +18,7 @@ function cellLocation(view: PresenceLocation["view"], cell: HTMLElement | null):
   return { location: { view, beat: null, side: null }, cell: null };
 }
 
-function locate(document: Document): Located {
+export function locate(document: Document): Located {
   const active = document.activeElement;
   if (document.querySelector("#prompter:not([hidden])")) return cellLocation("present", null);
   if (document.querySelector("#writer:not([hidden])")) {

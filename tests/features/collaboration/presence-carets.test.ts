@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import type { PresenceCaret, PresencePeer } from "../../../src/application/collaboration/presence.ts";
 import type { CellEnds } from "../../../src/core/text/selection.ts";
-import { mountPresenceCarets, peerMarks } from "../../../src/features/collaboration/presence-carets.ts";
+import { flagGoesBelow, mountPresenceCarets, peerMarks } from "../../../src/features/collaboration/presence-carets.ts";
 import { fakePresenceCarets } from "../fakes.ts";
 import { viewHarness } from "../view-harness.ts";
 
@@ -299,4 +299,118 @@ test("marks skip peers without a caret, a painted cell, a resolved position, or 
     peer({ clientId: 4, view: "present", beat: null, side: null }), peer({ clientId: 5 })];
   assert.deepEqual(peerMarks(h.document, "split", peers, resolve, view).map(mark => [mark.clientId, mark.caret.x]), [[5, 120]]);
   assert.deepEqual(peerMarks(h.document, "split", peers, resolve, { ...view, y: 100 }), []);
+});
+
+test("a name fades without a redraw, returns when the person types or the pointer is near, and keeps its elements", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const h = harness(t);
+  t.after(mountPresenceCarets(h.ports));
+  h.online();
+  h.receive([peer(), peer({ clientId: 8, side: "visualText" })]);
+  h.flush();
+  const mark = h.layer()?.querySelector<HTMLElement>('[data-client="7"]') as HTMLElement;
+  const other = h.layer()?.querySelector<HTMLElement>('[data-client="8"]') as HTMLElement;
+  assert.equal(mark.hasAttribute("data-quiet"), false);
+  t.mock.timers.tick(3000);
+  assert.equal(mark.hasAttribute("data-quiet"), true);
+  assert.equal(h.frames.length, 0, "fading measures and redraws nothing");
+
+  const cell = h.document.querySelector("#rows .cell-editable") as HTMLElement;
+  (cell.firstChild as Text).data = "Helxlo world";
+  h.setEnds({ anchor: 4, head: 4 });
+  await Promise.resolve();
+  h.flush();
+  assert.deepEqual(h.caretAt(), ["140px", "50px", "20px"]);
+  assert.equal(h.layer()?.querySelector('[data-client="7"]'), mark, "a moved caret keeps its element");
+  assert.equal(mark.hasAttribute("data-quiet"), false, "typing shows the name although the sent position is the same");
+  assert.equal(other.hasAttribute("data-quiet"), true, "the person in the other cell stays quiet");
+  t.mock.timers.tick(3000);
+  assert.equal(mark.hasAttribute("data-quiet"), true);
+
+  const point = (type: string, x: number, y: number) => h.document.body.dispatchEvent(new h.window.MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
+  point("pointermove", 145, 60);
+  assert.equal(mark.hasAttribute("data-hover"), true);
+  point("pointermove", 170, 60);
+  assert.equal(mark.hasAttribute("data-hover"), false);
+  point("pointerdown", 140, 60);
+  assert.equal(mark.hasAttribute("data-hover"), true, "a tap works where nothing hovers");
+  h.document.documentElement.dispatchEvent(new h.window.Event("pointerleave"));
+  assert.equal(mark.hasAttribute("data-hover"), false);
+  assert.equal(h.frames.length, 0);
+});
+
+test("my own typing in the same cell leaves a faded name faded", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const h = harness(t);
+  t.after(mountPresenceCarets(h.ports));
+  h.online();
+  h.receive([peer()]);
+  h.flush();
+  t.mock.timers.tick(3000);
+  const cell = h.document.querySelector("#rows .cell-editable") as HTMLElement;
+  cell.focus();
+  (cell.firstChild as Text).data = "xHello world";
+  h.document.getSelection()?.collapse(cell.firstChild, 1);
+  h.setEnds({ anchor: 4, head: 4 });
+  await Promise.resolve();
+  h.flush();
+  const mark = h.layer()?.querySelector(".presence-caret");
+  assert.equal(mark?.hasAttribute("data-quiet"), true);
+  (cell.firstChild as Text).data = "xHelylo world";
+  h.document.getSelection()?.collapse(cell.firstChild, 5);
+  h.setEnds({ anchor: 5, head: 5 });
+  await Promise.resolve();
+  h.flush();
+  assert.equal(mark?.hasAttribute("data-quiet"), true, "also right at the other person's caret");
+});
+
+test("a held place draws as away, and disconnecting removes everything with its timer", t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const h = harness(t);
+  t.after(mountPresenceCarets(h.ports));
+  h.online();
+  h.setEnds({ anchor: 1, head: 3 });
+  h.receive([peer()]);
+  h.flush();
+  h.receive([peer({ beat: null, side: null, caret: null })]);
+  h.flush();
+  const mark = h.layer()?.querySelector(".presence-caret");
+  assert.equal(mark?.hasAttribute("data-away"), false, "a short blur changes nothing");
+  t.mock.timers.tick(3000);
+  h.flush();
+  assert.equal(h.layer()?.querySelector(".presence-caret"), mark);
+  assert.deepEqual([mark?.hasAttribute("data-away"), h.layer()?.querySelector(".presence-selection")?.hasAttribute("data-away")], [true, true]);
+  t.mock.timers.tick(27000);
+  h.flush();
+  assert.equal(h.layer()?.children.length, 0);
+  h.receive([peer()]);
+  h.flush();
+  h.collaboration.setRelay({ connected: false, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false });
+  assert.equal(h.layer(), null);
+  t.mock.timers.tick(60000);
+  assert.equal(h.frames.length, 0);
+});
+
+test("a name goes below its caret only when above would cover the line I am typing on", t => {
+  const at = (y: number) => ({ x: 0, y, width: 0, height: 20 });
+  assert.equal(flagGoesBelow(at(74), at(50)), true, "the line under mine");
+  assert.equal(flagGoesBelow(at(50), at(50)), false, "my own line");
+  assert.equal(flagGoesBelow(at(51), at(50)), false, "my own line, a pixel lower");
+  assert.equal(flagGoesBelow(at(98), at(50)), false, "two lines down");
+  assert.equal(flagGoesBelow(at(26), at(50)), false, "the line over mine");
+  assert.equal(flagGoesBelow(at(74), null), false);
+
+  const h = harness(t);
+  h.window.Range.prototype.getClientRects = function (this: Range) {
+    const top = this.startContainer.parentElement?.dataset.field === "visualText" ? 74 : 50;
+    return [{ left: 100, top, width: 0, height: 20, right: 100, bottom: top + 20, x: 100, y: top }] as unknown as DOMRectList;
+  };
+  t.after(mountPresenceCarets(h.ports));
+  h.online();
+  const mine = h.document.querySelector("#rows .cell-editable") as HTMLElement;
+  mine.focus();
+  h.document.getSelection()?.collapse(mine.firstChild, 2);
+  h.receive([peer({ side: "visualText" })]);
+  h.flush();
+  assert.equal(h.layer()?.querySelector(".presence-caret")?.hasAttribute("data-below"), true);
 });
