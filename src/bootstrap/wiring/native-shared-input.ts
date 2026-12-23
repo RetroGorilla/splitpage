@@ -61,6 +61,8 @@ import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { pasteSharedPictureCaption, readSharedCellPaste, readSharedWriterPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { mountEmptyWriter } from "./native-empty-writer.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
+import { composedChange, composedWord, isUnchanged } from "./native-composed-word.ts";
+import type { ComposedChange, ComposedWord } from "./native-composed-word.ts";
 import { graphemeRange, inputRange, readCellContent, readCellSelection, stepWord, titleInputRange, titleLine, titleSelection, touchesProtectedText } from "./native-input-range.ts";
 import { barVisualCell, cellForCaret, narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { currentRowsRender } from "./render.ts";
@@ -153,6 +155,7 @@ interface Draft {
   readonly startsWord?: boolean;
   compositionIdentity?: (() => boolean) | null;
   compositionCaret?: ReturnType<NativeInputPorts["native"]["captureCompositionCaret"]>;
+  word?: ComposedWord | null;
   readonly joinedComposition?: NonNullable<ReturnType<NativeInputPorts["native"]["captureJoinedRange"]>>;
   readonly paint: TrackedPaint | null;
   text: string;
@@ -278,7 +281,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   let imeTarget: Element | null = null;
   let compositionRefused = false, fullRefused = false;
   let refusedJoinComposition: (Pick<Draft, "cell" | "selection" | "html"> & { readonly revision: number | null }) | null = null;
-  let composingInside: Pick<Draft, "cell" | "selection" | "html"> | null = null;
+  let composingInside: Pick<Draft, "cell" | "selection" | "html" | "word"> | null = null;
   let composingText = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   let placement: { readonly buffered: Draft; readonly caret: RelativePoint | number } | null = null;
@@ -305,7 +308,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     prepareEdit: structureCaret,
     onAccepted: labelVisual
   });
-  let headingComposition: { readonly emptyRange?: FlowRange; readonly id: string; readonly range: NativeTextRange; readonly before: NativeUndoSelectionInput } | null = null;
+  let headingComposition: { readonly emptyRange?: FlowRange; readonly id: string; readonly range: NativeTextRange; readonly before: NativeUndoSelectionInput;
+    readonly heading: Element; readonly caret: number; word?: ComposedWord | null } | null = null;
   const emptiedHeadings = new Map<string, { readonly stored: string; readonly first: string; readonly above: string | null; readonly range: NativeTextRange }>();
   let emptyWriter: ReturnType<typeof mountEmptyWriter> | null = null;
   const movePaint = new Map<Element, TrackedPaint>();
@@ -847,6 +851,12 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     cell.innerHTML = html;
     if (document.activeElement === cell || cell.closest("#writer-doc") === document.activeElement) setCellSelection(cell, from, to);
+  }
+
+  function restoreComposed(start: Parameters<typeof restore>[0]): void {
+    const reopenTag = sharedSession() ? null : currentPlainTags()?.beforeWrite(start.cell);
+    restore(start);
+    reopenTag?.(start.selection);
   }
 
   function settleLeave(): string | null {
@@ -2190,7 +2200,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const id = heading.getAttribute("data-scene"), selection = readSelection(heading, document.getSelection());
     const emptied = id && emptiedEntry(id);
     if (id && selection && emptied && emptied.shown === heading.textContent) {
-      headingComposition = { id, range: emptied.range, before: emptied.range, emptyRange: {
+      headingComposition = { id, heading, caret: 0, word: null, range: emptied.range, before: emptied.range, emptyRange: {
         anchor: headingPos(id, selection.anchor), head: headingPos(id, selection.head) } };
       return;
     }
@@ -2204,7 +2214,15 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (start.kind !== "anchored" || end.kind !== "anchored") { session.refuse(STALE); return; }
       before = { anchor: start.range, head: end.range };
     }
-    headingComposition = { id, range: range.range, before };
+    headingComposition = { id, heading, caret: head, range: range.range, before, ...(anchor !== head && { word: null }) };
+  }
+
+  function continueHeadingComposition({ type, data }: CompositionEvent): void {
+    if (type === "compositionend") finishHeadingComposition(data);
+    else if (headingComposition?.word === undefined && headingComposition) {
+      const { id, heading, caret, range } = headingComposition, typed = heading.textContent !== storedSceneName(native.document(), id);
+      headingComposition.word = typed ? null : composedWord(native, heading, caret, data, range);
+    }
   }
 
   function finishHeadingComposition(text: string): void {
@@ -2217,17 +2235,23 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       else writerControls()?.restoreWriterPaint();
       return;
     }
-    const live = native.resolveTextSelection(composition.range);
+    const change = composedChange(composition.word, composition.heading, text);
+    if (change && isUnchanged(change)) { publish(); return; }
+    if (change) text = change.text;
     const name = storedSceneName(native.document(), composition.id);
+    const changed = change?.live && native.commands.anchorText(composition.range.target, change.live.from, change.live.to);
+    const range = !change ? composition.range : changed?.kind === "anchored" ? changed.range : null;
+    const live = range && native.resolveTextSelection(range);
     let landing = live?.anchor.offset;
-    if (text && live && name !== null) {
+    if ((text || change) && live && name !== null) {
       const refusal = admissionRefusal();
       const next = name.slice(0, live.anchor.offset) + text + name.slice(live.head.offset);
       const tooLong = [...next].length > SCENE_NAME_MAX;
+      if (change && !refusal && !next.trim() && emptyHeading(composition.id, name, next, live.anchor.offset)) return;
       if (refusal || !next.trim() || tooLong || cleanText(text) !== text || /[\r\n]/.test(text)) {
         refuseCommand(refusal ?? (tooLong ? FLOW_REFUSALS.sceneName : UNSUPPORTED));
       } else {
-        const step = native.commands.renameHeading.withSelection(composition.before, composition.range, text);
+        const step = native.commands.renameHeading.withSelection(composition.before, range, text);
         if (step.result.kind === "refused") refuseCommand(step.result.reason);
         else {
           landing = live.anchor.offset + text.length;
@@ -2235,7 +2259,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
           if (step.result.kind === "written" && after.kind === "anchored") step.recordAfter(after.range);
         }
       }
-    } else if (text) refuseCommand(STALE);
+    } else if (text || change) refuseCommand(STALE);
     publish();
     writerControls()?.restoreWriterPaint();
     if (landing !== undefined && name !== null) {
@@ -2388,18 +2412,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const offset = range.from + text.length, at = headingPos(id, offset);
     if ([...name].length > SCENE_NAME_MAX) { session.refuse(FLOW_REFUSALS.sceneName); return; }
     if (!name.trim() && !control) { session.refuse(UNSUPPORTED); return; }
-    if (!name.trim()) {
-      if (!emptied) {
-        const whole = native.commands.anchorText(target, 0, previousName.length);
-        if (whole.kind === "refused") { session.refuse(whole.reason); return; }
-        const above = doc.rows[doc.rows.findIndex(row => row.id === scene.firstSceneId) - 1]?.id ?? null;
-        emptiedHeadings.set(id, { stored: previousName, first: scene.firstSceneId, above, range: whole.range });
-      }
-      control?.holdEmptyHeading(id, name);
-      writerControls()?.restoreWriterPaint();
-      control?.place({ anchor: at, head: at });
-      return;
-    }
+    if (!name.trim()) { emptyHeading(id, previousName, name, offset); return; }
     if (emptied) { nameEmptiedHeading(id, emptied.range, name, offset, previousName.length); return; }
     const edit = native.commands.anchorText(target, range.from, range.to);
     if (edit.kind === "refused") { session.refuse(edit.reason); return; }
@@ -2410,6 +2423,22 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (after.kind === "anchored") step.recordAfter(after.range);
     publish();
     writerControls()?.writerFlowControl()?.place({ anchor: at, head: at });
+  }
+
+  function emptyHeading(id: string, stored: string, name: string, offset: number): boolean {
+    const control = writerControls()?.writerFlowControl(), doc = native.document(), at = headingPos(id, offset);
+    const scene = scenesInOrder(doc)?.find(item => item.id === id);
+    if (!control || !scene) return false;
+    if (!emptiedEntry(id)) {
+      const whole = native.commands.anchorText({ beat: id, cell: "name" }, 0, stored.length);
+      if (whole.kind === "refused") { session.refuse(whole.reason); return true; }
+      const above = doc.rows[doc.rows.findIndex(row => row.id === scene.firstSceneId) - 1]?.id ?? null;
+      emptiedHeadings.set(id, { stored, first: scene.firstSceneId, above, range: whole.range });
+    }
+    control.holdEmptyHeading(id, name);
+    writerControls()?.restoreWriterPaint();
+    control.place({ anchor: at, head: at });
+    return true;
   }
 
   function pasteIntoEmptied(id: string, emptied: { readonly shown: string; readonly range: NativeTextRange }, range: FlowRange, text: string): void {
@@ -2728,8 +2757,16 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return;
     }
     if (!draft?.composing || draft.cell !== cell) return;
-    if (event.type === "compositionupdate") { composingText = event.data; return; }
+    if (event.type === "compositionupdate") { composingText = event.data; noteComposedWord(draft, event.data); return; }
     endComposition(draft, event.data);
+  }
+
+  function noteComposedWord(buffered: Draft, data: string): void {
+    const start = composingInside ?? buffered, { from, to } = start.selection, { beat: row, field, range, cell } = buffered;
+    if (start.word !== undefined) return;
+    const typed = readCellContent(cell) !== start.html;
+    start.word = typed || from !== to ? null : composedWord(native, cell, from, data, composingInside || !range ? null
+      : field === "title" ? { target: range.target } : { row, field });
   }
 
   function endComposition(buffered: Draft, committed: string): void {
@@ -2753,6 +2790,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const cell = buffered.cell;
     const nested = composingInside;
     const original = nested ?? buffered;
+    const change = composedChange(original.word, cell, committed);
+    if (change) return completeWord(buffered, original, change);
     const text = buffered.field === "title"
       ? titleInsertion(original.html, original.selection.from, original.selection.to, committed)
       : committed;
@@ -2767,13 +2806,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return !finish(undefined, true, false, !!text);
     }
     if (!text) {
-      restore(buffered);
-      buffered.paint?.dispose();
-      buffered.compositionCaret?.dispose();
-      draft = null;
-      clearMovePaint();
-      publish();
-      if (buffered.field === "visualText") updateVisualWhoList(buffered.beat);
+      restoreComposed(buffered);
+      dropComposition(buffered);
       return true;
     }
     if (buffered.joinedComposition && buffered.before) {
@@ -2784,8 +2818,70 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return commitRowSplice(buffered, { from: current.start, to: current.end }, buffered.before, [{ text, marks: buffered.marks }], current.start + text.length);
     }
     buffered.text = text;
-    restore(buffered);
+    buffered.previewCaret = buffered.selection.from + text.length;
+    restoreComposed(buffered);
     preview(cell, buffered.selection, text);
+    return finishComposition(buffered);
+  }
+
+  function completeWord(buffered: Draft, start: Pick<Draft, "cell" | "selection" | "html">, change: ComposedChange): boolean {
+    const { cell, beat, field, before, paint } = buffered, title = cell instanceof HTMLInputElement, nested = composingInside;
+    composingInside = null;
+    buffered.composing = false;
+    if (isUnchanged(change)) {
+      const at = readCellSelection(cell);
+      if (readCellContent(cell) !== start.html) {
+        if (at) restore({ cell, selection: at, html: start.html });
+        else if (!title) cell.innerHTML = start.html;
+      }
+      if (nested) return !finish(undefined, false);
+      dropComposition(buffered);
+      return true;
+    }
+    const text = title ? titleInsertion(start.html, change.at.from, change.at.to, change.text) : change.text;
+    restoreComposed(start);
+    const settled = nested ? flushForInput(cell, change.at, false, false) : { cell, selection: change.at };
+    const live = nested ? settled?.selection : change.live;
+    if (!settled || settled.stale || !live || !title && touchesProtectedText(settled.cell, settled.selection)) {
+      if (!nested) dropComposition(buffered);
+      session.refuse(STALE);
+      return false;
+    }
+    const at = settled.selection, atCaret = !nested && at.from === at.to && at.from === buffered.selection.from;
+    const next = { ...begin(settled.cell, at, true, text), composing: false, ...(atCaret && { marks: buffered.marks }) };
+    if (nested) {
+      const anchored = anchor(next);
+      if (typeof anchored === "string") { session.refuse(anchored); return false; }
+      draft = anchored;
+    } else {
+      const range = liveRange(field, beat, live.from, live.to);
+      if (!range && before) {
+        dropComposition(buffered);
+        return commitRowSplice(buffered, live, before, text ? [{ text, marks: next.marks }] : [], live.from + text.length);
+      }
+      buffered.compositionCaret?.dispose();
+      draft = { ...next, range, before, after: liveRange(field, beat, live.to, live.to), paint };
+    }
+    preview(settled.cell, at, text);
+    return finishComposition(draft);
+  }
+
+  function liveRange(field: Draft["field"], beat: string, from: number, to: number): NativeTextRange | null {
+    if (field !== "title") return (field === "visualText" ? visualRange : narrationRange)(beat, from, to);
+    const anchored = native.commands.anchorText({ beat: "", cell: "title" }, from, to);
+    return anchored.kind === "anchored" ? anchored.range : null;
+  }
+
+  function dropComposition(buffered: Draft): void {
+    buffered.paint?.dispose();
+    buffered.compositionCaret?.dispose();
+    draft = null;
+    clearMovePaint();
+    publish();
+    if (buffered.field === "visualText") updateVisualWhoList(buffered.beat);
+  }
+
+  function finishComposition(buffered: Draft): boolean {
     const reason = finish();
     if (draft !== buffered) buffered.compositionCaret?.dispose();
     if (!reason && buffered.field === "visualText") {
@@ -2862,12 +2958,12 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (moving && !writer && !sharedSession() && !draft?.composing && !stopped) { finish(); return; }
     const splitting = key ? enter && (writer ? !key.altKey && (!key.shiftKey || modified) : key.altKey) : writer && commandInput && inputType === "insertParagraph";
     if (headingComposition && writer) {
-      if (event.type === "compositionend") {
+      if (event.type === "compositionend" || event.type === "compositionupdate") {
         event.stopImmediatePropagation();
-        finishHeadingComposition((event as CompositionEvent).data);
+        continueHeadingComposition(event as CompositionEvent);
         return;
       }
-      if (event.type === "compositionupdate" || event.type === "input" || input?.isComposing || key?.isComposing) {
+      if (event.type === "input" || input?.isComposing || key?.isComposing) {
         event.stopImmediatePropagation();
         return;
       }
