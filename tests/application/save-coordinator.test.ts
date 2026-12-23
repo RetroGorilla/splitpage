@@ -513,6 +513,51 @@ test("F2: a writer that writes in place is listed until its save settles, and a 
   assert.deepEqual(w.coordinator.writingInPlace(), [], "a settled save is no longer listed");
 });
 
+test("#2447: every active write is listed by its destination, a picked one as well as one in place, until it settles", async () => {
+  const w = world();
+  const picked = Object.freeze({ handle: "file-b" });
+  w.coordinator.noteChange();
+  const done = w.coordinator.request({ kind: "saveAs" });
+  assert.deepEqual(w.coordinator.writing(), [], "nothing is picked yet");
+  nth(w, 0).job.writesTo(picked);
+  assert.deepEqual(w.coordinator.writing().map(function (write) { return write.identity; }), [picked]);
+  assert.deepEqual(w.coordinator.writingInPlace(), [], "a picked write is not one in place");
+  nth(w, 0).answer({ kind: "cancelled" });
+  await done;
+  await turns();
+  assert.deepEqual(w.coordinator.writing(), [], "a cancelled write is no longer listed");
+
+  const home = Object.freeze({ handle: "file-a" });
+  const saving = w.coordinator.request({ kind: "save" });
+  nth(w, 1).job.writesInPlace(home);
+  assert.deepEqual(w.coordinator.writing().map(function (write) { return write.identity; }), [home]);
+  nth(w, 1).answer(SAVED);
+  await saving;
+  await turns();
+  assert.deepEqual(w.coordinator.writing(), []);
+});
+
+test("#2447: the last words are taken when the script is left and dropped when it stayed, only while its save runs", async () => {
+  const w = world();
+  const log: string[] = [];
+  w.coordinator.noteChange();
+  const done = w.coordinator.request({ kind: "save" });
+  nth(w, 0).job.writesInPlace(Object.freeze({ handle: "file-a" }), {
+    take: function (_waiting, automatic) { log.push("take:" + String(automatic)); },
+    drop: function () { log.push("drop"); }
+  });
+  const write = w.coordinator.writingInPlace()[0];
+  if (!write) throw new Error("the in-place save is not listed");
+  write.leaving(true);
+  write.stayed();
+  assert.deepEqual(log, ["take:true", "drop"]);
+  nth(w, 0).answer(SAVED);
+  await done;
+  write.leaving(true);
+  write.stayed();
+  assert.deepEqual(log, ["take:true", "drop"], "a settled save takes and drops nothing");
+});
+
 test("F2: a writer that says it writes in place after its save already failed is not listed", async () => {
   const w = world();
   w.coordinator.noteChange();

@@ -28,7 +28,7 @@ export interface LocalFileOpening {
 }
 
 export interface LocalFileImports {
-  readonly parseProjectFileState: (file: unknown) => Promise<DraftParsedFile | null>;
+  readonly parseProjectFileState: (file: unknown, arriving?: LocalFileReference | null) => Promise<DraftParsedFile | null>;
   readonly docxToRows: (file: LocalFileData) => ReturnType<ImportFormats["docx"]>;
   readonly csvToRows: (text: string) => ImportedRow[];
   readonly detectTwoColumnFormat: (text: string) => string | null;

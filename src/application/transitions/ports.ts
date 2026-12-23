@@ -35,6 +35,7 @@ export interface HistoryPort {
 
 export interface KeptOnLeaving {
   readonly reloaded?: true;
+  readonly sameId?: true;
   readonly ticket: unknown;
   readonly carried: { readonly docId: string; readonly ticket: unknown } | null;
 }

@@ -7,6 +7,7 @@ import { SHARED_ALREADY, SHARED_NOT_RUNNING, SHARED_SWITCHING, activeBackend, en
 import type { SharedSwitchOutcome, SharedSwitchPorts } from "./shared-session.ts";
 import type { Home } from "../../application/location/document-location.ts";
 import { previousNotSaved } from "../../application/save/file-conflict.ts";
+import { DRAFTS_NOT_KEPT } from "../../application/recovery/drafts-ports.ts";
 import type { FileConflict } from "../../application/save/file-conflict.ts";
 import { sharedCommandRefusalNotice } from "./ports/shared-command-notices.ts";
 import { notices } from "./ports/effects.ts";
@@ -15,7 +16,7 @@ import { openingStatus } from "./ports/transitions.ts";
 import { getEditorName } from "./preferences-owner.ts";
 import { draftResume, flushDraftNow, noteDraftChange } from "./recovery-owners.ts";
 import { draftSource } from "./drafts.ts";
-import { confirmSavedNow, fileConflicts, markUnsaved, noteSaveChange, openBoxes, unsavedEdits } from "./save-owners.ts";
+import { confirmSavedNow, fileConflicts, markUnsaved, noteSaveChange, openBoxes, saveBeforeLeaving, stayedAfterAll, unsavedEdits } from "./save-owners.ts";
 import { currentHome, documentLocation, setHome } from "./location-owner.ts";
 import { enterRetainedSharedScript, leaveRetainedSharedScript, retainedSharedScriptActive } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
@@ -38,7 +39,10 @@ function draftDetachRefusal(): string | null {
 }
 
 async function keepDraftBeforeEntry(refusal: () => string | null): Promise<string | null> {
-  const flushed = await flushDraftNow();
+  let flushed, tries = 0;
+  // why: a save that lands during the flush makes the draft just stored out of date, though no words changed
+  do flushed = await flushDraftNow(); while (++tries < 3 &&
+    (flushed.ok ? draftSource.detachRefusal() === "pending" : flushed.code === DRAFTS_NOT_KEPT));
   const refused = refusal();
   if (refused) return refused;
   if (flushed.ok) return draftDetachRefusal();
@@ -111,6 +115,9 @@ function startSharedEntry(onLeft: () => void) {
             if (notSavedTo) notices.show(previousNotSaved(notSavedTo), "warn");
             offerKept();
           };
+          // why: preparing can take long and be refused, so the last words are taken only here, right before the swap;
+          // a script you share yourself has its own writer for the file
+          if (!handoff) saveBeforeLeaving();
         },
         detach: () => {
           const draft = draftSource.detachSource();
@@ -140,6 +147,7 @@ function startSharedEntry(onLeft: () => void) {
         try { tell?.(); } catch (error) { report(error); }
         return result;
       }
+      if (live) stayedAfterAll();
       // why: the dialog offers its merge only once the failed entry has let go of the commands
       if (live && back.draft?.conflict && currentHome() === back.draft.home && !fileConflicts().current()) fileConflicts().show(back.draft.conflict);
       if (result.ok) return { ok: false, reason: APP_STOPPED };
