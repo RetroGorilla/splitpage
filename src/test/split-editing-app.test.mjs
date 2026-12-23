@@ -300,3 +300,43 @@ for (const mode of MODES) test(`${mode} Writer: Shift+Enter at the end of a beat
   assert.deepEqual(texts("audioText"), ["One<br>ab", "Two"]);
   assert.deepEqual(told, []);
 });
+
+for (const field of FIELDS) test(`shared Split ${field}: the link box and its address stay while a co-writer types in the cell`, async t => {
+  const told = await open(t, "shared", field, ["One two three"]);
+  caretIn("r1", field, 4, 7);
+  splitCell("r1", field).closest(".field-wrap").querySelector('.mini-toolbar button[data-cmd="link"]').click();
+  await settle();
+  const box = () => splitCell("r1", field).closest(".field-wrap").querySelector(".link-popover");
+  const address = box().querySelector("input");
+  address.focus();
+  address.value = "example.com";
+  assert.equal(shared.nativePeer.type("r1", 0, "X", field).kind, "written");
+  await settle();
+  assert.equal(box().hidden, false);
+  assert.equal(box().querySelector("input"), address);
+  assert.equal(document.activeElement, address);
+  assert.equal(address.value, "example.com");
+  address.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await settle();
+  assert.deepEqual(texts(field), ['XOne <a href="https://example.com" target="_blank" rel="noopener">two</a> three']);
+  assert.deepEqual(told, []);
+});
+
+for (const change of ["types", "removes a later beat"]) test(`shared Writer: the beat number menu stays while a co-writer ${change}`, async t => {
+  await open(t, "shared", "audioText", ["One", "Two", "Three"]);
+  openWriter(t, "r1", 0);
+  const beat = root().querySelector('.wr-beat[data-id="r2"]'), menu = () => document.querySelector(".wr-flow-beat-menu");
+  t.mock.method(beat, "getClientRects", () => [{ left: 40, right: 400, top: 10, bottom: 30 }]);
+  const before = window.Range.prototype.getBoundingClientRect;
+  window.Range.prototype.getBoundingClientRect = () => ({ left: 60, right: 60, top: 10, bottom: 30, width: 0, height: 20 });
+  t.after(() => { window.Range.prototype.getBoundingClientRect = before; });
+  beat.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: 45, clientY: 20 }));
+  assert.equal(menu().hidden, false);
+  if (change === "types") assert.equal(shared.nativePeer.type("r1", 0, "X").kind, "written");
+  else assert.equal(shared.nativePeer.removeBeat("r3").kind, "written");
+  await settle();
+  assert.equal(menu().hidden, false);
+  assert.equal(menu().querySelector('[data-action="next"]').disabled, change !== "types");
+  press("a");
+  assert.equal(menu().hidden, true);
+});
