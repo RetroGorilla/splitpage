@@ -1,7 +1,7 @@
 {
   "inputs": {
     "base": {
-      "schema": 2,
+      "schema": 3,
       "title": "Lighthouse",
       "docId": "d11111111111111111111111111111111",
       "rows": [
@@ -32,7 +32,7 @@
       ]
     },
     "mine": {
-      "schema": 2,
+      "schema": 3,
       "title": "Lighthouse",
       "docId": "d11111111111111111111111111111111",
       "rows": [
@@ -63,7 +63,7 @@
       ]
     },
     "theirs": {
-      "schema": 2,
+      "schema": 3,
       "title": "Lighthouse",
       "docId": "d11111111111111111111111111111111",
       "rows": [
@@ -124,7 +124,7 @@
         "firstSceneId": "r1"
       }
     ],
-    "schema": 2
+    "schema": 3
   },
   "conflicts": [],
   "stats": {

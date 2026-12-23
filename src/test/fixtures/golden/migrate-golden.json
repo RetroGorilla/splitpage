@@ -2,7 +2,7 @@
   "scenarios": {
     "schema 1 document": {
       "output": {
-        "schema": 2,
+        "schema": 3,
         "title": "Legacy script",
         "rows": [
           {
@@ -347,7 +347,7 @@
     },
     "media in cells": {
       "output": {
-        "schema": 2,
+        "schema": 3,
         "docId": "d0123456789abcdef0123456789abcdef",
         "title": "Cells xxxxxxxxxxy",
         "rows": [
@@ -636,7 +636,7 @@
     },
     "schema 2 document saved before the tag registry": {
       "output": {
-        "schema": 2,
+        "schema": 3,
         "title": "Tagged before the registry",
         "rows": [
           {
@@ -756,7 +756,7 @@
     },
     "seed": {
       "output": {
-        "schema": 2,
+        "schema": 3,
         "title": "Untitled Script",
         "rows": [
           {
@@ -810,7 +810,7 @@
     "odd shapes": {
       "output": {
         "title": "42",
-        "schema": 2,
+        "schema": 3,
         "rows": [],
         "comments": [],
         "people": [],
@@ -834,7 +834,7 @@
         "wordsPerMinute": 150,
         "rev": 0,
         "docId": "{minted:docId}",
-        "schema": 2
+        "schema": 3
       },
       "registry": {},
       "persisted": []
@@ -865,7 +865,7 @@
         "wordsPerMinute": 150,
         "rev": 0,
         "docId": "d8a05e953bc1b23e2783d5244f6801b26",
-        "schema": 2
+        "schema": 3
       },
       "registry": {
         "9359ea4274b68e9ad9a16976de25e982716fe6c8bb5c1f391c470c60226786eb": {

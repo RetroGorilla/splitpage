@@ -2,7 +2,7 @@
   "inputs": {
     "base": null,
     "mine": {
-      "schema": 2,
+      "schema": 3,
       "title": "Lighthouse",
       "docId": "d11111111111111111111111111111111",
       "rows": [
@@ -27,7 +27,7 @@
       "targetSeconds": 240
     },
     "theirs": {
-      "schema": 2,
+      "schema": 3,
       "title": "Lighthouse",
       "docId": "d11111111111111111111111111111111",
       "rows": [
@@ -75,7 +75,7 @@
     "lastEditedBy": "Base Writer",
     "lastEditedAt": "2026-02-01T09:00:00.000Z",
     "targetSeconds": 240,
-    "schema": 2
+    "schema": 3
   },
   "conflicts": [],
   "stats": {

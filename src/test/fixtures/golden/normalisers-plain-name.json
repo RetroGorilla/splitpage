@@ -171,8 +171,20 @@
       "length": 80,
       "runs": [
         [
+          "<",
+          1
+        ],
+        [
+          "b",
+          1
+        ],
+        [
+          ">",
+          1
+        ],
+        [
           "x",
-          80
+          77
         ]
       ]
     }
@@ -190,7 +202,7 @@
   {
     "case": "markup only",
     "input": "<b></b>",
-    "output": "Anonymous"
+    "output": "<b></b>"
   },
   {
     "case": "controls only",
