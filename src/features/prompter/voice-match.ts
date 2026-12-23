@@ -36,15 +36,16 @@ function matchedWords(recent: readonly string[], script: readonly string[], end:
 function jumpBeforeGuess(input: VoiceMatchInput): number {
   const { script, cursor } = input;
   const recent = input.recent.slice(0, -1);
+  const from = Math.max(0, cursor - VOICE_NEAR_AHEAD);
   const to = Math.min(script.length - 1, cursor + VOICE_NEAR_AHEAD);
-  let best = -1, bestRank = -Infinity;
-  for (let end = cursor + 1; end <= to; end++) {
-    const score = matchedWords(recent, script, end);
-    if (score < VOICE_GUESS_MATCH) continue;
-    const rank = score - (end - cursor) / WORDS_PER_POINT;
-    if (rank > bestRank) { bestRank = rank; best = end; }
+  let found = -1;
+  for (let end = from; end <= to; end++) {
+    if (matchedWords(recent, script, end) < VOICE_GUESS_MATCH) continue;
+    // why: with a second copy near, the misheard word is what would tell them apart, so wait for it
+    if (found !== -1) return -1;
+    found = end;
   }
-  return best;
+  return found > cursor ? found : -1;
 }
 
 export function voiceJump(input: VoiceMatchInput): number {

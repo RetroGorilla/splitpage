@@ -86,3 +86,14 @@ test("a guess that matches as heard moves exactly as a settled phrase does", () 
     assert.equal(voiceJump({ recent, script: s, cursor: 1, inFlow: true, guess: true }), settled);
   }
 });
+
+test("words the reader has already reached are not taken for a later copy of them", () => {
+  const s = script("we need to talk about money we need to talk about time we need to talk about people");
+  const recent = ["we", "need", "to", "talk", "about", "mud"];
+  for (const cursor of [4, 5]) {
+    assert.equal(voiceJump({ recent, script: s, cursor, inFlow: true, guess: true }), -1);
+  }
+  assert.equal(voiceJump({ recent, script: s, cursor: 2, inFlow: true, guess: true }), -1, "with two copies near, it waits");
+  const once = script("we need to talk about money", filler(0, 20), "we need to talk about time");
+  assert.equal(voiceJump({ recent, script: once, cursor: 2, inFlow: true, guess: true }), 4, "a far copy does not count");
+});
