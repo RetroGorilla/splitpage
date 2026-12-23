@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
+import { nativeStoreSession } from "../../../../src/adapters/collab/native/local-store.ts";
 import type { NativeLocalStore } from "../../../../src/adapters/collab/native/local-store.ts";
 import {
   NATIVE_PENDING_EDITS_SCHEMA_VERSION,
@@ -313,6 +314,86 @@ for (const kind of ["browser", "desktop"] as const) {
       assert.equal(await backend.hasStoredJournal(name), false);
     });
 
+  test(`${kind}: the copy remembers whether it holds a change the relay has not confirmed`, { timeout: 30_000 }, async t => {
+    const backend = await createBackend(t, kind);
+    const name = `deployment/unconfirmed-${kind}`;
+    const open = async () => {
+      const replica = await backend.restart().open(name, JOURNAL_OPTIONS);
+      assert.equal(replica.kind, "opened");
+      const store = nativeStoreSession(replica.session);
+      assert.ok(store);
+      return { replica, store, async close() { replica.session.close(); assert.equal((await replica.closed).kind, "stored"); } };
+    };
+    const reopened = async () => {
+      const again = await open(), unconfirmed = again.store.unconfirmed();
+      await again.close();
+      return unconfirmed;
+    };
+
+    const first = await open();
+    seedReplica(first.replica.session, { A: "alpha" });
+    const seeded = first.replica.session.encodeState();
+    await first.close();
+    assert.equal(await reopened(), undefined, "words from elsewhere are no change made here");
+
+    const read = await open();
+    const peer = openNativeSession({ kind: "state", state: seeded }, STORE_OPTIONS);
+    t.after(() => peer.close());
+    typeAt(peer, 0, "peer ");
+    assert.equal(applyNativePeerUpdate(read.replica.session, peer.encodeState()), true);
+    await read.close();
+    assert.equal(await reopened(), undefined, "a co-writer's words are no change made here");
+
+    for (const change of ["insert", "delete"] as const) {
+      const edited = await open();
+      const filler = edited.replica.session.ydoc.getText("outside the beats");
+      if (change === "insert") filler.insert(0, "x"); else filler.delete(0, 1);
+      assert.deepEqual([edited.store.unconfirmed(), edited.replica.session.pendingEdits?.hasPending()], [true, false]);
+      await edited.close();
+      assert.equal(await reopened(), true, change);
+      const confirmed = await open();
+      confirmed.store.noteConfirmed();
+      await confirmed.close();
+      assert.equal(await reopened(), false, change + ", confirmed");
+    }
+
+    const later = await open();
+    later.store.noteConfirmed();
+    typeAt(later.replica.session, 0, "typed ");
+    later.store.noteConfirmed();
+    typeAt(later.replica.session, 0, "more ");
+    assert.equal((await later.replica.flush()).kind, "stored");
+    await later.close();
+    assert.equal(await reopened(), true, "typing goes on after the relay's answer");
+  });
+
+  test(`${kind}: a copy stored without that answer opens as before, and an unreadable edit list keeps the answer`, async t => {
+    const backend = await createBackend(t, kind);
+    const name = `deployment/unanswered-${kind}`;
+    const replica = await backend.open(name);
+    assert.equal(replica.kind, "opened");
+    seedReplica(replica.session, { A: "alpha" });
+    typeAt(replica.session, 0, "typed ");
+    assert.equal((await replica.flush()).kind, "stored");
+    const data = replica.session.pendingEdits?.data();
+    assert.ok(data);
+    replica.session.close();
+    await replica.closed;
+    const read = async () => {
+      const again = await backend.restart().open(name, JOURNAL_OPTIONS);
+      assert.equal(again.kind, "opened");
+      const found = [nativeStoreSession(again.session)?.unconfirmed(), again.session.pendingEdits?.hasPending(), again.session.document().rows[0]?.audioText];
+      again.session.close();
+      await again.closed;
+      return found;
+    };
+    await backend.writeRawJournal(name, encodeNativePendingEdits(data));
+    assert.deepEqual(await read(), [undefined, true, "typed alpha"]);
+    await backend.writeRawJournal(name, new TextEncoder().encode(JSON.stringify({ version: 1, data: { through: -1, entries: [] }, unconfirmed: true })));
+    assert.deepEqual(await read(), [true, false, "typed alpha"]);
+    assert.deepEqual(decodeNativePendingEdits(encodeNativePendingEdits(data, 3, true)), data, "the version and the edits read as they did");
+  });
+
   test(`${kind}: a failed append keeps the prior journal and replica in sync, and unsupported journal version refuses open`,
     async t => {
       const backend = await createBackend(t, kind);
@@ -431,8 +512,15 @@ test("desktop writes one journal for a backlog and writes again when the pending
   assert.equal(journalWrites() - before, 1);
   assert.deepEqual(await storedEdits(), replica.session.pendingEdits?.data());
 
+  const filler = replica.session.ydoc.getText("outside the beats");
+  filler.insert(0, "x");
+  filler.delete(0, 1);
+  filler.insert(0, "x");
+  assert.deepEqual(await replica.flush(), stored(24));
+  assert.equal(journalWrites() - before, 1, "further changes outside the beats write no journal");
+
   typeAt(replica.session, 0, "z", "A");
-  assert.deepEqual(await replica.flush(), stored(22));
+  assert.deepEqual(await replica.flush(), stored(25));
   assert.equal(journalWrites() - before, 2);
   assert.deepEqual(await storedEdits(), replica.session.pendingEdits?.data());
 
@@ -440,7 +528,7 @@ test("desktop writes one journal for a backlog and writes again when the pending
   typeAt(replica.session, 0, "y", "A");
   typeAt(replica.session, 0, "x", "A");
   assert.equal((await replica.flush()).kind, "failed");
-  assert.deepEqual(await replica.flush(), stored(24));
+  assert.deepEqual(await replica.flush(), stored(27));
   assert.deepEqual(await storedEdits(), replica.session.pendingEdits?.data());
   replica.session.close();
   await replica.closed;

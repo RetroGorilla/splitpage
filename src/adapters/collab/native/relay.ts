@@ -75,7 +75,7 @@ type RelaySession = Omit<Session, "commands">;
 export function openEditingRelay<S extends RelaySession>(session: S, { url, name, token, readOnly = false, sessionOptions, onEvent, reopen, onPresence,
   pictureEvidence, saveJoinRecovery, now = () => performance.now() }: NativeRelayOptions<S>,
   restore: (source: { kind: "state"; state: Uint8Array }, options: NativeSessionOptions) => S,
-  replica?: Pick<NonNullable<ReturnType<typeof nativeStoreSession>>, "restoreBaseline" | "rememberRestore">
+  replica?: Pick<NonNullable<ReturnType<typeof nativeStoreSession>>, "restoreBaseline" | "rememberRestore" | "noteConfirmed">
 ) {
   if (session.isClosingOrClosed()) throw new Error("Cannot open a relay for a closing or closed session.");
   function checkJoinSupport(copy: S) {
@@ -325,6 +325,7 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
       },
       onPeerUpdate: barrier.retryAfterPeerSync,
       onReadOnlyComparison(unsent: boolean) {
+        if (!unsent) replica?.noteConfirmed();
         if (unsent !== !!status.unsent) updateStatus({ unsent });
       }
     };

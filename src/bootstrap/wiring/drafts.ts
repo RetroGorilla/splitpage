@@ -19,7 +19,8 @@ import { resetProductionPanelState } from "./production-editing-owners.ts";
 import { applyStashedWork, captureRestore, desktopDrafts, draftResume, stillRestoring } from "./recovery-owners.ts";
 import type { LegacyDraftPorts } from "./recovery-owners.ts";
 import { saveChanges, unsavedEdits } from "./save-owners.ts";
-import { mergeBase, noteAbsorbedDirty } from "./session-owner.ts";
+import { noteAbsorbedDirty } from "./session-owner.ts";
+import { confirmedMergeBase } from "./shared-session.ts";
 import { documentOpenings, openDocument } from "./transition-owners.ts";
 import { documentReader as portDocument } from "./ports/document.ts";
 import { lateNotices } from "./ports/effects.ts";
@@ -42,7 +43,7 @@ function draftsPorts(): DraftsPorts {
     report: (error) => { if (window.console && window.console.error) window.console.error(error); },
     document: portDocument,
     settleInput: settleBeforeCapture,
-    session: { mergeBase: () => mergeBase(), noteAbsorbedDirty: (reason) => { noteAbsorbedDirty(reason as Parameters<typeof noteAbsorbedDirty>[0]); } },
+    session: { mergeBase: confirmedMergeBase, noteAbsorbedDirty: (reason) => { noteAbsorbedDirty(reason as Parameters<typeof noteAbsorbedDirty>[0]); } },
     place: portPlace,
     markWrittenOut: (on) => { documentLocation().markWrittenOut(on); },
     saves: { unsaved: () => unsavedEdits(), editSeq: () => saveChanges() },

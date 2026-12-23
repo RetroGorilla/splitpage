@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import * as Y from "yjs";
+import { nativeStoreSession } from "../../../../src/adapters/collab/native/local-store.ts";
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
+import { fixture } from "./local-store-fixture.ts";
 import { appendText, serverHarness } from "./server-harness.ts";
 
 const OPTIONS = { actor: "writer", sanitize: String, noticeJournal: true as const };
@@ -23,6 +25,33 @@ const offlineEdits: readonly (readonly [string, boolean, (session: Session) => v
 ];
 
 for (const [what, unsent, edit] of offlineEdits) {
+  test(`a stored viewer copy with an unconfirmed title counts as ${unsent ? "still unconfirmed" : "confirmed"} once the relay compared it holding ${what} more`, { timeout: 20_000 }, async t => {
+    const kit = serverHarness(t, 15_000);
+    const run = kit.launch();
+    const port = await run.port();
+    const replica = await fixture().store.open("deployment/viewer", OPTIONS);
+    assert.equal(replica.kind, "opened");
+    const { session } = replica;
+    Y.applyUpdate(session.ydoc, kit.seed("source"), "initial copy");
+    title(session).insert(0, "Title ");
+    const store = nativeStoreSession(session);
+    assert.equal(store?.unconfirmed(), true, "setup: an editor's change was never confirmed");
+    const { scriptId } = await run.createScriptWithCredentials(randomUUID(), session.encodeState());
+    const issued = await run.owner(`scripts/${scriptId}/invitations`, { method: "POST", body: '{"role":"viewer","label":"Screening"}' });
+    assert.equal(issued.status, 201);
+    const { token } = await issued.json() as { token: string };
+    kit.redact(token);
+    edit(session);
+    let changed = () => {};
+    const relay = openNativeRelay(session, {
+      url: `ws://127.0.0.1:${port}`, name: scriptId, token, readOnly: true, sessionOptions: OPTIONS, reopen: replica.reopen,
+      onEvent() { changed(); }
+    });
+    t.after(async () => { relay.close(); await replica.closed; });
+    while (!relay.status().firstSyncDone) await new Promise<void>(resolve => { changed = resolve; });
+    assert.equal(store.unconfirmed(), unsent);
+  });
+
   test(`a viewer copy holding ${what} says whether the relay lacks it, and an editor then sends it`, { timeout: 20_000 }, async t => {
     const kit = serverHarness(t, 15_000);
     const run = kit.launch();

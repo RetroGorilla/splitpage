@@ -140,9 +140,9 @@ export function installNativeBackend(backend: SharedEditorBackend): () => void {
   };
 }
 
-export function leftCopyUnconfirmed(): boolean {
+export function confirmedMergeBase(): ValidatedDocument | null {
   const base = mergeBase();
-  return base !== null && unconfirmedCopies.has(base);
+  return base && unconfirmedCopies.has(base) ? null : base;
 }
 
 export function activeBackend(): SharedEditorBackend | null {
@@ -481,7 +481,7 @@ function leaveAvailableSession(ports: SharedSwitchPorts, preserveSelection: bool
   if ((explicitLeave || documentSwitch) && !recovered) faults.attempt(() => {
     holdMergeBase(cloneState(landed));
     const base = mergeBase();
-    if (base && unconfirmed) unconfirmedCopies.add(base);
+    if (base && unconfirmed && fileDocId === undefined) unconfirmedCopies.add(base);
   });
   const left = ports.left;
   if (left) faults.attempt(() => { left(true); });

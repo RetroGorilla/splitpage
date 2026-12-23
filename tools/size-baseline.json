@@ -30,7 +30,7 @@
     {"file":"src/adapters/collab/native/editing-session.ts","lines":821},
     {"file":"src/adapters/collab/native/editing-session.ts","function":"openEditingSession","lines":686},
 
-    {"file":"src/adapters/collab/native/local-store.ts","function":"attachNativeLocalStore","lines":346},
+    {"file":"src/adapters/collab/native/local-store.ts","function":"attachNativeLocalStore","lines":329},
 
     {"file":"src/adapters/collab/native/reader.ts","lines":1846},
 
