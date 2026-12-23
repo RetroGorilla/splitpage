@@ -111,6 +111,24 @@ test("the desktop's fallback line reaches the teleprompter as a fallback, and th
   } finally { relay.restore(); }
 });
 
+test("a relayed listener that exits before listening is an error, unless it already said why or had started", () => {
+  const relay = withRelay(() => json({ microphones: [] }));
+  try {
+    const errors = (events: object[]) => {
+      const rec = createRelayRecognition("") as ReturnType<typeof createRelayRecognition> & { onerror: ((e: unknown) => void) | null };
+      const heard: unknown[] = [];
+      rec.onerror = (e) => { heard.push(e); };
+      rec.start();
+      for (const event of events) FakeSource.made.at(-1)?.emit(event);
+      return heard;
+    };
+    const exited = { type: "end", reason: "exited" };
+    assert.deepEqual(errors([exited]), [{ error: "helper-failed" }]);
+    assert.deepEqual(errors([{ type: "error", code: "no-recognizer" }, exited]), [{ error: "no-recognizer" }]);
+    assert.deepEqual(errors([{ type: "start" }, exited]), []);
+  } finally { relay.restore(); }
+});
+
 test("without a relay the browser keeps its own microphones", () => {
   assert.equal(hasVoiceRelay(), false);
   const devices = createMicrophoneDevices({ desktop: () => false });

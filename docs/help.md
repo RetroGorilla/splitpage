@@ -360,7 +360,9 @@ Standard file, find, zoom and desktop tab shortcuts apply
 - **External `.md` edit broke rows** — Pick **Keep Splitpage's record** or
   **Use the table's text** (rebuilds beats while keeping breakdown, comments
   and reading speed).
-- **Follow My Voice hears nothing (Windows desktop)** — In Windows Settings,
+- **Follow My Voice hears nothing (Windows desktop)** — Check the microphone
+  named beside **Follow My Voice**: pick the one you speak into if Windows’
+  default is another, such as a headset’s. Then, in Windows Settings,
   check **System ▸ Sound**, **Privacy & security ▸ Microphone** (allow desktop
   apps) and **Time & language ▸ Speech** (installed recogniser); make sure no
   other tab is listening.

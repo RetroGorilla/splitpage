@@ -14,6 +14,8 @@ type RelayVoice = PrompterRecognition & {
   ondevice: ((event: unknown) => void) | null;
   _source: EventSource | null;
   _running: boolean;
+  _listened: boolean;
+  _failed: boolean;
   _fire: (name: string, arg?: unknown) => void;
   _finish: () => void;
   _handle: (event: unknown) => void;
@@ -90,6 +92,8 @@ export function createRelayRecognition(microphone: string) {
     ondevice: null,
     _source: null,
     _running: false,
+    _listened: false,
+    _failed: false,
     _fire: function (name: string, arg?: unknown) {
       const fn = rec[name];
       if (typeof fn === "function") fn.call(rec, arg);
@@ -105,6 +109,7 @@ export function createRelayRecognition(microphone: string) {
     _handle: function (event: unknown) {
       if (!rec._running || !event || typeof event !== "object" || typeof (event as Record<string, unknown>).type !== "string") return;
       if ((event as Record<string, unknown>).type === "start") {
+        rec._listened = true;
         rec._fire("onstart");
       } else if ((event as Record<string, unknown>).type === "interim" || (event as Record<string, unknown>).type === "final") {
         if (typeof (event as Record<string, unknown>).text !== "string") return;
@@ -115,10 +120,12 @@ export function createRelayRecognition(microphone: string) {
       } else if ((event as Record<string, unknown>).type === "warning") {
         rec._fire("onwarning", { warning: (event as Record<string, unknown>).code });
       } else if ((event as Record<string, unknown>).type === "error") {
+        rec._failed = true;
         rec._fire("onerror", { error: (event as Record<string, unknown>).code });
       } else if ((event as Record<string, unknown>).type === "end") {
         if ((event as Record<string, unknown>).reason === "taken" || (event as Record<string, unknown>).reason === "restarted") rec._fire("onerror", { error: "taken" });
         else if ((event as Record<string, unknown>).reason === "revoked" || (event as Record<string, unknown>).reason === "quit") rec._fire("onerror", { error: "relay-lost" });
+        else if ((event as Record<string, unknown>).reason === "exited" && !rec._listened && !rec._failed) rec._fire("onerror", { error: "helper-failed" });
         rec._finish();
       } else if (/^[a-z][a-z-]{0,31}$/.test((event as Record<string, unknown>).type as string)) {
         rec._fire("on" + ((event as Record<string, unknown>).type as string).replace(/-/g, ""), event);
@@ -127,6 +134,7 @@ export function createRelayRecognition(microphone: string) {
     start: function () {
       if (rec._running) throw new Error("recognition has already started");
       rec._running = true;
+      rec._failed = false;
       if (unusable) rec._fire("ondevice", { fellBack: true });
       const source = new EventSource(url);
       rec._source = source;

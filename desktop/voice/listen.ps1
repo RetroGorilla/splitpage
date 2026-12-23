@@ -394,6 +394,8 @@ public sealed class SplitpageVoiceCapture {
 public sealed class SplitpageVoiceGrace {
   public const long GraceMs = 5000;
   public const int LevelFloor = 1;   // AudioLevelUpdated runs 0-100
+  public const long NoWordsMs = 10000;
+  bool heard;
   long started, lastSignal, lastSpeech, pendingSince;
   string pending;   // reported by the recogniser, not shown yet
   string shown;     // what is on screen, if it is one of these two
@@ -411,6 +413,7 @@ public sealed class SplitpageVoiceGrace {
   }
 
   public string Heard(long now) {
+    heard = true;
     lastSignal = lastSpeech = now;
     pending = null;
     if (shown != null) { shown = null; return "clear"; }
@@ -421,6 +424,13 @@ public sealed class SplitpageVoiceGrace {
     if (pending != code) { pending = code; pendingSince = now; return Tick(now); }
     if (code == "too-quiet" && Due(now) && now - pendingSince >= GraceMs) return Show();
     return Tick(now);
+  }
+
+  // why: a working but wrong microphone has a level and raises no problem, so only the lack of words shows it
+  public string Silent(long now) {
+    if (heard || shown != null || now - started < NoWordsMs) return null;
+    shown = "no-words";
+    return shown;
   }
 
   public string Tick(long now) {
@@ -604,7 +614,7 @@ public static class SplitpageVoice {
     Emit("start", "lang", pick.Culture.Name);
     // no-signal is due by the clock, not by another event: the recogniser
     // may never raise it again after the first time.
-    ticker = new System.Threading.Timer(_ => Warn(() => grace.Tick(Now())), null, 250, 250);
+    ticker = new System.Threading.Timer(_ => Warn(() => grace.Tick(Now()) ?? (consentShown == null ? grace.Silent(Now()) : null)), null, 250, 250);
     // Blocked is certain the moment it's true, so it's checked once right
     // away (no grace period) and then every few seconds so turning the
     // setting back on clears the warning without pressing anything.
