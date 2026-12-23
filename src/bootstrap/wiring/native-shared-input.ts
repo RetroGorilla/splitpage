@@ -77,7 +77,7 @@ import { thumbnailsAfterPaste } from "./gallery.ts";
 import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
 import { titleCommand } from "../../application/commands/title.ts";
 import { editAllowed, sessionStamps, sharedSession } from "./session-owner.ts";
-import { historyAllowed, sharedUndoRoute } from "./undo.ts";
+import { historyAllowed, replaySharedIfAllowed, sharedUndoRoute } from "./undo.ts";
 import { repaintWriterAfterPublish, stepWriterHistory, writerControls, writerFlowPorts } from "./writer.ts";
 import { currentWhoList } from "./who-list.ts";
 import { writerEditPlan } from "./native-writer-edit.ts";
@@ -541,7 +541,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (!stopped) refuseCommand(PENDING);
         return;
       }
-      if (historyAllowed(undoing)) sharedUndoRoute()?.replay?.(undoing);
+      replaySharedIfAllowed(undoing);
     };
 
     const onBeforeInput = (event: Event): void => {
@@ -553,8 +553,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
           if (!stopped) refuseCommand(PENDING);
           return;
         }
-        const direction = change.inputType === "historyUndo" ? "undo" : "redo";
-        if (historyAllowed(direction)) sharedUndoRoute()?.replay?.(direction);
+        replaySharedIfAllowed(change.inputType === "historyUndo" ? "undo" : "redo");
         return;
       }
       if (!editAllowed() || !isEmpty() && !composing && !input.value) {

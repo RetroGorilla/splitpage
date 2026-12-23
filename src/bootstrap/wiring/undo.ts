@@ -65,6 +65,10 @@ export function historyAllowed(direction: UndoDirection): boolean {
   return cover === undefined || cover === "dialog" && takeGalleryStep(direction);
 }
 
+export function replaySharedIfAllowed(direction: UndoDirection): void {
+  if (historyAllowed(direction)) sharedUndoRoute()?.replay?.(direction);
+}
+
 export function breakUndoGroup(): void {
   const sharedRoute = sharedUndoRoute();
   if (sharedRoute) sharedRoute.breakGroup();
