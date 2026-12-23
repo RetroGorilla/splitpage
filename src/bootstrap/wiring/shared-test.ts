@@ -49,7 +49,8 @@ function mountHook(invitationStatus: () => { readonly connected: boolean; readon
     const result = await entry()?.enter(undefined, undefined, undefined, entryPorts => (doc, failedClose) => {
       const { backend, native } = openNativeEditor(entryPorts, doc, failedClose, stored);
       session = native;
-      return backend;
+      // why: the test peer stands in for a relay that has every edit, so the copy left behind is not the only one
+      return { ...backend, unconfirmedEdits: () => false };
     });
     if (result?.ok && session) nativePeer = createNativeTestPeer(session);
     return result ?? stopped;
