@@ -1,5 +1,8 @@
+import { setRowSlots } from "../../core/document/gallery.ts";
+import type { GalleryRow } from "../../core/document/gallery.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { DocumentComment, DocumentReply, ValidatedDocument } from "../../core/document/validated.ts";
+import { MERGED_GALLERY_FIELDS, restoredGallerySlots } from "../../core/merge/gallery.ts";
 import { changeSet } from "../session/change-set.ts";
 import type { ChangeSet } from "../session/change-set.ts";
 import type { Command, CommandRefusal, DocumentView, Plan } from "../session/document-session.ts";
@@ -25,10 +28,11 @@ export interface CommentRecordWriter {
 
 export type ConflictValue =
   | { readonly kind: "title"; readonly title: string }
-  | { readonly kind: "image"; readonly imageRef: unknown }
+  | { readonly kind: "image"; readonly imageRef: unknown; readonly name?: string | undefined }
   | { readonly kind: "text"; readonly html: string };
 
 export const ASSIGNEE_MAX = 80;
+export const NAMED_PICTURE_GONE = "That picture is no longer in this beat, so its name was not changed.";
 
 function commentsChange(): ChangeSet {
   return changeSet({ docFields: ["comments"], saveNow: true });
@@ -170,7 +174,7 @@ export function restoreConflictCommand(commentId: string, value: ConflictValue, 
   return {
     name: "restore-conflict-value",
     needs: "edit",
-    plan: function (doc): Plan | null {
+    plan: function (doc): Plan | CommandRefusal | null {
       const at = commentAt(doc, commentId);
       const c = doc.comments[at];
       if (!c) return null;
@@ -187,7 +191,9 @@ export function restoreConflictCommand(commentId: string, value: ConflictValue, 
       const rowId = String(c["rowId"]);
       const field = String(c["field"]);
       if (!doc.rows.some(function (r) { return r.id === rowId; })) return null;
-      const fields = value.kind === "image" ? ["visualImage", "imageRef"] : [field];
+      const slots = value.kind === "image" ? restoredGallerySlots(doc.rows.find(function (r) { return r.id === rowId; }) as GalleryRow, value.imageRef, value.name) : null;
+      if (value.kind === "image" && !slots) return { refused: NAMED_PICTURE_GONE };
+      const fields: string[] = slots ? ["visualImage", ...MERGED_GALLERY_FIELDS] : [field];
       return {
         changes: changeSet({
           cells: fields.concat(["updatedAt", "updatedBy"]).map(function (f) { return { rowId: rowId, field: f }; }),
@@ -197,10 +203,9 @@ export function restoreConflictCommand(commentId: string, value: ConflictValue, 
         apply: function (live) {
           const row = live.rows.find(function (r) { return r.id === rowId; });
           if (!row) throw new Error("scene " + rowId + " left the document before its value was restored");
-          if (value.kind === "image") {
-            Reflect.deleteProperty(row, "visualImage");
-            row["imageRef"] = copied(value.imageRef);
-          } else {
+          if (slots) {
+            setRowSlots(row as GalleryRow, slots);
+          } else if (value.kind === "text") {
             row[field] = value.html;
           }
           row["updatedAt"] = stamps.clock.nowIso();

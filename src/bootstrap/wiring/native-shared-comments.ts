@@ -88,7 +88,7 @@ export function createNativeCommentWriter(ports: NativeCommentWriterPorts) {
       if (conflictCellChanged(id)) return { kind: "refused", reason: REWRITE_CELL_CHANGED };
       const pending = ports.settle();
       if (pending) return { kind: "refused", reason: pending };
-      if (value.kind === "image") return restoreImage?.(id, value.imageRef, editAttribution()) ?? { kind: "refused", reason: "value" };
+      if (value.kind === "image") return restoreImage?.(id, value.imageRef, editAttribution(), value.name) ?? { kind: "refused", reason: "value" };
       if (value.kind === "title") return commands.restoreConflict(id, value, editAttribution());
       return commands.restoreConflict(id, { kind: "text", runs: scriptCellOf(value.html) }, editAttribution());
     }, () => { notices.show(done, "ok"); }, true),

@@ -1,0 +1,54 @@
+import { touched } from "../common/open-boxes.ts";
+import type { TextBox } from "../common/open-boxes.ts";
+import { createTypedDrafts, typedOrphansHtml } from "../common/typed-drafts.ts";
+import type { TypedDraft } from "../common/typed-drafts.ts";
+import { element } from "./parts.ts";
+import type { PackagingPorts } from "./ports.ts";
+
+const TITLE = "pk-title-text";
+const NAME = "pk-tile-name";
+const NOTE = "pk-tile-note";
+const BOXES = [TITLE, NAME, NOTE];
+
+const LABELS: Readonly<Record<string, string>> = {
+  [TITLE]: "Removed title: unsaved text", [NAME]: "Removed thumbnail: unsaved name", [NOTE]: "Removed thumbnail: unsaved notes"
+};
+const NOTICES: Readonly<Record<string, string>> = {
+  [TITLE]: "The title was removed, so your new words were not saved.",
+  [NAME]: "The thumbnail was removed, so its new name was not saved.",
+  [NOTE]: "The thumbnail was removed, so its note was not saved."
+};
+
+export function createLostWords(document: Document, ports: Pick<PackagingPorts, "notices">,
+  exists: (id: string) => boolean, boxes: () => Iterable<TextBox>) {
+  const root = element(document, "div", "pk-lost");
+  const drafts = createTypedDrafts(BOXES, function (draft) { ports.notices.show(NOTICES[draft.box] ?? "", "warn"); });
+
+  function draw(): void {
+    root.innerHTML = typedOrphansHtml(drafts.orphans(), function (draft: TypedDraft) { return LABELS[draft.box] ?? ""; });
+    root.hidden = !root.firstChild;
+  }
+
+  root.addEventListener("click", function (event) {
+    const button = (event.target as Element).closest('[data-action="typed-unsaved-dismiss"]');
+    if (!button) return;
+    drafts.dismiss(button.getAttribute("data-box") ?? "", button.getAttribute("data-record") ?? "");
+    draw();
+  });
+  draw();
+
+  return {
+    root,
+    rescue: function (): void {
+      for (const box of boxes()) {
+        const id = box.closest<HTMLElement>("[data-id]")?.dataset.id;
+        const kind = BOXES.find(function (name) { return box.classList.contains(name); });
+        if (!id || !kind || exists(id) || !touched(box) || !box.value.trim()) continue;
+        drafts.submit(kind, id, box.value, function () { return "gone"; });
+        box.value = box.defaultValue;
+        draw();
+      }
+    },
+    clear: function (): void { drafts.clear(); draw(); }
+  };
+}

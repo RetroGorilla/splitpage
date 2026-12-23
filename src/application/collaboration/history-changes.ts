@@ -52,8 +52,12 @@ export interface SharedHistoryBeatDiff {
 
 export type SharedHistoryDiffEntry = SharedHistoryHeadingDiff | SharedHistoryBeatDiff;
 
+export type SharedHistoryOtherChange = "production" | "shots" | "people" | "statuses" | "lengths" | "paragraphs" | "pictures"
+  | "comments" | "packaging" | "target" | "speed" | "version" | "archive";
+
 export interface SharedHistoryDiff {
   readonly hasChanges: boolean;
+  readonly otherChanges?: readonly SharedHistoryOtherChange[];
   readonly title: SharedHistoryTitleDiff;
   readonly entries: readonly SharedHistoryDiffEntry[];
   readonly tags?: Readonly<Record<string, TagName>>;

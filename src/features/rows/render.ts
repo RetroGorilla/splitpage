@@ -9,7 +9,7 @@ import type { Marks, Run } from "../../core/text/runs.ts";
 import { isOtherFileLink, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
 import { linkInputHref, replaceKeepingLinkBox, showLinkPopover } from "../common/link-popover.ts";
 import { closeOnDemand } from "../common/on-demand.ts";
-import { holdPartFocus } from "./part-focus.ts";
+import { holdPartFocus, keepMenuOpen } from "./part-focus.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
 import { showStored } from "../common/open-boxes.ts";
 import { armDeleteButton, disarmDeleteButton } from "./delete-button.ts";
@@ -49,6 +49,7 @@ import { cellLength, projection } from "../../core/text/runs.ts";
 import { domKeys } from "../common/cell-dom.ts";
 import { caretOutOfLinkEnd } from "../common/caret.ts";
 import { cellSelection, placeEditorSelection, rememberCellSelection } from "../common/cell-selection.ts";
+import { holdPeerPlace } from "./peer-place.ts";
 import { formatVideoLength } from "../../../shared/text.ts";
 
 type Ports = RowsRenderPorts;
@@ -73,6 +74,7 @@ interface SignedRow extends Element {
 }
 
 interface RowPatch {
+  readonly peer: boolean;
   readonly p: RowParts;
   readonly renumber: (() => void) | null;
   readonly parts: { readonly key: PatchedPart; readonly el: Element; readonly fresh: Element }[];
@@ -438,7 +440,7 @@ function resetRowShell(rowEl: Element, cls: string): void {
   if (ac && ac.className !== "cell audio-cell") ac.className = "cell audio-cell";
 }
 
-function planRowPatch(rowEl: SignedRow, row: Row): RowPatch | null {
+function planRowPatch(rowEl: SignedRow, row: Row, peer: boolean): RowPatch | null {
   const sig = rowEl[ROW_SIG];
   if (!sig) return null;
   const p = rowParts(row);
@@ -453,8 +455,8 @@ function planRowPatch(rowEl: SignedRow, row: Row): RowPatch | null {
       const status = gutter?.querySelector(".status-btn");
       const more = gutter?.querySelector(".row-more");
       const menu = gutter?.querySelector(".row-menu");
-      // why: rendering resets the row's open-menu styling, so an open menu must close through a full replacement.
-      if (label && status && more && menu?.hasAttribute("hidden")) {
+      // why: your own command closes an open menu by replacing the gutter, but a co-writer's edit leaves it open
+      if (label && status && more && menu && (peer || menu.hasAttribute("hidden"))) {
         const { short, num, st } = p.gutter;
         renumber = () => {
           setTextIfChanged(label, short);
@@ -472,7 +474,7 @@ function planRowPatch(rowEl: SignedRow, row: Row): RowPatch | null {
     if (k === "visualText" || k === "audioText") ensureCaretSpots(fresh.querySelector(".cell-editable"));
     parts.push({ key: k, el: old, fresh: fresh });
   }
-  return { p, parts, renumber };
+  return { p, parts, renumber, peer };
 }
 
 function commitRowPatch(rowEl: SignedRow, patch: RowPatch): boolean {
@@ -480,6 +482,7 @@ function commitRowPatch(rowEl: SignedRow, patch: RowPatch): boolean {
   patch.renumber?.();
   patch.parts.forEach(function (part) {
     const returnFocus = holdPartFocus(part.el);
+    if (patch.peer) keepMenuOpen(part.el, part.fresh);
     replaceKeepingLinkBox(part.el, part.fresh);
     if (part.key === "visualText" || part.key === "audioText") {
       state.cellsPainted++;
@@ -487,6 +490,7 @@ function commitRowPatch(rowEl: SignedRow, patch: RowPatch): boolean {
       returnFocus?.(part.fresh);
     }
   });
+  if (rowEl.querySelector(".row-menu:not([hidden])")) rowEl.classList.add("has-menu-open");
   rowEl[ROW_SIG] = patch.p;
   const touched = !!patch.renumber || patch.parts.length > 0;
   if (touched) state.rowsPainted++;
@@ -506,7 +510,7 @@ function paintOneRow(rowId: string | null, peer: ChangeSet | null): boolean {
   const rowEl = rowsEl.querySelector(':scope > .row[data-id="' + cssAttr(rowId) + '"]');
   if (!rowEl) return false;
   const shown = doc.rows[idx] as Row;
-  const patch = planRowPatch(rowEl, shown);
+  const patch = planRowPatch(rowEl, shown, peer !== null);
   const whole = patch ? null : newRowEl(shown);
   const active = document.activeElement;
   const heldCell = active && active.classList && active.classList.contains("cell-editable") && rowEl.contains(active) &&
@@ -570,7 +574,7 @@ const EMPTY_ROWS_HTML =
     '<button class="btn btn-accent" type="button" data-action="add-row">+ Add your first row</button>' +
   '</div>';
 
-function planRows(rowsEl: Element, doc: DocumentView): RowsPlan {
+function planRows(rowsEl: Element, doc: DocumentView, peer: boolean): RowsPlan {
   if (!doc.rows.length) return { empty: true };
   const existing = new Map<string, SignedRow>();
   const naming = new Map<string, Element>();
@@ -592,7 +596,7 @@ function planRows(rowsEl: Element, doc: DocumentView): RowsPlan {
     if (el) {
       existing.delete(key);
       if (strip) return { node: el };
-      const patch = planRowPatch(el, entry.row);
+      const patch = planRowPatch(el, entry.row, peer);
       if (patch) return { node: el, patch: patch };
       drop.push(el);
     }
@@ -837,7 +841,7 @@ function paintAll(peer: ChangeSet | null): void {
   state.renderCalls++;
   const rowsEl = document.getElementById("rows") as HTMLElement;
   state.screen.edit = ports.edits.allowed();
-  const plan = planRows(rowsEl, doc);
+  const plan = planRows(rowsEl, doc, peer !== null);
   const title = doc.title || "";
   state.heldTitle = title;
 
@@ -851,17 +855,13 @@ function paintAll(peer: ChangeSet | null): void {
     commitRows(rowsEl, plan, focus?.rowEl ?? pinnedName);
     announcePainted("rows");
   };
-  const anchor = peer && (focus?.cell ?? pinnedName);
-  const top = anchor ? anchor.getBoundingClientRect().top : -1;
+  const keepPlace = peer && holdPeerPlace(focus?.cell ?? pinnedName, ports.view().writerOpen(), ports.readingPlace);
   // why: a peer's row animation can disable the browser's scroll anchoring during the next repaint
   if (peer) paint(); else withRowMotion(rowsEl, paint);
   if (peer) disarmGoneConfirmations(rowsEl, doc, peer);
   ports.editing.selection().notePainted(rowsEl);
   if (!ports.view().writerOpen()) restoreRenderFocus(rowsEl, focus, peer);
-  if (anchor?.isConnected && top >= 0 && top < window.innerHeight) {
-    const delta = anchor.getBoundingClientRect().top - top;
-    if (Math.abs(delta) >= 1) window.scrollBy({ top: delta, behavior: "instant" });
-  }
+  if (keepPlace) keepPlace();
 
   const titleInput = document.getElementById("doc-title") as HTMLInputElement;
   titleInput.readOnly = !state.screen.edit;

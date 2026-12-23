@@ -954,8 +954,20 @@ your own pick for your name, then this map, then the hash of the name — which 
 pick.
 
 `ROW_FIELDS = ["visualText","imageRef","audioText","imageLinks","moreImages"]`
-merges as content (an `imageRef` compared by its sha; the gallery's two
-lists as sets, both sides' additions kept, never a conflict, #135; a link
+merges as content. The gallery fields merge as one list of items
+(`mergeGallery` in `src/core/merge/gallery.ts`, #2500): a video is matched by
+its poster link, a picture by its sha or the picture it was drawn on, and a
+links-only cover by the links its replacement carries, so an edit follows its
+item between the cover and the strip. Both sides' additions are kept (#135), and
+an item deleted on one side stays when the other edited it or chose it as the
+cover. Two different covers, or two names for one picture, keep theirs and put mine on a "Visual image" card;
+a losing cover with a name or drawing also stays in the gallery. A copy chose its
+cover when it added, moved or put in a replacement picture there. An item that is
+first only because the old cover was deleted was not chosen: it stays deleted when
+the other copy deleted it, and it makes no card. If a new picture that can be the
+old cover's replacement comes right after it, the two can have been swapped, so it
+counts as chosen and nothing is lost. An emptied gallery against a new cover keeps
+the new cover and puts an empty "Visual image" card beside it. A link
 both sides keep takes the `location` the side that changed it gave, and a
 side without one never removes it, #259); `rows[].status` and
 `productionTags[].status` merge by rank (further-along wins);

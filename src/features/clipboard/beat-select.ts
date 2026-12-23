@@ -590,8 +590,8 @@ function pasteClip(clip: NonNullable<ReturnType<typeof parseBeatPayload>>, after
   const entry = (ports as BeatSelectPorts).undo.last();
   const msg = opts.message || count((res as NonNullable<typeof res>).rowIds.length) + " pasted";
   const overflow = galleryOverflowNotice((ports as BeatSelectPorts).document.current(), (res as NonNullable<typeof res>).galleryOverflow);
-  const untagged = (res as NonNullable<typeof res>).untagged;
-  offerUndo((overflow || msg + ".") + (untagged ? " " + untagged : ""), entry === before ? null : entry, overflow || untagged ? "warn" : "ok");
+  const extra = [(res as NonNullable<typeof res>).untagged, (res as NonNullable<typeof res>).leftFiles].filter(Boolean).join(" ");
+  offerUndo((overflow || msg + ".") + (extra ? " " + extra : ""), entry === before ? null : entry, overflow || extra ? "warn" : "ok");
   const want = clip.refs.filter(function (sha: string) { return clip.carried.indexOf(sha) === -1; });
   if (want.length) {
     const given = ports as BeatSelectPorts, epoch = given.lifetime.epoch();
@@ -827,7 +827,7 @@ export function startBeatSelect(given: BeatSelectPorts) {
   listen(window, "keydown", onKeyDown as EventListener, true);
   listen(document, "contextmenu", onContextMenu as EventListener);
   listen(window, "resize", closeBeatMenu);
-  listen(window, "scroll", closeBeatMenu, true);
+  listen(window, "scroll", function (e) { if (!given.appScrolled(e.target)) closeBeatMenu(); }, true);
   offs.push(given.document.onChange(function (change) {
     if (!sel) return;
     const c = change.changes;

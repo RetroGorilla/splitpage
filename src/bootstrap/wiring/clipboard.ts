@@ -6,7 +6,7 @@ import { text as portText } from "./ports/text.ts";
 import { notices as portNotices } from "./ports/effects.ts";
 import { screen as portScreen } from "./ports/screen.ts";
 import { workspacePort } from "./ports/workspace.ts";
-import { projectedSession } from "./session-owner.ts";
+import { projectedSession, sharedSession } from "./session-owner.ts";
 import { brollSeedOf, recordPastedBroll } from "../../application/production/broll-records.ts";
 import { startCellClipboard as mountCellClipboard } from "../../features/clipboard/cell-clipboard.ts";
 import type { CellClipboardPorts, CopyPasteMount, BeatClipPorts, BeatSelectPorts } from "../../features/clipboard/ports.ts";
@@ -24,6 +24,7 @@ import { cellEditing, paintGuard, rowDrag } from "./editor-owners.ts";
 import { confirmBeatsMove } from "./scene-headers.ts";
 import { viewFlags } from "./preferences-owner.ts";
 import { imageRefOf } from "../richtext.ts";
+import { scrolledToCaret } from "./follow-typed-caret.ts";
 
 const copyPaste = owned<CopyPasteMount>();
 
@@ -53,7 +54,8 @@ export function mountCopyPasteFeature(): CopyPasteMount {
       text: portText,
       migrate: (raw, onGalleryOverflow, stagePictures) => migrateRows(raw, undefined, onGalleryOverflow, stagePictures),
       tagsInRows: collectTagsFromRows as BeatClipPorts["tagsInRows"],
-      recordPastedBroll: (doc, rowId, cell, ids) => { recordPastedBroll(doc, rowId, cell, ids, portText, randomIds); }
+      recordPastedBroll: (doc, rowId, cell, ids) => { recordPastedBroll(doc, rowId, cell, ids, portText, randomIds); },
+      sharedScript: sharedSession
     };
     const selectPorts: BeatSelectPorts = {
       document: portDocument,
@@ -69,6 +71,7 @@ export function mountCopyPasteFeature(): CopyPasteMount {
       production: { scheduleRefresh: scheduleProductionRefresh },
       stampRow,
       writerOpen: () => viewFlags().writerOpen(),
+      appScrolled: scrolledToCaret,
       startNewScript,
       nonce,
       screen: portScreen,

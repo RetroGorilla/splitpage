@@ -1,6 +1,8 @@
 import { MAX_THUMBNAILS, normalizePackaging } from "../../core/document/packaging.ts";
 import type { Packaging } from "../../core/document/packaging.ts";
 import { createPackagingBoard } from "./board.ts";
+import { createLostWords } from "./lost-words.ts";
+import type { TextBox } from "../common/open-boxes.ts";
 import { createPackagingMarkup } from "./markup.ts";
 import type { PackagingMarkup } from "./markup.ts";
 import { createPackagingRail } from "./rail.ts";
@@ -64,6 +66,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
   function render(): void {
     if (disposed) return;
     drawn = { raw: raw(), duration: ports.readSeconds() };
+    lost.rescue();
     const redraw = arrivedUnseen;
     arrivedUnseen = false;
     if (redraw) board.redrawAll();
@@ -88,7 +91,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
   }
 
   function refresh(): void {
-    if (!shown()) { drawn = null; return; }
+    if (!shown()) { drawn = null; lost.rescue(); return; }
     if (drawn && drawn.raw === raw() && drawn.duration === ports.readSeconds()) return;
     render();
   }
@@ -153,7 +156,11 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
   const titles = createPackagingTitles(ctx);
   const rail = createPackagingRail(ctx);
   let markup: PackagingMarkup | null = null;
-  board.root.prepend(titles.root);
+  const lost = createLostWords(document, ports, function (id) {
+    const now = packaging();
+    return !!now && (now.titles.some(function (t) { return t.id === id; }) || now.thumbnails.some(function (t) { return t.id === id; }));
+  }, function () { return board.root.querySelectorAll<TextBox>(".pk-title-text, .pk-tile-name, .pk-tile-note"); });
+  board.root.prepend(lost.root, titles.root);
   root.append(board.root, rail.root);
 
   function markupOpen(): boolean {
@@ -178,6 +185,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     chosen = { thumb: null, title: null };
     titles.clear();
     board.clear();
+    lost.clear();
     drawn = null;
     refresh();
   });

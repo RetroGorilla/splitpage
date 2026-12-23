@@ -403,11 +403,11 @@ interface KeyedItem {
   links?: unknown;
 }
 
-function posterLink(links: unknown): VideoLink | undefined {
+export function posterLink(links: unknown): VideoLink | undefined {
   return Array.isArray(links) ? (links as VideoLink[]).find(link => link?.poster) : undefined;
 }
 
-function pictureSha(it: KeyedItem | null | undefined): string {
+export function pictureSha(it: KeyedItem | null | undefined): string {
   const ref = it ? it.imageRef as { sha256?: unknown } | null | undefined : null;
   return ref && typeof ref.sha256 === "string" ? ref.sha256 : "";
 }
@@ -419,7 +419,7 @@ export function galleryItemKey(it: KeyedItem | null | undefined): string {
   return poster ? "v:" + videoLinkKey(poster) : pictureSha(it);
 }
 
-function rowCover(r: GallerySide | GalleryRow): GalleryItem {
+export function rowCover(r: GallerySide | GalleryRow): GalleryItem {
   const it: GalleryItem = {};
   const ref = r.imageRef as ImageRef | null | undefined;
   if (ref) it.imageRef = ref;
@@ -429,7 +429,7 @@ function rowCover(r: GallerySide | GalleryRow): GalleryItem {
   return it;
 }
 
-function pictureTile<Ref extends StoredImageRef>(it: GalleryItem<Ref>): GalleryItem<Ref> {
+export function pictureTile<Ref extends StoredImageRef>(it: GalleryItem<Ref>): GalleryItem<Ref> {
   const tile: GalleryItem<Ref> = { imageRef: it.imageRef as Ref };
   if (it.name) tile.name = it.name;
   if (it.annotation) tile.annotation = it.annotation;
@@ -973,7 +973,7 @@ export function removeGalleryLink(row: GalleryRow, i: number, key: string): bool
   return true;
 }
 
-function mergeSet<T>(base: readonly T[] | null | undefined, mine: readonly T[] | null | undefined, theirs: readonly T[] | null | undefined, key: (x: T) => string, both?: (b: T | undefined, m: T, t: T) => T): T[] {
+export function mergeSet<T>(base: readonly T[] | null | undefined, mine: readonly T[] | null | undefined, theirs: readonly T[] | null | undefined, key: (x: T) => string, both?: (b: T | undefined, m: T, t: T) => T): T[] {
   const b: Record<string, T> = {}, m: Record<string, T> = {}, t: Record<string, T> = {};
   (base || []).forEach(function (x) { b[key(x)] = x; });
   (mine || []).forEach(function (x) { m[key(x)] = x; });
@@ -1001,7 +1001,7 @@ export interface GallerySide {
   moreImages?: GalleryItem[] | undefined;
 }
 
-function mergeLink(b: VideoLink | undefined, m: VideoLink, t: VideoLink): VideoLink {
+export function mergeLink(b: VideoLink | undefined, m: VideoLink, t: VideoLink): VideoLink {
   const out = copy(t);
   if (!m.location) return out;
   // why: a copy beside the script travels with it, and a path works on one computer only (#1252)

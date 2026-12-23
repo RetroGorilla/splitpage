@@ -157,16 +157,18 @@ function unlocatedKey(row: Readonly<Record<string, unknown>>, f: string): string
   return galleryFieldKey(probe, f);
 }
 
-export function mergeGalleryMoves(f: string, b: ReviewRow, m: Readonly<Record<string, unknown>>, t: Readonly<Record<string, unknown>>): GalleryMoves {
+export function mergeGalleryMoves(f: string, b: ReviewRow, m: Readonly<Record<string, unknown>>, t: Readonly<Record<string, unknown>>, result?: ReviewRow): GalleryMoves {
   const mine = fileLinksOf(m, f), theirs = fileLinksOf(t, f);
-  const merged = fileLinksOf({ [f]: mergeGalleryField(f, (b || null) as GallerySide | null, m as GallerySide, t as GallerySide) }, f);
+  const merged = fileLinksOf(result ?? { [f]: mergeGalleryField(f, (b || null) as GallerySide | null, m as GallerySide, t as GallerySide) }, f);
+  const elsewhere = new Map<string, VideoLink>();
+  for (const field of ["imageLinks", "moreImages"]) fileLinksOf(result, field).forEach(function (l) { elsewhere.set(videoLinkKey(l), l); });
   const keys = new Set<string>(), sides = new Set<"theirs" | "mine">();
   let bundled = true;
   mine.forEach(function (ml, k) {
     const tl = theirs.get(k);
     if (!tl || linkPlace(ml) === linkPlace(tl)) return;
     keys.add(k);
-    const kept = merged.get(k);
+    const kept = merged.get(k) ?? elsewhere.get(videoLinkKey(ml));
     const side = kept && linkPlace(kept) === linkPlace(ml) ? "mine" : "theirs";
     sides.add(side);
     const won = side === "mine" ? ml : tl, lost = side === "mine" ? tl : ml;

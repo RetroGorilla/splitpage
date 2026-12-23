@@ -944,7 +944,9 @@ export function setPrompterPlaying(on: boolean): void {
 function prompterTick(ts: number): void {
   const scroller = document.getElementById("prompter-scroll") as HTMLElement;
   if (state.prompterLastTs == null) state.prompterLastTs = ts;
-  const dt = (ts - state.prompterLastTs) / 1000;
+  const gap = (ts - state.prompterLastTs) / 1000;
+  // why: no frame runs in the background or in sleep, and the reader saw none of that time go by
+  const dt = gap > 1 ? 0 : gap;
   state.prompterLastTs = ts;
   const before = scroller.scrollTop;
   if (before !== state.playScrollTop) state.playPx = before;
