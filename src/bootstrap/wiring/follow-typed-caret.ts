@@ -1,6 +1,6 @@
 import { caretScrollAmount } from "../../features/editing/caret-scroll.ts";
 
-const SCRIPT_TEXT = "#rows .cell-editable, #writer-doc, .wr-flow-visual-text";
+const SCRIPT_TEXT = "#rows .cell-editable, .wr-heading, .wr-beat, #writer-doc, .wr-flow-visual-text";
 const TYPING = ["beforeinput", "keydown", "paste", "cut", "compositionend"] as const;
 
 function nearestScrollAncestor(el: Element): Element {

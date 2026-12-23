@@ -67,4 +67,53 @@ eval mid()
 press  alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon
 eval painted()
 expect seen()
+
+click #btn-split
+eval F.openFile(new File([JSON.stringify({schema:5,title:'Lists',paragraphsDecided:true,productionTags:[{id:'t1',cat:'prop',name:'Camera',owner:'',notes:'',status:'needed'}],people:[{id:'p1',name:'Alex'}],rows:Array.from({length:14},(_,i)=>({id:'r'+i,audioText:'Line '+i,visualText:'Shot '+i}))})],'lists.splitpage'));true
+wait F.state().title==='Lists'
+# --- an open list stays at the caret when the page follows --------------------
+eval window.C=()=>getSelection().getRangeAt(0).getClientRects()[0];window.near=s=>{const l=Q(s).getBoundingClientRect(),c=C();return Math.abs(l.top-c.bottom-4)<3||Math.abs(l.bottom-c.top+4)<3};window.sink=()=>{scrollBy({top:box().bottom-innerHeight+10,behavior:'instant'});return painted()};true
+eval window.probe=s=>{window.atCaret=null;addEventListener('keyup',()=>requestAnimationFrame(()=>window.atCaret=!!Q(s)&&near(s)),{once:true})};true
+caret #rows .row[data-id="r13"] .audio-cell .cell-editable
+eval scrollBy({top:box().top-innerHeight/2,behavior:'instant'});painted()
+press  [Ca
+wait Q('#tag-ghost.is-visible')
+eval sink()
+eval probe('#tag-ghost.is-visible')
+press m
+wait window.atCaret!==null
+expect atCaret && seen()
+shot 2387-tag-list-at-bottom
+key Escape
+caret #rows .row[data-id="r12"] .visual-cell .cell-editable
+eval scrollBy({top:box().top-innerHeight/2,behavior:'instant'});painted()
+press  [Ca
+wait Q('#tag-ghost.is-visible')
+eval sink()
+eval probe('#tag-ghost.is-visible')
+press m
+wait window.atCaret!==null
+expect atCaret && seen()
+key Escape
+caret #rows .row[data-id="r11"] .visual-cell .cell-editable
+eval scrollBy({top:box().top-innerHeight/2,behavior:'instant'});painted()
+press  @A
+wait Q('#who-list:not([hidden])')
+eval sink()
+eval probe('#who-list:not([hidden])')
+press l
+wait window.atCaret!==null
+expect atCaret && seen()
+key Escape
+
+# --- emptying the first scene heading in the Writer -----------------------------
+eval scrollTo({top:0,behavior:'instant'});F.openFile(new File([JSON.stringify({schema:5,title:'Heading',paragraphsDecided:true,sections:[{id:'s1',name:'Opening',firstSceneId:'r0'}],rows:Array.from({length:40},(_,i)=>({id:'r'+i,paragraphStart:true,audioText:'Line '+i,visualText:''}))})],'heading.splitpage'));true
+wait F.state().title==='Heading'
+click #btn-write
+wait window.__writerFlowTest.on() && Q('#writer-doc .wr-heading')
+eval window.h=()=>Q('#writer-doc .wr-heading');Q('#writer-doc').focus();getSelection().selectAllChildren(h());pane().scrollTo({top:0,behavior:'instant'});window.start=pane().scrollTop;painted()
+key Backspace
+eval painted()
+expect h().textContent==='' && pane().scrollTop===start && h().getBoundingClientRect().top>=roof()
+shot 2387-emptied-heading
 quit
