@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { nativeBrollUndoFilter } from "../native/broll-claims.ts";
 import { nativeTagEntryUndoFilter } from "../native/registry-commands.ts";
 
 export type Format4Doc = Y.Doc;
@@ -23,8 +24,10 @@ export function loadFormat4Update(doc: Y.Doc, bytes: Uint8Array) {
   Y.applyUpdate(doc, bytes);
 }
 export function trackFormat4Changes(doc: Y.Doc, scope: ConstructorParameters<typeof Y.UndoManager>[0], origin: unknown) {
+  const allowsBrollUndo = nativeBrollUndoFilter(doc), allowsTagUndo = nativeTagEntryUndoFilter(doc);
   return new Y.UndoManager(scope, {
-    trackedOrigins: new Set([origin]), captureTimeout: Infinity, deleteFilter: nativeTagEntryUndoFilter(doc)
+    trackedOrigins: new Set([origin]), captureTimeout: Infinity,
+    deleteFilter: item => allowsBrollUndo(item) && allowsTagUndo(item)
   });
 }
 export function copyBounds(text: Y.Text, start: number, end: number) {

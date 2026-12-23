@@ -248,7 +248,7 @@ test("anchored threads follow a split, support replies, assignment and resolutio
   assert.ok(s.document().rows.some(row => row.audioText?.includes("cmt-anchor")));
 });
 
-test("gallery edits, Visual B-roll gap and concurrent close survive reopen without unsupported marks", t => {
+test("gallery edits, Visual B-roll gap and concurrent close survive reopen", t => {
   const s = live(t), c = s.commands;
   const target = { kind: "gallery", id: "A" } as const;
   written(c.setField(target, { imageRef: image, imageName: "Cup" }));
@@ -262,11 +262,30 @@ test("gallery edits, Visual B-roll gap and concurrent close survive reopen witho
   written(peer.commands.closeBroll("A"));
   Y.applyUpdate(s.ydoc, peer.encodeState());
   const delta = s.ydoc.getMap<Y.Text>("visuals").get("A")?.toDelta();
-  assert.doesNotMatch(JSON.stringify(delta), /brollGap|brollMarker/);
+  assert.match(JSON.stringify(delta), /brollGap/);
+  assert.match(JSON.stringify(delta), /brollMarker/);
   const doc = live(t, s.encodeState()).document();
   assert.equal(doc.rows[0]?.imageName, "Wide");
   assert.equal(doc.brollShots.length, 1);
   assert.match(doc.rows[0]?.visualText ?? "", /<\/span> Desk$/);
+});
+
+for (const text of ["B-roll: drone", "B-roll:drone", "B-roll:"]) test(`a line closed again after Undo keeps one label on Redo: ${text}`, t => {
+  const s = live(t);
+  written(s.commands.typeText(anchor(s, 0, 0, "A", "visual"), text, {}));
+  written(s.commands.closeBroll("A"));
+  const closed = s.readRow("A")?.visualText ?? "";
+  written(s.commands.undo());
+  const peer = live(t, s.encodeState());
+  written(peer.commands.closeBroll("A"));
+  Y.applyUpdate(s.ydoc, peer.encodeState());
+  written(s.commands.redo());
+  Y.applyUpdate(peer.ydoc, s.encodeState());
+  for (const copy of [s, peer, live(t, s.encodeState())]) {
+    const html = copy.readRow("A")?.visualText ?? "";
+    assert.equal(html.split("B-roll:").length, 2);
+    assert.equal(html.replace(/<[^>]+>/g, ""), closed.replace(/<[^>]+>/g, ""));
+  }
 });
 
 for (const action of ["undo", "redo"] as const) test("a peer edit gives an explicit skipped " + action, t => {

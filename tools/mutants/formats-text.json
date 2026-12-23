@@ -118,7 +118,6 @@
     {"label":"csv-header-from-audio-only","file":"src/adapters/formats/csv.ts","find":"namedVisual !== -1 || namedAudio !== -1 ||","replace":"namedVisual !== -1 ||"},
     {"label":"csv-header-from-visual-only","file":"src/adapters/formats/csv.ts","find":"namedVisual !== -1 || namedAudio !== -1 ||","replace":"namedAudio !== -1 ||"},
     {"label":"csv-header-index-word-scene","file":"src/adapters/formats/csv.ts","find":"/^(scene|beat|shot|no\\.?|#|number|index)$/","replace":"/^(beat|shot|no\\.?|#|number|index)$/"},
-    {"label":"csv-header-index-word-shot","file":"src/adapters/formats/csv.ts","find":"/^(scene|beat|shot|no\\.?|#|number|index)$/","replace":"/^(scene|beat|no\\.?|#|number|index)$/"},
     {"label":"csv-header-index-word-no","file":"src/adapters/formats/csv.ts","find":"/^(scene|beat|shot|no\\.?|#|number|index)$/","replace":"/^(scene|beat|shot|#|number|index)$/"},
     {"label":"csv-header-index-word-no-dot","file":"src/adapters/formats/csv.ts","find":"/^(scene|beat|shot|no\\.?|#|number|index)$/","replace":"/^(scene|beat|shot|no|#|number|index)$/"},
     {"label":"csv-header-index-word-hash","file":"src/adapters/formats/csv.ts","find":"/^(scene|beat|shot|no\\.?|#|number|index)$/","replace":"/^(scene|beat|shot|no\\.?|number|index)$/"},

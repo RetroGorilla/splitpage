@@ -959,7 +959,8 @@ for (const order of ["forward", "reverse", "duplicate"]) {
     };
     const shot = agreedShot();
     assert.equal(shot.id, [appId, peerId].sort()[0]);
-    assert.deepEqual(nativeEditorRecords().registry.shotUnmergedEdits(shot.id), [{ field: "notes", value: shot.id === peerId ? "Blank" : "Use the wide angle" }]);
+    assert.equal(shot.notes, "Use the wide angle");
+    assert.deepEqual(nativeEditorRecords().registry.shotUnmergedEdits(shot.id), [{ field: "notes", value: "Blank" }]);
     openBrollPanel();
     const card = document.querySelector('#broll-panel [data-action="broll-expand"]');
     assert.ok(card);
