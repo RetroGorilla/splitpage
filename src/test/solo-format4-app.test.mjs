@@ -9,6 +9,8 @@ import { sharedEntry } from "../bootstrap/wiring/shared-entry.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { changeSet } from "../application/session/change-set.ts";
 import { documentIdStamp, editStamp } from "../application/commands/save-stamps.ts";
+import { renameTagCommand } from "../application/commands/production-records.ts";
+import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { saveChanges, saveDoc, unsavedChanges, confirmSavedNow } from "../bootstrap/wiring/save-owners.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { documentTransitions } from "../bootstrap/wiring/transition-owners.ts";
@@ -472,4 +474,57 @@ test("standalone video relinking counts once and registry healing stays silent",
   assert.equal(currentDocument().productionTags[0].name, "Camera");
   assert.equal(saveChanges(), changes + 1);
   assert.equal(sharedUndoRoute().actions.undo().empty, true);
+});
+
+function findTeaCountingAnchors(t, rows) {
+  flagged(t);
+  const anchored = new Set(), freeze = Object.freeze;
+  const spy = t.mock.method(Object, "freeze", value => {
+    if (value?.ydoc && value.projectedCaret) {
+      const real = value.projectedCaret;
+      value.projectedCaret = (beat, ...rest) => {
+        anchored.add(beat);
+        return real(beat, ...rest);
+      };
+    }
+    return freeze(value);
+  });
+  adoptReplacement(migrateRows({ schema: 2, title: "Find", rows }));
+  spy.mock.restore();
+  assert.equal(projectedSession(), true);
+  assert.equal(appActions.invoke("find", "menu").kind, "ran");
+  t.after(() => document.getElementById("find-close").click());
+  const find = document.getElementById("find-input");
+  find.value = "tea";
+  find.dispatchEvent(new window.Event("input", { bubbles: true }));
+  document.getElementById("replace-input").value = "pot";
+  return { anchored, count: () => document.getElementById("find-count").textContent };
+}
+
+test("solo Format 4 save with Find open anchors no further match", async t => {
+  const file = createHeldFileHandle({ name: "Find.splitpage", text: "" });
+  const picker = window.showSaveFilePicker;
+  t.after(() => { window.showSaveFilePicker = picker; });
+  window.showSaveFilePicker = async () => file.handle;
+  const f = findTeaCountingAnchors(t, ["r1", "r2", "r3"].map(id => ({ id, audioText: "tea", visualText: "" })));
+  documentLocation().markWrittenOut(false);
+  assert.deepEqual([...f.anchored], ["r1"]);
+  const rev = currentDocument().rev;
+  await saveDoc();
+  assert.notEqual(currentDocument().rev, rev);
+  assert.deepEqual([...f.anchored], ["r1"]);
+});
+
+test("solo Format 4 Replace all takes the right words after a tag rename moved them", async t => {
+  const tagged = name => `tea <span class="tag-anchor" data-tag-cat="prop" data-tag-name="${name}" contenteditable="false">${name}</span> tea`;
+  const f = findTeaCountingAnchors(t, [{ id: "r1", audioText: tagged("Mug"), visualText: "" }, { id: "r2", audioText: "tea", visualText: "" }]);
+  assert.equal(f.count(), "1 of 3");
+  const renamed = liveSession().run(renameTagCommand({ cat: "prop", name: "Mug" }, "Very tall mug",
+    () => ({ blocked: false, cascade: [], rewrites: [{ rowId: "r1", field: "audioText", html: tagged("Very tall mug") }] }),
+    { clock: { nowIso: () => "2026-12-23T00:00:00.000Z" }, editor: { name: () => "Test" } }));
+  assert.equal(renamed.kind, "applied");
+  assert.deepEqual([...f.anchored], ["r1"]);
+  await delay(0);
+  document.getElementById("find-replace-all").click();
+  assert.deepEqual(currentDocument().rows.map(row => row.audioText.replace(/<[^>]*>/g, "")), ["pot Very tall mug pot", "pot"]);
 });

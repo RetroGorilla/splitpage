@@ -230,7 +230,6 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     const id = input.getAttribute("data-id") ?? "", before = pausedNotes.before(id, input.defaultValue);
     drafts.drop(NOTES_BOX, id);
     input.value = before ?? input.defaultValue;
-    if (before !== null) { commitNote(input); return; }
     input.removeAttribute("data-unsaved");
     syncNote(input, id, input.value, false);
   }
@@ -488,7 +487,8 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
         (event.key === "Enter" || event.key === "Escape")) {
         event.preventDefault();
         noteFocus = null;
-        if (event.key === "Enter") commitNote(target); else revertNote(target);
+        if (event.key === "Escape") revertNote(target);
+        // why: a save redraws the sheet at once, so leave the box first; its change and focusout save it
         target.blur();
         return;
       }

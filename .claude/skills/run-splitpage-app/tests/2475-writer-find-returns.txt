@@ -1,0 +1,62 @@
+# Ctrl+F then Esc in the Writer gives the caret back to where it was, so the
+# next words land there and not in the first beat (#2475).
+
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);window.audio=i=>F.state().rows[i].audioText.replace(/\u200b/g,'');window.W=window.__writerFlowTest;window.at=(rowId,offset)=>{const p={kind:'beat',rowId,offset};W.place({anchor:p,head:p});return painted()};window.painted=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))));window.setup=()=>{F.openFile(new File([JSON.stringify({schema:2,title:'Find and back',paragraphsDecided:true,sections:[{id:'s',name:'The desk',firstSceneId:'c'}],rows:[{id:'a',audioText:'one',visualText:'Wide'},{id:'b',audioText:'two',visualText:''},{id:'c',audioText:'three',visualText:'Lamp'},{id:'d',audioText:'four',visualText:''}]})],'back.splitpage'));return true};setup()
+wait F.state().title==='Find and back'
+click #btn-write
+wait W.on()
+
+eval at('d',2)
+key ctrl KeyF
+expect document.activeElement.id==='find-input'
+key Escape
+press XY
+wait audio(3)==='foXYur'&&audio(0)==='one'
+
+key ctrl KeyF
+press zzqq
+expect Q('#find-count').textContent==='No matches'
+key Escape
+press Z
+wait audio(3)==='foXYZur'&&audio(0)==='one'
+
+key ctrl KeyF
+click #find-close
+press W
+wait audio(3)==='foXYZWur'&&audio(0)==='one'
+
+# a heading
+eval W.place({anchor:{kind:'heading',sceneId:'s',offset:8},head:{kind:'heading',sceneId:'s',offset:8}});painted()
+key ctrl KeyF
+key Escape
+press s
+wait F.state().sections[0].name==='The desks'
+wait audio(0)==='one'
+
+# the Visual box
+eval W.openVisual('c');painted()
+press p
+key ctrl KeyF
+key Escape
+expect document.activeElement===Q('.wr-flow-visual-text')
+press s
+wait F.state().rows[2].visualText.replace(/\u200b/g,'')==='Lampps'
+key Escape
+
+# the title
+click #writer-title
+key End
+key ctrl KeyF
+key Escape
+expect document.activeElement.id==='writer-title'
+press !
+wait Q('#writer-title').value==='Find and back!'
+
+# a match stays selected, as before
+key ctrl KeyF
+eval Q('#find-input').value='two';Q('#find-input').dispatchEvent(new Event('input',{bubbles:true}));true
+key Escape
+expect getSelection().toString()==='two'
+quit

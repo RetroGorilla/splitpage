@@ -9,6 +9,7 @@ import { fromHtml } from "../richtext.ts";
 import { documentReader } from "./ports/document.ts";
 import { waitForNativeCaret } from "./native-switch-caret.ts";
 import { writerControls } from "./writer.ts";
+import { shotHiding } from "./shot-hiding.ts";
 
 type ShownRow = Parameters<typeof paintedFromRow>[2];
 
@@ -97,6 +98,11 @@ export const visualTextSurface: NativeTextSurface = Object.freeze({
     select(cell, anchor, head);
   }
 });
+
+export function cellForCaret(surface: NativeTextSurface, beat: string): HTMLElement | null {
+  if (!writerControls()?.writerFlowControl()) shotHiding().openForCaret(beat);
+  return surface.cell(beat);
+}
 
 export function barVisualCell(button: Element | null): Element | null {
   return button?.closest("#writer") ? document.querySelector(".wr-flow-visual-box:not([hidden]) " + WRITER_VISUAL) : null;

@@ -32,10 +32,11 @@ export function sharedSaveIcon(shared: Pick<SharedSaveStatusView, "label" | "sta
   return shared.label === UNSAVED_LABEL ? "unsaved" : "syncing";
 }
 
-export function localSaveIcon(input: Pick<SaveStatusInput, "busy" | "dirty" | "target" | "autoSaveOn">, problem: boolean): SaveIcon {
+export function localSaveIcon(input: Pick<SaveStatusInput, "busy" | "dirty" | "target" | "autoSaveOn">, problem: boolean, downloaded = false): SaveIcon {
   if (problem) return "alert";
   if (input.busy) return "syncing";
   if (input.dirty) return "unsaved";
+  if (downloaded) return "saved";
   if (!input.target || !input.autoSaveOn) return "save";
   return "saved";
 }
@@ -66,7 +67,7 @@ function saveStatusListeners(): SaveStatusListeners {
       if (change === "change") {
         if (!(ports as SaveStatusPorts).saves.busy()) setSaveButtons();
       } else if (change === "clean") {
-        savedAt = 0;
+        savedAt = downloadedAt = 0;
         flowProblem = "";
         setSaveButtons();
       } else if (change === "running") {
@@ -115,6 +116,7 @@ function saveStatusInput(): SaveStatusInput {
 }
 
 let savedAt = 0;
+let downloadedAt = 0;
 let lastViewText = "";
 let flowProblem = "";
 let justNowTimer: ReturnType<typeof setTimeout> | null = null;
@@ -201,7 +203,7 @@ function paintSharedSaveStatusNow(shared: SharedSaveStatusView, dirty: boolean) 
     clearTimeout(justNowTimer);
     justNowTimer = null;
   }
-  savedAt = 0;
+  savedAt = downloadedAt = 0;
   lastViewText = shared.label;
   flowProblem = "";
   const statusEl = document.getElementById("save-status");
@@ -261,24 +263,27 @@ function updateSaveStatus() {
     if (btn.hasAttribute("data-shared")) btn.removeAttribute("data-shared");
     if (!input.busy && !input.dirty) flowProblem = "";
     if (input.halted) flowProblem = input.halted;
+    if (input.dirty) downloadedAt = 0;
     const flow = flowSaveStatus({ ...input, halted: input.halted || flowProblem });
-    const label = flow.text === "Saved" ? savedStatusText(savedAt, Date.now()) : flow.text;
-    paintSaveButton(btn, label, localSaveIcon(input, flow.problem));
+    // why: a download leaves no file to save into, so only the landing itself can say the script is saved
+    const downloaded = downloadedAt > 0 && !input.busy && !input.target && !flow.problem;
+    const label = downloaded || flow.text === "Saved" ? savedStatusText(savedAt || downloadedAt, Date.now()) : flow.text;
+    paintSaveButton(btn, label, localSaveIcon(input, flow.problem, downloaded));
     btn.setAttribute("data-status", label);
     btn.setAttribute("data-dirty", String(input.dirty));
     btn.setAttribute("data-actionable", String(flow.actionable));
-    btn.setAttribute("data-state", flow.problem ? "warn" : flow.actionable ? "pending" : input.busy ? "busy" : "ok");
+    btn.setAttribute("data-state", flow.problem ? "warn" : flow.actionable && !downloaded ? "pending" : input.busy ? "busy" : "ok");
     btn.disabled = !flow.actionable;
     btn.setAttribute("aria-label", label + (flow.actionable ? ". Save now" : ""));
-    btn.title = (flow.problem ? flowProblem : view?.title || (input.target ? "Everything is saved." : "Save to choose where this script is kept."))
+    btn.title = (flow.problem ? flowProblem : view?.title || (input.target || downloaded ? "Everything is saved." : "Save to choose where this script is kept."))
       + (flow.actionable ? " Click to save now." : "");
   }
-  if (savedAt && !justNowTimer) {
-    const left = savedAt + SAVED_JUST_NOW_MS - Date.now();
+  if ((savedAt || downloadedAt) && !justNowTimer) {
+    const left = (savedAt || downloadedAt) + SAVED_JUST_NOW_MS - Date.now();
     if (left > 0) {
       justNowTimer = setTimeout(function () {
         justNowTimer = null;
-        if (savedAt) updateSaveStatus();
+        if (savedAt || downloadedAt) updateSaveStatus();
       }, left + 50);
     }
   }
@@ -300,6 +305,10 @@ export function mountSaveStatus(nextPorts: SaveStatusPorts) {
   let disposed = false;
   const mounted = {
     refresh: updateSaveStatus,
+    downloaded: function () {
+      downloadedAt = Date.now();
+      updateSaveStatus();
+    },
     listeners: saveStatusListeners,
     dispose: function () {
       if (disposed) return;
@@ -311,7 +320,7 @@ export function mountSaveStatus(nextPorts: SaveStatusPorts) {
       if (justNowTimer) clearTimeout(justNowTimer);
       justNowTimer = null;
       stopCalmHold();
-      savedAt = 0;
+      savedAt = downloadedAt = 0;
       lastViewText = "";
       flowProblem = "";
       wasShared = false;

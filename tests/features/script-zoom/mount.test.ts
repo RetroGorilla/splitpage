@@ -4,7 +4,7 @@ import { jsdomWindow } from "../editing/jsdom.mjs";
 import { createActionRegistry, registerAll } from "../../../src/application/actions.ts";
 import { scriptZoomActions } from "../../../src/features/script-zoom/actions.ts";
 import type { ScriptZoomPorts } from "../../../src/features/script-zoom/ports.ts";
-import { fakeActions, fakePreferences, fakeScreen } from "../fakes.ts";
+import { fakeActions, fakePreferences, fakeScreen, fakeWorkspace } from "../fakes.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 const realm = globalThis as unknown as Record<string, unknown>;
@@ -31,7 +31,8 @@ function ports() {
     screen: view.screen,
     actions: runner.actions,
     scale: preferences.preferences,
-    changes: preferences.changes
+    changes: preferences.changes,
+    workspace: fakeWorkspace().workspace
   };
   return { given, view: view.state, runner, preferences };
 }
@@ -71,6 +72,36 @@ test("the script zoom reads the view and runs its shortcuts only through its por
   owner.dispose();
   press("=");
   assert.equal(runner.calls.length, 3);
+});
+
+test("outside Split the zoom keys are left to the browser and the menu cannot resize the hidden script", () => {
+  const registry = createActionRegistry();
+  const workspace = fakeWorkspace();
+  const view = fakeScreen();
+  const preferences = fakePreferences();
+  const runner = fakeActions(registry);
+  const holder: { current: ReturnType<typeof zoom.startScriptZoom> | null } = { current: null };
+  const stop = registerAll(registry, scriptZoomActions(() => holder.current));
+  holder.current = zoom.startScriptZoom({
+    screen: view.screen, actions: runner.actions, scale: preferences.preferences, changes: preferences.changes,
+    workspace: workspace.workspace
+  });
+  try {
+    for (const away of ["production", "post", "packaging"] as const) {
+      workspace.workspace.set(away);
+      for (const key of ["+", "-", "0"]) assert.equal(press(key).defaultPrevented, false, away + " " + key);
+      assert.equal(registry.invoke("script-zoom-in", "native-menu").kind, "unavailable");
+    }
+    finishFrames();
+    assert.deepEqual(preferences.writes, []);
+    workspace.workspace.set("split");
+    assert.equal(press("=").defaultPrevented, true);
+    finishFrames();
+    assert.deepEqual(preferences.writes, ["1.1"]);
+  } finally {
+    holder.current.dispose();
+    stop();
+  }
 });
 
 test("zoom follows named preference notices and reads changes elsewhere without storing them again", () => {
@@ -141,7 +172,8 @@ test("zoom action definitions refuse unmounted features and follow the current o
   const holder: { current: ReturnType<typeof zoom.startScriptZoom> | null } = { current: null };
   const stop = registerAll(registry, scriptZoomActions(() => holder.current));
   const mount = (): ReturnType<typeof zoom.startScriptZoom> => zoom.startScriptZoom({
-    screen: view.screen, actions: runner.actions, scale: preferences.preferences, changes: preferences.changes
+    screen: view.screen, actions: runner.actions, scale: preferences.preferences, changes: preferences.changes,
+    workspace: fakeWorkspace().workspace
   });
   try {
     assert.equal(registry.view("script-zoom-in")?.enabled, false);

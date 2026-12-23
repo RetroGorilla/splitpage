@@ -642,7 +642,7 @@ export function newScriptFromSelection() {
   const first = ((ports as BeatSelectPorts).document.current() as DocumentView).rows[0];
   pasteClip(clip, first ? first.id : null, {
     title: cappedLongText(title + " — " + count(ids.length), 300),
-    message: "New script with " + count(ids.length) + " — the one before is in Version history"
+    message: "New script with " + count(ids.length)
   });
 }
 

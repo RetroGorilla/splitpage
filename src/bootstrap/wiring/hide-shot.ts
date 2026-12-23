@@ -3,7 +3,7 @@ import { runFromButton } from "./ports/actions.ts";
 import { notices as portNotices } from "./ports/effects.ts";
 import { screen as portScreen } from "./ports/screen.ts";
 import { hideShotActions as definitions } from "../../features/rows/actions.ts";
-import { createHideShot, mountHideShotSwitch } from "../../features/rows/hide-shot.ts";
+import { createHideShot, followBeatInUse, mountHideShotSwitch } from "../../features/rows/hide-shot.ts";
 import type { HideShotControls } from "../../features/rows/hide-shot.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { viewFlags } from "./preferences-owner.ts";
@@ -27,7 +27,8 @@ export function mountHideShotFeature(): HideShotMount {
       switchButton: () => document.getElementById("hide-shot-toggle")
     });
     const unmount = mountHideShotSwitch(document.getElementById("hide-shot-toggle"), () => { runFromButton("toggle-hide-shot"); }, updateScriptStats);
-    return { ...controls, dispose: unmount };
+    const unfollow = followBeatInUse(document, rowId => { shotHiding().use(rowId); }, () => shotHiding().inUse());
+    return { ...controls, dispose: () => { unfollow(); unmount(); } };
   });
 }
 

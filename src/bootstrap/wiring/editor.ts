@@ -561,6 +561,7 @@ export function cellCaretAfterStep(step: { readonly before?: unknown; readonly a
 
 function placeCellCaret(cellStep: PlacedReplayStep | null, offset?: number): boolean {
   if (!cellStep) return false;
+  if (!viewFlags().writerOpen()) shotHiding().openForCaret(cellStep.rowId);
   const sel = '.cell-editable[data-id="' + cssAttr(cellStep.rowId) + '"][data-field="' + cellStep.key + '"]';
   const cell = document.querySelector<HTMLElement>((viewFlags().writerOpen() ? "#writer-doc " : "#rows ") + sel) || document.querySelector<HTMLElement>(sel);
   if (!cell) return false;

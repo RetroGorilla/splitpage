@@ -13,13 +13,14 @@ import { UNDO_LABELS } from "../session/apply-merge.ts";
 import { undoPointTicket } from "../session/apply-merge.ts";
 import type { UndoPointTicket } from "../session/apply-merge.ts";
 import {
-  EDITED_WHILE_RESTORING_NOTICE, KEPT_NOTICE, RESTORE_FAILED_NOTICE, alreadySavedNotice, differentScriptCopy, draftMigrate as migrateDraft, draftReasonFor, draftRefId,
-  hasHeader, importCopy, mergedFileNotice, missingFileCopy, missingFileName, restoredFileNotice, sameDocContent as sameDraftContent,
+  EDITED_WHILE_RESTORING_NOTICE, KEPT_NOTICE, RESTORE_FAILED_NOTICE, alreadySavedNotice, differentScriptCopy, draftReasonFor, draftRefId,
+  importCopy, mergedFileNotice, missingFileCopy, missingFileName, restoredFileNotice, sameDocContent as sameDraftContent,
   takenDraftFate, unreadableFileCopy, untitledRestoredNotice
 } from "./draft-restore.ts";
 import { desktopDraftOrigin, draftOriginSignature, draftPayloadFor, draftRefsFor, draftRefusal } from "./draft-origin.ts";
 import type { DraftOrigin, DraftPayload } from "./draft-origin.ts";
-import type { DraftCopy, DraftRestoreOutcome, HeaderedDraft, TakenDraft, TakenOrigin } from "./draft-restore.ts";
+import type { DraftRestoreOutcome, HeaderedDraft, TakenDraft, TakenOrigin } from "./draft-restore.ts";
+import { createUnsavedCopies } from "./unsaved-copy.ts";
 import { DRAFTS_DETACHED, DRAFTS_NOT_KEPT } from "./drafts-ports.ts";
 import type { DraftDetach, DraftDetachRefusal, DraftFile, DraftFlush, DraftOpening, DraftParsedFile, DraftsMount, DraftsPorts } from "./drafts-ports.ts";
 
@@ -55,7 +56,6 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
   function migrateRows(raw: unknown): ValidatedDocument { return live().entry.migrate(raw); }
   function persist(refs: readonly string[]): Promise<string[]> { return live().pictures.persist(refs); }
   function inlineStateJson(json: string, failed: readonly string[]): string { return live().pictures.inline(json, failed); }
-  function copyDocHistorySafe(fromId: string, toId: string): void { live().identity.copyHistory(fromId, toId); }
   function keepSnapshot(label: string, doc: ValidatedDocument): UndoPointTicket | null { return undoPointTicket(live().history.keep(label, doc)); }
   function syncDocIdentity(): void { live().identity.sync(); }
   function resetProductionPanelState(): void { live().resetProductionPanel(); }
@@ -77,6 +77,8 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
   function clearTimer(handle: unknown): void { live().timers.clear(handle); }
   function reportError(error: unknown): void { live().report(error); }
 
+  const unsavedCopies = createUnsavedCopies(live, function () { return ports !== null; });
+  const recoverAsCopy = unsavedCopies.recover;
   let draftOnDisk = false;
 
   const draftTiming: DraftTiming = {
@@ -450,51 +452,8 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     return true;
   }
 
-  function draftMigrate(json: unknown): ValidatedDocument | null {
-    return migrateDraft(json, migrateRows);
-  }
-
   function sameDocContent(a: DocumentView | null | undefined, b: DocumentView | null | undefined): boolean {
     return sameDraftContent(a, b, migrateRows);
-  }
-
-  function recoverDraftAsUnsavedCopy(t: TakenDraft | null | undefined, reasonText: string, mine?: ValidatedDocument | null): boolean {
-    if (!t || !hasHeader(t)) return false;
-    mine = mine || draftMigrate(t.stateJson);
-    if (!mine) return false;
-    const origin: TakenOrigin = t.header.origin || {};
-    const wasUntitled = origin.kind === "untitled";
-    adoptUnsavedCopy(mine, !wasUntitled, wasUntitled ? !!t.header.docIdWrittenOut : false);
-    showToast(reasonText, "warn", true);
-    return true;
-  }
-
-  function adoptUnsavedCopy(mine: ValidatedDocument, detached: boolean, writtenOut: boolean, keep?: string): boolean {
-    resetProductionPanelState();
-    const arrived = documentTransitions().recover({
-      from: { document: mine },
-      reason: "recoverDraftAsUnsavedCopy: a copy with no home has no ancestor",
-      destination: NO_DESTINATION,
-      baseline: null,
-      detached,
-      writtenOut,
-      keep,
-      carry: true
-    });
-    if (arrived.forkedFrom) copyDocHistorySafe(arrived.forkedFrom, arrived.document.docId);
-    syncDocIdentity();
-    noteAbsorbedDirty("recovery");
-    return arrived.kept;
-  }
-
-  function openUnsavedCopy(doc: ValidatedDocument, keepLabel: string, notice: string): void {
-    const kept = adoptUnsavedCopy(doc, true, false, keepLabel);
-    showToast(notice + (kept ? " The script before is in Version history." : ""), "warn", true);
-  }
-
-  function recoverAsCopy(t: HeaderedDraft, copy: DraftCopy, mine: ValidatedDocument): DraftRestoreOutcome {
-    recoverDraftAsUnsavedCopy(t, copy.notice, mine);
-    return copy.outcome;
   }
 
   function keptForNextLaunch(): DraftRestoreOutcome {
@@ -659,7 +618,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     noteChange: noteDraftChange,
     taker: draftTaker,
     applyTaken: applyTakenDraft,
-    openUnsavedCopy: openUnsavedCopy,
+    openUnsavedCopy: unsavedCopies.open,
     detachRefusal: detachRefusal,
     detachSource: detachSource,
     resumeWriting: resumeWriting,
