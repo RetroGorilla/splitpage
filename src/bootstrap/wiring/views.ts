@@ -14,8 +14,7 @@ import type { WriterOpenPorts, WriterNavigationPorts } from "../../features/writ
 import type { HistoryGalleryPorts } from "../../features/gallery/mount.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { runFromButton, saveFromButton } from "./ports/actions.ts";
-import { prompterDesktop } from "./ports/desktop.ts";
-import { onDesktopChange } from "../../adapters/desktop/desktop-port.ts";
+import { onPrompterOfferChange, prompterDesktop } from "./ports/desktop.ts";
 import { mountNotices } from "../../features/notices/mount.ts";
 import { mountPrompterVisibility, mountPrompterOpen, mountPrompter } from "../../features/prompter/mount.ts";
 import { mountIdentity } from "../../features/settings/mount.ts";
@@ -308,7 +307,7 @@ export function mountPrompterOpenFeature(): ReturnType<typeof mountPrompterOpen>
   return replaceViewMount("mountPrompterOpen", function () {
     const ports: PrompterOpenPorts = {
       runFromButton: runFromButton,
-      presentInBrowser: { offered: prompterDesktop.canOpen, onChange: onDesktopChange }
+      presentInBrowser: { offered: prompterDesktop.canOpen, onChange: onPrompterOfferChange }
     };
     return mountPrompterOpen({ window: window, ports: ports });
   });

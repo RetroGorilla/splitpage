@@ -14,6 +14,7 @@ import type { HeldFocusSelection } from "../common/held-focus.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 
 export type FindNativeReplace = ((index: number | null, text: string) => number | null) & {
+  readonly hold?: (index: number) => void;
   readonly indexIn?: (index: number, matches: readonly WriterSearchMatch[]) => number;
 };
 export type FindNativeBulkTag = ((category: string) => number | null) & { readonly hits: number };

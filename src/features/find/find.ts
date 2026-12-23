@@ -36,8 +36,7 @@ import { cleanText, isMediaRun, projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { presentFindRanges } from "./present-ranges.ts";
 import { captureFindEscape } from "./keyboard-lock.ts";
-import type { WriterSearchMatch } from "../common/writer-find.ts";
-import type { WriterFindAccess } from "../common/writer-find.ts";
+import type { WriterFindAccess, WriterSearchMatch } from "../common/writer-find.ts";
 import { holdFocus, returnHeldFocus } from "../common/held-focus.ts";
 import type { HeldFocus } from "../common/held-focus.ts";
 
@@ -210,6 +209,7 @@ function highlightsSupported() {
 }
 
 function revealFindMatch(navigate = true) {
+  nativeReplace?.hold?.(findIndex);
   if (writerFind) {
     const match = writerMatches[findIndex];
     const active = document.activeElement as HTMLElement | null;

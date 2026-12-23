@@ -25,7 +25,7 @@ const SCRIPT = "one two three four five six seven eight nine ten";
 const tick = () => new Promise<void>((resolve) => { setImmediate(resolve); });
 const status = () => document.getElementById("pp-voice-status")?.textContent;
 
-function desktopRun() {
+function desktopRun(browser = true) {
   dom.reconfigure({ url: "https://splitpage.test/" });
   win.document.documentElement.innerHTML = page;
   const h = fakePrompterPorts(migrateRows({ rows: [{ id: "a", audioText: SCRIPT }] }, fakeMigration().ports));
@@ -39,7 +39,7 @@ function desktopRun() {
   });
   const runtime = startPrompter({
     ...h.ports,
-    desktop: { ...h.ports.desktop, running: () => true },
+    desktop: { ...h.ports.desktop, running: () => true, canOpen: () => browser },
     voice: { ...h.ports.voice, known: () => true, available: () => true, createDesktop: createDesktopRecognition }
   });
   runtime.openPrompter();
@@ -63,6 +63,29 @@ test("a desktop listener that exits before listening says so, and the button wor
     assert.equal(status(), NOT_STARTED);
     await run.follow();
     assert.equal(run.starts(), 2);
+  } finally { run.dispose(); }
+});
+
+test("where Present in Browser is not offered, neither desktop voice message points at it", async () => {
+  for (const [code, message] of [
+    ["helper-failed", "Windows speech recognition couldn't start."],
+    ["no-recognizer", "Windows has no speech recogniser installed. Add one in Settings › Time & language › Speech."]
+  ]) {
+    const run = desktopRun(false);
+    try {
+      await run.follow();
+      run.helper({ type: "error", code });
+      assert.equal(status(), message);
+    } finally { run.dispose(); }
+  }
+});
+
+test("where it is offered, a missing recogniser points at Present in Browser", async () => {
+  const run = desktopRun();
+  try {
+    await run.follow();
+    run.helper({ type: "error", code: "no-recognizer" });
+    assert.equal(status(), "Windows has no speech recogniser installed. Add one in Settings › Time & language › Speech, or use Present in Browser.");
   } finally { run.dispose(); }
 });
 

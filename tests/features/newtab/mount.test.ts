@@ -79,7 +79,7 @@ function harness() {
     seedCheck: { passes: () => state.seed },
     draftResume: { restorePending: () => state.pending },
     startup: { ready: () => null },
-    transitions: { startNew: (arrival) => { arrivals.push(arrival); calls.push(["startNew", arrival]); assert.ok("document" in arrival.from); return { document: arrival.from.document, forkedFrom: null, kept: false }; } },
+    transitions: { startNew: (arrival) => { arrivals.push(arrival); calls.push(["startNew", arrival]); assert.ok("document" in arrival.from); return { document: arrival.from.document, forkedFrom: null, kept: Promise.resolve(false) }; } },
     opening: { open: async (opening) => { calls.push(["openDocument", opening]); return true; } },
     text: { productionReaders: { wordCount: () => 1 } },
     notices: notices.notices,

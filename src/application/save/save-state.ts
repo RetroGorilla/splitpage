@@ -10,6 +10,7 @@ export interface SaveConfirmation {
 
 export interface FileWriteInFlight {
   readonly writes: (handle: object) => Promise<boolean>;
+  readonly committed: () => boolean;
   readonly ofLiveScript: () => boolean;
   readonly settled: Promise<SaveOutcome>;
 }

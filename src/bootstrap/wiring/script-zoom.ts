@@ -2,6 +2,7 @@ import type { ActionDefinition } from "../../application/actions.ts";
 import { screen as portScreen } from "./ports/screen.ts";
 import { actions as portActions } from "./ports/actions.ts";
 import { changes as portChanges } from "./ports/preferences.ts";
+import { workspacePort } from "./ports/workspace.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { scriptZoomActions as definitions } from "../../features/script-zoom/actions.ts";
 import type { ScriptZoomPorts } from "../../features/script-zoom/ports.ts";
@@ -20,7 +21,8 @@ export function mountScriptZoomFeature(): ReturnType<typeof mountScriptZoom> {
         setScriptScale: (scale) => preferences().setScriptScale(scale),
         clearScriptScale: () => preferences().clearScriptScale()
       },
-      changes: portChanges
+      changes: portChanges,
+      workspace: workspacePort
     };
     return mountScriptZoom(ports);
   });

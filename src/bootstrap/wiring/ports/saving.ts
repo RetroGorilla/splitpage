@@ -1,8 +1,9 @@
 import type { Operations } from "../../../application/session/operation.ts";
 import type { FileConflicts } from "../../../application/save/file-conflict.ts";
 import type { AutoSaveReads, FileWritesInFlight, SaveConfirmation, SaveState } from "../../../application/save/save-state.ts";
+import type { PickedWrite } from "../../../application/save/coordinator.ts";
 import type { SaveChangeNotes } from "../../../application/save/session-effects.ts";
-import { autoSavePolicy, autoSaveTarget, confirmSavedNow, fileConflicts as liveFileConflicts, noteSaveChange, onSaveChange, resumeAutoSave, saveBusy, savesWritingInPlace, scheduleAutoSave, setAutoSaveEnabled, unsavedChanges } from "../save-owners.ts";
+import { autoSavePolicy, autoSaveTarget, confirmSavedNow, fileConflicts as liveFileConflicts, noteSaveChange, onSaveChange, resumeAutoSave, saveBusy, savesWriting, scheduleAutoSave, setAutoSaveEnabled, unsavedChanges } from "../save-owners.ts";
 import { captureOperation, stillOwns } from "../transition-owners.ts";
 import { currentHome } from "../location-owner.ts";
 import { sameFile } from "../../../adapters/files/file-target.ts";
@@ -30,10 +31,15 @@ export const fileConflicts: Pick<FileConflicts, "close"> = {
 };
 
 export const fileWrites: FileWritesInFlight = {
-  inFlight: () => savesWritingInPlace().flatMap(({ identity, settled }) => {
+  inFlight: () => savesWriting().flatMap(({ identity, settled }) => {
     const target = (identity as { readonly handle?: unknown } | null)?.handle;
     if (!target || typeof target !== "object") return [];
-    return [{ writes: (handle: object) => sameFile(target, handle), ofLiveScript: () => currentHome() === identity, settled }];
+    const picked = "closing" in (identity as object) ? identity as PickedWrite : null;
+    return [{
+      writes: (handle: object) => sameFile(target, handle), settled,
+      committed: () => !picked || picked.closing,
+      ofLiveScript: () => picked ? picked.ofLiveScript() : currentHome() === identity
+    }];
   })
 };
 

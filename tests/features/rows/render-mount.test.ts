@@ -310,6 +310,22 @@ test("a status repaint of the armed beat puts the look back for a co-writer's ch
   } finally { h.mounted.dispose(); }
 });
 
+test("a co-writer's split above an open beat menu closes it and leaves focus on that beat's menu button", () => {
+  const h = armedRows();
+  try {
+    h.button();
+    const item = document.querySelector<HTMLElement>('#rows .row[data-id="r2"] [data-action="delete-row"]');
+    item?.focus();
+    assert.equal(document.activeElement, item);
+    h.held.peer = true;
+    h.doc.replace(twoBeats([{ id: "r1", audioText: "O" }, { id: "r3", audioText: "ne" }, { id: "r2", audioText: "Two" }]));
+    h.listeners.session({ kind: "remote", changes: changeSet({ rowsInserted: ["r3"], cells: [{ rowId: "r1", field: "audioText" }] }) });
+    const row = document.querySelector('#rows .row[data-id="r2"]');
+    assert.equal(row?.querySelector(".row-menu:not([hidden])"), null);
+    assert.equal(document.activeElement, row?.querySelector(".row-more"));
+  } finally { h.mounted.dispose(); }
+});
+
 test("a legacy embedded picture draws in the gallery tile, not the empty Attach button (#1307)", () => {
   document.body.innerHTML = '<div id="rows"></div><input id="doc-title">';
   const legacy = "data:image/png;base64,iVBORw0KGgo=";

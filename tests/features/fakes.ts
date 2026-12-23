@@ -511,7 +511,7 @@ export function fakePreferences(initialScale = 1) {
 
 export function fakeTransitions(arriving: (from: Incoming) => ValidatedDocument) {
   const calls: { kind: "open" | "startNew" | "restore" | "recover"; reason: string | null; destination: DocumentDestination | undefined }[] = [];
-  const arrive = (from: Incoming): Arrived => ({ document: arriving(from), forkedFrom: null, kept: false });
+  const arrive = (from: Incoming): Arrived => ({ document: arriving(from), forkedFrom: null, kept: Promise.resolve(false) });
   const transitions: Transitions<DocumentDestination> = {
     open: (opening) => {
       calls.push({ kind: "open", reason: opening.reason, destination: opening.destination });

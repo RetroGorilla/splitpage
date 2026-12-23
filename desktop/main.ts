@@ -105,7 +105,7 @@ const {
 }: { filesToOpenFrom: typeof FileService.filesToOpenFrom; pathKey: typeof FileService.pathKey; createFileKeys: typeof FileService.createFileKeys; createFileRegistry: typeof FileService.createFileRegistry; readFileEntry: typeof FileService.readFileEntry; filesLanding: typeof FileService.filesLanding } = require("./file-service.ts");
 const { createDocClaims }: { createDocClaims: typeof DocClaims.createDocClaims } = require("./doc-claims.ts");
 const { createRecents }: { createRecents: typeof Recents.createRecents } = require("./recents.ts");
-const { createThemeChoice, backgroundColorFor, titleBarOverlayFor, boundsIfVisible }: { createThemeChoice: typeof WindowAppearance.createThemeChoice; backgroundColorFor: typeof WindowAppearance.backgroundColorFor; titleBarOverlayFor: typeof WindowAppearance.titleBarOverlayFor; boundsIfVisible: typeof WindowAppearance.boundsIfVisible } = require("./window-appearance.ts");
+const { createThemeChoice, backgroundColorFor, titleBarOverlayFor, boundsIfVisible, tornOffBounds }: { tornOffBounds: typeof WindowAppearance.tornOffBounds; createThemeChoice: typeof WindowAppearance.createThemeChoice; backgroundColorFor: typeof WindowAppearance.backgroundColorFor; titleBarOverlayFor: typeof WindowAppearance.titleBarOverlayFor; boundsIfVisible: typeof WindowAppearance.boundsIfVisible } = require("./window-appearance.ts");
 const { createTabRegistry }: { createTabRegistry: typeof TabRegistry.createTabRegistry } = require("./tab-registry.ts");
 const { createTabSuspension }: { createTabSuspension: typeof TabSuspension.createTabSuspension } = require("./tab-suspension.ts");
 const { createRestoreNotice }: { createRestoreNotice: typeof RestoreNotice.createRestoreNotice } = require("./restore-notice.ts");
@@ -124,8 +124,8 @@ const {
   normalizeBounds, normalizeTabSource, normalizeSharedReference, createDesktopStateStore
 }: { DESKTOP_STATE_VERSION: typeof DesktopState.DESKTOP_STATE_VERSION; normalizeBounds: typeof DesktopState.normalizeBounds; normalizeTabSource: typeof DesktopState.normalizeTabSource; normalizeSharedReference: typeof DesktopState.normalizeSharedReference; createDesktopStateStore: typeof DesktopState.createDesktopStateStore } = require("./desktop-state.ts");
 const {
-  DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor
-}: { DEFAULT_UPDATE_API: typeof UpdateRelease.DEFAULT_UPDATE_API; hasReleaseAssets: typeof UpdateRelease.hasReleaseAssets; compareVersions: typeof UpdateRelease.compareVersions; isAllowedDownloadHost: typeof UpdateRelease.isAllowedDownloadHost; isAllowedDownloadHop: typeof UpdateRelease.isAllowedDownloadHop; isAllowedReleaseUrl: typeof UpdateRelease.isAllowedReleaseUrl; pickUpdateAsset: typeof UpdateRelease.pickUpdateAsset; findChecksumsAsset: typeof UpdateRelease.findChecksumsAsset; checksumFor: typeof UpdateRelease.checksumFor } = require("./update-release.ts");
+  DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor, startDetached
+}: { DEFAULT_UPDATE_API: typeof UpdateRelease.DEFAULT_UPDATE_API; hasReleaseAssets: typeof UpdateRelease.hasReleaseAssets; compareVersions: typeof UpdateRelease.compareVersions; isAllowedDownloadHost: typeof UpdateRelease.isAllowedDownloadHost; isAllowedDownloadHop: typeof UpdateRelease.isAllowedDownloadHop; isAllowedReleaseUrl: typeof UpdateRelease.isAllowedReleaseUrl; pickUpdateAsset: typeof UpdateRelease.pickUpdateAsset; findChecksumsAsset: typeof UpdateRelease.findChecksumsAsset; checksumFor: typeof UpdateRelease.checksumFor; startDetached: typeof UpdateRelease.startDetached } = require("./update-release.ts");
 const { createIpcSetup }: { createIpcSetup: typeof IpcSetup.createIpcSetup } = require("./ipc-setup.ts");
 const { createFileIpc }: { createFileIpc: typeof IpcFiles.createFileIpc } = require("./ipc-files.ts");
 const { createSavePicks }: { createSavePicks: typeof SavePicks.createSavePicks } = require("./save-picks.ts");
@@ -947,8 +947,7 @@ function startInstallerNow(): DesktopIpcResult<"splitpage:update-install"> {
   if (!installer) return { ok: false, error: "not-downloaded" };
   try {
     if (process.platform === "win32") {
-      const child = spawn(installer, [], { detached: true, stdio: "ignore", windowsHide: false });
-      child.unref();
+      startDetached(spawn, installer);
     } else {
       shell.openPath(installer);
     }
@@ -1021,7 +1020,7 @@ async function openPrompterInBrowser(tab: DesktopMainTab | null, opts?: { chromi
       return { ok: false, code: "SERVE_FAILED" };
     }
   } else {
-    return { ok: false, code: "NOT_SAVED" };
+    return { ok: false, code: source.kind === "shared" ? "SHARED_SCRIPT" : "NOT_SAVED" };
   }
   if (browser) {
     try {
@@ -1840,15 +1839,9 @@ function tearOffToNewWindow(tabId: string, screenX: number, screenY: number) {
   const from = windowsById.get(tab.windowId);
   if (!from) return false;
   if (from.tabIds.length <= 1) return false;
-  const size: Pick<Electron.Rectangle, "width" | "height"> & Partial<Pick<Electron.Rectangle, "x" | "y">> = from.win.isDestroyed() ? { width: 1400, height: 900 } : from.win.getBounds();
-  const created = createTabWindow({
-    bounds: {
-      x: Math.round((Number.isFinite(screenX) ? screenX : size.x) as number),
-      y: Math.round((Number.isFinite(screenY) ? screenY : size.y) as number),
-      width: size.width,
-      height: size.height
-    }
-  });
+  const normal = from.win.isDestroyed() ? { x: 0, y: 0, width: 1400, height: 900 } : from.win.getNormalBounds();
+  const point = { x: Math.round(Number.isFinite(screenX) ? screenX : normal.x), y: Math.round(Number.isFinite(screenY) ? screenY : normal.y) };
+  const created = createTabWindow({ bounds: tornOffBounds(normal, point, screen.getDisplayNearestPoint(point).workArea) });
   return moveTabToWindow(tabId, created.id, 0);
 }
 

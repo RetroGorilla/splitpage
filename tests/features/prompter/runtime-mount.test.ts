@@ -1977,7 +1977,7 @@ function desktopMicrophoneHarness(saved: string) {
   DesktopListener.made = [];
   const ports: PrompterFeaturePorts = {
     ...made.ports,
-    desktop: { ...made.ports.desktop, running: () => true },
+    desktop: { ...made.ports.desktop, running: () => true, canOpen: () => true },
     voice: {
       ...made.ports.voice, known: () => true, available: () => true,
       createDesktop: (microphone: string) => {

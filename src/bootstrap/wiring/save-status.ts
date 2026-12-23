@@ -34,6 +34,10 @@ export function updateSaveStatus(): void {
   saveStatus.owner()?.refresh();
 }
 
+export function showDownloaded(): void {
+  saveStatus.owner()?.downloaded();
+}
+
 export function showRefusal(refusal: Refusal): void {
   showRefusalNotice(notices, refusal);
 }
