@@ -4,10 +4,12 @@ eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.
 eval window.H=()=>Q('#writer-doc');window.look=()=>{const s=getSelection(),h=H();if(!s.rangeCount||!h.contains(s.anchorNode)||!h.contains(s.focusNode))return 'the caret is outside';if(!h.contains(document.activeElement))return 'the focus is outside';const c=h.cloneNode(true),r=s.getRangeAt(0),twin=n=>{const p=[];for(;n!==h;n=n.parentNode)p.unshift([...n.parentNode.childNodes].indexOf(n));return p.reduce((x,i)=>x.childNodes[i],c)},a=twin(r.startContainer),b=twin(r.endContainer),m=document.createRange();m.setStart(b,r.endOffset);m.insertNode(document.createTextNode(s.isCollapsed?'|':'>'));if(!s.isCollapsed){m.setStart(a,r.startOffset);m.insertNode(document.createTextNode('<'))}[...c.querySelectorAll('.wr-beat')].slice(1).forEach(x=>x.prepend('¶'));return plain(c.innerHTML)};true
 eval window.load=(name,...texts)=>{if(W.on())Q('#wr-close').click();return F.openFile(new File([JSON.stringify({schema:5,title:name,paragraphsDecided:true,rows:texts.map((t,i)=>({id:'r'+(i+1),audioText:html(t.replace('^','')),visualText:'See '+html('[glow]'),paragraphStart:!i||t[0]==='^'}))})],name+'.splitpage')).then(()=>true)};window.B=()=>Q('#tag-edit-action');window.good=()=>W.check().join();true
 eval window.at=(id,i,dx=0)=>{const n=Q('#writer-doc .wr-beat[data-id="'+id+'"]'),r=(i<0?n:n.querySelectorAll('.tag-anchor')[i]).getBoundingClientRect();return {x:(i<0?r.left+30:r.left+r.width/2)+dx,y:r.top+r.height/2}};window.edit=()=>!B().hidden&&B().textContent==='Edit tag';true
+eval window.still=async()=>{let last='',same=0;for(const end=performance.now()+10000;same<10&&performance.now()<end;){await new Promise(requestAnimationFrame);const now=[...document.querySelectorAll('#writer-doc .wr-beat')].map(n=>{const b=n.getBoundingClientRect();return [b.x,b.y,b.width,b.height].join()}).join(';');same=now&&now===last?same+1:0;last=now}return same>=10};true
 eval load('Case 1','One [glow]','[lamp] two ~haze~~smoke~','^Last line','^[solo]')
 wait F.state().title==='Case 1'
 click #btn-write
 wait W.on()
+expect still()
 mouse click at('r1',0)
 wait look()==='One <[glow]>¶[lamp] two ~haze~~smoke~¶Last line¶[solo]'
 wait edit()
@@ -116,6 +118,7 @@ eval load('Case 2','One [glow] mid','^[lamp] two','^Last line')
 wait F.state().title==='Case 2'
 click #btn-write
 wait W.on()
+expect still()
 mouse down at('r1',0,45)
 mouse move at('r3',-1)
 mouse up at('r3',-1)

@@ -229,7 +229,7 @@ export function createSurface(ports: SurfacePorts): Surface {
       if (el.getAttribute("data-visual") !== note) el.setAttribute("data-visual", note);
     }
     else el.removeAttribute("data-visual");
-    syncSpots(el, !noGap && !!text, !text);
+    if (el !== ports.tagEdit?.held()) syncSpots(el, !noGap && !!text, !text);
   }
 
   function paint(): void {
@@ -297,7 +297,7 @@ export function createSurface(ports: SurfacePorts): Surface {
         keptBeats.delete(row.id);
         inner = place(par as Node, el, inner);
         const beat = numbering.beats[row.id];
-        if (el !== held) decorate(el, row, beat ? beat.scene.letter + beat.short : "");
+        decorate(el, row, beat ? beat.scene.letter + beat.short : "");
       });
       while (inner) {
         const next: Node | null = inner.nextSibling;
