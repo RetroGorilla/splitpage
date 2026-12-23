@@ -31,7 +31,7 @@ type BrollLine = { start: number; end: number; items: BrollLineItem[] };
 
 type BrollMarker = { id: string; key: BrollLineItem | null; rest: BrollLineItem[] | null; strip?: number };
 
-type BrollMarkerLine = { line: BrollLine; index: number; marker: BrollMarker };
+export type BrollMarkerLine = { line: BrollLine; index: number; marker: BrollMarker };
 
 type BrollFound = {
   id: string;
@@ -313,17 +313,6 @@ export function brollMarkerLines(cell: readonly Run[]): BrollMarkerLine[] {
 
 export function brollFullName(target: BrollMarkerLine): string {
   return brollMarkerText(target.line, target.marker).trim();
-}
-
-export function brollRenameRanges(target: BrollMarkerLine) {
-  const ranges: { from: number; to: number }[] = [];
-  for (const item of target.marker.rest ?? target.line.items) {
-    const end = item.pos + (item.atom ? 1 : item.text.length);
-    const last = ranges.at(-1);
-    if (last?.to === item.pos) last.to = end;
-    else ranges.push({ from: item.pos, to: end });
-  }
-  return ranges;
 }
 
 export function brollInStoredField(html: FieldHtml, readers: ProductionReaders,
