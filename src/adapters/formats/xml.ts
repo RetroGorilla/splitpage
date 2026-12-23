@@ -1,7 +1,7 @@
 const XML_CONTROL = new RegExp(
   "[" + String.fromCharCode(0) + "-" + String.fromCharCode(8) +
   String.fromCharCode(11) + String.fromCharCode(12) +
-  String.fromCharCode(14) + "-" + String.fromCharCode(31) + "]",
+  String.fromCharCode(14) + "-" + String.fromCharCode(31) + String.fromCharCode(65534) + String.fromCharCode(65535) + "]",
   "g"
 );
 

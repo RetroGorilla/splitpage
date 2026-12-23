@@ -63,7 +63,7 @@ export function packingPrintSection(input: ListPrintInput, catId: string): Print
 
 export function buildPackingListPrintPage(input: ListPrintInput, catId: string): string {
   const section = packingPrintSection(input, catId);
-  return buildPrintPage((input.doc.title || "Untitled Script") + " — " + section.title, [section]);
+  return buildPrintPage(input.doc.title || "Untitled Script", [section], " — " + section.title);
 }
 
 export function productionBreakdownPrintSection(input: ListPrintInput, categories?: readonly string[]): PrintSection | null {
@@ -81,7 +81,7 @@ export function productionBreakdownPrintSection(input: ListPrintInput, categorie
 export function buildBreakdownPrintPage(input: ListPrintInput, categories?: readonly string[]): string {
   const section = productionBreakdownPrintSection(input, categories) ??
     { id: "production-breakdown", title: "Production breakdown", html: "<h2>Production breakdown</h2><p>Nothing tagged yet.</p>" };
-  return buildPrintPage((input.doc.title || "Untitled Script") + " — " + section.title, [section]);
+  return buildPrintPage(input.doc.title || "Untitled Script", [section], " — " + section.title);
 }
 
 export function shotListPrintSection(input: ListPrintInput, options?: unknown, appendix = false): PrintSection {
@@ -100,7 +100,7 @@ export function shotListPrintSection(input: ListPrintInput, options?: unknown, a
 }
 
 export function buildShotListPrintPage(input: ListPrintInput, options?: unknown): string {
-  return buildPrintPage((input.doc.title || "Untitled Script") + " — B-roll shot list", [shotListPrintSection(input, options)]);
+  return buildPrintPage(input.doc.title || "Untitled Script", [shotListPrintSection(input, options)], " — B-roll shot list");
 }
 
 export function listPrintSections(input: ListPrintInput): PrintSection[] {
