@@ -5,6 +5,7 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument, onRefresh, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sidePanels } from "../bootstrap/wiring/ports/panels.ts";
+import { productionFootage } from "../bootstrap/wiring/broll.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { closeBrollPage, openBrollPage, openBrollPanel, runBrollRefresh } from "../features/broll/panel.ts";
 import { armDeleteComment, closeCommentComposer, openCommentsPanel, renderComments, setCommentFilterMode, toggleResolve } from "../features/comments/comments.ts";
@@ -408,6 +409,86 @@ test("a prop left half typed in a B-roll panel closed before entry stays in its 
   unwritten();
   runBrollRefresh();
   unwritten();
+});
+
+const otherScript = { title: "Second script", brollShots: [{ id: "b1", name: "Second shot", origin: "list" }] };
+
+async function scriptBytes(fields) {
+  adopt(fields);
+  await start();
+  const bytes = hook.snapshot();
+  assert.deepEqual(hook.leave(), { ok: true });
+  return bytes;
+}
+
+async function join(t, bytes) {
+  let stop;
+  const refreshed = new Promise(done => { stop = onRefresh(jobs => { if (sharedSession() && jobs.has("broll")) done(); }); });
+  t.after(stop);
+  assert.deepEqual(await hook.enterFrom(bytes), { ok: true });
+  t.after(() => { if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true }); });
+  await refreshed;
+}
+
+for (const from of ["solo", "shared"]) {
+  test(`a prop and a new shot left half typed in a closed ${from} B-roll panel stay out of a joined script`, { timeout: 10000 }, async t => {
+    const bytes = await scriptBytes(otherScript);
+    adopt();
+    if (from === "shared") await start();
+    openShot();
+    blur(type(shotBox("prop"), "First script prop"));
+    blur(type("#broll-add-input", "First script shot"));
+    openTags();
+    if (from === "shared") assert.deepEqual(hook.leave(), { ok: true });
+    await join(t, bytes);
+    openShot();
+    assert.equal(currentDocument().title, "Second script");
+    assert.equal(need(shotBox("prop")).value, "");
+    assert.equal(need("#broll-add-input").value, "");
+    key(need(shotBox("prop")), "Enter");
+    key(need("#broll-add-input"), "Enter");
+    await update();
+    copies(doc => doc.brollShots.map(entry => [entry.name, entry.props]), [["Second shot", []]]);
+  });
+}
+
+for (const draft of ["refused note", "rename in progress"]) {
+  test(`a B-roll ${draft} does not follow its writer into a joined script`, { timeout: 10000 }, async t => {
+    const bytes = await scriptBytes(otherScript);
+    const rows = [{ id: "r1", audioText: "One", visualText: '<span class="broll-key" data-broll-id="b1" contenteditable="false">B-roll:</span> City' }];
+    await enter(t, { rows, brollShots: [{ id: "b1", name: "City", origin: "script" }] });
+    openShot();
+    const release = hold(t);
+    if (draft === "refused note") blur(type(notes, "First script words"));
+    else {
+      click(shotAction("menu"));
+      click(shotAction("rename"));
+      type(shotBox("rename"), "First script words");
+    }
+    openTags();
+    assert.deepEqual(hook.leave(), { ok: true });
+    release();
+    await join(t, bytes);
+    openShot();
+    assert.equal(need(notes).value, "");
+    assert.equal(find(shotBox("rename")), null);
+    click(shotAction("menu"));
+    assert.equal(find(shotAction("rename")), null);
+    assert.deepEqual(window.__brollTest.drafts(), []);
+    assert.deepEqual(strip("#broll-panel"), []);
+    copies(doc => [shot(doc).name, shot(doc).notes], ["Second shot", ""]);
+  });
+}
+
+test("a prop left half typed in a closed B-roll panel does not reach another file opened at the same shot", () => {
+  adopt();
+  openShot();
+  blur(type(shotBox("prop"), "First script prop"));
+  openTags();
+  adopt(otherScript);
+  runBrollRefresh();
+  productionFootage.open("b1");
+  assert.equal(need(shotBox("prop")).value, "");
 });
 
 test("By scene keeps separate person drafts for two occurrences of the same tag", async t => {

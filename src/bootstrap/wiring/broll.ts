@@ -15,7 +15,7 @@ import { undoControl as portUndo } from "./ports/editing.ts";
 import { screen as portScreen } from "./ports/screen.ts";
 import { createRecordsReconciler } from "../../application/production/broll-records.ts";
 import { text as portText } from "./ports/text.ts";
-import { documentLifetime as portLifetime, documentReader as portDocument, fileDocumentReader } from "./ports/document.ts";
+import { documentReader as portDocument, fileDocumentReader } from "./ports/document.ts";
 import { edits as portEdits } from "./ports/editing.ts";
 import { sharedRecordCommands } from "./ports/shared-commands.ts";
 import { production as portProduction } from "./ports/production.ts";
@@ -93,6 +93,10 @@ export const productionFootage = {
   open: (id: string) => { panelState.owner()?.openShot(id); }
 };
 
+export function forgetBrollScript(): void {
+  panelState.owner()?.forgetScript();
+}
+
 export function mountBrollPanelStateFeature(): BrollPanelState {
   return panelState.replace(() => {
     const ports: BrollPanelPorts = {
@@ -101,7 +105,6 @@ export function mountBrollPanelStateFeature(): BrollPanelState {
       preferences: portPreferences,
       changes,
       document: fileDocumentReader,
-      lifetime: portLifetime,
       edits: portEdits,
       shared: sharedRecordCommands,
       text: portText,

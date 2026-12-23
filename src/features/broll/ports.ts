@@ -69,7 +69,6 @@ export interface BrollPanelPorts {
   readonly preferences: Pick<Preferences, "panelGrouping" | "setPanelGrouping">;
   readonly changes: PreferenceChanges;
   readonly document: Pick<DocumentReader, "current" | "read" | "numbering" | "onReplaced">;
-  readonly lifetime: Pick<CommonDocumentSession, "epoch">;
   readonly edits: Pick<DocumentEdits, "edit" | "run">;
   readonly shared: EditorRegistryCommands;
   readonly text: Pick<TextServices<HTMLElement>, "productionReaders">;
@@ -90,6 +89,7 @@ export interface BrollPanelState {
   readonly boxes: OpenBoxGroup;
   readonly openShot: (id: string) => void;
   readonly openBrollPanel: () => void;
+  readonly forgetScript: () => void;
   readonly dispose: () => void;
 }
 

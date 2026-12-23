@@ -519,8 +519,17 @@
         "src/test/shared-native-record-drafts-app.test.mjs"
       ],
       "file": "src/features/broll/panel.ts",
-      "find": "  return typedLife !== null && typedLife.ports === ports && typedLife.shared === sharedRegistryLife() &&\n    typedLife.epoch === (ports as PanelPortUse).lifetime.epoch();",
-      "replace": "  return typedLife !== null;"
+      "find": "  for (const box of panelBoxes()) { box.value = box.defaultValue; box.removeAttribute(\"data-unsaved\"); }\n",
+      "replace": ""
+    },
+    {
+      "label": "a joined script keeps the words left in the b-roll panel",
+      "tests": [
+        "src/test/shared-native-record-drafts-app.test.mjs"
+      ],
+      "file": "src/bootstrap/wiring/shared-entry.ts",
+      "find": "forgetBrollScript();\n",
+      "replace": "void 0;\n"
     },
     {
       "label": "a refused b-roll write is remembered past its session",
