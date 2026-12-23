@@ -2,6 +2,7 @@ import { endsSentence } from "../../core/text/sentences.ts";
 import { flowOf } from "../../core/flow/flow.ts";
 import { numberHtml } from "../common/number-html.ts";
 import { VOICE_FLOW_MS, voiceJump } from "./voice-match.ts";
+import { VOICE_NOT_MATCHING, isClearableVoiceWarning, voiceLostPlace, voiceWarningText } from "./voice-warnings.ts";
 import { estimatedSeconds, formatTimecode, rowSeconds } from "../../core/production/timing.ts";
 import { withoutCues } from "../../core/text/cues.ts";
 import { withoutWho } from "../../core/text/who.ts";
@@ -65,6 +66,7 @@ interface PrompterState {
   playRate: number;
   readingSeconds: number;
   voiceAdvancedAt: number | null;
+  voiceMissed: number;
   recognition: VoiceRecognition | null;
   voiceStarting: boolean;
   promptWords: PromptWord[];
@@ -111,6 +113,7 @@ function freshState(): PrompterState {
     playRate: 0,
     readingSeconds: 0,
     voiceAdvancedAt: null,
+    voiceMissed: 0,
     recognition: null,
     voiceStarting: false,
     promptWords: [],
@@ -1209,6 +1212,10 @@ function scrollWordIntoView(idx: number): void {
   scroller.scrollTo({ top: Math.max(0, w.el.offsetTop - scroller.clientHeight / 2), behavior: "smooth" });
 }
 
+function nothingHeardShown(): boolean {
+  return document.getElementById("pp-voice-status")?.textContent === voiceWarningText("no-words", state.voiceMicName);
+}
+
 function onSpeechTranscript(): void {
   const combined = (state.finalTranscript + " " + state.interimTranscript).trim();
   const words = combined.split(/\s+/).map(normalizeWord).filter(Boolean);
@@ -1219,7 +1226,8 @@ function onSpeechTranscript(): void {
   const inFlow = state.voiceAdvancedAt !== null && now - state.voiceAdvancedAt < VOICE_FLOW_MS;
   const next = voiceJump({ recent, script: state.speakNorms, cursor: state.speakCursor, inFlow });
 
-  if (next !== -1) {
+  state.voiceMissed = next === -1 ? state.voiceMissed + 1 : 0;
+  if (next !== -1 && next !== state.speakCursor) {
     if (next > state.speakCursor) state.voiceAdvancedAt = now;
     state.speakCursor = next;
     state.wordCursor = state.speakable[state.speakCursor] as number;
@@ -1236,8 +1244,8 @@ function onSpeechTranscript(): void {
 
   if (state.speakCursor >= state.speakNorms.length - 1) {
     setVoiceStatus("Reached the end", "listening");
-  } else if (ports.state.voiceFollowing()) {
-    setVoiceStatus(listeningStatus("Listening"), "listening");
+  } else if (ports.state.voiceFollowing() && !(next === -1 && nothingHeardShown())) {
+    setVoiceStatus(voiceLostPlace(state.voiceMissed) ? VOICE_NOT_MATCHING : listeningStatus("Listening"), "listening");
   }
 }
 
@@ -1248,30 +1256,11 @@ function releaseVoiceStream(): void {
   state.voiceTrack = null;
 }
 
-const DESKTOP_VOICE_WARNINGS: Record<string, () => string> = {
-  "no-signal": function () {
-    return "Windows isn't hearing " + (state.voiceMicName || "the microphone") +
-      " — check it's plugged in, and that Settings › Privacy & security › Microphone lets desktop apps use it.";
-  },
-  "too-quiet": function () {
-    return "Speak up a little, or move closer to " + (state.voiceMicName || "the microphone") + ".";
-  },
-  "too-noisy": function () {
-    return "It's noisy here — Follow My Voice may lose its place.";
-  },
-  "blocked-all": function () {
-    return "Windows is blocking apps from using the microphone — turn on Settings › Privacy & security › Microphone.";
-  },
-  "blocked-desktop": function () {
-    return "Windows is blocking desktop apps from using the microphone — turn on Settings › Privacy & security › Microphone › Let desktop apps access your microphone.";
-  }
-};
-const CLEARABLE_VOICE_WARNINGS = ["no-signal", "too-quiet", "blocked-all", "blocked-desktop"];
-
 function resetVoiceCursor(readingWord: number): void {
   state.finalTranscript = "";
   state.interimTranscript = "";
   state.voiceAdvancedAt = null;
+  state.voiceMissed = 0;
   const restart = state.speakable.findIndex(at => at >= readingWord);
   state.speakCursor = readingWord < 0 ? -1 : restart < 0 ? state.speakable.length - 1 : restart;
   state.wordCursor = state.speakable[state.speakCursor] ?? -1;
@@ -1374,19 +1363,15 @@ export async function startVoiceFollow(): Promise<void> {
     state.recognition.onwarning = function (e) {
       if (ports !== owner || mySession !== voiceSession) return;
       if (e && e.warning === "clear") {
-        const el = document.getElementById("pp-voice-status");
-        if (ports.state.voiceFollowing() && el) {
-          for (let i = 0; i < CLEARABLE_VOICE_WARNINGS.length; i++) {
-            if (el.textContent === (DESKTOP_VOICE_WARNINGS[CLEARABLE_VOICE_WARNINGS[i] as string] as () => string)()) {
-              setVoiceStatus(listeningStatus("Listening…"), "listening");
-              break;
-            }
-          }
+        const shown = document.getElementById("pp-voice-status")?.textContent ?? null;
+        if (ports.state.voiceFollowing() && isClearableVoiceWarning(shown, state.voiceMicName)) {
+          setVoiceStatus(listeningStatus("Listening…"), "listening");
         }
         return;
       }
-      const warn = DESKTOP_VOICE_WARNINGS[(e && e.warning) as string];
-      if (warn && ports.state.voiceFollowing()) setVoiceStatus(warn(), "error");
+      const warn = voiceWarningText(e?.warning, state.voiceMicName);
+      const followed = e?.warning === "no-words" && state.voiceAdvancedAt !== null;
+      if (warn && !followed && ports.state.voiceFollowing()) setVoiceStatus(warn, "error");
     };
     state.recognition.ondevice = function (e) {
       if (ports !== owner || mySession !== voiceSession) return;
