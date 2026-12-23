@@ -47,8 +47,8 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
   const opened: { doc: ValidatedDocument; keep: string; notice: string }[] = [];
   const reported: unknown[] = [];
   const me = Symbol("window");
-  const state: { open: () => boolean; openId: string | null; neverSaved: boolean; unsaved: boolean; base: ValidatedDocument | null; changes: number; file: LeftFile | null } = {
-    open: () => true, openId: null, neverSaved: true, unsaved: true, base: null, changes: 1, file: null
+  const state: { open: () => boolean; openId: string | null; neverSaved: boolean; unsaved: boolean; base: ValidatedDocument | null; changes: number; epoch: number; file: LeftFile | null } = {
+    open: () => true, openId: null, neverSaved: true, unsaved: true, base: null, changes: 1, epoch: 1, file: null
   };
   const ports: NotSavedCopiesPorts = {
     history: {
@@ -76,7 +76,7 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
     },
     storage: () => shared.storage,
     notices,
-    script: { openId: () => state.openId, neverSaved: () => state.neverSaved, unsaved: () => state.unsaved, base: () => state.base, changes: () => state.changes, file: () => state.file },
+    script: { openId: () => state.openId, neverSaved: () => state.neverSaved, unsaved: () => state.unsaved, base: () => state.base, changes: () => state.changes, epoch: () => state.epoch, file: () => state.file },
     claims: {
       take: (key) => {
         if (!claimed) return Promise.resolve(true);
@@ -94,7 +94,12 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
     now: () => 1000 + shared.values.size,
     report: (error) => { reported.push(error); }
   };
-  const copies = createNotSavedCopies(ports);
+  const owner = createNotSavedCopies(ports);
+  const copies = {
+    ...owner,
+    keep: (doc: ValidatedDocument, fileName: string | undefined, why: Parameters<typeof owner.keep>[2], epoch = state.epoch) => owner.keep(doc, fileName, why, epoch),
+    saved: (docId: string, changes: number, epoch = state.epoch) => { owner.saved(docId, changes, epoch); }
+  };
   const live = () => shown.filter((item) => item.notice.isConnected);
   const press = async (label: string) => {
     const item = live().find((entry) => entry.label === label || entry.also?.label === label);
@@ -924,6 +929,57 @@ test("a save under way answers before unstored words are called lost", async () 
     write.release();
     await settle();
     assert.deepEqual([w.copies.unstored(), messages(w)], wrote ? [false, []] : [true, [NOWHERE]]);
+  }
+});
+
+test("only a save of the script the unstored words were typed in takes them away, not one of that file opened again", async () => {
+  for (const joins of [false, true]) {
+    const w = fileWindow(false);
+    if (joins) w.copies.joining(script("Edited in the file."), false)(SHARED);
+    else void leaveFile(w, { sameId: true });
+    await settle();
+    w.state.epoch = 2;
+    w.copies.saved(DOC, 1);
+    assert.deepEqual([w.copies.unstored(), messages(w)], [true, [NOWHERE]]);
+    w.copies.saved(DOC, 1, 1);
+    assert.deepEqual([w.copies.unstored(), messages(w)], [false, []], "a save that was still running when the script was left");
+  }
+  const never = openWindow();
+  never.history.state.result = { stored: false, code: "quota" };
+  void never.copies.leaving(script("Alpha words."), alone);
+  await settle();
+  never.state.epoch = 2;
+  never.copies.saved(DOC, 1);
+  assert.equal(never.copies.unstored(), true);
+  never.copies.saved(DOC, 1, 1);
+  assert.equal(never.copies.unstored(), false);
+});
+
+const REFUSED = "The previous script was not saved to pilot.md because that file is open now.";
+
+test("a refused save of unstored words takes over their notice instead of adding one", async () => {
+  for (const shown of [true, false]) {
+    const w = fileWindow(false), write = heldWrite();
+    if (!shown) w.state.file = { name: "pilot.md", written: () => write.held };
+    void leaveFile(w);
+    await settle();
+    assert.equal(w.live().length, shown ? 1 : 0);
+    await w.copies.keep(script("Edited in the file."), "pilot.md", "open");
+    write.release();
+    await settle();
+    assert.deepEqual(messages(w), [REFUSED + LOST]);
+    await w.press(OPEN);
+    assert.deepEqual([w.copies.unstored(), messages(w)], [false, []]);
+  }
+});
+
+test("a refused save of other words, or of the file opened again, keeps the notice of the earlier ones", async () => {
+  for (const [text, epoch] of [["Other words.", 1], ["Edited in the file.", 2]] as const) {
+    const w = fileWindow(false);
+    void leaveFile(w);
+    await settle();
+    await w.copies.keep(script(text), "pilot.md", "open", epoch);
+    assert.deepEqual(messages(w), [NOWHERE, REFUSED + LOST]);
   }
 });
 

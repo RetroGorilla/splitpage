@@ -72,7 +72,7 @@ export interface FileSavingPorts {
   readonly deferred: FileSavingDeferredPorts;
   readonly ids: Pick<IdSource, "docId">;
   readonly clock: Clock;
-  readonly document: Pick<DocumentReader, "current"> & { readonly stamp: (...args: Parameters<StandaloneDocumentSession["stamp"]>) => unknown };
+  readonly document: Pick<DocumentReader, "current"> & { readonly epoch: () => number; readonly stamp: (...args: Parameters<StandaloneDocumentSession["stamp"]>) => unknown };
   readonly location: Pick<DocumentLocation, "home" | "fileHome" | "setHome" | "amendHome" | "writtenOut" | "markWrittenOut">;
   readonly lastFile: { readonly remember: (handle: FileSaveHandle) => Promise<void> };
   readonly pictures: Pick<PictureStore, "ensureBytes">;

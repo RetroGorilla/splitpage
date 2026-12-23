@@ -15,6 +15,7 @@ export interface LeftFile {
 export interface UnstoredWords {
   readonly doc: ValidatedDocument;
   readonly changes: number;
+  readonly epoch: number;
   readonly file: LeftFile | null;
   readonly ticket: UndoPointTicket | null;
   lost: { readonly fileName: string | undefined; readonly sentence: string } | null;
@@ -22,11 +23,17 @@ export interface UnstoredWords {
   notice: Notice | null;
 }
 
+// why: opening a script again keeps the id and the count of changes, so only the epoch tells its words apart
+export function writtenBy(words: Pick<UnstoredWords, "doc" | "changes" | "epoch">, docId: string, changes: number, epoch: number): boolean {
+  return words.doc.docId === docId && words.changes === changes && words.epoch === epoch;
+}
+
 export interface UnstoredWordsPorts {
   readonly active: () => boolean;
   readonly offer: (given: NotSavedOffer) => void;
   readonly record: (version: UndoPointTicket, fileName: string | undefined) => NotSavedRecord | null;
   readonly storedLater: (ticket: UndoPointTicket | null) => Promise<UndoPointTicket | null>;
+  readonly sameWords: (a: ValidatedDocument, b: ValidatedDocument) => boolean;
   readonly report: (error: unknown) => void;
 }
 
@@ -45,6 +52,11 @@ export function createUnstoredWords(ports: UnstoredWordsPorts) {
     });
   }
 
+  function drop(words: UnstoredWords): void {
+    unstored.delete(words);
+    words.notice?.dismiss();
+  }
+
   function settleLost(words: UnstoredWords, version: UndoPointTicket | null): void {
     const record = version && ports.record(version, words.lost?.fileName);
     words.settled = true;
@@ -55,6 +67,7 @@ export function createUnstoredWords(ports: UnstoredWordsPorts) {
   async function settle(words: UnstoredWords, stored: Promise<UndoPointTicket | null>, carried: Promise<boolean>, lost: Promise<string | null> | null): Promise<void> {
     const fileName = await lost;
     const version = await stored;
+    if (!unstored.has(words)) return;
     if (fileName) {
       words.lost = { fileName, sentence: wasNotSaved(words.doc, fileName) + "." };
       settleLost(words, version);
@@ -74,19 +87,18 @@ export function createUnstoredWords(ports: UnstoredWordsPorts) {
       unstored.add(words);
       settle(words, stored, carried, lost).catch(ports.report);
     },
-    refused: async function (doc: ValidatedDocument, refusal: NotSavedRefusal, ticket: UndoPointTicket | null, stored: Promise<UndoPointTicket | null>): Promise<void> {
+    refused: async function (doc: ValidatedDocument, epoch: number, refusal: NotSavedRefusal, ticket: UndoPointTicket | null, stored: Promise<UndoPointTicket | null>): Promise<void> {
+      // why: these words may already be here from leaving the script, and two entries would ask about them twice
+      for (const words of unstored) if (words.doc.docId === doc.docId && words.epoch === epoch && ports.sameWords(words.doc, doc)) drop(words);
       const words: UnstoredWords = {
-        doc, changes: NaN, file: null, ticket, lost: { fileName: refusal.fileName, sentence: refused(refusal, doc) }, settled: false, notice: null
+        doc, changes: NaN, epoch, file: null, ticket, lost: { fileName: refusal.fileName, sentence: refused(refusal, doc) }, settled: false, notice: null
       };
       unstored.add(words);
-      settleLost(words, await stored);
+      const version = await stored;
+      if (unstored.has(words)) settleLost(words, version);
     },
-    saved: function (docId: string, changes: number): void {
-      for (const words of unstored) {
-        if (words.doc.docId !== docId || words.changes !== changes) continue;
-        unstored.delete(words);
-        words.notice?.dismiss();
-      }
+    saved: function (docId: string, changes: number, epoch: number): void {
+      for (const words of unstored) if (writtenBy(words, docId, changes, epoch)) drop(words);
     },
     recheck: async function (): Promise<void> {
       for (const words of unstored) {
@@ -94,8 +106,7 @@ export function createUnstoredWords(ports: UnstoredWordsPorts) {
         if (!version || !ports.active() || !unstored.has(words)) continue;
         const record = words.lost && ports.record(version, words.lost.fileName);
         if (words.lost && !record) continue;
-        unstored.delete(words);
-        words.notice?.dismiss();
+        drop(words);
         if (record) offerWords(words, record);
       }
     }

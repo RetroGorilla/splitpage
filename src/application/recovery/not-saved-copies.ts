@@ -12,7 +12,7 @@ import { offerText, refused, scriptNotSaved, wasNotSaved, writingNamed } from ".
 import type { NotSavedOffer, NotSavedReason, NotSavedRefusal, NotSavedText } from "./not-saved-offer.ts";
 import { createNotSavedRecords, recordKey } from "./not-saved-records.ts";
 import type { NotSavedCopyStorage, NotSavedRecord } from "./not-saved-records.ts";
-import { createUnstoredWords } from "./unstored-words.ts";
+import { createUnstoredWords, writtenBy } from "./unstored-words.ts";
 import type { LeftFile, UnstoredWords } from "./unstored-words.ts";
 
 const OPEN_AS_NEW = "Open as a new script";
@@ -30,6 +30,7 @@ export interface NotSavedCopiesPorts {
     readonly unsaved: () => boolean;
     readonly base: () => DocumentView | null;
     readonly changes: () => number;
+    readonly epoch: () => number;
   };
   readonly claims: {
     readonly take: (key: string) => Promise<boolean>;
@@ -42,10 +43,10 @@ export interface NotSavedCopiesPorts {
 }
 
 export interface NotSavedCopies {
-  readonly keep: (doc: ValidatedDocument, fileName: string | undefined, why: NotSavedReason) => Promise<void>;
+  readonly keep: (doc: ValidatedDocument, fileName: string | undefined, why: NotSavedReason, epoch: number) => Promise<void>;
   readonly leaving: LeavingPort;
   readonly joining: (outgoing: DocumentView, stays: boolean) => (arrived: DocumentView | null) => void;
-  readonly saved: (docId: string, changes: number) => void;
+  readonly saved: (docId: string, changes: number, epoch: number) => void;
   readonly offerKept: () => Promise<void>;
   readonly recordsChanged: () => void;
   readonly historyChanged: () => void;
@@ -57,6 +58,7 @@ interface LeftText {
   readonly doc: ValidatedDocument;
   readonly unsaved: boolean;
   readonly changes: number;
+  readonly epoch: number;
   readonly carrier: string | null;
   carried: boolean;
   carrierSaved: boolean;
@@ -74,7 +76,8 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
   const left = new Map<string, LeftText>();
   const dealtWith = new Set<string>();
   const kept = createNotSavedRecords(ports);
-  const words = createUnstoredWords({ active: function () { return active; }, offer, record: kept.of, storedLater, report: ports.report });
+  const words = createUnstoredWords({ active: function () { return active; }, offer, record: kept.of, storedLater,
+    sameWords: function (a, b) { return sameWriting(a, b, ports.migrate); }, report: ports.report });
   let joiningText: LeftText | null = null;
   let joiningWords: UnstoredWords | null = null;
 
@@ -186,13 +189,13 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
   function departing(outgoing: DocumentView, carrier: string | null): LeftText | null {
     if (!ports.script.neverSaved() || !hasWriting(outgoing) || sameWriting(outgoing, ports.script.base(), ports.migrate)) return null;
     return {
-      doc: cloneState(outgoing) as ValidatedDocument, unsaved: ports.script.unsaved(), changes: ports.script.changes(), carrier, carried: false, carrierSaved: false,
-      quiet: carrier !== null, settled: false, ticket: null, record: null, refusal: null, notice: null
+      doc: cloneState(outgoing) as ValidatedDocument, unsaved: ports.script.unsaved(), changes: ports.script.changes(), epoch: ports.script.epoch(), carrier, carried: false,
+      carrierSaved: false, quiet: carrier !== null, settled: false, ticket: null, record: null, refusal: null, notice: null
     };
   }
 
   function liveWords(doc: ValidatedDocument, ticket: unknown): UnstoredWords {
-    return { doc, changes: ports.script.changes(), file: ports.script.file?.() ?? null, ticket: undoPointTicket(ticket), lost: null, settled: false, notice: null };
+    return { doc, changes: ports.script.changes(), epoch: ports.script.epoch(), file: ports.script.file?.() ?? null, ticket: undoPointTicket(ticket), lost: null, settled: false, notice: null };
   }
 
   async function recheck(): Promise<void> {
@@ -252,7 +255,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
   }
 
   return Object.freeze({
-    keep: async function (doc: ValidatedDocument, fileName: string | undefined, why: NotSavedReason): Promise<void> {
+    keep: async function (doc: ValidatedDocument, fileName: string | undefined, why: NotSavedReason, epoch: number): Promise<void> {
       const refusal = { fileName, why };
       const text = left.get(doc.docId);
       if (dealtWith.has(doc.docId) || (text && kept.settledElsewhere(text.record && recordKey(text.record)))) {
@@ -271,7 +274,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
         if (active) offerLeft(doc.docId, text);
         return;
       }
-      await words.refused(copy, refusal, undoPointTicket(version), storedVersion(version));
+      await words.refused(copy, epoch, refusal, undoPointTicket(version), storedVersion(version));
     },
     leaving: function (outgoing: DocumentView, taken: KeptOnLeaving): Promise<boolean> {
       if (!taken.sameId) makeDue(outgoing.docId);
@@ -307,14 +310,14 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
         else if (live) words.left(live, version, Promise.resolve(false), null);
       };
     },
-    saved: function (docId: string, changes: number): void {
-      if (joiningText?.doc.docId === docId && joiningText.changes === changes) joiningText = null;
-      if (joiningWords?.doc.docId === docId && joiningWords.changes === changes) joiningWords = null;
-      words.saved(docId, changes);
+    saved: function (docId: string, changes: number, epoch: number): void {
+      if (joiningText && writtenBy(joiningText, docId, changes, epoch)) joiningText = null;
+      if (joiningWords && writtenBy(joiningWords, docId, changes, epoch)) joiningWords = null;
+      words.saved(docId, changes, epoch);
       for (const [id, text] of left) {
         if (text.carrier === docId) text.carrierSaved = true;
         // why: the saved file only stands in for this text once its own history is known to have stored the copy
-        if ((text.carried && text.carrierSaved) || (id === docId && text.changes === changes)) drop(id, text);
+        if ((text.carried && text.carrierSaved) || writtenBy(text, docId, changes, epoch)) drop(id, text);
       }
     },
     offerKept: async function (): Promise<void> {

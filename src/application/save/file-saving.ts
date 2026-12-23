@@ -72,6 +72,7 @@ function mountedCompletion(): FileSavingCompletion {
 function mintDocId(): string { return mountedPorts().ids.docId(); }
 function nowIso(): string { return mountedPorts().clock.nowIso(); }
 function currentDocument(): DocumentView | null { return mountedPorts().document.current(); }
+function documentEpoch(): number { return mountedPorts().document.epoch(); }
 function documentLocation(): FileSavingPorts["location"] { return mountedPorts().location; }
 function currentHome(): Home { return mountedPorts().location.home(); }
 function fileHome(): Home | null { return mountedPorts().location.fileHome(); }
@@ -152,21 +153,21 @@ function publishHome(job: SaveJob<FileSaveRequest>, picked: PickedFile): Home {
   return home;
 }
 
-function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, published: ValidatedDocument, forkDocId: string | null, docIdAtSave: string, seqAtSave: number, landed: () => LandedWrite<FileSavingBaseline> | null, naming: FileTitleChange | null,
+function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, published: ValidatedDocument, forkDocId: string | null, docIdAtSave: string, seqAtSave: number, epochAtSave: number, landed: () => LandedWrite<FileSavingBaseline> | null, naming: FileTitleChange | null,
   links: readonly BundledPathLink[] | null = null, retargeted = false, tied = false, publish: (() => void) | null = null): SaveLanding {
   return {
     current: function () {
       publish?.();
       mountedCompletion().confirmWrite({ captured, published, forkDocId, docIdAtSave, seqAtSave, landed: landed(), naming, links, retargeted });
       if (forkDocId) job.moved();
-      mountedPorts().copies.saved(docIdAtSave, seqAtSave);
+      mountedPorts().copies.saved(docIdAtSave, seqAtSave, epochAtSave);
     },
     obsolete: function () {
       const still = retargeted || !tied || !job.alive() ? null : landed();
       // why: a history restore keeps the home but not the save; its stamp must be this write's or the next Save is a conflict
       if (still) recordLateLanding(still, published);
       adoptSavedCopyDocId(forkDocId, docIdAtSave, false);
-      mountedPorts().copies.saved(docIdAtSave, seqAtSave);
+      mountedPorts().copies.saved(docIdAtSave, seqAtSave, epochAtSave);
     }
   };
 }
@@ -210,6 +211,7 @@ async function writeDoc(opts: WriteOptions | null | undefined, job: SaveJob<File
 interface LastEdits {
   readonly capture: ExportDocument;
   readonly changes: number;
+  readonly epoch: number;
 }
 
 async function finishLeavingWrite(job: SaveJob<FileSaveRequest>, home: Home, kind: string,
@@ -225,7 +227,7 @@ async function finishLeavingWrite(job: SaveJob<FileSaveRequest>, home: Home, kin
   if (await holdsWrite(handle, body, written.lastModified)) {
     recordLateLanding({ home, lastModified: written.lastModified }, cloneState(captured.document));
   }
-  mountedPorts().copies.saved(captured.document.docId, last.changes);
+  mountedPorts().copies.saved(captured.document.docId, last.changes, last.epoch);
   warnImagesLeftOut(fileImagesMissing(captured).length, handle.name);
   return true;
 }
@@ -282,7 +284,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   let published = cloneState(captured.document);
   const firstSave = !documentLocation().writtenOut();
   let naming: FileTitleChange | null = null;
-  const seqAtSave = saveChanges();
+  const seqAtSave = saveChanges(), epochAtSave = documentEpoch();
   const slug = slugify(published.title);
   const reusing = saveAs ? null : writableHome();
   let kind = saveAs ? "md" : ((fileHome()?.format as string | null | undefined) || "md");
@@ -295,7 +297,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       capture: captureExportDocument({
         stamp: { rev: published.rev + 1, lastEditedBy: getEditorName(), lastEditedAt: nowIso() }
       }),
-      changes: saveChanges()
+      changes: saveChanges(), epoch: documentEpoch()
     };
   }, drop: () => { departure.last = null; } });
 
@@ -387,7 +389,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       // why: the next Save needs the old stamp to detect outside edits if a fresh read cannot tie the new stamp
       // to the text this save wrote
       if (reusing && job.alive() && !job.owns()) tied = await holdsWrite(handle, body, landedOn.lastModified);
-      job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, function () {
+      job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, epochAtSave, function () {
         return writtenTo && (writtenTo === reusing || currentHome() === writtenTo) && writtenTo.handle === handle ? { home: writtenTo, lastModified: landedOn.lastModified } : null;
       }, naming, links?.length ? links : null, retargeted, tied, placed ? function () { writtenTo = publishHome(job, placed); } : null));
       if (placed && writtenTo && currentHome() === writtenTo && currentSavePermitted()) rememberLastFileHandle(handle);
@@ -412,7 +414,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       const ok = await deliverFile(filename, body, { savedMsg: "Downloaded " + filename });
       if (!ok) return CANCELLED;
       wrote = true;
-      job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, function () { return null; }, null));
+      job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, epochAtSave, function () { return null; }, null));
       if (job.owns() && !mountedPorts().saves.unsaved()) mountedPorts().notices.downloaded();
       warnImagesLeftOut(imagesLeftOut, filename);
       written = SAVED;
@@ -437,7 +439,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     if (picked) ports?.files.release(picked.handle);
     else if (reusing) ports?.files.release(reusing.handle as FileSaveHandle);
     if (refusedThere && !wrote) {
-      void mountedPorts().copies.keep(Object.assign(cloneState(beforeNaming), { docId: docIdAtSave }), picked?.handle.name, refusedThere);
+      void mountedPorts().copies.keep(Object.assign(cloneState(beforeNaming), { docId: docIdAtSave }), picked?.handle.name, refusedThere, epochAtSave);
     }
   }
   return written;

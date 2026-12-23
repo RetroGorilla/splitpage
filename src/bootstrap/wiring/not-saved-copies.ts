@@ -11,7 +11,7 @@ import { migrateRows } from "../document-ports.ts";
 import { openUnsavedCopy } from "./drafts.ts";
 import { historyOwner } from "./history.ts";
 import { currentHome, documentLocation } from "./location-owner.ts";
-import { documentReader } from "./ports/document.ts";
+import { documentLifetime, documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { history } from "./ports/transitions.ts";
 import { saveChanges, savesWritingInPlace, unsavedChanges } from "./save-owners.ts";
@@ -83,7 +83,8 @@ function notSavedCopiesPorts(): NotSavedCopiesPorts {
       neverSaved: () => currentHome().kind !== "file" && !documentLocation().writtenOut(),
       unsaved: unsavedChanges,
       base: mergeBase,
-      changes: saveChanges
+      changes: saveChanges,
+      epoch: documentLifetime.epoch
     },
     claims: { take: takeClaim, drop: dropClaim },
     migrate: (raw) => migrateRows(raw),
@@ -106,10 +107,10 @@ export function mountNotSavedCopiesFeature(): void {
 
 export const stopNotSavedCopiesFeature = notSavedCopies.stop;
 
-export const keepNotSavedCopy: NotSavedCopies["keep"] = async (doc, fileName, why) => {
+export const keepNotSavedCopy: NotSavedCopies["keep"] = async (doc, fileName, why, epoch) => {
   const mounted = notSavedCopies.owner();
   if (!mounted) throw new Error("The copies of refused saves are not started yet");
-  await mounted.keep(doc, fileName, why);
+  await mounted.keep(doc, fileName, why, epoch);
 };
 
 export const keepLeavingScript: NotSavedCopies["leaving"] = (outgoing, kept) => notSavedCopies.owner()?.leaving(outgoing, kept) ?? Promise.resolve(false);
@@ -121,4 +122,4 @@ export function keepBeforeJoining(outgoing: ValidatedDocument, stays: boolean): 
   return () => { joined?.(documentReader.current()); };
 }
 
-export const keptTextSaved: NotSavedCopies["saved"] = (docId, changes) => { notSavedCopies.owner()?.saved(docId, changes); };
+export const keptTextSaved: NotSavedCopies["saved"] = (docId, changes, epoch) => { notSavedCopies.owner()?.saved(docId, changes, epoch); };

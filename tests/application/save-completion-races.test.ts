@@ -159,6 +159,7 @@ function world(): World {
     clock: { nowIso: () => "2026-10-31T00:00:00.000Z" },
     document: {
       current: () => w.doc,
+      epoch: () => 0,
       stamp: (stamp: Stamp) => {
         const plan = stamp.plan(w.doc);
         if (plan) plan.apply(w.doc);

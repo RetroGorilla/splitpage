@@ -94,6 +94,27 @@ const WAYS = {
   "a shared script": () => join()
 };
 
+const notKept = () => toasts().filter((toast) => /could not be kept/.test(toast.textContent));
+
+function withoutPicker(t) {
+  const picker = window.showSaveFilePicker;
+  delete window.showSaveFilePicker;
+  const { createObjectURL, revokeObjectURL } = URL, click = window.HTMLAnchorElement.prototype.click;
+  Object.assign(URL, { createObjectURL: () => "blob:words", revokeObjectURL: () => {} });
+  window.HTMLAnchorElement.prototype.click = () => {};
+  t.after(() => {
+    if (picker) window.showSaveFilePicker = picker;
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+    window.HTMLAnchorElement.prototype.click = click;
+  });
+}
+
+const REOPENED = {
+  "the same file": (pilot, onDisk, open) => open(pilot),
+  "a copy with the same id": (pilot, onDisk, open) => open(createHeldFileHandle({ name: "copy.splitpage", text: onDisk, lastModified: 1000 })),
+  "New and then the same file": async (pilot, onDisk, open) => { assert.equal(startNewScript(), true); await turns(); await open(pilot); }
+};
+
 for (const format4 of [false, true]) {
   const beat = (name, run) => { test((format4 ? "Format 4: " : "legacy: ") + name, { timeout: 20000 }, run); };
 
@@ -117,6 +138,64 @@ for (const format4 of [false, true]) {
       assert.equal(said(/could not be kept/), false);
       assert.equal(asksBeforeClosing(), unsavedChanges());
       if (way === "New script" || way === "the long demo") assert.ok(said(CLAIM));
+    });
+  }
+
+  for (const [way, reopen] of Object.entries(REOPENED)) for (const handleless of [false, true]) {
+    beat("saving " + way + (handleless ? " without a handle" : "") + ", opened again untouched, does not count as saving the words left behind", async (t) => {
+      const pilot = await typedInFile(t, format4);
+      const onDisk = pilot.text();
+      if (handleless) withoutPicker(t);
+      storageFull(t);
+      const open = async (file) => {
+        const data = await file.handle.getFile();
+        await openDocument({ kind: "file", file: data, handle: handleless ? null : file.handle, options: {} });
+      };
+      await reopen(pilot, onDisk, open);
+      await turns();
+      assert.equal(textOf(), "One.", "setup: the file is open as it is on disk");
+      assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+      await turns();
+      assert.equal(notKept().length, 1, toasts().map((toast) => toast.textContent).join(" | "));
+      assert.equal(asksBeforeClosing(), true, "the words are still in no file");
+    });
+  }
+
+  for (const [how, answer] of [
+    ["has no picker", null],
+    ["is refused", (file) => file],
+    ["fails", (file) => { file.failNext("write", new Error("disk full")); return file; }]
+  ]) {
+    beat("words whose Save " + how + " after New are offered once, and saving them ends the question", async (t) => {
+      setAutoSaveEnabled(false);
+      openSolo(t, source("Standby", "Standby."), { format4 });
+      const pilot = fileOf("pilot.splitpage", "Pilot", "One.");
+      await openDocument({ kind: "file", file: await pilot.handle.getFile(), handle: null, options: {} });
+      await turns();
+      document.getElementById("toast-host").textContent = "";
+      typeAt(splitCell("r1"), 0, "Typed. ");
+      storageFull(t);
+      withoutPicker(t);
+      let pick = () => {};
+      const target = fileOf("target.splitpage", "Target", "Old.");
+      if (answer) window.showSaveFilePicker = () => new Promise((resolve) => { pick = resolve; });
+      const save = requestSave({ kind: "save" });
+      if (answer) await turns();
+      assert.equal(startNewScript(), true);
+      await turns();
+      if (how === "is refused") { await openFile(target.handle); await turns(); }
+      if (answer) pick(answer(target).handle);
+      await save;
+      await turns();
+      assert.equal(notKept().length, 1, toasts().map((toast) => toast.textContent).join(" | "));
+      await press(OPEN);
+      assert.equal(textOf(), "Typed. One.");
+      const rescued = createHeldFileHandle({ name: "rescued.splitpage", text: "", lastModified: 1000 });
+      window.showSaveFilePicker = async () => rescued.handle;
+      t.after(() => { delete window.showSaveFilePicker; });
+      assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+      await turns();
+      assert.equal(asksBeforeClosing(), false);
     });
   }
 

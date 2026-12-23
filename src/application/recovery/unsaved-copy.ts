@@ -1,6 +1,5 @@
 import { NO_DESTINATION } from "../transitions/ports.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
-import { draftMigrate, hasHeader } from "./draft-restore.ts";
 import type { DraftCopy, DraftRestoreOutcome, HeaderedDraft, TakenOrigin } from "./draft-restore.ts";
 import type { DraftsPorts } from "./drafts-ports.ts";
 
