@@ -1,7 +1,6 @@
   .comments-panel {
     transition: transform var(--dur-enter) var(--ease-enter),
-                overlay var(--dur-enter) allow-discrete,
-                display var(--dur-enter) allow-discrete;
+                overlay var(--dur-enter) allow-discrete;
   }
   .comments-panel[hidden] {
     transform: translateX(100%);

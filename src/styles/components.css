@@ -1083,10 +1083,10 @@ body:has([role="menu"]:not([hidden]), .anchor-popover, .link-popover:not([hidden
   padding: var(--space-20) var(--space-24);
 }
 .modal-panel:focus { outline: none; }
+/* why: animating display on the way in makes the browser refuse focus in the dialog's first frame */
 .modal-backdrop {
   opacity: 1;
-  transition: opacity var(--dur-enter) var(--ease-enter),
-              display var(--dur-enter) allow-discrete;
+  transition: opacity var(--dur-enter) var(--ease-enter);
 }
 .modal-backdrop[hidden] {
   opacity: 0;
