@@ -432,6 +432,26 @@ test("a file handed over while a tab still reads its own gets a new tab, and a f
   assert.notEqual(w.main.routeOpenPath(w.existing, { fromWindowId: rec.id }).where, "other-tab", "the failed path can be opened again");
 });
 
+test("a read left over from a page that crashed cannot fail the file its new page is opening", async w => {
+  const rec = w.window();
+  w.tab(rec, "T1");
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  w.reads.set(w.existing, first);
+  const tab = w.main.tabs.get(w.main.routeOpenPath(w.existing, { fromWindowId: rec.id }).tabId);
+  w.send(tab, "renderer-ready");
+  tab.view.webContents.reload = () => {};
+  tab.view.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+  w.reads.set(w.existing, second);
+  w.send(tab, "renderer-ready");
+  first.reject(new Error("read failed"));
+  await wait(20);
+  second.resolve();
+  assert.equal((await sentTo(w, tab, "splitpage:open-file")).name, "present.md");
+  assert.equal(w.sent.some(s => s.channel === "splitpage:open-file-failed"), false);
+  assert.deepEqual(tab.source, { kind: "file", absPath: w.existing });
+});
+
 test("the page settling a failure already sent cannot clear a file claimed since then", async w => {
   const rec = w.window();
   w.tab(rec, "T1");
