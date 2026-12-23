@@ -24,6 +24,7 @@ export interface HistoryBackendList {
   olderExpiresAt: number | null;
   damaged?: number;
   olderDamaged?: number;
+  unreadable?: true;
   usage?: HistoryStoreUsage | null;
 }
 
@@ -49,8 +50,8 @@ export interface HistoryBackendAdapter {
   name: string;
   persistent: boolean;
   readonly put: (docId: string, meta: unknown, stateJson: string, options?: { imported?: boolean }) => Promise<HistoryWriteResult & { evicted?: number; overCap?: boolean }>;
-  readonly list: (docId?: string | null, opts?: { strict?: boolean }) => Promise<HistoryBackendList | null>;
-  readonly get: (bucket: string, id: string, options?: { strict?: boolean }) => Promise<HistorySnapshotReply | null>;
+  readonly list: (docId?: string | null) => Promise<HistoryBackendList>;
+  readonly get: (bucket: string, id: string) => Promise<HistorySnapshotReply | null>;
   readonly copy: (from: string, to: string) => Promise<{ ok: boolean; copied: number; code?: string | undefined }>;
   readonly touch: (docId: string, title: string) => Promise<unknown>;
   readonly importOlder: (entries: HistorySnapshotRead[]) => Promise<HistoryOlderImportResult>;

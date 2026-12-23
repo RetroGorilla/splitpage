@@ -28,7 +28,7 @@ export interface SnapshotRestoreRequest {
   readonly restoredText?: string | undefined;
 }
 
-export type SnapshotRestoreResult = "busy" | "missing" | "changed" | "corrupt" | "no-backup" | "open-box" | "refused" | "restored";
+export type SnapshotRestoreResult = "busy" | "missing" | "changed" | "corrupt" | "no-backup" | "open-box" | "refused" | "restored" | "unreadable";
 
 export interface SessionMergeSession {
   readonly held: StandaloneDocumentSession["held"];

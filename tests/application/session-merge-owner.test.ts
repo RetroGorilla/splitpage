@@ -30,7 +30,7 @@ function setup() {
     meta: { id: "s1", at: "2026-01-01T00:00:00.000Z", label: "Earlier", atMs: 1767225600000, kind: "snapshot", formatVersion: 1, rows: 1, title: "Earlier", by: "Ann", sizeBytes: 1 },
     stateJson: JSON.stringify({ title: "Earlier", rows: [{ id: "r1", audioText: "earlier" }] })
   };
-  let reading: Promise<HistorySnapshotRead | null> = Promise.resolve(snapshot);
+  let reading: Promise<HistorySnapshotRead | "unreadable" | null> = Promise.resolve(snapshot);
   let backup: (() => Promise<HistoryWriteResult>) | null = null;
   let writeBoxes = () => true;
   const ctx: OperationContext = { epoch: 1, generation: 0, docId: "d-live", destination: null, destinationGeneration: 0 };
@@ -83,6 +83,7 @@ function setup() {
     boxes: (write: typeof writeBoxes) => { writeBoxes = write; },
     change: () => { changes++; },
     changeDuringBackup: () => { backup = () => { changes++; return Promise.resolve({ stored: true }); }; },
+    answerRead: (value: "unreadable" | null) => { reading = Promise.resolve(value); },
     holdRead: () => { const pending = deferred<HistorySnapshotRead | null>(); reading = pending.promise; return () => { pending.resolve(snapshot); }; },
     holdBackup: () => { const pending = deferred<HistoryWriteResult>(); backup = () => pending.promise; return () => { pending.resolve({ stored: true }); }; }
   };
@@ -160,6 +161,18 @@ for (const refusedAt of [1, 2]) {
     stop();
   });
 }
+
+test("a version that could not be read is not called missing, and nothing is replaced", async () => {
+  const f = setup();
+  const stop = f.start();
+  f.answerRead("unreadable");
+  assert.equal(await f.owner.restoreMergeSnapshot("s1", { force: true }), "unreadable");
+  f.answerRead(null);
+  assert.equal(await f.owner.restoreMergeSnapshot("s1", { force: true }), "missing");
+  assert.equal(f.document().title, "Live");
+  assert.equal(f.writes(), 0);
+  stop();
+});
 
 test("a refused backup preserves the live document; a forced local restore does not autosave", async () => {
   const f = setup();

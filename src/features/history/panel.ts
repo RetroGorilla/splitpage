@@ -9,6 +9,7 @@ import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
 import { formatTimestamp } from "../common/comment-time.ts";
 import { HISTORY_SUBTITLES, HISTORY_SUBTITLE_DEFAULT, RESTORE_STOPPED } from "./panel-words.ts";
 import { createSharedHistoryPanel } from "./shared-panel.ts";
+import { historyDamageHtml, unreadableListHtml } from "./unreadable.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
@@ -162,12 +163,6 @@ function historySavedText(when: Date) {
 
 function historyBeatsHtml(n: number) {
   return historyFig(String(n)) + " beat" + (n === 1 ? "" : "s");
-}
-
-function historyDamageHtml(count: number | undefined) {
-  if (!count) return "";
-  return '<p class="history-empty history-notice">' + count + ' damaged snapshot' + (count === 1 ? '' : 's') +
-    ' could not be listed. Stored history has been kept.</p>';
 }
 
 function historySizeText(bytes: unknown) {
@@ -343,7 +338,7 @@ async function renderHistory(beforeSequence?: number): Promise<void> {
 
   const entries = Array.isArray(data.entries) ? data.entries : [];
   const notice = typeof data.notice === "string" ? data.notice : "";
-  const damage = historyDamageHtml(data.damaged);
+  const damage = data.unreadable ? unreadableListHtml(data.backend) : historyDamageHtml(data.damaged);
   if (damage) {
     listEl.innerHTML = damage + historyDaysHtml(entries);
   } else if (!entries.length && notice) {

@@ -133,6 +133,7 @@ function harness(setup: Setup = {}) {
     saves: {
       policy: () => ({ enabled: () => state.menuOn }),
       confirmSavedNow: () => { log.push("confirmSavedNow"); if (state.holding) heldAt.push("confirm"); },
+      autoSaveNewer: () => { log.push("autoSaveNewer"); },
       halt: (reason) => { log.push("halt:" + reason); },
       resume: () => { log.push("resume"); },
       changes: () => state.changes,

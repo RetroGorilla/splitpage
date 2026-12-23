@@ -64,7 +64,8 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
         return { id, docId, done };
       },
       getHistorySnapshot: (query) => {
-        const found = history.state.readable ? history.versions.get(String(query.docId) + "/" + String(query.id)) : undefined;
+        if (!history.state.readable) return Promise.resolve("unreadable" as const);
+        const found = history.versions.get(String(query.docId) + "/" + String(query.id));
         return Promise.resolve(found ? { stateJson: found.json } as Awaited<ReturnType<NotSavedCopiesPorts["history"]["getHistorySnapshot"]>> : null);
       },
       listDocHistory: (docId) => history.state.gone ? Promise.reject(new Error("The version history is not started yet")) : Promise.resolve({

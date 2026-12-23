@@ -1,11 +1,13 @@
 import type { NoticeKind } from "../../application/effects/ports.ts";
 import type { SnapshotRestoreResult } from "../../application/session/session-merge-ports.ts";
 import type { SharedHistorySource, UnconfirmedSharedRestore } from "./ports.ts";
+import { VERSION_UNREADABLE } from "./unreadable.ts";
 
 type SharedRestoreAnswer = Exclude<Awaited<ReturnType<SharedHistorySource["restore"]>>, UnconfirmedSharedRestore>;
 
 export const RESTORE_STOPPED: Readonly<Partial<Record<SnapshotRestoreResult, string>>> = Object.freeze({
   "missing": "That version is no longer in the history.",
+  "unreadable": VERSION_UNREADABLE,
   "corrupt": "That version could not be read, so nothing was restored.",
   "changed": "A different document was opened while restoring, so nothing was restored."
 });
