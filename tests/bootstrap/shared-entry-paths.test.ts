@@ -10,7 +10,8 @@ import { openNativeEditor } from "../../src/bootstrap/wiring/native-shared-sessi
 import { enterSharedSession, leaveRunningSharedSession } from "../../src/bootstrap/wiring/shared-session.ts";
 import type { SharedSwitchPorts } from "../../src/bootstrap/wiring/shared-session.ts";
 import { mountRowsRenderFeature, stopRowsRenderFeature } from "../../src/bootstrap/wiring/render.ts";
-import { confirmSavedNow, unsavedChanges } from "../../src/bootstrap/wiring/save-owners.ts";
+import { autoSavePolicy, confirmSavedNow, markUnsaved, scheduleAutoSave, unsavedChanges } from "../../src/bootstrap/wiring/save-owners.ts";
+import { sharedEntry } from "../../src/bootstrap/wiring/shared-entry.ts";
 import { fileHome, currentHome, setHome } from "../../src/bootstrap/wiring/location-owner.ts";
 import { localFileMenuControls, localFilesOwner } from "../../src/bootstrap/wiring/local-files.ts";
 import { localFilesOwnerPorts } from "../../src/bootstrap/wiring/ports/local-files.ts";
@@ -284,4 +285,24 @@ test("C8 shared reload reads no local file, and a shared edit asks no close ques
     assert.equal(page.native.narrationHtml("R1"), "aXbc");
     assert.equal(page.native.commands.redo().kind, "unchanged");
   } finally { close(); }
+});
+
+test("C8 a failed join that reattaches an unsaved script restarts autosave", async () => {
+  reset(); stopRowsRenderFeature();
+  const entry = sharedEntry(); assert.ok(entry);
+  const wasOn = autoSavePolicy().enabled();
+  setHome("file", { name: "Joined.splitpage", format: "splitpage", handle: {} });
+  confirmSavedNow(); autoSavePolicy().setEnabled(true);
+  try {
+    const result = await entry.enter(undefined, undefined, undefined, entryPorts => (doc, failedClose) => {
+      markUnsaved(); scheduleAutoSave();
+      const { backend } = openNativeEditor(entryPorts, doc, failedClose);
+      return { ...backend, finishEntry: async () => { throw new Error("The join failed."); } };
+    });
+    assert.deepEqual(result, { ok: false, reason: "enter-failed" });
+    assert.equal(sharedSession(), false);
+    assert.equal(unsavedChanges(), true);
+    assert.equal(autoSavePolicy().enabled(), true);
+    assert.equal(autoSavePolicy().pending(), true);
+  } finally { autoSavePolicy().clear(); autoSavePolicy().setEnabled(wasOn); close(); }
 });

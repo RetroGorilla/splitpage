@@ -16,7 +16,7 @@ import { openingStatus } from "./ports/transitions.ts";
 import { getEditorName } from "./preferences-owner.ts";
 import { draftResume, flushDraftNow, noteDraftChange } from "./recovery-owners.ts";
 import { draftSource } from "./drafts.ts";
-import { confirmSavedNow, fileConflicts, markUnsaved, noteSaveChange, openBoxes, saveBeforeLeaving, stayedAfterAll, unsavedEdits } from "./save-owners.ts";
+import { confirmSavedNow, fileConflicts, markUnsaved, noteSaveChange, openBoxes, saveBeforeLeaving, scheduleAutoSave, stayedAfterAll, unsavedEdits } from "./save-owners.ts";
 import { currentHome, documentLocation, setHome } from "./location-owner.ts";
 import { enterRetainedSharedScript, leaveRetainedSharedScript, retainedSharedScriptActive } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
@@ -64,8 +64,9 @@ function runEvery(steps: readonly (() => void)[]): void {
 }
 
 function reattachDraft(kept: Detached): void {
+  // why: the detach cleared the autosave timer, and nothing typed after a failed join arms it again
   runEvery([() => { documentLocation().restoreHome(kept.home); }, () => { documentLocation().markWrittenOut(kept.writtenOut); },
-    () => { if (kept.unsaved) markUnsaved(); }, () => { draftSource.resumeWriting(); }]);
+    () => { if (kept.unsaved) { markUnsaved(); scheduleAutoSave(); } }, () => { draftSource.resumeWriting(); }]);
 }
 
 function leaveHome(): void { setHome("none"); documentLocation().markWrittenOut(false); }
