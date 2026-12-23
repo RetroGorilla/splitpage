@@ -5,13 +5,16 @@ import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { VIEWER_READ_ONLY } from "../application/collaboration/state.ts";
-import { beatPos } from "../core/flow/flow.ts";
+import { beatPos, headingPos } from "../core/flow/flow.ts";
+import { cellLength } from "../core/text/runs.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { sanitizeHtml } from "../bootstrap/richtext.ts";
+import { posToDom } from "../features/common/cell-dom.ts";
+import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
+import { sanitizeHtml, scriptCellOf } from "../bootstrap/richtext.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
-import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { adoptReplacement, currentDocument, projectedSession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
@@ -224,3 +227,111 @@ for (const move of MOVES) {
     land(f);
   });
 }
+
+const HEADING_REFUSALS = [
+  { name: "a name that is too long", html: "x".repeat(201), notice: "A scene name can be up to 200 characters, so this stays as narration." },
+  { name: "a link", html: 'See <a href="https://example.com/">this</a>', notice: "A scene header can't hold mentions, links or B-roll." },
+  { name: "a comment", html: 'See <span class="cmt-anchor" data-cmt="c1">this</span>', notice: "A scene header can't hold tags or comments." }
+];
+const typingSource = html => ({ schema: 2, title: "Typed headings", paragraphsDecided: true, rows: [
+  { id: "r1", audioText: html, visualText: "", paragraphStart: true },
+  { id: "r2", audioText: "Body", visualText: "", paragraphStart: true }
+], comments: [{ id: "c1", rowId: "r1", field: "audioText", body: "Note", author: "Ann", createdAt: 1 }] });
+
+function typeAndTakeBack(t, keys) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  select(beatPos("r1", 0));
+  for (const key of keys) assert.equal(beforeinput("insertText", key), true);
+  const at = caret()[2];
+  const cell = root().querySelector('.wr-beat[data-id="r1"]');
+  const start = posToDom(cell, at - 1), end = posToDom(cell, at), range = document.createRange();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "deleteContentBackward" });
+  Object.defineProperty(event, "getTargetRanges", { value: () => [range] });
+  root().dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+}
+
+function typingBatchEnds(t) {
+  t.mock.timers.tick(32);
+  t.mock.timers.reset();
+}
+
+async function soloAndShared(t, source, run, check) {
+  await t.test("Format 4 solo", t => {
+    const seen = standalone(source, () => {
+      assert.equal(projectedSession(), true);
+      run(t);
+    });
+    check(seen);
+  });
+  await t.test("shared", async t => {
+    const f = await enter(t, source);
+    run(t);
+    check({ after: shape(app()), notices: f.notices() });
+  });
+}
+
+for (const { name, html, notice } of HEADING_REFUSALS) {
+  test("Writer: Enter says why a line stays narration after the caret moves within a typing batch, for " + name, t =>
+    soloAndShared(t, typingSource(html), t => {
+      typeAndTakeBack(t, "# X");
+      select(beatPos("r1", cellLength(scriptCellOf(app().rows[0].audioText))));
+      typingBatchEnds(t);
+      press("Enter", "insertParagraph");
+    }, ({ after, notices }) => {
+      assert.deepEqual(notices, [[notice, "warn"]]);
+      assert.equal(after.rows[0].audioText, migrateRows(typingSource(html)).rows[0].audioText);
+      assert.deepEqual(after.sections, []);
+    }));
+}
+
+for (const [name, anchor, head = anchor] of [
+  ["a caret in another beat", beatPos("r2", 2)],
+  ["a caret further along the beat", beatPos("r1", 4)],
+  ["a backward selection in the beat", beatPos("r1", 4), beatPos("r1", 1)],
+  ["a selection across beats", beatPos("r1", 1), beatPos("r2", 2)],
+  ["a caret in a scene header", headingPos("s1", 2)]
+]) {
+  test("Writer: a typing batch that ends with nothing typed keeps " + name, t =>
+    soloAndShared(t, { ...typingSource("Alpha one"), sections: [{ id: "s1", name: "Two", firstSceneId: "r2" }] }, t => {
+      typeAndTakeBack(t, "X");
+      select(anchor, head);
+      assert.deepEqual(flow().selection(), { anchor, head });
+      typingBatchEnds(t);
+      assert.deepEqual(flow().selection(), { anchor, head });
+    }, ({ after, notices }) => {
+      assert.equal(after.rows[0].audioText, "Alpha one");
+      assert.deepEqual(notices, []);
+    }));
+}
+
+test("Split and the title: a typing batch that ends with nothing typed keeps the caret where it was moved", t =>
+  soloAndShared(t, typingSource("Alpha one"), t => {
+    writerControls().closeWriter();
+    const audio = document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');
+    const title = document.getElementById("doc-title");
+    for (const { field, place, at } of [
+      { field: audio, place: (from, to) => setCellSelection(audio, from, to), at: () => cellSelection(audio) },
+      { field: title, place: (from, to) => title.setSelectionRange(from, to), at: () => ({ from: title.selectionStart, to: title.selectionEnd }) }
+    ]) {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      field.focus();
+      place(0, 0);
+      for (const [inputType, data] of [["insertText", "X"], ["deleteContentBackward", null]]) {
+        if (!data) place(0, 1);
+        const range = field === audio ? [document.getSelection().getRangeAt(0).cloneRange()] : [];
+        const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType, data });
+        Object.defineProperty(event, "getTargetRanges", { value: () => range });
+        assert.equal(field.dispatchEvent(event), false);
+      }
+      place(4, 6);
+      typingBatchEnds(t);
+      assert.deepEqual(at(), { from: 4, to: 6 }, field.id || "narration");
+    }
+    writerControls().openWriter();
+  }, ({ after, notices }) => {
+    assert.equal(after.rows[0].audioText, "Alpha one");
+    assert.deepEqual(notices, []);
+  }));

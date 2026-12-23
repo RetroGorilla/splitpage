@@ -966,7 +966,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       draft = null;
       if (buffered.endsGroup) native.endTypingGroup();
       if (result.kind === "unchanged") {
-        restore(buffered);
+        restore(buffered, moveCaret ? undefined : readRestingSelection());
         const place = moveCaret && buffered.moved && buffered.range ? native.narrationPlace(buffered.range.from) : null;
         if (place) placement = { buffered, caret: place.offset };
       }
@@ -1003,16 +1003,16 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     return null;
   }
 
-  function restore({ cell, selection, html, deletion }: Pick<Draft, "cell" | "selection" | "html"> & Partial<Pick<Draft, "deletion">>): void {
+  function restore({ cell, selection, html, deletion }: Pick<Draft, "cell" | "selection" | "html"> & Partial<Pick<Draft, "deletion">>,
+    resting?: ReturnType<typeof readRestingSelection>): void {
     // why: a press of Backspace or Delete had a caret, and selecting the letters it named would let the next key hit them
     const from = deletion?.direction === -1 ? selection.to : selection.from, to = deletion ? from : selection.to;
-    if (cell instanceof HTMLInputElement) {
-      cell.value = html;
-      if (document.activeElement === cell) cell.setSelectionRange(from, to);
-      return;
-    }
-    cell.innerHTML = html;
-    if (document.activeElement === cell || cell.closest("#writer-doc") === document.activeElement) setCellSelection(cell, from, to);
+    if (cell instanceof HTMLInputElement) cell.value = html;
+    else cell.innerHTML = html;
+    if (resting) followRestingSelection(resting);
+    if (resting !== undefined || document.activeElement !== cell && cell.closest("#writer-doc") !== document.activeElement) return;
+    if (cell instanceof HTMLInputElement) cell.setSelectionRange(from, to);
+    else setCellSelection(cell, from, to);
   }
 
   function settleLeave(): string | null {
