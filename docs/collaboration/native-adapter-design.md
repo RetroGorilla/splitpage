@@ -1858,6 +1858,11 @@ double-delete result above. If two people close offline, a third person sees onl
 the first creator then undoes after sync, the surviving shot does not carry that note. The same record-creation undo
 behavior is listed above. The visual embed and shot record use the existing shared format.
 
+**Redo after another person closed the line.** Both formats keep the `brollMarker` mark on the `:` through Undo, so a
+second close of the same text claims the same line. The two labels and records fold into one. Where the first record
+in ID order still has a field's default, the card shows the first non-default value, as for tags, and the default is
+listed under **Unmerged edit**. Lines closed in Format 4 before this mark was written do not have it.
+
 The throw-in-transaction check is why every command checks before its first write (section 2). The cleared-undo
 check backs the rebuild in appendix C. The rebuilt-history check is why a stored room is never rebuilt from its
 visible text. The paste check measured the pre-v9 admission guard in encoded bytes. Storage v9 removes that

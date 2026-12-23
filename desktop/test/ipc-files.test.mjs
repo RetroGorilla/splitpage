@@ -494,3 +494,23 @@ test("data main cannot write frees the file of a tab that is gone", async (t) =>
   h.answers.push(file);
   assert.ok(await h.from({ id: "B" }, "save-file-dialog", { suggestedName: "Script.md", script: true }));
 });
+
+test("an export cannot replace the file open in the asking tab, and Save and Save As still can", async (t) => {
+  const h = harness(t);
+  for (const name of ["alpha.md", "alpha.splitpage"]) {
+    const file = path.join(h.root, name);
+    fs.writeFileSync(file, "the script");
+    const tab = { id: "tab-" + name };
+    h.onFile(tab, file);
+    h.warnings.length = 0;
+    h.answers.push(file);
+    assert.equal(await h.from(tab, "save-file-dialog", { suggestedName: name }), null);
+    assert.equal(h.warnings[0].message, `${name} is the file open in this tab.`);
+    assert.equal(fs.readFileSync(file, "utf8"), "the script");
+    h.answers.push(file);
+    const own = await h.from(tab, "save-file-dialog", { suggestedName: name, script: true });
+    assert.equal(own?.name, name);
+    h.answers.push(path.join(h.root, "copy of " + name));
+    assert.equal((await h.from(tab, "save-file-dialog", { suggestedName: name }))?.name, "copy of " + name);
+  }
+});
