@@ -53,7 +53,7 @@ function shortened(shownPart: "tag-field-list" | "tag-field-cats" = "tag-field-l
   part.getBoundingClientRect = () => ({ top: 100, bottom: 100 + shown() }) as DOMRect;
   let chosen = { top: 290, bottom: 334 };
   const fill = () => {
-    const row = dom.window.document.createElement("div");
+    const row = dom.window.document.createElement("div") as HTMLElement;
     row.className = "is-on";
     row.getBoundingClientRect = () => ({ top: 100 + chosen.top - part.scrollTop, bottom: 100 + chosen.bottom - part.scrollTop }) as DOMRect;
     row.scrollIntoView = () => assert.fail("scrollIntoView pans a phone's visual viewport");
