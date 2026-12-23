@@ -38,57 +38,80 @@ test("with no keyboard the list is not limited", () => {
   assert.deepEqual(placed(844, 400, 844), { top: 428, height: 300, limit: "" });
   assert.deepEqual(placed(500, 200, 500), { top: 228, height: 300, limit: "" });
 });
-function shortened() {
-  const dom = new JSDOM('<!doctype html><div><ul class="tag-field-list"><li class="is-on"></li></ul></div>');
+function shortened(shownPart: "tag-field-list" | "tag-field-cats" = "tag-field-list", natural = 296) {
+  const other = shownPart === "tag-field-list" ? "tag-field-cats" : "tag-field-list";
+  const dom = new JSDOM('<!doctype html><div id="field"><div class="' + other + '" hidden></div><div class="' + shownPart + '"></div></div>');
   const win = dom.window as unknown as Window;
   Object.defineProperty(win, "innerHeight", { configurable: true, value: 844 });
   const view = { height: 844, offsetTop: 0, scale: 1 };
   Object.defineProperty(win, "visualViewport", { configurable: true, value: view });
-  const root = dom.window.document.querySelector("div") as HTMLElement;
-  const list = root.querySelector("ul") as HTMLElement;
-  const row = root.querySelector("li") as HTMLElement;
-  const natural = 296, rowTop = 290, rowBottom = 334;
-  const shown = () => list.hidden ? 0 : Math.min(natural, parseFloat(list.style.maxHeight || String(natural)));
-  Object.defineProperty(list, "offsetHeight", { get: shown });
-  Object.defineProperty(root, "offsetHeight", { get: () => list.hidden ? 385 : 90 + shown() });
-  row.scrollIntoView = () => {
-    if (rowBottom > list.scrollTop + shown()) list.scrollTop = rowBottom - shown();
-    else if (rowTop < list.scrollTop) list.scrollTop = rowTop;
+  const root = dom.window.document.getElementById("field") as HTMLElement;
+  const part = root.querySelector("." + shownPart) as HTMLElement;
+  const shown = () => Math.min(natural, parseFloat(part.style.maxHeight || String(natural)));
+  Object.defineProperty(part, "offsetHeight", { get: shown });
+  Object.defineProperty(root, "offsetHeight", { get: () => 90 + shown() });
+  part.getBoundingClientRect = () => ({ top: 100, bottom: 100 + shown() }) as DOMRect;
+  let chosen = { top: 290, bottom: 334 };
+  const fill = () => {
+    const row = dom.window.document.createElement("div");
+    row.className = "is-on";
+    row.getBoundingClientRect = () => ({ top: 100 + chosen.top - part.scrollTop, bottom: 100 + chosen.bottom - part.scrollTop }) as DOMRect;
+    row.scrollIntoView = () => assert.fail("scrollIntoView pans a phone's visual viewport");
+    part.replaceChildren(row);
   };
-  const place = (viewHeight: number, caretTop: number) => {
+  fill();
+  const place = (viewHeight: number, wordsTop: number) => {
     view.height = viewHeight;
-    return topFitting(win, root, { top: caretTop, bottom: caretTop + 24 }, 4);
+    return topFitting(win, root, { top: wordsTop, bottom: wordsTop + 24 }, 4);
   };
-  const rowInView = () => rowTop >= list.scrollTop && rowBottom <= list.scrollTop + shown();
-  return { list, row, place, rowInView };
+  const rowInView = () => chosen.top >= part.scrollTop && chosen.bottom <= part.scrollTop + shown();
+  const rebuild = (top: number) => { chosen = { top, bottom: top + 44 }; fill(); };
+  return { part, root, place, rowInView, rebuild };
 }
 
-test("a field whose list is hidden is placed as a whole and stays on the screen", () => {
-  const p = shortened();
-  p.list.hidden = true;
-  for (const top of [260, 300, 340]) assert.equal(p.place(508, top), top + 28);
-  assert.equal(p.list.style.maxHeight, "");
+test("category buttons give way like the list, and the whole field stays above the keyboard", () => {
+  for (const words of [260, 300, 340]) {
+    const p = shortened("tag-field-cats", 260);
+    const top = p.place(508, words);
+    assert.equal(top, 8, "words at " + words);
+    assert.ok(top + p.root.offsetHeight <= 500, "words at " + words);
+  }
 });
 
-test("with very little room above, the list keeps its least height and the field stays on the screen", () => {
-  assert.equal(shortened().place(200, 130), 8);
+test("with very little room the part keeps its least height and the field is clamped into the view", () => {
+  const above = shortened();
+  assert.equal(above.place(200, 130), 8);
+  const below = shortened();
+  const top = below.place(200, 80);
+  assert.equal(below.part.style.maxHeight, "44px");
+  assert.equal(top + below.root.offsetHeight, 192);
 });
 
 test("a chosen row below the shortened list is brought into view when the field opens under a keyboard", () => {
   const p = shortened();
-  p.list.scrollTop = 38;
+  p.part.scrollTop = 38;
   p.place(508, 250);
-  assert.ok(p.rowInView(), "scrollTop " + p.list.scrollTop);
+  assert.ok(p.rowInView(), "scrollTop " + p.part.scrollTop);
 });
 
-test("a chosen row is brought into view when the keyboard opens later, and a hand scroll is kept after that", () => {
+test("a chosen row is brought into view when the keyboard opens later or the list is built again", () => {
   const p = shortened();
-  p.list.scrollTop = 38;
+  p.part.scrollTop = 38;
   p.place(844, 250);
-  assert.equal(p.list.style.maxHeight, "");
+  assert.equal(p.part.style.maxHeight, "");
+  assert.equal(p.part.scrollTop, 38, "with no keyboard nothing is scrolled");
   p.place(508, 250);
-  assert.ok(p.rowInView(), "scrollTop " + p.list.scrollTop);
-  p.list.scrollTop = 12;
+  assert.ok(p.rowInView(), "scrollTop " + p.part.scrollTop);
+  p.rebuild(10);
   p.place(508, 250);
-  assert.equal(p.list.scrollTop, 12);
+  assert.ok(p.rowInView(), "scrollTop " + p.part.scrollTop);
+});
+
+test("a hand scroll is kept when a page scroll moves the words and leaves less room", () => {
+  const p = shortened();
+  p.place(508, 250);
+  p.part.scrollTop = 12;
+  p.place(508, 250);
+  p.place(508, 265);
+  assert.equal(p.part.scrollTop, 12);
 });

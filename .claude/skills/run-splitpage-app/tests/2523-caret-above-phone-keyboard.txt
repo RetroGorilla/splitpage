@@ -57,12 +57,15 @@ eval window.field=()=>{const f=Q('.tag-field'),b=f.getBoundingClientRect(),u=f.q
 eval keyboard(508)
 caret #rows .row[data-id="r12"] .audio-cell .cell-editable
 eval (t=>{getSelection().collapse(t,3);return true})(Q('#rows .row[data-id="r12"] .tag-anchor').firstChild)
-eval at(330)
+eval at(324)
 key ctrl+shift KeyL
 wait Q('.tag-field.is-change')
 eval painted()
 eval field()
-expect Q('.tag-field .tag-field-input').getBoundingClientRect().top>=0
+expect Q('.tag-field').getBoundingClientRect().top>=visualViewport.offsetTop && Q('.tag-field').getBoundingClientRect().bottom<=visualViewport.offsetTop+visualViewport.height
+expect Q('.tag-field .tag-field-input').getBoundingClientRect().top>=Q('.tag-field').getBoundingClientRect().top
+expect (u=>u.scrollHeight<=u.clientHeight||getComputedStyle(u).overflowY==='auto')(Q('.tag-field .tag-field-cats'))
+expect visualViewport.offsetTop===0
 
 # the chosen last category is in sight when the list is shortened
 click .tag-field .tag-field-kind[data-tag-cat=gear]
@@ -76,6 +79,7 @@ eval painted()
 eval field()
 expect Q('.tag-field .tag-field-list').scrollHeight>Q('.tag-field .tag-field-list').clientHeight
 expect Q('.tag-field .tag-field-row.is-on').getBoundingClientRect().top>=Q('.tag-field .tag-field-list').getBoundingClientRect().top-1 && Q('.tag-field .tag-field-row.is-on').getBoundingClientRect().bottom<=Q('.tag-field .tag-field-list').getBoundingClientRect().bottom+1
+expect visualViewport.offsetTop===0
 shot 2523-chosen-row-in-sight
 key Escape
 

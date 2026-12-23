@@ -21,23 +21,36 @@ export function topBeside(
   if (flip === "always") return overflows ? Math.max(least, above) : below;
   return Math.max(least, overflows && above > least ? above : below);
 }
+
+export function revealInside(part: HTMLElement, row: Element): void {
+  const box = part.getBoundingClientRect(), at = row.getBoundingClientRect();
+  // why: scrollIntoView on a fixed box also pans a phone's visual viewport, so only the part itself is scrolled
+  if (at.bottom > box.bottom) part.scrollTop += at.bottom - box.bottom;
+  else if (at.top < box.top) part.scrollTop -= box.top - at.top;
+}
+
+const revealedFor = new WeakMap<Element, readonly [viewHeight: number, firstRow: Element | null]>();
+
 export function topFitting(
   win: Window, root: HTMLElement, anchor: { readonly top: number; readonly bottom: number }, gap: number): number {
-  const list = root.querySelector<HTMLElement>(".tag-field-list");
-  const view = visibleView(win);
-  const scrolled = list?.scrollTop ?? 0, limit = parseFloat(list?.style.maxHeight || "") || Infinity;
-  if (list) list.style.maxHeight = "";
+  const part = root.querySelector<HTMLElement>(".tag-field-list:not([hidden]), .tag-field-cats:not([hidden])");
+  const view = visibleView(win), seen = view.bottom - view.top, short = seen < win.innerHeight;
+  const scrolled = part?.scrollTop ?? 0;
+  if (part) part.style.maxHeight = "";
   const height = root.offsetHeight;
   const roomBelow = view.bottom - 8 - (anchor.bottom + gap), roomAbove = anchor.top - gap - (view.top + 8);
-  if (!list || list.hidden || view.bottom - view.top >= win.innerHeight || height <= Math.max(roomBelow, roomAbove)) {
-    if (list) list.scrollTop = scrolled;
-    return topBeside(win, anchor, height, gap, "if-it-fits");
+  const above = height > roomBelow && (height <= roomAbove || roomAbove > roomBelow);
+  if (part) {
+    const room = Math.max(roomBelow, roomAbove);
+    if (short && height > room) part.style.maxHeight = Math.max(44, room - (height - part.offsetHeight)) + "px";
+    part.scrollTop = scrolled;
+    const before = revealedFor.get(part), row = part.querySelector(".is-on");
+    // why: only a new view height or rebuilt rows may move the person's scroll position, not words that moved
+    if (short && row && (before?.[0] !== seen || before[1] !== part.firstElementChild)) revealInside(part, row);
+    revealedFor.set(part, [seen, part.firstElementChild]);
   }
-  const above = roomAbove > roomBelow;
-  const room = Math.max(44, (above ? roomAbove : roomBelow) - (height - list.offsetHeight));
-  list.style.maxHeight = room + "px";
-  list.scrollTop = scrolled;
-  // why: a shorter list can cut off the chosen row, while at the same height a hand scroll is the person's own
-  if (room < limit) list.querySelector(".is-on")?.scrollIntoView?.({ block: "nearest" });
-  return above ? Math.max(view.top + 8, anchor.top - gap - root.offsetHeight) : anchor.bottom + gap;
+  if (!short) return topBeside(win, anchor, height, gap, "if-it-fits");
+  const tall = root.offsetHeight;
+  const beside = above ? anchor.top - gap - tall : anchor.bottom + gap;
+  return Math.max(view.top + 8, Math.min(beside, view.bottom - 8 - tall));
 }
