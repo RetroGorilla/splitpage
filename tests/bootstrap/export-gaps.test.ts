@@ -194,6 +194,14 @@ test("two-column Markdown keeps the gallery's order, so a video cover stays the 
   assert.deepEqual(rows.map(row => plainText(row.visualText)), doc.beats.map(row => plainText(row.visualText)));
 });
 
+test("a video address holding a closing bracket before an opening one keeps the beat's media", () => {
+  const doc = exportDocumentOf(migrateRows({ schema: 5, title: "T", rows: [{ id: "r1", visualText: "Words after", audioText: "a", status: "todo",
+    moreImages: [{ links: [{ href: "https://example.com/clip[1](2).mp4", poster: true }] }, { imageRef: jpeg(15) }] }] }));
+  const rows = imported(toMarkdownTableDoc(doc, { export: true, assets: exportAssetsNow(doc) }));
+  assert.deepEqual(rows.map(media), [["https://example.com/clip[1%5D(2).mp4", media(doc.beats[0])[1]]]);
+  assert.equal(plainText(rows[0]?.visualText), "Words after");
+});
+
 test("a file whose media marker was removed or edited keeps every word", () => {
   const doc = galleried();
   const made = toMarkdownTableDoc(doc, { export: true, assets: exportAssetsNow(doc) });
@@ -210,6 +218,12 @@ test("a file whose media marker was removed or edited keeps every word", () => {
     const rows = imported(made.replace("Thumbnail |", typed + " |"));
     for (const word of typed.match(/Ask|Sam|one|and|two|open|close/g) ?? []) assert.ok(plainText(rows[1]?.visualText).includes(word), typed);
   }
+  const edited = imported(made.replace("Thumbnail |", "▶ [Drone shot](https://example.com/a)<br>Wide |"));
+  assert.match(plainText(edited[1]?.visualText), /Drone shot[\s\S]*Wide/);
+  const alone = made.replace(/\| ▶ \[Clip A\][^|]*\|/, "| ▶ [Drone shot](https://example.com/a)<br>Wide |");
+  assert.notEqual(alone, made);
+  assert.match(plainText(imported(alone)[2]?.visualText), /Drone shot[\s\S]*Wide/);
+  assert.deepEqual(imported(alone).map(media)[2], []);
 });
 
 function random(seed: number) {
