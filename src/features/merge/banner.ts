@@ -1,5 +1,6 @@
 import type { MergeUndoRecord } from "../../application/session/apply-merge.ts";
 import type { CapabilityPort } from "../../application/session/ports.ts";
+import { WORDS_LEFT_IN_BOX } from "../../application/editing/open-boxes.ts";
 
 export interface MergeReportStats {
   readonly rowsFromMe?: number;
@@ -13,7 +14,7 @@ export interface MergeReport {
   readonly conflicts: readonly { readonly rowId: string }[];
 }
 
-export type RestoreAnswer = "restored" | "busy" | "missing" | "corrupt" | "changed" | "no-backup" | "refused";
+export type RestoreAnswer = "restored" | "busy" | "missing" | "corrupt" | "changed" | "no-backup" | "open-box" | "refused";
 
 export interface RestoreRequest {
   readonly force: boolean;
@@ -55,7 +56,8 @@ const UNDO_LABEL = "Undo merge";
 const RESTORE_SAYS: Readonly<Record<string, string>> = {
   "missing": "The snapshot from before the merge is no longer in the history.",
   "corrupt": "The snapshot from before the merge could not be read, so nothing was undone.",
-  "changed": "A different document was opened while undoing, so nothing was undone."
+  "changed": "A different document was opened while undoing, so nothing was undone.",
+  "open-box": WORDS_LEFT_IN_BOX
 };
 
 function plural(n: number, one: string): string {

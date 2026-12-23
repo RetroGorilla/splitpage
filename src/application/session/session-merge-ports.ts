@@ -1,4 +1,5 @@
 import type { DocumentReader } from "./document-reader.ts";
+import type { WriteOpenBoxes } from "../editing/open-boxes.ts";
 import type { DocumentMergePorts } from "./document-merge.ts";
 import type { OperationContext, Operations } from "./operation.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
@@ -27,7 +28,7 @@ export interface SnapshotRestoreRequest {
   readonly restoredText?: string | undefined;
 }
 
-export type SnapshotRestoreResult = "busy" | "missing" | "changed" | "corrupt" | "no-backup" | "refused" | "restored";
+export type SnapshotRestoreResult = "busy" | "missing" | "changed" | "corrupt" | "no-backup" | "open-box" | "refused" | "restored";
 
 export interface SessionMergeSession {
   readonly held: StandaloneDocumentSession["held"];
@@ -52,6 +53,7 @@ export interface SessionMergeOwnerPorts {
   readonly preferences: { readonly editorName: () => string };
   readonly history: Pick<HistoryOwner, "captureSnapshot" | "getHistorySnapshot" | "protectHistorySnapshot">;
   readonly identity: Pick<DocumentIdentityOwner, "noteMergedDocId"> & Pick<IdentityEntry, "adoptRestoredState">;
+  readonly writeOpenBoxes: WriteOpenBoxes;
   readonly recovery: Operations;
   readonly saving: Pick<SaveCoordinator<unknown, ValidatedDocument>, "changes" | "confirmBaseline">;
   readonly autoSave: Pick<AutoSavePolicy, "dueNow">;

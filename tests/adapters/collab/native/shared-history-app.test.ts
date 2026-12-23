@@ -12,6 +12,7 @@ import { cycleRowStatus } from "../../../../src/bootstrap/wiring/beat-status.ts"
 import { localFileMenuControls } from "../../../../src/bootstrap/wiring/local-files.ts";
 import { sharedUndoRoute } from "../../../../src/bootstrap/wiring/undo.ts";
 import { openDocument } from "../../../../src/bootstrap/wiring/transition-owners.ts";
+import { openBoxes } from "../../../../src/bootstrap/wiring/save-owners.ts";
 import { toggleFileMenu } from "../../../../src/bootstrap/wiring/file-menu-controls.ts";
 import { exportDocumentOf } from "../../../../src/bootstrap/wiring/export-capture.ts";
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
@@ -336,6 +337,15 @@ test("shared history reads and compares relay versions, saves copies and enforce
   await wait(() => !!list.querySelector('[data-shared-version="1"]'));
   click('[data-shared-version="1"]');
   await wait(() => !!list.querySelector('[data-shared-history="restore"]'));
+  const statusBefore = currentDocument()?.rows[0]?.status;
+  let boxOpen = true;
+  const removeBox = openBoxes.add({
+    open: () => boxOpen,
+    commit: () => {
+      boxOpen = false;
+      cycleRowStatus("A");
+    }
+  });
   click('[data-shared-history="restore"]');
   click("[data-restore-confirm]");
   await wait(() => currentDocument()?.rows[1]?.audioText === "Old pictured beat"
@@ -348,6 +358,10 @@ test("shared history reads and compares relay versions, saves copies and enforce
   await wait(() => !!list.querySelector(".shared-history-preview"));
   assert.match(list.textContent ?? "", /Before restore/);
   assert.doesNotMatch(list.textContent ?? "", /Old pictured beat/);
+  removeBox();
+  assert.equal(boxOpen, false);
+  assert.notEqual(openedState?.rows[0]?.status, statusBefore, "the Before restore copy has what was still in an open box");
+  assert.equal(currentDocument()?.rows[0]?.status, statusBefore, "the restored version is the chosen one");
   click("#history-close");
   assert.deepEqual(await hook.leave(), { ok: true });
   assert.equal(banner?.hidden, true);

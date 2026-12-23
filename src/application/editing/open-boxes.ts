@@ -1,6 +1,10 @@
 import type { AutoSaveTiming } from "../save/autosave.ts";
 import type { TimerPort } from "../session/ports.ts";
 
+export type WriteOpenBoxes = () => boolean;
+
+export const WORDS_LEFT_IN_BOX = "Some words you typed are still in a box and could not be written into the script. Finish or clear that box, then try again.";
+
 export interface OpenBoxGroup {
   readonly open: () => boolean;
   readonly commit: () => void;

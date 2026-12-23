@@ -10,16 +10,20 @@ const script = (row: Record<string, unknown> = {}, doc: Record<string, unknown> 
 const stored = (audioText: string) => ({ ...script(), rows: [{ ...ROW, audioText }] });
 const PICTURE = { sha256: "a".repeat(64), mime: "image/png", width: 1, height: 1 };
 
-test("a script is blank until a row, an archived beat, a comment, a heading, a Production entry or the packaging holds something", () => {
-  for (const blank of [script(), stored(" &nbsp;<br>"), script({}, { title: "A title alone" }), migrate({ title: "", rows: [] })]) {
+test("a script is blank until a row, an archived beat, a comment, a person, a heading, a Production entry or the packaging holds something", () => {
+  for (const blank of [script(), stored(" &nbsp;<br>"), script({}, { title: "A title alone" }), script({}, { targetSeconds: 120, wordsPerMinute: 140 }), migrate({ title: "", rows: [] })]) {
     assert.equal(hasWriting(blank), false);
   }
   for (const [what, written] of Object.entries({
     audio: script({ audioText: "Words" }), visual: script({ visualText: "Wide" }), picture: { ...script(), rows: [{ ...ROW, imageRef: PICTURE }] },
     archived: { ...script(), archivedBeats: [{ ...ROW, id: "r2", audioText: "Cut" }] },
     comment: script({}, { comments: [{ id: "c1", rowId: "r1", field: "audioText", body: "Tighter" }] }),
+    person: script({}, { people: [{ id: "p1", name: "Ann" }] }),
     heading: { ...script(), sections: [{ id: "s1", title: "Intro" }] },
     production: { ...script(), productionTags: [{ cat: "prop", name: "Rope" }] },
+    gear: { ...script(), productionTags: [{ cat: "gear", name: "Lens" }] },
+    broll: { ...script(), brollShots: [{ id: "b1", name: "City", location: "Pier" }] },
+    thumbnail: { ...script(), packaging: { thumbnails: [{ id: "k1", imageRef: PICTURE }], titles: [], pairs: [] } },
     packaging: { ...script(), packaging: { thumbnails: [], titles: [{ id: "pt1", text: "A title" }], pairs: [] } }
   })) assert.equal(hasWriting(written), true, what);
 });

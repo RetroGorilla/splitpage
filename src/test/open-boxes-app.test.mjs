@@ -12,11 +12,18 @@ import { showFlowStep } from "../bootstrap/wiring/flow.ts";
 import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { setHome } from "../bootstrap/wiring/location-owner.ts";
 import { clearProductionSelection } from "../bootstrap/wiring/production-editing-owners.ts";
-import { notifiedUndo } from "../bootstrap/wiring/ports/editing.ts";
+import { openUnsavedCopy } from "../bootstrap/wiring/drafts.ts";
+import { historyPanelControls } from "../bootstrap/wiring/history-panel.ts";
+import { WORDS_LEFT_IN_BOX } from "../application/editing/open-boxes.ts";
+import { historyOwner } from "../bootstrap/wiring/history.ts";
+import { restoreMergeSnapshot } from "../bootstrap/wiring/session-merge.ts";
+import { keepSnapshot } from "../bootstrap/wiring/transition-owners.ts";
+import { notifiedUndo, undoControl } from "../bootstrap/wiring/ports/editing.ts";
 import { clipboard, notices } from "../bootstrap/wiring/ports/effects.ts";
 import { panelControl } from "../bootstrap/wiring/ports/panels.ts";
 import { tagPanelState } from "../bootstrap/wiring/ports/production.ts";
 import { transitions } from "../bootstrap/wiring/ports/transitions.ts";
+import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
 import { autoSavePolicy, confirmSavedNow, openBoxes, saveBusy, saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { adoptReplacement, currentDocument, onDocumentReplaced, onSessionChange, projectedSession, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
@@ -184,22 +191,23 @@ const NAMES = [
 const ADDS = [
   { name: "the B-roll sheet new shot", box: "#workspace .broll-sheet-add-input",
     show: () => { openWorkspace("production", "broll"); click("#workspace .broll-sheet-add"); }, read: doc => names(doc.brollShots), had: ["City", "Dock"] },
-  { name: "the B-roll side panel new prop", box: "#workspace .broll-insp-prop-input", show: brollInspector, read: doc => names(shotOf(doc).props ?? []), had: [] },
+  { name: "the B-roll side panel new prop", record: true, box: "#workspace .broll-insp-prop-input", show: brollInspector, read: doc => names(shotOf(doc).props ?? []), had: [] },
   { name: "the B-roll list new shot", box: "#broll-add-input", show: () => { openBrollPanel(); }, read: doc => names(doc.brollShots), had: ["City", "Dock"] },
-  { name: "the B-roll list new prop", box: '#broll-panel .broll-prop-input[data-id="b1"]', show: () => { openBrollPanel(); productionFootage.open("b1"); }, read: doc => names(shotOf(doc).props ?? []), had: [] },
+  { name: "the B-roll list new prop", record: true, box: '#broll-panel .broll-prop-input[data-id="b1"]', show: () => { openBrollPanel(); productionFootage.open("b1"); }, read: doc => names(shotOf(doc).props ?? []), had: [] },
   { name: "the Production new person", box: '#production-list .tag-person-input[data-key="prop mug"]',
     show: () => { production("prop mug"); click('#production-list [data-action="tag-person-new"][data-key="prop mug"]'); }, read: doc => names(doc.people), had: ["Ann"] },
   { name: "the Crew new person", box: "#workspace .sheet-person-name",
     show: () => { openWorkspace("production", "people"); click('#workspace [data-add="start"]'); }, read: doc => names(doc.people), had: ["Ann"] },
   { name: "the Overview new crew member", box: "#workspace [data-ov-crew-form] .sheet-person-name",
     show: () => { openWorkspace("production", "overview"); click('#workspace [data-ov-crew="start"]'); }, read: doc => names(doc.people), had: ["Ann"] },
-  { name: "the Packing new item", box: "#workspace .sheet-add-name",
+  { name: "the Packing new item", record: true, box: "#workspace .sheet-add-name",
     show: () => { openWorkspace("production", "packing"); click('#workspace [data-add="start"]'); }, read: doc => names(doc.productionTags.filter(tag => tag.cat === "gear")), had: ["Lens"] },
-  { name: "the Post new item", box: "#workspace .sheet-add-name",
+  { name: "the Post new item", record: true, box: "#workspace .sheet-add-name",
     show: () => { openWorkspace("post", "assets"); click('#workspace [data-add="start"]'); }, read: doc => names(doc.productionTags.filter(tag => tag.cat === "vfx")), had: ["Logo"] },
   { name: "the packaging new title", box: "#workspace .pk-title-input", show: packaging, read: doc => doc.packaging.titles.map(title => title.text), had: ["Best mugs"] }
 ];
 
+let restores = 0xb0;
 const saved = file => JSON.parse(new TextDecoder().decode(file.commits.at(-1).bytes));
 const headerSays = () => need("#btn-save").getAttribute("data-status");
 
@@ -488,6 +496,104 @@ for (const engine of SOLO) {
     assert.equal(currentDocument().title, "Recovered");
     assert.equal(last, "OpenZed");
     assert.equal(c.read(currentDocument()), "Open");
+  });
+}
+
+const holding = doc => JSON.stringify(doc).includes("Zed");
+const written = ({ rows, sections, people, productionTags, brollShots, packaging }) =>
+  JSON.stringify({ rows: rows.map(row => [row.id, row.audioText, row.visualText, row.lengthSeconds]), sections, people: names(people),
+    tags: names(productionTags), notes: productionTags.map(tag => tag.notes), shots: brollShots.map(shot => [shot.name, shot.notes, shot.location ?? ""]),
+    props: brollShots.map(shot => names(shot.props ?? [])), packaging });
+
+async function chosenVersion() {
+  const ticket = historyOwner().captureSnapshot("The chosen version", currentDocument(), { allowSeedSkip: false });
+  assert.equal((await ticket.done).stored, true);
+  return ticket.id;
+}
+
+async function versions(label) {
+  const docId = currentDocument().docId;
+  const { entries } = await historyOwner().listDocHistory(docId);
+  return Promise.all(entries.filter(entry => entry.label.startsWith(label))
+    .map(async entry => ({ id: entry.id, doc: JSON.parse((await historyOwner().getHistorySnapshot({ docId, id: entry.id })).stateJson) })));
+}
+
+for (const engine of SOLO) for (const c of [...NOTES, ...NAMES, ...ADDS]) for (const focus of ["in the box", "elsewhere", "in Version history"]) {
+  test(`restoring a version first writes the words still in ${c.name} with the cursor ${focus}, in ${engine.name}`, async t => {
+    await open(t, engine, { ...script("Open boxes"), docId: "d" + (++restores).toString(16).padStart(32, "0") });
+    const chosen = await chosenVersion();
+    const before = written(currentDocument());
+    await c.show();
+    put(need(c.box));
+    type("Zed");
+    if (focus === "elsewhere") elsewhere.focus();
+    if (focus === "in Version history") historyPanelControls().openHistoryPanel();
+    await settle();
+    const full = t.mock.method(historyOwner(), "captureSnapshot", () => ({ id: "s1", docId: "", done: Promise.resolve({ stored: false }) }));
+    assert.equal(await restoreMergeSnapshot(chosen, { local: true }), "no-backup");
+    full.mock.restore();
+    assert.ok(holding(c.read(currentDocument())), "the words are written before the copy is taken");
+    // why: on Format 4 undoing a new Production item keeps its record in the list, also after a plain Enter
+    if (!(c.record && projectedSession())) {
+      notifiedUndo.undo();
+      await settle();
+      assert.equal(written(currentDocument()), before, "the words are one undo step of their own");
+      if (projectedSession()) sharedUndoRoute().replay("redo"); else undoControl.redo();
+      await settle();
+      assert.ok(holding(c.read(currentDocument())));
+    }
+
+    assert.equal(await restoreMergeSnapshot(chosen, { local: true }), "restored");
+    await settle();
+    assert.equal(written(currentDocument()), before, "the chosen version is back exactly");
+    const [backup] = await versions("Before restoring");
+    assert.ok(holding(c.read(backup.doc)), "the copy taken first has the words");
+    assert.equal(await restoreMergeSnapshot(backup.id, { local: true }), "restored");
+    await settle();
+    assert.ok(holding(c.read(currentDocument())), "undoing the restore brings the words back");
+  });
+}
+
+function typeNoLength() {
+  click('#rows .row-read[data-id="r1"]');
+  need("#rows .row-read-input").select();
+  type("Zed");
+}
+
+for (const engine of SOLO) {
+  test(`words that cannot be written stop a restore and stay in their box, in ${engine.name}`, async t => {
+    await open(t, engine, { ...script("Open boxes"), docId: "d" + (++restores).toString(16).padStart(32, "0") });
+    const chosen = await chosenVersion();
+    typeNoLength();
+    const before = currentDocument();
+    assert.equal(await restoreMergeSnapshot(chosen, { local: true, force: true }), "open-box");
+    assert.equal(currentDocument(), before);
+    assert.equal(need("#rows .row-read-input").value, "Zed");
+    assert.deepEqual(await versions("Before restoring"), []);
+    press("Escape");
+    assert.equal(await restoreMergeSnapshot(chosen, { local: true }), "restored");
+  });
+
+  test(`a kept copy is not opened over words that cannot be written, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    typeNoLength();
+    opened.show.mock.resetCalls();
+    assert.equal(openUnsavedCopy(migrateRows(script("Kept")), "Before opening", "Opened."), false);
+    assert.equal(currentDocument().title, "Open boxes");
+    assert.equal(need("#rows .row-read-input").value, "Zed");
+    press("Escape");
+    assert.equal(openUnsavedCopy(migrateRows(script("Kept")), "Before opening", "Opened."), true);
+    assert.equal(currentDocument().title, "Kept");
+  });
+
+  test(`the copy kept before a reload has the words still in a box, in ${engine.name}`, async t => {
+    await open(t, engine, { ...script("Open boxes"), docId: "d" + (++restores).toString(16).padStart(32, "0") });
+    const c = box("the Packing new item");
+    await c.show();
+    put(need(c.box));
+    type("Zed");
+    assert.equal((await keepSnapshot("Before reloading").done).stored, true);
+    assert.ok(holding(c.read((await versions("Before reloading"))[0].doc)));
   });
 }
 
@@ -1936,6 +2042,23 @@ for (const engine of ENGINES) for (const c of TWINS) for (const merges of [false
     assert.deepEqual([...offered.mock.calls, ...opened.show.mock.calls].map(call => call.arguments[0]).filter(words => /item is gone/.test(words)), []);
     assert.deepEqual(items(), merges ? [c.typed] : [c.typed, c.typed + c.rest]);
     assert.equal(openBoxes.open(), false);
+  });
+}
+
+for (const engine of SOLO) for (const c of TWINS) {
+  test(`Version history does not cover a name another item already has in ${c.name}, in ${engine.name}`, async t => {
+    await open(t, engine, twins());
+    c.show();
+    put(need(c.box));
+    need(c.box).select();
+    type(c.typed);
+    historyPanelControls().openHistoryPanel();
+    assert.equal(need("#history-panel").hidden, true);
+    assert.equal(need(c.box).value, c.typed);
+    assert.ok([...document.querySelectorAll("#toast-host .toast")].some(toast => toast.textContent.includes(WORDS_LEFT_IN_BOX)));
+    press("Escape");
+    historyPanelControls().openHistoryPanel();
+    assert.equal(need("#history-panel").hidden, false);
   });
 }
 

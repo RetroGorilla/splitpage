@@ -48,7 +48,7 @@ test("a merge offer whose session becomes shared while the file is parsed reads 
   const ports: MergeReviewPorts = {
     capability: { merge: () => allowed ? { allowed: true } : REFUSED },
     entryCapability: { merge: () => allowed ? { allowed: true } : REFUSED },
-    notices: notices.notices, document: { current: () => { calls.push(["current"]); return doc; } }, session: { mergeBase: unused("base") },
+    notices: notices.notices, document: { current: () => { calls.push(["current"]); return doc; } }, writeOpenBoxes: () => true, session: { mergeBase: unused("base") },
     place: { fileHome: unused("home") }, homes: { amendHome: unused("amend home") }, conflicts: { close: unused("close") },
     pictures: { imgHtml: unused("image") }, text: { htmlToPlainText: unused("text") }, entry: { migrate: unused("migrate") },
     files: { parse: (file, options) => { calls.push(["parse", file, options]); return parsed; }, read: unused("read") },
@@ -76,7 +76,7 @@ for (const action of ["offer", "open", "confirm", "cancel"] as const) {
     const unused = recorder(calls);
     const notices = fakeNotices();
     const ports: MergeReviewPorts = {
-      capability: SHARED, entryCapability: SHARED, notices: notices.notices, document: { current: unused("current") }, session: { mergeBase: unused("base") },
+      capability: SHARED, entryCapability: SHARED, notices: notices.notices, document: { current: unused("current") }, writeOpenBoxes: unused("boxes"), session: { mergeBase: unused("base") },
       place: { fileHome: unused("home") }, homes: { amendHome: unused("amend home") }, conflicts: { close: unused("close") },
       pictures: { imgHtml: unused("image") }, text: { htmlToPlainText: unused("text") }, entry: { migrate: unused("migrate") },
       files: { parse: unused("parse"), read: unused("read") }, recovery: { applyStashedWork: unused("apply") }, textMergeContext: unused("context"),
@@ -106,7 +106,7 @@ for (const [mode, action] of [["shared", "confirm"], ["shared", "cancel"], ["sta
     const ports: MergeReviewPorts = {
       capability: { merge: () => allowed ? { allowed: true } : REFUSED },
       entryCapability: { merge: () => allowed ? { allowed: true } : REFUSED },
-      notices: notices.notices, document: { current: () => doc }, session: { mergeBase: () => null },
+      notices: notices.notices, document: { current: () => doc }, writeOpenBoxes: () => true, session: { mergeBase: () => null },
       place: { fileHome: () => null }, homes: { amendHome: (record) => { calls.push(["amend home"]); return record; } },
       conflicts: { close: () => { calls.push(["close"]); } },
       pictures: { imgHtml: () => "" }, text: { htmlToPlainText: html => String(html ?? "") },

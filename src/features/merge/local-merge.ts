@@ -9,6 +9,7 @@ import { rowImage, rowImageKey } from "../../core/document/media.ts";
 import { idMap } from "../../core/document/id-map.ts";
 import { safeImageSrc } from "../../core/document/text-policy.ts";
 import { deriveDocumentNumbering } from "../../core/document/numbering.ts";
+import { WORDS_LEFT_IN_BOX } from "../../application/editing/open-boxes.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import { mergeGalleryThumbnailRemovals } from "../../core/document/gallery.ts";
 import { hasSetLength, normalizeWordsPerMinute, targetLengthOf } from "../../core/document/timing.ts";
@@ -54,6 +55,13 @@ function mergePermitted(): boolean {
   const can = current.entryCapability.merge();
   if (can.allowed) return true;
   current.notices.show(can.reason, "warn");
+  return false;
+}
+
+function boxesWritten(): boolean {
+  const current = ports as MergeReviewPorts;
+  if (current.writeOpenBoxes()) return true;
+  current.notices.show(WORDS_LEFT_IN_BOX, "warn");
   return false;
 }
 
@@ -556,6 +564,7 @@ async function openMergeReview() {
 function showMergeReview() {
   if (!mergePermitted()) return;
   if (!mergeCandidate) return;
+  if (!boxesWritten()) return;
   const mine = currentDocument();
   if (!mine) return;
   const merged = (ports as MergeReviewPorts).merge.preview({ base: mergeCandidate.base, mine: mine, theirs: mergeCandidate.theirs }).merged;
@@ -585,7 +594,7 @@ function cancelMergeReview() {
 function confirmFileMerge() {
   if (!mergePermitted()) { cancelMergeReview(); return; }
   const cand = mergeCandidate;
-  if (!cand || !currentDocument()) { cancelMergeReview(); return; }
+  if (!cand || !currentDocument() || !boxesWritten()) { cancelMergeReview(); return; }
   (document.getElementById("merge-review-modal") as HTMLElement).hidden = true;
   (document.getElementById("merge-review-list") as HTMLElement).innerHTML = "";
   fileConflicts().close();

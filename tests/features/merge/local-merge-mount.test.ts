@@ -15,6 +15,7 @@ import { mergeStates } from "../../../src/core/merge-states.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeCapabilities, fakeNotices } from "../fakes.ts";
+import { WORDS_LEFT_IN_BOX } from "../../../src/application/editing/open-boxes.ts";
 import { STATE_FIELDS } from "../../../src/core/document/fields.ts";
 import { newBrollShot } from "../../../src/core/document/broll.ts";
 import { newRegistryTag } from "../../../src/core/production/tags.ts";
@@ -64,6 +65,7 @@ interface Setup {
   fileHome?: Home | null;
   decode?: MergeDecoder;
   read?: MergeReviewPorts["files"]["read"];
+  writeOpenBoxes?: MergeReviewPorts["writeOpenBoxes"];
 }
 
 function setup(opts: Setup) {
@@ -86,6 +88,7 @@ function setup(opts: Setup) {
     entryCapability: fakeCapabilities(),
     notices: notices.notices,
     document: { current: () => opts.mine },
+    writeOpenBoxes: () => opts.writeOpenBoxes?.() ?? true,
     session: { mergeBase: () => (opts.mergeBase === undefined ? null : opts.mergeBase) },
     place: { fileHome: () => (opts.fileHome === undefined ? null : opts.fileHome) },
     homes: { amendHome: (record, fields) => { calls.amended.push({ record, fields }); return record; } },
@@ -141,6 +144,38 @@ function file(name = "disk.splitpage", lastModified = 1234): { name: string; las
 function heads(): string[] {
   return Array.from(win.document.querySelectorAll("#merge-review-list .merge-group-head"), (h) => (h.firstChild as Text).textContent ?? "");
 }
+
+test("merging a file writes the open boxes first, and words that cannot be written stop it", async () => {
+  const base = doc([row("a", "Text")]);
+  const mine = copy(base), theirs = doc([row("a", "Text on disk")]);
+  let answer = false;
+  const { ports, calls, notices } = setup({ mine, mergeBase: base, parsed: () => Promise.resolve({ state: copy(theirs) }),
+    writeOpenBoxes: () => {
+      if (answer) mine.title = "Typed in a box";
+      return answer;
+    } });
+  const merge = startLocalMerge(ports);
+  try {
+    await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+    await merge.open();
+    assert.equal(el("merge-review-modal").hidden, true);
+    assert.equal(notices.shown.at(-1)?.message, WORDS_LEFT_IN_BOX);
+    answer = true;
+    await merge.open();
+    assert.equal(el("merge-review-modal").hidden, false);
+    assert.ok(heads().includes("Title"), "the review shows the words");
+    answer = false;
+    merge.confirm();
+    assert.deepEqual([calls.applied.length, calls.closed, calls.amended.length], [0, 0, 0]);
+    assert.equal(el("file-conflict-modal").hidden, false, "the choice is still offered");
+    answer = true;
+    await merge.open();
+    merge.confirm();
+    assert.equal((calls.applied[0]?.work as { mine: Doc }).mine.title, "Typed in a box");
+  } finally {
+    merge.dispose();
+  }
+});
 
 for (const field of ["paragraphStart", "lengthSeconds"] as const) {
   for (const audioText of ["Text", ""]) {

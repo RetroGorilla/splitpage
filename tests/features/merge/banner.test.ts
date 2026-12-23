@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ARM_MS, mergeSummary, mountMergeBanner } from "../../../src/features/merge/banner.ts";
+import { WORDS_LEFT_IN_BOX } from "../../../src/application/editing/open-boxes.ts";
 import type { MergeBanner, MergeReport, RestoreAnswer, RestoreRequest } from "../../../src/features/merge/banner.ts";
 import type { MergeUndoRecord } from "../../../src/application/session/apply-merge.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
@@ -188,11 +189,13 @@ test("each refused restore says why; no backup forces the next attempt at the sa
   assert.equal(at(m.held, 2).request.force, false, "once only");
   await twice("changed");
   await twice("busy");
+  await twice("open-box");
   assert.deepEqual(m.said, [
     "Could not keep a backup of your current version. Undo the merge again to discard your edits anyway.",
     "The snapshot from before the merge is no longer in the history.",
     "The snapshot from before the merge could not be read, so nothing was undone.",
-    "A different document was opened while undoing, so nothing was undone."
+    "A different document was opened while undoing, so nothing was undone.",
+    WORDS_LEFT_IN_BOX
   ]);
 
   m.state.undo = { id: "s5", docId: "d1", source: "stash" };

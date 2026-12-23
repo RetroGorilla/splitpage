@@ -1,3 +1,4 @@
+import type { WriteOpenBoxes } from "../../application/editing/open-boxes.ts";
 import type { IdSource } from "../../core/document/ports.ts";
 import type { HistoryOwner, HistorySnapshotReply } from "../../application/recovery/history-ports.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
@@ -58,6 +59,7 @@ export interface SharedHistorySource {
 }
 
 export interface SharedHistoryPanelPort {
+  readonly sendOpenBoxes: (signal: AbortSignal) => Promise<boolean>;
   readonly active: () => boolean;
   readonly current: () => SharedHistorySource | null;
   readonly restoredSequence?: () => number | null;
@@ -66,6 +68,7 @@ export interface SharedHistoryPanelPort {
 }
 
 export interface HistoryPanelPorts {
+  readonly writeOpenBoxes: WriteOpenBoxes;
   readonly capability: Pick<CapabilityPort, "history">;
   readonly ids: Pick<IdSource, "id">;
   readonly history: Pick<HistoryOwner, "listDocHistory">;
