@@ -4,7 +4,7 @@
 open
 wait document.querySelector('#rows .row')
 viewport 390 844
-eval window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:5,title:'Keyboard',paragraphsDecided:true,productionTags:['Camera','Camera bag','Camera cage','Camera card','Camera case','Camera crane','Camera cart'].map((name,i)=>({id:'t'+i,cat:'prop',name,owner:'',notes:'',status:'needed'})),rows:Array.from({length:30},(_,i)=>({id:'r'+i,audioText:'Line '+i,visualText:''}))})],'keyboard.splitpage'));true
+eval window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:5,title:'Keyboard',paragraphsDecided:true,productionTags:['Camera','Camera bag','Camera cage','Camera card','Camera case','Camera crane','Camera cart'].map((name,i)=>({id:'t'+i,cat:'prop',name,owner:'',notes:'',status:'needed'})),rows:Array.from({length:30},(_,i)=>({id:'r'+i,audioText:i===12?'<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Camera" contenteditable="false">Camera</span> here':'Line '+i,visualText:''}))})],'keyboard.splitpage'));true
 wait F.state().title==='Keyboard'
 eval window.painted=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))));window.box=()=>getSelection().getRangeAt(0).getBoundingClientRect();window.keyboard=h=>{Object.defineProperty(visualViewport,'height',{configurable:true,get:()=>h});visualViewport.dispatchEvent(new Event('resize'));return painted()};window.at=y=>{scrollBy({top:box().bottom-y,behavior:'instant'});return painted()};true
 caret #rows .row[data-id="r15"] .audio-cell .cell-editable
@@ -50,6 +50,33 @@ expect Q('#tag-ghost .tag-field-list').scrollHeight>Q('#tag-ghost .tag-field-lis
 expect Q('#tag-ghost').getBoundingClientRect().top>=0 && Q('#tag-ghost').getBoundingClientRect().bottom<=508
 expect Q('#tag-ghost').getBoundingClientRect().bottom<=box().top || Q('#tag-ghost').getBoundingClientRect().top>=box().bottom
 shot 2523-long-list-beside-the-words
+key Escape
+
+# the change field, whose suggestion list is hidden, stays on the screen with the keyboard up
+eval window.field=()=>{const f=Q('.tag-field'),b=f.getBoundingClientRect(),u=f.querySelector('.tag-field-list'),r=u.getBoundingClientRect(),o=u.querySelector('.is-on'),c=o&&o.getBoundingClientRect();return JSON.stringify({top:b.top,bottom:b.bottom,inputTop:f.querySelector('input').getBoundingClientRect().top,listTop:r.top,listBottom:r.bottom,all:u.scrollHeight,shown:u.clientHeight,rowTop:c&&c.top,rowBottom:c&&c.bottom})};true
+eval keyboard(508)
+caret #rows .row[data-id="r12"] .audio-cell .cell-editable
+eval (t=>{getSelection().collapse(t,3);return true})(Q('#rows .row[data-id="r12"] .tag-anchor').firstChild)
+eval at(330)
+key ctrl+shift KeyL
+wait Q('.tag-field.is-change')
+eval painted()
+eval field()
+expect Q('.tag-field .tag-field-input').getBoundingClientRect().top>=0
+
+# the chosen last category is in sight when the list is shortened
+click .tag-field .tag-field-kind[data-tag-cat=gear]
+wait Q('.tag-field')===null
+caret #rows .row[data-id="r18"] .audio-cell .cell-editable
+eval (t=>{getSelection().setBaseAndExtent(t,0,t,4);return true})(document.createTreeWalker(document.activeElement,4).nextNode())
+eval at(300)
+key ctrl+shift KeyL
+wait Q('.tag-field .tag-field-row.is-on[data-tag-cat=gear]')
+eval painted()
+eval field()
+expect Q('.tag-field .tag-field-list').scrollHeight>Q('.tag-field .tag-field-list').clientHeight
+expect Q('.tag-field .tag-field-row.is-on').getBoundingClientRect().top>=Q('.tag-field .tag-field-list').getBoundingClientRect().top-1 && Q('.tag-field .tag-field-row.is-on').getBoundingClientRect().bottom<=Q('.tag-field .tag-field-list').getBoundingClientRect().bottom+1
+shot 2523-chosen-row-in-sight
 key Escape
 
 # the keyboard closing leaves a page that was scrolled away where it is
