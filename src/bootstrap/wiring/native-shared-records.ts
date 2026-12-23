@@ -347,7 +347,7 @@ export function createNativeEditorRecords(
           const range = selections.get(id);
           if ((field !== "audioText" && field !== "visualText") || !rowId || (!range && !publishStandalone)) return { kind: "refused", reason: "anchor" };
           const result = commands.createComment({ field, rowId, anchorId: id, quotedText: plainText(quotedText),
-            author: publishStandalone ? String(comment.author) : actor, body: String(body), createdAt: String(createdAt), ...(range && { range }) });
+            author: publishStandalone ? String(comment.author) : currentEditor(), body: String(body), createdAt: String(createdAt), ...(range && { range }) });
           if (result.kind === "written") selections.delete(id);
           if (result.kind === "refused" && result.reason === "anchor-gone") {
             anchorGone = true;
@@ -359,9 +359,9 @@ export function createNativeEditorRecords(
       },
       cancel: (id: string) => { selections.delete(id); },
       reply: (id: string, reply: DocumentReply) => run("comment", () =>
-        commands.createReply(id, { author: publishStandalone ? String(reply.author) : actor, body: String(reply.body), createdAt: String(reply.createdAt) })),
+        commands.createReply(id, { author: publishStandalone ? String(reply.author) : currentEditor(), body: String(reply.body), createdAt: String(reply.createdAt) })),
       restoresImages: !!restoreImage,
-      author: actor,
+      get author() { return currentEditor(); },
       body: (id: string, reply: string | undefined, html: string) => run("edit", () =>
         commands.setCommentBody(reply === undefined ? { comment: id } : { comment: id, reply }, html)),
       resolve: (id: string, resolved: boolean) => run("edit", () => resolved
