@@ -1,6 +1,7 @@
 import { HocuspocusProvider, MessageType } from "@hocuspocus/provider";
 import type { HocuspocusProviderConfiguration } from "@hocuspocus/provider";
-import { createDecoder, readVarInt, readVarString, readVarUint } from "lib0/decoding";
+import { createDecoder, readVarInt, readVarString, readVarUint, readVarUint8Array } from "lib0/decoding";
+import * as Y from "yjs";
 import { createEncoder, Encoder, length, toUint8Array, writeVarString } from "lib0/encoding";
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import { readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
@@ -15,6 +16,24 @@ export interface StateFirstConfirmationHooks {
   readonly onSynced?: () => void;
   readonly onPeerUpdate?: () => void;
   readonly onDocumentClosed?: () => void;
+  readonly onReadOnlyComparison?: (relayLacksContent: boolean) => void;
+}
+
+// why: ours is the reply a writer would send, theirs the relay's own reply, which lists every deletion it holds
+function relayLacks(ours: Uint8Array, theirs: Uint8Array): boolean {
+  const local = Y.decodeUpdate(ours);
+  if (local.structs.length) return true;
+  const known = Y.decodeUpdate(theirs).ds.clients;
+  return [...local.ds.clients].some(([client, deleted]) => deleted.some(mine =>
+    !known.get(client)?.some(item => item.clock <= mine.clock && item.clock + item.len >= mine.clock + mine.len)));
+}
+
+function syncPayload(bytes: Uint8Array): Uint8Array {
+  const decoder = createDecoder(bytes);
+  readVarString(decoder);
+  readVarUint(decoder);
+  readVarUint(decoder);
+  return readVarUint8Array(decoder);
 }
 
 type FrameHeader =
@@ -50,6 +69,7 @@ export class StateFirstProvider extends HocuspocusProvider {
   private sentState = false;
   private awaitingFirstReply = true;
   private duringReply: Uint8Array[] | null = null;
+  private unsentReply: Uint8Array | undefined;
   private heldSync: MessageEvent[] | null = null;
   private restoreDownload: { frames: MessageEvent[]; hasReply: boolean } | undefined;
   private afterPeerUpdate: (() => void) | undefined;
@@ -95,7 +115,10 @@ export class StateFirstProvider extends HocuspocusProvider {
     const syncReply = encoder instanceof Encoder && outgoingSyncType(encoder) === messageYjsSyncStep2;
     const update = args[1]?.update instanceof Uint8Array;
     // why: a retained viewer copy may hold edits from a previous credential.
-    if (this.readOnly && (syncReply || update)) return;
+    if (this.readOnly && (syncReply || update)) {
+      if (syncReply) this.unsentReply = syncPayload(toUint8Array(encoder));
+      return;
+    }
     // why: a queued sync frame would bypass attribution when the websocket drains its queue on another connection.
     if ((syncReply || update) && (!this.isAttached || !this.socketOpen())) {
       this.confirmations?.onLocalUpdate();
@@ -186,6 +209,11 @@ export class StateFirstProvider extends HocuspocusProvider {
       complete();
     }
     if (sync === messageYjsSyncStep2 && delivered) {
+      if (this.unsentReply) {
+        const theirs = syncPayload(new Uint8Array(event.data as ArrayBuffer));
+        this.confirmations?.onReadOnlyComparison?.(relayLacks(this.unsentReply, theirs));
+        this.unsentReply = undefined;
+      }
       if (this.awaitingFirstReply) {
         this.awaitingFirstReply = false;
         this.onFirstReply();
