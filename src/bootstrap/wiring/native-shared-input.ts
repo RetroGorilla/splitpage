@@ -292,6 +292,9 @@ function inputRange(input: InputEvent, cell: Element): CellRange | null {
   const range = input.getTargetRanges?.()[0];
   if (!range) return input.inputType.startsWith("delete") && selection.from === selection.to ? null : selection;
   const from = domToPos(cell, range.startContainer, range.startOffset), to = domToPos(cell, range.endContainer, range.endOffset);
+  const closing = cell.lastChild?.nodeName === "BR" ? domToPos(cell, cell, cell.childNodes.length - 1) : null;
+  // why: a caret left past a closing break shows before it, where the browser's own range says the key lands
+  if (closing !== null && selection.from === closing + 1 && selection.to === selection.from && from !== null && to === closing) return { from, to };
   if (selection.from === selection.to) {
     // why: the browser may name the far side of a break or beat edge, though the letter belongs at the caret shown
     if (input.inputType === "insertText" && range.collapsed) return selection;
