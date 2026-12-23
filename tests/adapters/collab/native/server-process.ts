@@ -58,6 +58,12 @@ process.on("message", message => {
     failedPicturePath = message.failPictureUnlink;
     process.send?.(failedPicturePath === null ? "picture-unlink-restored" : "picture-unlink-armed");
   }
+  if (message === "hold-clock") {
+    // why: a second past now empties every rate window, and a slow machine cannot slide the next one
+    const held = performance.now() + 1000;
+    performance.now = () => held;
+    process.send?.("clock-held");
+  }
   if (message === "fill-disk" && writer) {
     const pageCount = Number(writer.prepare("PRAGMA page_count").get()?.page_count);
     writer.exec(`PRAGMA max_page_count = ${pageCount}`);
