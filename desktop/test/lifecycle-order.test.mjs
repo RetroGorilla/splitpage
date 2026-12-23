@@ -629,7 +629,7 @@ for (const openThroughLink of [false, true]) {
 }
 
 test("a tab restored on a file is found through a folder link before its page is made", async (w) => {
-  const r = restored(w, [{ tabs: [1, 2], active: 2 }]);
+  const r = await restored(w, [{ tabs: [1, 2], active: 2 }]);
   const linked = path.join(path.dirname(linkTo(w)), path.basename(r.paths[0]));
   assert.equal(w.main.routeOpenPath(linked, { fromWindowId: r.rec(0).id }).tabId, restoreId(1));
   assert.equal(w.main.tabs.size, 2);
@@ -714,7 +714,7 @@ const restoreId = (n) => String(n).repeat(32);
 const readState = (w) => JSON.parse(fs.readFileSync(path.join(w.userData, "desktop-state.json"), "utf8"));
 const withPage = (w) => [...w.main.tabs.values()].filter((t) => t.view).map((t) => t.id);
 
-function restored(w, windows, files = 4) {
+async function restored(w, windows, files = 4) {
   const paths = Array.from({ length: files }, (_, i) => path.join(w.userData, `restore-${i + 1}.md`));
   for (const [i, file] of paths.entries()) fs.writeFileSync(file, `# restore ${i + 1}\n`);
   const tabOf = (n) => ({ tabId: restoreId(n), source: { kind: "file", absPath: paths[n - 1] }, lastKnownTitle: `Saved ${n}` });
@@ -724,11 +724,14 @@ function restored(w, windows, files = 4) {
   }));
   for (let n = 1; n <= files; n++) w.tags.set(restoreId(n), `R${n}`);
   w.main.restoreSessionAtLaunch();
+  const waiting = () => [...w.main.windowsById.values()].some((r) => !w.main.tabs.get(r.activeTabId)?.view);
+  for (let i = 0; i < 400 && waiting(); i++) await wait(10);
+  assert.equal(waiting(), false, "each window's shown tab has its page once its file has answered");
   return { paths, tab: (n) => w.main.tabs.get(restoreId(n)), rec: (i) => w.main.windowsById.get("ab"[i].repeat(32)) };
 }
 
 test("restore makes a page for each window's active tab only and keeps every tab, title, claim and order", async (w) => {
-  const r = restored(w, [{ tabs: [1, 2], active: 2 }, { tabs: [3, 4], active: 3 }]);
+  const r = await restored(w, [{ tabs: [1, 2], active: 2 }, { tabs: [3, 4], active: 3 }]);
   assert.deepEqual(withPage(w), [restoreId(2), restoreId(3)]);
   assert.deepEqual([r.rec(0).tabIds, r.rec(1).tabIds], [[1, 2].map(restoreId), [3, 4].map(restoreId)]);
   assert.deepEqual(w.main.shellStateForWindow(r.rec(0).id).tabs.map((t) => [t.tabId, t.title]).at(0), [restoreId(1), "Saved 1"]);
@@ -743,12 +746,12 @@ test("restore makes a page for each window's active tab only and keeps every tab
 
 test("a restored tab with a draft gets its page at once", async (w) => {
   w.kept.add(restoreId(1));
-  restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
+  await restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
   assert.deepEqual(withPage(w), [restoreId(1), restoreId(3)]);
 });
 
 test("showing deferred tabs quickly makes one page each and sends each its own file once", async (w) => {
-  const r = restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
+  const r = await restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
   for (const n of [1, 2, 1, 2, 1]) w.main.activateTab(restoreId(n));
   w.main.cycleTab(r.rec(0).id, 1);
   assert.equal(r.rec(0).activeTabId, restoreId(2));
@@ -762,7 +765,7 @@ test("showing deferred tabs quickly makes one page each and sends each its own f
 });
 
 test("a deferred tab shown after its file changed or went missing follows the normal open", async (w) => {
-  const r = restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
+  const r = await restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
   fs.writeFileSync(r.paths[0], "# changed outside\n");
   fs.unlinkSync(r.paths[1]);
   for (const n of [1, 2]) { w.main.activateTab(restoreId(n)); w.send(r.tab(n), "renderer-ready"); }
@@ -774,7 +777,7 @@ test("a deferred tab shown after its file changed or went missing follows the no
 });
 
 test("opening a deferred tab's file shows that tab instead of a second one", async (w) => {
-  const r = restored(w, [{ tabs: [1, 2], active: 2 }]);
+  const r = await restored(w, [{ tabs: [1, 2], active: 2 }]);
   w.main.finishLaunchRestore();
   w.app.emit("second-instance", {}, ["electron", "app", r.paths[0]], w.userData);
   assert.equal(w.main.tabs.size, 2);
@@ -783,7 +786,7 @@ test("opening a deferred tab's file shows that tab instead of a second one", asy
 });
 
 test("closing a deferred tab whose file is gone asks nothing, flushes nothing and leaves the rest", async (w) => {
-  const r = restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
+  const r = await restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
   fs.unlinkSync(r.paths[0]);
   w.start();
   w.main.requestCloseTab(restoreId(1));
@@ -795,7 +798,7 @@ test("closing a deferred tab whose file is gone asks nothing, flushes nothing an
 });
 
 test("closing the shown tab gives the deferred neighbour its page", async (w) => {
-  const r = restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
+  const r = await restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
   w.contentsTags.set(r.tab(3).view.webContents, "R3");
   w.main.requestCloseTab(restoreId(3));
   await w.until("view closed R3");
@@ -804,7 +807,7 @@ test("closing the shown tab gives the deferred neighbour its page", async (w) =>
 });
 
 test("moving a deferred tab shows it in the other window, and moving the shown tab away shows its deferred neighbour", async (w) => {
-  const r = restored(w, [{ tabs: [1, 2, 3], active: 3 }, { tabs: [4], active: 4 }]);
+  const r = await restored(w, [{ tabs: [1, 2, 3], active: 3 }, { tabs: [4], active: 4 }]);
   assert.equal(w.main.moveTabToWindow(restoreId(1), r.rec(1).id, 0), true);
   assert.equal(r.tab(1).windowId, r.rec(1).id);
   assert.equal(r.rec(1).activeTabId, restoreId(1));
@@ -816,7 +819,7 @@ test("moving a deferred tab shows it in the other window, and moving the shown t
 });
 
 test("quitting with deferred tabs, one of them gone, asks nothing and saves the session for the next launch", async (w) => {
-  const r = restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
+  const r = await restored(w, [{ tabs: [1, 2, 3], active: 3 }]);
   fs.unlinkSync(r.paths[0]);
   w.start();
   w.app.quit();
@@ -826,7 +829,7 @@ test("quitting with deferred tabs, one of them gone, asks nothing and saves the 
 });
 
 test("a session end flushes the tabs with a page and passes over deferred ones", async (w) => {
-  const r = restored(w, [{ tabs: [1, 2], active: 2 }]);
+  const r = await restored(w, [{ tabs: [1, 2], active: 2 }]);
   w.contentsTags.set(r.tab(2).view.webContents, "R2");
   w.flushes.set("R2", "ok-without-copy");
   w.start();

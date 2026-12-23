@@ -30,6 +30,8 @@ files:
   - print-pdf.ts
   - prompter-share.ts
   - close-quit.ts
+  - refused-files.ts
+  - unreachable-tabs.ts
   - session-restore.ts
   - close-keep.ts
   - quit-watchdog.ts
