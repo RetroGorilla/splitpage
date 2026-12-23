@@ -23,7 +23,7 @@ const MAIN = read("main.ts");
 const SETUP = read("ipc-setup.ts");
 const IPC_MODULES = fs.readdirSync(desktop).filter((f) => /^ipc-[a-z-]+\.ts$/.test(f) && f !== "ipc-channels.ts").sort();
 const SOURCES = [["main.ts", MAIN], ...IPC_MODULES.map((f) => [f, read(f)])];
-const SENDERS = [...SOURCES, ["voice-composition.ts", read("voice-composition.ts")], ["bundle-jobs.ts", read("bundle-jobs.ts")]];
+const SENDERS = [...SOURCES, ["voice-composition.ts", read("voice-composition.ts")], ["bundle-jobs.ts", read("bundle-jobs.ts")], ["menu-commands.ts", read("menu-commands.ts")]];
 const { createIpcSetup } = require(path.join(desktop, "ipc-setup.ts"));
 const PRELOADS = [
   { file: "preload.js", origin: APP_ORIGIN, src: read("preload.js") },

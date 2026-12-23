@@ -1098,7 +1098,7 @@ async function caseOpenDialogFolder(target, fixturesDir) {
     await waitForRows(app.cdp, 20000);
     const shown = (listing) => listing.windows[0].tabs.find((t) => t.tabId === listing.windows[0].activeTabId);
     const listing = await pollShellState(app.cdp, (l) => shown(l)?.title === "Folder later", 20000);
-    // why: the restored tab behind gets its page later, so the first page found is not always the one on screen
+    // why: the restored tab behind has a page too, and the first page found may be that one
     app.cdp = await connectTab(app, shown(listing).tabId);
     await poll(app.cdp, "window.__splitpageFormats.state().title === 'Folder later'", 20000);
     await evalPage(app.cdp, "window.splitpageDesktop.clearRecents()");

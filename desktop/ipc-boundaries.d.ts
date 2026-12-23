@@ -91,6 +91,7 @@ export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, 
   docClaims: ReturnType<typeof createDocClaims>;
   flushPendingPayload: (tab: DesktopMainTab, options?: { force: boolean }) => void;
   deliverPendingJoin: (tab: DesktopMainTab) => void;
+  deliverMenuCommand: (tab: DesktopMainTab) => void;
   restoreNotice: Pick<ReturnType<typeof createRestoreNotice>, "isFor" | "deliver">;
   routeOpenPath: (path: unknown, options: { fromWindowId: string; fromTabId: string }) => DesktopIpcResult<"splitpage:route-open"> | null | Promise<DesktopIpcResult<"splitpage:route-open"> | null>;
   draftFiniteNumber: (value: unknown) => number | null;
@@ -193,7 +194,7 @@ export interface DesktopCloseQuitDependencies extends Pick<DesktopMainCommon, "t
 }
 
 export interface DesktopSessionRestoreDependencies extends Pick<DesktopMainCommon, "tabs" | "windowsById" | "draftStore" | "createTab" | "activateTab">, Pick<ReturnType<typeof createTabRegistry>, "pathToTabId" | "claimRoutingKey" | "firstWindowRecord"> {
-  unreachableTabs: Pick<ReturnType<typeof createUnreachableTabs>, "hold" | "check">;
+  unreachableTabs: Pick<ReturnType<typeof createUnreachableTabs>, "hold" | "check" | "afterCheck">;
   canRestoreShared?: (source: Extract<DesktopMainTab["source"], { kind: "shared" }>) => boolean;
   app: Pick<App, "on">;
   BrowserWindow: Pick<typeof BrowserWindow, "getAllWindows">;

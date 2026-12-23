@@ -18,9 +18,12 @@ interface UnreachableDependencies {
   tabs: DesktopLookupMap<string, DesktopMainTab>;
   windowsById: DesktopLookupMap<string, DesktopMainWindow>;
   fileKeys: { reached: (absPath: string) => void };
+  tabOnFile: (absPath: string, exceptTabId: string) => DesktopMainTab | undefined;
+  noteRecent: (absPath: string, title: string) => void;
   restoreNotice: Pick<ReturnType<typeof createRestoreNotice>, "set" | "deliver">;
   openView: (tab: DesktopMainTab, w: DesktopMainWindow) => void;
   layoutWindow: (windowId: string) => void;
+  activateTab: (tabId: string) => void;
   createTab: (windowId: string, opts: { source: { kind: "blank" }; launchIntent: { type: "blank" } }) => unknown;
   destroyTabView: (tabId: string) => void;
 }
@@ -45,10 +48,8 @@ function answers(root: string): Promise<boolean> {
   return fsp.stat(root).then(() => true, (error) => ["EACCES", "EPERM"].includes(codeOf(error)));
 }
 
-function driveAnswersInTime(absPath: string): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), LOOK_LIMIT_MS); });
-  return Promise.race([answers(rootOf(absPath)), late]).finally(() => clearTimeout(timer));
+function driveAnswers(absPath: string): Promise<boolean> {
+  return answers(rootOf(absPath));
 }
 
 // why: only a file whose drive answers and says it has no such file is gone; every other silence keeps the tab
@@ -74,9 +75,11 @@ function pageFor(name: string, unreachable: boolean): string {
 }
 
 function createUnreachableTabs({
-  WebContentsView, tabs, windowsById, fileKeys, restoreNotice, openView, layoutWindow, createTab, destroyTabView
+  WebContentsView, tabs, windowsById, fileKeys, tabOnFile, noteRecent, restoreNotice, openView, layoutWindow, activateTab,
+  createTab, destroyTabView
 }: UnreachableDependencies) {
   const held = new Map<string, Held>();
+  let checking: Promise<void> | null = null;
 
   function hold(tabId: string, eager: boolean): void {
     held.set(tabId, { tabId, eager, unreachable: false, looking: null, view: null, host: null });
@@ -106,8 +109,35 @@ function createUnreachableTabs({
     closePage(entry);
     const w = tab && windowsById.get(tab.windowId);
     if (!tab || !w) return;
-    if (entry.eager && !tab.view && w.activeTabId !== tab.id) openView(tab, w);
-    layoutWindow(w.id);
+    if (w.activeTabId !== tab.id) {
+      if (entry.eager && !tab.view) openView(tab, w);
+      layoutWindow(w.id);
+    } else if (!entry.unreachable || w.win.isFocused()) activateTab(tab.id);
+    else layoutWindow(w.id);
+  }
+
+  function reached(entry: Held, file: string): void {
+    fileKeys.reached(file);
+    const tab = tabs.get(entry.tabId);
+    // why: opened meanwhile under a spelling nobody could match, this file would sit in two tabs that save over each other
+    const twin = entry.unreachable ? tabOnFile(file, entry.tabId) : undefined;
+    if (tab && twin && !held.has(twin.id)) {
+      const shown = windowsById.get(tab.windowId)?.activeTabId === tab.id;
+      discard(tab.id);
+      if (shown && twin.windowId === tab.windowId) activateTab(twin.id);
+      return;
+    }
+    if (tab && !entry.eager) noteRecent(file, tab.title);
+    release(entry);
+  }
+
+  // why: this is for a file a stat has just reached, so its tab need not ask the drive again
+  function open(tabId: string): void {
+    const entry = held.get(tabId);
+    const file = entry && fileOf(entry);
+    if (!entry || !file) return;
+    entry.unreachable = false;
+    reached(entry, file);
   }
 
   function drop(tabId: string | undefined): void {
@@ -129,8 +159,7 @@ function createUnreachableTabs({
     const file = fileOf(entry);
     if (held.get(entry.tabId) !== entry || !file) return null;
     if (result === "ok") {
-      fileKeys.reached(file);
-      release(entry);
+      reached(entry, file);
       return null;
     }
     if (result === "unreachable") {
@@ -168,17 +197,25 @@ function createUnreachableTabs({
   function report(skipped: ({ name: string; reason: "missing" | "unreadable" } | null)[]): void {
     const named = skipped.filter((s) => s !== null);
     if (!named.length) return;
-    const w = [...windowsById.values()][0];
-    const tab = w?.activeTabId ? tabs.get(w.activeTabId) : null;
+    const shown = [...windowsById.values()].map((w) => tabs.get(w.activeTabId)).filter((tab) => !!tab);
+    const tab = shown.find((each) => each.view) ?? shown[0];
     if (!tab) return;
     restoreNotice.set(tab.id, named);
     if (tab.ready) restoreNotice.deliver(tab);
   }
 
   function check(): Promise<void> {
+    if (!held.size) return Promise.resolve();
     const roots = new Map<string, Promise<boolean>>();
     const root = (of: string) => roots.get(of) ?? roots.set(of, answers(of)).get(of) as Promise<boolean>;
-    return Promise.all([...held.values()].map((entry) => ask(entry, root))).then(report);
+    checking = Promise.all([...held.values()].map((entry) => ask(entry, root))).then(report)
+      .finally(() => { checking = null; });
+    return checking;
+  }
+
+  function afterCheck(run: () => void): void {
+    if (checking) void checking.then(run, run);
+    else run();
   }
 
   function retry(entry: Held): void {
@@ -217,9 +254,9 @@ function createUnreachableTabs({
     return true;
   }
 
-  return { hold, check, cover, drop };
+  return { hold, check, afterCheck, cover, open, drop };
 }
 
-export type { createUnreachableTabs, driveAnswersInTime };
+export type { createUnreachableTabs, driveAnswers };
 
-module.exports = { createUnreachableTabs, driveAnswersInTime };
+module.exports = { createUnreachableTabs, driveAnswers };

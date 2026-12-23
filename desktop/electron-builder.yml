@@ -31,6 +31,7 @@ files:
   - prompter-share.ts
   - close-quit.ts
   - refused-files.ts
+  - menu-commands.ts
   - unreachable-tabs.ts
   - session-restore.ts
   - close-keep.ts

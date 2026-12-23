@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const desktop = path.join(here, "..");
 const MAIN = stripTypeScriptTypes(fs.readFileSync(path.join(desktop, "main.ts"), "utf8"));
-const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload", "registerDocumentIpc", "finishLaunchRestore", "fileIds", "restoreSessionAtLaunch", "activateTab", "moveTabToWindow", "shellStateForWindow", "cycleTab", "savePicks"];
+const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload", "registerDocumentIpc", "finishLaunchRestore", "fileIds", "restoreSessionAtLaunch", "activateTab", "moveTabToWindow", "shellStateForWindow", "cycleTab", "savePicks", "buildMenu"];
 const { fileFingerprint } = require(path.join(desktop, "file-service.ts"));
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -152,7 +152,7 @@ function loadMain(world) {
 
   const electron = loose({
     app, BrowserWindow, WebContentsView, dialog,
-    ipcMain: loose({}), Menu: loose({}), protocol: loose({}), net: loose({}), shell: loose({}),
+    ipcMain: loose({}), Menu: loose({ buildFromTemplate: (template) => { world.menu = template; } }), protocol: loose({}), net: loose({}), shell: loose({}),
     session: loose({}), nativeTheme: loose({ shouldUseDarkColors: false }),
     screen: loose({ getAllDisplays: () => [] })
   });
@@ -715,7 +715,16 @@ const readState = (w) => JSON.parse(fs.readFileSync(path.join(w.userData, "deskt
 const withPage = (w) => [...w.main.tabs.values()].filter((t) => t.view).map((t) => t.id);
 
 async function restored(w, windows, files = 4) {
-  const paths = Array.from({ length: files }, (_, i) => path.join(w.userData, `restore-${i + 1}.md`));
+  const r = savedSession(w, windows, files);
+  w.main.restoreSessionAtLaunch();
+  const waiting = () => [...w.main.windowsById.values()].some((r) => !w.main.tabs.get(r.activeTabId)?.view);
+  for (let i = 0; i < 400 && waiting(); i++) await wait(10);
+  assert.equal(waiting(), false, "each window's shown tab has its page once its file has answered");
+  return r;
+}
+
+function savedSession(w, windows, files = 4, folder = w.userData) {
+  const paths = Array.from({ length: files }, (_, i) => path.join(folder, `restore-${i + 1}.md`));
   for (const [i, file] of paths.entries()) fs.writeFileSync(file, `# restore ${i + 1}\n`);
   const tabOf = (n) => ({ tabId: restoreId(n), source: { kind: "file", absPath: paths[n - 1] }, lastKnownTitle: `Saved ${n}` });
   fs.writeFileSync(path.join(w.userData, "desktop-state.json"), JSON.stringify({
@@ -723,12 +732,134 @@ async function restored(w, windows, files = 4) {
     windows: windows.map(({ tabs, active }, i) => ({ windowId: "ab"[i].repeat(32), bounds: null, maximized: false, activeTabId: restoreId(active), tabs: tabs.map(tabOf) }))
   }));
   for (let n = 1; n <= files; n++) w.tags.set(restoreId(n), `R${n}`);
-  w.main.restoreSessionAtLaunch();
-  const waiting = () => [...w.main.windowsById.values()].some((r) => !w.main.tabs.get(r.activeTabId)?.view);
-  for (let i = 0; i < 400 && waiting(); i++) await wait(10);
-  assert.equal(waiting(), false, "each window's shown tab has its page once its file has answered");
   return { paths, tab: (n) => w.main.tabs.get(restoreId(n)), rec: (i) => w.main.windowsById.get("ab"[i].repeat(32)) };
 }
+
+async function withStat(answer, run) {
+  const stat = fs.promises.stat;
+  fs.promises.stat = (target, ...args) => answer(String(target), () => stat(target, ...args));
+  try { await run(); } finally { fs.promises.stat = stat; }
+}
+const offline = () => Promise.reject(Object.assign(new Error("EIO: i/o error"), { code: "EIO" }));
+const noticesOf = (w) => w.sent.filter((s) => s.channel === "splitpage:restore-notice");
+
+test("a file named at launch goes to the restored tab that holds it through a folder link", async (w) => {
+  savedSession(w, [{ tabs: [1, 2], active: 2 }], 2, path.dirname(linkTo(w)));
+  w.main.restoreSessionAtLaunch();
+  w.main.finishLaunchRestore();
+  await wait(100);
+  assert.deepEqual([...w.main.tabs.keys()], [1, 2].map(restoreId));
+  assert.equal([...w.main.windowsById.values()][0].activeTabId, restoreId(1));
+}, false, (w) => {
+  const named = path.join(w.userData, "restore-1.md");
+  fs.writeFileSync(named, "# restore 1\n");
+  return [named];
+});
+
+test("a second start before the restored files have answered goes to the tab that holds its file through a folder link", async (w) => {
+  savedSession(w, [{ tabs: [1, 2], active: 2 }], 2, path.dirname(linkTo(w)));
+  await withStat(async (_target, stat) => { await wait(50); return stat(); }, async () => {
+    w.main.restoreSessionAtLaunch();
+    w.main.finishLaunchRestore();
+    w.app.emit("second-instance", {}, ["electron", "app", path.join(w.userData, "restore-1.md")], w.userData);
+    await wait(300);
+  });
+  assert.deepEqual([...w.main.tabs.keys()], [1, 2].map(restoreId));
+  assert.equal([...w.main.windowsById.values()][0].activeTabId, restoreId(1));
+});
+
+test("a tab whose drive comes back after its file was opened under another spelling gives way to that tab", async (w) => {
+  const r = savedSession(w, [{ tabs: [1, 2], active: 1 }], 2, path.dirname(linkTo(w)));
+  let back = () => {};
+  await withStat((target, stat) => target === r.paths[0] ? new Promise((resolve) => { back = () => resolve(stat()); }) : stat(), async () => {
+    w.main.restoreSessionAtLaunch();
+    w.main.finishLaunchRestore();
+    await wait(2200);
+    const opened = w.main.routeOpenPath(path.join(w.userData, "restore-1.md"), { fromWindowId: r.rec(0).id });
+    assert.equal(opened.where, "new-tab", "nothing can tell yet that the two are one file");
+    w.main.activateTab(restoreId(1));
+    back();
+    await wait(50);
+    assert.deepEqual([...w.main.tabs.keys()], [restoreId(2), opened.tabId]);
+    assert.equal(r.rec(0).activeTabId, opened.tabId);
+  });
+});
+
+test("the notice of a deleted file waits past an unreachable tab for the first page that is shown", async (w) => {
+  const r = savedSession(w, [{ tabs: [1, 2, 3], active: 1 }]);
+  fs.unlinkSync(r.paths[1]);
+  await withStat((target, stat) => target === r.paths[0] ? offline() : stat(), async () => {
+    w.main.restoreSessionAtLaunch();
+    w.main.finishLaunchRestore();
+    await wait(100);
+  });
+  assert.equal(r.tab(2), undefined);
+  assert.equal(r.tab(1).view, null);
+  assert.deepEqual(noticesOf(w), []);
+  w.main.activateTab(restoreId(3));
+  w.send(r.tab(3), "renderer-ready");
+  assert.deepEqual(noticesOf(w).map((s) => [s.contents === r.tab(3).view.webContents, s.payload]),
+    [[true, { skipped: [{ name: "restore-2.md", reason: "missing" }] }]]);
+});
+
+test("with an unreachable tab shown, Open, Paste, Settings and User guide work in a new blank tab and Save stays inert", async (w) => {
+  const r = savedSession(w, [{ tabs: [1], active: 1 }], 1);
+  w.main.buildMenu();
+  const items = w.menu.flatMap((menu) => Array.isArray(menu.submenu) ? menu.submenu : []);
+  const click = (label) => items.find((item) => item.label === label).click();
+  const commands = () => w.sent.filter((s) => s.channel === "splitpage:menu-command");
+  await withStat(offline, async () => {
+    w.main.restoreSessionAtLaunch();
+    w.main.finishLaunchRestore();
+    await wait(100);
+  });
+  click("Save");
+  assert.equal(w.main.tabs.size, 1);
+  for (const [label, command] of [["Open…", "open"], ["Paste a script…", "paste"], ["Settings…", "settings"], ["User guide", "help"]]) {
+    w.main.activateTab(restoreId(1));
+    w.sent.length = 0;
+    click(label);
+    const fresh = w.main.tabs.get(r.rec(0).activeTabId);
+    assert.equal(fresh.source.kind, "blank", label);
+    assert.deepEqual(commands(), [], "its page is not there yet");
+    w.send(fresh, "renderer-ready");
+    w.send(fresh, "renderer-ready");
+    assert.deepEqual(commands().map((s) => [s.contents === fresh.view.webContents, s.payload]), [[true, command]]);
+  }
+  click("Save");
+  assert.equal(commands().at(-1).payload, "save", "a tab with a page gets every command");
+});
+
+for (const via of ["a second start", "a start queued during the restore"]) {
+  test(`opening an unreachable tab's file through ${via} once its drive is back opens it in that tab`, async (w) => {
+    const r = savedSession(w, [{ tabs: [1, 2], active: 1 }], 2);
+    await withStat(offline, async () => {
+      w.main.restoreSessionAtLaunch();
+      if (via === "a second start") w.main.finishLaunchRestore();
+      else w.app.emit("second-instance", {}, ["electron", "app", r.paths[0]], w.userData);
+      await wait(100);
+      assert.equal(r.tab(1).view, null);
+    });
+    if (via === "a second start") w.app.emit("second-instance", {}, ["electron", "app", r.paths[0]], w.userData);
+    else w.main.finishLaunchRestore();
+    assert.equal(w.main.tabs.size, 2);
+    assert.ok(r.tab(1).view);
+    w.send(r.tab(1), "renderer-ready");
+    assert.equal((await sentTo(w, r.tab(1), "splitpage:open-file")).name, "restore-1.md");
+  });
+}
+
+test("a restored tab enters Recent only once its file is known to be there", async (w) => {
+  const r = savedSession(w, [{ tabs: [1, 2, 3, 4], active: 4 }]);
+  fs.unlinkSync(r.paths[0]);
+  await withStat((target, stat) => target === r.paths[1] ? offline() : stat(), async () => {
+    w.main.restoreSessionAtLaunch();
+    w.main.finishLaunchRestore();
+    await wait(100);
+  });
+  await w.main.persistShellState();
+  assert.deepEqual(readState(w).recents.map((x) => x.absPath), [r.paths[2]]);
+});
 
 test("restore makes a page for each window's active tab only and keeps every tab, title, claim and order", async (w) => {
   const r = await restored(w, [{ tabs: [1, 2], active: 2 }, { tabs: [3, 4], active: 3 }]);

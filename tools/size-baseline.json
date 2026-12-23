@@ -18,7 +18,7 @@
 
     {"file":"desktop/history-fs-backend.ts","function":"createHistoryFsBackend","lines":349},
 
-    {"file":"desktop/main.ts","lines":2695},
+    {"file":"desktop/main.ts","lines":2685},
 
     {"file":"desktop/prompter-share.ts","function":"createPrompterShare","lines":350},
 
@@ -36,8 +36,8 @@
 
     {"file":"src/adapters/collab/native/registry-commands.ts","lines":1209},
 
-    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":564},
-    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":424},
+    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":544},
+    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":404},
 
     {"file":"src/adapters/collab/native/text-commands.ts","lines":1216},
 

@@ -42,7 +42,7 @@ async function restoreWith(t, windowTabs, drafts, { activeTabId = null, store = 
       setBounds() {}, setVisible() {}
     };
   }
-  window.win = { contentView: { addChildView() {}, removeChildView() {} } };
+  window.win = { isFocused: () => true, contentView: { addChildView() {}, removeChildView() {} } };
   const open = tab => { tab.deferred = false; };
   const layout = () => {
     for (const id of window.tabIds) {
@@ -54,6 +54,7 @@ async function restoreWith(t, windowTabs, drafts, { activeTabId = null, store = 
   const waiting = createUnreachableTabs({
     WebContentsView, tabs: reg.tabs, windowsById: reg.windowsById, fileKeys,
     restoreNotice: { set: (tabId, skipped) => notices.push({ tabId, skipped }), deliver: () => {} },
+    tabOnFile: reg.tabOnFile, noteRecent: () => {}, activateTab: id => { window.activeTabId = id; layout(); },
     openView: open, layoutWindow: layout, createTab,
     destroyTabView: id => { reg.unindexTabSource(reg.tabs.get(id)); reg.tabs.delete(id); window.tabIds.splice(window.tabIds.indexOf(id), 1); if (window.activeTabId === id) window.activeTabId = window.tabIds[0]; }
   });
@@ -63,7 +64,7 @@ async function restoreWith(t, windowTabs, drafts, { activeTabId = null, store = 
     draftsList: () => drafts(file, windowId),
     draftStore: () => store && { hold: id => held.push(id), ...store },
     tabs: reg.tabs, windowsById: reg.windowsById, pathToTabId: reg.pathToTabId, claimRoutingKey: reg.claimRoutingKey,
-    unreachableTabs: { hold: waiting.hold, check: () => (checked = waiting.check()) },
+    unreachableTabs: { hold: waiting.hold, check: () => (checked = waiting.check()), afterCheck: waiting.afterCheck },
     createTabWindow: () => { reg.windowsById.set(window.id, window); return window; },
     createTab,
     activateTab: id => { window.activeTabId = id; layout(); },
@@ -227,7 +228,7 @@ test("a tab restores its standalone draft before trying the persisted shared ref
     argvFilesToOpen: [],
     restoreShared: true,
     persistShellState: () => { written = [...tabs.values()]; },
-    unreachableTabs: { hold: () => {}, check: () => {} }
+    unreachableTabs: { hold: () => {}, check: () => {}, afterCheck: run => run() }
   });
   restore.restoreSessionAtLaunch();
   assert.equal(window.activeTabId, tabId);

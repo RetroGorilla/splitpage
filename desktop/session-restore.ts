@@ -111,7 +111,6 @@ function createSessionRestore({
               launchIntent: { type: "open-file" },
               pendingPayload: { kind: "open-file", absPath: pt.source.absPath },
               deferred: true,
-              eager,
               title: pt.lastKnownTitle
             });
             if (tab) {
@@ -169,11 +168,13 @@ function createSessionRestore({
       sessionRestoreInProgress = false;
     }
 
-    for (const f of argvFilesToOpen) routeLaunchFile(f);
-
     persistShellState();
     void unreachableTabs.check();
-
+    // why: only a path that was reached is known under its other spellings, and one file must never get two tabs
+    unreachableTabs.afterCheck(() => {
+      for (const f of argvFilesToOpen) routeLaunchFile(f);
+      persistShellState();
+    });
   }
 
   function registerActivate() {

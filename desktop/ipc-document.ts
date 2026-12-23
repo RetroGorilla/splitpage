@@ -14,13 +14,13 @@ import type { LAST_KNOWN_TITLE_MAX as DesktopTitleLimit } from "./desktop-state.
 
 const { readFileEntry, pathKey }: DesktopFileService = require("./file-service.ts");
 const fs: typeof NodeFs = require("node:fs");
-const { driveAnswersInTime }: { driveAnswersInTime: typeof UnreachableTabs.driveAnswersInTime } = require("./unreachable-tabs.ts");
+const { driveAnswers }: { driveAnswers: typeof UnreachableTabs.driveAnswers } = require("./unreachable-tabs.ts");
 const { restoreDoneAction }: { restoreDoneAction: typeof RestoreDoneAction } = require("./drafts.ts");
 const { LAST_KNOWN_TITLE_MAX }: { LAST_KNOWN_TITLE_MAX: typeof DesktopTitleLimit } = require("./desktop-state.ts");
 
 function createDocumentIpc({
   tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
-  pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
+  pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
   routeOpenPath, draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader, draftsPreviousSession,
   pendingDraftFlushes, nativeReplicaForDevice, sharedMediaForDevice, routeSharedRecent, canAttachFile, documentStateChanged
 }: DesktopDocumentIpcDependencies) {
@@ -84,6 +84,7 @@ function createDocumentIpc({
       tab.ready = true;
       flushPendingPayload(tab);
       deliverPendingJoin(tab);
+      deliverMenuCommand(tab);
       if (restoreNotice.isFor(tab.id)) restoreNotice.deliver(tab);
     });
 
@@ -158,7 +159,7 @@ function createDocumentIpc({
           const settled = new Promise<void>(resolve => { settle = resolve; });
           try {
             // why: a stat of a lost share would stall the whole app, so the drive is asked first, off the main thread
-            if (!await driveAnswersInTime(filePath)) throw new Error("the drive of the script's file does not answer");
+            if (!await driveAnswers(filePath)) throw new Error("the drive of the script's file does not answer");
             if (!current()) return null;
             // why: another tab's read of this file may still fail and free it; until it ends, "open elsewhere" is not known
             for (let read = draftFileReads.get(key); read && read.tabId !== tab.id && pathToTabId.get(key) === read.tabId; read = draftFileReads.get(key)) {
