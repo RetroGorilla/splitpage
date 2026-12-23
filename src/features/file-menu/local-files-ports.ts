@@ -67,7 +67,7 @@ export interface LocalFileMenuControls {
   readonly runExport: (action: string | null) => Promise<boolean>;
   readonly onFileMenuChoice: (listener: (action: string | null) => void) => () => void;
   readonly noteFileMenuChoice: (action: string | null) => void;
-  readonly runExportAction: (action: string | null) => boolean;
+  readonly runExportAction: (action: string | null, leftOutSaid?: boolean) => boolean;
   readonly handleFileMenuAction: (action: string | null, source?: Parameters<ActionRegistry["invoke"]>[1]) => void;
   readonly dispose: () => void;
 }

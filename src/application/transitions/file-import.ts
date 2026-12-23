@@ -1,6 +1,7 @@
 import { SCHEMA_VERSION } from "../../core/document/fields.ts";
 import type { GalleryOverflow } from "../../core/document/gallery.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
+import { exportedTitle } from "../../core/text/markdown-name.ts";
 import { galleryOverflowNotice } from "../effects/gallery-overflow.ts";
 import type { createAdoptionCompletion } from "../save/save-completion.ts";
 import { NO_DESTINATION } from "./ports.ts";
@@ -57,7 +58,7 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
       newRows = normalizeImportedRows(parseImportRows(text, mode), sanitizeHtml);
       const firstHeading = /^#\s+(.+)$/m.exec(text);
       // why: an anchor or a line break in someone else's Markdown heading is markup, not part of the title.
-      if (firstHeading) newTitle = (firstHeading[1] as string).replace(/<\/?(?:a|b|br|code|em|i|img|kbd|s|span|strong|sub|sup|u)(?:\s[^>]*)?\/?>/gi, "").trim();
+      if (firstHeading) newTitle = exportedTitle(text, firstHeading[1] as string) ?? (firstHeading[1] as string).replace(/<\/?(?:a|b|br|code|em|i|img|kbd|s|span|strong|sub|sup|u)(?:\s[^>]*)?\/?>/gi, "").trim();
     }
   } catch (err) {
     if (!active()) return false;

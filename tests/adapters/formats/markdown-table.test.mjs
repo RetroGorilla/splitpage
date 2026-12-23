@@ -793,7 +793,7 @@ test("the two-column export: the meta line and the gutter's columns, reopened as
   const md = toMarkdownTableDoc(exportDocumentOf(currentDocument()), { export: true });
   const lines = md.split("\n");
   assert.match(lines[2], /^_.*<!-- CommonMark table sha256:[0-9a-f]{64} -->_$/);
-  assert.equal(lines[2].replace(/<!-- CommonMark table sha256:[0-9a-f]{64} -->_$/, "_"), "_" + exportMetaLine(exportFacts(exportDocumentOf(currentDocument()))) + "_");
+  assert.equal(lines[2].replace(/<!-- CommonMark table sha256:[0-9a-f]{64} -->_$/, "_"), "_" + exportMetaLine(exportFacts(exportDocumentOf(currentDocument()))) + "<!-- media lines -->_");
   assert.equal(signedAsTableCommonMark(md), true, "the export is signed as CommonMark");
   assert.equal(signedAsStackedCommonMark(md), false, "a table is not signed as a stacked export");
   assert.equal(signedAsTableCommonMark(md.replace("| A.1 |", "| A.1  |")), false, "an edited export is not");
