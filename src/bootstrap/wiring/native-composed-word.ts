@@ -20,6 +20,7 @@ export interface ComposedChange {
   readonly live: CellRange | null;
   readonly caret: number;
   readonly elsewhere: number | null;
+  readonly paste: number;
 }
 
 const spaced = (text: string): string => text.replace(/\u200b/g, "").replace(/\u00a0/g, " ");
@@ -72,9 +73,10 @@ export function composedChange(word: ComposedWord | null | undefined, cell: Elem
   if (!span) return null;
   const change = changedPart(word.shown.slice(span.from, span.to), text);
   const at = { from: span.from + change.from, to: span.from + change.to }, start = word.live?.()?.from;
-  const end = span.from + text.length, caret = readCellSelection(cell)?.to ?? end;
+  const end = span.from + text.length, selection = readCellSelection(cell), caret = selection?.to ?? end;
   const elsewhere = caret < span.from ? caret : caret > end ? caret - text.length + span.to - span.from : null;
-  return { at, text: change.text, caret, elsewhere, live: start === undefined ? null : { from: start + at.from - word.from, to: start + at.to - word.from } };
+  const paste = elsewhere === null && selection?.from === selection?.to ? caret : end;
+  return { at, text: change.text, caret, elsewhere, paste, live: start === undefined ? null : { from: start + at.from - word.from, to: start + at.to - word.from } };
 }
 
 export function isUnchanged({ at, text }: ComposedChange): boolean {

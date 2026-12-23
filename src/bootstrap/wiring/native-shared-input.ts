@@ -2781,10 +2781,12 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const change = composedChange(original.word, buffered.cell, committed);
     const completed = change ? completeWord(buffered, original, change) : completeComposition(buffered, committed);
     if (!completed || !paste || stopped || document.activeElement?.id !== "writer-doc") return;
-    const current = writerNarration.cell(buffered.beat);
-    const range = writerControls()?.writerFlowControl()?.selection();
+    const current = writerNarration.cell(buffered.beat), flow = writerControls()?.writerFlowControl();
+    // why: a paste waiting on a taken-back word belongs to that word, not to what was tapped or selected since
+    if (change) flow?.place({ anchor: beatPos(buffered.beat, change.paste), head: beatPos(buffered.beat, change.paste) });
+    const range = flow?.selection();
     if (!current || !range || ![range.anchor, range.head].every(point => point.kind === "beat" && point.rowId === buffered.beat)
-      || !change && (Math.min(range.anchor.offset, range.head.offset) !== from || Math.max(range.anchor.offset, range.head.offset) !== to)) {
+      || Math.min(range.anchor.offset, range.head.offset) !== (change?.paste ?? from) || Math.max(range.anchor.offset, range.head.offset) !== (change?.paste ?? to)) {
       session.refuse(STALE);
       return;
     }

@@ -87,6 +87,13 @@ function typeOn(text) {
   fire(target, "InputEvent", "input", { inputType: "insertText", data: text });
 }
 
+function paste(cell) {
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { files: [], types: ["text/plain"], getData: type => type === "text/plain" ? "PASTE" : "" } });
+  cell.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
 const caretIn = cell => cell instanceof window.HTMLInputElement ? cell.selectionStart : cellSelection(cell)?.from;
 
 async function settle() {
@@ -294,13 +301,33 @@ for (const [next, expected] of [["hello", "Say helloPASTE today"], ["hellos", "S
     const said = t.mock.method(notices, "show", () => {});
     const cell = focus(SURFACES["Writer narration"]), word = takeWord(cell, "hello");
     if (next !== "hello") word.change(next);
-    const paste = new window.Event("paste", { bubbles: true, cancelable: true });
-    Object.defineProperty(paste, "clipboardData", { value: { files: [], types: ["text/plain"], getData: type => type === "text/plain" ? "PASTE" : "" } });
-    cell.dispatchEvent(paste);
-    assert.equal(paste.defaultPrevented, true);
+    assert.equal(paste(cell), true);
     await word.end();
     assert.equal(plain(textOf()), expected);
     assert.equal(said.mock.callCount(), 0);
+  });
+}
+
+for (const shared of [false, true]) for (const next of ["hello", "yellow"]) for (const [what, select] of [
+  ["a tap before the word", cell => { setCellSelection(cell, 1, 1); }],
+  ["a tap after the word", (cell, end) => { setCellSelection(cell, end + 3, end + 3); }],
+  ["a selection after the word", (cell, end) => { setCellSelection(cell, end + 1, end + 6); }],
+  ["a selection of the word", (cell, end) => { setCellSelection(cell, 4, end); }],
+  ["a tap inside the word", cell => { setCellSelection(cell, 6, 6); }]
+]) {
+  test(`${shared ? "shared" : "solo"} Writer: ${what} after a paste into "${next}" replaces nothing`, async t => {
+    await open(t, shared, source());
+    const said = t.mock.method(notices, "show", () => {});
+    const cell = focus(SURFACES["Writer narration"]), word = takeWord(cell, "hello"), end = 4 + next.length;
+    if (next !== "hello") word.change(next);
+    assert.equal(paste(cell), true);
+    select(cell, end);
+    await word.end();
+    const at = what === "a tap inside the word" ? 6 : end, text = `Say ${next} today`;
+    assert.equal(plain(textOf()), shared ? text : `${text.slice(0, at)}PASTE${text.slice(at)}`);
+    assert.equal(textOf("r2"), "There");
+    assert.equal(said.mock.callCount(), shared ? 1 : 0);
+    if (!shared) assert.equal(caretIn(SURFACES["Writer narration"].cell()), at + 5);
   });
 }
 
