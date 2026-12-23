@@ -1,5 +1,7 @@
+import type { SavedBeatRecords } from "../../../application/collaboration/offline-clashes.ts";
 import { cleanMarks, orderedMarks, sameMarks } from "../../../core/text/runs.ts";
 import type { Marks } from "../../../core/text/runs.ts";
+import { nativeSavedRecords } from "./beat-records.ts";
 import { addNoticeEffects,currentNoticeEffects, noticeEffects } from "./notice-effects.ts";
 import type { NativeNoticePeriods } from "./notice-effects.ts";
 import type { NativeReadBeat, NativeScriptReader } from "./reader.ts";
@@ -13,6 +15,7 @@ export interface NativeBeatPlacement {
 }
 
 export interface NativeSavedBeat extends NativeReadBeat {
+  readonly records?: SavedBeatRecords;
   readonly placement: NativeBeatPlacement;
 }
 
@@ -241,13 +244,15 @@ export function nativeBeatPlacements(reader: NoticeReader) {
   return { placements, headings };
 }
 
-export function nativeHistoryOutline(reader: NoticeReader) {
-  const { placements } = nativeBeatPlacements(reader);
+export function nativeHistoryOutline(reader: NoticeReader & Pick<NativeScriptReader, "document">) {
+  const { placements } = nativeBeatPlacements(reader), recordsOf = nativeSavedRecords(reader.document());
   return reader.outline().flatMap<{ heading: string } | { beat: NativeSavedBeat }>(entry => {
     if (entry.kind === "heading") return [{ heading: entry.name }];
     return (reader.row(entry.id)?.members ?? []).flatMap(id => {
       const beat = reader.historyBeat(id), placement = placements.get(id);
-      return beat && placement ? [{ beat: { ...beat, placement } }] : [];
+      if (!beat || !placement) return [];
+      const records = recordsOf(beat);
+      return [{ beat: { ...beat, placement, ...(records && { records }) } }];
     });
   });
 }

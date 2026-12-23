@@ -60,7 +60,7 @@ import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { pasteSharedPictureCaption, readSharedCellPaste, readSharedWriterPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
-import { graphemeRange, inputRange, readCellSelection, stepWord, titleInputRange, titleLine, titleSelection, touchesProtectedText } from "./native-input-range.ts";
+import { graphemeRange, inputRange, readCellContent, readCellSelection, stepWord, titleInputRange, titleLine, titleSelection, touchesProtectedText } from "./native-input-range.ts";
 import { barVisualCell, cellForCaret, narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { currentRowsRender } from "./render.ts";
 import { joinDirection } from "./native-join-edge.ts";
@@ -966,7 +966,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       draft = null;
       if (buffered.endsGroup) native.endTypingGroup();
       if (result.kind === "unchanged") {
-        restore(buffered);
+        if (moveCaret || readCellContent(buffered.cell) !== buffered.html) restore(buffered);
         const place = moveCaret && buffered.moved && buffered.range ? native.narrationPlace(buffered.range.from) : null;
         if (place) placement = { buffered, caret: place.offset };
       }

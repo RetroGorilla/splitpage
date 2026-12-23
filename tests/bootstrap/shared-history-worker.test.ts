@@ -11,6 +11,7 @@ import type { HistoryWorkerReply, HistoryWorkerRequest } from "../../src/adapter
 import { upgradeNativeToFormat4 } from "../../src/adapters/collab/format4/convert.ts";
 import { convertJoinHead } from "../../src/adapters/collab/native/convert-joins.ts";
 import { startHistoryWorker } from "../../src/adapters/collab/native/history-worker.ts";
+import { toHtml } from "../../src/core/text/html.ts";
 import { buildExportDocument } from "../../src/core/document/export-document.ts";
 import { migrateRows } from "../../src/bootstrap/document-ports.ts";
 import { startExportKit } from "../../src/bootstrap/wiring/export-capture.ts";
@@ -317,6 +318,75 @@ test("history reads both sides of conversion, saves a Format 4 copy and puts a b
   assert.deepEqual(live.document().rows.map(row => row.audioText), ["alpha!", "x", "charlie"]);
   written(live.commands.undo());
   assert.deepEqual(live.document().rows.map(row => row.audioText), ["x", "charlie"]);
+});
+
+test("the panel's own buttons put a beat back with its deleted shot, item and owner, and name what else changed", async t => {
+  installRealHistoryWorker(t);
+  const visualText = toHtml([{ atom: "broll", id: "bs1", text: "B-roll:", marks: {} }, { text: " Harbour", marks: {} }]);
+  const audioText = toHtml([{ text: "The ", marks: {} }, { text: "lamp", marks: { tag: "t:prop:lamp" } }]);
+  const live = open(upgradeNativeToFormat4(seed({
+    rows: [{ id: "A", audioText: "alpha" }, { id: "B", audioText, visualText }],
+    people: [{ id: "p1", name: "Jordan" }],
+    productionTags: [{ id: "t_lamp", cat: "prop", name: "lamp", owner: "p1", notes: "brass", status: "have" }],
+    brollShots: [{ id: "bs1", name: "Harbour", desc: "", status: "shot", reshoot: true, notes: "at dawn", owner: "p1", audioRef: "",
+      location: "", props: [{ id: "t_lamp", name: "lamp" }], origin: "script" }]
+  })));
+  t.after(live.close);
+  const markers: Uint8Array[] = [];
+  const mark = () => markers.push(Y.encodeSnapshotV2(Y.snapshot(live.ydoc)));
+  const records = () => {
+    const { people, productionTags, brollShots } = live.document();
+    return { people, productionTags, brollShots };
+  };
+  const before = records();
+  mark();
+  written(live.commands.changeRegistry({ kind: "set", collection: "tags", ids: ["t_lamp"], fields: { notes: "steel" } }));
+  mark();
+  written(live.commands.undo());
+  written(live.commands.removeRows(["B"]));
+  for (const [collection, id] of [["shots", "bs1"], ["tags", "t_lamp"], ["people", "p1"]] as const) {
+    written(live.commands.changeRegistry({ kind: "remove", collection, ids: [id] }));
+  }
+  const base = live.encodeState();
+  t.mock.method(globalThis, "fetch", async (url: URL | string | Request) => {
+    const bytes = markers[Number(String(url).split("/").at(-1)) - 1];
+    assert.ok(bytes);
+    return responseBytes(bytes);
+  });
+  const lifetime = new AbortController();
+  t.after(() => lifetime.abort());
+  const reader = createSharedHistory("https://relay.test", "details", lifetime.signal, () => "token", () => true,
+    beat => live.commands.putBack(beat).kind === "written", async () => base.slice());
+  const cuts = [2, 1].map(sequence => ({ id: String(sequence), sequence, at: sequence, names: ["Ada"], kind: "store" as const, name: null }));
+  const source = { ...reader, list: async () => ({ cuts, canName: false, canRestore: false, restoreSupported: false }) };
+  document.body.innerHTML = '<section id="history-panel"><div id="history-list"></div></section>';
+  const list = document.querySelector<HTMLElement>("#history-list");
+  assert.ok(list);
+  const panel = createSharedHistoryPanel({
+    active: () => true, current: () => source, onChange: () => () => {}, restoredSequence: () => null, dismissRestore: () => {}
+  }, time => time.toISOString(), fakeNotices().notices.show, async () => {}, () => "Ada", () => {});
+  t.after(panel.dispose);
+  list.addEventListener("click", event => { panel.click(event); });
+  const click = async (selector: string) => {
+    for (let turn = 0; turn < 400 && !list.querySelector(selector); turn++) await new Promise(resolve => setTimeout(resolve, 10));
+    const button = list.querySelector<HTMLButtonElement>(selector);
+    assert.ok(button, selector);
+    button.click();
+  };
+  await panel.render();
+  await click('[data-shared-version="2"]');
+  await click('[data-shared-history="changes"]');
+  await click('[data-shared-history="changes"][aria-pressed="true"]:not([disabled])');
+  await click('[data-shared-history="changes"][aria-pressed="false"]:not([disabled])');
+  assert.match(list.querySelector(".shared-history-compare-meta")?.textContent ?? "", /^The words are the same as in .+, but Production items changed · Edited by Ada$/);
+  await click('[data-shared-history="back"]');
+  await click('[data-shared-version="1"]');
+  await click('[data-shared-history="put-back"][data-beat-index="1"]');
+  assert.equal(live.document().rows.length, 2);
+  assert.deepEqual(records(), before);
+  written(live.commands.undo());
+  assert.deepEqual(records(), { people: [], productionTags: [], brollShots: [] });
+  assert.equal(live.document().rows.length, 1);
 });
 
 test("the worker prepares a Format 4 restore without changing its generation", async t => {

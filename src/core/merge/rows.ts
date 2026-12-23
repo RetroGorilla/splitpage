@@ -1,12 +1,13 @@
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
 import { GALLERY_FIELDS, ROW_FIELDS } from "../document/fields.ts";
-import { galleryFieldKey, mergeGalleryField } from "../document/gallery.ts";
+import { galleryFieldKey, rowSlots } from "../document/gallery.ts";
 import type { GallerySide } from "../document/gallery.ts";
 import { idMap } from "../document/id-map.ts";
 import { canonicalSourceJson } from "../document/load-ids.ts";
 import type { Clock, IdSource } from "../document/ports.ts";
 import { escapeHtml, storedImageHtml } from "../document/text-policy.ts";
 import { hasSetLength } from "../document/timing.ts";
+import { MERGED_GALLERY_FIELDS, galleryContentKey, mergeGallery } from "./gallery.ts";
 import { mergeTextField, refitCell, textFieldUnchanged } from "./text-field.ts";
 import type { TextMergeContext } from "./text-field.ts";
 
@@ -53,6 +54,7 @@ export interface MergeConflict {
   field: string;
   mine: unknown;
   theirs: unknown;
+  name?: string;
 }
 
 export interface MergeStats {
@@ -123,9 +125,13 @@ function unstamped(row: Readonly<Record<string, unknown>>): string {
   return canonicalSourceJson(Object.fromEntries(Object.entries(row).filter(([key]) => key !== "updatedAt" && key !== "updatedBy")));
 }
 
+function pictureNames(row: unknown): string {
+  return JSON.stringify(rowSlots(row).map(slot => slot.name || ""));
+}
+
 export function rowUnchanged(b: Readonly<Record<string, unknown>>, row: Readonly<Record<string, unknown>>, side: "mine" | "theirs", text: TextMergeContext,
   docs: { readonly original: BeatLinks; readonly kept: BeatLinks }): boolean {
-  if (b.imageName !== row.imageName) return false;
+  if (pictureNames(b) !== pictureNames(row)) return false;
   if (rowContentEqual(b, row)) return true;
   const compared = { ...row };
   for (const field of ROW_FIELDS) {
@@ -163,42 +169,26 @@ export function mergeRows(base: RowSide | null | undefined, mine: RowSide, their
   function mergeRow(b: MergeRow | undefined, m: MergeRow, t: MergeRow): MergeRow {
     const out = jsonCopy(t);
     let tookMine = false, tookTheirs = false;
-    ROW_FIELDS.forEach(function (f) {
-      if (GALLERY_FIELDS[f]) {
-        if (galleryFieldKey(m, f) === galleryFieldKey(t, f)) return;
-        const g = mergeGalleryField(f, b as GallerySide | undefined, m as GallerySide, t as GallerySide);
-        const probe: Record<string, unknown> = {};
-        probe[f] = g;
-        const gk = galleryFieldKey(probe, f);
-        if (gk !== galleryFieldKey(t, f)) {
-          if (g) out[f] = g; else Reflect.deleteProperty(out, f);
-          tookMine = true;
-        }
-        if (gk !== galleryFieldKey(m, f)) tookTheirs = true;
-        return;
-      }
-      if (f !== "imageRef") {
-        const r = mergeTextField(b ? (b[f] == null ? "" : b[f]) : undefined, m[f], t[f], ctx.text);
-        if (r.html !== (t[f] == null ? "" : String(t[f]))) out[f] = r.html;
-        if (r.outcome === "mine" || r.outcome === "merged" || r.withMine) tookMine = true;
-        if (r.outcome === "theirs" || r.outcome === "merged" || r.outcome === "conflict") tookTheirs = true;
-        if (r.outcome === "conflict") conflicts.push({ rowId: t.id, field: f, mine: m[f] || null, theirs: t[f] || null });
-        return;
-      }
-      const mv = rowFieldKey(m, f), tv = rowFieldKey(t, f), bv = b ? rowFieldKey(b, f) : null;
-      if (mv === tv) return;
-      if (b && mv === bv) { tookTheirs = true; return; }
-      if (b && tv === bv) {
-        out[f] = m[f] == null ? null : jsonCopy(m[f]);
-        if (m.imageName) out.imageName = m.imageName; else delete out.imageName;
-        if (m.imageAnnotation) out.imageAnnotation = jsonCopy(m.imageAnnotation);
-        else delete out.imageAnnotation;
-        tookMine = true;
-        return;
-      }
-      tookTheirs = true;
-      conflicts.push({ rowId: t.id, field: f, mine: m[f] || null, theirs: t[f] || null });
+    ROW_FIELDS.filter(isTextField).forEach(function (f) {
+      const r = mergeTextField(b ? (b[f] == null ? "" : b[f]) : undefined, m[f], t[f], ctx.text);
+      if (r.html !== (t[f] == null ? "" : String(t[f]))) out[f] = r.html;
+      if (r.outcome === "mine" || r.outcome === "merged" || r.withMine) tookMine = true;
+      if (r.outcome === "theirs" || r.outcome === "merged" || r.outcome === "conflict") tookTheirs = true;
+      if (r.outcome === "conflict") conflicts.push({ rowId: t.id, field: f, mine: m[f] || null, theirs: t[f] || null });
     });
+    const mineGallery = galleryContentKey(m), theirGallery = galleryContentKey(t);
+    if (mineGallery !== theirGallery) {
+      const gallery = mergeGallery(b as GallerySide | undefined, m as GallerySide, t as GallerySide);
+      const mergedKey = galleryContentKey(gallery);
+      if (mergedKey !== theirGallery) {
+        MERGED_GALLERY_FIELDS.forEach(function (f) {
+          if (gallery[f] === undefined) Reflect.deleteProperty(out, f); else out[f] = gallery[f];
+        });
+        tookMine = true;
+      }
+      if (mergedKey !== mineGallery || gallery.conflicts.length) tookTheirs = true;
+      gallery.conflicts.forEach(function (c) { conflicts.push({ rowId: t.id, field: "imageRef", ...c }); });
+    }
     const rank: Record<string, number> = { todo: 0, ready: 1, shot: 2 };
     out.status = (rank[m.status as string] || 0) >= (rank[t.status as string] || 0) ? m.status : t.status;
     const ml = setLengthOf(m), tl = setLengthOf(t), bl = b ? setLengthOf(b) : null;
@@ -324,7 +314,7 @@ export function mergeComments(base: RowSide | null | undefined, mine: RowSide, t
 export function conflictComment(c: MergeConflict, ports: CardPorts): MergeComment {
   const image = c.field === "imageRef";
   const label = c.field === "audioText" ? "Audio" : c.field === "visualText" ? "Visual" :
-    c.field === "title" ? "Title" : "Visual image";
+    c.field === "title" ? "Title" : c.name === undefined ? "Visual image" : "Picture name “" + c.name + "”";
   const isEmpty = !c.mine;
   const bodyHtml = image ? storedImageHtml(c.mine)
     : c.field === "title" ? escapeHtml(c.mine || "")
@@ -344,7 +334,7 @@ export function conflictComment(c: MergeConflict, ports: CardPorts): MergeCommen
     kind: "conflict",
     conflictField: label,
     emptyValue: isEmpty,
-    titleValue: c.field === "title" ? (c.mine || "") : undefined,
+    titleValue: c.field === "title" ? (c.mine || "") : c.name,
     replies: []
   };
 }

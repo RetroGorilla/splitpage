@@ -175,6 +175,39 @@ for (const changed of [false, true]) test("solo file draft restores with " + (ch
   assert.equal(unsavedChanges(), true);
 });
 
+const namePic = n => ({ sha256: String(n).repeat(64), width: 640, height: 360, mime: "image/png" });
+const pictureNames = row => [row.imageName || "", ...(row.moreImages || []).map(item => item.name || "")];
+
+for (const format4 of [true, false]) for (const [change, before, after] of [["renamed", "old.png", "New name"], ["added", "", "New name"], ["removed", "old.png", ""]]) {
+  for (const at of [0, 1]) for (const side of ["draft", "file"]) {
+    test((format4 ? "Format 4" : "legacy") + " draft restore keeps a name " + change + " only in the " + side + " on picture " + (at + 1), async t => {
+      const row = names => ({ id: "r1", audioText: "Hello", visualText: "Wide", imageRef: namePic(1), ...(names[0] ? { imageName: names[0] } : {}),
+        moreImages: [{ imageRef: namePic(2), ...(names[1] ? { name: names[1] } : {}) }] });
+      const setAt = name => at ? ["first.png", name] : [name, "second.png"];
+      openSolo(t, { title: "Solo", rows: [row(setAt(before))] }, { format4 });
+      const base = sessionMergePorts().current(), mine = structuredClone(base), disk = structuredClone(base);
+      assert.deepEqual(pictureNames(base.rows[0]), setAt(before));
+      const changed = side === "draft" ? mine : disk, other = side === "draft" ? disk : mine;
+      changed.rows[0] = { ...migrateRows({ rows: [row(setAt(after))] }).rows[0] };
+      other.rows[0].audioText = "Changed";
+      const fake = window.__desktopTest.makeFakeBackend();
+      window.__desktopTest.setBackend(fake);
+      t.after(() => window.__desktopTest.restoreBackend());
+      const picked = await fake.saveFileDialog({ suggestedName: "names.splitpage" });
+      await fake.writeFile(picked.id, new TextEncoder().encode(buildSplitpageFile(exportDocumentOf(disk))));
+      const outcome = await applyTakenDraft({
+        header: { origin: { kind: "file", fileName: picked.name }, docIdWrittenOut: true },
+        file: { id: picked.id, name: picked.name }, stateJson: JSON.stringify(mine), baseJson: JSON.stringify(base)
+      });
+      assert.equal(outcome, "merged");
+      assert.equal(projectedSession(), format4);
+      assert.deepEqual(pictureNames(currentDocument().rows[0]), setAt(after));
+      assert.equal(currentDocument().rows[0].audioText, "Changed");
+      assert.equal(currentDocument().comments.length, 0);
+    });
+  }
+}
+
 test("a failed solo conversion falls back without turning a disk update into a new document", t => {
   openSolo(t, source());
   const epoch = liveSession().epoch(), lifetime = saveDocumentLifetime(), heard = [];

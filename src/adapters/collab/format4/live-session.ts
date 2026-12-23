@@ -8,6 +8,8 @@ import { nativeCellView, nativeStoredOffset } from "../native/inline.ts";
 import { rowSlots, pathVideoLinks, videoLinkKey } from "../../../core/document/gallery.ts";
 import type { BundledPathLink, Slot } from "../../../core/document/gallery.ts";
 import type { DocumentRow, ValidatedDocument } from "../../../core/document/validated.ts";
+import { restoredGallerySlots } from "../../../core/merge/gallery.ts";
+import { NAMED_PICTURE_GONE } from "../../../application/commands/comments.ts";
 import { enterSharedDocument } from "../../../core/migrate.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import type { Plan, Replay, Stamp, CommandOutcome } from "../../../application/session/document-session.ts";
@@ -27,6 +29,7 @@ import { useNativeWriterClientId } from "../native/client-id.ts";
 import { renameNativeHeading } from "../native/heading-commands.ts";
 import { galleryContentAdded } from "../native/record-commands.ts";
 import { followNativeShotNames } from "../native/registry-commands.ts";
+import { planNativeSavedRecords } from "../native/saved-records.ts";
 import { nativeBusy, nativeCallbackGuard } from "../native/script.ts";
 import type { StrandEditingScript } from "../native/script.ts";
 import { followCommentCopies } from "./comment-copies.ts";
@@ -78,13 +81,13 @@ function split(script: LiveScript, range: NativeTextRange, remove: boolean) {
 }
 
 function add(script: LiveScript, index: number, content: Omit<NativeWriterEdit["create"][number], "id">,
-  stamp?: NativeEditStamp, transfer?: string) {
+  stamp?: NativeEditStamp, transfer?: string, before?: readonly (() => void)[]) {
   const created = mintNativeId(script.doc, "r");
   const order: NativeWriterEdit["order"] = script.reader.rankedOrder().map(({ id, kind }) => ({ id, kind }));
   order.splice(index, 0, { kind: "beat", id: created });
   const result = writeFlow(script.engine, script, { order, create: [{ ...content, id: created }],
     paragraphs: transfer ? [{ id: transfer, start: false }] : [], stamped: [created],
-    splices: [], marks: [], removeBeats: [], removeHeadings: [], removeComments: [] }, stamp);
+    splices: [], marks: [], removeBeats: [], removeHeadings: [], removeComments: [] }, stamp, undefined, before);
   return result.kind === "written" ? { kind: "written", created } as const : refused("text");
 }
 
@@ -113,7 +116,11 @@ const edits: SessionEdits<LiveScript> = {
     const after = order.findIndex(entry => entry.kind === "row" && entry.id === left);
     const before = order.findIndex(entry => entry.kind === "row" && entry.id === right);
     const heading = order.findIndex(entry => entry.kind === "heading" && entry.id === scene);
-    return add(script, after >= 0 ? after + 1 : before >= 0 ? before : heading + 1, saved);
+    const writes: (() => void)[] = [];
+    let beat;
+    try { beat = planNativeSavedRecords(script, saved, writes); } catch { return refused("stored"); }
+    const { narration, visual, fields } = beat;
+    return add(script, after >= 0 ? after + 1 : before >= 0 ? before : heading + 1, { narration, visual, fields }, undefined, undefined, writes);
   },
   splitNativeVisual(script, id, expected, shownFrom, shownTo, stamp) {
     const denied = available(script);
@@ -434,7 +441,7 @@ function standaloneWrites(script: LiveScript) {
         splices: [], marks: [], paragraphs: [], removeComments: []
       }, { at: String(first.updatedAt), by: String(first.updatedBy) });
     },
-    restoreImage(id: string, imageRef: unknown, stamp: NativeEditStamp) {
+    restoreImage(id: string, imageRef: unknown, stamp: NativeEditStamp, name?: string) {
       const blocked = available(script);
       if (blocked) return blocked;
       const current = script.reader.document();
@@ -442,7 +449,8 @@ function standaloneWrites(script: LiveScript) {
       const row = comment && current.rows.find(item => item.id === comment.rowId);
       const record = roots.comments.get(id), encoded = encodeNativeEditStamp(stamp);
       if (!row || !record || !encoded) return refused("missing");
-      const slots = rowSlots({ ...row, visualImage: undefined, imageRef });
+      const slots = restoredGallerySlots(row, imageRef, name);
+      if (!slots) return refused(NAMED_PICTURE_GONE);
       structure(engine, () => {
         replaceGallery(engine, row.id, slots);
         writeNativeEditStamp(script, row.id, encoded);
