@@ -9,9 +9,10 @@ import { BROLL_CLOSERS, BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_STATUS_IDS, broll
 import type { BrollStatusId } from "../../core/document/broll.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
-import { brollEntries as readBrollEntries, brollFullName, brollLineKey, brollMarkerLines, brollNameJoins, brollRenameRanges, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
+import { brollEntries as readBrollEntries, brollFullName, brollLineKey, brollMarkerLines, brollNameJoins, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
-import { deleteRange, insertBrollKey, insertText, replaceWithBrollKey } from "../../core/text/edits.ts";
+import { renameBrollCell } from "../../core/production/broll-rename.ts";
+import { replaceWithBrollKey } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { projection } from "../../core/text/runs.ts";
 import { isInsideTagOrLink } from "../common/dom.ts";
@@ -86,11 +87,7 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
     const original = ports.scriptCellOf(row.visualText);
     const target = brollMarkerLines(original)[entry.ordinal];
     if (!target || target.marker.id && target.marker.id !== entry.id) return [];
-    let cell = original;
-    for (const { from, to } of brollRenameRanges(target).reverse()) cell = deleteRange(cell, from, to);
-    const key = target.marker.key, at = key?.pos ?? target.line.start;
-    if (!key) cell = insertBrollKey(cell, at, entry.id, "B-roll:", {});
-    cell = insertText(cell, at + 1, " " + newName, {});
+    const cell = renameBrollCell(original, target, entry.id, newName);
     return [{ rowId: row.id, field: "visualText", html: toHtml(cell) }];
   }
 

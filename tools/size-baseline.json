@@ -34,7 +34,7 @@
 
     {"file":"src/adapters/collab/native/reader.ts","lines":1846},
 
-    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1209},
+    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1195},
 
     {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":544},
     {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":404},
