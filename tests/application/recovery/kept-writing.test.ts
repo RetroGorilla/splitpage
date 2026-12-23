@@ -23,7 +23,7 @@ test("a script is blank until a row, an archived beat, a comment, a person, a he
     production: { ...script(), productionTags: [{ cat: "prop", name: "Rope" }] },
     gear: { ...script(), productionTags: [{ cat: "gear", name: "Lens" }] },
     broll: { ...script(), brollShots: [{ id: "b1", name: "City", location: "Pier" }] },
-    thumbnail: { ...script(), packaging: { thumbnails: [{ id: "k1", imageRef: PICTURE }], titles: [], pairs: [] } },
+    thumbnail: { ...script(), packaging: { thumbnails: [{ id: "k1", imageRef: PICTURE, name: "", note: "", layers: {} }], titles: [], pairs: [] } },
     packaging: { ...script(), packaging: { thumbnails: [], titles: [{ id: "pt1", text: "A title" }], pairs: [] } }
   })) assert.equal(hasWriting(written), true, what);
 });

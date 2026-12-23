@@ -146,7 +146,7 @@ test("Back during an outstanding comparison or need-base fetch lets the next ver
     }
   );
   const panel = createSharedHistoryPanel(
-    { active: () => true, current: () => source, onChange: () => () => {} },
+    { active: () => true, current: () => source, onChange: () => () => {}, sendOpenBoxes: async () => true },
     () => "Today", fakeNotices().notices.show, async () => {}
   );
   t.after(panel.dispose);
@@ -428,7 +428,7 @@ for (const alreadyJoined of [false, true]) test(`comparison follows a surviving 
     async () => session.encodeState()
   );
   const panel = createSharedHistoryPanel(
-    { active: () => true, current: () => source, onChange: () => () => {} },
+    { active: () => true, current: () => source, onChange: () => () => {}, sendOpenBoxes: async () => true },
     () => "Today", fakeNotices().notices.show, async () => {}
   );
   t.after(panel.dispose);
