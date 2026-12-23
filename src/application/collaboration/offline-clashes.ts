@@ -1,3 +1,4 @@
+import type { DocumentShape, DocumentShot, DocumentTag } from "../../core/document/validated.ts";
 import type { Run } from "../../core/text/runs.ts";
 
 export interface OfflineBeatReading {
@@ -8,8 +9,15 @@ export interface OfflineBeatReading {
   readonly joined: Readonly<{ into: string; glue: string }> | null;
 }
 
+export interface SavedBeatRecords {
+  readonly people: readonly Pick<DocumentShape["people"][number], "id" | "name">[];
+  readonly tags: readonly DocumentTag[];
+  readonly shots: readonly { readonly shot: DocumentShot; readonly namesakes: readonly string[] }[];
+}
+
 export interface OfflineSavedBeat extends OfflineBeatReading {
   readonly id: string;
+  readonly records?: SavedBeatRecords;
   readonly placement: {
     readonly scene: string | null;
     readonly left: string | null;

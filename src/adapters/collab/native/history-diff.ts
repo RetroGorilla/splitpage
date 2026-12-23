@@ -10,6 +10,8 @@ import { defaultTagOf, normalizeCell } from "../../../core/text/runs.ts";
 import type { AtomRun, Run } from "../../../core/text/runs.ts";
 import { nativeBlockOf, nativeItemLength, nativeRunsOf } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
+import { otherHistoryChanges } from "./history-other-changes.ts";
+import type { HistoryRecordsCut } from "./history-other-changes.ts";
 import { readHistoryCut } from "./history-reader.ts";
 import type { NativeOutlineEntry, NativeReadRow, NativeSpanPlace } from "./reader.ts";
 import { declareNativeRoots } from "./roots.ts";
@@ -31,7 +33,7 @@ interface PairedDelta {
 
 type VisualSections = ReadonlyMap<string, readonly NativeEditingCell[]>;
 
-interface ProjectedCut {
+interface ProjectedCut extends HistoryRecordsCut {
   readonly visuals: VisualSections;
   readonly title: string;
   readonly outline: readonly NativeOutlineEntry[];
@@ -40,7 +42,6 @@ interface ProjectedCut {
   readonly ranks: ReadonlyMap<string, string>;
   readonly spans: ReadonlyMap<string, readonly NativeSpanPlace[]>;
   readonly tags: Readonly<Record<string, TagName>>;
-  readonly packaging: string;
   readonly hashes: readonly string[];
 }
 
@@ -229,7 +230,8 @@ function projectCut(doc: Y.Doc): ProjectedCut {
       spans,
       visuals,
       tags,
-      packaging: JSON.stringify(document.packaging ?? null),
+      document,
+      shotEdits: reader.shotAlternatives(),
       hashes: reader.pictureReferences().required
     };
   });
@@ -682,9 +684,10 @@ export function diffNativeSnapshots(
   const title = before.title === after.title
     ? { changed: false, text: after.title }
     : { changed: true, text: after.title, parts: diffText(before.title, after.title) };
-  const hasChanges = title.changed || before.packaging !== after.packaging || entries.some(entry => entry.status !== "unchanged");
+  const otherChanges = otherHistoryChanges(before, after);
+  const hasChanges = title.changed || otherChanges.length > 0 || entries.some(entry => entry.status !== "unchanged");
   const hashes = [...new Set([...after.hashes, ...before.hashes])];
   const mergedTags = { ...before.tags, ...after.tags };
   const tags = Object.keys(mergedTags).length ? mergedTags : undefined;
-  return { diff: { hasChanges, title, entries, ...(tags ? { tags } : {}) }, hashes };
+  return { diff: { hasChanges, otherChanges, title, entries, ...(tags ? { tags } : {}) }, hashes };
 }

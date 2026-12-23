@@ -30,11 +30,12 @@ type Write = () => void;
 type Addition = NativeWriterEdit["create"][number];
 const blockKey = ({ kind, id }: NativeWriterEdit["order"][number]) => kind === "beat" ? beatKey(id) : headingKey(id);
 
-function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriterEdit, stamp: NativeEditStamp | undefined, body?: NativeCommentBodyPorts) {
+function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriterEdit, stamp: NativeEditStamp | undefined, body?: NativeCommentBodyPorts,
+  before: readonly Write[] = []) {
   const encoded = encodeNativeEditStamp(stamp);
   if (encoded === null) return null;
   const { roots, doc } = s;
-  const writes: Write[] = [], allocations: Write[] = [];
+  const writes: Write[] = [...before], allocations: Write[] = [];
   const additions = new Map<string, Addition>(), boundaries = new Set<string>();
   const order = edit.order.map(blockKey);
   if (new Set(order).size !== order.length) return null;
@@ -206,9 +207,9 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
 }
 
 export function writeFlow(s: Format4Session, script: StrandEditingScript, input: NativeWriterEdit,
-  stamp?: NativeEditStamp, body?: NativeCommentBodyPorts) {
+  stamp?: NativeEditStamp, body?: NativeCommentBodyPorts, before?: readonly Write[]) {
   let apply;
-  try { apply = plan(s, script, copyNativeCompoundInput(input) as NativeWriterEdit, stamp, body); }
+  try { apply = plan(s, script, copyNativeCompoundInput(input) as NativeWriterEdit, stamp, body, before); }
   catch { apply = null; }
   if (typeof apply === "string") return { kind: "refused", reason: "gallery-full" } as const;
   if (!apply) return { kind: "refused", reason: "range" } as const;
