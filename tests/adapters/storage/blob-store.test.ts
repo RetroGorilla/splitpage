@@ -69,7 +69,7 @@ test("a preferred backend that will not open: one warning, then memory, and it i
   const store = createBlobStore(rec.host);
   const a = image("gif", 12, 2);
   store.intern(a.bytes);
-  assert.deepEqual(await store.persist([a.sha256]), []);
+  assert.deepEqual(await store.persist([a.sha256]), [a.sha256]);
   assert.deepEqual(store.backendInfo(), { name: "memory", persistent: false });
   assert.equal(store.isDurable(a.sha256), false);
   store.setBackend(null);

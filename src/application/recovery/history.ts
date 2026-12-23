@@ -163,17 +163,17 @@ function historyMarkPending(entry: HistoryPendingSnapshot) {
   }
 }
 
-function historyPersistRefs(entry: HistoryPendingSnapshot) {
+function historyPersistRefs(backend: HistoryResolvedBackend, entry: HistoryPendingSnapshot) {
   const refs = entry.refs || [];
   if (!refs.length) return Promise.resolve();
   return persist(refs).then(function (failed) {
-    if (failed.length) entry.stateJson = inlineStateJson(entry.stateJson, failed);
+    if (failed.length && backend.persistent) entry.stateJson = inlineStateJson(entry.stateJson, failed);
   });
 }
 
 function historyStoreEntry(backend: HistoryResolvedBackend, entry: HistoryPendingSnapshot) {
   entry.status = "writing";
-  return historyPersistRefs(entry).then(function () {
+  return historyPersistRefs(backend, entry).then(function () {
     return backend.put(entry.docId, entry.meta, entry.stateJson);
   }).then(function (r) {
     r = r || { stored: false, code: "io" };
