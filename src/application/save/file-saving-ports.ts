@@ -16,7 +16,7 @@ import type { StandaloneDocumentSession } from "../session/document-session.ts";
 import type { CapabilityPort } from "../session/ports.ts";
 import type { Operations } from "../session/operation.ts";
 import type { AutoSaveChange, AutoSavePolicy } from "./autosave.ts";
-import type { DestinationKey } from "./coordinator.ts";
+import type { ActiveWrite, DestinationKey } from "./coordinator.ts";
 import type { SaveDestination } from "./destinations.ts";
 import type { ExportKit } from "./export-kit.ts";
 
@@ -42,7 +42,7 @@ export interface FileSaveTargets {
   readonly pick: (dialogs: FileSaveDialogs) => Promise<FileSaveTarget | { readonly kind: "cancelled" }>;
   readonly existing: (handle: FileSaveHandle) => FileSaveTarget;
   readonly checkConflict: (handle: FileSaveHandle, lastModified: number | null | undefined) => Promise<FileSaveCheck>;
-  readonly write: (handle: FileSaveHandle, body: string, stillSaving?: () => boolean, settle?: () => Promise<void>) => Promise<{ readonly lastModified: number | null } | null>;
+  readonly write: (handle: FileSaveHandle, body: string, stillSaving?: () => boolean, settle?: () => Promise<void>, closing?: () => void) => Promise<{ readonly lastModified: number | null } | null>;
   readonly holds: (handle: FileSaveHandle, body: string, lastModified: number | null) => Promise<boolean>;
   readonly same: (a: FileSaveHandle, b: FileSaveHandle) => Promise<boolean>;
   readonly fingerprint: (handle: FileSaveHandle) => Promise<string>;
@@ -91,6 +91,7 @@ export interface FileSavingPorts {
     readonly resume: () => void;
     readonly changes: () => number;
     readonly unsaved: () => boolean;
+    readonly writing: () => readonly ActiveWrite[];
   };
   readonly notices: Pick<NoticePort, "show"> & { readonly imagesLeftOut: (count: number, name: string) => void };
   readonly preferences: { readonly editorName: () => string; readonly autosave: () => boolean };

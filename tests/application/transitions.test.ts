@@ -124,6 +124,19 @@ test("open migrates raw input once, keeps its id, and sets the destination, base
   assert.equal(w.writtenOut(), true);
 });
 
+test("open tells the leaving port about the same id only when the file is another copy", () => {
+  const same = { from: { document: scriptWith("Same", idOf("1")) }, reason: "opened", destination: FILE, writtenOut: true };
+  const again = opened(true);
+  again.transitions.open(same);
+  assert.deepEqual(again.left, [], "the same file read again leaves no script behind");
+  const copy = opened(true);
+  copy.transitions.open({ ...same, anotherFile: true });
+  assert.deepEqual(copy.left.map(function (kept) { return kept.sameId; }), [true]);
+  const other = opened(true);
+  other.transitions.open({ ...same, from: { document: scriptWith("Other", idOf("3")) }, anotherFile: true });
+  assert.deepEqual(other.left.map(function (kept) { return kept.sameId; }), [undefined]);
+});
+
 test("open with no written-out flag leaves it as it was (the boot document decides it before it opens)", () => {
   const w = opened(true);
   w.transitions.open({ from: { document: scriptWith("Boot", idOf("3")) }, reason: "boot" });
