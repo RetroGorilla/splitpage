@@ -1,4 +1,5 @@
 import type { UpdateFeaturePorts, UpdateMount, UpdateStatus } from "./ports.ts";
+import { handleDialogKey } from "../common/dialog-focus.ts";
 import { addListener } from "../common/listeners.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
@@ -352,7 +353,7 @@ function openAboutDialog(version: string | null, lines: string[], link: unknown)
       if (e.target === modal || (e.target as Element).closest("[data-about-close]")) closeAboutDialog();
     }));
     aboutListeners.push(addListener(modal, "keydown", function (e) {
-      if (e.key === "Escape" && !modal.hidden) { e.stopPropagation(); closeAboutDialog(); }
+      if (!modal.hidden) handleDialogKey(e, modal.querySelector<HTMLElement>(".modal-panel") as HTMLElement, closeAboutDialog);
     }));
   }
   (document.getElementById("about-version") as HTMLElement).textContent =

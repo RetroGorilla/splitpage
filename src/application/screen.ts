@@ -12,6 +12,8 @@ export const EVERY_OVERLAY: readonly Overlay[] = Object.freeze(["dialog", "launc
 
 export const OPENS_A_DIALOG: readonly Overlay[] = Object.freeze(["dialog", "tour"]);
 
+export const COVERS_THE_SCRIPT: readonly Overlay[] = Object.freeze(["dialog", "launcher", "tour", "newtab", "prompter"]);
+
 const REASONS: Readonly<Record<Blocker, string>> = Object.freeze({
   loading: "Still loading…",
   prompter: "Close Present first",

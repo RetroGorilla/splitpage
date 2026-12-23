@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import type { UndoHold } from "../../../application/editing/undo-control.ts";
 import { nativeBrollUndoFilter } from "./broll-claims.ts";
 import { nativeTagEntryUndoFilter } from "./registry-commands.ts";
 import { observeNativePress, withNativeCommand } from "./script.ts";
@@ -36,6 +37,26 @@ const SPENT = Object.freeze({ spent: true as const });
 // name a step in the current one
 let nextEntry = 0;
 
+export type NativeUndoStop = (step: NativeUndoItem) => boolean;
+
+// why: Yjs passes over a step that changes nothing to the one beneath, so it is given one step at a time
+export function takeStep<Item>(
+  doc: Pick<Y.Doc, "on" | "off">, manager: { undoStack: Item[]; redoStack: Item[]; undo: () => unknown; redo: () => unknown; stopCapturing: () => void },
+  direction: "undo" | "redo", step: Item
+): unknown {
+  const key = direction === "undo" ? "undoStack" : "redoStack", stack = manager[key];
+  manager[key] = [step];
+  const restore = () => { manager[key] = stack; };
+  doc.on("beforeObserverCalls", restore);
+  try {
+    return manager[direction]();
+  } finally {
+    doc.off("beforeObserverCalls", restore);
+    restore();
+    manager.stopCapturing();
+  }
+}
+
 export function openNativeUndo(script: NativeScript) {
   const { meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots, packaging } = script.roots;
   const allowsBrollUndo = nativeBrollUndoFilter(script.doc), allowsTagUndo = nativeTagEntryUndoFilter(script.doc);
@@ -44,17 +65,27 @@ export function openNativeUndo(script: NativeScript) {
     captureTimeout: Infinity,
     deleteFilter: item => allowsBrollUndo(item) && allowsTagUndo(item)
   });
-  return openEditingUndo(script, manager, direction => manager[direction]());
+  return openEditingUndo(script, manager, (direction, stop) => {
+    if (!stop) return manager[direction]();
+    const steps = direction === "undo" ? manager.undoStack : manager.redoStack;
+    while (steps.length && !stop(steps.at(-1) as NativeUndoItem)) {
+      const item = takeStep(script.doc, manager, direction, steps.pop() as NativeUndoItem) as NativeUndoItem | null;
+      if (item) return item;
+    }
+    return null;
+  });
 }
 
 export function openEditingUndo(
-  script: NativeEditingScript, manager: Y.UndoManager, take: (direction: "undo" | "redo") => NativeUndoItem | null | Extract<NativeUndoOutcome, { kind: "skipped" }>
+  script: NativeEditingScript, manager: Y.UndoManager,
+  take: (direction: "undo" | "redo", stop?: NativeUndoStop) => NativeUndoItem | null | Extract<NativeUndoOutcome, { kind: "skipped" }>
 ) {
   const entries = new WeakMap<NativeUndoItem, number>();
   const selectionKey = Symbol();
   let disposed = false;
   let lifetime = ++nextEntry;
   let capture: SelectionCapture | null = null;
+  let held: ((direction: "undo" | "redo", item: NativeUndoItem) => boolean) | null = null;
   let pending: { readonly capture: SelectionCapture; readonly selection: RecordedSelection } | null = null;
 
   function selectionOf(item: NativeUndoItem): RecordedSelection | undefined {
@@ -112,6 +143,20 @@ export function openEditingUndo(
     return entry;
   }
 
+  function hold(): UndoHold {
+    manager.stopCapturing();
+    const kept = new Set(manager.undoStack), redone = new Set(manager.redoStack);
+    const mine = (direction: "undo" | "redo", item: NativeUndoItem) => (direction === "undo" ? kept : redone).has(item);
+    held = mine;
+    return Object.freeze({
+      allows(direction: "undo" | "redo") {
+        const top = (direction === "undo" ? manager.undoStack : manager.redoStack).at(-1);
+        return !!top && !mine(direction, top);
+      },
+      release: () => { if (held === mine) held = null; }
+    });
+  }
+
   function press(direction: "undo" | "redo"): NativeUndoOutcome {
     const unavailable = nativeAvailability(script) ?? (disposed ? "closed" : script.sizeRefusal?.());
     if (unavailable) return Object.freeze({ kind: "refused", reason: unavailable });
@@ -123,7 +168,9 @@ export function openEditingUndo(
     const inverses = direction === "undo" ? manager.redoStack : manager.undoStack;
     const depth = inverses.length;
     // why: Yjs must finish the transaction while its undoing or redoing flag is still set
-    const { result: item, changed } = observeNativePress(script, manager, () => take(direction));
+    const holds = held;
+    const stop = holds && top && !holds(direction, top) ? (step: NativeUndoItem) => holds(direction, step) : undefined;
+    const { result: item, changed } = observeNativePress(script, manager, () => take(direction, stop));
     if (item && "kind" in item) return item;
     // why: Yjs pops a step that no longer changes anything and moves on without saying so; the steps it took off
     // beyond the one it returns are those spent steps
@@ -147,6 +194,7 @@ export function openEditingUndo(
     undo: () => press("undo"),
     redo: () => press("redo"),
     captureSelection,
+    hold,
     get typingRecorder() { return capture?.recordTypedCaret; },
     stopCapturing: () => manager.stopCapturing(),
     clear() {

@@ -2,7 +2,7 @@ import type { UndoEntry } from "../../application/editing/undo/history.ts";
 import type { Undo } from "../../application/editing/undo/undo.ts";
 import type { ActionRegistry } from "../../application/actions.ts";
 import type { CellEditing } from "../../application/editing/cell-editing.ts";
-import type { UndoControl } from "../../application/editing/undo-control.ts";
+import type { UndoControl, UndoHold } from "../../application/editing/undo-control.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { DesktopPresence } from "../../application/desktop-presence.ts";
 import type { DesktopVideo } from "../../application/media/desktop-video.ts";
@@ -63,7 +63,7 @@ export interface GalleryOverlayPorts {
   readonly notices: Pick<NoticePort, "show" | "showAction">;
   readonly ownership: Operations;
   readonly cells: Pick<CellEditing<Element>, "editGallery">;
-  readonly undo: Pick<UndoControl, "breakCoalescing" | "last" | "undo">;
+  readonly undo: Pick<UndoControl, "breakCoalescing" | "last" | "undo"> & { readonly hold: () => UndoHold };
   readonly actions: Pick<ActionRegistry, "invoke">;
   readonly changes: PreferenceChanges;
   readonly pickPicture: (rowId: string) => void;

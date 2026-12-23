@@ -77,7 +77,7 @@ import { thumbnailsAfterPaste } from "./gallery.ts";
 import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
 import { titleCommand } from "../../application/commands/title.ts";
 import { editAllowed, sessionStamps, sharedSession } from "./session-owner.ts";
-import { sharedUndoRoute } from "./undo.ts";
+import { historyAllowed, replaySharedIfAllowed, sharedUndoRoute } from "./undo.ts";
 import { repaintWriterAfterPublish, stepWriterHistory, writerControls, writerFlowPorts } from "./writer.ts";
 import { currentWhoList } from "./who-list.ts";
 import { writerEditPlan } from "./native-writer-edit.ts";
@@ -535,7 +535,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (!stopped) refuseCommand(PENDING);
         return;
       }
-      sharedUndoRoute()?.replay?.(undoing);
+      replaySharedIfAllowed(undoing);
     };
 
     const onBeforeInput = (event: Event): void => {
@@ -547,7 +547,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
           if (!stopped) refuseCommand(PENDING);
           return;
         }
-        sharedUndoRoute()?.replay?.(change.inputType === "historyUndo" ? "undo" : "redo");
+        replaySharedIfAllowed(change.inputType === "historyUndo" ? "undo" : "redo");
         return;
       }
       if (!editAllowed() || !isEmpty() && !composing && !input.value) {
@@ -3152,7 +3152,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (undoing && (visual?.closest("#writer") || titleInput)) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (!stepWriterHistory(undoing)) sharedUndoRoute()?.replay?.(undoing);
+        if (historyAllowed(undoing) && !stepWriterHistory(undoing)) sharedUndoRoute()?.replay?.(undoing);
         return;
       }
       if (undoing && cell?.matches(UNDO_SURFACES)) { typedTag.cancel(); return; }
@@ -3254,7 +3254,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         event.preventDefault();
         event.stopImmediatePropagation();
         const direction = inputType === "historyUndo" ? "undo" : "redo";
-        if (!stepWriterHistory(direction)) sharedUndoRoute()?.replay?.(direction);
+        if (historyAllowed(direction) && !stepWriterHistory(direction)) sharedUndoRoute()?.replay?.(direction);
       }
       return;
     }

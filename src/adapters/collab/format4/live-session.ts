@@ -555,8 +555,8 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
       };
       const standaloneState = standalone ? standaloneWrites(script) : null;
       if (standalone && standaloneState) standalone(standaloneState.writes);
-      const undo = openEditingUndo(script, undoManager, direction => {
-        const result = takeHistory(engine, direction);
+      const undo = openEditingUndo(script, undoManager, (direction, stop) => {
+        const result = takeHistory(engine, direction, stop);
         if (result && !("kind" in result)) standaloneState?.afterHistory(direction);
         return result;
       });
