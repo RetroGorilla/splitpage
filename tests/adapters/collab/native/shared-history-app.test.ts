@@ -341,6 +341,7 @@ test("shared history reads and compares relay versions, saves copies and enforce
   let boxOpen = true;
   const removeBox = openBoxes.add({
     open: () => boxOpen,
+    names: () => boxOpen ? ["the box"] : [],
     commit: () => {
       boxOpen = false;
       cycleRowStatus("A");

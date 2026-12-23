@@ -1548,7 +1548,7 @@ function closeBulkPerson(): void {
 
 function bulkPersonSave(text: string, quiet: boolean): TypedWrite {
   const items = selectedEntries();
-  if (!items.length) { closeBulkPerson(); if (!quiet) renderProduction(); return "gone"; }
+  if (!items.length) { closeBulkPerson(); if (!quiet) renderProduction(); return sharedRegistryLife() ? "gone" : "saved"; }
   return heldWrite(setOwnerOf(items, { name: text }, closeBulkPerson, quiet));
 }
 

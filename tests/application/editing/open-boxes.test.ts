@@ -93,7 +93,7 @@ test("open boxes: one box that throws or refuses does not stop the others, and i
 test("open boxes: a save asked for while boxes are being written starts no second round", () => {
   const h = harness();
   const words = { left: 1 };
-  h.boxes.add({ open: () => words.left > 0, commit: () => { h.log.push("write"); h.boxes.commit(); words.left--; } });
+  h.boxes.add({ open: () => words.left > 0, names: () => [], commit: () => { h.log.push("write"); h.boxes.commit(); words.left--; } });
   h.boxes.typed();
   h.boxes.commit();
   assert.deepEqual(h.log, ["changed", "write", "changed"]);

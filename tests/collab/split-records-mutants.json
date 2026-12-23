@@ -483,8 +483,8 @@
         "src/test/panel-drafts-standalone-app.test.mjs"
       ],
       "file": "src/features/broll/panel.ts",
-      "find": "  const shared = sharedRegistryLife() !== null;\n  if (!shared) {",
-      "replace": "  const shared = true;\n  if (!shared) {"
+      "find": "  const shared = sharedRegistryLife() !== null;\n  if (wasShared && !shared) {",
+      "replace": "  const shared = true;\n  if (wasShared && !shared) {"
     },
     {
       "label": "a tag draft's key leaves out its scene, so two occurrences of one tag share a box",
