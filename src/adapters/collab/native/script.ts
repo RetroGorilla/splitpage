@@ -82,6 +82,7 @@ interface DocumentState {
   destroyed: boolean;
   readonly handles: Set<() => void>;
   readonly beforeWrite: Set<() => void>;
+  readonly beforeChange: Set<() => void>;
   readonly failures: unknown[];
 }
 
@@ -100,9 +101,13 @@ function guardSharedCallback(state: DocumentState, call: () => void): void {
 function documentState(doc: Y.Doc): DocumentState {
   const known = DOCUMENTS.get(doc);
   if (known) return known;
-  const state: DocumentState = { press: null, open: false, commanding: false, destroyed: false, handles: new Set(), beforeWrite: new Set(), failures: [] };
+  const state: DocumentState = { press: null, open: false, commanding: false, destroyed: false, handles: new Set(), beforeWrite: new Set(), beforeChange: new Set(), failures: [] };
   DOCUMENTS.set(doc, state);
   doc.on("beforeAllTransactions", () => guardSharedCallback(state, () => {
+    // why: the document still refuses nothing here, so an outside change can be read against what was there before it
+    if (!state.commanding) for (const listener of state.beforeChange) {
+      try { listener(); } catch (error) { state.failures.push(error); }
+    }
     state.open = true;
     for (const capture of state.beforeWrite) guardSharedCallback(state, capture);
   }));
@@ -125,6 +130,12 @@ export function withNativeCommand<T>(script: NativeEditingScript, run: () => T):
   const state = documentState(script.doc);
   state.commanding = true;
   try { return run(); } finally { state.commanding = false; }
+}
+
+export function beforeOutsideChange(doc: Y.Doc, listener: () => void): () => void {
+  const { beforeChange } = documentState(doc);
+  beforeChange.add(listener);
+  return () => { beforeChange.delete(listener); };
 }
 
 export function beforeNativeWrite(script: NativeEditingScript, capture: () => void): () => void {
