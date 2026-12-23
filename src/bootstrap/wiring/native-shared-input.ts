@@ -64,7 +64,7 @@ import { graphemeRange, inputRange, readCellSelection, stepWord, titleInputRange
 import { barVisualCell, narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { currentRowsRender } from "./render.ts";
 import { joinDirection } from "./native-join-edge.ts";
-import { pressSceneHeaderEdge } from "./scene-headers.ts";
+import { endingHeaderPress, pressSceneHeaderEdge } from "./scene-headers.ts";
 import { focusMemory, paintGuard, rowDrag } from "./editor-owners.ts";
 import type { NativeTextSurface } from "./native-narration-surfaces.ts";
 import { awaitsNativeCaret } from "./native-switch-caret.ts";
@@ -2189,7 +2189,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       writerControls()?.writerFlowControl()?.place({ anchor: point, head: point });
       return;
     }
-    // why: the first beat's Backspace and the last beat's Delete have nothing to join, so they say nothing
     if (!upper || !lower) return;
     const a = scriptCellOf(upper.audioText), b = scriptCellOf(lower.audioText);
     const length = cellLength(a);
@@ -3705,6 +3704,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   const pageHide = (): void => { finish(); };
+  const listener = endingHeaderPress(intercept);
   const visibility = (): void => { if (document.visibilityState === "hidden") pageHide(); };
   const rows = document.getElementById("rows");
   let stopUnload: (() => void) | undefined;
@@ -3746,7 +3746,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       () => { window.removeEventListener("pagehide", pageHide); },
       textDrag.dispose,
       () => { document.removeEventListener("visibilitychange", visibility); },
-      ...EVENTS.map(type => () => { window.removeEventListener(type, intercept, true); }),
+      ...EVENTS.map(type => () => { window.removeEventListener(type, listener, true); }),
       () => { rows?.removeAttribute("data-native-shared-input"); }
     ];
     for (const step of steps) run(step);
@@ -3756,7 +3756,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     stopUnload = guardUnload(window, () => !!finish());
     window.addEventListener("pagehide", pageHide);
     document.addEventListener("visibilitychange", visibility);
-    for (const type of EVENTS) window.addEventListener(type, intercept, true);
+    for (const type of EVENTS) window.addEventListener(type, listener, true);
     rows?.setAttribute("data-native-shared-input", "");
   } catch (error) {
     dispose();

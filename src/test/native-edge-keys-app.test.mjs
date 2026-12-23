@@ -127,6 +127,42 @@ for (const mode of ["solo", "shared"]) {
     assert.equal(hint(), "");
   });
 
+  test(`${mode}: a formatting shortcut between the two presses starts them again`, async t => {
+    await open(t, mode);
+    press("Backspace", "r2", 0);
+    assert.equal(hint(), held("Backspace"));
+    send(splitCell("r2"), "b", { ctrlKey: true });
+    assert.equal(hint(), "");
+    press("Backspace", "r2", 0);
+    await settle();
+    assert.deepEqual(content(), whole);
+    assert.equal(hint(), held("Backspace"));
+  });
+
+  test(`${mode}: a Backspace with nothing to join between two Deletes starts them again`, async t => {
+    const rows = [{ ...ROWS[0], audioText: "" }, ROWS[1], ROWS[2]];
+    await open(t, mode, { rows });
+    press("Delete", "r1", 0);
+    assert.equal(hint(), held("Delete"));
+    press("Backspace", "r1", 0);
+    assert.equal(hint(), "");
+    press("Delete", "r1", 0);
+    await settle();
+    assert.deepEqual(content().scenes, [["s2", "Ending"]]);
+    assert.equal(hint(), held("Delete"));
+  });
+
+  test(`${mode}: a held key or a bare modifier keeps the first press`, async t => {
+    await open(t, mode);
+    press("Backspace", "r2", 0);
+    press("Backspace", "r2", 0, { repeat: true });
+    send(splitCell("r2"), "Shift", { shiftKey: true });
+    assert.equal(hint(), held("Backspace"));
+    press("Backspace", "r2", 0);
+    await settle();
+    assert.deepEqual(content(), unheaded);
+  });
+
   for (const [key, id, at] of [["Backspace", "r1", 0], ["Delete", "r3", 5]]) {
     test(`${mode}: ${key} at the edge of the script does nothing in Split`, async t => {
       const told = await open(t, mode, { sections: [] });
@@ -188,6 +224,7 @@ test("shared: a co-writer's edit between the two presses starts them again", asy
 test("shared: the second press cannot remove a header that has left the caret's beat", async t => {
   await open(t, "shared");
   press("Backspace", "r2", 0);
+  assert.equal(hint(), held("Backspace"));
   assert.equal(shared.nativePeer.removeBeat("r2").kind, "written");
   await settle();
   press("Backspace", "r3", 0);

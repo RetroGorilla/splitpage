@@ -17,6 +17,15 @@ key ctrl KeyZ
 wait scenes() === 'Bravo:r2'
 expect words() === all
 
+eval at('r2','audioText',0)
+key none Backspace
+key ctrl KeyB
+expect hint() === ''
+key none Backspace
+expect hint() === 'Press Backspace again to remove the scene header' && scenes() === 'Bravo:r2' && words() === all
+key none ArrowRight
+wait hint() === ''
+
 eval at('r1','audioText',3)
 key none Delete
 expect hint() === 'Press Delete again to remove the scene header' && scenes() === 'Bravo:r2'
