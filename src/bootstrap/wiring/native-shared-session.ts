@@ -1,4 +1,5 @@
 import { whileWriterShown, writerControls } from "./writer.ts";
+import { followTypedCaret } from "./follow-typed-caret.ts";
 import type { Format4StandaloneWrites } from "../../adapters/collab/format4/live-session.ts";
 import { openFormat4LiveSession } from "../../adapters/collab/format4/live-session.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
@@ -333,11 +334,12 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     bind: session => {
       commandSession = session;
       if (!stopRecords) {
+        const stopFollow = followTypedCaret(window);
         const stopEvents = mountNativeRecordEvents(records);
         const stopTimes = session.subscribe(change => {
           if (currentRowsRender() && change.changes.cells.some(({ field }) => field === "lengthSeconds")) paintRowTimes();
         });
-        stopRecords = () => { try { stopEvents(); } finally { stopTimes(); } };
+        stopRecords = () => { try { stopEvents(); } finally { stopTimes(); stopFollow(); } };
       }
       input ??= mountNativeSharedInput({
         native, session, editAttribution, preparePictures: records.preparePictures, now: ports.now, report: ports.report,
