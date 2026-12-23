@@ -937,7 +937,7 @@ test("a restore for everyone waits until the words in open boxes are sent, and s
   assert.equal(restores, 0);
   assert.equal(document.querySelector("[data-restore-confirm]"), null);
   assert.equal(notices.at(-1)?.message, WORDS_LEFT_IN_BOX);
-  let sent = (_: boolean) => {};
+  let sent: (answer: boolean) => void = () => {};
   sendBoxesWith(() => new Promise<boolean>(resolve => { sent = resolve; }));
   confirm();
   await settle();
