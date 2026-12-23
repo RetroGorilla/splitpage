@@ -465,11 +465,19 @@ function Measure-ForClick([string]$E, [string]$Sel) {
   $box = $null
   for ($i = 1; $i -le $attempts; $i++) {
     $box = Invoke-Js @"
-(() => { const el = $E; if (!el) return null;
+(async () => { const el = $E; if (!el) return null;
   const r0 = el.getBoundingClientRect();
   const inView = r0.top >= 0 && r0.left >= 0 && r0.bottom <= window.innerHeight && r0.right <= window.innerWidth;
   if (!inView) el.scrollIntoView({block:'center'});
-  const r = el.getBoundingClientRect();
+  const frame = () => new Promise(done => { requestAnimationFrame(done); setTimeout(done, 100); });
+  const until = performance.now() + 1500;
+  let r = el.getBoundingClientRect();
+  for (let same = 0; same < 3 && performance.now() < until;) {
+    await frame();
+    const now = el.getBoundingClientRect();
+    same = now.left === r.left && now.top === r.top && now.width === r.width && now.height === r.height ? same + 1 : 0;
+    r = now;
+  }
   const x = r.left + r.width / 2, y = r.top + r.height / 2;
   const top = document.elementFromPoint(x, y);
   const hit = !!(top && (top === el || el.contains(top)));
