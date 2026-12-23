@@ -43,7 +43,8 @@ for (const [who, before] of [["an editor who became a viewer", true], ["someone 
     source.close();
     assert.deepEqual(session.pictureReferences().required, [IMAGE.sha256]);
     const store = nativeStoreSession(session);
-    assert.equal(store?.unconfirmed(), before);
+    assert.ok(store);
+    assert.equal(store.unconfirmed(), before);
     const { scriptId } = await run.createScriptWithCredentials(randomUUID(), session.encodeState());
     const issued = await run.owner(`scripts/${scriptId}/invitations`, { method: "POST", body: '{"role":"viewer","label":"Screening"}' });
     assert.equal(issued.status, 201);
