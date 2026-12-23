@@ -168,7 +168,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       label: "Not sent · local work kept",
       state: "warn",
       actionable: false,
-      title: "Some words were not sent and are only on this device. " + (snapshot.relay.reopenRequired
+      title: "Some changes were not sent and are only on this device. " + (snapshot.relay.reopenRequired
         ? ACCESS_CHANGED_REOPEN : "Viewer access cannot send them. Use Save a copy… to keep them in a separate script."),
       banner: null,
       bannerMessage: ""
