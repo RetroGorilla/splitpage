@@ -4,6 +4,7 @@ import { tagKey } from "../../../src/core/document/tags.ts";
 import type { WorkspaceScope } from "../../../src/features/common/workspace-scope.ts";
 import { createPostSheetViews } from "../../../src/features/tags/post-sheet.ts";
 import { createProductionSheetViews } from "../../../src/features/tags/sheet.ts";
+import type { WorkspaceView } from "../../../src/features/workspace/ports.ts";
 import { createWorkspaceShell } from "../../../src/features/workspace/shell.ts";
 import { beatScope, sheetFixture } from "../tags/sheet-support.ts";
 
@@ -113,4 +114,29 @@ test("Prep keeps a status button that stands under two beats on the beat it was 
   f.focus(under("r2"));
   f.shell.render();
   assert.equal(f.document.activeElement, f.find(under("r2")));
+});
+
+test("a box the view rebuilds without restoring it keeps its caret and selection", (t) => {
+  const f = fixture(t);
+  const view: WorkspaceView = {
+    id: "boxes",
+    label: "Boxes",
+    render: (list) => {
+      const box = f.document.createElement("textarea");
+      box.value = "Wide lens";
+      list.append(box);
+    }
+  };
+  const host = f.document.createElement("section");
+  f.document.body.append(host);
+  const shell = createWorkspaceShell({ host, getKind: () => "production", getViewId: () => "boxes", setViewId: () => {}, getViews: () => [view] });
+  t.after(() => { shell.dispose(); });
+  const before = host.querySelector("textarea") as HTMLTextAreaElement;
+  before.focus();
+  before.setSelectionRange(2, 6, "backward");
+  shell.render();
+  const box = host.querySelector("textarea") as HTMLTextAreaElement;
+  assert.notEqual(box, before);
+  assert.equal(f.document.activeElement, box);
+  assert.deepEqual([box.selectionStart, box.selectionEnd, box.selectionDirection], [2, 6, "backward"]);
 });

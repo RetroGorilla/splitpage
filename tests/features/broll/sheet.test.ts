@@ -877,3 +877,79 @@ test("b-roll sheet: a beat or scene filter keeps only the shots attached to thos
   f.render();
   assert.ok(["extra", "gulls", "kite", "pier"].every(id => shown().includes(id)), "no filter shows every beat's shots and loose ones");
 });
+
+function shelled(f: ReturnType<typeof fixture>) {
+  const host = win.document.createElement("section");
+  win.document.body.append(host);
+  const shell = createWorkspaceShell({ host, getKind: () => "production", getViewId: () => "broll", setViewId: () => {}, getViews: () => [f.view] });
+  const find = <T extends Element>(selector: string): T => f.q(host, selector) as T;
+  return {
+    host, shell, find,
+    box: (id: string): HTMLTextAreaElement => find('.broll-sheet-notes-input[data-id="' + id + '"]'),
+    close: (): void => { shell.dispose(); host.remove(); }
+  };
+}
+
+function redrawsOnSave(f: ReturnType<typeof fixture>, redraw: () => void): void {
+  let stored = f.stored("gulls").notes;
+  Object.defineProperty(f.stored("gulls"), "notes", {
+    get: () => stored,
+    set: (next: string) => { stored = next; redraw(); }
+  });
+}
+
+test("b-roll sheet in the workspace shell: a shot removed under its Notes box or Filmed checkbox leaves focus on the list", () => {
+  for (const control of [".broll-sheet-notes-input", ".broll-sheet-filmed"]) {
+    const f = fixture();
+    const h = shelled(f);
+    try {
+      h.find<HTMLElement>(control + '[data-id="pier"]').focus();
+      f.doc.brollShots = f.doc.brollShots.filter(r => r.id !== "pier");
+      h.shell.render();
+      assert.equal(win.document.activeElement, h.find(".sheet-list"), control);
+    } finally { h.close(); }
+  }
+});
+
+test("b-roll sheet in the workspace shell: Enter saves a table note and leaves the box, though the save redraws at once", () => {
+  const f = fixture();
+  const h = shelled(f);
+  try {
+    redrawsOnSave(f, h.shell.render);
+    h.box("gulls").focus();
+    f.type(h.box("gulls"), "Long lens");
+    key(h.box("gulls"), "Enter");
+    assert.equal(f.stored("gulls").notes, "Long lens");
+    assert.equal(win.document.activeElement, win.document.body);
+    assert.equal(h.box("gulls").value, "Long lens");
+  } finally { h.close(); }
+});
+
+test("b-roll sheet in the workspace shell: Escape after a pause save puts the note back and leaves the box", () => {
+  const f = fixture();
+  const h = shelled(f);
+  try {
+    redrawsOnSave(f, h.shell.render);
+    h.box("gulls").focus();
+    f.type(h.box("gulls"), "Long lens");
+    f.view.boxes.pause?.();
+    assert.equal(f.stored("gulls").notes, "Long lens");
+    key(win.document.activeElement as Element, "Escape");
+    assert.equal(f.stored("gulls").notes, "Wide lens");
+    assert.equal(win.document.activeElement, win.document.body);
+    assert.equal(h.box("gulls").value, "Wide lens");
+  } finally { h.close(); }
+});
+
+test("b-roll sheet in the workspace shell: a redraw keeps the caret and selection of the note being typed", () => {
+  const f = fixture();
+  const h = shelled(f);
+  try {
+    h.box("gulls").focus();
+    h.box("gulls").setSelectionRange(2, 6, "backward");
+    h.shell.render();
+    const box = h.box("gulls");
+    assert.equal(win.document.activeElement, box);
+    assert.deepEqual([box.selectionStart, box.selectionEnd, box.selectionDirection], [2, 6, "backward"]);
+  } finally { h.close(); }
+});

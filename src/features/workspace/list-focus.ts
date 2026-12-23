@@ -1,6 +1,7 @@
 const ROWS = "tr.srow, .sheet-quiet-row, .prep-beat, .shoot-loc, .ov-row, .ov-att > li";
 const ROW_KEYS = ["data-key", "data-id", "data-shoot-key", "data-ov-row", "data-ov-attention"] as const;
-const PRESSABLE = "button:not([disabled]), input[type=checkbox]:not([disabled])";
+const PRESSABLE = "button:not([disabled])";
+const TYPED_IN = "textarea, input:not([type=checkbox])";
 const PASSING = new Set(["data-unsaved", "data-group"]);
 
 function rowKey(row: Element | null): string | null {
@@ -37,6 +38,14 @@ function take(el: HTMLElement | null | undefined): boolean {
   return el.ownerDocument.activeElement === el;
 }
 
+function holdCaret(held: HTMLElement): (el: HTMLElement) => void {
+  const { selectionStart, selectionEnd, selectionDirection } = held as HTMLTextAreaElement;
+  return (el) => {
+    if (el === held || typeof selectionStart !== "number") return;
+    (el as HTMLTextAreaElement).setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+  };
+}
+
 export function holdListFocus(roots: readonly HTMLElement[], fallback: HTMLElement): (() => void) | null {
   const document = fallback.ownerDocument;
   const held = document.activeElement as HTMLElement | null;
@@ -50,6 +59,8 @@ export function holdListFocus(roots: readonly HTMLElement[], fallback: HTMLEleme
   const at = inRow ? rows.indexOf(inRow) : -1;
   const key = rowKey(inRow);
   const twin = matches(root, name, key).indexOf(held);
+  const typing = held.matches(TYPED_IN);
+  const returnCaret = holdCaret(held);
   const shared = (el: Element): number => trail(el, root).filter((step) => path.includes(step)).length;
 
   const neighbour = (): boolean => {
@@ -69,6 +80,7 @@ export function holdListFocus(roots: readonly HTMLElement[], fallback: HTMLEleme
     const found = matches(root, name, key);
     const best = found.map((el, i) => ({ el, score: shared(el), far: Math.abs(i - twin) }))
       .sort((a, b) => b.score - a.score || a.far - b.far)[0];
-    if (!take(best?.el) && !neighbour()) take(fallback);
+    if (best && take(best.el)) returnCaret(best.el);
+    else if (typing || !neighbour()) take(fallback);
   };
 }
