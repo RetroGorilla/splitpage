@@ -298,10 +298,7 @@ export function breakLine(cell: CellInput, from: number, to: number): { cell: Ru
   from = r.from;
   to = r.to;
   const rest = deleteRange(cell, from, to);
-  const chars = explode(rest);
-  const marks = typingMarks(rest, from);
-  const text = from === chars.length ? "\n\n" : "\n";
-  return { cell: insertText(rest, from, text, marks), pos: from + 1 };
+  return { cell: insertText(rest, from, "\n", typingMarks(rest, from)), pos: from + 1 };
 }
 
 function editComment(cell: CellInput, from: number, to: number, id: string, add: boolean): Run[] {
