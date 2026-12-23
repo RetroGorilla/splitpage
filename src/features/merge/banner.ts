@@ -13,7 +13,7 @@ export interface MergeReport {
   readonly conflicts: readonly { readonly rowId: string }[];
 }
 
-export type RestoreAnswer = "restored" | "busy" | "missing" | "corrupt" | "changed" | "no-backup" | "refused";
+export type RestoreAnswer = "restored" | "busy" | "missing" | "corrupt" | "changed" | "no-backup" | "refused" | "unreadable";
 
 export interface RestoreRequest {
   readonly force: boolean;
