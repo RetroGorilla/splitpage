@@ -23,10 +23,10 @@ export function topBeside(
 }
 
 export function revealInside(part: HTMLElement, row: Element): void {
-  const box = part.getBoundingClientRect(), at = row.getBoundingClientRect();
+  const box = part.getBoundingClientRect(), at = row.getBoundingClientRect(), top = box.top + part.clientTop;
   // why: scrollIntoView on a fixed box also pans a phone's visual viewport, so only the part itself is scrolled
   if (at.bottom > box.bottom) part.scrollTop += at.bottom - box.bottom;
-  else if (at.top < box.top) part.scrollTop -= box.top - at.top;
+  else if (at.top < top) part.scrollTop -= top - at.top;
 }
 
 const revealedFor = new WeakMap<Element, readonly [viewHeight: number, firstRow: Element | null]>();
@@ -36,7 +36,7 @@ export function topFitting(
   const part = root.querySelector<HTMLElement>(".tag-field-list:not([hidden]), .tag-field-cats:not([hidden])");
   const view = visibleView(win), seen = view.bottom - view.top, short = seen < win.innerHeight;
   const scrolled = part?.scrollTop ?? 0;
-  if (part) part.style.maxHeight = "";
+  for (const each of root.querySelectorAll<HTMLElement>(".tag-field-list, .tag-field-cats")) each.style.maxHeight = "";
   const height = root.offsetHeight;
   const roomBelow = view.bottom - 8 - (anchor.bottom + gap), roomAbove = anchor.top - gap - (view.top + 8);
   const above = height > roomBelow && (height <= roomAbove || roomAbove > roomBelow);

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { topFitting } from "../../../src/features/common/visible-view.ts";
+import { revealInside, topFitting } from "../../../src/features/common/visible-view.ts";
 
 const CHROME = 40;
 const LIST = 260;
@@ -105,6 +105,24 @@ test("a chosen row is brought into view when the keyboard opens later or the lis
   p.rebuild(10);
   p.place(508, 250);
   assert.ok(p.rowInView(), "scrollTop " + p.part.scrollTop);
+});
+
+test("a list hidden while the keyboard closes gets its full height back", () => {
+  const p = shortened();
+  p.place(508, 250);
+  assert.notEqual(p.part.style.maxHeight, "");
+  p.part.hidden = true;
+  p.place(844, 250);
+  assert.equal(p.part.style.maxHeight, "");
+});
+
+test("a row above the part is brought down to the inside of its border", () => {
+  const p = shortened();
+  Object.defineProperty(p.part, "clientTop", { value: 1 });
+  p.rebuild(1);
+  p.part.scrollTop = 101;
+  revealInside(p.part, p.part.firstElementChild as Element);
+  assert.equal(p.part.scrollTop, 0);
 });
 
 test("a hand scroll is kept when a page scroll moves the words and leaves less room", () => {
