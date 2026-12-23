@@ -16,7 +16,7 @@ import type { StandaloneDocumentSession } from "../session/document-session.ts";
 import type { CapabilityPort } from "../session/ports.ts";
 import type { Operations } from "../session/operation.ts";
 import type { AutoSaveChange, AutoSavePolicy } from "./autosave.ts";
-import type { DestinationKey } from "./coordinator.ts";
+import type { DestinationKey, InPlaceWrite } from "./coordinator.ts";
 import type { SaveDestination } from "./destinations.ts";
 import type { ExportKit } from "./export-kit.ts";
 
@@ -91,6 +91,7 @@ export interface FileSavingPorts {
     readonly resume: () => void;
     readonly changes: () => number;
     readonly unsaved: () => boolean;
+    readonly writingInPlace: () => readonly Pick<InPlaceWrite, "identity" | "settled">[];
   };
   readonly notices: Pick<NoticePort, "show"> & { readonly imagesLeftOut: (count: number, name: string) => void };
   readonly preferences: { readonly editorName: () => string; readonly autosave: () => boolean };

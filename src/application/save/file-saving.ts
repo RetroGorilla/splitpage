@@ -73,6 +73,11 @@ async function readFingerprint(handle: FileSaveHandle): Promise<string> {
   const first = await fileFingerprint(handle);
   return first === "unknown" ? fileFingerprint(handle) : first;
 }
+async function writesInPlaceTo(handle: FileSaveHandle): Promise<void> {
+  for (const write of mountedPorts().saves.writingInPlace()) {
+    if (await sameFile(handle, (write.identity as Home).handle as FileSaveHandle)) await write.settled;
+  }
+}
 function isAbort(error: unknown): boolean { return mountedPorts().files.isAbort(error); }
 function deliverFile(filename: string, data: unknown, opts?: DeliverOptions | null): Promise<boolean> { return mountedPorts().delivery.deliver(filename, data, opts); }
 function autoSavePolicy(): ReturnType<FileSavingPorts["saves"]["policy"]> { return mountedPorts().saves.policy(); }
@@ -256,6 +261,8 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       kind = fileKindFromName(target.handle.name) === "splitpage" ? "splitpage" : "md";
       picked = { handle: target.handle, format: kind };
       job.writesTo({ kind: "file", handle: target.handle });
+      // why: a write still under way for this file would land after this one and put the older script back
+      await writesInPlaceTo(target.handle);
       // why: a displaced first Save may still write here, so a change made after this pick refuses it
       if (preserveCapture && job.alive()) fingerprintAtPick = await readFingerprint(target.handle);
       await settle();

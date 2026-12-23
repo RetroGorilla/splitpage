@@ -222,7 +222,8 @@ function world(): World {
       halt: () => {},
       resume: () => {},
       changes: () => live().changes(),
-      unsaved: () => live().unsaved()
+      unsaved: () => live().unsaved(),
+      writingInPlace: () => []
     },
     notices: {
       show: (message, kind, sticky) => { w.toasts.push(message); w.onToast?.(message); return shown.show(message, kind, sticky); },
