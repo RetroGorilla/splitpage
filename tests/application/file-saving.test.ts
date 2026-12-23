@@ -140,7 +140,8 @@ function harness(setup: Setup = {}) {
     },
     notices: {
       show: (message) => { toasts.push(message); return { isConnected: true, dismiss: () => {}, removeEventListener: () => {} }; },
-      imagesLeftOut: (count, name) => { log.push("imagesLeftOut:" + count + ":" + name); }
+      imagesLeftOut: (count, name) => { log.push("imagesLeftOut:" + count + ":" + name); },
+      downloaded: () => { log.push("downloaded"); }
     },
     preferences: { editorName: () => "Adam", autosave: () => setup.autosave ?? true },
     page: { getElementById: (id) => (id === "menu-autosave" ? menu : null) },

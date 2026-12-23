@@ -115,6 +115,9 @@ function fileCardView(): { name: string | null | undefined; bits: { text: string
              { text: FORMAT_NAMES[(ports as FileMenuDropdownPorts).place.home().format as string] || (ports as FileMenuDropdownPorts).place.home().format }]
     };
   }
+  if ((ports as FileMenuDropdownPorts).place.writtenOut() && !(ports as FileMenuDropdownPorts).saves.unsaved()) {
+    return { name: "Saved as a download", bits: [{ text: "The next save is a new one" }] };
+  }
   return { name: "Not saved yet", bits: [{ text: "Save to choose where it’s kept" }] };
 }
 
@@ -335,10 +338,9 @@ function startNewScript() {
     wordsPerMinute: (ports as FileMenuDropdownPorts).preferences.defaultWpm()
   }), "startNewScript: a new blank document", "Before starting a new script");
   if (!result) return false;
-  const kept = result.kept;
   const first = document.querySelector<HTMLElement>('#rows .row .audio-cell .cell-editable');
   if (first) first.focus();
-  (ports as FileMenuDropdownPorts).notices.show(kept ? "New script — the one before is in Version history." : "New script.", "ok");
+  noticeOnceKept(result.kept, kept => kept ? "New script — the one before is in Version history." : "New script.");
   return true;
 }
 
@@ -347,10 +349,16 @@ function openLongDemo() {
   const result = replaceWithNewDocument((ports as FileMenuDropdownPorts).prepareDocument(JSON.parse(JSON.stringify((ports as FileMenuDropdownPorts).longDemo.state))),
     "openLongDemo: a new copy of the long demo", "Before opening the long demo");
   if (!result) return false;
-  const kept = result.kept;
-  (ports as FileMenuDropdownPorts).notices.show("The long demo — " + (ports as FileMenuDropdownPorts).longDemo.state.rows.length + " beats, not saved anywhere yet." +
-    (kept ? " The script before is in Version history." : ""), "ok");
+  const beats = (ports as FileMenuDropdownPorts).longDemo.state.rows.length;
+  noticeOnceKept(result.kept, kept => "The long demo — " + beats + " beats, not saved anywhere yet." + (kept ? " The script before is in Version history." : ""));
   return true;
+}
+
+function noticeOnceKept(kept: Promise<boolean>, message: (kept: boolean) => string) {
+  const mounted = activeMount;
+  void kept.then(stored => {
+    if (activeMount === mounted) (ports as FileMenuDropdownPorts).notices.show(message(stored), "ok");
+  });
 }
 
 function replaceWithNewDocument(next: ValidatedDocument, reason: string, keepLabel: string) {

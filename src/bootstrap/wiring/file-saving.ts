@@ -16,6 +16,7 @@ import { onDocumentReplaced, runDocumentEdit } from "./session-owner.ts";
 import { keepNotSavedCopy, keptTextSaved } from "./not-saved-copies.ts";
 import { documentReader, stamping } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
+import { showDownloaded } from "./save-status.ts";
 import { fileDelivery } from "./ports/files.ts";
 import { clock, ids } from "./ports/identity.ts";
 import { pictures } from "./ports/pictures.ts";
@@ -83,7 +84,7 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
       unsaved: unsavedEdits,
       writing: savesWriting
     },
-    notices: { show: notices.show, imagesLeftOut: (count, name) => { warnImagesLeftOut(count, name); } },
+    notices: { show: notices.show, imagesLeftOut: (count, name) => { warnImagesLeftOut(count, name); }, downloaded: showDownloaded },
     preferences: { editorName: () => getEditorName(), autosave: () => preferences().autosave() },
     page: document,
     bundles: { beginSave: beginBundleSave }

@@ -227,7 +227,7 @@ function world(): World {
     },
     notices: {
       show: (message, kind, sticky) => { w.toasts.push(message); w.onToast?.(message); return shown.show(message, kind, sticky); },
-      imagesLeftOut: () => {}
+      imagesLeftOut: () => {}, downloaded: () => {}
     },
     preferences: { editorName: () => "Adam", autosave: () => false },
     page: { getElementById: () => null },

@@ -87,9 +87,9 @@ function harness(start: { running?: boolean; unsaved?: boolean; hasDraft?: boole
         log.push("recover");
         assert.ok("document" in recovery.from);
         state.current = recovery.from.document;
-        return { document: state.current, forkedFrom: null, kept: false };
+        return { document: state.current, forkedFrom: null, kept: Promise.resolve(false) };
       },
-      restore: () => ({ document: doc, forkedFrom: null, kept: false })
+      restore: () => ({ document: doc, forkedFrom: null, kept: Promise.resolve(false) })
     },
     documents: { open: () => Promise.resolve(true) },
     resetProductionPanel: () => { log.push("resetPanel"); },

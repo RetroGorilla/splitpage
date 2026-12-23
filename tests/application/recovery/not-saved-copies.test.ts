@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NOT_SAVED_COPY_PREFIX, createNotSavedCopies } from "../../../src/application/recovery/not-saved-copies.ts";
-import type { NotSavedCopiesPorts, NotSavedCopyStorage } from "../../../src/application/recovery/not-saved-copies.ts";
+import type { LeftFile, NotSavedCopiesPorts, NotSavedCopyStorage } from "../../../src/application/recovery/not-saved-copies.ts";
 import type { HistorySnapshotMeta, HistoryWriteResult } from "../../../src/application/recovery/history-ports.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
@@ -44,8 +44,8 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
   const opened: { doc: ValidatedDocument; keep: string; notice: string }[] = [];
   const reported: unknown[] = [];
   const me = Symbol("window");
-  const state: { open: () => boolean; openId: string | null; neverSaved: boolean; unsaved: boolean; base: ValidatedDocument | null; changes: number } = {
-    open: () => true, openId: null, neverSaved: true, unsaved: true, base: null, changes: 1
+  const state: { open: () => boolean; openId: string | null; neverSaved: boolean; unsaved: boolean; base: ValidatedDocument | null; changes: number; file: LeftFile | null } = {
+    open: () => true, openId: null, neverSaved: true, unsaved: true, base: null, changes: 1, file: null
   };
   const ports: NotSavedCopiesPorts = {
     history: {
@@ -66,14 +66,14 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
       },
       listDocHistory: (docId) => Promise.resolve({
         entries: [...history.versions.keys()].filter((key) => key.startsWith(String(docId) + "/"))
-          .map((key) => ({ id: key.slice(key.indexOf("/") + 1) }) as HistorySnapshotMeta),
+          .map((key) => ({ id: key.slice(key.indexOf("/") + 1), status: "stored" }) as HistorySnapshotMeta),
         damaged: history.state.damaged, older: [], olderExpiresAt: null, backend: "idb", persistent: history.state.persistent,
         usage: history.state.listed ? { totalBytes: 1 } : null, notice: null
       })
     },
     storage: () => shared.storage,
     notices,
-    script: { openId: () => state.openId, neverSaved: () => state.neverSaved, unsaved: () => state.unsaved, base: () => state.base, changes: () => state.changes },
+    script: { openId: () => state.openId, neverSaved: () => state.neverSaved, unsaved: () => state.unsaved, base: () => state.base, changes: () => state.changes, file: () => state.file },
     claims: {
       take: (key) => {
         if (!claimed) return Promise.resolve(true);
@@ -827,6 +827,130 @@ test("a Save that lands while a shared script is being joined leaves nothing to 
     await settle();
     assert.deepEqual([w.live().length, recordsIn(w.shared).length], [offers, offers]);
   }
+});
+
+const NOWHERE = "“Edited in the file.” has changes that were not saved to pilot.md." + LOST;
+
+function fileWindow(stored: boolean) {
+  const w = openWindow();
+  w.state.neverSaved = false;
+  w.state.file = { name: "pilot.md", written: () => Promise.resolve() };
+  w.history.state.result = stored ? { stored: true } : { stored: false, code: "quota" };
+  return w;
+}
+
+function storeAfterAll(w: ReturnType<typeof openWindow>, key: string): void {
+  w.history.state.result = { stored: true };
+  w.history.versions.set(key, { label: "Before", json: "" });
+  w.copies.historyChanged();
+}
+
+const leaveFile = (w: ReturnType<typeof openWindow>, more: { sameId?: true } = {}) => {
+  const doc = script("Edited in the file.");
+  return w.copies.leaving(doc, { ticket: w.keep("Before", doc), carried: null, ...more });
+};
+
+test("leaving answers whether the script was really stored, and unstored words count until then", async () => {
+  for (const stored of [true, false]) {
+    const w = fileWindow(stored);
+    const answer = leaveFile(w);
+    assert.equal(w.copies.unstored(), true, "nothing is known yet");
+    assert.equal(await answer, stored);
+    await settle();
+    assert.deepEqual([w.copies.unstored(), messages(w)], [!stored, stored ? [] : [NOWHERE]]);
+  }
+  const carried = openWindow(), doc = script("Alpha words.");
+  carried.history.state.persistent = false;
+  assert.equal(await carried.copies.leaving(doc, carriedTo(carried, doc, idOf("8"))), false, "a history only this window holds is no claim");
+});
+
+test("saved changes leave nothing that counts, and the same script opened again does not hide unsaved ones", async () => {
+  const clean = fileWindow(false);
+  clean.state.unsaved = false;
+  assert.equal(await leaveFile(clean), false);
+  await settle();
+  assert.deepEqual([clean.copies.unstored(), messages(clean)], [false, []]);
+  const again = fileWindow(false);
+  void leaveFile(again, { sameId: true });
+  await settle();
+  assert.deepEqual([again.copies.unstored(), messages(again)], [true, [NOWHERE]]);
+});
+
+for (const [how, end] of [
+  ["they are opened", (w: ReturnType<typeof openWindow>) => w.press(OPEN)],
+  ["a Save wrote them", (w: ReturnType<typeof openWindow>) => { w.copies.saved(DOC, 1); }],
+  ["they are stored after all", (w: ReturnType<typeof openWindow>) => { storeAfterAll(w, DOC + "/snap1"); }]
+] as const) {
+  test("unstored words stop counting and their notice goes once " + how, async () => {
+    const w = fileWindow(false);
+    void leaveFile(w);
+    await settle();
+    w.copies.historyChanged();
+    await settle();
+    assert.equal(w.copies.unstored(), true);
+    await end(w);
+    await settle();
+    assert.deepEqual([w.copies.unstored(), messages(w)], [false, []]);
+  });
+}
+
+test("a save under way answers before unstored words are called lost", async () => {
+  for (const wrote of [true, false]) {
+    const w = fileWindow(false), write = heldWrite();
+    w.state.file = { name: "pilot.md", written: () => write.held };
+    void leaveFile(w);
+    await settle();
+    assert.deepEqual([w.copies.unstored(), messages(w)], [true, []]);
+    if (wrote) w.copies.saved(DOC, 1);
+    write.release();
+    await settle();
+    assert.deepEqual([w.copies.unstored(), messages(w)], wrote ? [false, []] : [true, [NOWHERE]]);
+  }
+});
+
+test("a never-saved text stored after all is recorded, and its notice then says it is kept", async () => {
+  const w = openWindow();
+  w.history.state.result = { stored: false, code: "quota" };
+  void w.copies.leaving(script("Alpha words."), alone);
+  await settle();
+  assert.deepEqual([w.copies.unstored(), messages(w)], [true, [never("Alpha words.") + LOST]]);
+  storeAfterAll(w, DOC + "/snap1");
+  await settle();
+  assert.deepEqual([w.copies.unstored(), messages(w), recordsIn(w.shared).length], [false, [never("Alpha words.") + KEPT], 1]);
+});
+
+test("a never-saved text nobody changed is still offered, and does not count, as it never did on screen", async () => {
+  const w = openWindow();
+  w.history.state.result = { stored: false, code: "quota" };
+  w.state.unsaved = false;
+  void w.copies.leaving(script("Alpha words."), alone);
+  await settle();
+  assert.deepEqual([w.copies.unstored(), messages(w)], [false, [never("Alpha words.") + LOST]]);
+});
+
+test("a refused text that could not be stored counts until it is opened", async () => {
+  const w = openWindow();
+  w.history.state.result = { stored: false, code: "quota" };
+  await w.copies.keep(script("Refused text."), "pilot.md", "open");
+  assert.equal(w.copies.unstored(), true);
+  await w.press(OPEN);
+  assert.equal(w.copies.unstored(), false);
+});
+
+test("joining over a script with a file whose changes could not be stored offers them once it has joined", async () => {
+  const w = fileWindow(false);
+  const joined = w.copies.joining(script("Edited in the file."), false);
+  await settle();
+  assert.deepEqual([w.copies.unstored(), messages(w)], [false, []], "a failed entry leaves the words on screen");
+  joined(SHARED);
+  await settle();
+  assert.deepEqual([w.copies.unstored(), messages(w)], [true, [NOWHERE]]);
+  const landed = fileWindow(false);
+  const arrive = landed.copies.joining(script("Edited in the file."), false);
+  landed.copies.saved(DOC, 1);
+  arrive(SHARED);
+  await settle();
+  assert.deepEqual([landed.copies.unstored(), messages(landed)], [false, []]);
 });
 
 test("a never-saved text that is gone, unreachable, taken elsewhere or cannot open is named without a file", async () => {

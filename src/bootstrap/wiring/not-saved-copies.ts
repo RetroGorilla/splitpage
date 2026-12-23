@@ -1,5 +1,5 @@
 import { NOT_SAVED_COPY_PREFIX, createNotSavedCopies } from "../../application/recovery/not-saved-copies.ts";
-import type { NotSavedCopies, NotSavedCopiesPorts } from "../../application/recovery/not-saved-copies.ts";
+import type { LeftFile, NotSavedCopies, NotSavedCopiesPorts } from "../../application/recovery/not-saved-copies.ts";
 import type { LocalFileReference } from "../../application/files/local-file-access.ts";
 import { parseProjectFileState } from "../../adapters/formats/project-file.ts";
 import { startupReady } from "../../application/startup-signal.ts";
@@ -38,6 +38,13 @@ function dropClaim(key: string): void {
   claimed.delete(key);
 }
 
+function leftFile(): LeftFile | null {
+  const home = currentHome();
+  const name = (home.handle as LocalFileReference | null | undefined)?.name || home.name;
+  if (home.kind === "none" || !name) return null;
+  return { name, written: () => Promise.resolve(savesWritingInPlace().find(write => write.identity === home)?.settled) };
+}
+
 function lostFile(docId: string, reloaded: boolean): Promise<string | null> | null {
   const home = currentHome();
   if (home.kind !== "file") return null;
@@ -70,6 +77,7 @@ function notSavedCopiesPorts(): NotSavedCopiesPorts {
     script: {
       openId: () => documentReader.current()?.docId ?? null,
       lostFile,
+      file: leftFile,
       neverSaved: () => currentHome().kind !== "file" && !documentLocation().writtenOut(),
       unsaved: unsavedChanges,
       base: mergeBase,
@@ -90,7 +98,7 @@ export function mountNotSavedCopiesFeature(): void {
     };
     window.addEventListener("storage", onStorage);
     return () => { window.removeEventListener("storage", onStorage); };
-  }]);
+  }, () => historyOwner().onHistoryChange(owner.historyChanged)]);
   void startupReady()?.then(() => mounted.offerKept()).catch((error: unknown) => { console.error(error); });
 }
 
@@ -102,7 +110,9 @@ export const keepNotSavedCopy: NotSavedCopies["keep"] = async (doc, fileName, wh
   await mounted.keep(doc, fileName, why);
 };
 
-export const keepLeavingScript: NotSavedCopies["leaving"] = (outgoing, kept) => { notSavedCopies.owner()?.leaving(outgoing, kept); };
+export const keepLeavingScript: NotSavedCopies["leaving"] = (outgoing, kept) => notSavedCopies.owner()?.leaving(outgoing, kept) ?? Promise.resolve(false);
+
+export function leftWordsUnstored(): boolean { return notSavedCopies.owner()?.unstored() ?? false; }
 
 export function keepBeforeJoining(outgoing: ValidatedDocument, stays: boolean): () => void {
   const joined = notSavedCopies.owner()?.joining(outgoing, stays);

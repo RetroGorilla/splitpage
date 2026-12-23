@@ -75,6 +75,11 @@ function currentDocument(): DocumentView | null { return mountedPorts().document
 function documentLocation(): FileSavingPorts["location"] { return mountedPorts().location; }
 function currentHome(): Home { return mountedPorts().location.home(); }
 function fileHome(): Home | null { return mountedPorts().location.fileHome(); }
+// why: a file opened through the file input or a drop has a name but no handle, so nothing can be written back to it
+function writableHome(): Home | null {
+  const home = fileHome();
+  return home?.handle ? home : null;
+}
 function setHome(kind: string, fields?: HomeFields | null): Home { return mountedPorts().location.setHome(kind, fields); }
 function rememberLastFileHandle(handle: FileSaveHandle): Promise<void> { return mountedPorts().lastFile.remember(handle); }
 function ensureBytes(shas: readonly string[]): Promise<unknown> { return mountedPorts().pictures.ensureBytes(shas); }
@@ -175,7 +180,7 @@ async function writeDoc(opts: WriteOptions | null | undefined, job: SaveJob<File
   const auto = !!opts.auto;
   const converting = !opts.saveAs && currentHome().kind === "file" && currentHome().format === "html";
   const saveAs = !!opts.saveAs || converting;
-  const picking = saveAs || !fileHome();
+  const picking = saveAs || !writableHome();
   if (picking && !job.sameDocument()) return CANCELLED;
   if (!auto) resumeAutoSave();
 
@@ -239,7 +244,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   let changedThere = false;
   let refusedThere: NotSavedReason | null = null;
   const openInPicked = () => {
-    const home = fileHome();
+    const home = writableHome();
     return !!picked && !!home && (!openThere || openThere.home !== home || openThere.same);
   };
   const displaced = () => preserveCapture && !job.sameDocument() && job.alive() && currentSavePermitted(false);
@@ -260,7 +265,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       changedThere = now === "unknown" || now !== fingerprintAtPick || await savingInPlaceTo(picked.handle);
     }
     for (;;) {
-      const home = fileHome();
+      const home = writableHome();
       if (!picked || !home || job.sameDocument() || openThere?.home === home) return;
       const same = await sameFile(picked.handle, home.handle as FileSaveHandle);
       if (!job.alive()) return;
@@ -272,15 +277,15 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     stamp: { rev: ((currentDocument() as { readonly rev: number }).rev || 0) + 1, lastEditedBy: getEditorName(), lastEditedAt: nowIso() }
   });
   // why: the capture settles the last typing, so only now does the count of unsaved changes include it
-  const preserveCapture = picking && !auto && !fileHome() && mountedPorts().saves.unsaved();
+  const preserveCapture = picking && !auto && !writableHome() && mountedPorts().saves.unsaved();
   const beforeNaming = captured.document;
   let published = cloneState(captured.document);
   const firstSave = !documentLocation().writtenOut();
   let naming: FileTitleChange | null = null;
   const seqAtSave = saveChanges();
   const slug = slugify(published.title);
-  const reusing = !saveAs && fileHome() ? fileHome() : null;
-  let kind = saveAs ? "md" : ((reusing && reusing.format as string | null) || "md");
+  const reusing = saveAs ? null : writableHome();
+  let kind = saveAs ? "md" : ((fileHome()?.format as string | null | undefined) || "md");
   let wrote = false;
   const departure: { last: LastEdits | null } = { last: null };
   if (reusing) job.writesInPlace(reusing, { take: (waiting, automatic) => {
@@ -408,6 +413,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       if (!ok) return CANCELLED;
       wrote = true;
       job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, function () { return null; }, null));
+      if (job.owns() && !mountedPorts().saves.unsaved()) mountedPorts().notices.downloaded();
       warnImagesLeftOut(imagesLeftOut, filename);
       written = SAVED;
     }

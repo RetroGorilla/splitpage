@@ -102,7 +102,7 @@ for (const kind of ["open", "startNew"] as const) test("C8 admitted leave-first 
     const { outcome } = await f.enterNative();
     assert.deepEqual(outcome, { ok: true });
     const arrived = documentTransitions()[kind]({ from: { raw: { title: "Next", rows: [{ id: "N", audioText: "Next words" }] } }, reason: "next script", keep: "Before next script" });
-    assert.equal(arrived.kept, true);
+    assert.equal(await arrived.kept, true);
     assert.equal(currentDocument()?.title, "Next");
     assert.deepEqual(f.errors, []);
   } finally { f.close(); }

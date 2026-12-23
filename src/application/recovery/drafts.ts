@@ -464,12 +464,12 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     if (!mine) return false;
     const origin: TakenOrigin = t.header.origin || {};
     const wasUntitled = origin.kind === "untitled";
-    adoptUnsavedCopy(mine, !wasUntitled, wasUntitled ? !!t.header.docIdWrittenOut : false);
+    void adoptUnsavedCopy(mine, !wasUntitled, wasUntitled ? !!t.header.docIdWrittenOut : false);
     showToast(reasonText, "warn", true);
     return true;
   }
 
-  function adoptUnsavedCopy(mine: ValidatedDocument, detached: boolean, writtenOut: boolean, keep?: string): boolean {
+  function adoptUnsavedCopy(mine: ValidatedDocument, detached: boolean, writtenOut: boolean, keep?: string): Promise<boolean> {
     resetProductionPanelState();
     const arrived = documentTransitions().recover({
       from: { document: mine },
@@ -488,8 +488,9 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
   }
 
   function openUnsavedCopy(doc: ValidatedDocument, keepLabel: string, notice: string): void {
-    const kept = adoptUnsavedCopy(doc, true, false, keepLabel);
-    showToast(notice + (kept ? " The script before is in Version history." : ""), "warn", true);
+    void adoptUnsavedCopy(doc, true, false, keepLabel).then(function (kept) {
+      if (ports) showToast(notice + (kept ? " The script before is in Version history." : ""), "warn", true);
+    });
   }
 
   function recoverAsCopy(t: HeaderedDraft, copy: DraftCopy, mine: ValidatedDocument): DraftRestoreOutcome {

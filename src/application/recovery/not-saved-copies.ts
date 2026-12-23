@@ -14,12 +14,18 @@ export const NOT_SAVED_COPY_PREFIX = "splitpage-not-saved-copy:";
 
 const OPEN_AS_NEW = "Open as a new script";
 const BEFORE_ANOTHER = "Before opening another script";
+const NOT_CARRIED = Promise.resolve(false);
 
 export type NotSavedReason = "open" | "changed" | "not-downloaded" | { readonly failed: string };
 
 export interface NotSavedCopyStorage extends KeyValueStorage {
   readonly length: number;
   readonly key: (index: number) => string | null;
+}
+
+export interface LeftFile {
+  readonly name: string;
+  readonly written: () => Promise<unknown>;
 }
 
 export interface NotSavedCopiesPorts {
@@ -29,6 +35,7 @@ export interface NotSavedCopiesPorts {
   readonly script: {
     readonly openId: () => string | null;
     readonly lostFile?: (docId: string, reloaded: boolean) => Promise<string | null> | null;
+    readonly file?: () => LeftFile | null;
     readonly neverSaved: () => boolean;
     readonly unsaved: () => boolean;
     readonly base: () => DocumentView | null;
@@ -51,6 +58,8 @@ export interface NotSavedCopies {
   readonly saved: (docId: string, changes: number) => void;
   readonly offerKept: () => Promise<void>;
   readonly recordsChanged: () => void;
+  readonly historyChanged: () => void;
+  readonly unstored: () => boolean;
   readonly dispose: () => void;
 }
 
@@ -74,14 +83,26 @@ interface NotSavedOffer {
 
 interface LeftText {
   readonly doc: ValidatedDocument;
+  readonly unsaved: boolean;
   readonly changes: number;
   readonly carrier: string | null;
   carried: boolean;
   carrierSaved: boolean;
   quiet: boolean;
   settled: boolean;
+  ticket: UndoPointTicket | null;
   record: NotSavedRecord | null;
   refusal: { readonly fileName: string | undefined; readonly why: NotSavedReason } | null;
+  notice: Notice | null;
+}
+
+interface UnstoredWords {
+  readonly doc: ValidatedDocument;
+  readonly changes: number;
+  readonly file: LeftFile | null;
+  readonly ticket: UndoPointTicket | null;
+  lost: { readonly fileName: string | undefined; readonly sentence: string } | null;
+  settled: boolean;
   notice: Notice | null;
 }
 
@@ -112,6 +133,10 @@ function wasNotSaved(doc: DocumentView, fileName?: string): string {
   return named(doc) + " was " + (fileName === undefined ? "never saved to a file" : "not saved to " + fileName);
 }
 
+function changesNotSaved(doc: DocumentView, file: LeftFile | null): string {
+  return named(doc) + " has changes that were not saved" + (file ? " to " + file.name : "") + ".";
+}
+
 function refused({ fileName, why }: NonNullable<LeftText["refusal"]>, doc: DocumentView, who = "The previous script"): string {
   if (why === "not-downloaded") return named(doc) + " was replaced before it could be downloaded.";
   if (typeof why === "object") {
@@ -132,7 +157,9 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
   const offered = new Map<string, Notice>();
   const left = new Map<string, LeftText>();
   const dealtWith = new Set<string>();
+  const unstored = new Set<UnstoredWords>();
   let joiningText: LeftText | null = null;
+  let joiningWords: UnstoredWords | null = null;
 
   function storage(): NotSavedCopyStorage {
     const found = ports.storage();
@@ -188,6 +215,12 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
       ports.report(error);
       return null;
     }
+  }
+
+  async function storedLater(ticket: UndoPointTicket | null): Promise<UndoPointTicket | null> {
+    if (!ticket) return null;
+    const { persistent, entries } = await ports.history.listDocHistory(ticket.docId);
+    return persistent && entries.some(function (entry) { return entry.id === ticket.id && entry.status === "stored"; }) ? ticket : null;
   }
 
   function keepVersion(label: string, doc: DocumentView): unknown {
@@ -273,20 +306,73 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
   function departing(outgoing: DocumentView, carrier: string | null): LeftText | null {
     if (!ports.script.neverSaved() || !hasWriting(outgoing) || sameWriting(outgoing, ports.script.base(), ports.migrate)) return null;
     return {
-      doc: cloneState(outgoing) as ValidatedDocument, changes: ports.script.changes(), carrier, carried: false, carrierSaved: false,
-      quiet: carrier !== null, settled: false, record: null, refusal: null, notice: null
+      doc: cloneState(outgoing) as ValidatedDocument, unsaved: ports.script.unsaved(), changes: ports.script.changes(), carrier, carried: false, carrierSaved: false,
+      quiet: carrier !== null, settled: false, ticket: null, record: null, refusal: null, notice: null
     };
   }
 
-  async function checkFile(doc: ValidatedDocument, ticket: unknown, lost: Promise<string | null>): Promise<void> {
-    const fileName = await lost;
-    if (!fileName || !active) return;
-    const version = await storedVersion(ticket);
-    const record = version && recordOf(version, fileName);
-    if (active) offer({
-      key: record && recordKey(record), fileName, message: offerText(wasNotSaved(doc, fileName) + ".", record !== null),
-      read: () => Promise.resolve(cloneState(doc))
+  function liveWords(doc: ValidatedDocument, ticket: unknown): UnstoredWords {
+    return { doc, changes: ports.script.changes(), file: ports.script.file?.() ?? null, ticket: undoPointTicket(ticket), lost: null, settled: false, notice: null };
+  }
+
+  function offerWords(words: UnstoredWords, record: NotSavedRecord | null): void {
+    const { doc, file, lost } = words;
+    offer({
+      key: record && recordKey(record), fileName: lost ? lost.fileName : file?.name,
+      message: offerText(lost?.sentence ?? changesNotSaved(doc, file), record !== null),
+      read: function () { return Promise.resolve(cloneState(doc)); },
+      shown: function (notice) { words.notice = notice; },
+      done: function () { unstored.delete(words); }
     });
+  }
+
+  function settleLost(words: UnstoredWords, version: UndoPointTicket | null): void {
+    const record = version && recordOf(version, words.lost?.fileName);
+    words.settled = true;
+    if (record) unstored.delete(words);
+    if (active) offerWords(words, record);
+  }
+
+  async function settleWords(words: UnstoredWords, stored: Promise<UndoPointTicket | null>, carried: Promise<boolean>, lost: Promise<string | null> | null): Promise<void> {
+    const fileName = await lost;
+    const version = await stored;
+    if (fileName) {
+      words.lost = { fileName, sentence: wasNotSaved(words.doc, fileName) + "." };
+      settleLost(words, version);
+      return;
+    }
+    if (version || await carried) { unstored.delete(words); return; }
+    // why: a save under way may still write these words, and the notice must not call them lost before it answers
+    await words.file?.written();
+    words.settled = true;
+    if (await storedLater(words.ticket)) { unstored.delete(words); return; }
+    if (active && unstored.has(words)) offerWords(words, null);
+  }
+
+  function leaveWords(words: UnstoredWords, stored: Promise<UndoPointTicket | null>, carried: Promise<boolean>, lost: Promise<string | null> | null): void {
+    unstored.add(words);
+    settleWords(words, stored, carried, lost).catch(ports.report);
+  }
+
+  async function recheck(): Promise<void> {
+    for (const [docId, text] of left) {
+      if (!text.settled || text.record || text.carried) continue;
+      const version = await storedLater(text.ticket);
+      if (!version || !active || left.get(docId) !== text || text.record) continue;
+      text.record = recordOf(version, text.refusal?.fileName);
+      if (!text.record) continue;
+      text.notice?.dismiss();
+      if (!text.quiet) offerLeft(docId, text);
+    }
+    for (const words of unstored) {
+      const version = words.settled ? await storedLater(words.ticket) : null;
+      if (!version || !active || !unstored.has(words)) continue;
+      const record = words.lost && recordOf(version, words.lost.fileName);
+      if (words.lost && !record) continue;
+      unstored.delete(words);
+      words.notice?.dismiss();
+      if (record) offerWords(words, record);
+    }
   }
 
   function makeDue(outgoingId: string): void {
@@ -300,14 +386,14 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     dealtWith.delete(outgoingId);
   }
 
-  function leave(text: LeftText, kept: KeptOnLeaving): void {
+  function leave(text: LeftText, version: Promise<UndoPointTicket | null>, carried: Promise<boolean>): void {
     left.set(text.doc.docId, text);
-    settleLeft(text.doc.docId, text, kept).catch(ports.report);
+    settleLeft(text.doc.docId, text, version, carried).catch(ports.report);
   }
 
-  async function settleLeft(docId: string, text: LeftText, kept: KeptOnLeaving): Promise<void> {
-    const version = await storedVersion(kept.ticket);
-    text.carried = !!kept.carried && await storedVersion(kept.carried.ticket) !== null;
+  async function settleLeft(docId: string, text: LeftText, own: Promise<UndoPointTicket | null>, carried: Promise<boolean>): Promise<void> {
+    const version = await own;
+    text.carried = await carried;
     // why: a save that landed, or a later text of the same script, has already settled what becomes of this one
     if (left.get(docId) !== text) return;
     if (text.carried && text.carrierSaved) { drop(docId, text); return; }
@@ -352,40 +438,54 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
         if (active) offerLeft(doc.docId, text);
         return;
       }
-      const stored = await storedVersion(version);
-      const record = stored && recordOf(stored, fileName);
-      if (!active) return;
-      offer({
-        key: record && recordKey(record), fileName, message: offerText(refused(refusal, kept), record !== null),
-        read: function () { return Promise.resolve(cloneState(kept)); }
-      });
+      const words: UnstoredWords = {
+        doc: kept, changes: NaN, file: null, ticket: undoPointTicket(version), lost: { fileName, sentence: refused(refusal, kept) }, settled: false, notice: null
+      };
+      unstored.add(words);
+      settleLost(words, await storedVersion(version));
     },
-    leaving: function (outgoing: DocumentView, kept: KeptOnLeaving): void {
-      makeDue(outgoing.docId);
-      const text = departing(outgoing, kept.carried?.docId ?? null);
-      if (text) leave(text, { ticket: kept.ticket ?? keepVersion(BEFORE_ANOTHER, text.doc), carried: kept.carried });
-      else if (ports.script.unsaved()) {
-        const lost = ports.script.lostFile?.(outgoing.docId, !!kept.reloaded);
-        if (lost) {
-          const doc = cloneState(outgoing) as ValidatedDocument;
-          void checkFile(doc, kept.ticket ?? keepVersion(BEFORE_ANOTHER, doc), lost).catch(ports.report);
-        }
-      }
+    leaving: function (outgoing: DocumentView, kept: KeptOnLeaving): Promise<boolean> {
+      if (!kept.sameId) makeDue(outgoing.docId);
+      const text = kept.sameId ? null : departing(outgoing, kept.carried?.docId ?? null);
+      const unsaved = !text && ports.script.unsaved() && !(ports.script.neverSaved() && !hasWriting(outgoing));
+      const lost = unsaved && !kept.sameId ? ports.script.lostFile?.(outgoing.docId, !!kept.reloaded) ?? null : null;
+      const doc = text?.doc ?? (unsaved && (kept.ticket || lost) ? cloneState(outgoing) as ValidatedDocument : null);
+      const ticket = kept.ticket ?? (doc && keepVersion(BEFORE_ANOTHER, doc));
+      const version = storedVersion(ticket);
+      const own = version.then(function (found) { return !!kept.ticket && found !== null; });
+      const carried = kept.carried ? storedVersion(kept.carried.ticket).then(function (found) { return found !== null; }) : null;
+      if (text) {
+        text.ticket = undoPointTicket(ticket);
+        leave(text, version, carried ?? NOT_CARRIED);
+      } else if (doc) leaveWords(liveWords(doc, ticket), version, carried ?? NOT_CARRIED, lost);
+      return carried ?? own;
     },
     joining: function (outgoing: DocumentView, stays: boolean): (arrived: DocumentView | null) => void {
       const text = stays ? null : departing(outgoing, null);
       joiningText = text;
       // why: nothing can be stored once the shared session runs, so unsaved changes to a file are kept here too
       const ticket = text || (!stays && ports.script.unsaved()) ? keepVersion(BEFORE_ANOTHER, text?.doc ?? outgoing) : null;
+      const version = storedVersion(ticket);
+      const words = !text && ticket && hasWriting(outgoing) ? liveWords(cloneState(outgoing) as ValidatedDocument, ticket) : null;
+      joiningWords = words;
+      if (text) text.ticket = undoPointTicket(ticket);
       return function (arrived) {
-        const landed = joiningText !== text;
-        joiningText = null;
+        const landed = joiningText !== text || joiningWords !== words;
+        joiningText = joiningWords = null;
         makeDue(outgoing.docId);
-        if (text && !landed && !sameWriting(text.doc, arrived, ports.migrate)) leave(text, { ticket, carried: null });
+        if (landed || sameWriting(outgoing, arrived, ports.migrate)) return;
+        if (text) leave(text, version, NOT_CARRIED);
+        else if (words) leaveWords(words, version, NOT_CARRIED, null);
       };
     },
     saved: function (docId: string, changes: number): void {
       if (joiningText?.doc.docId === docId && joiningText.changes === changes) joiningText = null;
+      if (joiningWords?.doc.docId === docId && joiningWords.changes === changes) joiningWords = null;
+      for (const words of unstored) {
+        if (words.doc.docId !== docId || words.changes !== changes) continue;
+        unstored.delete(words);
+        words.notice?.dismiss();
+      }
       for (const [id, text] of left) {
         if (text.carrier === docId) text.carrierSaved = true;
         // why: the saved file only stands in for this text once its own history is known to have stored the copy
@@ -416,6 +516,12 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
         offered.delete(key);
         notice.dismiss();
       }
+    },
+    historyChanged: function (): void {
+      if (active && (unstored.size || left.size)) void recheck().catch(ports.report);
+    },
+    unstored: function (): boolean {
+      return unstored.size > 0 || [...left.values()].some(function (text) { return text.unsaved && !text.record && !text.carried; });
     },
     dispose: function (): void { active = false; }
   });

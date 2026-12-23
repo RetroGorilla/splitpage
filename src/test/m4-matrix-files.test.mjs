@@ -1042,8 +1042,9 @@ for (const stage of ["assets", "write"]) {
     assert.equal(homeModule.currentHome().kind, "none", "it has no file yet");
     assert.equal(documentLocation().writtenOut(), false);
     assert.equal(unsavedChanges(), true, "it is unsaved");
-    assert.match(document.getElementById("toast-host").textContent, /open here as an unsaved copy/);
     await window.__historyTest.idle();
+    await turns(20);
+    assert.match(document.getElementById("toast-host").textContent, /open here as an unsaved copy/);
     const before = (await historyOwner().listDocHistory(open)).entries.find((entry) => entry.label === "Before opening the script not saved to picked.splitpage");
     assert.ok(before, "the script that was open is kept in its own Version history");
     const stored = await historyOwner().getHistorySnapshot({ docId: open, id: before.id });
