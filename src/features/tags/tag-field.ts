@@ -1,3 +1,4 @@
+import { topBeside } from "../common/visible-view.ts";
 import { TAG_CATEGORIES, tagCategory } from "../../core/production/looks.ts";
 import { codePointPrefix, escapeHtml } from "../../core/document/text-policy.ts";
 import { normalizeTagName, registryKey } from "../../core/document/tags.ts";
@@ -283,10 +284,9 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
     if (!rect || !win) return;
     const width = root.offsetWidth, height = root.offsetHeight;
     const left = Math.max(16, Math.min(rect.left - 10, win.innerWidth - width - 16));
-    let top = rect.bottom + 8;
-    if (top + height > win.innerHeight - 8 && rect.top - height - 8 > 8) top = rect.top - height - 8;
+    const top = topBeside(win, rect, height, 8, "if-it-fits");
     root.style.left = Math.max(0, left) + "px";
-    root.style.top = Math.max(8, top) + "px";
+    root.style.top = top + "px";
     root.toggleAttribute("data-above", top < rect.top);
   }
 

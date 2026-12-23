@@ -1,3 +1,4 @@
+import { topBeside } from "../common/visible-view.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
 import { peopleOf, PERSON_NAME_MAX } from "../../core/production/records.ts";
@@ -79,10 +80,8 @@ export function startWhoList(ports: WhoListPorts): WhoListMount {
     const range = window.getSelection()?.rangeCount ? window.getSelection()?.getRangeAt(0) : null;
     const rect = (range && range.getClientRects()[0]) || o.cellEl.getBoundingClientRect();
     const h = el.offsetHeight, w = el.offsetWidth;
-    let top = rect.bottom + 4;
-    if (top + h > window.innerHeight - 8) top = Math.max(8, rect.top - h - 4);
     el.style.left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - w - 8)) + "px";
-    el.style.top = top + "px";
+    el.style.top = topBeside(window, rect, h, 4, "always") + "px";
   }
 
   function cancel(): void {

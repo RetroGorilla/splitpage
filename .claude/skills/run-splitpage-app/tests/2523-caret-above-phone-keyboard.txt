@@ -1,0 +1,36 @@
+# A phone's on-screen keyboard covers the page without changing the window's height. The caret and
+# the tag list stay above it. The keyboard is stood in for by the visual viewport's height.
+
+open
+wait document.querySelector('#rows .row')
+viewport 390 844
+eval window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:5,title:'Keyboard',paragraphsDecided:true,productionTags:[{id:'t1',cat:'prop',name:'Camera',owner:'',notes:'',status:'needed'}],rows:Array.from({length:30},(_,i)=>({id:'r'+i,audioText:'Line '+i,visualText:''}))})],'keyboard.splitpage'));true
+wait F.state().title==='Keyboard'
+eval window.painted=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))));window.box=()=>getSelection().getRangeAt(0).getBoundingClientRect();window.keyboard=h=>{Object.defineProperty(visualViewport,'height',{configurable:true,get:()=>h});visualViewport.dispatchEvent(new Event('resize'));return painted()};window.at=y=>{scrollBy({top:box().bottom-y,behavior:'instant'});return painted()};true
+caret #rows .row[data-id="r15"] .audio-cell .cell-editable
+eval at(664)
+
+# the keyboard opens over the caret
+eval keyboard(508)
+expect box().bottom<=508 && box().top>=Q('.topbar').getBoundingClientRect().bottom
+
+# typing keeps it there
+eval at(664)
+press  one two three
+eval painted()
+expect box().bottom<=508
+
+# a tag list opens above the keyboard
+eval at(470)
+press  [Ca
+wait Q('#tag-ghost.is-visible')
+eval painted()
+expect Q('#tag-ghost').getBoundingClientRect().bottom<=508
+shot 2523-list-above-keyboard
+key Escape
+
+# the keyboard closing leaves a page that was scrolled away where it is
+eval scrollTo({top:0,behavior:'instant'});painted()
+eval keyboard(844)
+expect scrollY===0
+quit
