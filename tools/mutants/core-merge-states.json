@@ -1,7 +1,7 @@
 {
   "tests": ["tests/core/merge-states.test.ts"],
   "mutants": [
-    {"label":"merged-not-migrated","file":"src/core/merge-states.ts","find":"merged: migrateRows(r.merged, migrate),","replace":"merged: r.merged as ValidatedDocument,"},
+    {"label":"merged-not-migrated","file":"src/core/merge-states.ts","find":"merged: migrateRows(r.merged, migrate, false),","replace":"merged: r.merged as ValidatedDocument,"},
     {"label":"migrate-fields-merge-table-dropped","file":"src/core/merge-states.ts","find":"Object.assign({}, ports.migrate, { fields: ports.fields })","replace":"Object.assign({}, ports.migrate)"},
     {"label":"migrate-fields-from-ports","file":"src/core/merge-states.ts","find":"{ fields: ports.fields }","replace":"{ fields: ports.migrate.fields }"},
     {"label":"migrate-ports-shared","file":"src/core/merge-states.ts","find":"Object.assign({}, ports.migrate, { fields: ports.fields })","replace":"Object.assign(ports.migrate, { fields: ports.fields })"},
