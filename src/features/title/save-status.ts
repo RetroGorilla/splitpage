@@ -50,9 +50,10 @@ function paintSaveButton(btn: HTMLElement, label: string, icon: SaveIcon) {
   if (use) use.setAttribute("href", SAVE_ICON_SYMBOL[icon]);
 }
 
-function setSaveButtons() {
+function setSaveButtons(starting = false) {
   (ports as SaveStatusPorts).identity.sync();
-  (ports as SaveStatusPorts).drafts.noteChange();
+  // why: a save that starts changes nothing a draft holds, and a join must find the stored draft current
+  if (!starting) (ports as SaveStatusPorts).drafts.noteChange();
   updateSaveStatus();
 }
 
@@ -69,7 +70,7 @@ function saveStatusListeners(): SaveStatusListeners {
         flowProblem = "";
         setSaveButtons();
       } else if (change === "running") {
-        setSaveButtons();
+        setSaveButtons((ports as SaveStatusPorts).saves.busy());
       } else {
         updateSaveStatus();
       }

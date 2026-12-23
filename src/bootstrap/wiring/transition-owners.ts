@@ -83,7 +83,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     history: ports.history,
     leaving: (outgoing, kept) => {
       if (!kept.reloaded) unblocking(saveBeforeLeaving);
-      unblocking(() => { leaving?.(outgoing, kept); });
+      if (!kept.sameId) unblocking(() => { leaving?.(outgoing, kept); });
     }
   });
   function unblocking(run: () => void): void {
