@@ -495,7 +495,7 @@ function savingHarness() {
   const timers = new Map<number, { run: () => void; ms: number }>();
   let next = 0, started = 0;
   const begin = (at: number) => {
-    const write: FileWriteInFlight = { writes: async (handle) => handle === PICKED, ofLiveScript: () => true, settled: (saves[at] as (typeof saves)[number]).promise };
+    const write: FileWriteInFlight = { writes: async (handle) => handle === PICKED, committed: () => true, ofLiveScript: () => true, settled: (saves[at] as (typeof saves)[number]).promise };
     running = write;
   };
   let running: FileWriteInFlight | null = null;

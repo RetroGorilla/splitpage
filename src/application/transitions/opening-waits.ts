@@ -1,0 +1,106 @@
+import type { LocalFileReference } from "../files/local-file-access.ts";
+import type { SaveOutcome } from "../save/coordinator.ts";
+import { FILE_CHANGED, previousNotSaved } from "../save/file-conflict.ts";
+import type { FileWriteInFlight } from "../save/save-state.ts";
+import type { LocalFilesOwnerPorts } from "./local-files-ports.ts";
+
+interface OpeningTurn {
+  readonly waited: boolean;
+  readonly permitted: () => boolean;
+}
+
+interface OpeningWaitsHost {
+  readonly active: () => boolean;
+  readonly reading: (label: string) => () => void;
+}
+
+type OpeningWaitsPorts = Pick<LocalFilesOwnerPorts, "location" | "notices" | "saves" | "session" | "settleInput" | "timers" | "writes">;
+
+const WRITE_WAIT_MS = 15000;
+
+function unconditional(): boolean { return true; }
+
+export function createOpeningWaits(ports: OpeningWaitsPorts, { active, reading }: OpeningWaitsHost) {
+  const pending = new Set<() => void>();
+  const waitedFor = new WeakMap<object, FileWriteInFlight["settled"]>();
+  const showToast = ports.notices.show;
+  function openedBesides(handle: object): boolean {
+    // why: another opening that waited for the same save already put this file on screen, so nothing was missed
+    const open = (ports.location.fileHome() ?? ports.location.importHome())?.handle;
+    return !!open && waitedFor.get(open) === waitedFor.get(handle);
+  }
+  function watchScript(name: string, handle: object) {
+    ports.settleInput();
+    const epoch = ports.session.epoch();
+    let changes = ports.saves.changes(), told = false;
+    // why: a first save can name the script after its file, which counts as a change although the file holds it
+    const landed = function () { if (ports.session.epoch() === epoch && !ports.saves.unsaved()) changes = ports.saves.changes(); };
+    const untouched = function () {
+      if (ports.session.epoch() === epoch) {
+        ports.settleInput();
+        if (ports.saves.changes() === changes) return true;
+      } else if (openedBesides(handle)) return false;
+      if (!told) showToast(name + " was not opened again — the script on screen changed while it was being saved.", "warn");
+      told = true;
+      return false;
+    };
+    return { untouched, landed };
+  }
+  async function writeTo(handle: object): Promise<FileWriteInFlight | null> {
+    // why: a write that has not started to close gives way to the file being opened, so waiting for it gains nothing
+    for (const write of ports.writes.inFlight()) if (write.committed() && await write.writes(handle)) return write;
+    return null;
+  }
+  async function writtenSince(handle: object | null | undefined, before: readonly FileWriteInFlight[]): Promise<boolean> {
+    if (!handle) return false;
+    const same: FileWriteInFlight[] = [], checked = new Set<unknown>();
+    for (;;) {
+      // why: the same write is listed as a new object each time, but its promise stays the same
+      const next = [...before, ...ports.writes.inFlight()].find(function (write) { return !checked.has(write.settled); });
+      if (!next) return same.some(function (write) { return write.committed(); });
+      checked.add(next.settled);
+      if (await next.writes(handle)) same.push(next);
+      if (!active()) return false;
+    }
+  }
+  async function afterWritesTo(handle: LocalFileReference | null | undefined, permitted: () => boolean = unconditional): Promise<OpeningTurn | null> {
+    if (!handle || !ports.writes.inFlight().length) return { waited: false, permitted };
+    const name = handle.name || "That file";
+    const { untouched, landed } = watchScript(name, handle);
+    let write = await writeTo(handle);
+    if (!active()) return null;
+    if (!write) return { waited: false, permitted };
+    let giveUp: () => void = () => {};
+    const late = new Promise<null>(function (resolve) { giveUp = function () { resolve(null); }; });
+    const timer = ports.timers.start(giveUp, WRITE_WAIT_MS);
+    const finishRead = reading("Waiting for the save to finish…");
+    pending.add(giveUp);
+    try {
+      while (write) {
+        waitedFor.set(handle, write.settled);
+        const outcome: SaveOutcome | null = await Promise.race([write.settled, late]);
+        if (!active()) return null;
+        if (!outcome) {
+          showToast(name + " is still being saved, so it was not opened again. Try again in a moment.", "warn");
+          return null;
+        }
+        if (outcome.kind === "saved") landed();
+        if (!untouched()) return null;
+        if (outcome.kind === "failed" && write.ofLiveScript()) {
+          showToast(name + " was not opened again — saving it failed, so the script on screen stays as it is.", "warn");
+          return null;
+        }
+        // why: a refused autosave opens no dialog, so nothing else says that the words being replaced are in no file
+        if (outcome.kind === "refused" && outcome.reason === FILE_CHANGED && !outcome.conflict && write.ofLiveScript()) showToast(previousNotSaved(name), "warn");
+        write = await writeTo(handle);
+        if (!active()) return null;
+      }
+    } finally {
+      ports.timers.stop(timer);
+      pending.delete(giveUp);
+      finishRead();
+    }
+    return { waited: true, permitted: function () { return permitted() && untouched(); } };
+  }
+  return { afterWritesTo, writtenSince, end: function () { pending.forEach(function (giveUp) { giveUp(); }); } };
+}

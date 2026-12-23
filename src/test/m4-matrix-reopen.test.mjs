@@ -453,6 +453,11 @@ for (const format4 of [false, true]) {
       const save = requestSave({ kind });
       await turns();
       gates.releaseAll("parse");
+      if (what === "the same file is opened again") {
+        await turns();
+        assert.equal(currentHome().handle, pilot.handle, "the opening waits for the save that began since it read the file");
+        gates.releaseAll("check");
+      }
       if (opening) await opening;
       else await replace(pilot);
       await turns();

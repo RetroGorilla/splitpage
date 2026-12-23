@@ -13,7 +13,7 @@ import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
 import { currentHome } from "../bootstrap/wiring/location-owner.ts";
 import { flushDraftNow } from "../bootstrap/wiring/recovery-owners.ts";
-import { fileConflicts, requestSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { autoSavePolicy, fileConflicts, haltAutoSave, requestSave, resumeAutoSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { restoreMergeSnapshot } from "../bootstrap/wiring/session-merge.ts";
 import { currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
@@ -91,6 +91,24 @@ async function firstSaving(t, format4) {
   const save = requestSave({ kind: "save" });
   await file.arrivedAt("close");
   return { file, save };
+}
+
+async function openWaits(file, before = () => {}) {
+  let done = false;
+  const opening = open(file.twin()).then((opened) => { done = true; return opened; });
+  await turns();
+  assert.equal(done, false, "the opening waits for the write");
+  await before();
+  file.releaseOp("close");
+  return opening;
+}
+
+async function openedAsSaved(file, text) {
+  await turns();
+  assert.deepEqual([textOf(), written(file), unsavedChanges()], [text, text, false]);
+  typeAt(splitCell(firstRow()), 0, "Next. ");
+  assert.equal((await requestSave({ kind: "save" })).kind, "saved", "the next Save finds the file as it was read");
+  assert.equal(written(file), "Next. " + text);
 }
 
 function replacedInto(handle, text) {
@@ -331,19 +349,64 @@ for (const format4 of [false, true]) {
     assert.equal(unsavedChanges(), false);
   });
 
-  beat("a Save of a file opened while an earlier script's first save is closing it is refused, not shown as saved", async (t) => {
+  for (const left of [false, true]) beat("a file opened while the first save of " + (left ? "a script that was left" : "the script on screen") + " is closing it opens with the saved words", async (t) => {
     const { file, save } = await firstSaving(t, format4);
-    await open(file.twin());
-    typeAt(splitCell("r1"), 0, "Mine. ");
-    const second = requestSave({ kind: "save" });
-    await turns();
-    assert.equal(file.commits.length, 0, "it waits for the write that is closing");
-    file.releaseOp("close");
+    if (left) assert.equal(startNewScript(), true);
+    assert.equal(await openWaits(file), true);
     await save;
-    assert.equal((await second).kind, "refused");
+    await openedAsSaved(file, "First. Standby.");
+  });
+
+  beat("a file opened while a Save As is closing it opens with the saved words", async (t) => {
+    await opened(t, format4);
+    const copy = fileOf("copy.splitpage", "Copy", "Old.");
+    typeAt(splitCell("r1"), 0, "Copied. ");
+    copy.holdOp("close");
+    window.showSaveFilePicker = async () => copy.handle;
+    const save = requestSave({ kind: "saveAs" });
+    await copy.arrivedAt("close");
+    assert.equal(await openWaits(copy), true);
+    assert.equal((await save).kind, "saved");
+    await openedAsSaved(copy, "Copied. One.");
+  });
+
+  beat("a file whose first save starts closing while it is being read is read again", async (t) => {
+    openSolo(t, source("Standby", "Standby."), { format4 });
+    const file = fileOf("first.splitpage", "First", "Old.");
+    t.after(() => {
+      for (const op of ["write", "close"]) file.gates.releaseAll("file." + op);
+      delete window.showSaveFilePicker;
+    });
+    typeAt(splitCell("r1"), 0, "First. ");
+    file.holdOp("write");
+    window.showSaveFilePicker = async () => file.handle;
+    const save = requestSave({ kind: "save" });
+    await file.arrivedAt("write");
+    const stale = await file.handle.getFile(), read = stale.text.bind(stale);
+    stale.text = async () => {
+      const text = await read();
+      file.holdOp("close");
+      file.releaseOp("write");
+      await file.arrivedAt("close");
+      return text;
+    };
+    const opening = openDocument({ kind: "file", file: stale, handle: file.twin(), options: { silent: true } });
+    await file.arrivedAt("close");
     await turns();
-    assert.deepEqual([textOf(), unsavedChanges(), written(file)], ["Mine. Old.", true, "First. Standby."]);
-    fileConflicts().close();
+    file.releaseOp("close");
+    assert.equal(await opening, true);
+    await save;
+    await openedAsSaved(file, "First. Standby.");
+  });
+
+  for (const how of ["fails", "is followed by more typing"]) beat("a first save that " + how + " keeps its script on screen instead of the file being opened", async (t) => {
+    const { file, save } = await firstSaving(t, format4);
+    const fails = how === "fails";
+    if (fails) file.failNext("close", new Error("No space."));
+    assert.equal(await openWaits(file, () => { if (!fails) typeAt(splitCell("r1"), 0, "More. "); }), false);
+    await save;
+    await turns();
+    assert.deepEqual([textOf(), unsavedChanges()], [fails ? "First. Standby." : "More. First. Standby.", true]);
   });
 
   beat("a first save still being prepared gives way to a file opened from it whose own save runs on after New script", async (t) => {
@@ -495,6 +558,117 @@ for (const format4 of [false, true]) {
     assert.equal(textOf(), "Typed later. Saved. One.");
     assert.equal((await requestSave({ kind: "save" })).kind, "saved", "the next Save finds its own bytes");
     assert.equal(written(pilot), "Typed later. Saved. One.");
+  });
+
+  for (const route of ["a join that fails", "restoring an older version"]) beat("a Save As over the script's own file that lands during " + route + " is not a change on disk", async (t) => {
+    const pilot = await opened(t, format4);
+    const docId = currentDocument().docId;
+    await keepSnapshot("Earlier").done;
+    typeAt(splitCell("r1"), 0, "Copied. ");
+    pilot.holdOp("close");
+    window.showSaveFilePicker = async () => pilot.twin();
+    const save = requestSave({ kind: "saveAs" });
+    await pilot.arrivedAt("close");
+    const land = async () => {
+      pilot.releaseOp("close");
+      await save;
+    };
+    if (route === "a join that fails") assert.equal((await failingEntry(land)).ok, false);
+    else {
+      const earlier = (await historyOwner().listDocHistory(docId)).entries.find((entry) => entry.label === "Earlier");
+      assert.equal(await restoreMergeSnapshot(earlier.id), "restored");
+      await land();
+    }
+    await turns();
+    assert.deepEqual([currentHome().handle === pilot.handle, written(pilot)], [true, "Copied. One."]);
+    typeAt(splitCell("r1"), 0, "Next. ");
+    assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+    assert.equal(written(pilot), textOf());
+  });
+
+  beat("a Save after restoring an older version waits for a Save As that is closing the same file, then writes over it", async (t) => {
+    const pilot = await opened(t, format4);
+    const docId = currentDocument().docId;
+    await keepSnapshot("Earlier").done;
+    typeAt(splitCell("r1"), 0, "Copied. ");
+    pilot.holdOp("close");
+    window.showSaveFilePicker = async () => pilot.twin();
+    const first = requestSave({ kind: "saveAs" });
+    await pilot.arrivedAt("close");
+    const earlier = (await historyOwner().listDocHistory(docId)).entries.find((entry) => entry.label === "Earlier");
+    assert.equal(await restoreMergeSnapshot(earlier.id), "restored");
+    const second = requestSave({ kind: "save" });
+    await turns();
+    assert.equal(pilot.commits.length, 0, "it waits for the write that is closing");
+    pilot.releaseOp("close");
+    await first;
+    assert.equal((await second).kind, "saved");
+    await turns();
+    assert.deepEqual([written(pilot), pilot.commits.length, unsavedChanges()], ["One.", 2, false]);
+  });
+
+  beat("a change someone else made after a Save As over the script's own file is still found after a failed join", async (t) => {
+    const pilot = await opened(t, format4);
+    typeAt(splitCell("r1"), 0, "Copied. ");
+    pilot.holdOp("close");
+    window.showSaveFilePicker = async () => pilot.twin();
+    const save = requestSave({ kind: "saveAs" });
+    await pilot.arrivedAt("close");
+    assert.equal((await failingEntry(async () => { pilot.releaseOp("close"); await save; })).ok, false);
+    const outside = await pilot.twin().createWritable();
+    await outside.write(bytesOf("Pilot", "Changed outside."));
+    await outside.close();
+    typeAt(splitCell("r1"), 0, "Next. ");
+    assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+    assert.equal(written(pilot), "Changed outside.");
+    fileConflicts().close();
+  });
+
+  beat("the last words written during a join that fails replace the stamp of the save before them", async (t) => {
+    t.after(() => { setAutoSaveEnabled(false); });
+    const { pilot, save } = await savingInPlace(t, format4);
+    setAutoSaveEnabled(true);
+    typeAt(splitCell("r1"), 0, "Typed later. ");
+    const joined = await failingEntry(async () => {
+      pilot.holdOp("close");
+      pilot.releaseOp("close");
+      await pilot.arrivedAt("close");
+    });
+    assert.deepEqual([joined.ok, pilot.commits.length], [false, 1], "setup: the second write is still closing");
+    setAutoSaveEnabled(false);
+    pilot.releaseOp("close");
+    await save;
+    await turns();
+    assert.equal(written(pilot), "Typed later. Saved. One.");
+    typeAt(splitCell("r1"), 0, "Next. ");
+    assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+    assert.equal(written(pilot), "Next. Typed later. Saved. One.");
+  });
+
+  beat("autosave writes the words typed before a join that failed", async (t) => {
+    t.after(() => { setAutoSaveEnabled(false); });
+    const { pilot, save } = await savingInPlace(t, format4);
+    setAutoSaveEnabled(true);
+    typeAt(splitCell("r1"), 0, "Typed later. ");
+    assert.equal((await failingEntry(async () => {})).ok, false);
+    pilot.releaseOp("close");
+    await save;
+    await turns();
+    assert.deepEqual([written(pilot), unsavedChanges(), autoSavePolicy().pending()], ["Saved. One.", true, true]);
+    autoSavePolicy().dueNow();
+    await turns();
+    assert.deepEqual([written(pilot), unsavedChanges()], ["Typed later. Saved. One.", false]);
+  });
+
+  beat("a paused autosave is still paused after a join that failed", async (t) => {
+    t.after(() => { resumeAutoSave(); setAutoSaveEnabled(false); });
+    const pilot = await opened(t, format4);
+    setAutoSaveEnabled(true);
+    typeAt(splitCell("r1"), 0, "Typed. ");
+    haltAutoSave("Paused.");
+    assert.equal((await failingEntry(async () => {})).ok, false);
+    await turns();
+    assert.deepEqual([autoSavePolicy().halted(), autoSavePolicy().pending(), pilot.commits.length, unsavedChanges()], ["Paused.", false, 0, true]);
   });
 
   beat("a file changed by someone else keeps their words when a shared script is joined, and that is said", async (t) => {

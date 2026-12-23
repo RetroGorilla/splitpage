@@ -199,6 +199,36 @@ for (const format4 of [false, true]) {
     });
   }
 
+  beat("words opened from the notice while their first Save still runs are not offered again when it fails", async (t) => {
+    setAutoSaveEnabled(false);
+    openSolo(t, source("Standby", "Standby."), { format4 });
+    const pilot = fileOf("pilot.splitpage", "Pilot", "One."), target = fileOf("target.splitpage", "Target", "Old.");
+    await openDocument({ kind: "file", file: await pilot.handle.getFile(), handle: null, options: {} });
+    await turns();
+    document.getElementById("toast-host").textContent = "";
+    typeAt(splitCell("r1"), 0, "Typed. ");
+    storageFull(t);
+    window.showSaveFilePicker = async () => target.handle;
+    target.holdOp("write");
+    t.after(() => { target.gates.releaseAll("file.write"); delete window.showSaveFilePicker; });
+    const save = requestSave({ kind: "save" });
+    await target.arrivedAt("write");
+    assert.equal(startNewScript(), true);
+    await turns();
+    await press(OPEN);
+    target.failNext("write", new Error("disk full"));
+    target.releaseOp("write");
+    await save;
+    await turns();
+    assert.ok(said(/could not be saved to target\.splitpage/), toasts().map((toast) => toast.textContent).join(" | "));
+    assert.equal(toasts().filter((toast) => toast.textContent.includes(OPEN)).length, 0, "the words are not offered a second time");
+    const rescued = createHeldFileHandle({ name: "rescued.splitpage", text: "", lastModified: 1000 });
+    window.showSaveFilePicker = async () => rescued.handle;
+    assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+    await turns();
+    assert.equal(asksBeforeClosing(), false);
+  });
+
   beat("a failed join leaves the words on screen and nothing behind that keeps asking", async (t) => {
     const pilot = await typedInFile(t, format4);
     storageFull(t);

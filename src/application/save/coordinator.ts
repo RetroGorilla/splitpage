@@ -69,6 +69,12 @@ export interface ActiveWrite {
   readonly settled: Promise<SaveOutcome>;
 }
 
+export interface PickedWrite {
+  readonly handle: object;
+  readonly closing: boolean;
+  readonly ofLiveScript: () => boolean;
+}
+
 export interface InPlaceWrite extends ActiveWrite {
   readonly generation: number;
   readonly leaving: (automatic: boolean) => void;

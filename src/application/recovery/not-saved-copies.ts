@@ -258,7 +258,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     keep: async function (doc: ValidatedDocument, fileName: string | undefined, why: NotSavedReason, epoch: number): Promise<void> {
       const refusal = { fileName, why };
       const text = left.get(doc.docId);
-      if (dealtWith.has(doc.docId) || (text && kept.settledElsewhere(text.record && recordKey(text.record)))) {
+      if (dealtWith.has(doc.docId) || words.opened(doc, epoch) || (text && kept.settledElsewhere(text.record && recordKey(text.record)))) {
         if (active) ports.notices.show(refused(refusal, doc, writingNamed(doc)), "warn");
         return;
       }

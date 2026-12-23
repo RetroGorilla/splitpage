@@ -16,7 +16,7 @@ import { openingStatus } from "./ports/transitions.ts";
 import { getEditorName } from "./preferences-owner.ts";
 import { draftResume, flushDraftNow, noteDraftChange } from "./recovery-owners.ts";
 import { draftSource } from "./drafts.ts";
-import { confirmSavedNow, fileConflicts, markUnsaved, noteSaveChange, openBoxes, saveBeforeLeaving, stayedAfterAll, unsavedEdits } from "./save-owners.ts";
+import { autoSavePolicy, confirmSavedNow, fileConflicts, haltAutoSave, markUnsaved, noteSaveChange, openBoxes, saveBeforeLeaving, scheduleAutoSave, stayedAfterAll, unsavedEdits } from "./save-owners.ts";
 import { currentHome, documentLocation, setHome } from "./location-owner.ts";
 import { enterRetainedSharedScript, leaveRetainedSharedScript, retainedSharedScriptActive } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
@@ -55,6 +55,7 @@ interface Detached {
   readonly writtenOut: boolean;
   readonly unsaved: boolean;
   readonly conflict: FileConflict | null;
+  readonly autoSaveHalted: string;
 }
 
 function runEvery(steps: readonly (() => void)[]): void {
@@ -66,6 +67,13 @@ function runEvery(steps: readonly (() => void)[]): void {
 function reattachDraft(kept: Detached): void {
   runEvery([() => { documentLocation().restoreHome(kept.home); }, () => { documentLocation().markWrittenOut(kept.writtenOut); },
     () => { if (kept.unsaved) markUnsaved(); }, () => { draftSource.resumeWriting(); }]);
+}
+
+// why: detaching cleared the timer and any pause, and only the next edit would start the timer again
+function resumeAutoSaving(kept: Detached): void {
+  if (currentHome() !== kept.home) return;
+  if (kept.autoSaveHalted) haltAutoSave(kept.autoSaveHalted);
+  else if (unsavedEdits()) scheduleAutoSave();
 }
 
 function leaveHome(): void { setHome("none"); documentLocation().markWrittenOut(false); }
@@ -122,7 +130,8 @@ function startSharedEntry(onLeft: () => void) {
         detach: () => {
           const draft = draftSource.detachSource();
           if (!draft.ok) { detachRefused = draft.reason; throw new Error(`The draft writer did not detach: ${draft.reason}`); }
-          detached = { home: currentHome(), writtenOut: documentLocation().writtenOut(), unsaved: unsavedEdits(), conflict: fileConflicts().current() };
+          detached = { home: currentHome(), writtenOut: documentLocation().writtenOut(), unsaved: unsavedEdits(), conflict: fileConflicts().current(),
+            autoSaveHalted: autoSavePolicy().halted() };
           leaveHome(); confirmSavedNow();
         },
         reattach: () => {
@@ -148,6 +157,7 @@ function startSharedEntry(onLeft: () => void) {
         return result;
       }
       if (live) stayedAfterAll();
+      if (live && back.draft) resumeAutoSaving(back.draft);
       // why: the dialog offers its merge only once the failed entry has let go of the commands
       if (live && back.draft?.conflict && currentHome() === back.draft.home && !fileConflicts().current()) fileConflicts().show(back.draft.conflict);
       if (result.ok) return { ok: false, reason: APP_STOPPED };
