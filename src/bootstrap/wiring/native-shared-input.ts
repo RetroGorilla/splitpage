@@ -2776,17 +2776,18 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   function endComposition(buffered: Draft, committed: string): void {
     const paste = buffered.queuedPaste;
     const original = composingInside ?? buffered;
-    const from = original.selection.from + committed.length;
-    const to = committed ? from : original.selection.to;
     const change = composedChange(original.word, buffered.cell, committed);
     const completed = change ? completeWord(buffered, original, change) : completeComposition(buffered, committed);
     if (!completed || !paste || stopped || document.activeElement?.id !== "writer-doc") return;
     const current = writerNarration.cell(buffered.beat), flow = writerControls()?.writerFlowControl();
     // why: a paste waiting on a taken-back word belongs to that word, not to what was tapped or selected since
-    if (change) flow?.place({ anchor: beatPos(buffered.beat, change.paste), head: beatPos(buffered.beat, change.paste) });
-    const range = flow?.selection();
+    const at = change && change.paste + (change.live ? change.live.from - change.at.from : 0);
+    if (at !== null) flow?.place({ anchor: beatPos(buffered.beat, at), head: beatPos(buffered.beat, at) });
+    const range = flow?.selection(), from = at ?? original.selection.from + committed.length, to = at !== null || committed ? from : original.selection.to;
+    // why: a co-writer's typing moves the words, so only the caret the finished composition left tells the place
+    const followed = !change && sharedSession();
     if (!current || !range || ![range.anchor, range.head].every(point => point.kind === "beat" && point.rowId === buffered.beat)
-      || Math.min(range.anchor.offset, range.head.offset) !== (change?.paste ?? from) || Math.max(range.anchor.offset, range.head.offset) !== (change?.paste ?? to)) {
+      || !followed && (Math.min(range.anchor.offset, range.head.offset) !== from || Math.max(range.anchor.offset, range.head.offset) !== to)) {
       session.refuse(STALE);
       return;
     }
@@ -2913,7 +2914,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (!active) return;
     const target = event.target instanceof Element ? event.target : null;
     if (event.type === "click" && target?.closest("#wr-visual") && !sharedSession()) leaveHeadingLine(true, undefined, true);
-    if (event.type === "paste" && draft?.composing && draft.surface === writerNarration && !sharedSession() && target?.closest("#writer-doc")) {
+    if (event.type === "paste" && draft?.composing && draft.surface === writerNarration && target?.closest("#writer-doc")) {
       const data = (event as ClipboardEvent).clipboardData;
       if (data && !hasFlowClipboardData(data) && !data.files.length && !data.getData("text/html") && data.getData("text/plain")) {
         event.preventDefault();

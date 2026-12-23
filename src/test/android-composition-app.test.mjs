@@ -295,9 +295,9 @@ test("Redo puts the caret back after a corrected word", async t => {
   assert.deepEqual(cellSelection(splitCell()), { from: 9, to: 9 });
 });
 
-for (const [next, expected] of [["hello", "Say helloPASTE today"], ["hellos", "Say hellosPASTE today"], ["jello", "Say jelloPASTE today"]]) {
-  test(`Writer: text pasted while "hello" is composed into "${next}" lands after the word`, async t => {
-    openSolo(t, source());
+for (const shared of [false, true]) for (const [next, expected] of [["hello", "Say helloPASTE today"], ["hellos", "Say hellosPASTE today"], ["jello", "Say jelloPASTE today"]]) {
+  test(`${shared ? "shared" : "solo"} Writer: text pasted while "hello" is composed into "${next}" lands after the word`, async t => {
+    await open(t, shared, source());
     const said = t.mock.method(notices, "show", () => {});
     const cell = focus(SURFACES["Writer narration"]), word = takeWord(cell, "hello");
     if (next !== "hello") word.change(next);
@@ -324,10 +324,48 @@ for (const shared of [false, true]) for (const next of ["hello", "yellow"]) for 
     select(cell, end);
     await word.end();
     const at = what === "a tap inside the word" ? 6 : end, text = `Say ${next} today`;
-    assert.equal(plain(textOf()), shared ? text : `${text.slice(0, at)}PASTE${text.slice(at)}`);
+    assert.equal(plain(textOf()), `${text.slice(0, at)}PASTE${text.slice(at)}`);
     assert.equal(textOf("r2"), "There");
-    assert.equal(said.mock.callCount(), shared ? 1 : 0);
-    if (!shared) assert.equal(caretIn(SURFACES["Writer narration"].cell()), at + 5);
+    assert.equal(said.mock.callCount(), 0);
+    assert.equal(caretIn(SURFACES["Writer narration"].cell()), at + 5);
+  });
+}
+
+for (const [what, next, move] of [
+  ["an unchanged word", "hello"], ["a changed word", "yellow"], ["a changed word and a tap elsewhere", "yellow", 1]
+]) {
+  test(`shared Writer: a paste waiting on ${what} lands there after a co-writer types before it`, async t => {
+    await open(t, true, source());
+    const said = t.mock.method(notices, "show", () => {});
+    const cell = focus(SURFACES["Writer narration"]), word = takeWord(cell, "hello");
+    if (next !== "hello") word.change(next);
+    assert.equal(paste(cell), true);
+    hook.nativePeer.type("r1", 0, "Now ");
+    if (move) setCellSelection(cell, move, move);
+    await word.end();
+    assert.equal(plain(textOf()), `Now Say ${next}PASTE today`);
+    assert.equal(caretIn(SURFACES["Writer narration"].cell()), `Now Say ${next}PASTE`.length);
+    assert.equal(said.mock.callCount(), 0);
+  });
+}
+
+for (const shared of [false, true]) for (const peer of shared ? [false, true] : [false]) {
+  test(`${shared ? "shared" : "solo"} Writer: a paste waiting on a new word lands after it${peer ? " beside a co-writer's typing" : ""}`, async t => {
+    await open(t, shared, source("Say today"));
+    const said = t.mock.method(notices, "show", () => {});
+    const cell = focus(SURFACES["Writer narration"]), { node } = wordIn(cell, "today", 0);
+    document.getSelection().collapse(node, 4);
+    fire(cell, "CompositionEvent", "compositionstart", { cancelable: true, data: "" });
+    fire(cell, "CompositionEvent", "compositionupdate", { data: "it" });
+    node.insertData(4, "it");
+    document.getSelection().collapse(node, 6);
+    fire(cell, "InputEvent", "input", { inputType: "insertCompositionText", isComposing: true, data: "it" });
+    assert.equal(paste(cell), true);
+    if (peer) hook.nativePeer.type("r1", 0, "Now ");
+    fire(cell, "CompositionEvent", "compositionend", { data: "it" });
+    await settle();
+    assert.equal(plain(textOf()), `${peer ? "Now " : ""}Say itPASTEtoday`);
+    assert.equal(said.mock.callCount(), 0);
   });
 }
 
