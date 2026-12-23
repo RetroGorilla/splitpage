@@ -105,7 +105,7 @@ function harness(t: TestContext, mode: "assets" | "picker" | "bundle" | "failure
       }, holds: async () => true, same: async (a, b) => a === b, fingerprint: async () => "1:0", hold: () => {}, release: () => {}, isAbort: () => false
     },
     delivery: { deliver: async () => { throw new Error("unexpected download"); } },
-    saves: { policy: autoSavePolicy, confirmSavedNow: () => { touch("confirm clean"); confirmSavedNow(); }, changes: saveChanges, unsaved: () => true, writing: () => [],
+    saves: { policy: autoSavePolicy, confirmSavedNow: () => { touch("confirm clean"); confirmSavedNow(); }, autoSaveNewer: () => { touch("autosave newer"); }, changes: saveChanges, unsaved: () => true, writing: () => [],
       halt: () => { touch("halt"); }, resume: () => { touch("resume"); } },
     notices: { ...notices.notices, imagesLeftOut: () => {}, downloaded: () => {} },
     preferences: { editorName: () => "Editor", autosave: () => true }, page: { getElementById: () => null },

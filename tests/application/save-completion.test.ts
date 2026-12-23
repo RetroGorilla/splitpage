@@ -46,7 +46,8 @@ function harness(changes = 4, editsDuringNaming = 0, throwDuringNaming = false) 
     },
     saves: {
       changes: () => changes,
-      confirmSavedNow: () => { log.push("confirmSavedNow"); }
+      confirmSavedNow: () => { log.push("confirmSavedNow"); },
+      autoSaveNewer: () => { log.push("autoSaveNewer"); }
     }
   };
   return { log, amended, completion: createSaveCompletion(ports) };
@@ -100,6 +101,7 @@ test("naming confirms its own edit, but never confirms an extra edit made by a c
     const h = harness(4, edits);
     h.completion.confirmWrite({ naming, captured: captured(), published: { rev: 3 }, forkDocId: null, docIdAtSave: OLD_ID, seqAtSave: 4, landed: null });
     assert.equal(h.log.includes("confirmSavedNow"), edits === 1);
+    assert.equal(h.log.includes("autoSaveNewer"), edits === 2);
   }
 });
 
@@ -129,11 +131,11 @@ test("a write with no landed home amends nothing, and one with no modified time 
   assert.deepEqual(g.amended, [{ diskBase: { rev: 3 }, lastModified: null }]);
 });
 
-test("an edit made during the save leaves the document unconfirmed", () => {
+test("an edit made during the save leaves the document unconfirmed and hands it to autosave", () => {
   const h = harness(5);
   h.completion.confirmWrite({ captured: captured(), published: { rev: 3 }, forkDocId: null, docIdAtSave: OLD_ID, seqAtSave: 4, landed: null });
   assert.equal(h.log.includes("confirmSavedNow"), false);
-  assert.equal(h.log.at(-1), "syncIdentity");
+  assert.deepEqual(h.log.slice(-2), ["syncIdentity", "autoSaveNewer"]);
 });
 
 test("a forked copy copies the history and takes the new id when the save still owns the document", () => {
