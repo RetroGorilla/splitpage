@@ -882,10 +882,10 @@ function shelled(f: ReturnType<typeof fixture>) {
   const host = win.document.createElement("section");
   win.document.body.append(host);
   const shell = createWorkspaceShell({ host, getKind: () => "production", getViewId: () => "broll", setViewId: () => {}, getViews: () => [f.view] });
-  const find = <T extends Element>(selector: string): T => f.q(host, selector) as T;
+  const find = (selector: string): HTMLElement => f.q(host, selector) as HTMLElement;
   return {
     host, shell, find,
-    box: (id: string): HTMLTextAreaElement => find('.broll-sheet-notes-input[data-id="' + id + '"]'),
+    box: (id: string): HTMLTextAreaElement => find('.broll-sheet-notes-input[data-id="' + id + '"]') as HTMLTextAreaElement,
     close: (): void => { shell.dispose(); host.remove(); }
   };
 }
@@ -903,7 +903,7 @@ test("b-roll sheet in the workspace shell: a shot removed under its Notes box or
     const f = fixture();
     const h = shelled(f);
     try {
-      h.find<HTMLElement>(control + '[data-id="pier"]').focus();
+      h.find(control + '[data-id="pier"]').focus();
       f.doc.brollShots = f.doc.brollShots.filter(r => r.id !== "pier");
       h.shell.render();
       assert.equal(win.document.activeElement, h.find(".sheet-list"), control);
