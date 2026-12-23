@@ -341,6 +341,7 @@ for (const [name, id, container] of [
         target.focus();
         target.value = "Field selection";
         target.setSelectionRange(1, 5, "backward");
+        if (name === "panel input") target.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText" }));
       });
     });
     t.after(stop);
@@ -350,8 +351,12 @@ for (const [name, id, container] of [
     };
     assert.deepEqual(await hook.enter(), success);
     verify();
+    assert.equal(target.value, "Field selection");
     assert.deepEqual(hook.leave(), success);
-    verify();
+    if (name !== "panel input") return verify();
+    assert.equal(document.activeElement, target);
+    assert.equal(target.value, "");
+    assert.deepEqual(hook.read().app.brollShots.map(shot => shot.name), ["Field selection"]);
   });
 }
 
