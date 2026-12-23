@@ -171,7 +171,8 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
     refreshPictures = () => {
       const covered = readyForBarrier() && attached.socketOpen() && confirmedGeneration === sentGeneration;
       setServerSaved(covered && picturesCovered());
-      // why: the relay compares a viewer's references, not the picture files, and the proof for those can come later
+      // why: the relay compares a viewer's references, not files, and only a later download proves those.
+      // A viewer's pictures held only locally stay unconfirmed, which can offer too much but loses nothing.
       if (relayHasContent && picturesCovered()) replica?.noteConfirmed();
     };
 

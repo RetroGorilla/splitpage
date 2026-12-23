@@ -91,7 +91,8 @@ export function createReplicaJournal(pendingEdits: () => PendingEdits, queueWrit
         if (bytes) await write(bytes);
         stored = stored && { ...stored, unconfirmed: true };
       } catch {
-        // why: the entry behind it stores the same answer and reports its own failure
+        // why: best effort. The entry behind it stores the same answer and reports its own failure,
+        // but a stop before that retry leaves "confirmed" on a disk that refuses journal writes.
       }
     },
     noteReplaced(): void { if (unconfirmed) unconfirmed = false; },

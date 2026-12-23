@@ -26,7 +26,7 @@ const offlineEdits: readonly (readonly [string, boolean, (session: Session) => v
 ];
 
 for (const [who, before] of [["an editor who became a viewer", true], ["someone who only ever viewed", undefined]] as const) {
-  test(`a picture the relay has no file for: the stored copy of ${who}`, { timeout: 20_000 }, async t => {
+  test(`a picture the relay has no file for, with stand-in picture evidence: the stored copy of ${who}`, { timeout: 20_000 }, async t => {
     const kit = serverHarness(t, 15_000);
     const run = kit.launch();
     const port = await run.port();
