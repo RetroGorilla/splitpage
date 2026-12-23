@@ -92,6 +92,29 @@ test("with no active tab in the dead window, the first live window's active tab 
   assert.equal(h.notice.isFor("c"), true);
 });
 
+test("a notice held for a tab with no page goes to the next tab shown with one, now or once that is ready", () => {
+  for (const ready of [true, false]) {
+    const h = harness();
+    h.tab("a").view = null;
+    const b = h.tab("b", { ready });
+    h.notice.set("a", ["x"]);
+    h.notice.shown(b);
+    assert.deepEqual(h.sent, ready ? [{ to: "b", payload: { skipped: ["x"] } }] : []);
+    assert.equal(h.notice.isFor("b"), !ready);
+  }
+});
+
+test("a notice whose own tab has a page stays with it, and a second notice adds to one still waiting", () => {
+  const h = harness();
+  const a = h.tab("a");
+  h.notice.set("a", ["x"]);
+  h.notice.shown(h.tab("b", { ready: true }));
+  assert.deepEqual(h.sent, []);
+  h.notice.set("a", ["y"]);
+  h.notice.deliver(a);
+  assert.deepEqual(h.sent, [{ to: "a", payload: { skipped: ["x", "y"] } }]);
+});
+
 test("with nowhere to go the notice is dropped, and another tab closing leaves it alone", () => {
   const h = harness();
   h.notice.set("a", ["x"]);
