@@ -229,7 +229,7 @@ export function createSurface(ports: SurfacePorts): Surface {
       if (el.getAttribute("data-visual") !== note) el.setAttribute("data-visual", note);
     }
     else el.removeAttribute("data-visual");
-    if (el !== ports.tagEdit?.held()) syncSpots(el, !noGap && !!text, !text);
+    if (el !== ports.tagEdit?.openBeat()) syncSpots(el, !noGap && !!text, !text);
   }
 
   function paint(): void {
@@ -250,7 +250,7 @@ export function createSurface(ports: SurfacePorts): Surface {
       parent.insertBefore(node, at);
       return at;
     }
-    const numbering = deriveDocumentNumbering(doc), held = ports.tagEdit?.held();
+    const numbering = deriveDocumentNumbering(doc), openBeat = ports.tagEdit?.openBeat();
     flowOf(doc).forEach(function (block) {
       if (block.kind === "heading") {
         let el = keptHeads.get(block.scene.id);
@@ -290,7 +290,7 @@ export function createSurface(ports: SurfacePorts): Surface {
           el.setAttribute("data-field", "audioText");
           el.innerHTML = html;
           rendered.set(el, html);
-        } else if (el !== held && rendered.get(el) !== html) {
+        } else if (el !== openBeat && rendered.get(el) !== html) {
           el.innerHTML = html;
           rendered.set(el, html);
         }
@@ -570,7 +570,7 @@ export function createSurface(ports: SurfacePorts): Surface {
   }
 
   function syncBeatEl(el: HTMLElement, typed = false, leaving = false, insertion?: TextInsertion): void {
-    if (ports.editingBlocked() || el === ports.tagEdit?.held()) return;
+    if (ports.editingBlocked() || el === ports.tagEdit?.openBeat()) return;
     const rowId = el.getAttribute("data-id");
     if (!rowId) return;
     const stored = ports.storedHtml(el.innerHTML.replace(ZWSP_ALL, ""));
@@ -638,7 +638,7 @@ export function createSurface(ports: SurfacePorts): Surface {
   function onInput(event: Event): void {
     const take = insertion;
     insertion = undefined;
-    if (painting || ports.tagEdit?.held()) return;
+    if (painting || ports.tagEdit?.openBeat()) return;
     if (composing) {
       const target = elementOf(event.target as Node | null)?.closest<HTMLElement>(".wr-beat, .wr-heading")
         ?? elementOf(window.getSelection()?.focusNode ?? null)?.closest<HTMLElement>(".wr-beat, .wr-heading");
@@ -718,7 +718,7 @@ export function createSurface(ports: SurfacePorts): Surface {
 
   function onBeforeInput(event: Event): void {
     insertion = undefined;
-    if (event.defaultPrevented || ports.tagEdit?.held()) return;
+    if (event.defaultPrevented || ports.tagEdit?.openBeat()) return;
     const input = event as InputEvent;
     if (composing) return;
     const type = input.inputType;
@@ -1132,7 +1132,7 @@ export function createSurface(ports: SurfacePorts): Surface {
 
   function onHostBlur(event: Event): void {
     const next = (event as FocusEvent).relatedTarget;
-    if (!next || next === document.body || composing || ports.tagEdit?.held()) return;
+    if (!next || next === document.body || composing || ports.tagEdit?.openBeat()) return;
     transitionBeat(null);
     leavePendingHeading(true);
     leaveEmptyHeadings(true);
@@ -1208,14 +1208,14 @@ export function createSurface(ports: SurfacePorts): Surface {
 
   function onSelectionChange(): void {
     if (painting) return;
-    if (ports.tagEdit?.held()) { ports.selectionMoved(null); return; }
+    if (ports.tagEdit?.openBeat()) { ports.selectionMoved(null); return; }
     noteSelection();
     leavePendingHeading();
     if (document.activeElement === root) leaveEmptyHeadings();
   }
 
   function onCompositionStart(): void {
-    if (ports.tagEdit?.held()) return;
+    if (ports.tagEdit?.openBeat()) return;
     insertion = undefined;
     leavePendingHeading();
     composing = true;

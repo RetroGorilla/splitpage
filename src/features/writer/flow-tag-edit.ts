@@ -1,11 +1,11 @@
 export interface FlowTagEditPorts {
-  readonly held: () => HTMLElement | null;
+  readonly openBeat: () => HTMLElement | null;
   readonly whilePainting: (paint: () => void) => boolean;
   readonly finish: (beat: HTMLElement, cancel: boolean) => void;
   readonly format: (beat: HTMLElement, command: "bold" | "italic" | "underline") => void;
 }
 
-export interface FlowTagEdit extends Pick<FlowTagEditPorts, "held" | "whilePainting"> {
+export interface FlowTagEdit extends Pick<FlowTagEditPorts, "openBeat" | "whilePainting"> {
   readonly finish: () => void;
   readonly keydown: (event: KeyboardEvent) => boolean;
 }
@@ -14,12 +14,12 @@ const FORMATS: Readonly<Record<string, "bold" | "italic" | "underline">> = { b: 
 
 export function createFlowTagEdit(ports: FlowTagEditPorts): FlowTagEdit {
   function finish(cancel = false): void {
-    const beat = ports.held();
+    const beat = ports.openBeat();
     if (beat) ports.finish(beat, cancel);
   }
 
   function keydown(event: KeyboardEvent): boolean {
-    const beat = ports.held();
+    const beat = ports.openBeat();
     if (!beat || event.isComposing || event.keyCode === 229) return !!beat;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     const ctrl = event.ctrlKey || event.metaKey;
@@ -45,5 +45,5 @@ export function createFlowTagEdit(ports: FlowTagEditPorts): FlowTagEdit {
     return true;
   }
 
-  return { held: ports.held, whilePainting: ports.whilePainting, finish: () => { finish(); }, keydown };
+  return { openBeat: ports.openBeat, whilePainting: ports.whilePainting, finish: () => { finish(); }, keydown };
 }

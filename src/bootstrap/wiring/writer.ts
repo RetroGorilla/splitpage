@@ -92,7 +92,7 @@ export const writerFlowPorts: FlowPorts = {
 };
 
 const tagEdit = createFlowTagEdit({
-  held: () => currentPlainTags()?.heldBeat() ?? null,
+  openBeat: () => currentPlainTags()?.heldBeat() ?? null,
   whilePainting: paint => currentPlainTags()?.whilePainting(paint) ?? false,
   finish: (beat, cancel) => { currentPlainTags()?.finishEditing(beat, cancel); },
   format: (beat, command) => { currentRowsRender()?.toggleCellFormat(beat, command); }
