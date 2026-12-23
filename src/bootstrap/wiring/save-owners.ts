@@ -320,6 +320,19 @@ export function saveBeforeLeaving(): void {
   else if (automatic && due) void requestSave(AUTOSAVE_REQUEST);
 }
 
+export async function saveBeforeSwitching(): Promise<void> {
+  for (;;) {
+    const writing = currentWrite();
+    if (writing) { await writing.settled; continue; }
+    const now = started;
+    if (!now || !unsavedEdits() || now.conflicts.current() || !now.capability.saveDestinations().allowed) return;
+    if (!now.autosave.pending() && now.due.place !== now.place()) return;
+    now.autosave.clear();
+    now.due.place = null;
+    await requestSave(AUTOSAVE_REQUEST);
+  }
+}
+
 export function queueAutoSave(): void {
   const now = live();
   if (!now.autosave.may(autoSaveTarget())) return;

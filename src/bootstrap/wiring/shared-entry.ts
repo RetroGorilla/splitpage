@@ -15,7 +15,7 @@ import { openingStatus } from "./ports/transitions.ts";
 import { getEditorName } from "./preferences-owner.ts";
 import { draftResume, flushDraftNow, noteDraftChange } from "./recovery-owners.ts";
 import { draftSource } from "./drafts.ts";
-import { confirmSavedNow, fileConflicts, markUnsaved, noteSaveChange, openBoxes, unsavedEdits } from "./save-owners.ts";
+import { confirmSavedNow, fileConflicts, markUnsaved, noteSaveChange, openBoxes, saveBeforeSwitching, unsavedEdits } from "./save-owners.ts";
 import { currentHome, documentLocation, setHome } from "./location-owner.ts";
 import { enterRetainedSharedScript, leaveRetainedSharedScript, retainedSharedScriptActive } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
@@ -102,7 +102,11 @@ function startSharedEntry(onLeft: () => void) {
         refusal, commandRefused: sharedCommandRefusalNotice(notices),
         ...(handoff && { ownsEntry: handoff.owns }),
         settle: () => { openBoxes.commit(); settleBeforeHandoff(); },
-        prepare: () => keepDraftBeforeEntry(refusal),
+        prepare: async () => {
+          // why: detaching drops an armed autosave; a script you share yourself has its own writer for the file
+          if (!handoff) await saveBeforeSwitching();
+          return keepDraftBeforeEntry(refusal);
+        },
         keepOutgoing: outgoing => {
           const offerKept = keepBeforeJoining(outgoing, !!handoff);
           // why: a script you share yourself stays on screen; only another script leaves its refused save behind

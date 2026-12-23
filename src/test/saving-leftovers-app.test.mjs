@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
@@ -11,7 +12,7 @@ import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { currentHome } from "../bootstrap/wiring/location-owner.ts";
 import { requestSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { restoreMergeSnapshot } from "../bootstrap/wiring/session-merge.ts";
-import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { keepSnapshot, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -199,5 +200,29 @@ for (const format4 of [false, true]) {
     await save;
     await turns();
     assert.equal(written(first), "First. Standby.");
+  });
+
+  for (const fails of [false, true]) beat("joining a shared script writes the armed autosave to the file being left" + (fails ? ", or keeps the words when that fails" : ""), async (t) => {
+    openSolo(t, source("Standby", "Standby."), { format4 });
+    typeAt(splitCell("r1"), 0, "Shared. ");
+    assert.deepEqual(await window.__sharedTest.enter(), { ok: true });
+    const state = window.__sharedTest.snapshot();
+    assert.deepEqual(await window.__sharedTest.leave(), { ok: true });
+    const pilot = await opened(t, format4);
+    const docId = currentDocument().docId;
+    setAutoSaveEnabled(true);
+    typeAt(splitCell("r1"), 0, "Before joining. ");
+    if (fails) pilot.failNext("close", new Error("No space."));
+    let copy = null;
+    const entry = { deployment: "saving-leftovers", script: "shared-" + (format4 ? "new" : "old") + (fails ? "-failing" : ""), invitation: { token: randomBytes(32).toString("base64url"), state } };
+    assert.deepEqual(await window.__sharedTest.enterRetained({ ...entry, connect: (replica) => { copy = replica; return () => {}; } }), { ok: true });
+    await copy.flush();
+    await turns();
+    assert.ok(sharedSession(), "setup: the shared script is open");
+    if (fails) assert.ok(await historyHolds(docId, "Before joining. One."), "the words are in Version history");
+    else assert.equal(written(pilot), "Before joining. One.");
+    assert.deepEqual(await window.__sharedTest.leave(), { ok: true });
+    await turns();
+    assert.equal(pilot.commits.length, fails ? 0 : 1);
   });
 }
