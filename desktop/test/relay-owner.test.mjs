@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import * as passwordPolicy from "../../shared/link-password.ts";
 import * as transfer from "../../shared/collaboration-transfer.ts";
+import { NOT_SCRIPT_TOKENS, PRESENT_TOKEN, SCRIPT_TOKENS } from "../../tests/adapters/collab/native/script-token-fixture.ts";
 
 const require = createRequire(import.meta.url);
 const { createRelayOwner: createOwner, createShareCreations } = require("../relay-owner.ts");
@@ -113,6 +114,39 @@ test("sharing management checks the guest and relay before minting an owner, and
     ["HEAD", "/api/scripts/script/link", "guest"],
     ["GET", "/api/scripts/script/password", "owner"]
   ]);
+});
+
+test("sharing, promoting and resetting take a relay token of either length and refuse any other", async t => {
+  const { dir, keyStore, secret } = store(t);
+  const address = "https://relay.example";
+  const bytes = new Uint8Array([1]);
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  let answer;
+  const owner = createRelayOwner(dir, keyStore, async (input, init) => {
+    const { pathname } = new URL(String(input));
+    const headers = { "Splitpage-Deployment": "dep" };
+    if (init.method === "HEAD" || init.method === "DELETE") return new Response(null, { status: 204, headers });
+    if (pathname === "/api/scripts") {
+      return Response.json({ scriptId: "script1", owner: { token: PRESENT_TOKEN }, guest: { token: answer } }, { status: 201, headers });
+    }
+    return Response.json({ token: answer }, { status: 201 });
+  });
+  assert.equal(owner.save(address, secret), "saved");
+  const shares = createShareCreations(dir, owner, async () => {}, transfer);
+  let attempts = 0;
+  const share = () => shares.create("tab", "attempt" + ++attempts, hash, bytes, address);
+  const guest = { role: "guest", token: PRESENT_TOKEN }, member = { role: "owner", token: PRESENT_TOKEN };
+  const manage = (operation, record) => owner.manageSharing(operation, "dep/script1", address, record);
+  for (answer of SCRIPT_TOKENS) {
+    assert.deepEqual(await share(), { kind: "created", address, deployment: "dep", scriptId: "script1", owner: PRESENT_TOKEN, guest: answer });
+    assert.deepEqual(await manage("promote", guest), { role: "owner", token: answer });
+    assert.deepEqual(await manage("reset", member), { ...member, guestLinkToken: answer });
+  }
+  for (answer of NOT_SCRIPT_TOKENS) {
+    assert.deepEqual(await share(), { kind: "failed" }, JSON.stringify(answer));
+    await assert.rejects(manage("promote", guest), /Invalid relay invitation/, JSON.stringify(answer));
+    await assert.rejects(manage("reset", member), /Invalid relay invitation/, JSON.stringify(answer));
+  }
 });
 
 test("the owner switch for naming versions writes and reads the relay permission with the owner credential", async t => {

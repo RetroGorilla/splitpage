@@ -7,6 +7,7 @@ import { cssSheets } from "./tools/css-sheets.mjs";
 import { isMain } from "./tools/main-module.mjs";
 import { helpMarkdown, leakedHooks, missingCollaboration, testRelayAllowances } from "./tools/release-hooks.mjs";
 import { writeDesktopBuild } from "./tools/build-preload.mjs";
+import { SCRIPT_TOKEN } from "./shared/link-password.ts";
 
 let esbuild;
 try {
@@ -53,7 +54,7 @@ export function historyWorkerJs() {
   }).outputFiles[0].text;
 }
 
-const scrubInvitationFragment = `let splitpageInvitation = null, splitpageEnrolment = null, splitpageLaunchQuery = location.search;
+export const scrubInvitationFragment = `let splitpageInvitation = null, splitpageEnrolment = null, splitpageLaunchQuery = location.search;
 {
   const url = new URL(location.href);
   if (url.searchParams.has("enrol")) {
@@ -69,7 +70,7 @@ const scrubInvitationFragment = `let splitpageInvitation = null, splitpageEnrolm
     const token = url.hash.slice(1);
     url.hash = "";
     history.replaceState(history.state, "", url.href);
-    if (extra === undefined && /^[A-Za-z0-9_-]{1,64}$/.test(script) && /^[A-Za-z0-9_-]{43}$/.test(token)) {
+    if (extra === undefined && /^[A-Za-z0-9_-]{1,64}$/.test(script) && /${SCRIPT_TOKEN.source}/.test(token)) {
       splitpageInvitation = { script, token };
     }
   }

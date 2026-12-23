@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { accountUsageKey, scriptUsageKey } from "./diagnostics.ts";
+import { isScriptToken } from "../shared/link-password.ts";
 
 const usage = "Usage: node owner-command.ts <https-origin> status | inventory | scripts | issue <script-id> <owner|guest|viewer> <label> | list <script-id> | reset <script-id> | revoke <invitation-id> | delete <script-id> | purge (<script-id> | --older-than <days>) [--dry-run] | accounts | account-create <display-name> | account-enable <account-id> | account-disable <account-id> | account-host <account-id> <max-scripts> | account-unhost <account-id> | account-enrolment <account-id> | account-devices <account-id> | account-revoke-device <account-id> <device-id>";
 
@@ -197,7 +198,7 @@ export async function runOwnerCommand(
     const result: unknown = await reply.json().catch(() => null);
     if (!result || typeof result !== "object" ||
         !("id" in result) || typeof result.id !== "string" || !result.id ||
-        !("token" in result) || typeof result.token !== "string" || !/^[a-zA-Z0-9_-]{43}$/.test(result.token) ||
+        !("token" in result) || !isScriptToken(result.token) ||
         !("role" in result) || (result.role !== "owner" && result.role !== "guest" && result.role !== "viewer")) {
       throw new Error("Relay did not return an invitation token.");
     }

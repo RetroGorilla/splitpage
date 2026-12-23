@@ -20,6 +20,7 @@ import { relaySocketUrl, relayUrlAllowed } from "./relay-address.ts";
 import { desktopHandoffHref, isSharedScriptId, readSharedScriptIdentity } from "../../../shared/shared-script.ts";
 import type { SharedBeatTarget, SharedScriptIdentity } from "../../../shared/shared-script.ts";
 import { readJoinDeployment } from "../../../shared/join-http.ts";
+import { isScriptToken } from "../../../shared/link-password.ts";
 import { sharedBeatRelease } from "./ports/beat-links.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
 import type { SharedSwitchOutcome } from "./shared-session.ts";
@@ -29,8 +30,6 @@ import type { ShareHostScope } from "../../application/collaboration/share-host.
 
 declare let splitpageInvitation: { readonly script: string; readonly token: string } | false | null;
 
-const INVITATION = /^[A-Za-z0-9_-]{43}(?![\s\S])/;
-
 function readLink(request: Exclude<JoinRequest, { kind: "account" }>):{ script: string; token: string; origin: string } | null {
   try {
     const url = new URL(request.kind === "paste" ? request.link.trim() : location.origin);
@@ -38,7 +37,7 @@ function readLink(request: Exclude<JoinRequest, { kind: "account" }>):{ script: 
     if (request.kind === "browser") return request.invitation ? { ...request.invitation, origin: url.origin } : null;
     const [script, extra] = url.searchParams.getAll("join");
     const token = url.hash.slice(1);
-    return extra === undefined && isSharedScriptId(script) && INVITATION.test(token)
+    return extra === undefined && isSharedScriptId(script) && isScriptToken(token)
       ? { script, token, origin: url.origin } : null;
   } catch { return null; }
 }
