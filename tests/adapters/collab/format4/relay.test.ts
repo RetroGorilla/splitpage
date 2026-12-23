@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { zstdDecompressSync } from "node:zlib";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import * as Y from "yjs";
@@ -82,7 +83,8 @@ test("new Format 4 scripts accept their own generation and refuse missing, dupli
   assert.equal(end.kind, "anchored");
   written(s.commands.typeText(end.range, "!", {}));
   await kit.until(() => peer.relay.session().narrationHtml("A") === "alpha!" || undefined);
-  await kit.until(() => fresh.relay.status().serverSaved || undefined);
+  // why: a later receipt raises no relay process event, so waiting on the harness alone can sleep through it
+  while (!fresh.relay.status().serverSaved) await delay(10, undefined, { signal: t.signal });
   fresh.relay.close();
   peer.relay.close();
   await run.stop("clean");
