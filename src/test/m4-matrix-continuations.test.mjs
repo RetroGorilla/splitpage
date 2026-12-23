@@ -1,9 +1,13 @@
 import "./_legacy-solo.mjs";
+import { soloUndo } from "./_solo-undo.mjs";
+import { typeAt } from "./_solo-format4.mjs";
+import { bothEditors, openSoloDocument } from "./_m4-solo.mjs";
+import { setSoloFormat4Enabled, soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
+import { currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { after } from "node:test";
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
-import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { createHeldFetch, createHeldImageDecode, rightToday } from "./_m4-matrix.mjs";
 import { unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 
@@ -16,18 +20,17 @@ const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 const { renderAbsorbed } = await import("../features/rows/render.ts");
 const { confirmSavedNow } = await import("../bootstrap/wiring/save-owners.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
-const flushEdits = () => undoOwner().flush();
-const lastUndoEntry = () => undoOwner().last();
-const undoSizes = () => undoOwner().sizes();
+const { sharedUndoRoute, undoOwner } = await import("../bootstrap/wiring/undo.ts");
+const lastUndoEntry = () => projectedSession() ? sharedUndoRoute().latest() : undoOwner().last();
+const undoSizes = () => projectedSession() ? soloUndo.sizes() : undoOwner().sizes();
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { handleImageFile } = await import("../bootstrap/wiring/rows.ts");
 const { openGalleryOverlay } = await import("../features/gallery/overlay.ts");
 const { thumbnailsAfterPaste } = await import("../bootstrap/wiring/gallery.ts");
 const annotate = await import("../features/gallery/annotate.ts");
 const { addGalleryVideo, rowSlots } = await import("../core/document/gallery.ts");
-const { loadTestDocument } = await import("./_document.mjs");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
+const { pictures } = await import("../bootstrap/wiring/ports/pictures.ts");
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 function pngDataUrl(red, green, blue) {
@@ -81,8 +84,8 @@ function script(title, docId, ids, texts) {
 function showDocument(doc) {
   decode.gates.releaseAll("image.decode");
   decode.gates.releaseAll("image.encode");
-  loadTestDocument(doc);
-  flushEdits();
+  openSoloDocument(doc);
+  soloUndo.flush();
   renderAbsorbed();
   confirmSavedNow();
   document.getElementById("toast-host").textContent = "";
@@ -98,6 +101,7 @@ async function reopen(doc) {
   await openDocument({ kind: "file", file: splitpageFile(doc), handle: null, options: { skipSnapshot: true, silent: true } });
   confirmSavedNow();
   document.getElementById("toast-host").textContent = "";
+  assert.equal(projectedSession(), soloFormat4Enabled());
   assert.ok(session.epoch() > epoch, "setup: the document was replaced and has a new epoch");
 }
 
@@ -125,12 +129,21 @@ function pastePicture(cell, text) {
   cell.dispatchEvent(event);
 }
 
-function toasts() {
-  return Array.from(document.querySelectorAll("#toast-host .toast:not(.is-leaving)")).map((el) => (el.classList.contains("has-action") ? el.firstChild.nodeValue : el.textContent));
+function toastEntries() {
+  return Array.from(document.querySelectorAll("#toast-host .toast:not(.is-leaving)")).map((el) => ({
+    text: el.classList.contains("has-action") ? el.firstChild.nodeValue : el.textContent,
+    warn: el.classList.contains("warn")
+  }));
 }
 
+function toasts() {
+  return toastEntries().map((entry) => entry.text);
+}
+
+const PICTURE_NOT_ADDED = "The picture finished loading after the script changed, so it was not added.";
+
 function edits() {
-  return { doc: JSON.stringify(currentDocument()), dirty: unsavedChanges(), undo: undoSizes(), top: JSON.stringify(lastUndoEntry() || null) };
+  return { doc: JSON.stringify(currentDocument()), dirty: unsavedChanges(), undo: undoSizes(), top: JSON.stringify(lastUndoEntry() ?? null) };
 }
 
 async function latePaste(replace) {
@@ -159,7 +172,7 @@ function assertDropped(before, what) {
 const AUDIO = "Hello world 0.";
 const afterCaret = (at, text) => AUDIO.slice(0, at) + text + AUDIO.slice(at);
 
-rightToday("M0", "a delayed paste into an untouched document lands at the caret it started at, with its picture on the scene", async () => {
+bothEditors("M0", "a delayed paste into an untouched document lands at the caret it started at, with its picture on the scene", async () => {
   await latePaste(async () => {});
   assert.equal(currentDocument().rows[0].audioText, afterCaret(5, "Pasted "), "the text went in at the caret");
   assert.equal(unsavedChanges(), true);
@@ -192,7 +205,7 @@ rightToday("M3b", "a delayed paste puts its text at the end of the cell if the c
     const node = textNodes(cell)[textNodes(cell).length - 1];
     node.data += "!";
     cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "!" }));
-    flushEdits();
+    soloUndo.flush();
     assert.equal(currentDocument().rows[0].audioText, AUDIO + "!", "setup: the edit made while the picture loaded reached the document");
     select(cell, 0);
   });
@@ -209,6 +222,93 @@ rightToday("M3c", "a delayed paste puts its text in the cell it began in when th
   assert.equal(currentDocument().rows[1].audioText, "Hello world 1.", "the other cell is untouched");
 });
 
+function nativePasteCase(id, title, run) {
+  rightToday(id, title, async t => {
+    const previous = soloFormat4Enabled();
+    setSoloFormat4Enabled(true);
+    t.after(() => setSoloFormat4Enabled(previous));
+    await run(t);
+    assert.equal(projectedSession(), true);
+  });
+}
+
+for (const [id, title, next] of [
+  ["M1", "opening a different script", () => script("Another script", idOf("b"), ["x1", "x2"])],
+  ["M1b", "opening a copy with the same beat ids", () => script("A copy", idOf("c"), ["r1", "r2"])],
+  ["M2", "reopening the same script", () => script("Paste target", idOf("a"), ["r1", "r2"])]
+]) {
+  nativePasteCase(id + "-native", "Format 4: a late paste leaves text, pictures and history alone and warns after " + title, async () => {
+    const before = await latePaste(() => reopen(next()));
+    assertDropped(before, "after " + title);
+    assert.deepEqual(toastEntries(), [{ text: PICTURE_NOT_ADDED, warn: true }]);
+  });
+}
+
+function pasteHtmlImage(cell, html, text) {
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  const types = text ? ["text/html", "text/plain"] : ["text/html"];
+  Object.defineProperty(event, "clipboardData", {
+    value: { getData: (type) => (type === "text/html" ? html : type === "text/plain" ? text : ""), files: [], types }
+  });
+  cell.dispatchEvent(event);
+}
+
+nativePasteCase("M1-native-store-failed", "Format 4: a late paste whose picture storage fails does not add a second script-changed warning", async (t) => {
+  t.mock.method(pictures, "persist", async (shas) => [...shas]);
+  const before = await latePaste(() => reopen(script("Another script", idOf("b"), ["x1", "x2"])));
+  assert.deepEqual(edits(), before);
+  assert.deepEqual(toastEntries(), [{ text: "Could not store the picture, so it was not added.", warn: true }]);
+});
+
+for (const [id, label, html, text, expected] of [
+  ["M1-native-html-only-missing", "image-only HTML paste with missing bytes", '<img class="comment-img" data-blob="' + "e".repeat(64) + '">', "",
+    [{ text: "A picture couldn't be added because the image data is unavailable.", warn: true }]],
+  ["M1-native-html-caption-missing", "HTML paste with missing image bytes and a caption", '<strong>Desk</strong><img class="comment-img" data-blob="' + "e".repeat(64) + '">', "",
+    [{ text: "A picture couldn't be added because the image data is unavailable.", warn: true }, { text: PICTURE_NOT_ADDED, warn: true }]]
+]) {
+  nativePasteCase(id, "Format 4: " + label + " finishing after a script switch warns appropriately", async (t) => {
+    let release;
+    const arrived = new Promise((resolve) => {
+      t.mock.method(pictures, "ensureBytes", () => {
+        resolve();
+        return new Promise((done) => { release = () => done([]); });
+      });
+    });
+    showDocument(script("Paste target", idOf("a"), ["r1", "r2"]));
+    const cell = cellOf("r1", "audioText");
+    cell.focus();
+    select(cell, 5);
+    pasteHtmlImage(cell, html, text);
+    await arrived;
+    await reopen(script("Another script", idOf("b"), ["x1", "x2"]));
+    const before = edits();
+    release();
+    await settle();
+    assert.deepEqual(edits(), before);
+    assert.deepEqual(toastEntries(), expected);
+  });
+}
+
+for (const [id, change] of [["M3a", "moving the caret"], ["M3b", "editing the cell"], ["M3c", "changing cells"]]) {
+  nativePasteCase(id + "-native", "Format 4: " + change + " refuses a pending picture and caption together", async () => {
+    const before = await latePaste(async () => {
+      if (id === "M3b") {
+        typeAt(cellOf("r1", "audioText"), AUDIO.length, "!");
+        soloUndo.flush();
+        assert.equal(currentDocument().rows[0].audioText, AUDIO + "!");
+      }
+      const target = cellOf(id === "M3c" ? "r2" : "r1", "audioText");
+      target.focus();
+      const offset = id === "M3b" ? 5 : 0;
+      select(target, offset);
+      assert.equal(document.activeElement, target);
+      assert.equal(window.getSelection().anchorOffset, offset);
+    });
+    assert.deepEqual(edits(), before);
+    assert.ok(toasts().includes("The editor lost your place. Click where you want to edit and try again."), JSON.stringify(toasts()));
+  });
+}
+
 function dropPicture(target) {
   const event = new window.Event("drop", { bubbles: true, cancelable: true });
   const file = new window.File(["not really a picture"], "dropped.png", { type: "image/png" });
@@ -216,7 +316,7 @@ function dropPicture(target) {
   target.dispatchEvent(event);
 }
 
-rightToday("M2d", "a delayed drop on a scene's image section that completes after the same document was reopened changes nothing and tells the user", async () => {
+bothEditors("M2d", "a delayed drop on a scene's image section that completes after the same document was reopened changes nothing and tells the user", async () => {
   showDocument(script("Drop target", idOf("a"), ["r1", "r2"]));
   const media = document.querySelector('#rows .row[data-id="r1"] .visual-cell');
   assert.ok(media, "setup: the scene has an image section to drop on");
@@ -246,12 +346,12 @@ async function lateGalleryPicture(replace) {
   return before;
 }
 
-rightToday("M4", "a gallery picture that finishes loading after another document was opened changes nothing and tells the user", async () => {
+bothEditors("M4", "a gallery picture that finishes loading after another document was opened changes nothing and tells the user", async () => {
   const before = await lateGalleryPicture(() => reopen(script("Another script", idOf("b"), ["x1", "x2"])));
   assertDropped(before, "after a switch");
 });
 
-rightToday("M4b", "a gallery picture that finishes loading after the same document was reopened changes nothing and tells the user", async () => {
+bothEditors("M4b", "a gallery picture that finishes loading after the same document was reopened changes nothing and tells the user", async () => {
   const before = await lateGalleryPicture(() => reopen(script("Gallery target", idOf("a"), ["r1", "r2"])));
   assertDropped(before, "after a same-id reopen");
 });
@@ -290,12 +390,12 @@ async function lateRetry(replace) {
   return before;
 }
 
-rightToday("M5", "a retried thumbnail that arrives after another document with the same scene and link was opened changes nothing in it", async () => {
+bothEditors("M5", "a retried thumbnail that arrives after another document with the same scene and link was opened changes nothing in it", async () => {
   const before = await lateRetry(() => reopen(videoScript("A copy with the same video", idOf("c"), ["r1", "r2"])));
   assert.deepEqual(edits(), before, "the late thumbnail changed nothing in the replacement");
 });
 
-rightToday("M5b", "a retried thumbnail that arrives after an unrelated document was opened changes nothing in it", async () => {
+bothEditors("M5b", "a retried thumbnail that arrives after an unrelated document was opened changes nothing in it", async () => {
   const before = await lateRetry(() => reopen(script("Another script", idOf("b"), ["x1", "x2"])));
   assert.deepEqual(edits(), before, "the late thumbnail changed nothing in the replacement");
 });
@@ -312,17 +412,17 @@ async function lateThumbnailAfterPaste(replace) {
   return before;
 }
 
-rightToday("M6", "a thumbnail fetched for a paste that arrives after the same document was reopened changes nothing in it", async () => {
+bothEditors("M6", "a thumbnail fetched for a paste that arrives after the same document was reopened changes nothing in it", async () => {
   const before = await lateThumbnailAfterPaste(() => reopen(videoScript("Video target", idOf("a"), ["r1", "r2"])));
   assert.deepEqual(edits(), before, "the late thumbnail changed nothing in the reopened session");
 });
 
-rightToday("M6-switch", "a thumbnail fetched for a paste that arrives after a copy with another id and the same scenes was opened changes nothing in it", async () => {
+bothEditors("M6-switch", "a thumbnail fetched for a paste that arrives after a copy with another id and the same scenes was opened changes nothing in it", async () => {
   const before = await lateThumbnailAfterPaste(() => reopen(videoScript("A copy", idOf("c"), ["r1", "r2"])));
   assert.deepEqual(edits(), before, "the late thumbnail changed nothing in the copy");
 });
 
-rightToday("M0b", "in an untouched document the late gallery picture, retried thumbnail, pasted link's thumbnail and annotation each land on their scene", withObjectUrls(async () => {
+bothEditors("M0b", "in an untouched document the late gallery picture, retried thumbnail, pasted link's thumbnail and annotation each land on their scene", withObjectUrls(async () => {
   await lateGalleryPicture(async () => {});
   assert.ok(currentDocument().rows[0].imageRef, "the gallery picture is on the scene");
 
@@ -384,14 +484,14 @@ function annotatedSource(title, docId, ids) {
   return migrateRows(JSON.parse(JSON.stringify(doc)));
 }
 
-rightToday("M7", "an annotation saved after the same document was reopened changes nothing in the reopened session", withObjectUrls(async () => {
+bothEditors("M7", "an annotation saved after the same document was reopened changes nothing in the reopened session", withObjectUrls(async () => {
   const before = await lateAnnotation(() => reopen(annotatedSource("Annotated", idOf("a"), ["r1", "r2"])));
   assert.deepEqual(edits(), before, "the late annotation changed nothing in the reopened session");
   assert.equal(annotate.annotatorOpen(), false, "the annotator closed");
   assert.ok(toasts().some((text) => /not saved/.test(text)), "the user is told the annotations were not saved: " + JSON.stringify(toasts()));
 }));
 
-rightToday("M7-switch", "an annotation saved after an unrelated document was opened changes nothing in it", withObjectUrls(async () => {
+bothEditors("M7-switch", "an annotation saved after an unrelated document was opened changes nothing in it", withObjectUrls(async () => {
   const before = await lateAnnotation(() => reopen(script("Another script", idOf("b"), ["x1", "x2"])));
   assert.deepEqual(edits(), before, "the late annotation changed nothing in the replacement");
 }));

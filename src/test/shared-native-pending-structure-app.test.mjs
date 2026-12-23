@@ -18,6 +18,7 @@ after(closeApp);
 const hook = window.__sharedTest;
 const peer = hook.nativePeer;
 const warning = ["This is not available in a shared session yet.", "warn"];
+const stale = ["The editor lost your place. Click where you want to edit and try again.", "warn"];
 const noticesShown = show => show.mock.calls.map(call => call.arguments);
 const rows = (first = "abcdef") => [
   { id: "r1", audioText: first, visualText: "Wide", paragraphStart: true },
@@ -203,13 +204,13 @@ for (const view of ["Split", "Writer"]) {
         return;
       }
       await agreed(afterPeer);
-      assert.deepEqual(noticesShown(f.show), [warning]);
+      assert.deepEqual(noticesShown(f.show), [offset === 7 ? warning : stale]);
       const live = offset === null ? "r0" : offset === 7 ? "r1" : remote;
       f.caret(live, retryAt);
       f.split();
       await agreed([...retried, "Other", "Third"]);
       await undoStructure(f, afterPeer, afterUntyped);
-      assert.deepEqual(noticesShown(f.show), [warning]);
+      assert.deepEqual(noticesShown(f.show), [offset === 7 ? warning : stale]);
     });
     if (view === "Split") {
       test(`Split: blank insertion after a held peer ${label}`, async t => {
@@ -219,7 +220,7 @@ for (const view of ["Split", "Writer"]) {
         const remote = f.deliver(() => offset === null ? written(peer.join("r1", "r0")) : written(peer.split("r1", offset)).created);
         f.blank();
         await agreed(afterPeer);
-        assert.deepEqual(noticesShown(f.show), [warning]);
+        assert.deepEqual(noticesShown(f.show), [offset === null || offset === 7 ? warning : stale]);
         const live = offset === null ? "r0" : remote;
         const index = ids().indexOf(live);
         f.caret(live, 1);
@@ -227,7 +228,7 @@ for (const view of ["Split", "Writer"]) {
         await agreed(afterPeer.toSpliced(index + 1, 0, ""));
         assert.deepEqual(cellSelection(f.host(ids()[index + 1])), { from: 0, to: 0 });
         await undoStructure(f, afterPeer, afterUntyped);
-        assert.deepEqual(noticesShown(f.show), [warning]);
+        assert.deepEqual(noticesShown(f.show), [offset === null || offset === 7 ? warning : stale]);
       });
     }
   }
@@ -264,13 +265,13 @@ for (const view of ["Split", "Writer"]) {
     f.deliver(() => written(peer.join("r2", "r1")));
     f.press("Backspace");
     await agreed(["abXcdef Other", "Third"]);
-    assert.deepEqual(noticesShown(f.show), [warning]);
+    assert.deepEqual(noticesShown(f.show), [stale]);
     f.caret("r1", 13);
     f.press("Delete");
     await agreed(["abXcdef Other Third"]);
     assert.deepEqual(ids(), ["r1"]);
     await undoStructure(f, ["abXcdef Other", "Third"], ["abcdef Other", "Third"]);
-    assert.deepEqual(noticesShown(f.show), [warning]);
+    assert.deepEqual(noticesShown(f.show), [stale]);
   });
 
   test(`${view}: script beat paste refuses without consuming the pending typing`, async t => {
@@ -284,7 +285,7 @@ for (const view of ["Split", "Writer"]) {
     } });
     document.activeElement.dispatchEvent(event);
     assert.equal(event.defaultPrevented, true);
-    assert.deepEqual(noticesShown(f.show), [warning]);
+    assert.deepEqual(noticesShown(f.show), [view === "Writer" ? stale : warning]);
     assert.deepEqual(narration(), ["abcdef", "Other", "Third"]);
     assert.equal(f.host("r1").textContent, "abXcdef");
     window.dispatchEvent(new window.Event("pagehide"));

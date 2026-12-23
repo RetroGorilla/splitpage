@@ -8,7 +8,7 @@ import type { TagChange, OwnerChoice } from "../../application/commands/producti
 import type { RegistryEditor, SharedTagRenameRun, TagPlaceRef } from "../../application/commands/registry-editor.ts";
 import { PLACE_CATEGORIES, isPlacedItem, productionPlaces, shownTagName } from "../../core/production/places.ts";
 import type { ProductionPlace } from "../../core/production/places.ts";
-import type { DeepReadonly, DocumentView } from "../../application/session/document-session.ts";
+import type { Command, DeepReadonly, DocumentView } from "../../application/session/document-session.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
 import type { TagCategoryLook } from "../../core/production/looks.ts";
 
@@ -38,15 +38,15 @@ import { idMap } from "../../core/document/id-map.ts";
 import { PATH_MAX, cappedLongText, cappedText, escapeHtml, plainText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import { planQuickAdd, rebasedQuickAdd } from "../../core/production/tags.ts";
-import { addPersonCommand, deletePersonCommand, deleteTagsCommand, gearQuickAddCommand, tagCellsCommand, updateTagsCommand } from "../../application/commands/production-records.ts";
+import { addPersonCommand, deletePersonCommand, deleteTagsCommand, gearQuickAddCommand, retagCommand, tagCellsCommand, updateTagsCommand } from "../../application/commands/production-records.ts";
 import { NOTHING_RAN, RECORD_REFUSED, recordCommandRun } from "../../application/commands/shared-records.ts";
-import type { RecordCommandRun, SharedRecordBuild } from "../../application/commands/shared-records.ts";
+import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { followHidden, holdBox, onScreen, returnBox, sameName, sameSpot, touched, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { PERSON_NAME_MAX, mergedTagNotes, personById as personIn, personNamed, registryEntryOf } from "../../core/production/records.ts";
-import { renameRewrites, retagMentions, retagRewrites } from "../../application/commands/tag-rewrites.ts";
+import { removeCueRewrites, renameRewrites, retagMentions, retagRewrites } from "../../application/commands/tag-rewrites.ts";
 import type { TagRenameOccurrence, TagRenamePlan } from "../../application/commands/tag-rewrites.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../core/production/tag-rename.ts";
 
@@ -261,7 +261,7 @@ function gearSave(raw: string): TypedWrite {
   const plan = (ports as TagPanelPorts).document.read(planned);
   const added = plan.added, removed = plan.removed;
 
-  const run = native?.gear(list) ?? editRecords(shared => gearQuickAddCommand(planned, shared));
+  const run = native?.gear(list) ?? editRecords(gearQuickAddCommand(planned));
   if (run.held) return heldWrite(run);
   gearTyped.clear();
   if (box?.value === raw) box.defaultValue = raw;
@@ -1259,20 +1259,19 @@ function entryValue(item: PresentedProductionEntry, field: "owner") {
   return entry ? entry[field] || "" : "";
 }
 
-function editRecords(build: SharedRecordBuild, quiet = false) {
-  const shared = (ports as TagPanelPorts).shared;
-  return recordCommandRun((ports as TagPanelPorts).edits, quiet ? { ports: shared.ports, refused: () => {} } : shared, build);
+function editRecords(command: Command): RecordCommandRun {
+  return recordCommandRun((ports as TagPanelPorts).edits, command);
 }
 
 function sharedRegistryLife() {
   const shared = (ports as TagPanelPorts).shared;
-  return shared.standalone?.() ? null : shared.native?.() ?? shared.ports();
+  return shared.standalone?.() ? null : shared.native?.() ?? null;
 }
 
-function removeTags(items: readonly PresentedProductionEntry[], rewrites: boolean, build: SharedRecordBuild): RecordCommandRun {
+function removeTags(items: readonly PresentedProductionEntry[], rewrites: boolean, command: () => Command): RecordCommandRun {
   const shared = (ports as TagPanelPorts).shared;
   const native = shared.native?.();
-  if (!native) return editRecords(build);
+  if (!native) return editRecords(command());
   const ids = items.flatMap(item => item.id ? [item.id] : []);
   if (ids.length !== items.length) {
     shared.refused({ kind: "rejected", reason: "not shared" });
@@ -1282,10 +1281,10 @@ function removeTags(items: readonly PresentedProductionEntry[], rewrites: boolea
   return rewrites && labelled.length ? native.untagMentions(labelled, ids) : native.removeTags(ids);
 }
 
-function updateTags(items: readonly PresentedProductionEntry[], change: TagChange, quiet = false) {
+function updateTags(items: readonly PresentedProductionEntry[], change: TagChange, saveNow?: boolean) {
   const p = ports as TagPanelPorts;
-  return p.shared.native?.()?.updateTags(items.map(item => ({ ...tagRef(item), id: item.id })), change)
-    ?? editRecords(shared => updateTagsCommand(items.map(tagRef), change, p.ids, shared), quiet);
+  return p.shared.native?.()?.updateTags(items.map(item => ({ ...tagRef(item), id: item.id })), change, saveNow)
+    ?? editRecords(updateTagsCommand(items.map(tagRef), change, p.ids, saveNow));
 }
 
 function findTagByKey(key: string | null) {
@@ -1315,11 +1314,11 @@ function placeRef({ item, rowId, field, ordinal }: ProductionPlace<PresentedProd
   return { ...tagRef(item), rowId, field, ordinal };
 }
 
-function updateTargets(targets: readonly TagTarget[], change: TagChange, quiet = false): RecordCommandRun {
+function updateTargets(targets: readonly TagTarget[], change: TagChange, saveNow?: boolean): RecordCommandRun {
   const native = (ports as TagPanelPorts).shared.native?.();
   const placed = native ? targets.flatMap(({ place }) => place ?? []) : [];
-  if (!native || !placed.length) return updateTags([...new Set(targets.map(({ item }) => item))], change, quiet);
-  return native.updatePlaces(placed.map(placeRef), targets.flatMap(({ item, place }) => place ? [] : [tagRef(item)]), change);
+  if (!native || !placed.length) return updateTags([...new Set(targets.map(({ item }) => item))], change, saveNow);
+  return native.updatePlaces(placed.map(placeRef), targets.flatMap(({ item, place }) => place ? [] : [tagRef(item)]), change, saveNow);
 }
 
 function targetRecord(key: string, { item, place }: TagTarget): string {
@@ -1356,7 +1355,7 @@ export function jumpToTag(rowId: string | null, key: string | null) {
   });
 }
 
-export function removeTagLabel(key: string | null): void {
+export function removeTagLabel(key: string | null, cuesOnly?: true): void {
   const target = findTagTarget(key);
   if (!target) return;
   const { item, place } = target;
@@ -1370,14 +1369,23 @@ export function removeTagLabel(key: string | null): void {
     }
     return;
   }
-  if (!native && sharedRegistryLife()) {
-    (ports as TagPanelPorts).shared.refused({ kind: "rejected", reason: "not shared" });
-    return;
-  }
-  const n = native ? removeLabelsShared(native, item) : removeTag(item.cat.id, item.name, tagEditPorts as RemoveTagPorts);
+  const n = cuesOnly ? removeCueLabels(native, item)
+    : native ? removeLabelsShared(native, item) : removeTag(item.cat.id, item.name, tagEditPorts as RemoveTagPorts);
   if (n === null) return;
   (ports as TagPanelPorts).undo.breakCoalescing();
   (ports as TagPanelPorts).notices.show("Removed " + shownName(item) + " from " + n + " mention" + (n === 1 ? "" : "s"), "ok");
+}
+
+function removeCueLabels(native: RegistryEditor | null | undefined, item: PresentedProductionEntry): number | null {
+  const count = item.mentions.filter(mention => mention.cue).length;
+  if (!count) return 0;
+  const tag = tagRef(item);
+  if (native) {
+    const run = native.untagMentions([tag], [], true);
+    return run.held ? null : run.changed ? count : 0;
+  }
+  const edit = tagEditPorts as RemoveTagPorts;
+  return edit.run(retagCommand(removeCueRewrites((ports as TagPanelPorts).text, tag.name), edit.stamps)) ? count : 0;
 }
 
 function removeLabelsShared(native: RegistryEditor, item: PresentedProductionEntry): number | null {
@@ -1391,7 +1399,7 @@ function removeLabelsShared(native: RegistryEditor, item: PresentedProductionEnt
 export function deleteTagFromList(key: string | null): void {
   const item = findTagByKey(key);
   if (!item) return;
-  if (removeTags([item], false, shared => deleteTagsCommand([{ cat: item.cat.id, name: item.name, unlabel: false }], function () { return []; }, (ports as TagPanelPorts).edits.stamps, shared)).held) return;
+  if (removeTags([item], false, () => deleteTagsCommand([{ cat: item.cat.id, name: item.name, unlabel: false }], function () { return []; }, (ports as TagPanelPorts).edits.stamps)).held) return;
   (ports as TagPanelPorts).notices.show("Deleted " + shownName(item) + " from the production list", "ok");
 }
 
@@ -1509,7 +1517,7 @@ function setOwnerOf(items: readonly PresentedProductionEntry[], choice: OwnerCho
   const owner = known ? known.id : "";
   const n = items.filter(function (item) { return (!known && "name" in choice) || entryValue(item, "owner") !== owner; }).length;
   if (!sharedRegistryLife()) closing();
-  const run = updateTags(items, { owner: choice }, quiet);
+  const run = updateTags(items, { owner: choice });
   if (run.held) return run;
   closing();
   if (!quiet) renderProduction();
@@ -1560,9 +1568,9 @@ export function bulkDeleteSelected() {
   const labelled = items.filter(function (item) { return !item.orphaned; }).map(tagRef);
   const unlabelled = (ports as TagPanelPorts).document.read(function (doc) { return retagMentions((ports as TagPanelPorts).text, doc, labelled); });
   if (!sharedRegistryLife()) (ports as TagPanelPorts).selection.clear();
-  if (removeTags(items, labelled.length > 0, build => deleteTagsCommand(items.map(function (item) {
+  if (removeTags(items, labelled.length > 0, () => deleteTagsCommand(items.map(function (item) {
     return { cat: item.cat.id, name: item.name, unlabel: !item.orphaned };
-  }), retagRewrites((ports as TagPanelPorts).text, labelled, null), (ports as TagPanelPorts).edits.stamps, build)).held) return;
+  }), retagRewrites((ports as TagPanelPorts).text, labelled, null), (ports as TagPanelPorts).edits.stamps)).held) return;
   (ports as TagPanelPorts).selection.clear();
   const n = items.length;
   (ports as TagPanelPorts).undo.breakCoalescing();
@@ -1668,11 +1676,10 @@ export function setTagOwner(key: string | null, personId: string) {
 }
 
 function notesSave(key: string, record: string): TypedSave {
-  return (text, quiet) => {
-    const target = sharedRegistryLife() && (record || !(ports as TagPanelPorts).shared.native?.())
-      ? targetByRecord(record) : findTagTarget(key);
+  return text => {
+    const target = sharedRegistryLife() && record ? targetByRecord(record) : findTagTarget(key);
     if (!target) return plainText(text).trim() ? "gone" : "saved";
-    return heldWrite(updateTargets([target], { notes: cappedLongText(plainText(text), 2000) }, quiet));
+    return heldWrite(updateTargets([target], { notes: cappedLongText(plainText(text), 2000) }));
   };
 }
 
@@ -1688,12 +1695,11 @@ export function setTagNotes(key: string | null, text: string, resubmit = false) 
   typed().submit("tag-notes-input", record, text, notesSave(key, record));
 }
 
-function pathSave(key: string, record: string): TypedSave {
-  return (text, quiet) => {
-    const target = sharedRegistryLife() && (record || !(ports as TagPanelPorts).shared.native?.())
-      ? targetByRecord(record) : findTagTarget(key);
+function pathSave(key: string, record: string, saveNow = false): TypedSave {
+  return text => {
+    const target = sharedRegistryLife() && record ? targetByRecord(record) : findTagTarget(key);
     if (!target) return text.trim() ? "gone" : "saved";
-    return heldWrite(updateTargets([target], { path: cappedText(text, PATH_MAX) }, quiet));
+    return heldWrite(updateTargets([target], { path: cappedText(text, PATH_MAX) }, saveNow));
   };
 }
 
@@ -1706,7 +1712,7 @@ export function setTagPath(key: string | null, text: string, resubmit = false): 
     typed().revise("tag-path-input", record, text, target.item.path ?? "");
     return;
   }
-  typed().submit("tag-path-input", record, text, pathSave(key, record));
+  typed().submit("tag-path-input", record, text, pathSave(key, record, resubmit));
 }
 
 export function tagFieldDraft(field: "notes" | "path", key: string | null): string | null {
@@ -1727,8 +1733,8 @@ export function addTagItem(cat: TagCategoryId, name: string, path: string): Reco
   // why: the script may already use this name for other words, and a new item must not share that item's details
   const clean = placed ? tagPlaceName(cat, typedName, p.ids.id("t")) : typedName;
   const change: TagChange = path.trim() ? { path: cappedText(path, PATH_MAX) } : {};
-  const run = p.shared.native?.()?.updateTags([{ cat, name: clean, id: null }], change)
-    ?? editRecords(shared => updateTagsCommand([{ cat, name: clean }], change, p.ids, shared));
+  const run = p.shared.native?.()?.updateTags([{ cat, name: clean, id: null }], change, true)
+    ?? editRecords(updateTagsCommand([{ cat, name: clean }], change, p.ids, true));
   if (run.changed) {
     renderProduction();
     p.notices.show("Added " + typedName, "ok");
@@ -1758,8 +1764,8 @@ function personSave(key: string | null): TypedSave {
     const item = findTagByKey(key);
     if (shared && key !== null && !item) return "gone";
     const native = (ports as TagPanelPorts).shared.native?.();
-    const run = item ? updateTags([item], { owner: { name: text } }, quiet)
-      : native?.addPerson(text).run ?? editRecords(shared => addPersonCommand(text, (ports as TagPanelPorts).ids, shared), quiet);
+    const run = item ? updateTags([item], { owner: { name: text } })
+      : native?.addPerson(text).run ?? editRecords(addPersonCommand(text, (ports as TagPanelPorts).ids));
     if (run.held) return heldWrite(run);
     if ((ports as TagPanelPorts).view.tagAddingPersonKey() === key) (ports as TagPanelPorts).view.setTagAddingPerson(null);
     if (!quiet) renderProduction();
@@ -1778,7 +1784,7 @@ export function armPersonDelete(btn: Element, personId: string | null) {
     const person = personById(personId);
     const native = (ports as TagPanelPorts).shared.native?.();
     const result = native && personId ? native.removePerson(personId)
-      : editRecords(shared => (deletePersonCommand as PanelNullableCall<typeof deletePersonCommand, "0">)(personId, shared));
+      : editRecords((deletePersonCommand as PanelNullableCall<typeof deletePersonCommand, "0">)(personId));
     if (result.held) return;
     renderProduction();
     (ports as TagPanelPorts).notices.show("Removed " + (person ? person.name : "that person") +
@@ -1897,7 +1903,7 @@ function runTagRename(
     return recordRename(run);
   };
   const changed = native ? sharedRename()
-    : renameTag(item.cat.id, item.name, renamed, { ...edit, run: command => recordRename(editRecords(() => command, quiet)), renames: (tag, toName) => {
+    : renameTag(item.cat.id, item.name, renamed, { ...edit, run: command => recordRename(editRecords(command)), renames: (tag, toName) => {
       const plan = renameRewrites(p.text, tag, toName, occurrence);
       return doc => (planned = plan(doc));
     } });
@@ -2118,7 +2124,7 @@ export function startTagPanels(nextPorts: TagPanelPorts) {
     renderProduction();
   });
   tagEditPorts = {
-    run: command => editRecords(() => command).changed, read: (ports as TagPanelPorts).document.read, stamps: (ports as TagPanelPorts).edits.stamps,
+    run: command => editRecords(command).changed, read: (ports as TagPanelPorts).document.read, stamps: (ports as TagPanelPorts).edits.stamps,
     rewrites: (tags, toName) => retagRewrites((ports as TagPanelPorts).text, tags, toName),
     renames: (tag, toName) => renameRewrites((ports as TagPanelPorts).text, tag, toName),
     mentions: (doc, tags) => retagMentions((ports as TagPanelPorts).text, doc, tags)

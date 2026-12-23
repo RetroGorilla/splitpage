@@ -198,8 +198,8 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   }
 
   function noteSave(id: string): TypedSave {
-    return (text, quiet) => {
-      const run = writers.setNotes(id, text, quiet);
+    return text => {
+      const run = writers.setNotes(id, text);
       if (run === "gone") return plainText(text).trim() ? "gone" : "saved";
       return heldWrite(run);
     };
@@ -367,8 +367,8 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
 
   function submitAdd(name: string, stay = false): void {
     const added: { id: string | null } = { id: null };
-    const wrote = drafts.submit("broll-sheet-add-input", "", name, (text, quiet) => {
-      const made = writers.add(text, quiet);
+    const wrote = drafts.submit("broll-sheet-add-input", "", name, text => {
+      const made = writers.add(text);
       added.id = made.id;
       return heldWrite(made.run);
     });

@@ -32,15 +32,13 @@ function rowMotionEnabled() {
 function measureRowMotion(rowsEl: Element) {
   const out: RowMotionMeasurement = { keys: [], rect: Object.create(null), node: Object.create(null) };
   const kids = rowsEl.children;
-  const sx = window.scrollX || window.pageXOffset || 0;
-  const sy = window.scrollY || window.pageYOffset || 0;
   for (let i = 0; i < kids.length; i++) {
     const el = kids[i] as Element;
     const key = rowMotionKey(el);
     if (!key || out.rect[key]) continue;
     const r = el.getBoundingClientRect();
     out.keys.push(key);
-    out.rect[key] = { top: r.top + sy, left: r.left + sx, width: r.width, height: r.height };
+    out.rect[key] = { top: r.top, left: r.left, width: r.width, height: r.height };
     out.node[key] = el;
   }
   return out;

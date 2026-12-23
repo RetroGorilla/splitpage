@@ -160,6 +160,17 @@ export function renameBrollProps(doc: LiveRecords, fromId: string | null | undef
   return changed;
 }
 
+function renameBrollLocation(doc: LiveRecords, from: string, to: string): boolean {
+  const match = normalizeTagName(from);
+  let changed = false;
+  for (const shot of doc.brollShots) {
+    if (shot.location === to || normalizeTagName(shot.location) !== match) continue;
+    shot.location = to;
+    changed = true;
+  }
+  return changed;
+}
+
 export interface MergedTagNotes {
   readonly notes: string;
   readonly whole: boolean;
@@ -234,6 +245,7 @@ export function renameRegistryTag(doc: LiveRecords, cat: string, oldName: string
       const at = doc.productionTags.indexOf(oldEntry);
       if (at !== -1) doc.productionTags.splice(at, 1);
       renameBrollProps(doc, oldEntry.id, cat === "prop" ? oldEntry.name : "", collision.id, collision.name);
+      if (cat === "location") renameBrollLocation(doc, oldEntry.name, collision.name);
       merged = true;
     }
   }
@@ -243,7 +255,8 @@ export function renameRegistryTag(doc: LiveRecords, cat: string, oldName: string
   const renamed = entry.name !== newName;
   entry.name = newName;
   const repointed = renameBrollProps(doc, entry.id, cat === "prop" ? oldName : "", entry.id, newName);
-  return merged || renamed || repointed;
+  const relocated = cat === "location" && renameBrollLocation(doc, oldName, newName);
+  return merged || renamed || repointed || relocated;
 }
 
 export function addBrollRecord(doc: LiveRecords, shot: DocumentShot): void {

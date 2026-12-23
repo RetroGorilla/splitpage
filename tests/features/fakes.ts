@@ -143,7 +143,7 @@ export function fakeSharedCommands(): SharedCommandGuard {
 }
 const standaloneRefusal = (): never => { throw new Error("a standalone caller reported a shared refusal"); };
 export function fakeStandaloneRecords(): EditorRegistryCommands {
-  return { native: () => null, ports: () => null, refused: standaloneRefusal };
+  return { native: () => null, refused: standaloneRefusal };
 }
 export function fakeStandaloneGallery(): SharedGalleryCommands {
   return { editNative: () => null };
@@ -250,6 +250,10 @@ export function fakeWriterPorts(initial: DocumentView) {
     }) },
     document: reader.document,
     edits: { allowed: () => state.allowed, run: editing.edits.run, text: { ...editing.edits.stamps, cells: () => [] } },
+    capability: {
+      edit: () => state.allowed ? { allowed: true } : { allowed: false, reason: "Editing is paused." },
+      comment: () => ({ allowed: true })
+    },
     text: {
       ...fakeTextServices(document).text,
       htmlToPlainText: (html) => String(html ?? ""),
@@ -306,6 +310,7 @@ export function fakePrompterPorts(initial: DocumentView | null = null) {
   const notices = fakeNotices();
   const calls: unknown[][] = [];
   const state = { open: false, playing: false, skipShot: false, voice: false };
+  let textColor = "white";
   const flags = { prompterMirror: false, prompterFlip: false, prompterSceneMode: false };
   const cellOf: TextServices["cellOf"] = (html) => [{ text: String(html ?? ""), marks: {} }];
   const ports: PrompterFeaturePorts = {
@@ -331,6 +336,8 @@ export function fakePrompterPorts(initial: DocumentView | null = null) {
     },
     changes: { onChange: () => () => {} },
     preferences: {
+      prompterColor: () => textColor,
+      setPrompterColor: (value) => { textColor = value; },
       prompterFlag: (name) => flags[name],
       setPrompterFlag: (name, value) => { flags[name] = value; calls.push([name, value]); },
       skipOnboardingForPrompter: () => { calls.push(["skipOnboarding"]); },

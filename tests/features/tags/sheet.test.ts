@@ -268,10 +268,21 @@ test("Packing splits gear into from-script and off-script and adds off-script ge
   set.dispose();
 });
 
+test("People lists a crew member who has no assigned items", () => {
+  const h = sheetFixture();
+  h.document.replace({ ...h.doc, people: [...h.doc.people, { id: "p2", name: "Carol" }] });
+  const set = createProductionSheetViews(h.ports);
+  try {
+    set.views.find(view => view.id === "people")?.render(h.list, h.ctx);
+    assert.ok([...h.list.querySelectorAll(".sgrp")].some(group => group.textContent === "Carol (0)"));
+  } finally { set.dispose(); h.win.close(); }
+});
+
 test("Prep folds filmed beats, expands a beat and opens its items", () => {
   const h = sheetFixture();
   const { set, byId } = views(h);
   const prep = byId("prep");
+  assert.equal(prep.count?.(), 4, "the unmentioned Tripod is not counted");
   prep.render(h.list, h.ctx);
   assert.equal(h.list.querySelectorAll(".prep-beat").length, 2);
   click(h.list.querySelector("[data-fold]"));

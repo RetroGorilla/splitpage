@@ -1,14 +1,10 @@
-import { SCHEMA_VERSION } from "../../core/document/fields.ts";
 import { cloneState } from "../../core/document/clone.ts";
-import type { GalleryOverflow } from "../../core/document/gallery.ts";
-import { fileKindFromName } from "../../../shared/file-names.ts";
 import { galleryOverflowNotice } from "../effects/gallery-overflow.ts";
 import type { OpenedProjectState } from "../formats/project-file-services.ts";
 import { createAdoptionCompletion } from "../save/save-completion.ts";
-import { NO_DESTINATION } from "./ports.ts";
+import { createFileImport } from "./file-import.ts";
 import type { LocalFileOpening, LocalFilesOwner, LocalFilesOwnerPorts } from "./local-files-ports.ts";
 import type { LocalFileData, LocalFileHandle, LocalFileReference } from "../files/local-file-access.ts";
-import type { ImportedRow } from "../formats/import-formats.ts";
 import type { SaveOutcome } from "../save/coordinator.ts";
 import type { FileWriteInFlight } from "../save/save-state.ts";
 
@@ -29,28 +25,29 @@ function startLocalFiles(ports: LocalFilesOwnerPorts) {
   const waitedFor = new WeakMap<object, FileWriteInFlight["settled"]>();
   function finishRead(token: unknown) { if (busyReads.delete(token)) endBusy(token); }
   const currentDocument = ports.document.current;
-  const { noteAbsorbedDirty, noteReload } = ports.session;
   const documentTransitions = function () { return ports.transitions; };
   const keepSnapshot = ports.history.keep;
   const completion = createAdoptionCompletion(ports);
   const unsavedChanges = ports.saves.unsaved;
   const fileConflicts = function () { return ports.conflicts; };
-  const { setHome, fileHome, importHome } = ports.location;
+  const { fileHome, importHome } = ports.location;
   const { load: loadLastFileHandle, remember: rememberLastFileHandle } = ports.lastFile;
-  const syncDocIdentity = ports.syncIdentity;
-  const stampRow = ports.stamps.stampRow;
   const { begin: beginBusy, end: endBusy } = ports.notices.busy;
   const showToast = ports.notices.show;
   const resetProductionPanelState = ports.resetProductionPanel;
   const sidePanels = function () { return ports.panels; };
-  const flushEdits = ports.undo.flush;
-  const { detectTwoColumnFormat, parseImportRows, docxToRows, csvToRows, normalizeImportedRows, parseProjectFileState } = ports.imports;
-  const sanitizeHtml = ports.text.sanitizeHtml;
+  const { parseProjectFileState } = ports.imports;
   const showResumeBanner = ports.resumeNeeded;
   const runningOnDesktop = ports.desktop.running;
   const desktopPort = function () { return ports.desktop; };
   const makeDesktopHandle = ports.files.desktopHandle;
   const unconditional = function () { return true; };
+  function reading(label: string): () => void {
+    const token = beginBusy(label);
+    busyReads.add(token);
+    return function () { finishRead(token); };
+  }
+  const loadFileIntoEditor = createFileImport(ports, { active: () => active, reading, completion });
   function openedBesides(handle: object): boolean {
     // why: another opening that waited for the same save already put this file on screen, so nothing was missed
     const open = (fileHome() ?? importHome())?.handle;
@@ -244,106 +241,6 @@ async function readResume(handle: LocalFileReference | null | undefined, asked: 
     await openProjectFile(file, handle, { resumed: true }, permitted);
   } catch (e) {
   }
-}
-
-async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions, permitted: () => boolean = unconditional, reloadingProject = false): Promise<boolean> {
-  if (!active) return false;
-  opts = opts || {};
-  let kind = fileKindFromName((file as LocalFileData).name);
-  if (kind === "splitpage" || kind === "html") kind = null;
-  if (!kind) { showToast("That file type isn't supported — try .docx, .md, .txt or .csv.", "warn"); return false; }
-
-  let newRows: ImportedRow[] | undefined, newTitle: string | null = null;
-  const readBusy = beginBusy("Reading " + (file as LocalFileData).name + "…");
-  busyReads.add(readBusy);
-  try {
-    if (kind === "docx") {
-      const parsed = await docxToRows(file as LocalFileData);
-      if (!active) return false;
-      newTitle = parsed.title;
-      newRows = parsed.rows;
-      if (!newRows.length && parsed.looseText) {
-        const looseMode = detectTwoColumnFormat(parsed.looseText) ? "twocolumn" : "paragraph";
-        newRows = normalizeImportedRows(parseImportRows(parsed.looseText, looseMode), sanitizeHtml);
-      }
-    } else if (kind === "csv") {
-      const csvText = await ports.files.text(file as LocalFileData);
-      if (!active) return false;
-      newRows = csvToRows(csvText);
-    } else {
-      const text = await ports.files.text(file as LocalFileData);
-      if (!active) return false;
-      const mode = detectTwoColumnFormat(text) ? "twocolumn" : "paragraph";
-      newRows = normalizeImportedRows(parseImportRows(text, mode), sanitizeHtml);
-      const firstHeading = /^#\s+(.+)$/m.exec(text);
-      // why: an anchor or a line break in someone else's Markdown heading is markup, not part of the title.
-      if (firstHeading) newTitle = (firstHeading[1] as string).replace(/<\/?(?:a|b|br|code|em|i|img|kbd|s|span|strong|sub|sup|u)(?:\s[^>]*)?\/?>/gi, "").trim();
-    }
-  } catch (err) {
-    if (!active) return false;
-    let msg = "Could not read that file.";
-    if (err && (err as Error).message === "no-decompression-stream") msg = "This browser can't unzip .docx files — try Chrome or Edge.";
-    else if (err && ((err as Error).message === "not-a-zip" || (err as Error).message === "no-document-xml")) msg = "That doesn't look like a Word document.";
-    showToast(msg, "error");
-    return false;
-  } finally {
-    finishRead(readBusy);
-  }
-
-  if (!active) return false;
-  if (!permitted()) return false;
-  if (ports.entry.before()) return false;
-  if (!newRows || !newRows.length) { showToast("No beats found in that file.", "warn"); return false; }
-
-
-  newRows.forEach(stampRow);
-  const openedTitle = newTitle || (file as LocalFileData).name.replace(/\.[^.]+$/, "");
-  const galleryOverflow: GalleryOverflow[] = [];
-  const reportOverflow = (overflow: GalleryOverflow) => { galleryOverflow.push(overflow); };
-  if (opts.reload) {
-    flushEdits();
-    noteReload({ title: openedTitle, rows: newRows }, reportOverflow);
-  }
-  const importFields = {
-    name: (file as LocalFileData).name,
-    handle: handle || null,
-    format: kind,
-    inPlace: !!(handle && (handle as LocalFileHandle).createWritable),
-    dirty: false,
-    lastModified: (file as LocalFileData).lastModified || null,
-    size: (file as LocalFileData).size || null
-  };
-  if (opts.reload) {
-    setHome("import", importFields);
-  } else {
-    resetProductionPanelState();
-    // why: a file's title is plain text. Without an origin, loading cuts words in angle brackets out of it.
-    const origin = /<[^>]*>/.test(openedTitle) ? { titleOrigin: "user" } : {};
-    documentTransitions().open({
-      from: { raw: { schema: SCHEMA_VERSION, title: openedTitle, ...origin, rows: newRows, wordsPerMinute: ports.preferences.defaultWpm() } },
-      ...(reloadingProject && handle && fileHome()?.handle === handle ? { replacedFile: true } : {}),
-      reason: "loadFileIntoEditor: the imported document as it was just read",
-      keep: "Before opening " + (file as LocalFileData).name,
-      destination: NO_DESTINATION,
-      writtenOut: false,
-      onGalleryOverflow: reportOverflow
-    });
-  }
-  if (!active) return true;
-  const imported = importHome();
-
-  noteAbsorbedDirty(opts.reload ? "reload" : "adopt");
-  if (!active) return true;
-  if (imported) completion.importOpened(imported);
-  sidePanels().close("newtab-page");
-  if (typeof syncDocIdentity === "function") syncDocIdentity();
-  const overflow = galleryOverflowNotice(currentDocument(), galleryOverflow);
-  if (overflow) showToast(overflow, "warn");
-  else showToast(opts.reload
-    ? "Reloaded " + (file as LocalFileData).name + " — " + newRows.length + " row" + (newRows.length === 1 ? "" : "s")
-    : "Opened " + (file as LocalFileData).name + " — " + newRows.length + " row" + (newRows.length === 1 ? "" : "s") +
-      " — as a new document", "ok");
-  return true;
 }
 
 function openLocalFile(): Promise<void> {

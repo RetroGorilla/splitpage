@@ -1,10 +1,13 @@
-import "./_legacy-solo.mjs";
+import "./_dom.mjs";
+import { openSoloDocument, replaceNarration, runOnBothEditors, testOnBothEditors } from "./_m4-solo.mjs";
+import { soloUndo } from "./_solo-undo.mjs";
+import { cellEditing } from "../bootstrap/wiring/editor-owners.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { confirmSavedNow, saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import * as homeModule from "../bootstrap/wiring/location-owner.ts";
-import { currentDocument, standaloneSession } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument, projectedSession, standaloneSession } from "../bootstrap/wiring/session-owner.ts";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -16,18 +19,17 @@ const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts
 const { buildMarkdownProject, buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { bundledNamesInProject } = await import("../../shared/video-embed.ts");
 const { makeDesktopHandle } = await import("../adapters/desktop/desktop-handle.ts");
-const { loadTestDocument } = await import("./_document.mjs");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 const { offerBundleAfterDrop } = await import("../bootstrap/wiring/gallery.ts");
 const { videoFiles } = await import("../bootstrap/wiring/video-files.ts");
-const { rowSlots } = await import("../core/document/gallery.ts");
+const { removeGalleryLink, removeGallerySlot, rowSlots, videoLinkKey } = await import("../core/document/gallery.ts");
 const { applyTakenDraft } = await import("../bootstrap/wiring/drafts.ts");
 const { flushDraftNow } = await import("../bootstrap/wiring/recovery-owners.ts");
 
 after(closeApp);
 
-test("Create bundle follows a first landed save, the File menu and reopen, with links saved by the normal save path", async () => {
+testOnBothEditors("Create bundle follows a first landed save, the File menu and reopen, with links saved by the normal save path", async () => {
   setAutoSaveEnabled(false);
   const fake = window.__desktopTest.makeFakeBackend();
   const calls = [];
@@ -45,7 +47,7 @@ test("Create bundle follows a first landed save, the File menu and reopen, with 
   try {
     homeModule.setHome("none");
     homeModule.documentLocation().markWrittenOut(false);
-    loadTestDocument(script("Episode 12", ID("c")));
+    openSoloDocument(script("Episode 12", ID("c")));
     videoFiles.grant(new File([new Uint8Array(DROP.size)], DROP.name, { type: "video/mp4" }), LINK);
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(videoFiles.has(LINK), true);
@@ -110,8 +112,8 @@ function linkIn(doc) {
 }
 
 async function openFromDesktop(fake, doc, name) {
-  loadTestDocument(script("Placeholder", ID("0")));
-  undoOwner().flush();
+  openSoloDocument(script("Placeholder", ID("0")));
+  soloUndo.flush();
   confirmSavedNow();
   const picked = await fake.saveFileDialog({ suggestedName: name });
   await fake.writeFile(picked.id, new TextEncoder().encode(buildSplitpageFile(exportDocumentOf(doc))));
@@ -145,7 +147,7 @@ const until = async (check) => {
   return check();
 };
 
-test("Save As waits for a running copy, and the bytes it writes link the copy, with the real ownership in play", async () => {
+testOnBothEditors("Save As waits for a running copy, and the bytes it writes link the copy, with the real ownership in play", async () => {
   setAutoSaveEnabled(false);
   const { fake, finishes } = heldBundle();
   const written = [];
@@ -177,7 +179,7 @@ test("Save As waits for a running copy, and the bytes it writes link the copy, w
   }
 });
 
-test("Cancel on the wait for a copy that never answers ends the Save As at once, with nothing written and the document unchanged", async () => {
+testOnBothEditors("Cancel on the wait for a copy that never answers ends the Save As at once, with nothing written and the document unchanged", async () => {
   setAutoSaveEnabled(false);
   const { fake, finishes } = heldBundle();
   const written = [];
@@ -203,7 +205,7 @@ test("Cancel on the wait for a copy that never answers ends the Save As at once,
 });
 
 for (const cancelAt of ["file picker", "bundle choice"]) {
-  test(`a move that beats Cancel relinks the video when its reply arrives during the Save As retry's ${cancelAt}`, { timeout: 10000 }, async () => {
+  test(`a move that beats Cancel relinks the video when its reply arrives during the Save As retry's ${cancelAt}`, { timeout: 10000 }, runOnBothEditors(async () => {
     setAutoSaveEnabled(false);
     const fake = window.__desktopTest.makeFakeBackend();
     const moveReply = Promise.withResolvers();
@@ -259,10 +261,10 @@ for (const cancelAt of ["file picker", "bundle choice"]) {
       window.__desktopTest.restoreBackend();
       document.getElementById("toast-host").replaceChildren();
     }
-  });
+  }));
 }
 
-test("a drop that lands while a Save As writes gets no prompt and keeps its path when the write fails", async () => {
+testOnBothEditors("a drop that lands while a Save As writes gets no prompt and keeps its path when the write fails", async () => {
   setAutoSaveEnabled(false);
   const fake = window.__desktopTest.makeFakeBackend();
   const bundles = [];
@@ -293,7 +295,7 @@ test("a drop that lands while a Save As writes gets no prompt and keeps its path
   }
 });
 
-test("two videos dropped on a beat with one free gallery place offer to move or copy only the one added", async () => {
+testOnBothEditors("two videos dropped on a beat with one free gallery place offer to move or copy only the one added", async () => {
   setAutoSaveEnabled(false);
   const fake = window.__desktopTest.makeFakeBackend();
   fake._videoPaths = { "first.mp4": "C:\\Drops\\first.mp4", "second.mp4": "C:\\Drops\\second.mp4" };
@@ -324,7 +326,7 @@ test("two videos dropped on a beat with one free gallery place offer to move or 
   }
 });
 
-test("a mixed drop offers to move only the video and PDF still linked after the batch", async (t) => {
+testOnBothEditors("a mixed drop offers to move only the video and PDF still linked after the batch", async (t) => {
   setAutoSaveEnabled(false);
   const fake = window.__desktopTest.makeFakeBackend();
   const paths = new Map([
@@ -387,7 +389,7 @@ test("a mixed drop offers to move only the video and PDF still linked after the 
   }
 });
 
-test("a copy that finishes after the tab opened an unrelated script changes neither script", async () => {
+testOnBothEditors("a copy that finishes after the tab opened an unrelated script changes neither script", async () => {
   setAutoSaveEnabled(false);
   const { fake, finishes } = heldBundle();
   try {
@@ -408,7 +410,7 @@ test("a copy that finishes after the tab opened an unrelated script changes neit
   }
 });
 
-test("a Save As whose folder already holds a different copy of a linked video fails before writing, and the saved link reopens the right copy", async () => {
+testOnBothEditors("a Save As whose folder already holds a different copy of a linked video fails before writing, and the saved link reopens the right copy", async () => {
   setAutoSaveEnabled(false);
   const fake = window.__desktopTest.makeFakeBackend();
   const bundled = { name: "take.mp4", size: 9, location: { kind: "bundled", name: "take.mp4" } };
@@ -437,8 +439,8 @@ test("a Save As whose folder already holds a different copy of a linked video fa
     const saved = homeModule.currentHome().handle;
     assert.notEqual(saved, before);
     const reopened = makeDesktopHandle({ id: writes[0], name: saved.name });
-    loadTestDocument(script("Placeholder", ID("0")));
-    undoOwner().flush();
+    openSoloDocument(script("Placeholder", ID("0")));
+    soloUndo.flush();
     confirmSavedNow();
     await openDocument({ kind: "file", file: await reopened.getFile(), handle: reopened, options: { skipSnapshot: true, silent: true } });
     assert.deepEqual(linkIn(currentDocument()), bundled.location, "the saved script links the bundled name");
@@ -451,7 +453,7 @@ test("a Save As whose folder already holds a different copy of a linked video fa
   }
 });
 
-test("a Save As refused after files were copied says how many are already in the new folder, and a refusal before any says nothing more", async () => {
+testOnBothEditors("a Save As refused after files were copied says how many are already in the new folder, and a refusal before any says nothing more", async () => {
   setAutoSaveEnabled(false);
   const fake = window.__desktopTest.makeFakeBackend();
   const F = "Episode 12 v2 files";
@@ -542,7 +544,7 @@ const pathLinksIn = (text) => {
   return found;
 };
 
-test("Don't copy: the document adopts main's links with the save, so in-place saves, a Save As in another format and a restored draft all keep them", async () => {
+testOnBothEditors("Don't copy: the document adopts main's links with the save, so in-place saves, a Save As in another format and a restored draft all keep them", async () => {
   setAutoSaveEnabled(false);
   const b = askingBackend();
   const modal = () => document.getElementById("bundle-save-modal");
@@ -576,8 +578,8 @@ test("Don't copy: the document adopts main's links with the save, so in-place sa
     assert.equal(flushed.ok, true, JSON.stringify(flushed));
     assert.equal(drafts.length, 1, "setup: the tab's draft was written");
     const draft = drafts[0].stateJson;
-    loadTestDocument(script("Placeholder", ID("0")));
-    undoOwner().flush();
+    openSoloDocument(script("Placeholder", ID("0")));
+    soloUndo.flush();
     confirmSavedNow();
     await applyTakenDraft({ header: { origin: { kind: "untitled" }, docIdWrittenOut: false }, stateJson: draft });
     assert.deepEqual(linkIn(currentDocument()), { kind: "path", path: TAKE_PATH }, "a draft restored after a crash holds the same links");
@@ -590,10 +592,15 @@ test("Don't copy: the document adopts main's links with the save, so in-place sa
   }
 });
 
-test("every Save As to a new file clears undo history without a word, so no undo or redo brings back a name the new folder lacks", async () => {
+testOnBothEditors("every Save As to a new file clears undo history without a word, so no undo or redo brings back a name the new folder lacks", async () => {
   setAutoSaveEnabled(false);
   const OLD = { name: "old.mp4", size: 3, location: { kind: "bundled", name: "old.mp4" } };
-  const edit = (change) => { change(currentDocument().rows[0]); standaloneSession().noteEdit(); undoOwner().flush(); undoOwner().breakCoalescing(); };
+  const history = () => projectedSession() ? soloUndo : undoOwner();
+  const editText = text => {
+    replaceNarration(text);
+    soloUndo.flush();
+    history().breakCoalescing();
+  };
   const bundledNow = () => bundledNamesInProject(buildSplitpageFile(exportDocumentOf(currentDocument())));
   const host = document.getElementById("toast-host");
   for (const way of ["link", "copy", "none", "same", "unlinked"]) {
@@ -610,27 +617,39 @@ test("every Save As to a new file clears undo history without a word, so no undo
       if (way !== "unlinked") start.rows[0].imageLinks.push(OLD);
       await openFromDesktop(b.fake, start, "Episode 12.splitpage");
       host.replaceChildren();
-      if (way === "unlinked") edit((row) => { row.audioText = "One, first."; });
-      else edit((row) => { row.imageLinks = way === "none" ? [] : [row.imageLinks[0]]; });
-      edit((row) => { row.audioText = "One, again."; });
-      assert.equal(undoOwner().undo().ok, true, way + ": setup: one edit waits on redo");
-      assert.deepEqual(undoOwner().sizes(), { undo: 1, redo: 1 }, way + ": setup: the history holds an edit on each side");
+      if (way === "unlinked") editText("One, first.");
+      else {
+        if (projectedSession()) {
+          const remove = row => way === "none" ? removeGallerySlot(row, 0) : removeGalleryLink(row, 0, videoLinkKey(OLD));
+          assert.equal(cellEditing().editGallery("r1", "", remove).changed, true, way + ": setup: the gallery edit landed");
+        } else {
+          const row = currentDocument().rows[0];
+          row.imageLinks = way === "none" ? [] : [row.imageLinks[0]];
+          standaloneSession().noteEdit();
+        }
+        soloUndo.flush();
+        assert.deepEqual(bundledNow(), way === "none" ? [] : ["take.mp4"]);
+        history().breakCoalescing();
+      }
+      editText("One, again.");
+      assert.equal(history().undo().ok, true, way + ": setup: one edit waits on redo");
+      assert.deepEqual(history().sizes(), { undo: 1, redo: 1 }, way + ": setup: the history holds an edit on each side");
       b.names.push(way === "same" ? "Episode 12.md" : "Episode 12 v2.splitpage");
       const text = currentDocument().rows[0].audioText;
       const saving = saveDoc({ saveAs: true });
       if (way === "link" || way === "copy") {
         assert.ok(await until(() => !modal().hidden), way + ": the Save As asks");
-        assert.deepEqual(undoOwner().undo(), { ok: false, empty: true }, way + ": undo waits while the Save As is under way");
-        assert.deepEqual(undoOwner().redo(), { ok: false, empty: true });
+        assert.deepEqual(history().undo(), { ok: false, empty: true }, way + ": undo waits while the Save As is under way");
+        assert.deepEqual(history().redo(), { ok: false, empty: true });
         assert.equal(currentDocument().rows[0].audioText, text);
-        assert.deepEqual(undoOwner().sizes(), { undo: 1, redo: 1 }, way + ": and a held undo spends nothing");
+        assert.deepEqual(history().sizes(), { undo: 1, redo: 1 }, way + ": and a held undo spends nothing");
         document.getElementById(way === "link" ? "bundle-save-link" : "bundle-save-copy").click();
       }
       await saving;
-      assert.deepEqual(undoOwner().sizes(), { undo: 0, redo: 0 }, way + ": the history from before the Save As is gone");
+      assert.deepEqual(history().sizes(), { undo: 0, redo: 0 }, way + ": the history from before the Save As is gone");
       assert.equal(/[Uu]ndo/.test(host.textContent), false, way + ": nothing is said about it");
-      assert.deepEqual(undoOwner().undo(), { ok: false, empty: true });
-      assert.deepEqual(undoOwner().redo(), { ok: false, empty: true });
+      assert.deepEqual(history().undo(), { ok: false, empty: true });
+      assert.deepEqual(history().redo(), { ok: false, empty: true });
       assert.equal(currentDocument().rows[0].audioText, text, way + ": and the text stays as saved");
       assert.deepEqual(bundledNow(), way === "copy" || way === "same" ? ["take.mp4"] : [], way + ": only names the new folder has are linked");
       await saveDoc({});
@@ -655,7 +674,7 @@ test("every Save As to a new file clears undo history without a word, so no undo
   }
 });
 
-test("a Save As whose linked files are missing stops before the prompt and says how many and where, and a refused Don't copy says why", async () => {
+testOnBothEditors("a Save As whose linked files are missing stops before the prompt and says how many and where, and a refused Don't copy says why", async () => {
   setAutoSaveEnabled(false);
   const b = askingBackend();
   const host = document.getElementById("toast-host");
@@ -695,7 +714,7 @@ test("a Save As whose linked files are missing stops before the prompt and says 
   }
 });
 
-test("Save As of a script with bundled files asks first: Copy files and Don't copy tell main and write, Cancel writes nothing, a plain save never asks", async () => {
+testOnBothEditors("Save As of a script with bundled files asks first: Copy files and Don't copy tell main and write, Cancel writes nothing, a plain save never asks", async () => {
   setAutoSaveEnabled(false);
   const { fake, plans, choices, written } = askingBackend();
   const modal = () => document.getElementById("bundle-save-modal");

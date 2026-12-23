@@ -8,9 +8,10 @@ localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, 
 await bootApp();
 
 const { writerControls } = await import("../bootstrap/wiring/writer.ts");
-const { adoptReplacement, currentDocument } = await import("../bootstrap/wiring/session-owner.ts");
+const { currentDocument, projectedSession } = await import("../bootstrap/wiring/session-owner.ts");
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+const { openSoloDocument } = await import("./_m4-solo.mjs");
+const { soloUndo } = await import("./_solo-undo.mjs");
 const { beatPos } = await import("../core/flow/flow.ts");
 const { cellSelection, setCellSelection } = await import("../features/common/cell-selection.ts");
 
@@ -98,8 +99,8 @@ function press(view, rowId, key, onCell = false) {
 
 function seedDocument(rows, written = false) {
   writerControls().closeWriter();
-  adoptReplacement(migrateRows({ schema: 2, rows: rows.map(([id, audioText, visualText = ""]) => written ? { id, visualText, audioText, status: "todo" } : { id, audioText, visualText, status: "todo" }) }));
-  undoOwner().flush();
+  openSoloDocument(migrateRows({ schema: 2, rows: rows.map(([id, audioText, visualText = ""]) => written ? { id, visualText, audioText, status: "todo" } : { id, audioText, visualText, status: "todo" }) }));
+  soloUndo.flush();
 }
 
 function open(view) {
@@ -111,9 +112,17 @@ const editView = view => view === "split" ? "split" : "writer", undoView = view 
 function undoRedo(view, rowId, again, onCell = false) {
   if (view === "writer>split") writerControls().closeWriter();
   const at = undoView(view), carets = [];
+  const text = () => currentDocument().rows.map(row => [row.id, row.audioText, row.visualText]);
+  const edited = text();
   press(at, rowId, "z", onCell); carets.push(caret(at));
+  const undone = text();
+  assert.notDeepEqual(undone, edited);
   press(at, rowId, "y", onCell); carets.push(caret(at));
-  if (again) { press(at, rowId, "z", onCell); carets.push(caret(at)); }
+  assert.deepEqual(text(), edited);
+  if (again) {
+    press(at, rowId, "z", onCell); carets.push(caret(at));
+    assert.deepEqual(text(), undone);
+  }
   return carets;
 }
 
@@ -121,7 +130,7 @@ function runStandalone(row, view) {
   seedDocument(row.seed, row.written);
   open(view);
   row.edits.forEach(edit => { apply(editView(view), edit); });
-  undoOwner().flush();
+  soloUndo.flush();
   return undoRedo(view, row.caretRow ?? row.edits[0][1], row.again, row.onCell);
 }
 
@@ -160,11 +169,29 @@ export const longRows = [
   { name: "append to 120,000 characters", views: ["writer"], seed: [["R1", "a".repeat(120000)]], edits: [["type", "R1", 120000, 120000, "x"]], undo: 120000, redo: 120001 }
 ];
 
+function nativeSelection(row, view) {
+  const [kind, id, from, to, data] = row.edits.at(-1);
+  if (kind === "press") {
+    const writer = row.expect.writer;
+    if (view === "writer") return writer;
+    return writer.map(([, , offset, head]) => [head, offset, offset, "audioText"]);
+  }
+  const field = view === "writer" ? id : "audioText";
+  const before = [id, from, to ?? from, field];
+  const end = from + (data?.length ?? 0);
+  const after = [id, end, end, field];
+  return row.again ? [before, after, before] : [before, after];
+}
+
 export function checkCaret(row, view) {
   const standalone = runStandalone(row, view);
   const rowId = row.caretRow ?? row.edits[0][1];
-  if (row.undo !== undefined) assert.deepEqual(standalone.slice(0, 2).map(at => at?.slice(0, 3)), [[rowId, row.undo, row.undo], [rowId, row.redo, row.redo]], "standalone gives the literal");
   const seeded = new Set(row.seed.map(([id]) => id)), named = carets => carets.map(at => at?.map((part, index) => (index === 0 || index === 3) && typeof part === "string" && !["audioText", "visualText"].includes(part) && !seeded.has(part) ? "new row" : part));
-  if (row.expect?.[view]) assert.deepEqual(named(standalone), row.expect[view], "standalone gives the literal selections");
+  if (projectedSession()) {
+    assert.deepEqual(named(standalone), nativeSelection(row, view), "native undo restores the saved selection");
+  } else {
+    if (row.undo !== undefined) assert.deepEqual(standalone.slice(0, 2).map(at => at?.slice(0, 3)), [[rowId, row.undo, row.undo], [rowId, row.redo, row.redo]], "standalone gives the literal");
+    if (row.expect?.[view]) assert.deepEqual(named(standalone), row.expect[view], "standalone gives the literal selections");
+  }
   assert.ok(currentDocument());
 }

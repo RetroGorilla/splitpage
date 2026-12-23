@@ -6,6 +6,7 @@ import type { ChangeSet } from "../../application/session/change-set.ts";
 import type { RecordsReconciler } from "../../application/production/broll-records.ts";
 import type { CapabilityPort, CellTextPorts, DocumentEntry, EditorPort, EffectPort, ReportPort, StampPorts, TimerPort, UndoPort } from "../../application/session/ports.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
+import type { EditorFallbackFailure, EditorFallbackRoute } from "../../application/session/editor-fallbacks.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import { isDocumentObject, enterSharedDocument } from "../../core/migrate.ts";
@@ -28,7 +29,8 @@ export interface SessionUndoPorts {
 }
 
 export interface SessionBridgePorts {
-  readonly openSolo?: (doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, kind: ReplacementKind, initialKind?: AbsorbedKind) => boolean;
+  readonly openSolo?: (doc: ValidatedDocument, capability: CapabilityPort, reload: boolean, kind: ReplacementKind, initialKind?: AbsorbedKind) => "opened" | "skipped" | EditorFallbackFailure;
+  readonly editorFallback?: (opening: object, route: EditorFallbackRoute, failure: EditorFallbackFailure) => void;
   readonly entry: SessionPorts["entry"];
   readonly undo: SessionUndoPorts;
   readonly effects: EffectPort;
@@ -321,7 +323,8 @@ function absorbSolo(kind: Exclude<AbsorbedKind, "adopt">, raw: unknown, overflow
   if (raw != null && !isDocumentObject(raw)) return previous;
   const next = raw == null ? null : now.ports.entry(cloneState(raw), overflow);
   const capability = now.standaloneCapability;
-  if (next && now.ports.openSolo?.(next, capability, true, "session", kind)) return ownerDocument();
+  const attempted = next ? now.ports.openSolo?.(next, capability, true, "session", kind) : undefined;
+  if (attempted === "opened") return ownerDocument();
   const old = now.current.session;
   const legacy = createSession(now.ports, { epoch: old.epoch(), generation: old.generation() }, now.numbering, capability, kind);
   now.current = { kind: "standalone", engine: "legacy", session: legacy };
@@ -329,6 +332,9 @@ function absorbSolo(kind: Exclude<AbsorbedKind, "adopt">, raw: unknown, overflow
   old.dispose();
   const result = legacy.adopt(next);
   announceReplaced("session");
+  if (result && typeof attempted === "object" && now.current.session === legacy) {
+    now.ports.editorFallback?.(now.documentLifetime, kind, attempted);
+  }
   return result;
 }
 
@@ -427,15 +433,20 @@ export function sessionStarted(): boolean {
   return started !== null;
 }
 
-export function adoptReplacement(doc: ValidatedDocument, capability?: CapabilityPort, reload = false): void {
+export function adoptReplacement(doc: ValidatedDocument, capability?: CapabilityPort, reload = false,
+  route: "open" | "recover-shared-entry" = "open"): void {
   const now = running();
   if (now.ended) return;
   if (now.current.kind === "shared" && !capability) throw new Error("Leaving a shared session takes the standalone capabilities");
   const nextCapability = capability
     ? captureSessionCapabilities(capability)
     : now.current.engine === "projected" ? now.standaloneCapability : now.capability;
-  if (now.ports.openSolo?.(unwrapped(doc), nextCapability, reload, "document")) return;
+  const attempted = now.ports.openSolo?.(unwrapped(doc), nextCapability, reload, "document");
+  if (attempted === "opened") return;
   adoptLegacyReplacement(doc, nextCapability, reload);
+  if (typeof attempted === "object" && ownerDocument() === unwrapped(doc)) {
+    now.ports.editorFallback?.(now.documentLifetime, route, attempted);
+  }
 }
 
 export function adoptLegacyReplacement(doc: ValidatedDocument, nextCapability: CapabilityPort, reload = false): void {
@@ -463,7 +474,10 @@ function swapBack(now: Started, previous: Owner, previousCapability: CapabilityP
 
 export function upgradeStandalone(doc: ValidatedDocument): void {
   const now = running();
-  now.ports.openSolo?.(doc, now.standaloneCapability, true, "session");
+  const attempted = now.ports.openSolo?.(doc, now.standaloneCapability, true, "session");
+  if (typeof attempted === "object" && now.current.engine === "legacy" && ownerDocument() === unwrapped(doc)) {
+    now.ports.editorFallback?.(now.documentLifetime, "leave-shared", attempted);
+  }
 }
 
 export function adoptShared(build: (ports: SharedOwnerPorts) => SharedDocumentSession, capability: CapabilityPort): OwnerSwap {

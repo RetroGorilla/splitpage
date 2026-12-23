@@ -1,0 +1,30 @@
+open
+viewport 390 844
+wait document.querySelector('#rows .row')
+eval (function(){ window.F = window.__splitpageFormats; const rows = Array.from({length: 150}, (_,i) => ({id:'r'+i, visualText:'', audioText:'Reading beat number '+i+'.', lengthSeconds:10, status:'todo'})); F.openFile(new File([JSON.stringify({schema:2,title:'Seek test',wordsPerMinute:150,rows,comments:[]})], 'seek.splitpage')); return true; })()
+wait F.state().title === 'Seek test'
+jsclick #btn-present
+wait document.querySelectorAll('.pp-rd-block').length === 150
+eval window.blocks = Array.from(document.querySelectorAll('.pp-rd-block')); window.timeline = document.getElementById('pp-rundown'); window.pos = () => timeline.getAttribute('aria-valuenow'); true
+expect blocks.every(b => b.getBoundingClientRect().width > 0)
+eval window.hit = function(){ const r = blocks[100].getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + 3); }; true
+wait window.hit() === blocks[100]
+eval window.hit().click(); true
+wait blocks[100].classList.contains('is-current')
+expect window.pos() == 1000
+expect !document.getElementById('pp-play').classList.contains('is-active')
+eval timeline.focus(); true
+key Home
+wait blocks[0].classList.contains('is-current')
+key ArrowRight
+wait blocks[1].classList.contains('is-current')
+key End
+wait blocks[149].classList.contains('is-current')
+viewport 1280 800
+wait window.innerWidth === 1280
+jsclick #pp-play
+eval blocks[45].click(); true
+wait blocks[45].classList.contains('is-current')
+expect document.getElementById('pp-play').classList.contains('is-active')
+jsclick #pp-play
+jsclick #pp-close

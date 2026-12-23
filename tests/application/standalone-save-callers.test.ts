@@ -35,7 +35,7 @@ const DESTINATIONS = {
   "application/files/local-file-access.ts#LocalFileHandle.createWritable": {
     "adapters/files/local-files.ts": 1,
     "application/save/import-saving.ts": 1,
-    "application/transitions/local-files.ts": 1
+    "application/transitions/file-import.ts": 1
   },
   "application/files/local-file-access.ts#LocalFileWritable.write": { "application/save/import-saving.ts": 1 },
   "application/files/local-file-access.ts#LocalFileWritable.close": { "application/save/import-saving.ts": 1 },

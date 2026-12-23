@@ -9,13 +9,14 @@ runs the fast gates in the order CI does.
 | `npm run typecheck` | `tsc` rules for each `tsconfig.*.json`; fails on a `.ts` file no config covers, and on a cast to the validated document brand ([below](#the-validated-document-brand)) |
 | `npm run check:deps` | Layer, platform and cycle rules ([dependencies.md](dependencies.md)) |
 | `npm run check:comments` | The no-comment gate ([dependencies.md](dependencies.md#comment-gate)) |
+| `npm run check:size` | Files over 800 lines and functions over 300 may only shrink ([dependencies.md](dependencies.md#size-gate)) |
 | `node build.mjs` | Builds the release `index.html` and stamps `sw.js`; fails if the bundle exposes a test hook not listed in `tools/release-hooks.mjs` |
 | `node build.mjs --test` | The test build: the same, but keeps the `window.__*Test` hooks, `window.__splitpageFormats` and the fake desktop backend behind `__desktopTest` (registered through `exposeTestHook` in `src/features/common/test-hooks.ts`, which the release build compiles away). The browser suites, the desktop smoke, performance tools and CI's browser jobs use it; `sw.js` is stamped the same either way |
 | `npm test` | Unit tests: `src/test/`, TypeScript tests beside source, `tests/`; includes the printed-PDF fixture check, which requires an installed browser |
 | `npm run test:desktop` | `desktop/*.test.mjs` and `desktop/test/*.test.mjs` |
 | `npm run test:tools` | `tools/test-*.mjs` (server, updater, suite runner, gates, discovery, CI change classes, each tool's entry check) |
 | `npm run test:all` | All three sets |
-| `npm run verify` | lint, typecheck, check:deps, check:comments, app and preload builds, the `sw.js` stamp (`git diff --exit-code -- sw.js` after the build, as CI does), `check-preload`, test:all |
+| `npm run verify` | lint, typecheck, check:deps, check:comments, check:size, app and preload builds, the `sw.js` stamp (`git diff --exit-code -- sw.js` after the build, as CI does), `check-preload`, test:all |
 
 The full browser regression and the desktop smoke run by hand at milestone
 and release gates, after `node build.mjs --test`: `node tools/run-suites.mjs <out-dir> [regex]` on
@@ -102,13 +103,13 @@ committing it; timings vary with runner load.
 
 | Change | Run while working |
 | --- | --- |
-| A pure rule in one feature or core policy | Its unit tests (`npm test -- --only <folder>`), `npm run typecheck`, `npm run lint`, `npm run check:deps`, `npm run check:comments` |
+| A pure rule in one feature or core policy | Its unit tests (`npm test -- --only <folder>`), `npm run typecheck`, `npm run lint`, `npm run check:deps`, `npm run check:comments`, `npm run check:size` |
 | A feature's controller, view or bindings | The feature's tests, and the browser suites for its real input, focus and selection |
 | The in-app guide (`docs/help.md`) | Build with `node build.mjs --test`, inspect the rendered guide and contents links, then run `14-help.txt` and `273-help-actions-every-surface.txt` |
 | A public application contract (session, commands, actions, ports) | Its contract tests and the tests of every caller |
 | Saving, recovery, permissions or session transitions | The race tests, and the persistence and permission suites for that path (for example `28-autosave.txt`, `19-save-conflict.txt`) |
 | Serialization, merge, undo or text operations | The fixtures and contract tests (`formats`, `merge-states`, `draft-edit` and their kin), and the editing and export suite families |
-| A script-cell command (`cell-text.ts`, `split-join.ts`, `clipboard.ts`), or the code that runs them (the cell-editing owner `src/application/editing/cell-editing.ts`, `splitRowFieldCore`, the flow writer, `pasteIntoCell`, `copyFromCell`) | The command's application test (`tests/application/`, every command test through `runConfined`; the owner's is `tests/application/editing/cell-editing.test.ts`) and its booted-app test (`src/test/cell-text-app`, `split-join-app`, `cut-paste-app`, `text-editing-app`), then the text-command suite set of [milestone-3.md](https://github.com/RetroGorilla/splitpage/blob/d84f28bd/docs/architecture/milestone-3.md#the-text-command-suite-set), run plain and with `SPLITPAGE_FREEZE_CACHES=1`. A change to 12a's grouping also runs `src/test/undo.test.mjs`. Add 186 when the change reaches picture-or-video paste or its dirty marking |
+| A script-cell command (`cell-text.ts`, `split-join.ts`, `clipboard.ts`), or the code that runs them (the cell-editing owner `src/application/editing/cell-editing.ts`, `splitRowFieldCore`, the flow writer, `pasteIntoCell`, `copyFromCell`) | The command's application test (`tests/application/`, every command test through `runConfined`; the owner's is `tests/application/editing/cell-editing.test.ts`) and its booted-app test (`src/test/cell-text-app`, `split-join-app`, `cut-paste-app`, `text-editing-app`), then the text-command suite set of [milestone-3.md](https://github.com/RetroGorilla/splitpage/blob/d84f28bd/docs/architecture/milestone-3.md#the-text-command-suite-set), run plain and with `SPLITPAGE_FREEZE_CACHES=1`. A change to 12a's grouping also runs `src/test/undo.test.mjs`. Add 186 when the change reaches picture-or-video paste or its dirty marking. Those four booted-app tests switch Format 4 off, so they cover the old engine only ([session.md, What runs today](session.md#what-runs-today)). For the native editor, add the `src/test/solo-format4-*` and `src/test/shared-native-*` tests that cover the same gesture |
 | The rich-text sanitiser (`src/adapters/richtext/sanitize.ts`) | `tests/adapters/richtext/*.test.ts`, then browser suites 01, 69, 77, 80, 81, 86, 92, 155 and both 280 suites (the set #413 ran) |
 | A cache or a caller of one (`contentMemo`, the production readers, `cellOf`, 07's index) | Its unit tests, `production-frozen.test.mjs`, and the suites that read through it with `SPLITPAGE_FREEZE_CACHES=1` set ([Frozen caches](#frozen-caches)) |
 | Bootstrap, tooling, bundling or distribution | `node build.mjs`, `npm run test:tools`, `tests/bootstrap/`, the broader integration suites, and the package or platform checks the change reaches (`node tools/package.mjs`, `desktop/verify-dist.mjs`) |
@@ -306,13 +307,18 @@ runtime (milestone 3, decisions D2 and D3).
 
 ## Document guard
 
-The document session (`src/application/session/document-session.ts`) is the
-document's only holder (legacy reduction L3d PR 3). The session bridge hands
+The running document session is the document's only holder (legacy reduction
+L3d PR 3). It is a `DocumentSession` on the old engine and a session over the
+Yjs document on the native editor
+([session.md, What runs today](session.md#what-runs-today)). The session bridge hands
 it out through `currentDocument()` and `liveDocumentPort`; the old `S` handle
-on it is deleted (L3j). A write into the document must be a session command
-(`runDocumentEdit`, `stampDocument`, an undo replay), so that undo, dirty,
-drafts, saves and displays see it. A write through a read
-(`currentDocument().comments.push(...)`) needs the guard.
+on it is deleted (L3j). On the old engine, a write into the document must be a
+session command (`runDocumentEdit`, `stampDocument`, an undo replay), so that
+undo, dirty, drafts, saves and displays see it. On the native editor, a write
+goes to the Yjs document through the native commands, and undo is that
+document's own; the session refuses most commands and every replay. On either
+engine, a write through a read (`currentDocument().comments.push(...)`) needs
+the guard.
 
 - **The switch.** The document guard (`src/application/identity/document-guard.ts`,
   with the query read by `src/adapters/page/document-guard-query.ts`) reads the page's query once,
@@ -331,9 +337,11 @@ drafts, saves and displays see it. A write through a read
   (a replacement through `liveDocumentPort`, a disk, recovery, merged or
   reloaded document, a merge base) and, after each command, stamp, replay or
   noted edit, replaces any view left in the document with its raw object.
-  Commands change the session's own object. `heldDocument()` gives the raw
-  document, for undo, the records reconciler's identity check, the startup
-  identity check, the merge port and the suites' fixture hook.
+  On the old engine, commands change the session's own object, and
+  `heldDocument()` gives that raw document, for undo, the records reconciler's
+  identity check, the startup identity check, the merge port and the suites'
+  fixture hook. On the native editor `heldDocument()` throws. In a solo script
+  the last three get a copy instead, so a write to it changes nothing.
   `src/test/document-guard.test.mjs` covers the switch, the view, every kind
   of write and the unwrapping.
 - **The runs.** `SPLITPAGE_DOCUMENT_GUARD=1` makes `run-tests.ps1`,
@@ -350,9 +358,9 @@ drafts, saves and displays see it. A write through a read
   out the raw document for the session's own ports; the suites' `__splitpageFormats.state()` hook, which
   hands scripts the raw document so they can seed fixtures; pages opened
   without the flag, as for frozen caches.
-- **Identity.** A raw document and its view are different objects, so code
-  that compares a document handed in by the session with the live one must
-  compare it with `heldDocument()` (B-roll and tag records,
+- **Identity.** A raw document and its view are different objects. On the
+  old engine, code that compares a document handed in by the session with the
+  live one must compare it with `heldDocument()` (B-roll and tag records,
   `derivedRecordsPlan`).
 
 ## Golden fixtures
@@ -587,7 +595,7 @@ final scheme test makes redundant.
 
 ### Collaboration mutants in CI
 
-Every `tests/collab/*-mutants.json` file (26 manifests, 449 entries after #1750; 16 other entries sit outside the nightly glob in `tests/features/find/shared-refusal-mutants.json` and `tools/paragraph-mutants.json`) runs
+Every `tests/collab/*-mutants.json` file (16 other entries sit outside the nightly glob in `tests/features/find/shared-refusal-mutants.json` and `tools/paragraph-mutants.json`) runs
 nightly in `nightly.yml`, not in pull request CI. "Collaboration mutants
 baseline (fast set)" runs one baseline for the whole set, and "Collaboration
 mutants (fast set)" runs six shards in parallel.
@@ -665,8 +673,8 @@ through them `mergeStates`. `mergeStates`, `mergeStateFields`,
 brand changes no bytes; `checkJs` is off, so it constrains `.ts` callers only.
 `planBrollAnchorsInState` and `planBrollRecordsInState` are the unguarded bodies
 of `planBrollAnchors` and `planBrollRecords`. They take the rows and shots alone,
-for `sharedBrollIntroducedByText`, which plans on a shared projection with one
-cell replaced, not on a migrated document.
+for callers such as `nativeShotLinePlan` that plan on shared rows, not on a
+migrated document.
 
 A type carries the brand when the brand's property or its `unique symbol` key
 is reachable from it, directly or through an alias, a union, an intersection,
@@ -808,7 +816,7 @@ to `main` or a `hotfix/` branch. Its jobs call the scripts above and nothing els
 | Job | Runs |
 | --- | --- |
 | `changes` | `tools/ci-changes.mjs`: does the diff touch anything but prose? On a push to `main`, `tools/ci-tested-tree.mjs`: did another run already pass this exact tree? ([ci.md](ci.md)) |
-| `checks` | Node from `.nvmrc`: lint, typecheck, check:deps and check:comments for non-prose changes requiring a fresh run; for app-affecting changes, also build, check the `sw.js` stamp, run browser suites 01 and 52, then 21 suites covering save, typing, undo, export, writer position and typing work (the list and the reason for each are in [ci.md](ci.md); about 75 s), and upload the built app |
+| `checks` | Node from `.nvmrc`: lint, typecheck, check:deps, check:comments and check:size for non-prose changes requiring a fresh run; for app-affecting changes, also build, check the `sw.js` stamp, run browser suites 01 and 52, then 21 suites covering save, typing, undo, export, writer position and typing work (the list and the reason for each are in [ci.md](ci.md); about 75 s), and upload the built app |
 | `tests` | Eight root shards, `--shard 1/8` through `8/8`, on code-changing PRs and hotfix pushes. Every push to `main` runs them unless the merged PR already passed them on the exact pushed tree. |
 | `gate` | Checks expected job results and each required matrix leg before uploading the passed-tree marker. See [CI configuration](ci.md#githubworkflowsciyml). |
 | `desktop-smoke` | Electron dev-target smoke on `ubuntu-24.04` under Xvfb, on pull requests and pushes to `main` when `tools/ci-changes.mjs` reports `desktop=true`; about 5.5 min, in parallel with the other jobs |

@@ -155,8 +155,8 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
         return '<span class="broll-insp-label">Props</span>' +
           (e.props.length
             ? '<ul class="broll-insp-props">' + e.props.map(p => '<li class="broll-insp-prop"><span>' + escapeHtml(p.name) + '</span>' +
-                '<button type="button" class="broll-insp-prop-remove" data-act="prop-remove" data-ref="' + escapeHtml(p.ref) + '" aria-label="' +
-                  escapeHtml("Remove prop " + p.name) + '">×</button></li>').join("") + '</ul>'
+                (p.ref ? '<button type="button" class="broll-insp-prop-remove" data-act="prop-remove" data-ref="' + escapeHtml(p.ref) + '" aria-label="' +
+                  escapeHtml("Remove prop " + p.name) + '">×</button>' : '') + '</li>').join("") + '</ul>'
             : '<p class="broll-muted">No props yet</p>');
       case "prop-add":
         return '<form class="broll-insp-prop-add" data-act="prop-form">' +
@@ -235,8 +235,8 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   }
 
   function notesSave(id: string): TypedSave {
-    return (text, quiet) => {
-      const run = writers.setNotes(id, text, quiet);
+    return text => {
+      const run = writers.setNotes(id, text);
       if (run === "gone") return plainText(text).trim() ? "gone" : "saved";
       return heldWrite(run);
     };
@@ -485,9 +485,16 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     });
   }
 
+  function showsStored(select: HTMLSelectElement): boolean {
+    const e = writers.entry(select.closest(".broll-insp")?.getAttribute("data-id") ?? "");
+    const stored = select.getAttribute("data-act") === "owner" ? e?.owner : e?.location;
+    return normalizeTagName(select.value) === normalizeTagName(stored);
+  }
+
   function typingIn(el: Element | null): boolean {
     if (!el) return false;
-    return el.tagName === "TEXTAREA" || el.tagName === "SELECT" || (el.tagName === "INPUT" && (el as HTMLInputElement).type === "text");
+    if (isTag(el, "select")) return showsStored(el);
+    return el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && (el as HTMLInputElement).type === "text");
   }
 
   function focusKey(el: Element): string {

@@ -58,6 +58,20 @@ test("read time: undo and redo keys on a length button run through the undo port
   owner.dispose();
 });
 
+test("read time: app shortcuts bubble while text editing shortcuts stay in the input", t => {
+  const { button, owner, undo } = setup();
+  const seen: string[] = [];
+  const listener = (event: KeyboardEvent) => { seen.push(event.key); };
+  window.addEventListener("keydown", listener);
+  t.after(() => { window.removeEventListener("keydown", listener); owner.dispose(); });
+  button.click();
+  const input = document.querySelector(".row-read-input");
+  assert.ok(input);
+  for (const letter of ["s", "f", "k", "e", "o", "L", "z", "a", "c", "v"]) key(input, { key: letter, ctrlKey: true, shiftKey: letter === "L" });
+  assert.deepEqual(seen, ["s", "f", "k", "e", "o", "L"]);
+  assert.deepEqual(undo.calls, []);
+});
+
 test("read time: dispose closes an open editor, removes the listeners and stops edits", () => {
   const { edits, undo, button, owner } = setup();
   button.click();

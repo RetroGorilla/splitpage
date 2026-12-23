@@ -72,8 +72,10 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
     stack.unshift(namedTagId(at.getAttribute("data-tag-cat") || "", at.getAttribute("data-tag-name") || ""));
     if (at !== tag && isRuledTagCategory(at.getAttribute("data-tag-cat"))) inRuled = true;
   }
-  const { rename, keepShared, commit, repaint, notices, session } = ports.occurrence;
+  const { rename, keepShared, follow, commit, repaint, notices, session } = ports.occurrence;
   const epoch = session.epoch();
+  const end = domToPos(cell, tag, tag.childNodes.length);
+  const words = offset !== null && end !== null && offset < end ? follow(rowId, field, offset, end) : null;
 
   const apply = (current: NonNullable<typeof doc>, inner: ReturnType<typeof ports.text.fromHtml>, crossedMedia: boolean, html: string): void => {
     const words = projection(inner);
@@ -122,12 +124,15 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
   return {
     live: !ports.shared?.() && !isRuledTagCategory(cat),
     onChange: session.subscribe,
+    storedHtml: () => ports.document.current()?.rows.find(row => row.id === rowId)?.[field],
     changedHtml(): string | null | undefined {
       const current = ports.document.current();
       if (!current || session.epoch() !== epoch || current.docId !== doc.docId) return null;
       const latest = current.rows[index]?.id === rowId ? current.rows[index] : current.rows.find(row => row.id === rowId);
       return latest ? latest[field] === original ? undefined : latest[field] ?? "" : null;
     },
+    repaint,
+    wordsNow: () => words?.() ?? null,
     noticeChanged: () => { notices.show("Tag edit wasn't applied because the text changed.", "warn"); },
     emptied(target: HTMLElement, at: number): string {
       const now = ports.text.fromHtml(ports.text.storedHtmlFromDom(target.innerHTML.replace(ZWSP_RE, "")), { media: true });

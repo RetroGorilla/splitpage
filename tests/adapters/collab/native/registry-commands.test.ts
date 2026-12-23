@@ -20,6 +20,33 @@ function unchanged(script: NativeScript, change: NativeRegistryChange, reason?: 
   assert.deepEqual(Y.encodeStateAsUpdate(script.doc), state);
 }
 
+test("B-roll locations follow a shared location rename and merge, including undo and redo", t => {
+  const local = registrySession(registrySource({
+    productionTags: [{ id: "t_harbour", name: "Harbour", cat: "location" }, { id: "t_pier", name: "Pier", cat: "location" }],
+    brollShots: [{ id: "bs1", name: "Wide", origin: "list", location: "HARBOUR" }, { id: "bs2", name: "Close", origin: "list", location: "Beach" }]
+  }));
+  const peer = openNativeSession({ kind: "state", state: local.encodeState() }, { actor: "Co-writer", sanitize: html => typeof html === "string" ? html : "" });
+  t.after(() => { local.close(); peer.close(); });
+  const check = (location: string, names: string[]) => {
+    Y.applyUpdate(peer.ydoc, local.encodeState(), "peer");
+    const doc = local.document();
+    assert.deepEqual(peer.document(), doc);
+    assert.deepEqual(doc.productionTags.map(tag => tag?.name), names);
+    assert.deepEqual(doc.brollShots.map(shot => shot.location), [location, "Beach"]);
+  };
+  for (const [name, before, beforeNames, afterNames] of [
+    ["Old harbour", "HARBOUR", ["Harbour", "Pier"], ["Old harbour", "Pier"]],
+    ["Pier", "Old harbour", ["Old harbour", "Pier"], ["Pier"]]
+  ] as const) {
+    assert.equal(local.commands.changeRegistry({ kind: "set", collection: "tags", ids: ["t_harbour"], fields: { name } }).kind, "written");
+    check(name, [...afterNames]);
+    assert.equal(local.commands.undo().kind, "written");
+    check(before, [...beforeNames]);
+    assert.equal(local.commands.redo().kind, "written");
+    check(name, [...afterNames]);
+  }
+});
+
 test("registry commands validate the copied request and every target before writing", () => {
   const script = convertedScript(registrySource());
   try {

@@ -325,6 +325,25 @@ for (const [mode, cat] of [["solo", "vfx"], ["shared", "vfx"], ["solo", "sound"]
 }
 
 for (const mode of ["solo", "shared"]) {
+  test(`${mode}: removing the sound cue label leaves separately tagged words alone`, { timeout: 20000 }, async t => {
+    const doc = source("sound"), cue = '<span class="audio-cue">SFX: rapi</span>';
+    Object.assign(doc.rows[0], { audioText: cue, visualText: "" });
+    openSolo(t, doc);
+    t.after(closeWorkspace);
+    if (mode === "shared") await share(t);
+    openWorkspace("post", "sound");
+    await shows("beats", ["A.1", "A.2", "A.3", "Not in script"]);
+    click(0, '[data-col="element"]');
+    need('#workspace [data-act="remove"]').click();
+    need('#workspace [data-act="remove"]').click();
+    await shows("beats", ["A.2", "A.3", "Not in script"]);
+    assert.deepEqual(currentDocument().rows.map(row => [row.audioText, row.visualText]), [
+      ["SFX: rapi", ""], [doc.rows[1].audioText, doc.rows[1].visualText], [doc.rows[2].audioText, doc.rows[2].visualText]
+    ]);
+    undo();
+    assert.equal(currentDocument().rows[0].audioText, cue);
+  });
+
   test(`${mode}: a sound cue line stays one row per item, and marking tagged words of the same name leaves it alone`, { timeout: 20000 }, async t => {
     const doc = source("sound"), cue = '<span class="audio-cue">SFX: rapi</span>';
     for (const row of doc.rows.slice(0, 2)) Object.assign(row, { audioText: cue, visualText: "" });
@@ -389,7 +408,8 @@ test("a change made from a row that another person has since moved is refused, n
   doc.rows[0].visualText = label("rapi", "rapid zoom") + " plus " + label("flare", "lens flare");
   openSolo(t, doc);
   const live = structuredClone(currentDocument()), changes = [], refused = [];
-  const native = { isClosingOrClosed: () => false, document: () => live, commands: { changeRegistry: change => { changes.push(change); return { kind: "written" }; } } };
+  const written = change => { changes.push(change); return { kind: "written" }; };
+  const native = { isClosingOrClosed: () => false, document: () => live, commands: { changeRegistry: written, typeTagField: written } };
   const { registry } = createNativeEditorRecords(native, () => ({ admit: () => null, refuse: reason => refused.push(reason) }), "Ann", () => 0, assert.fail);
   const change = () => registry.updatePlaces([{ cat: "vfx", name: "rapi", rowId: "r1", field: "visualText", ordinal: 0 }], [], { path: "rapi.mov" });
   change();

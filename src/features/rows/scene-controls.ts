@@ -3,14 +3,14 @@ import type { DocumentEdits } from "../../application/session/document-edits.ts"
 import type { SceneView } from "../../application/editing/scene-view.ts";
 import type { FocusMemory } from "../../application/editing/focus-memory.ts";
 import type { RowDrag } from "../../application/editing/row-drag.ts";
-import type { NoticePort } from "../../application/effects/ports.ts";
+import type { ClipboardPort, NoticePort } from "../../application/effects/ports.ts";
 import type { IdSource } from "../../core/document/ports.ts";
 import { addSceneCommand, moveSceneCommand, removeSceneCommand, renameSceneCommand } from "../../application/commands/scenes.ts";
 import { moveBeatCommand, moveBeatsCommand } from "../../application/commands/rows.ts";
 import { sceneBeforeBeat, sceneFirstBeatId, sceneForBeat, sceneGroups } from "../../core/document/scenes.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
-import { holdBox, openBoxGroup, returnBox, sameName } from "../common/open-boxes.ts";
+import { holdBox, openBoxGroup, returnBox, sameName, showStoredAgain, startTyping, touched } from "../common/open-boxes.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { closeRowMenus } from "./row-menu.ts";
 
@@ -21,7 +21,8 @@ export interface SceneControlsPorts {
   readonly focus: Pick<FocusMemory<Element>, "focusedRow">;
   readonly drag: Pick<RowDrag, "dragging" | "end"> & Partial<Pick<RowDrag, "draggingIds">>;
   readonly ids: Pick<IdSource, "id">;
-  readonly notices: Pick<NoticePort, "show">;
+  readonly notices: NoticePort;
+  readonly clipboard: ClipboardPort;
   readonly scroll: (x: number, y: number) => void;
   readonly stopScroll: () => void;
 }
@@ -99,7 +100,8 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     };
   }
   function cancelName(motion = false, restoreFocus = true): void {
-    const line = naming?.line, returnTo = naming?.returnTo;
+    const line = naming?.line, previous = naming?.returnTo;
+    const returnTo = previous?.isConnected ? previous : line?.closest(".section-header")?.querySelector<HTMLElement>(".section-name");
     naming = null;
     const restore = (): void => {
       if (restoreFocus && !naming && returnTo?.isConnected &&
@@ -124,6 +126,8 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     input.maxLength = 200;
     input.setAttribute("aria-label", "Scene name");
     made.append(input);
+    input.addEventListener("beforeinput", () => startTyping(input));
+    input.addEventListener("input", () => showStoredAgain(input));
     function settle(focus: boolean): void {
       if (naming?.line !== made) return;
       if (!liveName()) { cancelName(false, false); return; }
@@ -190,7 +194,15 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
   const Observer = doc.defaultView?.MutationObserver;
   const rows = doc.getElementById("rows");
   if (Observer && rows) {
-    const observer = new Observer(() => { if (naming && !liveName()) cancelName(false, false); });
+    const observer = new Observer(() => {
+      if (!naming || liveName()) return;
+      const input = naming.input;
+      const words = touched(input) && input.value.trim() ? input.value : "";
+      cancelName(false, false);
+      if (words) ports.notices.showAction("The scene is gone. Its name was not saved.", "warn", "Copy name",
+        () => { void ports.clipboard.copyText(words); }, true);
+      else ports.notices.show("The scene is gone.", "warn");
+    });
     observer.observe(rows, { childList: true, subtree: true });
     life.release(() => observer.disconnect());
   }

@@ -37,6 +37,14 @@ test("desktop asset picking and reveal delegate to the current bridge", async ()
   assert.equal(port.openWindow.mock.callCount(), 0);
 });
 
+test("desktop reveal accepts a path pasted from Windows Copy as path", async () => {
+  const path = "C:\\Rushes\\Day 1\\harbour.mov";
+  const revealPath = mock.fn<(path: string) => Promise<{ ok: true }>>(async () => ({ ok: true }));
+  const port = harness(() => ({ revealPath }));
+  await port.files.reveal('  "' + path + '"  ');
+  assert.deepEqual(revealPath.mock.calls.map(call => call.arguments), [[path]]);
+});
+
 for (const [code, message] of [
   ["GONE", "File not found"],
   ["REFUSED", "Cannot open that path"],

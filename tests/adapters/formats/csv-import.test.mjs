@@ -101,6 +101,29 @@ test("a Voiceover column is the narration, in front of the visuals or after a ti
   assert.deepEqual(rows("Time,Visual,Voiceover\n0:00,Host,Welcome back."), [["Host", "Welcome back."]]);
 });
 
+test("a single named CSV column stays in place while the other skips time and index columns", () => {
+  assert.deepEqual(rows("Time,Description,Audio\n0:00,Host,Welcome."), [["Host", "Welcome."]]);
+  assert.deepEqual(rows("Time,Visual,Words\n0:00,Host,Welcome."), [["Host", "Welcome."]]);
+  assert.deepEqual(rows("Number,Audio,Timecode,Description\n1,Welcome.,0:00,Host"), [["Host", "Welcome."]]);
+  assert.deepEqual(rows("Clip,Words,Visual,Duration\n1,Welcome.,Host,0:02"), [["Host", "Welcome."]]);
+  assert.deepEqual(rows("Time,Audio\n0:00,Welcome."), [["", "Welcome."]]);
+  assert.deepEqual(rows("Visual,Number\nHost,1"), [["Host", ""]]);
+});
+
+test("a numbered first CSV column is still an index under a lone Shot or Line heading", () => {
+  const data = ",Description,Words\n1,Host,Welcome\n2,Room,Hi";
+  assert.deepEqual([rows("Shot" + data), rows("Line" + data)], [
+    [["Host", "Welcome"], ["Room", "Hi"]],
+    [["Host", "Welcome"], ["Room", "Hi"]]
+  ]);
+});
+
+test("CSV infers the other script column when data is wider than its header", () => {
+  assert.deepEqual(rows("Visual\nHost,Welcome\nRoom,Hi"), [["Host", "Welcome"], ["Room", "Hi"]]);
+  assert.deepEqual(rows("Audio\nWelcome,Host\nHi,Room"), [["Host", "Welcome"], ["Room", "Hi"]]);
+  assert.deepEqual(rows("Time,Audio\n0:00,Welcome,Host"), [["Host", "Welcome"]]);
+});
+
 test("B-roll and Screen head the visuals when no other column does", () => {
   for (const head of ["B-roll", "Broll", "Screen"]) {
     assert.deepEqual(rows(`Audio,${head}\nWelcome back.,Host`), [["Host", "Welcome back."]], head);
@@ -122,7 +145,7 @@ test("beside a visuals column with a heading of its own, B-roll and Screen are l
     }
   }
   assert.deepEqual(rows("On camera,Words,Voice actor,B-roll\nHost,Welcome back.,Sam,city"), [["Host", "Welcome back."]]);
-  assert.deepEqual(rows("Audio,Shot description,B-roll\nWelcome back.,Host at desk,city"), [["Welcome back.", "Host at desk"]], "read by position, so the picture is not lost");
+  assert.deepEqual(rows("Audio,Shot description,B-roll\nWelcome back.,Host at desk,city"), [["Host at desk", "Welcome back."]]);
 });
 
 test("without a header a first beat that says B-roll, Screen or Voiceover is kept", () => {
@@ -137,17 +160,17 @@ test("a heading that only starts with Voiceover is not the narration", () => {
 });
 
 test("a heading that only contains a keyword is not that column", () => {
-  assert.deepEqual(rows("x,Picture notes,Audio\nV,A,B"), [["V", "A"]]);
-  assert.deepEqual(rows("x,Stock picture,Audio\nV,A,B"), [["V", "A"]]);
-  assert.deepEqual(rows("x,B-roll notes,Audio\nV,A,B"), [["V", "A"]]);
-  assert.deepEqual(rows("x,Visual,Background audio\nV,A,B"), [["V", "A"]]);
+  assert.deepEqual(rows("x,Picture notes,Audio\nV,A,B"), [["V", "B"]]);
+  assert.deepEqual(rows("x,Stock picture,Audio\nV,A,B"), [["V", "B"]]);
+  assert.deepEqual(rows("x,B-roll notes,Audio\nV,A,B"), [["V", "B"]]);
+  assert.deepEqual(rows("x,Visual,Background audio\nV,A,B"), [["A", "V"]]);
 });
 
-test("a header with only one recognised column is still skipped, and the default columns apply", () => {
-  assert.deepEqual(rows("Audio,Notes\nA,B"), [["A", "B"]]);
+test("a header with only one recognised column is skipped and that column keeps its role", () => {
+  assert.deepEqual(rows("Audio,Notes\nA,B"), [["B", "A"]]);
   assert.deepEqual(rows("Picture,Notes\nA,B"), [["A", "B"]]);
   assert.deepEqual(rows("Picture,Notes\nA,B\nC,D"), [["A", "B"], ["C", "D"]]);
-  assert.deepEqual(rows("Notes,Picture\nA,B"), [["A", "B"]]);
+  assert.deepEqual(rows("Notes,Picture\nA,B"), [["B", "A"]]);
 });
 
 test("a header made of an index word is skipped", () => {
@@ -215,8 +238,8 @@ test("our own export reads back and stops at the Comments section", () => {
 
 test("the Comments heading only ends the script when the header is our own export", () => {
   const without = (head) => rows(head + "\n01,todo,x1\nComments\n02,todo,x2");
-  assert.deepEqual(without("Scene,Status,Audio,Notes"), [["01", "todo"], ["Comments", ""], ["02", "todo"]]);
-  assert.deepEqual(without("Scene,Status,Visual,Notes"), [["01", "todo"], ["Comments", ""], ["02", "todo"]]);
+  assert.deepEqual(without("Scene,Status,Audio,Notes"), [["01", "x1"], ["Comments", ""], ["02", "x2"]]);
+  assert.deepEqual(without("Scene,Status,Visual,Notes"), [["x1", "01"], ["", "Comments"], ["x2", "02"]]);
 });
 
 test("with our own header a Comments row with other cells filled stays in the script", () => {
@@ -225,7 +248,7 @@ test("with our own header a Comments row with other cells filled stays in the sc
   assert.deepEqual(rows(head + "Comments, , , \n03,todo,V3,A3"), [["V1", "A1"]]);
 });
 
-test("a named visual column with no named audio column falls back to the default columns", () => {
+test("a named visual column first uses the next eligible column as audio", () => {
   assert.deepEqual(rows("Picture,Notes,Other\nA,B,C"), [["A", "B"]]);
 });
 

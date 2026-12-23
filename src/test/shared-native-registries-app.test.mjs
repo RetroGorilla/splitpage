@@ -13,6 +13,7 @@ import { addPersonForTag, applyGearQuickAdd, armDeleteTag, armRemoveTag, armPers
 import { findOrAddPerson, registerProductionTag } from "../features/tags/production-tags.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { currentBrollRecords } from "../bootstrap/wiring/broll.ts";
+import { closeWorkspace, openWorkspace } from "../bootstrap/wiring/ports/workspace.ts";
 import { undoOwner } from "../bootstrap/wiring/undo.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
@@ -620,7 +621,7 @@ test("a refused native production owner change restores the published selection 
   } finally {
     narration.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true }));
   }
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["This is not available in a shared session yet.", "warn"]]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["An edit is still in progress. Finish it before trying again.", "warn"]]);
 });
 
 for (const panel of ["production", "b-roll"]) test(`an accepted native ${panel} owner choice stays visible until publication`, async t => {
@@ -786,4 +787,21 @@ test("a stored shot linked by a typed inline marker is renamed with its record",
   assert.equal(hook.nativePeer.step("undo").kind, "written");
   await Promise.resolve();
   copies(doc => [doc.rows[0].visualText, doc.brollShots.map(({ id, name }) => [id, name])], ["Rain / B-roll: gulls", [["bs1", "gulls"]]]);
+});
+
+test("typing a file path in the post inspector shows each character to the co-writer at once", async t => {
+  await enter(t, { productionTags: [{ id: "t_glow", cat: "vfx", name: "Glow", status: "needed" }] });
+  t.after(closeWorkspace);
+  openWorkspace("post", "vfx");
+  document.querySelector('#workspace tr.srow [data-col="element"]').click();
+  const pathBox = () => document.querySelector('#workspace .tag-insp [data-field="path"]');
+  assert.ok(pathBox());
+  pathBox().focus();
+  for (const ch of "edit/glow.mov") {
+    const box = pathBox();
+    box.value += ch;
+    box.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: ch }));
+    await Promise.resolve();
+    copies(doc => tag(doc, "Glow").path, box.value);
+  }
 });

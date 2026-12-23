@@ -152,10 +152,9 @@ export function planNativeFlowMark(script: NativeEditingScript, pieces: readonly
   return change ? planMark(script, pieces, change) : undefined;
 }
 
-export function planNativeCommentMark(script: NativeEditingScript, snapshot: NonNullable<ReturnType<typeof nativeRangeSnapshot>>, id: string) {
-  const checked = commentChange(id, true), live = nativeLiveRange(script, snapshot);
-  if (!checked || typeof live === "string") return null;
-  return planMark(script, live.pieces, checked);
+export function planNativeCommentMark(script: NativeEditingScript, pieces: readonly NativeLivePiece[], id: string) {
+  const checked = commentChange(id, true);
+  return checked ? planMark(script, pieces, checked) : null;
 }
 
 export function formatNativeText(script: NativeEditingScript, range: NativeTextRange, change: NativeMarkChange): NativeFormatOutcome {

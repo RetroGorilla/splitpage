@@ -1,4 +1,4 @@
-import { annotateGallerySlot, fixedGalleryCover, galleryAtAddLimit, galleryLimitNotice, locatedVideoKey, moveGallerySlot, removeGallerySlot, rowSlots, setVideoThumbnail, videoLinkKey, videoLinkLabel } from "../../core/document/gallery.ts";
+import { annotateGallerySlot, fixedGalleryCover, galleryAtAddLimit, galleryItemKey, galleryLimitNotice, locatedVideoKey, moveGallerySlot, removeGallerySlot, rowSlots, setVideoThumbnail, videoLinkKey, videoLinkLabel } from "../../core/document/gallery.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
@@ -6,9 +6,10 @@ import { localFileLabel, LOCAL_FILE_BROWSER_GUIDANCE, sharedMediaLink, slotPoste
 import { formatVideoLength } from "../../../shared/text.ts";
 import { embeddableVideo } from "../../../shared/video-embed.ts";
 
+import { createGalleryZoom } from "./overlay-zoom.ts";
+import type { GalleryZoom } from "./overlay-zoom.ts";
 import type { GalleryOverlayMount, GalleryOverlayPorts } from "./ports.ts";
 import type { Slot, VideoLink } from "../../core/document/gallery.ts";
-import type { ImageRef } from "../../core/document/ports.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { SharedMediaOperation } from "../../../shared/shared-media.d.ts";
 
@@ -23,21 +24,13 @@ interface OverlayPortUse extends Omit<GalleryOverlayPorts, "document"> {
 interface GalleryView {
   rowId: string;
   sel: number;
+  selectedKey?: string | undefined;
+  slotKeys: string[];
   videos: boolean;
   playing: string | null;
   refused: string | null;
   fetching?: string | null;
   mediaBusy?: boolean;
-}
-interface GalleryZoom {
-  w: number;
-  h: number;
-  s: number;
-  x: number;
-  y: number;
-  full: boolean;
-  pan: { id: number; sx: number; sy: number; x: number; y: number } | null;
-  moved: boolean;
 }
 interface GalleryPlay {
   note?: string;
@@ -49,7 +42,13 @@ interface GalleryPlay {
 let ports: GalleryOverlayPorts | null = null;
 let view: GalleryView | null = null;
 let returnFocus: HTMLElement | SVGElement | null = null;
-let dragFrom = -1;
+let dragFrom: string | null = null;
+
+let zoom: GalleryZoom | null = null;
+
+function itemKey(slot: Slot): string {
+  return galleryItemKey({ imageRef: slot.ref, links: slot.links }) || slot.dataUrl || videoLinkKey(slot.links[0]);
+}
 
 function modal() { return document.getElementById("gallery-modal") as HTMLElement; }
 
@@ -68,7 +67,8 @@ export function openGalleryOverlay(rowId: string | null, slot?: number, videosOn
   const got = rowOf(rowId);
   if (!got || !rowSlots(got.row).length) return;
   returnFocus = document.activeElement as HTMLElement | SVGElement | null;
-  view = { rowId: rowId as string, sel: slot || 0, videos: !!videosOnly, playing: null, refused: null };
+  dragFrom = null;
+  view = { rowId: rowId as string, sel: slot || 0, slotKeys: [], videos: !!videosOnly, playing: null, refused: null };
   const slots = rowSlots(got.row);
   const shown = shownSlots(slots);
   if (shown.indexOf((view as GalleryView).sel) === -1) (view as GalleryView).sel = shown.length ? shown[0] as number : 0;
@@ -81,7 +81,7 @@ export function openGalleryOverlay(rowId: string | null, slot?: number, videosOn
 
 export function closeGalleryOverlay() {
   if (!view) return;
-  closeZoom(true);
+  zoom?.close(true);
   const rowId = (view as GalleryView).rowId;
   view = null;
   modal().hidden = true;
@@ -97,10 +97,9 @@ export function refreshGalleryOverlay() {
   const got = rowOf((view as GalleryView).rowId);
   if (!got || !rowSlots(got.row).length) { closeGalleryOverlay(); return; }
   const hadFocus = modal().contains(document.activeElement);
-  paint();
-  if (zoom) {
-    if (zoomSlots().indexOf((view as GalleryView).sel) === -1) closeZoom();
-    else paintZoom();
+  paint(true);
+  if (zoom?.isOpen()) {
+    zoom.refresh();
     return;
   }
   if (hadFocus && !modal().contains(document.activeElement)) {
@@ -117,11 +116,17 @@ function shownAtOrBefore(shown: readonly number[], sel: number): number {
 
 function plural(n: number, one: string) { return n + " " + one + (n === 1 ? "" : "s"); }
 
-function paint() {
-  const got = rowOf((view as GalleryView).rowId);
+function paint(followSelection = false) {
+  const active = view as GalleryView;
+  const got = rowOf(active.rowId);
   const slots = rowSlots((got as { row: unknown; index: number; }).row);
+  active.slotKeys = slots.map(itemKey);
   let shown = shownSlots(slots);
   if (!shown.length) { (view as GalleryView).videos = false; shown = shownSlots(slots); }
+  if (followSelection) {
+    const selected = shown.find(i => active.slotKeys[i] === active.selectedKey);
+    if (selected !== undefined) active.sel = selected;
+  }
   if (shown.indexOf((view as GalleryView).sel) === -1) (view as GalleryView).sel = shownAtOrBefore(shown, (view as GalleryView).sel);
   if ((view as GalleryView).sel >= slots.length) (view as GalleryView).sel = slots.length - 1;
   const n = slots.length;
@@ -141,6 +146,7 @@ function paint() {
 
   const sel = (view as GalleryView).sel;
   const slot = slots[sel] as Slot;
+  active.selectedKey = active.slotKeys[sel];
   const poster = slotPoster(slot as Slot);
   const still = !!(slot.ref || slot.dataUrl);
   const pos = shown.indexOf(sel);
@@ -451,10 +457,14 @@ export function offerGalleryUndo(msg: string, entry: unknown) {
 function focusAfterToast(edited: { rowId: string; sel: number } | null) {
   if (!view) return;
   const got = rowOf(view.rowId);
-  if (!zoom && got && edited && edited.rowId === view.rowId && shownSlots(rowSlots(got.row)).indexOf(edited.sel) !== -1) view.sel = edited.sel;
+  if (!zoom?.isOpen() && got && edited && edited.rowId === view.rowId) {
+    const slots = rowSlots(got.row);
+    const slot = slots[edited.sel];
+    if (slot && shownSlots(slots).includes(edited.sel)) view.selectedKey = itemKey(slot);
+  }
   refreshGalleryOverlay();
   if (!view) return;
-  const target = zoom ? zoomEl() : modal().querySelector<HTMLElement>(".scene-gallery-grid-tile.is-selected");
+  const target = zoom?.isOpen() ? zoom.element() : modal().querySelector<HTMLElement>(".scene-gallery-grid-tile.is-selected");
   if (target) target.focus({ preventScroll: true });
 }
 
@@ -475,44 +485,57 @@ function step(by: number) {
 function moveTo(from: number, to: number) {
   if (from === to) return;
   const rowId = (view as GalleryView).rowId;
-  if ((ports as OverlayPortUse).cells.editGallery(rowId, "Moved to " + (to + 1), function (row) { return moveGallerySlot(row, from, to); }).changed) {
-    (view as GalleryView).sel = to;
+  const slot = rowSlots(rowOf(rowId)?.row)[from];
+  if (slot && (ports as OverlayPortUse).cells.editGallery(rowId, "Moved to " + (to + 1), function (row) { return moveGallerySlot(row, from, to); }).changed) {
+    (view as GalleryView).selectedKey = itemKey(slot);
     refreshGalleryOverlay();
   }
 }
 
 function makeCover() {
-  if (!(view as GalleryView).sel) return;
-  const from = (view as GalleryView).sel;
-  const rowId = (view as GalleryView).rowId;
+  const { rowId, selectedKey } = view as GalleryView;
+  const from = rowSlots(rowOf(rowId)?.row).findIndex(slot => itemKey(slot) === selectedKey);
+  if (from <= 0) return;
   if ((ports as OverlayPortUse).cells.editGallery(rowId, "Made the cover", function (row) { return moveGallerySlot(row, from, 0); }).changed) {
-    (view as GalleryView).sel = 0;
     refreshGalleryOverlay();
   }
 }
 
 function removeSelected() {
-  const at = (view as GalleryView).sel;
-  const rowId = (view as GalleryView).rowId;
-  const slot = rowSlots((rowOf(rowId) as { row: unknown; index: number; }).row)[at];
-  const what = slotPoster(slot as Slot) ? "Video" : "Picture";
+  const { rowId, selectedKey } = view as GalleryView;
+  const slots = rowSlots(rowOf(rowId)?.row);
+  const at = slots.findIndex(slot => itemKey(slot) === selectedKey);
+  const slot = slots[at];
+  if (!slot) { refreshGalleryOverlay(); return; }
+  const what = slotPoster(slot) ? "Video" : "Picture";
   if ((ports as OverlayPortUse).cells.editGallery(rowId, what + " removed", function (row) { return removeGallerySlot(row, at); }).held) return;
   if (view) {
-    (view as GalleryView).sel = Math.max(0, at - 1);
+    const slots = rowSlots(rowOf(rowId)?.row);
+    const neighbour = slots[shownAtOrBefore(shownSlots(slots), Math.max(0, at - 1))];
+    view.sel = Math.max(0, at - 1);
+    view.selectedKey = neighbour && itemKey(neighbour);
     refreshGalleryOverlay();
   }
 }
 
 function removeAnnotations() {
-  const at = (view as GalleryView).sel;
-  const slot = rowSlots((rowOf((view as GalleryView).rowId) as { row: unknown; index: number; }).row)[at];
-  if (!slot || !slot.annotation) return;
+  const { rowId, selectedKey } = view as GalleryView;
+  const slots = rowSlots(rowOf(rowId)?.row);
+  const at = slots.findIndex(slot => itemKey(slot) === selectedKey);
+  const slot = slots[at];
+  if (!slot || !slot.annotation) { refreshGalleryOverlay(); return; }
   const original = slot.annotation.imageRef;
-  const run = (ports as OverlayPortUse).cells.editGallery((view as GalleryView).rowId, "Annotations removed", function (row) { return annotateGallerySlot(row, at, null, original, []); });
+  const run = (ports as OverlayPortUse).cells.editGallery(rowId, "Annotations removed", function (row) { return annotateGallerySlot(row, at, null, original, []); });
   if (run.held) return;
   if (!run.changed) {
     (ports as OverlayPortUse).notices.show("Could not go back to the original — the gallery already shows that picture.", "warn");
+    refreshGalleryOverlay();
     return;
+  }
+  if (view && view.rowId === rowId) {
+    view.sel = at;
+    view.selectedKey = itemKey({ ...slot, ref: original, annotation: null });
+    refreshGalleryOverlay();
   }
   const btn = modal().querySelector<HTMLElement>('[data-gact="annotate"]');
   if (btn) btn.focus({ preventScroll: true });
@@ -532,7 +555,7 @@ function onClick(e: MouseEvent) {
   else if (act === "unannotate") removeAnnotations();
   else if (act === "all") { (view as GalleryView).videos = false; paint(); }
   else if (act === "play") startPlaying();
-  else if (act === "zoom") openZoom();
+  else if (act === "zoom") zoom?.open();
   else if (act === "retry-thumb") retryThumbnail();
   else if (act === "media-open" || act === "media-locate" || act === "media-folder")
     void useSharedMedia(act === "media-open" ? "open" : act === "media-locate" ? "locate" : "folder", el.getAttribute("data-key"));
@@ -542,11 +565,11 @@ function onClick(e: MouseEvent) {
 
 function onKeydown(e: KeyboardEvent) {
   if (!view) return;
-  if (zoom) { onZoomKeydown(e); return; }
+  if (zoom?.isOpen()) { zoom.onKeydown(e); return; }
   if ((e.key === "Enter" || e.key === " ") && (e.target as Element) && (e.target as Element).classList &&
       (e.target as Element).classList.contains("is-zoomable") && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
-    openZoom();
+    zoom?.open();
     return;
   }
   if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeGalleryOverlay(); return; }
@@ -556,10 +579,14 @@ function onKeydown(e: KeyboardEvent) {
     e.preventDefault();
     const by = e.key === "ArrowRight" ? 1 : -1;
     if (e.shiftKey) {
-      const shown = shownSlots(rowSlots((rowOf((view as GalleryView).rowId) as { row: unknown; index: number; }).row));
-      const k = shown.indexOf((view as GalleryView).sel);
+      const { rowId, selectedKey } = view;
+      const slots = rowSlots(rowOf(rowId)?.row);
+      const at = slots.findIndex(slot => itemKey(slot) === selectedKey);
+      if (at === -1) { refreshGalleryOverlay(); return; }
+      const shown = shownSlots(slots);
+      const k = shown.indexOf(at);
       const to = k === -1 ? undefined : shown[k + by];
-      if (to !== undefined) moveTo((view as GalleryView).sel, to);
+      if (to !== undefined) moveTo(at, to);
     } else {
       step(by);
     }
@@ -575,12 +602,12 @@ function onDragStart(e: DragEvent) {
   const tile = (e.target as Element).closest && (e.target as Element).closest('.scene-gallery-grid-tile[data-gact="pick"]');
   if (!tile || !view) return;
   if (tile.getAttribute("draggable") === "false") { e.preventDefault(); return; }
-  dragFrom = Number(tile.getAttribute("data-slot"));
+  dragFrom = view.slotKeys[Number(tile.getAttribute("data-slot"))] ?? null;
   try { (e.dataTransfer as DataTransfer).effectAllowed = "move"; (e.dataTransfer as DataTransfer).setData("text/plain", ""); } catch (err) {}
 }
 
 function onDragOver(e: DragEvent) {
-  if (dragFrom === -1) return;
+  if (dragFrom === null) return;
   const tile = (e.target as Element).closest && (e.target as Element).closest('.scene-gallery-grid-tile[data-gact="pick"]');
   if (!tile || tile.getAttribute("draggable") === "false") return;
   e.preventDefault();
@@ -589,208 +616,24 @@ function onDragOver(e: DragEvent) {
 }
 
 function onDrop(e: DragEvent) {
-  if (dragFrom === -1) return;
+  if (dragFrom === null) return;
   e.preventDefault();
   e.stopPropagation();
   const tile = (e.target as Element).closest && (e.target as Element).closest('.scene-gallery-grid-tile[data-gact="pick"]');
-  const from = dragFrom;
-  dragFrom = -1;
-  if (tile && view) moveTo(from, Number(tile.getAttribute("data-slot")));
-}
-
-let zoom: GalleryZoom | null = null;
-const ZOOM_PAD = 48;
-
-function zoomEl() { return document.getElementById("gallery-zoom") as HTMLElement; }
-function zoomStage() { return document.getElementById("gallery-zoom-stage") as HTMLElement; }
-
-function zoomSlots() {
-  if (!view) return [];
-  const got = rowOf((view as GalleryView).rowId);
-  if (!got) return [];
-  const slots = rowSlots(got.row);
-  return shownSlots(slots).filter(function (i) {
-    const s = slots[i] as Slot;
-    return !slotPoster(s) && !!((s as Slot).ref || (s as Slot).dataUrl);
-  });
-}
-
-function openZoom() {
-  if (!view || zoomSlots().indexOf((view as GalleryView).sel) === -1) return;
-  zoom = { w: 0, h: 0, s: 1, x: 0, y: 0, full: false, pan: null, moved: false };
-  zoomEl().hidden = false;
-  paintZoom();
-  zoomEl().focus({ preventScroll: true });
-}
-
-function closeZoom(quiet?: boolean) {
-  if (!zoom) return;
-  zoom = null;
-  zoomEl().hidden = true;
-  zoomStage().innerHTML = "";
-  if (quiet) return;
-  const pic = modal().querySelector<HTMLElement>(".scene-gallery-preview-pic.is-zoomable");
-  if (pic) pic.focus({ preventScroll: true });
-}
-
-function paintZoom() {
-  const slots = rowSlots((rowOf((view as GalleryView).rowId) as { row: unknown; index: number; }).row);
-  const slot = slots[(view as GalleryView).sel] as Slot;
-  const stage = zoomStage();
-  stage.innerHTML = (ports as OverlayPortUse).render.slotPictureHtml(slot);
-  const img = stage.querySelector<HTMLImageElement>("img") as HTMLImageElement;
-  img.className = "scene-gallery-zoom-img";
-  img.draggable = false;
-  img.alt = (slot as Slot).name || "Picture " + ((view as GalleryView).sel + 1);
-  (zoom as GalleryZoom).full = false;
-  (zoom as GalleryZoom).w = (slot as Slot).ref ? ((slot as Slot).ref as ImageRef).width | 0 : 0;
-  (zoom as GalleryZoom).h = (slot as Slot).ref ? ((slot as Slot).ref as ImageRef).height | 0 : 0;
-  const measure = function () {
-    if (!zoom || img !== zoomStage().querySelector<HTMLImageElement>("img")) return;
-    if (img.naturalWidth) { (zoom as GalleryZoom).w = img.naturalWidth; (zoom as GalleryZoom).h = img.naturalHeight; }
-    layoutZoom();
-  };
-  if (img.complete && img.naturalWidth) measure();
-  else { img.addEventListener("load", measure); if ((zoom as GalleryZoom).w) layoutZoom(); }
-}
-
-function clampAxis(pos: number, size: number, room: number) {
-  return size <= room ? (room - size) / 2 : Math.min(0, Math.max(room - size, pos));
-}
-
-function fitScale() {
-  const W = window.innerWidth, H = window.innerHeight;
-  const pad = W < 600 ? 16 : ZOOM_PAD;
-  return Math.min(1, (W - 2 * pad) / (zoom as GalleryZoom).w, (H - 2 * pad) / (zoom as GalleryZoom).h);
-}
-
-function layoutZoom(keep?: boolean) {
-  if (!zoom || !(zoom as GalleryZoom).w || !(zoom as GalleryZoom).h) return;
-  const fit = fitScale();
-  const big = fit < 1;
-  if (!big) (zoom as GalleryZoom).full = false;
-  const s = (zoom as GalleryZoom).full ? 1 : fit;
-  if (!keep) { (zoom as GalleryZoom).x = (window.innerWidth - (zoom as GalleryZoom).w * s) / 2; (zoom as GalleryZoom).y = (window.innerHeight - (zoom as GalleryZoom).h * s) / 2; }
-  (zoom as GalleryZoom).s = s;
-  (zoom as GalleryZoom).x = clampAxis((zoom as GalleryZoom).x, (zoom as GalleryZoom).w * s, window.innerWidth);
-  (zoom as GalleryZoom).y = clampAxis((zoom as GalleryZoom).y, (zoom as GalleryZoom).h * s, window.innerHeight);
-  const img = zoomStage().querySelector<HTMLImageElement>("img");
-  if (img) {
-    img.style.width = (zoom as GalleryZoom).w + "px";
-    img.style.height = (zoom as GalleryZoom).h + "px";
-    img.style.transform = "translate(" + (zoom as GalleryZoom).x + "px, " + (zoom as GalleryZoom).y + "px) scale(" + s + ")";
-  }
-  const stage = zoomStage();
-  stage.classList.toggle("can-zoom-in", big && !(zoom as GalleryZoom).full);
-  stage.classList.toggle("can-zoom-out", big && (zoom as GalleryZoom).full);
-  zoomInfo();
-}
-
-function zoomInfo() {
-  const slots = rowSlots((rowOf((view as GalleryView).rowId) as { row: unknown; index: number; }).row);
-  const slot = slots[(view as GalleryView).sel] as Slot;
-  const pics = zoomSlots();
-  const parts = [];
-  if ((zoom as GalleryZoom).w) parts.push('<span class="scene-gallery-zoom-dims">' + (zoom as GalleryZoom).w + ' × ' + (zoom as GalleryZoom).h + '</span>');
-  if ((slot as Slot).name) parts.push('<span class="scene-gallery-zoom-name">' + escapeHtml((slot as Slot).name) + '</span>');
-  if ((zoom as GalleryZoom).w) parts.push('<span>' + Math.round((zoom as GalleryZoom).s * 100) + '%</span>');
-  if (pics.length > 1) parts.push('<span>' + (pics.indexOf((view as GalleryView).sel) + 1) + ' / ' + pics.length + '</span>');
-  (document.getElementById("gallery-zoom-info") as HTMLElement).innerHTML = parts.join('<span aria-hidden="true">·</span>');
-}
-
-function zoomTo(full: boolean, px: number, py: number) {
-  if (!zoom || !(zoom as GalleryZoom).w || fitScale() >= 1 || (zoom as GalleryZoom).full === full) return;
-  const s1 = full ? 1 : fitScale();
-  const u = (px - (zoom as GalleryZoom).x) / (zoom as GalleryZoom).s, v = (py - (zoom as GalleryZoom).y) / (zoom as GalleryZoom).s;
-  (zoom as GalleryZoom).full = full;
-  (zoom as GalleryZoom).x = px - u * s1;
-  (zoom as GalleryZoom).y = py - v * s1;
-  const stage = zoomStage();
-  stage.classList.add("is-animating");
-  clearTimeout((zoomTo as typeof zoomTo & { t?: ReturnType<typeof setTimeout> }).t);
-  (zoomTo as typeof zoomTo & { t?: ReturnType<typeof setTimeout> }).t = setTimeout(function () { stage.classList.remove("is-animating"); }, 260);
-  layoutZoom(true);
-}
-
-function zoomStep(by: number) {
-  const pics = zoomSlots();
-  if (pics.length < 2) return;
-  const k = pics.indexOf((view as GalleryView).sel);
-  (view as GalleryView).sel = pics[(k + by + pics.length) % pics.length] as number;
-  paint();
-  paintZoom();
-}
-
-function onZoomKeydown(e: KeyboardEvent) {
-  const k = e.key;
-  if (k === "Escape") { e.preventDefault(); e.stopPropagation(); closeZoom(); return; }
-  if (e.altKey || e.ctrlKey || e.metaKey) return;
-  if (k === "ArrowLeft" || k === "ArrowRight") {
-    e.preventDefault();
-    zoomStep(k === "ArrowRight" ? 1 : -1);
-  } else if ((k === "Enter" || k === " ") && (e.target as Element) === zoomEl()) {
-    e.preventDefault();
-    zoomTo(!(zoom as GalleryZoom).full, window.innerWidth / 2, window.innerHeight / 2);
-  } else if (k === "Tab") {
-    e.preventDefault();
-    const close = document.getElementById("gallery-zoom-close");
-    ((document.activeElement === close ? zoomEl() : close) as HTMLElement).focus({ preventScroll: true });
-  }
-}
-
-function onZoomClick(e: MouseEvent) {
-  e.stopPropagation();
-  if (!zoom) return;
-  if ((zoom as GalleryZoom).moved) { (zoom as GalleryZoom).moved = false; return; }
-  if ((e.target as Element).closest("#gallery-zoom-close")) { closeZoom(); return; }
-  if ((e.target as Element).classList.contains("scene-gallery-zoom-img") && fitScale() < 1) {
-    zoomTo(!(zoom as GalleryZoom).full, e.clientX, e.clientY);
-    return;
-  }
-  if ((e.target as Element).classList.contains("scene-gallery-zoom-img")) return;
-  closeZoom();
-}
-
-function onZoomWheel(e: WheelEvent) {
-  if (!zoom) return;
-  e.preventDefault();
-  if (e.deltaY < 0) zoomTo(true, e.clientX, e.clientY);
-  else if (e.deltaY > 0) zoomTo(false, e.clientX, e.clientY);
-}
-
-function onZoomPointerDown(e: PointerEvent) {
-  if (!zoom || !(zoom as GalleryZoom).full || e.button !== 0 || !(e.target as Element).classList.contains("scene-gallery-zoom-img")) return;
-  e.preventDefault();
-  (zoom as GalleryZoom).pan = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: (zoom as GalleryZoom).x, y: (zoom as GalleryZoom).y };
-  zoomStage().classList.remove("is-animating");
-  (zoom as GalleryZoom).moved = false;
-}
-
-function onZoomPointerMove(e: PointerEvent) {
-  if (!zoom || !(zoom as GalleryZoom).pan || e.pointerId !== ((zoom as GalleryZoom).pan as { id: number; sx: number; sy: number; x: number; y: number; }).id) return;
-  const dx = e.clientX - ((zoom as GalleryZoom).pan as { id: number; sx: number; sy: number; x: number; y: number; }).sx, dy = e.clientY - ((zoom as GalleryZoom).pan as { id: number; sx: number; sy: number; x: number; y: number; }).sy;
-  if (!(zoom as GalleryZoom).moved && Math.abs(dx) + Math.abs(dy) < 4) return;
-  if (!(zoom as GalleryZoom).moved) {
-    try { zoomStage().setPointerCapture(e.pointerId); } catch (err) {}
-  }
-  (zoom as GalleryZoom).moved = true;
-  zoomStage().classList.add("is-dragging");
-  (zoom as GalleryZoom).x = ((zoom as GalleryZoom).pan as { id: number; sx: number; sy: number; x: number; y: number; }).x + dx;
-  (zoom as GalleryZoom).y = ((zoom as GalleryZoom).pan as { id: number; sx: number; sy: number; x: number; y: number; }).y + dy;
-  layoutZoom(true);
-}
-
-function onZoomPointerUp(e: PointerEvent) {
-  if (!zoom || !(zoom as GalleryZoom).pan || e.pointerId !== ((zoom as GalleryZoom).pan as { id: number; sx: number; sy: number; x: number; y: number; }).id) return;
-  (zoom as GalleryZoom).pan = null;
-  zoomStage().classList.remove("is-dragging");
+  const key = dragFrom;
+  dragFrom = null;
+  if (!tile || !view) return;
+  const target = view.slotKeys[Number(tile.getAttribute("data-slot"))];
+  const keys = rowSlots(rowOf(view.rowId)?.row).map(itemKey);
+  const from = keys.indexOf(key), to = target === undefined ? -1 : keys.indexOf(target);
+  if (from !== -1 && to !== -1) moveTo(from, to);
 }
 
 export function startGalleryOverlay(given: GalleryOverlayPorts): GalleryOverlayMount {
   ports = given;
   view = null;
   returnFocus = null;
-  dragFrom = -1;
+  dragFrom = null;
   zoom = null;
   const offs: (() => void)[] = [];
   let disposed = false;
@@ -811,18 +654,27 @@ export function startGalleryOverlay(given: GalleryOverlayPorts): GalleryOverlayM
   listen(m, "dragstart", onDragStart);
   listen(m, "dragover", onDragOver);
   listen(m, "drop", onDrop);
-  listen(m, "dragend", function () { dragFrom = -1; });
+  listen(m, "dragend", function () { dragFrom = null; });
   listen(document.getElementById("gallery-close") as HTMLElement, "click", closeGalleryOverlay);
-  const z = zoomEl();
-  if (z) {
-    listen(z, "click", onZoomClick);
-    listen(z, "wheel", onZoomWheel, { passive: false });
-    listen(z, "pointerdown", onZoomPointerDown);
-    listen(z, "pointermove", onZoomPointerMove);
-    listen(z, "pointerup", onZoomPointerUp);
-    listen(z, "pointercancel", onZoomPointerUp);
-    listen(window, "resize", function () { if (zoom) layoutZoom(true); });
-  }
+  zoom = createGalleryZoom({
+    context: () => {
+      if (!view) return null;
+      const got = rowOf(view.rowId);
+      if (!got) return null;
+      const slots = rowSlots(got.row);
+      return { slots, shown: shownSlots(slots), selected: view.sel };
+    },
+    pictureHtml: (slot) => (ports as OverlayPortUse).render.slotPictureHtml(slot),
+    select: (slotIndex) => {
+      (view as GalleryView).sel = slotIndex;
+      paint();
+    },
+    returnFocus: () => {
+      const pic = modal().querySelector<HTMLElement>(".scene-gallery-preview-pic.is-zoomable");
+      if (pic) pic.focus({ preventScroll: true });
+    }
+  });
+  offs.push(() => { zoom?.dispose(); zoom = null; });
   listen(document, "securitypolicyviolation", function (e: SecurityPolicyViolationEvent) {
     if (!view || !(view as GalleryView).playing) return;
     if (!/^(frame-src|child-src|default-src)/.test(e.effectiveDirective || e.violatedDirective || "")) return;

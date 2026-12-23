@@ -1160,8 +1160,14 @@ function exportTailStart(blocks: readonly Element[]): number {
   return blocks.length;
 }
 
-function mapTableColumns(rowsText: readonly (readonly string[])[], pictureInFirstRow: boolean): { vi: number; ai: number; skipHeader: boolean } | null {
-  const head = (rowsText[0] || []).map(function (t) { return t.toLowerCase().trim(); });
+interface DocxTableCell {
+  html: string;
+  text: string;
+  directText: string;
+}
+
+function mapTableColumns(rows: readonly (readonly DocxTableCell[])[], pictureInFirstRow: boolean): { vi: number; ai: number; hasHeader: boolean } | null {
+  const head = (rows[0] || []).map(cell => cell.directText.toLowerCase().trim());
   if (isBreakdownHeader(head)) return null;
   const knownVi = head.findIndex(cell => VISUAL_HEAD.test(cell));
   const knownAi = head.findIndex(cell => AUDIO_HEAD.test(cell));
@@ -1171,23 +1177,29 @@ function mapTableColumns(rowsText: readonly (readonly string[])[], pictureInFirs
   const ai = audio?.index ?? knownAi;
   if (vi !== -1 && ai !== -1 && vi !== ai) {
     const possibleProse = visual?.qualified && audio?.qualified && (visual.endsWithPeriod || audio.endsWithPeriod);
-    if (!possibleProse || head.includes("#")) return { vi, ai, skipHeader: true };
+    if (!possibleProse || head.includes("#")) return { vi, ai, hasHeader: true };
   }
 
-  let width = 0;
-  rowsText.forEach(function (r) { width = Math.max(width, r.length); });
-  const used: number[] = [];
-  for (let c = 0; c < width; c++) {
-    const hasText = rowsText.some(function (r) { return (r[c] || "").trim(); });
-    if (hasText) used.push(c);
+  const used = new Set<number>(), withText = new Set<number>();
+  for (const row of rows) {
+    row.forEach(function (cell, column) {
+      if (cell.directText.trim()) used.add(column);
+      if (cell.text.trim()) withText.add(column);
+    });
   }
-  if (used.length < 2) {
-    const only = used[0] ?? -1;
+  // why: nested content can fill a missing script column without changing the outer table's established columns.
+  for (const column of [...withText].sort((a, b) => a - b)) {
+    if (used.size >= 2) break;
+    used.add(column);
+  }
+  const [first, second] = [...used].sort((a, b) => a - b);
+  if (second === undefined) {
+    const only = first ?? -1;
     // why: beside a picture, a column word such as "Camera" is that picture's caption.
-    const heading = rowsText.length > 1 && !pictureInFirstRow ? oneColumnHeading(head[only] ?? "") : null;
-    return { vi: heading === "visual" ? only : -1, ai: heading === "visual" ? -1 : only, skipHeader: !!heading };
+    const heading = rows.length > 1 && !pictureInFirstRow ? oneColumnHeading(head[only] ?? "") : null;
+    return { vi: heading === "visual" ? only : -1, ai: heading === "visual" ? -1 : only, hasHeader: !!heading };
   }
-  return { vi: required(used[0]), ai: required(used[1]), skipHeader: false };
+  return { vi: required(first), ai: second, hasHeader: false };
 }
 
 export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer> }): Promise<{ title: string | null; rows: ImportedRow[]; looseText: string }> {
@@ -1251,35 +1263,57 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
     };
   }
 
+  function readCell(cell: Element, rowLinks: VideoLink[], parts: string[], directParts?: string[]): void {
+    for (const block of contentChildren(cell, ["p", "tbl"])) {
+      if (block.localName === "tbl") {
+        for (const tr of contentChildren(block, ["tr"])) {
+          for (const tc of contentChildren(tr, ["tc"])) readCell(tc, rowLinks, parts);
+        }
+        continue;
+      }
+      const links = docxVideoLinksOf(block, linkMap);
+      if (links) {
+        for (const link of links) rowLinks.push(link);
+        continue;
+      }
+      const html = docxParaToHtml(block, linkMap, paraOpts);
+      if (html) {
+        parts.push(html);
+        directParts?.push(html);
+      }
+    }
+  }
+
   blocks.forEach(function (node) {
     if (node.localName === "tbl") {
       flush();
       const trs = contentChildren(node, ["tr"]);
-      const cellHtml: string[][] = [], cellEls: Element[][] = [], cellLinks: VideoLink[][] = [];
+      const tableRows: DocxTableCell[][] = [], cellEls: Element[][] = [], cellLinks: VideoLink[][] = [];
       for (let t = 0; t < trs.length; t++) {
         const tcs = contentChildren(required(trs[t]), ["tc"]);
         const rowLinks: VideoLink[] = [];
         cellEls.push(tcs);
         cellLinks.push(rowLinks);
-        cellHtml.push(tcs.map(function (tc) {
-          const parts: string[] = [];
-          contentChildren(tc, ["p"]).forEach(function (pEl) {
-            const vl = docxVideoLinksOf(pEl, linkMap);
-            if (vl) { vl.forEach(function (l) { rowLinks.push(l); }); return; }
-            const h = docxParaToHtml(pEl, linkMap, paraOpts);
-            if (h) parts.push(h);
-          });
-          return parts.join("<br>");
+        tableRows.push(tcs.map(function (tc) {
+          const parts: string[] = [], directParts: string[] = [];
+          readCell(tc, rowLinks, parts, directParts);
+          const html = parts.join("<br>"), text = exportServices().htmlToPlainText(html);
+          const directText = parts.length === directParts.length ? text : exportServices().htmlToPlainText(directParts.join("<br>"));
+          return { html, text, directText };
         }));
       }
-      const mapping = mapTableColumns(cellHtml.map(function (r) {
-        return r.map(function (h) { return exportServices().htmlToPlainText(h); });
-      }), trs.slice(0, 1).some(tr => allEmbedIds(tr).length));
+      const firstRow = trs[0];
+      const pictureInFirstRow = !!firstRow && allEmbedIds(firstRow).length > 0;
+      const mapping = mapTableColumns(tableRows, pictureInFirstRow);
       if (!mapping) return;
+      const keepFirstRow = pictureInFirstRow || tableRows[0]?.some(cell => cell.text !== cell.directText);
 
-      for (let i = mapping.skipHeader ? 1 : 0; i < cellHtml.length; i++) {
-        const v = required(cellHtml[i])[mapping.vi] || "";
-        const a = required(cellHtml[i])[mapping.ai] || "";
+      for (let i = mapping.hasHeader && !keepFirstRow ? 1 : 0; i < tableRows.length; i++) {
+        const cells = required(tableRows[i]);
+        const v = i === 0 && mapping.hasHeader && keepFirstRow && mapping.vi !== -1
+          ? cells.filter((cell, column) => column !== mapping.ai && cell.html).map(cell => cell.html).join("<br>")
+          : cells[mapping.vi]?.html || "";
+        const a = cells[mapping.ai]?.html || "";
         const targets: string[] = [];
         for (let c = 0; c < required(cellEls[i]).length; c++) {
           allEmbedIds(required(required(cellEls[i])[c])).forEach(function (id) {
@@ -1304,9 +1338,15 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
     if (!plain && !target) return;
 
     if (isHeadingPara(node)) {
-      if (title === null && !rows.length && !pending) { title = plain; return; }
+      const isTitle = title === null && !rows.length && !pending && !!plain;
+      if (isTitle) title = plain;
+      if (isTitle && !target) return;
       flush();
-      rows.push(newRow({ visualText: "<strong>" + html + "</strong>" }));
+      rows.push(newRow({
+        visualText: plain && !isTitle ? "<strong>" + html + "</strong>" : "",
+        _pendingImage: target ?? null,
+        _pendingMore: more.length ? more : null
+      }));
       return;
     }
 

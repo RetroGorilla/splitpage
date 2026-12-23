@@ -1,11 +1,11 @@
-import "./_legacy-solo.mjs";
+import "./_dom.mjs";
+import { openSoloDocument, replaceNarration as edit, testOnBothEditors } from "./_m4-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import test, { after } from "node:test";
+import { after } from "node:test";
 import assert from "node:assert/strict";
 import { confirmSavedNow, fileConflicts, saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { createHeldFileHandle, mockClock } from "./_m4-matrix.mjs";
 import * as homeModule from "../bootstrap/wiring/location-owner.ts";
-import { currentDocument, noteSessionEdit } from "../bootstrap/wiring/session-owner.ts";
 
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
@@ -13,9 +13,8 @@ await bootApp();
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
-const { loadTestDocument } = await import("./_document.mjs");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
+const { settleBeforeCapture: flushEdits } = await import("../bootstrap/wiring/settle-document-input.ts");
 
 after(closeApp);
 
@@ -26,18 +25,13 @@ function script(title) {
   });
 }
 
-function edit(text) {
-  currentDocument().rows[0].audioText = text;
-  noteSessionEdit();
-}
-
-test("a write that lands but cannot be read back leaves no stale timestamp, so the next save is not refused as a change on disk", async (t) => {
+testOnBothEditors("a write that lands but cannot be read back leaves no stale timestamp, so the next save is not refused as a change on disk", async (t) => {
   mockClock(t);
   setAutoSaveEnabled(false);
   const target = createHeldFileHandle({ name: "unread.splitpage", text: buildSplitpageFile(exportDocumentOf(script("Unread"))), lastModified: 1000 });
   try {
-    loadTestDocument(script("Placeholder"));
-    undoOwner().flush();
+    openSoloDocument(script("Placeholder"));
+    flushEdits();
     confirmSavedNow();
     await openDocument({ kind: "file", file: await target.handle.getFile(), handle: target.handle, options: { skipSnapshot: true, silent: true } });
     edit("First.");
@@ -66,13 +60,13 @@ test("a write that lands but cannot be read back leaves no stale timestamp, so t
   }
 });
 
-test("after a landed write with no timestamp the next save does not look at the disk, so a change made meanwhile is overwritten", async (t) => {
+testOnBothEditors("after a landed write with no timestamp the next save does not look at the disk, so a change made meanwhile is overwritten", async (t) => {
   mockClock(t);
   setAutoSaveEnabled(false);
   const target = createHeldFileHandle({ name: "blind.splitpage", text: buildSplitpageFile(exportDocumentOf(script("Blind"))), lastModified: 1000 });
   try {
-    loadTestDocument(script("Placeholder"));
-    undoOwner().flush();
+    openSoloDocument(script("Placeholder"));
+    flushEdits();
     confirmSavedNow();
     await openDocument({ kind: "file", file: await target.handle.getFile(), handle: target.handle, options: { skipSnapshot: true, silent: true } });
     edit("First.");

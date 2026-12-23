@@ -29,7 +29,8 @@ export function createAssetFilesPort(deps: AssetFilesDependencies) {
         return typeof desktop?.pickAssetPath === "function" ? desktop.pickAssetPath() : Promise.resolve(null);
       },
       async reveal(path: string): Promise<void> {
-        const trimmed = path.trim();
+        const raw = path.trim();
+        const trimmed = raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
         if (!trimmed) return;
         const desktop = deps.desktop();
         if (typeof desktop?.revealPath !== "function") return copyPath(trimmed);

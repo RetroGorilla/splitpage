@@ -19,6 +19,12 @@ export function sameName(a: string, b: string): boolean {
   return a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 }
 
+export function appShortcutFromTextBox(event: KeyboardEvent): boolean {
+  if (!(event.ctrlKey || event.metaKey) || event.isComposing || event.getModifierState("AltGraph")) return false;
+  const key = event.key.toLowerCase();
+  return /^\p{Letter}$/u.test(key) && !"acvxyz".includes(key) && !/^Key[ACVXYZ]$/.test(event.code);
+}
+
 export function touched(box: TextBox): boolean {
   return !sameWords(box.value, box.defaultValue);
 }

@@ -1,6 +1,7 @@
 import { cloneState } from "../../core/document/clone.ts";
 import type { FileTitleChange } from "../../core/document/file-title.ts";
 import type { BundledPathLink } from "../../core/document/gallery.ts";
+import type { TextSpan } from "../../core/text/edits.ts";
 import { stopNativeCaretWait } from "./native-switch-caret.ts";
 import { collaborationState, setSharedRetryLocalWrite } from "./collaboration-owner.ts";
 import type { OfflineBeatReading, OfflineSavedBeat } from "../../application/collaboration/offline-clashes.ts";
@@ -103,7 +104,7 @@ export interface SharedEditorBackend {
   readonly landing: () => ValidatedDocument | null;
   readonly live: (on: boolean) => void;
   readonly dispose: (attempt: (step: () => void) => boolean) => void;
-  readonly unsupportedCommands?: string;
+  readonly unsupportedCommands: string;
   readonly readOnly?: boolean;
   readonly nativeRecords?: NativeEditorRecords;
   readonly nativeFind?: FindNativeAccess;
@@ -112,10 +113,12 @@ export interface SharedEditorBackend {
     readonly putBack: (beat: OfflineSavedBeat) => boolean;
   };
   readonly paintIsCurrent?: () => boolean;
+  readonly publishHeld?: () => void;
   readonly hasWriterPreview?: (beat: string) => boolean;
   readonly tagVisual?: (cell: Element) => boolean;
   readonly completeBeatTag?: (cell: Element, pick: TypedTagPick) => boolean;
   readonly changeTag?: (cell: HTMLElement, change: SharedTagChange) => SharedTagChangeResult;
+  readonly followWords?: (rowId: string, field: "visualText" | "audioText", from: number, to: number) => (() => TextSpan | null) | null;
   readonly bindWriterPaint?: (root: HTMLElement) => NativeWriterPaintBinding | undefined;
   readonly structure?: (intent: DocumentStructureIntent) => CommandOutcome;
   readonly presenceCarets?: ReturnType<typeof createNativePresenceCarets>;
@@ -304,9 +307,8 @@ async function enter(ports: SharedSwitchPorts, faults: Faults, prepared: { reado
       const shared = createSharedSession({
         replica: backend.replica, entry: owner.entry, undo: { record: () => {} },
         effects: { ...owner.effects, refresh: jobs => { if (alive) owner.refresh(jobs); } },
-        capability: owner.capability, report: ports.report, timers: ports.timers, after: owner.after, refused: ports.commandRefused,
-        prepareCommand: owner.prepareCommand,
-        ...(backend.unsupportedCommands ? { unsupportedCommands: backend.unsupportedCommands } : {}),
+        report: ports.report, timers: ports.timers, after: owner.after, refused: ports.commandRefused,
+        prepareCommand: owner.prepareCommand, unsupportedCommands: backend.unsupportedCommands,
         get readOnlyReason() { return backend.readOnly ? VIEWER_READ_ONLY : undefined; }
       });
       const route = backend.structure;
@@ -358,7 +360,7 @@ async function enter(ports: SharedSwitchPorts, faults: Faults, prepared: { reado
       const snapshot = backend.failedEntry?.();
       if (!snapshot) return;
       const landed = ports.migrate({ ...copyOf(snapshot), docId: ports.docId() });
-      collectReplacementErrors(faults.errors, () => adoptReplacement(landed, ports.standalone));
+      collectReplacementErrors(faults.errors, () => adoptReplacement(landed, ports.standalone, false, "recover-shared-entry"));
       recovered = true;
       ports.left?.(true);
     });

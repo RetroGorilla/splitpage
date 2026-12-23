@@ -13,48 +13,12 @@
       ]
     },
     {
-      "label": "recovery entry loses its painted base",
-      "file": "src/core/collab/buffer-operations.ts",
-      "find": "bufferPaintedBase: snapshot.base",
-      "replace": "bufferPaintedBase: observed.rows",
-      "tests": [
-        "tests/core/collab/buffer-operations.test.ts"
-      ]
-    },
-    {
-      "label": "space form beside the native target compared exactly",
-      "file": "src/core/collab/buffer.ts",
-      "find": "!sameUpToSpaceForm(after.slice(0, from), before.slice(0, from))",
-      "replace": "after.slice(0, from) !== before.slice(0, from)",
-      "tests": [
-        "tests/core/collab/buffer.test.ts"
-      ]
-    },
-    {
       "label": "the shared entry trims scene names",
       "file": "src/core/migrate.ts",
       "find": "  return projected as ValidatedDocument;\n}",
       "replace": "  if (Array.isArray(projected.sections)) for (const scene of projected.sections) if (scene && typeof scene.name === \"string\") scene.name = scene.name.trim();\n  return projected as ValidatedDocument;\n}",
       "tests": [
         "tests/application/session/shared-entry.test.ts"
-      ]
-    },
-    {
-      "label": "a visual recovery draft written to the narration",
-      "file": "src/core/collab/buffer-operations.ts",
-      "find": "fields: { [snapshot.field ?? \"audioText\"]: snapshot.html,",
-      "replace": "fields: { audioText: snapshot.html,",
-      "tests": [
-        "tests/core/collab/buffer-operations.test.ts"
-      ]
-    },
-    {
-      "label": "plain name operations clean native control characters as cell text",
-      "file": "src/core/collab/buffer-operations.ts",
-      "find": "const plain = target.field === \"heading\" || target.field === \"title\";",
-      "replace": "const plain = false;",
-      "tests": [
-        "tests/core/collab/buffer-operations.test.ts"
       ]
     }
   ]

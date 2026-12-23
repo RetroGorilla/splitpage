@@ -10,6 +10,7 @@ import { FLOW_REFUSALS } from "../../../core/flow/flow.ts";
 import { TAG_RENAME_REFUSALS } from "../../../core/production/tag-rename.ts";
 
 export const NATIVE_REMOVED_TYPING = "native-removed-typing";
+export const NATIVE_SPLIT_TYPING = "native-split-typing";
 
 const PLAIN_REFUSALS: ReadonlySet<string> = new Set([
   ...Object.values(GALLERY_JOIN_REFUSALS), ...Object.values(FLOW_REFUSALS), ...Object.values(TAG_RENAME_REFUSALS),
@@ -21,7 +22,15 @@ export function sharedCommandRefusalNotice(
   isShared: () => boolean = () => true
 ): NonNullable<SharedSessionPorts["refused"]> {
   return reason => {
+    if (reason === "native-selection-stale" || reason === "native-input-pending") {
+      console.warn("Editor input refused", reason);
+      notices.show(reason === "native-selection-stale"
+        ? "The editor lost your place. Click where you want to edit and try again."
+        : "An edit is still in progress. Finish it before trying again.", "warn");
+      return;
+    }
     notices.show(reason === NATIVE_REMOVED_TYPING ? "Typing was discarded because a peer removed this beat."
+      : reason === NATIVE_SPLIT_TYPING ? "Typing was discarded because a peer split this beat."
       : PLAIN_REFUSALS.has(reason) ? reason : reason === REWRITE_CELL_CHANGED ? "This line changed. Try replacing again."
       : reason.startsWith("legacy session only: ") || !isShared() ? "This action is not available here yet."
       : "This is not available in a shared session yet.", "warn");

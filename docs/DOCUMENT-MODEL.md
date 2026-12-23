@@ -2,6 +2,8 @@
 
 Issue #85 is complete and closed. This file keeps the design and measurements at their named commits; its build order and old test gaps are historical. Numbered file names such as `05-render.js` are the names at that time; [section 9](#9-what-changes-where) gives the current folders. Current work is in [ROADMAP.md](ROADMAP.md) and GitHub issues, not this build order.
 
+The parts on editing a cell and on undo describe the old engine, which now runs only as a fallback. Solo and shared scripts open on the native editor: [session.md, What runs today](architecture/session.md#what-runs-today).
+
 ## Saved terminology names
 
 The user-facing terms are defined in [the glossary](GLOSSARY.md). Existing saved names remain unchanged for compatibility:
@@ -561,6 +563,9 @@ Moving the stored format to runs later is a separate, mechanical change once
 everything reads and writes through the model. This design doesn't block it.
 
 ## 7. Undo and redo
+
+This is the old engine's undo. The native editor uses the Yjs document's own
+history ([session.md, What runs today](architecture/session.md#what-runs-today)).
 
 One stack per tab, of step lists (§4). What counts as one entry:
 

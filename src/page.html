@@ -568,7 +568,7 @@
     </div>
   </div>
   <div class="prompter-foot">
-    <div class="pp-rundown" id="pp-rundown" role="progressbar" aria-label="Running order" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+    <div class="pp-rundown" id="pp-rundown" role="slider" tabindex="0" aria-label="Jump to beat" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
       <div class="pp-rd-track" id="pp-rd-track"></div>
     </div>
     <div class="prompter-bar">
@@ -581,7 +581,7 @@
             <output class="pp-step-value" id="pp-speed-value" for="pp-speed">1.0×</output>
             <button type="button" class="pp-step-btn" id="pp-speed-up" aria-label="Faster" title="Faster (↑)"><svg class="pp-icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
           </div>
-          <input id="pp-speed" type="range" min="10" max="160" value="42" hidden>
+          <input id="pp-speed" type="range" min="2" max="38" value="10" hidden>
         </div>
         <div class="pp-step">
           <span class="pp-step-label" id="pp-size-label">Size</span>
@@ -592,6 +592,15 @@
           </div>
           <input id="pp-size" type="range" min="24" max="84" value="60" hidden>
         </div>
+        <label class="pp-color" title="Text colour">
+          <span aria-hidden="true">Aa</span>
+          <select id="pp-color" aria-label="Text colour">
+            <option value="white">White</option>
+            <option value="yellow">Yellow</option>
+            <option value="mint">Mint</option>
+            <option value="blue">Blue</option>
+          </select>
+        </label>
       </div>
       <div class="div-sep" aria-hidden="true"></div>
       <div class="pp-group pp-modes">

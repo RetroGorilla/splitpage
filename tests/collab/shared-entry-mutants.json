@@ -348,7 +348,7 @@
     },
     {
       "label": "parsed import stamps rows after admission refuses",
-      "file": "src/application/transitions/local-files.ts",
+      "file": "src/application/transitions/file-import.ts",
       "find": "  if (!permitted()) return false;\n  if (ports.entry.before()) return false;",
       "replace": "  if (!permitted()) return false;",
       "tests": [

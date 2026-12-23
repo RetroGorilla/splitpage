@@ -14,7 +14,7 @@ import type { ScreenState } from "../../application/screen.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 import type { PictureStore } from "../../application/media/picture-store.ts";
 import type { Command, CommonDocumentSession } from "../../application/session/document-session.ts";
-import type { CellTextPorts } from "../../application/session/ports.ts";
+import type { CapabilityPort, CellTextPorts } from "../../application/session/ports.ts";
 import type { FlowDoc, FlowPorts, FlowRange, FlowRow, FlowSelectionPair } from "../../core/flow/flow.ts";
 import type { Marks, MarkName, Run } from "../../core/text/runs.ts";
 import type { SurfacePorts } from "./flow-surface.ts";
@@ -127,6 +127,7 @@ export interface WriterFeaturePorts {
   readonly flow: FlowWriterMaker;
   readonly document: Pick<DocumentReader, "current" | "read" | "numbering">;
   readonly edits: Pick<DocumentEdits, "allowed" | "run" | "text">;
+  readonly capability: Pick<CapabilityPort, "edit" | "comment">;
   readonly text: Pick<TextServices, "sanitizeHtml" | "storedHtmlFromDom" | "productionReaders" | "htmlToPlainText">;
   readonly editing: {
     readonly selection: () => Pick<EditorSelection<Element, Range, Element>, "remember" | "forget" | "paintedEpoch" | "resolve" | "notePainted">;

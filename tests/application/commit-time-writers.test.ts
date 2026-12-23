@@ -16,11 +16,8 @@ const RULES: WriterScanRules = {
     "adapters/production/broll-anchors.ts#anchorBrollInRows",
     "application/production/broll-records.ts#recordPastedBroll",
     "application/session/document-session.ts#AttributionPort.attribute",
-    "application/session/document-session.ts#Plan.shared",
     "application/session/ports.ts#ReconcilePort.anchors",
     "application/session/ports.ts#ReconcilePort.records",
-    "application/session/shared-session.ts#ReplicaPort.execute",
-    "core/collab/text-records.ts#sharedTagsIntroducedByText",
     "core/document/person-colors.ts#colorsWithMine",
     "core/production/broll.ts#applyBrollRecords",
     "core/production/broll.ts#planBrollAnchors",
@@ -98,7 +95,7 @@ const WRITERS = {
   },
   "shot-from-line": {
     family: "records", shared: "operation",
-    reason: "A B-roll line with no shot gets one, seeded from its beat. Shared: record-create by the copy that typed or pasted the line, with the id of its key, built by sharedBrollIntroducedByText for a key the edited cell did not hold (callers in package 14), and by sharedBrollKeying for a key the leaving copy makes."
+    reason: "A B-roll line with no shot gets one, seeded from its beat. Shared: record-create by the copy that typed or pasted the line, with the id of its key."
   },
   "shot-name-from-line": {
     family: "records", shared: "derivation",
@@ -106,7 +103,7 @@ const WRITERS = {
   },
   "person-from-name": {
     family: "records", shared: "operation",
-    reason: "An @Name new to the script with no person record gets one. Shared: record-create by the copy that typed it, built by sharedPeopleIntroducedByText (callers in package 14); the same new name typed on two copies gives two people, a declared merged-state limit."
+    reason: "An @Name new to the script with no person record gets one. Shared: record-create by the copy that typed it; the same new name typed on two copies gives two people, a declared merged-state limit."
   },
   "owner-from-name": {
     family: "records", shared: "undetermined",
@@ -114,7 +111,7 @@ const WRITERS = {
   },
   "broll-key": {
     family: "records", shared: "operation",
-    reason: "An unkeyed B-roll marker is given an id by rewriting its text: a command of its own, with text operations. sharedBrollIntroducedByText keys the edited cell as the anchor plan does; its caller sends the keyed cell (package 14). A repeated key is settled by the projection (assumed rules 14 and 15). In a shared Split, leaving a visual cell keys it (sharedBrollKeying), with an id from the line's first character; a doubled key is dropped by the next leave (assumed rule 196)."
+    reason: "An unkeyed B-roll marker is given an id by rewriting its text: a command of its own, with text operations. A repeated key is settled by the projection (assumed rules 14 and 15). In a shared Split, leaving a visual cell keys it, with an id from the line's first character; a doubled key is dropped by the next leave (assumed rule 196)."
   },
   "registry-heal-on-draw": {
     family: "records", shared: "not applicable",
@@ -131,18 +128,6 @@ const WRITERS = {
   "packaging-layer-rev": {
     family: "other", shared: "operation",
     reason: "A packaging layer's own version (rev), not the save rev the scan matches by name. Setting a person's marks writes it with the marks, in the command's own packaging change; the normaliser keeps the stored whole number (0 when missing, rebased when past the safe range). Shared: the native marks command writes the rev inside that person's own layer key on the thumbnail record, a record-set the command states; the normaliser stays a load repair."
-  },
-  "shared-execute": {
-    family: "other", shared: "operation",
-    reason: "The one write into shared state: the command's operation list, passed unchanged."
-  },
-  "native-execute-refusal": {
-    family: "other", shared: "not applicable",
-    reason: "Native publication supplies the required replica executor as a refusal. It applies no legacy operations and writes no document fields."
-  },
-  "recovery-write": {
-    family: "other", shared: "operation",
-    reason: "A write nobody commanded: when the document refuses buffered typing, the buffer keeps the field as one list of its own (a beat created and removed in the same list) whose plan declares `undo: false`, so the session records no undo entry (assumed rule 29)."
   },
   "stored-read": {
     family: "other", shared: "derivation",
@@ -190,7 +175,6 @@ const STEPS: readonly Site[] = [
   ["application/session/document-session.ts#take", "ports.undo.absorbDisk", "standalone-door"],
   ["application/session/document-session.ts#transact", "ports.attribution.attribute | apply | sign.apply | ports.reconcile.anchors", "person-colour", "stated-write", "anchor-repair"],
   ["application/session/document-session.ts#withRecords", "records | plan.apply", "tag-from-text", "cue-retitle", "shot-from-line", "shot-name-from-line", "person-from-name", "owner-from-name"],
-  ["application/session/shared-session.ts#execute", "ports.replica.execute", "shared-execute"],
   ["application/session/shared-session.ts#projectionStep", "ports.entry ->", "file-entry"]
 ];
 
@@ -249,7 +233,7 @@ const FIELDS: readonly Site[] = [
   ["application/recovery/draft-restore.ts#sameDocContent", "docId 1, lastEditedAt 1, lastEditedBy 1, rev 1", "no-document"],
   ["application/recovery/drafts.ts#startDrafts", "docId 1", "document-id"],
   ["application/recovery/identity-replacement.ts#prepareIdentityReplacement", "anchorId 1", "local-merge"],
-  ["application/save/file-saving.ts#writeCaptured", "lastEditedAt 1, lastEditedBy 1, rev 1", "save-stamp"],
+  ["application/save/file-saving.ts#writeCaptured", "lastEditedAt 2, lastEditedBy 2, rev 2", "save-stamp"],
   ["application/save/save-completion.ts#createSaveCompletion", "lastEditedAt 1, lastEditedBy 1, rev 1", "save-stamp"],
   ["application/save/session-effects.ts#createSessionEffects", "personColors 1", "person-colour"],
   ["application/session/document-session.ts#anchorPoint", "field 1, rowId 1", "rollback"],
@@ -362,38 +346,30 @@ const ENGINES: readonly Site[] = [
   ["adapters/collab/native/registry-projection.ts#projectNativeRegistries", "applyBrollRecords 1", "shot-from-line", "shot-name-from-line"],
   ["adapters/production/broll-anchors.ts#anchorBrollInGivenRows", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/production/broll-anchors.ts#anchorBrollInRows", "anchorBrollInGivenRows 1", "broll-key"],
-  ["application/commands/broll-records.ts#addShotCommand", "addBrollRecord 2", "record-stated"],
-  ["application/commands/document-edit.ts#planByTrial", "Plan.shared (provided) 2", "record-stated"],
+  ["application/commands/broll-records.ts#addShotCommand", "addBrollRecord 1", "record-stated"],
   ["application/commands/production-records.ts#addPersonCommand", "addPerson 1", "record-stated"],
   ["application/commands/production-records.ts#chosenOwner", "addPerson 1", "record-stated"],
   ["application/commands/production-records.ts#registerTagCommand", "addRegistryTag 1", "record-stated"],
   ["application/commands/production-records.ts#tagCellsCommand", "addRegistryTag 1", "record-with-text"],
   ["application/commands/production-records.ts#tagEntry", "addRegistryTag 1", "record-stated"],
-  ["application/commands/shared-records.ts#withSharedRecords", "Plan.shared (provided) 2", "record-stated"],
   ["application/production/broll-records.ts#createRecordsReconciler", "ProductionIndexOwner.recordsPlan 1, applyBrollRecords 1, applyOwnerSync 1, planBrollRecords 1, planOwnerSync 2", ...FROM_TEXT],
   ["application/production/broll-records.ts#recordPastedBroll", "addBrollRecord 1", "record-with-text"],
   ["application/production/production-index.ts#createProductionIndex", "ProductionIndexOwner.recordsPlan (provided) 1, planRegistryHealing 1", "tag-from-text", "cue-retitle"],
   ["application/save/session-effects.ts#createSessionEffects", "colorsWithMine 1", "person-colour"],
   ["application/session/document-session.ts#createDocumentSession", "AttributionPort.attribute 1, ReconcilePort.anchors 1, ReconcilePort.records 1", "person-colour", "anchor-repair", ...FROM_TEXT],
-  ["application/session/shared-session.ts#createProjection", "Plan.shared 4, ReplicaPort.execute 1", "shared-execute", "recovery-write"],
   ["bootstrap/wiring/broll.ts#mountBrollFeature", "anchorBrollInGivenRows 1", "broll-key"],
   ["bootstrap/wiring/clipboard.ts#mountCopyPasteFeature", "recordPastedBroll 1", "record-with-text"],
   ["bootstrap/wiring/native-shared-session.ts#bindNativeEditor", "applyBrollRecords 1, planBrollRecords 1", "record-with-text"],
-  ["bootstrap/wiring/native-shared-session.ts#nativePublication", "ReplicaPort.execute (provided) 1", "native-execute-refusal"],
   ["bootstrap/wiring/ports/imports.ts#importFormats", "anchorBrollInRows 1", "file-entry"],
   ["bootstrap/wiring/ports/production.ts#production", "ProductionIndexOwner.recordsPlan 1, ProductionIndexOwner.recordsPlan (provided) 1", "tag-from-text", "cue-retitle"],
   ["bootstrap/wiring/session-owner.ts#createSession", "ReconcilePort.anchors (provided) 1, ReconcilePort.records (provided) 1, syncCommentAnchors 1", "anchor-repair", ...FROM_TEXT],
-  ["core/collab/broll-keying.ts#sharedBrollKeying", "planBrollAnchorsInState 1, planBrollRecordsInState 1", "broll-key", "shot-from-line"],
-  ["core/collab/text-records.ts#sharedBrollIntroducedByText", "planBrollAnchorsInState 1, planBrollRecordsInState 1", "broll-key", "shot-from-line"],
-  ["core/collab/text-records.ts#sharedPeopleIntroducedByText", "addPerson 1, planOwnerSync 1", "person-from-name"],
   ["core/migrate.ts#migrateRows", "applyBrollRecords 1, planBrollRecords 1, syncCommentAnchors 1", "file-entry"],
   ["core/production/broll.ts#planBrollAnchors", "planBrollAnchorsInState 1", "broll-key"],
   ["core/production/broll.ts#planBrollRecords", "planBrollRecordsInState 1", "shot-from-line", "shot-name-from-line"],
   ["core/production/owners.ts#applyOwnerSync", "addPerson 1", "person-from-name"],
   ["core/production/records.ts#addBrollProp", "addRegistryTag 1", "record-stated"],
   ["features/clipboard/beat-clip.ts#insertBeats", "syncCommentAnchors 1", "anchor-repair"],
-  ["features/tags/production-tags.ts#tagRecordsPlan", "ProductionIndexOwner.recordsPlan 1", "registry-heal-on-draw"],
-  ["features/writer/flow-writer.ts#createFlowWriter", "Plan.shared (provided) 1", "stated-write"]
+  ["features/tags/production-tags.ts#tagRecordsPlan", "ProductionIndexOwner.recordsPlan 1", "registry-heal-on-draw"]
 ];
 
 const DOORS: Readonly<Record<"stamp" | "amend" | "noteEdit", readonly (readonly [file: string, ...writers: WriterName[]])[]>> = {
@@ -418,8 +394,8 @@ const DOORS: Readonly<Record<"stamp" | "amend" | "noteEdit", readonly (readonly 
 
 const CLASS_COUNTS: Readonly<Record<Shared, number>> = {
   "derivation": 6,
-  "operation": 13,
-  "not applicable": 10,
+  "operation": 11,
+  "not applicable": 9,
   "undetermined": 3
 };
 
@@ -502,9 +478,8 @@ const HELPER = "starters/writer-helper.ts";
 
 const PROBE_IMPORTS = `
   import type { DocumentReply, DocumentRow, ValidatedDocument } from "../core/document/validated.ts";
-  import type { DocumentView, Plan } from "../application/session/document-session.ts";
+  import type { AttributionPort, DocumentView } from "../application/session/document-session.ts";
   import type { ReconcilePort } from "../application/session/ports.ts";
-  import type { ReplicaPort } from "../application/session/shared-session.ts";
   import { syncCommentAnchors as repair } from "../core/text/anchors.ts";
   import * as owners from "../core/production/owners.ts";
   import { append, put } from "./writer-helper.ts";
@@ -627,18 +602,19 @@ test("writer scan self-test, engines: a renamed import, a namespace member, a po
 
 test("writer scan self-test, engines: a provider by spread or class and a reader by destructuring or element access all resolve", () => {
   const found = probed(`
-    function spread(plan: Plan, extra: { shared: Plan["shared"] }): Plan { return { ...plan, ...extra }; }
-    function unpacked(plan: Plan) { const { shared } = plan; return shared; }
-    function indexed(plan: Plan) { return plan["shared"]; }
-    class Replica implements Pick<ReplicaPort, "execute"> { execute() { return null as never; } }
-    function taken(port: ReplicaPort) { const { execute } = port; return execute; }
+    type Records = Pick<ReconcilePort, "records">;
+    function spread(port: Records, extra: { records: ReconcilePort["records"] }): Records { return { ...port, ...extra }; }
+    function unpacked(port: Records) { const { records } = port; return records; }
+    function indexed(port: Records) { return port["records"]; }
+    class Attribution implements AttributionPort { attribute() { return null as never; } }
+    function taken(port: AttributionPort) { const { attribute } = port; return attribute; }
   `);
   assert.deepEqual(found.engines, {
-    [PROBE + "#Replica"]: "ReplicaPort.execute (provided) 1",
-    [PROBE + "#indexed"]: "Plan.shared 1",
-    [PROBE + "#spread"]: "Plan.shared (provided) 2",
-    [PROBE + "#taken"]: "ReplicaPort.execute 1",
-    [PROBE + "#unpacked"]: "Plan.shared 1"
+    [PROBE + "#Attribution"]: "AttributionPort.attribute (provided) 1",
+    [PROBE + "#indexed"]: "ReconcilePort.records 1",
+    [PROBE + "#spread"]: "ReconcilePort.records (provided) 2",
+    [PROBE + "#taken"]: "AttributionPort.attribute 1",
+    [PROBE + "#unpacked"]: "ReconcilePort.records 1"
   });
 });
 

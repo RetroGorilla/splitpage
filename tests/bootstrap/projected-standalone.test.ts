@@ -9,10 +9,9 @@ import { createProjectedStandaloneSession, createSharedSession } from "../../src
 import type { SharedDocumentSession } from "../../src/application/session/shared-session.ts";
 import type { CapabilityPort, StandaloneCapabilityName } from "../../src/application/session/ports.ts";
 import { enterSharedDocument, migrateRows } from "../../src/core/migrate.ts";
-import { readOperation } from "../../src/core/collab/read-operation.ts";
 import {
   adoptProjectedStandalone, adoptReplacement, adoptShared, currentCapabilities, currentDocument, heldDocument, liveSession, onBeatsRemoving,
-  onDocumentReplaced, onSessionChange, projectedSession, runCommand, saveDocumentLifetime, sharedPeerProjection, sharedRecoverySession,
+  onDocumentReplaced, onSessionChange, projectedSession, saveDocumentLifetime, sharedPeerProjection, sharedRecoverySession,
   sharedSession, standaloneSession, startSessionBridge
 } from "../../src/bootstrap/wiring/session-owner.ts";
 import type { OwnerSwap, SessionReplayRunner, SharedOwnerPorts } from "../../src/bootstrap/wiring/session-owner.ts";
@@ -29,7 +28,7 @@ import type { FindNativeAccess } from "../../src/features/find/ports.ts";
 import { fakeMigration } from "../core/migrate-ports.ts";
 import { fakeClock } from "../application/session-fakes.ts";
 import type { FakeClock } from "../application/session-fakes.ts";
-import { fakeReplica, sharedCommand } from "../application/session/shared-session-support.ts";
+import { UNSUPPORTED, fakeReplica } from "../application/session/shared-session-support.ts";
 import type { FakeReplica } from "../application/session/shared-session-support.ts";
 
 const STANDALONE_NAMES: readonly StandaloneCapabilityName[] = [
@@ -37,7 +36,6 @@ const STANDALONE_NAMES: readonly StandaloneCapabilityName[] = [
 ];
 const LEGACY = "legacy session only: ";
 const SHARED_ONLY = "standalone only while the session is shared: ";
-const LENGTH = readOperation({ kind: "scalar", id: "o1", by: "A", target: { scope: "beat", record: "R1" }, field: "lengthSeconds", value: 7 });
 
 function projection(title: string, rows: readonly string[] = ["R1"]): Record<string, unknown> {
   return {
@@ -118,7 +116,7 @@ function project(adopt: Adopt = adoptProjectedStandalone, mode: "standalone" | "
     const make = mode === "standalone" ? createProjectedStandaloneSession : createSharedSession;
     owner = make({
       replica: replica.port, entry: bridged ? ports.entry : enterSharedDocument, undo: { record: () => {} },
-      effects: ports.effects, capability: ports.capability, report: error => { throw error; }, timers: clock, after: ports.after
+      effects: ports.effects, unsupportedCommands: UNSUPPORTED, report: error => { throw error; }, timers: clock, after: ports.after
     }, "adopt");
     return owner;
   }, capabilities(mode));
@@ -135,13 +133,9 @@ function hydrated(adopt: Adopt = adoptProjectedStandalone, mode: "standalone" | 
   return made;
 }
 
-function editing(made: Projected, title: string, derive: readonly string[] = []) {
-  made.replica.script(() => {
-    made.replica.write("local-command", projection(title, ["R1", "R2"]));
-    return { ok: true };
-  });
-  assert.ok(LENGTH);
-  return runCommand(sharedCommand("edit", [LENGTH], { derive }));
+function editing(made: Projected, title: string, derived: string): void {
+  made.replica.write("local-command", projection(title, ["R1", "R2"]));
+  liveSession().refresh(derived);
 }
 
 test("a projected standalone owner is projected but not shared, and the native editor answers only once a backend is installed", () => {
@@ -177,8 +171,8 @@ test("a projected standalone owner gets the bridge's dirty, draft, save and refr
   try {
     const made = hydrated();
     assert.deepEqual(bridge.effects, [], "hydration is not an edit");
-    const outcome = editing(made, "Edited", ["counts"]);
-    assert.equal(outcome.kind, "applied");
+    editing(made, "Edited", "counts");
+    assert.equal(bridge.heard.at(-1), "edit");
     const generation = liveSession().generation();
     assert.deepEqual(bridge.effects, ["dirty:" + generation, "draft:" + generation, "save:" + generation]);
     made.clock.advance(1000);
@@ -196,7 +190,7 @@ test("a native publication with the local origin advances a projected standalone
     const publication = nativePublication();
     const swap = adoptProjectedStandalone(ports => createSharedSession({
       replica: publication.replica, entry: ports.entry, undo: { record: () => {} },
-      effects: ports.effects, capability: ports.capability, report: error => { throw error; }, timers: fakeClock(), after: ports.after
+      effects: ports.effects, unsupportedCommands: UNSUPPORTED, report: error => { throw error; }, timers: fakeClock(), after: ports.after
     }), capabilities("standalone"));
     swap.commit();
     publication.publish(projection("Hydrated", ["R1", "R2"]), "hydration");
@@ -217,7 +211,8 @@ test("a shared owner keeps dirty, draft and save silent but still refreshes", ()
   const bridge = start();
   try {
     const made = hydrated(adoptShared, "shared");
-    assert.equal(editing(made, "Edited", ["counts"]).kind, "applied");
+    editing(made, "Edited", "counts");
+    assert.equal(bridge.heard.at(-1), "edit");
     assert.deepEqual(bridge.effects, []);
     made.clock.advance(1000);
     assert.deepEqual(bridge.refreshed, [["counts"]]);
@@ -373,7 +368,7 @@ for (const kind of ["standalone", "shared"] as const) {
     const replica = fakeReplica();
     adoptProjectedStandalone(ports => ({ ...createSharedSession({
       replica: replica.port, entry: ports.entry, undo: { record: () => {} },
-      effects: ports.effects, capability: ports.capability, report: error => { throw error; }, timers: fakeClock(), after: ports.after
+      effects: ports.effects, unsupportedCommands: UNSUPPORTED, report: error => { throw error; }, timers: fakeClock(), after: ports.after
     }), suspendInput }), capabilities("standalone")).commit();
     replica.write("hydration", projection("Solo", ["R1", "R2"]));
     return replica;
@@ -386,7 +381,7 @@ for (const kind of ["standalone", "shared"] as const) {
       const lifetime = saveDocumentLifetime(), capability = currentCapabilities(), replaced = bridge.replaced();
       assert.throws(() => enter(ports => createSharedSession({
         replica: candidate.port, entry: ports.entry, undo: { record: () => {} },
-        effects: ports.effects, capability: ports.capability, report: error => { throw error; }, timers: fakeClock(), after: ports.after
+        effects: ports.effects, unsupportedCommands: UNSUPPORTED, report: error => { throw error; }, timers: fakeClock(), after: ports.after
       }), capabilities(kind)), /^Error: suspend failed$/);
       assert.equal(candidate.observers(), 0);
       assert.deepEqual([projectedSession(), sharedSession(), currentDocument()?.title], [true, false, "Solo"]);
@@ -419,7 +414,7 @@ test("a replacement leaves a projected standalone owner, restores the latest leg
     const replica = fakeReplica(), clock = fakeClock();
     adoptProjectedStandalone(ports => createSharedSession({
       replica: replica.port, entry: ports.entry, undo: { record: () => {} },
-      effects: ports.effects, capability: ports.capability, report: error => { throw error; }, timers: clock, after: ports.after
+      effects: ports.effects, unsupportedCommands: UNSUPPORTED, report: error => { throw error; }, timers: clock, after: ports.after
     }), narrow);
     replica.write("hydration", projection("Projected", ["R1", "R2"]));
     assert.deepEqual(currentCapabilities().moves(), { allowed: false, reason: "narrow" });
@@ -476,6 +471,7 @@ function backend(tag = "installed", extra: Partial<SharedEditorBackend> = {}): B
   return {
     calls,
     replica: fakeReplica().port,
+    unsupportedCommands: UNSUPPORTED,
     undo: () => { throw new Error("an installed backend routes no undo"); },
     bind: () => { calls.push("bind"); },
     unbind: () => { calls.push("unbind"); },
