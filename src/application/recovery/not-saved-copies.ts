@@ -28,6 +28,7 @@ export interface NotSavedCopiesPorts {
   readonly notices: Pick<NoticePort, "show" | "showAction">;
   readonly script: {
     readonly openId: () => string | null;
+    readonly lostFile?: (docId: string, reloaded: boolean) => Promise<string | null> | null;
     readonly neverSaved: () => boolean;
     readonly unsaved: () => boolean;
     readonly base: () => DocumentView | null;
@@ -277,6 +278,17 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     };
   }
 
+  async function checkFile(doc: ValidatedDocument, ticket: unknown, lost: Promise<string | null>): Promise<void> {
+    const fileName = await lost;
+    if (!fileName || !active) return;
+    const version = await storedVersion(ticket);
+    const record = version && recordOf(version, fileName);
+    if (active) offer({
+      key: record && recordKey(record), fileName, message: offerText(wasNotSaved(doc, fileName) + ".", record !== null),
+      read: () => Promise.resolve(cloneState(doc))
+    });
+  }
+
   function makeDue(outgoingId: string): void {
     for (const [docId, text] of left) {
       if (!text.quiet) continue;
@@ -352,6 +364,13 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
       makeDue(outgoing.docId);
       const text = departing(outgoing, kept.carried?.docId ?? null);
       if (text) leave(text, { ticket: kept.ticket ?? keepVersion(BEFORE_ANOTHER, text.doc), carried: kept.carried });
+      else if (ports.script.unsaved()) {
+        const lost = ports.script.lostFile?.(outgoing.docId, !!kept.reloaded);
+        if (lost) {
+          const doc = cloneState(outgoing) as ValidatedDocument;
+          void checkFile(doc, kept.ticket ?? keepVersion(BEFORE_ANOTHER, doc), lost).catch(ports.report);
+        }
+      }
     },
     joining: function (outgoing: DocumentView, stays: boolean): (arrived: DocumentView | null) => void {
       const text = stays ? null : departing(outgoing, null);

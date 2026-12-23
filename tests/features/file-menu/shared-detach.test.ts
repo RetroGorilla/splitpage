@@ -47,6 +47,7 @@ test("shared Save a copy uses the shared export and leaves standalone saving alo
     screen: () => screen,
     desktop: () => true,
     saves: { busy: () => false },
+    canQueueSave: () => false,
     openBoxes: { open: () => true, commit: () => { calls.push("commit boxes"); } },
     save: async () => { calls.push("standalone save"); },
     sharedCopy: () => async () => { calls.push("shared export"); },

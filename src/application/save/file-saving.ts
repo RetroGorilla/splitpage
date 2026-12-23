@@ -162,6 +162,26 @@ async function writeDoc(opts: WriteOptions | null | undefined, job: SaveJob<File
   }
 }
 
+interface LastEdits {
+  readonly capture: ExportDocument;
+  readonly changes: number;
+}
+
+async function finishLeavingWrite(job: SaveJob<FileSaveRequest>, handle: FileSaveHandle, kind: string,
+  first: string, stamp: number | null, last: LastEdits): Promise<boolean> {
+  const captured = last.capture;
+  await ensureBytes(refsIn(captured.document));
+  const body = kind === "splitpage" ? buildSplitpageFile(captured) : buildMarkdownProject(captured);
+  let unchanged = false;
+  // why: the first close can return a stamp read from someone else's write. Check the bytes again before committing.
+  const verify = async () => { unchanged = await holdsWrite(handle, first, stamp); };
+  const written = await writeToHandle(handle, body, () => unchanged && job.alive(), verify);
+  if (!written) return false;
+  mountedPorts().copies.saved(captured.document.docId, last.changes);
+  warnImagesLeftOut(fileImagesMissing(captured).length, handle.name);
+  return true;
+}
+
 async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, saveAs: boolean, picking: boolean, auto: boolean, bundles: BundleSaveWindow | null, can: Capability, canAuto: Capability | null): Promise<WriterResult> {
   if (!can.allowed) return { kind: "refused", reason: can.reason };
   if (canAuto && !canAuto.allowed) return { kind: "refused", reason: canAuto.reason };
@@ -215,7 +235,16 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   const reusing = !saveAs && fileHome() ? fileHome() : null;
   let kind = saveAs ? "md" : ((reusing && reusing.format as string | null) || "md");
   let wrote = false;
-  if (reusing) job.writesInPlace(reusing);
+  const departure: { last?: LastEdits } = {};
+  if (reusing) job.writesInPlace(reusing, (waiting, automatic) => {
+    if (seqAtSave === saveChanges() || (!automatic && !waiting.some(request => request.kind === "save"))) return;
+    departure.last = {
+      capture: captureExportDocument({
+        stamp: { rev: published.rev + 1, lastEditedBy: getEditorName(), lastEditedAt: nowIso() }
+      }),
+      changes: saveChanges()
+    };
+  });
 
   let written: WriterResult;
   try {
@@ -301,12 +330,18 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
         return writtenTo && currentHome() === writtenTo && writtenTo.handle === handle ? { home: writtenTo, lastModified: landedOn.lastModified } : null;
       }, naming, links?.length ? links : null, retargeted, tied, placed ? function () { writtenTo = publishHome(job, placed); } : null));
       if (placed && writtenTo && currentHome() === writtenTo && currentSavePermitted()) rememberLastFileHandle(handle);
-      const previousScript = preserveCapture && !job.sameDocument();
+      if (departure.last && !job.owns()) {
+        if (!tied || !await finishLeavingWrite(job, handle, kind, body, landedOn.lastModified, departure.last)) {
+          showToast("The last changes to " + handle.name + " were not saved because the earlier write could not be verified.", "warn");
+          return CONFLICTED;
+        }
+      }
+      const previousScript = (preserveCapture || !!departure.last) && !job.sameDocument();
       if (!auto) {
         const message = previousScript ? "Saved the previous script to " : (saveAs ? "Saved a new copy: " : "Saved to ");
         showToast(message + handle.name, "ok");
       }
-      warnImagesLeftOut(imagesLeftOut, handle.name);
+      if (!departure.last) warnImagesLeftOut(imagesLeftOut, handle.name);
       written = picking && !job.sameDocument() ? { kind: "saved", destination: { kind: "file", handle } } : SAVED;
     } else {
       if (picking && !job.sameDocument()) {
@@ -327,8 +362,12 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     } else {
       const why = err && (err as Error).message ? (err as Error).message : "please try again";
       if (!wrote && displaced()) refusedThere = { failed: why };
-      else showToast("Could not save — " + why + ".", "error");
-      if (auto) haltAutoSave("Autosave is paused — the last save failed (" + why + "). Press Save to try again.");
+      else {
+        const previous = reusing && currentHome() !== homeAtSave;
+        const message = previous ? "Could not save the previous script to " + (reusing.handle as FileSaveHandle).name : "Could not save";
+        showToast(message + " — " + why + (/[.!?]$/.test(why) ? "" : "."), "error");
+        if (auto && !previous) haltAutoSave("Autosave is paused — the last save failed (" + why + "). Press Save to try again.");
+      }
       written = { kind: "failed", error: err };
     }
   } finally {

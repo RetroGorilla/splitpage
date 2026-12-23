@@ -264,6 +264,10 @@
       "kind": "bookkeeping",
       "count": 2
     },
+    "bootstrap/wiring/save-owners.ts#saveBeforeLeaving:now.capability.saveDestinations": {
+      "kind": "bookkeeping",
+      "count": 1
+    },
     "bootstrap/wiring/save-owners.ts#saveDoc:live().capability.saveDestinations": {
       "kind": "bookkeeping",
       "count": 1

@@ -58,6 +58,7 @@ interface Started {
   readonly destinations: LegacySaveDestinations;
   readonly conflicts: FileConflicts;
   readonly place: () => unknown;
+  readonly due: { place: unknown };
 }
 
 let started: Started | null = null;
@@ -170,6 +171,7 @@ export function startSaves(ports: LegacySavePorts, timers: Pick<TimerPort, "star
     }),
     destinations: destinations,
     conflicts: createFileConflicts(),
+    due: { place: null },
     place: ports.destination
   });
   started = mine;
@@ -297,12 +299,39 @@ export function resumeAutoSave(): void {
   live().autosave.resume();
 }
 
+function currentWrite(): InPlaceWrite | undefined {
+  const now = started;
+  return now?.coordinator.writingInPlace().find(write => write.identity === now.place());
+}
+
+export function canQueueSave(): boolean {
+  const writing = currentWrite();
+  return !!writing && (writing.generation !== saveChanges() || openBoxes.open());
+}
+
+export function saveBeforeLeaving(): void {
+  const now = started;
+  if (!now || !unsavedEdits() || now.conflicts.current() || !now.capability.saveDestinations().allowed) return;
+  const automatic = now.autosave.may(autoSaveTarget());
+  const due = now.autosave.pending() || now.due.place === now.place();
+  const writing = currentWrite();
+  if (writing) writing.leaving(automatic);
+  else if (automatic && due) void requestSave(AUTOSAVE_REQUEST);
+}
+
 export function queueAutoSave(): void {
   const now = live();
   if (!now.autosave.may(autoSaveTarget())) return;
   now.autosave.clear();
   if (now.coordinator.running() && !autoSaveWriting) { scheduleAutoSave(); return; }
-  Promise.resolve().then(function () { return requestSave({ kind: "autosave" }); }).catch(function () {});
+  const place = now.place();
+  now.due.place = place;
+  void Promise.resolve().then(() => {
+    if (started !== now || now.due.place !== place) return;
+    now.due.place = null;
+    if (now.place() !== place) return;
+    return requestSave(AUTOSAVE_REQUEST);
+  }).catch(() => {});
 }
 
 function autoSaveDue(): void {

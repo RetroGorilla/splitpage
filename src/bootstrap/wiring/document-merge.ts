@@ -4,7 +4,7 @@ import type { ApplyMergeOptions, MergeOutcome } from "../../application/session/
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { MergedStates } from "../../core/merge-states.ts";
 import type { OperationContext } from "../../application/session/operation.ts";
-import { showToast } from "./effects-owner.ts";
+import { showSaveAdvice } from "./effects-owner.ts";
 import { autoSavePolicy, haltAutoSave } from "./save-owners.ts";
 import { noteAbsorbedDirty } from "./session-owner.ts";
 
@@ -36,7 +36,7 @@ export function startMerge(ports: LegacyMergePorts): () => void {
         if (paused) haltAutoSave(PAUSED);
         else autoSavePolicy().dueNow();
       },
-      toast: function (text, tone, sticky) { showToast(text, tone, sticky); }
+      toast: function (text, tone, sticky) { showSaveAdvice(text, tone, sticky); }
     }
   });
   running = mine;

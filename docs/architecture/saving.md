@@ -128,7 +128,7 @@ An arrival (`open`, `startNew`, `recover`) may carry `keep`, a label: the histor
 
 `startNew` and `recover` may add `carry: true`: the snapshot is also stored under the arriving script's id, because an open script with no file has an id nothing opens again. The File menu's new script, demo and starters and every unsaved copy use it; the start page does not. `open` has no such option, so an opened file's Version history never receives another script's text (#2055).
 
-After those snapshots, and before the new document is assigned, `open`, `startNew` and `recover` hand the document being replaced to the `leaving` port, with the tickets of both snapshots. It answers nothing and cannot stop the replacement: `transition-owners.ts` reports what it throws. It is not called when the incoming document has the same id as the live one, for a reload, or by `restore`. Section 5, "A script with no file stays within reach", says what it does. Before `open`, `startNew` and `recover`, `entered` in `transition-owners.ts` settles the text still being typed, so the snapshots hold the last word; a shared session settles in its own leave.
+After those snapshots, and before the new document is assigned, `open`, `startNew` and `recover` hand the document being replaced to the `leaving` port, with the tickets of both snapshots. It answers nothing and cannot stop the replacement: `transition-owners.ts` reports what it throws. It is skipped for the same id and for `restore`. A reload that replaces the id sets `reloaded` on the tickets, including when the file has become plain Markdown. That suppresses an outgoing autosave and identifies the file that no longer holds the old id. Section 5, "A script with no file stays within reach", says what it does. Before `open`, `startNew` and `recover`, `entered` in `transition-owners.ts` settles the text still being typed, so the snapshots hold the last word; a shared session settles in its own leave.
 
 A paste on the start page confirms no baseline (`baseline: null`): nobody else holds a pasted text, so it counts as written.
 
@@ -260,6 +260,16 @@ Some boxes hold what is typed in them until the writer leaves them, or presses E
 - **Not in it:** a comment or reply that is not posted has its own draft and is never posted by a Save. A dialog or popover with its own Set or Save button still gives up its text when it is closed. Item notes in Production and Gear are written on each letter.
 
 Tests: `src/test/open-boxes-app.test.mjs` (every box, on both solo engines and in a shared script), `tests/application/editing/open-boxes.test.ts`, `tests/features/common/open-boxes.test.ts`; browser `2379-save-writes-open-boxes.txt`, `2379b-save-writes-open-boxes-fallback.txt` and `2378-co-writer-text-reaches-open-boxes.txt`.
+
+### Saving across a replacement (#2386)
+
+After settling edits, a replacement starts an armed file autosave synchronously while the writer can still capture the departing script. The normal permission, preference, pause and conflict checks apply. A pending microtask belongs to the home that queued it. A reload never flushes over the file being loaded.
+
+Ctrl+S can queue new edits during an in-place write. If the script changes before the queue advances, the running writer takes a final capture on departure for a waiting Save or eligible autosave. The original queue entry still expires with its epoch. The writer keeps the file held through both writes. The second requires the first write's stamp and text to match, including a check just before close. Neither write can mark the replacement clean or pause its autosave. The browser asks before unloading while any save is running. The desktop still handles that wait itself.
+
+For an unsaved file script, the existing history ticket can back an **Open as a new script** offer. A changed id on reload is sufficient evidence. On other browser replacements, the recovery owner checks for a missing file or a changed file containing a different script. This check runs after any in-place write settles and never delays the replacement. A recovery record requires a stored snapshot in persistent history. Only a successful file write counts as saving the file.
+
+The browser stores a key in session storage for the last project chosen by this tab. Every choice gets a fresh key so a duplicated tab can move on independently. IndexedDB keeps the latest 64 choices and the browser-wide last handle for a fresh tab or an expired key. A vanished file can only remove the global handle if its revision still matches.
 
 ### The save ports (`savePorts` in `application/save/file-saving.ts`)
 

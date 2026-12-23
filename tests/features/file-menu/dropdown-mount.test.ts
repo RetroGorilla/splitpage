@@ -349,6 +349,7 @@ test("the file menu's actions refuse while it is unmounted and reach the mounted
     screen: screen.screen,
     desktop: () => false,
     saves: { busy: () => false },
+    canQueueSave: () => false,
     openBoxes: fakeOpenBoxes().boxes,
     save: async (options) => { ran.push(options?.saveAs ? "save-as" : "save"); },
     openFile: async () => { ran.push("open"); },

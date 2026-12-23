@@ -6,13 +6,13 @@ import { rememberLastFileHandle } from "../../adapters/files/last-file.ts";
 import { saveDialogs } from "../../adapters/files/save-dialogs.ts";
 import { buildMarkdownProject, buildSplitpageFile, fileImagesMissing } from "../../adapters/formats/project-file.ts";
 import { owned } from "../../features/routing/owned.ts";
-import { warnImagesLeftOut } from "./effects-owner.ts";
+import { dismissSaveAdvice, warnImagesLeftOut } from "./effects-owner.ts";
 import { captureExportDocument } from "./export-capture.ts";
 import { amendHome, currentHome, documentLocation, fileHome, setHome } from "./location-owner.ts";
 import { getEditorName, preferences } from "./preferences-owner.ts";
 import { autoSavePolicy, confirmSavedNow, flushAutoSave, haltAutoSave, resumeAutoSave, saveChanges, unsavedEdits } from "./save-owners.ts";
 import { activeBackend } from "./shared-session.ts";
-import { runDocumentEdit } from "./session-owner.ts";
+import { onDocumentReplaced, runDocumentEdit } from "./session-owner.ts";
 import { keepNotSavedCopy, keptTextSaved } from "./not-saved-copies.ts";
 import { documentReader, stamping } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
@@ -28,7 +28,7 @@ let started: FileSavingMount | null = null;
 function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
   return {
     capability: capabilities,
-    deferred,
+    deferred: { ...deferred, setBaseline: (doc, reason) => { deferred.setBaseline(doc, reason); dismissSaveAdvice(); } },
     edits: { edit: runDocumentEdit, setFileTitle: naming => activeBackend()?.setFileTitle?.(naming) },
     history: {
       relinkVideoPaths: links => activeBackend()?.relinkVideoPaths?.(links),
@@ -104,6 +104,7 @@ const pageListeners = owned<{ readonly dispose: () => void }>();
 
 export function mountFileSavingFeature(): void {
   pageListeners.replace(() => {
+    const stopAdvice = onDocumentReplaced(dismissSaveAdvice);
     const blur = function (): void { flushAutoSave(); };
     const visibility = function (): void {
       if (document.visibilityState === "hidden") flushAutoSave();
@@ -112,6 +113,7 @@ export function mountFileSavingFeature(): void {
     document.addEventListener("visibilitychange", visibility);
     return {
       dispose: () => {
+        stopAdvice();
         window.removeEventListener("blur", blur);
         document.removeEventListener("visibilitychange", visibility);
       }

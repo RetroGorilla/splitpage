@@ -150,7 +150,7 @@ async function openProjectFile(file: LocalFileData | null | undefined, handle: L
   const parsed = await parseProjectFileState(file);
   if (!active) return false;
   if (!permitted()) return false;
-  if (!parsed) return loadFileIntoEditor(file, handle, undefined, permitted);
+  if (!parsed) return loadFileIntoEditor(file, handle, undefined, permitted, !!opts.reload);
   if (parsed.error === "unreadable") {
     showToast("Could not read " + (file as LocalFileData).name + ".", "error");
     return false;
@@ -246,7 +246,7 @@ async function readResume(handle: LocalFileReference | null | undefined, asked: 
   }
 }
 
-async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions, permitted: () => boolean = unconditional): Promise<boolean> {
+async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions, permitted: () => boolean = unconditional, reloadingProject = false): Promise<boolean> {
   if (!active) return false;
   opts = opts || {};
   let kind = fileKindFromName((file as LocalFileData).name);
@@ -321,6 +321,7 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
     const origin = /<[^>]*>/.test(openedTitle) ? { titleOrigin: "user" } : {};
     documentTransitions().open({
       from: { raw: { schema: SCHEMA_VERSION, title: openedTitle, ...origin, rows: newRows, wordsPerMinute: ports.preferences.defaultWpm() } },
+      ...(reloadingProject && handle && fileHome()?.handle === handle ? { replacedFile: true } : {}),
       reason: "loadFileIntoEditor: the imported document as it was just read",
       keep: "Before opening " + (file as LocalFileData).name,
       destination: NO_DESTINATION,
