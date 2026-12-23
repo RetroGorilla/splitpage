@@ -93,10 +93,6 @@ export const productionFootage = {
   open: (id: string) => { panelState.owner()?.openShot(id); }
 };
 
-export function forgetBrollScript(): void {
-  panelState.owner()?.forgetScript();
-}
-
 export function mountBrollPanelStateFeature(): BrollPanelState {
   return panelState.replace(() => {
     const ports: BrollPanelPorts = {

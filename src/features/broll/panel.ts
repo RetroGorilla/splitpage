@@ -1744,7 +1744,7 @@ export function startBrollPanel(nextPorts: BrollPanelPorts): BrollPanelState {
     unsaved: function () { return drafts ? drafts.orphans() : []; }
   }; }, function (withdraw) { withdrawHook = withdraw; });
   let active = true;
-  return { boxes, forgetScript: () => { if (active) resetPanelDocumentState(); }, openShot: function (id) {
+  return { boxes, openShot: function (id) {
     if (!active) return;
     const entry = (ports as PanelPortUse).records.brollEntries().find(shot => shot.id === id);
     if (!entry) return;

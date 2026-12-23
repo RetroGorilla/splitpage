@@ -2,8 +2,7 @@ import { settleBeforeHandoff } from "./settle-document-input.ts";
 import { mintDocId } from "../../adapters/identity/ids.ts";
 import { startupReady } from "../../application/startup-signal.ts";
 import { migrateRows } from "../document-ports.ts";
-import { forgetBrollScript } from "./broll.ts";
-import { currentCapabilities, currentDocument, sharedSession } from "./session-owner.ts";
+import { announceOtherScript, currentCapabilities, currentDocument, sharedSession } from "./session-owner.ts";
 import { SHARED_ALREADY, SHARED_NOT_RUNNING, SHARED_SWITCHING, activeBackend, enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "./shared-session.ts";
 import type { SharedSwitchOutcome, SharedSwitchPorts } from "./shared-session.ts";
 import type { Home } from "../../application/location/document-location.ts";
@@ -119,8 +118,7 @@ function startSharedEntry(onLeft: () => void) {
           const notSavedTo = !handoff && unsavedEdits() ? fileConflicts().current()?.fileName : undefined;
           const outgoingMark = scriptMark(outgoing);
           tellReplaced = () => {
-            // why: a closed panel keeps the words typed in it, and they must not reach a script that took its place
-            if (!handoff && scriptMark(currentDocument()) !== outgoingMark) forgetBrollScript();
+            if (!handoff && scriptMark(currentDocument()) !== outgoingMark) announceOtherScript();
             if (notSavedTo) notices.show(previousNotSaved(notSavedTo), "warn");
             offerKept();
           };

@@ -89,7 +89,6 @@ export interface BrollPanelState {
   readonly boxes: OpenBoxGroup;
   readonly openShot: (id: string) => void;
   readonly openBrollPanel: () => void;
-  readonly forgetScript: () => void;
   readonly dispose: () => void;
 }
 

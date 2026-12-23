@@ -6,6 +6,7 @@ import { adoptReplacement, currentDocument, onRefresh, sharedRecoverySession, sh
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sidePanels } from "../bootstrap/wiring/ports/panels.ts";
 import { productionFootage } from "../bootstrap/wiring/broll.ts";
+import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { closeBrollPage, openBrollPage, openBrollPanel, runBrollRefresh } from "../features/broll/panel.ts";
 import { armDeleteComment, closeCommentComposer, openCommentsPanel, renderComments, setCommentFilterMode, toggleResolve } from "../features/comments/comments.ts";
@@ -490,6 +491,35 @@ test("a prop left half typed in a closed B-roll panel does not reach another fil
   productionFootage.open("b1");
   assert.equal(need(shotBox("prop")).value, "");
 });
+
+const sheetBox = selector => `#workspace ${selector}`;
+const footageBoxes = [
+  { name: "new shot", box: ".broll-sheet-add-input", open: () => find(sheetBox(".broll-sheet-add"))?.click() },
+  { name: "prop in the details pane", box: ".broll-insp-prop-input", open: () => openWorkspaceInspector("b1") },
+  { name: "rename in the details pane", box: ".broll-insp-rename-input", open: () => {
+    openWorkspaceInspector("b1");
+    find(sheetBox('[data-act="rename"]'))?.click();
+  } }
+];
+
+for (const { name, box, open = () => {} } of footageBoxes) {
+  test(`a Footage ${name} does not follow its writer into a joined script`, { timeout: 10000 }, async t => {
+    const bytes = await scriptBytes(otherScript);
+    const show = () => { openWorkspace("production", "broll"); open(); return need(sheetBox(box)); };
+    t.after(closeWorkspace);
+    await enter(t);
+    show();
+    blur(type(sheetBox(box), "First script words"));
+    closeWorkspace();
+    assert.deepEqual(hook.leave(), { ok: true });
+    await join(t, bytes);
+    const again = show();
+    assert.ok(!again.value.includes("First script words"), again.value);
+    blur(again);
+    await update();
+    assert.ok(!JSON.stringify(hook.read()).includes("First script words"));
+  });
+}
 
 test("By scene keeps separate person drafts for two occurrences of the same tag", async t => {
   const markup = name => `<span class="tag-anchor" data-tag-cat="prop" data-tag-name="${name}" contenteditable="false">${name}</span>`;

@@ -20,10 +20,10 @@ test("B-roll actions refuse while unmounted, retain loading availability, and fo
   try {
     assert.equal(registry.invoke("panel-broll", "button").kind, "unavailable");
     assert.equal(calls.length, 0);
-    current = { openShot: () => {}, openBrollPanel: () => { calls.push("first"); }, boxes, forgetScript: () => {}, dispose: () => {} };
+    current = { openShot: () => {}, openBrollPanel: () => { calls.push("first"); }, boxes, dispose: () => {} };
     screen.state.loading = true;
     assert.equal(registry.invoke("panel-broll", "button").kind, "ran");
-    current = { openShot: () => {}, openBrollPanel: () => { calls.push("second"); }, boxes, forgetScript: () => {}, dispose: () => {} };
+    current = { openShot: () => {}, openBrollPanel: () => { calls.push("second"); }, boxes, dispose: () => {} };
     assert.equal(registry.invoke("panel-broll", "button").kind, "ran");
     screen.state.dialog = true;
     assert.equal(registry.invoke("panel-broll", "button").kind, "unavailable");
