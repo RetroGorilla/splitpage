@@ -131,7 +131,12 @@ export function mountTagEntityContainer(mount: { window: Window; id: string; por
   });
   listen(el, "input", function (e) {
     if (e.target.classList && e.target.classList.contains("tag-notes-input")) {
-      ports.setTagNotes(e.target.getAttribute("data-key"), e.target.value);
+      const key = e.target.getAttribute("data-key"), typedIn: HTMLElement = e.target;
+      // why: By scene draws two cards over one note, and typing in one left stale would drop the other's words
+      for (const other of el?.querySelectorAll<HTMLTextAreaElement>(".tag-notes-input") ?? []) {
+        if (other !== typedIn && other.getAttribute("data-key") === key) other.value = e.target.value;
+      }
+      ports.setTagNotes(key, e.target.value);
     }
   });
   listen(el, "focusout", function (e) {

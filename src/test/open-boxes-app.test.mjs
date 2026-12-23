@@ -1287,6 +1287,26 @@ for (const at of [0, 1]) {
   });
 }
 
+for (const order of [[0, 1], [1, 0]]) test(`a shared script keeps both additions to one note typed in two cards while writes are refused, card ${order[0] + 1} first`, async t => {
+  const opened = await open(t, SHARED, twice()), release = sharedRecoverySession().hold("test-hold");
+  t.after(release);
+  byScene();
+  await nextTurn();
+  for (const [at, words] of [[order[0], " cup"], [order[1], " holder"]]) {
+    put(mugBoxes(".tag-notes-input")[at]);
+    type(words);
+  }
+  document.activeElement.blur();
+  renderProduction();
+  await nextTurn();
+  assert.deepEqual(mugBoxes(".tag-notes-input").map(input => input.value), ["Blue cup holder", "Blue cup holder"]);
+  release();
+  await saveNow(opened);
+  await saveNow(opened);
+  assert.equal(tagOf(currentDocument(), "t_mug").notes, "Blue cup holder");
+  assert.equal(unsavedChanges(), false);
+});
+
 test("a shared script keeps a name typed back to the one the other panel still shows", async t => {
   const opened = await open(t, SHARED), box = "#production-panel .tag-rename-input";
   startLensName(LENS_CARDS[0], "");
