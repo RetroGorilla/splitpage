@@ -127,7 +127,7 @@ export function nativeMergedTagId(script: NativeEditingScript, id: string): stri
   return null;
 }
 
-function slots(root: Root, keepRemoved: boolean): Slot[] | null {
+export function slots(root: Root, keepRemoved: boolean): Slot[] | null {
   const entries: Slot[] = [];
   for (const [id, map] of root) {
     if (!(map instanceof Y.Map)) return null;
@@ -143,7 +143,7 @@ function slots(root: Root, keepRemoved: boolean): Slot[] | null {
   return entries.sort((a, b) => compareNativeRankedIds(a.id, a.rank, b.id, b.rank));
 }
 
-function stored(map: RecordMap, field: string, missing?: unknown): unknown {
+export function stored(map: RecordMap, field: string, missing?: unknown): unknown {
   const key = nativeFieldKey(field);
   return map.has(key) ? decodeNativeValue(map.get(key))?.value : missing;
 }
@@ -187,7 +187,7 @@ export function writeNativeTagRecord(script: NativeEditingScript, name: string, 
   else writeAtomicNativeTagEntry(script, write);
 }
 
-function planFields(writes: Write[], map: RecordMap, fields: Fields): boolean {
+export function planFields(writes: Write[], map: RecordMap, fields: Fields): boolean {
   for (const [field, value] of Object.entries(fields)) {
     const key = nativeFieldKey(field), prior = decodeNativeValue(map.get(key));
     if (map.has(key) && !prior) return false;
@@ -198,7 +198,7 @@ function planFields(writes: Write[], map: RecordMap, fields: Fields): boolean {
   return true;
 }
 
-function append(writes: Write[], root: Root, id: string, fields: Fields, rank: string, props?: readonly BrollProp[]): void {
+export function append(writes: Write[], root: Root, id: string, fields: Fields, rank: string, props?: readonly BrollProp[]): void {
   const entries = Object.entries(fields).map(([key, value]) => [nativeFieldKey(key), encodeNativeValue(value)] as const);
   writes.push(() => {
     const map = new Y.Map<unknown>();
@@ -209,7 +209,7 @@ function append(writes: Write[], root: Root, id: string, fields: Fields, rank: s
   });
 }
 
-function appendShot(writes: Write[], root: Root, id: string, fields: Fields, rank: string): void {
+export function appendShot(writes: Write[], root: Root, id: string, fields: Fields, rank: string): void {
   const { props = [], ...ordinary } = fields;
   append(writes, root, id, ordinary, rank, props as BrollProp[]);
 }
@@ -392,7 +392,7 @@ function planNew(script: NativeEditingScript, writes: Write[], collection: Colle
   return id;
 }
 
-function appendTag(script: NativeEditingScript, writes: Write[], id: string, fields: Fields, rank: string): void {
+export function appendTag(script: NativeEditingScript, writes: Write[], id: string, fields: Fields, rank: string): void {
   if (fields.path === "") {
     const rest = { ...fields };
     delete rest.path;
