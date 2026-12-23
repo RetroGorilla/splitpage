@@ -1,0 +1,89 @@
+# An Android keyboard takes the word at the caret back into a composition: the caret stays collapsed, the first
+# update names the whole word, and no input event comes. DevTools selects a word first instead, so take() sends the
+# keyboard's opening events, then selects the word for the browser's own composition to replace.
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;F.openFile(new File([JSON.stringify({schema:2,title:'Two hello',paragraphsDecided:true,rows:[{id:'r1',audioText:'Say hello today',visualText:'Wide hello today'},{id:'r2',audioText:'the the end',visualText:''}],sections:[{id:'s1',name:'Act hello',firstSceneId:'r1'}],comments:[]})],'android-word.splitpage'))
+wait F.state().title === 'Two hello' && document.querySelector('#rows .row[data-id="r2"]')
+eval window.C=function(id,field){return document.querySelector('#rows .cell-editable[data-id="'+id+'"][data-field="'+(field||'audioText')+'"]')};window.L=function(id,field){return F.state().rows.find(function(r){return r.id===id})[field||'audioText']};window.shown=function(e){return e.textContent.replace(/[\u200b]/g,'').replace(/\u00a0/g,' ')};true
+eval window.take=function(e,word,nth,caret,open){var box=e.matches('input'),host=e.closest('#writer-doc')||e,at=-1,node=null,left=nth;host.focus();if(box)at=e.value.indexOf(word);else{var w=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);while(at<0&&(node=w.nextNode()))for(var i=node.data.indexOf(word);i>=0;i=node.data.indexOf(word,i+1))if(left--===0){at=i;break}}var pick=function(a,b){if(box)e.setSelectionRange(a,b);else getSelection().setBaseAndExtent(node,a,node,b)};window.word=word;window.taken=box?e:e.closest('.wr-beat,.wr-heading')||e;pick(at+caret,at+caret);['start','update'].forEach(function(t){taken.dispatchEvent(new CompositionEvent('composition'+t,{bubbles:true,cancelable:t==='start',data:t==='start'?'':word}))});if(!open)pick(at,at+word.length);return at>=0};true
+eval window.leave=function(){taken.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:word}));return true};true
+
+# Split narration: a tap writes nothing, a letter goes on the word once, and one Undo takes it off.
+eval take(C('r1'),'hello',0,2,true) && leave()
+sleep 150
+expect L('r1') === 'Say hello today' && shown(C('r1')) === 'Say hello today'
+eval take(C('r1'),'hello',0,5)
+ime set hellos
+expect shown(C('r1')) === 'Say hellos today'
+ime commit hellos
+wait L('r1') === 'Say hellos today'
+expect shown(C('r1')) === 'Say hellos today' && getSelection().isCollapsed
+key ctrl KeyZ
+wait L('r1') === 'Say hello today'
+expect shown(C('r1')) === 'Say hello today'
+
+# Of two equal words, the one at the caret changes.
+eval take(C('r2'),'the',1,0)
+ime set them
+ime commit them
+wait L('r2') === 'the them end'
+eval take(C('r2'),'the',0,3)
+ime set then
+ime commit then
+wait L('r2') === 'then them end'
+
+# Split visual
+eval take(C('r1','visualText'),'hello',0,5,true) && leave()
+sleep 150
+expect L('r1','visualText') === 'Wide hello today'
+eval take(C('r1','visualText'),'hello',0,3)
+ime set yellow
+ime commit yellow
+wait L('r1','visualText') === 'Wide yellow today'
+expect shown(C('r1','visualText')) === 'Wide yellow today'
+
+# An open tag keeps its letters in order.
+caret #rows .cell-editable[data-id="r2"][data-field="visualText"]
+ime set sfx
+ime commit sfx
+press :
+key space
+ime set bang
+ime commit bang
+key space
+ime set ok
+ime commit ok
+sleep 150
+expect shown(C('r2','visualText')) === 'sfx: bang ok'
+
+# The title
+eval take(document.getElementById('doc-title'),'hello',0,5,true) && leave()
+sleep 150
+expect F.state().title === 'Two hello' && document.getElementById('doc-title').value === 'Two hello'
+eval take(document.getElementById('doc-title'),'hello',0,5)
+ime set hellos
+ime commit hellos
+wait F.state().title === 'Two hellos'
+expect document.getElementById('doc-title').value === 'Two hellos'
+
+# The Writer: narration and a scene heading
+click #btn-write
+wait !document.getElementById('writer').hidden && document.querySelector('#writer-doc .wr-beat[data-id="r1"]')
+eval window.W=function(){return document.querySelector('#writer-doc .wr-beat[data-id="r1"]')};window.H=function(){return document.querySelector('#writer-doc .wr-heading[data-scene="s1"]')};true
+eval take(W(),'hello',0,1,true) && leave()
+sleep 150
+expect L('r1') === 'Say hello today'
+eval take(W(),'hello',0,5)
+ime set hellos
+ime commit hellos
+wait L('r1') === 'Say hellos today'
+expect shown(W()) === 'Say hellos today'
+eval take(H(),'hello',0,5,true) && leave()
+sleep 150
+expect F.state().sections[0].name === 'Act hello'
+eval take(H(),'hello',0,5)
+ime set hellos
+ime commit hellos
+wait F.state().sections[0].name === 'Act hellos'
+expect shown(H()) === 'Act hellos'
