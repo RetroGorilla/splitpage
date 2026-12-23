@@ -127,6 +127,38 @@ test("guesses that never settle and match nothing are reported until one matches
   } finally { run.dispose(); }
 });
 
+test("repeating words already followed is not a miss, and clears the not-matching message", async () => {
+  const run = desktopRun();
+  try {
+    await run.follow();
+    run.helper({ type: "start" });
+    for (let i = 0; i < 20; i++) run.helper({ type: "interim", text: "one two three" });
+    assert.equal(status(), "Listening");
+    for (let i = 0; i < 16; i++) run.helper({ type: "interim", text: "griffin will show how" });
+    assert.equal(status(), NOT_MATCHING);
+    run.helper({ type: "interim", text: "one two three" });
+    assert.equal(status(), "Listening");
+  } finally { run.dispose(); }
+});
+
+test("a stray guess leaves the no-words warning up until words match", async () => {
+  const run = desktopRun();
+  const warning = "Nothing heard from Headset Mic yet — check that it's the microphone you're speaking into.";
+  try {
+    await run.follow();
+    run.helper({ type: "device", name: "Headset Mic" });
+    run.helper({ type: "start" });
+    run.helper({ type: "warning", code: "no-words" });
+    run.helper({ type: "interim", text: "if" });
+    run.say("If");
+    assert.equal(status(), warning);
+    run.say("one two");
+    assert.equal(status(), "Listening — Headset Mic");
+    run.helper({ type: "warning", code: "no-words" });
+    assert.equal(status(), "Listening — Headset Mic", "short phrases that were followed prove the microphone");
+  } finally { run.dispose(); }
+});
+
 test("the helper's no-words warning names the microphone and clears", async () => {
   const run = desktopRun();
   try {

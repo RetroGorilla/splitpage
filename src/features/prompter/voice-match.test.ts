@@ -17,9 +17,10 @@ test("reading on in order moves the cursor to the last word said, two words bein
   assert.equal(voiceJump({ recent: ["studio"], script: s, cursor: 1, inFlow: true }), -1, "one word is not enough");
 });
 
-test("staying on the word already reached is not a jump", () => {
+test("staying on the word already reached is a match there, not a miss", () => {
   const s = script("we open on the studio");
-  assert.equal(voiceJump({ recent: ["on", "the"], script: s, cursor: 3, inFlow: true }), -1);
+  assert.equal(voiceJump({ recent: ["on", "the"], script: s, cursor: 3, inFlow: true }), 3);
+  assert.equal(voiceJump({ recent: ["on", "a"], script: s, cursor: 3, inFlow: true }), -1);
 });
 
 test("a phrase repeated a few paragraphs down goes to the copy beside the reader", () => {

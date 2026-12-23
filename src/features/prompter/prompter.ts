@@ -1212,6 +1212,10 @@ function scrollWordIntoView(idx: number): void {
   scroller.scrollTo({ top: Math.max(0, w.el.offsetTop - scroller.clientHeight / 2), behavior: "smooth" });
 }
 
+function nothingHeardShown(): boolean {
+  return document.getElementById("pp-voice-status")?.textContent === voiceWarningText("no-words", state.voiceMicName);
+}
+
 function onSpeechTranscript(): void {
   const combined = (state.finalTranscript + " " + state.interimTranscript).trim();
   const words = combined.split(/\s+/).map(normalizeWord).filter(Boolean);
@@ -1223,7 +1227,7 @@ function onSpeechTranscript(): void {
   const next = voiceJump({ recent, script: state.speakNorms, cursor: state.speakCursor, inFlow });
 
   state.voiceMissed = next === -1 ? state.voiceMissed + 1 : 0;
-  if (next !== -1) {
+  if (next !== -1 && next !== state.speakCursor) {
     if (next > state.speakCursor) state.voiceAdvancedAt = now;
     state.speakCursor = next;
     state.wordCursor = state.speakable[state.speakCursor] as number;
@@ -1240,7 +1244,7 @@ function onSpeechTranscript(): void {
 
   if (state.speakCursor >= state.speakNorms.length - 1) {
     setVoiceStatus("Reached the end", "listening");
-  } else if (ports.state.voiceFollowing()) {
+  } else if (ports.state.voiceFollowing() && !(next === -1 && nothingHeardShown())) {
     setVoiceStatus(voiceLostPlace(state.voiceMissed) ? VOICE_NOT_MATCHING : listeningStatus("Listening"), "listening");
   }
 }
@@ -1366,7 +1370,8 @@ export async function startVoiceFollow(): Promise<void> {
         return;
       }
       const warn = voiceWarningText(e?.warning, state.voiceMicName);
-      if (warn && ports.state.voiceFollowing()) setVoiceStatus(warn, "error");
+      const followed = e?.warning === "no-words" && state.voiceAdvancedAt !== null;
+      if (warn && !followed && ports.state.voiceFollowing()) setVoiceStatus(warn, "error");
     };
     state.recognition.ondevice = function (e) {
       if (ports !== owner || mySession !== voiceSession) return;

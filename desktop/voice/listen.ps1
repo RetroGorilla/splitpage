@@ -395,6 +395,8 @@ public sealed class SplitpageVoiceGrace {
   public const long GraceMs = 5000;
   public const int LevelFloor = 1;   // AudioLevelUpdated runs 0-100
   public const long NoWordsMs = 10000;
+  // why: noise is now and then taken for a word or two, which must not pass for someone speaking
+  public const int SpokenWords = 3;
   bool heard;
   long started, lastSignal, lastSpeech, pendingSince;
   string pending;   // reported by the recogniser, not shown yet
@@ -412,10 +414,11 @@ public sealed class SplitpageVoiceGrace {
     return null;
   }
 
-  public string Heard(long now) {
-    heard = true;
+  public string Heard(long now, int words) {
+    if (words >= SpokenWords) heard = true;
     lastSignal = lastSpeech = now;
     pending = null;
+    if (shown == "no-words" && !heard) return null;
     if (shown != null) { shown = null; return "clear"; }
     return null;
   }
@@ -587,8 +590,8 @@ public static class SplitpageVoice {
     engine.LoadGrammar(new DictationGrammar());
     clock = System.Diagnostics.Stopwatch.StartNew();
     grace = new SplitpageVoiceGrace(0);
-    engine.SpeechHypothesized += (s, e) => { Warn(() => grace.Heard(Now())); Emit("interim", "text", e.Result.Text); };
-    engine.SpeechRecognized += (s, e) => { Warn(() => grace.Heard(Now())); Emit("final", "text", e.Result.Text); };
+    engine.SpeechHypothesized += (s, e) => { Warn(() => grace.Heard(Now(), e.Result.Words.Count)); Emit("interim", "text", e.Result.Text); };
+    engine.SpeechRecognized += (s, e) => { Warn(() => grace.Heard(Now(), e.Result.Words.Count)); Emit("final", "text", e.Result.Text); };
     engine.AudioLevelUpdated += (s, e) => Warn(() => grace.Level(Now(), e.AudioLevel));
     engine.AudioSignalProblemOccurred += (s, e) => {
       if (e.AudioSignalProblem == AudioSignalProblem.NoSignal) Warn(() => grace.Problem(Now(), "no-signal"));

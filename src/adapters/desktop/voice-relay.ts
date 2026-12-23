@@ -16,6 +16,7 @@ type RelayVoice = PrompterRecognition & {
   _running: boolean;
   _listened: boolean;
   _failed: boolean;
+  _startTimer: ReturnType<typeof setTimeout> | null;
   _fire: (name: string, arg?: unknown) => void;
   _finish: () => void;
   _handle: (event: unknown) => void;
@@ -23,6 +24,7 @@ type RelayVoice = PrompterRecognition & {
   [key: string]: unknown;
 };
 
+const RELAY_LISTEN_TIMEOUT_MS = 30000;
 const RELAY_KEY = "splitpage-prompter-voice";
 const RELAY_RE = /^(\d{1,5})-([0-9a-f]{64})$/;
 
@@ -94,6 +96,7 @@ export function createRelayRecognition(microphone: string) {
     _running: false,
     _listened: false,
     _failed: false,
+    _startTimer: null,
     _fire: function (name: string, arg?: unknown) {
       const fn = rec[name];
       if (typeof fn === "function") fn.call(rec, arg);
@@ -101,6 +104,8 @@ export function createRelayRecognition(microphone: string) {
     _finish: function () {
       if (!rec._running) return;
       rec._running = false;
+      if (rec._startTimer !== null) clearTimeout(rec._startTimer);
+      rec._startTimer = null;
       const source = rec._source;
       rec._source = null;
       if (source) { source.onmessage = null; source.onerror = null; try { source.close(); } catch (e) {} }
@@ -110,6 +115,8 @@ export function createRelayRecognition(microphone: string) {
       if (!rec._running || !event || typeof event !== "object" || typeof (event as Record<string, unknown>).type !== "string") return;
       if ((event as Record<string, unknown>).type === "start") {
         rec._listened = true;
+        if (rec._startTimer !== null) clearTimeout(rec._startTimer);
+        rec._startTimer = null;
         rec._fire("onstart");
       } else if ((event as Record<string, unknown>).type === "interim" || (event as Record<string, unknown>).type === "final") {
         if (typeof (event as Record<string, unknown>).text !== "string") return;
@@ -138,6 +145,10 @@ export function createRelayRecognition(microphone: string) {
       if (unusable) rec._fire("ondevice", { fellBack: true });
       const source = new EventSource(url);
       rec._source = source;
+      rec._startTimer = setTimeout(function () {
+        rec._fire("onerror", { error: "helper-failed" });
+        rec._finish();
+      }, RELAY_LISTEN_TIMEOUT_MS);
       source.onmessage = function (e) {
         if (rec._source !== source) return;
         let event;
