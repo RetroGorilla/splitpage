@@ -6,6 +6,7 @@ import { bootApp, closeApp, rewireRunningApp } from "../../../../src/test/_app-b
 import { createBrowserRelayAccount } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 import { collaborationSnapshot } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
 import { setCellSelection } from "../../../../src/features/common/cell-selection.ts";
+import { sharedSaveStatus } from "../../../../src/application/save/status.ts";
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { eventResult, idbResult } from "./indexeddb-fixture.ts";
@@ -250,6 +251,10 @@ for (const when of ["connected", "closed"] as const) {
       assert.equal(retainedSharingControls()?.localOnlyEdits, true);
       type("Refused ");
       assert.doesNotMatch(narration()?.textContent ?? "", /Refused/);
+      await waitFor(() => !collaborationSnapshot().localPending && collaborationSnapshot().pictures.checking === 0, message);
+      const status = sharedSaveStatus(collaborationSnapshot());
+      assert.equal(status.label, "Not sent · local work kept");
+      assert.match(status.title, /not sent and are only on this device/);
     }
     await assertReadOnly("The viewer access did not open");
 
@@ -262,6 +267,9 @@ for (const when of ["connected", "closed"] as const) {
     await role("editor");
     await waitFor(() => exchanges === 2 && document.querySelector("#toast-host .toast.is-sticky")?.textContent === reopenMessage,
       "The reopen notice did not appear");
+    const waiting = sharedSaveStatus(collaborationSnapshot());
+    assert.doesNotMatch(waiting.title, /Editing continues/);
+    assert.equal(waiting.label, "Not sent · local work kept");
     await rewireRunningApp({});
     await finishStartup();
     assert.deepEqual(await hook().enterRetained(entry), ok);

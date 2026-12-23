@@ -308,6 +308,26 @@ test("clearing a rename draft in the second prop group is not resurrected by the
   state.dispose();
 });
 
+test("a panel redraw keeps a box's selection and the end it was made from", t => {
+  const h = fixture();
+  win.document.body.innerHTML = '<div id="broll-panel"><div id="broll-controls"></div><input type="text" id="broll-add-input">' +
+    '<div id="broll-list"></div><div id="broll-bulk"></div></div>';
+  const doc = migrateRows({ rows: [{ id: "r1" }] }, fakeMigration().ports);
+  const state = startBrollPanel({ ...h.ports, document: fakeDocument(doc).document });
+  const mounted = mountBrollPanel({ exportAs: () => {} });
+  t.after(() => { mounted.dispose(); state.dispose(); });
+  state.openBrollPanel();
+  const box = win.document.getElementById("broll-add-input") as HTMLInputElement;
+  box.value = "Night shot";
+  box.focus();
+  for (const direction of ["backward", "forward"] as const) {
+    box.setSelectionRange(6, 10, direction);
+    state.openBrollPanel();
+    assert.equal(win.document.activeElement, box);
+    assert.deepEqual([box.selectionStart, box.selectionEnd, box.selectionDirection], [6, 10, direction]);
+  }
+});
+
 test("shift-clicking across a duplicate shot in its second prop group selects only the visual range in that group", () => {
   const h = fixture();
   storage.setItem("splitpage-broll-view", JSON.stringify({ filter: "all", group: "prop", pageGroup: "prop" }));

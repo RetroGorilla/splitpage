@@ -64,7 +64,7 @@ import { graphemeRange, inputRange, readCellSelection, stepWord, titleInputRange
 import { barVisualCell, narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { currentRowsRender } from "./render.ts";
 import { joinDirection } from "./native-join-edge.ts";
-import { endingHeaderPress, pressSceneHeaderEdge } from "./scene-headers.ts";
+import { endingHeaderPress, holdsSceneMove, pressSceneHeaderEdge } from "./scene-headers.ts";
 import { focusMemory, paintGuard, rowDrag } from "./editor-owners.ts";
 import type { NativeTextSurface } from "./native-narration-surfaces.ts";
 import { awaitsNativeCaret } from "./native-switch-caret.ts";
@@ -3315,8 +3315,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         const source = narration ?? (target && writerSelectionCells(target, document.getSelection())?.head);
         const id = source?.getAttribute("data-id");
         if (id) {
-          const outcome = session.run(swapBeatsCommand(id, moving));
-          if (outcome.kind === "failed") report(outcome.error);
+          const outcome = source && holdsSceneMove(source, id, moving, !!key?.repeat, finish) ? null : session.run(swapBeatsCommand(id, moving));
+          if (outcome?.kind === "failed") report(outcome.error);
           return;
         }
       }

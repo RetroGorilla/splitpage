@@ -480,7 +480,7 @@ test("merge review: offers a file that parses, lists each side's changes and con
     assert.ok(calls.plain.includes("one two") && calls.plain.includes("one three"), "the review reads plain text through the text port");
     assert.equal(el("file-conflict-modal").hidden, true);
     assert.equal(el("merge-review-modal").hidden, false);
-    assert.equal(win.document.activeElement, el("merge-review-confirm"));
+    assert.notEqual(win.document.activeElement, el("merge-review-confirm"));
 
     merge.confirm();
     assert.equal(calls.closed, 1, "the file conflict is closed");

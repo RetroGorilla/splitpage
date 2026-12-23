@@ -103,6 +103,8 @@ function mountHook(invitationStatus: () => { readonly connected: boolean; readon
         nativePeer?.freshSnapshot(...args) ?? null,
       moveBeat: (...args: Parameters<NonNullable<typeof nativePeer>["moveBeat"]>) => nativePeer?.moveBeat(...args),
       removeComment: (id: string) => nativePeer?.removeComment(id),
+      resolveComment: (id: string) => nativePeer?.resolveComment(id),
+      reopenComment: (id: string) => nativePeer?.reopenComment(id),
       setting: (...args: Parameters<ReturnType<typeof createNativeTestPeer>["setting"]>) => nativePeer?.setting(...args),
       assignComment: (id: string, name: string) => nativePeer?.assignComment(id, name),
       registry: (...args: Parameters<ReturnType<typeof createNativeTestPeer>["registry"]>) => nativePeer?.registry(...args),

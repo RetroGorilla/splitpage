@@ -1,0 +1,253 @@
+# "That file changed on disk" and its merge review hold the keyboard and give the caret back
+# (#2478). Solo on Format 4 and on the old engine, and a script that is shared while the dialog
+# is up. A fake file handle stands for the file, as in 19-save-conflict.
+open
+viewport 1366 800
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.__body=null;window.__written=0;window.__t=Date.now()-100000;window.__h={name:'keys.splitpage',_mtime:window.__t,createWritable:async()=>{window.__written++;return {write:async b=>{window.__body=typeof b==='string'?b:await new Blob([b]).text()},close:async()=>{}}},getFile:async()=>new File([window.__body],'keys.splitpage',{lastModified:window.__h._mtime})};true
+eval window.load=()=>{window.F=window.__splitpageFormats;window.__body=JSON.stringify({schema:2,title:'Disk keys',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello',visualText:'Look'},{id:'r2',audioText:'World',visualText:'Wide'}],comments:[]});window.__h._mtime=window.__t;return F.openFile(new File([window.__body],'keys.splitpage',{lastModified:window.__t}),window.__h)};load();true
+wait window.F.state().title === 'Disk keys' && window.F.docFile().kind !== null
+eval window.$=id=>document.getElementById(id);window.C=(f)=>document.querySelector('#rows .cell-editable[data-id="r1"][data-field="'+(f||'audioText')+'"]');window.T=(f)=>C(f).textContent.replace(/\u200b/g,'').replace(/\u00a0/g,' ');window.at=(offset)=>{const c=C();c.focus();const r=document.createRange();r.setStart(c.firstChild,offset);r.collapse(true);const s=getSelection();s.removeAllRanges();s.addRange(r);return true};true
+eval window.open_=()=>!$('file-conflict-modal').hidden;window.review=()=>!$('merge-review-modal').hidden;window.focused=()=>document.activeElement&&document.activeElement.id;window.inside=id=>$(id).querySelector('.modal-panel').contains(document.activeElement);window.moveFile=(text)=>{const d=JSON.parse(window.__body);d.rows[1].audioText=text||'Outside';window.__body=JSON.stringify(d);window.__h._mtime+=200000;return true};true
+
+# --- opening: focus on Cancel, and typing under way chooses nothing ------------------------------
+eval at(2)
+press X
+wait T() === 'HeXllo'
+eval moveFile()
+key ctrl KeyS
+wait open_()
+wait focused() === 'file-conflict-cancel'
+key Enter
+press  
+press ab
+expect open_() && T() === 'HeXllo' && window.__written === 0
+eval (()=>{const e=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});$('file-conflict-overwrite').dispatchEvent(e);return window.__held=e.defaultPrevented})()
+expect window.__held
+
+# --- nothing reaches the script, and Tab goes round inside ---------------------------------------
+key ctrl KeyZ
+key ctrl KeyY
+sleep 700
+expect T() === 'HeXllo' && open_()
+key Tab
+expect inside('file-conflict-modal') && focused() === 'file-conflict-reload'
+key shift Tab
+key shift Tab
+expect focused() === 'file-conflict-close'
+key shift Tab
+expect focused() === 'file-conflict-overwrite'
+key Tab
+expect focused() === 'file-conflict-close'
+click #file-conflict-title
+press q
+key Tab
+expect inside('file-conflict-modal') && T() === 'HeXllo'
+click #file-conflict-title
+
+# --- Esc is Cancel, and the caret comes back -----------------------------------------------------
+key Escape
+wait !open_()
+expect window.__written === 0 && F.docFile().lastModified === window.__t
+wait document.activeElement === C()
+press Y
+wait T() === 'HeXYllo'
+
+# --- Enter and Space still choose once the writer has paused -------------------------------------
+key ctrl KeyS
+wait open_() && focused() === 'file-conflict-cancel'
+sleep 700
+key Enter
+wait !open_()
+wait document.activeElement === C()
+press Z
+wait T() === 'HeXYZllo'
+
+# --- the merge review: the same, and Esc goes back one dialog ------------------------------------
+key ctrl KeyS
+wait open_() && !$('file-conflict-merge').hidden
+jsclick #file-conflict-merge
+wait review()
+wait focused() === 'merge-review-cancel'
+key Enter
+press  
+expect review()
+key ctrl KeyZ
+sleep 300
+expect T() === 'HeXYZllo'
+key Tab
+expect inside('merge-review-modal')
+key Tab
+expect inside('merge-review-modal')
+key shift Tab
+key shift Tab
+key shift Tab
+expect inside('merge-review-modal')
+click #merge-review-title
+key Tab
+expect inside('merge-review-modal')
+key Escape
+wait !review() && open_()
+wait focused() === 'file-conflict-cancel'
+key Escape
+wait !open_()
+wait document.activeElement === C()
+press 1
+wait T() === 'HeXYZ1llo'
+
+# --- merging gives the caret back in the merged script -------------------------------------------
+key ctrl KeyS
+wait open_() && !$('file-conflict-merge').hidden
+jsclick #file-conflict-merge
+wait review()
+jsclick #merge-review-confirm
+wait !review() && !open_()
+wait F.state().rows[1].audioText === 'Outside'
+wait document.activeElement === C()
+press 2
+wait T() === 'HeXYZ12llo'
+
+# --- from the Save button, and after Overwrite, the caret is back in the script ------------------
+eval moveFile('Again');true
+click #btn-save
+wait open_() && focused() === 'file-conflict-cancel'
+key Escape
+wait !open_() && document.activeElement === C()
+press 3
+wait T() === 'HeXYZ123llo'
+key ctrl KeyS
+wait open_() && focused() === 'file-conflict-cancel'
+jsclick #file-conflict-overwrite
+wait window.__written === 1 && !open_()
+wait document.activeElement === C()
+press 4
+wait T() === 'HeXYZ1234llo'
+
+# --- the writer ----------------------------------------------------------------------------------
+jsclick #btn-write
+wait window.__writerFlowTest.on()
+eval window.W=()=>$('writer-doc').textContent;const w=document.createTreeWalker($('writer-doc'),NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())&&!n.data.includes('llo'));$('writer-doc').focus();getSelection().collapse(n,n.data.indexOf('llo'));true
+press 5
+wait W().includes('HeXYZ12345llo')
+eval moveFile('Writer');true
+key ctrl KeyS
+wait open_() && focused() === 'file-conflict-cancel'
+press  z
+key ctrl KeyZ
+sleep 300
+expect W().includes('HeXYZ12345llo')
+key Escape
+wait !open_() && document.activeElement === $('writer-doc')
+press 6
+wait W().includes('HeXYZ123456llo')
+jsclick #btn-split
+wait !window.__writerFlowTest.on()
+
+# --- words still in a box are not lost -----------------------------------------------------------
+eval $('doc-title').focus();$('doc-title').select();true
+press Typed title
+eval moveFile('Elsewhere');F.save();true
+wait open_() && focused() === 'file-conflict-cancel'
+expect F.state().title === 'Typed title'
+key Escape
+wait !open_()
+wait document.activeElement === $('doc-title')
+
+# --- "Load the newer file" leaves nothing focused in a hidden dialog -----------------------------
+eval at(1)
+key ctrl KeyS
+wait open_()
+jsclick #file-conflict-reload
+wait !open_() && F.state().rows[1].audioText === 'Elsewhere'
+expect !$('file-conflict-modal').contains(document.activeElement)
+
+# --- another script opening closes it and keeps the focus it gives -------------------------------
+eval load();true
+wait F.state().rows[1].audioText === 'World'
+eval at(2);moveFile();F.save();true
+wait open_() && focused() === 'file-conflict-cancel'
+eval F.openFile(new File([JSON.stringify({schema:2,title:'Another',rows:[{id:'r1',audioText:'Other',visualText:'Thing'}],comments:[]})],'another.splitpage')).then(()=>{$('doc-title').focus()});true
+wait F.state().title === 'Another' && !open_()
+sleep 300
+expect focused() === 'doc-title'
+
+# --- sharing closes it, and leaves the shared script alone ---------------------------------------
+eval load();true
+wait F.state().title === 'Disk keys'
+eval at(2);moveFile();F.save();true
+wait open_() && focused() === 'file-conflict-cancel'
+eval window.S=window.__sharedTest;S.enter()
+wait S.read().peer !== null && !open_()
+expect !$('file-conflict-modal').contains(document.activeElement)
+eval at(2)
+press S
+wait T().startsWith('HeS')
+key ctrl KeyS
+sleep 700
+expect !open_()
+
+# --- a dialog drawn above it keeps the keyboard until it closes ---------------------------------
+eval load();true
+wait F.state().title === 'Disk keys'
+eval at(2);moveFile();window.__slow=window.__h.getFile;window.__h.getFile=async()=>{await new Promise(r=>setTimeout(r,1200));return window.__slow()};F.save();document.querySelector('[data-file-action="settings"]').click();true
+wait $('settings-modal') && !$('settings-modal').hidden
+eval $('settings-name').focus();true
+wait open_()
+sleep 300
+expect focused() === 'settings-name'
+key Escape
+wait $('settings-modal').hidden
+wait focused() === 'file-conflict-cancel'
+expect open_()
+key Escape
+wait !open_()
+eval window.__h.getFile=window.__slow;true
+expect document.activeElement === C() && window.__written === 1
+
+# --- the writer with Find open: Esc is still the dialog's ----------------------------------------
+jsclick #btn-write
+wait window.__writerFlowTest.on()
+eval $('writer-doc').focus();true
+key ctrl KeyF
+wait !$('findbar').hidden
+press World
+sleep 300
+eval moveFile('Found');F.save();true
+wait open_() && focused() === 'file-conflict-cancel'
+key Escape
+wait !open_()
+expect !$('findbar').hidden
+eval $('writer-doc').focus();true
+key ctrl KeyS
+wait open_() && !$('file-conflict-merge').hidden
+jsclick #file-conflict-merge
+wait review() && focused() === 'merge-review-cancel'
+key Escape
+wait !review() && open_()
+expect !$('findbar').hidden
+key Escape
+wait !open_()
+jsclick #btn-split
+wait !window.__writerFlowTest.on()
+
+# --- the old engine ------------------------------------------------------------------------------
+goto /index.html?solo-format4=0
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.__body=null;window.__written=0;window.__t=Date.now()-100000;window.__h={name:'old.splitpage',_mtime:window.__t,createWritable:async()=>({write:async()=>{window.__written++},close:async()=>{}}),getFile:async()=>new File([window.__body],'old.splitpage',{lastModified:window.__h._mtime})};window.F=window.__splitpageFormats;window.__body=JSON.stringify({schema:2,title:'Old keys',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello',visualText:'Look'}],comments:[]});F.openFile(new File([window.__body],'old.splitpage',{lastModified:window.__t}),window.__h);true
+wait F.state().title === 'Old keys'
+eval window.$=id=>document.getElementById(id);window.C=()=>document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]');window.T=()=>C().textContent.replace(/\u200b/g,'').replace(/\u00a0/g,' ');window.open_=()=>!$('file-conflict-modal').hidden;const c=C();c.focus();const r=document.createRange();r.setStart(c.firstChild,2);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);true
+press X
+wait T() === 'HeXllo'
+eval window.__h._mtime+=200000;true
+key ctrl KeyS
+wait open_() && document.activeElement.id === 'file-conflict-cancel'
+key Enter
+press  q
+key ctrl KeyZ
+sleep 700
+expect open_() && T() === 'HeXllo' && window.__written === 0
+key Escape
+wait !open_() && document.activeElement === C()
+press Y
+wait T() === 'HeXYllo'
+quit
