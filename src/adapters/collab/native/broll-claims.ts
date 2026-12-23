@@ -18,6 +18,10 @@ export function nativeBrollMarkerAt(items: readonly NativeDeltaItem[], index: nu
   return undefined;
 }
 
+export function nativeBrollSource({ client, clock }: Y.ID): string {
+  return `${client.toString(36)}-${clock.toString(36)}`;
+}
+
 const markerFormats = new WeakMap<Y.Doc, Map<number, Set<number>>>();
 
 export function nativeBrollUndoFilter(doc: Y.Doc): (item: Y.Item) => boolean {

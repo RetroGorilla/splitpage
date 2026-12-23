@@ -1,4 +1,6 @@
 import type * as Y from "yjs";
+import { nativeBrollMarkerAt } from "./broll-claims.ts";
+import { nativeCellView, nativeStoredOffset } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
 import type { GalleryJoinRefusal } from "../../../core/document/gallery.ts";
 import { NativeScriptReader } from "./reader.ts";
@@ -210,4 +212,15 @@ export function openNativeScript(doc: Y.Doc): NativeScript {
 
 export function closeNativeScript(script: NativeEditingScript): void {
   script.close();
+}
+
+export function nativeBrollLines({ reader }: Pick<NativeEditingScript, "reader">) {
+  return {
+    brollClaimState: (id: string) => reader.brollClaims().get(id)?.state,
+    brollClaimSource: (id: string) => reader.brollClaims().get(id)?.source,
+    brollMarkerAt(row: string, offset: number): string | undefined {
+      const at = reader.visualCaret(row, offset), items = at ? reader.visualItems(at.beat) : [];
+      return at ? nativeBrollMarkerAt(items, nativeStoredOffset(nativeCellView(items), at.offset + 1) - 1) : undefined;
+    }
+  };
 }
