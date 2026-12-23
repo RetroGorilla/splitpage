@@ -283,7 +283,7 @@ export function mergeGallery(base: GallerySide | null | undefined, mine: Gallery
   }
   const order = mergedOrder(groups, { base: b.items, mine: m.items, theirs: t.items }, new Set(results.keys()));
   const listed = [...order.flatMap(group => results.get(group) ?? []), ...repeated];
-  const items = foldGalleryItems(listed).map(fold => fold.item);
+  const items = foldGalleryItems(listed).map(one => one.item);
   for (const item of listed) {
     const same = item.name && item.imageRef && items.find(one => galleryItemKey(one) === galleryItemKey(item));
     if (same && same.name !== item.name) conflicts.push({ mine: item.imageRef ?? null, theirs: item.imageRef ?? null, name: item.name as string });

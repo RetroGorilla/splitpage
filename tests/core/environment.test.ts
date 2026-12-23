@@ -49,6 +49,7 @@ const modules: Record<string, Record<string, unknown>> = {
   "flow/visual.ts": await import("../../src/core/flow/visual.ts"),
   "merge-states.ts": await import("../../src/core/merge-states.ts"),
   "merge/cells.ts": await import("../../src/core/merge/cells.ts"),
+  "merge/gallery.ts": await import("../../src/core/merge/gallery.ts"),
   "merge/lists.ts": await import("../../src/core/merge/lists.ts"),
   "merge/packaging.ts": await import("../../src/core/merge/packaging.ts"),
   "merge/review.ts": await import("../../src/core/merge/review.ts"),
