@@ -10,7 +10,6 @@ import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { currentHome, setHome } from "../bootstrap/wiring/location-owner.ts";
 import { autoSavePolicy, fileConflicts, requestSave, resumeAutoSave, saveBusy, saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { openDocument } from "../bootstrap/wiring/transition-owners.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
