@@ -17,6 +17,7 @@ import { breakUndoGroup } from "./undo.ts";
 interface SceneHeadersMount {
   readonly confirmMove: (rowId: string, dir: -1 | 1) => boolean;
   readonly confirmBeatsMove: (rowIds: readonly string[], dir: -1 | 1) => boolean;
+  readonly pressEdge: (id: string, dir: -1 | 1, word: boolean) => void;
   readonly dispose: () => void;
 }
 
@@ -68,10 +69,15 @@ export function mountSceneHeaders(): SceneHeadersMount {
     const shift = doc && edits.allowed() ? shiftBeatsTarget(doc.rows, rowIds, dir) : null;
     return holdsRemoval(doc && shift ? scenesEmptiedBy(doc, new Set(shift.ordered))[0] : undefined, dir);
   }
+  function pressEdge(id: string, dir: -1 | 1, word: boolean): void {
+    if (word) boundary.cancel();
+    else input?.press(id, dir < 0 ? "Backspace" : "Delete");
+  }
   const stopBoxes = openBoxes.add(controls.boxes);
   const headers: SceneHeadersMount = {
     confirmMove,
     confirmBeatsMove,
+    pressEdge,
     dispose() {
       if (mounted === headers) mounted = null;
       stopBoxes(); offChange(); offReplaced(); input?.dispose(); boundary.dispose(); controls.dispose();
@@ -79,6 +85,10 @@ export function mountSceneHeaders(): SceneHeadersMount {
   };
   mounted = headers;
   return headers;
+}
+
+export function pressSceneHeaderEdge(id: string, dir: -1 | 1, word: boolean): void {
+  mounted?.pressEdge(id, dir, word);
 }
 
 export function confirmBeatsMove(rowIds: readonly string[], dir: -1 | 1): boolean {

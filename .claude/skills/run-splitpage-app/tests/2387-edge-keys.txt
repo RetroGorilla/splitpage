@@ -1,0 +1,81 @@
+# why: the two presses, the held caret and the Undo depend on the browser's own caret and keys, so the keys are real.
+
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.P=S.nativePeer;window.shared=false;window.load=function(name){F.openFile(new File([JSON.stringify({schema:2,title:name,paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:'Wide'},{id:'r2',audioText:'Two',visualText:'Close'},{id:'r3',audioText:'Three',visualText:'Tall'}],sections:[{id:'SB',name:'Bravo',firstSceneId:'r2'}],comments:[]})],name+'.splitpage'));return true};load('Edge keys');true
+wait F.state().title === 'Edge keys' && !!document.querySelector('#rows [data-section-id="SB"]')
+eval window.doc=()=>window.shared?S.read().app:F.state();window.words=()=>doc().rows.map(r=>r.audioText+'/'+r.visualText).join();window.scenes=()=>(doc().sections||[]).map(s=>s.name+':'+s.firstSceneId).join();window.all='One/Wide,Two/Close,Three/Tall';window.Q=(id,f)=>document.querySelector('#rows .cell-editable[data-id="'+id+'"][data-field="'+f+'"]');window.at=(id,f,o)=>{const c=Q(id,f);c.focus();const n=c.firstChild;getSelection().setBaseAndExtent(n,o,n,o);return true};window.hint=()=>document.querySelector('#rows [data-section-id="SB"] .section-hint').textContent;window.quiet=()=>document.querySelector('#toast-host .toast.warn:not(.is-leaving)')===null;true
+expect document.getElementById('rows').hasAttribute('data-native-shared-input')
+
+eval at('r2','audioText',0)
+key none Backspace
+expect hint() === 'Press Backspace again to remove the scene header' && scenes() === 'Bravo:r2' && words() === all
+key none Backspace
+wait scenes() === ''
+expect words() === all && quiet()
+key ctrl KeyZ
+wait scenes() === 'Bravo:r2'
+expect words() === all
+
+eval at('r1','audioText',3)
+key none Delete
+expect hint() === 'Press Delete again to remove the scene header' && scenes() === 'Bravo:r2'
+key none ArrowLeft
+wait hint() === ''
+eval at('r1','audioText',3)
+key none Delete
+expect scenes() === 'Bravo:r2'
+key none Delete
+wait scenes() === ''
+expect words() === all && quiet()
+key ctrl KeyZ
+wait scenes() === 'Bravo:r2'
+
+eval at('r1','audioText',0)
+key none Backspace
+key ctrl Backspace
+eval at('r1','visualText',0)
+key none Backspace
+key ctrl Backspace
+eval at('r3','audioText',5)
+key none Delete
+key ctrl Delete
+eval at('r3','visualText',4)
+key none Delete
+key ctrl Delete
+expect words() === all && scenes() === 'Bravo:r2' && quiet()
+
+click #btn-write
+wait !document.getElementById('writer').hidden
+eval window.W=window.__writerFlowTest;window.spot=(id,o)=>{const p={kind:'beat',rowId:id,offset:o};document.getElementById('writer-doc').focus();W.place({anchor:p,head:p});return true};spot('r1',0)
+key none Backspace
+key ctrl Backspace
+eval spot('r3',5)
+key none Delete
+key ctrl Delete
+expect words() === all && scenes() === 'Bravo:r2' && quiet()
+jsclick #wr-close
+wait document.getElementById('writer').hidden
+
+eval S.enter()
+wait S.read().peer !== null
+eval window.shared=true;true
+wait !!document.querySelector('#rows [data-section-id="SB"]')
+eval at('r2','audioText',0)
+key none Backspace
+expect hint() === 'Press Backspace again to remove the scene header'
+eval P.type('r3',0,'Peer ').kind
+wait words() === 'One/Wide,Two/Close,Peer Three/Tall'
+eval at('r2','audioText',0)
+key none Backspace
+expect scenes() === 'Bravo:r2' && hint() === 'Press Backspace again to remove the scene header'
+key none Backspace
+wait scenes() === ''
+expect words() === 'One/Wide,Two/Close,Peer Three/Tall' && quiet()
+key ctrl KeyZ
+wait scenes() === 'Bravo:r2'
+eval at('r1','audioText',0)
+key none Backspace
+key ctrl Backspace
+expect words() === 'One/Wide,Two/Close,Peer Three/Tall' && quiet()
+shot edge-keys
