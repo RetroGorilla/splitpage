@@ -350,10 +350,10 @@ test("a Word file's Audio line whose SFX: sits in a direction is not a cue, so i
   assert.equal(spokenText(fromHtml(rows[0].audioText)), "Hello audience.");
 });
 
-test("the other exports print it as (beat); the stacked Markdown as ((beat)), so it reopens as one", () => {
+test("CSV and the stacked Markdown print it as ((beat)), so it reopens as one", () => {
   withState(directionDoc(), () => {
     assert.ok(toMarkdownDoc(exportDocumentOf(currentDocument())).includes("Welcome back. ((beat)) Today, the kettle."));
-    assert.ok(buildCsv(liveDoc()).includes("Welcome back. (beat) Today, the kettle."));
+    assert.ok(buildCsv(liveDoc()).includes("Welcome back. ((beat)) Today, the kettle."));
   });
 });
 

@@ -40,16 +40,26 @@ type DocxFormat = {
 
 export const OMIT_CLOSES = /^[.,;:!?)\]}"'\u2019\u201d]/;
 
+// why: the reader takes doubled brackets only round one short line with no bracket in it, and keeps others as words.
+function readsDoubled(runs: readonly Run[], from: number): boolean {
+  let end = from;
+  while (isDirRun(runs[end])) end++;
+  return /^[^()\n]{1,200}$/.test(runs.slice(from, end).map(run => run.text).join(""));
+}
+
 export function toPlainText(cell: CellInput, opts?: PlainTextOptions | null): string {
   const omit = !!(opts && opts.directions === "omit");
   const runs = withoutWho(opts && opts.cues === "omit" ? withoutCues(cell) : cell);
-  let out = "", gap = false;
+  let out = "", gap = false, doubled = false;
   runs.forEach(function (r, i) {
     let t = r.text;
     if (isDirRun(r)) {
       if (omit) { gap = true; return; }
-      if (!isDirRun(runs[i - 1])) t = "(" + t;
-      if (!isDirRun(runs[i + 1])) t += ")";
+      if (!isDirRun(runs[i - 1])) {
+        doubled = opts?.directions === "doubled" && readsDoubled(runs, i);
+        t = (doubled ? "((" : "(") + t;
+      }
+      if (!isDirRun(runs[i + 1])) t += doubled ? "))" : ")";
     }
     if (gap) {
       gap = false;

@@ -143,6 +143,7 @@ export function whenStored(stored: () => boolean, run: (stored: boolean) => void
 export interface PausedNotes {
   readonly wrote: (record: string, before: string, text: string) => void;
   readonly before: (record: string, stored: string) => string | null;
+  readonly follow: (settledId: (record: string) => string) => void;
   readonly clear: () => void;
 }
 
@@ -153,6 +154,7 @@ export function createPausedNotes(): PausedNotes {
   return {
     wrote: (record, stored, text) => { last = { record, before: before(record, stored) ?? stored, text }; },
     before,
+    follow: settledId => { if (last) last = { ...last, record: settledId(last.record) }; },
     clear: () => { last = null; }
   };
 }

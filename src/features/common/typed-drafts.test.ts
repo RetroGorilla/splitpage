@@ -73,6 +73,21 @@ test("drafts whose words the script already has end, and the others stay held", 
   assert.equal(drafts.refused("notes", "T1"), false);
 });
 
+test("a draft follows its record to a new id, stays refused, and never replaces or loses words typed there", () => {
+  const drafts = createTypedDrafts(["notes"], () => {});
+  const follow = () => { drafts.follow(id => id === "T1" ? "T2" : id); };
+  drafts.submit("notes", "T1", "Wide", () => "kept");
+  follow();
+  assert.deepEqual(drafts.held(), [{ box: "notes", record: "T2", text: "Wide" }]);
+  assert.equal(drafts.refused("notes", "T2"), true);
+  drafts.revise("notes", "T1", "Wide", "");
+  follow();
+  assert.deepEqual([drafts.held().length, drafts.orphans()], [1, []]);
+  drafts.revise("notes", "T1", "Close", "");
+  follow();
+  assert.deepEqual([drafts.draft("notes", "T2"), drafts.orphans()], ["Wide", [{ box: "notes", record: "T1", text: "Close" }]]);
+});
+
 test("a removed draft announces once, escapes strip text, and clears with its lifetime", () => {
   const notices: string[] = [];
   const drafts = createTypedDrafts(["notes"], draft => { notices.push(draft.record); });

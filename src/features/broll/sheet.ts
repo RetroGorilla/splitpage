@@ -1,21 +1,23 @@
 import { isTableColumnLayoutCustom } from "../../application/preferences/table-column-layout.ts";
 import type { TableColumnDef, TableColumnLayout } from "../../application/preferences/table-column-layout.ts";
-import { BROLL_TEXT_MAX } from "../../core/document/broll.ts";
 import { escapeHtml, plainText } from "../../core/document/text-policy.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import { brollGroups } from "../../core/production/broll-view.ts";
 import { personById } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
+import { followInPage, removedShotText, SHOT_TEXT_KEPT, wordsOfRemovedShots } from "./follow-shots.ts";
+import { renderSheetBulkBar } from "./sheet-bulk-bar.ts";
 import { boxName, createPausedNotes, holdBox, onScreen, returnBox } from "../common/open-boxes.ts";
 import { bindTableColumns } from "../common/table-columns.ts";
 import type { TableColumnController } from "../common/table-columns.ts";
 import type { BrollSheetPorts } from "./ports.ts";
-import { createBrollShotInspector, shotNumberLabel } from "./sheet-inspector.ts";
+import { createBrollShotInspector } from "./sheet-inspector.ts";
 import type { BrollShotInspector } from "./sheet-inspector.ts";
+import { sheetTableHtml } from "./sheet-table.ts";
 import { createBrollShotWriters } from "./sheet-writers.ts";
-import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
-import type { TypedSave } from "../common/typed-drafts.ts";
+import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
+import type { TypedDraft, TypedSave } from "../common/typed-drafts.ts";
 import { inWorkspaceScope, scopeEmptyText } from "../common/workspace-scope.ts";
 import type { WorkspaceScope } from "../common/workspace-scope.ts";
 
@@ -39,6 +41,8 @@ export interface BrollSheetView {
   readonly hasItem: (id: string, scope?: WorkspaceScope | null) => boolean;
   readonly inspectItem: (host: HTMLElement, id: string) => void;
   readonly refreshInspector: (host: HTMLElement, id: string) => void;
+  readonly inspectorRecord: (id: string) => string | null;
+  readonly inspectorKey: (id: string) => string;
   readonly isColsCustom: () => boolean;
   readonly resetCols: () => void;
   readonly supportsSelect: true;
@@ -67,10 +71,11 @@ export const BROLL_SHEET_GROUPS = Object.freeze([
 ] as const);
 
 const NOTES_BOX = "broll-sheet-notes-input";
+const UNSAVED_WHAT: Record<string, string> = { "broll-insp-rename-input": "new name", "broll-insp-prop-input": "prop" };
 const SHEET_BOXES = ["broll-sheet-add-input", "broll-sheet-notes-input"];
 
 interface NoteFocus {
-  readonly id: string;
+  id: string;
   readonly group: string;
   readonly el: HTMLTextAreaElement;
   start: number;
@@ -101,9 +106,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   let columns: TableColumnController | null = null;
   let listeners: (() => void)[] = [];
   const selection = new Set<string>();
-  const drafts = createTypedDrafts(SHEET_BOXES, draft => {
-    if (draft.box === NOTES_BOX) ports.notices.show("The shot was removed, so its note was not saved.", "warn");
-  });
+  const drafts = createTypedDrafts(SHEET_BOXES, goneDraft);
   const pausedNotes = createPausedNotes();
   let noteFocus: NoteFocus | null = null;
   let taken: NoteFocus | null = null;
@@ -111,11 +114,15 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   let addDraft = "";
   let addFocused = false;
   let addBox: HTMLInputElement | null = null;
+  let drawn: HTMLElement | null = null;
+  let stripBehind = false;
 
   const inspector: BrollShotInspector = createBrollShotInspector(ports, writers, {
     changed: () => ctx?.render(),
     closeInspector: () => ctx?.closeInspector(),
-    sheetNote: id => drafts.draft(NOTES_BOX, id)
+    sheetNote: id => drafts.draft(NOTES_BOX, id),
+    follow: followShots,
+    gone: goneDraft
   });
   const stopReplaced = ports.document.onReplaced(() => {
     disposeRender();
@@ -127,6 +134,26 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     addDraft = "";
     addFocused = false;
   });
+
+  function unsavedLabel({ box, record }: TypedDraft): string {
+    const what = UNSAVED_WHAT[box] ?? "note", shot = writers.entry(record);
+    return shot ? (shot.name || "Untitled shot") + ": unsaved " + what : removedShotText(what);
+  }
+
+  function goneDraft(draft: TypedDraft): void {
+    stripBehind = true;
+    ports.notices.show(unsavedLabel(draft) + SHOT_TEXT_KEPT, "warn");
+  }
+
+  function followShots(): void {
+    const entries = writers.entries(), { settledId } = ports.records;
+    followInPage(drawn, settledId);
+    drafts.follow(settledId);
+    pausedNotes.follow(settledId);
+    for (const id of [...selection]) if (settledId(id) !== id) { selection.delete(id); selection.add(settledId(id)); }
+    for (const focus of [noteFocus, taken]) if (focus) focus.id = settledId(focus.id);
+    inspector.follow(entries);
+  }
 
   function ownerName(e: BrollEntry): string {
     return ports.document.read(doc => personById(doc, e.owner))?.name ?? "";
@@ -159,24 +186,6 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   function listen<K extends keyof HTMLElementEventMap>(el: HTMLElement, type: K, handler: (event: HTMLElementEventMap[K]) => void): void {
     el.addEventListener(type, handler);
     listeners.push(() => el.removeEventListener(type, handler));
-  }
-
-  function cellHtml(col: string, e: BrollEntry): string {
-    if (col === "shot") {
-      return '<td class="broll-sheet-c-shot"><span class="broll-sheet-num">' + escapeHtml(shotNumberLabel(e)) + '</span>' +
-        (e.reshoot ? '<span class="broll-sheet-flag">Reshoot</span>' : '') + '</td>';
-    }
-    if (col === "desc") {
-      return '<td class="td-wrap broll-sheet-c-desc"><span class="broll-sheet-name">' + escapeHtml(e.name || "Untitled shot") + '</span>' +
-        (e.desc ? '<span class="broll-sheet-desc">' + escapeHtml(e.desc) + '</span>' : '') + '</td>';
-    }
-    if (col === "location") return '<td class="broll-sheet-c-location">' + escapeHtml(e.location) + '</td>';
-    if (col === "props") return '<td class="td-wrap broll-sheet-c-props">' + escapeHtml(e.props.map(p => p.name).join(", ")) + '</td>';
-    if (col === "owner") return '<td class="broll-sheet-c-owner">' + escapeHtml(ownerName(e)) + '</td>';
-    if (col === "cuts") return '<td class="td-wrap broll-sheet-c-cuts">' + escapeHtml(e.audioRef) + '</td>';
-    return '<td class="td-note broll-sheet-c-notes"><textarea class="broll-sheet-notes-input" rows="1" data-id="' + escapeHtml(e.id) +
-      '" data-note-cell="' + escapeHtml("shot:" + e.id) + '" maxlength="' + BROLL_TEXT_MAX + '" placeholder="Add note…" aria-label="' +
-      escapeHtml("Notes for " + (e.name || "Untitled shot")) + '">\n' + escapeHtml(e.notes) + '</textarea></td>';
   }
 
   function noteInputs(root: ParentNode, id: string): HTMLTextAreaElement[] {
@@ -292,29 +301,6 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     }
   }
 
-  function leadHtml(e: BrollEntry, selectMode: boolean): string {
-    const name = e.name || "Untitled shot";
-    return '<span class="broll-sheet-lead">' +
-      (selectMode ? '<input type="checkbox" class="broll-sheet-select" data-id="' + escapeHtml(e.id) + '" aria-label="' +
-        escapeHtml("Select " + name) + '"' + (selection.has(e.id) ? ' checked' : '') + '>' : '') +
-      '<input type="checkbox" class="broll-sheet-filmed" data-id="' + escapeHtml(e.id) + '" aria-label="' +
-        escapeHtml("Filmed: " + name) + '"' + (e.status === "shot" ? ' checked' : '') + '>' +
-      '</span>';
-  }
-
-  function rowHtml(e: BrollEntry, order: readonly string[], c: BrollSheetRenderContext, groupKey: string): string {
-    const classes = ["srow"];
-    if (e.reshoot) classes.push("is-reshoot");
-    if (e.status === "shot") classes.push("is-filmed");
-    if (c.inspectedId === e.id) classes.push("active");
-    if (c.selectMode && selection.has(e.id)) classes.push("is-selected");
-    const cells = order.map((col, i) => {
-      const html = cellHtml(col, e);
-      return i === 0 ? html.replace(/^<td[^>]*>/, open => open + leadHtml(e, c.selectMode)) : html;
-    });
-    return '<tr class="' + classes.join(" ") + '" data-id="' + escapeHtml(e.id) + '" data-group="' + escapeHtml(groupKey) + '">' + cells.join("") + '</tr>';
-  }
-
   function subbarHtml(shown: readonly BrollEntry[]): string {
     const left = shown.filter(e => e.status !== "shot").length;
     return '<div class="broll-sheet-bar">' +
@@ -335,22 +321,6 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
           '<button type="button" class="btn-outline is-small broll-sheet-add-cancel">Cancel</button>' +
         '</form>'
       : '<button type="button" class="broll-sheet-add">+ Add B-roll shot</button>';
-  }
-
-  function tableHtml(shown: readonly BrollEntry[], c: BrollSheetRenderContext, order: readonly string[]): string {
-    const doc = ports.document.current();
-    const groups = brollGroups(shown, group, { rows: doc?.rows ?? [], people: doc?.people ?? [] });
-    const defs = new Map(BROLL_SHEET_COLUMNS.map(d => [d.id, d]));
-    const head = order.map(id => '<th scope="col" data-col-tbl="' + BROLL_SHEET_TABLE + '" data-col-id="' + escapeHtml(id) + '">' +
-      escapeHtml(defs.get(id)?.label ?? id) + '</th>').join("");
-    const body = groups.map(g => {
-      const items = g.items as unknown as BrollEntry[];
-      const left = items.filter(e => e.status !== "shot").length;
-      return '<tr class="sgrp" data-group="' + escapeHtml(g.key) + '"><td colspan="' + order.length + '">' + escapeHtml(g.label || "Shots") +
-          '<span class="broll-sheet-group-count">' + left + ' left · ' + items.length + '</span></td></tr>' +
-        items.map(e => rowHtml(e, order, c, g.key)).join("");
-    }).join("");
-    return '<div class="stbl-wrap"><table class="stbl broll-sheet-table"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>';
   }
 
   function inScope(e: BrollEntry, scope: WorkspaceScope | null | undefined): boolean {
@@ -403,16 +373,31 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       ...inspector.boxes.names()
     ],
     commit: () => {
+      followShots();
       writeNotes(false);
       if (newShotWaits()) submitAdd(addDraft, true);
       inspector.boxes.commit();
+      if (stripBehind) ctx?.render();
     },
-    pause: () => { writeNotes(true); inspector.boxes.pause?.(); }
+    pause: () => {
+      followShots();
+      writeNotes(true);
+      inspector.boxes.pause?.();
+      if (stripBehind) ctx?.render();
+    }
   };
 
   function bindList(root: HTMLElement, c: BrollSheetRenderContext): void {
     listen(root, "click", event => {
+      followShots();
       const target = event.target as HTMLElement;
+      const dismiss = target.closest('[data-action="typed-unsaved-dismiss"]');
+      if (dismiss) {
+        const box = dismiss.getAttribute("data-box") ?? "", record = dismiss.getAttribute("data-record") ?? "";
+        (SHEET_BOXES.includes(box) ? drafts : inspector).dismiss(box, record);
+        c.render();
+        return;
+      }
       const groupBtn = target.closest<HTMLElement>("[data-group-by]");
       if (groupBtn) {
         const next = BROLL_SHEET_GROUPS.find(g => g.id === groupBtn.getAttribute("data-group-by"));
@@ -437,6 +422,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       c.openInspector(id);
     });
     listen(root, "change", event => {
+      followShots();
       const target = event.target as HTMLElement;
       if (isTag(target, "textarea") && target.classList.contains("broll-sheet-notes-input")) {
         noteFocus = null;
@@ -484,6 +470,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       if (target.classList.contains("broll-sheet-add-input") && target.isConnected) addFocused = false;
       else if (isTag(target, "textarea") && target.classList.contains("broll-sheet-notes-input") && target.isConnected) {
         if (noteFocus?.el === target) noteFocus = null;
+        followShots();
         commitNote(target);
       }
     });
@@ -492,6 +479,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       if (isTag(target, "textarea") && target.classList.contains("broll-sheet-notes-input") && !event.isComposing &&
         (event.key === "Enter" || event.key === "Escape")) {
         event.preventDefault();
+        followShots();
         noteFocus = null;
         if (event.key === "Escape") revertNote(target);
         // why: a save redraws the sheet at once, so leave the box first; its change and focusout save it
@@ -507,6 +495,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   }
 
   function beforeRedraw(): void {
+    followShots();
     if (noteFocus) {
       noteFocus.start = noteFocus.el.selectionStart ?? noteFocus.start;
       noteFocus.end = noteFocus.el.selectionEnd ?? noteFocus.end;
@@ -531,21 +520,28 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     const all = writers.entries();
     const live = new Set(all.map(e => e.id));
     for (const id of [...selection]) if (!live.has(id)) selection.delete(id);
+    const unsaved = [...wordsOfRemovedShots(drafts, live), ...inspector.unsaved(live)];
+    stripBehind = false;
     const shown = all.filter(e => inScope(e, c.scope) && matches(e, c.query));
     shownIds = new Set(shown.map(e => e.id));
-    const order = layout().order;
+    const doc = ports.document.current();
+    const table = {
+      tableId: BROLL_SHEET_TABLE, columns: BROLL_SHEET_COLUMNS, order: layout().order, selectMode: c.selectMode, inspectedId: c.inspectedId, selection, ownerName,
+      groups: brollGroups(shown, group, { rows: doc?.rows ?? [], people: doc?.people ?? [] })
+    };
 
     const root = document.createElement("div");
     root.className = "broll-sheet";
-    root.innerHTML = subbarHtml(shown) + (shown.length ? tableHtml(shown, c, order) : emptyHtml(all, c.scope)) +
+    root.innerHTML = subbarHtml(shown) + typedOrphansHtml(unsaved, unsavedLabel) + (shown.length ? sheetTableHtml(table) : emptyHtml(all, c.scope)) +
       '<div class="broll-sheet-add-row">' + addHtml() + '</div>';
     host.append(root);
+    drawn = root;
     bindList(root, c);
 
-    const table = root.querySelector<HTMLTableElement>("table.broll-sheet-table");
-    if (table) {
+    const tableEl = root.querySelector<HTMLTableElement>("table.broll-sheet-table");
+    if (tableEl) {
       columns = bindTableColumns({
-        table,
+        table: tableEl,
         tableId: BROLL_SHEET_TABLE,
         defs: BROLL_SHEET_COLUMNS,
         layout: layout(),
@@ -576,33 +572,16 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     hasItem: (id, scope) => writers.entries().some(e => e.id === id && inScope(e, scope)),
     inspectItem: (host, id) => inspector.inspectItem(host, id),
     refreshInspector: (host, id) => inspector.refresh(host, id),
+    inspectorRecord: id => writers.entry(id)?.id ?? null,
+    inspectorKey: id => ports.records.settledId(id),
     isColsCustom: () => isTableColumnLayoutCustom(layout(), BROLL_SHEET_COLUMNS),
     resetCols: () => { ports.columns.reset(BROLL_SHEET_TABLE, BROLL_SHEET_COLUMNS); },
     supportsSelect: true,
     onExitSelect: () => { selection.clear(); },
-    renderBulkBar(host, bulk) {
-      const all = writers.entries();
-      const chosen = all.filter(e => selection.has(e.id));
-      const allFilmed = chosen.length > 0 && chosen.every(e => e.status === "shot");
-      const visible = shownIds;
-      const notShown = visible ? chosen.filter(e => !visible.has(e.id)).length : 0;
-      const hiddenNote = notShown ? ", " + notShown + " not shown" : "";
-      const bar = document.createElement("div");
-      bar.className = "bulk-bar broll-sheet-bulk";
-      bar.innerHTML = '<strong>' + chosen.length + '</strong> selected' + hiddenNote +
-        '<button type="button" class="sheet-button broll-sheet-bulk-filmed"' + (chosen.length ? '' : ' disabled') + '>' +
-          (allFilmed ? 'Mark To film' : 'Mark Filmed') + '</button>' +
-        '<button type="button" class="sheet-button broll-sheet-bulk-done">Done</button>';
-      bar.querySelector(".broll-sheet-bulk-filmed")?.addEventListener("click", () => {
-        const ids = chosen.map(e => e.id);
-        const run = writers.setShots(ids, { status: allFilmed ? "unshot" : "shot" });
-        if (run.held) return;
-        if (run.changed) ports.notices.show("Marked " + plural(ids.length, "shot", "shots") + (allFilmed ? " to film" : " filmed") + hiddenNote + ".", "ok");
-        ctx?.render();
-      });
-      bar.querySelector(".broll-sheet-bulk-done")?.addEventListener("click", () => bulk.exitSelect());
-      host.append(bar);
-    },
+    renderBulkBar: (host, bulk) => renderSheetBulkBar(host, {
+      writers, notices: ports.notices, visible: shownIds, done: bulk.exitSelect, changed: () => ctx?.render(),
+      chosen: () => writers.entries().filter(e => selection.has(e.id))
+    }),
     boxes,
     dispose: () => {
       settleNote();
@@ -611,6 +590,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       inspector.reset();
       noteFocus = null;
       ctx = null;
+      drawn = null;
       shownIds = null;
     }
   };

@@ -6,6 +6,8 @@ import { peopleOf, personById } from "../../core/production/records.ts";
 import type { Person } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
+import { followInPage, followKeys, followTarget, wordsOfRemovedShots } from "./follow-shots.ts";
+import { knownLocations, knownProps } from "./sheet-choices.ts";
 import { boxName, holdBox, onScreen, returnBox, sameName, showStored, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
@@ -17,6 +19,8 @@ export interface BrollShotInspectorHooks {
   readonly changed: () => void;
   readonly closeInspector: () => void;
   readonly sheetNote: (id: string) => string | null;
+  readonly follow: () => void;
+  readonly gone: (draft: TypedDraft) => void;
 }
 
 export interface BrollShotInspector {
@@ -24,6 +28,9 @@ export interface BrollShotInspector {
   readonly refresh: (host: HTMLElement, id: string) => void;
   readonly liveNote: (id: string) => string | null;
   readonly letGoOfStored: () => void;
+  readonly follow: (entries: readonly BrollEntry[]) => void;
+  readonly unsaved: (live: ReadonlySet<string>) => readonly TypedDraft[];
+  readonly dismiss: (box: string, id: string) => void;
   readonly boxes: OpenBoxGroup;
   readonly reset: () => void;
 }
@@ -77,38 +84,11 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   let confirmingId: string | null = null;
   let life: ReturnType<typeof createViewLifetime> | null = null;
   let drawn: HTMLElement | null = null;
-  const drafts = createTypedDrafts(INSPECTOR_BOXES, goneDraft, undefined,
-    { box: RENAME_BOX, max: BROLL_NAME_MAX, stored: id => writers.entry(id)?.name ?? null });
-
-  function goneDraft(draft: TypedDraft): void {
-    ports.notices.show("The shot was removed, so its " + UNSAVED_WHAT[draft.box] + (draft.box === RENAME_BOX ? " “" + cappedText(draft.text, BROLL_NAME_MAX) + "”" : "") + " was not saved.", "warn");
-  }
+  const drafts = createTypedDrafts(INSPECTOR_BOXES, hooks.gone, undefined,
+    { box: RENAME_BOX, max: BROLL_NAME_MAX, stored: id => (writers.entry(id) ?? writers.entry(ports.records.settledId(id)))?.name ?? null });
 
   function people(): readonly Person[] {
     return ports.document.read(doc => peopleOf(doc));
-  }
-
-  function locations(): readonly string[] {
-    const seen = new Set<string>(), out: string[] = [];
-    function add(name: string | undefined): void {
-      const clean = (name ?? "").trim(), key = normalizeTagName(clean);
-      if (!clean || seen.has(key)) return;
-      seen.add(key);
-      out.push(clean);
-    }
-    const doc = ports.document.current();
-    const entries = ports.production.entries as (doc: unknown) => ReturnType<BrollSheetPorts["production"]["entries"]>;
-    entries(doc).forEach(t => { if (t.cat.id === "location") add(t.name); });
-    (doc?.brollShots ?? []).forEach(r => add(r.location));
-    return out.sort((a, b) => a.localeCompare(b));
-  }
-
-  function propOptions(): string[] {
-    const seen = new Set<string>();
-    const entries = ports.production.entries as (doc: unknown) => ReturnType<BrollSheetPorts["production"]["entries"]>;
-    return entries(ports.document.current()).filter(t => t.cat.id === "prop").map(t => t.name)
-      .filter(n => { const k = normalizeTagName(n); if (seen.has(k)) return false; seen.add(k); return true; })
-      .sort((a, b) => a.localeCompare(b));
   }
 
   function shownNote(e: BrollEntry): string {
@@ -147,7 +127,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
           '<button type="button" class="broll-insp-reshoot' + (e.reshoot ? ' is-active' : '') + '" data-act="reshoot" aria-pressed="' +
             e.reshoot + '">' + (e.reshoot ? 'Reshoot' : 'Flag reshoot') + '</button></div>';
       case "location": {
-        const known = [...locations()];
+        const known = knownLocations(ports);
         if (e.location && !known.some(n => normalizeTagName(n) === normalizeTagName(e.location))) known.unshift(e.location);
         return '<label class="broll-insp-label" for="broll-insp-loc-' + id + '">Location</label>' +
           '<select class="broll-insp-location" id="broll-insp-loc-' + id + '" data-act="location">' +
@@ -175,7 +155,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
             '<input type="text" class="broll-insp-prop-input" data-id="' + id + '" list="broll-insp-prop-options" maxlength="80" ' +
               'placeholder="Add prop" aria-label="Add prop">' +
             '<button type="submit" class="btn-outline is-small">Add prop</button>' +
-            '<datalist id="broll-insp-prop-options">' + propOptions().map(n => '<option value="' + escapeHtml(n) + '"></option>').join("") + '</datalist>' +
+            '<datalist id="broll-insp-prop-options">' + knownProps(ports).map(n => '<option value="' + escapeHtml(n) + '"></option>').join("") + '</datalist>' +
           '</form>';
       case "cuts":
         return '<span class="broll-insp-label">Cuts against</span>' +
@@ -264,7 +244,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   }
 
   function propSave(id: string): TypedSave {
-    return text => heldWrite(writers.addProp(id, text));
+    return text => writers.entry(id) ? heldWrite(writers.addProp(id, text)) : "gone";
   }
 
   function rootId(root: HTMLElement): string {
@@ -417,12 +397,14 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     if (!win) return;
     life = createViewLifetime(win, () => true);
     life.listen(root, "click", event => {
+      hooks.follow();
       const target = (event.target as Element | null)?.closest<HTMLElement>("[data-act]");
       if (!target || !root.contains(target) || target.tagName === "FORM" || target.tagName === "SELECT") return;
       act(root, target.getAttribute("data-act") ?? "", target);
     });
     life.listen(root, "submit", event => {
       event.preventDefault();
+      hooks.follow();
       const form = event.target as unknown as HTMLFormElement;
       const action = form.getAttribute("data-act");
       if (action === "rename-form") {
@@ -434,6 +416,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       }
     });
     life.listen(root, "change", event => {
+      hooks.follow();
       const target = event.target as HTMLElement;
       const id = rootId(root);
       if (isTag(target, "select")) {
@@ -445,14 +428,15 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
           if (!writers.setShots([id], { owner }).held) hooks.changed();
         }
       } else if (isTag(target, "textarea") && target.classList.contains("broll-insp-notes")) {
-        if (commitNotes(target) === "saved") hooks.changed();
+        if (!isHeld(commitNotes(target) ?? "kept")) hooks.changed();
       }
     });
     life.listen(root, "focusout", event => {
       const target = event.target as HTMLElement;
       // why: typed back to the text the box had on focus, a note already saved at a pause ends without a change event
       if (!isTag(target, "textarea") || !target.isConnected || target.value === target.defaultValue || target.hasAttribute("data-unsaved")) return;
-      if (commitNotes(target) === "saved") hooks.changed();
+      hooks.follow();
+      if (!isHeld(commitNotes(target) ?? "kept")) hooks.changed();
     });
     life.listen(root, "input", event => {
       const target = event.target as HTMLElement;
@@ -480,10 +464,12 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       const target = event.target as HTMLElement;
       if (event.key === "Escape" && target.classList.contains("broll-insp-rename-input")) {
         event.preventDefault();
+        hooks.follow();
         act(root, "rename-cancel", target);
       } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && isTag(target, "textarea")) {
         event.preventDefault();
-        if (commitNotes(target) === "saved") hooks.changed();
+        hooks.follow();
+        if (!isHeld(commitNotes(target) ?? "kept")) hooks.changed();
       }
     });
   }
@@ -551,6 +537,23 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     });
   }
 
+  function follow(entries: readonly BrollEntry[]): void {
+    const { settledId } = ports.records, target = (was: BrollEntry, id: string) => followTarget(was, id, entries);
+    followInPage(drawn, settledId);
+    drafts.follow(settledId);
+    followKeys(liveNotes, settledId);
+    followKeys(renameDrafts, settledId, target);
+    if (renameTarget) renameTarget = target(renameTarget, settledId(renameTarget.id));
+    if (confirmingId !== null) confirmingId = settledId(confirmingId);
+  }
+
+  function unsaved(live: ReadonlySet<string>): readonly TypedDraft[] {
+    // why: taking a removed shot's pane away makes its focused box fire change, which would draw again inside this draw
+    if (drawn && !live.has(rootId(drawn))) release();
+    for (const id of [...liveNotes.keys()]) if (!live.has(id)) liveNotes.delete(id);
+    return wordsOfRemovedShots(drafts, live);
+  }
+
   function inspect(host: HTMLElement, id: string): void {
     release();
     const e = writers.entry(id);
@@ -585,6 +588,9 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     },
     liveNote: id => liveNotes.get(id) ?? null,
     letGoOfStored,
+    follow,
+    unsaved,
+    dismiss: drafts.dismiss,
     boxes,
     reset() {
       release();

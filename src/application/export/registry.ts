@@ -66,6 +66,7 @@ export interface ExporterDecl<Request = unknown, Doc = unknown> {
   readonly words?: string;
   readonly reason?: (doc: Doc) => string;
   readonly refusal?: string;
+  readonly leftOutInDialog?: boolean;
 }
 
 export type Exporter<Request = unknown, Doc = unknown> = Readonly<ExporterDecl<Request, Doc>>;

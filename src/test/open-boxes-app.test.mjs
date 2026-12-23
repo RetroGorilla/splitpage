@@ -2257,11 +2257,11 @@ const shotPlace = {
 const HELD_PLACES = [
   { ...itemPlace, name: "the item side panel", box: () => '#workspace .tag-insp [data-field="rename"]',
     show: ({ key }) => { openWorkspace("production", "items"); openWorkspaceInspector(key); }, rename: () => { click('#workspace .tag-insp [data-act="rename"]'); } },
-  { ...itemPlace, name: "the Production panel", list: "#production-list", box: ({ key }) => `#production-list .tag-rename-input[data-key="${key}"]`,
+  { ...itemPlace, name: "the Production panel", list: "#production-list", showList: () => { production(null); }, box: ({ key }) => `#production-list .tag-rename-input[data-key="${key}"]`,
     show: ({ key }) => { production(key); }, rename: ({ key }) => { tagPanelState.setTagRenaming(key); renderProduction(); } },
-  { ...shotPlace, name: "the B-roll side panel", box: () => "#workspace .broll-insp-rename-input",
+  { ...shotPlace, name: "the B-roll side panel", list: "#workspace .broll-sheet", showList: () => { openWorkspace("production", "broll"); }, box: () => "#workspace .broll-insp-rename-input",
     show: ({ id }) => { openWorkspace("production", "broll"); openWorkspaceInspector(id); }, rename: () => { click('#workspace [data-act="rename"]'); } },
-  { ...shotPlace, name: "the B-roll list", list: "#broll-list", box: ({ id }) => `#broll-panel .broll-rename-input[data-id="${id}"]`,
+  { ...shotPlace, name: "the B-roll list", list: "#broll-list", showList: () => { openBrollPanel(); }, box: ({ id }) => `#broll-panel .broll-rename-input[data-id="${id}"]`,
     show: ({ id }) => { openBrollPanel(); productionFootage.open(id); },
     rename: ({ id }) => { click(`#broll-panel [data-action="broll-menu"][data-id="${id}"]`); click(`#broll-panel [data-action="broll-rename"][data-id="${id}"]`); } }
 ];
@@ -2313,7 +2313,7 @@ for (const engine of ENGINES) for (const place of HELD_PLACES) {
       await redrawn();
       if (removed) assert.equal((place.things === SHOTS ? shotOf : tagOf)(currentDocument(), thing.id), undefined, "the record is gone");
       if (removed && place.list) {
-        if (place.things === SHOTS) openBrollPanel(); else production(null);
+        place.showList();
         assert.equal(need(place.list + " .typed-unsaved-text").value, thing.typed, "the words are at the top of the list");
       }
       assert.equal(await replacing(engine), "restored");

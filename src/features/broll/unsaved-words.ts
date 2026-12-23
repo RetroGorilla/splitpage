@@ -1,4 +1,5 @@
 import { boxName } from "../common/open-boxes.ts";
+import { removedShotText } from "./follow-shots.ts";
 import type { TypedDraft } from "../common/typed-drafts.ts";
 
 export const BROLL_BOXES = ["broll-notes-input", "broll-ref-input", "broll-loc-input", "broll-rename-input", "broll-prop-input",
@@ -14,7 +15,7 @@ export function unsavedLabel(draft: TypedDraft, shot: string | undefined): strin
   if (draft.box === "broll-bulk-input") return "Selected shots: unsaved " + draft.record;
   if (draft.box === "broll-add-input") return "New shot: unsaved name";
   if (shot !== undefined) return shot + ": unsaved " + what;
-  return draft.record ? "The shot was removed, so its " + what + " was not saved" : "The selected shots were removed, so the " + what + " was not saved";
+  return draft.record ? removedShotText(what) : "The selected shots were removed, so the " + what + " was not saved";
 }
 
 export function brollBoxName({ box, record }: Pick<TypedDraft, "box" | "record">, shot: string | undefined): string {

@@ -110,6 +110,7 @@ function fixture(scriptProp = false) {
       brollEntries: () => entriesOf(doc).map(entry => scriptProp && entry.id === "gulls"
         ? { ...entry, props: [...entry.props, { key: "n:rope", id: "", name: "Rope", status: "", auto: true, hand: false, tracked: false, ref: "" }] }
         : entry),
+      settledId: id => id,
       addBrollProp: (id, name) => recordCommandRun(edits, addShotPropCommand(id, name)),
       brollNameFits: () => true,
       renameBrollInScript: (entry, name) => {
@@ -771,8 +772,11 @@ test("b-roll sheet in the workspace shell: a redraw that removes the focused box
     f.doc.brollShots = f.doc.brollShots.filter(r => r.id !== "kite");
     shell.render();
     assert.equal(host.querySelector('.broll-sheet-notes-input[data-id="kite"]'), null);
-    assert.deepEqual(f.notices.shown.map(n => n.message), ["The shot was removed, so its note was not saved."],
-      "a shot gone in the redraw says its note was not saved, as before");
+    assert.deepEqual(f.notices.shown.map(n => n.message), ["The shot was removed, so its note was not saved. The text is kept at the top of the b-roll list."],
+      "a shot gone in the redraw says its note was not saved");
+    assert.equal((f.q(host, ".typed-unsaved-text") as HTMLTextAreaElement).value, "Kite line snapped");
+    (f.q(host, ".typed-unsaved-dismiss") as HTMLButtonElement).click();
+    assert.equal(host.querySelector(".typed-unsaved"), null);
   } finally {
     shell.dispose();
     host.remove();
