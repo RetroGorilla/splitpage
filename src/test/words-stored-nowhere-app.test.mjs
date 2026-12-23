@@ -392,7 +392,7 @@ for (const format4 of [false, true]) {
     });
   }
 
-  const offered = () => toasts().filter((toast) => /was never saved to a file/.test(toast.textContent));
+  const offered = () => toasts().filter((toast) => [...toast.querySelectorAll(".toast-action")].some((each) => each.textContent === OPEN));
   const warned = () => toasts().filter((toast) => toast.classList.contains("warn")).map((toast) => toast.textContent);
   const leftCopy = async (t, confirmed = false) => {
     setAutoSaveEnabled(false);
@@ -420,7 +420,7 @@ for (const format4 of [false, true]) {
         await turns();
       }
       assert.equal(offered().length, 1, warned().join(" | "));
-      assert.match(offered()[0].textContent, /Its text is kept as a script of its own/);
+      assert.match(offered()[0].textContent, /was never saved to a file\. Its text is kept as a script of its own/);
       assert.equal(asksBeforeClosing(), unsavedChanges(), "the words are stored");
       if (sharedSession()) await window.__sharedTest.leave();
       await press(OPEN);
