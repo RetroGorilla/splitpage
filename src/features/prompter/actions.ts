@@ -10,9 +10,12 @@ export function prompterActions(owner: () => Pick<PrompterRuntime, "openPrompter
     icon: "i-play",
     words: "teleprompter prompter autocue read play",
     availability: () => {
-      const availability = availableUnless(["loading", ...everyOverlayBut("prompter")], ports.screen());
+      const availability = availableUnless(["loading", ...everyOverlayBut("prompter", "writer")], ports.screen());
       return owner() ? availability : { ...availability, enabled: false };
     },
-    run: () => { owner()?.openPrompter(); }
+    run: () => {
+      if (ports.screen().writer) ports.closeWriter();
+      if (!ports.screen().writer) owner()?.openPrompter();
+    }
   }];
 }

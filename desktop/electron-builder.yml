@@ -30,8 +30,12 @@ files:
   - print-pdf.ts
   - prompter-share.ts
   - close-quit.ts
+  - refused-files.ts
+  - menu-commands.ts
+  - unreachable-tabs.ts
   - session-restore.ts
   - close-keep.ts
+  - quit-files.ts
   - quit-watchdog.ts
   - blob-store.ts
   - voice-composition.ts

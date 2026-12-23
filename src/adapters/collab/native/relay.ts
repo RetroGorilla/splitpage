@@ -1,16 +1,16 @@
 import {
-  FIRST_LOAD_INTERRUPTED_MESSAGE, MERGE_TOO_LARGE_MESSAGE, PERMANENT_COLLABORATION_REFUSALS, TRANSFER_TOO_LARGE_MESSAGE
+  FIRST_LOAD_INTERRUPTED_MESSAGE, MERGE_TOO_LARGE_MESSAGE, TRANSFER_TOO_LARGE_MESSAGE
 } from "../../../application/collaboration/state.ts";
 import { WebSocketStatus } from "@hocuspocus/provider";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import { nativeStoreSession } from "./local-store.ts";
 import { NATIVE_JOIN_FORMAT } from "./roots.ts";
-import { returningJoinCopy, validateJoinedSeed } from "./convert-joins.ts";
-import { galleryReturnStatus } from "./convert-gallery.ts";
-import { applyNativePeerUpdate } from "./peer-update.ts";
 import { openNativeSession } from "./session.ts";
 import type { NativeSessionChange, NativeSessionOptions } from "./editing-session.ts";
-import { InvitationSnapshotError, readInvitationSnapshot } from "./invitation-snapshot.ts";
+import { readInvitationSnapshot } from "./invitation-snapshot.ts";
+import {
+  MAX_STORAGE_RETRY_MS, PERMANENT_REFUSALS, STORAGE_RETRY_MS, TEMPORARY_REFUSALS, upgradeRelayCopy
+} from "./relay-upgrade.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
 import { bindNativePresence } from "./presence.ts";
 import { createDurabilityBarrier } from "./durability-barrier.ts";
@@ -28,6 +28,7 @@ export interface NativeRelayStatus {
   readonly firstSyncDone: boolean;
   readonly pendingChangeCount: number;
   readonly serverSaved: boolean;
+  readonly unsent?: boolean;
 }
 
 export type NativeRelayEvent<S = Session> =
@@ -62,13 +63,6 @@ export interface NativeRelayOptions<S = Session> {
 const MESSAGE_TOO_BIG = 1009;
 const FIRST_LOAD_RESTARTS = 1;
 const FIRST_LOAD_MARGIN_MS = 100;
-const STORAGE_RETRY_MS = 500;
-const MAX_STORAGE_RETRY_MS = 30_000;
-const PERMANENT_REFUSALS = new Set<string>(PERMANENT_COLLABORATION_REFUSALS);
-const TEMPORARY_REFUSALS = new Set([
-  "too-many-connections",
-  "rate-limited"
-]);
 
 export function openNativeRelay(session: Session, options: NativeRelayOptions) {
   const replica = nativeStoreSession(session);
@@ -140,6 +134,8 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
     let downloadStarted: number | null = null;
     let reportedTemporaryClose = false;
     let returning = hasDownloaded;
+    // why: until the relay answers, the pending edit journal is the only evidence a viewer copy has
+    if (readOnly && status.unsent === undefined && target.pendingEdits?.hasPending()) updateStatus({ unsent: true });
     type PendingSend =
       | { readonly kind: "noop" }
       | { readonly kind: "pending-update"; readonly beforeThrough: number }
@@ -327,7 +323,10 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
         barrier.request();
         if (journal) emit({ kind: "synced" });
       },
-      onPeerUpdate: barrier.retryAfterPeerSync
+      onPeerUpdate: barrier.retryAfterPeerSync,
+      onReadOnlyComparison(unsent: boolean) {
+        if (unsent !== !!status.unsent) updateStatus({ unsent });
+      }
     };
     const format = target.ydoc.getMap("meta").get("format");
     providerUrl.searchParams.delete("joins");
@@ -341,63 +340,15 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
       providerUrl.searchParams.set("gallery", "3");
       providerUrl.searchParams.set("joins", String(target.ydoc.getMap("meta").get("joinGeneration")));
     } else providerUrl.searchParams.set("gallery", format === 2 ? "2" : format === 1 ? "1" : "empty");
-    async function upgrade(joined: boolean, delay = STORAGE_RETRY_MS) {
-      const generation = credentialGeneration;
-      const active = () => !closing && !target.isClosingOrClosed() && current === target && generation === credentialGeneration;
-      const check = new AbortController();
-      upgradeCheck = check;
-      let reading = true;
-      try {
-        const base = await readInvitationSnapshot(relayUrl.href, name, token, check.signal);
-        reading = false;
-        if (!active()) return;
-        const device = target.encodeState();
-        const empty = device.length === 2 && device[0] === 0 && device[1] === 0;
-        if (joined) {
-          validateJoinedSeed(base);
-          const result = empty ? null : returningJoinCopy(base, device);
-          if (result?.kind === "recover") {
-            // why: sending the old update would introduce unverified text into the converted script.
-            const revision = target.revision();
-            const saved = await saveJoinRecovery?.(result.file);
-            if (active() && saved && target.revision() === revision) {
-              emit({ kind: "join-recovery", message: "This script was upgraded. Check your separate recovery copy for local edits. This device remains offline." });
-              return;
-            }
-            throw new Error("Recovery copy was not saved");
-          }
-        }
-        if ((joined || empty || galleryReturnStatus(base, device) === "covered") && applyNativePeerUpdate(target, base)) {
-          target.clearUndoAfterRestore(() => {
-            if (active()) reconnectWithToken(token);
-          });
-          return;
-        }
-      } catch (error) {
-        if (!active() || check.signal.aborted) return;
-        if (joined && reading && error instanceof InvitationSnapshotError) {
-          const { reason } = error;
-          if (PERMANENT_REFUSALS.has(reason)) {
-            emit({ kind: "authentication-failed", reason });
-            return;
-          }
-          if (reason === "script-too-large-for-connection") {
-            emit({ kind: "first-load-too-large", message: FIRST_LOAD_INTERRUPTED_MESSAGE });
-            return;
-          }
-          if (reason === "relay-unreachable" || TEMPORARY_REFUSALS.has(reason)) {
-            // why: only the read may retry until the relay proves it already has this device's edits.
-            emit({ kind: "temporary-refusal", reason });
-            const retry = setTimeout(() => {
-              if (active()) void upgrade(true, Math.min(delay * 2, MAX_STORAGE_RETRY_MS));
-            }, delay);
-            check.signal.addEventListener("abort", () => clearTimeout(retry), { once: true });
-            return;
-          }
-        }
+    const upgrade = (joined: boolean) => upgradeRelayCopy(joined, {
+      target, url: relayUrl.href, name, token: () => token, saveJoinRecovery, emit,
+      reconnect: () => reconnectWithToken(token),
+      begin(check) {
+        upgradeCheck = check;
+        const generation = credentialGeneration;
+        return () => !closing && !target.isClosingOrClosed() && current === target && generation === credentialGeneration;
       }
-      if (active()) emit({ kind: joined ? "join-recovery" : "merge-too-large", message: "This script was upgraded. Export a copy to keep your local work before rejoining." });
-    }
+    });
     const awareness = new Awareness(target.ydoc);
     // why: replacing the provider keeps the document's client ID. Its next profile must supersede the old removal.
     if (previous && previous.clientID === awareness.clientID) {
@@ -596,7 +547,7 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
     token = next;
     readOnly = nextReadOnly;
     publicationStopped = false;
-    updateStatus(initialStatus);
+    updateStatus({ ...initialStatus, ...(!readOnly && status.unsent && { unsent: false }) });
     provider = attach(current, provider.awareness);
   }
 

@@ -164,5 +164,5 @@ press B-roll: gulls over the pier
 click #doc-title
 wait cell(1, 'visual').querySelectorAll('.broll-key').length === 1
 expect cell(1, 'visual').querySelector('.broll-key').textContent == B-roll:
-expect /contenteditable="false">B-roll:<\/span>(\s|&nbsp;)gulls over the pier<br>$/.test(st(1, 'visual'))
+expect /contenteditable="false">B-roll:<\/span>(\s|&nbsp;)gulls over the pier$/.test(st(1, 'visual'))
 quit

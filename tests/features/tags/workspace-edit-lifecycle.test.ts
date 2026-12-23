@@ -19,7 +19,7 @@ function mountWorkspace(t: TestContext, h: ReturnType<typeof sheetFixture>, set:
   let shell: WorkspaceShellHandle | undefined;
   const screen = createWorkspaceScreen({
     host, workspace, document: h.document.document, views: () => set.views, scopeChanged() {}, closeFind() {},
-    panels: { closeAll() {} }, writer: { isOpen: () => false, close() {} }, exportCsv() {}, print() {},
+    keepScriptPlace: () => () => {}, panels: { closeAll() {} }, writer: { isOpen: () => false, close() {} }, exportCsv() {}, print() {},
     shell: ports => {
       shell = createWorkspaceShell({ ...ports, getScope });
       return shell;

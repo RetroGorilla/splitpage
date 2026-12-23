@@ -47,11 +47,12 @@ import { beatKey, headingKey } from "./order.ts";
 import { get, runs, visible } from "./reader.ts";
 import { declareFormat4Roots, FORMAT4_VERSION } from "./roots.ts";
 import { attachFormat4Session, createFormat4Session } from "./session.ts";
+import { currentActor } from "../native/comment-commands.ts";
 import type { Format4Session } from "./session.ts";
 import { copy, validCut } from "./strand-spans.ts";
 import { LOCAL, structure, takeHistory } from "./undo-guard.ts";
 
-type LiveScript = StrandEditingScript & { engine: Format4Session; standalone: boolean; actor: string };
+type LiveScript = StrandEditingScript & { engine: Format4Session; standalone: boolean; actor: () => string };
 const written = { kind: "written" } as const, unchanged = { kind: "unchanged" } as const;
 const refused = <T extends string>(reason: T) => ({ kind: "refused", reason } as const);
 
@@ -236,13 +237,13 @@ const edits: SessionEdits<LiveScript> = {
   },
   setNativeField(script, target, value) {
     const before = target.kind === "gallery" ? script.reader.row(target.id)?.fields : undefined;
-    const stamp = script.standalone ? { at: new Date().toISOString(), by: script.actor } : undefined;
+    const stamp = script.standalone ? { at: new Date().toISOString(), by: script.actor() } : undefined;
     return available(script, target.kind !== "gallery" || galleryContentAdded(before, value)) ??
       changeField(script.engine, target, value, false, before, script.standalone, stamp);
   },
   clearNativeField: (script, target) => available(script, false) ??
     changeField(script.engine, target, undefined, true, undefined, script.standalone,
-      script.standalone ? { at: new Date().toISOString(), by: script.actor } : undefined)
+      script.standalone ? { at: new Date().toISOString(), by: script.actor() } : undefined)
 };
 
 export type Format4StandaloneWrites = ReturnType<typeof standaloneWrites>["writes"];
@@ -544,7 +545,7 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
           }
         }),
         shotsNamed: ids => { standaloneState?.shotsNamed(ids); },
-        engine, standalone: !!standalone, actor: options.actor, doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
+        engine, standalone: !!standalone, actor: () => currentActor(options.actor), doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
         guardSharedCallback: nativeCallbackGuard(doc), close: () => { closed = true; },
         keepCueItems: cueItems(engine, () => script.reader.rows()),
         followCommentCopies: range => followCommentCopies(engine, range),
@@ -555,8 +556,8 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
       };
       const standaloneState = standalone ? standaloneWrites(script) : null;
       if (standalone && standaloneState) standalone(standaloneState.writes);
-      const undo = openEditingUndo(script, undoManager, direction => {
-        const result = takeHistory(engine, direction);
+      const undo = openEditingUndo(script, undoManager, (direction, stop) => {
+        const result = takeHistory(engine, direction, stop);
         if (result && !("kind" in result)) standaloneState?.afterHistory(direction);
         return result;
       });

@@ -10,6 +10,7 @@ import { rowImage } from "../../core/document/media.ts";
 import { tagCategory } from "../../core/production/looks.ts";
 import { escapeHtml, graphemeSafePrefix } from "../../core/document/text-policy.ts";
 import { toPlainText } from "../../core/text/projections.ts";
+import { handleDialogKey } from "../common/dialog-focus.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
@@ -649,18 +650,6 @@ function refreshExportAgainItem() {
   (ports as FileMenuExportPorts).menuItems.setReason(item, state.reason);
 }
 
-function trapTab(e: KeyboardEvent) {
-  const modal = el("export-modal");
-  const focusables = Array.prototype.filter.call(
-    (modal as HTMLElement).querySelectorAll('button, input[type="radio"]:checked, input[type="checkbox"], [tabindex]:not([tabindex="-1"])'),
-    function (x: HTMLElement & Partial<Pick<HTMLButtonElement, "disabled">>) { return !x.disabled && x.getClientRects().length > 0; }) as HTMLElement[];
-  if (!focusables.length) return;
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); (last as HTMLElement).focus(); }
-  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); (first as HTMLElement).focus(); }
-}
-
 function syncExportMenu() {
   const host = document.querySelector("#file-menu .menu-hidden-actions");
   if (!host) return;
@@ -721,7 +710,7 @@ export function startExportDialog(given: FileMenuExportPorts): FileMenuExportMou
   });
   life.listen(modal, "keydown", function (e) {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeExportDialog(); }
-    else if (e.key === "Tab") trapTab(e);
+    else if (e.key === "Tab") handleDialogKey(e, el("export-modal")?.querySelector<HTMLElement>(".modal-panel") as HTMLElement, closeExportDialog);
     else if (e.key === "Enter" && (e.target as Element).matches && (e.target as Element).matches('input[type="radio"]')) {
       e.preventDefault();
       exportChosen();

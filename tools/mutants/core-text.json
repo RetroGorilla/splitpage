@@ -78,8 +78,8 @@
     {
       "label": "edits-breakline-trailing-double",
       "file": "src/core/text/edits.ts",
-      "find": "const text = from === chars.length ? \"\\n\\n\" : \"\\n\";",
-      "replace": "const text = \"\\n\";"
+      "find": "insertText(rest, from, \"\\n\", typingMarks(rest, from))",
+      "replace": "insertText(rest, from, \"\\n\\n\", typingMarks(rest, from))"
     },
     {
       "label": "edits-typing-href-shared",

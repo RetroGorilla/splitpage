@@ -120,8 +120,8 @@ eval window.__h0 = cellV().getBoundingClientRect().height
 eval (function(){ return selText(cellV(), 7, 7) === ''; })()
 key Enter
 sleep 200
-# the sentinel: two breaks, the caret between them
-expect vis().indexOf('the end<br><br>') === 0
+# one break, the caret on the line after it
+expect vis() === 'the end<br>'
 expect document.activeElement.getBoundingClientRect().height > window.__h0
 press next
 sleep 300
@@ -163,7 +163,7 @@ key Enter
 sleep 200
 eval document.activeElement.blur()
 sleep 200
-expect row2()===picWords+'<br><br>'
+expect row2()===picWords+'<br>'
 key ctrl KeyZ
 wait row2()===picWords
 expect S.read().app.rows[1].visualText.indexOf('<br>') === -1

@@ -25,6 +25,7 @@ import type { createDocClaims } from "./doc-claims.ts";
 import type { createRestoreNotice } from "./restore-notice.ts";
 import type { createThemeChoice } from "./window-appearance.ts";
 import type { createCloseQuit } from "./close-quit.ts";
+import type { createUnreachableTabs } from "./unreachable-tabs.ts";
 import type { createTabRegistry } from "./tab-registry.ts";
 import type { SharedScriptIdentity } from "../shared/shared-script.ts";
 import type { createDesktopStateStore } from "./desktop-state.ts";
@@ -90,6 +91,7 @@ export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, 
   docClaims: ReturnType<typeof createDocClaims>;
   flushPendingPayload: (tab: DesktopMainTab, options?: { force: boolean }) => void;
   deliverPendingJoin: (tab: DesktopMainTab) => void;
+  deliverMenuCommand: (tab: DesktopMainTab) => void;
   restoreNotice: Pick<ReturnType<typeof createRestoreNotice>, "isFor" | "deliver">;
   routeOpenPath: (path: unknown, options: { fromWindowId: string; fromTabId: string }) => DesktopIpcResult<"splitpage:route-open"> | null | Promise<DesktopIpcResult<"splitpage:route-open"> | null>;
   draftFiniteNumber: (value: unknown) => number | null;
@@ -168,7 +170,7 @@ export interface DesktopPrintIpcDependencies {
 export type DesktopRegisterIpcGroup = (wrappers: DesktopIpcWrappers) => void;
 
 export interface DesktopCloseQuitDependencies extends Pick<DesktopMainCommon, "testMode" | "tabs" | "windowsById" | "draftStore" | "activateTab">, Pick<DesktopTestModeIpcDependencies, "liveWindows"> {
-  app: Pick<App, "on" | "quit">;
+  app: Pick<App, "on" | "quit" | "relaunch" | "isPackaged">;
   dialog: Pick<DesktopFileIpcDependencies["dialog"], "showMessageBoxSync">;
   tabHasFile: (tab: DesktopMainTab | null | undefined) => boolean;
   tabIsUnsaved: (tab: DesktopMainTab | null | undefined) => boolean;
@@ -192,7 +194,7 @@ export interface DesktopCloseQuitDependencies extends Pick<DesktopMainCommon, "t
 }
 
 export interface DesktopSessionRestoreDependencies extends Pick<DesktopMainCommon, "tabs" | "windowsById" | "draftStore" | "createTab" | "activateTab">, Pick<ReturnType<typeof createTabRegistry>, "pathToTabId" | "claimRoutingKey" | "firstWindowRecord"> {
-  fileKeys: Pick<FileKeys, "reached">;
+  unreachableTabs: Pick<ReturnType<typeof createUnreachableTabs>, "hold" | "check" | "afterCheck">;
   canRestoreShared?: (source: Extract<DesktopMainTab["source"], { kind: "shared" }>) => boolean;
   app: Pick<App, "on">;
   BrowserWindow: Pick<typeof BrowserWindow, "getAllWindows">;
@@ -203,7 +205,6 @@ export interface DesktopSessionRestoreDependencies extends Pick<DesktopMainCommo
   payloadForSource: (source: DesktopMainTab["source"]) => DesktopMainTab["pendingPayload"];
   routeLaunchFile: (file: string) => void;
   argvFilesToOpen: string[];
-  restoreNotice: Pick<ReturnType<typeof createRestoreNotice>, "set">;
   persistShellState: DesktopDocumentIpcDependencies["persistShellState"];
   restoreShared: boolean;
 }

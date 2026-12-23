@@ -7,6 +7,7 @@ import { passwordFailure } from "./password-dialog.ts";
 import type { JoinDialogPorts, JoinPreview, JoinRequest } from "./ports.ts";
 
 const RETRY_LINK_CHECK = new Set(["script-too-large-for-connection", "opening-pending"]);
+const STORAGE_FULL = "This device is out of storage space — free some space and try again.";
 
 const MESSAGES: Readonly<Record<string, string>> = {
   "password-exchange-refused": "The relay did not accept the link password request.",
@@ -27,7 +28,8 @@ const MESSAGES: Readonly<Record<string, string>> = {
   "pictures-stalled": "The picture download stopped. Check your connection and try again.",
   "pictures-unavailable": "Could not download the pictures. Check your connection and available storage.",
   "opening-pending": "The script changed while opening the invitation. Try again.",
-  locked: "This shared script is already open in another tab."
+  locked: "This shared script is already open in another tab.",
+  quota: STORAGE_FULL
 };
 
 const NO_ACCOUNT_ACCESS = "Your relay account has no access to this script. Paste an invitation link to join.";
@@ -39,7 +41,8 @@ const ACCOUNT_NOTICES: Readonly<Record<string, string>> = {
   "account-refused": "Could not verify your relay account. Paste an invitation link to join.",
   "script-deleted": "This shared script was deleted.",
   "script-unknown": "This shared script is no longer available.",
-  locked: "This shared script is already open in another tab."
+  locked: "This shared script is already open in another tab.",
+  quota: STORAGE_FULL
 };
 
 export function mountJoinDialog(ports: JoinDialogPorts, request?: Extract<JoinRequest, { kind: "browser" | "account" }>, desktopHandoff?: string) {

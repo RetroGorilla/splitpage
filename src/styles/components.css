@@ -1082,6 +1082,7 @@ body:has([role="menu"]:not([hidden]), .anchor-popover, .link-popover:not([hidden
   overflow-y: auto;
   padding: var(--space-20) var(--space-24);
 }
+.modal-panel:focus { outline: none; }
 .modal-backdrop {
   opacity: 1;
   transition: opacity var(--dur-enter) var(--ease-enter),
