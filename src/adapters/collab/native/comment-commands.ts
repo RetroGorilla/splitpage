@@ -152,14 +152,21 @@ export function planNativePastedComments(script: NativeEditingScript, { copies, 
   const clean = (value: Record<string, unknown>) => nativeWellFormed(value.author) && plainName(value.author) === value.author
     && keptBody(value.body, ports.sanitize);
   for (const { id, replies, ...fields } of copies) {
-    const stored = roots.comments.get(id), revived = stored instanceof Y.Map && stored.get("removed") === true;
-    if (!nativeRecordId(id) || ids.has(id) || !revived && roots.comments.has(id) || reader.commentAnchor(id)
+    const found = roots.comments.get(id), stored = found instanceof Y.Map && found.get("removed") === true ? found : null;
+    if (!nativeRecordId(id) || ids.has(id) || !stored && roots.comments.has(id) || reader.commentAnchor(id)
       || fields.anchorId !== id || fields.kind !== "anchor" || !fields.rowId || !created.has(fields.rowId)
       || fields.field !== "audioText" && fields.field !== "visualText" && fields.field !== "visualImage"
       || !clean(fields) || !threadList(replies)) return null;
     ids.add(id);
-    rank = nativeRankBetween(rank, null);
-    writes.push(prepareThreadRecord(roots.comments, id, fields, rank));
+    if (stored) {
+      // why: a co-writer may have edited or resolved the thread before receiving the cut
+      const placed = ["rowId", "field", "anchorId"] as const;
+      const entries = placed.map(name => [nativeFieldKey(name), encodeNativeValue(fields[name])] as const);
+      writes.push(() => { stored.delete("removed"); for (const [key, value] of entries) stored.set(key, value); });
+    } else {
+      rank = nativeRankBetween(rank, null);
+      writes.push(prepareThreadRecord(roots.comments, id, fields, rank));
+    }
     const seen = new Set<string>();
     let position: string | null = null;
     for (const { id: reply, ...content } of replies) {
@@ -168,7 +175,7 @@ export function planNativePastedComments(script: NativeEditingScript, { copies, 
       const kept = roots.replies.get(key);
       seen.add(reply);
       // why: cutting a thread removes only its comment record, so its replies are still stored
-      if (revived && kept instanceof Y.Map && kept.get("commentId") === id) continue;
+      if (stored && kept instanceof Y.Map && kept.get("commentId") === id) continue;
       if (kept) return null;
       position = nativeRankBetween(position, null);
       writes.push(prepareThreadRecord(roots.replies, key, content, position, id));

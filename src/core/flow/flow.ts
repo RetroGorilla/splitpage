@@ -629,7 +629,7 @@ export function backspaceAt(doc: FlowDoc, pos: FlowPos, ports: FlowPorts, option
   const prev = doc.rows[index - 1];
   if (!prev) return null;
   const prevLength = cellLength(ports.cells(prev.audioText));
-  if (isBlank(row, ports) || !ports.hasVisual(row) && projection(ports.cells(row.audioText)) === "\n") return removeRow(doc, index, beatPos(prev.id, prevLength), ports);
+  if (isBlank(row, ports) || !ports.hasVisual(row) && /^\n\n?$/.test(projection(ports.cells(row.audioText))) && !commentIds(ports.cells(row.audioText)).length) return removeRow(doc, index, beatPos(prev.id, prevLength), ports);
   if (row.paragraphStart) {
     const rows = doc.rows.slice();
     rows[index] = withoutFlag(row);
@@ -975,7 +975,7 @@ export function lineBreakAt(doc: FlowDoc, range: FlowRange, ports: FlowPorts): F
   const index = indexOfRow(doc, pos.rowId);
   const row = doc.rows[index];
   if (!row) return null;
-  const made = breakLine(ports.cells(row.audioText), pos.offset, pos.offset, false);
+  const made = breakLine(ports.cells(row.audioText), pos.offset, pos.offset);
   ports.trace?.insert(row.id, ports.cells(row.audioText), made.pos - 1,
     sliceCell(made.cell, made.pos - 1, made.pos - 1 + cellLength(made.cell) - cellLength(ports.cells(row.audioText))));
   const rows = doc.rows.slice();

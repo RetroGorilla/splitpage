@@ -18,35 +18,6 @@ expect !document.querySelector('.wr-flow-visual-box').hidden
 key - Escape
 eval document.querySelector('.wr-flow-visual-close').click()
 expect getComputedStyle(document.querySelector('.writer-bar .wr-fmt[data-cmd="direction"]')).visibility === 'visible'
-eval W.place({anchor:{kind:'beat',rowId:'a',offset:3},head:{kind:'beat',rowId:'a',offset:3}})
-key shift Enter
-type ab
-wait F.state().rows[0].audioText === 'One<br>ab'
-key - Backspace
-key - Backspace
-wait F.state().rows[0].audioText === 'One<br>'
-expect document.querySelector('.wr-beat[data-id="a"]').getClientRects().length === 2
-type cd
-wait F.state().rows[0].audioText === 'One<br>cd'
-key - Backspace
-key - Backspace
-key - Backspace
-wait F.state().rows[0].audioText === 'One'
-expect F.state().rows.length === 3
-key shift Enter
-eval window.__undoTest?.flush()
-expect F.state().rows[0].audioText === 'One<br>'
-shot 2396-writer-trailing-break
-eval document.querySelector('#wr-close')?.click()
-key - Escape
-wait !W.on()
-shot 2396-split-trailing-break
-eval const s=document.querySelector('#rows .cell-editable[data-id="a"][data-field="audioText"]'); s.focus(); getSelection().selectAllChildren(s); getSelection().collapseToEnd()
-type zz
-eval window.__undoTest?.flush()
-wait F.state().rows[0].audioText.startsWith('One<br>zz')
-click #btn-write
-wait W.on()
 eval W.place({anchor:{kind:'beat',rowId:'c',offset:5},head:{kind:'beat',rowId:'c',offset:5}})
 key - Enter
 key shift Enter

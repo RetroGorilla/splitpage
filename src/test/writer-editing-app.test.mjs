@@ -90,11 +90,6 @@ async function type(words) {
   await settle();
 }
 
-async function shiftEnter() {
-  press("Enter", { shiftKey: true });
-  await settle();
-}
-
 both("typing after pasting whole beats keeps the pasted beats", async (t, mode) => {
   await open(t, mode, [{ id: "r1", audioText: "One" }, { id: "r2", audioText: "Two" }, { id: "r3", audioText: "Three" }]);
   const held = new Map();
@@ -155,21 +150,16 @@ both("a cut beat with a comment can be pasted back with its thread, twice", asyn
   assert.equal(new Set(currentDocument().comments.map(c => c.id)).size, 2);
 });
 
-both("Backspace in a blank beat that holds a line break removes that beat", async (t, mode) => {
-  await open(t, mode, [{ id: "r1", audioText: "Hello there" }, { id: "r2", audioText: "<br>" }]);
-  select(point("r2", 0));
-  press("Backspace");
-  await settle();
-  assert.deepEqual(texts(), ["Hello there"]);
-});
-
-both("Shift+Enter at the end of a beat stores one break", async (t, mode) => {
-  await open(t, mode, [{ id: "r1", audioText: "One" }, { id: "r2", audioText: "Next" }]);
-  select(point("r1", 3));
-  await shiftEnter();
-  await type("ab");
-  assert.deepEqual(texts(), ["One<br>ab", "Next"]);
-});
+for (const [held, stored] of [["one line break", "<br>"], ["two line breaks", "<br><br>"]]) {
+  both("Backspace in a blank beat that holds " + held + " removes that beat", async (t, mode) => {
+    await open(t, mode, [{ id: "r1", audioText: "Hello there" }, { id: "r2", audioText: stored }]);
+    assert.equal(currentDocument().rows[1].audioText, stored);
+    select(point("r2", 0));
+    press("Backspace");
+    await settle();
+    assert.deepEqual(texts(), ["Hello there"]);
+  });
+}
 
 both("Esc in the comment box closes only the comment box", async (t, mode) => {
   await open(t, mode, [{ id: "r1", audioText: "One two" }]);

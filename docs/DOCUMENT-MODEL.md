@@ -504,8 +504,7 @@ selection kept:
 - `breakLine` (`src/core/text/edits.ts`) replaces the selection with `"\n"`, or `"\n\n"` with
   the caret between them when nothing follows (the sentinel a trailing
   `<br>` needs to give the new line a box). Formatting carries through the
-  break; a comment or link only where both sides are in it. The Writer's
-  narration stores one break there, because it paints its own caret spot.
+  break; a comment or link only where both sides are in it.
 - With nothing selected, B/I/U is a *pending mark* for that caret position:
   the next `insertText` there is cancelled in `beforeinput` and inserted
   through the model with it, then run through the usual input handling

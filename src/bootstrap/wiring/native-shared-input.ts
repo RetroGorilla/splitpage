@@ -2231,7 +2231,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       consume = got.fromCut;
       if (got.videos.length) videos = got.videos;
     } else if (edit.kind !== "cut" && (line ? surface !== writerNarration || !(range || selected.joined) : !cell.closest("#writer"))) {
-      const broken = line ? breakLine(model, offset, endOffset, surface !== writerNarration) : null;
+      const broken = line ? breakLine(model, offset, endOffset) : null;
       const next = broken?.cell ?? replaceText(model, offset, endOffset, text);
       const added = cellLength(next) - cellLength(deleteRange(model, offset, endOffset));
       insert = sliceCell(next, offset, offset + added);
