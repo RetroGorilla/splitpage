@@ -179,7 +179,8 @@ test("beat selection: copied beats are not pasted while another screen, such as 
     text: { cellOf: () => [], fromHtml: () => [], inertBody: () => document.createElement("body") },
     migrate: (doc) => migrateRows(doc, fakeMigration().ports),
     tagsInRows: () => [],
-    recordPastedBroll: () => {}
+    recordPastedBroll: () => {},
+    sharedScript: () => false
   });
   edits.answer(APPLIED);
   selectBeats("r1", "r1");
@@ -440,7 +441,8 @@ test("scene clipboard: a fallback cut that finishes after the document has gone 
     text: { cellOf: () => [], fromHtml: () => [], inertBody: () => document.createElement("body") },
     migrate: (doc) => migrateRows(doc, fakeMigration().ports),
     tagsInRows: () => [],
-    recordPastedBroll: () => {}
+    recordPastedBroll: () => {},
+    sharedScript: () => false
   });
   let finish: () => void = () => {};
   const clipboard = { writeText: () => { return new Promise<void>((resolve) => { finish = resolve; }); } };
@@ -473,7 +475,8 @@ async function fallbackCut(replaceWith: "none" | "same-ids" | "disk-merge" | "sa
     text: { cellOf: () => [], fromHtml: () => [], inertBody: () => document.createElement("body") },
     migrate: (doc) => migrateRows(doc, fakeMigration().ports),
     tagsInRows: () => [],
-    recordPastedBroll: () => {}
+    recordPastedBroll: () => {},
+    sharedScript: () => false
   });
   let finish: () => void = () => {};
   const clipboard = { writeText: () => { return new Promise<void>((resolve) => { finish = resolve; }); } };
