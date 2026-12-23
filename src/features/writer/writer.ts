@@ -119,6 +119,9 @@ export function scheduleWriterStats() {
 export function onWriterFormat(btn: Element) {
   if (flowWriter) {
     const command = btn.getAttribute("data-cmd") ?? "";
+    const visual = document.querySelector(".wr-flow-visual-box:not([hidden])");
+    // why: an open Visual box holds the selection, so no bar command may fall through to the narration
+    if (visual) { if (command === "tag") visual.querySelector<HTMLElement>(".wr-flow-visual-tag")?.click(); return; }
     if (command === "tag" || command === "link") {
       const range = flowWriter.selection();
       if (!range || !withinOneBeat(range) || range.head.kind !== "beat") return;

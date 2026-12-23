@@ -65,6 +65,35 @@ test("a shared paste validates every comment and reply before inserting any beat
   assert.deepEqual(session.document().rows.map(r => r.id), ["A"]);
 });
 
+test("pasting a cut thread back keeps what a co-writer did to it before receiving the cut", t => {
+  const seed = convertedScript(structureScript({ A: "Original" }));
+  const state = Y.encodeStateAsUpdate(seed.doc);
+  seed.close();
+  const ports = { actor: "Pat", sanitize: (html: unknown) => String(html) };
+  const writer = openNativeSession({ kind: "state", state }, ports);
+  t.after(writer.close);
+  const beats = (id: string): NativeWriterEdit => ({
+    order: [{ kind: "beat", id: "A" }, { kind: "beat", id }],
+    create: [{ id, narration: [{ text: "Pasted", marks: { cmt: ["c"] } }], visual: [], fields: {} }],
+    marks: [], paragraphs: [], splices: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: []
+  });
+  const note = { id: "c", anchorId: "c", rowId: "B", kind: "anchor", field: "audioText", author: "Pat", body: "Note",
+    resolved: false, replies: [{ id: "rp", author: "Sam", body: "Ready" }] };
+  assert.equal(writer.commands.writerEdit({ ...beats("B"), pastedComments: { copies: [note], moves: [] } }, stamp).kind, "written");
+  const peer = openNativeSession({ kind: "state", state: writer.encodeState() }, ports);
+  t.after(peer.close);
+  assert.equal(writer.commands.writerEdit({ ...beats("B"), order: [], create: [], removeBeats: ["B"], removeComments: ["c"] }, stamp).kind, "written");
+  assert.equal(peer.commands.setCommentBody({ comment: "c" }, "Changed").kind, "written");
+  assert.equal(peer.commands.resolveComment({ comment: "c" }, { by: "Sam", at: stamp.at }).kind, "written");
+  noticeDeliver(peer, writer);
+  noticeDeliver(writer, peer);
+  assert.equal(writer.commands.writerEdit({ ...beats("C"), pastedComments: { copies: [{ ...note, rowId: "C" }], moves: [] } }, stamp).kind, "written");
+  noticeDeliver(writer, peer);
+  assert.deepEqual(writer.document(), peer.document());
+  const [thread] = writer.document().comments;
+  assert.deepEqual([thread?.rowId, thread?.body, thread?.resolved, thread?.resolvedBy], ["C", "Changed", true, "Sam"]);
+  assert.deepEqual(thread?.replies, note.replies);
+});
 test("pasted Production records validate together and resolve concurrent imports of the same prop", t => {
   const seed = convertedScript(structureScript({ A: "Original" }));
   const state = Y.encodeStateAsUpdate(seed.doc);

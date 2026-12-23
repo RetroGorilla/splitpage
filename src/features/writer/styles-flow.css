@@ -82,3 +82,4 @@
     .writer-flow-open #comments-panel { width: min(var(--panel-width, 488px), 35vw); }
     .writer-flow-open #writer-doc.is-flow { max-width: calc(100% - 140px); margin-left: 0; }
   }
+  #writer:has(.wr-flow-visual-box:not([hidden])) .wr-fmt[data-cmd="direction"] { visibility: hidden; }

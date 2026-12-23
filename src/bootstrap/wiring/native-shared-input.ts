@@ -60,7 +60,7 @@ import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { pasteSharedPictureCaption, readSharedCellPaste, readSharedWriterPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
-import { narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
+import { barVisualCell, narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { currentRowsRender } from "./render.ts";
 import { focusMemory, paintGuard, rowDrag } from "./editor-owners.ts";
 import type { NativeTextSurface } from "./native-narration-surfaces.ts";
@@ -1744,7 +1744,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (stopped || draft?.composing) { beforePress(); return; }
     if (cell.id === "writer-doc" && formatWriterSelection(mark)) return;
     const selected = structureCaret(cell, true, false, true);
-    if (!selected) return;
+    if (!selected || mark === "dir" && selected.surface === visualTextSurface) return;
     if (mark === "dir" && selected.surface !== visualTextSurface) {
       const backward = selected.joined ? selected.joined.anchor !== selected.before : !!selected.backward;
       toggleDirection(selected.surface, selected.beat, selected.offset, selected.endOffset, backward);
@@ -3130,9 +3130,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
           Array.from(data.files).some(file => !file.type.startsWith("image/")) && hasMediaFiles(data.files)) return;
     }
     const button = event.type === "click" ? target?.closest("#rows .mini-toolbar button[data-cmd], #writer .wr-fmt[data-cmd]") ?? null : null;
-    const cell = target?.closest(EDITABLE) ?? button?.closest(".field-wrap")?.querySelector(".cell-editable") ?? null;
+    const cell = target?.closest(EDITABLE) ?? barVisualCell(button) ?? button?.closest(".field-wrap")?.querySelector(".cell-editable") ?? null;
     if (cell && currentPlainTags()?.draftingOccurrence(cell)) return;
-    const narration = button?.closest("#writer") ? shownNarrationSurface().cellAt(document.querySelector("#writer-doc") ?? button)
+    const narration = button?.closest("#writer") && !cell ? shownNarrationSurface().cellAt(document.querySelector("#writer-doc") ?? button)
       : target && cell ? narrationAt(target, cell) : null;
     const visual = cell && visualTextSurface.cellAt(cell);
     if (visual?.hasAttribute("data-visual-selection")) return;
@@ -3255,7 +3255,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       else if (!target?.closest("#rows .row-menu")) insertMenuSelection = null;
       if (!button) return;
       // why: Tag on narration opens the standalone tag field, which writes through the shared records once typing is in
-      if (button.getAttribute("data-cmd") === "tag" && (narration || !sharedSession())) {
+      if (button.getAttribute("data-cmd") === "tag" && (narration || !sharedSession() || button.closest("#writer"))) {
         if (beforePress()) { event.preventDefault(); event.stopImmediatePropagation(); }
         return;
       }
