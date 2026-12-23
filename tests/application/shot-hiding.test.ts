@@ -199,3 +199,22 @@ test("shot hiding: when the row in use is gone the row that takes the caret is h
   w.hiding.openForCaret("a");
   assert.equal(w.hiding.inUse(), "e", "a row that is shown needs nothing");
 });
+
+test("shot hiding: a row removed while it was held open is hidden when it comes back, and one opened by hand stays open", () => {
+  const w = world(ROWS, true);
+  w.hiding.use("c");
+  assert.deepEqual(shape(w.hiding, ROWS), ["a@0", "[b]", "c@2", "d@3", "[e]"]);
+  w.rows = ROWS.filter((row) => row.id !== "c");
+  w.hiding.useAfterRemoval(() => "d");
+  w.hiding.use("a");
+  w.rows = ROWS;
+  assert.deepEqual(shape(w.hiding, ROWS), ["a@0", "[b,c]", "d@3", "[e]"]);
+  w.hiding.openForCaret("c");
+  assert.deepEqual(shape(w.hiding, ROWS), ["a@0", "[b]", "c@2", "d@3", "[e]"]);
+  w.hiding.expand(["e"]);
+  w.hiding.use("e");
+  w.rows = ROWS.filter((row) => row.id !== "e");
+  w.hiding.useAfterRemoval(() => null);
+  w.rows = ROWS;
+  assert.deepEqual(shape(w.hiding, ROWS).slice(-1), ["e@4"]);
+});

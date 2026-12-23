@@ -87,6 +87,7 @@ export function createShotHiding(ports: ShotHidingPorts): ShotHiding {
     if (left === null || !on()) return;
     const row = ports.rows()?.find(function (held) { return held.id === left; });
     if (row && (kept.has(left) || hidden(row))) armGrace(left);
+    else if (!row && kept.delete(left)) expanded.delete(left);
   }
 
   return Object.freeze({

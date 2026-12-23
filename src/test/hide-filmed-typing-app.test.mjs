@@ -11,9 +11,12 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { SHOT_HIDE_GRACE_MS } from "../application/shot-hiding.ts";
 import { cycleRowStatus, setBeatFilmed } from "../bootstrap/wiring/beat-status.ts";
 import { setHideShotBeats } from "../bootstrap/wiring/hide-shot.ts";
+import { archiveBeat, showArchive } from "../bootstrap/wiring/rows.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 
 window.scrollTo = () => {};
+window.HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+window.HTMLDialogElement.prototype.close ??= function () { this.open = false; this.dispatchEvent(new window.Event("close")); };
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
@@ -212,3 +215,38 @@ for (const [name, action, presses] of [["Delete", "delete-row", 2], ["Archive", 
     assert.equal(shown(), "r0 [r1] r3");
   });
 }
+
+testOnBothEditors("Hide filmed: a filmed beat archived while you are in it is hidden when it is restored", async t => {
+  openRows(t, [["r1", "one", "todo"], ["r2", "two", "ready"], ["r3", "three", "todo"]]);
+  cycleRowStatus("r2");
+  caretIn("r2", 1);
+  await settled();
+  assert.equal(shown(), "r1 r2 r3");
+  archiveBeat("r2");
+  assert.equal(shown(), "r1 r3");
+  caretIn("r3", 0);
+  await settled();
+  showArchive();
+  document.querySelector(".beat-archive .btn-outline").click();
+  assert.deepEqual(audio(), ["one", "two", "three"]);
+  assert.equal(shown(), "r1 [r2] r3");
+});
+
+test("Hide filmed: undoing and redoing a join at once keeps the caret's beat open each time", async t => {
+  openRows(t, [["r1", "one", "shot"], ["r2", "two", "ready"], ["r3", "three", "todo"]]);
+  cycleRowStatus("r2");
+  caretIn("r2", 0);
+  document.dispatchEvent(new window.Event("selectionchange"));
+  await settled();
+  assert.equal(shown(), "[r1] r2 r3");
+  input("deleteContentBackward");
+  assert.equal(shown(), "r1 r3");
+  undo();
+  assert.equal(document.activeElement, cell("r2"));
+  await settled();
+  assert.equal(shown(), "[r1] r2 r3");
+  sharedUndoRoute().replay("redo");
+  assert.equal(document.activeElement, cell("r1"));
+  await settled();
+  assert.equal(shown(), "r1 r3");
+});
