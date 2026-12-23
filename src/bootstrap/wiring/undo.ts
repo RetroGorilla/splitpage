@@ -46,9 +46,8 @@ export function routeSharedUndo(route: SharedUndoRoute): () => void {
   routeChanges.forEach(changed => { changed(); });
   return function () {
     const at = routes.indexOf(entry);
-    if (at === -1) return;
-    routes.splice(at, 1);
-    routeChanges.forEach(changed => { changed(); });
+    if (at !== -1) routes.splice(at, 1);
+    if (at !== -1) routeChanges.forEach(changed => { changed(); });
   };
 }
 
