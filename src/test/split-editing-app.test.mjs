@@ -149,6 +149,30 @@ for (const field of FIELDS) test(`shared Split ${field}: a co-writer types on th
   assert.deepEqual(texts(field), ["One!<br>ab"]);
 });
 
+const commentBox = () => document.getElementById("comment-body-editable");
+const posted = {
+  Post: () => { commentBox().textContent = "Nice"; document.getElementById("comment-post").click(); },
+  Cancel: () => document.getElementById("comment-cancel").click(),
+  Esc: () => commentBox().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+};
+
+for (const mode of MODES) for (const field of FIELDS) for (const [name, close] of Object.entries(posted)) {
+  test(`${mode} Split ${field}: after ${name} in the comment box typing goes on where it was`, async t => {
+    const told = await open(t, mode, field, ["One two three"]);
+    caretIn("r1", field, 4, 7);
+    splitCell("r1", field).closest(".field-wrap").querySelector('.mini-toolbar button[data-cmd="comment"]').click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(document.getElementById("comment-modal").hidden, false);
+    commentBox().focus();
+    close();
+    await settle();
+    assert.equal(document.getElementById("comment-modal").hidden, true);
+    assert.equal(document.activeElement, splitCell("r1", field));
+    assert.deepEqual(cellSelection(splitCell("r1", field)), { from: 4, to: 7 });
+    assert.deepEqual(told, []);
+  });
+}
+
 const root = () => document.getElementById("writer-doc");
 const flow = () => writerControls().writerFlowControl();
 

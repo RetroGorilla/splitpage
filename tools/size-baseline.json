@@ -88,7 +88,7 @@
 
     {"file":"src/features/collaboration/shared-popover.ts","function":"mountSharedPopover","lines":439},
 
-    {"file":"src/features/comments/comments.ts","lines":1411},
+    {"file":"src/features/comments/comments.ts","lines":1407},
 
     {"file":"src/features/common/mark-editor.ts","function":"createMarkEditor","lines":513},
 
