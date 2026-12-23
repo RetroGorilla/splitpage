@@ -464,7 +464,7 @@ Files the move touched:
 
 | File | Change |
 | --- | --- |
-| `src/features/script-zoom/actions.ts` | The three definitions. Availability: the keys act only in the editor view (`scriptViewActive()`, as their listener checked); the View menu acts anywhere, as before. `visible: false`, as 3.1's command menu did not list them |
+| `src/features/script-zoom/actions.ts` | The three definitions. Availability: every source acts only while Split is shown; the keys also only in the editor view (`scriptViewActive()`, as their listener checked). `visible: false`, as 3.1's command menu did not list them |
 | `src/bootstrap/actions.ts` | One line: `registerAll(registry, scriptZoomActions())` |
 | `src/features/script-zoom/script-zoom.ts` (the former `05s-script-zoom.js`) | Its keydown listener stays where it is (a document capture listener that matches `+`, `=`, `-`, `0` and their key codes, which a chord cannot express) but invokes the action by id and keeps the key only when it ran; `scriptViewActive()` is exported for the definitions; `runScriptZoomCommand()` is gone |
 | The former `20f-desktop.js` (removed) | The special case and its import are gone; the generic path runs the id |
