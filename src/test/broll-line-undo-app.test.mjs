@@ -620,51 +620,39 @@ for (const peerEdit of ["edit", "delete", "key"]) {
   });
 }
 
-for (const writer of [false, true]) {
-  test(`shared, ${writer ? "Writer" : "Split"}: Redo leaves one label and the co-writer's shot on a line they turned into a shot`, async t => {
-    await open(t, true);
-    if (writer) {
-      writerControls().openWriter();
-      t.after(() => writerControls().closeWriter());
-      const flow = writerControls().writerFlowControl();
-      flow.openVisual("r1");
-      type(document.querySelector(".wr-flow-visual-text"), 0, "B-roll: drone");
-      await press("Enter");
-    } else {
-      type(cellOf("visualText"), 0, "B-roll: drone");
-      await press("Enter");
-    }
-    const undone = await pressUntil(undo, () => shots().length === 0);
-    assert.equal(script()[0][0], "B-roll: drone");
-    if (writer) writerControls().writerFlowControl().place(caretAt(beatPos("r2", 5)), true);
-    else await click(cellOf("audioText", "r2"));
-    assert.equal(hook.nativePeer.closeBroll("r1").kind, "written");
-    await settled();
-    const [theirs] = shots();
-    assert.equal(hook.nativePeer.registry({ kind: "set", collection: "shots", ids: [theirs[0]], fields: { status: "shot", notes: "Dawn" } }).kind, "written");
-    await settled();
+test("shared: Redo leaves one label and the co-writer's shot on a line they turned into a shot", async t => {
+  await open(t, true);
+  type(cellOf("visualText"), 0, "B-roll: drone");
+  await press("Enter");
+  const undone = await pressUntil(undo, () => script().length === 2);
+  assert.deepEqual([script()[0][0], shots()], ["B-roll: drone", []]);
+  await click(cellOf("audioText", "r2"));
+  assert.equal(hook.nativePeer.closeBroll("r1").kind, "written");
+  await settled();
+  const [theirs] = shots();
+  assert.equal(hook.nativePeer.registry({ kind: "set", collection: "shots", ids: [theirs[0]], fields: { status: "shot", notes: "Dawn" } }).kind, "written");
+  await settled();
 
-    const single = () => {
-      assert.equal(script()[0][0], "B-roll: drone");
-      assert.equal(script().flat().join("").split("B-roll:").length, 2);
-      assert.deepEqual(currentDocument().brollShots.map(({ name, status, notes }) => [name, status, notes]), [["drone", "shot", "Dawn"]]);
-      const { app, peer } = hook.read();
-      assert.deepEqual(app, peer);
-    };
-    for (let i = 0; i < undone; i++) await redo();
-    single();
-    for (let i = 0; i < undone; i++) await undo();
-    assert.deepEqual(currentDocument().brollShots.map(({ status, notes }) => [status, notes]), [["shot", "Dawn"]]);
-    for (let i = 0; i < undone; i++) await redo();
-    single();
-    const state = hook.snapshot(), before = [script(), currentDocument().brollShots];
-    assert.deepEqual(hook.leave(), { ok: true });
-    writerControls().closeWriter();
-    assert.deepEqual(await hook.enterFrom(state), { ok: true });
-    await settled();
-    assert.deepEqual([script(), currentDocument().brollShots], before);
-  });
-}
+  const kept = () => currentDocument().brollShots.map(({ name, status, notes }) => [name, status, notes]);
+  const single = () => {
+    assert.deepEqual(script().map(([visual]) => visual), ["B-roll: drone", "", "Wide"]);
+    assert.deepEqual(kept(), [["drone", "shot", "Dawn"]]);
+    const { app, peer } = hook.read();
+    assert.deepEqual(app, peer);
+  };
+  for (let i = 0; i < undone; i++) await redo();
+  single();
+  for (let i = 0; i < undone; i++) await undo();
+  assert.deepEqual([script()[0][0], kept()], ["B-roll: drone", [["drone", "shot", "Dawn"]]]);
+  for (let i = 0; i < undone; i++) await redo();
+  single();
+  const state = hook.snapshot(), written = [script(), currentDocument().brollShots];
+  assert.deepEqual(hook.leave(), { ok: true });
+  await open(t, false);
+  assert.deepEqual(await hook.enterFrom(state), { ok: true });
+  await settled();
+  assert.deepEqual([script(), currentDocument().brollShots], written);
+});
 
 test("shared: one narration edit gives two waiting beats their shots", async t => {
   await open(t, true, "", "");

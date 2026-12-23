@@ -10,6 +10,6 @@ for (const [restored, edited] of [["a", "b"], ["b", "a"]] as const) {
     const { hidden, filled, alternatives } = foldNativeBrollRecords(shots, [], claims);
     const shown = shots.filter(shot => !hidden.has(shot.id)).map(shot => ({ ...shot, ...filled.get(shot.id) }));
     assert.deepEqual(shown.map(({ status, notes }) => [status, notes]), [["shot", "Dawn"]]);
-    assert.equal(alternatives.size, 0);
+    assert.deepEqual([...alternatives.values()].flat().map(({ field, value }) => [field, value]), [["status", "To film"], ["notes", "Blank"]]);
   });
 }

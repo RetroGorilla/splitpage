@@ -133,12 +133,12 @@ export function foldNativeBrollRecords(shots: DocumentShot[], people: DocumentSh
     const edits: BrollUnmergedEdit[] = [];
     for (const field of Object.keys(BROLL_EDIT_FIELDS) as BrollUnmergedEdit["field"][]) {
       // why: Redo can restore a line's first record beside one a co-writer has edited; its blanks are not a choice
-      const source = isBlank(first, field) && rest.find(member => !isBlank(member, field)) || first;
+      const source: DocumentShot = isBlank(first, field) && rest.find(member => !isBlank(member, field)) || first;
       if (source !== first) filled.set(first.id, { ...filled.get(first.id), [field]: source[field] });
       const seen = [source[field]];
-      for (const member of rest) {
+      for (const member of [first, ...rest]) {
         const value = member[field];
-        if (isBlank(member, field) || seen.some(previous => sameNativeValue(previous, value))) continue;
+        if (seen.some(previous => sameNativeValue(previous, value))) continue;
         seen.push(value);
         edits.push({ field, value: shotEditValue(member, field, names) });
       }
