@@ -46,7 +46,7 @@ function harness(t) {
     tabs: reg.tabs, pathToTabId: reg.pathToTabId, tabOnFile: reg.tabOnFile, fileKeys,
     unindexTabSource: reg.unindexTabSource, indexTabSource: reg.indexTabSource,
     applyWindowTitle() {}, pushShellState() {}, persistShellState() {}, docClaims: { record() {} },
-    flushPendingPayload() {}, deliverPendingJoin() {}, restoreNotice: { isFor: () => false, deliver() {} },
+    flushPendingPayload() {}, deliverPendingJoin() {}, deliverMenuCommand() {}, restoreNotice: { isFor: () => false, deliver() {} },
     routeOpenPath: () => null, routeSharedRecent: () => null, nativeReplicaForDevice: async () => null,
     draftStore: () => store,
     draftFiniteNumber: () => null, draftBodyTooLarge: () => false, buildDraftHeader: () => ({}),
@@ -108,6 +108,27 @@ test("a draft whose file no other tab holds reads it and holds it", async t => {
   assert.equal(taken.file.name, "script.splitpage");
   assert.deepEqual(draftTab.source, { kind: "file", absPath: h.file });
   assert.equal(h.reg.pathToTabId.get(pathKey(h.file)), T2);
+});
+
+test("a draft whose drive takes long to answer still gets its file back", async t => {
+  const h = harness(t);
+  const stat = fsp.stat;
+  const drive = Promise.withResolvers();
+  t.mock.method(fsp, "stat", async (target, ...args) => {
+    if (target === path.parse(h.file).root) await drive.promise;
+    return stat(target, ...args);
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const draftTab = h.tab(T2, { kind: "file", absPath: h.file });
+  const taking = h.take(draftTab);
+  await nextTurn();
+  t.mock.timers.tick(60_000);
+  await nextTurn();
+  drive.resolve();
+  const taken = await taking;
+  assert.equal(taken.fileProblem, null);
+  assert.equal(taken.file?.name, "script.splitpage");
+  assert.deepEqual(draftTab.source, { kind: "file", absPath: h.file });
 });
 
 function deferReads(t, file, readGate) {

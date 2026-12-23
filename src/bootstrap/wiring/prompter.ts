@@ -16,6 +16,7 @@ import { focus } from "./ports/editing.ts";
 import { screen } from "./ports/screen.ts";
 import { parseProjectFileState } from "../../adapters/formats/project-file.ts";
 import { createTagEntityContainer } from "./production.ts";
+import { writerControls } from "./writer.ts";
 
 const prompter = owned<PrompterRuntime>();
 
@@ -41,5 +42,5 @@ export function prompterControls(): PrompterRuntime | null {
 }
 
 export function prompterActions(): ActionDefinition[] {
-  return definitions(prompter.owner, { screen });
+  return definitions(prompter.owner, { screen, closeWriter: () => { writerControls()?.closeWriter(); } });
 }

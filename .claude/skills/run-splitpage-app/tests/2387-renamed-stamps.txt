@@ -1,0 +1,22 @@
+# After a change of name, a status change is signed with the new name, in a script of
+# one's own; a typed edit is in a shared one. Stamps already there keep the old name.
+open
+viewport 1440 900
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.who=()=>app().rows.map(r=>r.updatedBy||'').join(',');window.app=()=>F.state();window.rename=name=>{Q('#identity-chip').click();Q('#identity-input').value=name;Q('#identity-save').click();return true;};window.cycle=id=>{Q('#rows .status-btn[data-id="'+id+'"]').click();return true;};F.openFile(new File([JSON.stringify({schema:2,title:'Names',paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:'Door',status:'todo'},{id:'r2',audioText:'Two',visualText:'Mug',status:'todo'}],people:[],productionTags:[],comments:[]})],'names.splitpage'));true
+wait F.state().title==='Names'
+eval rename('Tom Hill')
+eval cycle('r1')
+wait app().rows[0].status!=='todo'
+expect app().rows[0].updatedBy==='Tom Hill'
+eval rename('Beth Ray')
+eval cycle('r2')
+wait app().rows[1].status!=='todo'
+expect app().rows[0].updatedBy==='Tom Hill' && app().rows[1].updatedBy==='Beth Ray'
+eval S.enter()
+wait S.read().peer!==null && !!Q('#rows .status-btn[data-id="r1"]')
+eval rename('Ann Lee')
+click #rows .cell-editable[data-id="r1"][data-field="audioText"]
+type more
+wait S.read().peer.rows[0].updatedBy==='Ann Lee'
+expect S.read().app.rows[1].updatedBy==='Beth Ray'

@@ -87,6 +87,7 @@ test("the native comment owner receives each edit without calling a standalone c
   const changed = { changed: true, held: false };
   const owner = startComments({ ...fake.ports, nativeComments: () => ({
     author: "Ada",
+    owns: author => author === "Ada",
     add: comment => { calls.push(["add", comment.body]); return changed; },
     cancel: id => { calls.push(["cancel", id]); },
     reply: (id, reply) => { calls.push(["reply", id, reply.body]); return changed; },

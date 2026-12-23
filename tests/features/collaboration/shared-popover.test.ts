@@ -107,6 +107,29 @@ test("Sharing & people sends policy, member role and approval changes using the 
   assert.equal(details.closest<HTMLElement>("[data-sharing-people]")?.hidden, true);
 });
 
+test("Stop sharing closes the popover and says so", async t => {
+  const stopped: string[] = [];
+  let leave = (): void => {};
+  const h = setup(t, {
+    membership: () => ({ role: "owner", link: null }),
+    manage: async operation => { if (operation === "stop") leave(); },
+    ownership: {
+      accountScopeAvailable: () => true,
+      read: async () => ({ script: null, owner: null, incoming: null }),
+      change: async () => ({ reason: "unavailable" })
+    },
+    stopped: () => { stopped.push("stopped"); }
+  });
+  leave = () => h.collaboration.leave();
+  h.connect();
+  h.popover.open();
+  await tick();
+  h.button("stop").click();
+  await tick();
+  assert.equal(h.el("shared-popover").matches(":popover-open"), false);
+  assert.deepEqual(stopped, ["stopped"]);
+});
+
 test("the Shared popover offers the browser's desktop handoff URL without a renderer referrer", t => {
   const href = "splitpage://open?deployment=relay-1&script=script_2";
   const h = setup(t, { desktopHandoff: () => href });

@@ -1,0 +1,61 @@
+# A change of name while a comment or reply is being edited keeps the box and its
+# words, and your own comments stay yours. A co-writer's comment never becomes yours.
+open
+viewport 1440 900
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.rename=name=>{Q('#identity-chip').click();Q('#identity-input').value=name;Q('#identity-save').click();return true;};window.select=id=>{const c=Q('#rows .cell-editable[data-id="'+id+'"][data-field="audioText"]');c.focus();getSelection().setBaseAndExtent(c.firstChild,0,c.firstChild,3);return true;};window.card=()=>Q('.comment-card:not([data-id="c9"])');window.body=()=>card().querySelector('.comment-body').textContent;window.reply=()=>card().querySelector('.reply-body').textContent;window.edits=()=>card().querySelectorAll('[data-action="edit-comment-body"]').length;window.others=()=>Q('.comment-card[data-id="c9"] [data-action="edit-comment-body"]');window.box=()=>Q('.comment-body-editor');window.words=text=>{box().textContent=text;box().dispatchEvent(new InputEvent('input',{bubbles:true}));return true;};F.openFile(new File([JSON.stringify({schema:2,title:'Rename',paragraphsDecided:true,rows:[{id:'r1',audioText:'One first',visualText:'Door',status:'todo'},{id:'r2',audioText:'<span class="cmt-anchor" data-cmt="c9">Two</span>',visualText:'Mug',status:'todo'},{id:'r3',audioText:'Six more',visualText:'Pen',status:'todo'}],people:[],productionTags:[],comments:[{id:'c9',rowId:'r2',field:'audioText',anchorId:'c9',quotedText:'Two',author:'Beth',body:'From Beth',createdAt:'2026-12-10T10:00:00.000Z',replies:[]}]})],'rename.splitpage'));true
+wait F.state().title==='Rename'
+eval rename('Ann')
+jsclick #btn-comments
+jsclick #comments-filter-seg [data-filter="all"]
+eval select('r1')
+jsclick #rows .row[data-id="r1"] .audio-cell button[data-cmd="comment"]
+wait !Q('#comment-modal').hidden
+eval Q('#comment-body-editable').textContent='Solo note';true
+jsclick #comment-post
+wait card() && body()==='Solo note'
+jsclick .comment-card:not([data-id="c9"]) [data-action="toggle-reply"]
+eval Q('.reply-composer .cell-editable').textContent='Solo reply';true
+jsclick .reply-post
+wait reply()==='Solo reply'
+expect edits()===2 && !others()
+jsclick .comment-card:not([data-id="c9"]) [data-action="edit-comment-body"]:not([data-reply])
+eval words('Solo note rewritten')
+eval rename('Ann Lee')
+sleep 300
+expect !!box() && box().textContent==='Solo note rewritten'
+jsclick [data-action="save-comment-body"]
+wait !box() && body()==='Solo note rewritten'
+jsclick .comment-card:not([data-id="c9"]) [data-action="edit-comment-body"][data-reply]
+eval words('Solo reply rewritten')
+eval rename('Annie')
+sleep 300
+expect !!box() && box().textContent==='Solo reply rewritten'
+jsclick [data-action="save-comment-body"]
+wait !box() && reply()==='Solo reply rewritten'
+expect edits()===2 && !others() && card().querySelector('.comment-author').textContent==='Ann'
+eval S.enter()
+wait S.read().peer!==null && !!Q('.comment-card[data-id="c9"]')
+expect !others()
+eval window.opened=Q('#identity-name').textContent;select('r3')
+jsclick #rows .row[data-id="r3"] .audio-cell .mini-toolbar [data-cmd="comment"]
+wait !Q('#comment-modal').hidden
+eval Q('#comment-body-editable').textContent='Shared note';true
+jsclick #comment-post
+wait S.read().peer.comments.some(c=>c.body==='Shared note')
+eval window.id=S.read().peer.comments.find(c=>c.body==='Shared note').id;window.card=()=>Q('.comment-card[data-id="'+id+'"]');window.sent=()=>S.read().peer.comments.find(c=>c.id===id);true
+eval card().querySelector('[data-action="toggle-reply"]').click();card().querySelector('.reply-composer .cell-editable').textContent='Shared reply';card().querySelector('.reply-post').click();true
+wait sent().replies.length===1 && edits()===2
+eval card().querySelector('[data-action="edit-comment-body"]:not([data-reply])').click();words('Shared note rewritten')
+eval rename('Bo Park')
+sleep 300
+expect !!box() && box().textContent==='Shared note rewritten'
+jsclick [data-action="save-comment-body"]
+wait !box() && sent().body==='Shared note rewritten'
+eval card().querySelector('[data-action="edit-comment-body"][data-reply]').click();words('Shared reply rewritten')
+eval rename('Cy')
+sleep 300
+expect !!box() && box().textContent==='Shared reply rewritten'
+jsclick [data-action="save-comment-body"]
+wait !box() && sent().replies[0].body==='Shared reply rewritten'
+expect edits()===2 && sent().author===opened && !others()
