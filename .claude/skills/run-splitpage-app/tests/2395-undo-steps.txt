@@ -50,8 +50,11 @@ wait words().includes('B-roll: piers/Two') && shots().includes('bs1:piers')
 click #btn-production
 click #workspace .sheet-tab[data-view-id="items"]
 wait !!Q('#workspace tr.srow[data-key="prop lamp"]')
+# why: the view slides into place, and a click measured on the way lands beside its target
+still
 click #workspace tr.srow[data-key="prop lamp"]
 wait !!Q(NOTES)
+still
 click #workspace .tag-insp [data-field="notes"]
 press low and far
 expect lamp().notes==='low and far'
@@ -72,6 +75,7 @@ key ctrl KeyZ
 wait !lamp().owner && Q(OWNER).value==='' && on(OWNER)
 click #workspace .sheet-tab[data-view-id="broll"]
 wait !!Q('#workspace tr[data-id="bs1"]')
+still
 click #workspace tr[data-id="bs1"]
 wait !!Q(PIER)
 eval Q(PIER).focus()
@@ -104,6 +108,7 @@ wait words()==='B-roll: drone/One|B-roll: pier/Two and more' && !!drone()
 click #btn-production
 click #workspace .sheet-tab[data-view-id="broll"]
 wait !!Q('#workspace tr:not([data-id="bs1"]) .broll-sheet-filmed')
+still
 click #workspace tr:not([data-id="bs1"]) .broll-sheet-filmed
 wait drone().status==='shot'
 click #workspace tr:not([data-id="bs1"]) .broll-sheet-notes-input
@@ -179,13 +184,16 @@ wait shots()==='bs1:pier'
 click #btn-production
 click #workspace .sheet-tab[data-view-id="broll"]
 wait !!Q('#workspace tr:not([data-id="bs1"]) .broll-sheet-filmed')
+still
 click #workspace tr:not([data-id="bs1"]) .broll-sheet-filmed
 wait drone().status==='shot'
 
 click #workspace .sheet-tab[data-view-id="items"]
 wait !!Q('#workspace tr.srow[data-key="prop lamp"]')
+still
 click #workspace tr.srow[data-key="prop lamp"]
 wait !!Q(NOTES)
+still
 click #workspace .tag-insp [data-field="notes"]
 press low and far
 wait lamp().notes==='low and far'
