@@ -1414,13 +1414,13 @@ export async function startVoiceFollow(): Promise<void> {
         : "Microphone blocked — allow it for this site (the icon at the right of the address bar), then try again.", "error");
       ports.state.setVoiceFollowing(false);
     } else if (e.error === "no-recognizer") {
-      setVoiceStatus("Windows has no speech recogniser installed. Add one in Settings › Time & language › Speech, or use Present in Browser.", "error");
+      setVoiceStatus("Windows has no speech recogniser installed. Add one in Settings › Time & language › Speech" + (ports.desktop.canOpen() ? ", or use Present in Browser." : "."), "error");
       ports.state.setVoiceFollowing(false);
     } else if (e.error === "taken") {
       setVoiceStatus("Another tab is following your voice now.", "");
       ports.state.setVoiceFollowing(false);
     } else if (e.error === "helper-failed" || e.error === "unavailable") {
-      setVoiceStatus("Windows speech recognition couldn't start. Present in Browser still works.", "error");
+      setVoiceStatus("Windows speech recognition couldn't start." + (ports.desktop.canOpen() ? " Present in Browser still works." : ""), "error");
       ports.state.setVoiceFollowing(false);
     } else if (e.error === "relay-lost") {
       setVoiceStatus("Lost the Splitpage desktop app — open the teleprompter from it again to follow your voice.", "error");
