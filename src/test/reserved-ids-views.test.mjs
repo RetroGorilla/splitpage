@@ -46,12 +46,16 @@ test("comment anchors: only a resolved comment's anchor is drawn resolved, whate
   const saved = currentDocument();
   const ids = PROTOTYPE_IDS.concat(["c1"]);
   document.body.innerHTML = '<div id="rows">' +
+    ids.map((id) => '<span class="cmt-anchor" data-cmt="' + id + '">x</span>').join("") + "</div>" +
+    '<div id="writer-doc">' +
     ids.map((id) => '<span class="cmt-anchor" data-cmt="' + id + '">x</span>').join("") + "</div>";
   loadTestDocument({ rows: [], comments: [{ id: "c1", resolved: true }, { id: "toString", resolved: false }] });
   try {
     syncAnchorResolvedClasses(currentDocument(), document);
-    const resolved = Array.from(document.querySelectorAll(".cmt-anchor.resolved"), (el) => el.getAttribute("data-cmt"));
+    const resolved = Array.from(document.querySelectorAll("#rows .cmt-anchor.resolved"), (el) => el.getAttribute("data-cmt"));
+    const writerResolved = Array.from(document.querySelectorAll("#writer-doc .cmt-anchor.resolved"), (el) => el.getAttribute("data-cmt"));
     assert.deepEqual(resolved, ["c1"]);
+    assert.deepEqual(writerResolved, ["c1"]);
   } finally {
     loadTestDocument(saved);
     document.body.innerHTML = "";

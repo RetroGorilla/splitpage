@@ -6,12 +6,13 @@ import { rememberCellSelection } from "../common/cell-selection.ts";
 import { domToPos, posToDom } from "../common/cell-dom.ts";
 import { beatPos, caretAt } from "../../core/flow/flow.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
+import { syncAnchorResolvedClasses } from "../common/comment-anchors.ts";
 
 import type { FlowWriter, FlowWriterMaker, WriterFeaturePorts } from "./ports.ts";
 import type { UndoDirection } from "../../application/editing/undo/undo.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 
-type WriterDocument = Pick<DocumentView, "title" | "rows">;
+type WriterDocument = Pick<DocumentView, "title" | "rows"> & { readonly comments?: DocumentView["comments"] };
 type WriterCurrentDocument = (...args: Parameters<WriterFeaturePorts["document"]["current"]>) => WriterDocument | null;
 type WriterRow = DocumentView["rows"][number];
 interface WriterRedoBoundary {
@@ -78,6 +79,8 @@ export function paintWriterDraw(draw: ReturnType<typeof drawWriter>) {
     // why: rewriting contenteditable, even unchanged, restyles every beat of the Writer on each repaint
     if (doc.getAttribute("contenteditable") !== editable) doc.setAttribute("contenteditable", editable);
     flowWriter.repaint();
+    const shown = (currentDocument as WriterCurrentDocument)();
+    if (shown?.comments) syncAnchorResolvedClasses({ comments: shown.comments }, document);
     updateWriterStats();
   }
 }
@@ -431,7 +434,11 @@ export function startWriter(given: WriterFeaturePorts) {
   GUARDED_EVENTS.forEach(function (type) { root.addEventListener(type, guardWriterEdit, true); });
   return {
     renderWriter, drawWriter, paintWriterDraw, updateWriterStats, scheduleWriterStats,
-    restoreWriterPaint: () => given.editing.paint().whilePainting(() => { flowWriter?.repaint(true); }),
+    restoreWriterPaint: () => given.editing.paint().whilePainting(() => {
+      flowWriter?.repaint(true);
+      const shown = (currentDocument as WriterCurrentDocument)();
+      if (shown?.comments) syncAnchorResolvedClasses({ comments: shown.comments }, document);
+    }),
     onWriterFormat, updateWriterFormatState, readWriterSize, applyWriterSize,
     openWriter, closeWriter, writerUndoStep,
     connectFlowUndo, writerReplayed, writerFlowControl,
