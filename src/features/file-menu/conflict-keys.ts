@@ -12,6 +12,13 @@ const DIALOGS = [
 
 type Dialog = typeof DIALOGS[number];
 
+const DRAWN_ABOVE = ".cmdk-backdrop:not([hidden]), .tour-overlay:not([hidden]), #file-menu:not([hidden]), dialog[open]";
+
+function covered(document: Document, modal: HTMLElement): boolean {
+  return !!document.querySelector(DRAWN_ABOVE) || Array.from(document.querySelectorAll(".modal-backdrop:not([hidden])"))
+    .some(other => !!(modal.compareDocumentPosition(other) & modal.DOCUMENT_POSITION_FOLLOWING));
+}
+
 interface Spot {
   readonly host: HTMLElement | null;
   readonly cell: { readonly root: Element; readonly id: string; readonly field: string; readonly range: CellRange | null } | null;
@@ -63,6 +70,12 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
 
   function sync(): void {
     const next = open();
+    waiting.disconnect();
+    // why: what is drawn above keeps the keyboard, and the dialog takes it once that is gone
+    if (next && covered(document, element(next.id) as HTMLElement)) {
+      waiting.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "open"] });
+      return;
+    }
     if (next === shown) return;
     if (!shown) spot = held(window, ports.capture());
     shown = next;
@@ -76,6 +89,7 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
   }
 
   const observer = new window.MutationObserver(sync);
+  const waiting = new window.MutationObserver(sync);
   for (const dialog of DIALOGS) {
     const modal = element(dialog.id);
     if (modal) observer.observe(modal, { attributes: true, attributeFilter: ["hidden"] });
@@ -85,6 +99,7 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
     const dialog = open();
     if (!dialog) return;
     const modal = element(dialog.id) as HTMLElement;
+    if (covered(document, modal)) return;
     const layer = (document.activeElement as Element | null)?.closest(".modal-backdrop");
     if (layer && layer !== modal) return;
     if (event.key === "Escape") {
@@ -103,5 +118,5 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
     }
   }
 
-  return { keydown, dispose: () => { observer.disconnect(); } };
+  return { keydown, dispose: () => { observer.disconnect(); waiting.disconnect(); } };
 }

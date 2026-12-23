@@ -186,6 +186,50 @@ key ctrl KeyS
 sleep 700
 expect !open_()
 
+# --- a dialog drawn above it keeps the keyboard until it closes ---------------------------------
+eval load();true
+wait F.state().title === 'Disk keys'
+eval at(2);moveFile();window.__slow=window.__h.getFile;window.__h.getFile=async()=>{await new Promise(r=>setTimeout(r,1200));return window.__slow()};F.save();document.querySelector('[data-file-action="settings"]').click();true
+wait $('settings-modal') && !$('settings-modal').hidden
+eval $('settings-name').focus();true
+wait open_()
+sleep 300
+expect focused() === 'settings-name'
+key Escape
+wait $('settings-modal').hidden
+wait focused() === 'file-conflict-cancel'
+expect open_()
+key Escape
+wait !open_()
+eval window.__h.getFile=window.__slow;true
+expect document.activeElement === C() && window.__written === 1
+
+# --- the writer with Find open: Esc is still the dialog's ----------------------------------------
+jsclick #btn-write
+wait window.__writerFlowTest.on()
+eval $('writer-doc').focus();true
+key ctrl KeyF
+wait !$('findbar').hidden
+press World
+sleep 300
+eval moveFile('Found');F.save();true
+wait open_() && focused() === 'file-conflict-cancel'
+key Escape
+wait !open_()
+expect !$('findbar').hidden
+eval $('writer-doc').focus();true
+key ctrl KeyS
+wait open_() && !$('file-conflict-merge').hidden
+jsclick #file-conflict-merge
+wait review() && focused() === 'merge-review-cancel'
+key Escape
+wait !review() && open_()
+expect !$('findbar').hidden
+key Escape
+wait !open_()
+jsclick #btn-split
+wait !window.__writerFlowTest.on()
+
 # --- the old engine ------------------------------------------------------------------------------
 goto /index.html?solo-format4=0
 wait document.querySelectorAll('#rows .row').length > 0

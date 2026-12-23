@@ -92,3 +92,40 @@ test("conflict keys: Tab comes back into the dialog from outside it", async t =>
   assert.equal(h.press("Tab").defaultPrevented, true);
   assert.equal(h.focused(), "file-conflict-close");
 });
+
+test("conflict keys: a dialog drawn above keeps the keyboard until it closes", async t => {
+  const h = setup(t);
+  h.el("about-modal").hidden = false;
+  h.box.focus();
+  await h.show("file-conflict-modal");
+  assert.equal(h.document.activeElement, h.box);
+  h.press("Escape");
+  assert.equal(h.press("Tab").defaultPrevented, false);
+  assert.deepEqual(h.calls, []);
+  await h.show("about-modal", false);
+  assert.equal(h.focused(), "file-conflict-cancel");
+  await h.show("file-conflict-modal", false);
+  assert.equal(h.document.activeElement, h.box);
+});
+
+test("conflict keys: a dialog added to the page later is drawn above too", async t => {
+  const h = setup(t);
+  const later = h.document.createElement("div");
+  later.className = "modal-backdrop";
+  h.document.body.append(later);
+  await h.show("file-conflict-modal");
+  assert.equal(h.document.activeElement, h.box);
+  later.remove();
+  await Promise.resolve();
+  assert.equal(h.focused(), "file-conflict-cancel");
+});
+
+test("conflict keys: a dialog drawn underneath is taken over, and gets its focus back", async t => {
+  const h = setup(t);
+  h.el("export-modal").hidden = false;
+  h.el("export-close").focus();
+  await h.show("file-conflict-modal");
+  assert.equal(h.focused(), "file-conflict-cancel");
+  await h.show("file-conflict-modal", false);
+  assert.equal(h.focused(), "export-close");
+});
