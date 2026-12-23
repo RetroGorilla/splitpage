@@ -25,9 +25,7 @@ test("two signed-in browsers claim and transfer ownership, then use the editor r
   const kit = serverHarness(t, 70_000);
   const origin = "http://127.0.0.1:" + await freePort();
   const deployment = randomUUID();
-  await writeFile(join(kit.directory, "index.html"), build(true));
-  await Promise.all(["manifest.webmanifest", "icon.svg", "icon-maskable.svg", "sw.js"].map(name =>
-    copyFile(new URL("../../../" + name, import.meta.url), join(kit.directory, name))));
+  await writeShell(kit.directory);
   const relay = kit.launch({ SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
     SPLITPAGE_DEPLOYMENT_ID: deployment, SPLITPAGE_APP_DIR: kit.directory });
 
@@ -160,7 +158,7 @@ test("browser enrolment strips the link fragment before confirmation and stores 
   const kit = serverHarness(t, 40_000);
   const origin = "http://127.0.0.1:" + await freePort();
   const deployment = randomUUID();
-  await writeFile(join(kit.directory, "index.html"), build(true));
+  await writeShell(kit.directory);
   const relay = kit.launch({
     SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
     SPLITPAGE_DEPLOYMENT_ID: deployment, SPLITPAGE_APP_DIR: kit.directory
@@ -186,7 +184,7 @@ test("browser enrolment strips the link fragment before confirmation and stores 
     "wait document.querySelector('#settings-account-name+ul')?.textContent.includes('Browser (this device)')",
     "expect indexedDB.databases().then(items=>items.some(item=>item.name==='splitpage-relay-accounts'))",
     "eval history.back();true", "wait location.pathname==='/account-link.html'",
-    "eval history.forward();true", "wait location.href===" + JSON.stringify(origin + "/") + "&&document.getElementById('btn-file')",
+    "eval history.forward();true", "wait location.href===" + JSON.stringify(origin + "/") + "&&document.readyState==='complete'&&document.querySelectorAll('#rows .row').length>0",
     "eval if(document.getElementById('settings-modal')?.hidden===false)document.querySelector('#settings-modal [data-settings-action=close]').click();true",
     ...settings,
     "wait document.querySelector('[data-account-action=add-device]:not([aria-disabled=true])')",
@@ -212,7 +210,7 @@ test("a guest approval shows no preview until the owner approves the device", { 
   const kit = serverHarness(t, 40_000);
   const origin = "http://127.0.0.1:" + await freePort();
   const state = kit.seed();
-  await writeFile(join(kit.directory, "index.html"), build(true));
+  await writeShell(kit.directory);
   const relay = kit.launch({
     SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
     SPLITPAGE_DEPLOYMENT_ID: randomUUID(), SPLITPAGE_APP_DIR: kit.directory
@@ -271,7 +269,7 @@ for (const [scenario, title] of [
   const port = await freePort();
   const origin = "http://127.0.0.1:" + port;
   const password = "Approval " + randomUUID();
-  await writeFile(join(kit.directory, "index.html"), build(true));
+  await writeShell(kit.directory);
   const relay = kit.launch({
     SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: [origin, ORIGIN].join(","),
     SPLITPAGE_DEPLOYMENT_ID: randomUUID(), SPLITPAGE_APP_DIR: kit.directory
@@ -402,9 +400,7 @@ test("Link policy prefers a signed-in viewer's role and still admits a signed-in
   const origin = "http://127.0.0.1:" + await freePort();
   const deployment = randomUUID();
   const state = kit.seed();
-  await writeFile(join(kit.directory, "index.html"), build(true));
-  await Promise.all(["manifest.webmanifest", "icon.svg", "icon-maskable.svg", "sw.js"].map(name =>
-    copyFile(new URL("../../../" + name, import.meta.url), join(kit.directory, name))));
+  await writeShell(kit.directory);
   const relay = kit.launch({
     SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
     SPLITPAGE_DEPLOYMENT_ID: deployment, SPLITPAGE_APP_DIR: kit.directory
@@ -504,6 +500,13 @@ test("Link policy prefers a signed-in viewer's role and still admits a signed-in
   }
   t.diagnostic(stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]);
 });
+
+// why: without a manifest the relay answers 503, which the browser logs against the page address, fragment included
+async function writeShell(directory) {
+  await writeFile(join(directory, "index.html"), build(true));
+  await Promise.all(["manifest.webmanifest", "icon.svg", "icon-maskable.svg", "sw.js"].map(name =>
+    copyFile(new URL("../../../" + name, import.meta.url), join(directory, name))));
+}
 
 async function freePort() {
   const listener = createServer().listen(0, "127.0.0.1");
@@ -661,10 +664,12 @@ function phoneLayoutSteps({ summary, name, confirmJoin, joinSteps, leave, deploy
     "wait S.read().peer!==null",
     "eval P.hold('updates');true",
     'caret #rows .cell-editable[data-id="r2"][data-field="audioText"]',
-    "press !",
-    "wait S.read().app.rows.find(row=>row.id==='r2')?.audioText.includes('!')",
+    "key Backspace",
+    "wait S.read().app.rows.find(row=>row.id==='r2')?.audioText==='LongWord'.repeat(35).slice(0,-1)",
     "expect P.removeBeat('r2').kind==='written'",
-    "eval P.release('forward');P.reviewOfflineChanges();true",
+    "eval P.release('forward');true",
+    "wait !S.read().app.rows.some(row=>row.id==='r2')",
+    "eval P.reviewOfflineChanges();true",
     "wait $('#collab-offline-review').checkVisibility()",
     "eval window.scrollTo({top:0,behavior:'instant'});true",
     "click #collab-offline-review",
@@ -704,10 +709,7 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
   const shell = join(kit.directory, "shell");
   const fixture = join(kit.directory, "browser");
   await Promise.all([mkdir(shell), mkdir(fixture)]);
-  await writeFile(join(shell, "index.html"), build(true));
-  for (const file of ["sw.js", "manifest.webmanifest", "icon.svg", "icon-maskable.svg"]) {
-    await copyFile(new URL("../../../" + file, import.meta.url), join(shell, file));
-  }
+  await writeShell(shell);
   let state = kit.seed();
   if (pictures.length) {
     const source = seedRelaySession();
@@ -853,7 +855,8 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
       "wait document.querySelector('#leave-script-modal')",
       "expect document.querySelector('#leave-script-warning')?.hidden===true",
       "click #leave-script-modal [data-dialog-cancel]",
-      "click #wr-close",
+      "click #btn-split",
+      "wait document.querySelector('#writer').hidden",
       "click #btn-file", "click [data-file-action=history]",
       "wait document.querySelector('[data-shared-version]')",
       "expect document.querySelector('#history-older').hidden",
@@ -983,7 +986,7 @@ test("a browser joins a passworded relay, re-enters after a live change and a re
   const deployment = randomUUID();
   const passwords = ["Initial", "Changed", "After reload"].map(prefix => prefix + " " + randomUUID());
   const [initial, changed, restarted] = passwords;
-  await writeFile(join(kit.directory, "index.html"), build(true));
+  await writeShell(kit.directory);
   const run = kit.launch({
     SPLITPAGE_PORT: String(port), SPLITPAGE_ALLOWED_ORIGINS: origin, SPLITPAGE_DEPLOYMENT_ID: deployment,
     SPLITPAGE_APP_DIR: kit.directory, SPLITPAGE_TEST_REPORT_AUTH: "1"
@@ -1094,7 +1097,7 @@ test("a signed-in browser account shares only with a relay grant, cleans up inte
   const origin = "http://127.0.0.1:" + await freePort();
   const deployment = randomUUID();
   const password = "Share " + randomUUID();
-  await writeFile(join(kit.directory, "index.html"), build(true));
+  await writeShell(kit.directory);
   const relay = kit.launch({
     SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
     SPLITPAGE_DEPLOYMENT_ID: deployment, SPLITPAGE_APP_DIR: kit.directory
@@ -1267,7 +1270,7 @@ test("a signed-in browser account shares only with a relay grant, cleans up inte
     "click #join-script-modal [type=submit]",
     "wait document.querySelector('#join-script-summary')?.hidden===false",
     "eval document.querySelector('#join-script-name').value='Guest';true", "click #join-script-modal [type=submit]",
-    "wait document.getElementById('shared-pill')?.getAttribute('aria-label')?.endsWith('Connected')",
+    "wait /· Connected( · \\d+ here now)?$/.test(document.getElementById('shared-pill')?.getAttribute('aria-label'))",
     "eval const write=navigator.clipboard.write.bind(navigator.clipboard);navigator.clipboard.write=async items=>{await write(items);window.copiedLink=await (await items[0].getType('text/plain')).text()};true",
     "click #shared-pill", "wait document.querySelector('[data-sharing=\"copy\"]:not([hidden]):not(:disabled)')",
     "expect ['reset','password','stop','naming'].every(name=>document.querySelector('[data-sharing=\"'+name+'\"]').hidden)",
