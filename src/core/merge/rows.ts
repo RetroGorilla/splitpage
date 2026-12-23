@@ -1,6 +1,6 @@
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
 import { GALLERY_FIELDS, ROW_FIELDS } from "../document/fields.ts";
-import { galleryFieldKey } from "../document/gallery.ts";
+import { galleryFieldKey, rowSlots } from "../document/gallery.ts";
 import type { GallerySide } from "../document/gallery.ts";
 import { idMap } from "../document/id-map.ts";
 import { canonicalSourceJson } from "../document/load-ids.ts";
@@ -125,9 +125,13 @@ function unstamped(row: Readonly<Record<string, unknown>>): string {
   return canonicalSourceJson(Object.fromEntries(Object.entries(row).filter(([key]) => key !== "updatedAt" && key !== "updatedBy")));
 }
 
+function pictureNames(row: unknown): string {
+  return JSON.stringify(rowSlots(row).map(slot => slot.name || ""));
+}
+
 export function rowUnchanged(b: Readonly<Record<string, unknown>>, row: Readonly<Record<string, unknown>>, side: "mine" | "theirs", text: TextMergeContext,
   docs: { readonly original: BeatLinks; readonly kept: BeatLinks }): boolean {
-  if (b.imageName !== row.imageName) return false;
+  if (pictureNames(b) !== pictureNames(row)) return false;
   if (rowContentEqual(b, row)) return true;
   const compared = { ...row };
   for (const field of ROW_FIELDS) {

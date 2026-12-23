@@ -113,6 +113,41 @@ test("a drawing in one copy and a new link on the same picture in the other are 
   });
 });
 
+const NAME_CHANGES = [["renamed", "old.png", "New name"], ["added", "", "New name"], ["removed", "old.png", ""]] as const;
+
+for (const [change, before, after] of NAME_CHANGES) for (const at of [0, 1, 2]) {
+  test("a name " + change + " in only one copy wins on picture " + (at + 1), () => {
+    const base = gallery({ ref: A }, { ref: B, links: [video("take")] }, { ref: C });
+    rename(base, at, before);
+    const named = edited(base, row => rename(row, at, after));
+    const elsewhere = edited(base, row => { row.status = "ready"; });
+    const added = edited(base, row => addGalleryPicture(row, D, "d.png"));
+    const names = (row: Row) => rowSlots(row).map(slot => slot.name);
+    const expected = ["", "", ""].map((_, i) => i === at ? after : "");
+    for (const other of [base, elsewhere]) bothWays(base, named, other, ({ row, conflicts }) => {
+      assert.deepEqual(names(row), expected);
+      assert.deepEqual(conflicts, []);
+    });
+    bothWays(base, named, added, ({ row, conflicts }) => {
+      assert.deepEqual(names(row), [...expected, "d.png"]);
+      assert.deepEqual(conflicts, []);
+    });
+  });
+
+  test("a name " + change + " on picture " + (at + 1) + " keeps the beat the other copy deleted", () => {
+    const base = gallery({ ref: A }, { ref: B, links: [video("take")] }, { ref: C });
+    rename(base, at, before);
+    const named = edited(base, row => rename(row, at, after));
+    for (const [mine, theirs] of [[[named], []], [[], [named]]] as [Row[], Row[]][]) {
+      const kept = mergeRows({ rows: [base] }, { rows: mine }, { rows: theirs }, {
+        text: textMergeContext(fakeDecoder([]).decode, { rows: [base] }, { rows: mine }, { rows: theirs }), conflicts: [],
+        stats: { rowsFromThem: 0, rowsFromMe: 0, rowsAddedByMe: 0, rowsAddedByThem: 0 }, clock: fixedClock, editor: () => EDITOR
+      });
+      assert.deepEqual(kept.map(row => rowSlots(row as Row)[at]?.name), [after]);
+    }
+  });
+}
+
 test("two different names for one picture keep one and put the other on the existing card", () => {
   for (const at of [0, 2]) {
     bothWays(STRIP(), edited(STRIP(), row => { rename(row, at, "Left"); }), edited(STRIP(), row => { rename(row, at, "Right"); }), ({ row, conflicts }, mine) => {
