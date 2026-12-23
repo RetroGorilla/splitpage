@@ -11,7 +11,7 @@ import { capturedPicture, capturedRowPicture, exportAssetsNow } from "./export-a
 import { rowImageDataUrl } from "../storage/02c-blobs.ts";
 import { rowImage, rowImageKey } from "../../core/document/media.ts";
 import { videoLinkText } from "../storage/02d-gallery.ts";
-import { morePictureRefs, rowVideoLinks } from "../../core/document/gallery.ts";
+import { morePictureRefs, rowSlots, rowVideoLinks } from "../../core/document/gallery.ts";
 import {
   breakdownGroups,
   brollSummaryText,
@@ -26,7 +26,7 @@ import { base64Encode } from "../../core/document/media.ts";
 import { pad2 } from "../../core/production/timing.ts";
 import { sendableAssetPath } from "../../core/production/asset-path.ts";
 import { escapeCommonMark, toCommonMark, toMarkdown, toPlainText } from "../../core/text/projections.ts";
-import { MEDIA_END_MARK, takeRowMedia, videoLineMarkdown } from "./markdown-media.ts";
+import { MEDIA_END_MARK, MEDIA_LINES_MARK, takeRowMedia, videoLineMarkdown } from "./markdown-media.ts";
 import { escapeMarkdownName } from "../../core/text/markdown-name.ts";
 import { MD_BEAT_MEDIA_RE, signStackedMarkdown, signTableMarkdown } from "./stacked-markdown.ts";
 
@@ -357,18 +357,31 @@ function dataUrlOf(pic: { mime: string; bytes: Uint8Array }): string {
   return "data:" + pic.mime + ";base64," + base64Encode(pic.bytes);
 }
 
-function mdExportVisualCell(row: Row, number: string, assets: ExportAssets | null, services: ExportServices): string {
+interface VisualCell { readonly media: readonly string[]; readonly text: string; readonly listed: boolean }
+
+function mdExportVisual(row: Row, number: string, assets: ExportAssets | null, services: ExportServices): VisualCell {
   const image = assets ? capturedRowDataUrl(assets, row) : rowImageDataUrl(row);
-  const media = image ? ["![visual for beat " + number + "](" + image + ")"] : [];
-  morePictureRefs(row).forEach(function (ref, k) {
-    const pic = assets && capturedPicture(assets, ref);
-    if (pic) media.push("![visual " + (k + 2) + " for beat " + number + "](" + dataUrlOf(pic) + ")");
+  const picture = (label: string, data: string) => "![visual " + label + "for beat " + number + "](" + data + ")";
+  const first = image ? picture("", image) : null;
+  const media: string[] = [];
+  const primary = rowImage(row);
+  rowSlots(row).forEach(function (slot, k) {
+    if (k === 0 && primary) {
+      if (first) media.push(first);
+    } else if (slot.ref) {
+      const pic = assets && capturedPicture(assets, slot.ref);
+      if (pic) media.push(picture(k ? k + 1 + " " : "", dataUrlOf(pic)));
+    }
+    slot.links.forEach(function (l) { media.push(mdRichTableCell(videoLineMarkdown(l))); });
   });
-  rowVideoLinks(row).forEach(function (l) { media.push(mdRichTableCell(videoLineMarkdown(l))); });
-  const text = mdExportTableCell(row.visualText, services);
+  const listed = media.length !== (first ? 1 : 0) || (!!first && media[0] !== first);
+  return { media, text: mdExportTableCell(row.visualText, services), listed };
+}
+
+function mdVisualCellText(cell: VisualCell, listsMedia: boolean): string {
   // why: typed words the reader would take for a media line are kept apart from the media by an empty comment.
-  const marked = takeRowMedia(text).visualText === text ? text : MEDIA_END_MARK + text;
-  return media.concat(marked || []).join("<br>");
+  const text = !listsMedia || takeRowMedia(cell.text).visualText === cell.text ? cell.text : MEDIA_END_MARK + cell.text;
+  return cell.media.concat(text || []).join("<br>");
 }
 
 function capturedRowDataUrl(assets: ExportAssets, row: Row): string | null {
@@ -418,14 +431,18 @@ export function toMarkdownTableDoc(doc: ExportDocument, opts?: MarkdownOptions |
   } else if (exporting) {
     const beats = beatFacts(doc, services);
     const headings = new Map(scriptSceneFacts(doc, beats).map(group => [group.start, group]));
-    (limit ? s.rows.slice(0, limit) : s.rows).forEach(function (row, i) {
+    const shown = limit ? s.rows.slice(0, limit) : s.rows;
+    const visuals = shown.map(function (row, i) { return mdExportVisual(row, beats[i]?.number ?? "", assets, services); });
+    const listsMedia = visuals.some(cell => cell.listed);
+    if (listsMedia) lines[metaAt] = (lines[metaAt] as string).replace(/_$/, () => MEDIA_LINES_MARK + "_");
+    shown.forEach(function (row, i) {
       const heading = headings.get(i);
       if (heading) lines.push("", "## " + escapeMarkdownName(heading.name) + " · " + heading.total, "");
       if (i === 0 || heading) lines.push("| # | Start | Status | Visual | Audio | Read |", "| --- | --- | --- | --- | --- | --- |");
       const f = beats[i];
       if (!f) throw new Error("Missing scene facts");
       lines.push("| " + [f.number, f.start, f.status.label].join(" | ") + " | " +
-                 mdExportVisualCell(row, f.number, assets, services) + " | " +
+                 mdVisualCellText(visuals[i] as VisualCell, listsMedia) + " | " +
                  mdExportTableCell(row.audioText, services) + " | " + mdReadCell(f) + " |");
     });
   } else {

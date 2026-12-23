@@ -14,9 +14,12 @@ export function videoLineMarkdown(l: VideoLink): string {
 
 const FIRST_PICTURE_RE = /^!\[visual for beat [^\]\\]*\]\(data:[^)\s]+\)(?:<br>|$)/;
 const MORE_PICTURE_RE = /^!\[visual \d+ for beat [^\]\\]*\]\((data:image\/[^)\s]+)\)(?:<br>|$)/;
-const LINK_LINE_RE = /^▶ \[.*?\]\((\S+?)\)(?:<br>|$)/;
+const LINK_LINE_RE = /^▶ \[(?:\\.|(?!<br>)[^\]\\])*\]\((https?:\/\/(?:(?!<br>|\]\()\S)+?)\)(?:<br>|$)/i;
 const FILE_LINE_RE = /^▶ ((?:\\.|[^\\<])+) _\((video )?file\)_(?:<br>|$)/;
 export const MEDIA_END_MARK = "<!-- -->";
+// why: earlier versions wrote the same table, where such a line was typed words, so only a file saying so has media lines.
+export const MEDIA_LINES_MARK = "<!-- media lines -->";
+export const MEDIA_LINES_META_RE = /^_.*<!-- media lines -->/;
 
 function mediaAt(cell: string): { readonly item: RowMedia; readonly length: number } | null {
   const picture = MORE_PICTURE_RE.exec(cell);

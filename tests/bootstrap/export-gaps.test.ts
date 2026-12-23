@@ -152,6 +152,66 @@ test("typed words that look like a media line stay words in two-column Markdown"
   }
 });
 
+// why: these cells are what earlier versions wrote for typed words, which the same typed words must still give.
+const EARLIER_CELLS = [
+  ['▶ <a href="https://example.com/a">Clip A</a> then cut to <a href="https://example.com/b">Clip B</a>',
+    "▶ [Clip A](https://example.com/a) then cut to [Clip B](https://example.com/b)"],
+  ['▶ <a href="https://example.com/c">Final cut, first ten seconds</a>', "▶ [Final cut, first ten seconds](https://example.com/c)"],
+  ['▶ <a href="https://example.com/d">Start</a><br>middle line<br>end <a href="https://example.com/e">later</a>',
+    "▶ [Start](https://example.com/d)<br>middle line<br>end [later](https://example.com/e)"],
+  ['▶ <a href="mailto:sam@example.com">Ask Sam</a>', "▶ [Ask Sam](mailto:sam@example.com)"],
+  ["▶ take.mov (file)", "▶ take.mov (file)"]
+] as const;
+
+test("a table an earlier version wrote keeps its media-looking words as words", () => {
+  for (const [visualText, cell] of EARLIER_CELLS) {
+    const doc = exportDocumentOf(migrateRows({ schema: 5, title: "T", rows: [{ id: "r1", visualText, audioText: "a", status: "todo" }] }));
+    const made = toMarkdownTableDoc(doc, { export: true, assets: exportAssetsNow(doc) });
+    assert.ok(made.includes("| " + cell + " | a |"), made);
+    assert.doesNotMatch(made, /media lines/);
+    const rows = imported(made);
+    assert.equal(plainText(rows[0]?.visualText), plainText(doc.beats[0]?.visualText), cell);
+    assert.deepEqual(rows.map(media), [[]], cell);
+  }
+});
+
+const galleried = () => exportDocumentOf(migrateRows({ schema: 5, title: "T", rows: [
+  { id: "r1", visualText: "Cover first", audioText: "a", status: "todo",
+    moreImages: [{ links: [{ href: URL_LINK, poster: true }] }, { imageRef: jpeg(11) }] },
+  { id: "r2", visualText: "Thumbnail", audioText: "b", status: "todo", imageRef: jpeg(12),
+    moreImages: [{ imageRef: jpeg(13), links: [{ href: "https://example.com/v", poster: true }] }, { links: [{ name: FILE_NAME, poster: true }] },
+      { imageRef: jpeg(14) }] },
+  ...EARLIER_CELLS.map(([visualText], at) => ({ id: "typed" + at, visualText, audioText: "c", status: "todo" }))
+] }));
+
+test("two-column Markdown keeps the gallery's order, so a video cover stays the cover", () => {
+  const doc = galleried();
+  const made = toMarkdownTableDoc(doc, { export: true, assets: exportAssetsNow(doc) });
+  assert.match(made, /\| ▶ \[[^|]*<br>!\[visual 2 for beat A\.1\]\([^)]*\)<br>Cover first \|/);
+  const rows = imported(made);
+  assert.deepEqual(rows.map(media), doc.beats.map(media));
+  assert.equal(rowSlots(rows[0])[0]?.ref, null);
+  assert.deepEqual(rows.map(row => plainText(row.visualText)), doc.beats.map(row => plainText(row.visualText)));
+});
+
+test("a file whose media marker was removed or edited keeps every word", () => {
+  const doc = galleried();
+  const made = toMarkdownTableDoc(doc, { export: true, assets: exportAssetsNow(doc) });
+  assert.match(made, /<!-- media lines --><!-- CommonMark table sha256:/);
+  for (const mark of ["", "<!-- media -->", "<!--media lines-->"]) {
+    const rows = imported(made.replace("<!-- media lines -->", mark));
+    rows.forEach((row, at) => {
+      const words = plainText(row.visualText);
+      for (const word of plainText(doc.beats[at]?.visualText).split(/\s+/)) assert.ok(words.includes(word), mark + " " + word);
+    });
+  }
+  for (const typed of ["▶ [Ask Sam](mailto:sam@example.com)", "▶ [one](https://example.com/1) and [two](https://example.com/2)",
+    "▶ [one](https://example.com/1)and[two](https://example.com/2)", "▶ [open<br>close](https://example.com/3)"]) {
+    const rows = imported(made.replace("Thumbnail |", typed + " |"));
+    for (const word of typed.match(/Ask|Sam|one|and|two|open|close/g) ?? []) assert.ok(plainText(rows[1]?.visualText).includes(word), typed);
+  }
+});
+
 function random(seed: number) {
   return (n: number) => (seed = (seed * 48271) % 2147483647) % n;
 }
@@ -161,14 +221,17 @@ test("seeded two-column media and CSV directions survive a round trip", () => {
   const words = ["a", "b c", "|", "\\", "[", "]", "(", ")", "*", "_", "<", ">", "`", "#", "%", "é", "▶", "!", " "];
   const word = () => Array.from({ length: 1 + next(6) }, () => words[next(words.length)]).join("");
   for (let run = 0; run < 150; run++) {
-    const links = Array.from({ length: next(4) }, (_, at) => next(2)
-      ? { href: "https://example.com/" + at + "/" + encodeURI(word()), poster: true }
-      : { name: "f" + word().replace(/[\\/<>:"|?*]/g, "-") + (next(2) ? ".mov" : ".pdf"), poster: true });
+    const items = Array.from({ length: next(5) }, (_, at) => [
+      { links: [{ href: "https://example.com/" + at + "/" + encodeURI(word()), poster: true }] },
+      { links: [{ name: "f" + word().replace(/[\\/<>:"|?*]/g, "-") + (next(2) ? ".mov" : ".pdf"), poster: true }] },
+      { imageRef: jpeg(20 + at) },
+      { imageRef: jpeg(30 + at), links: [{ href: "https://example.com/t" + at, poster: true }] }
+    ][next(4)]);
     const balanced = () => next(2) ? "look (left) now" : "slowly";
     const audio = Array.from({ length: 1 + next(4) }, () => next(2)
       ? '<span class="stage-dir">' + balanced() + "</span>" : "say " + ["this", "(that)", "it, then"][next(3)]).join(" ");
     const doc = exportDocumentOf(migrateRows({ schema: 5, title: "T", rows: [
-      { id: "r1", visualText: next(2) ? "Wide" : "", audioText: audio, status: "todo", moreImages: links.map(link => ({ links: [link] })) }] }));
+      { id: "r1", visualText: next(2) ? "Wide" : "", audioText: audio, status: "todo", moreImages: items }] }));
     const table = imported(toMarkdownTableDoc(doc, { export: true, assets: exportAssetsNow(doc) }));
     assert.deepEqual(table.map(media), doc.beats.map(media), "run " + run);
     const back = csvToRows(buildCsv(doc));
