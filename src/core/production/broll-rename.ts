@@ -1,5 +1,5 @@
 import type { BrollMarkerLine } from "./broll.ts";
-import { lcsParts } from "../text/diff.ts";
+import { mergeDiffOps } from "../text/token-diff.ts";
 import { deleteRange, explode, insertBrollKey, insertText, replaceText, typingMarks } from "../text/edits.ts";
 import type { Char } from "../text/edits.ts";
 import { tagStack, withTagStack } from "../text/runs.ts";
@@ -48,9 +48,10 @@ function changes(was: string, now: string): BrollNameEdit[] {
     at += old.length;
     old = put = "";
   }
-  for (const part of lcsParts(was.match(TOKENS) ?? [], now.match(TOKENS) ?? [])) {
-    if (part.kind === "removed") old += part.text;
-    else if (part.kind === "added") put += part.text;
+  const before = was.match(TOKENS) ?? [], after = now.match(TOKENS) ?? [];
+  for (const part of mergeDiffOps(before, after, Math.max(before.length, after.length)) ?? []) {
+    if (part.op === "del") old += part.text;
+    else if (part.op === "add") put += part.text;
     else {
       close();
       at += part.text.length;
