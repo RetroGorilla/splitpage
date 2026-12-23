@@ -400,7 +400,7 @@
       "undoEntries": 0,
       "steps": [],
       "undo": "nothing to undo",
-      "restored": true,
+      "restored": false,
       "restamped": false,
       "changedBetween": {
         "doc": [],
