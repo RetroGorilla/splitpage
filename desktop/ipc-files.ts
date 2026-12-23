@@ -106,6 +106,14 @@ function createFileIpc({
       if (!chosen) return null;
       const me = tabOf(event);
       const id = await savePicks.claim(asker, String(chosen), opts.script === true, () => fileIds.register(chosen));
+      // why: a save may write over the asking tab's own file, and an export, which keeps less than the script, may not
+      if (opts.script !== true && me && tabOnFile(chosen)?.id === me.id) {
+        if (asker && id !== null) savePicks.release(asker.tabId, id);
+        warnPickRefused(event, `${path.basename(String(chosen))} is the file open in this tab.`,
+          "An export does not keep everything, so saving it over this file would lose work. " +
+          "Export under a different name.");
+        return null;
+      }
       // why: a save still current opens its file before it lets the pick go, so checking open files last leaves no gap;
       // a displaced save opens nothing, and claim refuses its file
       if ((typeof chosen === "string" && reservedCopyPath?.(chosen)) || tabOnFile(chosen, me?.id)) {
