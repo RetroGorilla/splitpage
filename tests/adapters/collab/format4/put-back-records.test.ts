@@ -199,7 +199,7 @@ eachWay("one of two simultaneous put-backs can be undone and redone without empt
   assert.deepEqual(records(person), before);
 });
 
-eachWay("a cue, a named person and a shot's place come back with the beat", (t, _person, _other) => {
+eachWay("a cue, a named person and a shot's place come back with the beat", (t, person, other) => {
   const cue = toHtml([{ text: "SFX: bell", marks: { cue: true } }, { text: "\nThen quiet", marks: {} }]);
   const who = toHtml([{ atom: "who", name: "Robin", text: "@Robin", marks: {} }, { text: "\n", marks: {} },
     { atom: "broll", id: "bs1", text: "B-roll:", marks: {} }, { text: " Harbour", marks: {} }]);
@@ -209,7 +209,7 @@ eachWay("a cue, a named person and a shot's place come back with the beat", (t, 
       { id: "t_pier", cat: "location", name: "Pier", owner: "p3", notes: "ask first", status: "have" }],
     brollShots: [{ ...SHOT, owner: "", props: [] }]
   }));
-  const [a, b] = [open(bytes, 11), open(bytes, 22)];
+  const a = open(bytes, person.ydoc.clientID), b = open(bytes, other.ydoc.clientID);
   t.after(a.close);
   t.after(b.close);
   const beat = saved(a), before = records(a);
