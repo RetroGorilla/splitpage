@@ -120,7 +120,7 @@ test("the history wrapper preserves the actual call's result", () => {
   const source = original.replace('desktopPort().historyList(docId || null)', 'desktopPort().historyTouch(docId || "", "")');
   assert.notEqual(source, original);
   const found = ts.getPreEmitDiagnostics(compileFixtures({ [path]: source }).program);
-  const fields = ["damaged", "damaged", "olderDamaged", "olderDamaged", "usage"];
+  const fields = ["entries", "older", "entries", "older", "olderExpiresAt", "olderExpiresAt", "damaged", "damaged", "olderDamaged", "olderDamaged", "usage"];
   assert.equal(found.length, fields.length);
   let offset = source.indexOf("const desktopHistoryBackend");
   fields.forEach((field, i) => {

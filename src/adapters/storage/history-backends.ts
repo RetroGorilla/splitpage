@@ -282,17 +282,14 @@ const desktopHistoryBackend: HistoryBackendAdapter = {
     });
   },
 
-  list: function (docId, opts) {
-    const empty = { entries: [], older: [], olderExpiresAt: null };
-    const failed = (opts && opts.strict) ? null : empty;
+  list: function (docId) {
     return historyDesktopCall(function () {
       return desktopPort().historyList(docId || null);
-    }, failed, failed, !!opts?.strict).then(function (r) {
-      if (!r || typeof r !== "object") return failed;
-      if (opts && opts.strict && (!Array.isArray(r.entries) || !Array.isArray(r.older))) return null;
-      const entries = (r.entries || []).map(historyStripMeta).filter(Boolean) as HistorySnapshotMeta[];
+    }, null, null, true).then(function (r) {
+      if (!r || !Array.isArray(r.entries) || !Array.isArray(r.older)) throw new Error("Could not read version history.");
+      const entries = r.entries.map(historyStripMeta).filter(Boolean) as HistorySnapshotMeta[];
       if (docId) entries.forEach(function (m) { m.docId = docId; });
-      const older = (r.older || []).map(historyStripMeta).filter(Boolean) as HistorySnapshotMeta[];
+      const older = r.older.map(historyStripMeta).filter(Boolean) as HistorySnapshotMeta[];
       older.forEach(function (m) { m.docId = HISTORY_OLDER_KEY; });
       return {
         entries: entries,
@@ -305,27 +302,17 @@ const desktopHistoryBackend: HistoryBackendAdapter = {
     });
   },
 
-  get: function (bucket, id, options) {
+  get: function (bucket, id) {
     const query = bucket === HISTORY_OLDER_KEY
       ? { older: true, protect: historyProtectedList() }
       : { docId: bucket, protect: historyProtectedList() };
     return historyDesktopCall(function () {
       return desktopPort().historyGet(query, id);
-    }, { failed: true }, { failed: true }, !!options?.strict).then(function (r) {
-      if (r && r.failed) {
-        if (options?.strict) throw new Error("Could not read version history for export.");
-        return null;
-      }
+    }, null, null, true).then(function (r) {
       if (r === null) return null;
-      if (!r || typeof r !== "object" || typeof r.stateJson !== "string") {
-        if (options?.strict) throw new Error("Could not read version history for export.");
-        return null;
-      }
+      if (!r || typeof r.stateJson !== "string") throw new Error("Could not read version history.");
       const meta = historyStripMeta(r.meta);
-      if (!meta) {
-        if (options?.strict) throw new Error("Could not read version history for export.");
-        return null;
-      }
+      if (!meta) throw new Error("Could not read version history.");
       meta.docId = bucket;
       return { meta: meta, stateJson: r.stateJson };
     });
@@ -390,9 +377,9 @@ const desktopHistoryBackend: HistoryBackendAdapter = {
   rawDoc: function (bucket) {
     return Promise.all([
       historyDesktopCall(function () { return desktopPort().historyListDocs(); }, null, null, true),
-      desktopHistoryBackend.list(bucket === HISTORY_OLDER_KEY ? null : bucket, { strict: true })
+      desktopHistoryBackend.list(bucket === HISTORY_OLDER_KEY ? null : bucket)
     ]).then(function ([r, list]) {
-      if (!Array.isArray(r) || !list) throw new Error("Could not read version history for export.");
+      if (!Array.isArray(r)) throw new Error("Could not read version history.");
       const damaged = bucket === HISTORY_OLDER_KEY ? list.olderDamaged : list.damaged;
       if (bucket === HISTORY_OLDER_KEY) return { title: "", lastOpenedAt: 0, ...(damaged ? { damaged } : {}) };
       let hit: HistoryDesktopDoc | null = null;
@@ -405,8 +392,7 @@ const desktopHistoryBackend: HistoryBackendAdapter = {
 
   rawList: function (bucket) {
     const docId = bucket === HISTORY_OLDER_KEY ? null : bucket;
-    return desktopHistoryBackend.list(docId, { strict: true }).then(function (r) {
-      if (!r) throw new Error("Could not read version history for export.");
+    return desktopHistoryBackend.list(docId).then(function (r) {
       return bucket === HISTORY_OLDER_KEY ? r.older : r.entries;
     });
   }
@@ -420,13 +406,24 @@ function historyUseMemory() {
   return historyMemory().adapter;
 }
 
+// why: the browser may still hold stored versions that this page cannot reach, so a miss here is not "gone"
+function historyUseMemoryAfterFailure(): HistoryBackendAdapter {
+  const kept = historyUseMemory();
+  return { ...kept,
+    list: function (docId) { return kept.list(docId).then(function (r) { return { ...r, unreadable: true as const }; }); },
+    get: function (bucket, id) {
+      return kept.get(bucket, id).then(function (r) { if (r) return r; throw new Error("Could not read version history."); });
+    }
+  };
+}
+
 function resolveHistoryBackend(options?: { strict?: boolean }) {
   if (probe?.choice() === "memory") return Promise.resolve(historyUseMemory());
   if (!probe?.choice() && runningOnDesktop() && typeof desktopPort().historyPut === "function") {
     historyBackendNameNow = "desktop";
     return Promise.resolve(desktopHistoryBackend);
   }
-  if (historyIdbFailed) return options?.strict ? Promise.reject(new Error("Persistent history is unavailable")) : Promise.resolve(historyUseMemory());
+  if (historyIdbFailed) return options?.strict ? Promise.reject(new Error("Persistent history is unavailable")) : Promise.resolve(historyUseMemoryAfterFailure());
   return historyOpenIdb().then(function (adapter) {
     historyBackendNameNow = adapter.name;
     return adapter;
@@ -434,7 +431,7 @@ function resolveHistoryBackend(options?: { strict?: boolean }) {
     historyIdbFailed = true;
     if (options?.strict) throw e;
     if (window.console) console.warn("Version history: IndexedDB unavailable, keeping history in memory", e);
-    return historyUseMemory();
+    return historyUseMemoryAfterFailure();
   });
 }
 

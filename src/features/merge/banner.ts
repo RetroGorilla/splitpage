@@ -54,6 +54,7 @@ const UNDO_LABEL = "Undo merge";
 
 const RESTORE_SAYS: Readonly<Record<string, string>> = {
   "missing": "The snapshot from before the merge is no longer in the history.",
+  "unreadable": "The snapshot from before the merge could not be read right now, so nothing was undone. Try again in a moment.",
   "corrupt": "The snapshot from before the merge could not be read, so nothing was undone.",
   "changed": "A different document was opened while undoing, so nothing was undone."
 };

@@ -394,6 +394,31 @@ test("both generations torn → both moved to *.corrupt-<ts>, history starts emp
   assert.deepEqual(await ids(launch(dir, { clock }).store, DOC_B), ["s09"]);
 });
 
+test("open: a failed open is forgotten; requests that arrive together share one attempt, and the next one works", async () => {
+  const dir = freshDir();
+  await launch(dir).store.put(DOC_A, meta("s01", 1), body("one"));
+  const f = faultyFsp();
+  let reads = 0;
+  f.fault("readFile", (p) => {
+    if (p !== path.join(dir, "index.json")) return false;
+    reads++;
+    return true;
+  }, "EBUSY", 2);
+  const { store, backend } = launch(dir, { backend: { fsp: f.fsp } });
+  const together = await Promise.allSettled([backend.open(), backend.open()]);
+  assert.deepEqual(together.map((r) => r.status), ["rejected", "rejected"]);
+  assert.equal(reads, 1, "one attempt for both");
+  assert.equal(backend.state, "failed");
+  assert.equal(backend.openError.code, "EBUSY");
+  await assert.rejects(store.list(DOC_A));
+  assert.equal(reads, 2, "a request makes one attempt, not a loop of them");
+  assert.deepEqual(await ids(store, DOC_A), ["s01"]);
+  assert.equal(backend.state, "ready");
+  assert.equal(backend.openError, null);
+  assert.equal((await store.put(DOC_A, meta("s02", 2), body("two"))).stored, true);
+  assert.deepEqual(await ids(launch(dir).store, DOC_A), ["s02", "s01"]);
+});
+
 test("a kill between a body and its index: the prior generation is readable, no error, and the next put works", async () => {
   const dir = freshDir();
   const a = launch(dir);
