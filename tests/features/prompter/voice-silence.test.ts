@@ -110,32 +110,20 @@ test("a listener that has started is not timed out, and one exit is still retrie
   } finally { run.dispose(); }
 });
 
-test("phrases that match nothing near the reading line are reported until one matches", async () => {
+test("guesses that never settle and match nothing are reported until one matches", async () => {
   const run = desktopRun();
   try {
     await run.follow();
     run.helper({ type: "device", name: "Desk Mic" });
     run.helper({ type: "start" });
-    run.say("purple elephants everywhere");
-    run.say("singing loudly today");
+    for (let i = 0; i < 15; i++) run.helper({ type: "interim", text: "griffin will show how" });
     assert.equal(status(), "Listening — Desk Mic");
-    run.say("under a bridge");
+    run.helper({ type: "interim", text: "griffin will show how the hell" });
     assert.equal(status(), NOT_MATCHING);
     run.say("one two three");
     assert.equal(status(), "Listening — Desk Mic");
-  } finally { run.dispose(); }
-});
-
-test("a phrase already followed from its interim guess does not count as missed", async () => {
-  const run = desktopRun();
-  try {
-    await run.follow();
-    run.helper({ type: "start" });
-    for (const phrase of ["one two", "three four", "five six", "seven eight"]) {
-      run.helper({ type: "interim", text: phrase });
-      run.say(phrase);
-    }
-    assert.notEqual(status(), NOT_MATCHING);
+    run.say("purple elephants");
+    assert.equal(status(), "Listening — Desk Mic", "the count starts again after a match");
   } finally { run.dispose(); }
 });
 

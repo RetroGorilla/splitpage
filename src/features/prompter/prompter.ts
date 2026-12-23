@@ -2,7 +2,7 @@ import { endsSentence } from "../../core/text/sentences.ts";
 import { flowOf } from "../../core/flow/flow.ts";
 import { numberHtml } from "../common/number-html.ts";
 import { VOICE_FLOW_MS, voiceJump } from "./voice-match.ts";
-import { VOICE_NOT_MATCHING, isClearableVoiceWarning, missedPhrases, voicePhrasesMissed, voiceWarningText } from "./voice-warnings.ts";
+import { VOICE_NOT_MATCHING, isClearableVoiceWarning, voiceLostPlace, voiceWarningText } from "./voice-warnings.ts";
 import { estimatedSeconds, formatTimecode, rowSeconds } from "../../core/production/timing.ts";
 import { withoutCues } from "../../core/text/cues.ts";
 import { withoutWho } from "../../core/text/who.ts";
@@ -1212,7 +1212,7 @@ function scrollWordIntoView(idx: number): void {
   scroller.scrollTo({ top: Math.max(0, w.el.offsetTop - scroller.clientHeight / 2), behavior: "smooth" });
 }
 
-function onSpeechTranscript(settled: boolean): void {
+function onSpeechTranscript(): void {
   const combined = (state.finalTranscript + " " + state.interimTranscript).trim();
   const words = combined.split(/\s+/).map(normalizeWord).filter(Boolean);
   const recent = words.slice(-8);
@@ -1222,7 +1222,7 @@ function onSpeechTranscript(settled: boolean): void {
   const inFlow = state.voiceAdvancedAt !== null && now - state.voiceAdvancedAt < VOICE_FLOW_MS;
   const next = voiceJump({ recent, script: state.speakNorms, cursor: state.speakCursor, inFlow });
 
-  state.voiceMissed = missedPhrases(state.voiceMissed, next !== -1, settled);
+  state.voiceMissed = next === -1 ? state.voiceMissed + 1 : 0;
   if (next !== -1) {
     if (next > state.speakCursor) state.voiceAdvancedAt = now;
     state.speakCursor = next;
@@ -1241,7 +1241,7 @@ function onSpeechTranscript(settled: boolean): void {
   if (state.speakCursor >= state.speakNorms.length - 1) {
     setVoiceStatus("Reached the end", "listening");
   } else if (ports.state.voiceFollowing()) {
-    setVoiceStatus(voicePhrasesMissed(state.voiceMissed) ? VOICE_NOT_MATCHING : listeningStatus("Listening"), "listening");
+    setVoiceStatus(voiceLostPlace(state.voiceMissed) ? VOICE_NOT_MATCHING : listeningStatus("Listening"), "listening");
   }
 }
 
@@ -1397,7 +1397,7 @@ export async function startVoiceFollow(): Promise<void> {
     if (finalChunk) state.finalTranscript += finalChunk;
     state.interimTranscript = interimChunk;
     state.voiceRestarts = 0;
-    onSpeechTranscript(finalChunk !== "");
+    onSpeechTranscript();
   };
   state.recognition.onerror = function (e) {
     if (ports !== owner || mySession !== voiceSession) return;

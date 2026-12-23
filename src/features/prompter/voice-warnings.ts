@@ -20,7 +20,8 @@ const DESKTOP_VOICE_WARNINGS: Record<string, (mic: string) => string> = {
   }
 };
 const CLEARABLE_VOICE_WARNINGS = ["no-signal", "no-words", "too-quiet", "blocked-all", "blocked-desktop"];
-const MISSED_PHRASES_SHOWN = 3;
+// why: in a noisy room the recogniser sends guesses, about four a second, and never settles a phrase to count
+const MISSED_RESULTS_SHOWN = 16;
 
 export const VOICE_NOT_MATCHING = "Hearing you, but not finding those words near the reading line.";
 
@@ -33,11 +34,6 @@ export function isClearableVoiceWarning(text: string | null, mic: string): boole
   return CLEARABLE_VOICE_WARNINGS.some((code) => text === voiceWarningText(code, mic));
 }
 
-// why: -1 marks a phrase already followed from its interim guess, so its settled text is not counted as missed
-export function missedPhrases(count: number, moved: boolean, settled: boolean): number {
-  return (moved ? -1 : count) + (settled ? 1 : 0);
-}
-
-export function voicePhrasesMissed(count: number): boolean {
-  return count >= MISSED_PHRASES_SHOWN;
+export function voiceLostPlace(missedResults: number): boolean {
+  return missedResults >= MISSED_RESULTS_SHOWN;
 }
