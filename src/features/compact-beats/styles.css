@@ -11,7 +11,7 @@
   /* why: the number keeps its line with the script text, so the status line moves up into the empty part below it */
   .is-compact-beats .row-head { gap: var(--space-6); margin-block: -4px calc(-8px * var(--script-scale)); padding-top: 4px; }
   .is-compact-beats .row-controls { gap: 0; }
-  .is-compact-beats .status-btn { height: 24px; }
+  .is-compact-beats .status-btn { height: 24px; position: relative; z-index: 1; }
   .is-compact-beats .row-more { width: 24px; height: 24px; }
   .is-compact-beats .row-grip {
     position: absolute;
