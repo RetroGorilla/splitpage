@@ -1,5 +1,5 @@
 import { JSDOM } from "jsdom";
 
-export function jsdomWindow() {
-  return new JSDOM("<!doctype html><body></body>").window;
+export function jsdomWindow(html = "<!doctype html><body></body>") {
+  return new JSDOM(html).window;
 }

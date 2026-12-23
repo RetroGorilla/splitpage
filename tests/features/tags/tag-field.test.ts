@@ -96,6 +96,14 @@ test("the field says when it opened above the words, so the toolbar can step asi
   assert.equal(view(MUGS, request("mugs", { anchor: box(590) })).handle.element.hasAttribute("data-above"), true);
 });
 
+test("the field opens above the words when the on-screen keyboard covers the room below them", options, t => {
+  const box = () => ({ left: 40, top: 400, right: 90, bottom: 420, width: 50, height: 20, x: 40, y: 400, toJSON: () => ({}) }) as DOMRect;
+  Object.defineProperty(win, "innerHeight", { configurable: true, value: 800 });
+  Object.defineProperty(win, "visualViewport", { configurable: true, value: Object.assign(new win.EventTarget(), { height: 420, offsetTop: 0, scale: 1 }) });
+  t.after(() => { Reflect.deleteProperty(win, "visualViewport"); });
+  assert.equal(view(MUGS, request("mugs", { anchor: box })).handle.element.hasAttribute("data-above"), true);
+});
+
 test("arrows wrap around the rows", options, () => {
   const v = view(MUGS, request("mugs"));
   type(v.input, "mug");

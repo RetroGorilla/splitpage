@@ -5,6 +5,7 @@ import { formatDuration } from "../../core/production/timing.ts";
 import { mapThroughCell } from "../../core/text/selection.ts";
 import { domKeys, placeSelection, posToDom, readSelection } from "../common/cell-dom.ts";
 import { ensureCaretSpots } from "../common/dom.ts";
+import { placeFlowVisualBox } from "./flow-visual-place.ts";
 
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 
@@ -124,12 +125,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     if (!target || target.head.kind !== "beat") return;
     const beat = root.querySelector<HTMLElement>('.wr-beat[data-id="' + CSS.escape(target.head.rowId) + '"]');
     const rect = beat?.getClientRects()[0];
-    if (!rect) return;
-    const width = Math.min(360, window.innerWidth - 24);
-    box.style.width = width + "px";
-    box.style.left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)) + "px";
-    const height = box.getBoundingClientRect().height;
-    box.style.top = Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - height - 12)) + "px";
+    if (rect) placeFlowVisualBox(window, box, rect);
   }
 
   function open(range: FlowRange | null, highlight?: { from: number; to: number }): void {
@@ -342,7 +338,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
     [cell, "copy", onCopy as EventListener], [cell, "cut", onCopy as EventListener],
     [cell, "paste", onPaste as EventListener], [cell, "drop", onDrop],
     [button, "mousedown", keepSelection], [button, "click", onButton], [note, "mousedown", keepSelection], [note, "click", onNote],
-    [closeButton, "click", onClose], [doc, "mousedown", outside], [window, "resize", refreshOnEvent]
+    [closeButton, "click", onClose], [doc, "mousedown", outside], [window.visualViewport ?? window, "resize", refreshOnEvent]
   ];
   if (parent) listeners.push([parent, "scroll", refreshOnEvent]);
   listeners.forEach(([element, event, handler]) => element.addEventListener(event, handler));
