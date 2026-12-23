@@ -28,11 +28,9 @@ eval at('d',0)
 press # X
 key Backspace
 eval at('d',203)
-# why: the notice closes itself after a few seconds, so it is recorded as it appears
-eval window.notices=[]; new MutationObserver(function(ms){ms.forEach(function(m){m.addedNodes.forEach(function(n){notices.push(n.textContent)})})}).observe(document.getElementById('toast-host'),{childList:true}); true
 key Enter
 expect F.state().rows.find(function(r){return r.id === 'd'}).audioText === 'x'.repeat(201)
-wait notices.some(function(t){return t.includes('A scene name can be up to 200 characters, so this stays as narration.')})
+expect document.getElementById('toast-host').textContent.includes('A scene name can be up to 200 characters, so this stays as narration.')
 expect !F.state().sections || !F.state().sections.some(function(s){return s.name.length > 200})
 key ctrl KeyZ
 expect F.state().rows.find(function(r){return r.id === 'd'}).audioText === '# ' + 'x'.repeat(201)

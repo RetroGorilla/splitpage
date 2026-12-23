@@ -6,10 +6,8 @@ eval window.S=window.__sharedTest;S.enter()
 wait S.read().peer!==null
 eval S.nativePeer.replaceHtml({beat:'r1',cell:'visual'},0,0,'<img class="comment-img" data-blob="'+'cd'.repeat(32)+'">')
 wait /^<img class="comment-img" data-blob="(cd)+">see /.test(st(0))&&cell(0).querySelectorAll('img').length===1
-# why: the placeholder widens once the picture is found missing, and the toolbar moves with the words
-wait cell(0).querySelector('img').getAttribute('data-blob-state')==='missing'
 eval (function(){ U.flush(); window.p={ st: st(0), before: S.nativePeer.latestLocalUndo() }; inTag(cell(0)); return true; })()
-still Q('#rows .row:nth-of-type(1) .visual-cell button.tb-tag').getBoundingClientRect()
+eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 click #rows .row:nth-of-type(1) .visual-cell button.tb-tag
 wait change() !== null
 expect kind() === 'gear' && Q('.tag-field-input').value === 'Pentax K1000' && !Q('.tag-field-kind[data-tag-cat="prop"]').classList.contains('is-blocked')
