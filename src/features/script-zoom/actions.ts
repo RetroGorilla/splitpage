@@ -2,6 +2,7 @@ import type { ActionDefinition, ActionSource, Availability } from "../../applica
 
 export interface ScriptZoomControls {
   readonly scriptViewActive: () => boolean;
+  readonly scriptShown: () => boolean;
   readonly stepScriptScale: (direction: number) => void;
   readonly resetScriptScale: () => void;
 }
@@ -9,7 +10,7 @@ export interface ScriptZoomControls {
 export function scriptZoomActions(current: () => ScriptZoomControls | null): ActionDefinition[] {
   const availability = (source: ActionSource): Availability => {
     const zoom = current();
-    return { enabled: zoom !== null && (source !== "shortcut" || zoom.scriptViewActive()), visible: false };
+    return { enabled: zoom !== null && zoom.scriptShown() && (source !== "shortcut" || zoom.scriptViewActive()), visible: false };
   };
   const zoom = (id: string, label: string, run: (owner: ScriptZoomControls) => void): ActionDefinition => ({
     id, label, group: "View", icon: "i-search", words: "zoom script size bigger smaller text", availability,

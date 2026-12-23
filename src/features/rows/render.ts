@@ -9,6 +9,7 @@ import type { Marks, Run } from "../../core/text/runs.ts";
 import { isOtherFileLink, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
 import { linkInputHref, showLinkPopover } from "../common/link-popover.ts";
 import { closeOnDemand } from "../common/on-demand.ts";
+import { holdPartFocus } from "./part-focus.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
 import { showStored } from "../common/open-boxes.ts";
 import { armDeleteButton, disarmDeleteButton } from "./delete-button.ts";
@@ -508,18 +509,12 @@ function commitRowPatch(rowEl: SignedRow, patch: RowPatch): boolean {
   resetRowShell(rowEl, patch.p.cls);
   patch.renumber?.();
   patch.parts.forEach(function (part) {
-    const active = document.activeElement;
-    const action = active && active !== part.el && part.el.contains(active) &&
-      active.getAttribute && active.getAttribute("data-action");
+    const returnFocus = holdPartFocus(part.el);
     (part.el.parentNode as ParentNode & Node).replaceChild(part.fresh, part.el);
     if (part.key === "visualText" || part.key === "audioText") {
       state.cellsPainted++;
-    } else if (action && !ports.view().writerOpen()) {
-      const target = '[data-action="' + cssAttr(action) + '"]';
-      const slot = active?.getAttribute("data-slot");
-      const sameSlot = slot && part.fresh.querySelector(target + '[data-slot="' + cssAttr(slot) + '"]');
-      const again = sameSlot || part.fresh.querySelector(target);
-      if (again) (again as HTMLElement).focus({ preventScroll: true });
+    } else if (!ports.view().writerOpen()) {
+      returnFocus?.(part.fresh);
     }
   });
   rowEl[ROW_SIG] = patch.p;

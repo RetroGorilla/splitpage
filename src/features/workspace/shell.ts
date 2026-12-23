@@ -1,6 +1,7 @@
 import { cancelGlide, glideIn } from "../common/glide.ts";
 import type { GlideMotion } from "../common/glide.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
+import { holdListFocus } from "./list-focus.ts";
 import type { WorkspaceKind, WorkspaceShellHandle, WorkspaceShellPorts, WorkspaceView } from "./ports.ts";
 
 let nextSheetId = 0;
@@ -281,8 +282,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     const top = sameView ? list.scrollTop : 0;
     const left = sameView ? list.scrollLeft : 0;
     const tableLeft = sameView ? (list.querySelector(".stbl-wrap")?.scrollLeft ?? 0) : 0;
-    const active = document.activeElement;
-    const listFocus = sameView && active instanceof ownerWindow.HTMLElement && list.contains(active) ? active : null;
+    const returnFocus = sameView ? holdListFocus([list, bulk], list) : null;
     const redrawn = sameView ? view : undefined;
     // why: removing a focused box fires change and focusout while it still counts as attached
     redrawn?.beforeRedraw?.();
@@ -292,7 +292,6 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     } finally {
       redrawn?.afterRedraw?.();
     }
-    if (listFocus && list.contains(listFocus) && document.activeElement === document.body) listFocus.focus({ preventScroll: true });
 
     if (tabShift !== null) glideIn(ownerWindow, list, tabGlide(tabShift));
     renderInspector(continues);
@@ -302,6 +301,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
       if (bulk.parentNode !== sheet) sheet.append(bulk);
       view.renderBulkBar(bulk, { exitSelect });
     } else bulk.remove();
+    returnFocus?.();
 
     list.scrollTop = top;
     list.scrollLeft = left;
