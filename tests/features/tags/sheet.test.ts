@@ -362,6 +362,7 @@ test("the inspector shows status, owner, notes with links, mentions and the unta
   if (owner) owner.value = "";
   owner?.dispatchEvent(new (h.win as Window & typeof globalThis).Event("change", { bubbles: true }));
   assert.deepEqual(h.calls.at(-1), ["owner", "prop hat", ""]);
+  assert.equal(host.querySelector<HTMLSelectElement>('[data-field="owner"]')?.value, "p1", "an owner that was not saved is not shown");
   set.dispose();
 });
 
