@@ -148,6 +148,10 @@ export function preferenceKey(name: PreferenceName): string {
   return KEYS[name];
 }
 
+export function autosaveStored(value: string | null): boolean {
+  return value !== "0";
+}
+
 function isPrompterColor(value: string): boolean {
   return value === "white" || value === "yellow" || value === "mint" || value === "blue";
 }
@@ -358,7 +362,7 @@ export function createPreferences(ports: PreferencePorts): Preferences {
       saved[panel] = mode;
       announce(KEYS.panelGrouping, JSON.stringify(saved));
     },
-    autosave: function (): boolean { return read(KEYS.autosave) !== "0"; },
+    autosave: function (): boolean { return autosaveStored(read(KEYS.autosave)); },
     setAutosave: function (on: boolean): void { announce(KEYS.autosave, on ? "1" : "0"); },
     commentAuthor: function (): string { return read(KEYS.commentAuthor) ?? ""; },
     setCommentAuthor: function (name: string): void { announce(KEYS.commentAuthor, name); },

@@ -14,7 +14,7 @@ import { applyTagIcons, applyTheme } from "./appearance.ts";
 const PROMPTER_SWITCHES: readonly (readonly [PrompterFlag, keyof AppDataPorts["prompter"]])[] = [
   ["prompterMirror", "mirror"], ["prompterFlip", "flip"], ["prompterSceneMode", "beatMode"]
 ];
-const REPAINTED_PREFS: readonly PreferenceName[] = ["clock", "personColor", "commentAuthor"];
+const REPAINTED_PREFS: readonly PreferenceName[] = ["autosave", "clock", "personColor", "commentAuthor"];
 
 export function mountAppData(ports: AppDataPorts) {
 

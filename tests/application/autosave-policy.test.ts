@@ -191,3 +191,31 @@ test("dueNow drops the armed timers and runs the due port at once, and does noth
   b.policy.dueNow();
   assert.equal(b.due, 1);
 });
+
+test("follow takes another tab's setting: off stops the timers, on arms none, and the same setting announces nothing", () => {
+  const b = bench();
+  b.policy.schedule("file");
+  assert.equal(b.policy.follow(false), true);
+  assert.equal(b.policy.enabled(), false);
+  assert.deepEqual(live(b), []);
+  assert.equal(b.policy.follow(false), false);
+  assert.equal(b.policy.follow(true), true);
+  assert.equal(b.policy.enabled(), true);
+  assert.deepEqual(live(b), []);
+  assert.deepEqual(b.changes, ["enabled", "enabled"]);
+});
+
+test("a setting followed while autosave is refused holds once it is allowed again", () => {
+  let allowed = false;
+  const policy = createAutoSavePolicy({
+    capability: { autosave: () => allowed ? { allowed: true } : { allowed: false, reason: "Shared." } },
+    timers: { start: () => 1, stop: () => {} },
+    enabledAtStart: () => true,
+    due: () => {},
+    changed: () => {}
+  });
+  policy.follow(false);
+  assert.equal(policy.enabled(), false);
+  allowed = true;
+  assert.equal(policy.enabled(), false);
+});
