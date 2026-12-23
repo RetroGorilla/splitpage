@@ -42,7 +42,7 @@ expect typeof window.__fx === 'function'
 eval (function(){window.__ruleText=function(needle){var out=[];function walk(rules){for(var i=0;i<rules.length;i++){var r=rules[i];if(r.style&&r.cssText.indexOf(needle)>=0)out.push(r.cssText);else if(r.cssRules)walk(r.cssRules);}}var s=document.styleSheets;for(var i=0;i<s.length;i++){try{walk(s[i].cssRules);}catch(e){}}return out.join(' || ');};return true;})()
 eval window.__ruleText('.prompter, .writer')
 expect window.__ruleText('.prompter, .writer {').indexOf('opacity var(--dur-enter) var(--ease-enter)') >= 0
-expect window.__ruleText('.prompter, .writer {').indexOf('display var(--dur-enter) allow-discrete') >= 0
+expect window.__ruleText('.prompter, .writer {').indexOf('display') === -1
 expect window.__ruleText('.writer[hidden] {').indexOf('opacity var(--dur-exit) var(--ease-exit)') >= 0
 expect window.__ruleText('.writer[hidden] {').indexOf('display var(--dur-exit) allow-discrete') >= 0
 expect window.__ruleText('.prompter[hidden] {').indexOf('opacity var(--pp-lift) var(--pp-lift-ease)') >= 0

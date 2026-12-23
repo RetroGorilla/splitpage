@@ -1,7 +1,6 @@
   .prompter, .writer {
     opacity: 1;
-    transition: opacity var(--dur-enter) var(--ease-enter),
-                display var(--dur-enter) allow-discrete;
+    transition: opacity var(--dur-enter) var(--ease-enter);
   }
   .prompter[hidden], .writer[hidden] { opacity: 0; pointer-events: none; }
   .writer[hidden] {
