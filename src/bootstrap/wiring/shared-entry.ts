@@ -16,7 +16,7 @@ import { openingStatus } from "./ports/transitions.ts";
 import { getEditorName } from "./preferences-owner.ts";
 import { draftResume, flushDraftNow, noteDraftChange } from "./recovery-owners.ts";
 import { draftSource } from "./drafts.ts";
-import { autoSavePolicy, confirmSavedNow, fileConflicts, haltAutoSave, markUnsaved, noteSaveChange, openBoxes, saveBeforeLeaving, scheduleAutoSave, stayedAfterAll, unsavedEdits } from "./save-owners.ts";
+import { autoSaveArmed, autoSavePolicy, confirmSavedNow, fileConflicts, haltAutoSave, markUnsaved, noteSaveChange, openBoxes, saveBeforeLeaving, scheduleAutoSave, stayedAfterAll, unsavedEdits } from "./save-owners.ts";
 import { currentHome, documentLocation, setHome } from "./location-owner.ts";
 import { enterRetainedSharedScript, leaveRetainedSharedScript, retainedSharedScriptActive } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
@@ -56,6 +56,7 @@ interface Detached {
   readonly unsaved: boolean;
   readonly conflict: FileConflict | null;
   readonly autoSaveHalted: string;
+  readonly autoSaveArmed: boolean;
 }
 
 function runEvery(steps: readonly (() => void)[]): void {
@@ -69,11 +70,12 @@ function reattachDraft(kept: Detached): void {
     () => { if (kept.unsaved) markUnsaved(); }, () => { draftSource.resumeWriting(); }]);
 }
 
-// why: detaching cleared the timer and any pause, and only the next edit would start the timer again
+// why: detaching cleared the timer and any pause, and only the next edit would start the timer again;
+// a restored draft is unsaved without a timer, and must not be written to the file by itself
 function resumeAutoSaving(kept: Detached): void {
   if (currentHome() !== kept.home) return;
   if (kept.autoSaveHalted) haltAutoSave(kept.autoSaveHalted);
-  else if (unsavedEdits()) scheduleAutoSave();
+  else if (kept.autoSaveArmed && unsavedEdits()) scheduleAutoSave();
 }
 
 function leaveHome(): void { setHome("none"); documentLocation().markWrittenOut(false); }
@@ -108,6 +110,7 @@ function startSharedEntry(onLeft: () => void) {
       const standalone = currentCapabilities();
       const common = { edit: standalone.edit, comment: standalone.edit };
       const back: { draft: Detached | null } = { draft: null };
+      let armed = false;
       const refusal = (): string | null => (!live ? APP_STOPPED : null)
         ?? (signal?.aborted ? "opening-pending" : null) ?? sharedEntryRefusal(ready, composing || !!activeBackend()?.isComposing?.());
       const entering: SharedSwitchPorts = {
@@ -116,6 +119,7 @@ function startSharedEntry(onLeft: () => void) {
         settle: () => { openBoxes.commit(); settleBeforeHandoff(); },
         prepare: () => keepDraftBeforeEntry(refusal),
         keepOutgoing: outgoing => {
+          armed = autoSaveArmed();
           const offerKept = keepBeforeJoining(outgoing, !!handoff);
           // why: a script you share yourself stays on screen; only another script leaves its refused save behind
           const notSavedTo = !handoff && unsavedEdits() ? fileConflicts().current()?.fileName : undefined;
@@ -131,7 +135,7 @@ function startSharedEntry(onLeft: () => void) {
           const draft = draftSource.detachSource();
           if (!draft.ok) { detachRefused = draft.reason; throw new Error(`The draft writer did not detach: ${draft.reason}`); }
           detached = { home: currentHome(), writtenOut: documentLocation().writtenOut(), unsaved: unsavedEdits(), conflict: fileConflicts().current(),
-            autoSaveHalted: autoSavePolicy().halted() };
+            autoSaveHalted: autoSavePolicy().halted(), autoSaveArmed: armed };
           leaveHome(); confirmSavedNow();
         },
         reattach: () => {

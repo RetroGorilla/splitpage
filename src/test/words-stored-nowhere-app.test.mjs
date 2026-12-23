@@ -10,8 +10,9 @@ import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { openLongDemo, startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { documentLocation } from "../bootstrap/wiring/location-owner.ts";
 import { requestSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
-import { currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
-import { keepSnapshot, openDocument } from "../bootstrap/wiring/transition-owners.ts";
+import { currentDocument, noteAbsorbedDirty, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { openUnsavedCopy } from "../bootstrap/wiring/drafts.ts";
+import { documentTransitions, keepSnapshot, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -285,6 +286,73 @@ for (const format4 of [false, true]) {
     assert.equal((await requestSave({ kind: "save" })).kind, "saved");
     await turns();
     assert.equal(asksBeforeClosing(), false);
+  });
+
+  const firstWords = () => currentDocument().rows[0].audioText;
+  const importNotes = async (t, name = "notes.txt", text = "Just some plain text.") => {
+    setAutoSaveEnabled(false);
+    openSolo(t, source("Standby", "Standby."), { format4 });
+    sharedState ??= await stateOfASharedScript();
+    await openFile(createHeldFileHandle({ name, text, lastModified: 1000 }).handle);
+    await turns();
+    assert.match(firstWords(), /Just some plain text/, "setup: the import is open");
+    document.getElementById("toast-host").textContent = "";
+    storageFull(t);
+  };
+
+  const LEAVE_IMPORT = {
+    "New script": WAYS["New script"],
+    "another file": WAYS["another file"],
+    "another import": () => openFile(createHeldFileHandle({ name: "more.txt", text: "More text.", lastModified: 1000 }).handle),
+    "a shared script": WAYS["a shared script"]
+  };
+
+  for (const [way, leave] of Object.entries(LEAVE_IMPORT)) {
+    beat("with storage full, " + way + " says nothing about an import nobody changed, which is still in its own file", async (t) => {
+      await importNotes(t);
+      t.after(async () => { if (sharedSession()) await window.__sharedTest.leave(); });
+      await leave();
+      await turns();
+      assert.equal(notKept().length, 0, toasts().map((toast) => toast.textContent).join(" | "));
+      assert.equal(asksBeforeClosing(), unsavedChanges(), "only the script on screen counts");
+    });
+
+    for (const [how, change] of [
+      ["typed into", () => { typeAt(splitCell(currentDocument().rows[0].id), 0, "Typed. "); }],
+      ["with words restored over it", () => {
+        const restored = structuredClone(currentDocument());
+        restored.rows[0].audioText = "Restored. " + restored.rows[0].audioText;
+        documentTransitions().restore({ from: { document: migrateRows(restored) } });
+        noteAbsorbedDirty("recovery");
+      }],
+      ["that came back as a recovered copy", () => { openUnsavedCopy(migrateRows(structuredClone(currentDocument())), "Before the copy", "Copy."); }]
+    ]) {
+      beat("with storage full, " + way + " offers an import " + how, async (t) => {
+        await importNotes(t);
+        t.after(async () => { if (sharedSession()) await window.__sharedTest.leave(); });
+        change();
+        await turns();
+        document.getElementById("toast-host").textContent = "";
+        const words = firstWords();
+        await leave();
+        await turns();
+        assert.equal(notKept().length, 1, toasts().map((toast) => toast.textContent).join(" | "));
+        assert.equal(asksBeforeClosing(), true);
+        if (sharedSession()) return;
+        await press(OPEN);
+        assert.equal(firstWords(), words);
+      });
+    }
+  }
+
+  beat("with storage full, an unchanged Markdown or CSV import is left without a word", async (t) => {
+    for (const [name, text] of [["notes.md", "Just some plain text.\n\nMore of it.\n"], ["notes.csv", "Visual,Audio\nWide,Just some plain text.\n"]]) {
+      window.__historyTest.injectFault(null);
+      await importNotes(t, name, text);
+      assert.equal(startNewScript(), true);
+      await turns();
+      assert.equal(notKept().length, 0, name);
+    }
   });
 
   beat("a never-saved script that could not be kept is offered, and closing keeps asking", async (t) => {

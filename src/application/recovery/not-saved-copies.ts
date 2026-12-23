@@ -186,8 +186,13 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     });
   }
 
+  function nothingToLose(outgoing: DocumentView): boolean {
+    // why: an import counts as unsaved from the start, but until it is changed its words are still in its own file
+    return ports.script.neverSaved() && (!hasWriting(outgoing) || sameWriting(outgoing, ports.script.base(), ports.migrate));
+  }
+
   function departing(outgoing: DocumentView, carrier: string | null): LeftText | null {
-    if (!ports.script.neverSaved() || !hasWriting(outgoing) || sameWriting(outgoing, ports.script.base(), ports.migrate)) return null;
+    if (!ports.script.neverSaved() || nothingToLose(outgoing)) return null;
     return {
       doc: cloneState(outgoing) as ValidatedDocument, unsaved: ports.script.unsaved(), changes: ports.script.changes(), epoch: ports.script.epoch(), carrier, carried: false,
       carrierSaved: false, quiet: carrier !== null, settled: false, ticket: null, record: null, refusal: null, notice: null
@@ -279,7 +284,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     leaving: function (outgoing: DocumentView, taken: KeptOnLeaving): Promise<boolean> {
       if (!taken.sameId) makeDue(outgoing.docId);
       const text = taken.sameId ? null : departing(outgoing, taken.carried?.docId ?? null);
-      const unsaved = !text && ports.script.unsaved() && !(ports.script.neverSaved() && !hasWriting(outgoing));
+      const unsaved = !text && ports.script.unsaved() && !nothingToLose(outgoing);
       const lost = unsaved && !taken.sameId ? ports.script.lostFile?.(outgoing.docId, !!taken.reloaded) ?? null : null;
       const doc = text?.doc ?? (unsaved && (taken.ticket || lost) ? cloneState(outgoing) as ValidatedDocument : null);
       const ticket = taken.ticket ?? (doc && keepVersion(BEFORE_ANOTHER, doc));
@@ -298,7 +303,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
       // why: nothing can be stored once the shared session runs, so unsaved changes to a file are kept here too
       const ticket = text || (!stays && ports.script.unsaved()) ? keepVersion(BEFORE_ANOTHER, text?.doc ?? outgoing) : null;
       const version = storedVersion(ticket);
-      const live = !text && ticket && hasWriting(outgoing) ? liveWords(cloneState(outgoing) as ValidatedDocument, ticket) : null;
+      const live = !text && ticket && hasWriting(outgoing) && !nothingToLose(outgoing) ? liveWords(cloneState(outgoing) as ValidatedDocument, ticket) : null;
       joiningWords = live;
       if (text) text.ticket = undoPointTicket(ticket);
       return function (arrived) {

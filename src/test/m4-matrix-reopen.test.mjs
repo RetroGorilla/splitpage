@@ -11,7 +11,7 @@ import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
 import { amendHome, currentHome } from "../bootstrap/wiring/location-owner.ts";
-import { autoSavePolicy, fileConflicts, requestSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { autoSavePolicy, fileConflicts, requestSave, resumeAutoSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument, liveSession, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { documentOpenings, openDocument } from "../bootstrap/wiring/transition-owners.ts";
@@ -472,6 +472,35 @@ for (const format4 of [false, true]) {
       assert.deepEqual([liveSession().epoch(), textOf(currentDocument().rows[0].id)], [epoch, text]);
     });
   }
+
+  for (const how of ["cannot be read", "is not a script", "is dropped because of new typing"]) beat("an autosave refused while its file is opened again calls no script previous when that opening " + how, async (t) => {
+    const { pilot } = await changedOutside(t, format4);
+    const enabled = autoSavePolicy().enabled();
+    setAutoSaveEnabled(true);
+    t.after(() => { resumeAutoSave(); setAutoSaveEnabled(enabled); });
+    const gates = createGates(), twin = pilot.twin(), file = await twin.getFile(), check = pilot.handle.getFile;
+    gates.hold("check");
+    t.after(() => { gates.releaseAll("check"); });
+    pilot.handle.getFile = async () => { await gates.pass("check"); return check(); };
+    twin.getFile = async () => {
+      if (how === "cannot be read") throw new Error("gone");
+      if (how === "is dropped because of new typing") typeAt(splitCell("r1"), 0, "More. ");
+      return how === "is not a script" ? Object.assign(await check(), { text: async () => "{}" }) : check();
+    };
+    const save = requestSave({ kind: "autosave" });
+    await turns();
+    const opening = openDocument({ kind: "file", file, handle: twin, options: { silent: true } });
+    await turns();
+    gates.releaseAll("check");
+    assert.equal((await save).kind, "refused");
+    assert.equal(await opening, false);
+    await turns();
+    assert.equal(currentHome().handle, pilot.handle, "the script is still on screen");
+    assert.equal(said(NOT_SAVED), false);
+    assert.ok(said({ "cannot be read": /Could not read pilot/, "is not a script": /doesn't look like a Splitpage file/, "is dropped because of new typing": /was not opened again/ }[how]));
+    assert.match(autoSavePolicy().halted(), /paused.*pilot\.splitpage.*changed/);
+    assert.equal(unsavedChanges(), true);
+  });
 
   beat("a save that goes through closes the merge window an earlier refused one offered (#2338)", async (t) => {
     const { pilot, dialog } = await changedOutside(t, format4);

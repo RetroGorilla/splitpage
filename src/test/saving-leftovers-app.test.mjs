@@ -16,9 +16,9 @@ import { flushDraftNow } from "../bootstrap/wiring/recovery-owners.ts";
 import { autoSavePolicy, fileConflicts, haltAutoSave, requestSave, resumeAutoSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { restoreMergeSnapshot } from "../bootstrap/wiring/session-merge.ts";
-import { currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument, noteAbsorbedDirty, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { sharedEntry } from "../bootstrap/wiring/shared-entry.ts";
-import { keepSnapshot, openDocument } from "../bootstrap/wiring/transition-owners.ts";
+import { documentTransitions, keepSnapshot, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -658,6 +658,63 @@ for (const format4 of [false, true]) {
     autoSavePolicy().dueNow();
     await turns();
     assert.deepEqual([written(pilot), unsavedChanges()], ["Typed later. Saved. One.", false]);
+  });
+
+  for (const joins of [false, true]) beat("a restored draft is not written to its file by itself" + (joins ? " after a join that failed" : ""), async (t) => {
+    t.after(() => { setAutoSaveEnabled(false); });
+    const pilot = await opened(t, format4), onDisk = pilot.text();
+    setAutoSaveEnabled(true);
+    const recovered = JSON.parse(JSON.stringify(currentDocument()));
+    recovered.rows[0].audioText = "Recovered.";
+    documentTransitions().restore({ from: { document: recovered } });
+    noteAbsorbedDirty("recovery");
+    assert.deepEqual([textOf(), unsavedChanges(), autoSavePolicy().pending()], ["Recovered.", true, false], "setup: unsaved, and autosave is not armed");
+    if (joins) assert.equal((await failingEntry(async () => {})).ok, false);
+    await turns();
+    assert.deepEqual([textOf(), unsavedChanges(), autoSavePolicy().pending()], ["Recovered.", true, false]);
+    assert.deepEqual([pilot.text() === onDisk, pilot.commits.length], [true, 0]);
+    typeAt(splitCell("r1"), 0, "Typed. ");
+    assert.equal(autoSavePolicy().pending(), true, "the next edit arms it as before");
+  });
+
+  beat("words whose autosave timer had not run out are still due after a join that failed", async (t) => {
+    t.after(() => { setAutoSaveEnabled(false); });
+    const pilot = await opened(t, format4);
+    setAutoSaveEnabled(true);
+    typeAt(splitCell("r1"), 0, "Typed. ");
+    assert.equal(autoSavePolicy().pending(), true, "setup: autosave is armed");
+    pilot.failNext("close", new Error("disk full"));
+    assert.equal((await failingEntry(turns)).ok, false);
+    assert.deepEqual([pilot.commits.length, unsavedChanges(), autoSavePolicy().pending()], [0, true, true], "the autosave the join started failed");
+    autoSavePolicy().dueNow();
+    await turns();
+    assert.deepEqual([written(pilot), unsavedChanges()], ["Typed. One.", false]);
+  });
+
+  for (const when of ["during", "after"]) beat("words whose autosave was already writing and fails " + when + " a join that failed are " + (when === "during" ? "still due" : "unsaved, and the pause says so"), async (t) => {
+    t.after(() => { resumeAutoSave(); setAutoSaveEnabled(false); });
+    const pilot = await opened(t, format4);
+    setAutoSaveEnabled(true);
+    typeAt(splitCell("r1"), 0, "Typed. ");
+    pilot.holdOp("close");
+    t.after(() => { pilot.gates.releaseAll("file.close"); });
+    autoSavePolicy().dueNow();
+    await pilot.arrivedAt("close");
+    assert.equal(autoSavePolicy().pending(), false, "setup: the running autosave used up the timer");
+    pilot.failNext("close", new Error("disk full"));
+    assert.equal((await failingEntry(async () => { if (when === "during") { pilot.releaseOp("close"); await turns(); } })).ok, false);
+    assert.equal(autoSavePolicy().pending(), true);
+    if (when === "after") pilot.releaseOp("close");
+    await turns();
+    assert.deepEqual([pilot.commits.length, unsavedChanges()], [0, true]);
+    if (when === "after") {
+      assert.match(autoSavePolicy().halted(), /the last save failed \(disk full\)/);
+      return;
+    }
+    assert.deepEqual([autoSavePolicy().halted(), autoSavePolicy().pending()], ["", true]);
+    autoSavePolicy().dueNow();
+    await turns();
+    assert.deepEqual([written(pilot), unsavedChanges()], ["Typed. One.", false]);
   });
 
   beat("a paused autosave is still paused after a join that failed", async (t) => {

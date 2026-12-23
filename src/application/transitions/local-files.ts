@@ -3,7 +3,8 @@ import { galleryOverflowNotice } from "../effects/gallery-overflow.ts";
 import type { OpenedProjectState } from "../formats/project-file-services.ts";
 import { createAdoptionCompletion } from "../save/save-completion.ts";
 import { createFileImport } from "./file-import.ts";
-import { createOpeningWaits } from "./opening-waits.ts";
+import { OPENING_ASKED, createOpeningWaits } from "./opening-waits.ts";
+import type { OpeningAsk } from "./opening-waits.ts";
 import type { LocalFileOpening, LocalFilesOwner, LocalFilesOwnerPorts } from "./local-files-ports.ts";
 import type { LocalFileData, LocalFileHandle, LocalFileReference } from "../files/local-file-access.ts";
 
@@ -60,20 +61,20 @@ function projectFileSource(): ReturnType<LocalFilesOwner["projectFileSource"]> {
   };
 }
 
-async function openProjectFile(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions | null, permitted: () => boolean = unconditional) {
+async function openProjectFile(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions | null, asked: OpeningAsk = OPENING_ASKED) {
   if (!active || ports.entry.before()) return false;
   opts = opts || {};
   let parsed: Awaited<ReturnType<typeof parseProjectFileState>>, again = false;
   for (;;) {
-    const turn = await afterWritesTo(handle, permitted);
+    const turn = await afterWritesTo(handle, asked);
     if (!active || !turn) return false;
-    permitted = turn.permitted;
+    asked = turn;
     const before = ports.writes.inFlight();
     if (turn.waited || again) {
       try {
         file = await ports.files.read(handle);
       } catch (e) {
-        if (active && permitted()) showToast("Could not read " + (handle?.name || "that file") + ".", "error");
+        if (active && asked.permitted()) showToast("Could not read " + (handle?.name || "that file") + ".", "error");
         return false;
       }
       if (!active) return false;
@@ -85,8 +86,13 @@ async function openProjectFile(file: LocalFileData | null | undefined, handle: L
     if (!active) return false;
     if (!again) break;
   }
-  if (!permitted()) return false;
-  if (!parsed) return loadFileIntoEditor(file, handle, undefined, permitted, !!opts.reload);
+  if (!asked.permitted()) return false;
+  const notSaved = unsavedChanges() ? asked.notSaved : null;
+  const replaced = function (opened: boolean): boolean {
+    if (opened && active && notSaved) showToast(notSaved, "warn");
+    return opened;
+  };
+  if (!parsed) return replaced(await loadFileIntoEditor(file, handle, undefined, asked.permitted, !!opts.reload));
   if (parsed.error === "unreadable") {
     showToast("Could not read " + (file as LocalFileData).name + ".", "error");
     return false;
@@ -95,7 +101,7 @@ async function openProjectFile(file: LocalFileData | null | undefined, handle: L
     showToast((file as LocalFileData).name + " doesn't look like a Splitpage file.", "error");
     return false;
   }
-  return adoptProjectState(parsed, file, handle, opts);
+  return replaced(adoptProjectState(parsed, file, handle, opts));
 }
 
 function adoptProjectState(project: OpenedProjectState, file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions | null) {
@@ -162,7 +168,7 @@ function resumeFromHandle(handle: LocalFileReference | null | undefined, permitt
 }
 
 async function readResume(handle: LocalFileReference | null | undefined, asked: () => boolean) {
-  const turn = await afterWritesTo(handle, asked);
+  const turn = await afterWritesTo(handle, { permitted: asked, notSaved: null });
   if (!active || !turn) return;
   const { permitted } = turn;
   let file: LocalFileData;
@@ -177,7 +183,7 @@ async function readResume(handle: LocalFileReference | null | undefined, asked: 
   }
   if (!active || !permitted()) return;
   try {
-    await openProjectFile(file, handle, { resumed: true }, permitted);
+    await openProjectFile(file, handle, { resumed: true }, turn);
   } catch (e) {
   }
 }
@@ -202,7 +208,7 @@ async function chooseLocalFile() {
     catch (e) { desktopPort().openFailed(); throw e; }
     if (!active) return;
     let opened = false;
-    try { opened = await openProjectFile(desktopFile, desktopHandle, null, turn.permitted); }
+    try { opened = await openProjectFile(desktopFile, desktopHandle, null, turn); }
     finally { if (active && !opened) desktopPort().openFailed(); }
     return;
   }
@@ -236,7 +242,7 @@ async function chooseLocalFile() {
       if (!active || !turn) return;
       const pickedFile = await ports.files.read(handle);
       if (!active) return;
-      await openProjectFile(pickedFile, handle, null, turn.permitted);
+      await openProjectFile(pickedFile, handle, null, turn);
     } catch (err) {
       if (active) showToast("Could not read " + (handle?.name || "that file") + ".", "error");
     }
@@ -267,12 +273,12 @@ async function reloadProjectFromDisk() {
   const file = fileHome();
   if (!file || !file.handle) return;
   try {
-    const turn = await afterWritesTo(file.handle, reloadPermitted);
+    const turn = await afterWritesTo(file.handle, { permitted: reloadPermitted, notSaved: null });
     if (!active || !turn) return;
     const projectFile = await ports.files.read(file.handle);
     if (!active) return;
     if (!turn.permitted()) return;
-    await openProjectFile(projectFile, file.handle, { reload: true }, turn.permitted);
+    await openProjectFile(projectFile, file.handle, { reload: true }, turn);
   } catch (e) {
     if (active) showToast("Could not re-read that file.", "error");
   }
