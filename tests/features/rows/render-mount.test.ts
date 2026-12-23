@@ -38,6 +38,7 @@ function fixture(withBeat = false) {
     personColors: { personColor: () => "#000000" },
     preferences: () => ({ clock: () => "24h" }),
     view: () => ({ writerOpen: () => false }),
+    readingPlace: { paintMovedPage: () => {} },
     notices: notices.notices,
     actions: { invoke: (id) => ({ kind: "unknown", id }) },
     deletes: () => ({ armedId: () => null, disarm: () => {} }),

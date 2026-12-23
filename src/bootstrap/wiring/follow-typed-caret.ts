@@ -75,8 +75,10 @@ export function claimAppScroll(scroller: Element): void {
 export function scrolledToCaret(scrolled: EventTarget | null): boolean {
   const kept = caretScroll;
   if (!kept || scrolled !== (kept.scroller === pageScroller() ? document : kept.scroller)) return false;
-  forgetCaretScroll();
-  return kept.scroller.scrollTop === kept.top && kept.scroller.scrollLeft === kept.left;
+  const still = kept.scroller.scrollTop === kept.top && kept.scroller.scrollLeft === kept.left;
+  // why: more than one list asks about the same scroll event, so only a moved page ends the record early
+  if (!still) forgetCaretScroll();
+  return still;
 }
 
 export function followTypedCaret(win: Window): () => void {

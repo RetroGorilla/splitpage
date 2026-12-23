@@ -1,0 +1,50 @@
+# A co-writer removes beats above this writer's place in Split while a list or menu
+# is open. The tag suggestions, a beat's own menu and the selected beats' menu stay
+# open, and the writer's own scroll still closes the two that close on a scroll.
+open
+viewport 1440 900
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.T=window.__sceneSelectTest;window.Q=s=>document.querySelector(s);const words=i=>Array.from({length:30},(_,k)=>'w'+i+'x'+k).join(' ')+'.';const rows=Array.from({length:80},(_,i)=>({id:'r'+i,audioText:words(i),visualText:'',status:'todo',...(i%4===0?{paragraphStart:true}:{})}));F.openFile(new File([JSON.stringify({schema:2,title:'Split place',paragraphsDecided:true,rows:rows,productionTags:[{id:'t_camera',cat:'prop',name:'Camera',owner:'',notes:'',status:'needed'}]})],'split-place.splitpage'));true
+wait Q('#rows .row[data-id="r79"]')
+eval S.enter()
+wait S.read().peer!==null
+eval window.row=id=>Q('#rows .row[data-id="'+id+'"]');window.cell=id=>row(id).querySelector('.cell-editable[data-field="audioText"]');window.top_=()=>cell('r40').getBoundingClientRect().top;window.gone=id=>S.nativePeer.removeBeat(id).kind;true
+
+# ===== the tag suggestions ======================================================
+eval scrollBy(0,top_()-450);cell('r40').focus();getSelection().collapse(cell('r40').firstChild,cell('r40').textContent.length);true
+still scrollY
+press  [Cam
+wait Q('#tag-ghost.is-visible')
+still scrollY
+eval window.gap=()=>Q('#tag-ghost').getBoundingClientRect().top-top_();window.g=gap();window.y=top_();window.was=scrollY;true
+eval ['r5','r6','r7','r8'].map(gone).join()
+wait !row('r8')
+expect scrollY!==was && Math.abs(top_()-y)<3
+expect Q('#tag-ghost.is-visible') && Math.abs(gap()-g)<3
+eval scrollBy(0,60);true
+wait !Q('#tag-ghost.is-visible')
+
+# ===== a beat's own menu ========================================================
+jsclick #rows .row[data-id="r40"] .row-more
+wait !row('r40').querySelector('.row-menu').hidden
+still scrollY
+eval window.number=row('r40').querySelector('.row-num').textContent;gone('r9')
+wait !row('r9')
+expect row('r40').querySelector('.row-num').textContent!==number
+expect !row('r40').querySelector('.row-menu').hidden && row('r40').classList.contains('has-menu-open')
+key Escape
+wait row('r40').querySelector('.row-menu').hidden
+
+# ===== the selected beats' menu =================================================
+eval document.activeElement.blur();T.select('r40','r41');T.openMenu(700,500);true
+wait !Q('#scene-menu').hidden
+still scrollY
+eval window.was=scrollY;gone('r10')
+wait !row('r10')
+still scrollY
+expect scrollY!==was && !Q('#scene-menu').hidden
+eval scrollBy(0,60);true
+wait Q('#scene-menu').hidden
+
+eval S.leave()
+quit

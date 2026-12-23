@@ -69,6 +69,7 @@ function beatSelect(rowsHtml = "", screen: ScreenState = CLEAR_SCREEN, pasteElse
     production: { scheduleRefresh: () => { calls.push("refresh"); } },
     stampRow: () => {},
     writerOpen: () => false,
+    appScrolled: () => false,
     startNewScript: () => false,
     nonce: () => "n1",
     screen: () => screen,

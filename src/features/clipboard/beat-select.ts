@@ -827,7 +827,7 @@ export function startBeatSelect(given: BeatSelectPorts) {
   listen(window, "keydown", onKeyDown as EventListener, true);
   listen(document, "contextmenu", onContextMenu as EventListener);
   listen(window, "resize", closeBeatMenu);
-  listen(window, "scroll", closeBeatMenu, true);
+  listen(window, "scroll", function (e) { if (!given.appScrolled(e.target)) closeBeatMenu(); }, true);
   offs.push(given.document.onChange(function (change) {
     if (!sel) return;
     const c = change.changes;

@@ -13,16 +13,25 @@ import { renderDeletes, renderProduction, tagPanelState } from "./ports/producti
 import { ids } from "./ports/identity.ts";
 import { shotHiding } from "./shot-hiding.ts";
 import { sceneView } from "./editor-owners.ts";
+import { claimAppScroll } from "./follow-typed-caret.ts";
+import { tagGhost, updateTagGhost } from "../../features/tags/production-tags.ts";
 import { sharedMediaCaption } from "./ports/shared-media.ts";
 
 const render = owned<ReturnType<typeof startRowsRender>>();
+
+const readingPlace: RowsRenderPorts["readingPlace"] = {
+  paintMovedPage(): void {
+    claimAppScroll(document.scrollingElement || document.documentElement);
+    if (tagGhost?.cellEl.contains(window.getSelection()?.focusNode ?? null)) updateTagGhost(tagGhost.cellEl);
+  }
+};
 
 export function mountRowsRenderFeature() {
   return render.replace(() => {
     const ports: RowsRenderPorts = {
       document: documentReader, edits, text, video, sharedMedia: sharedMediaCaption, editing: renderEditing, draft: renderDraft,
       undo: renderUndo, hiding: shotHiding, scenes: sceneView, pictures, personColors,
-      preferences: renderPreferences, view: tagView, notices, actions,
+      preferences: renderPreferences, view: tagView, readingPlace, notices, actions,
       deletes: renderDeletes, peer: peerProjection, tagPanel: tagPanelState, ids, production: renderProduction
     };
     return startRowsRender(ports);
