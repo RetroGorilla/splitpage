@@ -144,7 +144,7 @@ async function openProjectFile(file: LocalFileData | null | undefined, handle: L
     if (!active) return false;
   }
   permitted = turn.permitted;
-  const parsed = await parseProjectFileState(file);
+  const parsed = await parseProjectFileState(file, handle);
   if (!active) return false;
   if (!permitted()) return false;
   if (!parsed) return loadFileIntoEditor(file, handle, undefined, permitted, !!opts.reload);

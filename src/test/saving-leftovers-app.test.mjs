@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
-import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
+import { openSolo, splitCell, textOf, typeAt } from "./_solo-format4.mjs";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { currentHome } from "../bootstrap/wiring/location-owner.ts";
-import { requestSave, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { requestSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { openDocument } from "../bootstrap/wiring/transition-owners.ts";
 
@@ -39,6 +39,14 @@ async function turns(count = 40) {
 
 const open = async (handle) => openDocument({ kind: "file", file: await handle.getFile(), handle, options: { silent: true } });
 const firstRow = () => currentDocument().rows[0].id;
+
+async function historyHolds(docId, text) {
+  for (const entry of (await historyOwner().listDocHistory(docId)).entries) {
+    const stored = await historyOwner().getHistorySnapshot({ docId, id: entry.id });
+    if (stored?.stateJson.includes(text)) return true;
+  }
+  return false;
+}
 
 async function opened(t, format4) {
   openSolo(t, source("Standby", "Standby."), { format4 });
@@ -79,5 +87,29 @@ for (const format4 of [false, true]) {
     assert.equal(written(pilot), "Brand new.");
     assert.equal(unsavedChanges(), false);
     assert.equal((await requestSave({ kind: "save" })).kind, "saved", "the next Save finds its own file");
+  });
+
+  beat("opening a copy with the same document id writes the armed autosave to the file being left", async (t) => {
+    const pilot = await opened(t, format4);
+    const docId = currentDocument().docId;
+    const copy = createHeldFileHandle({ name: "copy.splitpage", text: pilot.text(), lastModified: 1000 });
+    setAutoSaveEnabled(true);
+    typeAt(splitCell("r1"), 0, "Last. ");
+    await open(copy.handle);
+    await turns();
+    assert.equal(currentHome().handle, copy.handle);
+    assert.equal(currentDocument().docId, docId, "setup: the copy has the same id");
+    assert.ok(await historyHolds(docId, "Last. One."), "the words are in Version history");
+    assert.equal(written(pilot), "Last. One.");
+    assert.deepEqual([copy.commits.length, textOf(), unsavedChanges()], [0, "One.", false]);
+  });
+
+  beat("opening the same file again does not write over the bytes it was just read from", async (t) => {
+    const pilot = await opened(t, format4);
+    setAutoSaveEnabled(true);
+    typeAt(splitCell("r1"), 0, "Dropped. ");
+    await open(pilot.twin());
+    await turns();
+    assert.deepEqual([pilot.commits.length, textOf()], [0, "One."]);
   });
 }
