@@ -39,7 +39,7 @@ function harness(start: { running?: boolean; intent?: string; doc?: boolean } = 
   } = {};
   const log: string[] = [];
   const opened: DesktopOpening[] = [];
-  const state = { running: start.running ?? true, doc: start.doc ?? true, unsaved: false, menuTaken: false, reassigned: true, onDisk: true };
+  const state = { running: start.running ?? true, doc: start.doc ?? true, unsaved: false, menuTaken: false, reassigned: true, onDisk: true, shared: false };
   const shell = {
     launchIntent: { type: start.intent ?? "blank" },
     onOpenFile: (cb: (entry: DesktopOpenedFile) => void) => { handlers.openFile = cb; handlers.failedHeardBeforeReady = !!handlers.openFileFailed; },
@@ -60,6 +60,7 @@ function harness(start: { running?: boolean; intent?: string; doc?: boolean } = 
     running: () => state.running,
     shell: () => (state.running ? shell : null),
     canOpenPrompterInBrowser: () => state.running,
+    sharedScript: () => state.shared,
     makeHandle: (entry) => ({ getFile: () => Promise.resolve(new File([], "file:" + entry.name, { lastModified: 0 })) }),
     wireBlobs: () => { log.push("blobs"); },
     document: { current: () => (state.doc ? pilot : null) },
@@ -258,6 +259,21 @@ test("presenting in the browser refuses a script that is not saved to a file", a
   }
 });
 
+test("presenting a shared script in the browser says it cannot, and never asks for a save", async () => {
+  page();
+  const h = harness();
+  h.state.shared = true;
+  h.state.onDisk = false;
+  const mounted = mount(h.ports);
+  try {
+    const result = await mounted.openPrompterInBrowser();
+    assert.deepEqual(result, { ok: false, message: "A shared script can't be presented in the browser." });
+    assert.deepEqual(h.log, []);
+  } finally {
+    mounted.dispose();
+  }
+});
+
 test("off the desktop, starting does nothing", () => {
   page();
   const h = harness({ running: false });
@@ -275,10 +291,12 @@ test("the one prompter action is refused until mounted, then follows the screen 
   let current: DesktopMount | null = null;
   let running = true;
   let offered = true;
+  let shared = false;
   const definitions = desktopActions(() => current, {
     screen: screen.screen,
     running: () => running,
-    canOpenPrompterInBrowser: () => offered
+    canOpenPrompterInBrowser: () => offered,
+    sharedScript: () => shared
   });
   assert.deepEqual(definitions.map((d) => d.id), ["prompter-open-in-browser"]);
   const [browser] = definitions;
@@ -291,6 +309,9 @@ test("the one prompter action is refused until mounted, then follows the screen 
     offered = false;
     assert.deepEqual(browser?.availability?.("menu"), { enabled: true, visible: false });
     offered = true;
+    shared = true;
+    assert.deepEqual(browser?.availability?.("menu"), { enabled: true, visible: false });
+    shared = false;
     const keys = browser?.keys;
     assert.deepEqual(typeof keys === "function" ? keys() : keys, ["mod+shift+p"]);
     running = false;

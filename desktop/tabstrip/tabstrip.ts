@@ -26,6 +26,22 @@ import type { DesktopTabStripBridge, DesktopWireShellState } from "../../shared/
 
   let draggedTabId: string | null = null;
 
+  // why: Windows gives a drag region to the title bar, so during a tab drag no strip is one or a drop never arrives
+  const tabDrags = new BroadcastChannel("splitpage-tab-drag");
+  function takeTabDrops(on: boolean) {
+    (stripEl as HTMLElement).classList.toggle("tabstrip--dropping", on);
+  }
+  function announceTabDrag(on: boolean) {
+    takeTabDrops(on);
+    tabDrags.postMessage(on);
+  }
+  tabDrags.addEventListener("message", function (e) {
+    takeTabDrops(e.data === true);
+  });
+  (stripEl as HTMLElement).addEventListener("mousemove", function (e) {
+    if (e.buttons === 0) takeTabDrops(false);
+  });
+
   function windowId() {
     return (bridge as DesktopTabStripBridge).windowId;
   }
@@ -127,12 +143,16 @@ import type { DesktopTabStripBridge, DesktopWireShellState } from "../../shared/
         "application/x-splitpage-tab",
         JSON.stringify({ tabId: tab.tabId, sourceWindowId: windowId() })
       );
+      setTimeout(function () {
+        if (draggedTabId === tab.tabId) announceTabDrag(true);
+      }, 0);
     });
 
     el.addEventListener("dragend", function (e) {
       const draggedId = draggedTabId;
       draggedTabId = null;
       clearDropMarkers();
+      announceTabDrag(false);
       if (!draggedId) return;
       if ((e.dataTransfer as DataTransfer).dropEffect !== "none") return;
       const outside =
@@ -187,6 +207,7 @@ import type { DesktopTabStripBridge, DesktopWireShellState } from "../../shared/
 
   function handleDrop(e: DragEvent, dropIndex: number) {
     clearDropMarkers();
+    announceTabDrag(false);
     const raw = (e.dataTransfer as DataTransfer).getData("application/x-splitpage-tab");
     if (!raw) return;
     let payload: unknown;
@@ -213,15 +234,15 @@ import type { DesktopTabStripBridge, DesktopWireShellState } from "../../shared/
     return pills.length;
   }
 
-  tabsEl.addEventListener("dragover", function (e) {
+  (stripEl as HTMLElement).addEventListener("dragover", function (e) {
+    if (!(e.dataTransfer as DataTransfer).types.includes("application/x-splitpage-tab")) return;
     e.preventDefault();
     (e.dataTransfer as DataTransfer).dropEffect = "move";
   });
-  tabsEl.addEventListener("drop", function (e) {
-    if (e.target === tabsEl) {
-      e.preventDefault();
-      handleDrop(e, dropIndexForPoint(e.clientX));
-    }
+  (stripEl as HTMLElement).addEventListener("drop", function (e) {
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+    handleDrop(e, dropIndexForPoint(e.clientX));
   });
 
   bridge.onShellStateChanged(render);

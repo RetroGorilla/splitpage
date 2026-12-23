@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
+const css = readFileSync(new URL("../tabstrip/tabstrip.css", import.meta.url), "utf8");
 const script = readFileSync(new URL("../tabstrip/tabstrip.js", import.meta.url), "utf8");
 const state = {
   windowId: "window-a", activeTabId: "a".repeat(32),
@@ -25,10 +26,16 @@ async function page({ bridge = true, overlay = null } = {}) {
       dom.window.splitpageTabStrip[name] = (...args) => { calls.push([name, ...args]); };
     }
   }
+  const announced = [];
+  let heard;
+  dom.window.BroadcastChannel = class {
+    addEventListener(_type, listener) { heard = listener; }
+    postMessage(value) { announced.push(value); }
+  };
   if (overlay) Object.defineProperty(dom.window.navigator, "windowControlsOverlay", { value: overlay(dom.window) });
   dom.window.eval(script);
   await new Promise(resolve => setImmediate(resolve));
-  return { dom, calls, change: next => changed(next) };
+  return { dom, calls, announced, hear: value => heard({ data: value }), change: next => changed(next) };
 }
 
 function drag(window, target, type, data, fields = {}) {
@@ -87,6 +94,66 @@ function drag(window, target, type, data, fields = {}) {
     assert.deepEqual(JSON.parse(data.value), { tabId: state.tabs[0].tabId, sourceWindowId: state.windowId });
     drag(dom.window, tab, "dragend", data, { clientX: -1, clientY: 0, screenX: 30, screenY: 40 });
     assert.deepEqual(calls.at(-1), ["tearOffToNewWindow", state.tabs[0].tabId, 30, 40]);
+  } finally { dom.window.close(); }
+}
+
+{
+  const { dom, calls } = await page();
+  try {
+    const document = dom.window.document;
+    const payload = JSON.stringify({ tabId: "c".repeat(32), sourceWindowId: "window-b" });
+    const over = (target, types) => {
+      const data = { types, getData: () => payload, dropEffect: "none" };
+      const event = new dom.window.Event("dragover", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: data });
+      target.dispatchEvent(event);
+      return [event.defaultPrevented, data.dropEffect];
+    };
+    for (const selector of ["#tabstrip", ".tabstrip__new"]) {
+      const target = document.querySelector(selector);
+      assert.deepEqual(over(target, ["application/x-splitpage-tab"]), [true, "move"], selector + " takes a dragged tab");
+      assert.deepEqual(over(target, ["Files"]), [false, "none"], selector + " takes nothing else");
+      calls.length = 0;
+      drag(dom.window, target, "drop", { getData: () => payload }, { clientX: 900 });
+      assert.deepEqual(JSON.parse(JSON.stringify(calls)), [["moveTabHere", "c".repeat(32), 2]], selector + " adds it at the end");
+    }
+    calls.length = 0;
+    drag(dom.window, document.querySelector(".tab"), "drop", { getData: () => payload }, { clientX: 900 });
+    assert.equal(calls.length, 1, "a drop on a tab is handled once");
+  } finally { dom.window.close(); }
+}
+
+{
+  const { dom, announced, hear } = await page();
+  try {
+    const document = dom.window.document;
+    const strip = document.querySelector("#tabstrip");
+    const dropping = () => strip.classList.contains("tabstrip--dropping");
+    const tick = () => new Promise(resolve => dom.window.setTimeout(resolve, 0));
+    const tab = document.querySelector(".tab");
+    const data = { setData: () => {}, getData: () => "", dropEffect: "move" };
+    assert.match(css.replace(/\r\n/g, "\n"), /\.tabstrip--dropping \{\n  -webkit-app-region: no-drag;\n\}/);
+
+    drag(dom.window, tab, "dragstart", data);
+    await tick();
+    assert.deepEqual([dropping(), announced], [true, [true]], "a tab drag opens this strip and tells the others");
+    drag(dom.window, tab, "dragend", data);
+    assert.deepEqual([dropping(), announced], [false, [true, false]], "its end gives the strips back to the window");
+
+    hear(true);
+    assert.equal(dropping(), true, "another window's drag opens this strip");
+    hear(false);
+    assert.equal(dropping(), false);
+
+    hear(true);
+    drag(dom.window, strip, "drop", data);
+    assert.deepEqual([dropping(), announced.at(-1)], [false, false], "a drop ends it even if the source window has closed");
+
+    hear(true);
+    strip.dispatchEvent(new dom.window.MouseEvent("mousemove", { buttons: 1, bubbles: true }));
+    assert.equal(dropping(), true);
+    strip.dispatchEvent(new dom.window.MouseEvent("mousemove", { buttons: 0, bubbles: true }));
+    assert.equal(dropping(), false, "a pointer moving with no button held means no drag is left");
   } finally { dom.window.close(); }
 }
 

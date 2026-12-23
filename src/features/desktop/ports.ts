@@ -30,6 +30,7 @@ export interface DesktopPorts {
   readonly running: () => boolean;
   readonly shell: () => DesktopShell | null;
   readonly canOpenPrompterInBrowser: () => boolean;
+  readonly sharedScript: () => boolean;
   readonly makeHandle: (entry: DesktopOpenedFile) => DesktopFileSource;
   readonly wireBlobs: () => void;
   readonly document: Pick<DocumentReader, "current">;
@@ -48,4 +49,5 @@ export interface DesktopActionPorts {
   readonly screen: () => ScreenState;
   readonly running: () => boolean;
   readonly canOpenPrompterInBrowser: DesktopPorts["canOpenPrompterInBrowser"];
+  readonly sharedScript: DesktopPorts["sharedScript"];
 }

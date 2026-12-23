@@ -145,7 +145,18 @@ function checksumFor(text: string, assetName: string) {
   return null;
 }
 
-export type { DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor };
+type DetachedChild = { pid?: number | undefined; on: (event: "error", listener: () => void) => unknown; unref: () => void };
+type DetachedSpawn = (command: string, args: readonly string[], options: { detached: boolean; stdio: "ignore"; windowsHide: boolean }) => DetachedChild;
+
+function startDetached(spawn: DetachedSpawn, file: string) {
+  const child = spawn(file, [], { detached: true, stdio: "ignore", windowsHide: false });
+  // why: a start that fails can report it only as a later "error" event, which unheard is a main-process crash
+  child.on("error", () => {});
+  if (child.pid === undefined) throw new Error("The installer could not be started.");
+  child.unref();
+}
+
+export type { startDetached, DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor };
 
 module.exports = {
   DEFAULT_UPDATE_API,
@@ -156,5 +167,6 @@ module.exports = {
   isAllowedReleaseUrl,
   pickUpdateAsset,
   findChecksumsAsset,
-  checksumFor
+  checksumFor,
+  startDetached
 };

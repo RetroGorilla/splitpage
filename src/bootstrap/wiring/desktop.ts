@@ -20,6 +20,7 @@ import { flushDraftNow } from "./recovery-owners.ts";
 import { openBoxes, saveDoc } from "./save-owners.ts";
 import { documentOpenings, openDocument } from "./transition-owners.ts";
 import { documentEntry } from "./ports/document-entry.ts";
+import { sharedSession } from "./session-owner.ts";
 import { documentReader as portDocument, legacyEdit } from "./ports/document.ts";
 import { notices as portNotices } from "./ports/effects.ts";
 import { place as portPlace } from "./ports/location.ts";
@@ -38,6 +39,7 @@ function desktopPorts(): DesktopPorts {
     running: presence.running,
     shell: desktopPort,
     canOpenPrompterInBrowser: canOpenPrompterInBrowser,
+    sharedScript: sharedSession,
     makeHandle: (entry) => makeDesktopHandle(entry),
     wireBlobs: () => { wireDesktopBlobs(desktopPort()); },
     document: portDocument,
@@ -116,5 +118,5 @@ export function startDesktopShell(): void {
 }
 
 export function desktopActions(): ActionDefinition[] {
-  return definitions(desktop.owner, { screen: portScreen, running: presence.running, canOpenPrompterInBrowser: canOpenPrompterInBrowser });
+  return definitions(desktop.owner, { screen: portScreen, running: presence.running, canOpenPrompterInBrowser: canOpenPrompterInBrowser, sharedScript: sharedSession });
 }
