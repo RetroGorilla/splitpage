@@ -207,9 +207,8 @@ expect document.querySelector('#writer-doc .wr-gutter') === null && document.que
 expect document.querySelector('#writer-doc .wr-beat').getBoundingClientRect().width <= innerWidth
 expect parseFloat(getComputedStyle(document.querySelector('#writer-doc .wr-beat')).fontSize) >= 16
 shot 05-mobile-writer
-jsclick #wr-close
-sleep 600
-expect document.getElementById('writer').hidden
+click #phone-bar [data-for="script"]
+wait document.getElementById('writer').hidden
 
 # The desktop layout is not re-checked here: clearing device emulation and
 # reloading in the same session reliably aborted the CDP socket, and suites
