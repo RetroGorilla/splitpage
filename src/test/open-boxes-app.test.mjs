@@ -14,7 +14,7 @@ import { setHome } from "../bootstrap/wiring/location-owner.ts";
 import { clearProductionSelection } from "../bootstrap/wiring/production-editing-owners.ts";
 import { openUnsavedCopy } from "../bootstrap/wiring/drafts.ts";
 import { historyPanelControls } from "../bootstrap/wiring/history-panel.ts";
-import { openBoxNames } from "../bootstrap/wiring/ports/open-boxes.ts";
+import { openBoxNames, writeOpenBoxes } from "../bootstrap/wiring/ports/open-boxes.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
 import { importControls } from "../bootstrap/wiring/imports.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
@@ -2160,8 +2160,8 @@ for (const engine of SOLO) test(`a refused name goes with its script when anothe
 
 const LONG = "Dock " + "g".repeat(220);
 const longLine = '<span class="broll-key" data-broll-id="b2" contenteditable="false">B-roll:</span> ' + LONG;
-function growLine() {
-  const cell = need('#rows .cell-editable[data-id="r2"][data-field="visualText"]');
+function growLine(row = "r2") {
+  const cell = need(`#rows .cell-editable[data-id="${row}"][data-field="visualText"]`);
   cell.focus();
   const { node, offset } = posToDom(cell, cell.textContent.length), data = " " + "g".repeat(220);
   document.getSelection().setBaseAndExtent(node, offset, node, offset);
@@ -2224,6 +2224,121 @@ for (const engine of SOLO) for (const c of SHOT_NAMES) for (const [left, leave] 
     await settle();
     assert.equal(openBoxes.open(), false);
     assert.equal(await restoreFromHistory(), "restored");
+  });
+}
+
+const heldNames = () => {
+  const made = withId(twins());
+  made.rows.push({ id: "r3", audioText: "Seven", visualText: '<span class="broll-key" data-broll-id="b3" contenteditable="false">B-roll:</span> Harbour', status: "todo" });
+  return made;
+};
+const ITEMS = [{ id: "t_cap", key: "gear lens cap", name: "Lens cap", typed: "Lens" }, { id: "t_shot", key: "prop mugshot", name: "Mugshot", typed: "Mug" }];
+const SHOTS = [{ id: "b2", row: "r2", name: "Dock", typed: "Zed" }, { id: "b3", row: "r3", name: "Harbour", typed: "Yam" }];
+const itemPlace = {
+  things: ITEMS, refuse: () => {},
+  remove: ({ key }) => { production(key); for (let i = 0; i < 2; i++) click(`#production-list .tag-entity[data-key="${key}"] [data-action="tag-delete"]`); },
+  peerRemove: ({ id }) => { assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "tags", ids: [id] }).kind, "written"); }
+};
+const shotPlace = {
+  things: SHOTS, refuse: ({ row }) => { growLine(row); },
+  remove: async ({ id, row }) => {
+    for (let i = 0; i < 2; i++) menuItem(row, "delete-row")?.click();
+    await redrawn();
+    openBrollPanel();
+    productionFootage.open(id);
+    click(`#broll-panel [data-action="broll-menu"][data-id="${id}"]`);
+    for (let i = 0; i < 2 && find(`#broll-panel [data-action="broll-delete"][data-id="${id}"]`); i++) click(`#broll-panel [data-action="broll-delete"][data-id="${id}"]`);
+  },
+  peerRemove: ({ id, row }) => {
+    assert.equal(hook.nativePeer.removeBeat(row).kind, "written");
+    assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "shots", ids: [id] }).kind, "written");
+  }
+};
+const HELD_PLACES = [
+  { ...itemPlace, name: "the item side panel", box: () => '#workspace .tag-insp [data-field="rename"]',
+    show: ({ key }) => { openWorkspace("production", "items"); openWorkspaceInspector(key); }, rename: () => { click('#workspace .tag-insp [data-act="rename"]'); } },
+  { ...itemPlace, name: "the Production panel", list: "#production-list", box: ({ key }) => `#production-list .tag-rename-input[data-key="${key}"]`,
+    show: ({ key }) => { production(key); }, rename: ({ key }) => { tagPanelState.setTagRenaming(key); renderProduction(); } },
+  { ...shotPlace, name: "the B-roll side panel", box: () => "#workspace .broll-insp-rename-input",
+    show: ({ id }) => { openWorkspace("production", "broll"); openWorkspaceInspector(id); }, rename: () => { click('#workspace [data-act="rename"]'); } },
+  { ...shotPlace, name: "the B-roll list", list: "#broll-list", box: ({ id }) => `#broll-panel .broll-rename-input[data-id="${id}"]`,
+    show: ({ id }) => { openBrollPanel(); productionFootage.open(id); },
+    rename: ({ id }) => { click(`#broll-panel [data-action="broll-menu"][data-id="${id}"]`); click(`#broll-panel [data-action="broll-rename"][data-id="${id}"]`); } }
+];
+const replacing = async engine => engine.shared ? writeOpenBoxes() ? "restored" : "open-box" : restoreFromHistory();
+
+async function leaveRefused(place, thing) {
+  place.show(thing);
+  place.rename(thing);
+  place.refuse(thing);
+  await redrawn();
+  put(need(place.box(thing)));
+  need(place.box(thing)).select();
+  type(thing.typed);
+  if (place.things === SHOTS) pressEnter(place.box(thing));
+  else writeOpenBoxes();
+  await settle();
+  assert.equal(need(place.box(thing)).value, thing.typed, "refused, and still in its box");
+}
+function goBackTo(place, thing) {
+  place.show(thing);
+  if (!find(place.box(thing))) place.rename(thing);
+  assert.equal(need(place.box(thing)).value, thing.typed, "the words are in their box again");
+  need(place.box(thing)).focus();
+  need(place.box(thing)).select();
+}
+const HELD_ENDS = [
+  ["emptied", place => { goBackTo(place, place.things[0]); eraseTo(""); }],
+  ["typed back to the stored name", place => {
+    goBackTo(place, place.things[0]);
+    const box = document.activeElement, stored = box.defaultValue;
+    eraseTo("");
+    type(stored);
+  }],
+  ["left behind by an item deleted here", place => place.remove(place.things[0]), true],
+  ["left behind by an item a co-writer deleted", place => { place.peerRemove(place.things[0]); }, true]
+];
+for (const engine of ENGINES) for (const place of HELD_PLACES) {
+  for (const [how, end, removed] of HELD_ENDS) if (engine.shared || !how.includes("co-writer")) {
+    test(`a name refused in ${place.name} and ${how} stops no restore, in ${engine.name}`, async t => {
+      const opened = await open(t, engine, heldNames()), [thing] = place.things;
+      const offered = t.mock.method(notices, "showAction", () => {});
+      if (!engine.shared) await chosenVersion();
+      await leaveRefused(place, thing);
+      historyPanelControls().openHistoryPanel();
+      await settle();
+      assert.equal(await replacing(engine), "open-box");
+      assert.equal(openBoxNames().length, 1);
+      await end(place);
+      await redrawn();
+      if (removed) assert.equal((place.things === SHOTS ? shotOf : tagOf)(currentDocument(), thing.id), undefined, "the record is gone");
+      if (removed && place.list) {
+        if (place.things === SHOTS) openBrollPanel(); else production(null);
+        assert.equal(need(place.list + " .typed-unsaved-text").value, thing.typed, "the words are at the top of the list");
+      }
+      assert.equal(await replacing(engine), "restored");
+      assert.deepEqual(openBoxNames(), []);
+      if (!removed) return;
+      const told = [...opened.show.mock.calls.map(call => call.arguments[0]), ...offered.mock.calls.map(call => call.arguments[0])];
+      assert.equal(told.filter(text => /removed, so|item is gone/i.test(text)).length, 1, "one notice says so: " + told.join(" | "));
+    });
+  }
+  test(`two names refused in ${place.name} both wait and can both be reached, in ${engine.name}`, async t => {
+    await open(t, engine, heldNames());
+    if (!engine.shared) await chosenVersion();
+    for (const thing of place.things) await leaveRefused(place, thing);
+    historyPanelControls().openHistoryPanel();
+    await settle();
+    assert.equal(await replacing(engine), "open-box");
+    assert.equal(openBoxNames().length, 2, openBoxNames().join("; "));
+    for (const thing of place.things) {
+      assert.equal(await replacing(engine), "open-box");
+      goBackTo(place, thing);
+      press("Escape");
+      await settle();
+    }
+    assert.deepEqual(openBoxNames(), []);
+    assert.equal(await replacing(engine), "restored");
   });
 }
 

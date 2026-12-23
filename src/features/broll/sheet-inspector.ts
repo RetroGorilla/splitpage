@@ -77,10 +77,11 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   let confirmingId: string | null = null;
   let life: ReturnType<typeof createViewLifetime> | null = null;
   let drawn: HTMLElement | null = null;
-  const drafts = createTypedDrafts(INSPECTOR_BOXES, goneDraft);
+  const drafts = createTypedDrafts(INSPECTOR_BOXES, goneDraft, undefined,
+    { box: RENAME_BOX, max: BROLL_NAME_MAX, stored: id => writers.entry(id)?.name ?? null });
 
   function goneDraft(draft: TypedDraft): void {
-    ports.notices.show("The shot was removed, so its " + UNSAVED_WHAT[draft.box] + " was not saved.", "warn");
+    ports.notices.show("The shot was removed, so its " + UNSAVED_WHAT[draft.box] + (draft.box === RENAME_BOX ? " “" + cappedText(draft.text, BROLL_NAME_MAX) + "”" : "") + " was not saved.", "warn");
   }
 
   function people(): readonly Person[] {

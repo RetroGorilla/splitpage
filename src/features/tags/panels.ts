@@ -746,12 +746,13 @@ function typed(): TypedDrafts {
 
 function tagByRecord(record: string): PresentedProductionEntry | undefined {
   const id = (ports as TagPanelPorts).shared.native?.()?.canonicalTagId(record) ?? record;
-  return productionEntries().find(item => item.id ? item.id === id : item.key === record);
+  return productionEntries().find(item => item.id === id || item.key === record);
 }
 
 // why: an item only its label in the script stands for has no id yet, and its refused name must find it again
 function renameRecord(item: PresentedProductionEntry | null | undefined): string {
-  return item?.id || item?.key || "";
+  if (!item) return "";
+  return typed().draft("tag-rename-input", item.key) === null ? item.id || item.key : item.key;
 }
 
 function tagUnsavedLabel(draft: TypedDraft): string {
@@ -767,7 +768,7 @@ function goneTagDraft(draft: TypedDraft): void {
 }
 
 function draftSelector(box: string, record: string): string {
-  if (box === "tag-rename-input" && tagByRecord(record)?.id === null) return "." + box + '[data-key="' + cssAttr(record) + '"]';
+  if (box === "tag-rename-input" && tagByRecord(record)?.key === record) return "." + box + '[data-key="' + cssAttr(record) + '"]';
   return record ? "." + box + '[data-registry-id="' + cssAttr(record) + '"]' : "#" + box;
 }
 
@@ -797,7 +798,8 @@ const TYPED_BOXES = [".tag-notes-input", ".tag-person-input", ".tag-rename-input
 function reviseTagBox(el: TypedBox): void {
   const box = tagBoxKind(el);
   if (!box) return;
-  typed().revise(box, tagBoxRecord(el), el.value, el.defaultValue);
+  const key = el.getAttribute("data-key") ?? "", record = box === "tag-rename-input" && typed().draft(box, key) !== null ? key : tagBoxRecord(el);
+  typed().revise(box, record, el.value, el.defaultValue);
   el.toggleAttribute("data-unsaved", el.value !== el.defaultValue);
 }
 
@@ -2090,7 +2092,10 @@ function syncGrouping(p: TagPanelPorts): void {
 
 export function startTagPanels(nextPorts: TagPanelPorts) {
   ports = nextPorts;
-  drafts = createTypedDrafts(TAG_DRAFT_BOXES, goneTagDraft, hiddenTagBoxesFollow);
+  drafts = createTypedDrafts(TAG_DRAFT_BOXES, goneTagDraft, hiddenTagBoxesFollow, { box: "tag-rename-input", max: 80, stored: record => {
+    const item = tagByRecord(record);
+    return item ? shownName(item) : null;
+  } });
   typedLife = null;
   syncGrouping(nextPorts);
   const stopPreferenceChanges = nextPorts.changes.onChange(change => {

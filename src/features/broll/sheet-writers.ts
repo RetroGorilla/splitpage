@@ -61,7 +61,7 @@ export function createBrollShotWriters(ports: BrollSheetPorts): BrollShotWriters
     },
     nameFits: e => ports.records.brollNameFits(e),
     rename(id, text, quiet, target) {
-      const e = target?.id === id && target.rowId && ports.shared.native?.() ? target : entry(id);
+      const now = entry(id), e = now && target?.id === id && target.rowId && ports.shared.native?.() ? target : now;
       if (!e) return "gone";
       const next = cappedText(text, BROLL_NAME_MAX);
       if (!next || next === e.name) return NOTHING_RAN;

@@ -1050,7 +1050,7 @@ function commitLocation(input: PanelInput) {
 
 function renameSave(id: string): TypedSave {
   return (text, quiet) => {
-    const e = sharedRegistryLife() && renameTarget?.id === id ? renameTarget : entryById(id);
+    const now = entryById(id), e = now && sharedRegistryLife() && renameTarget?.id === id ? renameTarget : now;
     if (!e) return plainText(text).trim() ? "gone" : "saved";
     const next = cappedText(text, BROLL_NAME_MAX);
     const run = next && next !== e.name ? (ports as PanelPortUse).records.renameBrollInScript(e, next, quiet) : null;
@@ -1715,7 +1715,8 @@ function resetPanelDocumentState(): void {
 
 export function startBrollPanel(nextPorts: BrollPanelPorts): BrollPanelState {
   ports = nextPorts;
-  drafts = createTypedDrafts(BROLL_BOXES, goneDraft, hiddenBoxesFollow);
+  drafts = createTypedDrafts(BROLL_BOXES, goneDraft, hiddenBoxesFollow,
+    { box: "broll-rename-input", max: BROLL_NAME_MAX, stored: id => entryById(id)?.name ?? null });
   (ports as PanelPortUse).view.load();
   const savedGroup = (ports as PanelPortUse).preferences.panelGrouping("broll");
   if (savedGroup) (ports as PanelPortUse).view.setGroup(savedGroup);
