@@ -14,7 +14,14 @@ function createRestoreNotice({ tabs, liveWindows, send }: RestoreNoticeDependenc
   let pending: { tabId: string; skipped: RestoreNoticePayload["skipped"] } | null = null;
 
   function set(tabId: string, skipped: RestoreNoticePayload["skipped"]) {
-    pending = { tabId, skipped };
+    pending = { tabId, skipped: pending ? [...pending.skipped, ...skipped] : skipped };
+  }
+
+  // why: a tab whose drive is away has no page to show the notice, so the next page that is shown takes it
+  function shown(tab: DesktopMainTab) {
+    if (!pending || tabs.get(pending.tabId)?.view) return;
+    if (tab.ready) deliver(tab);
+    else pending.tabId = tab.id;
   }
 
   function isFor(tabId: string) {
@@ -43,7 +50,7 @@ function createRestoreNotice({ tabs, liveWindows, send }: RestoreNoticeDependenc
     else pending.tabId = next.id;
   }
 
-  return { set, isFor, deliver, retarget };
+  return { set, isFor, deliver, shown, retarget };
 }
 
 export type { createRestoreNotice };

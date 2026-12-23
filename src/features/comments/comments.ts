@@ -988,7 +988,7 @@ function commentEntryHtml(author: string, createdAt: string | null | undefined, 
 }
 
 function bodyControls(id: string, reply: string | undefined, author: string): string {
-  if (nativeComments()?.author !== author) return "";
+  if (!nativeComments()?.owns(author)) return "";
   const editing = bodyEdit;
   if (editing && editing.id === id && editing.reply === reply) {
     const draft = typed().draft("comment-body-editor", editing.record);
@@ -1010,7 +1010,7 @@ export function editCommentBody(target: Element): boolean {
     const id = button.closest<HTMLElement>(".comment-card")?.dataset.id, reply = button.dataset.reply;
     const comment = ports.document.current()?.comments.find(item => item.id === id);
     const entry = reply === undefined ? comment : comment?.replies?.find(item => item.id === reply);
-    if (!id || entry?.author !== native.author || typeof entry.body !== "string") return true;
+    if (!id || !entry || !native.owns(String(entry.author)) || typeof entry.body !== "string") return true;
     reviseBodyDraft(document.querySelector<HTMLElement>("#comments-list .comment-body-editor"));
     bodyEdit = { id, reply, record: bodyDraftKey(id, reply), original: ports.text.sanitizeHtml(entry.body) };
   } else if (editing && button.dataset.action === "save-comment-body") {

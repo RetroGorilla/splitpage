@@ -104,4 +104,5 @@ export interface PrompterRuntime extends PrompterPorts {
 
 export interface PrompterActionPorts {
   readonly screen: () => ScreenState;
+  readonly closeWriter: () => void;
 }

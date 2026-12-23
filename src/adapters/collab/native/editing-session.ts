@@ -12,7 +12,7 @@ import { bulkTagNativeVisual, captureNativeBulkTags, captureNativeTagMentions, c
 import { captureNativeTagRanges, tagNativeRanges } from "./tag-ranges.ts";
 import {
   createNativeComment, createNativeReply, removeNativeComment, reopenNativeComment, resolveNativeComment, restoreNativeConflict,
-  setNativeCommentAssignee, setNativeCommentBody
+  setNativeCommentAssignee, setNativeCommentBody, currentActor
 } from "./comment-commands.ts";
 import type { NativeCommentTarget, NativeNewComment, NativeNewReply } from "./comment-commands.ts";
 import { convertToNativeScript } from "./convert.ts";
@@ -51,7 +51,7 @@ export type NativeSessionSource =
   | { readonly kind: "stored-script"; readonly state: Uint8Array };
 
 export interface NativeSessionOptions extends NativeSizeOptions {
-  readonly actor: string;
+  readonly actor: string | (() => string);
   readonly sanitize: MigratePorts["sanitize"];
   readonly noticeJournal?: true | NativePendingEditsData;
 }
@@ -142,7 +142,7 @@ export function openEditingSession<S extends NativeEditingScript>(
   prepare: (script: S) => S
 ) {
   const sizeOptions = resolveNativeSizeOptions(options);
-  const { actor, sanitize } = options;
+  const { sanitize } = options;
   const listeners = new Set<ChangeListener>();
   const localUpdates = new Set<(update: Uint8Array) => void>();
   const commandUpdates: Uint8Array[] = [];
@@ -535,7 +535,7 @@ export function openEditingSession<S extends NativeEditingScript>(
     closeBroll: bind(closeNativeBroll, adding),
     createComment: bind((script, comment: NativeNewComment) => createNativeComment(script, comment, body), adding),
     createReply: bind((script, comment: string, reply: NativeNewReply) => createNativeReply(script, comment, reply, body), adding),
-    setCommentBody: bind((script, target: NativeCommentTarget, html: string) => setNativeCommentBody(script, target, actor, html, body), adding),
+    setCommentBody: bind((script, target: NativeCommentTarget, html: string, own?: string) => setNativeCommentBody(script, target, own ?? currentActor(options.actor), html, body), adding),
     resolveComment: bind(resolveNativeComment, adding),
     reopenComment: bind(reopenNativeComment, adding),
     setCommentAssignee: bind(setNativeCommentAssignee, adding),

@@ -1,20 +1,18 @@
 "use strict";
 
 import type * as NodePath from "node:path";
-import type * as NodeFs from "node:fs";
 import type { DesktopSessionRestoreDependencies } from "./ipc-boundaries.d.ts";
 import type { DesktopMainTab } from "./main-types.d.ts";
 import type { createDraftStore } from "./drafts.ts";
 import type { pathKey as FilePathKey } from "./file-service.ts";
 
 const path: typeof NodePath = require("node:path");
-const fs: typeof NodeFs = require("node:fs");
 const { pathKey }: { pathKey: typeof FilePathKey } = require("./file-service.ts");
 
 function createSessionRestore({
-  app, BrowserWindow, desktopState, draftStore, draftsList, tabs, windowsById, pathToTabId, claimRoutingKey, fileKeys,
+  app, BrowserWindow, desktopState, draftStore, draftsList, tabs, windowsById, pathToTabId, claimRoutingKey, unreachableTabs,
   createTabWindow, createTab, activateTab, liveWindows, firstWindowRecord, payloadForSource, routeLaunchFile,
-  argvFilesToOpen, restoreNotice, persistShellState, canRestoreShared, restoreShared
+  argvFilesToOpen, persistShellState, canRestoreShared, restoreShared
 }: DesktopSessionRestoreDependencies) {
   let hadPriorSession = false;
   let sessionRestoreInProgress = false;
@@ -60,7 +58,6 @@ function createSessionRestore({
     hadPriorSession = persisted.windows.some((w) => w.tabs.some((t) => t.source.kind !== "blank"))
       || drafts.length > 0;
 
-    const skipped: Parameters<typeof restoreNotice.set>[1] = [];
     const placed = new Set<string>();
 
     sessionRestoreInProgress = true;
@@ -106,22 +103,20 @@ function createSessionRestore({
           }
 
           if (pt.source.kind === "file") {
-            let problem: "missing" | "unreadable" | null = null;
-            try { if (!fs.statSync(pt.source.absPath).isFile()) problem = "unreadable"; }
-            catch (err) { problem = (err as NodeJS.ErrnoException)?.code === "ENOENT" ? "missing" : "unreadable"; }
-            if (problem) {
-              skipped.push({ name: path.basename(pt.source.absPath), reason: problem });
-              continue;
-            }
-            fileKeys.reached(pt.source.absPath);
+            // why: no file is touched before the windows exist, because a drive that is away can stall for a minute
+            const eager = pt.tabId === pw.activeTabId || !canDefer(pt.tabId, pt.source.absPath);
             const tab = createTab(rec.id, {
               tabId: pt.tabId,
               source: pt.source,
               launchIntent: { type: "open-file" },
               pendingPayload: { kind: "open-file", absPath: pt.source.absPath },
-              ...(pt.tabId !== pw.activeTabId && canDefer(pt.tabId, pt.source.absPath) && { deferred: true, title: pt.lastKnownTitle })
+              deferred: true,
+              title: pt.lastKnownTitle
             });
-            if (tab) placed.add(tab.id);
+            if (tab) {
+              placed.add(tab.id);
+              unreachableTabs.hold(tab.id, eager);
+            }
             continue;
           }
 
@@ -173,14 +168,13 @@ function createSessionRestore({
       sessionRestoreInProgress = false;
     }
 
-    for (const f of argvFilesToOpen) routeLaunchFile(f);
-
-    if (skipped.length) {
-      const first = firstWindowRecord();
-      if (first && first.activeTabId) restoreNotice.set(first.activeTabId, skipped);
-    }
-
     persistShellState();
+    void unreachableTabs.check();
+    // why: only a path that was reached is known under its other spellings, and one file must never get two tabs
+    unreachableTabs.afterCheck(() => {
+      for (const f of argvFilesToOpen) routeLaunchFile(f);
+      persistShellState();
+    });
   }
 
   function registerActivate() {

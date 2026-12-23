@@ -18,7 +18,7 @@
 
     {"file":"desktop/history-fs-backend.ts","function":"createHistoryFsBackend","lines":349},
 
-    {"file":"desktop/main.ts","lines":2710},
+    {"file":"desktop/main.ts","lines":2682},
 
     {"file":"desktop/prompter-share.ts","function":"createPrompterShare","lines":350},
 
@@ -34,10 +34,10 @@
 
     {"file":"src/adapters/collab/native/reader.ts","lines":1846},
 
-    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1217},
+    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1209},
 
-    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":564},
-    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":424},
+    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":544},
+    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":404},
 
     {"file":"src/adapters/collab/native/text-commands.ts","lines":1216},
 
@@ -64,11 +64,9 @@
 
     {"file":"src/bootstrap/wiring/editor.ts","lines":1009},
 
-    {"file":"src/bootstrap/wiring/native-shared-input.ts","lines":3848},
-    {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":3578},
+    {"file":"src/bootstrap/wiring/native-shared-input.ts","lines":3837},
+    {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":3564},
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput > intercept","lines":470},
-
-    {"file":"src/bootstrap/wiring/native-shared-records.ts","function":"createNativeEditorRecords","lines":323},
 
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1113},
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":808},
@@ -86,7 +84,7 @@
 
     {"file":"src/features/clipboard/beat-select.ts","lines":864},
 
-    {"file":"src/features/collaboration/shared-popover.ts","function":"mountSharedPopover","lines":439},
+    {"file":"src/features/collaboration/shared-popover.ts","function":"mountSharedPopover","lines":425},
 
     {"file":"src/features/comments/comments.ts","lines":1407},
 
@@ -104,7 +102,7 @@
 
     {"file":"src/features/prompter/prompter.ts","lines":1732},
 
-    {"file":"src/features/rows/render.ts","lines":1611},
+    {"file":"src/features/rows/render.ts","lines":1583},
 
     {"file":"src/features/rows/scene-controls.ts","function":"mountSceneControls","lines":391},
 
@@ -118,7 +116,7 @@
 
     {"file":"src/features/tags/outline.ts","function":"renderProductionOutline","lines":338},
 
-    {"file":"src/features/tags/panels.ts","lines":2187},
+    {"file":"src/features/tags/panels.ts","lines":2174},
 
     {"file":"src/features/tags/plain-tags.ts","lines":1053},
 
@@ -126,7 +124,7 @@
 
     {"file":"src/features/tags/sheet-inspector.ts","function":"createTagSheetInspector","lines":432},
 
-    {"file":"src/features/tags/sheet.ts","function":"createProductionSheetViews","lines":367},
+    {"file":"src/features/tags/sheet.ts","function":"createProductionSheetViews","lines":363},
 
     {"file":"src/features/tags/tag-field.ts","function":"openTagField","lines":318},
 

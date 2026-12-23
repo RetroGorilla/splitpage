@@ -29,6 +29,7 @@ import {
   closeWorkspace, openWorkspace, openWorkspaceInspector, startWorkspaceScreen, workspacePort, workspaceScopeChanged
 } from "./ports/workspace.ts";
 import { viewFlags } from "./preferences-owner.ts";
+import { keepScriptPlace } from "./side-panels.ts";
 import { packagingViews } from "./packaging.ts";
 import { openBoxes } from "./save-owners.ts";
 import { currentTagPanels } from "./production.ts";
@@ -128,6 +129,7 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
       views: (kind) => kind === "production" ? productionViews : kind === "post" ? postViews : packagingViews(),
       closeFind: () => { if (viewFlags().findOpen()) actions.invoke("find", "button", "close"); },
       panels: panelControl,
+      keepScriptPlace,
       writer: { isOpen: () => viewFlags().writerOpen(), close: () => { writerControls()?.closeWriter(); } },
       exportCsv: (kind, viewId) => { void localFileMenuControls().runExport(workspaceExport(kind, viewId)); },
       print: (kind, viewId) => {

@@ -17,10 +17,14 @@ import { breakUndoGroup } from "./undo.ts";
 interface SceneHeadersMount {
   readonly confirmMove: (rowId: string, dir: -1 | 1) => boolean;
   readonly confirmBeatsMove: (rowIds: readonly string[], dir: -1 | 1) => boolean;
+  readonly pressEdge: (id: string, dir: -1 | 1, word: boolean) => void;
+  readonly cancelPress: () => void;
   readonly dispose: () => void;
 }
 
 let mounted: SceneHeadersMount | null = null;
+let edgePresses = 0;
+const BARE_MODIFIERS: readonly string[] = Object.freeze(["Alt", "Shift", "Control", "Meta"]);
 
 export function mountSceneHeaders(): SceneHeadersMount {
   const controls = mountSceneControls(window, {
@@ -68,10 +72,16 @@ export function mountSceneHeaders(): SceneHeadersMount {
     const shift = doc && edits.allowed() ? shiftBeatsTarget(doc.rows, rowIds, dir) : null;
     return holdsRemoval(doc && shift ? scenesEmptiedBy(doc, new Set(shift.ordered))[0] : undefined, dir);
   }
+  function pressEdge(id: string, dir: -1 | 1, word: boolean): void {
+    if (word) boundary.cancel();
+    else input?.press(id, dir < 0 ? "Backspace" : "Delete");
+  }
   const stopBoxes = openBoxes.add(controls.boxes);
   const headers: SceneHeadersMount = {
     confirmMove,
     confirmBeatsMove,
+    pressEdge,
+    cancelPress: boundary.cancel,
     dispose() {
       if (mounted === headers) mounted = null;
       stopBoxes(); offChange(); offReplaced(); input?.dispose(); boundary.dispose(); controls.dispose();
@@ -79,6 +89,22 @@ export function mountSceneHeaders(): SceneHeadersMount {
   };
   mounted = headers;
   return headers;
+}
+
+export function pressSceneHeaderEdge(id: string, dir: -1 | 1, word: boolean): void {
+  edgePresses++;
+  mounted?.pressEdge(id, dir, word);
+}
+
+// why: a key the editor stops never reaches the boundary's own listener, so a pending press is dropped here
+export function endingHeaderPress(listener: (event: Event) => void): (event: Event) => void {
+  return function intercept(event) {
+    const before = edgePresses, alreadyStopped = event.cancelBubble;
+    listener(event);
+    if (event.type !== "keydown" || alreadyStopped || !event.cancelBubble || edgePresses !== before) return;
+    const { key, repeat } = event as KeyboardEvent;
+    if (!repeat && !BARE_MODIFIERS.includes(key)) mounted?.cancelPress();
+  };
 }
 
 export function confirmBeatsMove(rowIds: readonly string[], dir: -1 | 1): boolean {
