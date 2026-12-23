@@ -1,5 +1,8 @@
 import { holdListPlace } from "../../features/common/keep-place.ts";
 import type { Watched } from "../../features/common/keep-place.ts";
+import { PLACE_KEPT } from "../../features/writer/flow-beat-menu.ts";
+import { tagGhost, updateTagGhost } from "../../features/tags/production-tags.ts";
+import { claimAppScroll } from "./follow-typed-caret.ts";
 import { writerControls } from "./writer.ts";
 
 const WRITER_ITEMS = ".wr-beat, .wr-heading";
@@ -32,11 +35,18 @@ function writerLine(scroller: HTMLElement): Watched | null {
 
 function holdWriterPlace(): () => void {
   const scroller = document.getElementById("writer-scroll");
-  if (!scroller || document.getElementById("writer")?.hidden !== false) return () => {};
+  const view = scroller?.ownerDocument.defaultView;
+  if (!scroller || !view || document.getElementById("writer")?.hidden !== false) return () => {};
+  const top = scroller.scrollTop;
   const restore = holdListPlace(scroller, WRITER_ITEMS, writerLine(scroller));
   return () => {
     restore();
     writerControls()?.writerFlowControl()?.placeVisualAside();
+    // why: the browser's own anchoring moves the page too, so any move during this paint counts as the app's
+    if (scroller.scrollTop === top) return;
+    claimAppScroll(scroller);
+    if (tagGhost) updateTagGhost(tagGhost.cellEl);
+    scroller.dispatchEvent(new view.Event(PLACE_KEPT));
   };
 }
 
@@ -50,13 +60,24 @@ function commentLine(list: HTMLElement): Watched | null {
   return pointed ? { item: pointed, top: card => card.querySelector(".comment-resolve")?.getBoundingClientRect().top ?? null } : null;
 }
 
+let waitingForRelease = false;
+
 function holdCommentsPlace(): () => void {
   const list = document.getElementById("comments-list");
   if (!list || document.getElementById("comments-panel")?.hidden !== false) return () => {};
   const hold = () => holdListPlace(list, ".comment-card", commentLine(list));
   if (!list.matches(":active")) return hold();
+  if (waitingForRelease) return () => {};
+  waitingForRelease = true;
   // why: the list is redrawn only after the press on it ends, so its place is read then and put back afterwards
-  window.addEventListener("pointerup", () => { window.setTimeout(hold(), 0); }, { once: true });
+  const released = () => {
+    waitingForRelease = false;
+    window.removeEventListener("pointerup", released);
+    window.removeEventListener("pointercancel", released);
+    window.setTimeout(hold(), 0);
+  };
+  window.addEventListener("pointerup", released);
+  window.addEventListener("pointercancel", released);
   return () => {};
 }
 

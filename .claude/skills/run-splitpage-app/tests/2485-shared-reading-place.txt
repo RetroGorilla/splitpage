@@ -5,7 +5,7 @@
 open
 viewport 1440 900
 wait document.querySelector('#rows .row')
-eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);const words=i=>Array.from({length:30},(_,k)=>'w'+i+'x'+k).join(' ')+'.';const rows=Array.from({length:80},(_,i)=>({id:'r'+i,audioText:words(i),visualText:'',status:'todo',...(i%4===0?{paragraphStart:true}:{})}));const comments=Array.from({length:30},(_,i)=>({id:'c'+i,rowId:'r'+(i*2),field:'audioText',anchorId:'c'+i,quotedText:'q'+i,author:'Ann',body:'Note '+i,kind:'anchor',resolved:false,createdAt:'2026-12-10T10:00:00.000Z',replies:[]}));F.openFile(new File([JSON.stringify({schema:2,title:'Reading place',paragraphsDecided:true,rows:rows,comments:comments})],'reading-place.splitpage'));true
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);const words=i=>Array.from({length:30},(_,k)=>'w'+i+'x'+k).join(' ')+'.';const rows=Array.from({length:80},(_,i)=>({id:'r'+i,audioText:words(i),visualText:'',status:'todo',...(i%4===0?{paragraphStart:true}:{})}));const comments=Array.from({length:30},(_,i)=>({id:'c'+i,rowId:'r'+(i*2),field:'audioText',anchorId:'c'+i,quotedText:'q'+i,author:'Ann',body:'Note '+i,kind:'anchor',resolved:false,createdAt:'2026-12-10T10:00:00.000Z',replies:[]}));F.openFile(new File([JSON.stringify({schema:2,title:'Reading place',paragraphsDecided:true,rows:rows,comments:comments,productionTags:[{id:'t_camera',cat:'prop',name:'Camera',owner:'',notes:'',status:'needed'}]})],'reading-place.splitpage'));true
 wait F.state().title==='Reading place'
 eval S.enter()
 wait S.read().peer!==null
@@ -46,6 +46,33 @@ eval window.seen=first();window.next=beat(seen).nextElementSibling?.dataset.id??
 eval S.nativePeer.removeBeat(seen).kind
 wait !beat(seen)
 expect Math.abs(top_(next)-y)<3
+# the tag list and the beat menu stay open while the Writer is put back
+eval sc().scrollBy(0,top_('r40')-450);W.place({anchor:{kind:'beat',rowId:'r40',offset:beat('r40').textContent.length},head:{kind:'beat',rowId:'r40',offset:beat('r40').textContent.length}});true
+still sc().scrollTop
+press  [Cam
+wait Q('#tag-ghost.is-visible')
+eval window.list_=()=>Q('#tag-ghost').getBoundingClientRect().top-caretTop();window.g=list_();window.y=caretTop();true
+eval ['r13','r14'].map(id=>S.nativePeer.removeBeat(id).kind).join()
+wait !beat('r14')
+expect Math.abs(caretTop()-y)<3
+expect Q('#tag-ghost.is-visible') && Math.abs(list_()-g)<3
+eval window.n=count();true
+key Enter
+wait !beat('r40').textContent.includes('[Cam')
+expect count()===n
+
+mouse click (()=>{const r=beat('r40').getClientRects()[0];return {x:r.left+3,y:r.top+r.height/2}})()
+wait Q('.wr-flow-beat-menu') && !Q('.wr-flow-beat-menu').hidden
+eval window.menu_=()=>Q('.wr-flow-beat-menu').getBoundingClientRect().top-top_('r40');window.g=menu_();window.y=top_('r40');true
+eval ['r15','r16'].map(id=>S.nativePeer.removeBeat(id).kind).join()
+wait !beat('r16')
+expect Math.abs(top_('r40')-y)<3
+expect !Q('.wr-flow-beat-menu').hidden && Math.abs(menu_()-g)<3
+
+# the person's own scroll still closes it
+eval sc().scrollBy(0,60);true
+wait Q('.wr-flow-beat-menu').hidden
+
 click #btn-split
 wait !W.on()
 

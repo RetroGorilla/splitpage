@@ -8,6 +8,8 @@ export interface FlowBeatMenuActions {
   readonly beatLink?: { readonly available: (rowId: string) => boolean; readonly copy: (rowId: string) => void };
 }
 
+export const PLACE_KEPT = "splitpage:place-kept";
+
 export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActions) {
   const doc = root.ownerDocument;
   const menu = doc.createElement("div");
@@ -71,10 +73,33 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
     hide();
   }
 
+  function placeAt(rect: DOMRect): void {
+    menu.style.left = Math.max(0, Math.min(rect.left, window.innerWidth - menu.offsetWidth)) + "px";
+    const below = rect.bottom + menu.offsetHeight <= window.innerHeight;
+    menu.style.top = Math.max(0, below ? rect.bottom : rect.top - menu.offsetHeight) + "px";
+  }
+
+  let keptTop: number | null = null;
+
+  // why: the Writer's own scroll putting the reader's place back is not the person scrolling away from the menu
+  function placeKept(): void {
+    keptTop = root.parentElement?.scrollTop ?? null;
+    if (menu.hidden || !rowId) return;
+    const rect = root.querySelector('.wr-beat[data-id="' + CSS.escape(rowId) + '"]')?.getClientRects()[0];
+    if (rect) placeAt(rect);
+  }
+
+  function scrolled(): void {
+    const own = keptTop !== null && root.parentElement?.scrollTop === keptTop;
+    keptTop = null;
+    if (!own) hide();
+  }
+
   menu.addEventListener("mousedown", keepSelection);
   doc.addEventListener("mousedown", outside, true);
   doc.addEventListener("keydown", escape, true);
-  root.parentElement?.addEventListener("scroll", hide);
+  root.parentElement?.addEventListener("scroll", scrolled);
+  root.parentElement?.addEventListener(PLACE_KEPT, placeKept);
 
   return {
     openAtTick(event: MouseEvent): boolean {
@@ -97,9 +122,7 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
       if (link && beatLink?.available(rowId ?? "")) menu.append(link);
       else link?.remove();
       menu.hidden = false;
-      menu.style.left = Math.max(0, Math.min(rect.left, window.innerWidth - menu.offsetWidth)) + "px";
-      const below = rect.bottom + menu.offsetHeight <= window.innerHeight;
-      menu.style.top = Math.max(0, below ? rect.bottom : rect.top - menu.offsetHeight) + "px";
+      placeAt(rect);
       return true;
     },
     hide,
@@ -108,7 +131,8 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
       menu.removeEventListener("mousedown", keepSelection);
       doc.removeEventListener("mousedown", outside, true);
       doc.removeEventListener("keydown", escape, true);
-      root.parentElement?.removeEventListener("scroll", hide);
+      root.parentElement?.removeEventListener("scroll", scrolled);
+      root.parentElement?.removeEventListener(PLACE_KEPT, placeKept);
       menu.remove();
     }
   };
