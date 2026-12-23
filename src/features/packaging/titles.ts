@@ -118,7 +118,7 @@ export function createPackagingTitles(ctx: PackagingContext): PackagingTitles {
     if (!touched(field)) return;
     const id = field.closest<HTMLElement>(".pk-title")?.dataset.id ?? null;
     const stored = titleOf(id);
-    if (!stored || !id) return;
+    if (!stored || !id) { ctx.rescueWords(); return; }
     const text = field.value.trim();
     if (!text) {
       field.value = stored.text;
