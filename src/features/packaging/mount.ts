@@ -144,7 +144,6 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     selected,
     select,
     refresh,
-    rescueWords: function () { lost.rescue(); },
     openMarkup: function (id) {
       if (!markup) markup = createPackagingMarkup(ctx);
       markup.open(id);

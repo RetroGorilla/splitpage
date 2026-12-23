@@ -11,7 +11,6 @@ export interface PackagingContext {
   readonly selected: () => { readonly thumb: string | null; readonly title: string | null };
   readonly select: (choice: { readonly thumb?: string | null; readonly title?: string | null }) => void;
   readonly refresh: () => void;
-  readonly rescueWords: () => void;
   readonly openMarkup: (id: string) => void;
   readonly addFiles: (files: readonly File[]) => void;
   readonly drag: () => PackagingDrag | null;

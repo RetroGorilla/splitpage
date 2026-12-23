@@ -219,7 +219,6 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
 
   function commitField(field: TextBox): void {
     const thumb = thumbOf(field), value = field.value;
-    if (!thumb) ctx.rescueWords();
     if (!thumb || !touched(field)) return;
     const named = field.matches(".pk-tile-name"), { renameThumbnail, setThumbnailNote } = ctx.ports.writers;
     if (value === (named ? thumb.name : thumb.note) || (named ? renameThumbnail : setThumbnailNote)(thumb.id, value)) field.defaultValue = value;

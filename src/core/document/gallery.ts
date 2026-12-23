@@ -287,34 +287,17 @@ export function locatedVideoKey(l: VideoLink | null | undefined): string {
 }
 
 export function withoutVideoLocations(rows: readonly unknown[]): void {
-  eachVideoLink(rows, function (l) { Reflect.deleteProperty(l, "location"); });
-}
-
-export function withoutBundledLocations(rows: readonly unknown[]): string[] {
-  const out = new Set<string>();
-  eachVideoLink(rows, function (l) {
-    const at = normalizeVideoLocation((l as VideoLinkInput).location);
-    if (!at || at.kind !== "bundled") return;
-    const link = l as VideoLink;
-    link.name ||= at.name;
-    out.add(link.name);
-    Reflect.deleteProperty(l, "location");
-  });
-  return Array.from(out);
-}
-
-function eachVideoLink(rows: readonly unknown[], visit: (link: object) => void): void {
-  function walk(links: unknown): void {
+  function strip(links: unknown): void {
     (Array.isArray(links) ? links as unknown[] : []).forEach(function (l) {
-      if (l && typeof l === "object") visit(l);
+      if (l && typeof l === "object") Reflect.deleteProperty(l, "location");
     });
   }
   rows.forEach(function (row) {
     if (!row || typeof row !== "object") return;
     const r = row as GalleryRow;
-    walk(r.imageLinks);
+    strip(r.imageLinks);
     (Array.isArray(r.moreImages) ? r.moreImages as unknown[] : []).forEach(function (it) {
-      if (it && typeof it === "object") walk((it as GalleryItemInput).links);
+      if (it && typeof it === "object") strip((it as GalleryItemInput).links);
     });
   });
 }

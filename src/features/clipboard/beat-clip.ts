@@ -56,7 +56,7 @@ import { SCHEMA_VERSION } from "../../core/document/fields.ts";
 import { cappedLongText } from "../../core/document/text-policy.ts";
 import { isBlankBeat } from "../../application/commands/rows.ts";
 import { scenesInOrder } from "../../core/document/scenes.ts";
-import { withoutBundledLocations, type GalleryOverflow } from "../../core/document/gallery.ts";
+import type { GalleryOverflow, VideoLink } from "../../core/document/gallery.ts";
 
 export const BEATS_MIME = "application/x-splitpage-scenes";
 export const BEATS_ATTR = "data-splitpage-scenes";
@@ -472,7 +472,7 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
   const leftFiles = new Set<string>();
   const rows = clip.rows.map(function (r) {
     const row = clone(r);
-    if (foreign) withoutBundledLocations([row]).forEach(name => leftFiles.add(name));
+    if (foreign) leaveBundledFiles(row, leftFiles);
     row.id = rowMap[r.id] as string;
     ["visualText", "audioText"].forEach(function (f) {
       const read = (ports as BeatClipPorts).text.fromHtml(row[f] || "").map(function (run) {
@@ -578,6 +578,18 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
     untagged: pastedTagRemovalNotice(untagged),
     leftFiles: leftFilesNotice([...leftFiles])
   };
+}
+
+// why: a bundled file is found by name beside the script that holds it, where another file can carry that name
+function leaveBundledFiles(row: object, left: Set<string>): void {
+  const gallery = row as { imageLinks?: VideoLink[]; moreImages?: ({ links?: VideoLink[] } | null)[] };
+  const links = [gallery.imageLinks, ...(gallery.moreImages ?? []).map(item => item?.links)].flatMap(list => list ?? []);
+  for (const link of links) {
+    if (link.location?.kind !== "bundled") continue;
+    left.add(link.name || link.location.name);
+    Reflect.set(link, "name", link.name || link.location.name);
+    Reflect.deleteProperty(link, "location");
+  }
 }
 
 function leftFilesNotice(names: readonly string[]): string | null {

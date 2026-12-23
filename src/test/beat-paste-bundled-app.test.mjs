@@ -69,7 +69,9 @@ test("pasting another script's beat into a shared script leaves the bundled file
   Object.defineProperty(event, "clipboardData", { value: { files: [], items: [], types: [BEATS_MIME], getData: clip.getData } });
   document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]').dispatchEvent(event);
 
-  const links = window.__sharedTest.read().peer.rows.flatMap(row => row.imageLinks ?? []);
+  const theirs = () => window.__sharedTest.read().peer.rows.flatMap(row => row.imageLinks ?? []);
+  for (let turn = 0; turn < 200 && !theirs().length; turn++) await new Promise(resolve => setTimeout(resolve, 5));
+  const links = theirs();
   assert.deepEqual(links.map(item => [item.name, item.location]), [["Harbour.mp4", undefined]]);
   assert.match(said.join("\n"), /Harbour\.mp4.*did not come/);
 });
