@@ -63,10 +63,14 @@ function seenText({ value, selectionStart, selectionEnd }: TextBox): SeenText {
   return { value, selectionStart, selectionEnd };
 }
 
-function replaceText(box: TextBox, text: string, { value, selectionStart, selectionEnd }: SeenText): void {
-  box.value = text;
+function selectAsSeen(box: TextBox, { value, selectionStart, selectionEnd }: SeenText): void {
   if (selectionStart === null || selectionEnd === null) return;
   box.setSelectionRange(sameSpot(value, box.value, selectionStart), sameSpot(value, box.value, selectionEnd));
+}
+
+function replaceText(box: TextBox, text: string, seen: SeenText): void {
+  box.value = text;
+  selectAsSeen(box, seen);
 }
 
 const typedOver = new WeakMap<TextBox, { readonly from: string; readonly stored: string }>();
@@ -98,7 +102,8 @@ export function showStored(box: TextBox, text: string): void {
   if (box.defaultValue !== text) box.defaultValue = text;
   if (typed) { keepTypedFrom(box, from); return; }
   if (sameWords(seen.value, text) && box.ownerDocument.activeElement === box) {
-    if (box.value !== seen.value) replaceText(box, box.value, seen);
+    // why: writing the value here would stop the box following later stored text
+    if (box.value !== seen.value) selectAsSeen(box, seen);
     return;
   }
   replaceText(box, text, seen);

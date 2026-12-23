@@ -75,6 +75,11 @@ test("open boxes: a text area nobody typed in keeps its selection when it is sho
     showStored(made, text);
     assert.deepEqual(span(made), after, JSON.stringify(text));
   }
+
+  const followed = fresh("Low tide");
+  showStored(followed, "Low tide\n");
+  showStored(followed, "Low tide");
+  assert.equal(followed.value, followed.defaultValue, "a line break added and taken away again leaves nothing to write");
 });
 
 test("open boxes: a box drawn again gets typed words back and stored ones only from the script", () => {
