@@ -16,6 +16,7 @@ test("the last file port forwards to the legacy loader for stored handles, empty
   let stored: unknown;
   const factory = {
     open: () => successRequest({
+      close: () => {},
       transaction: () => ({ objectStore: () => ({ get: () => successRequest(stored) }) })
     })
   };

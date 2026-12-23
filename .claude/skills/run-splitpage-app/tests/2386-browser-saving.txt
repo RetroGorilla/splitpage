@@ -1,0 +1,19 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats; window.project=async name=>{const root=await navigator.storage.getDirectory(),h=await root.getFileHandle(name+'.splitpage',{create:true}),w=await h.createWritable();await w.write(JSON.stringify({schema:2,title:name,rows:[{id:'r1',visualText:'Wide',audioText:name}]}));await w.close();return F.openFile(await h.getFile(),h)};project('First')
+wait sessionStorage.getItem('splitpage-tab-file')
+eval window.firstKey=sessionStorage.getItem('splitpage-tab-file');project('Second')
+wait sessionStorage.getItem('splitpage-tab-file')!==firstKey
+expect F.state().title==='Second'
+eval sessionStorage.setItem('splitpage-tab-file',firstKey);true
+open
+wait window.__splitpageFormats.state().title==='First'
+eval window.F=window.__splitpageFormats;window.gone=async()=>{const root=await navigator.storage.getDirectory();await root.removeEntry('First.splitpage');return true};gone()
+caret #rows .row .audio-cell .cell-editable
+type My last words
+eval (async()=>{const root=await navigator.storage.getDirectory(),h=await root.getFileHandle('Second.splitpage');return F.openFile(await h.getFile(),h)})()
+wait F.state().title==='Second'
+wait Array.from(document.querySelectorAll('#toast-host .toast-action')).some(b=>b.textContent==='Open as a new script')
+eval Array.from(document.querySelectorAll('#toast-host .toast-action')).find(b=>b.textContent==='Open as a new script').click();true
+wait F.state().rows[0].audioText.includes('My last words')
+expect F.autosave.target()===null

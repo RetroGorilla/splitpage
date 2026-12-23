@@ -71,7 +71,7 @@ export function startupPorts(): StartupPorts<unknown, ValidatedDocument, Validat
     page: {
       window: window,
       snapshotKey: LEGACY_SNAPSHOTS_KEY,
-      unsaved: function () { return saves.unsaved() && !suppressUnloadWarning; }
+      unsaved: function () { return !suppressUnloadWarning && (saves.unsaved() || (!presence.running() && saves.busy())); }
     },
     startDesktop: startDesktopShell
   };

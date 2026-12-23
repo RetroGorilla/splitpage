@@ -13,9 +13,9 @@ function handleStore() {
     const settled = target as { onsuccess?: () => void; oncomplete?: () => void };
     setTimeout(() => { settled.onsuccess?.(); settled.oncomplete?.(); }, 0);
   };
-  const db = { transaction: () => {
+  const db = { close: () => {}, transaction: () => {
     const tx: { oncomplete?: () => void; onerror?: () => void; objectStore: () => unknown } = { objectStore: () => ({
-      get: (key: string) => { const req = { result: stored.get(key) }; done(req); return req; },
+      get: (key: string) => { const req = { result: stored.get(key) }; done(req); done(tx); return req; },
       put: (value: unknown, key: string) => { stored.set(key, value); done(tx); },
       delete: (key: string) => { stored.delete(key); done(tx); }
     }) };
@@ -62,9 +62,16 @@ test("last file reads the handle stored by the legacy prelude at call time", asy
     assert.equal(await last.load(), null);
     await rememberLastFileHandle({ kind: "file", name: "first.splitpage" });
     assert.deepEqual(await last.load(), { kind: "file", name: "first.splitpage" });
+    const first = { ...window.sessionStorage };
+    window.sessionStorage.clear();
     await rememberLastFileHandle({ kind: "file", name: "second.splitpage" });
     assert.deepEqual(await last.load(), { kind: "file", name: "second.splitpage" });
+    window.sessionStorage.clear();
+    assert.deepEqual(await last.load(), { kind: "file", name: "second.splitpage" }, "a fresh tab uses the last project");
+    Object.assign(window.sessionStorage, first);
+    assert.deepEqual(await last.load(), { kind: "file", name: "first.splitpage" }, "a reload resumes this tab's project");
   } finally {
+    window.sessionStorage.clear();
     if (previous) Object.defineProperty(globalThis, "indexedDB", previous);
     else Reflect.deleteProperty(globalThis, "indexedDB");
     if (previousWindow) Object.defineProperty(window, "indexedDB", previousWindow);

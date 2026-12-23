@@ -155,6 +155,7 @@ export interface FileMenuActionPorts {
   readonly screen: () => ScreenState;
   readonly desktop: () => boolean;
   readonly saves: Pick<SaveState, "busy">;
+  readonly canQueueSave: () => boolean;
   readonly save: (options?: { saveAs?: boolean }) => Promise<void>;
   readonly openBoxes: Pick<OpenBoxes, "open" | "commit">;
   readonly sharedCopy?: (() => (() => Promise<void>) | undefined) | undefined;

@@ -6,7 +6,7 @@ import { makeDesktopHandle } from "../../adapters/desktop/desktop-handle.ts";
 import { autosaveActions as autosaveDefinitions, fileMenuActions as definitions } from "../../features/file-menu/actions.ts";
 import { startFileMenu as mountFileMenuDropdown } from "../../features/file-menu/file-menu.ts";
 import type { FileMenuDropdownMount, FileMenuDropdownPorts } from "../../features/file-menu/ports.ts";
-import { autoSavePolicy, openBoxes, saveDoc, savesStarted, toggleAutoSave } from "./save-owners.ts";
+import { autoSavePolicy, canQueueSave, openBoxes, saveDoc, savesStarted, toggleAutoSave } from "./save-owners.ts";
 import { documentReader } from "./ports/document.ts";
 import { collaboration } from "./ports/collaboration.ts";
 import { recents } from "./ports/desktop.ts";
@@ -78,6 +78,7 @@ export function fileMenuActions(): ActionDefinition[] {
     screen,
     desktop: presence.running,
     saves,
+    canQueueSave,
     save: (options) => saveDoc(options),
     openBoxes,
     sharedCopy,

@@ -1,5 +1,7 @@
 import { NOT_SAVED_COPY_PREFIX, createNotSavedCopies } from "../../application/recovery/not-saved-copies.ts";
 import type { NotSavedCopies, NotSavedCopiesPorts } from "../../application/recovery/not-saved-copies.ts";
+import type { LocalFileReference } from "../../application/files/local-file-access.ts";
+import { parseProjectFileState } from "../../adapters/formats/project-file.ts";
 import { startupReady } from "../../application/startup-signal.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { owned } from "../../features/routing/owned.ts";
@@ -10,7 +12,7 @@ import { currentHome, documentLocation } from "./location-owner.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { history } from "./ports/transitions.ts";
-import { saveChanges, unsavedChanges } from "./save-owners.ts";
+import { saveChanges, savesWritingInPlace, unsavedChanges } from "./save-owners.ts";
 import { mergeBase } from "./session-owner.ts";
 
 const notSavedCopies = owned<NotSavedCopies>();
@@ -36,6 +38,26 @@ function dropClaim(key: string): void {
   claimed.delete(key);
 }
 
+function lostFile(docId: string, reloaded: boolean): Promise<string | null> | null {
+  const home = currentHome();
+  if (home.kind !== "file") return null;
+  const handle = home.handle as LocalFileReference | null;
+  const name = handle?.name || home.name;
+  if (!name) return null;
+  if (reloaded) return Promise.resolve(name);
+  if (!handle?.getFile || handle._desktopId) return null;
+  const writing = savesWritingInPlace().find(write => write.identity === home);
+  const read = handle.getFile.bind(handle);
+  return Promise.resolve(writing?.settled).then(async outcome => {
+    if (outcome?.kind === "obsolete" || outcome?.kind === "saved") return null;
+    const file = await read();
+    if (home.lastModified && file.lastModified === home.lastModified) return null;
+    const parsed = await parseProjectFileState(file, { noAsk: true });
+    if (parsed && "error" in parsed) return parsed.error === "unreadable" ? null : name;
+    return parsed?.state.docId === docId ? null : name;
+  }).catch((error: unknown) => (error as Error)?.name === "NotFoundError" ? name : null);
+}
+
 function notSavedCopiesPorts(): NotSavedCopiesPorts {
   return {
     history: {
@@ -47,6 +69,7 @@ function notSavedCopiesPorts(): NotSavedCopiesPorts {
     notices,
     script: {
       openId: () => documentReader.current()?.docId ?? null,
+      lostFile,
       neverSaved: () => currentHome().kind !== "file" && !documentLocation().writtenOut(),
       unsaved: unsavedChanges,
       base: mergeBase,

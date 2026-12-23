@@ -11,7 +11,7 @@ import { migrateRows } from "../document-ports.ts";
 import { currentHome } from "./location-owner.ts";
 import { previousNotSaved } from "../../application/save/file-conflict.ts";
 import { notices } from "./ports/effects.ts";
-import { confirmedGeneration, fileConflicts, openBoxes, unsavedChanges } from "./save-owners.ts";
+import { confirmedGeneration, fileConflicts, openBoxes, saveBeforeLeaving, unsavedChanges } from "./save-owners.ts";
 import { holdSessionCommands, liveSession, onDocumentReplaced, sharedSession } from "./session-owner.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
@@ -81,7 +81,10 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     destination: ports.destination,
     identity: ports.identity,
     history: ports.history,
-    leaving: (outgoing, kept) => { unblocking(() => { leaving?.(outgoing, kept); }); }
+    leaving: (outgoing, kept) => {
+      if (!kept.reloaded) unblocking(saveBeforeLeaving);
+      unblocking(() => { leaving?.(outgoing, kept); });
+    }
   });
   function unblocking(run: () => void): void {
     try { run(); } catch (error) { console.error(error); }

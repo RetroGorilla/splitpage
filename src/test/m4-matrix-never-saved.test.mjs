@@ -4,13 +4,14 @@ import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createGates, createHeldFileHandle } from "./_m4-matrix.mjs";
 import { splitCell, typeAt } from "./_solo-format4.mjs";
-import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
+import { buildMarkdownProject, buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { createMemoryBackend, setBackend as setBlobBackend } from "../adapters/storage/02c-blobs.ts";
 import { addTitleCommand } from "../application/commands/packaging.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { openLongDemo, startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { draftSource } from "../bootstrap/wiring/drafts.ts";
+import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { currentHome, documentLocation } from "../bootstrap/wiring/location-owner.ts";
 import { mountNotSavedCopiesFeature, stopNotSavedCopiesFeature } from "../bootstrap/wiring/not-saved-copies.ts";
@@ -94,7 +95,7 @@ async function startNew() {
 
 function fileOf(name, text) {
   const doc = migrateRows({ schema: 5, title: name, docId: freshId(), rows: [{ id: "f1", visualText: "V", audioText: text }] });
-  return createHeldFileHandle({ name, text: buildSplitpageFile(exportDocumentOf(doc)), lastModified: 1000 });
+  return createHeldFileHandle({ name, text: name.endsWith(".md") ? buildMarkdownProject(exportDocumentOf(doc)) : buildSplitpageFile(exportDocumentOf(doc)), lastModified: 1000 });
 }
 
 async function openFile(name = "open.splitpage", text = "On disk.") {
@@ -103,6 +104,32 @@ async function openFile(name = "open.splitpage", text = "On disk.") {
   assert.equal(currentHome().handle, file.handle, "setup: the file is open");
   await turns();
   return file;
+}
+
+for (const route of ["plain Markdown", "another project", "deleted", "rewritten then left"]) {
+  test("unsaved words stay within reach after the file loses its identity: " + route, async () => {
+    await begin(true);
+    const pilot = await openFile(route === "plain Markdown" ? "pilot.md" : "pilot.splitpage");
+    const oldId = typed("My last words. ");
+    if (route === "deleted") {
+      pilot.handle.getFile = async () => { throw new DOMException("Gone", "NotFoundError"); };
+      await openFile("next.splitpage");
+    } else {
+      const outside = await pilot.twin().createWritable();
+      await outside.write(route === "plain Markdown" ? "# Plain\n\nReplacement." : fileOf("other.splitpage", "Other.").text());
+      await outside.close();
+      if (route === "rewritten then left") await openFile("next.splitpage");
+      else await localFilesOwner().reloadProjectFromDisk();
+    }
+    await turns();
+    assert.notEqual(currentDocument().docId, oldId);
+    assert.equal(records().length, 1);
+    await startAgain();
+    await press(OPEN);
+    assert.equal(wordsHere(), "My last words. On disk.");
+    assert.equal(currentHome().kind, "none");
+    assert.equal(pilot.commits.length, route === "deleted" ? 0 : 1);
+  });
 }
 
 async function importText(text = "One line.\n\nTwo lines.\n") {

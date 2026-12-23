@@ -2,7 +2,7 @@ import type { DocumentIdentityPorts } from "../../../application/identity/ports.
 import { currentHome, documentLocation } from "../location-owner.ts";
 import { historyOwner } from "../history.ts";
 import { documentReader, stamping } from "./document.ts";
-import { notices } from "./effects.ts";
+import { showSaveAdvice } from "../effects-owner.ts";
 import { presence } from "./desktop-presence.ts";
 import { mintDocId, randomHexBytes } from "../../../adapters/identity/ids.ts";
 
@@ -11,7 +11,7 @@ export function documentIdentityPorts(): DocumentIdentityPorts {
     session: { currentDocument: documentReader.current, stampDocument: stamping.stamp },
     location: { home: currentHome, writtenOut: () => documentLocation().writtenOut(), markWrittenOut: (value) => documentLocation().markWrittenOut(value) },
     history: { copyHistory: (from, to) => historyOwner().copyHistory(from, to), historyDocumentChanged: () => historyOwner().historyDocumentChanged() },
-    effects: notices,
+    effects: { show: showSaveAdvice },
     desktop: { running: presence.running },
     ids: { docId: mintDocId, randomHexBytes },
     now: () => Date.now(),
