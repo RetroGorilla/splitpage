@@ -20,7 +20,8 @@ import { BROLL_PROP_NAME_MAX } from "../../core/document/broll.ts";
 import type { NativeRegistryChange } from "../../adapters/collab/native/registry-commands.ts";
 import type { DocumentRow } from "../../core/document/validated.ts";
 import type { RowStatusId } from "../../core/document/timing.ts";
-import { cellLength } from "../../core/text/runs.ts";
+import { cellLength, projection } from "../../core/text/runs.ts";
+import { brollMarkerLines } from "../../core/production/broll.ts";
 import { scriptCellOf } from "../richtext.ts";
 import { createNativeEditorMedia } from "./native-shared-media.ts";
 import { capabilities } from "./ports/capabilities.ts";
@@ -196,6 +197,16 @@ export function createNativeEditorRecords(
     showBrollLine: id => {
       const state = native.brollClaimState(id);
       return state === undefined || state === "named";
+    },
+    brollLineSources: (rowId, html) => {
+      if (native.isClosingOrClosed() || native.document().rows.find(row => row.id === rowId)?.visualText !== html) return [];
+      const cell = scriptCellOf(html), words = projection(cell);
+      return brollMarkerLines(cell).map(({ line, marker }) => {
+        if (marker.key) return undefined;
+        const colon = line.start + words.slice(line.start, line.start + (marker.strip ?? 0)).trimEnd().length - 1;
+        const item = native.anchorProjectedCaret(rowId, true, colon)?.from.item;
+        return item ? `${item.client}-${item.clock}` : undefined;
+      });
     },
     addPerson: raw => {
       const name = cappedText(raw, PERSON_NAME_MAX);
