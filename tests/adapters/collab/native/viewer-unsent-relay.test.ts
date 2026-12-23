@@ -6,6 +6,7 @@ import { nativeStoreSession } from "../../../../src/adapters/collab/native/local
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { fixture } from "./local-store-fixture.ts";
+import { IMAGE } from "./record-harness.ts";
 import { appendText, serverHarness } from "./server-harness.ts";
 
 const OPTIONS = { actor: "writer", sanitize: String, noticeJournal: true as const };
@@ -23,6 +24,47 @@ const offlineEdits: readonly (readonly [string, boolean, (session: Session) => v
   ["a title addition", true, session => title(session).insert(0, "Unsent ")],
   ["a title deletion only", true, session => title(session).delete(0, 2)]
 ];
+
+for (const [who, before] of [["an editor who became a viewer", true], ["someone who only ever viewed", undefined]] as const) {
+  test(`a picture the relay has no file for: the stored copy of ${who}`, { timeout: 20_000 }, async t => {
+    const kit = serverHarness(t, 15_000);
+    const run = kit.launch();
+    const port = await run.port();
+    const replica = await fixture().store.open("deployment/viewer", OPTIONS);
+    assert.equal(replica.kind, "opened");
+    const { session } = replica;
+    const source = openNativeSession({ kind: "state", state: kit.seed("source") }, OPTIONS);
+    const editor = before ? session : source;
+    if (before) Y.applyUpdate(session.ydoc, source.encodeState(), "initial copy");
+    const row = editor.document().rows[0];
+    assert.ok(row);
+    assert.equal(editor.commands.setField({ kind: "gallery", id: row.id }, { imageRef: IMAGE }).kind, "written");
+    if (!before) Y.applyUpdate(session.ydoc, source.encodeState(), "initial copy");
+    source.close();
+    assert.deepEqual(session.pictureReferences().required, [IMAGE.sha256]);
+    const store = nativeStoreSession(session);
+    assert.equal(store?.unconfirmed(), before);
+    const { scriptId } = await run.createScriptWithCredentials(randomUUID(), session.encodeState());
+    const issued = await run.owner(`scripts/${scriptId}/invitations`, { method: "POST", body: '{"role":"viewer","label":"Screening"}' });
+    assert.equal(issued.status, 201);
+    const { token } = await issued.json() as { token: string };
+    kit.redact(token);
+    let changed = () => {}, stored = false;
+    const relay = openNativeRelay(session, {
+      url: `ws://127.0.0.1:${port}`, name: scriptId, token, readOnly: true, sessionOptions: OPTIONS, reopen: replica.reopen,
+      pictureEvidence: { confirmed: () => stored, reconnect() {} },
+      onEvent() { changed(); }
+    });
+    t.after(async () => { relay.close(); await replica.closed; });
+    while (!relay.status().firstSyncDone) await new Promise<void>(resolve => { changed = resolve; });
+    assert.equal(!!relay.status().unsent, false, "the relay has the reference");
+    relay.refreshPictures();
+    assert.equal(store.unconfirmed(), before, "but not the file");
+    stored = true;
+    relay.refreshPictures();
+    assert.equal(store.unconfirmed(), false, "the file is there too");
+  });
+}
 
 for (const [what, unsent, edit] of offlineEdits) {
   test(`a stored viewer copy with an unconfirmed title counts as ${unsent ? "still unconfirmed" : "confirmed"} once the relay compared it holding ${what} more`, { timeout: 20_000 }, async t => {

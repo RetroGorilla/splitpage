@@ -509,7 +509,7 @@ test("desktop writes one journal for a backlog and writes again when the pending
   const before = journalWrites();
   for (let i = 0; i < 20; i++) typeAt(replica.session, 0, "a", "B");
   assert.deepEqual(await replica.flush(), stored(21));
-  assert.equal(journalWrites() - before, 1);
+  assert.equal(journalWrites() - before, 2, "the first change is marked ahead of its entry");
   assert.deepEqual(await storedEdits(), replica.session.pendingEdits?.data());
 
   const filler = replica.session.ydoc.getText("outside the beats");
@@ -517,11 +517,11 @@ test("desktop writes one journal for a backlog and writes again when the pending
   filler.delete(0, 1);
   filler.insert(0, "x");
   assert.deepEqual(await replica.flush(), stored(24));
-  assert.equal(journalWrites() - before, 1, "further changes outside the beats write no journal");
+  assert.equal(journalWrites() - before, 2, "further changes outside the beats write no journal");
 
   typeAt(replica.session, 0, "z", "A");
   assert.deepEqual(await replica.flush(), stored(25));
-  assert.equal(journalWrites() - before, 2);
+  assert.equal(journalWrites() - before, 3);
   assert.deepEqual(await storedEdits(), replica.session.pendingEdits?.data());
 
   desktop.intercept("journal.new:rename", async () => { throw Object.assign(new Error("injected journal failure"), { code: "EIO" }); });
@@ -533,6 +533,59 @@ test("desktop writes one journal for a backlog and writes again when the pending
   replica.session.close();
   await replica.closed;
 });
+
+const diskFull = async () => { throw Object.assign(new Error("injected full disk"), { code: "ENOSPC" }); };
+for (const [what, words, fail] of [
+  ["the change is stored but its journal is not", "typed kept alpha", desktop => {
+    desktop.intercept("append:sync", async perform => {
+      await perform();
+      desktop.intercept("journal.new:rename", diskFull);
+    });
+  }],
+  ["the change is not stored", "kept alpha", desktop => { desktop.failAppend("quota"); }],
+  ["only the mark ahead of the change fails", "typed kept alpha", desktop => { desktop.intercept("journal.new:rename", diskFull); }]
+] satisfies [string, string, (desktop: Awaited<ReturnType<typeof desktopFixture>>) => void][]) {
+  test(`desktop: a stop after a confirmation leaves no change marked as confirmed when ${what}`, async t => {
+    const desktop = await desktopFixture(t, false);
+    const name = "deployment/marked-ahead";
+    const replica = await desktop.store.open(name, JOURNAL_OPTIONS);
+    assert.equal(replica.kind, "opened");
+    seedReplica(replica.session, { A: "alpha" });
+    typeAt(replica.session, 0, "kept ");
+    assert.equal((await replica.flush()).kind, "stored");
+    const through = replica.session.pendingEdits?.through();
+    nativeStoreSession(replica.session)?.noteConfirmed();
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    assert.equal((await replica.flush()).kind, "stored");
+    const afterStop = async () => {
+      const again = await desktop.restart().store.open(name, JOURNAL_OPTIONS);
+      assert.equal(again.kind, "opened");
+      const found = { unconfirmed: nativeStoreSession(again.session)?.unconfirmed(), text: again.session.document().rows[0]?.audioText,
+        through: again.session.pendingEdits?.through() };
+      again.session.close();
+      await again.closed;
+      return found;
+    };
+    assert.deepEqual(await afterStop(), { unconfirmed: false, text: "kept alpha", through }, "setup: confirmed");
+
+    fail(desktop);
+    typeAt(replica.session, 0, "typed ");
+    const lost = what.startsWith("only") ? "stored" : "failed";
+    assert.equal((await replica.flush()).kind, lost);
+    assert.deepEqual(await afterStop(), { unconfirmed: true, text: words, through: lost === "stored" ? replica.session.pendingEdits?.through() : through });
+
+    assert.equal((await replica.flush()).kind, "stored");
+    const writes = desktop.phases.filter(phase => phase.startsWith("journal.new")).length;
+    const filler = replica.session.ydoc.getText("outside the beats");
+    for (let index = 0; index < 5; index++) filler.insert(0, "x");
+    assert.equal((await replica.flush()).kind, "stored");
+    assert.equal(desktop.phases.filter(phase => phase.startsWith("journal.new")).length, writes, "later typing writes no mark");
+    replica.session.close();
+    await replica.closed;
+    assert.equal((await afterStop()).unconfirmed, true);
+  });
+}
+
 for (const kind of ["browser", "desktop"] as const) {
   test(`${kind}: oversized >16MB journal clears stale stored journal without blocking edit persistence`, { timeout: 30_000 }, async t => {
     const backend = await createBackend(t, kind);

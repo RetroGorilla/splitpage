@@ -1,4 +1,4 @@
-import { encodeNativePendingEdits } from "./pending-edits.ts";
+import { encodeNativePendingEdits, readNativeReplicaJournal } from "./pending-edits.ts";
 import type { NativePendingEditsData } from "./pending-edits.ts";
 import type { openNativeSession } from "./session.ts";
 
@@ -12,6 +12,21 @@ interface JournalPoint {
   readonly revision: number | undefined;
   readonly lastRestore: number;
   readonly unconfirmed: boolean | undefined;
+}
+
+function markedUnconfirmed(raw: Uint8Array | null): Uint8Array | undefined {
+  let lastRestore = 0, data: NativePendingEditsData = { through: 0, entries: [] };
+  try {
+    const saved = raw && readNativeReplicaJournal(raw);
+    if (saved?.unconfirmed) return undefined;
+    if (saved) {
+      lastRestore = saved.lastRestore;
+      data = saved.decodeEdits();
+    }
+  } catch {
+    // why: an unreadable list opens as an empty one, so an empty one replaces it
+  }
+  return encodeNativePendingEdits(data, lastRestore, true);
 }
 
 export function createReplicaJournal(pendingEdits: () => PendingEdits, queueWrite: () => void) {
@@ -68,6 +83,16 @@ export function createReplicaJournal(pendingEdits: () => PendingEdits, queueWrit
       if (unconfirmed === true) return false;
       unconfirmed = true;
       return pendingEdits() !== null;
+    },
+    // why: this keeps the stored edit list, because the newer edits are not in the log yet
+    async markStored(read: () => Promise<Uint8Array | null>, write: (bytes: Uint8Array) => Promise<void>): Promise<void> {
+      try {
+        const bytes = markedUnconfirmed(await read());
+        if (bytes) await write(bytes);
+        stored = stored && { ...stored, unconfirmed: true };
+      } catch {
+        // why: the entry behind it stores the same answer and reports its own failure
+      }
     },
     noteReplaced(): void { if (unconfirmed) unconfirmed = false; },
     noteConfirmed(): void {

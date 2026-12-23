@@ -84,6 +84,7 @@ export interface NativeReplicaConnection {
   readonly write: (entry: NativeReplicaEntry) => Promise<void>;
   readonly readJournal?: () => Promise<Uint8Array | null>;
   readonly writeJournal?: (bytes: Uint8Array) => Promise<void>;
+  readonly journalAfterEntry?: boolean;
   readonly release: () => Promise<void>;
   readonly persistent: () => Promise<boolean>;
   readonly onStop?: (stop: (reason: "closed" | "version") => void) => void;
@@ -131,6 +132,7 @@ function replicaState(entries: readonly NativeReplicaEntry[]): Uint8Array {
 }
 
 type PendingWrite =
+  | { readonly kind: "mark" }
   | { readonly kind: "entry"; readonly generation: number; readonly checkpoint: boolean; readonly bytes: Uint8Array; journal?: Uint8Array; journalDirty?: boolean }
   | { readonly kind: "journal"; readonly lastRestore?: number; journalDirty?: boolean };
 
@@ -140,7 +142,7 @@ interface RecoveryState {
 }
 
 export async function attachNativeLocalStore(
-  { read, write, readJournal, writeJournal, release, persistent, onStop, membership, forget }: NativeReplicaConnection, options: NativeSessionOptions
+  { read, write, readJournal, writeJournal, journalAfterEntry, release, persistent, onStop, membership, forget }: NativeReplicaConnection, options: NativeSessionOptions
 ): Promise<NativeLocalStoreOpen> {
   let stopped: NativeLocalStoreFailure | undefined;
   let disconnect: (() => void) | undefined;
@@ -253,6 +255,7 @@ export async function attachNativeLocalStore(
   async function drain(): Promise<NativeLocalStoreReceipt> {
     while (!stopped) {
       if (!pending.length && recovery) {
+        if (recovery.journal) queueMark();
         pending.push({
           kind: "entry", generation: ++next, bytes: recovery.state, checkpoint: true,
           ...(recovery.journal && { journal: recovery.journal })
@@ -261,6 +264,11 @@ export async function attachNativeLocalStore(
       }
       const item = pending[0];
       if (!item) break;
+      if (item.kind === "mark") {
+        if (readJournal && writeJournal) await replicaJournal.markStored(readJournal, writeJournal);
+        pending.shift();
+        continue;
+      }
       if (item.kind === "journal") {
         if (!writeJournal) { pending.shift(); continue; }
         const captured = item.journalDirty ? replicaJournal.capture(item.lastRestore) : undefined;
@@ -311,8 +319,12 @@ export async function attachNativeLocalStore(
     return active;
   }
 
+  // why: a crash between an entry and its journal must not leave a new change marked as confirmed
+  function queueMark(): void { if (journalAfterEntry) pending.push({ kind: "mark" }); }
+
   function saveUpdate(bytes: Uint8Array, local = false): void {
     let journalDirty = local && replicaJournal.noteLocalEdit();
+    if (journalDirty) queueMark();
     const edits = session.pendingEdits;
     if (edits && !session.inCommand()) {
       const rev = edits.revision();
