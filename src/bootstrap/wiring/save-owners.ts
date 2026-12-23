@@ -306,7 +306,8 @@ function currentWrite(): InPlaceWrite | undefined {
 
 export function canQueueSave(): boolean {
   const writing = currentWrite();
-  return !!writing && (writing.generation !== saveChanges() || openBoxes.open());
+  if (writing) return writing.generation !== saveChanges() || openBoxes.open();
+  return started !== null && started.coordinator.startsNow();
 }
 
 export function saveBeforeLeaving(): void {

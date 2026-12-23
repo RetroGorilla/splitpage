@@ -4,6 +4,7 @@ import type { FileConflict } from "./file-conflict.ts";
 export interface DestinationKey {
   readonly owner: unknown;
   readonly name: string;
+  readonly shared?: boolean;
 }
 
 export type SaveOutcome =
@@ -77,6 +78,7 @@ export interface SaveCoordinator<R, B> {
   readonly request: (request: R) => Promise<SaveOutcome>;
   readonly running: () => boolean;
   readonly writingInPlace: () => readonly InPlaceWrite[];
+  readonly startsNow: () => boolean;
   readonly waiting: () => number;
   readonly noteChange: () => number;
   readonly changes: () => number;
@@ -102,6 +104,7 @@ interface Queue<R> {
   readonly entries: Entry<R>[];
   active: boolean;
   inPlace: InPlaceWrite | null;
+  running: (() => boolean) | null;
 }
 
 interface Held<B> {
@@ -168,9 +171,18 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     return false;
   }
 
+  // why: a replaced script's picked save has its own file, so it no longer holds the key all scripts with no file share
+  function yields(queue: Queue<R>, key: DestinationKey): boolean {
+    return !!key.shared && queue.running?.() === false && queue.also.length > 0 && sameKey(queue.key, key);
+  }
+
   function queueFor(key: DestinationKey): Queue<R> {
-    for (const q of queues) if (answers(q, key)) return q;
-    const made: Queue<R> = { key: key, also: [], entries: [], active: false, inPlace: null };
+    for (const q of queues) {
+      if (!answers(q, key)) continue;
+      if (!yields(q, key)) return q;
+      q.key = q.also.shift() as DestinationKey;
+    }
+    const made: Queue<R> = { key: key, also: [], entries: [], active: false, inPlace: null, running: null };
     queues.push(made);
     return made;
   }
@@ -237,6 +249,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     let writing: unknown;
     let ended = false;
     const sameDocument = () => !stopped && documentLifetime() === documentAtStart;
+    queue.running = sameDocument;
     const decide = function (steps: SaveLanding | null): boolean {
       if (decided !== null) return decided;
       decided = !stopped && ports.ownership.stillOwns(operation);
@@ -292,6 +305,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
         ended = true;
         queue.active = false;
         queue.inPlace = null;
+        queue.running = null;
         if (queue.also.splice(0).length && !stopped) follow(queue);
         if (stopped) {
           activeCount -= 1;
@@ -366,6 +380,10 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     running: function () { return activeCount > 0; },
     writingInPlace: function () {
       return queues.flatMap(function (q) { return q.active && q.inPlace ? [q.inPlace] : []; });
+    },
+    startsNow: function () {
+      const key = keyNow();
+      return !queues.some(function (q) { return q.active && (q.running?.() === true || (answers(q, key) && !yields(q, key))); });
     },
     waiting: function () {
       return queues.reduce(function (n, q) { return n + q.entries.length; }, 0);

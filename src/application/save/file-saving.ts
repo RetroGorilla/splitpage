@@ -432,7 +432,7 @@ function fileDestination(): SaveDestination<FileSaveRequest, unknown> {
 const NO_DESTINATION_KEY = Object.freeze({});
 
 function destinationKeyOf(h: unknown): DestinationKey {
-  if (!h || (h as Home).kind === "none") return { owner: NO_DESTINATION_KEY, name: "none" };
+  if (!h || (h as Home).kind === "none") return { owner: NO_DESTINATION_KEY, name: "none", shared: true };
   const handle = (h as Home).handle as { readonly _desktopId?: unknown } | null | undefined;
   if (handle && handle._desktopId) return { owner: "desktop:" + String(handle._desktopId), name: "handle" };
   if (handle) return { owner: handle, name: "handle" };

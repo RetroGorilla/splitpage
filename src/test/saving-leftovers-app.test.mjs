@@ -153,4 +153,51 @@ for (const format4 of [false, true]) {
     await turns();
     assert.equal(written(pilot), "One.");
   });
+
+  for (const next of ["New script", "another file"]) {
+    beat("Ctrl+S saves " + next + " while the previous script's file is being written", async (t) => {
+      const { pilot, save } = await savingInPlace(t, format4);
+      const picked = fileOf("picked.splitpage", "Picked", "Old.");
+      if (next === "New script") assert.equal(startNewScript(), true);
+      else await open(picked.handle);
+      window.showSaveFilePicker = async () => picked.handle;
+      typeAt(splitCell(firstRow()), 0, "Mine. ");
+      ctrlS();
+      await turns();
+      assert.equal(picked.commits.length, 1, "it did not wait for the previous file");
+      assert.equal(unsavedChanges(), false);
+      pilot.releaseOp("close");
+      await save;
+    });
+  }
+
+  beat("Ctrl+S saves a new script while the previous script's first save is being written", async (t) => {
+    openSolo(t, source("Standby", "Standby."), { format4 });
+    const first = fileOf("first.splitpage", "First", "Old."), second = fileOf("second.splitpage", "Second", "Old.");
+    t.after(() => {
+      first.gates.releaseAll("file.close");
+      delete window.showSaveFilePicker;
+    });
+    typeAt(splitCell("r1"), 0, "First. ");
+    first.holdOp("close");
+    let picks = 0;
+    window.showSaveFilePicker = async () => { picks++; return first.handle; };
+    const save = requestSave({ kind: "save" });
+    await first.arrivedAt("close");
+    assert.equal(startNewScript(), true);
+    typeAt(splitCell(firstRow()), 0, "Mine.");
+    window.showSaveFilePicker = async () => { picks++; return second.handle; };
+    second.holdOp("close");
+    ctrlS();
+    await second.arrivedAt("close");
+    ctrlS();
+    await turns();
+    second.releaseOp("close");
+    await turns();
+    assert.deepEqual([picks, written(second), unsavedChanges()], [2, "Mine.", false]);
+    first.releaseOp("close");
+    await save;
+    await turns();
+    assert.equal(written(first), "First. Standby.");
+  });
 }
