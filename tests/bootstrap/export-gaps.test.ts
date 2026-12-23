@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { test, before, after } from "node:test";
+import { test, before, after, type TestContext } from "node:test";
 import { bootNativeEntrySwitchFixture, nativeEntrySwitchFixture, stopNativeEntrySwitchFixture } from "./native-entry-switch-support.ts";
 import { setSoloFormat4Enabled } from "../../src/bootstrap/wiring/solo-format4.ts";
 import { adoptReplacement, currentDocument, projectedSession, sharedSession } from "../../src/bootstrap/wiring/session-owner.ts";
@@ -65,7 +65,7 @@ function awkward(): Doc {
   return doc;
 }
 
-async function onEveryEditor(t: import("node:test").TestContext, doc: () => Doc, run: (editor: string) => Promise<void>) {
+async function onEveryEditor(t: TestContext, doc: () => Doc, run: (editor: string) => Promise<void>) {
   for (const format4 of [false, true]) await t.test(format4 ? "Format 4" : "legacy", async () => {
     setSoloFormat4Enabled(format4);
     try {
